@@ -651,7 +651,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     const commitHere: Change = change => {
       let changed = false;
       const run = () => changed = commit(change);
-      if (seen) holdSheet(canvas,seen.id,seen === live[on] ? seen.page! : seenPage,run); else run();
+      if (seen) holdSheet(canvas,seen,seen === live[on] ? seen.page! : seenPage,run); else run();
       return changed;
     };
     // What is fixed to a page goes with it. Nothing changes when the page cannot be edited so.

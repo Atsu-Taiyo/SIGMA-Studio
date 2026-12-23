@@ -187,7 +187,13 @@ function PageGrid({ canvas, doc, paged, count, current, open, omitTape, go, add,
     // In a narrow window the menu has room beside neither side of the finger.
     menu: (id, x = 0, y = 0) => showMenu(id && !selecting ? { id, x: Math.min(x, innerWidth - 216), y } : undefined),
     carried: id => new Set(chosen.includes(id) ? chosen : [id]),
-    drop: (ids, before) => { if (act({ kind: "move", ids, before }, { id: sheetsOf(pages).find(id => ids.has(id))!, next: false })) setMoves(moves + 1); },
+    drop: (ids, before) => {
+      if (!act({ kind: "move", ids, before })) return;
+      setMoves(moves + 1);
+      // The pages which stay in front of them. The list has as many as before, and the place is there already.
+      const others = pages.filter(({ id }) => !ids.has(id!));
+      reveal(before ? others.findIndex(({ id }) => id === before) : others.length);
+    },
   });
   function press(event: ReactMouseEvent) {
     const cell = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-index]") : null;

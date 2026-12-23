@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { compare, drawn, handwriting, play, quantiles } from "./handwriting";
 import { filledNote, inkInApp, openInApp } from "./fixtures";
-import { bodyOf, button, glyph, line, LONG, open, pencil, reopen, sample, saved, shapesOf, sheetsOf, stylus, text } from "./notebook";
+import { bodyOf, button, givePen, glyph, line, LONG, open, pencil, reopen, sample, saved, shapesOf, sheetsOf, stylus, text } from "./notebook";
 
 const LANDSCAPE = { width: 1194, height: 834 }, PORTRAIT = { width: 834, height: 1194 };
 
@@ -47,6 +47,16 @@ async function fromMenu(page: Page, number: number, name: string) {
   await page.getByRole("menuitem", { name, exact: true }).click();
 }
 const undo = (page: Page) => button(page, "取り消す").click();
+/** Holds a page of the list until it is lifted, and brings it over another one, `at` this part of its width. It is not let go yet. */
+async function carry(page: Page, from: number, to: number, at: number) {
+  const a = (await cell(page, from).boundingBox())!, b = (await cell(page, to).boundingBox())!;
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await expect(page.locator(".notebook-lift")).toBeVisible();
+  await page.mouse.move(b.x + b.width * at, b.y + b.height / 2, { steps: 6 });
+}
+const order = async (page: Page) => bodyOf(await saved(page)).map(block => block.id).join(" ");
+const orderBack = (page: Page) => button(page, "ページの順番を戻す");
 /** What the app says while two fingers pinch: the phase, the scale, and how far from the left they are. */
 const pinch = (page: Page, steps: ["began" | "changed" | "ended", number, number][]) => page.evaluate(steps => {
   for (const [phase, scale, x] of steps) window.dispatchEvent(new CustomEvent("sigma-pinch", { detail: { phase, scale, x, y: 500 } }));
@@ -180,7 +190,7 @@ test("Split View の細い幅では「…」から開き、ページを選ぶと
   await page.getByRole("menuitem", { name: "選ぶ", exact: true }).click();
   await expect(page.getByText("1枚選択中")).toBeVisible();
   for (const label of ["複製", "用紙", "削除"]) expect((await button(page, label).boundingBox())!.width).toBeGreaterThanOrEqual(44);
-  await button(page, "完了").click();
+  await button(page, "選択解除").click();
   await cell(page, 5).click();
   await expect(side(page)).toHaveCount(0);
   await toggle();
@@ -247,15 +257,24 @@ test("開いたままの「書式」は、一覧が紙を動かしても、つ�
   await free();
 });
 
-test("区間のない教材も、自動で次の紙に流れる教材も、閲覧と移動だけ", async ({ page }) => {
-  const doc = sample(Array.from({ length: 32 }, (_, i) => text("p_"+i, LONG.repeat(2))));
-  await open(page, doc);
-  await button(page, "ページ一覧").click();
-  await expect(button(page, "選ぶ")).toHaveCount(0);
-  await expect(button(page, "削除")).toHaveCount(0);
-  await expect(button(page, "複製")).toHaveCount(0);
-  await button(page, "2 ページ").click();
-  await expect(page.locator(".notebook-count")).toHaveText(/^2 /);
+test("区間のない教材は、続くページを全部まとめて1枚の紙として扱う", async ({ page }) => {
+  await page.setViewportSize(LANDSCAPE);
+  await open(page, sample(Array.from({ length: 32 }, (_, i) => text("p_"+i, LONG.repeat(2)))));
+  await show(page);
+  await cell(page, 2).click();
+  await expect(count(page)).toHaveText(/^2 /);
+  const all = await page.locator("[data-index]").count(), before = await order(page);
+  await cell(page, 2).click({ button: "right" });
+  await expect(page.getByRole("menu", { name: `1〜${all} ページ` })).toBeVisible();
+  await page.getByRole("menuitem", { name: "選ぶ", exact: true }).click();
+  await expect(page.getByText(all + "枚選択中")).toBeVisible();
+  await expect(page.locator("[data-index][aria-pressed=true]")).toHaveCount(all);
+  // There is no other place for it.
+  await carry(page, 2, 1, .1);
+  await expect(page.locator(".notebook-lift")).toHaveAttribute("data-count", String(all));
+  await expect(page.locator("[data-destination]")).toHaveCount(0);
+  await page.mouse.up();
+  expect(await order(page)).toBe(before);
 });
 
 function illustrated() {
@@ -485,19 +504,142 @@ test("選んだ紙の画像とPDFは印刷面が整ってからページ順で�
   }
 });
 
-test("一区間の本文が紙をまたぐ間は並べ替えと選択が出ない", async ({ page }) => {
-  const doc = pages(1, 0);
-  const content = Array.from({length:32}, (_,i) => text("p_"+i, LONG.repeat(2)));
-  await open(page, { ...doc, content });
-  await button(page,"ページ一覧").click();
-  await expect(button(page,"2 ページ")).toBeVisible();
-  await expect(button(page,"選ぶ")).toHaveCount(0);
-  const first = button(page,"1 ページ");
-  await first.hover();
-  await page.mouse.down();
-  await page.waitForTimeout(550);
-  await expect(page.locator(".notebook-lift")).toHaveCount(0);
+test("本文が次のページへ続く紙は、どのページを引いてもまとめて動き、間には何も入らない", async ({ page }) => {
+  await page.setViewportSize(LANDSCAPE);
+  const doc = pages(3, 0), long = Array.from({ length: 16 }, (_, i) => text(i ? "p_0_" + i : "p_0", LONG.repeat(2)));
+  doc.content = [...long, ...doc.content.slice(1).map((block, i) => ({ ...block, ...text(block.id, "紙" + (i + 2) + "の文章") }))] as typeof doc.content;
+  await open(page, doc);
+  await show(page);
+  await expect(count(page)).toHaveText("1 / 4");
+  const flow = long.map(block => block.id).join(" "), before = await saved(page);
+  await carry(page, 2, 4, .8);
+  await expect(page.locator(".notebook-lift")).toHaveAttribute("data-count", "2");
+  await expect(page.locator("[data-lifted]")).toHaveCount(2);
   await page.mouse.up();
+  await expect.poll(() => order(page)).toBe("p_1 p_2 " + flow);
+  await expect(cell(page, 1)).toContainText("紙2の文章");
+  // Between its two pages there is no place: the line is at the nearer end of them.
+  await carry(page, 1, 3, .8);
+  await expect(cell(page, 3)).toHaveAttribute("data-destination", "before");
+  await page.mouse.up();
+  await expect.poll(() => order(page)).toBe("p_2 p_1 " + flow);
+  await orderBack(page).click();
+  await expect.poll(() => order(page)).toBe("p_1 p_2 " + flow);
+  await undo(page);
+  await expect.poll(() => order(page)).toBe(bodyOf(before).map(block => block.id).join(" "));
+  expect((await saved(page)).content).toEqual(before.content);
+  // The other things done with a page are done with both as well.
+  await select(page, 1);
+  await expect(page.getByText("2枚選択中")).toBeVisible();
+  await button(page, "削除").click();
+  await expect(count(page)).toHaveText("1 / 2");
+  await undo(page);
+  await expect(count(page)).toHaveText(/ 4$/);
+});
+
+test("選んだ何枚かは、そのどれを引いてもまとめて動く。「ページの順番を戻す」は1回で元に戻し、ほかの変更の後には出ない", async ({ page }) => {
+  await page.setViewportSize(LANDSCAPE);
+  const doc = written(8, 2), own = { type: "paragraph", id: "own", children: [{ type: "text", text: "2枚目だけの見出し" }] };
+  // A header of its own is kept by the number of the page.
+  Object.assign(doc.pageLayout, { header: { enabled: true, heightMm: 12, offsetMm: 8, showOnFirstPage: true, blocks: [], pageContents: [{ page: 2, blocks: [own] }] } });
+  await open(page, doc);
+  const headers = async () => (await saved(page)).pageLayout.header.pageContents.map((content: { page: number }) => content.page);
+  const whole = async () => { const { content, ink, pageLayout: { header, overlay } } = await saved(page); return { content, ink, header, overlay }; };
+  const original = await whole(), before = await order(page);
+  await select(page, 2);
+  await cell(page, 5).click();
+  await carry(page, 5, 4, .8);
+  await expect(page.locator(".notebook-lift")).toHaveAttribute("data-count", "2");
+  await expect(page.locator("[data-lifted]")).toHaveCount(2);
+  await expect(page.locator("[data-destination]")).toHaveCount(1);
+  const to = (await cell(page, 7).boundingBox())!;
+  await page.mouse.move(to.x + to.width * .8, Math.min(to.y + 60, LANDSCAPE.height - 100), { steps: 6 });
+  await expect(cell(page, 7)).toHaveAttribute("data-destination", "after");
+  await page.mouse.up();
+  await expect.poll(() => order(page)).toBe("p_0 p_2 p_3 p_5 p_6 p_1 p_4 p_7");
+  await expect(cell(page, 6)).toContainText("紙2の文章");
+  await expect(cell(page, 7)).toContainText("紙5の文章");
+  await expect(cell(page, 6).locator("[data-ink-brush]")).toHaveCount(2);
+  expect(await headers()).toEqual([6]);
+  await expect(button(page, "選ぶ")).toBeVisible();
+  await orderBack(page).click();
+  await expect.poll(() => order(page)).toBe(before);
+  expect(await whole()).toEqual(original);
+  await expect(orderBack(page)).toHaveCount(0);
+  // Where it lies already there is no line, and letting go there changes nothing.
+  await carry(page, 3, 2, .8);
+  await expect(page.locator("[data-destination]")).toHaveCount(0);
+  await page.mouse.up();
+  expect(await order(page)).toBe(before);
+  await expect(orderBack(page)).toHaveCount(0);
+  // Its undo would take back what was written since.
+  await carry(page, 1, 3, .8);
+  await page.mouse.up();
+  await expect(orderBack(page)).toBeVisible();
+  await stylus(page, line(500, 400, 700, 460));
+  await expect(orderBack(page)).toHaveCount(0);
+  await undo(page);
+  await undo(page);
+  await expect.poll(() => order(page)).toBe(before);
+});
+
+test("ペンで長押ししても動かせる。手が横に載っても落とさず、端へ持っていくと一覧が動いて、見えていなかった所へ置ける", async ({ page }) => {
+  await page.setViewportSize(LANDSCAPE);
+  await open(page, written(24, 1));
+  await show(page);
+  const list = page.locator(".notebook-thumbs"), left = () => list.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
+  const room = (await list.boundingBox())!, a = (await cell(page, 2).boundingBox())!, x = a.x + a.width * .8;
+  await givePen(page);
+  const pen = (name: string, y: number) => page.evaluate(([name, x, y]) => window.pen(name, [x, y]), [name, x, y] as const);
+  await pen("pointerdown", a.y + 60);
+  await expect(page.locator(".notebook-lift")).toBeVisible();
+  await page.evaluate(() => {
+    for (const name of ["pointerdown", "pointerup"]) document.querySelector('[data-index="4"]')!.dispatchEvent(new PointerEvent(name,
+      { pointerId: 5, pointerType: "touch", isPrimary: true, bubbles: true, cancelable: true, button: 0, clientX: 60, clientY: 500 }));
+  });
+  await expect.poll(left).toBeGreaterThan(1000);
+  await pen("pointermove", room.y + room.height - 8);
+  await expect.poll(left).toBeLessThan(2);
+  const last = (await cell(page, 24).boundingBox())!;
+  await pen("pointermove", last.y + last.height / 2);
+  await expect(cell(page, 24)).toHaveAttribute("data-destination", "after");
+  await pen("pointerup", last.y + last.height / 2);
+  await expect.poll(() => order(page)).toBe(["p_0", ...Array.from({ length: 22 }, (_, i) => "p_" + (i + 2)), "p_1"].join(" "));
+  await expect(cell(page, 24)).toContainText("紙2の文章");
+  await expect(cell(page, 24)).toBeInViewport();
+  await expect(page.locator(".notebook-lift")).toHaveCount(0);
+});
+
+test("× は選ぶのを終え、もう一度で一覧を閉じる。外を押しても選ぶのが終わり、そこでは何も起きない", async ({ page }) => {
+  await page.setViewportSize(LANDSCAPE);
+  await open(page, written(4, 1));
+  await show(page);
+  const corner = async (name: string) => {
+    const box = (await button(page, name).boundingBox())!, list = await boxOf(page, ".notebook-side");
+    expect(list.x + list.width - box.x - box.width).toBeLessThan(12);
+    expect(box.y - list.y).toBeLessThan(12);
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  };
+  await corner("ページ一覧を閉じる");
+  await select(page, 2);
+  await expect(page.getByText("1枚選択中")).toBeVisible();
+  await expect(button(page, "完了")).toHaveCount(0);
+  await corner("選択解除");
+  await button(page, "選択解除").click();
+  await expect(page.locator("[data-index][aria-pressed]")).toHaveCount(0);
+  await expect(side(page)).toHaveCount(1);
+  await select(page, 2);
+  const at = await glyph(page, "文章"), editing = () => page.evaluate(() => !!document.activeElement?.closest(".ProseMirror"));
+  await page.touchscreen.tap(at.x + at.width - 1, at.y + at.height / 2);
+  await expect(button(page, "選ぶ")).toBeVisible();
+  await page.waitForTimeout(600);
+  expect(await editing()).toBe(false);
+  await expect(side(page)).toHaveCount(1);
+  await select(page, 2);
+  await page.keyboard.press("Escape");
+  await expect(button(page, "選ぶ")).toBeVisible();
+  await button(page, "ページ一覧を閉じる").click();
+  await expect(side(page)).toHaveCount(0);
 });
 
 test("用紙は、選んだ紙をまとめても、長押しから1枚だけでも変えられる", async ({ page }) => {
@@ -512,7 +654,7 @@ test("用紙は、選んだ紙をまとめても、長押しから1枚だけで�
   await expect.poll(papers).toEqual(["none", "grid", "none", "grid"]);
   // Those chosen stay so, for what comes next.
   await expect(page.getByText("2枚選択中")).toBeVisible();
-  await button(page, "完了").click();
+  await button(page, "選択解除").click();
   await expect(cell(page, 4).locator(".notebook-page-pattern")).toHaveCount(1);
   await undo(page);
   await expect.poll(papers).toEqual(["none", "none", "none", "none"]);
