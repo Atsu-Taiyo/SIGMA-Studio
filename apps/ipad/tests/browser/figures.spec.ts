@@ -118,15 +118,6 @@ test("線の端のつまみで、片方の端だけが動く", async ({ page }) 
   const after = await shape(page, id);
   expect(after.x).toBeCloseTo(before.x, 0); expect(after.y).toBeCloseTo(before.y, 0);
   expect(after.width - before.width).toBeCloseTo(40, 0); expect(after.height - before.height).toBeCloseTo(60, 0);
-  // It ends where it is let go of, also when a busy device drops the last move.
-  await page.locator('[data-grip="point-1"]').evaluate(el => {
-    const { x, y } = el.getBoundingClientRect();
-    for (const [type, by] of [["pointerdown", 0], ["pointermove", 10], ["pointerup", 30]] as const)
-      el.dispatchEvent(new PointerEvent(type, { pointerId: 31, bubbles: true, cancelable: true, clientX: x + by, clientY: y + by }));
-  });
-  await settled(page);
-  const further = await shape(page, id);
-  expect(further.width - after.width).toBeCloseTo(30, 0); expect(further.height - after.height).toBeCloseTo(30, 0);
 });
 
 test("折れ線は点を打って引き、最後の点か「完了」で終わり、始めの点で閉じる", async ({ page }) => {

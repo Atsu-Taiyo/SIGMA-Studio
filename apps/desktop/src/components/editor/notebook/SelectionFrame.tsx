@@ -88,9 +88,6 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
   const end = (e: ReactPointerEvent) => {
     const d = drag.current;
     if (!d || e.pointerId !== d.id) return;
-    const { x, y } = at(e);
-    // A busy device drops the last moves before the lift.
-    if (e.type === "pointerup" && (d.change || x !== d.from.x || y !== d.from.y)) move(e);
     drag.current = undefined;
     setChange(undefined);
     if (e.type === "pointerup" && d.change) reshape(d.change);
