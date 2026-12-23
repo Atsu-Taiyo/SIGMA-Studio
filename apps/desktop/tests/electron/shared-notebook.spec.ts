@@ -61,7 +61,7 @@ async function removePage(p: NotebookPeer) {
   await tools(p);
   await count(p).click();
   await p.page.locator('.notebook-pop[data-menu="pages"]').getByRole("button", { name: "削除", exact: true }).click();
-  await expect(p.page.getByText("ページを削除しました。取り消すで元に戻せます。")).toBeVisible();
+  await expect(p.page.getByText("ページを削除しました。「取り消す」で、削除したページが戻ります。")).toBeVisible();
 }
 
 type Pair = { room: NotebookRoom; a: NotebookPeer; b: NotebookPeer };
