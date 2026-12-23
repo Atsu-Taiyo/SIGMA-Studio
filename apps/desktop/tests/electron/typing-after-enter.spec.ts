@@ -12,7 +12,10 @@ import { openMaterial } from "./open-material";
  * 新しい行の頭を指すキャレットは、描き直しの後で配られる。遅い機械や大きい教材では、それより先に次の字が
  * 来る。以前は後から配られたキャレットが打った字の前へ戻り、「書きました」が「ました書き」になっていた。
  *
- * 起きるかどうかが機械の速さで変わらないように、画面のコマを止めている間に打つ。
+ * 改ページの後ろの面は、描き直されるまで無い。描き直しを後に回していたころは、それより先に来た字が
+ * 前のページの古い面に入り、改ページも字も消えていた。
+ *
+ * 起きるかどうかが機械の速さで変わらないように、画面の描き直しを止めている間に打つ。
  */
 type Block = SigmaDocument["content"][number];
 type Material = { page: Page; savedLines: () => Promise<string[]> };
@@ -34,13 +37,15 @@ const CONTENT: SigmaDocument["content"] = [
   },
   paragraph("p_tail", "最後の本文"),
 ];
+/** 手動の改ページで始まる段落の印。 */
+const BREAK = "[改ページ]";
 /** すべて打ち終えたあとの、段落ごとの文字。 */
 const TYPED_LINES = [
   "一段の本文", "書きました", "abcdef",
   "左の段", "書きました", "abcdef", "右の段",
   "問題文", "書きました", "abcdef",
   "解答", "書きました", "abcdef",
-  "最後の本文", "ghijkl",
+  "最後の本文", `${BREAK}ghijkl`, `${BREAK}mnopqr`,
 ];
 
 /** 保存された教材や共有サーバーの教材から、段落の文字を文書の順に集める。 */
@@ -49,32 +54,42 @@ function linesOf(value: unknown): string[] {
   if (!value || typeof value !== "object") return [];
   const node = value as Partial<Block> & Record<string, unknown>;
   if (node.type === "paragraph") {
-    return [((node.children ?? []) as Array<{ text?: string }>).map((child) => child.text ?? "").join("")];
+    const text = ((node.children ?? []) as Array<{ text?: string }>).map((child) => child.text ?? "").join("");
+    return [`${node.pagination?.break ? BREAK : ""}${text}`];
   }
   return ["children", "lead", "prompt", "solution"].flatMap((key) => linesOf(node[key]));
 }
 
-type FrameHold = typeof globalThis & { __releaseFrames?: () => void };
+type DrawingHold = typeof globalThis & { __releaseDrawing?: () => void };
 
 /**
- * 画面のコマを、放すまで来ないようにする。入力の処理と React の描画は止まらない。
- * 放すと、溜まったコマを配り、後から配られるキャレットが届くまで数コマ待つ。
+ * 画面のコマと、React が後に回した描き直しを、放すまで進めない。入力の処理と、その場で済ませる描き直しは
+ * 止まらない。放すと、溜まった分を進め、後から配られるキャレットが届くまで数コマ待つ。
  */
-async function holdFrames(page: Page): Promise<() => Promise<void>> {
+async function holdDrawing(page: Page): Promise<() => Promise<void>> {
   await page.evaluate(() => {
     const { requestAnimationFrame: request, cancelAnimationFrame: cancel } = window;
     const held = new Map<number, FrameRequestCallback>();
     let next = -1;
     window.requestAnimationFrame = (callback) => { held.set(next, callback); return next--; };
     window.cancelAnimationFrame = (id) => { if (!held.delete(id)) cancel.call(window, id); };
-    (globalThis as FrameHold).__releaseFrames = () => {
+    // React は、後に回した描き直しを自分あての `null` の知らせで始める。
+    const post = MessagePort.prototype.postMessage;
+    const redraws: MessagePort[] = [];
+    MessagePort.prototype.postMessage = function (this: MessagePort, ...args: unknown[]) {
+      if (args[0] === null) redraws.push(this);
+      else Reflect.apply(post, this, args);
+    };
+    (globalThis as DrawingHold).__releaseDrawing = () => {
       window.requestAnimationFrame = request;
       window.cancelAnimationFrame = cancel;
+      MessagePort.prototype.postMessage = post;
       held.forEach((callback) => request.call(window, callback));
+      redraws.forEach((port) => post.call(port, null));
     };
   });
   return () => page.evaluate(async () => {
-    (globalThis as FrameHold).__releaseFrames!();
+    (globalThis as DrawingHold).__releaseDrawing!();
     for (let frame = 0; frame < 8; frame += 1) await new Promise(requestAnimationFrame);
   });
 }
@@ -100,17 +115,17 @@ async function typeAfterEnter({ page, savedLines }: Material): Promise<void> {
   };
 
   for (const [id, text] of PLACES) {
-    // キーで打つ。コマを放した後の「def」が、キャレットの今の位置に入る。
+    // キーで打つ。描き直した後の「def」が、キャレットの今の位置に入る。
     await clickAtEnd(id, text);
-    let release = await holdFrames(page);
+    let release = await holdDrawing(page);
     await page.keyboard.press("Enter");
     await page.keyboard.type("abc");
     await release();
     await page.keyboard.type("def");
 
-    // 日本語入力。変換している間にコマが来て、確定した後に次の語を打つ。
+    // 日本語入力。変換している間に描き直され、確定した後に次の語を打つ。
     await clickAtEnd(id, text);
-    release = await holdFrames(page);
+    release = await holdDrawing(page);
     await page.keyboard.press("Enter");
     await convert(["か", "かき"]);
     await release();
@@ -119,20 +134,28 @@ async function typeAfterEnter({ page, savedLines }: Material): Promise<void> {
     await ime.send("Input.insertText", { text: "ました" });
   }
 
-  // 改ページの後ろの新しい段落。
+  // 「/改ページ」の後ろの新しい段落。
   await clickAtEnd("p_tail", "最後の本文");
   await page.keyboard.press("Enter");
   await page.keyboard.type("/改ページ");
   await expect(page.locator(".slash-command-popover")).toContainText("改ページ");
-  const release = await holdFrames(page);
+  let release = await holdDrawing(page);
   await page.keyboard.press("Enter");
   await page.keyboard.type("ghi");
   await release();
   await page.keyboard.type("jkl");
 
+  // 空の行でキーを押して改ページする。行がそのまま次のページの面へ移る。
+  await page.keyboard.press("Enter");
+  release = await holdDrawing(page);
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await page.keyboard.type("mno");
+  await release();
+  await page.keyboard.type("pqr");
+
   await expect.poll(savedLines, { timeout: 30_000 }).toEqual(TYPED_LINES);
   const shown = await page.locator(".page-flow .text-flow-editor p[data-sigma-doc-id]").allTextContents();
-  expect(shown.map((line) => line.replace(/\u200b/g, "")).filter(Boolean)).toEqual(TYPED_LINES);
+  expect(shown.map((line) => line.replace(/\u200b/g, "")).filter(Boolean)).toEqual(TYPED_LINES.map((line) => line.replace(BREAK, "")));
 }
 
 test("text typed right after Enter or a page break keeps its order in a local material", async () => {
