@@ -85,7 +85,7 @@ const look = (page: Page) => page.evaluate(unseen => {
     // Where an element lies is measured. What is drawn before and after it has no place but this.
     return Object.fromEntries(Array.from(all).filter(name => !skip.test(name) && (part || !place.test(name))).map(name => [name, all.getPropertyValue(name)]));
   };
-  return Array.from(canvas.querySelectorAll(`.overlay-selection-box, .overlay-selection-box *, .overlay-shape-dimension-label, .cropping :is(rect[stroke-dasharray], circle:not([fill="transparent"]))`), el => {
+  return Array.from(canvas.querySelectorAll(`.overlay-selection-box, .overlay-selection-box *, .overlay-shape-dimension-label, .overlay-snap-guides > *, .overlay-snap-guides g > *, .cropping :is(rect[stroke-dasharray], circle:not([fill="transparent"]))`), el => {
     const { left, top, width, height } = el.getBoundingClientRect(), label = el.classList.contains("overlay-shape-dimension-label");
     return { is: `${el.tagName} ${(el.getAttribute("class") ?? "").replace(/\s+/g, " ").trim()} ${label ? el.textContent : ""}`.trim(), at: [left - paper.left, top - paper.top, width, height],
       style: style(el), before: style(el, "::before"), after: style(el, "::after") };
@@ -110,6 +110,39 @@ for (const [name, choice] of Object.entries(CHOICES)) test(`${name}: the frame a
     expect(drawn, is).toEqual(own);
   }
   if (name !== "locked") expect(await withoutGrip()).toEqual([]);
+});
+
+/** Pulled by a mouse in both, and held there while they are looked at. Then it goes back to where it was. */
+async function pulled(pull: (page: Page) => Promise<[from: [number, number], to: [number, number]]>, shown: string) {
+  const seen = [];
+  for (const page of [editor, note]) {
+    const [from, to] = await pull(page);
+    await page.mouse.move(...from); await page.mouse.down();
+    await page.mouse.move(...to, { steps: 8 });
+    await expect(page.locator(".overlay-snap-guides " + shown)).not.toHaveCount(0);
+    seen.push((await look(page)).filter(({ is }) => /^(g|line|polyline|circle)\b/i.test(is)));
+    await page.mouse.move(...from, { steps: 8 }); await page.mouse.up();
+  }
+  // The paper of the note is as good as as large as that of the editor: a handle is 4.00007 wide in one, and 4 in the other.
+  const [there, here] = seen.map(parts => JSON.parse(JSON.stringify(parts), (_, value) => typeof value === "string" ? value.replace(/\d+\.\d+/g, n => String(+(+n).toFixed(2))) : value) as typeof parts);
+  expect(here.map(({ is }) => is)).toEqual(there.map(({ is }) => is));
+  for (const [i, { is, at, ...drawn }] of here.entries()) {
+    const { at: place, is: _, ...own } = there[i];
+    expect(at, is).toEqual(place.map(n => expect.closeTo(n, 0)));
+    expect(drawn, is).toEqual(own);
+  }
+}
+test("a figure which is dragged shows the guides of the editor of the material", async () => {
+  await Promise.all([chooseInEditor({ ids: ["one"] }), chooseInNote({ ids: ["one"] })]);
+  // Its left side lies below that of the figures above it, and is held there.
+  await pulled(async page => { const [x, y] = await placeOf(page, "one"); return [[x, y], [x + 4, y + 21]]; }, ".overlay-snap-guide-line");
+});
+test("the end of a line shows where it can be joined to a figure, as in the editor of the material", async () => {
+  await Promise.all([chooseInEditor({ ids: ["line"] }), chooseInNote({ ids: ["line"] })]);
+  await pulled(async page => {
+    const canvas = (await paper(page).boundingBox())!, on = (x: number, y: number): [number, number] => [canvas.x + x, canvas.y + y];
+    return [on(740, 150), on(484, 353)];
+  }, ".overlay-connection-guide .active");
 });
 
 for (const id of ["text", "table", "callout"]) test(`${id}: the frame stays while it is written in, without the handles which do not move it then`, async () => {

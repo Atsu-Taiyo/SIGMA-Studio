@@ -16,8 +16,8 @@
   --editor-selection-background:color-mix(in srgb,var(--text-secondary) 22%,transparent);
   accent-color:var(--text-primary);
 }
-/* What is chosen on the page has the frame and the handles of the editor of the material, in their color. */
-:is(.notebook-chrome, .overlay-selection-box, .overlay-drawing-vertex-marker) {
+/* What is chosen on the page has the frame and the handles of the editor of the material, and what is dragged its guides, in their color. */
+:is(.notebook-chrome, .overlay-selection-box, .overlay-drawing-vertex-marker, .overlay-snap-guides) {
   --accent:var(--primary-500);
   --shadow-focus-ring:0 0 0 2px color-mix(in srgb,var(--accent) 22%,transparent);
 }
