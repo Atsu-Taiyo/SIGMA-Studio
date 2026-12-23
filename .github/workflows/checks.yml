@@ -529,6 +529,7 @@ jobs:
               tests/electron/ai-approval-keeps-edits.spec.ts \
               tests/electron/replacement-keeps-typing.spec.ts \
               tests/electron/typing-after-enter.spec.ts \
+              tests/electron/notebook-page-figures.spec.ts \
               tests/electron/authoring-style.spec.ts \
               tests/electron/math-ime-placeholder.spec.ts \
               tests/electron/math-selection-format.spec.ts \
