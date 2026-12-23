@@ -60,6 +60,8 @@ export const editor = {
     videoError: "再生できませんでした",
     selectedPages: "{{value}}枚選択中",
     selectPage: "選ぶ",
+    undoPageOrder: "ページの順番を戻す",
+    pageRange: "{{from}}〜{{to}} ページ",
     insertAfter: "次に追加",
     pageImage: "画像",
     pageOutputFailed: "ページを書き出せませんでした",

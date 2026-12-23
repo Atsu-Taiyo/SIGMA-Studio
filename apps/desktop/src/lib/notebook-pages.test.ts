@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { ensurePageLayout, type SigmaDocument } from "@/features/document";
 import { isInk } from "@/features/drawing";
-import { createInkLine, eraseInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
+import { allInkStrokes, createInkLine, eraseInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { createBlankDocument } from "./blank-document";
 import { appendSheet, convertToSections, notebookSections, setSheetBackground, settleNotebookEdit, splitSheet } from "./notebook";
-import { addStroke, carryFigures, duplicateSheet, editSelectedPages, joinSheet, moveSheet, ownSheetInk, removeSheet } from "./notebook-pages";
+import { addStroke, carryFigures, duplicateSheet, editSelectedPages, joinSheet, moveSheet, moveSheets, ownSheetInk, removeSheet } from "./notebook-pages";
 import { parseSigmaDocument } from "./sigma-doc-schema";
 
 const path = [{ x: 19, y: 60, pressure: .2 }, { x: 219, y: 66, pressure: .7 }];
@@ -140,12 +140,53 @@ describe("what is fixed to the paper", () => {
     expect(notebookSections(removed)).toEqual([sections[1], sections[3]]);
     expect(at(removed)).toEqual({ last: 1040 });
     expect(editSelectedPages(doc, places, new Set([...selected, "stale"]), "remove")).toBe(doc);
-    expect(editSelectedPages(doc, { ...places, count: 5 }, selected, "duplicate")).toBe(doc);
+    // While the paper does not show a sheet yet, nothing is known of what lies on it.
+    expect(editSelectedPages(doc, { ...places, pages: new Map([...places.pages].slice(0, 3)) }, selected, "duplicate")).toBe(doc);
+  });
+  it("copies and removes a sheet of several pages with all of them", () => {
+    const { doc, a, b, c, places } = three();
+    const copied = editSelectedPages(doc, places, new Set([a.id, b.id]), "duplicate");
+    expect(notebookSections(copied).map(s => s.id)).toEqual([a.id, b.id, expect.any(String), expect.any(String), c.id]);
+    expect(inkShapes(copied).filter(s => s.id !== "tied").map(s => s.y).sort((m, n) => m - n)).toEqual([10, 2 * STRIDE + 20, 3 * STRIDE + 10, 5 * STRIDE + 20, 6 * STRIDE + 30]);
+    expect(at(editSelectedPages(doc, places, new Set([b.id]), "remove"))).toEqual({ "on-a": 10, "on-c": STRIDE + 30, tied: 40 });
   });
 
   it("goes with its sheet when the sheets change places", () => {
     const { doc, c, places } = three();
     expect(at(carryFigures(moveSheet(doc, c.id, -1), doc, places))).toEqual({ "on-a": 10, "on-b": 3 * STRIDE + 20, "on-c": STRIDE + 30, tied: 40 });
+  });
+  it("moves several sheets at once, in the order they had, with all that lies on their pages", () => {
+    const { doc, a, b, c, places } = three(), ids = (next: SigmaDocument) => notebookSections(next).map(s => s.id);
+    const moved = reopen(carryFigures(moveSheets(doc, new Set([c.id, a.id])), doc, places));
+    expect(order(moved)).toEqual([b.id, "b", a.id, "a", c.id, "c"]);
+    expect(at(moved)).toEqual({ "on-b": STRIDE + 20, "on-a": 2 * STRIDE + 10, "on-c": 3 * STRIDE + 30, tied: 40 });
+    expect(ids(moveSheets(doc, new Set([c.id, b.id]), a.id))).toEqual([b.id, c.id, a.id]);
+    // Where they are already, or in front of a sheet which is gone or goes with them, nothing changes.
+    for (const [chosen, before] of [[[a.id, b.id], c.id], [[b.id, c.id], undefined], [[a.id], "gone"], [[a.id, b.id], b.id], [["gone"], a.id], [[], a.id]] as const) {
+      expect(moveSheets(doc, new Set(chosen), before)).toBe(doc);
+    }
+    // One of them was removed on another device in the meantime.
+    expect(ids(moveSheets(doc, new Set([a.id, "gone"])))).toEqual([b.id, c.id, a.id]);
+  });
+  it("gives a stroke without a place one on its sheet, and leaves it alone from then on", () => {
+    const { doc, a, b, c, places } = three(), loose = (y: number) => ({ ...pen(), y });
+    const strokes = [loose(70), loose(2 * STRIDE + 80), loose(3 * STRIDE + 90)], written = reopen(withInkShapes(doc, [...inkShapes(doc), ...strokes] as never));
+    const moved = reopen(carryFigures(moveSheets(written, new Set([c.id]), b.id), written, places));
+    // The first page stays where it is, and so does what is on it.
+    expect(pins(moved)).toEqual([undefined, { type: "sheet", sectionId: b.id, leaf: 1, dx: 19, dy: 80 }, { type: "sheet", sectionId: c.id, leaf: 0, dx: 19, dy: 90 }]);
+    const [first, ...others] = allInkStrokes(moved), again = { ...places, pages: new Map([[a.id, 0], [c.id, 1], [b.id, 2]]) };
+    expect([first, ...others].map(s => s.data)).toEqual(allInkStrokes(written).map(s => s.data));
+    const back = carryFigures(moveSheets(moved, new Set([c.id])), moved, again);
+    expect(allInkStrokes(back).every((stroke, i) => stroke === allInkStrokes(moved)[i])).toBe(true);
+    expect(at(back)).toMatchObject(at(doc));
+  });
+  it("takes the comments on a part of the paper along", () => {
+    const { doc, b, c, places } = three();
+    const comment = (id: string, y: number) => ({ id, anchor: { type: "canvasRegion", bounds: { x: 5, y, w: 40, h: 30 } }, status: "open", messages: [], createdAt: "2026-12-23T00:00:00.000Z", updatedAt: "2026-12-23T00:00:00.000Z" });
+    const discussed = { ...doc, comments: [comment("on-a", 100), comment("on-b", 2 * STRIDE + 100), comment("on-c", 3 * STRIDE + 100)] } as unknown as SigmaDocument;
+    const moved = carryFigures(moveSheets(discussed, new Set([c.id]), b.id), discussed, places);
+    expect(moved.comments!.map(({ anchor }) => anchor.type === "canvasRegion" && anchor.bounds.y)).toEqual([100, 3 * STRIDE + 100, STRIDE + 100]);
+    expect(moved.comments![0]).toBe(discussed.comments![0]);
   });
   it("makes room for a sheet which is added between", () => {
     const { doc, a, places } = three();
