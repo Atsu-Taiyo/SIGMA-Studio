@@ -236,6 +236,10 @@ test("the arrows say what comes back, and what is done once more; so do their hi
   await open(page, note());
   const arrows = () => named(history(page)), back = history(page).getByRole("button").first(), again = history(page).getByRole("button").last();
   expect(await arrows()).toEqual(["直前の操作を戻す", "戻した操作をやり直す"]);
+  // Pressed before the stroke has come into the note: the name changes between the touch and the click, which still counts.
+  await stylus(page, line(300, 420, 460, 470));
+  await back.click();
+  await expect.poll(async () => (await strokes(page)).length).toBe(0);
   await stylus(page, line(300, 420, 460, 470));
   await expect.poll(arrows).toEqual(["書いた線を戻す", "戻した操作をやり直す"]);
   await back.click();

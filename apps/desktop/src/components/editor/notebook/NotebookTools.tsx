@@ -170,8 +170,9 @@ function ToolButton({ label, title = label, icon: Icon, action, active, disabled
     {ink && <span className="notebook-tool-ink" data-tool-ink={ink.color + " " + ink.width} style={{ background: ink.color }}/>}
   </Button>;
 }
+/** One whose name changes keeps its place by `hint`: made anew between the touch and the click, it would lose the press. */
 const toolButton = (label: string, icon: LucideIcon, action: () => void, options: ToolButtonOptions = {}) =>
-  <ToolButton key={label} label={label} icon={icon} action={action} {...options}/>;
+  <ToolButton key={options.hint ?? label} label={label} icon={icon} action={action} {...options}/>;
 
 const PLACE_FIELDS = ["note", "shapeId", "blockId", "sectionId", "ink"] as const;
 const samePlace = (a: object, b: object) => (a as { kind?: string }).kind === "place" && (b as { kind?: string }).kind === "place"

@@ -294,7 +294,7 @@ test("数式の箱には段落のつまみが出ず、閉じた後は文字の�
   await expect(page.locator(".editor-canvas .inline-math-node.text-selected")).toHaveCount(0);
   await expect(page.locator(".selection-action-popover")).toBeHidden();
   for (const action of await actions.all()) await action.tap({ trial: true });
-  await actions.filter({ hasText: "編集" }).tap();
+  await bar.getByRole("button", { name: "編集", exact: true }).tap();
   await expect(field).toBeFocused();
 });
 
