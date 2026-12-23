@@ -7,6 +7,29 @@
 .recent button[aria-pressed=true] { border-color: transparent; background: transparent; }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-xs); }
 
+/* The letters. Everything in a row is as wide as the others, but for the value between two steps. */
+.row { display: flex; align-items: center; gap: var(--space-xs); }
+.row > span { flex: 1; font-size: 13px; color: var(--text-secondary); }
+.row > button { flex: 1; padding: 0; }
+.format button.font { justify-content: space-between; }
+.font > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.stepper { display: flex; flex: 2; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); }
+.stepper > button:not([data-icon-only=true]) { flex: 1; padding: 0; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.row > button.well { flex-direction: column; gap: var(--space-2xs); }
+.well > span { font-size: 14px; font-weight: 650; line-height: 18px; }
+.well > i { width: 20px; height: 4px; border: 1px solid var(--border); border-radius: var(--radius-round); }
+.format button.other { justify-content: flex-start; color: var(--text-secondary); }
+.page { display: grid; gap: var(--space-md); }
+.page > header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+.page > header > button { justify-self: start; padding: 0 var(--space-sm) 0 0; }
+.page > header > strong { font-size: 13px; }
+.values { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-xs); }
+.values > button { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+/* The menus of the toolbar without their card, as the palette below. */
+.format .menu { width: 100%; max-height: none; padding: 0; overflow: visible; border: 0; background: transparent; box-shadow: none; animation: none; }
+.menu :global(.boxed-text-padding-stepper) { grid-template-columns: 1fr 44px 52px 44px; }
+.menu :global(.boxed-text-padding-stepper) output { min-height: 44px; }
+
 /* The palette of the toolbar without its card: here it is a part of the panel, as wide as that. The fine grid keeps the
    ten steps of each color, about as large as in the color picker of iPadOS. The other colors are full targets. */
 .format .palette { width: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }

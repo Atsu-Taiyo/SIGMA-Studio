@@ -41,17 +41,20 @@ export interface FontFamilyMenuModel {
 export function FontFamilyMenuContent({
   font,
   onClose,
+  focusSearch = true,
 }: {
   font: FontFamilyMenuModel;
   onClose: () => void;
+  /** 開いたら検索欄へ焦点を移すか。タブレットでは移さない (画面のキーボードが出て一覧が隠れ、書いている所から離れる)。 */
+  focusSearch?: boolean;
 }) {
   const t = useT("chrome");
   const rootRef = useRef<HTMLDivElement>(null);
   // マウスで開いても検索欄へ焦点を移す。ボタンは本文の選択を保つために焦点を取らないので、
   // 移さないと打った文字が選んでいる本文を置き換えてしまう。本文の選択は焦点が外れても保たれる。
   useEffect(() => {
-    rootRef.current?.querySelector<HTMLElement>("[data-popover-initial-focus]")?.focus({ preventScroll: true });
-  }, []);
+    if (focusSearch) rootRef.current?.querySelector<HTMLElement>("[data-popover-initial-focus]")?.focus({ preventScroll: true });
+  }, [focusSearch]);
   const renderOption = (item: FontFamilyOption, key: string, withShortcut: boolean) => {
     const checked = font.value === item.value;
     return (

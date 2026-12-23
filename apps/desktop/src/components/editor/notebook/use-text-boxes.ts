@@ -103,10 +103,13 @@ const growing = new Set<string>();
  */
 export function fitTextBox(shape: TextShape, naturalWidth: number, layout: PageLayout | undefined): number | undefined {
   if (!growing.has(shape.id)) return undefined;
+  return Math.max(START_WIDTH, Math.min(Math.ceil(naturalWidth) + 2, textBoxRoom(shape.x, layout)));
+}
+/** How wide a box may grow from its left side `x`. */
+export function textBoxRoom(x: number, layout: PageLayout | undefined): number {
   const { page, margins } = getPageMetrics(layout);
   const margin = page.widthPx - margins.rightPx;
-  const right = shape.x + START_WIDTH < margin ? margin : page.widthPx - EDGE_PX;
-  return Math.max(START_WIDTH, Math.min(Math.ceil(naturalWidth) + 2, right - shape.x));
+  return (x + START_WIDTH < margin ? margin : page.widthPx - EDGE_PX) - x;
 }
 
 /**

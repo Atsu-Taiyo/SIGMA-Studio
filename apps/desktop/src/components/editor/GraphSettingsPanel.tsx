@@ -96,14 +96,14 @@ function getGraphAnchorRect(elements: readonly HTMLElement[]): GraphSettingsPane
  * 始めに空走りとして現れる。
  */
 function clampManualOffset(
-  anchors: readonly HTMLElement[],
+  anchor: GraphSettingsPanelRect | null,
   offset: GraphSettingsPanelOffset,
   panelWidth: number,
   panelMinWidth: number,
   panelHeight: number | undefined,
   top: number | undefined,
 ): GraphSettingsPanelOffset {
-  const graphRect = getGraphAnchorRect(anchors)
+  const graphRect = anchor
     ?? { left: GRAPH_SETTINGS_PANEL_MARGIN_PX, top: GRAPH_SETTINGS_PANEL_MARGIN_PX, width: 0, height: 0 };
   const panelSize = {
     width: panelWidth,
@@ -166,8 +166,10 @@ export function GraphSettingsPanelFrame({
   closeOpenPickerOnEscape = false,
   fitVisibleViewport = false,
   anchorElements,
+  anchorRect,
   placementKey,
   viewportTop,
+  keepFocus = false,
   onClose,
 }: {
   shapeId: string;
@@ -187,10 +189,14 @@ export function GraphSettingsPanelFrame({
   fitVisibleViewport?: boolean;
   /** 覆ってはいけない要素。省略すると `shapeId` の図形。複数の図形を選んだときの選択枠など (描画ごとに作り直さない)。 */
   anchorElements?: () => HTMLElement[];
+  /** 要素ではなく、画面の上の範囲で覆ってはいけない所を渡すとき (書いている行など)。`anchorElements` より優先する。 */
+  anchorRect?: () => GraphSettingsPanelRect | null;
   /** 覆ってはいけないものの場所を表す値。変わったら置き直す (場所だけの変化は大きさの監視では分からない)。 */
   placementKey?: string;
   /** 上にある道具の帯の下端 (`GraphSettingsPanelViewport.top`)。省略すると、帯にも重なる。 */
   viewportTop?: number;
+  /** 書いている文字のキャレットを残す。開いてもフォーカスを取らず、入力欄のほかを押しても文字の側から奪わない。 */
+  keepFocus?: boolean;
   onClose: () => void;
 }) {
   const t = useT("shape");
@@ -213,6 +219,10 @@ export function GraphSettingsPanelFrame({
     () => anchorElements ? anchorElements() : getGraphAnchorElements(shapeId),
     [anchorElements, shapeId],
   );
+  const readAnchor = useCallback(
+    () => anchorRect ? anchorRect() : getGraphAnchorRect(getAnchors()),
+    [anchorRect, getAnchors],
+  );
 
   const updatePlacement = useCallback(() => {
     if (typeof window === "undefined") {
@@ -220,7 +230,7 @@ export function GraphSettingsPanelFrame({
     }
 
     const panelBox = panelRef.current?.getBoundingClientRect();
-    const graphRect = getGraphAnchorRect(getAnchors())
+    const graphRect = readAnchor()
       // グラフ要素がまだ描画されていないときは、左上寄りの安全な仮位置に置く。
       ?? { left: GRAPH_SETTINGS_PANEL_MARGIN_PX, top: GRAPH_SETTINGS_PANEL_MARGIN_PX, width: 0, height: 0 };
 
@@ -245,7 +255,7 @@ export function GraphSettingsPanelFrame({
         ? current
         : next
     ));
-  }, [fitVisibleViewport, getAnchors, minWidth, viewportTop, width]);
+  }, [fitVisibleViewport, minWidth, readAnchor, viewportTop, width]);
 
   useEffect(() => {
     const viewport = fitVisibleViewport ? window.visualViewport : null;
@@ -304,11 +314,12 @@ export function GraphSettingsPanelFrame({
     // キーボード操作では文書全体を tab しないと到達できない。
     // コンテキストメニューが閉じたあとにキャンバスがフォーカスを取り戻すため、
     // 次のフレームまで待ってから移す。
+    if (keepFocus) return;
     const frame = requestAnimationFrame(() => {
       panelRef.current?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [shapeId]);
+  }, [keepFocus, shapeId]);
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -409,7 +420,7 @@ export function GraphSettingsPanelFrame({
     }
 
     manualOffsetRef.current = clampManualOffset(
-      getAnchors(),
+      readAnchor(),
       {
         dx: drag.originOffset.dx + event.clientX - drag.startX,
         dy: drag.originOffset.dy + event.clientY - drag.startY,
@@ -420,7 +431,7 @@ export function GraphSettingsPanelFrame({
       viewportTop,
     );
     updatePlacement();
-  }, [getAnchors, minWidth, updatePlacement, viewportTop, width]);
+  }, [minWidth, readAnchor, updatePlacement, viewportTop, width]);
 
   const handleDragEnd = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     const drag = dragStateRef.current;
@@ -448,6 +459,9 @@ export function GraphSettingsPanelFrame({
       data-non-modal-surface=""
       data-side={placement?.side ?? "right"}
       tabIndex={-1}
+      onMouseDown={keepFocus ? (event) => {
+        if (!(event.target instanceof Element && event.target.closest("input, textarea, [contenteditable]"))) event.preventDefault();
+      } : undefined}
       style={{
         left: placement?.left ?? GRAPH_SETTINGS_PANEL_MARGIN_PX,
         top: placement?.top ?? GRAPH_SETTINGS_PANEL_MARGIN_PX,
