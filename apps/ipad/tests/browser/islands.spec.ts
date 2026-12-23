@@ -290,3 +290,25 @@ test("what is chosen has pictures alone, with names and hints, and the colors an
   await button(page, "書く").click();
   expect(await colors(page)).toEqual(["色 1*", "色 2", "色 3", "色 4", "色 6"]);
 });
+
+test("the bar of a figure is pictures alone in every window, and the question to SIGMA AI is a circle there", async ({ page }) => {
+  await open(page, note());
+  await pick(page, "図形");
+  await pick(page, "四角形");
+  await stylus(page, line(120, 420, 280, 520));
+  await stylus(page, [[120, 470]]);
+  const bar = page.getByRole("toolbar", { name: "選んだものの操作" });
+  await expect(bar).toBeVisible();
+  for (const [width, height] of WINDOWS) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(async () => { const at = await box(bar); return at.x >= 0 && at.x + at.width <= width; }, `${width}`).toBe(true);
+    expect(await named(bar), `${width}`).toEqual(["SIGMA AI に質問", "塗り", "線", "書式", "複製", "削除", "その他の操作"]);
+    expect(await bar.getByRole("button").evaluateAll(all => all.map(el => el.getBoundingClientRect()).filter(({ width, height }) => Math.round(width) !== 44 || Math.round(height) !== 44).length), `${width}`).toBe(0);
+    // Its black face, within the room which can be pressed: as wide as high, and round.
+    const [wide, high, round] = await bar.getByRole("button", { name: "SIGMA AI に質問" }).evaluate(el => {
+      const { paddingLeft, paddingTop, borderTopLeftRadius } = getComputedStyle(el);
+      return [el.clientWidth - 2 * parseFloat(paddingLeft), el.clientHeight - 2 * parseFloat(paddingTop), parseFloat(borderTopLeftRadius)];
+    });
+    expect([wide, round >= 22], `${width}`).toEqual([high, true]);
+  }
+});
