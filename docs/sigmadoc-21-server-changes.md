@@ -94,11 +94,13 @@
 - 線の ID は今の教材に 1 回だけ。
 - どの書き込みも、断られても当て直して受け付けられた。
 
-まだ端末に無いもの:
+送る側は `features/collaboration/client/` にあり、PC は main の `electron/collaboration/sessions.ts` が、iPad は `BrowserSharedClient` が使います。
 
-- アプリの共有の接続 (`electron/collaboration/sessions.ts`) から `ink/commit` を送ること。今は 2.1 の共有を始めないので、つながっていません。
-- 控えを利用者に見せること。
-- 共有の開始で、まとまりを上限 (1 回に 64 個・8 MiB) ごとに分けて送ること。
+- `ink-session.ts`: 受け付けられた状態の写し、本文の更新との順番、ページの削除と本文の更新の組。
+- `ink-outbox.ts`: 送信待ちと控え。置き場所は `InkStore` で、PC はフォルダのファイル、iPad はアプリ側が持つファイルです。
+- `ink-sync.ts`: 開くときは `POST /documents/{id}/chunks` の `{ set: "latest" }` で全部を、つなぎ直したときは `{ have: [{ id, vector }] }` で差だけを受け取ります。
+- `ink-copy.ts`: 電波が無くても開くための、本文とまとまりごとの写し (iPad)。
+- 送ろうとして届かなかった書き込みは同じ要求で送り直します。ただし、その線の置き場所がその間に消え、線がサーバーにも無いときは、作り直して控えに入れます。同じ要求のままだと、消えたページの線が、残ったページの上に出るからです。
 
 線を別のまとまりへ移す所 (まとめた書き込み 1 回で送る対象):
 
@@ -168,6 +170,7 @@
      - 復号して 4 MiB まで (3 の上限)。
      - 線の無いまとまりは送りません。
      - 本文の `inkLayer` と 1 対 1 です。2.0 からの移行では、ふつう `chunks` は空です。
+   - 1〜4 の手順と送り直しは `client/upgrade-run.ts` の `runUpgrade` が持ち、PC と iPad が使います。
    - `fromRevision`: 本文の最後に確定した seq です。`GET /documents/{id}/snapshot` と `POST /documents/{id}/sync` の応答の `revision` から取ります。
 3. サーバーは上の形と、教材が今の 2.0 の本文と同じであること (`version` と `updatedAt` を除く) を確かめます。そのうえで、本文と全部のまとまりを 1 度に新しい epoch に切り替えます。
    - 移行前の 2.0 の状態は、版 (kind `restore`) として残ります。
