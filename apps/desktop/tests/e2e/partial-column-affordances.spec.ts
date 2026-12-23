@@ -356,19 +356,34 @@ async function sweepLaneOwnership(page: Page, sectionId: string) {
 async function sweepDividerCenters(page: Page, sectionId: string) {
   const section = page.locator(block(sectionId)).first();
   await section.scrollIntoViewIfNeeded();
-  const sectionBox = (await section.boundingBox())!;
-  const columnBoxes = await page.evaluate((id) => {
+  const { columns: columnBoxes, dividers, firstLine, lastLine } = await page.evaluate((id) => {
     const owner = document.querySelector<HTMLElement>(`.page-flow [data-sigma-doc-id="${id}"]`)!;
     const grid = Array.from(owner.querySelectorAll<HTMLElement>(".layout-section-independent-columns"))
       .find((candidate) => candidate.closest("[data-sigma-doc-id]") === owner)!;
-    return Array.from(grid.children)
-      .filter((child) => child.classList.contains("layout-section-independent-column"))
-      .map((child) => { const rect = child.getBoundingClientRect(); return { left: rect.left, right: rect.right }; });
+    const lines = Array.from(grid.querySelectorAll<HTMLElement>("[data-sigma-doc-id]")).flatMap((paragraph) => {
+      const range = document.createRange();
+      range.selectNodeContents(paragraph);
+      return Array.from(range.getClientRects(), (rect) => rect.top + rect.height / 2);
+    });
+    return {
+      columns: Array.from(grid.children)
+        .filter((child) => child.classList.contains("layout-section-independent-column"))
+        .map((child) => { const rect = child.getBoundingClientRect(); return { left: rect.left, right: rect.right }; }),
+      dividers: Array.from(grid.querySelectorAll(":scope > .layout-section-column-resize-handle"))
+        .map((child) => { const rect = child.getBoundingClientRect(); return { top: rect.top, bottom: rect.bottom }; }),
+      firstLine: Math.min(...lines),
+      lastLine: Math.max(...lines),
+    };
   }, sectionId);
+  expect(dividers).toHaveLength(columnBoxes.length - 1);
   const problems: string[] = [];
   for (let index = 1; index < columnBoxes.length; index += 1) {
     const center = (columnBoxes[index - 1].right + columnBoxes[index].left) / 2;
-    for (let y = sectionBox.y + 3; y < sectionBox.y + sectionBox.height - 2; y += 6) {
+    // 列境界は、いちばん長い段の最初の行から最後の行まで引かれる。その下の余白には無い。
+    const { top, bottom } = dividers[index - 1];
+    expect(top).toBeLessThan(firstLine);
+    expect(bottom).toBeGreaterThan(lastLine);
+    for (let y = top + 1; y < bottom - 1; y += 6) {
       for (const from of [columnBoxes[index].left + 30, columnBoxes[index - 1].right - 30]) {
         await page.mouse.move(from, y);
         await page.mouse.move(center, y, { steps: 3 });

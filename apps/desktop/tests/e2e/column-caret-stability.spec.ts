@@ -3,6 +3,7 @@ import { normalizePageLayout } from "@/lib/page-layout";
 import type { ParagraphNode, SigmaBlock, SigmaDocument } from "@/types/sigma-doc";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { openEditor } from "./open-editor";
 
 /**
  * 2段組の本文の途中 (2ページ目) で挿入系の操作をしたとき、
@@ -87,10 +88,8 @@ test.describe("two-column caret stability", () => {
 async function openAndClickTrigger(page: Page): Promise<{ scrollBefore: number }> {
   await page.setViewportSize({ width: 1400, height: 900 });
   await installDesktopRuntimeMock(page, createLongTwoColumnDocument());
-  await page.goto("/");
-  await page.locator(".startup-splash").waitFor({ state: "hidden", timeout: 15_000 });
+  await openEditor(page);
   await expect.poll(async () => page.locator(".page-column-guides span").count()).toBeGreaterThan(0);
-  await page.waitForTimeout(2000);
 
   const target = page.locator('.page-flow [data-sigma-doc-id="trigger"]').first();
   await target.scrollIntoViewIfNeeded();

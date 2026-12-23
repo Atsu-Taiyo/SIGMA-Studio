@@ -5,6 +5,8 @@ import type { SigmaDocument } from "@/types/sigma-doc";
 
 import { grabShapeFromBody } from "./body-overlay-entry";
 import { installDocumentTabMock } from "./document-tab-mock";
+import { visibleSpotOnText } from "./hit-testing";
+import { waitForSteadyLayout } from "./open-editor";
 
 /**
  * ポケット: 編集画面の上の一時置き場。
@@ -124,10 +126,10 @@ async function selectRectangle(page: Page): Promise<void> {
 
 /** 本文へ戻す。オーバーレイ編集中のままタブを増やすと、切り替えが間に合わないことがある。 */
 async function exitOverlayEditing(page: Page): Promise<void> {
-  const body = await page.locator('[data-sigma-doc-id="pocket_other"]').first().boundingBox();
-  expect(body).not.toBeNull();
-  // 段落の右端は、文字を選んでいる間に浮かぶ「AIに追加」の下になることがある。
-  await page.mouse.click(body!.x + 8, body!.y + body!.height / 2);
+  // ポケットが開くと、その高さのぶん紙面が動く。止まってから、操作の札に覆われていない文字の上を押す。
+  await waitForSteadyLayout(page);
+  const spot = await visibleSpotOnText(page.locator('[data-sigma-doc-id="pocket_other"]').first());
+  await page.mouse.click(spot.x, spot.y);
   await expect(page.locator(".page-mode").first()).toHaveAttribute("data-overlay-editing", "false");
 }
 

@@ -1,7 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import type { SigmaDocument } from "@/types/sigma-doc";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { openSpotOnShape } from "./hit-testing";
 
 /**
  * The chart authoring flow end to end: create one from a table, watch it follow an edit to that
@@ -41,7 +42,8 @@ const CHART_DOCUMENT: SigmaDocument = {
         shapes: [{
           id: "chart_source_table",
           type: "tableShape",
-          x: 80,
+          // 左端には「次の図形」の見た目を選ぶカードが開いている。
+          x: 400,
           y: 80,
           rotation: 0,
           props: {
@@ -101,6 +103,17 @@ async function savedChartKind(page: Page): Promise<string | null> {
   });
 }
 
+/** 描いてあるだけの図形はポインタを受けない。locator の click は「覆われている」とみて待ち続けるので、座標で押す。 */
+async function pressShape(page: Page, shape: Locator, options?: { button?: "right"; clickCount?: number }): Promise<void> {
+  const spot = await openSpotOnShape(page, shape);
+  await page.mouse.click(spot.x, spot.y, options);
+}
+
+async function createChartFromTable(page: Page, table: Locator): Promise<void> {
+  await pressShape(page, table, { button: "right" });
+  await page.getByRole("menuitem", { name: "グラフを作成" }).click();
+}
+
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 1000 });
   await installDesktopRuntimeMock(page, CHART_DOCUMENT);
@@ -113,9 +126,7 @@ test("creates a chart from a table, follows its edits, and survives losing it", 
   await expect(table).toBeVisible();
 
   // 表を選んだだけの状態から作れること (表の右クリックメニューは編集中しか出ない)。
-  await table.click();
-  await table.click({ button: "right" });
-  await page.getByRole("menuitem", { name: "グラフを作成" }).click();
+  await createChartFromTable(page, table);
 
   const chart = page.locator('[data-testid="overlay-chart"]');
   await expect(chart).toBeVisible();
@@ -126,7 +137,7 @@ test("creates a chart from a table, follows its edits, and survives losing it", 
   expect(initial[1]).toBeGreaterThan(initial[0]);
 
   // セルを編集するとグラフが即時追従する。
-  await table.dblclick();
+  await pressShape(page, table, { clickCount: 2 });
   const editedCell = page.locator('[data-overlay-shape-id="chart_source_table"] td').nth(3);
   await editedCell.click();
   await page.keyboard.press("ControlOrMeta+a");
@@ -141,16 +152,14 @@ test("creates a chart from a table, follows its edits, and survives losing it", 
 
 test("changes the chart type from its settings panel", async ({ page }) => {
   const table = page.locator('[data-overlay-shape-id="chart_source_table"]');
-  await table.click();
-  await table.click({ button: "right" });
-  await page.getByRole("menuitem", { name: "グラフを作成" }).click();
+  await createChartFromTable(page, table);
 
   const chart = page.locator('[data-testid="overlay-chart"]');
   await expect(chart).toBeVisible();
   await expect(page.locator('[data-testid="overlay-chart"] rect[rx]')).toHaveCount(2);
 
   // ダブルクリックで設定パネルが開く (グラフに編集モードは無い)。
-  await chart.dblclick();
+  await pressShape(page, chart, { clickCount: 2 });
   const panel = page.getByRole("dialog", { name: "グラフ設定" });
   await expect(panel).toBeVisible();
   await expect(panel.getByTestId("chart-settings-source")).toContainText("表と連動しています");
@@ -167,13 +176,11 @@ test("changes the chart type from its settings panel", async ({ page }) => {
 
 test("changes the chart type from the keyboard", async ({ page }) => {
   const table = page.locator('[data-overlay-shape-id="chart_source_table"]');
-  await table.click();
-  await table.click({ button: "right" });
-  await page.getByRole("menuitem", { name: "グラフを作成" }).click();
+  await createChartFromTable(page, table);
 
   const chart = page.locator('[data-testid="overlay-chart"]');
   await expect(chart).toBeVisible();
-  await chart.dblclick();
+  await pressShape(page, chart, { clickCount: 2 });
   const panel = page.getByRole("dialog", { name: "グラフ設定" });
   await expect(panel).toBeVisible();
 
@@ -195,15 +202,13 @@ test("changes the chart type from the keyboard", async ({ page }) => {
 
 test("keeps drawing from its snapshot after the table is deleted", async ({ page }) => {
   const table = page.locator('[data-overlay-shape-id="chart_source_table"]');
-  await table.click();
-  await table.click({ button: "right" });
-  await page.getByRole("menuitem", { name: "グラフを作成" }).click();
+  await createChartFromTable(page, table);
 
   const chart = page.locator('[data-testid="overlay-chart"]');
   await expect(chart).toBeVisible();
   const before = await barHeights(page);
 
-  await table.click();
+  await pressShape(page, table);
   await page.keyboard.press("Delete");
   await expect(table).toHaveCount(0);
 
@@ -212,16 +217,14 @@ test("keeps drawing from its snapshot after the table is deleted", async ({ page
   expect(await barHeights(page)).toEqual(before);
 
   // 参照切れであることが UI で分かる。
-  await chart.dblclick();
+  await pressShape(page, chart, { clickCount: 2 });
   const panel = page.getByRole("dialog", { name: "グラフ設定" });
   await expect(panel.getByTestId("chart-settings-source")).toContainText("元の表が見つかりません");
 });
 
 test("undoes the chart creation", async ({ page }) => {
   const table = page.locator('[data-overlay-shape-id="chart_source_table"]');
-  await table.click();
-  await table.click({ button: "right" });
-  await page.getByRole("menuitem", { name: "グラフを作成" }).click();
+  await createChartFromTable(page, table);
   await expect(page.locator('[data-testid="overlay-chart"]')).toBeVisible();
 
   await page.keyboard.press("ControlOrMeta+z");

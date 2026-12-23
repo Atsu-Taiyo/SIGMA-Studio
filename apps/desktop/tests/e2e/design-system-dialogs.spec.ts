@@ -4,6 +4,7 @@ import { sampleDocument } from "@/lib/sample-document";
 import type { DesktopAiEditChatRoom, DesktopAiResourceManifestEntry, DesktopAiResourceTree } from "@/types/desktop";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { expectTabStaysInside } from "./dialog-checks";
 
 /** 背面のアプリが操作できない状態か。編集画面を分割する枠と、その中の編集画面の、どちらも `.app-shell`。 */
 async function appIsolated(page: Page): Promise<boolean[]> {
@@ -225,6 +226,7 @@ test.describe("design system dialogs", () => {
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("status", { name: "AI設定を読み込み中" })).toBeVisible();
     await expect(dialog.getByRole("status", { name: "AI設定を読み込み中" })).toBeHidden();
+    await expectTabStaysInside(page, dialog);
 
     const chatGptTab = dialog.getByRole("tab", { name: "ChatGPT" });
     const claudeTab = dialog.getByRole("tab", { name: "Claude" });

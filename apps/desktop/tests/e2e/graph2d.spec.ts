@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/types/sigma-doc";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { openSpotOnShape, visibleSpotOf } from "./hit-testing";
 import { exerciseFormulaLabels, expectFormulaOnCanvas, savedFormula } from "../helpers/graph-formula-labels";
 
 const GRAPH_E2E_DOCUMENT: SigmaDocument = {
@@ -195,11 +196,10 @@ test("keeps an axis label attached while its graph moves and resizes", async ({ 
 
   const eastHandle = page.locator(".overlay-resize-handle.e");
   await expect(eastHandle).toBeVisible();
-  const handleBox = await eastHandle.boundingBox();
-  expect(handleBox).not.toBeNull();
-  await page.mouse.move(handleBox!.x + handleBox!.width / 2, handleBox!.y + handleBox!.height / 2);
+  const grip = await visibleSpotOf(eastHandle);
+  await page.mouse.move(grip.x, grip.y);
   await page.mouse.down();
-  await page.mouse.move(handleBox!.x + handleBox!.width / 2 + 80, handleBox!.y + handleBox!.height / 2, { steps: 8 });
+  await page.mouse.move(grip.x + 80, grip.y, { steps: 8 });
   await page.mouse.up();
 
   await expect.poll(async () => (await graph.boundingBox())?.width ?? 0)
@@ -679,9 +679,10 @@ test("inserts movable graph shapes, edits one, and prints them", async ({ page }
   await expect(page.getByTestId("overlay-graph-mode-status")).toContainText("グラフ上をクリックして原点を指定");
   await expectGraphSettingsPanelClearOfGraph(page, overlayGraphs.first());
   await expect(page.locator(".overlay-shape.selected .graph2d-axes line")).toHaveCount(2);
-  await page.mouse.move(originPickX + 24, originPickY + 18);
+  const nextOriginPick = await openSpotOnShape(page, overlayGraphs.first(), { x: 0.36, y: 0.46 });
+  await page.mouse.move(nextOriginPick.x, nextOriginPick.y);
   await expect(page.locator(".graph-origin-preview-graph .graph2d-axes line")).toHaveCount(2);
-  await page.mouse.click(originPickX + 24, originPickY + 18);
+  await page.mouse.click(nextOriginPick.x, nextOriginPick.y);
   await expect(page.getByRole("dialog", { name: "グラフの設定" })).toBeVisible();
   await expect(originButton).toHaveAttribute("aria-pressed", "false");
   await closeGraphSettingsPanel(page);
@@ -771,7 +772,7 @@ test("inserts movable graph shapes, edits one, and prints them", async ({ page }
 
   const firstCurveEditor = page.locator('.graph-curve-editor:has([data-testid="overlay-graph-expr-input"])').first();
   await firstCurveEditor.getByTestId("overlay-graph-mode-select").click();
-  await page.getByRole("button", { name: "x=f(y)", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "x=f(y)", exact: true }).click();
   await setMathFieldValue(page, "overlay-graph-expr-input", "y^{2}");
   await setGraphRangeValue(page, "overlay-graph-domain-input", "0", "2");
   await chooseGraphMenuOption(page, "overlay-graph-dash-select", "点線");
@@ -968,12 +969,9 @@ async function dragGraphCropHandle(
   options: { alt?: boolean } = {},
 ) {
   const order = ["tl", "tr", "bl", "br", "t", "b", "l", "r"];
-  const grip = (await page
-    .locator(".graph2d-container.cropping circle[fill='transparent']")
-    .nth(order.indexOf(handle))
-    .boundingBox())!;
-  const x = grip.x + grip.width / 2;
-  const y = grip.y + grip.height / 2;
+  const { x, y } = await visibleSpotOf(
+    page.locator(".graph2d-container.cropping circle[fill='transparent']").nth(order.indexOf(handle)),
+  );
   if (options.alt) await page.keyboard.down("Alt");
   await page.mouse.move(x, y);
   await page.mouse.down();
@@ -1153,13 +1151,8 @@ async function openGraphSettingsFromContextMenu(
   page: import("@playwright/test").Page,
   graph: import("@playwright/test").Locator,
 ) {
-  const box = await graph.boundingBox();
-  expect(box).not.toBeNull();
-  await page.mouse.click(
-    box!.x + box!.width * 0.42,
-    box!.y + box!.height * 0.48,
-    { button: "right" },
-  );
+  const spot = await openSpotOnShape(page, graph, { x: 0.42, y: 0.48 });
+  await page.mouse.click(spot.x, spot.y, { button: "right" });
   await page.locator(".overlay-shape-context-menu").getByRole("menuitem", { name: "グラフの設定…" }).click();
   await expect(page.getByRole("dialog", { name: "グラフの設定" })).toBeVisible();
 }

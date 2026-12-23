@@ -1063,6 +1063,8 @@ export async function installDesktopRuntimeMock(
       .map((key) => [key, window.localStorage.getItem(key)] as const)
       .filter((entry): entry is readonly [string, string] => entry[1] !== null);
     window.localStorage.clear();
+    // 開いて 30 秒たち手が止まると「使い方を見てみませんか？」が開いて、紙面を押せなくする。
+    window.localStorage.setItem("sigma-studio:usage-guide-dismissed:v1", "1");
     if (storedAiModelPreferences) {
       window.localStorage.setItem("sigma-studio:ai-edit-model-preferences", storedAiModelPreferences);
     }

@@ -5,6 +5,7 @@ import { sampleDocument } from "@/lib/sample-document";
 import type { SigmaDocument } from "@/types/sigma-doc";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { openEditor, waitForSteadyLayout } from "./open-editor";
 import { selectUiOptionInPage } from "./ui-select";
 
 const DRAG_PX = 30;
@@ -59,6 +60,8 @@ async function blockTop(page: Page, blockId: string): Promise<number> {
 async function hoverBlock(page: Page, blockId: string) {
   const block = page.locator(`.page-flow [data-sigma-doc-id="${blockId}"]`).first();
   await expect(block).toBeVisible();
+  // 前の操作で紙面がまだ動いていると、ブロックが去った後の場所を指してしまう。
+  await waitForSteadyLayout(page);
   const box = await block.boundingBox();
   await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
   return page.locator(`.page-block-space-handle[data-block-id="${blockId}"]`);
@@ -209,16 +212,14 @@ async function readPerformanceCounters(page: Page): Promise<Record<string, numbe
 
 async function openDocument(page: Page, document: SigmaDocument): Promise<void> {
   await installDesktopRuntimeMock(page, document);
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 }
 
 test("the handle appears on hover and drags the space below the block", async ({ page }) => {
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   await expect(page.locator('.page-flow [data-sigma-doc-id="p_after"]')).toBeVisible();
   // ホバーする前は出ない (常時表示にしない)。
@@ -247,8 +248,7 @@ test("dragging up stops at 0 and a double-click resets it", async ({ page }) => 
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createDocument({ spaceAfterPx: 40 }));
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   await expect(page.locator('.page-flow [data-sigma-doc-id="p_after"]')).toBeVisible();
   const scale = await readScale(page, "p_spaced");
@@ -279,8 +279,7 @@ test("a second drag continues from the value the first one saved", async ({ page
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   await expect(page.locator('.page-flow [data-sigma-doc-id="p_after"]')).toBeVisible();
   const scale = await readScale(page, "p_spaced");
@@ -301,8 +300,7 @@ test("dragging the handle does not move the caret or the selection", async ({ pa
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   // 本文に選択を作ってから、つまみを引く。
   const before = page.locator('.page-flow [data-sigma-doc-id="p_before"]').first();
@@ -333,8 +331,7 @@ test("the committed space survives with the caret still in the body", async ({ p
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   await expect(page.locator('.page-flow [data-sigma-doc-id="p_after"]')).toBeVisible();
   // 本文を編集していた流れそのもの: キャレットが同じチャンクに残ったまま掴む。
@@ -360,8 +357,7 @@ test("the handle follows the column a block sits in", async ({ page }) => {
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createTwoColumnDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   await expect.poll(async () => page.locator(".page-column-guides span").count()).toBeGreaterThan(0);
 
@@ -399,8 +395,7 @@ test("the handle survives the pointer's approach in every column and zoom", asyn
   test.setTimeout(120_000);
 
   await installDesktopRuntimeMock(page, createTwoColumnDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
   await expect.poll(async () => page.locator(".page-column-guides span").count()).toBeGreaterThan(0);
 
   const pickColumnBlocks = () => page.evaluate(() => {
@@ -462,8 +457,7 @@ test("partial columns show only the hovered row handle and switch across rows an
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createPartialColumnsDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
   await expect(page.locator('.page-flow [data-sigma-doc-id="p_in_1"]')).toBeVisible();
 
   // 常に現在のレーン・高さの 1 単位だけ。各行へ動かすたびに対象が切り替わる。
@@ -662,8 +656,7 @@ test("partial columns inside a problem reach both columns, on the right gutter l
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createProblemPartialColumnsDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
   await expect(page.locator('.page-flow [data-sigma-doc-id="q_1"]')).toBeVisible();
 
   // 左の段は問題番号・エリア高さハンドルと同居するので 1 レーン外 (problem)。
@@ -681,8 +674,7 @@ test("the handle lands on the block edge at 150% zoom too", async ({ page }) => 
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   await selectUiOptionInPage(page, "ズーム", "150");
   await page.waitForTimeout(800);
@@ -722,8 +714,7 @@ test("the handle reaches blocks inside a problem area without covering its own g
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createProblemDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   const handle = await hoverBlock(page, "p_in_prompt");
   await expect(handle).toBeVisible();
@@ -1189,8 +1180,7 @@ test("the handle stays put while dragging, even when the pointer leaves the bloc
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   const scale = await readScale(page, "p_spaced");
   const before = await blockTop(page, "p_after");
@@ -1222,8 +1212,7 @@ test("a block above a problem can still be grabbed from the text side", async ({
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createParagraphAboveProblemDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   const scale = await readScale(page, "p_head");
   const before = await blockBox(page, "p_head");
@@ -1281,8 +1270,7 @@ test("the insert button beside that edge still adds a paragraph", async ({ page 
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createParagraphAboveProblemDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   const before = await blockBox(page, "p_head");
   await page.mouse.move(before.left + 60, before.bottom - 10);
@@ -1334,8 +1322,7 @@ test("the handle survives when the grown space reaches the footer band", async (
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createFooterBandDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   const footerBand = page.locator(".page-running-editor-band.footer").first();
   await expect(footerBand).toHaveCount(1);

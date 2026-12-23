@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { sampleDocument } from "../../src/lib/sample-document";
 import type { SigmaDocument } from "../../src/types/sigma-doc";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { visibleSpotOf } from "./hit-testing";
 
 /**
  * 回した図でも、切り取り・拡大で「残した部分」が紙面の同じ場所に残る。
@@ -97,12 +98,9 @@ async function dragAlongGraphAxes(
   options: { alt?: boolean } = {},
 ) {
   const order = ["tl", "tr", "bl", "br", "t", "b", "l", "r"];
-  const grip = (await page
-    .locator(".graph2d-container.cropping circle[fill='transparent']")
-    .nth(order.indexOf(handle))
-    .boundingBox())!;
-  const x = grip.x + grip.width / 2;
-  const y = grip.y + grip.height / 2;
+  const { x, y } = await visibleSpotOf(
+    page.locator(".graph2d-container.cropping circle[fill='transparent']").nth(order.indexOf(handle)),
+  );
   const cos = Math.cos(rotation);
   const sin = Math.sin(rotation);
   const screenDx = localDx * cos - localDy * sin;
@@ -134,8 +132,7 @@ const ROTATIONS = [
   { name: "0°", radians: 0 },
   { name: "30°", radians: Math.PI / 6 },
   { name: "90°", radians: Math.PI / 2 },
-  // 逆向きに回した図。ほかの角度の候補 (例: -120°) は、右辺のハンドルが選択時の浮動ツールバーの真下に
-  // 来て押下が吸われるので、ハンドルがツールバーと重ならない角度を選んでいる。
+  // 逆向きに回した図。ほかの角度の候補 (例: -120°) は、右辺のハンドルが丸ごと選択時の操作の札の下に入る。
   { name: "150°", radians: (5 * Math.PI) / 6 },
 ];
 

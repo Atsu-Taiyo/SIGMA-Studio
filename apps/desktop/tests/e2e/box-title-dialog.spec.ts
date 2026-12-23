@@ -39,6 +39,9 @@ test("gives a box a title with math from the ⋯ menu, then hands the caret back
   await expect(dialog.locator("math-field")).toHaveCount(1);
   await page.keyboard.type("x^2+1");
   await page.keyboard.press("Enter");
+  // 確定すると数式の入力欄が消え、キャレットがタイトルへ戻る。
+  await expect(dialog.locator("math-field")).toHaveCount(0);
+  await expect.poll(() => activeElementClassName(page)).toContain("ProseMirror-focused");
   await page.keyboard.type("を確認");
 
   await expect.poll(() => savedBoxTitle(page)).toEqual([

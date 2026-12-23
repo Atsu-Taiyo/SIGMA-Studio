@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { pageProposalControls } from "./ai-proposal-controls";
+import { collectConsoleErrors } from "./console-errors";
 
 async function installWebMcpMock(page: Page, rejectedToolName: string | null = null) {
   await page.addInitScript(({ rejectedToolName }) => {
@@ -24,12 +25,8 @@ async function installWebMcpMock(page: Page, rejectedToolName: string | null = n
 
 for (const whiteboard of [false, true]) {
 test(`WebMCP SVG image preview, revision, approval and reload retain the source (${whiteboard ? "whiteboard" : "paper"})`, async ({ page }, testInfo) => {
-  const errors: string[] = [];
+  const errors = collectConsoleErrors(page);
   page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    // アプリの CSP にある `webrtc` を、Chromium はまだ知らないと言う。教材の不具合ではない。
-    if (message.type() === "error" && message.text() !== "Unrecognized Content-Security-Policy directive 'webrtc'.") errors.push(message.text());
-  });
   await installWebMcpMock(page);
   await page.goto("/");
   await expect(page.locator(".startup-splash")).toBeHidden();

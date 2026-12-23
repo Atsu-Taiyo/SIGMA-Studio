@@ -4,6 +4,7 @@ import { sampleDocument } from "@/lib/sample-document";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 import { createPlainTableSpec } from "@/components/editor/overlay-canvas/shapes/table";
 import { grabShapeFromBody } from "./body-overlay-entry";
+import { waitForPointOnPage } from "./hit-testing";
 
 async function armTable(page: Page) {
   await page.getByRole("button", { name: "表", exact: true }).first().click();
@@ -146,14 +147,15 @@ test("clicking a later paragraph in an inactive cell edits that paragraph", asyn
   const staticTable = page.locator('.page-overlay-preview [data-overlay-shape-id="table_multi"]').first();
   const bounds = await staticTable.boundingBox();
   if (!bounds) throw new Error("Seeded table is missing");
-  await grabShapeFromBody(page, { x: bounds.x + 30, y: bounds.y + 30 });
-  await page.mouse.click(bounds.x + 30, bounds.y + 30);
+  // 書式のカードは押した所の右下へ開く。表の右端で入れば、下の行のセルは見えたまま残る。
+  const entry = { x: bounds.x + bounds.width - 20, y: bounds.y + 30 };
+  await grabShapeFromBody(page, entry);
+  await page.mouse.click(entry.x, entry.y);
   const table = page.locator(".overlay-table-shape.editing");
   await expect(table).toBeVisible();
   const second = table.locator('[data-table-content-id="paragraph_second"]');
-  const paragraphBounds = await second.boundingBox();
-  if (!paragraphBounds) throw new Error("Second paragraph is missing");
-  await page.mouse.click(paragraphBounds.x + paragraphBounds.width / 2, paragraphBounds.y + paragraphBounds.height / 2);
+  const spot = await waitForPointOnPage(page, second);
+  await page.mouse.click(spot.x, spot.y);
   await expect(second.locator("[contenteditable=true]")).toBeFocused();
   await page.keyboard.type("X");
   await expect(second).toContainText("X");

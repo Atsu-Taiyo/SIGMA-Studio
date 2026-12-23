@@ -118,9 +118,9 @@ test("continued box IME input updates the source and shares undo/redo history", 
   await expect.poll(async () => JSON.stringify(await savedContent())).toContain("続き入力");
   await expect(page.locator('.page-flow [data-sigma-doc-id="long_body"]')).toContainText("続き入力");
   const edited = await savedContent();
-  await page.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+  await page.keyboard.press("ControlOrMeta+z");
   await expect.poll(savedContent).toEqual(original);
-  await page.keyboard.press(process.platform === "darwin" ? "Meta+Shift+z" : "Control+y");
+  await page.keyboard.press("ControlOrMeta+Shift+z");
   await expect.poll(savedContent).toEqual(edited);
   await expect.poll(async () => (await readCaretSurface(page)).caretVisible).toBe(true);
 });

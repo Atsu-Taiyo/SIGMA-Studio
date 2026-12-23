@@ -3,8 +3,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { createBoxBlock } from "@/lib/box-blocks";
 import type { SigmaDocument } from "@/types/sigma-doc";
 
-import { countFocusIn, readCaretSurface } from "./caret-surface";
+import { countFocusIn, LINE_END_KEY, readCaretSurface } from "./caret-surface";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { openEditor } from "./open-editor";
 
 function boxDocument(
   columnCount: number,
@@ -113,8 +114,7 @@ function boxLocalColumnsInSecondOuterColumnDocument(): SigmaDocument {
 
 test("a direct child of a box can be wrapped in columns and can break the box into the next outer column", async ({ page }) => {
   await installDesktopRuntimeMock(page, boxDocument(2));
-  await page.goto("/");
-  await expect(page.locator(".startup-splash")).toBeHidden();
+  await openEditor(page);
 
   const target = page.locator('.page-flow [data-sigma-doc-id="inner_break_2"]').first();
   await target.click({ button: "right" });
@@ -150,8 +150,7 @@ for (const nestedKind of ["code", "quote", "nestedBox"] as const) {
         ? [{ type: "quote", id: "nested_quote", blocks: [body] }]
         : [{ ...createBoxBlock("codebox", "", { id: "nested_box" }), blocks: [body] }];
     await installDesktopRuntimeMock(page, doc);
-    await page.goto("/");
-    await expect(page.locator(".startup-splash")).toBeHidden();
+    await openEditor(page);
     await page.locator('.page-flow [data-sigma-doc-id="nested_target"]').first().click({ button: "right" });
     const menu = page.getByRole("menu", { name: "本文操作" });
     await expect(menu).toBeVisible();
@@ -168,8 +167,7 @@ for (const nestedKind of ["code", "quote", "nestedBox"] as const) {
 
 test("can delete the containing box from its inner context menu", async ({ page }) => {
   await installDesktopRuntimeMock(page, boxDocument(1));
-  await page.goto("/");
-  await expect(page.locator(".startup-splash")).toBeHidden();
+  await openEditor(page);
 
   const target = page.locator('.page-flow [data-sigma-doc-id="inner_break_2"]').first();
   await target.click({ button: "right" });
@@ -186,8 +184,7 @@ test("can delete the containing box from its inner context menu", async ({ page 
 
 test("hides box-local column breaks and preserves columns after editing and reopening", async ({ page }) => {
   await installDesktopRuntimeMock(page, boxDocument(1, true));
-  await page.goto("/");
-  await expect(page.locator(".startup-splash")).toBeHidden();
+  await openEditor(page);
   const target = page.locator('.page-flow [data-sigma-doc-id="inner_break_1"]').first();
   await target.click({ button: "right" });
   const menu = page.getByRole("menu", { name: "本文操作" });
@@ -209,8 +206,7 @@ test("hides box-local column breaks and preserves columns after editing and reop
 
 test("allows removing an existing box-local column break", async ({ page }) => {
   await installDesktopRuntimeMock(page, boxDocumentAtManualColumnBreakLimit());
-  await page.goto("/");
-  await expect(page.locator(".startup-splash")).toBeHidden();
+  await openEditor(page);
 
   const marker = page.locator('[data-page-break-marker][data-page-break-block-id="inner_break_2"]');
   await expect(marker).toHaveCount(1);
@@ -240,8 +236,7 @@ test("allows removing an existing box-local column break", async ({ page }) => {
 for (const afterBreakBlockCount of [1, 6]) {
   test(`a box-local break starts the second column with ${afterBreakBlockCount === 1 ? "short" : "long"} following content`, async ({ page }) => {
     await installDesktopRuntimeMock(page, boxColumnBreakHeightDocument(afterBreakBlockCount));
-    await page.goto("/");
-    await expect(page.locator(".startup-splash")).toBeHidden();
+    await openEditor(page);
 
     const geometry = await page.evaluate(() => {
       const columns = document.querySelector<HTMLElement>(
@@ -274,9 +269,7 @@ for (const afterBreakBlockCount of [1, 6]) {
 test("a long box automatically continues onto the next page", async ({ page }) => {
   test.setTimeout(120_000);
   await installDesktopRuntimeMock(page, boxDocument(1, false, 24));
-  await page.goto("/");
-  await expect(page.locator(".startup-splash")).toBeHidden();
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   // A box that outgrows the page is clipped and continued automatically, independently
   // from the manual inner-column break command.
@@ -304,8 +297,7 @@ test("a long box automatically continues onto the next page", async ({ page }) =
 test("a text selection can cross every page of a continued box", async ({ page }) => {
   test.setTimeout(120_000);
   await installDesktopRuntimeMock(page, boxDocument(1, false, 24));
-  await page.goto("/");
-  await expect(page.locator(".startup-splash")).toBeHidden();
+  await openEditor(page);
 
   const sourceLine = page.locator(
     '.page-flow [data-box-fragment-source-id="inner_break_box"] [data-sigma-doc-id="inner_break_2"]',
@@ -348,8 +340,7 @@ test("a text selection can cross every page of a continued box", async ({ page }
 
 test("box-local and body-local columns share column spacing and menu layout", async ({ page }) => {
   await installDesktopRuntimeMock(page, columnParityDocument());
-  await page.goto("/");
-  await expect(page.locator(".startup-splash")).toBeHidden();
+  await openEditor(page);
   await expect(page.locator('[data-sigma-doc-id="box_local_1"]').first()).toBeVisible();
 
   const presentation = await page.evaluate(() => {
@@ -421,8 +412,7 @@ test("box-local and body-local columns share column spacing and menu layout", as
 
 test("a box-local column guide appears immediately before its containing outer page column", async ({ page }) => {
   await installDesktopRuntimeMock(page, boxLocalColumnsInSecondOuterColumnDocument());
-  await page.goto("/");
-  await expect(page.locator(".startup-splash")).toBeHidden();
+  await openEditor(page);
 
   const geometry = await page.evaluate(() => {
     const sheet = document.querySelector<HTMLElement>(".page-backdrop .a4-page-sheet")?.getBoundingClientRect();
@@ -465,8 +455,7 @@ test("Enter keeps inserting lines while editing a box continuation fragment", as
   // fragmentation, 18 rows can leave only the closing frame in a continuation.
   const initialLineCount = 24;
   await installDesktopRuntimeMock(page, boxDocument(1, false, initialLineCount));
-  await page.goto("/");
-  await expect(page.locator(".startup-splash")).toBeHidden();
+  await openEditor(page);
 
   const continuation = page.locator(
     '.editor-box-fragment-viewport[data-box-source-id="inner_break_box"]',
@@ -485,7 +474,7 @@ test("Enter keeps inserting lines while editing a box continuation fragment", as
     return { x: rect.left + 40, y: rect.bottom - 8 };
   });
   await page.mouse.click(lastContentPoint.x, lastContentPoint.y);
-  await page.keyboard.press("End");
+  await page.keyboard.press(LINE_END_KEY);
   await expect.poll(() => readCaretSurface(page)).toMatchObject({
     caretVisible: true,
     selectionSurface: { kind: "replica" },
@@ -525,8 +514,7 @@ test("Enter keeps inserting lines while editing a box continuation fragment", as
 test("断片が何個あっても復元でのフォーカス移動は 1 回", async ({ page }) => {
   test.setTimeout(120_000);
   await installDesktopRuntimeMock(page, boxDocument(1, false, 40));
-  await page.goto("/");
-  await expect(page.locator(".startup-splash")).toBeHidden();
+  await openEditor(page);
 
   const fragments = page.locator('.editor-box-fragment-viewport[data-box-source-id="inner_break_box"]');
   await expect(fragments.first()).toBeVisible();
@@ -535,7 +523,7 @@ test("断片が何個あっても復元でのフォーカス移動は 1 回", as
 
   const point = await visibleSourceLinePoint(page);
   await page.mouse.click(point.x, point.y);
-  await page.keyboard.press("End");
+  await page.keyboard.press(LINE_END_KEY);
   await expect.poll(() => readCaretSurface(page)).toMatchObject({ caretVisible: true });
 
   const focusCount = await countFocusIn(page, async () => {
@@ -550,8 +538,7 @@ test("断片が何個あっても復元でのフォーカス移動は 1 回", as
 test("跨ぎ選択の帯が二重に塗られない", async ({ page }) => {
   test.setTimeout(120_000);
   await installDesktopRuntimeMock(page, boxDocument(1, false, 24));
-  await page.goto("/");
-  await expect(page.locator(".startup-splash")).toBeHidden();
+  await openEditor(page);
 
   const sourceLine = page.locator(
     '.page-flow [data-box-fragment-source-id="inner_break_box"] [data-sigma-doc-id="inner_break_2"]',
@@ -595,15 +582,14 @@ test("跨ぎ選択の帯が二重に塗られない", async ({ page }) => {
 test("caret-surface ヘルパは意図的に取り違えた面を検出する", async ({ page }) => {
   test.setTimeout(120_000);
   await installDesktopRuntimeMock(page, boxDocument(1, false, 24));
-  await page.goto("/");
-  await expect(page.locator(".startup-splash")).toBeHidden();
+  await openEditor(page);
   await expect(page.locator(
     '.editor-box-fragment-viewport[data-box-source-id="inner_break_box"]',
   ).first()).toBeVisible();
 
   const point = await visibleSourceLinePoint(page);
   await page.mouse.click(point.x, point.y);
-  await page.keyboard.press("End");
+  await page.keyboard.press(LINE_END_KEY);
   await expect.poll(() => readCaretSurface(page)).toMatchObject({
     caretVisible: true,
     selectionSurface: { fragmentIndex: 0, kind: "source" },
@@ -643,15 +629,14 @@ test("1 断片目の末尾で改行してもキャレットが見えている面
   test.setTimeout(120_000);
   const initialLineCount = 24;
   await installDesktopRuntimeMock(page, boxDocument(1, false, initialLineCount));
-  await page.goto("/");
-  await expect(page.locator(".startup-splash")).toBeHidden();
+  await openEditor(page);
   await expect(page.locator(
     '.editor-box-fragment-viewport[data-box-source-id="inner_break_box"]',
   ).first()).toBeVisible();
 
   const point = await visibleSourceLinePoint(page);
   await page.mouse.click(point.x, point.y);
-  await page.keyboard.press("End");
+  await page.keyboard.press(LINE_END_KEY);
   await expect.poll(() => readCaretSurface(page)).toMatchObject({
     caretVisible: true,
     selectionSurface: { fragmentIndex: 0, kind: "source" },
@@ -683,8 +668,7 @@ test("1 断片目の末尾で改行してもキャレットが見えている面
 test("タイピング中も断片 viewport の scrollTop が 0 のまま", async ({ page }) => {
   test.setTimeout(120_000);
   await installDesktopRuntimeMock(page, boxDocument(1, false, 24));
-  await page.goto("/");
-  await expect(page.locator(".startup-splash")).toBeHidden();
+  await openEditor(page);
   await expect(page.locator(
     '.editor-box-fragment-viewport[data-box-source-id="inner_break_box"]',
   ).first()).toBeVisible();
@@ -692,7 +676,7 @@ test("タイピング中も断片 viewport の scrollTop が 0 のまま", async
   const point = await fragmentFirstLinePoint(page, 1);
   expect(point).not.toBeNull();
   await page.mouse.click(point!.x, point!.y);
-  await page.keyboard.press("End");
+  await page.keyboard.press(LINE_END_KEY);
 
   for (let index = 0; index < 10; index += 1) {
     await page.keyboard.insertText("あ");
@@ -710,8 +694,7 @@ test("タイピング中も断片 viewport の scrollTop が 0 のまま", async
 test("ズームを変えても改行直後のキャレットが可視領域にある", async ({ page }) => {
   test.setTimeout(120_000);
   await installDesktopRuntimeMock(page, boxDocument(1, false, 24));
-  await page.goto("/");
-  await expect(page.locator(".startup-splash")).toBeHidden();
+  await openEditor(page);
   await expect(page.locator(
     '.editor-box-fragment-viewport[data-box-source-id="inner_break_box"]',
   ).first()).toBeVisible();
@@ -726,7 +709,7 @@ test("ズームを変えても改行直後のキャレットが可視領域に�
 
   const point = await visibleSourceLinePoint(page);
   await page.mouse.click(point.x, point.y);
-  await page.keyboard.press("End");
+  await page.keyboard.press(LINE_END_KEY);
   await page.keyboard.press("Enter");
   await expect.poll(() => savedBoxLineTexts(page)).toHaveLength(25);
 
@@ -751,7 +734,11 @@ async function caretCanvasGeometry(page: Page): Promise<{
     if (!selection || selection.rangeCount === 0 || !canvas) {
       throw new Error("caret or canvas was not rendered");
     }
-    const caret = selection.getRangeAt(0).getBoundingClientRect();
+    const range = selection.getRangeAt(0).getBoundingClientRect();
+    // 空の段落の中では、選択の矩形が原点の 0 になる。そのときは段落の矩形で見る。
+    const anchor = selection.anchorNode;
+    const block = (anchor instanceof Element ? anchor : anchor?.parentElement)?.closest("[data-sigma-doc-id]");
+    const caret = range.top === 0 && range.bottom === 0 && block ? block.getBoundingClientRect() : range;
     const view = canvas.getBoundingClientRect();
     return {
       canvasBottom: view.bottom,
@@ -808,8 +795,7 @@ async function visibleSourceLinePoint(page: Page): Promise<{ blockId: string; x:
 test("断片境界を上下に往復してもキャレットが対称に戻る", async ({ page }) => {
   test.setTimeout(120_000);
   await installDesktopRuntimeMock(page, boxDocument(1, false, 30));
-  await page.goto("/");
-  await expect(page.locator(".startup-splash")).toBeHidden();
+  await openEditor(page);
   await expect(page.locator(
     '.editor-box-fragment-viewport[data-box-source-id="inner_break_box"]',
   ).first()).toBeVisible();
@@ -848,8 +834,7 @@ test("断片境界を上下に往復してもキャレットが対称に戻る",
 test("preferredX が断片を跨いでも保たれる", async ({ page }) => {
   test.setTimeout(120_000);
   await installDesktopRuntimeMock(page, boxDocument(1, false, 30));
-  await page.goto("/");
-  await expect(page.locator(".startup-splash")).toBeHidden();
+  await openEditor(page);
   await expect(page.locator(
     '.editor-box-fragment-viewport[data-box-source-id="inner_break_box"]',
   ).first()).toBeVisible();

@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { createPlainTableSpec } from "@/components/editor/overlay-canvas/shapes/table";
 import type { OverlayShape, SigmaDocument } from "@/features/document";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { QUICK_TOOLBAR } from "./ui-layout-chrome";
 import { createBoxBlock } from "@/lib/box-blocks";
 
 function documentWithShape(type: "tableShape" | "text" | "callout", whiteboard = true): SigmaDocument {
@@ -11,14 +12,16 @@ function documentWithShape(type: "tableShape" | "text" | "callout", whiteboard =
     w: 260, h: 90, color: "#111111", size: "m" as const,
     blocks: [{ type: "paragraph" as const, id: "shape_text", children: [{ type: "text" as const, text: "前 対象 後" }] }],
   };
+  // ホワイトボードの左端には「次の図形」の見た目を決める札が出ているので、その右に置く。
+  const place = { id: "target_shape", x: whiteboard ? 320 : 80, y: 100, rotation: 0 };
   const shape: OverlayShape = type === "tableShape"
-    ? { id: "target_shape", type, x: 80, y: 100, rotation: 0, props: { w: 300, h: 140, table } }
+    ? { ...place, type, props: { w: 300, h: 140, table } }
     : type === "callout"
-      ? { id: "target_shape", type, x: 80, y: 100, rotation: 0, props: {
+      ? { ...place, type, props: {
           ...textProps, radius: 14, dash: "solid", strokeWidth: "m",
           tail: { baseStart: { x: 60, y: 90 }, baseEnd: { x: 100, y: 90 }, tip: { x: 40, y: 110 } },
         } }
-      : { id: "target_shape", type, x: 80, y: 100, rotation: 0, props: textProps };
+      : { ...place, type, props: textProps };
   return {
     version: "2.0", docId: "nested_editing", metadata: { title: "入れ子編集" },
     content: [{ type: "paragraph", id: "body", children: [{ type: "text", text: "本文はそのまま" }] }],
@@ -54,11 +57,11 @@ for (const type of ["tableShape", "text", "callout"] as const) {
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("Shift+ArrowRight");
     await page.keyboard.press("Shift+ArrowRight");
-    const sizeButton = page.getByRole("button", { name: "フォントサイズ", exact: true });
-    await expect(sizeButton).toBeEnabled();
-    await sizeButton.click();
-    await page.getByRole("spinbutton", { name: "サイズ (pt)" }).fill("24");
-    await page.getByRole("spinbutton", { name: "サイズ (pt)" }).press("Enter");
+    const fontSize = page.locator(QUICK_TOOLBAR).getByRole("textbox", { name: "フォントサイズ", exact: true });
+    await expect(fontSize).toBeEnabled();
+    await fontSize.click();
+    await fontSize.fill("24");
+    await fontSize.press("Enter");
     await expect(editor.locator('span[style*="font-size:"]').filter({ hasText: "対象" })).toHaveCSS("font-size", "32px");
     await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe("対象");
     await expect.poll(async () => {
@@ -94,7 +97,7 @@ for (const whiteboard of [true, false]) {
     await page.keyboard.press("Meta+c");
     await page.keyboard.down("Meta");
     await page.keyboard.down("v");
-    const tables = page.locator("main table").filter({ hasText: "前 対象 後" });
+    const tables = page.locator(".page-canvas .overlay-shape-tableShape").filter({ hasText: "前 対象 後" });
     await expect(tables).toHaveCount(2);
     await page.keyboard.up("v");
     await page.keyboard.up("Meta");
@@ -130,7 +133,7 @@ test("keeps a table pasted from the body when the temporary Cmd drawing mode end
   await page.mouse.click(bodyBounds!.x + 15, bodyBounds!.y + bodyBounds!.height / 2);
   await expect.poll(() => body.evaluate(element => element.closest("[contenteditable=true]") === document.activeElement)).toBe(true);
   await page.keyboard.press("Meta+v");
-  const tables = page.locator("main table").filter({ hasText: "前 対象 後" });
+  const tables = page.locator(".page-canvas .overlay-shape-tableShape").filter({ hasText: "前 対象 後" });
   await expect(tables).toHaveCount(2);
   await expect.poll(async () => (await readSaved(page)).pageLayout?.overlay?.overlaySnapshot?.shapes.length).toBe(2);
   await page.waitForTimeout(800);

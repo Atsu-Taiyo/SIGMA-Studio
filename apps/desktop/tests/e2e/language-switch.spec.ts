@@ -38,15 +38,17 @@ test.describe("UI language", () => {
     const dialog = await openAppSettings(page, "設定", "アプリ設定", "設定");
     await expect(dialog.getByRole("heading", { name: "言語" })).toBeVisible();
 
-    const select = dialog.getByLabel("表示言語");
-    await expect(select).toHaveValue("ja");
-    await select.selectOption("en");
+    await dialog.getByRole("button", { name: "表示言語を変更（現在：日本語）", exact: true }).click();
+    const picker = page.getByRole("dialog", { name: "表示言語を選択", exact: true });
+    await picker.getByRole("button", { name: "English", exact: true }).click();
+    await picker.getByRole("button", { name: "Englishへ切り替える", exact: true }).click();
+    await expect(picker).toHaveCount(0);
 
     // 再読み込みなしでその場で切り替わる。ダイアログ自身の accessible name も英語に
     // なるので (WI-3)、開いたときの locator は使い回せない。取り直して確かめる。
     const switched = page.getByRole("dialog", { name: "Settings", exact: true });
     await expect(switched.getByRole("heading", { name: "Language" })).toBeVisible();
-    await expect(switched.getByLabel("Display language")).toHaveValue("en");
+    await expect(switched.getByRole("button", { name: "Change display language (current: English)", exact: true })).toBeVisible();
     expect(await documentLanguage(page)).toBe("en");
 
     await page.keyboard.press("Escape");
@@ -61,10 +63,12 @@ test.describe("UI language", () => {
 
     const reopened = await openAppSettings(page, "Settings", "App settings", "Settings");
     await expect(reopened.getByRole("heading", { name: "Language" })).toBeVisible();
-    await expect(reopened.getByLabel("Display language")).toHaveValue("en");
 
     // 日本語へ戻すと、その場で日本語に戻る。
-    await reopened.getByLabel("Display language").selectOption("ja");
+    await reopened.getByRole("button", { name: "Change display language (current: English)", exact: true }).click();
+    const englishPicker = page.getByRole("dialog", { name: "Choose a display language", exact: true });
+    await englishPicker.getByRole("button", { name: "日本語", exact: true }).click();
+    await englishPicker.getByRole("button", { name: "Switch to 日本語", exact: true }).click();
     const restored = page.getByRole("dialog", { name: "設定", exact: true });
     await expect(restored.getByRole("heading", { name: "言語" })).toBeVisible();
     expect(await documentLanguage(page)).toBe("ja");

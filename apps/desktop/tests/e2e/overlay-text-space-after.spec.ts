@@ -5,6 +5,7 @@ import type { SigmaDocument } from "@/types/sigma-doc";
 
 import { grabShapeFromBody } from "./body-overlay-entry";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { openEditor } from "./open-editor";
 import { selectUiOptionInPage } from "./ui-select";
 
 /**
@@ -363,9 +364,7 @@ test("Escape while dragging puts the space back and writes nothing", async ({ pa
 test("keeps the same drag distance at 150% zoom", async ({ page }) => {
   test.setTimeout(90_000);
   await installDesktopRuntimeMock(page, createDocument());
-  await page.goto("/");
-  await page.locator(".startup-splash").waitFor({ state: "hidden", timeout: 15_000 }).catch(() => undefined);
-  await page.waitForTimeout(1000);
+  await openEditor(page);
   await selectUiOptionInPage(page, "ズーム", "150");
   await page.waitForTimeout(800);
   const shapeLocator = page.locator(`.overlay-shape-text[data-overlay-shape-id="${SHAPE_ID}"]`);

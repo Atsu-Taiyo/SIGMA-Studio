@@ -4,6 +4,7 @@ import type { SigmaTableSpec } from "@/features/document";
 import { sampleDocument } from "../../src/lib/sample-document";
 import type { SigmaDocument } from "../../src/types/sigma-doc";
 import { grabShapeFromBody } from "./body-overlay-entry";
+import { collectConsoleErrors } from "./console-errors";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 
 // Seed the persisted document with a figure block-anchored to a known paragraph.
@@ -330,6 +331,18 @@ async function blockIdBetweenMembers(page: Page): Promise<string> {
   return blockId!;
 }
 
+/** 先頭の図形の上端の高さにある本文ブロック (そこへ繋がる)。行の高さは書体で変わるので、名前で決め打ちしない。 */
+async function blockIdAtFirstShapeTop(page: Page): Promise<string> {
+  const blockId = await page.evaluate(() => {
+    const shapeTop = window.document.querySelector(".overlay-shape-geo")!.getBoundingClientRect().top;
+    return [...window.document.querySelectorAll(".page-flow [data-sigma-doc-id]")]
+      .filter((element) => element.getBoundingClientRect().top <= shapeTop)
+      .at(-1)?.getAttribute("data-sigma-doc-id") ?? null;
+  });
+  expect(blockId, "図形の上端の高さに本文ブロックが無い").not.toBeNull();
+  return blockId!;
+}
+
 async function figureTop(page: Page): Promise<number> {
   return page.locator(".overlay-shape-geo").first().evaluate((element) => (
     Number.parseFloat((element as HTMLElement).style.top)
@@ -371,10 +384,7 @@ async function placeCaretAtStartOfBlock(page: Page, blockId: string): Promise<vo
 
 test("figure moves up and re-anchors when its anchor block is deleted", async ({ page }) => {
   test.setTimeout(60_000);
-  const consoleErrors: string[] = [];
-  page.on("console", (m) => {
-    if (m.type() === "error") consoleErrors.push(m.text());
-  });
+  const consoleErrors = collectConsoleErrors(page);
 
   // Anchor to the 2nd content paragraph so it is not the first block.
   await openEditor(page, createAnchoredFigureDocument("p_source_note"));
@@ -642,11 +652,12 @@ test("a group shows one anchor line and rebinds every member with it", async ({ 
   const anchor = page.locator(".overlay-anchor-handle");
   await expect(anchor).toHaveCount(1);
   await expect(anchor).toHaveAttribute("data-anchor-state", "block");
-  // 選んだだけで「どの本文と繋がっているか」が見える: グループの箱は必ずアンカー線と同じ高さに
-  // 来る (先頭メンバーの直上のブロックにぶら下がるため) ので、引き出し線を出さないと、
+  // つまみに触れると「どの本文と繋がっているか」が見える: グループの箱は必ずアンカー線と同じ高さに
+  // 来る (グループの上端の高さにあるブロックにぶら下がるため) ので、引き出し線を出さないと、
   // 段落の端に退避したグリップだけが浮いて対応が読めなくなる。
+  await anchor.locator(".overlay-anchor-grip").hover();
   await expect(page.locator(".overlay-anchor-leader")).toBeVisible();
-  await expectAnchorTargetCoversBlock(page, "p_filler_2");
+  await expectAnchorTargetCoversBlock(page, await blockIdAtFirstShapeTop(page));
   await expect.poll(() => getSavedAnchorBlockId(page, "fig_group_bottom"))
     .toBe(await getSavedAnchorBlockId(page, "fig_group_top"));
 
