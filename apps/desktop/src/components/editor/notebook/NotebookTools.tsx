@@ -41,6 +41,7 @@ import { inkPreviewPath, useInkGestures, type StrokeRequest } from "./use-ink-ge
 import { fitZoom, useNotebookView } from "./use-notebook-view";
 import { captureRegionImage, waitForNextPaint } from "../region-capture/region-capture-client";
 import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
+import { SaveStatusBadge } from "../editor-shell/SaveStatusIndicators";
 
 type Menu = "options" | "pages" | "more" | "search" | "comments";
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { appendedStroke?: boolean }) => unknown;
@@ -332,7 +333,7 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
   }
 
   useInkGestures({
-    canvas, preview, leftovers, tool, brush, width, eraser: preferences.eraser, rectangle: preferences.rectangle, finger, selection,
+    canvas, note: doc.docId, preview, leftovers, tool, brush, width, eraser: preferences.eraser, rectangle: preferences.rectangle, finger, selection,
     strokes: () => resolved().filter(isInk),
     begin: () => { if (menu) setMenu(null); },
     write,
@@ -562,6 +563,7 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
           {title}
           {status && <span role="status">{status}</span>}
           <div className="notebook-spacer"/>
+          <div className="save-state-wrap" aria-live="polite"><SaveStatusBadge errorsOnly/></div>
           {pagesButton}{addButton}{moreButton}
           {toolButton(t("notebook.exit"),X,close)}
         </div>

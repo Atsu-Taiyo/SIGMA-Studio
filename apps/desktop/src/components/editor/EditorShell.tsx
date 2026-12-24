@@ -2313,7 +2313,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // 共有セッションへ渡した書き込み (何が教材に入るかはセッションが決める) で進める。書いた編集面は自分の
   // `onChange` の中でこれが進んだのを見て、次の描画で自分の表示を教材と突き合わせる。
   const [documentWriteReport] = useState(() => new DocumentWriteReport());
-  const commitDocumentChange = useCallback((change: DocumentChange, options?: DocumentChangeOptions) => measurePerformance("EditorShell.commitDocumentChange", () => {
+  const commitDocumentChange = useCallback((change: DocumentChange, options?: DocumentChangeOptions) => measurePerformance("EditorShell.commitDocumentChange", function commit(): boolean {
     const session = documentSessionRef.current;
     if (!sessionWritableRef.current) {
       documentWriteReport.markUnsettled();
@@ -2324,6 +2324,15 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     const documentReplacementInProgress = documentReplacementGate.lockReason();
     const aiLockedTargets = aiLockedTargetsForOrigin(aiLockedTargetsRef.current, options?.origin ?? "human-edit");
     if (documentReplacementInProgress) {
+      if (options?.appendedStroke) {
+        // 手書きの 1 本は断らずに預かり、差し替えが終わったら同じ教材へ入れる (MISS.md R41)。
+        const { docId } = documentRef.current;
+        documentReplacementGate.keepUntilAccepting(() => {
+          if (documentRef.current.docId === docId) commit();
+          else documentReplacementGate.noteRefusedInput();
+        });
+        return true;
+      }
       documentWriteReport.markUnsettled();
       // The refused input is not kept anywhere: say so, so it can be entered again (MISS.md R35). The gate
       // says it again once the replacement is done, as the editor that showed the notice may be gone (R36).
@@ -4595,7 +4604,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // ページ編集面が実際に描かれる条件。ステータスバーのページ数もこれを見る
   // （描かれていないのに前の教材のページ数を出さないため。onPageCountChange は
   // アンマウントでは呼ばれない）。
-  const notebookActive = writing && !isWhiteboardDocument && !documentWriteBlocked && !versionHistoryPreviewActive;
+  // 差し替えの間もペンの画面は閉じない。閉じると、その間に書いた線を受け取れない (MISS.md R41)。
+  const notebookActive = writing && !isWhiteboardDocument && sessionWritable && !versionHistoryPreviewActive;
   const pageEditorMounted = workspaceReady && !activeDocumentOpenFailure && !versionHistoryPreviewActive;
   /** 手書きの道具とページの操作は、縦に1列に並んだ紙で働く。2列で見ていたら、開いている間は1列にして、同じページを見せる。 */
   const openInkTools = (open: boolean) => {

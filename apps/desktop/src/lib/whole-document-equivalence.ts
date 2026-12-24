@@ -1,4 +1,4 @@
-import { pruneUnusedDocumentOverlayAssets, type InkStroke, type SigmaDocument } from "@/features/document";
+import { pruneUnusedDocumentOverlayAssets, type InkChunk, type InkStroke, type SigmaDocument } from "@/features/document";
 import { cyrb53 } from "@/lib/string-hash";
 import { areStructurallyEqual, canonicalizeStructuralValue } from "@/lib/structural-equality";
 
@@ -27,16 +27,21 @@ export function areWholeDocumentsEquivalent(left: SigmaDocument, right: SigmaDoc
   return left === right || areStructurallyEqual(wholeDocumentValue(left), wholeDocumentValue(right));
 }
 
-const hash = (text: string) => `${cyrb53(text, 0)}.${cyrb53(text, 1)}`;
-/** 線の指紋。線は書き換えずに作り直すので、同じ値なら前に取ったものでよい。 */
-const strokeHashes = new WeakMap<InkStroke, string>();
-function strokeHash(stroke: InkStroke): string {
-  const known = strokeHashes.get(stroke);
-  if (known !== undefined) return known;
-  const made = hash(JSON.stringify(canonicalizeStructuralValue(stroke)));
-  strokeHashes.set(stroke, made);
-  return made;
+const hash = (value: unknown) => {
+  const text = JSON.stringify(canonicalizeStructuralValue(value));
+  return `${cyrb53(text, 0)}.${cyrb53(text, 1)}`;
+};
+/** 線もまとまりも書き換えずに作り直すので、一度取った指紋は値に付けて覚えておく。次に取るのは、変わったものの分だけになる。 */
+function rememberedHash<Value extends object>(content: (value: Value) => unknown) {
+  const known = new WeakMap<Value, string>();
+  return (value: Value): string => {
+    let made = known.get(value);
+    if (made === undefined) known.set(value, made = hash(content(value)));
+    return made;
+  };
 }
+const strokeHash = rememberedHash<InkStroke>((stroke) => stroke);
+const chunkHash = rememberedHash<InkChunk>((chunk) => ({ ...chunk, strokes: chunk.strokes.map(strokeHash) }));
 
 /**
  * 手書きも含めた中身の指紋。`areWholeDocumentsEquivalent` が同じとみなす 2 つの教材は同じ指紋になる。プロセスをまたいで
@@ -45,7 +50,5 @@ function strokeHash(stroke: InkStroke): string {
  */
 export function wholeDocumentFingerprint(document: SigmaDocument): string {
   const { ink, ...body } = wholeDocumentValue(document);
-  return hash(JSON.stringify(canonicalizeStructuralValue([
-    body, ink && { ...ink, chunks: ink.chunks.map((chunk) => ({ ...chunk, strokes: chunk.strokes.map(strokeHash) })) },
-  ])));
+  return hash([body, ink && { ...ink, chunks: ink.chunks.map(chunkHash) }]);
 }

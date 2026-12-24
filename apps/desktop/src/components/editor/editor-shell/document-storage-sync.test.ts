@@ -611,8 +611,9 @@ describe("document storage synchronization", () => {
     });
     expect(h.options.resetEditorDocument).not.toHaveBeenCalled();
     expect(h.options.applyMergedExternalDocument).not.toHaveBeenCalled();
-    // 退避に入るのは、どの回も打った文字のある文書。
-    expect(new Set(backedUp)).toEqual(new Set([typed]));
+    // 打った文字のある文書を 1 度だけ退避し、後の読み込みはその教材をタブに開く。
+    expect(backedUp).toEqual([typed]);
+    expect(h.options.openFileIdsRef.current).toEqual(["file-a", "backup-a"]);
     expect(h.options.setStatusMessage).toHaveBeenLastCalledWith("status.externalLoadedSetAside");
     expect(h.options.pendingAutoAppliedWritesByFileRef.current.has("file-a")).toBe(false);
   });
@@ -678,7 +679,7 @@ describe("document storage synchronization", () => {
 // 判定が手書きを見ていなかったので、線だけの変更は「変わっていない」になり、どれも黙って消えていた。
 describe("strokes in the open material (MISS.md R41)", () => {
   /** 線「a1」のある教材を開いていて、`current` まで書いたところに、ほかのアプリが `outside` を保存した。 */
-  async function changedOutside(note: SigmaDocument, current: SigmaDocument, outside: SigmaDocument, ownSave?: SigmaDocument) {
+  async function changedOutside(note: SigmaDocument, current: SigmaDocument, outside: SigmaDocument, ownSave?: SigmaDocument, firstSetAsideFails?: string) {
     const h = setup(), backedUp: SigmaDocument[] = [];
     h.options.documentRef.current = current;
     h.options.lastSyncedDocumentRef.current = note;
@@ -688,6 +689,7 @@ describe("strokes in the open material (MISS.md R41)", () => {
       backedUp.push(h.options.documentRef.current);
       return { fileId: "backup-a" };
     });
+    if (firstSetAsideFails) vi.mocked(h.options.saveUnsavedEditBackup).mockRejectedValueOnce(new Error(firstSetAsideFails));
     vi.mocked(h.options.loadWorkspaceDocument).mockResolvedValue({ document: JSON.parse(JSON.stringify(outside)) as SigmaDocument, observedRevision: 5 });
     if (ownSave) h.options.successfulDocumentSavesRef.current.set("file-a", { fileId: "file-a", document: ownSave, revision: 5, dirtyRevision: 1 });
     h.emit();
@@ -721,6 +723,17 @@ describe("strokes in the open material (MISS.md R41)", () => {
     expect(strokeNames(shown)).toEqual(["a1", "outside"]);
     expect(runtime.saveWorkspace).toHaveBeenCalledWith({ openFileIds: ["file-a", "backup-a"], activeFileId: "file-a" });
     expect(options.setStatusMessage).toHaveBeenLastCalledWith("status.externalLoadedSetAside");
+  });
+
+  it("sets the ones being written aside again when the first try failed", async () => {
+    const note = noteWithStrokes("a1"), current = writeStrokes(note, "a2");
+    const { options, emit, settled } = await changedOutside(note, current, writeStrokes(note, "outside"), undefined, "ディスクがいっぱい");
+    expect(options.documentRef.current).toBe(current);
+    expect(options.setStatusMessage).toHaveBeenLastCalledWith("ディスクがいっぱい");
+    emit();
+    await settled();
+    expect(options.saveUnsavedEditBackup).toHaveBeenCalledTimes(2);
+    expect(strokeNames(options.documentRef.current)).toEqual(["a1", "outside"]);
   });
 
   it("does not take the material's own save for another app's while writing goes on", async () => {

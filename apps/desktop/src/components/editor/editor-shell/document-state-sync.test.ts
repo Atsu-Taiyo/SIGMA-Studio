@@ -432,7 +432,7 @@ describe("external document change wiring", () => {
     expect(backup).toBeGreaterThan(0);
     expect(reset).toBeGreaterThan(backup);
     // 採り方を決めるところから読み直しまでを、入力を断る入口の中で行う。
-    const entry = body.indexOf('await runDocumentReplacement("outsideChange", async ({ setAside, replace, landed }) => {');
+    const entry = body.indexOf('await runDocumentReplacement("outsideChange"');
     expect(entry).toBeGreaterThan(0);
     expect(entry).toBeLessThan(body.indexOf("decideExternalDocumentChange<SigmaDocument>({"));
     expect(entry).toBeLessThan(backup);
