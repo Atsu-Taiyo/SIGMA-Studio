@@ -204,8 +204,8 @@ export type OverlayActionRequestInput =
   | { type: "changeShapeType"; command: ShapeTypeChangeCommand }
   | { type: "shapeCommand"; command: OverlayShapeCommand }
   | { type: "insertTextAtPoint"; point: { x: number; y: number } }
-  /** The text box at the point is written in, or a new one begins there on free paper. */
-  | { type: "writeTextAtPoint"; point: { x: number; y: number } }
+  /** The text box at the point is written in, or a new one begins there on free paper: this wide, or as wide as one made by a click. */
+  | { type: "writeTextAtPoint"; point: { x: number; y: number }; width?: number }
   /** These shapes are selected (a text box that a search found). */
   | { type: "selectShapes"; ids: string[] }
   /** Shapes and boxes are let go, and their editor closes, as by a press on the body. The caret is in the body already. */

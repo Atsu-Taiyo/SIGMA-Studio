@@ -209,15 +209,16 @@ describe("overlay shape renderer dependency boundary", () => {
    *
    * The renderer itself must stay free of layout reads — it is mounted by `packages/viewer` and by
    * the print surface, where there is nothing to write a measurement back to. The measuring module
-   * gets an allow-list of function *names*: the rule is not "this file may measure" but "these two
+   * gets an allow-list of function *names*: the rule is not "this file may measure" but "these
    * functions may", so a `useEffect` that starts reading rects next to them still fails.
    */
-  it("keeps the text measurement in three named functions", () => {
+  it("keeps the text measurement in four named functions", () => {
     expect(layoutReadSites(readSiblingSource("./shape-renderer.tsx"), [])).toEqual([]);
     expect(layoutReadSites(readSiblingSource("./text-shape-measure.ts"), [
       "measureOverlayTextContentHeight",
       "useOverlayTextContentHeight",
       "measureOverlayTextNaturalWidth",
+      "createOverlayTextWidthReader",
     ])).toEqual([]);
   });
 

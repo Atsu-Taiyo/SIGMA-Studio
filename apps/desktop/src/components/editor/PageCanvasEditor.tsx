@@ -411,7 +411,6 @@ function PageCanvasEditorImpl({
   overlayCommandRequest,
   overlayImageRequest,
   overlayActionRequest,
-  overlayTextWidth,
   overlayArrangeShortcutLabels,
   onOverlayEditingChange,
   onOverlayCommandHandled,
@@ -4043,7 +4042,6 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   pageHeightPx={pageHeightPx}
                   pageGapPx={PAGE_GAP_PX}
                   pageArrangement={arrangement}
-                  textWidth={overlayTextWidth}
                   verticalSnapGuides={bodyVerticalSnapGuides}
                   commandRequest={runningRegionEditKind ? null : overlayCommandRequest}
                   imageRequest={runningRegionEditKind ? null : overlayImageRequest}

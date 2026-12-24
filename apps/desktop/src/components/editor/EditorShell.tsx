@@ -256,7 +256,7 @@ type TextAlign,
   establishedBodyFontFamily,
   stepFontSize,
 } from "@/features/document";
-import type { MeasuredBlock } from "@/features/drawing";
+import { START_TEXT_BOX_WIDTH, type MeasuredBlock } from "@/features/drawing";
 import { MathEnvironmentProvider } from "@/features/rendering/adapters/react";
 import {
   createPageArrangement,
@@ -437,7 +437,7 @@ import { useRequestedDocumentLocation } from "@/components/editor/editor-shell/u
 import { holdPaper, releasePaper, type ZoomAnchor } from "@/components/editor/editor-shell/paper-zoom";
 import { stepBetween, stepOfInk, type Direction, type Step } from "@/components/editor/notebook/next-step";
 import type { Board } from "@/components/editor/notebook/use-board-view";
-import { fitTextBox, textBoxPastePoint, type TextBoxes } from "@/components/editor/notebook/use-text-boxes";
+import { textBoxPastePoint, type TextBoxes } from "@/components/editor/notebook/use-text-boxes";
 import { framePasted } from "@/components/editor/notebook/Videos";
 import {
 panCamera,
@@ -3733,9 +3733,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     },
     write: (point) => requestOverlayAction({ type: "writeTextAtPoint", point }),
   }), [editorStore, requestOverlayAction]);
-  /** iPad のノートで置いた文字の箱は、打つと右へ伸び、紙の端の手前で折り返す。 */
-  const notebookTextWidth = useCallback((shape: Parameters<typeof fitTextBox>[0], naturalWidth: number) =>
-    fitTextBox(shape, naturalWidth, documentRef.current.pageLayout), []);
   /** 手書きツールのテキストの道具がノートのページに置く文字の箱 (`notebook/use-text-boxes.ts`)。 */
   const notebookTextBoxes = useMemo((): TextBoxes => {
     // 図形の編集面が閉じているあいだは、何も選ばれていない。頼むと編集面が開き、書式の行き先が本文から図形へ変わる。
@@ -3747,7 +3744,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         letGo({ type: "selectShapesForBlocks", blockIds: [] });
       },
       body: () => letGo({ type: "backToBody" }),
-      write: (point) => requestOverlayAction({ type: "writeTextAtPoint", point }),
+      // 新しい箱は2字分の幅から始まり、打つ字に合わせて広がる (`features/drawing/text-box-width.ts`)。
+      write: (point) => requestOverlayAction({ type: "writeTextAtPoint", point, width: START_TEXT_BOX_WIDTH }),
     };
   }, [requestOverlayAction]);
   // ポケットの項目を紙面へ置く窓口。ホワイトボードは本文が無いので、本文のコピーも文章の図形として置く。
@@ -5721,7 +5719,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             overlayCommandRequest={overlayCommandRequest}
             overlayImageRequest={overlayImageRequest}
             overlayActionRequest={overlayActionRequest}
-            overlayTextWidth={notebookActive && embeddedHost?.notebook && !isWhiteboardDocument ? notebookTextWidth : undefined}
             overlayArrangeShortcutLabels={overlayArrangeShortcutLabels}
             onOverlayCommandHandled={handleOverlayCommandHandled}
             onOverlayImageHandled={handleOverlayImageHandled}

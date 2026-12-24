@@ -31,7 +31,7 @@ const beside = async (page: Page, text: { x: number; y: number; width: number; h
 const toolbar = (page: Page) => page.locator(".overlay-table-floating-toolbar");
 
 test("選んだ文字の箱は、書体・大きさ・色・揃え・行間・囲みを全部の文字で変えられ、1行のまま広がり、PC でも同じに見える", async ({ page }, info) => {
-  const lib = await library(page, info, [letters("note", 90, 420, "数列の極限", 92)]);
+  const lib = await library(page, info, [letters("note", 90, 420, "数列の極限", 82)]);
   await tap(page, "note");
   const { h } = (await one(page, "note")).props as { h: number };
   await action(page, "書式").tap();
@@ -87,7 +87,7 @@ test("選んだ文字の箱は、書体・大きさ・色・揃え・行間・�
 });
 
 test("選んだ文字の箱は、帯の道具でも全部の文字を変えられ、PC でも同じに見える", async ({ page }, info) => {
-  const lib = await library(page, info, [letters("note", 200, 420, "数列の極限", 92)]);
+  const lib = await library(page, info, [letters("note", 200, 420, "数列の極限", 82)]);
   await tap(page, "note");
   for (const name of ["選択範囲を太字に", "選択範囲を斜体に", "選択範囲に下線"]) await action(page, name).tap();
   // The bar says how the letters are now, and takes it back.

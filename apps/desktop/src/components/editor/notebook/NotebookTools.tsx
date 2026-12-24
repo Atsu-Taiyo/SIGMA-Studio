@@ -12,7 +12,7 @@ import { collectProblemDisplayParts, isProblemDisplayFiltered } from "@/features
 import { PencilPalette, type PencilPaletteControl, type PencilPose } from "./PencilPalette";
 import type { SqueezePhase } from "./pencil-palette";
 import { ColorSheet } from "./ColorSheet";
-import { INSERT_ITEMS, type InsertContext } from "./insert-items";
+import { INSERT_ITEMS, newFormula, underText, withoutBlankFormula, type InsertContext } from "./insert-items";
 import { NotebookChartSettings } from "./NotebookChartSettings";
 import { NotebookGraph3DSettings } from "./NotebookGraph3DSettings";
 import { isWritten, NotebookShapeEditor } from "./NotebookShapeEditor";
@@ -118,6 +118,7 @@ import { inkMark, useHoverMark } from "./use-hover-mark";
 import { useInkGestures, type StrokeRequest } from "./use-ink-gestures";
 import { useNotebookView } from "./use-notebook-view";
 import { usePlacement } from "./use-placement";
+import { linesEndAt } from "./use-box-sizes";
 import { insertFormula, useTextBoxes, type ChosenByTools, type TextBoxes } from "./use-text-boxes";
 import type { ScreenPoint } from "./views";
 import { captureRegionImage, waitForNextPaint } from "../region-capture/region-capture-client";
@@ -275,6 +276,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const [textPage, setTextPage] = useState<TextPage>();
   /** What was just put on the paper, to be chosen once it is in the note. */
   const placed = useRef<readonly string[]>(undefined);
+  /** A box which was put on the paper to be written in. */
+  const begun = useRef<string>(undefined);
   /** The templates of structural formulas are open. */
   const [structures, setStructures] = useState(false);
   /** The five tools of the bar. "write" shows the kind written with, and its color. */
@@ -641,11 +644,14 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     place(shapes) {
       const middle = seenMiddle(), first = shapes[0];
       if (!middle || !first) return;
-      const box = getShapeBounds(first);
-      setMenu(null); clear();
-      if (!commit(d => insertFigures(d, shapes, {}, { x: Math.max(0, middle.x - box.w / 2), y: Math.max(0, middle.y - box.h / 2) }))) return;
+      const { w, h } = getShapeBounds(first), x = Math.max(0, middle.x - w / 2), y = Math.max(0, middle.y - h / 2);
+      setMenu(null);
+      // What is open closes first: a box for a formula which was left empty goes in the step which made it.
+      flushSync(() => clear());
+      if (!commit(d => insertFigures(d, shapes, {}, { x, y: underText(inkShapes(d), { x, y, w, h }) }))) return;
       placed.current = [first.id];
       if (SETTINGS.has(first.type)) setEditing(first.id);
+      begun.current = first.type === "text" ? first.id : undefined;
     },
     pull: part => { act({ type: "place", part }); },
   };
@@ -655,6 +661,14 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     placed.current = undefined;
     selection.choose(ids);
   }, [doc, selection]);
+  // Left without a formula it goes away, in its own step of undo. What was being written is in the note by now.
+  useLayoutEffect(() => {
+    const id = begun.current;
+    if (!id || id === editing) return;
+    begun.current = undefined;
+    if (commit(d => withoutBlankFormula(d, id), { coalesce: true }) && selection.chosenIds.has(id)) selection.clear();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when it is left
+  }, [editing]);
   /** Figures as the editor of the material lays out what it inserts: around the middle of what is seen, inside the page there. */
   function lay(payload: PrepareOverlayShapesForPasteInput["payload"]) {
     const middle = seenMiddle();
@@ -1361,9 +1375,12 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const tapeButton = tapeSwitch && (tablet
     ? { wide: 1, button: <Button tone="ghost" iconOnly className="notebook-kind-icon" aria-label={tapeLabel} title={tapeLabel} aria-pressed={tapeSwitch.open} onClick={tapeSwitch.toggle}><Icon name="openTapes" size={18}/></Button> }
     : { wide: 4, button: <Button tone="ghost" className="notebook-kind" onClick={tapeSwitch.toggle}>{tapeLabel}</Button> });
+  /** "数式" on the tablet: in the box which is open, or in one of its own. In the body it is that of the PC, as in the boxes of a board. */
+  const addFormula = tablet && (inline || !writing || (writing === "box" && !board))
+    ? () => { if (canvas && !insertFormula(canvas)) inserting.place([newFormula()]); } : undefined;
   /** What belongs to the tool in hand, as wide as `room`: in an island over the paper, or in the bar of the PC. */
   const settings = (room: number) => <ToolRow bar={!tablet} hand={hand} preferences={preferences} change={prefer} takeHand={takeHand} figures={{ anchor: figuresAnchor, open: menu === "options", toggle: () => toggle("options") }}
-    room={room} text={tool === "text" && textTools ? { ...textTools, ribbon: close, ...(writing === "box" && !board && { math: insertFormula }) } : undefined} tapes={tapeButton}
+    room={room} text={tool === "text" && textTools ? { ...textTools, ribbon: close, ...(addFormula && { math: addFormula }) } : undefined} tapes={tapeButton}
     eraser={{ anchor: eraserAnchor, open: menu === "eraser" && !eraserAt, toggle: () => { setSpared(false); setEraserAt(undefined); toggle("eraser"); }, show: setSizing }}/>;
   /** How much wider the settings of "write" get with another of its kinds. */
   const spare = isWriteKind(hand) ? (room: number) => { const sight = sightOf(hand, preferences, room, tapeButton?.wide); return sight.widest - sight.width; } : undefined;
@@ -1586,7 +1603,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     </>,canvas)}
     {canvas && textTools && <WrittenFormat writing={inline || area ? undefined : writing} canvas={canvas} scale={scale} toolbar={textTools} page={textPage} open={setTextPage} paragraph={openBodyMenu}/>}
     {canvas && inline &&
-      <NotebookShapeEditor key={inline.id} shape={inline} canvas={canvas} scale={scale} commit={commit} toolbar={textTools} chart={() => { setEditing(undefined); selection.chart(); }}
+      <NotebookShapeEditor key={inline.id} shape={inline} paper={linesEndAt(doc)} canvas={canvas} scale={scale} commit={commit} toolbar={textTools} chart={() => { setEditing(undefined); selection.chart(); }}
         close={() => { setEditing(undefined); selection.choose([inline.id]); }}/>}
     {editing && canvas && editingType === "graph2dShape" && <NotebookGraphSettings key={editing} doc={doc} shapeId={editing} canvas={canvas} commit={commit}
       drawn={() => selection.figures().find(s => s.id === editing)} close={() => setEditing(undefined)}/>}

@@ -2,10 +2,11 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react"
 import type { Editor } from "@tiptap/core";
 import type { Mark } from "@tiptap/pm/model";
 import { createId } from "@/lib/id";
-import { inlineNodesToPlainText, removeShapes, type OverlayShape, type PageLayout, type SigmaDocument } from "@/features/document";
+import { inlineNodesToPlainText, removeShapes, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
 import { isOverlayRichTextShape } from "@/features/drawing";
-import { CSS_PX_PER_PT, getTextShapeFontSizePx, getTextShapeLineHeightPx } from "@/features/drawing/text-shape-font";
+import { CSS_PX_PER_PT, getTextShapeFontSizePx } from "@/features/drawing/text-shape-font";
+import { commitInlineMathDrafts } from "@/components/tiptap/inline-math-draft-commit";
 import { beginBoxesWith, goOnWithColor, noteOpened } from "@/components/tiptap/remembered-typing-style";
 import { readRenderedTextFontSize } from "@/components/tiptap/text-format-font-size";
 import { findEditableTextShapeAtPoint } from "../overlay-canvas/double-click-target";
@@ -30,12 +31,8 @@ type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { coales
 type TextShape = Extract<OverlayShape, { type: "text" }>;
 
 const TAP_PX = 8;
-/** A new box is two lines wide before anything is written, so that the caret is seen. */
-const START_WIDTH = getTextShapeLineHeightPx("m") * 2;
 /** What a new box writes with where nothing names a size. */
 const BOX_SIZE_PT = getTextShapeFontSizePx("m") / CSS_PX_PER_PT;
-/** Without a margin on the right the text stops this far before the edge of the paper. */
-const EDGE_PX = 16;
 /** A box being written in is kept this far above the keyboard. */
 const KEYBOARD_GAP_PX = 24;
 /** Where the keyboard has not told by then that a conversion has ended, the caret goes on. */
@@ -200,24 +197,6 @@ function keepLineInSight(canvas: HTMLElement, seenHeight: number) {
   if (under > 0) canvas.closest(".editor-canvas")?.scrollBy({ top: under, behavior: "instant" });
 }
 
-/** Boxes begun with the text tool on this iPad. They follow their text while they are written in. */
-const growing = new Set<string>();
-
-/**
- * The width a box begun here takes for its text on one line: it grows to the right, and breaks its lines before
- * the edge of the paper (at the margin, or near the edge for a box begun in the margin). Other boxes keep theirs.
- */
-export function fitTextBox(shape: TextShape, naturalWidth: number, layout: PageLayout | undefined): number | undefined {
-  if (!growing.has(shape.id)) return undefined;
-  return Math.max(START_WIDTH, Math.min(Math.ceil(naturalWidth) + 2, textBoxRoom(shape.x, layout)));
-}
-/** How wide a box may grow from its left side `x`. */
-export function textBoxRoom(x: number, layout: PageLayout | undefined): number {
-  const { page, margins } = getPageMetrics(layout);
-  const margin = page.widthPx - margins.rightPx;
-  return (x + START_WIDTH < margin ? margin : page.widthPx - EDGE_PX) - x;
-}
-
 /**
  * Where pasted text goes on a page of a note, as a box (client space). Text pasted into a box, or into the text
  * which is already in the body, stays there (null). Otherwise the box is put at the caret, or in the middle of
@@ -275,10 +254,17 @@ export function onceConverted(change: () => void) {
     if (ended && editor.view.composing) editor.view.dom.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
   }, { dropped: () => { waiting = undefined; } });
 }
-/** A formula at the caret of the box being written in, open to be written. */
-export function insertFormula() {
-  const editor = boxEditor();
-  if (editor && !editor.isDestroyed) editor.commands.insertMathInline({ id: createId("m_inline"), startEditing: true, tex: "" });
+/** A formula at the caret of the box which is open, itself open to be written. False: no box is open. */
+export function insertFormula(canvas: HTMLElement): boolean {
+  const box = canvas.querySelector<HTMLElement & { editor?: Editor }>(":is([data-overlay-shape-id], .notebook-shape-editor) .ProseMirror[contenteditable=true]");
+  const editor = box?.editor;
+  if (!editor || editor.isDestroyed) return false;
+  commitInlineMathDrafts(editor);
+  // The caret has all of the formula which was written last. That one is kept, and the new one comes after it.
+  const { doc, selection: { from, to } } = editor.state, last = doc.nodeAt(from);
+  if (last?.type.name === "mathInline" && last.nodeSize === to - from && String(last.attrs.tex).trim()) editor.commands.setTextSelection(to);
+  editor.view.focus();
+  return editor.commands.insertMathInline({ id: createId("m_inline"), startEditing: true, tex: "" });
 }
 
 /** What the tools have chosen in their own frame (`SelectionFrame`), as far as the text tool asks about it. */
@@ -330,7 +316,7 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
 }) {
   const latest = useRef({ doc, finger, boxes, chosen, commit, leave });
   useLayoutEffect(() => { latest.current = { doc, finger, boxes, chosen, commit, leave }; });
-  /** Boxes begun with this tool. Only these grow, and only these are taken away when nothing was written. */
+  /** Boxes begun with this tool. Only these are taken away when nothing was written. */
   const begun = useRef(new Set<string>());
   /** Boxes which had the keyboard once. A box which has not had it yet is still being opened. */
   const seen = useRef(new Set<string>());
@@ -559,7 +545,7 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
     const added = shapesOf(doc).filter(s => isText(s) && !known.current!.has(s.id));
     if (!added.length) return;
     known.current = undefined;
-    for (const shape of added) { begun.current.add(shape.id); growing.add(shape.id); }
+    for (const shape of added) begun.current.add(shape.id);
   }, [doc]);
 
   // A box left empty goes away, in the step of undo before it, so that it never costs a step of its own. Not while its format is chosen.
@@ -570,7 +556,6 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
       if ((!seen.current.has(shape.id) || returns.current) && active) continue;
       begun.current.delete(shape.id);
       seen.current.delete(shape.id);
-      growing.delete(shape.id);
       if (blank(shape)) commit(d => withShapes(d, all => removeShapes(all, [shape.id])), { coalesce: true });
     }
   });

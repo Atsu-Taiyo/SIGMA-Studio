@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { CALLOUT_TEXT_PADDING, getTextShapeRenderedLineHeightPx } from "@/features/drawing";
 import { getEffectiveZoom } from "@/features/rendering/adapters";
 
+import { measuredFontsHold, readMeasuredFonts, type MeasuredFonts } from "../text-flow/measured-fonts";
 import type { OverlayShape } from "./types";
 
 /**
@@ -58,7 +59,7 @@ export interface OverlayTextMeasureOptions {
  * two is how a shape edited at 150% used to save a 1.5x-inflated height, so every rect-derived
  * number is divided back by the ratio the element itself reports before the two are combined.
  *
- * The only layout read in this file, and named so `shape-renderer-architecture.test.ts` can allow
+ * One of the few layout reads in this file, and named so `shape-renderer-architecture.test.ts` can allow
  * it by name rather than by loosening the rule.
  */
 export function measureOverlayTextContentHeight(
@@ -89,24 +90,55 @@ export function measureOverlayTextContentHeight(
   ) - LAYOUT_UNIT_PX / 2);
 }
 
+/** The field in which a formula is written lies over its markup, and that has the width. */
+const FORMULA_FIELD_SELECTOR = ".inline-math-field-host";
+
+/** The content as it is drawn. A formula field is left out: a copy of one would be a second field, built for nothing. */
+function copyOverlayTextContent(content: HTMLElement): HTMLElement {
+  if (!content.querySelector(FORMULA_FIELD_SELECTOR)) {
+    return content.cloneNode(true) as HTMLElement;
+  }
+  const copy = content.cloneNode(false) as HTMLElement;
+  for (const child of content.childNodes) {
+    if (!(child instanceof HTMLElement)) {
+      copy.append(child.cloneNode(true));
+    } else if (!child.matches(FORMULA_FIELD_SELECTOR)) {
+      copy.append(copyOverlayTextContent(child));
+    }
+  }
+  return copy;
+}
+
 /**
  * How wide the text would be with no line broken but its own: each paragraph on one line. A copy of the
  * content is laid out beside it at its widest, so the box being written in is not disturbed.
  */
-export function measureOverlayTextNaturalWidth(content: HTMLElement): number | undefined {
-  const parent = content.parentElement;
-  if (!parent) {
-    return undefined;
-  }
-  const copy = content.cloneNode(true) as HTMLElement;
+export function measureOverlayTextNaturalWidth(content: HTMLElement): number {
+  const copy = copyOverlayTextContent(content);
   copy.removeAttribute("contenteditable");
   copy.setAttribute("aria-hidden", "true");
   // One line as long as its text: no width, and no limit to it.
   copy.style.cssText += ";position:absolute;left:0;top:0;width:max-content;max-width:none;visibility:hidden;pointer-events:none";
-  parent.append(copy);
+  content.after(copy);
   const width = copy.offsetWidth;
   copy.remove();
   return width;
+}
+
+/**
+ * Reads that width while somebody writes, and anew only when the text is drawn in another way than the last time. The
+ * editor looks at its text several times for one letter, and a long text with formulas takes some milliseconds to lay out.
+ */
+export function createOverlayTextWidthReader(): (content: HTMLElement) => number {
+  let last: { drawn: string; fonts: MeasuredFonts; width: number } | undefined;
+  return (content) => {
+    const fonts = readMeasuredFonts();
+    const drawn = `${window.getComputedStyle(content).fontSize} ${content.innerHTML}`;
+    if (last?.drawn !== drawn || !measuredFontsHold(last.fonts, fonts)) {
+      last = { drawn, fonts, width: measureOverlayTextNaturalWidth(content) };
+    }
+    return last.width;
+  };
 }
 
 /**

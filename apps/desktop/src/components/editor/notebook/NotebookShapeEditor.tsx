@@ -6,7 +6,7 @@ import { requestInlineMathEdit } from "@/components/tiptap/inline-math-edit-requ
 import { IconButton } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { syncChartDataSnapshots, type OverlayShape, type SigmaDocument } from "@/features/document";
-import { getCalloutTextRect, getShapeBounds, getShapeRotation, getShapeRotationPivot } from "@/features/drawing";
+import { getCalloutTextRect, getShapeBounds, getShapeRotation, getShapeRotationPivot, isOverlayRichTextShape, textBoxSpan, type TextBoxPaper } from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
 import { createId } from "@/lib/id";
 import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
@@ -23,7 +23,8 @@ import { SelectionChrome } from "./SelectionFrame";
 import { TextFormatPanel } from "./TextFormatPanel";
 import type { TextPage } from "./TextFormatRows";
 import { TextIsland } from "./TextIsland";
-import type { SendFormat, TextFormat } from "./text-format";
+import type { SendFormat, TextBox, TextFormat } from "./text-format";
+import { sizedBox, type BoxSize } from "./use-box-sizes";
 import { onceConverted } from "./use-text-boxes";
 
 type Part = Extract<OverlayShape, { type: "tableShape" | "text" | "callout" }>;
@@ -38,8 +39,10 @@ function writtenBox(shape: Part) {
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options: { historyGroup: string } | { coalesce: true }) => boolean;
 
 /** The paper and the live editor share the canvas transform. Only the editor receives touches. */
-export function NotebookShapeEditor({ shape, canvas, scale, commit, toolbar, close, chart }: {
+export function NotebookShapeEditor({ shape: noted, paper, canvas, scale, commit, toolbar, close, chart }: {
   shape: Part; canvas: HTMLElement; scale: number; commit: Change; close(): void;
+  /** Where a box with text breaks its lines (`linesEndAt`). */
+  paper?: TextBoxPaper;
   /** Makes a chart of the table instead of writing in it. */
   chart(): void;
   /** What the toolbar of the editor knows of the text at the caret, which it hears of from here as well. */
@@ -51,6 +54,12 @@ export function NotebookShapeEditor({ shape, canvas, scale, commit, toolbar, clo
   const active = useRef<Editor | undefined>(undefined);
   const opened = useRef(false);
   const composing = useRef(false);
+  /** What a formula makes of the box while it is being written. The note does not have it yet, nor that size. */
+  const [shown, show] = useState<BoxSize & { of: Part["props"] }>();
+  const shape = useMemo(() => shown?.of === noted.props && isOverlayRichTextShape(noted) ? sizedBox(noted, shown) : noted, [noted, shown]);
+  /** The box after a change which is not drawn yet: more may be written before that. */
+  const ahead = useRef<{ of: Part; box: Part }>(undefined);
+  const now = () => ahead.current?.of === shape ? ahead.current.box : shape;
   const { id, type } = shape;
 
   useLayoutEffect(() => {
@@ -128,11 +137,22 @@ export function NotebookShapeEditor({ shape, canvas, scale, commit, toolbar, clo
     const current = shapes.find(s => s.id === id);
     if (!isWritten(current)) return doc;
     const next = by(current);
+    ahead.current = { of: shape, box: { ...now(), props: next.props } as Part };
     if (next === current) return doc;
     const changed = shapes.map(s => s === current ? next : s);
     // A chart keeps the data of its table, for the time when the table is gone.
     return withInkShapes(doc, next.type === "tableShape" ? syncChartDataSnapshots(changed) : changed);
   }, measured ? { coalesce: true } : { historyGroup });
+  /** The text needs a box of this size: that in the note, or with a formula which is still being written (`preview`). */
+  const measured = (size: (box: TextBox) => BoxSize, preview?: boolean) => {
+    if (!preview) { show(undefined); change(s => isOverlayRichTextShape(s) ? sizedBox(s, size(s)) : s, true); return; }
+    const current = now();
+    if (!isOverlayRichTextShape(current)) return;
+    const box = sizedBox(current, size(current));
+    if (box === current) return;
+    ahead.current = { of: shape, box };
+    show({ of: noted.props, w: box.props.w, h: box.props.h });
+  };
   const block = shape.type === "text" && shape.props.blocks.length === 1 ? shape.props.blocks[0] : undefined;
   const only = block?.type === "paragraph" && block.children.length === 1 ? block.children[0] : undefined;
   const formula = only?.type === "mathInline" ? only : undefined;
@@ -171,13 +191,11 @@ export function NotebookShapeEditor({ shape, canvas, scale, commit, toolbar, clo
           }) : s)}/>
       ) : <>
         <OverlayTextShapeEditor shape={shape} editing showSpaceHandle={false} externalRevision={0} onFocus={focus} onCancel={finish}
-          onChange={(_, blocks) => change(s => s.type === "tableShape" ? s : { ...s, props: { ...s.props, blocks } } as Part)}
-          onMeasuredHeight={(_, height, options) => {
-            if (!options?.preview) change(s => {
-              const h = s.type === "tableShape" ? s.props.h : s.type === "text" ? height : measuredShapeHeight(s, height);
-              return h === s.props.h ? s : { ...s, props: { ...s.props, h } } as Part;
-            }, true);
-          }}/>
+          getTextBoxSpan={() => textBoxSpan(now(), paper)}
+          // As high as it was shown: nothing is measured any more where this editor closes with a formula.
+          onChange={(_, blocks, w) => change(s => isOverlayRichTextShape(s) ? sizedBox({ ...s, props: { ...s.props, blocks } } as typeof s, { w, h: now().props.h }) : s)}
+          onMeasuredWidth={(_, w, options) => measured(() => ({ w }), options?.preview)}
+          onMeasuredHeight={(_, h, options) => measured(box => ({ h: box.type === "callout" ? measuredShapeHeight(box, h) : h }), options?.preview)}/>
         {(formula || !toolbar) && <FloatingEditorToolbar className="overlay-table-floating-toolbar" anchorRef={layer} aboveAnchor position={{ x: 0, y: 0 }}>
           <IconButton tone="ghost" label={common("actions.close")} onClick={finish}><Icon name="close"/></IconButton>
         </FloatingEditorToolbar>}
