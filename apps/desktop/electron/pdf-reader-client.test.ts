@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createTranslator } from "@/lib/i18n";
 import type { PdfImportResult } from "@/lib/pdf-import/types";
 
-import { extractPdfInChildProcess, renderPdfAttachmentInChildProcess, type PdfReaderChild } from "./pdf-reader-client";
+import { drawPdfFirstPageInChildProcess, extractPdfInChildProcess, renderPdfAttachmentInChildProcess, type PdfReaderChild } from "./pdf-reader-client";
 
 const te = createTranslator("ja", "error");
 
@@ -83,6 +83,30 @@ describe("extractPdfInChildProcess", () => {
     await expect(pending).rejects.toThrow(te("electron.pdfImport.cancelled"));
     expect(reader.kill).toHaveBeenCalled();
     reader.emit("message", { type: "result", result: RESULT });
+  });
+});
+
+describe("drawPdfFirstPageInChildProcess", () => {
+  it("asks for the first page only and returns its picture", async () => {
+    const reader = new FakeReader();
+    const bytes = new Uint8Array([37, 80, 68, 70]);
+    const picture = { bytes: new Uint8Array([1, 2]), mimeType: "image/jpeg" };
+    const pending = drawPdfFirstPageInChildProcess(bytes, {}, () => reader);
+    expect(reader.sent).toEqual([{ type: "first-page", bytes }]);
+    reader.emit("message", { type: "first-page-result", picture });
+    await expect(pending).resolves.toEqual(picture);
+    expect(reader.kill).toHaveBeenCalled();
+  });
+
+  it("gives up on a page that takes too long or is no longer wanted", async () => {
+    const hung = new FakeReader();
+    await expect(drawPdfFirstPageInChildProcess(new Uint8Array([1]), { timeoutMs: 5 }, () => hung)).rejects.toMatchObject({ reason: "timeout" });
+    const controller = new AbortController();
+    const replaced = new FakeReader();
+    const pending = drawPdfFirstPageInChildProcess(new Uint8Array([1]), { signal: controller.signal }, () => replaced);
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ reason: "cancelled" });
+    expect([hung.kill.mock.calls.length, replaced.kill.mock.calls.length]).toEqual([1, 1]);
   });
 });
 

@@ -37,7 +37,7 @@ afterEach(async () => {
 async function renderDialog(format?: "pdf" | "tex", problems: string[] = []) {
   const onClose = vi.fn();
   await act(async () => {
-    root.render(<PdfExportSuccessDialog format={format} file={{ filePath: "/Users/test/Downloads/教材.pdf", problems }} onClose={onClose} />);
+    root.render(<PdfExportSuccessDialog file={{ filePath: "/Users/test/Downloads/教材.pdf", problems, format }} onClose={onClose} />);
   });
   await act(async () => {
     await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
