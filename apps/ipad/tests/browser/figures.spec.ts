@@ -216,7 +216,7 @@ test("上で改行して動いた図形も、見えている所から動く", as
   await button(page, "テキスト・数式").click();
   const first = await glyph(page, "数列");
   await page.mouse.click(first.x + 1, first.y + 8);
-  await page.keyboard.press("Home"); await page.keyboard.press("Enter"); await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter"); await page.keyboard.press("Enter");
   const [{ id }] = await kept(page);
   await expect.poll(async () => (await shape(page, id)).y).toBeGreaterThan(440);
   const pushed = await atRest(page, () => shape(page, id));

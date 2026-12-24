@@ -434,8 +434,8 @@ test("紙面に固定した線は、上で改行しても動かない", async ({
   const id = (await strokes(page))[0].id;
   const before = await shape(page, id);
   await button(page, "テキスト・数式").click();
-  await page.locator('.editor-canvas [data-sigma-doc-id="p_a"]').click();
-  await page.keyboard.press("Home");
+  const first = await glyph(page, "数列");
+  await page.mouse.click(first.x + 1, first.y + 8);
   for (let i = 0; i < 3; i++) await page.keyboard.press("Enter");
   await page.waitForTimeout(400);
   expect(await shape(page, id)).toEqual(before);
@@ -465,7 +465,6 @@ test("図は何本で描いてもばらばらにならず、上の文章と一�
   await button(page, "テキスト・数式").click();
   const first = await glyph(page, "まず");
   await page.mouse.click(first.x+1, first.y+8);
-  await page.keyboard.press("Home");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(700);
@@ -519,7 +518,6 @@ test("囲んで動かした図も、そのあと一緒に動く", async ({ page 
   await button(page, "テキスト・数式").click();
   const first = await glyph(page, "まず");
   await page.mouse.click(first.x+1, first.y+8);
-  await page.keyboard.press("Home");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(700);
   const after = await Promise.all(ids.map(id => shape(page, id)));
