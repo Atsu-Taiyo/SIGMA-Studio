@@ -4,7 +4,7 @@ import { isInk } from "@/features/drawing";
 import { allInkStrokes, createInkLine, eraseInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { createBlankDocument } from "./blank-document";
 import { appendSheet, convertToSections, notebookSections, setSheetBackground, settleNotebookEdit, splitSheet } from "./notebook";
-import { addSheet, addStroke, carryFigures, duplicateSheet, editSelectedPages, joinSheet, moveSheet, moveSheets, ownSheets, removeSheet } from "./notebook-pages";
+import { addSheet, addStroke, carryFigures, duplicateSheets, editSelectedPages, joinSheet, moveSheets, ownSheets, removeSheets } from "./notebook-pages";
 import { parseSigmaDocument } from "./sigma-doc-schema";
 
 const path = [{ x: 19, y: 60, pressure: .2 }, { x: 219, y: 66, pressure: .7 }];
@@ -23,6 +23,7 @@ const reopen = (doc: unknown) => parseSigmaDocument(JSON.parse(JSON.stringify(do
 const order = (doc: SigmaDocument) => doc.content.map(block => block.id);
 const pins = (doc: SigmaDocument) => inkShapes(doc).filter(isInk).map(line => line.props.ink.pin);
 const drawn = (doc: SigmaDocument) => inkShapes(doc).map(shape => shape.id);
+const only = (id: string) => new Set([id]);
 
 describe("pages of a notebook", () => {
   it("splits, appends, copies with local references, moves and joins independent sheets", () => {
@@ -30,18 +31,17 @@ describe("pages of a notebook", () => {
     const [s1, s2] = notebookSections(split);
     const added = reopen(appendSheet(split, s1.id)), blank = notebookSections(added)[1];
     expect(order(added)).toEqual([s1.id, "a", blank.id, s2.id, "b"]);
-    const copy = reopen(duplicateSheet(added, s1.id)), copied = notebookSections(copy)[1];
+    const copy = reopen(duplicateSheets(added, only(s1.id))), copied = notebookSections(copy)[1];
     const stroke = inkShapes(copy)[1], paragraph = copy.content.find(block => block.id === copied.firstBlockId);
     if (!isInk(stroke) || paragraph?.type !== "paragraph" || paragraph.children[1].type !== "mathInline") throw Error();
     expect(paragraph.id).not.toBe("a");
     expect(paragraph.children[1].id).not.toBe("m");
     expect(stroke.id).not.toBe(inkShapes(copy)[0].id);
     expect(stroke.props.ink.pin).toEqual({ type: "formula", mathInlineId: paragraph.children[1].id, rx: .4, ry: .5 });
-    expect(notebookSections(moveSheet(copy, s2.id, -1)).map(s => s.id)).toEqual([s1.id, copied.id, s2.id, blank.id]);
-    // Any number of places, but not out of the note.
-    expect(notebookSections(moveSheet(copy, s2.id, -3)).map(s => s.id)).toEqual([s2.id, s1.id, copied.id, blank.id]);
-    expect(moveSheet(copy, s2.id, 1)).toBe(copy);
-    const joined = reopen(joinSheet(moveSheet(copy, s2.id, -1), s2.id, 1));
+    expect(notebookSections(moveSheets(copy, only(s2.id), blank.id)).map(s => s.id)).toEqual([s1.id, copied.id, s2.id, blank.id]);
+    expect(notebookSections(moveSheets(copy, only(s2.id), s1.id)).map(s => s.id)).toEqual([s2.id, s1.id, copied.id, blank.id]);
+    expect(moveSheets(copy, only(s2.id))).toBe(copy);
+    const joined = reopen(joinSheet(moveSheets(copy, only(s2.id), blank.id), s2.id, 1));
     expect(notebookSections(joined).map(s => s.id)).toEqual([s1.id, copied.id, blank.id]);
     expect(order(joined).slice(-2)).toEqual(["b", blank.id]);
   });
@@ -68,12 +68,12 @@ describe("pages of a notebook", () => {
     const onSecond = [pen({ type: "text", blockId: "b", offset: 1, dx: 0, dy: 0 }), pen({ type: "sheet", sectionId: s2.id, leaf: 0, dx: 0, dy: 0 })];
     const loose = pen(), names = (lines: { id: string }[]) => lines.map(line => line.id);
     const doc = withInkShapes(split, [...onFirst, ...onSecond, loose]);
-    const rest = reopen(removeSheet(doc, s1.id));
+    const rest = reopen(removeSheets(doc, only(s1.id)));
     expect(order(rest)).toEqual([s2.id, "b"]);
     expect(drawn(rest)).toEqual(names([...onSecond, loose]));
-    expect(drawn(removeSheet(doc, s2.id, new Set([loose.id])))).toEqual(names(onFirst));
+    expect(drawn(removeSheets(doc, only(s2.id), only(loose.id)))).toEqual(names(onFirst));
     // A note never becomes a file without a page.
-    const blank = reopen(removeSheet(rest, s2.id));
+    const blank = reopen(removeSheets(rest, only(s2.id)));
     expect(blank.content).toMatchObject([{ type: "pageSection" }, { type: "paragraph", children: [] }]);
     expect(notebookSections(blank)[0].id).not.toBe(s2.id);
     expect(drawn(blank)).toEqual([loose.id]);
@@ -228,8 +228,8 @@ describe("what is fixed to the paper", () => {
   });
 
   it("goes with its sheet when the sheets change places", () => {
-    const { doc, c, places } = three();
-    expect(at(carryFigures(moveSheet(doc, c.id, -1), doc, places))).toEqual({ "on-a": 10, "on-b": 3 * STRIDE + 20, "on-c": STRIDE + 30, tied: 40 });
+    const { doc, b, c, places } = three();
+    expect(at(carryFigures(moveSheets(doc, only(c.id), b.id), doc, places))).toEqual({ "on-a": 10, "on-b": 3 * STRIDE + 20, "on-c": STRIDE + 30, tied: 40 });
   });
   it("moves several sheets at once, in the order they had, with all that lies on their pages", () => {
     const { doc, a, b, c, places } = three(), ids = (next: SigmaDocument) => notebookSections(next).map(s => s.id);
@@ -271,7 +271,7 @@ describe("what is fixed to the paper", () => {
   });
   it("closes the gap of a removed sheet", () => {
     const { doc, b, places } = three();
-    expect(at(carryFigures(removeSheet(doc, b.id, new Set(["on-b"])), doc, places))).toEqual({ "on-a": 10, "on-c": STRIDE + 30, tied: 40 });
+    expect(at(carryFigures(removeSheets(doc, only(b.id), only("on-b")), doc, places))).toEqual({ "on-a": 10, "on-c": STRIDE + 30, tied: 40 });
   });
   it("stays on the last page of the sheet before when two sheets are joined", () => {
     const { doc, a, b, places } = three();
@@ -280,7 +280,7 @@ describe("what is fixed to the paper", () => {
   });
   it("is copied with its sheet", () => {
     const { doc, b, places } = three();
-    const copied = carryFigures(duplicateSheet(doc, b.id, new Set(["on-b"]), 2 * STRIDE), doc, places, { added: 2 });
+    const copied = carryFigures(duplicateSheets(doc, only(b.id), new Map([["on-b", 2 * STRIDE]])), doc, places, { added: 2 });
     expect(at(copied)).toMatchObject({ "on-b": 2 * STRIDE + 20, "on-c": 5 * STRIDE + 30 });
     expect(inkShapes(copied).map(s => s.y)).toContain(4 * STRIDE + 20);
   });
@@ -289,7 +289,7 @@ describe("what is fixed to the paper", () => {
     const picture = (id: string, blockId: string) => figure(id, 0, { locked: true, stackLayer: "background", anchor: { type: "block", blockId, dx: -2, dy: -2 } });
     const pictured = parseSigmaDocument(withInkShapes(doc, [picture("pdf-1", a.firstBlockId!), picture("pdf-2", b.firstBlockId!)] as never));
     const hangs = (next: SigmaDocument) => inkShapes(next).map(s => s.anchor?.type === "block" && s.anchor.dy);
-    for (const next of [moveSheet(pictured, a.id, 1), moveSheet(pictured, c.id, -1), duplicateSheet(pictured, a.id), removeSheet(pictured, a.id)]) {
+    for (const next of [moveSheets(pictured, only(a.id), c.id), moveSheets(pictured, only(c.id), b.id), duplicateSheets(pictured, only(a.id)), removeSheets(pictured, only(a.id))]) {
       expect(new Set(hangs(next))).toEqual(new Set([-2]));
     }
   });
@@ -298,9 +298,9 @@ describe("what is fixed to the paper", () => {
     const doc = convertToSections(parseSigmaDocument({ ...createBlankDocument("教材"), content: [text("a", "a"), broken("b"), broken("c")] }));
     const [a, b] = notebookSections(doc), breaks = (next: SigmaDocument) => next.content.flatMap(block => block.type === "paragraph" ? [[block.id, block.pagination]] : []);
     const kept = { break: true };
-    expect(breaks(moveSheet(doc, b.id, -1))).toEqual([["b", undefined], ["a", undefined], ["c", kept]]);
-    expect(breaks(removeSheet(doc, a.id))).toEqual([["b", undefined], ["c", kept]]);
-    expect(breaks(removeSheet(doc, b.id))).toEqual([["a", undefined], ["c", kept]]);
+    expect(breaks(moveSheets(doc, only(b.id), a.id))).toEqual([["b", undefined], ["a", undefined], ["c", kept]]);
+    expect(breaks(removeSheets(doc, only(a.id)))).toEqual([["b", undefined], ["c", kept]]);
+    expect(breaks(removeSheets(doc, only(b.id)))).toEqual([["a", undefined], ["c", kept]]);
     expect(breaks(joinSheet(doc, b.id, 1))).toEqual([["a", undefined], ["b", undefined], ["c", kept]]);
   });
   it("gives ink to the sheet it lies on before the sheets change", () => {

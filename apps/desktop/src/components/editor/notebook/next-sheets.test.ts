@@ -4,7 +4,7 @@ import { createBlankDocument } from "@/lib/blank-document";
 import { settleNotebookEdit, splitSheet, notebookSections } from "@/lib/notebook";
 import { createInkLine, withBodyShapes } from "@/lib/notebook-ink";
 import { isOnlyShown } from "@/lib/notebook-next-sheets";
-import { addSheet, addStroke, removeSheet } from "@/lib/notebook-pages";
+import { addSheet, addStroke, removeSheets } from "@/lib/notebook-pages";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { NextSheets } from "./next-sheets";
 
@@ -331,7 +331,7 @@ describe("sheets pulled up below a note", () => {
     e.sheets.subscribe(told);
     e.sheets.left(before, before);
     expect(told).not.toHaveBeenCalled();
-    e.sheets.left(before, removeSheet(before, first.section));
+    e.sheets.left(before, removeSheets(before, new Set([first.section])));
     expect(e.sheets.get()).toEqual([second]);
     expect(told).toHaveBeenCalledTimes(1);
   });
@@ -341,7 +341,7 @@ describe("sheets pulled up below a note", () => {
     e.pull();
     const [sheet] = e.sheets.get();
     e.change(shown => addStroke(shown, stroke(STRIDE + 40, sheet.section, 40)));
-    e.change(note => removeSheet(note, sheet.section), { stored: true });
+    e.change(note => removeSheets(note, new Set([sheet.section])), { stored: true });
     expect(e.sheets.get()).toEqual([]);
     expect(e.sheets.pages().all).toBe(1);
 
