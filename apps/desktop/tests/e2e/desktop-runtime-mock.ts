@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { ensurePageLayout } from "@/features/document";
-import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
+import { wholeDocumentFingerprint } from "@/lib/whole-document-equivalence";
 import type { SigmaDocument } from "@/types/sigma-doc";
 import type { MaterialItem } from "@/types/material";
 import type { TemplateItem } from "@/types/template";
@@ -140,7 +140,7 @@ export interface DesktopRuntimeMockOptions {
 export async function exposeAutoAppliedContentFingerprint(page: Page): Promise<void> {
   await page.exposeFunction(
     "__sigmaAutoAppliedContentFingerprint",
-    (document: SigmaDocument) => sigmaDocumentContentFingerprint(ensurePageLayout(document)),
+    (document: SigmaDocument) => wholeDocumentFingerprint(ensurePageLayout(document)),
   );
 }
 

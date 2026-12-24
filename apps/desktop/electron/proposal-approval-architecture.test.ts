@@ -15,9 +15,9 @@ describe("proposal approval application boundary", () => {
       "@/features/document",
       "@/lib/ai/proposal-merge-basis",
       "@/lib/ai/sigma-doc-edit-schema",
-      "@/lib/document-equivalence",
       "@/lib/sigma-doc-block-hash",
       "@/lib/sigma-doc-schema",
+      "@/lib/whole-document-equivalence",
       "node:util",
     ]);
     const storeImports = dependencies.filter((dependency) => dependency.specifier?.includes("local-sigma-doc"));

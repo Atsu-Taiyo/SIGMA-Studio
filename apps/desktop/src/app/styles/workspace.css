@@ -834,6 +834,7 @@ button.workspace-breadcrumb-item:focus-visible {
   --save-state-width: 250px;
 }
 
+.save-state > svg,
 .watcher-degraded-status svg,
 .shared-title-status > svg {
   flex: 0 0 auto;
