@@ -448,7 +448,9 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
   // pass above connects those shapes then, at the heights the text settles at.
   useLayoutEffect(() => {
     const snapshot = overlayRef.current.overlaySnapshot;
-    if (isWhiteboard || !snapshot || layoutViewState.blockRects.size === 0 || isOpenPassPending()) {
+    // 教材が変わった直後は、前の教材の本文を測ったものしかない。動かした・消した・戻したページの図形は先に新しい
+    // 場所へ来るので、前にそこにあった別のページの本文へ付いてしまう。いまの本文を測ったら、もう一度ここへ来る。
+    if (isWhiteboard || !snapshot || layoutViewState.input !== layoutInput || layoutViewState.blockRects.size === 0 || isOpenPassPending()) {
       return;
     }
 
@@ -470,7 +472,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     };
     overlayRef.current = nextOverlay;
     onReanchorOverlayRef.current(nextOverlay, normalized);
-  }, [isOpenPassPending, isWhiteboard, layoutViewState.blockRects, linesAreSettled, overlay.overlaySnapshot, pageHeightPx]);
+  }, [isOpenPassPending, isWhiteboard, layoutInput, layoutViewState.blockRects, layoutViewState.input, linesAreSettled, overlay.overlaySnapshot, pageHeightPx]);
 
   // Before the repair for deleted blocks: joining two paragraphs removes one, but its words live on.
   useFiguresFollowText({

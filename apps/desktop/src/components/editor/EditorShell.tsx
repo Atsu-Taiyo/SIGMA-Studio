@@ -86,6 +86,7 @@ TriangleAlert,
 X,
 } from "lucide-react";
 import type { CSSProperties,MouseEvent,ReactNode,SetStateAction } from "react";
+import { flushSync } from "react-dom";
 import {
 lazy,
 Suspense,
@@ -4600,6 +4601,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // アンマウントでは呼ばれない）。
   const notebookActive = writing && !isWhiteboardDocument && !documentWriteBlocked && !versionHistoryPreviewActive;
   const pageEditorMounted = workspaceReady && !activeDocumentOpenFailure && !versionHistoryPreviewActive;
+  /** 手書きの道具とページの操作は、縦に1列に並んだ紙で働く。2列で見ていたら、開いている間は1列にして、同じページを見せる。 */
+  const openInkTools = (open: boolean) => {
+    flushSync(() => setWriting(open));
+    if (pageArrangementPreference === "spread") scrollToPage(activePageNumber, "instant");
+  };
   useRequestedDocumentLocation({
     ready: pageEditorMounted, fileId: activeFileId, document, root: editorCanvasElement,
     selectBlock: id => { setSelectedInlineMath(null); setSelectedId(id); },
@@ -5332,12 +5338,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
           print={(mode) => { setTapeExport(mode); openPrintPreview(); }} ask={requestAiEditWithScreenshot}
-          close={() => setWriting(false)} />
+          close={() => openInkTools(false)} />
         : <EditorChromeSlot chrome={chrome} />)}
       {paneFocused && pageEditorMounted && !notebookActive && !isWhiteboardDocument && !documentWriteBlocked
         && (!isEmbedded || embeddedHost?.notebook) &&
         <NotebookButton className="notebook-activate" iconOnly aria-label={tE("notebook.openInk")} title={tE("notebook.openInk")}
-          onClick={() => setWriting(true)}><NotebookPen size={18}/></NotebookButton>}
+          onClick={() => openInkTools(true)}><NotebookPen size={18}/></NotebookButton>}
 
       {paneFocused && pocketVisible && <PocketBar addShortcut={commandTooltip("", "edit.pocketAdd").shortcut} />}
 
@@ -5550,7 +5556,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             aiApplyAnimation={aiApplyAnimation}
             fontSize={BASE_EDITOR_FONT_SIZE}
             zoom={zoom}
-            pageArrangement={pageArrangementPreference}
+            pageArrangement={notebookActive ? "single" : pageArrangementPreference}
             whiteboardStyleCard={showWhiteboardStyles ? (
               <WhiteboardStyleCard binding={selectionToolbarBinding} tool={activeOverlayTool}
                 collapsed={stylesCollapsed} toggle={() => setStylesCollapsed(value => !value)}
