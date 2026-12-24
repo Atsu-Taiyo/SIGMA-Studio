@@ -109,8 +109,8 @@ final class ShapeTests: UXMeasure {
         leftOver("moved"); XCTAssertEqual(ink(CGRect(x: 150, y: 410, width: 100, height: 100)), 0, "it was moved")
         undo(); leftOver("moved back")
         choose()
-        // The handle stands at the corner of the square.
-        pencil([[CGPoint(x: 366, y: 568), CGPoint(x: 298, y: 520)]]); sleep(1)
+        // The handle stands on the corner of the square, and a tip takes hold of it no more than 10 beside its middle.
+        pencil([[CGPoint(x: 360, y: 560), CGPoint(x: 292, y: 512)]]); sleep(1)
         leftOver("smaller"); XCTAssertEqual(ink(CGRect(x: 340, y: 450, width: 40, height: 130)), 0, "it is smaller")
         XCTAssertGreaterThan(ink(CGRect(x: 120, y: 380, width: 220, height: 180)), 300, "and still there")
         undo(); leftOver("large again")

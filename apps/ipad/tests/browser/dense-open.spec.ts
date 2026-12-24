@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { filledNote, inkInApp, openAgain, openInApp } from "./fixtures";
 import { compare, drawn, handwriting, play } from "./handwriting";
-import { button, stylus } from "./notebook";
+import { button, glyph, stylus, text } from "./notebook";
 
 const STROKES = 3000;
 const tape = (n: number) => ({ brush: "tape", width: 18, pin: { type: "sheet", sectionId: "section_0", leaf: 0, dx: 60, dy: 40 + n * 20 } });
@@ -137,3 +137,56 @@ for (const [what, act] of [["消しても、触れた線だけが消え", rub], 
     expect(touched).toBeLessThan(before.length / 4);
   });
 }
+
+/** Where each stroke and figure lies on the paper, in whole px of the screen. */
+const places = (page: Page) => page.evaluate(() => {
+  const paper = document.querySelector(".tablet-editor:not([hidden]) .editor-canvas .page-canvas")!, { x, y } = paper.getBoundingClientRect();
+  return [...paper.querySelectorAll(".page-overlay-preview > [data-overlay-shape-id]")].map(el => {
+    const at = el.getBoundingClientRect();
+    return [el.getAttribute("data-overlay-shape-id")!, Math.round(at.x - x), Math.round(at.y - y)] as const;
+  });
+});
+test("線が出そろう前に本文を直しても、図形と線は、出そろってから直したのと同じ所に並ぶ", async ({ page }) => {
+  const doc = fullNote(), before = ids(doc);
+  doc.content = Array.from({ length: 12 }, (_, n) => text("p_" + n, `${n + 1}番目の段落の文字`)) as typeof doc.content;
+  // Every fifth stroke hangs on one of the lines of text, as one written over them does; the others stay on the sheet.
+  for (const [n, { props }] of (doc.pageLayout.overlay.overlaySnapshot.shapes as unknown as { props: { ink?: { brush: string; pin: object } } }[]).entries())
+    if (n % 5 === 0 && props.ink?.brush === "pen") props.ink.pin = { type: "text", blockId: "p_" + n % 12, offset: 2, dx: n % 300, dy: n % 9 };
+  /** Two lines more in the third paragraph, and a word in the one after. */
+  const write = async () => {
+    await button(page, "テキスト・数式").click();
+    const at = await glyph(page, "3番目の段落");
+    await page.touchscreen.tap(at.x + 2, at.y + at.height / 2);
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest(".page-canvas .ProseMirror"))).toBe(true);
+    await page.keyboard.press("Enter"); await page.keyboard.press("Enter");
+    await page.keyboard.type("abc");
+    await expect.poll(() => page.evaluate(() => window.tablet.saved?.includes("abc") ?? false)).toBe(true);
+  };
+  const rest = async () => {
+    await expect.poll(() => onPaper(page).then(all => all.length), { timeout: 20_000 }).toBe(before.length);
+    await page.waitForTimeout(1500);
+    return { paper: await places(page), file: await kept(page) };
+  };
+  await holdInk(page);
+  await openInApp(page, doc);
+  await expect(page.locator(".editor-canvas .page-canvas")).toBeVisible();
+  expect(await lines(page)).toBe(0);
+  await write();
+  expect(await lines(page)).toBe(0);
+  await letInk(page);
+  const early = await rest();
+
+  await openAgain(page, doc, "again");
+  await expect.poll(() => onPaper(page).then(all => all.length), { timeout: 20_000 }).toBe(before.length);
+  await page.waitForTimeout(1500);
+  const opened = await places(page);
+  await write();
+  const late = await rest();
+  expect(early.paper).toEqual(late.paper);
+  expect(early.file).toEqual(late.file);
+  // The strokes which hang on text went down with it, all by the same two lines.
+  const moved = late.paper.map(([id, , y], n) => id.startsWith("stroke") ? y - opened[n][2] : 0).filter(Boolean);
+  expect(moved.length).toBeGreaterThan(400);
+  expect(Math.max(...moved) - Math.min(...moved)).toBeLessThanOrEqual(1);
+  expect(Math.min(...moved)).toBeGreaterThan(40);
+});
