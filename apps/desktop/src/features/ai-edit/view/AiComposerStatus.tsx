@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
 import { IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Menu, MenuContent, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@/components/ui/Menu";
 import { AI_PERMISSION_MODES, type AiPermissionMode } from "@/lib/ai/ai-permission-mode";
 import { aiProviderLabel, type AiProvider } from "@/lib/ai/ai-providers";
@@ -42,7 +43,6 @@ export function AiPermissionPicker() {
   if (!available) return null;
 
   const current = AI_PERMISSION_COPY[mode];
-  const CurrentIcon = current.icon;
   const select = async (next: AiPermissionMode) => {
     if (next === mode) return;
     setFailed(!(await setAiPermissionMode(next)));
@@ -60,7 +60,7 @@ export function AiPermissionPicker() {
             title={failed ? t("permission.saveFailed") : `${t("permission.title")}: ${t(current.label)}`}
             label={t("permission.buttonAria", { replace: { label: t(current.label) } })}
           >
-            <CurrentIcon size={16} aria-hidden="true" />
+            <Icon name={current.icon} />
           </IconButton>
         </MenuTrigger>
         <MenuContent
@@ -74,10 +74,9 @@ export function AiPermissionPicker() {
           <MenuRadioGroup value={mode} onValueChange={(next) => void select(next as AiPermissionMode)}>
             {AI_PERMISSION_MODES.map((item) => {
               const copy = AI_PERMISSION_COPY[item];
-              const Icon = copy.icon;
               return (
                 <MenuRadioItem key={item} value={item} className="ai-chat-model-menu-item ai-chat-permission-item">
-                  <Icon size={14} aria-hidden="true" />
+                  <Icon name={copy.icon} size={14} />
                   <span className="ai-chat-permission-item-copy">
                     <span>{t(copy.label)}</span>
                     <small>{t(copy.description)}</small>

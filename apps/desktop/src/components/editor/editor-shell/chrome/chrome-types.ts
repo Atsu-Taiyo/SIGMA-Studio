@@ -23,6 +23,7 @@ import type { SharedFillState } from "@/components/editor/overlay-canvas/style-p
 import type { OverlayPoint, OverlayTool } from "@/components/editor/overlay-canvas/types";
 import type { OverlayArrangeAction, OverlayCommand, OverlaySelectionStylePatch, OverlaySelectionSummary } from "@/components/editor/page-overlay-types";
 import type { TemplateGalleryMode } from "@/components/templates/TemplateGallery";
+import type { IconName } from "@/components/ui/icons";
 import type { TooltipContent } from "@/components/ui/Tooltip";
 import type { BoxedVariant, InlineNode, SigmaBlock, SigmaDocument, TextAlign } from "@/features/document";
 import type { OverlayDash, OverlayTextSize } from "@/features/document/overlay-model";
@@ -121,9 +122,8 @@ export interface EditorChromeEditing {
 
 /** 書式グループ。 */
 export interface EditorChromeFormat {
-  ActiveTextAlignIcon: LucideIcon;
   activeFontFamilyLabel: string;
-  activeTextAlignOption: { value: TextAlign; icon: LucideIcon; };
+  activeTextAlignOption: { value: TextAlign; icon: IconName; };
   /** 現在の実効サイズ。未取得は null、混在選択では先頭のサイズ。 */
   activeTextFontSize: number | null;
   activeTextFontSizeMixed: boolean;
@@ -209,7 +209,6 @@ export interface EditorChromeFormat {
 
 /** 挿入グループ。 */
 export interface EditorChromeInsert {
-  ActiveLineToolIcon: LucideIcon;
   activeLineToolItem: { command: OverlayCommand; label: string; icon: LucideIcon; };
   activeOverlayTool: OverlayTool;
   bodyToolbarLockedByAi: boolean;

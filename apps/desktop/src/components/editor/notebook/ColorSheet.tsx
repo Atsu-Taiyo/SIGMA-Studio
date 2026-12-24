@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { GripHorizontal, Plus } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Segmented } from "@/components/ui/Segmented";
 import { Slider } from "@/components/ui/Slider";
 import { Toast } from "@/components/ui/Toast";
@@ -10,7 +10,7 @@ import { cssColor, sheetLayers, sheetLook } from "@/lib/color-sheet";
 import { ColorPickerDialog } from "../ColorPickerDialog";
 import { ToolbarPopover } from "../ToolbarPopover";
 import { INK_COLORS } from "./ink-preferences";
-import { ColorButton } from "./InkButtons";
+import { AddColorButton, ColorButton } from "./InkButtons";
 import { bottomRoom, topRoom } from "./bottom-room";
 import { dragSheet, placeSheet, SHEET_INKS, useSheetPreferences, type SheetBounds, type SheetEdge, type SheetRect } from "./sheet-preferences";
 import styles from "./ColorSheet.module.css";
@@ -110,7 +110,7 @@ export function ColorSheet({ host }: { host: Element }) {
     <div className={styles.frame} style={place} data-part={part || undefined} data-peek={peek || undefined} data-notebook-control="">
       <Button ref={grip} tone="ghost" iconOnly className={styles.grip} aria-label={t("notebook.sheetGrip")} title={t("notebook.sheetGrip")}
         aria-expanded={choices} onPointerDown={e => down("move", e)} onPointerMove={move} onPointerUp={e => up(e)} onPointerCancel={cancel} onClick={e => { if (e.detail === 0) setChoices(open => !open); }}>
-        <GripHorizontal size={18}/>
+        <Icon name="gripAcross" size={18}/>
       </Button>
       {part && CORNERS.map(corner => <span key={corner} className={styles.corner} data-corner={corner} aria-hidden="true"
         onPointerDown={e => down(corner, e)} onPointerMove={move} onPointerUp={e => up(e)} onPointerCancel={cancel}/>)}
@@ -130,9 +130,7 @@ export function ColorSheet({ host }: { host: Element }) {
           <div className={styles.row}>
             {inks.map(value => <ColorButton key={value} value={value} label={t("notebook.color", { value: Math.max(0, INK_COLORS.pen.indexOf(value)) + 1 })}
               selected={value === preferences.ink} choose={() => change({ ink: value })}/>)}
-            <Button tone="ghost" iconOnly aria-label={t("notebook.sheetOtherColor")} title={t("notebook.sheetOtherColor")} onClick={() => setPicking(true)}>
-              <Plus size={18}/>
-            </Button>
+            <AddColorButton label={t("notebook.sheetOtherColor")} onClick={() => setPicking(true)}/>
           </div>
           <label className={styles.density}>
             <span>{t("notebook.sheetDensity")}</span>

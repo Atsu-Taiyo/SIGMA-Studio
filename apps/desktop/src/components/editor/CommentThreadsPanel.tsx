@@ -2,7 +2,8 @@
 
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { Check, MessageSquarePlus, MoreHorizontal, Pencil, Reply, RotateCcw, Smile, Trash2 } from "lucide-react";
+import { MessageSquarePlus, Reply, RotateCcw, Smile } from "lucide-react";
+import { Icon } from "@/components/ui/Icon";
 import { SearchField } from "@/components/ui/SearchField";
 import { Button, IconButton } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -332,7 +333,7 @@ export function CommentThreadsPanel({
                     }
                   }}
                 >
-                  {thread.resolved ? <RotateCcw size={14} /> : <Check size={14} />}
+                  {thread.resolved ? <RotateCcw size={14} /> : <Icon name="check" size={14} />}
                 </button>
               </div>
               <CommentThreadStatus anchor={thread.anchor} document={document} resolved={Boolean(thread.resolved)} />
@@ -709,13 +710,13 @@ function CommentMessageToolbar({
               }
             }}
           >
-            <MoreHorizontal size={16} />
+            <Icon name="more" />
           </IconButton>
           <Menu open={menuOpen} anchorRef={menuButtonRef} onOpenChange={onMenuClose}>
             {/* 面は body に描かれるが、操作は React の親 (コメントのカード) へ伝わる。カードを選ぶ操作にしない。 */}
             <MenuContent align="end" aria-label={t("comment.menu")} onClick={(event) => event.stopPropagation()}>
-              <MenuItem icon={<Pencil size={16} />} onSelect={onEdit}>{t("comment.edit")}</MenuItem>
-              <MenuItem danger icon={<Trash2 size={16} />} onSelect={onDelete}>{t("comment.delete")}</MenuItem>
+              <MenuItem icon={<Icon name="edit" />} onSelect={onEdit}>{t("comment.edit")}</MenuItem>
+              <MenuItem danger icon={<Icon name="delete" />} onSelect={onDelete}>{t("comment.delete")}</MenuItem>
             </MenuContent>
           </Menu>
         </div>

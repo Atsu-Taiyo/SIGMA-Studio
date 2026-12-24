@@ -1,6 +1,7 @@
 "use client";
-import { AtSign, File as FileIcon, FileText, MessageSquarePlus, MessageSquareText, Sparkles, X } from "lucide-react";
+import { File as FileIcon, MessageSquareText, Sparkles } from "lucide-react";
 import { IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { resolveAiResourceDisplayMetadata } from "@/lib/ai/ai-resource-display";
 import type { AiEditAttachment, AiEditMentionedDocumentContext } from "@/lib/ai/sigma-doc-agent-tools";
@@ -38,7 +39,7 @@ export function AttachmentAnnotateButton({
       aria-label={label}
       onClick={onClick}
     >
-      {count > 0 ? <MessageSquareText size={14} aria-hidden="true" /> : <MessageSquarePlus size={14} aria-hidden="true" />}
+      {count > 0 ? <MessageSquareText size={14} aria-hidden="true" /> : <Icon name="addComment" size={14} />}
       {count > 0 ? <span>{count}</span> : null}
     </button>
   );
@@ -51,7 +52,7 @@ export function ChipRemoveButton({ label, onClick }: { label: string; onClick: (
   return (
     // eslint-disable-next-line design-system/use-icon-button -- 文中のチップに入る16pxの×。WCAG 2.5.8 の inline の例外で、IconButton の最小 (24px) ではチップの高さが変わる
     <button type="button" className="ai-chat-chip-remove" title={label} aria-label={label} onClick={onClick}>
-      <X size={14} />
+      <Icon name="close" size={14} />
     </button>
   );
 }
@@ -66,7 +67,7 @@ export function MentionedDocumentChip({
   const t = useT("ai");
   return (
     <span className="ai-chat-chip" data-reference-kind="sigma-doc" title={item.documentPath || item.title}>
-      <FileText size={14} />
+      <Icon name="document" size={14} />
       <span className="ai-chat-chip-label">{item.title}</span>
       <ChipRemoveButton label={t("composer.removeMention")} onClick={onRemove} />
     </span>
@@ -103,7 +104,7 @@ export function SigmaDocMentionPopover({
   return (
     <div className="ai-chat-mention-popover" role="listbox" aria-label={t("composer.mentionCandidates")}>
       <div className="ai-chat-mention-title">
-        <AtSign size={14} />
+        <Icon name="mentions" size={14} />
         <span>SigmaDoc</span>
       </div>
       {loading && candidates.length === 0 ? (
@@ -126,7 +127,7 @@ export function SigmaDocMentionPopover({
               onSelect(candidate);
             }}
           >
-            <FileText size={14} />
+            <Icon name="document" size={14} />
             <span className="ai-chat-mention-main">
               <span className="ai-chat-mention-name">{candidate.title}</span>
               <span className="ai-chat-mention-path">{candidate.documentPath}</span>
@@ -240,7 +241,7 @@ export function AttachmentPreview({
         />
       ) : null}
       <IconButton tone="secondary" size="xs" className="ai-chat-attachment-remove" label={t("attachment.remove")} onClick={onRemove}>
-        <X size={14} />
+        <Icon name="close" size={14} />
       </IconButton>
     </div>
   );

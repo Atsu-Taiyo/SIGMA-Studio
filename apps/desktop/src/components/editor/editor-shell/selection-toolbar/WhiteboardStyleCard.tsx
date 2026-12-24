@@ -10,8 +10,9 @@ import { buildShapeActionMenu, type FormatControl } from "../../overlay-canvas/s
 import { buildInsertShape } from "../../overlay-canvas/shapes/create-shape";
 import { sharedArrowhead, sharedFill } from "../../overlay-canvas/style-patch";
 import type { SelectionToolbarBinding, SelectionToolbarShapeBinding } from "./binding";
-import { Ban, ChevronLeft, SlidersHorizontal } from "lucide-react";
+import { Ban } from "lucide-react";
 import { IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { DEFAULT_SIMPLE_COLORS } from "../../ColorPalette";
 import { readSharedOpacity, readSharedStrokeColor, readSharedStrokeOpacity, strokeColorPatch } from "./model";
 import { ShapeSelectionTools } from "./ShapeSelectionTools";
@@ -115,7 +116,7 @@ export function WhiteboardStyleCard({ binding, tool, collapsed, toggle, zoom, pa
       <div className="whiteboard-style-heading">
         {!collapsed && <strong>{title}</strong>}
         <IconButton tone="ghost" size="xs" label={t(collapsed ? "selectionToolbar.openStyle" : "selectionToolbar.closeStyle")}
-          aria-expanded={!collapsed} onClick={toggle}>{collapsed ? <SlidersHorizontal size={16} /> : <ChevronLeft size={16} />}</IconButton>
+          aria-expanded={!collapsed} onClick={toggle}>{collapsed ? <Icon name="format" /> : <Icon name="previous" />}</IconButton>
       </div>
       {!collapsed && <Fragment key={JSON.stringify(selection.selectedShapeIds)}>
         {format.includes("stroke") && colors(false)}

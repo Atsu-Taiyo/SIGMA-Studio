@@ -1,6 +1,6 @@
 "use client";
 
-import { History, ListTodo, Square, X } from "lucide-react";
+import { History, ListTodo } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { renderProviderMark } from "@/components/branding/provider-logos";
@@ -9,6 +9,7 @@ import { AiProposalDecisionButton } from "@/components/editor/AiProposalDecision
 import { IconButton } from "@/components/ui/Button";
 import { WebMcpDockSection } from "@/components/editor/webmcp/WebMcpDockSection";
 import type { WebMcpHistoryEntry } from "@/components/editor/webmcp/webmcp-history";
+import { Icon } from "@/components/ui/Icon";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { findBlock, type EditableBlock } from "@/lib/document-tree";
 import { cancelRun, isDefaultChatRoomTitle, useAiChatRoomsForDocument, useAllAiChatRooms, type AiEditChatRoom } from "@/lib/ai/ai-run-controller";
@@ -475,7 +476,7 @@ export function AiTaskDockPanel({
         )}
         {onClose && (
           <IconButton tone="ghost" size="xs" label={tCommon("actions.close")} onClick={onClose}>
-            <X size={14} aria-hidden="true" />
+            <Icon name="close" size={14} />
           </IconButton>
         )}
       </header>
@@ -560,7 +561,7 @@ export function AiTaskDockOtherDocumentRow({
             label={t("dock.stop")}
             onClick={() => row.runId && cancelRun(row.runId)}
           >
-            <Square size={14} fill="currentColor" aria-hidden="true" />
+            <Icon name="stop" size={14} />
           </IconButton>
         </div>
       )}
@@ -906,7 +907,7 @@ export function AiTaskDockRow({
             label={t("dock.stop")}
             onClick={() => row.runId && cancelRun(row.runId)}
           >
-            <Square size={14} fill="currentColor" aria-hidden="true" />
+            <Icon name="stop" size={14} />
           </IconButton>
         )}
         {row.status === "proposal" && !isStale && (

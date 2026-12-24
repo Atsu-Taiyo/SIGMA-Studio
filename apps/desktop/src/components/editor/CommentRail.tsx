@@ -1,6 +1,5 @@
 "use client";
 
-import { X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { CommentAuthorAvatar } from "@/components/editor/CommentAuthorAvatar";
@@ -9,6 +8,7 @@ import { getCommentThreadParticipants, type CommentAuthorContext } from "@/compo
 import { useCommentPeopleDirectory } from "@/components/editor/comment-people";
 import { useCommentRailLayout } from "@/components/editor/comment-rail/use-comment-rail-layout";
 import { IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import type { SigmaCommentThread, SigmaDocument } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
 import styles from "./CommentRail.module.css";
@@ -214,7 +214,7 @@ export function CommentRail({ document, panel, open, whiteboard, onPeekHostChang
           {expandedCompact && (
             <div className={styles.collapse}>
               <IconButton label={t("comment.railCollapse")} tone="ghost" size="sm" onClick={() => setExpanded(false)}>
-                <X size={14} aria-hidden="true" />
+                <Icon name="close" size={14} />
               </IconButton>
             </div>
           )}

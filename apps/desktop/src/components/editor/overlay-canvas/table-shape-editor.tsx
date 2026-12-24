@@ -3,18 +3,7 @@
 import { getTableCellMatrix } from "@/features/document";
 
 import type { Editor as TiptapEditor } from "@tiptap/core";
-import  {
-  AlignCenter,
-  AlignLeft,
-  AlignRight,
-  GripVertical,
-  MoreHorizontal,
-  MoveHorizontal,
-  MoveVertical,
-  Plus,
-  Type,
-  X,
-} from "lucide-react";
+import { MoveHorizontal, MoveVertical } from "lucide-react";
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import  {
   useCallback,
@@ -25,6 +14,7 @@ import  {
 } from "react";
 import { ContextMenu, ContextMenuItem, ContextMenuSeparator } from "@/components/ui/ContextMenu";
 import { Button, IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { TextField } from "@/components/ui/TextField";
 import { FloatingEditorToolbar } from "./floating-editor-toolbar";
 
@@ -231,9 +221,9 @@ function buildTableLineStyleOptions(t: Translate<"chrome">): OverlayLineDashOpti
  */
 function buildTableAlignOptions(t: Translate<"chrome">): OverlayTextAlignOption<TextAlign>[] {
   return [
-    { value: "left", label: t("format.align.left"), icon: AlignLeft },
-    { value: "center", label: t("format.align.center"), icon: AlignCenter },
-    { value: "right", label: t("format.align.right"), icon: AlignRight },
+    { value: "left", label: t("format.align.left"), icon: "alignLeft" },
+    { value: "center", label: t("format.align.center"), icon: "alignCenter" },
+    { value: "right", label: t("format.align.right"), icon: "alignRight" },
   ];
 }
 
@@ -1051,12 +1041,12 @@ export function OverlayTableShapeEditor({
                 aria-label={tShape("table.moveMenu")}
                 title={tShape("table.moveMenu")}
               >
-                <GripVertical size={14} />
+                <Icon name="grip" size={14} />
               </button>
               {touchControls && activeCellRange && (
                 <Button tone="ghost" aria-label={touchControls.menu} aria-haspopup="menu" aria-expanded={!!activeContextMenu}
                   onClick={event => setContextMenu({ x: event.clientX, y: event.clientY, range: activeCellRange })}>
-                  <MoreHorizontal size={18}/>
+                  <Icon name="more" size={18}/>
                 </Button>
               )}
               {toolbarMode && (toolbarMode === "line" ? (
@@ -1138,7 +1128,7 @@ export function OverlayTableShapeEditor({
                     <span>mm</span>
                   </label>
                   <label className="overlay-table-toolbar-number">
-                    <Type size={14} aria-label={tShape("table.fontSize")} />
+                    <Icon name="text" size={14} aria-label={tShape("table.fontSize")} />
                     <TextField size="sm"
                       type="number"
                       min="1"
@@ -1169,7 +1159,7 @@ export function OverlayTableShapeEditor({
                 </>
               ))}
               {touchControls?.format && activeCellRange && <Button tone="ghost" onMouseDown={event => event.preventDefault()} onClick={touchControls.format.open}>{touchControls.format.label}</Button>}
-              {touchControls && <IconButton tone="ghost" label={touchControls.finish} onClick={touchControls.close}><X size={18}/></IconButton>}
+              {touchControls && <IconButton tone="ghost" label={touchControls.finish} onClick={touchControls.close}><Icon name="close" size={18}/></IconButton>}
             </FloatingEditorToolbar>
           )}
           <div className="overlay-table-column-controls" aria-hidden={false}>
@@ -1238,7 +1228,7 @@ export function OverlayTableShapeEditor({
                       onChange(shape.id, insertTableColumn(table, index));
                     }}
                   >
-                    <Plus size={14} />
+                    <Icon name="add" size={14} />
                   </button>
                 </div>
               );
@@ -1310,7 +1300,7 @@ export function OverlayTableShapeEditor({
                       onChange(shape.id, insertTableRow(table, index));
                     }}
                   >
-                    <Plus size={14} />
+                    <Icon name="add" size={14} />
                   </button>
                 </div>
               );

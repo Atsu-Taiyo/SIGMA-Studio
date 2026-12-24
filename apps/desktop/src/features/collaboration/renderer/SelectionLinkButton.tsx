@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Link, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import type { SigmaCommentAnchor } from "@/features/document";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
@@ -9,6 +9,7 @@ import { useT } from "@/lib/i18n/react";
 import type { SharedTargetRef } from "../model/catalog";
 import { createShareLink } from "../model/share-link";
 import { copySelectionLink } from "./copy-selection-link";
+import { Icon } from "@/components/ui/Icon";
 
 
 export function SelectionLinkButton({ target, anchor, title }: { target: SharedTargetRef; anchor: SigmaCommentAnchor; title: string }) {
@@ -30,6 +31,6 @@ export function SelectionLinkButton({ target, anchor, title }: { target: SharedT
         setState("copied");
       } catch { setState("error"); }
     }}>
-    {state === "copied" ? <Check size={16} aria-hidden="true" /> : state === "error" ? <TriangleAlert size={16} aria-hidden="true" /> : <Link size={16} aria-hidden="true" />}
+    {state === "copied" ? <Icon name="check" /> : state === "error" ? <TriangleAlert size={16} aria-hidden="true" /> : <Icon name="link" />}
   </button>;
 }

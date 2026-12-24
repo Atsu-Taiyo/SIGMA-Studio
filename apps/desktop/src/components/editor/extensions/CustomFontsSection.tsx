@@ -1,10 +1,11 @@
 "use client";
 
-import { FolderOpen, Trash2, Type } from "lucide-react";
+import { Type } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { Icon } from "@/components/ui/Icon";
 import { Grid } from "@/components/ui/layout";
 import { SettingsSection, SettingsStatus } from "@/components/ui/settings";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
@@ -109,7 +110,7 @@ export function CustomFontsSection({ id, onFontsChanged }: { id?: string; onFont
       description={t("extensions.font.help")}
       actions={(
         <Button tone="secondary" title={t("extensions.font.addDescription")} onClick={importFont} disabled={busy || !bridge?.fonts}>
-          <FolderOpen size={14} aria-hidden="true" />
+          <Icon name="addFont" size={14} />
           {t("extensions.font.addButton")}
         </Button>
       )}
@@ -139,7 +140,7 @@ export function CustomFontsSection({ id, onFontsChanged }: { id?: string; onFont
                     actions={[{
                       key: "delete",
                       label: t("extensions.font.delete"),
-                      icon: <Trash2 size={14} />,
+                      icon: <Icon name="delete" size={14} />,
                       tone: "danger",
                       onSelect: () => deleteFont(font.id),
                     }]}

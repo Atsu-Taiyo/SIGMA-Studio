@@ -1,9 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
-import {
-  ArrowLeft, AtSign, Circle, CircleCheck, Bookmark, BookmarkMinus, BookmarkPlus, ChevronRight, Clock3, CloudDownload, LayoutGrid, List, RefreshCw, Users, Copy, Folder,
-  FolderInput, MessageSquare, MoreHorizontal, PanelLeft, Pencil, Share2, Tablet, Trash2, X,
-} from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
+import { Icon, useIconName } from "@/components/ui/Icon";
 import { SearchField } from "@/components/ui/SearchField";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@/components/ui/Menu";
 import { NoteMark } from "./NoteMark";
@@ -125,7 +122,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
   }
   useEffect(()=>()=>{ void callNative("libraryCoverStop").catch(()=>{}); },[]);
   const [query, search] = useState("");
-  const t = useT("workspace"), chrome = useT("chrome");
+  const t = useT("workspace"), nameOf = useIconName();
   const [section, setSection] = useState<"folder"|"bookmarks"|"recent">("folder");
   const [list, setList] = useState(false);
   const compact = useNarrow(700);
@@ -193,7 +190,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
     ...data.items.filter(item=>item.folder).sort((a,b)=>a.name.localeCompare(b.name,"ja",{numeric:true})),
   ];
   const mark = (item:Entry) => <span className="tablet-item-mark" aria-hidden="true">
-    {selected.has(item.id) ? <CircleCheck size={18} fill="currentColor" color="var(--surface)"/> : <Circle size={18}/>}</span>;
+    {selected.has(item.id) ? <Icon name="chosen" size={18} filled color="var(--surface)"/> : <Icon name="notChosen" size={18}/>}</span>;
   const anchor = useRef<HTMLButtonElement>(null);
   const [actionItem, setActionItem] = useState<Entry>();
   // Files can be changed in another app meanwhile. A new list has new handles, so it waits for the end of what is done with one.
@@ -210,27 +207,27 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
     send("refresh");
   },[returned,busy]);
   const actions = (item:Entry) => <IconButton className="tablet-item-more" tone="ghost" label={item.name+"の操作"} aria-haspopup="menu"
-    onClick={event=>{ anchor.current = event.currentTarget; setActionItem(item); }}><MoreHorizontal size={18}/></IconButton>;
+    onClick={event=>{ anchor.current = event.currentTarget; setActionItem(item); }}><Icon name="more" size={14}/></IconButton>;
   // A single, anchored menu avoids constructing hundreds of identical trees before a note can open.
   const actionMenu = (item:Entry) => {
     const others = targets.filter(target=>target.id!==item.id), {name,node} = item;
     return <Menu anchorRef={anchor} open returnFocusToAnchor onOpenChange={open=>{ if (!open) setActionItem(undefined); }}>
       <MenuContent align="end" className="tablet-menu">
-        {!item.folder && shared?.account.configured && <MenuItem icon={<Share2 size={16}/>}
-          onSelect={()=>share?.(node ? {name,shared:node.sharedDocumentId!} : {name,note:item.id})}>{chrome("collaboration.shareAction")}</MenuItem>}
+        {!item.folder && shared?.account.configured && <MenuItem icon={<Icon name="share"/>}
+          onSelect={()=>share?.(node ? {name,shared:node.sharedDocumentId!} : {name,note:item.id})}>{nameOf("share")}</MenuItem>}
         {!node && <>
-          <MenuItem icon={<Pencil size={16}/>} onSelect={()=>ask({kind:"rename",item})}>名前を変える</MenuItem>
-          {!item.folder && <MenuItem icon={<Copy size={16}/>} onSelect={()=>send("duplicate",{id:item.id})}>複製</MenuItem>}
+          <MenuItem icon={<Icon name="rename"/>} onSelect={()=>ask({kind:"rename",item})}>名前を変える</MenuItem>
+          {!item.folder && <MenuItem icon={<Icon name="duplicate"/>} onSelect={()=>send("duplicate",{id:item.id})}>{nameOf("duplicate")}</MenuItem>}
           {others.length>0 && <MenuSub>
-            <MenuSubTrigger icon={<FolderInput size={16}/>}>移動</MenuSubTrigger>
+            <MenuSubTrigger icon={<Icon name="moveTo"/>}>移動</MenuSubTrigger>
             <MenuSubContent className="tablet-menu">
-              {others.map(target=><MenuItem key={target.id} icon={<Folder size={16}/>} onSelect={()=>send("move",{id:item.id,to:target.id})}>{target.name}</MenuItem>)}
+              {others.map(target=><MenuItem key={target.id} icon={<Icon name="folder"/>} onSelect={()=>send("move",{id:item.id,to:target.id})}>{target.name}</MenuItem>)}
             </MenuSubContent>
           </MenuSub>}
-          <MenuItem icon={item.starred ? <BookmarkMinus size={16}/> : <BookmarkPlus size={16}/>} onSelect={()=>send("bookmark",{id:item.id})}>
+          <MenuItem icon={<Icon name="bookmark" filled={item.starred}/>} onSelect={()=>send("bookmark",{id:item.id})}>
             {item.starred ? "ブックマークを外す" : "ブックマークに追加"}</MenuItem>
           <MenuSeparator/>
-          <MenuItem danger icon={<Trash2 size={16}/>} onSelect={()=>ask({kind:"remove",item})}>削除</MenuItem>
+          <MenuItem danger icon={<Icon name="delete"/>} onSelect={()=>ask({kind:"remove",item})}>{nameOf("delete")}</MenuItem>
         </>}
       </MenuContent>
     </Menu>;
@@ -255,8 +252,8 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
         aria-pressed={canEdit && selecting ? selected.has(item.id) : undefined} onClick={()=>open(item)}>
         <WorkspaceCover key={item.cover} item={item}/>
         <span className="tablet-meta">
-          <span className="tablet-note-name">{item.starred && <Bookmark size={14} fill="currentColor"/>}
-            <strong>{name}</strong>{node && <Users size={16} aria-label={t("sharedItems")}/>}{item.cloudOnly && <CloudDownload size={18}/>}</span>
+          <span className="tablet-note-name">{item.starred && <Icon name="bookmark" size={14} filled/>}
+            <strong>{name}</strong>{node && <Icon name="shared" size={14} aria-label={t("sharedItems")}/>}{item.cloudOnly && <Icon name="inCloud" size={14}/>}</span>
           <span className="tablet-details">{viewer && <em>{t("webShared.viewer")}</em>}
             {showLocation && item.location && <span>{item.location}</span>}<time>{active ? "編集中" : date}</time></span>
         </span>
@@ -267,25 +264,25 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
   return <div ref={root} className="tablet-library" data-collapsed={collapsed} data-notebook-control="">
     <aside aria-label="保存場所" inert={collapsed}>
       <div className="tablet-brand"><NoteMark size={28}/><strong>sigma note</strong>
-        {compact && <IconButton tone="ghost" label="サイドバーを閉じる" onClick={()=>setDrawer(false)}><X size={18}/></IconButton>}</div>
-      <Button tone="ghost" aria-pressed={recent} onClick={()=>go("recent")}><Clock3 size={18}/>最近</Button>
-      <Button tone="ghost" aria-pressed={folderView && data.local} onClick={()=>{go("folder");send("local");}}><Tablet size={18}/>{localName}</Button>
-      {shared?.account.user && <Button tone="ghost" aria-pressed={sharing} onClick={()=>go("shared")}><Users size={18}/>{t("sharedItems")}</Button>}
-      <Button tone="ghost" aria-pressed={bookmarks} onClick={()=>go("bookmarks")}><Bookmark size={18}/>ブックマーク</Button>
+        {compact && <IconButton tone="ghost" label={nameOf("closeSidebar")} onClick={()=>setDrawer(false)}><Icon name="closeSidebar" size={18}/></IconButton>}</div>
+      <Button tone="ghost" aria-pressed={recent} onClick={()=>go("recent")}><Icon name="recent"/>最近</Button>
+      <Button tone="ghost" aria-pressed={folderView && data.local} onClick={()=>{go("folder");send("local");}}><Icon name="thisTablet"/>{localName}</Button>
+      {shared?.account.user && <Button tone="ghost" aria-pressed={sharing} onClick={()=>go("shared")}><Icon name="shared"/>{t("sharedItems")}</Button>}
+      <Button tone="ghost" aria-pressed={bookmarks} onClick={()=>go("bookmarks")}><Icon name="bookmark"/>{nameOf("bookmark")}</Button>
       {shared && <AccountMenu key={shared.account.user?.actorId} shared={shared}/>}
     </aside>
     <main inert={compact && drawer}>
       <header>
-        {back && <Button tone="ghost" aria-label="編集に戻る" className="tablet-back" onClick={back}><ArrowLeft size={18}/><span>編集に戻る</span></Button>}
-        <IconButton label={collapsed ? "サイドバーを開く" : "サイドバーを閉じる"} tone="ghost"
-          onClick={()=>compact ? setDrawer(!drawer) : setView({sidebarCollapsed:!collapsed})}><PanelLeft size={18}/></IconButton>
+        {back && <Button tone="ghost" aria-label="編集に戻る" className="tablet-back" onClick={back}><Icon name="backToEditor" size={14}/><span>編集に戻る</span></Button>}
+        <IconButton label={nameOf(collapsed ? "openSidebar" : "closeSidebar")} tone="ghost"
+          onClick={()=>compact ? setDrawer(!drawer) : setView({sidebarCollapsed:!collapsed})}><Icon name={collapsed ? "openSidebar" : "closeSidebar"} size={18}/></IconButton>
         <SearchField className="tablet-search" size="lg" aria-label="すべてを検索" placeholder="すべてを検索" value={query}
           onChange={value=>{ search(value); setSelecting(false); }}/>
         {back && counts.all>0 && <Menu>
-          <MenuTrigger asChild><IconButton tone="ghost" label="コメント"><MessageSquare size={18}/></IconButton></MenuTrigger>
+          <MenuTrigger asChild><IconButton tone="ghost" label={nameOf("comments")}><Icon name="comments" size={18}/></IconButton></MenuTrigger>
           <MenuContent className="tablet-menu">
-            <MenuItem icon={<MessageSquare size={16}/>} onSelect={()=>openDiscussion("all")}>コメント {counts.all}</MenuItem>
-            {counts.mentions>0 && <MenuItem icon={<AtSign size={16}/>} onSelect={()=>openDiscussion("mentions")}>メンション {counts.mentions}</MenuItem>}
+            <MenuItem icon={<Icon name="comments"/>} onSelect={()=>openDiscussion("all")}>{nameOf("comments")} {counts.all}</MenuItem>
+            {counts.mentions>0 && <MenuItem icon={<Icon name="mentions"/>} onSelect={()=>openDiscussion("mentions")}>{nameOf("mentions")} {counts.mentions}</MenuItem>}
           </MenuContent>
         </Menu>}
         {menu}
@@ -293,31 +290,31 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
       <div className="tablet-items" onScroll={event=>scrollCovers(event.currentTarget.scrollTop)} key={[place.id,section,sharing,!!needle].join("|")} data-list={list}
         data-drop={target!=="" && target===place.id || undefined} {...taps}>
       {!!resume.length && <section className="tablet-resume">
-        <Button tone="ghost" onClick={()=>go("recent")}>最近<ChevronRight size={18}/></Button>
+        <Button tone="ghost" onClick={()=>go("recent")}>最近<Icon name="next"/></Button>
         <div className="tablet-mini">{resume.map(item=>card(item,true))}</div>
       </section>}
       {selecting ? <div className="tablet-find tablet-selecting">
         <strong>{chosen.length ? chosen.length+"件を選択" : "動かすものを選んでください"}</strong>
         <Menu>
-          <MenuTrigger asChild><Button tone="secondary" disabled={!chosen.length || !moveTargets.length}><FolderInput size={18}/>移動</Button></MenuTrigger>
+          <MenuTrigger asChild><Button tone="secondary" disabled={!chosen.length || !moveTargets.length}><Icon name="moveTo" size={14}/>移動</Button></MenuTrigger>
           <MenuContent align="end" className="tablet-menu">
-            {moveTargets.map(to=><MenuItem key={to.id} icon={<Folder size={16}/>} onSelect={()=>{ send("move",{ids:chosen.map(item=>item.id),to:to.id}); setSelecting(false); }}>{to.name}</MenuItem>)}
+            {moveTargets.map(to=><MenuItem key={to.id} icon={<Icon name="folder"/>} onSelect={()=>{ send("move",{ids:chosen.map(item=>item.id),to:to.id}); setSelecting(false); }}>{to.name}</MenuItem>)}
           </MenuContent>
         </Menu>
-        <IconButton tone="ghost" label="選択解除" onClick={()=>setSelecting(false)}><X size={18}/></IconButton>
+        <IconButton tone="ghost" label="選択解除" onClick={()=>setSelecting(false)}><Icon name="close" size={18}/></IconButton>
       </div> : <div className="tablet-find">
         <nav aria-label="現在のフォルダ">
           {folderView && path.slice(0,-1).map(folder=><div key={folder.id}>
             <Button tone="ghost" data-drag-id={folder.id} data-drag-kind="crumb" data-drop={target===folder.id || undefined}
-              onClick={()=>send("enter",{id:folder.id})}>{folder.name}</Button><ChevronRight size={16} aria-hidden="true"/>
+              onClick={()=>send("enter",{id:folder.id})}>{folder.name}</Button><Icon name="next" size={14}/>
           </div>)}
           <h1>{title}</h1>
         </nav>
-        {sharing && shared && <IconButton tone="ghost" label={t("webShared.refresh")} onClick={()=>void shared.refresh()} disabled={shared.busy}><RefreshCw size={18}/></IconButton>}
+        {sharing && shared && <IconButton tone="ghost" label={nameOf("refresh")} onClick={()=>void shared.refresh()} disabled={shared.busy}><Icon name="refresh" size={18}/></IconButton>}
         {shown.some(writable) && <Button tone="ghost" onClick={()=>setSelecting(true)}>選択</Button>}
         {(!recent || needle) && sort}
         <IconButton tone="ghost" label={list ? "表紙表示" : "リスト表示"} onClick={()=>setList(!list)}>
-          {list ? <LayoutGrid size={18}/> : <List size={18}/>}
+          <Icon name={list ? "covers" : "list"} size={18}/>
         </IconButton>
       </div>}
       {(sharing || needle || recent) && shared?.error && <p role="alert" className="tablet-shared-error">{shared.error}</p>}
@@ -325,7 +322,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
           {folders.map(item=><div key={item.id} className="tablet-folder" data-drag-id={writable(item) ? item.id : undefined} data-drag-kind="folder" data-drag-name={item.name}
             data-drop={target===item.id || undefined} data-lifted={lifted.includes(item.id) || undefined}>
             <Button tone="ghost" aria-label={item.name} aria-pressed={selecting && writable(item) ? selected.has(item.id) : undefined} onClick={()=>open(item)}>
-              <Folder size={18} fill="currentColor"/><span>{item.name}</span></Button>
+              <Icon name="folder"/><span>{item.name}</span></Button>
             {writable(item) && (selecting ? mark(item) : actions(item))}
           </div>)}
         </div>}
@@ -337,12 +334,12 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
           : needle || bookmarks
           ? <div className="tablet-empty">
               <strong>{needle ? "「"+query.trim()+"」は見つかりません" : "このフォルダにブックマークはありません"}</strong>
-              <Button tone="secondary" onClick={()=>{go("folder");}}><X size={16}/>すべて表示</Button>
+              <Button tone="secondary" onClick={()=>{go("folder");}}><Icon name="close" size={14}/>すべて表示</Button>
             </div>
           : <div className="tablet-empty tablet-start">
               <strong>最初のノートを作りましょう</strong>
-              <div>{KINDS.map(({value,label,icon:Icon})=><Button key={value} tone="secondary" aria-label={label} onClick={()=>create(value)}>
-                <Icon size={18} aria-hidden/><b>{label}</b></Button>)}</div>
+              <div>{KINDS.map(({value,label,icon})=><Button key={value} tone="secondary" aria-label={label} onClick={()=>create(value)}>
+                <Icon name={icon} size={18}/><b>{label}</b></Button>)}</div>
             </div>)}
       </div>
     </main>

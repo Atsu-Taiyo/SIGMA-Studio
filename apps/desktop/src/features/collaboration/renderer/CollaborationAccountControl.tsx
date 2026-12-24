@@ -1,8 +1,9 @@
 "use client";
 
-import { FolderSync, KeyRound, LogIn, LogOut, Sparkles, Trash2, UserPen } from "lucide-react";
+import { FolderSync, KeyRound, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Menu, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuSeparator } from "@/components/ui/Menu";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { navigateToAppRoute, prepareAppNavigation } from "@/lib/app-navigation";
@@ -91,7 +92,7 @@ export function CollaborationAccountControl({ info, refresh }: {
               .finally(() => setBusy(false));
           }}
         >
-          <LogIn size={14} aria-hidden="true" />
+          <Icon name="signIn" size={14} />
           {busy ? t("collaboration.waitingForGoogle") : t("collaboration.login")}
         </Button>
         {error && <span className={styles.authError} role="alert">{t("collaboration.error")}</span>}
@@ -165,7 +166,7 @@ export function CollaborationAccountControl({ info, refresh }: {
             </MenuItem>
           )}
           {bridge.updateProfile && (
-            <MenuItem icon={<UserPen size={16} />} onSelect={() => setProfileOpen(true)}>{t("collaboration.editProfile")}</MenuItem>
+            <MenuItem icon={<Icon name="profile" />} onSelect={() => setProfileOpen(true)}>{t("collaboration.editProfile")}</MenuItem>
           )}
           {bridge.agentTokens && (
             <MenuItem icon={<KeyRound size={16} />} onSelect={() => setAgentTokenActor(actorId ?? null)}>{t("collaboration.agentTokens.title")}</MenuItem>
@@ -181,7 +182,7 @@ export function CollaborationAccountControl({ info, refresh }: {
           )}
           <MenuSeparator />
           <MenuItem
-            icon={<LogOut size={16} />}
+            icon={<Icon name="signOut" />}
             disabled={busy}
             onSelect={(event) => {
               // 済むまで閉じない。失敗したらこの面に理由を出す。
@@ -198,7 +199,7 @@ export function CollaborationAccountControl({ info, refresh }: {
             {t("collaboration.signOut")}
           </MenuItem>
           {bridge.accountDeletion && (
-            <MenuItem danger icon={<Trash2 size={16} />} disabled={busy} onSelect={() => setDeletionActor(actorId ?? null)}>
+            <MenuItem danger icon={<Icon name="delete" />} disabled={busy} onSelect={() => setDeletionActor(actorId ?? null)}>
               {t("collaboration.accountDeletion.menu")}
             </MenuItem>
           )}

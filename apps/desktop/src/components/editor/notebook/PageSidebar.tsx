@@ -1,7 +1,7 @@
-import { Check, CircleCheck, Copy, FileText, ImageIcon, LayoutGrid, Plus, SquarePlus, StickyNote, TableOfContents, Trash2, X } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { Button, IconButton } from "@/components/ui/Button";
+import { Icon, useIconName } from "@/components/ui/Icon";
 import { ContextMenu, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator } from "@/components/ui/ContextMenu";
 import { Toast } from "@/components/ui/Toast";
 import type { PageBackground, SigmaDocument } from "@/features/document";
@@ -91,7 +91,7 @@ const Cell = memo(function Cell({ index, count, entry, current, chosen, look, pa
 }) {
   return <PageCell page={index + 1} current={current} data-index={index} data-key={entry.key} data-sheet={entry.id} aria-pressed={chosen}>
     <PageThumb look={look} page={index} count={count} width={THUMB_WIDTH} background={entry.background} paper={paper}>
-      {chosen !== undefined && <span className="notebook-page-tick">{chosen && <Check size={14}/>}</span>}
+      {chosen !== undefined && <span className="notebook-page-tick">{chosen && <Icon name="check" size={14}/>}</span>}
     </PageThumb>
   </PageCell>;
 });
@@ -100,7 +100,7 @@ const Cell = memo(function Cell({ index, count, entry, current, chosen, look, pa
 const sheetsOf = (pages: readonly PageEntry[]) => [...new Set(pages.flatMap(({ id }) => id ? [id] : []))];
 
 function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, omitTape, go, outline, went, add, spent, edit, undo }: Pages & { open: boolean }) {
-  const t = useT("editor");
+  const t = useT("editor"), nameOf = useIconName();
   const list = useRef<HTMLDivElement>(null);
   const [pictures, renew] = useState(() => new PagePictures(canvas, { doc, paged, count, partial, hidden }));
   if (pictures.canvas !== canvas) renew(new PagePictures(canvas, { doc, paged, count, partial, hidden }));
@@ -228,15 +228,15 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, o
       {selecting ? <strong aria-live="polite">{t("notebook.selectedPages", { value: pages.filter(({ id }) => chosen.includes(id!)).length })}</strong>
         : <>
           {!!outline?.length && <div role="group" aria-label={t("notebook.panel")}>
-            <IconButton tone="ghost" label={t("notebook.pages")} aria-pressed={!listing} onClick={() => showHeadings(false)}><LayoutGrid size={18}/></IconButton>
-            <IconButton tone="ghost" label={t("outline.title")} aria-pressed={listing} onClick={() => showHeadings(true)}><TableOfContents size={18}/></IconButton>
+            <IconButton tone="ghost" label={nameOf("pagePictures")} aria-pressed={!listing} onClick={() => showHeadings(false)}><Icon name="pagePictures" size={18}/></IconButton>
+            <IconButton tone="ghost" label={nameOf("outline")} aria-pressed={listing} onClick={() => showHeadings(true)}><Icon name="outline" size={18}/></IconButton>
           </div>}
           {editable && !listing && <>
-            <IconButton tone="ghost" label={t("notebook.add")} onClick={add}><Plus size={18}/></IconButton>
+            <IconButton tone="ghost" label={nameOf("addPage")} onClick={add}><Icon name="addPage" size={18}/></IconButton>
             <Button tone="ghost" onClick={() => choose(new Set())}>{t("notebook.selectPage")}</Button>
           </>}
         </>}
-      <IconButton tone="ghost" label={t(selecting ? "notebook.clear" : "aria.closePageList")} onClick={() => { if (selecting) choose(undefined); else showPages(false); }}><X size={18}/></IconButton>
+      <IconButton tone="ghost" label={t(selecting ? "notebook.clear" : "aria.closePageList")} onClick={() => { if (selecting) choose(undefined); else showPages(false); }}><Icon name="close" size={18}/></IconButton>
     </header>
     {listing && open && <NotebookOutline items={outline!} canvas={canvas} went={went}/>}
     <div className="notebook-thumbs" ref={list} onClick={press} hidden={listing}>
@@ -246,24 +246,24 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, o
     {moves > 0 && !selecting && !listing && <UndoPageOrder key={moves} doc={doc} undo={undo}/>}
     {output && <progress/>}
     {selecting && <footer inert={!!output}>
-      <Button tone="ghost" disabled={none} onClick={() => duplicate(chosen)}><Copy size={18}/>{t("notebook.duplicate")}</Button>
-      <Button tone="ghost" disabled={none} onClick={e => { anchor.current = e.currentTarget; showPapers(new Set(chosen)); }}><StickyNote size={18}/>{t("notebook.paper")}</Button>
-      {inApp && <Button tone="ghost" disabled={none} onClick={() => send(chosen, "png")}><ImageIcon size={18}/>{t("notebook.pageImage")}</Button>}
-      {inApp && <Button tone="ghost" disabled={none} onClick={() => send(chosen, "pdf")}><FileText size={18}/>PDF</Button>}
+      <Button tone="ghost" disabled={none} onClick={() => duplicate(chosen)}><Icon name="duplicate" size={18}/>{nameOf("duplicate")}</Button>
+      <Button tone="ghost" disabled={none} onClick={e => { anchor.current = e.currentTarget; showPapers(new Set(chosen)); }}><Icon name="background" size={18}/>{nameOf("background")}</Button>
+      {inApp && <Button tone="ghost" disabled={none} onClick={() => send(chosen, "png")}><Icon name="exportImage" size={18}/>{t("notebook.pageImage")}</Button>}
+      {inApp && <Button tone="ghost" disabled={none} onClick={() => send(chosen, "pdf")}><Icon name="exportPdf" size={18}/>PDF</Button>}
       {/* Its place stays, so that the others do not move under the finger. */}
-      {leaves(chosen) ? <Button tone="danger" disabled={none} onClick={() => remove(chosen)}><Trash2 size={18}/>{t("notebook.removePage")}</Button> : <span/>}
+      {leaves(chosen) ? <Button tone="danger" disabled={none} onClick={() => remove(chosen)}><Icon name="delete" size={18}/>{nameOf("delete")}</Button> : <span/>}
     </footer>}
     {menu && <ContextMenu className="tablet-menu" aria-label={heldLabel} point={menu} targetKey={menu.id} onClose={() => showMenu(undefined)}>
       {held.length > 1 && <ContextMenuLabel>{heldLabel}</ContextMenuLabel>}
-      <ContextMenuItem icon={<SquarePlus size={16}/>} onSelect={() => act({ kind: "insert", id: menu.id }, { id: menu.id, next: true })}>{t("notebook.insertAfter")}</ContextMenuItem>
-      <ContextMenuItem icon={<Copy size={16}/>} onSelect={() => duplicate([menu.id])}>{t("notebook.duplicate")}</ContextMenuItem>
-      <ContextMenuItem icon={<StickyNote size={16}/>} onSelect={() => { anchor.current = cellOf(menu.id); showPapers(new Set([menu.id])); }}>{t("notebook.paper")}</ContextMenuItem>
-      {inApp && <ContextMenuItem icon={<ImageIcon size={16}/>} onSelect={() => send([menu.id], "png")}>{t("notebook.pageImage")}</ContextMenuItem>}
-      {inApp && <ContextMenuItem icon={<FileText size={16}/>} onSelect={() => send([menu.id], "pdf")}>PDF</ContextMenuItem>}
-      <ContextMenuItem icon={<CircleCheck size={16}/>} onSelect={() => choose(new Set([menu.id]))}>{t("notebook.selectPage")}</ContextMenuItem>
+      <ContextMenuItem icon={<Icon name="addPage"/>} onSelect={() => act({ kind: "insert", id: menu.id }, { id: menu.id, next: true })}>{t("notebook.insertAfter")}</ContextMenuItem>
+      <ContextMenuItem icon={<Icon name="duplicate"/>} onSelect={() => duplicate([menu.id])}>{nameOf("duplicate")}</ContextMenuItem>
+      <ContextMenuItem icon={<Icon name="background"/>} onSelect={() => { anchor.current = cellOf(menu.id); showPapers(new Set([menu.id])); }}>{nameOf("background")}</ContextMenuItem>
+      {inApp && <ContextMenuItem icon={<Icon name="exportImage"/>} onSelect={() => send([menu.id], "png")}>{t("notebook.pageImage")}</ContextMenuItem>}
+      {inApp && <ContextMenuItem icon={<Icon name="exportPdf"/>} onSelect={() => send([menu.id], "pdf")}>PDF</ContextMenuItem>}
+      <ContextMenuItem icon={<Icon name="select"/>} onSelect={() => choose(new Set([menu.id]))}>{nameOf("select")}</ContextMenuItem>
       {leaves([menu.id]) && <>
         <ContextMenuSeparator/>
-        <ContextMenuItem danger icon={<Trash2 size={16}/>} onSelect={() => remove([menu.id])}>{t("notebook.removePage")}</ContextMenuItem>
+        <ContextMenuItem danger icon={<Icon name="delete"/>} onSelect={() => remove([menu.id])}>{nameOf("delete")}</ContextMenuItem>
       </>}
     </ContextMenu>}
     {papers && <ToolbarPopover open anchorRef={anchor} placement={selecting ? "top" : "right"} zIndex={250} ariaLabel={t("notebook.paper")} onClose={() => showPapers(undefined)}>

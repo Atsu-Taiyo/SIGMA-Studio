@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ClipboardPaste, ExternalLink, Play, X } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { TextField } from "@/components/ui/TextField";
 import { Inline } from "@/components/ui/layout";
@@ -99,19 +99,19 @@ function VideoFrame({ video, scale, writing, state, play, stop, open }: {
     style={{ left, top, width, height, paddingTop: link ? undefined : height * .14 }}>
     {state?.state === "playing"
       ? <IconButton tone="ghost" size="sm" className="notebook-video-stop" label={t("notebook.videoStop")} style={counter} {...press(stop)}>
-          <X size={16}/>
+          <Icon name="close"/>
         </IconButton>
       : state?.state === "failed"
         ? <div className="notebook-video-failed" style={counter}>
             <span role="status">{t(`notebook.video${state.reason === "offline" ? "Offline" : state.reason === "blocked" ? "Blocked" : "Error"}`)}</span>
-            <Button tone="secondary" size="sm" {...press(open)}><ExternalLink size={16}/>{t("notebook.videoOpen", { site: siteName(video.source) })}</Button>
+            <Button tone="secondary" size="sm" {...press(open)}><Icon name="elsewhere" size={14}/>{t("notebook.videoOpen", { site: siteName(video.source) })}</Button>
           </div>
         : link
           ? <IconButton tone="secondary" className="notebook-video-play" label={t("notebook.videoOpen", { site: siteName(video.source) })} style={counter} {...press(open)}>
-              <ExternalLink size={18}/>
+              <Icon name="elsewhere" size={18}/>
             </IconButton>
           : <IconButton tone="secondary" className="notebook-video-play" label={t("notebook.videoPlay")} style={counter} {...press(play)}>
-              <Play size={18}/>
+              <Icon name="play" size={18}/>
             </IconButton>}
   </div>;
 }
@@ -136,7 +136,7 @@ export function VideoDialog({ insert, close }: { insert(source: VideoSource): vo
         <Inline gap="sm" wrap={false}>
           <TextField aria-label={t("notebook.videoUrl")} placeholder="https://" inputMode="url" enterKeyHint="done" autoFocus value={url}
             aria-invalid={wrong || undefined} onChange={event => { setUrl(event.target.value); setWrong(false); }}/>
-          <IconButton tone="ghost" label={t("notebook.videoPaste")} onClick={() => void paste()}><ClipboardPaste size={16}/></IconButton>
+          <IconButton tone="ghost" label={t("notebook.videoPaste")} onClick={() => void paste()}><Icon name="paste"/></IconButton>
           <Button type="submit" tone="secondary" disabled={!url.trim()}>{t("notebook.videoInsert")}</Button>
         </Inline>
       </form>
