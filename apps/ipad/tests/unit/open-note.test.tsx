@@ -101,7 +101,10 @@ it("a note whose screen stops says so in its place, and another one goes on. Wha
   expect(logo()).not.toBeNull();
   sent = [];
   act(() => change(() => { throw new Error("cannot be drawn"); }));
-  expect(screen("one").querySelector("[role=alert]")!.textContent).toContain("画面が止まりました");
+  // The card is the one of the desktop app, with two ways on side by side.
+  const card = screen("one").querySelector(".renderer-crash-card[role=alert]")!;
+  expect(card.querySelector("h2")!.textContent).toBe("画面が止まりました");
+  expect([...card.querySelectorAll("button")].map(button => button.textContent)).toEqual(["もう一度開く", "ノートの一覧に戻る"]);
   expect(screen("two").textContent).toBe("ほか");
   // Neither the logo nor the launch screen of the app stays over the words.
   expect(logo()).toBeNull();
