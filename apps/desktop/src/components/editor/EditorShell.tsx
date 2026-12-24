@@ -850,7 +850,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const activeFileIdRef = useRef(activeFileId);
   const openFileIdsRef = useRef(openFileIds);
   const pendingPaneCaretRef = useRef<{ fileId: string; x: number; y: number } | null>(null);
-  const editorTabViewStateByFileIdRef = useRef(new Map<string, EditorTabViewState>());
+  const editorTabViewStateByFileIdRef = useRef(persistent?.workspace.viewStates ?? new Map<string, EditorTabViewState>());
   const getActiveWorkspaceFileId = useCallback(() => activeFileIdRef.current, []);
   const installOpenWorkspaceFileIds = useCallback((ids: string[]) => { openFileIdsRef.current = ids; setOpenFileIds(ids); }, []);
   const workspaceDocumentActionsRef = useRef<{ open: (fileId: string, options?: DocumentTabOpenOptions) => Promise<void>; close: (fileId: string) => Promise<void> } | null>(null);
@@ -2754,7 +2754,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     resetEditorDocument(nextDocument, undefined, revision);
     setOpenFileIds(fileIds);
     setActiveFileId(fileId);
-  }, [resetEditorDocument]);
+    // A pane opened for a tab shows the material where another pane left it (`PersistentWorkspace.viewStates`).
+    if (editorTabViewStateByFileIdRef.current.has(fileId)) prepareIncomingEditorTabViewState(nextDocument, fileId);
+  }, [prepareIncomingEditorTabViewState, resetEditorDocument]);
   // 開けなかった案内は、起動の処理が関門を通したときにだけ画面の失敗状態にする。
   const enterStartupOpenFailure = useCallback((failure: DocumentOpenFailure, fileIds: string[]) => {
     applyDocumentOpenFailure(failure);
@@ -4679,6 +4681,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     canPark: () => workspaceReady && !isEmbedded && !activeFileShared && !documentSessionRef.current && !figureWarning && !documentOpenFailureRef.current
       && parkedMemory() <= PARKED_MAX_COST_MB,
     parkCost: () => parkedMemory(),
+    captureView: () => rememberLeavingEditorTabViewState(activeFileIdRef.current, ""),
   });
   const aiRoomTitles = useAiWorkspaceTabTitles();
   const workspaceTabsRow = isEmbedded ? null : (

@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { WorkspaceTabGroupGrid, type WorkspaceTabGroupGridProps } from "../WorkspaceTabGroupGrid";
 import { workspaceLayoutOpenFileIds, type WorkspaceLayoutV2 } from "@/lib/workspace-tab-groups";
 import { countPerformanceEvent } from "@/lib/performance";
+import type { EditorTabViewState } from "./editor-tab-view-state";
 
 type BoundaryResult = { ok: boolean; error?: string; skipped?: boolean; skippedReason?: import("./workspace-request").DocumentBoundarySkipReason };
 interface Pane {
@@ -21,6 +22,8 @@ interface Pane {
   canPark?: () => boolean;
   /** About how much memory keeping it behind takes, in MB (`estimateParkedMemoryMB`). */
   parkCost?: () => number;
+  /** Records where its view is (scroll, caret) in `viewStates`, before its document leaves the grid. */
+  captureView?: () => void;
   grid?: WorkspaceTabGroupGridProps;
   /** Kept behind after its tab was left; nothing in it may write or save until it is shown again (`refuseParkedWrite`). */
   parked?: boolean;
@@ -67,6 +70,8 @@ export class PersistentWorkspace {
   gridRoot: HTMLDivElement | null = null;
   /** Where a pane's document waits while no tab shows it, with the grid's size, so that nothing in it is measured as 0. */
   holdRoot: HTMLDivElement | null = null;
+  /** Where each material's view was left, shared by the panes: a tab opened in another pane comes back to it. */
+  readonly viewStates = new Map<string, EditorTabViewState>();
   private frame: HTMLDivElement | null = null;
   private sequence = 0;
   private listeners = new Set<() => void>();
@@ -177,6 +182,7 @@ export class PersistentWorkspace {
   }
   /** Moves a document out of the grid without taking it out of the page (a pane mount is going away). */
   hold(canvas: HTMLDivElement) {
+    this.panes.find(pane => pane.canvas === canvas)?.captureView?.();
     // Moving an element out of its place resets its scrolling: the editor's is put back when it is shown (`show`).
     const scroller = canvas.querySelector<HTMLElement>(".editor-canvas");
     if (scroller) this.scrolls.set(canvas, [scroller.scrollTop, scroller.scrollLeft]);
@@ -348,7 +354,7 @@ export function PersistentWorkspaceCanvas(props: WorkspaceTabGroupGridProps) {
   </>;
 }
 
-export function usePersistentPaneLifecycle(fileId: string, ready: boolean, ports: Pick<Pane, "save" | "dirty" | "cleanup" | "close" | "canPark" | "parkCost">) {
+export function usePersistentPaneLifecycle(fileId: string, ready: boolean, ports: Pick<Pane, "save" | "dirty" | "cleanup" | "close" | "canPark" | "parkCost" | "captureView">) {
   const context = usePersistentWorkspacePane();
   useLayoutEffect(() => {
     if (!context) return;

@@ -108,6 +108,8 @@ test("coming back to a material shows the same editors, keeps what was typed and
     await largeLine.click({ position: { x: 12, y: 6 } });
     await page.keyboard.press("Home");
     await page.keyboard.type("戻った後の入力");
+    await scroller.evaluate(element => { element.scrollTop = 1_200; });
+    const scrollBack = await scroller.evaluate(element => element.scrollTop);
 
     // Leaving again saves what was typed after coming back.
     await smallTab.click();
@@ -128,6 +130,8 @@ test("coming back to a material shows the same editors, keeps what was typed and
     expect((await discards(page)).write).toBeGreaterThan(0);
     await largeTab.click();
     await expect(largeLine).toContainText("外からの変更", { timeout: 180_000 });
+    // Opened again in a pane of its own, it comes back to where it was left, as a reopened tab did before.
+    await expect.poll(() => scroller.evaluate(element => element.scrollTop), { timeout: 30_000 }).toBe(scrollBack);
   } finally {
     await app.close().catch(() => undefined);
     rmSync(profile, { recursive: true, force: true });
