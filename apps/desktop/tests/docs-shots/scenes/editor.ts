@@ -177,7 +177,7 @@ export const editorScenes: Scenes = {
     await toolbarButton(page, /^行間: /).click();
     const heights = page.getByRole("menu").or(page.getByRole("dialog")).or(page.getByRole("listbox")).first();
     await expect(heights).toBeVisible();
-    await session.shot("ed-lineheight.jpg", { marks: [{ target: toolbarButton(page, /^行間: /), label: "行間", side: "bottom" }, { target: heights, label: "1～3行・数値で指定", side: "right" }] });
+    await session.shot("ed-lineheight.jpg", { marks: [{ target: toolbarButton(page, /^行間: /), label: "行間", side: "top" }, { target: heights, label: "1～3行・数値で指定", side: "right" }] });
   },
 
   "text-list": async (session) => {

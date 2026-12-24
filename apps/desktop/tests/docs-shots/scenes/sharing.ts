@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect, type ElectronApplication, type Page } from "@playwright/test";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import { toBase64 } from "@/features/collaboration/model/protocol";
@@ -19,6 +20,11 @@ const SHARED_ITEM_NODE = "2b7e9a14-3c5d-4f61-8e2a-7d9c1b3f5e20";
 /** An invitation token has the server's shape: 43 URL-safe characters. */
 const INVITATION = "Q2hvY29TY2hvb2xzRG9jc1NjcmVlbnNob3RJbnZpdGU";
 const SHARED_WORKSPACE = "数学科（共有）";
+const SHARED_FOLDERS = ["テスト", "2年", "1年"];
+const SHARED_MATERIALS = [
+  { title: "授業プリントの型", text: "毎回の授業プリントのひな形です。" },
+  { title: "共通の小テスト（二次関数）", text: "学年共通の小テストです。" },
+];
 
 const ALL = {
   read: true, editDocument: true, createChildren: true, rename: true, move: true, deleteDescendants: true, invite: true,
@@ -30,7 +36,7 @@ type Role = "owner" | "admin" | "editor" | "viewer";
 const member = (userId: string, role: Role) => ({
   userId, email: `${userId}@example.jp`, role, direct: true, directRole: role, inheritanceSources: [], hasHiddenInheritance: false,
 });
-const sharing = (kind: "workspace" | "document", catalogNodeId: string, placement: "owned" | "incoming") => ({
+const sharing = (kind: "workspace" | "folder" | "document", catalogNodeId: string, placement: "owned" | "incoming", isShareRoot = true) => ({
   target: { kind, catalogNodeId },
   ownerId: placement === "owned" ? ME.actorId : "sato",
   createdBy: placement === "owned" ? ME.actorId : "sato",
@@ -38,8 +44,14 @@ const sharing = (kind: "workspace" | "document", catalogNodeId: string, placemen
   capabilities: placement === "owned" ? ALL : EDITOR,
   state: "active",
   placement,
-  isShareRoot: true,
+  isShareRoot,
 });
+/** The sharing service lists every folder and material of a shared workspace as shared, not only the workspace. */
+const sharedWorkspace = (placement: "owned" | "incoming") => Object.fromEntries([
+  [SHARED_WORKSPACE, sharing("workspace", WORKSPACE_NODE, placement)],
+  ...SHARED_FOLDERS.map((name) => [name, sharing("folder", randomUUID(), placement, false)]),
+  ...SHARED_MATERIALS.map(({ title }) => [title, sharing("document", randomUUID(), placement, false)]),
+]);
 
 /** The sharing service's answers for a document and a workspace this account shares. */
 export async function stubSharing(app: ElectronApplication, documentTitle: string): Promise<void> {
@@ -158,8 +170,9 @@ export const sharingScenes: Scenes = {
     await expect(account).toBeVisible();
     await session.shot("share-titlebar.jpg", {
       marks: [
-        { target: shareButton(page), label: "① 共有", side: "bottom", badge: true },
-        { target: account, label: "② アカウント", side: "bottom", badge: true },
+        { target: page.getByRole("banner").getByRole("status", { name: "クラウド保存済み" }), label: "①", side: "left", badge: true },
+        { target: shareButton(page), label: "② 共有", side: "bottom", badge: true },
+        { target: account, label: "③ アカウント", side: "bottom", badge: true },
       ],
     });
     await selectText(page, "頂点と端点");
@@ -199,12 +212,11 @@ export const sharingScenes: Scenes = {
       const result = await window.desktopAPI!.storage.createWorkspace(name) as { state: string; overview: { workspaces: { id: string; name: string }[] } };
       return result.overview.workspaces.find((workspace) => workspace.name === name)!.id;
     }, SHARED_WORKSPACE);
-    for (const name of ["テスト", "2年", "1年"]) {
+    for (const name of SHARED_FOLDERS) {
       await page.evaluate(async ({ workspaceId, name }) => { await window.desktopAPI!.storage.createFolder(workspaceId, name); }, { workspaceId, name });
     }
     await dropSampleMaterial(page);
-    await addDocument(page, shortDocument("授業プリントの型", "毎回の授業プリントのひな形です。"), { workspaceId });
-    await addDocument(page, shortDocument("共通の小テスト（二次関数）", "学年共通の小テストです。"), { workspaceId });
+    for (const { title, text } of SHARED_MATERIALS) await addDocument(page, shortDocument(title, text), { workspaceId });
     await openDocument(session, finishedSample());
     await toWorkspace(page);
     const nav = page.getByRole("complementary", { name: "ワークスペース" });
@@ -238,14 +250,15 @@ export const sharingScenes: Scenes = {
       await expect(manager.or(body(page)).first()).toBeVisible({ timeout: 60_000 });
       if (!await manager.isVisible()) await toWorkspace(page);
     };
-    await decorateOverview(app, { sharing: { [SHARED_WORKSPACE]: sharing("workspace", WORKSPACE_NODE, "owned") }, workspaces: [], files: [] });
+    await decorateOverview(app, { sharing: sharedWorkspace("owned"), workspaces: [], files: [] });
     await relist();
     await nav.getByText(SHARED_WORKSPACE, { exact: true }).click();
     const badge = nav.getByLabel("共有中").first();
     await expect(badge).toBeVisible();
+    await expect(page.getByRole("region", { name: "教材とフォルダ" }).getByRole("img", { name: "共有中" })).toHaveCount(SHARED_FOLDERS.length + SHARED_MATERIALS.length);
     await session.shot("ws-owner.jpg", { marks: [{ target: badge, label: "共有中のワークスペース", side: "right", pad: 3 }] });
 
-    await decorateOverview(app, { sharing: { [SHARED_WORKSPACE]: sharing("workspace", WORKSPACE_NODE, "incoming") }, workspaces: [], files: [] });
+    await decorateOverview(app, { sharing: sharedWorkspace("incoming"), workspaces: [], files: [] });
     await relist();
     await nav.getByText(SHARED_WORKSPACE, { exact: true }).click();
     const item = nav.getByText(SHARED_WORKSPACE, { exact: true });

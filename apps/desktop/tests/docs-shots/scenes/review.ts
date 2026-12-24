@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { body, hoverSlowly, openDocument, resetClock, scrollToTop, selectText, stubAccount } from "../harness";
+import { body, clickAfterText, hoverSlowly, openDocument, resetClock, scrollToTop, selectText, stubAccount } from "../harness";
 import { finishedSample, sampleDocument } from "../fixtures";
 import { openMenu } from "./editor";
 import type { Scenes } from "./types";
@@ -43,8 +43,7 @@ export const reviewScenes: Scenes = {
       if (!result.ok) throw new Error(result.error ?? "could not keep a version");
     }, fileId);
     await resetClock(session);
-    await selectText(page, "二次関数の最大・最小");
-    await page.keyboard.press("End");
+    await clickAfterText(page, "二次関数の最大・最小");
     await page.keyboard.type("（演習）");
     await page.mouse.click(1400, 800);
     await expect(page.getByText("このPCに自動保存済み")).toBeVisible({ timeout: 30_000 });
@@ -59,6 +58,8 @@ export const reviewScenes: Scenes = {
     await versions.last().click();
     const restore = page.getByRole("button", { name: "この版に戻す" });
     await expect(restore).toBeVisible();
+    // The paper is grey until the version is drawn on it.
+    await expect(page.locator('.paged-surface[data-paged-surface-state="ready"]').first()).toBeVisible({ timeout: 30_000 });
     await session.shot("ed-history-2.jpg", { marks: [{ target: restore, label: "この版に戻す", side: "bottom" }, { target: page.getByRole("button", { name: "現在の版に戻る" }), label: "見るのをやめる", side: "bottom" }] });
   },
 
