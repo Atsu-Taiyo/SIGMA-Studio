@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { iconName } from "@/components/ui/icons";
 import type { OverlayShape } from "@/features/document";
 import { inkShapes } from "@/lib/notebook-ink";
-import { createTranslator } from "@/lib/i18n";
 import { createBlankDocument } from "@/lib/blank-document";
 import { addShapes } from "@/lib/notebook-pages";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
@@ -15,8 +15,7 @@ import { GRAPH3D_SIZE, INSERT_ITEMS, newGraph, newGraph3D, newTable, newFormula 
 
 describe("the list of 挿入 on the iPad", () => {
   it("names its entries with the words of the menu 挿入 of the editor of the material", () => {
-    const t = createTranslator("ja", "chrome"), own = createTranslator("ja", "editor");
-    expect(INSERT_ITEMS.map(item => item.label(t as (key: string) => string, own as (key: string) => string)))
+    expect(INSERT_ITEMS.map(({ icon }) => iconName(icon, "ja")))
       .toEqual(["写真から選ぶ", "写真を撮る", "書類をスキャン", "数式", "グラフ", "3D教材", "実験装置", "構造式", "表", "増減表", "図形", "素材", "動画"]);
   });
   it("starts with the desktop click grid and the desktop variation template", () => {

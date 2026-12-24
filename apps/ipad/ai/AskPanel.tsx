@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDownToLine, ArrowUp, Check, Copy, Cpu, Ellipsis, RotateCcw, Share, Square, X } from "lucide-react";
 import type { SigmaDocument } from "@/features/document";
 import { Button, IconButton } from "@/components/ui/Button";
+import { Icon, useIconName } from "@/components/ui/Icon";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/Menu";
 import { AiChatTextInput } from "@/components/editor/AiChatTextInput";
 import { SigmaAiMark } from "@/components/branding/provider-logos";
@@ -36,7 +36,7 @@ function currentNote() {
  * bottom in portrait, so the selected area stays in view. It never blocks the page and closes without a trace.
  */
 export function AskPanel({ selection, account, close }: { selection: Selection; account: AccountState; close(): void }) {
-  const t = useT("workspace");
+  const t = useT("workspace"), nameOf = useIconName();
   const locale = useAppLocale();
   const actorId = account.user?.actorId;
   const [access, setAccess] = useState<Access>({ state: "checking" });
@@ -153,19 +153,19 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
 
   return createPortal(<aside className="tablet-ask" role="dialog" aria-modal="false" aria-labelledby="tablet-ask-title">
     <header className="tablet-ask-head">
-      <SigmaAiMark size={20}/>
+      <SigmaAiMark size={18}/>
       <h2 id="tablet-ask-title">{t("ipadAi.title")}</h2>
       <Menu>
-        <MenuTrigger asChild><IconButton tone="ghost" label={t("ipadAi.more")}><Ellipsis size={18}/></IconButton></MenuTrigger>
+        <MenuTrigger asChild><IconButton tone="ghost" label={t("ipadAi.more")}><Icon name="more"/></IconButton></MenuTrigger>
         <MenuContent align="end" className="tablet-menu">
-          {selection.available && <MenuItem icon={<Cpu size={16}/>} onSelect={() => {
+          {selection.available && <MenuItem icon={<Icon name="aiOnDevice"/>} onSelect={() => {
             setDevice({ pending: true });
             native("answer", text.trim() || turns.findLast(turn => turn.role === "user")?.text || t("ipadAi.solve"));
-          }}>{t("ipadAi.device")}</MenuItem>}
-          <MenuItem icon={<Share size={16}/>} onSelect={() => native("share", text.trim() || t("ipadAi.solve"))}>{t("ipadAi.share")}</MenuItem>
+          }}>{nameOf("aiOnDevice")}</MenuItem>}
+          <MenuItem icon={<Icon name="shareSheet"/>} onSelect={() => native("share", text.trim() || t("ipadAi.solve"))}>{t("ipadAi.share")}</MenuItem>
         </MenuContent>
       </Menu>
-      <IconButton tone="ghost" label={t("ipadAi.close")} onClick={close}><X size={18}/></IconButton>
+      <IconButton tone="ghost" label={t("ipadAi.close")} onClick={close}><Icon name="close"/></IconButton>
     </header>
     <div className="tablet-ask-body" ref={body}>
       {picture && <img className="tablet-ask-selection" src={selection.image} alt={t("ipadAi.selection")} onLoad={event => {
@@ -191,7 +191,7 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
               {made.insertion.shapes.length > 0 && <PartPicture shapes={made.insertion.shapes} assets={made.insertion.assets} label={t("ipadAi.partPicture")}/>}
               {made.insertion.markdown.map((markdown, at) => <div key={at} className="tablet-ask-part-text"><AiStreamRenderer text={markdown}/></div>)}
               <Button tone={done ? "secondary" : "primary"} size="sm" disabled={done} onClick={() => insert(turn, made)}>
-                {done ? <Check size={16}/> : <ArrowDownToLine size={16}/>}{t(done ? "ipadAi.inserted" : "ipadAi.insert")}
+                <Icon name={done ? "check" : "insertInBody"} size={14}/>{t(done ? "ipadAi.inserted" : "ipadAi.insert")}
               </Button>
             </figure>;
           })()}
@@ -200,12 +200,12 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
             {canInsert && !turn.calls?.length && <Button tone="secondary" size="sm" onClick={() => {
               window.dispatchEvent(new CustomEvent("sigma-notebook-answer", { detail: { markdown: turn.text } }));
               setPasted(index);
-            }}>{pasted === index ? <Check size={16}/> : <ArrowDownToLine size={16}/>}{t(pasted === index ? "ipadAi.pasted" : "ipadAi.paste")}</Button>}
+            }}><Icon name={pasted === index ? "check" : "insertInBody"} size={14}/>{t(pasted === index ? "ipadAi.pasted" : "ipadAi.paste")}</Button>}
             <Button tone="ghost" size="sm" onClick={() => { native("copy", turn.text); setCopied(index); }}>
-              {copied === index ? <Check size={16}/> : <Copy size={16}/>}{t(copied === index ? "ipadAi.copied" : "ipadAi.copy")}
+              <Icon name={copied === index ? "check" : "copy"} size={14}/>{t(copied === index ? "ipadAi.copied" : "ipadAi.copy")}
             </Button>
             {turn.status === "interrupted" && index === turns.length - 1 && <Button tone="ghost" size="sm" onClick={() => conversation?.retry()}>
-              <RotateCcw size={16}/>{t("ipadAi.retry")}</Button>}
+              <Icon name="retry" size={14}/>{t("ipadAi.retry")}</Button>}
           </div>}
         </section>)}
       {device && <section className="tablet-ask-answer" aria-label={t("ipadAi.deviceAnswer")}>
@@ -215,7 +215,7 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
       {problem && <div className="tablet-ask-problem" role="status" data-problem={problem.problem}>
         <p>{line(problem)}</p>
         {last?.role === "user" && !busy && !lasting.includes(problem.problem) && problem.problem !== "selectionGone" &&
-          <Button tone="secondary" size="sm" onClick={() => conversation?.retry()}><RotateCcw size={16}/>{t("ipadAi.retry")}</Button>}
+          <Button tone="secondary" size="sm" onClick={() => conversation?.retry()}><Icon name="retry" size={14}/>{t("ipadAi.retry")}</Button>}
       </div>}
     </div>
     {access.state !== "blocked" || !lasting.includes(access.problem) ? <footer className="tablet-ask-compose">
@@ -229,8 +229,8 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
           onChange={event => setText(event.currentTarget.value)}
           onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(text); } }}/>
         {busy
-          ? <IconButton tone="secondary" label={t("ipadAi.stop")} onClick={() => conversation?.stop()}><Square size={14}/></IconButton>
-          : <IconButton tone="primary" label={t("ipadAi.send")} disabled={!canAsk || !text.trim()} onClick={() => send(text)}><ArrowUp size={18}/></IconButton>}
+          ? <IconButton tone="secondary" label={t("ipadAi.stop")} onClick={() => conversation?.stop()}><Icon name="stop" size={14}/></IconButton>
+          : <IconButton tone="primary" label={t("ipadAi.send")} disabled={!canAsk || !text.trim()} onClick={() => send(text)}><Icon name="send"/></IconButton>}
       </div>
     </footer> : null}
   </aside>, document.body);

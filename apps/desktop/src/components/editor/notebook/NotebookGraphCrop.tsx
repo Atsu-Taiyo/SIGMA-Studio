@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { X } from "lucide-react";
 import type { OverlayShape } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
 import { createId } from "@/lib/id";
@@ -27,7 +26,7 @@ export function NotebookGraphCrop({ graph, canvas, scale, drawn, crop, close }: 
   drawn(): OverlayShape[];
   crop(change: GraphCrop & { group: string }): void; close(): void;
 }) {
-  const t = useT("editor"), common = useT("common");
+  const t = useT("editor");
   const { id, type, props: { spec } } = graph;
   const [start] = useState(drawn), group = useMemo(() => createId("graph_crop"), []);
   const from = useMemo(() => start.find(s => s.id === id), [start, id]);
@@ -63,7 +62,7 @@ export function NotebookGraphCrop({ graph, canvas, scale, drawn, crop, close }: 
     </div>
     <SelectionChrome chosen={[graph]} area={figureArea(graph)} scale={scale} locked/>
     <SelectionBar bare canvas={canvas} area={box} scale={scale} label={t("notebook.crop")}>
-      <BarButton label={common("actions.close")} icon={<X size={18}/>} act={close}/>
+      <BarButton icon="close" act={close}/>
     </SelectionBar>
   </>;
 }

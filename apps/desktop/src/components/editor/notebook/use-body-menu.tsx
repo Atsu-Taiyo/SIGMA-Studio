@@ -1,14 +1,14 @@
 import { useLayoutEffect, useRef } from "react";
-import { FileQuestion, FileText, ListPlus, Plus, SlidersHorizontal } from "lucide-react";
 import { ContextMenuItem, ContextMenuSeparator, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger } from "@/components/ui/ContextMenu";
+import { Icon, useIconName } from "@/components/ui/Icon";
 import { useT } from "@/lib/i18n/react";
 import { requestPageMenu } from "../page-canvas/page-menu-request";
 import { getClosestBlockId } from "../page-canvas/popover-anchors";
 import type { ScreenPoint } from "./views";
 
 /** What the ribbon of the editor of the material puts in the body. */
-const BLOCKS = [["paragraph", FileText], ["heading", ListPlus], ["problem", FileQuestion]] as const;
-export type BodyBlock = (typeof BLOCKS)[number][0];
+const BLOCKS = ["paragraph", "heading", "problem"] as const;
+export type BodyBlock = (typeof BLOCKS)[number];
 
 interface BodyActions {
   /** Opens the settings of the letters at the point. */
@@ -18,13 +18,13 @@ interface BodyActions {
 }
 
 function BodyMenuExtras({ format, add }: { format(): void; add(block: BodyBlock): void }) {
-  const t = useT("editor"), chrome = useT("chrome");
+  const t = useT("editor"), nameOf = useIconName();
   return <>
-    <ContextMenuItem icon={<SlidersHorizontal size={16}/>} onSelect={format}>{t("notebook.format")}</ContextMenuItem>
+    <ContextMenuItem icon={<Icon name="format"/>} onSelect={format}>{nameOf("format")}</ContextMenuItem>
     <ContextMenuSub>
-      <ContextMenuSubTrigger icon={<Plus size={16}/>}>{t("notebook.addBelow")}</ContextMenuSubTrigger>
+      <ContextMenuSubTrigger icon={<Icon name="insert"/>}>{t("notebook.addBelow")}</ContextMenuSubTrigger>
       <ContextMenuSubContent className="page-context-menu-submenu-panel" aria-labelledby={undefined} aria-label={t("notebook.addBelow")}>
-        {BLOCKS.map(([block, Icon]) => <ContextMenuItem key={block} icon={<Icon size={16}/>} onSelect={() => add(block)}>{chrome(`appMenu.insert.${block}`)}</ContextMenuItem>)}
+        {BLOCKS.map(block => <ContextMenuItem key={block} icon={<Icon name={block}/>} onSelect={() => add(block)}>{nameOf(block)}</ContextMenuItem>)}
       </ContextMenuSubContent>
     </ContextMenuSub>
     <ContextMenuSeparator/>

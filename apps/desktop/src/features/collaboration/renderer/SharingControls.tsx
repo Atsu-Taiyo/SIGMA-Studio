@@ -1,21 +1,17 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
-  Check,
   Cloud,
   CloudOff,
   Copy,
-  Share2,
   UserRound,
-  RefreshCw,
   History,
-  LogOut,
-  X,
 } from "lucide-react";
 import { InkStashNotice } from "@/components/editor/notebook/InkStashNotice";
 import { WorkspaceSharingDialog } from "@/components/workspace/WorkspaceSharingDialog";
 import { useMemo } from "react";
 import { Button, IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { ModalFrame, ModalHeader, ModalBody } from "@/components/ui/Modal";
 import { Select } from "@/components/ui/Select";
 import { Stack, Inline } from "@/components/ui/layout";
@@ -173,7 +169,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
           ) : indicator;
         })()}
         <Button tone="primary" size="sm" onClick={() => catalog ? setCatalogOpen(true) : setOpen(true)}>
-          <Share2 size={14} aria-hidden="true" />
+          <Icon name="share" size={14} />
           {t("collaboration.share")}
         </Button>
       </Inline>
@@ -284,7 +280,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                       void run(() => bridge.flush(context.fileId, true))
                     }
                   >
-                    <RefreshCw size={14} />
+                    <Icon name="refresh" size={14} />
                   </IconButton>
                 </Inline>
                 {status === "epoch-error" && (
@@ -420,7 +416,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                               })
                             }
                           >
-                            {copied ? <Check size={16} /> : <Copy size={16} />}
+                            {copied ? <Icon name="check" /> : <Copy size={16} />}
                           </IconButton>
                         </Inline>
                         <Inline gap="sm">
@@ -441,7 +437,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                               })
                             }
                           >
-                            <X size={14} />
+                            <Icon name="close" size={14} />
                           </IconButton>
                         </Inline>
                       </>
@@ -569,7 +565,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                   disabled={busy}
                   onClick={() => void run(() => bridge.signOut())}
                 >
-                  <LogOut size={14} />
+                  <Icon name="signOut" size={14} />
                 </IconButton>
               </Inline>
             )}

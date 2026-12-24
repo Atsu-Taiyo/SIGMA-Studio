@@ -1,8 +1,8 @@
 "use client";
 
-import { Bookmark, Building2, FilePlus, FolderPlus, LayoutTemplate, Pencil, Share2, Trash2 } from "lucide-react";
 
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
+import { Icon } from "@/components/ui/Icon";
 
 import type { WorkspaceFileSummary } from "@/lib/workspace-repository";
 import type { WorkspaceSummary } from "@/lib/runtime/types";
@@ -78,32 +78,32 @@ export function WorkspaceCreateContextMenu({
       point={menu}
       onClose={onClose}
     >
-      {onShare && <ContextMenuItem icon={<Share2 size={ICON_SIZE} />} onSelect={onShare}>{tc("collaboration.shareAction")}</ContextMenuItem>}
+      {onShare && <ContextMenuItem icon={<Icon name="share" size={ICON_SIZE} />} onSelect={onShare}>{tc("collaboration.shareAction")}</ContextMenuItem>}
       {folderId !== null && (
         <>
           {onToggleFolderBookmark && (
             <ContextMenuItem
-              icon={<Bookmark size={ICON_SIZE} fill={folderBookmarked ? "currentColor" : "none"} />}
+              icon={<Icon name="bookmark" size={ICON_SIZE} filled={folderBookmarked} />}
               onSelect={() => onToggleFolderBookmark(folderId)}
             >
               {t(folderBookmarked ? "bookmarks.menuRemove" : "bookmarks.menuAdd")}
             </ContextMenuItem>
           )}
-          <ContextMenuItem icon={<Pencil size={ICON_SIZE} />} disabled={!canRename} onSelect={() => onRenameFolder(folderId)}>
+          <ContextMenuItem icon={<Icon name="rename" size={ICON_SIZE} />} disabled={!canRename} onSelect={() => onRenameFolder(folderId)}>
             {t("action.rename")}
           </ContextMenuItem>
-          <ContextMenuItem icon={<Trash2 size={ICON_SIZE} />} danger disabled={!canDelete} onSelect={() => onDeleteFolder(folderId)}>
+          <ContextMenuItem icon={<Icon name="delete" size={ICON_SIZE} />} danger disabled={!canDelete} onSelect={() => onDeleteFolder(folderId)}>
             {t("action.deleteShort")}
           </ContextMenuItem>
         </>
       )}
-      <ContextMenuItem icon={<FolderPlus size={ICON_SIZE} />} disabled={!canCreate} onSelect={() => onCreateFolder(menu.folderId)}>
+      <ContextMenuItem icon={<Icon name="newFolder" size={ICON_SIZE} />} disabled={!canCreate} onSelect={() => onCreateFolder(menu.folderId)}>
         {t("newFolder")}
       </ContextMenuItem>
-      <ContextMenuItem icon={<FilePlus size={ICON_SIZE} />} disabled={!canCreate} onSelect={() => onCreateDocument(menu.folderId)}>
+      <ContextMenuItem icon={<Icon name="newDocument" size={ICON_SIZE} />} disabled={!canCreate} onSelect={() => onCreateDocument(menu.folderId)}>
         {t("create.newMaterialTitle")}
       </ContextMenuItem>
-      <ContextMenuItem icon={<Building2 size={ICON_SIZE} />} onSelect={onCreateWorkspace}>
+      <ContextMenuItem icon={<Icon name="workspace" size={ICON_SIZE} />} onSelect={onCreateWorkspace}>
         {t("newWorkspace")}
       </ContextMenuItem>
     </ContextMenu>
@@ -152,19 +152,19 @@ export function WorkspaceFileActionMenu({
       point={menu}
       onClose={onClose}
     >
-      {onShare && <ContextMenuItem icon={<Share2 size={ICON_SIZE} />} onSelect={onShare}>{tc("collaboration.shareAction")}</ContextMenuItem>}
+      {onShare && <ContextMenuItem icon={<Icon name="share" size={ICON_SIZE} />} onSelect={onShare}>{tc("collaboration.shareAction")}</ContextMenuItem>}
       {onToggleBookmark && (
-        <ContextMenuItem icon={<Bookmark size={ICON_SIZE} fill={bookmarked ? "currentColor" : "none"} />} onSelect={onToggleBookmark}>
+        <ContextMenuItem icon={<Icon name="bookmark" size={ICON_SIZE} filled={bookmarked} />} onSelect={onToggleBookmark}>
           {t(bookmarked ? "bookmarks.menuRemove" : "bookmarks.menuAdd")}
         </ContextMenuItem>
       )}
-      <ContextMenuItem icon={<Pencil size={ICON_SIZE} />} disabled={busy || saving || !canRename} onSelect={onRename}>
+      <ContextMenuItem icon={<Icon name="rename" size={ICON_SIZE} />} disabled={busy || saving || !canRename} onSelect={onRename}>
         {t("action.rename")}
       </ContextMenuItem>
-      <ContextMenuItem icon={<LayoutTemplate size={ICON_SIZE} />} disabled={busy || saving} onSelect={onAddToTemplate}>
+      <ContextMenuItem icon={<Icon name="template" size={ICON_SIZE} />} disabled={busy || saving} onSelect={onAddToTemplate}>
         {t("action.addToTemplates")}
       </ContextMenuItem>
-      <ContextMenuItem icon={<Trash2 size={ICON_SIZE} />} danger disabled={busy || saving || !canDelete} onSelect={onDelete}>
+      <ContextMenuItem icon={<Icon name="delete" size={ICON_SIZE} />} danger disabled={busy || saving || !canDelete} onSelect={onDelete}>
         {t("action.deleteShort")}
       </ContextMenuItem>
     </ContextMenu>
@@ -216,23 +216,23 @@ export function WorkspaceNavContextMenu({
       point={menu}
       onClose={onClose}
     >
-      {onShare && <ContextMenuItem icon={<Share2 size={ICON_SIZE} />} onSelect={onShare}>{tc("collaboration.shareAction")}</ContextMenuItem>}
-      <ContextMenuItem icon={<Pencil size={ICON_SIZE} />} disabled={saving || !canRename} onSelect={onRename}>
+      {onShare && <ContextMenuItem icon={<Icon name="share" size={ICON_SIZE} />} onSelect={onShare}>{tc("collaboration.shareAction")}</ContextMenuItem>}
+      <ContextMenuItem icon={<Icon name="rename" size={ICON_SIZE} />} disabled={saving || !canRename} onSelect={onRename}>
         {t("action.rename")}
       </ContextMenuItem>
       {targetIsActive && (
         <>
-          <ContextMenuItem icon={<FolderPlus size={ICON_SIZE} />} disabled={!canCreate} onSelect={onCreateFolder}>
+          <ContextMenuItem icon={<Icon name="newFolder" size={ICON_SIZE} />} disabled={!canCreate} onSelect={onCreateFolder}>
             {t("newFolder")}
           </ContextMenuItem>
-          <ContextMenuItem icon={<FilePlus size={ICON_SIZE} />} disabled={!canCreate} onSelect={onCreateDocument}>
+          <ContextMenuItem icon={<Icon name="newDocument" size={ICON_SIZE} />} disabled={!canCreate} onSelect={onCreateDocument}>
             {t("create.newMaterialTitle")}
           </ContextMenuItem>
         </>
       )}
       {/* 削除できない理由 (最後のワークスペース) は、前と同じく項目の title に出す。 */}
       <ContextMenuItem
-        icon={<Trash2 size={ICON_SIZE} />}
+        icon={<Icon name="delete" size={ICON_SIZE} />}
         danger
         disabled={deleteDisabled || saving || !canDelete}
         title={deleteDisabledReason ?? undefined}

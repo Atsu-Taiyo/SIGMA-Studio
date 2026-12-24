@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
-import { Plus, Replace, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/Button";
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
+import { Icon } from "@/components/ui/Icon";
 import { useT } from "@/lib/i18n/react";
 import { basicColors, colorsInSight, dropColor, fineWidth, INK_COLORS, ownColors, paletteOf, takeColor, widthOf, type InkKey, type InkPreferences } from "./ink-preferences";
-import { ColorButton, WidthButton } from "./InkButtons";
+import { AddColorButton, ColorButton, WidthButton } from "./InkButtons";
 import { FineWidth, InkPopover, MoreColors } from "./InkChoices";
 import type { InkSight } from "./island-room";
 
@@ -67,8 +66,7 @@ export function IslandInks({ inkKey, preferences, change, sight }: { inkKey: Ink
     {sight.widths > 0 && <><i/>{widths(true)}</>}
     <i/>
     {colorsInSight(own, current.color, sight.colors).map(color => swatch(color, () => change({ [inkKey]: { ...current, color } })))}
-    <Button tone="ghost" iconOnly ref={colorAnchor} className="notebook-add-color" aria-label={t("notebook.addColor")} title={t("notebook.addColor")}
-      aria-expanded={open === "color"} onClick={() => { if (open === "color") close(); else setOpen("color"); }}><span><Plus size={14}/></span></Button>
+    <AddColorButton ref={colorAnchor} label={t("notebook.addColor")} aria-expanded={open === "color"} onClick={() => { if (open === "color") close(); else setOpen("color"); }}/>
     {open === "width" && sight.widths > 0 && <InkPopover anchorRef={widthAnchor} label={t("notebook.fineWidth")} close={close}>
       {sight.widths === 1 && <div className="notebook-swatches">{widths()}</div>}
       {fine}
@@ -80,8 +78,8 @@ export function IslandInks({ inkKey, preferences, change, sight }: { inkKey: Ink
       </MoreColors>
     </InkPopover>}
     {menu && <ContextMenu point={menu} targetKey={menu.color} aria-label={nameOf(menu.color)} onClose={() => setMenu(undefined)}>
-      <ContextMenuItem icon={<Replace size={16}/>} onSelect={() => { setInstead(menu.color); setOpen("color"); }}>{t("notebook.replace")}</ContextMenuItem>
-      <ContextMenuItem danger icon={<Trash2 size={16}/>} onSelect={() => change(dropColor(preferences, palette, menu.color))}>{t("notebook.delete")}</ContextMenuItem>
+      <ContextMenuItem icon={<Icon name="swap"/>} onSelect={() => { setInstead(menu.color); setOpen("color"); }}>{t("notebook.replace")}</ContextMenuItem>
+      <ContextMenuItem danger icon={<Icon name="delete"/>} onSelect={() => change(dropColor(preferences, palette, menu.color))}>{nameOf("delete")}</ContextMenuItem>
     </ContextMenu>}
   </>;
 }

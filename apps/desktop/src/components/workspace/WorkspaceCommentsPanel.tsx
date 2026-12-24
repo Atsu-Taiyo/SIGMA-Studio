@@ -1,6 +1,6 @@
 "use client";
 
-import { AtSign, Check, ChevronRight, Loader2, MessageSquare } from "lucide-react";
+import { MessageSquare } from "lucide-react";
 import { useState } from "react";
 
 import { DocumentTitleText } from "@/features/rendering/adapters/react";
@@ -10,6 +10,7 @@ import { formatDateTime } from "./workspace-format";
 import { filterCommentEntries, type WorkspaceCommentEntry, type WorkspaceCommentFilter } from "./workspace-panels-model";
 import { WorkspaceSharedBadge } from "./WorkspaceSharedBadge";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { Icon } from "@/components/ui/Icon";
 import { Segmented } from "@/components/ui/Segmented";
 import { SwitchField } from "@/components/ui/settings";
 
@@ -39,7 +40,7 @@ export function WorkspaceCommentsPanel({ entries, signedIn, scanning, onOpen }: 
   return (
     <>
       <header className="workspace-panel-header">
-        <h2><MessageSquare size={18} aria-hidden="true" />{t("comments.title")}</h2>
+        <h2><Icon name="comments" size={18} />{t("comments.title")}</h2>
         {signedIn && (
           <div className="workspace-panel-tools">
             <Segmented role="group" aria-label={t("comments.filterLabel")}>
@@ -61,7 +62,7 @@ export function WorkspaceCommentsPanel({ entries, signedIn, scanning, onOpen }: 
         <EmptyState className="workspace-empty-state" data-empty-variant="comments-signed-out" icon={MessageSquare} message={t("comments.signedOutTitle")} detail={t("comments.signedOutHint")} />
       ) : visible.length === 0 ? (
         scanning && entries.length === 0 ? (
-          <p className="workspace-panel-status" role="status"><Loader2 className="workspace-spin" size={14} aria-hidden="true" />{t("comments.loading")}</p>
+          <p className="workspace-panel-status" role="status"><Icon name="loading" className="workspace-spin" size={14} />{t("comments.loading")}</p>
         ) : (
           <EmptyState
             className="workspace-empty-state"
@@ -86,9 +87,9 @@ export function WorkspaceCommentsPanel({ entries, signedIn, scanning, onOpen }: 
                   <span className="workspace-comment-item-head">
                     <strong className="workspace-comment-item-title"><DocumentTitleText title={entry.title} /></strong>
                     {entry.shared && <WorkspaceSharedBadge />}
-                    {entry.mentioned && <span className="workspace-comment-tag is-mention"><AtSign size={14} aria-hidden="true" />{t("comments.tagMentioned")}</span>}
+                    {entry.mentioned && <span className="workspace-comment-tag is-mention"><Icon name="mentions" size={14} />{t("comments.tagMentioned")}</span>}
                     {entry.authored && <span className="workspace-comment-tag">{t("comments.tagAuthored")}</span>}
-                    {entry.resolved && <span className="workspace-comment-tag"><Check size={14} aria-hidden="true" />{t("comments.resolved")}</span>}
+                    {entry.resolved && <span className="workspace-comment-tag"><Icon name="check" size={14} />{t("comments.resolved")}</span>}
                     <time className="workspace-comment-item-time" dateTime={entry.activityAt}>{formatDateTime(entry.activityAt, locale)}</time>
                   </span>
                   {entry.location && <span className="workspace-comment-item-location">{entry.location}</span>}
@@ -101,7 +102,7 @@ export function WorkspaceCommentsPanel({ entries, signedIn, scanning, onOpen }: 
                   {entry.quote && <span className="workspace-comment-item-quote">{entry.quote}</span>}
                   {entry.messageCount > 1 && <span className="workspace-comment-item-count">{t("comments.messageCount", { count: entry.messageCount })}</span>}
                 </span>
-                <ChevronRight className="workspace-comment-item-go" size={16} aria-hidden="true" />
+                <Icon name="next" className="workspace-comment-item-go" />
               </button>
             </li>
           ))}

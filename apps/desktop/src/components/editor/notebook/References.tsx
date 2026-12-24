@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { BookOpen, ClipboardPaste, FileText, Globe, Link2, MapPin, Trash2 } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
+import { Icon, useIconName } from "@/components/ui/Icon";
 import { Menu, MenuContent, MenuItem } from "@/components/ui/Menu";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { TextField } from "@/components/ui/TextField";
@@ -77,7 +77,7 @@ function ReferenceMark({ mark, doc, scale, writing, open, setOpen, go, label }: 
       // a finger opens it as it lifts. The pencil and a mouse write over it.
       onPointerUp={event => { if (writing && event.pointerType === "touch") setOpen(!open); }}
       onClick={() => { if (!writing) setOpen(!open); }}>
-      <Link2 size={14} strokeWidth={2}/>
+      <Icon name="references" size={14}/>
     </IconButton>
     {open && <Menu open onOpenChange={setOpen} anchorRef={button}>
       <MenuContent side="bottom" align="start" className="notebook-menu notebook-references" data-notebook-control="">
@@ -88,8 +88,7 @@ function ReferenceMark({ mark, doc, scale, writing, open, setOpen, go, label }: 
 }
 
 export function ReferenceIcon({ row }: { row: ReferenceRow }) {
-  const Icon = row.kind === "url" ? Globe : row.kind === "source" ? BookOpen : row.note ? FileText : MapPin;
-  return <Icon size={16}/>;
+  return <Icon name={row.kind === "url" ? "web" : row.kind === "source" ? "book" : row.note ? "document" : "place"}/>;
 }
 
 /** The name of a reference, and where it is. */
@@ -140,7 +139,7 @@ export function ReferencesDialog({ doc, references, copied, add, remove, close }
   remove(key: string): void;
   close(): void;
 }) {
-  const t = useT("editor");
+  const t = useT("editor"), nameOf = useIconName();
   const text = useReferenceText();
   const [url, setUrl] = useState(""), [book, setBook] = useState({ title: "", page: "", problem: "" });
   const [wrong, setWrong] = useState(false);
@@ -167,25 +166,25 @@ export function ReferencesDialog({ doc, references, copied, add, remove, close }
     close();
   };
   return <ModalFrame open size="sm" onDismiss={finish}>
-    <ModalHeader title={t("notebook.references")} onClose={finish}/>
+    <ModalHeader title={nameOf("references")} onClose={finish}/>
     <ModalBody>
       <Stack gap="lg">
-        {references.length > 0 && <ul className="notebook-reference-list" aria-label={t("notebook.references")}>
+        {references.length > 0 && <ul className="notebook-reference-list" aria-label={nameOf("references")}>
           {references.map(reference => {
             const shown = text(reference, doc);
             return <li key={reference.key}>
               <ReferenceIcon row={reference}/>
               <span className="notebook-reference-text"><span>{shown.name}</span><small>{shown.place}</small></span>
-              <IconButton tone="danger" size="sm" label={t("notebook.referenceRemove")} onClick={() => remove(reference.key)}><Trash2 size={16}/></IconButton>
+              <IconButton tone="danger" size="sm" label={t("notebook.referenceRemove")} onClick={() => remove(reference.key)}><Icon name="delete" size={14}/></IconButton>
             </li>;
           })}
         </ul>}
-        {copied && <Button tone="secondary" onClick={() => add(copied.row)}><MapPin size={16}/>{t("notebook.pastePlace")}</Button>}
+        {copied && <Button tone="secondary" onClick={() => add(copied.row)}><Icon name="pastePlace" size={14}/>{nameOf("pastePlace")}</Button>}
         <form onSubmit={event => { event.preventDefault(); addUrl(url); }}>
           <Inline gap="sm" wrap={false}>
             <TextField aria-label={t("notebook.referenceUrl")} placeholder="https://" inputMode="url" enterKeyHint="done" value={url}
               aria-invalid={wrong || undefined} onChange={event => { setUrl(event.target.value); setWrong(false); }}/>
-            <IconButton tone="ghost" label={t("notebook.pasteLink")} onClick={() => void paste()}><ClipboardPaste size={16}/></IconButton>
+            <IconButton tone="ghost" label={t("notebook.pasteLink")} onClick={() => void paste()}><Icon name="paste"/></IconButton>
             <Button type="submit" tone="secondary" disabled={!url.trim()}>{t("notebook.referenceAdd")}</Button>
           </Inline>
         </form>

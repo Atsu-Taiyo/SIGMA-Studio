@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
-import { Pencil, Users, X } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
+import { Icon, useIconName } from "@/components/ui/Icon";
 import { sendToTablet } from "@/components/editor/notebook/host";
 import { CollaborationRoster } from "@/features/collaboration/renderer/CollaborationRoster";
 import type { SharedMaterial } from "./shared/material";
@@ -18,7 +18,7 @@ const send = (operation: "switch" | "close" | "others" | "order", more: { id?: s
 /** Who else has the shared material open, in place of its mark. */
 function Others({ material }: { material: SharedMaterial }) {
   const renderer = useSyncExternalStore(material.subscribe, () => material.view.renderer);
-  return <CollaborationRoster session={renderer} initials><Users size={14} aria-hidden/></CollaborationRoster>;
+  return <CollaborationRoster session={renderer} initials><Icon name="shared" size={14}/></CollaborationRoster>;
 }
 
 /**
@@ -29,7 +29,7 @@ function Others({ material }: { material: SharedMaterial }) {
  * from the library, in a tab of its own.
  */
 export function NoteTabs({ tabs, front, materials }: { tabs: Tab[]; front: string; materials: SharedMaterial[] }) {
-  const row = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLDivElement>(null), nameOf = useIconName();
   /** The tab being pulled, how far, and where it would go. */
   const [pulled, setPulled] = useState<{ id: string; dx: number; to: number }>();
   const press = useRef<{ id: string; x: number; pointer: number; moved: boolean; held?: boolean; timer?: number; to?: number }>(undefined);
@@ -97,18 +97,18 @@ export function NoteTabs({ tabs, front, materials }: { tabs: Tab[]; front: strin
           onPointerDown={event => down(tab, event)} onPointerMove={move} onPointerUp={event => up(tab, event)} onPointerCancel={cancel}
           onContextMenu={event => { event.preventDefault(); setMenu({ id: tab.id, x: event.clientX, y: event.clientY }); }}
           onKeyDown={event => { if ((event.key === "Enter" || event.key === " ") && !shown) { event.preventDefault(); send("switch", { id: tab.id }); } }}>
-          {material ? <Others material={material}/> : tab.shared && <Users size={14} aria-hidden/>}
+          {material ? <Others material={material}/> : tab.shared && <Icon name="shared" size={14}/>}
           <span>{tab.name}</span>
         </Button>
-        <IconButton tone="tab-close" size="sm" label={tab.name + "を閉じる"} onClick={() => send("close", { id: tab.id })}><X size={16}/></IconButton>
+        <IconButton tone="tab-close" size="sm" label={tab.name + "を閉じる"} onClick={() => send("close", { id: tab.id })}><Icon name="close" size={14}/></IconButton>
       </div>;
     })}
     {menu && <ContextMenu className="tablet-menu" aria-label={(tabs.find(tab => tab.id === menu.id)?.name ?? "") + "のメニュー"}
       point={menu} onClose={() => setMenu(undefined)}>
       {/* The name of the note is on its tab only, so the one in front gets another name here. */}
-      {menu.id === frontTab && <ContextMenuItem icon={<Pencil size={16}/>} onSelect={() =>
+      {menu.id === frontTab && <ContextMenuItem icon={<Icon name="rename"/>} onSelect={() =>
         window.dispatchEvent(new CustomEvent("sigma-rename", { detail: tabs.find(tab => tab.id === menu.id)?.name ?? "" }))}>名前を変える</ContextMenuItem>}
-      <ContextMenuItem icon={<X size={16}/>} onSelect={() => send("close", { id: menu.id })}>閉じる</ContextMenuItem>
+      <ContextMenuItem icon={<Icon name="close"/>} onSelect={() => send("close", { id: menu.id })}>{nameOf("close")}</ContextMenuItem>
       {tabs.length > 1 && <ContextMenuItem onSelect={() => send("others", { id: menu.id })}>ほかを閉じる</ContextMenuItem>}
     </ContextMenu>}
   </div>;

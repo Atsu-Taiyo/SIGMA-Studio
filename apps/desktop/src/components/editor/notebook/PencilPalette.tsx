@@ -1,13 +1,14 @@
-import { createElement, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
-import { CircleDashed, Lasso, Redo2, Slash, SquareDashed, Undo2, type LucideIcon } from "lucide-react";
 import { Button, type ButtonProps } from "@/components/ui/Button";
+import { Icon, useIconName } from "@/components/ui/Icon";
+import type { IconName } from "@/components/ui/icons";
 import { keepTooltipOnScreen, TooltipSurface } from "@/components/ui/Tooltip";
 import { useT } from "@/lib/i18n/react";
 import { firstFigures } from "./figure-tools";
 import { colorsInSight, ERASER_SIZES, INK_COLORS, ownColors, paletteOf, widthOf, type InkChoices, type InkKey, type InkPreferences } from "./ink-preferences";
 import { barOf, isWriteKind, WRITE_KINDS, type BarTool, type Hand } from "./tool-state";
-import { KIND_ICONS, useKindLabels } from "./ToolRow";
+import { ERASER_WAYS, LASSO_WAYS } from "./ToolRow";
 import {
   ARC, arcPath, DWELL_MS, handDirection, hoverStep, itemPoints, nearestItem, opens, outerAngles, outerPoints, paletteItems, placeArc, squeezeStep,
   type ArcLayout, type Bounds, type HoverState, type OuterArc, type PaletteItem, type Point, type SqueezePhase, type SqueezeState,
@@ -55,9 +56,9 @@ export function PencilPalette({ control, hand, preferences, change, choose, take
   /** What the arrows are called: what comes back. */
   steps: { undo: string; redo: string };
   /** As on the bar: "write" with the kind in hand. */
-  looks: Record<BarTool, readonly [string, LucideIcon]>;
+  looks: Record<BarTool, readonly [string, IconName]>;
 }) {
-  const t = useT("editor"), figure = useT("shape"), kinds = useKindLabels();
+  const t = useT("editor"), figure = useT("shape"), nameOf = useIconName();
   const [squeeze, setSqueeze] = useState<SqueezeState>({ open: false });
   /** The items stay where they were when it opened, also when a tool without colors is taken. */
   const [place, setPlace] = useState<{ tip: Point; azimuth?: number; at?: number; items: PaletteItem[] }>();
@@ -171,23 +172,23 @@ export function PencilPalette({ control, hand, preferences, change, choose, take
   const colorSwatch = (color: string) => <span className="notebook-arc-color" style={{ background: color }}/>;
   const widthSwatch = (value: number) =>
     <span className="notebook-arc-width" style={{ height: Math.min(14, palette === "pen" ? Math.max(1, value) : Math.max(3, value / 3)) }}/>;
-  const icon = (Icon: LucideIcon) => <Icon size={18} strokeWidth={1.8}/>;
+  const icon = (name: IconName) => <Icon name={name} size={18}/>;
   const set = (next: Partial<InkChoices>) => { if (ink) change({ [ink]: { ...preferences[ink], ...next } }); };
   /** The settings of the eraser are chosen one after the other. Choosing one takes the eraser as well. */
   const erase = (next: Partial<InkPreferences>) => { change(next); if (hand !== "eraser") choose("eraser"); };
   const around = (rectangle: boolean) => { change({ rectangle }); if (hand !== "lasso") choose("lasso"); close(); };
   const contents: Record<OuterArc, () => Entry[]> = {
-    write: () => WRITE_KINDS.map(kind => ({ name: kinds[kind], face: icon(KIND_ICONS[kind]), selected: kind === hand, press: () => { takeHand(kind); close(); } })),
+    write: () => WRITE_KINDS.map(kind => ({ name: nameOf(kind), face: icon(kind), selected: kind === hand, press: () => { takeHand(kind); close(); } })),
     eraser: () => [
-      ...([["stroke", Slash], ["partial", CircleDashed]] as const).map(([eraser, Icon]) =>
-        ({ name: t(`notebook.${eraser}`), face: icon(Icon), selected: preferences.eraser === eraser, press: () => erase({ eraser }) })),
+      ...ERASER_WAYS.map(([eraser, way]) =>
+        ({ name: nameOf(way), face: icon(way), selected: preferences.eraser === eraser, press: () => erase({ eraser }) })),
       ...ERASER_SIZES.map(eraserSize => ({ name: t("notebook.eraserSize", { value: eraserSize }), selected: preferences.eraserSize === eraserSize, press: () => erase({ eraserSize }),
         face: <span className="notebook-arc-size" style={{ width: 4 + eraserSize * .75, height: 4 + eraserSize * .75 }}/> })),
     ],
-    lasso: () => ([[false, "freehand", Lasso], [true, "rectangle", SquareDashed]] as const).map(([rectangle, key, Icon]) =>
-      ({ name: t(`notebook.${key}`), face: icon(Icon), selected: preferences.rectangle === rectangle, press: () => around(rectangle) })),
-    shape: () => firstFigures(figure, t("notebook.axes")).map(({ command, label, icon: Icon }) =>
-      ({ name: label, face: createElement(Icon, { size: 18, strokeWidth: 1.8 }), selected: preferences.shape.command === command,
+    lasso: () => LASSO_WAYS.map(([rectangle, way]) =>
+      ({ name: nameOf(way), face: icon(way), selected: preferences.rectangle === rectangle, press: () => around(rectangle) })),
+    shape: () => firstFigures(figure, nameOf("graph")).map(({ command, label, icon }) =>
+      ({ name: label, face: <Icon picture={icon} size={18}/>, selected: preferences.shape.command === command,
         press: () => { change({ shape: { ...preferences.shape, command } }); if (hand !== "shape") choose("shape"); close(); } })),
     // The same widths and colors as in the island.
     width: () => !current ? [] : current.widths.map((width, at) =>
@@ -201,11 +202,11 @@ export function PencilPalette({ control, hand, preferences, change, choose, take
   useLayoutEffect(() => { shown.current = layout && { items, spots, center: layout.center }; });
   if (!layout) return null;
 
-  const nameOf = (item: PaletteItem) => item === "undo" || item === "redo" ? steps[item]
+  const called = (item: PaletteItem) => item === "undo" || item === "redo" ? steps[item]
     : item === "color" ? t("notebook.arcColor") : item === "width" ? t("notebook.arcWidth") : looks[item][0];
 
   const under = near < 0 || !effect.on ? undefined
-    : near < points.length ? { name: nameOf(items[near]), at: points[near] } : { name: entries[near - points.length].name, at: outerSpots[near - points.length] };
+    : near < points.length ? { name: called(items[near]), at: points[near] } : { name: entries[near - points.length].name, at: outerSpots[near - points.length] };
 
   const press = (item: PaletteItem) => {
     if (item === "undo") return undo();
@@ -219,7 +220,7 @@ export function PencilPalette({ control, hand, preferences, change, choose, take
   const face = (item: PaletteItem) => {
     if (item === "color" && current) return colorSwatch(current.color);
     if (item === "width" && current) return widthSwatch(widthOf(current));
-    return icon(item === "undo" ? Undo2 : item === "redo" ? Redo2 : looks[item as BarTool][1]);
+    return icon(item === "undo" || item === "redo" ? item : looks[item as BarTool][1]);
   };
   const band = (radius: number, angles: number[]) => <>
     <path className="notebook-arc-rim" d={arcPath(layout.center, radius, angles, layout.turn)}/>
@@ -231,7 +232,7 @@ export function PencilPalette({ control, hand, preferences, change, choose, take
       {band(layout.radius, layout.angles.filter((_, i) => useful(items[i])))}
       {entries.length > 0 && band(layout.radius + ARC.outer, outerAngles(layout, outerAt, entries.length, bounds))}
     </svg>
-    {items.map((item, i) => useful(item) && <ArcButton key={item} name={nameOf(item)} at={points[i]} near={near === i}
+    {items.map((item, i) => useful(item) && <ArcButton key={item} name={called(item)} at={points[i]} near={near === i}
       data-arc-item={item} aria-pressed={item === tool || undefined} aria-expanded={opens(item) ? item === outer : undefined}
       press={() => press(item)} hold={() => { setHover(points[i]); put(item, true); }}>{face(item)}</ArcButton>)}
     {entries.map((entry, i) => <ArcButton key={outer + entry.name} name={entry.name} at={outerSpots[i]} near={near === points.length + i}

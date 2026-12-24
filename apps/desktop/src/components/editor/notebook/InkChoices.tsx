@@ -1,6 +1,6 @@
 import { useState, type ReactNode, type RefObject } from "react";
-import { Palette } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Slider } from "@/components/ui/Slider";
 import { useT } from "@/lib/i18n/react";
 import { ColorPickerDialog } from "../ColorPickerDialog";
@@ -39,6 +39,6 @@ export function MoreColors({ start, take, children }: { start: string; take(colo
   if (picking) return <ColorPickerDialog color={start} opacity={undefined} side="right" onDraftChange={() => {}} onCancel={() => setPicking(false)} onSubmit={color => take(color.toLowerCase())}/>;
   return <>
     {children}
-    <Button tone="ghost" onClick={() => setPicking(true)}><Palette size={18}/>{t("notebook.freeColor")}</Button>
+    <Button tone="ghost" onClick={() => setPicking(true)}><Icon name="color" size={14}/>{t("notebook.freeColor")}</Button>
   </>;
 }

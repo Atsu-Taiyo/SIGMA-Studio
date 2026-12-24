@@ -40,6 +40,7 @@ import {
 import { clearBoxFragmentSelection, clearBoxFragmentSelectionForCanvas } from "./text-flow/box-fragment-selection";
 import { TextRunSelectionOverlay } from "@/components/editor/text-flow/TextRunSelectionOverlay";
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
+import { Icon } from "@/components/ui/Icon";
 import {
   REQUEST_BOX_SETTINGS_EVENT,
   REQUEST_TEXT_PAGE_BREAK_EVENT,
@@ -114,7 +115,7 @@ import { getSupportedOverlayImageFilesFromDataTransfer,hasSupportedOverlayImageD
 import { countPerformanceEvent,measurePerformance } from "@/lib/performance";
 import { getProblemNumberMap } from "@/lib/problem-numbering";
 import { isInsertTextShapeAtCursorShortcut } from "@/shortcuts/editor-shortcuts";
-import { ClipboardPaste,Copy,GripVertical,Maximize,Minus,PackagePlus,Plus,Settings2,Trash2 } from "lucide-react";
+import { Copy,GripVertical,Maximize,Minus,Plus } from "lucide-react";
 import type {
   CSSProperties,
   DragEvent as ReactDragEvent,
@@ -3995,7 +3996,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                       }
                     }}
                   >
-                    <Plus size={14} aria-hidden="true" />
+                    <Icon name="add" size={14} />
                   </button>
                 </div>
               )}
@@ -4129,7 +4130,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           {pageMenuExtras}
           {contextMenuProblemNode && (
             <ContextMenuItem
-              icon={<Settings2 size={16} />}
+              icon={<Icon name="partSettings" />}
               onSelect={() => {
                 setProblemSettingsId(contextMenuProblemNode.id);
                 setProblemContextMenu(null);
@@ -4150,7 +4151,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           {canPasteProblem && onPasteBlock && (
             <>
               <ContextMenuItem
-                icon={<ClipboardPaste size={16} />}
+                icon={<Icon name="paste" />}
                 onSelect={() => {
                   onPasteBlock(problemContextMenu.problemId, "before");
                   setProblemContextMenu(null);
@@ -4159,7 +4160,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 {tEditorText("pageMenu.problemPasteBefore")}
               </ContextMenuItem>
               <ContextMenuItem
-                icon={<ClipboardPaste size={16} />}
+                icon={<Icon name="paste" />}
                 onSelect={() => {
                   onPasteBlock(problemContextMenu.problemId, "after");
                   setProblemContextMenu(null);
@@ -4171,7 +4172,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           )}
           {onMaterialSaveRequest && (
             <ContextMenuItem
-              icon={<PackagePlus size={16} />}
+              icon={<Icon name="addToMaterials" />}
               onSelect={() => {
                 onMaterialSaveRequest(problemContextMenu.problemId);
                 setProblemContextMenu(null);
@@ -4212,7 +4213,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           {contextMenuHiddenAreas.map((hiddenArea) => (
             <ContextMenuItem
               key={hiddenArea}
-              icon={<Plus size={16} />}
+              icon={<Icon name="add" />}
               onSelect={() => {
                 showProblemArea(problemContextMenu.problemId, hiddenArea);
                 setProblemContextMenu(null);
@@ -4224,7 +4225,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           {OPTIONAL_PROBLEM_AREAS.includes(problemContextMenu.area) && (
             <ContextMenuItem
               danger
-              icon={<Trash2 size={16} />}
+              icon={<Icon name="delete" />}
               onSelect={() => {
                 clearProblemArea(problemContextMenu.problemId, problemContextMenu.area);
                 setProblemContextMenu(null);
@@ -4235,7 +4236,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           )}
           <ContextMenuItem
             danger
-            icon={<Trash2 size={16} />}
+            icon={<Icon name="delete" />}
             onSelect={() => {
               onDelete(problemContextMenu.problemId);
               setProblemContextMenu(null);
@@ -4312,7 +4313,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           {onDeleteBlocks && (
             <ContextMenuItem
               danger
-              icon={<Trash2 size={16} />}
+              icon={<Icon name="delete" />}
               onSelect={() => {
                 onDeleteBlocks(
                   activeBodyContextMenu.selectionBlockIds.length > 1

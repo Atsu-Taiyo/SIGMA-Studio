@@ -1,8 +1,10 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Bot, Eye, PenLine, Puzzle, ChevronRight, FilePlus2, FileText, LayoutTemplate, PaintBucket, type LucideIcon } from "lucide-react";
+import { SigmaAiMark } from "@/components/branding/provider-logos";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { SearchField } from "@/components/ui/SearchField";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
+import type { IconName } from "@/components/ui/icons";
 import { Select } from "@/components/ui/Select";
 import { SettingsRow, SettingsSection } from "@/components/ui/settings";
 import { Segmented } from "@/components/ui/Segmented";
@@ -25,7 +27,7 @@ import "./settings.css";
 interface Category {
   wholeNote?: boolean;
   label: string;
-  icon: LucideIcon;
+  icon: IconName | "sigma";
   keywords: string;
   content: ReactNode;
 }
@@ -97,17 +99,18 @@ export function Settings(props: NotebookPreferencesProps) {
       return { ...latest, pageLayout: { ...next, overlay: latest.pageLayout?.overlay },
         metadata: { ...latest.metadata, headingNumbering } };
     })}/>;
+  const sheets: Category[] = doc.pageLayout?.preset === "whiteboard" ? [] : [
+    { wholeNote: true, label: "用紙と余白", icon: "pageSettings", keywords: "大きさ サイズ A3 A4 B4 B5 幅 高さ 向き 縦 横 カスタム 段組み 列 段数 間隔 区切り線 本文 行間", content: layout("paper") },
+    { wholeNote: true, label: "ヘッダーと番号", icon: "header", keywords: "フッター 見出し ページ番号 開始 先頭 題名 編集", content: layout("regions") },
+  ];
   const categories: Category[] = [
-    ...(doc.pageLayout?.preset === "whiteboard" ? [] : [
-      { wholeNote: true, label: "用紙と余白", icon: FileText, keywords: "大きさ サイズ A3 A4 B4 B5 幅 高さ 向き 縦 横 カスタム 段組み 列 段数 間隔 区切り線 本文 行間", content: layout("paper") },
-      { wholeNote: true, label: "ヘッダーと番号", icon: LayoutTemplate, keywords: "フッター 見出し ページ番号 開始 先頭 題名 編集", content: layout("regions") },
-    ]),
-    { label: "背景の模様", icon: PaintBucket, keywords: "用紙 無地 横罫 罫線 方眼 ドット 点 コーネル 五線 チェック やること 左右2分割 二分割", content: <Background {...props}/> },
-    { label: "新規ノート", icon: FilePlus2, keywords: "既定 デフォルト 新しく作る 用紙 背景 余白 向き 段組み ヘッダー フッター", content: <Defaults/> },
-    { label: "SIGMA AI", icon: Bot, keywords: "モデル 思考 挿入 自動 確認 回答 指示文 書き方 読ませる範囲 質問 履歴 会話 使用量 利用枠 リセット", content: <AiSettings/> },
-    { label: "書く", icon: PenLine, keywords: "ペン 鉛筆 指 Apple Pencil ダブルタップ 握る スクイーズ 消しゴム 大きさ 記録 書き出す ぐちゃぐちゃ 紙面 固定 図形 感度 長押し 何を消すか", content: <Writing {...props}/> },
-    { label: "見る", icon: Eye, keywords: "表示 倍率 ズーム 拡大 縮小 幅 言葉 言語 日本語 英語 English", content: <Reading {...props}/> },
-    { label: "拡張機能", icon: Puzzle, keywords: "フォント 書体 追加 配布 更新", content: <section><ExtensionsPanel/></section> },
+    ...sheets,
+    { label: "背景の模様", icon: "background", keywords: "用紙 無地 横罫 罫線 方眼 ドット 点 コーネル 五線 チェック やること 左右2分割 二分割", content: <Background {...props}/> },
+    { label: "新規ノート", icon: "newDocument", keywords: "既定 デフォルト 新しく作る 用紙 背景 余白 向き 段組み ヘッダー フッター", content: <Defaults/> },
+    { label: "SIGMA AI", icon: "sigma", keywords: "モデル 思考 挿入 自動 確認 回答 指示文 書き方 読ませる範囲 質問 履歴 会話 使用量 利用枠 リセット", content: <AiSettings/> },
+    { label: "書く", icon: "pen", keywords: "ペン 鉛筆 指 Apple Pencil ダブルタップ 握る スクイーズ 消しゴム 大きさ 記録 書き出す ぐちゃぐちゃ 紙面 固定 図形 感度 長押し 何を消すか", content: <Writing {...props}/> },
+    { label: "見る", icon: "view", keywords: "表示 倍率 ズーム 拡大 縮小 幅 言葉 言語 日本語 英語 English", content: <Reading {...props}/> },
+    { label: "拡張機能", icon: "extensions", keywords: "フォント 書体 追加 配布 更新", content: <section><ExtensionsPanel/></section> },
   ];
   const term = query.normalize("NFKC").trim().toLowerCase();
   const matches = categories.filter(c => (c.label + " " + c.keywords).toLowerCase().includes(term));
@@ -120,9 +123,9 @@ export function Settings(props: NotebookPreferencesProps) {
     <ModalBody padding="none" scroll="hidden" className="note-settings-layout" data-detail={detail}>
       <nav aria-label="設定の分類">
         <SearchField size="lg" aria-label="設定を検索" placeholder="設定を検索" value={query} onChange={search}/>
-        {matches.map(({ label, icon: Icon }, i) => <Button tone="ghost" key={label} aria-current={matches[i] === current}
+        {matches.map(({ label, icon }, i) => <Button tone="ghost" key={label} aria-current={matches[i] === current}
           onClick={() => { select(categories.indexOf(matches[i])); show(true); }}>
-          <Icon size={19}/>{label}<ChevronRight size={16}/>
+          {icon === "sigma" ? <SigmaAiMark size={18}/> : <Icon name={icon} size={18}/>}{label}<Icon name="next" size={14}/>
         </Button>)}
         {!matches.length && <span role="status">該当する設定はありません</span>}
       </nav>

@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { FileText, NotebookPen, Presentation } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ChoiceGroup, type ChoiceGroupIcon } from "@/components/ui/ChoiceGroup";
+import { ICONS, type IconName } from "@/components/ui/icons";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Segmented } from "@/components/ui/Segmented";
 import { TextField } from "@/components/ui/TextField";
@@ -10,11 +10,13 @@ import { PaperChoice } from "@/components/editor/notebook/PaperPicture";
 import { sendToTablet } from "@/components/editor/notebook/host";
 import { NEW_BOARD, NEW_NOTE, newDocument, NOTE_SIZES, storeChoices, storedChoices, type NewChoices, type NewKind, type PdfRoom } from "./new-note";
 
-export const KINDS: { value: NewKind; label: string; icon: ChoiceGroupIcon; hint: string }[] = [
-  { value: "note", label: "ノート", icon: NotebookPen, hint: "ページをめくって書きます。最後まで書くと次のページが増えます。" },
-  { value: "board", label: "ホワイトボード", icon: Presentation, hint: "端のない1枚に、どの向きへも書き広げられます。" },
-  { value: "pdf", label: "PDFに書き込む", icon: FileText, hint: "選んだPDFが、同じ大きさの用紙でノートになります。元のPDFは変わりません。" },
+export const KINDS: { value: NewKind; label: string; icon: IconName; hint: string }[] = [
+  { value: "note", label: "ノート", icon: "note", hint: "ページをめくって書きます。最後まで書くと次のページが増えます。" },
+  { value: "board", label: "ホワイトボード", icon: "whiteboard", hint: "端のない1枚に、どの向きへも書き広げられます。" },
+  { value: "pdf", label: "PDFに書き込む", icon: "document", hint: "選んだPDFが、同じ大きさの用紙でノートになります。元のPDFは変わりません。" },
 ];
+
+const KIND_OPTIONS = KINDS.map(({ value, label, icon }) => ({ value, label, icon: ICONS[icon].picture }));
 
 /** A small sheet: the printed page in grey, and the ruled room next to it. */
 const room = (place: PdfRoom): ChoiceGroupIcon => function RoomPicture() {
@@ -53,7 +55,7 @@ export function CreateDialog({ kind, close }: { kind?: NewKind; close(): void })
     <ModalHeader title="新しく作る" onClose={close}/>
     <ModalBody>
       <form onSubmit={event => { event.preventDefault(); create(); }}>
-        <ChoiceGroup aria-label="種類" columns={3} value={choices.kind} options={KINDS} onChange={kind => change({ kind })}/>
+        <ChoiceGroup aria-label="種類" columns={3} value={choices.kind} options={KIND_OPTIONS} onChange={kind => change({ kind })}/>
         <p>{KINDS.find(({ value }) => value === choices.kind)!.hint}</p>
         <div className="tablet-create-options" data-kind={choices.kind}>
           {choices.kind === "note" && <>

@@ -5,19 +5,14 @@ import type { AiProvider } from "@/lib/ai/ai-providers";
 import { AiModelButtonLabel } from "@/components/editor/AiModelButtonLabel";
 import { AiModelMenuContents } from "@/components/editor/ai-model-menu-contents";
 import {
-  ArrowUp,
-  AtSign,
-  Check,
-  ChevronDown,
-  FileText,
   PanelRight,
   Paperclip,
-  Plus,
   Sparkles,
   SquarePen,
 } from "lucide-react";
 import { AntigravityMark, ClaudeMark, OpenAiMark, SigmaAiMark, renderModelMark } from "@/components/branding/provider-logos";
 import { AiChatTextInput } from "@/components/editor/AiChatTextInput";
+import { Icon } from "@/components/ui/Icon";
 import {
   Menu,
   MenuContent,
@@ -210,7 +205,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
               const pinnedKey = getAiEditReferenceKey(pinnedReference);
               return (
                 <span key={pinnedKey} className="ai-chat-chip" data-reference-kind={pinnedReference.kind}>
-                  <AtSign size={14} />
+                  <Icon name="mentions" size={14} />
                   <span className="ai-chat-chip-label">{getReferenceDisplayLabel(pinnedReference, t, tEditor)}</span>
                   {onRemovePinnedReference && (
                     <ChipRemoveButton label={t("reference.clear")} onClick={() => onRemovePinnedReference(pinnedKey)} />
@@ -229,7 +224,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
             ))}
             {showReferenceChip && activeReference && (
               <span className="ai-chat-chip" data-reference-kind={activeReference.kind}>
-                <AtSign size={14} />
+                <Icon name="mentions" size={14} />
                 <span className="ai-chat-chip-label">{getReferenceDisplayLabel(activeReference, t, tEditor)}</span>
                 {selectedOverlayImageCount > 0 && (
                   <span className="ai-chat-chip-meta">{t("reference.plusImages", { replace: { count: selectedOverlayImageCount } })}</span>
@@ -377,7 +372,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
               aria-expanded={contextMenuOpen}
               onClick={toggleContextMenu}
             >
-              <Plus size={16} />
+              <Icon name="add" />
             </IconButton>
             {contextMenuOpen && (
               // eslint-disable-next-line design-system/use-menu -- 検索欄つきの候補選び。共通の Menu (Radix) は中の入力欄で打った文字でも項目へ焦点を移すので、検索欄と矢印キーをここで扱う
@@ -474,11 +469,11 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
                           onMouseEnter={() => setContextPickerActiveIndex(index)}
                           onClick={() => selectContextPickerItem({ kind: "doc", candidate })}
                         >
-                          <FileText size={14} />
+                          <Icon name="document" size={14} />
                           <span className="ai-chat-mention-main">
                             <span className="ai-chat-mention-name">{candidate.title}</span>
                           </span>
-                          {selected ? <Check size={14} /> : null}
+                          {selected ? <Icon name="check" size={14} /> : null}
                         </button>
                       );
                     })
@@ -508,7 +503,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
                             <span className="ai-chat-mention-name">{display.title}</span>
                             <span className="ai-chat-mention-path">{display.description}</span>
                           </span>
-                          {selected ? <Check size={14} /> : <span className="ai-chat-mention-revision">{t("composer.skills")}</span>}
+                          {selected ? <Icon name="check" size={14} /> : <span className="ai-chat-mention-revision">{t("composer.skills")}</span>}
                         </button>
                       );
                     })
@@ -567,7 +562,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
                     modelId={selectedProviderModel} modelLabel={selectedModelLabel}
                     effortLabel={!builtIn && reasoningEffortSupported ? selectedReasoningEffortLabel : null} t={t}
                   />
-                  {!(builtIn && lockedProvider) && <ChevronDown size={14} />}
+                  {!(builtIn && lockedProvider) && <Icon name="openDown" size={14} />}
                 </button>
               </MenuTrigger>
               <MenuContent
@@ -678,7 +673,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
             label={historyLoading ? t("chat.historyLoading") : isRunning ? t("composer.sendQueued") : t("composer.send")}
             onClick={() => void runEdit()}
           >
-            <ArrowUp size={16} aria-hidden="true" />
+            <Icon name="send" />
           </IconButton>
         </div>
       </div>

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
-import { ArrowDownToLine, ClipboardPaste, Copy, CopyPlus, Expand, ImageDown, Link2, LockOpen, MapPin, MapPinned, MessageSquarePlus, Minus, MoreHorizontal, Move, PackagePlus, Palette, Pencil, Pin, Plus, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
 import { SigmaAiMark } from "@/components/branding/provider-logos";
+import { Icon, useIconName } from "@/components/ui/Icon";
+import type { NamedIcon } from "@/components/ui/icons";
 import { MenuItem, MenuSeparator } from "@/components/ui/Menu";
 import type { OverlayPoint, OverlayShape } from "@/features/document";
 import { figureArea, joinAreas, type Area } from "./figures";
@@ -85,7 +86,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
   /** Where on the screen the menu was asked for. */
   menuAt?: OverlayPoint; openMenu(at?: OverlayPoint): void;
 }) {
-  const t = useT("editor"), shape = useT("shape");
+  const t = useT("editor"), nameOf = useIconName();
   const [coloring, setColoring] = useState(false);
   const [tab, setTab] = useState<FormatTab>(), [page, setPage] = useState<FormatPage>("all");
   const [recent, colorUsed] = useRecentColors();
@@ -110,28 +111,31 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
     setColor: (value: string) => selection.change(s => withColor(s, palette, value)), setWidth: (width: number) => selection.change(s => withWidth(s, palette, width)) });
   const askLabel = tablet ? t("notebook.askSigma") : t("notebook.ask");
 
+  const askIcon = tablet ? <SigmaAiMark size={16}/> : <Icon name="aiChat"/>;
+
+  const entry = (name: NamedIcon, act: () => void, label = nameOf(name)) =>
+    <MenuItem key={name} icon={<Icon name={name}/>} danger={name === "delete"} onSelect={act}>{label}</MenuItem>;
   const before = <>
-    <MenuItem icon={tablet ? <SigmaAiMark size={16}/> : <Sparkles size={16}/>} onSelect={ask}>{askLabel}</MenuItem>
-    {writeRow && <MenuItem icon={<Pencil size={16}/>} onSelect={writeRow}>{t("notebook.edit")}</MenuItem>}
-    {palette && <MenuItem icon={<Palette size={16}/>} onSelect={() => { setTab(undefined); setColoring(true); }}>{t("notebook.style")}</MenuItem>}
-    {free && format && <MenuItem icon={<SlidersHorizontal size={16}/>} onSelect={() => format()}>{t("notebook.format")}</MenuItem>}
-    {some && <MenuItem icon={<Copy size={16}/>} onSelect={copy}>{t("notebook.copy")}</MenuItem>}
+    <MenuItem icon={askIcon} onSelect={ask}>{askLabel}</MenuItem>
+    {writeRow && entry("edit", writeRow)}
+    {palette && entry("color", () => { setTab(undefined); setColoring(true); })}
+    {free && format && entry("format", () => format())}
+    {some && entry("copy", copy)}
   </>;
   const after = [
-    free && <MenuItem key="smaller" icon={<Minus size={16}/>} onSelect={() => resize(SMALLER)}>{t("notebook.smaller")}</MenuItem>,
-    free && <MenuItem key="larger" icon={<Plus size={16}/>} onSelect={() => resize(1 / SMALLER)}>{t("notebook.larger")}</MenuItem>,
-    !board && ink.length > 0 && <MenuItem key="pin" icon={pinned ? <Move size={16}/> : <Pin size={16}/>}
-      onSelect={() => { selection.change(s => s, { fixed: !pinned }); selection.clear(); }}>{pinned ? t("notebook.follow") : t("notebook.pin")}</MenuItem>,
-    !board && ink.length > 0 && <MenuItem key="insert" icon={<ArrowDownToLine size={16}/>} onSelect={insert}>{t("notebook.insert")}</MenuItem>,
-    picture && <MenuItem key="picture" icon={<ImageDown size={16}/>} onSelect={picture}>{t("notebook.picture")}</MenuItem>,
-    references && <MenuItem key="references" icon={<Link2 size={16}/>} onSelect={references.open}>{t("notebook.references")}</MenuItem>,
-    references && <MenuItem key="copy-place" icon={<MapPin size={16}/>} onSelect={references.copyPlace}>{t("notebook.copyPlace")}</MenuItem>,
-    references?.paste && <MenuItem key="paste-place" icon={<MapPinned size={16}/>} onSelect={references.paste}>{t("notebook.pastePlace")}</MenuItem>,
-    comment && <MenuItem key="comment" icon={<MessageSquarePlus size={16}/>} onSelect={comment}>{t("pageCanvas.addComment")}</MenuItem>,
+    free && entry("smaller", () => resize(SMALLER)),
+    free && entry("larger", () => resize(1 / SMALLER)),
+    !board && ink.length > 0 && entry(pinned ? "follow" : "pin", () => { selection.change(s => s, { fixed: !pinned }); selection.clear(); }),
+    !board && ink.length > 0 && entry("insertInBody", insert),
+    picture && entry("exportImage", picture, t("notebook.picture")),
+    references && entry("references", references.open),
+    references && entry("copyPlace", references.copyPlace),
+    references?.paste && entry("pastePlace", references.paste),
+    comment && entry("addComment", comment),
     // With figures these stand in the menu of the editor of the material.
-    some && !figures && keep && <MenuItem key="keep" icon={<PackagePlus size={16}/>} onSelect={keep}>{shape("menu.saveAsMaterial")}</MenuItem>,
-    some && !figures && <MenuItem key="duplicate" icon={<CopyPlus size={16}/>} onSelect={selection.duplicate}>{t("notebook.duplicate")}</MenuItem>,
-    some && !figures && <MenuItem key="delete" icon={<Trash2 size={16}/>} danger onSelect={selection.remove}>{t("notebook.delete")}</MenuItem>,
+    some && !figures && keep && entry("addToMaterials", keep),
+    some && !figures && entry("duplicate", selection.duplicate),
+    some && !figures && entry("delete", selection.remove),
   ].filter(Boolean);
   const select = (id: Exclude<ShapeMenuItemId, "changeShapeType">) => {
     const action = shapeMenuItemAction(id);
@@ -160,20 +164,20 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
       : <SelectionBar canvas={canvas} area={kept(laid, area, scale)} gap={BESIDE_GRIPS_PX} scale={scale} label={t("notebook.selection")} bare={tablet} panel={coloring && palette
         ? inks ? <ChosenInks {...inks} inkKey={keyOf(chosen, palette)} more={figures?.box && (() => format!("text", "color"))} {...style(palette)}/> : <SelectionStyle palette={palette} {...style(palette)}/>
         : undefined}>
-        <BarButton round label={askLabel} icon={tablet ? <SigmaAiMark size={18}/> : <Sparkles size={18}/>} act={ask}/>
+        <BarButton round label={askLabel} icon={askIcon} act={ask}/>
         {some && (tablet ? <ToolDivider/> : <i/>)}
-        {write && <BarButton label={t("notebook.edit")} icon={<Pencil size={18}/>} act={write}/>}
+        {write && <BarButton icon="edit" act={write}/>}
         {tools && <FigureTools format={tools} chosen={chosen} canvas={canvas} toolbar={toolbar} command={select}/>}
-        {!tools && locked && <BarButton label={t("selectionToolbar.unlock")} icon={<LockOpen size={18}/>} act={() => selection.act({ type: "toggleLock" })}/>}
-        {palette && <BarButton label={t("notebook.style")} icon={<Palette size={18}/>} pressed={coloring} act={() => setColoring(!coloring)}/>}
-        {tools && comment && <BarButton label={t("pageCanvas.addComment")} icon={<MessageSquarePlus size={18}/>} act={comment}/>}
+        {!tools && locked && <BarButton icon="unlock" act={() => selection.act({ type: "toggleLock" })}/>}
+        {palette && <BarButton icon="color" pressed={coloring} act={() => setColoring(!coloring)}/>}
+        {tools && comment && <BarButton icon="addComment" act={comment}/>}
         {tools && free && <ToolDivider/>}
-        {free && format && <BarButton label={t("notebook.format")} icon={<SlidersHorizontal size={18}/>} act={() => format()}/>}
-        {free && !figures && <BarButton label={t("notebook.copy")} icon={<Copy size={18}/>} act={copy}/>}
-        {free && <BarButton label={t("notebook.duplicate")} icon={<CopyPlus size={18}/>} act={selection.duplicate}/>}
-        {free && <BarButton label={t("notebook.delete")} icon={<Trash2 size={18}/>} act={selection.remove}/>}
+        {free && format && <BarButton icon="format" act={() => format()}/>}
+        {free && !figures && <BarButton icon="copy" act={copy}/>}
+        {free && <BarButton icon="duplicate" act={selection.duplicate}/>}
+        {free && <BarButton icon="delete" act={selection.remove}/>}
         {tablet ? <ShapeMenuButton open={!!menuAt} request={request => { setColoring(false); openMenu(request.type === "openShapeMenu" ? request.point : undefined); }}/>
-          : <BarButton ref={dots} label={t("notebook.more")} aria-label={t("notebook.moreActions")} icon={<MoreHorizontal size={18}/>} aria-haspopup="menu" aria-expanded={!!menuAt}
+          : <BarButton ref={dots} icon="more" aria-label={t("notebook.moreActions")} aria-haspopup="menu" aria-expanded={!!menuAt}
             act={() => { setColoring(false); const { left, bottom } = dots.current!.getBoundingClientRect(); openMenu({ x: left, y: bottom }); }}/>}
       </SelectionBar>}
     {menuAt && <FigureMenu key={`${menuAt.x} ${menuAt.y}`} at={() => menuPlace(edges, window.innerWidth, menuAt)} entries={figures?.entries ?? []}
@@ -188,11 +192,11 @@ export function CropActions({ canvas, scale, photo, done, whole, cropped }: {
   /** Some of the picture is left out now. */
   cropped: boolean;
 }) {
-  const t = useT("editor"), common = useT("common"), area = figureArea(photo);
+  const t = useT("editor"), area = figureArea(photo);
   return <SelectionBar bare canvas={canvas} area={kept(laidGrips([photo], area, scale, { free: true }), area, scale)} gap={BESIDE_GRIPS_PX}
     scale={scale} label={t("notebook.crop")}>
-    <BarButton label={t("notebook.wholePhoto")} icon={<Expand size={18}/>} act={whole} disabled={!cropped}/>
-    <BarButton label={common("actions.close")} icon={<X size={18}/>} act={done}/>
+    <BarButton label={t("notebook.wholePhoto")} icon="resetCrop" act={whole} disabled={!cropped}/>
+    <BarButton icon="close" act={done}/>
   </SelectionBar>;
 }
 
@@ -200,6 +204,6 @@ export function CropActions({ canvas, scale, photo, done, whole, cropped }: {
 export function PasteAction({ canvas, scale, at, paste }: { canvas: HTMLElement; scale: number; at: OverlayPoint; paste(): void }) {
   const t = useT("editor");
   return <SelectionBar canvas={canvas} area={{ left: at.x, top: at.y, width: 0, height: 0 }} scale={scale} label={t("notebook.paste")}>
-    <BarButton label={t("notebook.paste")} icon={<ClipboardPaste size={18}/>} act={paste}/>
+    <BarButton label={t("notebook.paste")} icon="paste" act={paste}/>
   </SelectionBar>;
 }

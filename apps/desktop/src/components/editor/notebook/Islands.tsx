@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
-import { ChevronDown, ChevronUp, GripVertical } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { useT } from "@/lib/i18n/react";
 import { bottomRoom } from "./bottom-room";
 import { inTheWay, islandRoom } from "./island-room";
@@ -160,10 +160,10 @@ export function Islands({ control, history, back, settings, spare, open, setOpen
     {settings && <div ref={island} className="notebook-island" data-island="tool" data-folded={open ? undefined : ""} role="group" aria-label={t("notebook.palette")}
       style={{ marginRight: open && spare?.(room) || undefined }}>
       {open && grip && <Button iconOnly tone="ghost" className="notebook-grip" aria-label={t("notebook.movePalette")} title={t("notebook.movePalette")}
-        {...handle} onClick={() => press(dock)}><GripVertical size={18}/></Button>}
+        {...handle} onClick={() => press(dock)}><Icon name="grip" size={18}/></Button>}
       {open && settings(room)}
       <Button iconOnly tone="ghost" className="notebook-fold" aria-label={foldLabel} title={foldLabel} aria-expanded={open}
-        {...handle} onClick={() => press(fold)}>{open ? <ChevronUp size={18}/> : <ChevronDown size={18}/>}</Button>
+        {...handle} onClick={() => press(fold)}><Icon name={open ? "openUp" : "openDown"} size={18}/></Button>
     </div>}
   </div>;
 }

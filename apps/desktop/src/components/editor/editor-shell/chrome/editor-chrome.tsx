@@ -34,9 +34,9 @@ import { isLineToolCommand, isShapeMenuCommand } from "@/components/editor/overl
 import { OverlayLineDashMenuButton, OverlayLineWidthMenuButton } from "@/components/editor/overlay-line-style-menus";
 import { dispatchOverlayStylePreview } from "@/components/editor/page-overlay-types";
 import { Button, IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Menu, MenuCheckboxItem, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "@/components/ui/Menu";
 import { TabCloseButton } from "@/components/ui/TabCloseButton";
-import { Beaker, FlaskConical } from "lucide-react";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { Inline, Inset } from "@/components/ui/layout";
 // 矢印/Home/End の移動先計算は設定タブと同じ純関数を使う（実装を二重に持たない）。
@@ -51,7 +51,7 @@ import { OVERLAY_IMAGE_FILE_ACCEPT } from "@/lib/overlay-image-files";
 import { POWERPOINT_IMPORT_ACCEPT } from "@/lib/powerpoint-import";
 import { PDF_IMPORT_ACCEPT } from "@/lib/pdf-import/build-document";
 import { EXTENSION_ICON_COMPONENTS } from "@/components/editor/extensions/extension-icons";
-import { AlertTriangle, AppWindow, ArrowDownRight, ArrowLeft, Bold, BookOpen, Braces, BringToFront, Building2, ChartSpline, Check, ChevronDown, ChevronRight, ChevronUp, ClipboardCopy, ClipboardPaste, Clock3, Code, Columns3, Copy, Cuboid, Download, Eye, FileCog, FilePlus, FileQuestion, FileText, FolderOpen, Highlighter, ImageIcon, Italic, Keyboard, LayoutTemplate, Library, List, ListChevronsUpDown, ListOrdered, ListPlus, Loader2, MessageSquare, Minus, MinusCircle, MoreHorizontal, MoveDown, MoveUp, PaintBucket, PenLine, Plus, PlusCircle, Puzzle, Quote, RectangleVertical, Redo2, Replace, Rows3, Search, SendToBack, SeparatorHorizontal, Shapes, Share2, Sigma, SlidersHorizontal, Sparkles, Square, SquareFunction, Trash2, Type, Underline, Undo2, X } from "lucide-react";
+import { AlertTriangle, ArrowDownRight, PlusCircle } from "lucide-react";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
 import type { DesktopUpdateState } from "@/types/desktop";
@@ -89,8 +89,8 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
   const { activeDocumentOpenFailure, activeFileId, addBlock, aiMenuButtonRef, appUpdateState, closeDocumentTab, commentsPanelOpen, commitDocumentTitle, copyDocumentText, createDocumentTab, createDocumentTabInWorkspace, createWhiteboardDocumentTab, degradedWatcherScopes, deleteActiveDocument, documentTitle, duplicateActiveDocument, exportJson, fileMenuButtonRef, handleTitleUpdateAction, importDocumentFile, importInputRef, insertMenuButtonRef, loadingFileId, newDocButtonRef, newDocMenuOpen, newMaterialTargets, openCommandSettings, openDocumentInWorkspace, openDocumentListDialog, openDocumentTabs, openImportDialog, openNewDocMenu, openOtherImportDialog, extensionMenu = [], extensionsMenuButtonRef, runExtensionItem, openPrintPreview, openTextImportDialog, openVersionHistory, openWorkspaceScreen, otherImportInputRef, promoteAiToSidebar, reportIssue, requestOverlayImages, resolvedDocumentTitle, scheduleCloseNewDocMenu, setAiSettingsOpen, setDesktopSettingsOpen, setExtensionsOpen, setNewDocMenuOpen, setOverlayEditing, setPageSettingsOpen, setTemplateGalleryMode, setTexCommandReferenceOpen, setTexEnvironmentSettingsOpen, setTitleInputFocused, settingsMenuButtonRef, showRichTitle, showTitleUpdateButton, titleInputValue, titleRichNodes, titleUpdateButtonDisabled, toggleCommentsPanel, toggleProblemDisplayPart, problemDisplay, problemDisplayAvailable, uiLayoutPreference, updateDocumentTitle, versionHistoryOpen, workspaceTabsRow } = chrome.appMenu;
   const { commandTooltip, renderMenuShortcut } = chrome.commands;
   const { setMaterialLibraryOpen } = chrome.editing;
-  const { ActiveTextAlignIcon, activeFontFamilyLabel, activeTextAlignOption, activeTextFontSize, activeTextFontSizeMixed, applyBlockStructure, applyBoxedTextPaddingY, applyBoxedTextRoundness, applyInlineFormat, applyLineHeight, applyTextAlign, applyTextStyle, blockStyleState, boldActive, boxedTextActive, boxedTextButtonRef, boxedTextMenuOpen, boxedTextPaddingY, boxedTextRoundness, boxedTextVariant, canUseBlockStructure, canUseLineHeight, canUseTextAlign, canUseTextBlockStyle, canUseTextToolbar, textToolbarDisabledReason, fontFamily, fontFamilyButtonRef, fontFamilyIsMixed, fontFamilyMenuOpen, handleLineHeightStepClick, italicActive, lineHeight, lineHeightButtonRef, lineHeightCustomOpen, lineHeightInput, lineHeightInputError, lineHeightMenuOpen, moreBlocksMenuButtonRef, moreBlocksMenuOpen, orderedListMenuButtonRef, orderedListMenuOpen, setMoreBlocksMenuOpen, setOrderedListMenuOpen, selectBoxedTextVariant, selectedTextAlign, selectedTextStyle, setFontFamilyQuery, setLineHeightCustomOpen, setLineHeightInput, setLineHeightInputError, setTextBackgroundColor, setTextColor, setTextFontSize, startLineHeightStepping, stopLineHeightStepping, textAlignButtonRef, textAlignMenuOpen, textBackgroundColor, textBackgroundColorButtonRef, textColor, textColorButtonRef, toggleBoxedText, underlineActive, blockStyleButtonRef, blockStyleMenuOpen, fontSizeInputRef, fontSizeSkipBlurRef, fontSizeInput, setFontSizeInput } = chrome.format;
-  const { ActiveLineToolIcon, activeLineToolItem, activeOverlayTool, bodyToolbarLockedByAi, cancelInlineMathMenuClose, inlineMathButtonRef, inlineMathMenuOpen, lineToolMenuButtonRef, lineToolMenuOpen, openInlineMathMenu, scheduleInlineMathMenuClose, selectedInlineMath, selectedInlineMathDetails, setInlineMathMenuOpen, shapeMenuButtonRef, shapeMenuOpen, startInlineMathFromToolbar } = chrome.insert;
+  const { activeFontFamilyLabel, activeTextAlignOption, activeTextFontSize, activeTextFontSizeMixed, applyBlockStructure, applyBoxedTextPaddingY, applyBoxedTextRoundness, applyInlineFormat, applyLineHeight, applyTextAlign, applyTextStyle, blockStyleState, boldActive, boxedTextActive, boxedTextButtonRef, boxedTextMenuOpen, boxedTextPaddingY, boxedTextRoundness, boxedTextVariant, canUseBlockStructure, canUseLineHeight, canUseTextAlign, canUseTextBlockStyle, canUseTextToolbar, textToolbarDisabledReason, fontFamily, fontFamilyButtonRef, fontFamilyIsMixed, fontFamilyMenuOpen, handleLineHeightStepClick, italicActive, lineHeight, lineHeightButtonRef, lineHeightCustomOpen, lineHeightInput, lineHeightInputError, lineHeightMenuOpen, moreBlocksMenuButtonRef, moreBlocksMenuOpen, orderedListMenuButtonRef, orderedListMenuOpen, setMoreBlocksMenuOpen, setOrderedListMenuOpen, selectBoxedTextVariant, selectedTextAlign, selectedTextStyle, setFontFamilyQuery, setLineHeightCustomOpen, setLineHeightInput, setLineHeightInputError, setTextBackgroundColor, setTextColor, setTextFontSize, startLineHeightStepping, stopLineHeightStepping, textAlignButtonRef, textAlignMenuOpen, textBackgroundColor, textBackgroundColorButtonRef, textColor, textColorButtonRef, toggleBoxedText, underlineActive, blockStyleButtonRef, blockStyleMenuOpen, fontSizeInputRef, fontSizeSkipBlurRef, fontSizeInput, setFontSizeInput } = chrome.format;
+  const { activeLineToolItem, activeOverlayTool, bodyToolbarLockedByAi, cancelInlineMathMenuClose, inlineMathButtonRef, inlineMathMenuOpen, lineToolMenuButtonRef, lineToolMenuOpen, openInlineMathMenu, scheduleInlineMathMenuClose, selectedInlineMath, selectedInlineMathDetails, setInlineMathMenuOpen, shapeMenuButtonRef, shapeMenuOpen, startInlineMathFromToolbar } = chrome.insert;
   const { findNext, findPrevious, overlayEditing, replaceAll, replaceNext, replaceOpen, replaceText, searchButtonRef, searchMatchCount, searchOpen, searchQuery, setReplaceOpen, setReplaceText, setSearchOpen, setSearchQuery } = chrome.search;
   const { applyOverlayStyle, arrangeOverlayShapes, canChangeOverlayShapeType, changeOverlayShapeType, canArrangeOverlayShapes, canUseFillStyleControls, canUseLineEndpointControls, canUseLineStyleControls, canUseStrokeStyleControls, effectiveLineDashMenuOpen, effectiveLineEndpointMenu, effectiveLineWidthMenuOpen, fillColorButtonRef, fillColorPatch, lineDashButtonRef, lineWidthButtonRef, overlaySelection, selectedOverlayLineDash, selectedOverlayLineSize, selectionFill, selectionFillColor, selectionFillOpacity, setStrokeColor, strokeColor, strokeColorButtonRef } = chrome.shapeStyle;
   const { activeMenu, aiDocumentWriteInProgress, colorStylePanel, getActiveTextTarget, imageInputRef, insertInlineMath, isDesktopApp, isEmbedded, hostMark, runEditCommand, runOverlayCommand, setStatusMessage, shapeGallerySections, lineToolItems, t, toggleMenu, versionHistoryPreviewActive } = chrome.shared;
@@ -149,7 +149,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           disabled={titleUpdateButtonDisabled}
           onClick={() => void handleTitleUpdateAction()}
         >
-          <Download size={14} />
+          <Icon name="export" size={14} />
           <span>{getTitleUpdateButtonLabel(appUpdateState, t)}</span>
         </Button>
       )}
@@ -163,36 +163,36 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       </button>
       <Menu open={activeMenu === "file"} anchorRef={fileMenuButtonRef} onOpenChange={() => setActiveMenu(null)}>
         <MenuContent aria-label={t("appMenu.file.label")} sideOffset={3}>
-          <MenuItem icon={<Copy size={16} />} disabled={isEmbedded} onSelect={duplicateActiveDocument}>
+          <MenuItem icon={<Icon name="duplicate" />} disabled={isEmbedded} onSelect={duplicateActiveDocument}>
             {t("appMenu.file.duplicate")}
           </MenuItem>
-          <MenuItem danger icon={<Trash2 size={16} />} disabled={isEmbedded} onSelect={() => void deleteActiveDocument()}>
+          <MenuItem danger icon={<Icon name="delete" />} disabled={isEmbedded} onSelect={() => void deleteActiveDocument()}>
             {t("appMenu.file.delete")}
           </MenuItem>
-          <MenuItem icon={<FolderOpen size={16} />} onSelect={openImportDialog}>
+          <MenuItem icon={<Icon name="import" />} onSelect={openImportDialog}>
             {t("appMenu.file.import")}
           </MenuItem>
-          <MenuItem icon={<FolderOpen size={16} />} onSelect={openOtherImportDialog}>
+          <MenuItem icon={<Icon name="import" />} onSelect={openOtherImportDialog}>
             {t("appMenu.file.importOther")}
           </MenuItem>
-          <MenuItem icon={<ClipboardPaste size={16} />} onSelect={openTextImportDialog}>
+          <MenuItem icon={<Icon name="importText" />} onSelect={openTextImportDialog}>
             {t("appMenu.file.importText")}
           </MenuItem>
           <MenuSub>
-            <MenuSubTrigger icon={<Download size={16} />}>{t("appMenu.file.export")}</MenuSubTrigger>
+            <MenuSubTrigger icon={<Icon name="export" />}>{t("appMenu.file.export")}</MenuSubTrigger>
             <MenuSubContent aria-label={t("appMenu.file.export")}>
-              <MenuItem icon={<Download size={16} />} onSelect={() => void exportJson()}>
+              <MenuItem icon={<Icon name="export" />} onSelect={() => void exportJson()}>
                 {t("appMenu.file.exportJson")}
               </MenuItem>
-              <MenuItem icon={<Download size={16} />} onSelect={() => openPrintPreview()}>
+              <MenuItem icon={<Icon name="export" />} onSelect={() => openPrintPreview()}>
                 {t("appMenu.file.exportPdf")}
               </MenuItem>
               {isDesktopApp && !isEmbedded && (
-                <MenuItem icon={<Download size={16} />} onSelect={() => openPrintPreview("tex")}>
+                <MenuItem icon={<Icon name="export" />} onSelect={() => openPrintPreview("tex")}>
                   {t("appMenu.file.exportTex")}
                 </MenuItem>
               )}
-              <MenuItem icon={<ClipboardCopy size={16} />} onSelect={() => void copyDocumentText()}>
+              <MenuItem icon={<Icon name="copy" />} onSelect={() => void copyDocumentText()}>
                 {t("appMenu.file.copyText")}
               </MenuItem>
             </MenuSubContent>
@@ -209,36 +209,36 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       </button>
       <Menu open={activeMenu === "insert"} anchorRef={insertMenuButtonRef} onOpenChange={() => setActiveMenu(null)}>
         <MenuContent aria-label={t("appMenu.insert.label")} sideOffset={3}>
-          <MenuItem icon={<FileText size={16} />} shortcut={renderMenuShortcut("insert.paragraph")} onSelect={() => addBlock("paragraph")}>
+          <MenuItem icon={<Icon name="paragraph" />} shortcut={renderMenuShortcut("insert.paragraph")} onSelect={() => addBlock("paragraph")}>
             {t("appMenu.insert.paragraph")}
           </MenuItem>
-          <MenuItem icon={<ListPlus size={16} />} shortcut={renderMenuShortcut("insert.heading")} onSelect={() => addBlock("heading")}>
+          <MenuItem icon={<Icon name="heading" />} shortcut={renderMenuShortcut("insert.heading")} onSelect={() => addBlock("heading")}>
             {t("appMenu.insert.heading")}
           </MenuItem>
-          <MenuItem icon={<FileQuestion size={16} />} shortcut={renderMenuShortcut("insert.problem")} onSelect={() => addBlock("problem")}>
+          <MenuItem icon={<Icon name="problem" />} shortcut={renderMenuShortcut("insert.problem")} onSelect={() => addBlock("problem")}>
             {t("appMenu.insert.problem")}
           </MenuItem>
-          <MenuItem icon={<Sigma size={16} />} shortcut={renderMenuShortcut("insert.inlineMath")} onSelect={() => { insertInlineMath("", getActiveTextTarget()); setStatusMessage(t("insert.math.added")); }}>
+          <MenuItem icon={<Icon name="math" />} shortcut={renderMenuShortcut("insert.inlineMath")} onSelect={() => { insertInlineMath("", getActiveTextTarget()); setStatusMessage(t("insert.math.added")); }}>
             {t("appMenu.insert.math")}
           </MenuItem>
-          <MenuItem icon={<ChartSpline size={16} />} shortcut={renderMenuShortcut("overlay.graph")} onSelect={() => runOverlayCommand("graph")}>
+          <MenuItem icon={<Icon name="graph" />} shortcut={renderMenuShortcut("overlay.graph")} onSelect={() => runOverlayCommand("graph")}>
             {t("appMenu.insert.graph")}
           </MenuItem>
-          <MenuItem icon={<Cuboid size={16} />} shortcut={renderMenuShortcut("overlay.graph3d")} onSelect={() => runOverlayCommand("graph3d")}>
+          <MenuItem icon={<Icon name="graph3d" />} shortcut={renderMenuShortcut("overlay.graph3d")} onSelect={() => runOverlayCommand("graph3d")}>
             {t("appMenu.insert.graph3d")}
           </MenuItem>
-          <MenuItem icon={<Beaker size={16} />} disabled={aiDocumentWriteInProgress} onSelect={() => chrome.editing.openMaterialSearch(t("insert.apparatus"))}>
+          <MenuItem icon={<Icon name="apparatus" />} disabled={aiDocumentWriteInProgress} onSelect={() => chrome.editing.openMaterialSearch(t("insert.apparatus"))}>
             {t("insert.apparatus")}
           </MenuItem>
           {chrome.shared.openChemicalStructure && (
-            <MenuItem icon={<FlaskConical size={16} />} disabled={aiDocumentWriteInProgress} onSelect={() => chrome.shared.openChemicalStructure?.()}>
+            <MenuItem icon={<Icon name="chemistry" />} disabled={aiDocumentWriteInProgress} onSelect={() => chrome.shared.openChemicalStructure?.()}>
               {t("insert.chemistry.label")}
             </MenuItem>
           )}
-          <MenuItem icon={<ImageIcon size={16} />} shortcut={renderMenuShortcut("overlay.image")} onSelect={() => imageInputRef.current?.click()}>
+          <MenuItem icon={<Icon name="image" />} shortcut={renderMenuShortcut("overlay.image")} onSelect={() => imageInputRef.current?.click()}>
             {t("appMenu.insert.image")}
           </MenuItem>
-          <MenuItem icon={<Shapes size={16} />} onSelect={() => { setOverlayEditing(true); setLineToolMenuOpen(false); setShapeMenuOpen(true); }}>
+          <MenuItem icon={<Icon name="shape" />} onSelect={() => { setOverlayEditing(true); setLineToolMenuOpen(false); setShapeMenuOpen(true); }}>
             {t("appMenu.insert.shape")}
           </MenuItem>
         </MenuContent>
@@ -256,12 +256,12 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         </button>
         <Menu open={activeMenu === "ai"} anchorRef={aiMenuButtonRef} onOpenChange={() => setActiveMenu(null)}>
           <MenuContent aria-label={t("appMenu.ai.label")} sideOffset={3}>
-            <MenuItem icon={<Sparkles size={16} />} onSelect={() => promoteAiToSidebar()}>
+            <MenuItem icon={<Icon name="aiChat" />} onSelect={() => promoteAiToSidebar()}>
               {t("appMenu.ai.openChat")}
             </MenuItem>
             {/* AIタスクの状態は常時表示のcanvas左上アイコン (AiTaskDock) に一本化した
                 ので、ここに専用の開閉メニュー項目は不要 (旧: 開閉トグル)。 */}
-            <MenuItem icon={<SlidersHorizontal size={16} />} onSelect={() => setAiSettingsOpen(true)}>
+            <MenuItem icon={<Icon name="aiSettings" />} onSelect={() => setAiSettingsOpen(true)}>
               {t("appMenu.ai.settings")}
             </MenuItem>
           </MenuContent>
@@ -283,13 +283,13 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       </button>
       <Menu open={activeMenu === "settings"} anchorRef={settingsMenuButtonRef} onOpenChange={() => setActiveMenu(null)}>
         <MenuContent aria-label={t("appMenu.settings.label")} sideOffset={3}>
-          <MenuCheckboxItem icon={<MessageSquare size={16} />} checked={commentsPanelOpen} onCheckedChange={() => toggleCommentsPanel()}>
+          <MenuCheckboxItem icon={<Icon name="comments" />} checked={commentsPanelOpen} onCheckedChange={() => toggleCommentsPanel()}>
             {t("appMenu.settings.comments")}
           </MenuCheckboxItem>
           {problemDisplayAvailable && (
             // チェックを付け外しても閉じない: 「問題だけ」は2つ外すことなので、1回ごとに閉じると開き直しが2倍になる。
             <MenuSub>
-              <MenuSubTrigger icon={<Eye size={16} />}>{t("appMenu.settings.display")}</MenuSubTrigger>
+              <MenuSubTrigger icon={<Icon name="view" />}>{t("appMenu.settings.display")}</MenuSubTrigger>
               <MenuSubContent aria-label={t("appMenu.settings.display")}>
                 {PROBLEM_DISPLAY_PARTS.map((part) => {
                   const checked = problemDisplay[part];
@@ -310,25 +310,25 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
               </MenuSubContent>
             </MenuSub>
           )}
-          <MenuItem icon={<Keyboard size={16} />} shortcut={renderMenuShortcut("settings.commands")} onSelect={() => openCommandSettings()}>
+          <MenuItem icon={<Icon name="shortcuts" />} shortcut={renderMenuShortcut("settings.commands")} onSelect={() => openCommandSettings()}>
             {t("appMenu.settings.shortcuts")}
           </MenuItem>
-          <MenuItem icon={<SquareFunction size={16} />} onSelect={() => setTexCommandReferenceOpen(true)}>
+          <MenuItem icon={<Icon name="texReference" />} onSelect={() => setTexCommandReferenceOpen(true)}>
             {t("appMenu.settings.texReference")}
           </MenuItem>
-          <MenuItem icon={<Braces size={16} />} onSelect={() => setTexEnvironmentSettingsOpen(true)}>
+          <MenuItem icon={<Icon name="texEnvironment" />} onSelect={() => setTexEnvironmentSettingsOpen(true)}>
             {t("appMenu.settings.texEnvironment")}
           </MenuItem>
-          <MenuItem icon={<FileCog size={16} />} shortcut={renderMenuShortcut("settings.page")} onSelect={() => setPageSettingsOpen(true)}>
+          <MenuItem icon={<Icon name="pageSettings" />} shortcut={renderMenuShortcut("settings.page")} onSelect={() => setPageSettingsOpen(true)}>
             {t("appMenu.settings.pageSettings")}
           </MenuItem>
           {!isEmbedded && (
-            <MenuItem icon={<AppWindow size={16} />} onSelect={() => setDesktopSettingsOpen(true)}>
+            <MenuItem icon={<Icon name="appSettings" />} onSelect={() => setDesktopSettingsOpen(true)}>
               {t("appMenu.settings.appSettings")}
             </MenuItem>
           )}
           {!isEmbedded && isDesktopApp && (
-            <MenuItem icon={<Puzzle size={16} />} onSelect={() => setExtensionsOpen(true)}>
+            <MenuItem icon={<Icon name="extensions" />} onSelect={() => setExtensionsOpen(true)}>
               {t("appMenu.settings.extensions")}
             </MenuItem>
           )}
@@ -353,14 +353,14 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           {section.entries.map((entry, entryIndex) => {
             if (entry.type === "separator") return <div className="extension-menu-separator" role="separator" key={entryIndex} />;
             if (entry.type === "text") return <p className="extension-menu-text" key={entryIndex}>{entry.text}</p>;
-            const Icon = entry.icon ? EXTENSION_ICON_COMPONENTS[entry.icon] : null;
+            const picture = entry.icon ? EXTENSION_ICON_COMPONENTS[entry.icon] : null;
             return variant === "menu" ? (
-              <MenuItem key={entry.id} title={entry.description} icon={Icon ? <Icon size={16} /> : undefined} onSelect={() => pickExtensionItem(group.extensionId, entry.id)}>
+              <MenuItem key={entry.id} title={entry.description} icon={picture ? <Icon picture={picture} /> : undefined} onSelect={() => pickExtensionItem(group.extensionId, entry.id)}>
                 {entry.label}
               </MenuItem>
             ) : (
               <button type="button" className="ribbon-backstage-command" title={entry.description} key={entry.id} onClick={() => pickExtensionItem(group.extensionId, entry.id)}>
-                {Icon && <Icon size={18} aria-hidden="true" />}
+                {picture && <Icon picture={picture} size={18} />}
                 <span>{entry.label}</span>
               </button>
             );
@@ -378,7 +378,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         <MenuContent className="extension-menu" aria-label={t("appMenu.extensions.label")} sideOffset={3}>
           {renderExtensionItems("menu")}
           <MenuSeparator />
-          <MenuItem icon={<Puzzle size={16} />} onSelect={() => setExtensionsOpen(true)}>
+          <MenuItem icon={<Icon name="extensions" />} onSelect={() => setExtensionsOpen(true)}>
             {t("appMenu.extensions.manage")}
           </MenuItem>
         </MenuContent>
@@ -415,8 +415,8 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                 }}
               >
                 {loadingFileId === tab.fileId
-                  ? <Loader2 className="document-tab-loading" size={14} />
-                  : <FileText size={14} />}
+                  ? <Icon name="loading" className="document-tab-loading" size={14} />
+                  : <Icon name="document" size={14} />}
                 {/* 開いていない教材のタイトルは台帳の文字列しか無いので従来どおり
                     文字列パスで描く。アクティブなタブだけ導出したノード列を渡す。 */}
                 <span className="document-tab-title"><DocumentTitleText title={tab.title} nodes={active ? documentTitle.nodes : undefined} /></span>
@@ -463,7 +463,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       aria-label={t("actions.reportIssue")}
       onClick={reportIssue}
     >
-      <FileQuestion size={14} />
+      <Icon name="reportIssue" size={14} />
       <span>{t("actions.reportIssue")}</span>
     </Button>
   );
@@ -479,7 +479,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       aria-pressed={versionHistoryOpen}
       onClick={openVersionHistory}
     >
-      <Clock3 size={14} aria-hidden="true" />
+      <Icon name="history" size={14} />
       <span>{t("versionHistory.title")}</span>
     </Button>
   );
@@ -509,8 +509,8 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         const label = t("tabs.newInWorkspace", { replace: { name } });
         const meta = (option.cloud || option.isDefault) && (
           <span className="new-doc-menu-target-meta" aria-hidden="true">
-            {option.cloud && <Share2 size={14} />}
-            {option.isDefault && <Check size={14} />}
+            {option.cloud && <Icon name="share" size={14} />}
+            {option.isDefault && <Icon name="check" size={14} />}
           </span>
         );
         const common = {
@@ -521,12 +521,12 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         };
         return variant === "menu"
           ? (
-            <MenuItem key={option.workspaceId} {...common} icon={<Building2 size={16} />} shortcut={meta || undefined} onSelect={() => void createDocumentTabInWorkspace(option.workspaceId)}>
+            <MenuItem key={option.workspaceId} {...common} icon={<Icon name="workspace" />} shortcut={meta || undefined} onSelect={() => void createDocumentTabInWorkspace(option.workspaceId)}>
               {label}
             </MenuItem>
           )
           : <button key={option.workspaceId} type="button" {...common} className="ribbon-backstage-command new-doc-backstage-target" aria-label={label} onClick={() => runBackstageCommand(() => void createDocumentTabInWorkspace(option.workspaceId))}>
-              <Building2 size={18} aria-hidden="true" />
+              <Icon name="workspace" size={18} />
               <span className="new-doc-menu-target-name">{label}</span>
               {meta}
             </button>;
@@ -561,7 +561,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             aria-label={t("actions.workspace")}
             onClick={() => void openWorkspaceScreen()}
           >
-            <Building2 size={14} />
+            <Icon name="workspace" size={14} />
             <span>{t("actions.workspace")}</span>
           </Button>
           <OrganizationMembershipBadge />
@@ -594,7 +594,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
               openNewDocMenu();
             }}
           >
-            <FilePlus size={14} />
+            <Icon name="newDocument" size={14} />
           </button>
           <Menu open={!isEmbedded && newDocMenuOpen} anchorRef={newDocButtonRef} onOpenChange={() => setNewDocMenuOpen(false)}>
             <MenuContent
@@ -607,16 +607,16 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
               onMouseEnter={openNewDocMenu}
               onMouseLeave={scheduleCloseNewDocMenu}
             >
-              <MenuItem icon={<FilePlus size={16} />} onSelect={() => void createDocumentTab()}>
+              <MenuItem icon={<Icon name="newDocument" />} onSelect={() => void createDocumentTab()}>
                 {t("tabs.newBlank")}
               </MenuItem>
-              <MenuItem icon={<Square size={16} />} onSelect={() => void createWhiteboardDocumentTab()}>
+              <MenuItem icon={<Icon name="whiteboard" />} onSelect={() => void createWhiteboardDocumentTab()}>
                 {t("tabs.newWhiteboard")}
               </MenuItem>
-              <MenuItem icon={<LayoutTemplate size={16} />} onSelect={() => setTemplateGalleryMode("use")}>
+              <MenuItem icon={<Icon name="template" />} onSelect={() => setTemplateGalleryMode("use")}>
                 {t("tabs.newFromTemplate")}
               </MenuItem>
-              <MenuItem icon={<ClipboardPaste size={16} />} onSelect={() => setTemplateGalleryMode("insert")}>
+              <MenuItem icon={<Icon name="insertTemplate" />} onSelect={() => setTemplateGalleryMode("insert")}>
                 {t("tabs.insertTemplate")}
               </MenuItem>
               {renderNewMaterialTargets("menu")}
@@ -630,13 +630,13 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
 
   const undoButton = (
       <EditorToolbarIconButton disabled={aiDocumentWriteInProgress} tooltip={commandTooltip(t("toolbar.undoTooltip"), "edit.undo")} aria-label={t("toolbar.undo")} onClick={() => runEditCommand("undo")}>
-        <Undo2 size={EDITOR_TOOLBAR_ICON_SIZE} />
+        <Icon name="undo" size={EDITOR_TOOLBAR_ICON_SIZE} />
       </EditorToolbarIconButton>
   );
 
   const redoButton = (
       <EditorToolbarIconButton disabled={aiDocumentWriteInProgress} tooltip={commandTooltip(t("toolbar.redoTooltip"), "edit.redo")} aria-label={t("toolbar.redo")} onClick={() => runEditCommand("redo")}>
-        <Redo2 size={EDITOR_TOOLBAR_ICON_SIZE} />
+        <Icon name="redo" size={EDITOR_TOOLBAR_ICON_SIZE} />
       </EditorToolbarIconButton>
   );
 
@@ -660,7 +660,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         aria-pressed={commentsPanelOpen}
         onClick={toggleCommentsPanel}
       >
-        <MessageSquare size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
+        <Icon name="comments" size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
         <span>{t("actions.commentsShort")}</span>
       </EditorToolbarIconButton>
   );
@@ -670,14 +670,14 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
   // リボン専用なので large を直接付けてよい。
   const aiChatLargeButton = (
       <EditorToolbarIconButton large title={t("actions.aiChat")} aria-label={t("actions.aiChat")} onClick={() => promoteAiToSidebar()}>
-        <Sparkles size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
+        <Icon name="aiChat" size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
         <span>{t("actions.aiChatShort")}</span>
       </EditorToolbarIconButton>
   );
 
   const aiChatButton = (
       <EditorToolbarIconButton withText title={t("actions.aiChat")} aria-label={t("actions.aiChat")} onClick={() => promoteAiToSidebar()}>
-        <Sparkles size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
+        <Icon name="aiChat" size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
         <span>{t("actions.aiChatShort")}</span>
       </EditorToolbarIconButton>
   );
@@ -713,7 +713,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             aria-label={t("actions.workspace")}
             onClick={() => void openWorkspaceScreen()}
           >
-            <Building2 size={14} />
+            <Icon name="workspace" size={14} />
             <span>{t("actions.workspace")}</span>
           </Button>
           <OrganizationMembershipBadge />
@@ -734,7 +734,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
 
   const materialButton = (
       <EditorToolbarIconButton withText title={t("actions.materials")} aria-label={t("actions.materials")} onClick={() => setMaterialLibraryOpen(true)}>
-        <Library size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
+        <Icon name="material" size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
         <span>{t("actions.materials")}</span>
       </EditorToolbarIconButton>
   );
@@ -795,7 +795,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
               }}
             >
               <span className="toolbar-font-select-label">{blockStyleLabel}</span>
-              <ChevronDown className="toolbar-font-select-caret" size={EDITOR_TOOLBAR_CARET_SIZE} aria-hidden="true" />
+              <Icon name="openDown" className="toolbar-font-select-caret" size={EDITOR_TOOLBAR_CARET_SIZE} />
             </button>
             <Menu open={blockStyleMenuVisible} anchorRef={blockStyleButtonRef} onOpenChange={() => setBlockStyleMenuOpen(false)}>
               <MenuContent aria-label={t("format.blockStyle.aria")}>
@@ -857,7 +857,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
               }}
             >
               <span className="toolbar-font-select-label">{activeFontFamilyLabel}</span>
-              <ChevronDown className="toolbar-font-select-caret" size={EDITOR_TOOLBAR_CARET_SIZE} aria-hidden="true" />
+              <Icon name="openDown" className="toolbar-font-select-caret" size={EDITOR_TOOLBAR_CARET_SIZE} />
             </button>
             {/* eslint-disable-next-line design-system/use-menu -- 中に検索欄がある。共通の Menu は打った文字で項目へ焦点を移すので、検索欄に打てない */}
             <ToolbarPopover
@@ -940,7 +940,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => adjustFontSize(-1)}
       >
-        <Minus size={14} aria-hidden="true" />
+        <Icon name="less" size={14} />
       </button>
       <input
         title={textToolbarDisabledReason}
@@ -999,7 +999,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => adjustFontSize(1)}
       >
-        <Plus size={14} aria-hidden="true" />
+        <Icon name="plus" size={14} />
       </button>
     </div>
   );
@@ -1014,7 +1014,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             disabled={!canUseTextToolbar}
             onClick={() => runEditCommand("bold")}
           >
-            <Bold size={EDITOR_TOOLBAR_ICON_SIZE} />
+            <Icon name="bold" size={EDITOR_TOOLBAR_ICON_SIZE} />
           </EditorToolbarIconButton>
   );
 
@@ -1028,7 +1028,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             disabled={!canUseTextToolbar}
             onClick={() => runEditCommand("italic")}
           >
-            <Italic size={EDITOR_TOOLBAR_ICON_SIZE} />
+            <Icon name="italic" size={EDITOR_TOOLBAR_ICON_SIZE} />
           </EditorToolbarIconButton>
   );
 
@@ -1042,7 +1042,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             disabled={!canUseTextToolbar}
             onClick={() => runEditCommand("underline")}
           >
-            <Underline size={EDITOR_TOOLBAR_ICON_SIZE} />
+            <Icon name="underline" size={EDITOR_TOOLBAR_ICON_SIZE} />
           </EditorToolbarIconButton>
   );
 
@@ -1084,7 +1084,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                 setBoxedTextMenuOpen((current) => !current);
               }}
             >
-              <ChevronDown size={EDITOR_TOOLBAR_CARET_SIZE} />
+              <Icon name="openDown" size={EDITOR_TOOLBAR_CARET_SIZE} />
             </EditorToolbarMenuButton>
             <ToolbarPopover
               open={boxedTextMenuOpen && canUseTextToolbar}
@@ -1131,7 +1131,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                     applyBoxedTextPaddingY(boxedTextPaddingY - 1);
                   }}
                 >
-                  <Minus size={14} />
+                  <Icon name="less" size={14} />
                 </button>
                 <output aria-live="polite">{boxedTextPaddingY}px</output>
                 <button
@@ -1161,7 +1161,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                       applyBoxedTextRoundness(boxedTextRoundness - BOXED_TEXT_ROUNDNESS_STEP);
                     }}
                   >
-                    <Minus size={14} />
+                    <Icon name="less" size={14} />
                   </button>
                   <output aria-live="polite">{boxedTextRoundness}%</output>
                   <button
@@ -1250,7 +1250,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                 setColorStylePanel((current) => (current === "textBackground" ? null : "textBackground"));
               }}
             >
-              <Highlighter size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
+              <Icon name="textBackground" size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
               <span
                 aria-hidden="true"
                 className="toolbar-icon-color-stripe"
@@ -1312,8 +1312,8 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                 });
               }}
             >
-              <ListChevronsUpDown size={EDITOR_TOOLBAR_ICON_SIZE} />
-              <ChevronDown size={EDITOR_TOOLBAR_CARET_SIZE} />
+              <Icon name="lineHeight" size={EDITOR_TOOLBAR_ICON_SIZE} />
+              <Icon name="openDown" size={EDITOR_TOOLBAR_CARET_SIZE} />
             </EditorToolbarMenuButton>
             <ToolbarPopover
               open={lineHeightMenuOpen && canUseLineHeight}
@@ -1347,7 +1347,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                 >
                   <span>{t("format.lineHeight.value", { value })}</span>
                   <span className="line-height-menu-check" aria-hidden="true">
-                    {lineHeight === value ? <Check size={14} /> : null}
+                    {lineHeight === value ? <Icon name="check" size={14} /> : null}
                   </span>
                 </button>
               ))}
@@ -1371,7 +1371,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
               >
                 <span>{t("format.lineHeight.custom")}</span>
                 <span className="line-height-custom-toggle-value">{t("format.lineHeight.value", { value: lineHeight })}</span>
-                <ChevronDown size={14} aria-hidden="true" />
+                <Icon name="openDown" size={14} />
               </button>
               {lineHeightCustomOpen ? (
                 <div id="line-height-custom-panel" className="line-height-custom-form">
@@ -1386,7 +1386,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                       onPointerCancel={stopLineHeightStepping}
                       onClick={(event) => handleLineHeightStepClick(event, "decrease")}
                     >
-                      <Minus size={14} />
+                      <Icon name="less" size={14} />
                     </button>
                     <output aria-live="polite">{t("format.lineHeight.value", { value: lineHeight })}</output>
                     <button
@@ -1399,7 +1399,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                       onPointerCancel={stopLineHeightStepping}
                       onClick={(event) => handleLineHeightStepClick(event, "increase")}
                     >
-                      <Plus size={14} />
+                      <Icon name="plus" size={14} />
                     </button>
                   </div>
                   <div className="line-height-custom-row">
@@ -1462,14 +1462,14 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                   setTextAlignMenuOpen((current) => !current);
                 }}
               >
-                <ActiveTextAlignIcon size={EDITOR_TOOLBAR_ICON_SIZE} />
-                <ChevronDown size={EDITOR_TOOLBAR_CARET_SIZE} />
+                <Icon name={activeTextAlignOption.icon} size={EDITOR_TOOLBAR_ICON_SIZE} />
+                <Icon name="openDown" size={EDITOR_TOOLBAR_CARET_SIZE} />
               </EditorToolbarMenuButton>
               <Menu open={textAlignMenuOpen && canUseTextAlign} anchorRef={textAlignButtonRef} onOpenChange={() => setTextAlignMenuOpen(false)}>
                 <MenuContent aria-label={t("format.align.label")}>
                   <MenuRadioGroup value={selectedTextAlign ?? ""}>
-                    {TEXT_ALIGN_OPTIONS.map(({ value, icon: Icon }) => (
-                      <MenuRadioItem key={value} value={value} icon={<Icon size={16} />} onSelect={() => applyTextAlign(value)}>
+                    {TEXT_ALIGN_OPTIONS.map(({ value, icon }) => (
+                      <MenuRadioItem key={value} value={value} icon={<Icon name={icon} />} onSelect={() => applyTextAlign(value)}>
                         {t(`format.align.${value}`)}
                       </MenuRadioItem>
                     ))}
@@ -1493,7 +1493,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => applyBlockStructure("bulletList")}
     >
-      <List size={EDITOR_TOOLBAR_ICON_SIZE} />
+      <Icon name="bulletList" size={EDITOR_TOOLBAR_ICON_SIZE} />
     </EditorToolbarIconButton>
   );
 
@@ -1518,8 +1518,8 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           setOrderedListMenuOpen((current) => !current);
         }}
       >
-        <ListOrdered size={EDITOR_TOOLBAR_ICON_SIZE} />
-        <ChevronDown size={EDITOR_TOOLBAR_CARET_SIZE} />
+        <Icon name="orderedList" size={EDITOR_TOOLBAR_ICON_SIZE} />
+        <Icon name="openDown" size={EDITOR_TOOLBAR_CARET_SIZE} />
       </EditorToolbarMenuButton>
       <Menu open={orderedListMenuOpen && canUseBlockStructure} anchorRef={orderedListMenuButtonRef} onOpenChange={() => setOrderedListMenuOpen(false)}>
         <MenuContent aria-label={t("format.blockStructure.numberStyle")}>
@@ -1558,21 +1558,21 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           setMoreBlocksMenuOpen((current) => !current);
         }}
       >
-        <MoreHorizontal size={EDITOR_TOOLBAR_ICON_SIZE} />
-        <ChevronDown size={EDITOR_TOOLBAR_CARET_SIZE} />
+        <Icon name="more" size={EDITOR_TOOLBAR_ICON_SIZE} />
+        <Icon name="openDown" size={EDITOR_TOOLBAR_CARET_SIZE} />
       </EditorToolbarMenuButton>
       <Menu open={moreBlocksMenuOpen && !bodyToolbarLockedByAi} anchorRef={moreBlocksMenuButtonRef} onOpenChange={() => setMoreBlocksMenuOpen(false)}>
         <MenuContent aria-label={t("format.blockStructure.more")}>
-          <MenuItem icon={<Quote size={16} />} disabled={!canUseBlockStructure} onSelect={() => applyBlockStructure("quote")}>
+          <MenuItem icon={<Icon name="quote" />} disabled={!canUseBlockStructure} onSelect={() => applyBlockStructure("quote")}>
             {blockStyleState.inQuoteBlock ? t("format.blockStructure.removeQuote") : t("format.blockStructure.quote")}
           </MenuItem>
-          <MenuItem icon={<Code size={16} />} disabled={!canUseBlockStructure} onSelect={() => applyBlockStructure("code")}>
+          <MenuItem icon={<Icon name="code" />} disabled={!canUseBlockStructure} onSelect={() => applyBlockStructure("code")}>
             {blockStyleState.inCodeBlock ? t("format.blockStructure.removeCode") : t("format.blockStructure.code")}
           </MenuItem>
-          <MenuItem icon={<SeparatorHorizontal size={16} />} disabled={!canUseBlockStructure} onSelect={() => applyBlockStructure("divider")}>
+          <MenuItem icon={<Icon name="divider" />} disabled={!canUseBlockStructure} onSelect={() => applyBlockStructure("divider")}>
             {blockStyleState.onDivider ? t("format.blockStructure.removeDivider") : t("format.blockStructure.divider")}
           </MenuItem>
-          <MenuItem icon={<Square size={16} />} disabled={bodyToolbarLockedByAi} onSelect={() => addBlock("boxBlock")}>
+          <MenuItem icon={<Icon name="fancybox" />} disabled={bodyToolbarLockedByAi} onSelect={() => addBlock("boxBlock")}>
             {t("format.blockStructure.fancybox")}
           </MenuItem>
         </MenuContent>
@@ -1625,7 +1625,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           onMouseLeave={scheduleInlineMathMenuClose}
           onClick={startInlineMathFromToolbar}
         >
-          <Sigma size={EDITOR_TOOLBAR_ICON_SIZE} />
+          <Icon name="math" size={EDITOR_TOOLBAR_ICON_SIZE} />
         </EditorToolbarIconButton>
         <ToolbarPopover
           open={inlineMathMenuOpen}
@@ -1647,7 +1647,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                   size="sm"
                   onClick={() => setInlineMathMenuOpen(false)}
                 >
-                  <X size={14} aria-hidden="true" />
+                  <Icon name="close" size={14} />
                 </IconButton>
               </Inline>
             </Inset>
@@ -1676,7 +1676,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         aria-pressed={activeOverlayTool.kind === "insert" && activeOverlayTool.command === "text"}
         onClick={() => runOverlayCommand("text")}
       >
-        <Type size={EDITOR_TOOLBAR_ICON_SIZE} />
+        <Icon name="text" size={EDITOR_TOOLBAR_ICON_SIZE} />
       </EditorToolbarIconButton>
   );
 
@@ -1689,7 +1689,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         aria-pressed={activeOverlayTool.kind === "insert" && activeOverlayTool.command === "graph"}
         onClick={() => runOverlayCommand("graph")}
       >
-        <ChartSpline size={EDITOR_TOOLBAR_ICON_SIZE} />
+        <Icon name="graph" size={EDITOR_TOOLBAR_ICON_SIZE} />
       </EditorToolbarIconButton>
   );
 
@@ -1702,7 +1702,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         aria-pressed={activeOverlayTool.kind === "insert" && activeOverlayTool.command === "graph3d"}
         onClick={() => runOverlayCommand("graph3d")}
       >
-        <Cuboid size={EDITOR_TOOLBAR_ICON_SIZE} />
+        <Icon name="graph3d" size={EDITOR_TOOLBAR_ICON_SIZE} />
       </EditorToolbarIconButton>
   );
 
@@ -1713,7 +1713,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       aria-label={t("insert.chemistry.label")}
       onClick={chrome.shared.openChemicalStructure}
     >
-      <FlaskConical size={EDITOR_TOOLBAR_ICON_SIZE} />
+      <Icon name="chemistry" size={EDITOR_TOOLBAR_ICON_SIZE} />
     </EditorToolbarIconButton>
   );
 
@@ -1726,7 +1726,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         aria-pressed={activeOverlayTool.kind === "insert" && activeOverlayTool.command === "table"}
         onClick={() => runOverlayCommand("table")}
       >
-        <Rows3 size={EDITOR_TOOLBAR_ICON_SIZE} />
+        <Icon name="table" size={EDITOR_TOOLBAR_ICON_SIZE} />
       </EditorToolbarIconButton>
   );
 
@@ -1752,8 +1752,8 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             setShapeMenuOpen((current) => !current);
           }}
         >
-          <Shapes size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
-          <ChevronDown size={EDITOR_TOOLBAR_CARET_SIZE} />
+          <Icon name="shape" size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
+          <Icon name="openDown" size={EDITOR_TOOLBAR_CARET_SIZE} />
         </EditorToolbarMenuButton>
         <Menu open={shapeMenuOpen} anchorRef={shapeMenuButtonRef} onOpenChange={() => setShapeMenuOpen(false)}>
           <MenuContent aria-label={t("insert.shape.label")} className="shape-gallery">
@@ -1762,7 +1762,6 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                 <MenuLabel aria-hidden="true">{section.label}</MenuLabel>
                 <div className="shape-gallery-grid" role="presentation">
                   {section.items.map((item) => {
-                    const Icon = item.icon;
                     const isActive =
                       item.action === "command" &&
                       activeOverlayTool.kind === "insert" &&
@@ -1782,7 +1781,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                           runOverlayCommand(item.command!);
                         }}
                       >
-                        <Icon size={18} aria-hidden="true" />
+                        <Icon picture={item.icon} size={18} />
                       </MenuItem>
                     );
                   })}
@@ -1816,15 +1815,15 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             setLineToolMenuOpen((current) => !current);
           }}
         >
-          <ActiveLineToolIcon size={EDITOR_TOOLBAR_ICON_SIZE} />
-          <ChevronDown size={EDITOR_TOOLBAR_CARET_SIZE} />
+          <Icon picture={activeLineToolItem.icon} size={EDITOR_TOOLBAR_ICON_SIZE} />
+          <Icon name="openDown" size={EDITOR_TOOLBAR_CARET_SIZE} />
         </EditorToolbarMenuButton>
         <Menu open={lineToolMenuOpen} anchorRef={lineToolMenuButtonRef} onOpenChange={() => setLineToolMenuOpen(false)}>
           <MenuContent aria-label={activeLineToolItem.label}>
-            {lineToolItems.map(({ command, label, icon: Icon }) => (
+            {lineToolItems.map(({ command, label, icon }) => (
               <MenuItem
                 key={command}
-                icon={<Icon size={16} />}
+                icon={<Icon picture={icon} />}
                 data-current={(activeOverlayTool.kind === "insert" && activeOverlayTool.command === command) || undefined}
                 onSelect={() => runOverlayCommand(command)}
               >
@@ -1874,7 +1873,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                 setColorStylePanel((current) => (current === "stroke" ? null : "stroke"));
               }}
             >
-              <PenLine size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
+              <Icon name="stroke" size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
               {/* 選択バーと同じく、いまの色を帯で見せる (選択が無いときは最後に選んだ色)。 */}
               <span
                 aria-hidden="true"
@@ -1936,7 +1935,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                 setColorStylePanel((current) => (current === "fill" ? null : "fill"));
               }}
             >
-              <PaintBucket size={EDITOR_TOOLBAR_ICON_SIZE} />
+              <Icon name="fill" size={EDITOR_TOOLBAR_ICON_SIZE} />
               <span
                 aria-hidden="true"
                 className="toolbar-icon-color-stripe"
@@ -2075,22 +2074,22 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
   // Word風では下の図形書式タブに同じ4操作を文字付きで置き直す。
   const arrangeFrontQuickButton = (
     <EditorToolbarIconButton tooltip={commandTooltip(t("shapeStyle.arrange.frontTooltip"), "overlay.arrange.front")} aria-label={t("shapeStyle.arrange.front")} disabled={!canArrangeOverlayShapes} onClick={() => arrangeOverlayShapes("front")}>
-      <BringToFront size={EDITOR_TOOLBAR_ICON_SIZE} />
+      <Icon name="toFront" size={EDITOR_TOOLBAR_ICON_SIZE} />
     </EditorToolbarIconButton>
   );
   const arrangeForwardQuickButton = (
     <EditorToolbarIconButton tooltip={commandTooltip(t("shapeStyle.arrange.forwardTooltip"), "overlay.arrange.forward")} aria-label={t("shapeStyle.arrange.forward")} disabled={!canArrangeOverlayShapes} onClick={() => arrangeOverlayShapes("forward")}>
-      <MoveUp size={EDITOR_TOOLBAR_ICON_SIZE} />
+      <Icon name="forward" size={EDITOR_TOOLBAR_ICON_SIZE} />
     </EditorToolbarIconButton>
   );
   const arrangeBackwardQuickButton = (
     <EditorToolbarIconButton tooltip={commandTooltip(t("shapeStyle.arrange.backwardTooltip"), "overlay.arrange.backward")} aria-label={t("shapeStyle.arrange.backward")} disabled={!canArrangeOverlayShapes} onClick={() => arrangeOverlayShapes("backward")}>
-      <MoveDown size={EDITOR_TOOLBAR_ICON_SIZE} />
+      <Icon name="backward" size={EDITOR_TOOLBAR_ICON_SIZE} />
     </EditorToolbarIconButton>
   );
   const arrangeBackQuickButton = (
     <EditorToolbarIconButton tooltip={commandTooltip(t("shapeStyle.arrange.backTooltip"), "overlay.arrange.back")} aria-label={t("shapeStyle.arrange.back")} disabled={!canArrangeOverlayShapes} onClick={() => arrangeOverlayShapes("back")}>
-      <SendToBack size={EDITOR_TOOLBAR_ICON_SIZE} />
+      <Icon name="toBack" size={EDITOR_TOOLBAR_ICON_SIZE} />
     </EditorToolbarIconButton>
   );
 
@@ -2132,7 +2131,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           aria-expanded={searchOpen}
           onClick={() => setSearchOpen((current) => !current)}
         >
-          <Search size={EDITOR_TOOLBAR_ICON_SIZE} />
+          <Icon name="search" size={EDITOR_TOOLBAR_ICON_SIZE} />
         </EditorToolbarIconButton>
         <ToolbarPopover
           open={searchOpen}
@@ -2153,7 +2152,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                 aria-expanded={replaceOpen}
                 onClick={() => setReplaceOpen((current) => !current)}
               >
-                {replaceOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                {replaceOpen ? <Icon name="openDown" size={14} /> : <Icon name="next" size={14} />}
               </button>
               <div className="find-input-wrap">
                 <TextField size="sm"
@@ -2181,7 +2180,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                 ↓
               </button>
               <button type="button" className="find-icon-button" title={t("search.close")} aria-label={t("search.close")} onClick={() => setSearchOpen(false)}>
-                <X size={14} />
+                <Icon name="close" size={14} />
               </button>
             </div>
             {replaceOpen && (
@@ -2200,7 +2199,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                   aria-label={t("search.replace")}
                 />
                 <button type="button" className="find-icon-button" title={t("search.replace")} aria-label={t("search.replace")} onClick={replaceNext}>
-                  <Replace size={14} />
+                  <Icon name="replace" size={14} />
                 </button>
                 <button type="button" className="find-action-button" title={t("search.replaceAll")} aria-label={t("search.replaceAll")} onClick={replaceAll}>
                   {t("search.replaceAllShort")}
@@ -2224,7 +2223,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
 
   const zoomOutButton = (
     <EditorToolbarIconButton tooltip={commandTooltip(t("view.zoomOutTooltip"), "view.zoomOut")} aria-label={t("view.zoomOut")} onClick={() => applyZoom((current) => current - KEYBOARD_ZOOM_STEP)}>
-      <MinusCircle size={EDITOR_TOOLBAR_ICON_SIZE} />
+      <Icon name="zoomOut" size={EDITOR_TOOLBAR_ICON_SIZE} />
     </EditorToolbarIconButton>
   );
 
@@ -2240,7 +2239,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
 
   const zoomInButton = (
     <EditorToolbarIconButton tooltip={commandTooltip(t("view.zoomInTooltip"), "view.zoomIn")} aria-label={t("view.zoomIn")} onClick={() => applyZoom((current) => current + KEYBOARD_ZOOM_STEP)}>
-      <PlusCircle size={EDITOR_TOOLBAR_ICON_SIZE} />
+      <Icon name="zoomIn" size={EDITOR_TOOLBAR_ICON_SIZE} />
     </EditorToolbarIconButton>
   );
 
@@ -2254,14 +2253,14 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       active={pageArrangement === "spread"}
       onClick={() => setPageArrangement(pageArrangement === "spread" ? "single" : "spread")}
     >
-      <BookOpen size={EDITOR_TOOLBAR_ICON_SIZE} />
+      <Icon name="twoPages" size={EDITOR_TOOLBAR_ICON_SIZE} />
     </EditorToolbarIconButton>
   );
 
   const pageArrangementRibbonButtons = pageArrangement && ([
-    { value: "single", label: t("view.pageArrangementSingle"), title: t("view.pageArrangementSingleTooltip"), Icon: RectangleVertical },
-    { value: "spread", label: t("view.pageArrangementSpread"), title: t("view.pageArrangementSpreadTooltip"), Icon: BookOpen },
-  ] as const).map(({ value, label, title, Icon }) => (
+    { value: "single", label: t("view.pageArrangementSingle"), title: t("view.pageArrangementSingleTooltip"), icon: "onePage" },
+    { value: "spread", label: t("view.pageArrangementSpread"), title: t("view.pageArrangementSpreadTooltip"), icon: "twoPages" },
+  ] as const).map(({ value, label, title, icon }) => (
     <Fragment key={`page-arrangement-${value}`}>
       <EditorToolbarIconButton
         withText
@@ -2271,7 +2270,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         active={pageArrangement === value}
         onClick={() => setPageArrangement(value)}
       >
-        <Icon size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
+        <Icon name={icon} size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
         <span>{label}</span>
       </EditorToolbarIconButton>
     </Fragment>
@@ -2381,7 +2380,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           aria-label={t("backstage.back")}
           onClick={closeBackstage}
         >
-          <ArrowLeft size={18} aria-hidden="true" />
+          <Icon name="back" size={18} />
         </button>
         {BACKSTAGE_SECTIONS.map((sectionId) => (
           <button
@@ -2405,12 +2404,12 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             <div className="ribbon-backstage-group">
               {!isEmbedded && (
                 <button type="button" className="ribbon-backstage-command" title={t("actions.workspace")} aria-label={t("actions.workspace")} onClick={() => runBackstageCommand(() => void openWorkspaceScreen())}>
-                  <Building2 size={18} aria-hidden="true" />
+                  <Icon name="workspace" size={18} />
                   <span>{t("actions.workspace")}</span>
                 </button>
               )}
               <button type="button" className="ribbon-backstage-command" title={t("tabs.library")} aria-label={t("tabs.library")} disabled={isEmbedded} onClick={() => runBackstageCommand(() => void openDocumentListDialog())}>
-                <Library size={18} aria-hidden="true" />
+                <Icon name="library" size={18} />
                 <span>{t("tabs.library")}</span>
               </button>
             </div>
@@ -2434,7 +2433,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                       }
                     })}
                   >
-                    <FileText size={16} aria-hidden="true" />
+                    <Icon name="document" />
                     <span><DocumentTitleText title={tab.title} nodes={tab.fileId === activeFileId ? documentTitle.nodes : undefined} /></span>
                   </button>
                 ))}
@@ -2446,19 +2445,19 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         {backstage.section === "new" && (
           <div className="ribbon-backstage-group">
             <button type="button" className="ribbon-backstage-command" title={t("tabs.newBlank")} aria-label={t("tabs.newBlank")} disabled={isEmbedded} onClick={() => runBackstageCommand(() => void createDocumentTab())}>
-              <FilePlus size={18} aria-hidden="true" />
+              <Icon name="newDocument" size={18} />
               <span>{t("tabs.newBlank")}</span>
             </button>
             <button type="button" className="ribbon-backstage-command" title={t("tabs.newWhiteboard")} aria-label={t("tabs.newWhiteboard")} disabled={isEmbedded} onClick={() => runBackstageCommand(() => void createWhiteboardDocumentTab())}>
-              <Square size={18} aria-hidden="true" />
+              <Icon name="whiteboard" size={18} />
               <span>{t("tabs.newWhiteboard")}</span>
             </button>
             <button type="button" className="ribbon-backstage-command" title={t("tabs.newFromTemplate")} aria-label={t("tabs.newFromTemplate")} disabled={isEmbedded} onClick={() => runBackstageCommand(() => setTemplateGalleryMode("use"))}>
-              <LayoutTemplate size={18} aria-hidden="true" />
+              <Icon name="template" size={18} />
               <span>{t("tabs.newFromTemplate")}</span>
             </button>
             <button type="button" className="ribbon-backstage-command" title={t("tabs.insertTemplate")} aria-label={t("tabs.insertTemplate")} disabled={isEmbedded} onClick={() => runBackstageCommand(() => setTemplateGalleryMode("insert"))}>
-              <ClipboardPaste size={18} aria-hidden="true" />
+              <Icon name="insertTemplate" size={18} />
               <span>{t("tabs.insertTemplate")}</span>
             </button>
           </div>
@@ -2468,27 +2467,27 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         {backstage.section === "open" && (
           <div className="ribbon-backstage-group">
             <button type="button" className="ribbon-backstage-command" title={t("tabs.library")} aria-label={t("tabs.library")} disabled={isEmbedded} onClick={() => runBackstageCommand(() => void openDocumentListDialog())}>
-              <Library size={18} aria-hidden="true" />
+              <Icon name="library" size={18} />
               <span>{t("tabs.library")}</span>
             </button>
             {!isEmbedded && (
               <button type="button" className="ribbon-backstage-command" title={t("actions.workspace")} aria-label={t("actions.workspace")} onClick={() => runBackstageCommand(() => void openWorkspaceScreen())}>
-                <Building2 size={18} aria-hidden="true" />
+                <Icon name="workspace" size={18} />
                 <span>{t("actions.workspace")}</span>
               </button>
             )}
             <button type="button" className="ribbon-backstage-command" title={t("appMenu.file.import")} aria-label={t("appMenu.file.import")} onClick={() => runBackstageCommand(openImportDialog)}>
-              <FolderOpen size={18} aria-hidden="true" />
+              <Icon name="import" size={18} />
               <span>{t("appMenu.file.import")}</span>
             </button>
             {(
               <button type="button" className="ribbon-backstage-command" title={t("appMenu.file.importOther")} aria-label={t("appMenu.file.importOther")} onClick={() => runBackstageCommand(openOtherImportDialog)}>
-                <FolderOpen size={18} aria-hidden="true" />
+                <Icon name="import" size={18} />
                 <span>{t("appMenu.file.importOther")}</span>
               </button>
             )}
             <button type="button" className="ribbon-backstage-command" title={t("appMenu.file.importText")} aria-label={t("appMenu.file.importText")} onClick={() => runBackstageCommand(openTextImportDialog)}>
-              <ClipboardPaste size={18} aria-hidden="true" />
+              <Icon name="importText" size={18} />
               <span>{t("appMenu.file.importText")}</span>
             </button>
           </div>
@@ -2501,11 +2500,11 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             </p>
             <div className="ribbon-backstage-group">
               <button type="button" className="ribbon-backstage-command" title={t("appMenu.file.duplicate")} aria-label={t("appMenu.file.duplicate")} disabled={isEmbedded} onClick={() => runBackstageCommand(duplicateActiveDocument)}>
-                <Copy size={18} aria-hidden="true" />
+                <Icon name="duplicate" size={18} />
                 <span>{t("appMenu.file.duplicate")}</span>
               </button>
               <button type="button" className="ribbon-backstage-command" title={t("appMenu.file.delete")} aria-label={t("appMenu.file.delete")} disabled={isEmbedded} onClick={() => runBackstageCommand(() => void deleteActiveDocument())}>
-                <Trash2 size={18} aria-hidden="true" />
+                <Icon name="delete" size={18} />
                 <span>{t("appMenu.file.delete")}</span>
               </button>
             </div>
@@ -2515,21 +2514,21 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         {backstage.section === "export" && (
           <div className="ribbon-backstage-group">
             <button type="button" className="ribbon-backstage-command" title={t("appMenu.file.exportJson")} aria-label={t("appMenu.file.exportJson")} onClick={() => runBackstageCommand(() => void exportJson())}>
-              <Download size={18} aria-hidden="true" />
+              <Icon name="export" size={18} />
               <span>{t("appMenu.file.exportJson")}</span>
             </button>
             <button type="button" className="ribbon-backstage-command" title={t("appMenu.file.exportPdf")} aria-label={t("appMenu.file.exportPdf")} onClick={() => runBackstageCommand(openPrintPreview)}>
-              <Download size={18} aria-hidden="true" />
+              <Icon name="export" size={18} />
               <span>{t("appMenu.file.exportPdf")}</span>
             </button>
             {isDesktopApp && !isEmbedded && (
               <button type="button" className="ribbon-backstage-command" onClick={() => runBackstageCommand(() => openPrintPreview("tex"))}>
-                <Download size={18} aria-hidden="true" />
+                <Icon name="export" size={18} />
                 <span>{t("appMenu.file.exportTex")}</span>
               </button>
             )}
             <button type="button" className="ribbon-backstage-command" title={t("appMenu.file.copyText")} aria-label={t("appMenu.file.copyText")} onClick={() => runBackstageCommand(() => void copyDocumentText())}>
-              <ClipboardCopy size={18} aria-hidden="true" />
+              <Icon name="copy" size={18} />
               <span>{t("appMenu.file.copyText")}</span>
             </button>
           </div>
@@ -2539,31 +2538,31 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           <div className="ribbon-backstage-group">
             {!isEmbedded && (
               <button type="button" className="ribbon-backstage-command" title={t("appMenu.settings.appSettings")} aria-label={t("appMenu.settings.appSettings")} onClick={() => runBackstageCommand(() => setDesktopSettingsOpen(true))}>
-                <AppWindow size={18} aria-hidden="true" />
+                <Icon name="appSettings" size={18} />
                 <span>{t("appMenu.settings.appSettings")}</span>
               </button>
             )}
             {!isEmbedded && isDesktopApp && (
               <button type="button" className="ribbon-backstage-command" title={t("appMenu.settings.extensions")} aria-label={t("appMenu.settings.extensions")} onClick={() => runBackstageCommand(() => setExtensionsOpen(true))}>
-                <Puzzle size={18} aria-hidden="true" />
+                <Icon name="extensions" size={18} />
                 <span>{t("appMenu.settings.extensions")}</span>
               </button>
             )}
             <button type="button" className="ribbon-backstage-command" title={t("appMenu.settings.shortcuts")} aria-label={t("appMenu.settings.shortcuts")} onClick={() => runBackstageCommand(openCommandSettings)}>
-              <Keyboard size={18} aria-hidden="true" />
+              <Icon name="shortcuts" size={18} />
               <span>{t("appMenu.settings.shortcuts")}</span>
               {renderMenuShortcut("settings.commands")}
             </button>
             <button type="button" className="ribbon-backstage-command" title={t("appMenu.settings.texReference")} aria-label={t("appMenu.settings.texReference")} onClick={() => runBackstageCommand(() => setTexCommandReferenceOpen(true))}>
-              <SquareFunction size={18} aria-hidden="true" />
+              <Icon name="texReference" size={18} />
               <span>{t("appMenu.settings.texReference")}</span>
             </button>
             <button type="button" className="ribbon-backstage-command" title={t("appMenu.settings.texEnvironment")} aria-label={t("appMenu.settings.texEnvironment")} onClick={() => runBackstageCommand(() => setTexEnvironmentSettingsOpen(true))}>
-              <Braces size={18} aria-hidden="true" />
+              <Icon name="texEnvironment" size={18} />
               <span>{t("appMenu.settings.texEnvironment")}</span>
             </button>
             <button type="button" className="ribbon-backstage-command" title={t("appMenu.settings.pageSettings")} aria-label={t("appMenu.settings.pageSettings")} onClick={() => runBackstageCommand(() => setPageSettingsOpen(true))}>
-              <FileCog size={18} aria-hidden="true" />
+              <Icon name="pageSettings" size={18} />
               <span>{t("appMenu.settings.pageSettings")}</span>
               {renderMenuShortcut("settings.page")}
             </button>
@@ -2579,7 +2578,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         {backstage.section === "help" && (
           <div className="ribbon-backstage-group">
             <button type="button" className="ribbon-backstage-command" title={t("actions.reportIssueTooltip")} aria-label={t("actions.reportIssue")} onClick={() => runBackstageCommand(reportIssue)}>
-              <FileQuestion size={18} aria-hidden="true" />
+              <Icon name="reportIssue" size={18} />
               <span>{t("actions.reportIssue")}</span>
             </button>
           </div>
@@ -2594,25 +2593,25 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
   // 条件で中身が消えるグループは、グループごと落とす（Word も空グループは描かない）。
   const arrangeFrontButton = (
     <EditorToolbarIconButton withText tooltip={commandTooltip(t("shapeStyle.arrange.frontTooltip"), "overlay.arrange.front")} aria-label={t("shapeStyle.arrange.front")} disabled={!canArrangeOverlayShapes} onClick={() => arrangeOverlayShapes("front")}>
-      <BringToFront size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
+      <Icon name="toFront" size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
       <span>{t("shapeStyle.arrange.front")}</span>
     </EditorToolbarIconButton>
   );
   const arrangeForwardButton = (
     <EditorToolbarIconButton withText tooltip={commandTooltip(t("shapeStyle.arrange.forwardTooltip"), "overlay.arrange.forward")} aria-label={t("shapeStyle.arrange.forward")} disabled={!canArrangeOverlayShapes} onClick={() => arrangeOverlayShapes("forward")}>
-      <MoveUp size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
+      <Icon name="forward" size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
       <span>{t("shapeStyle.arrange.forward")}</span>
     </EditorToolbarIconButton>
   );
   const arrangeBackwardButton = (
     <EditorToolbarIconButton withText tooltip={commandTooltip(t("shapeStyle.arrange.backwardTooltip"), "overlay.arrange.backward")} aria-label={t("shapeStyle.arrange.backward")} disabled={!canArrangeOverlayShapes} onClick={() => arrangeOverlayShapes("backward")}>
-      <MoveDown size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
+      <Icon name="backward" size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
       <span>{t("shapeStyle.arrange.backward")}</span>
     </EditorToolbarIconButton>
   );
   const arrangeBackButton = (
     <EditorToolbarIconButton withText tooltip={commandTooltip(t("shapeStyle.arrange.backTooltip"), "overlay.arrange.back")} aria-label={t("shapeStyle.arrange.back")} disabled={!canArrangeOverlayShapes} onClick={() => arrangeOverlayShapes("back")}>
-      <SendToBack size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
+      <Icon name="toBack" size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
       <span>{t("shapeStyle.arrange.back")}</span>
     </EditorToolbarIconButton>
   );
@@ -2647,7 +2646,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           ? [(
             <Fragment key="ai-1">
               <EditorToolbarIconButton withText title={t("actions.aiSettings")} aria-label={t("actions.aiSettings")} onClick={() => setAiSettingsOpen(true)}>
-                <SlidersHorizontal size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
+                <Icon name="aiSettings" size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
                 <span>{t("actions.aiSettings")}</span>
               </EditorToolbarIconButton>
             </Fragment>
@@ -2664,7 +2663,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           <Fragment key="figure-1">{shapeMenuControl}{lineToolControl}</Fragment>,
           <Fragment key="figure-2">
             <EditorToolbarIconButton title={t("appMenu.insert.image")} aria-label={t("appMenu.insert.image")} onClick={() => imageInputRef.current?.click()}>
-              <ImageIcon size={EDITOR_TOOLBAR_ICON_SIZE} />
+              <Icon name="image" size={EDITOR_TOOLBAR_ICON_SIZE} />
             </EditorToolbarIconButton>
             {graphButton}
             {graph3DButton}
@@ -2678,15 +2677,15 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         rows: [
           <Fragment key="text-1">
             <EditorToolbarIconButton withText title={t("appMenu.insert.paragraph")} aria-label={t("appMenu.insert.paragraph")} onClick={() => addBlock("paragraph")}>
-              <FileText size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
+              <Icon name="paragraph" size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
               <span>{t("appMenu.insert.paragraph")}</span>
             </EditorToolbarIconButton>
             <EditorToolbarIconButton withText title={t("appMenu.insert.heading")} aria-label={t("appMenu.insert.heading")} onClick={() => addBlock("heading")}>
-              <ListPlus size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
+              <Icon name="heading" size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
               <span>{t("appMenu.insert.heading")}</span>
             </EditorToolbarIconButton>
             <EditorToolbarIconButton withText title={t("appMenu.insert.problem")} aria-label={t("appMenu.insert.problem")} onClick={() => addBlock("problem")}>
-              <FileQuestion size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
+              <Icon name="problem" size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
               <span>{t("appMenu.insert.problem")}</span>
             </EditorToolbarIconButton>
           </Fragment>,
@@ -2701,7 +2700,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         label: t("ribbon.group.pageSetup"),
         large: (
           <EditorToolbarIconButton large title={t("ribbon.pageSetup")} aria-label={t("ribbon.pageSetup")} onClick={() => setPageSettingsOpen(true)}>
-            <FileCog size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
+            <Icon name="pageSettings" size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
             <span>{t("ribbon.pageSetup")}</span>
           </EditorToolbarIconButton>
         ),
@@ -2726,7 +2725,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                 disabled={!columnCommand.enabled}
                 onClick={() => applyColumnCommand(count)}
               >
-                <Columns3 size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
+                <Icon name="columns" size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
                 <span>{t("ribbon.columnsApply", { columns: count })}</span>
               </EditorToolbarIconButton>
             ))}
@@ -2741,7 +2740,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
               disabled={columnCommand.sectionId === null}
               onClick={() => applyColumnCommand(1)}
             >
-              <Rows3 size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
+              <Icon name="oneColumn" size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
               <span>{t("ribbon.columnsClear")}</span>
             </EditorToolbarIconButton>
           </Fragment>,
@@ -2853,7 +2852,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           aria-label={t("ribbon.expand")}
           onClick={toggleRibbonCollapse}
         >
-          <ChevronDown size={16} aria-hidden="true" />
+          <Icon name="openDown" />
         </button>
       )}
     </div>
@@ -2907,7 +2906,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           aria-label={t("ribbon.collapse")}
           onClick={toggleRibbonCollapse}
         >
-          <ChevronUp size={16} aria-hidden="true" />
+          <Icon name="openUp" />
         </button>
       )}
     </div>

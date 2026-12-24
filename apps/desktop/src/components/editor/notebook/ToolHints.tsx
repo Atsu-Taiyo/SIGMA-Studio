@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useIconName } from "@/components/ui/Icon";
 import { keepTooltipOnScreen, placeTooltip, TooltipSurface } from "@/components/ui/Tooltip";
 import { useT } from "@/lib/i18n/react";
 import { isLeftHanded } from "./PencilPalette";
@@ -21,8 +22,9 @@ const TOOLS = ".notebook-tools, .notebook-pop, .notebook-actions, .notebook-side
 export const LIBRARY_BUTTONS = ".tablet-library main > header, .tablet-find, .tablet-brand";
 /** These are dragged after a long press, or have a menu of their own then. */
 const DRAGGED = ".note-tab, .notebook-grip, .notebook-held";
-/** The buttons of which the name alone does not say what they do. */
-const DESCRIBED = ["home", "undo", "redo", "write", "eraser", "lasso", "shape", "text", "ballpoint", "fountain", "pencil", "highlighter", "tape"] as const;
+/** The buttons of which the name alone does not say what they do: those with words of their own, and those named as their icon is. */
+const OWN_WORDS = ["home", "write", "text"] as const;
+const DESCRIBED = ["undo", "redo", "eraser", "lasso", "shape", "ballpoint", "fountain", "pencil", "highlighter", "tape"] as const;
 
 /**
  * Hints for the tools: their name and what they do, when the pencil (or a pointer) hovers over a button, or after a
@@ -30,8 +32,9 @@ const DESCRIBED = ["home", "undo", "redo", "write", "eraser", "lasso", "shape", 
  * changes. iPadOS has no tips of its own.
  */
 export function ToolHints({ on = TOOLS }: { on?: string }) {
-  const t = useT("editor");
-  const details = useMemo(() => new Map<string, string>(DESCRIBED.flatMap(key => [t(`notebook.${key}`), key].map(name => [name, t(`notebook.hints.${key}`)] as const))), [t]);
+  const t = useT("editor"), nameOf = useIconName();
+  const details = useMemo(() => new Map<string, string>([...OWN_WORDS.map(key => [key, t(`notebook.${key}`)] as const), ...DESCRIBED.map(key => [key, nameOf(key)] as const)]
+    .flatMap(([key, name]) => [name, key].map(by => [by, t(`notebook.hints.${key}`)] as const))), [t, nameOf]);
   const id = useId();
   const [{ button, pen }, setShown] = useState<{ button?: HTMLElement; pen?: boolean }>({});
   const [position, setPosition] = useState<ReturnType<typeof placeTooltip> | null>(null);

@@ -1,9 +1,9 @@
 "use client";
 
-import { Bookmark } from "lucide-react";
 import type { MouseEvent } from "react";
 
 import { IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { useT } from "@/lib/i18n/react";
 
 /**
@@ -26,5 +26,5 @@ export function WorkspaceBookmarkButton({ name, bookmarked, className, onToggle 
     onDoubleClick={(event) => event.stopPropagation()}
     onKeyDown={(event) => event.stopPropagation()}
     onClick={(event) => { event.stopPropagation(); onToggle(event); }}
-  ><Bookmark size={14} fill={bookmarked ? "currentColor" : "none"} /></IconButton>;
+  ><Icon name="bookmark" size={14} filled={bookmarked} /></IconButton>;
 }

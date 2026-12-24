@@ -1,9 +1,10 @@
 "use client";
 
-import { ChevronDown, type LucideIcon } from "lucide-react";
 import type { RefObject } from "react";
 
 import { EditorToolbarMenuButton } from "@/components/editor/EditorToolbar";
+import { Icon } from "@/components/ui/Icon";
+import type { IconName } from "@/components/ui/icons";
 import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem } from "@/components/ui/Menu";
 import { useT } from "@/lib/i18n/react";
 import type { OverlayDash, OverlayTextSize } from "@/components/editor/overlay-canvas/types";
@@ -282,7 +283,7 @@ export function OverlayLineWidthMenuButton<T extends string = OverlayTextSize>({
 export type OverlayTextAlignOption<T extends string> = {
   value: T;
   label: string;
-  icon: LucideIcon;
+  icon: IconName;
 };
 
 export function OverlayTextAlignMenuButton<T extends string>({
@@ -306,7 +307,6 @@ export function OverlayTextAlignMenuButton<T extends string>({
   // (`chrome-i18n.test.ts` は `t("…")` を全てクロームのキーとして走査する)。
   const tShape = useT("shape");
   const activeOption = options.find((option) => option.value === currentValue) ?? options[0];
-  const ActiveIcon = activeOption.icon;
   const buttonLabel = tShape("textAlign.currentAria", { align: activeOption.label });
 
   return (
@@ -322,14 +322,14 @@ export function OverlayTextAlignMenuButton<T extends string>({
         disabled={disabled}
         onClick={onToggle}
       >
-        <ActiveIcon size={16} />
-        <ChevronDown size={14} />
+        <Icon name={activeOption.icon} />
+        <Icon name="openDown" size={14} />
       </EditorToolbarMenuButton>
       <Menu open={open} anchorRef={buttonRef} onOpenChange={onToggle}>
         <MenuContent aria-label={tShape("textAlign.menuAria")}>
           <MenuRadioGroup value={currentValue ?? ""}>
-            {options.map(({ value, label, icon: Icon }) => (
-              <MenuRadioItem key={value} value={value} icon={<Icon size={16} />} onSelect={keepOpen(() => onSelect(value))}>
+            {options.map(({ value, label, icon }) => (
+              <MenuRadioItem key={value} value={value} icon={<Icon name={icon} />} onSelect={keepOpen(() => onSelect(value))}>
                 {label}
               </MenuRadioItem>
             ))}

@@ -1,9 +1,9 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { useT } from "@/lib/i18n/react";
 
 /**
@@ -32,7 +32,7 @@ export function WorkspaceSearchMore({ remaining, onShowMore }: { remaining: numb
   return (
     <div className="workspace-search-more">
       <Button ref={buttonRef} tone="secondary" onClick={onShowMore}>
-        <ChevronDown size={14} aria-hidden="true" />
+        <Icon name="openDown" size={14} />
         {t("search.showMore", { count: remaining })}
       </Button>
     </div>
