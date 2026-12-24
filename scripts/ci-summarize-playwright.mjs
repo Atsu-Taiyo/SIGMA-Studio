@@ -26,6 +26,20 @@ export function readUnsteadyList(markdown) {
   return [...waiting.matchAll(/^\| `([^`]+)` (.+?) \|/gmu)].map(([, file, title]) => ({ file, title }));
 }
 
+/** Every test of a Playwright JSON report, once for each project it ran in. */
+export function* testsInReport(report) {
+  function* visit(suite, ancestry) {
+    const nextAncestry = suite.title && suite.title !== suite.file ? [...ancestry, suite.title] : ancestry;
+    for (const spec of suite.specs ?? []) {
+      const file = spec.file ?? suite.file ?? "";
+      const name = `${file}:${spec.line ?? 0} ${[...nextAncestry, spec.title].filter(Boolean).join(" › ")}`;
+      for (const { results = [], annotations = [] } of spec.tests ?? []) yield { file, title: spec.title, name, results, annotations };
+    }
+    for (const child of suite.suites ?? []) yield* visit(child, nextAncestry);
+  }
+  for (const suite of report?.suites ?? []) yield* visit(suite, []);
+}
+
 /**
  * Inspect Playwright JSON reports to surface first-attempt failures (flakes) in
  * step summaries and enforce strict first-try passing on changed specs.
@@ -36,38 +50,22 @@ export function evaluatePlaywrightReports(reports, { changedSpecs = [], maxFlake
   const fallen = [];
   let totalRun = 0;
 
-  function visitSuite(suite, ancestry) {
-    const nextAncestry = suite.title && suite.title !== suite.file ? [...ancestry, suite.title] : ancestry;
-    for (const spec of suite.specs ?? []) {
-      const file = spec.file ?? suite.file ?? "";
-      const base = path.basename(file);
-      for (const testEntry of spec.tests ?? []) {
-        const results = testEntry.results ?? [];
-        if (results.some((entry) => entry.status !== "skipped")) totalRun++;
-        const first = results[0];
-        if (!first || !["failed", "timedOut", "interrupted"].includes(first.status)) continue;
-        const finalStatus = results.at(-1)?.status ?? first.status;
-        fallen.push({
-          file,
-          base,
-          name: `${file}:${spec.line ?? 0} ${[...nextAncestry, spec.title].filter(Boolean).join(" › ")}`,
-          reason: summarizeReason(first),
-          retried: results.length > 1,
-          passedOnRetry: results.length > 1 && finalStatus === "passed",
-          isChangedSpec: changed.has(base),
-          isListed: unsteady && unsteady.some((known) => known.file === base && spec.title.startsWith(known.title)),
-        });
-      }
-    }
-    for (const child of suite.suites ?? []) {
-      visitSuite(child, nextAncestry);
-    }
-  }
-
-  for (const report of reports) {
-    for (const suite of report?.suites ?? []) {
-      visitSuite(suite, []);
-    }
+  for (const { file, title, name, results } of reports.flatMap((report) => [...testsInReport(report)])) {
+    if (results.some((entry) => entry.status !== "skipped")) totalRun++;
+    const first = results[0];
+    if (!first || !["failed", "timedOut", "interrupted"].includes(first.status)) continue;
+    const base = path.basename(file);
+    const finalStatus = results.at(-1)?.status ?? first.status;
+    fallen.push({
+      file,
+      base,
+      name,
+      reason: summarizeReason(first),
+      retried: results.length > 1,
+      passedOnRetry: results.length > 1 && finalStatus === "passed",
+      isChangedSpec: changed.has(base),
+      isListed: unsteady && unsteady.some((known) => known.file === base && title.startsWith(known.title)),
+    });
   }
 
   const changedFlakes = fallen.filter((item) => item.isChangedSpec);

@@ -1,5 +1,6 @@
 import { defineConfig } from "@playwright/test";
 import "./tests/electron/closing-watch";
+import { selectElectronTests } from "./tests/electron/groups";
 
 /**
  * Electron 実機スモーク専用の設定。**`playwright.config.ts` とは共有しない。**
@@ -19,10 +20,15 @@ import "./tests/electron/closing-watch";
  * 起動したアプリは隠した状態 (⌘H と同じ) で始める (macOS)。作業中のアプリの上に窓が出ず、
  * クリックが当たってフォーカスが移ることもない。描画は続くので操作とスクリーンショットは
  * そのまま通る。様子を見たいときは Dock のアイコンを押すか、`SIGMA_STUDIO_LAUNCH_HIDDEN=0` で実行する。
+ *
+ * CI の組 (`tests/electron/groups.ts`) は `SIGMA_ELECTRON_GROUP` で選ぶ。無ければ、名前を付けたファイルを流す。
  */
 process.env.SIGMA_STUDIO_LAUNCH_HIDDEN ??= "1";
 
+const group = process.env.SIGMA_ELECTRON_GROUP;
+
 export default defineConfig({
+  ...(group ? selectElectronTests(group) : {}),
   testDir: "./tests/electron",
   globalSetup: "./tests/electron/secret-key-setup.ts",
   timeout: 120_000,
@@ -36,5 +42,6 @@ export default defineConfig({
   use: { trace: "retain-on-failure", screenshot: "only-on-failure" },
   fullyParallel: false,
   workers: 1,
-  reporter: "list",
+  // CI は、どの試験が本当に動いたかを、この記録で確かめる (scripts/check-electron-tests-ran.mjs)。
+  reporter: process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? [["list"], ["json"]] : "list",
 });
