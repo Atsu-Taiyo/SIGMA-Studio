@@ -85,7 +85,7 @@ RotateCcw,
 TriangleAlert,
 X,
 } from "lucide-react";
-import type { CSSProperties,MouseEvent,ReactNode,SetStateAction } from "react";
+import type { CSSProperties,Dispatch,MouseEvent,ReactNode,SetStateAction } from "react";
 import { flushSync } from "react-dom";
 import {
 lazy,
@@ -730,7 +730,13 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     embeddedHostRef.current = embeddedHost;
   }, [embeddedHost]);
   // 埋め込みホストから本文が空の文書を渡されても、最初の描画から入力できる状態で始める。
-  const [document, setDocument] = useState<SigmaDocument>(() => ensureEditableBody(initialDocument).document);
+  const [document, setDocumentState] = useState<SigmaDocument>(() => ensureEditableBody(initialDocument).document);
+  // Every change of the document goes through here. A pane kept behind another tab refuses it and is thrown away, so
+  // its tab opens the material again from the file (`PersistentWorkspace.refuseParkedWrite`).
+  const setDocument = useCallback<Dispatch<SetStateAction<SigmaDocument>>>((next) => {
+    if (persistent?.workspace.refuseParkedWrite(persistent.pane, "document-write")) return;
+    setDocumentState(next);
+  }, [persistent]);
   const documentRef = useRef(document);
   const getCurrentSessionDocument = useCallback(() => documentRef.current, []);
   const isWhiteboardDocument = isWhiteboardPageLayout(normalizePageLayout(document.pageLayout));
@@ -1588,7 +1594,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       if (!(active instanceof HTMLElement) || persistent.pane.canvas.contains(active)) return;
       if (active !== window.document.body && !active.closest(".workspace-tabs-row, .workspace-document-editor")) return;
       const bookmark = textSelectionBookmarkRef.current;
-      if (bookmark) deliverCaret(bookmark);
+      // The caret goes back where it was without moving the page: it stays where the pane was left.
+      const scroller = editorCanvasRef.current;
+      if (bookmark) scheduleEditorTabViewRestore({ getScroller: () => editorCanvasRef.current, scrollTop: scroller?.scrollTop ?? 0, scrollLeft: scroller?.scrollLeft ?? 0, textSelection: bookmark, restoreTextSelection: deliverCaret });
       else editorCanvasRef.current?.querySelector<HTMLElement>('.page-flow [contenteditable="true"]')?.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
@@ -1823,6 +1831,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     saveCurrentDocumentBeforeReplacement,
     attemptBoundarySave,
   } = useDocumentSaveBoundary({
+    refuseSave: () => Boolean(persistent?.workspace.refuseParkedWrite(persistent.pane, "save")),
     isUnsupportedFile,
     documentSessionRef,
     setVersionHistoryWarnings,
@@ -4664,6 +4673,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
 
   usePersistentPaneLifecycle(activeFileId, workspaceReady, {
     save: attemptBoundarySave, dirty: isCurrentDocumentDirty, cleanup: cleanupUntouchedDraftsBeforeClose, close: closeDocumentTab,
+    // Only a local material that opened without trouble is kept behind; a shared one stays connected to its session.
+    canPark: () => workspaceReady && !isEmbedded && !activeFileShared && !documentSessionRef.current && !figureWarning && !documentOpenFailureRef.current,
   });
   const aiRoomTitles = useAiWorkspaceTabTitles();
   const workspaceTabsRow = isEmbedded ? null : (

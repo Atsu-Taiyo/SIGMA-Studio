@@ -4,6 +4,7 @@ import { createContext, useContext, useLayoutEffect, useRef, useState, useSyncEx
 import { createPortal } from "react-dom";
 import { WorkspaceTabGroupGrid, type WorkspaceTabGroupGridProps } from "../WorkspaceTabGroupGrid";
 import { workspaceLayoutOpenFileIds, type WorkspaceLayoutV2 } from "@/lib/workspace-tab-groups";
+import { countPerformanceEvent } from "@/lib/performance";
 
 type BoundaryResult = { ok: boolean; error?: string; skipped?: boolean; skippedReason?: import("./workspace-request").DocumentBoundarySkipReason };
 interface Pane {
@@ -16,14 +17,23 @@ interface Pane {
   dirty?: () => boolean;
   cleanup?: (isCurrent: () => boolean) => Promise<BoundaryResult>;
   close?: (fileId: string) => Promise<void>;
+  /** Whether this pane may stay mounted behind the visible one after its tab is left (a saved local material). */
+  canPark?: () => boolean;
   grid?: WorkspaceTabGroupGridProps;
+  /** Kept behind after its tab was left; nothing in it may write or save until it is shown again (`refuseParkedWrite`). */
+  parked?: boolean;
 }
+
+/** Names of the counters for a parked pane thrown away (R3): `PersistentWorkspace.parkedDiscarded.<reason>`. */
+export const PARKED_DISCARD_COUNTER = "PersistentWorkspace.parkedDiscarded";
 
 /** Mounted editors belong to visible documents, independently of the focused chrome. */
 export class PersistentWorkspace {
   layout: WorkspaceLayoutV2 | null = null;
   panes: Pane[] = [];
   gridRoot: HTMLDivElement | null = null;
+  /** Where a pane's document waits while no tab shows it, with the grid's size, so that nothing in it is measured as 0. */
+  holdRoot: HTMLDivElement | null = null;
   private frame: HTMLDivElement | null = null;
   private sequence = 0;
   private listeners = new Set<() => void>();
@@ -50,15 +60,21 @@ export class PersistentWorkspace {
   }
   isFocused = (id: string) => {
     const focused = this.panes.find(pane => pane.fileId === this.focusedFile());
-    return (focused ?? this.panes[0])?.id === id;
+    return (focused ?? this.livePanes()[0])?.id === id;
   };
   findFile = (fileId: string) => this.panes.find(pane => pane.fileId === fileId && pane.ready);
+  /** Panes that take part in saving, closing and the focus: all but the one kept behind. */
+  private livePanes() { return this.panes.filter(pane => !pane.parked); }
   initialize() {
     this.gridRoot ??= document.createElement("div");
     this.gridRoot.className = "workspace-persistent-grid";
     this.frame ??= document.createElement("div");
     this.frame.className = "app-shell workspace-panes-frame";
     this.frame.appendChild(this.gridRoot);
+    this.holdRoot ??= document.createElement("div");
+    this.holdRoot.className = "workspace-parked-panes";
+    this.holdRoot.inert = true;
+    this.frame.appendChild(this.holdRoot);
     document.body.appendChild(this.frame);
     if (this.panes.length === 0) this.addPane();
   }
@@ -83,7 +99,9 @@ export class PersistentWorkspace {
       const inert = shell.dataset.backstageOpen === "true";
       if (this.gridRoot.inert !== inert) this.gridRoot.inert = inert;
     }
-    Object.assign(this.gridRoot.style, { display: "", left: `${bounds.left}px`, top: `${bounds.top}px`, width: `${bounds.width}px`, height: `${bounds.height}px` });
+    const place = { left: `${bounds.left}px`, top: `${bounds.top}px`, width: `${bounds.width}px`, height: `${bounds.height}px` };
+    Object.assign(this.gridRoot.style, { display: "", ...place });
+    if (this.holdRoot) Object.assign(this.holdRoot.style, place);
   }
   /** 置き場所 (slot) が無い間は隠す。編集画面の代わりに出した面 (索引の復旧画面) の上に、見えない枠を残さない。 */
   hideGrid() { if (this.gridRoot) this.gridRoot.style.display = "none"; }
@@ -107,7 +125,7 @@ export class PersistentWorkspace {
   }
   publishGrid(pane: Pane, grid: WorkspaceTabGroupGridProps) { pane.grid = grid; this.refreshGrid(); }
   async saveOthers(id: string, reason: "tab-switch" | "app-close"): Promise<BoundaryResult> {
-    for (const pane of this.panes) {
+    for (const pane of this.livePanes()) {
       if (pane.id === id || !pane.ready) continue;
       const result = await pane.save?.(reason);
       if (result && (!result.ok || (result.skipped && pane.dirty?.()))) return result;
@@ -115,18 +133,63 @@ export class PersistentWorkspace {
     return { ok: true };
   }
   async cleanupOthers(id: string, isCurrent: () => boolean): Promise<BoundaryResult> {
-    for (const pane of this.panes) {
+    for (const pane of this.livePanes()) {
       if (pane.id === id) continue;
       const result = await pane.cleanup?.(isCurrent);
       if (result && !result.ok) return result;
     }
     return { ok: true };
   }
-  /** Flush before releasing a pane. Failed saves keep their controller mounted. */
+  /** Moves a document out of the grid without taking it out of the page (a pane mount is going away). */
+  hold(canvas: HTMLDivElement) {
+    // Moving an element out of its place resets its scrolling: the editor's is put back when it is shown (`show`).
+    const scroller = canvas.querySelector<HTMLElement>(".editor-canvas");
+    if (scroller) this.scrolls.set(canvas, [scroller.scrollTop, scroller.scrollLeft]);
+    this.holdRoot?.appendChild(canvas);
+  }
+  show(canvas: HTMLDivElement, mount: HTMLElement) {
+    mount.appendChild(canvas);
+    const scroll = this.scrolls.get(canvas);
+    const scroller = canvas.querySelector<HTMLElement>(".editor-canvas");
+    if (scroll && scroller) [scroller.scrollTop, scroller.scrollLeft] = scroll;
+    this.scrolls.delete(canvas);
+  }
+  private scrolls = new WeakMap<HTMLDivElement, [number, number]>();
+  /**
+   * Flush before releasing a pane. Failed saves keep their controller mounted. A saved local material is kept behind
+   * instead (one at most), so that coming back to its tab shows it without building its editors again.
+   */
   async release(pane: Pane, stillHidden: () => boolean) {
     let result: BoundaryResult | undefined;
     try { result = await pane.save?.("tab-switch"); } catch { return; }
     if (!result?.ok || (result.skipped && pane.dirty?.()) || !stillHidden()) return;
+    if (pane.canPark?.() && !pane.dirty?.()) {
+      for (const other of this.panes) if (other.parked) this.drop(other);
+      pane.parked = true;
+      this.paneListeners.forEach(listener => listener());
+      return;
+    }
+    this.drop(pane);
+  }
+  /** Throws a kept pane away without counting it: its tab is being closed. */
+  discardParked(pane: Pane) { if (pane.parked) this.drop(pane); }
+  /** Shows a kept pane again: its tab is visible. */
+  unpark(pane: Pane) { pane.parked = false; }
+  /**
+   * The one entrance every write and save of a pane goes through while it is kept behind: it refuses and throws the
+   * pane away, so that its tab opens the material again from the file. Returns whether it refused.
+   */
+  refuseParkedWrite(pane: Pane, reason: "document-write" | "save"): boolean {
+    if (!pane.parked) return false;
+    countPerformanceEvent(`${PARKED_DISCARD_COUNTER}.${reason}`);
+    // Also on the page in every build, for the e2e tests: `data-discarded-document-write` / `data-discarded-save`.
+    const attribute = `data-discarded-${reason}`;
+    this.holdRoot?.setAttribute(attribute, String(Number(this.holdRoot.getAttribute(attribute) ?? 0) + 1));
+    this.drop(pane);
+    return true;
+  }
+  private drop(pane: Pane) {
+    pane.parked = false;
     this.panes = this.panes.filter(candidate => candidate !== pane);
     this.paneListeners.forEach(listener => listener());
     this.refreshGrid();
@@ -161,7 +224,8 @@ export function PersistentWorkspaceEditors({ renderPane }: { renderPane: () => R
       if (!workspace.panes.some(pane => pane.fileId === fileId)) workspace.addPane(fileId);
     }
     for (const pane of panes) {
-      if (!pane.ready || !pane.fileId || visibleFiles.has(pane.fileId) || releasing.current.has(pane.id)) continue;
+      if (pane.parked && pane.fileId && visibleFiles.has(pane.fileId)) workspace.unpark(pane);
+      if (!pane.ready || !pane.fileId || pane.parked || visibleFiles.has(pane.fileId) || releasing.current.has(pane.id)) continue;
       releasing.current.add(pane.id);
       void workspace.release(pane, () => !visibleDocumentFiles(workspace.layout).has(pane.fileId ?? ""))
         .finally(() => releasing.current.delete(pane.id));
@@ -185,9 +249,15 @@ function visibleDocumentFiles(layout: WorkspaceLayoutV2 | null): Set<string> {
   if (layout?.lastDocumentFileId) files.add(layout.lastDocumentFileId);
   return files;
 }
-function PaneMount({ element }: { element?: HTMLDivElement }) {
+function PaneMount({ workspace, element }: { workspace: PersistentWorkspace; element?: HTMLDivElement }) {
   const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { if (element) ref.current?.appendChild(element); }, [element]);
+  useLayoutEffect(() => {
+    const mount = ref.current;
+    if (!element || !mount) return;
+    workspace.show(element, mount);
+    // Out of the page, its editors and figures would be measured as 0 and laid out again: keep it in the page.
+    return () => { if (element.parentElement === mount) workspace.hold(element); };
+  }, [element, workspace]);
   return <div className="workspace-document-mount" ref={ref} />;
 }
 function PersistentGrid({ workspace }: { workspace: PersistentWorkspace }) {
@@ -196,7 +266,7 @@ function PersistentGrid({ workspace }: { workspace: PersistentWorkspace }) {
   const grid = pane?.grid;
   if (!workspace.gridRoot || !grid || !workspace.layout) return null;
   return createPortal(<WorkspaceTabGroupGrid {...grid} layout={workspace.layout} activeFileId={workspace.focusedFile() ?? grid.activeFileId}
-    renderDocumentPane={fileId => <PaneMount element={workspace.panes.find(pane => pane.fileId === fileId)?.canvas} />}
+    renderDocumentPane={fileId => <PaneMount workspace={workspace} element={workspace.panes.find(pane => pane.fileId === fileId)?.canvas} />}
   >{null}</WorkspaceTabGroupGrid>, workspace.gridRoot);
 }
 
@@ -228,7 +298,7 @@ export function PersistentWorkspaceCanvas(props: WorkspaceTabGroupGridProps) {
   </>;
 }
 
-export function usePersistentPaneLifecycle(fileId: string, ready: boolean, ports: Pick<Pane, "save" | "dirty" | "cleanup" | "close">) {
+export function usePersistentPaneLifecycle(fileId: string, ready: boolean, ports: Pick<Pane, "save" | "dirty" | "cleanup" | "close" | "canPark">) {
   const context = usePersistentWorkspacePane();
   useLayoutEffect(() => {
     if (!context) return;

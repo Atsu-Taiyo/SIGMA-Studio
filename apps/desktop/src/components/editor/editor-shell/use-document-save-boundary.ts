@@ -62,6 +62,8 @@ interface Dependencies {
   setSaveState: (update: EditorStateUpdate<EditorSaveState>) => void;
   setStatusMessage: (update: EditorStateUpdate<string>) => void;
   dispatchDocumentStorageChange: (event: DocumentStorageChangeEvent) => void;
+  /** True to refuse a save: the pane is kept behind another tab (`PersistentWorkspace.refuseParkedWrite`). */
+  refuseSave?: () => boolean;
 }
 
 export function useDocumentSaveBoundary({
@@ -91,7 +93,11 @@ export function useDocumentSaveBoundary({
   setStatusMessage,
   dispatchDocumentStorageChange,
   autosave,
+  refuseSave,
 }: Dependencies) {
+  /** Every save of this hook checks `refuseSave` first, so that a pane kept behind another tab never writes its file. */
+  const writeDocumentRecord = (write: Parameters<typeof saveDocumentRecord>[0], options?: Parameters<typeof saveDocumentRecord>[1]): Promise<StorageResult> =>
+    refuseSave?.() ? Promise.resolve({ ok: false, error: "parked" }) : saveDocumentRecord(write, options);
 
 
 
@@ -194,7 +200,7 @@ export function useDocumentSaveBoundary({
       observedRevision,
     });
     return trackInFlightSave(inFlightSavePromiseRef, (async () => {
-      const result = await saveDocumentRecord(write, { origin });
+      const result = await writeDocumentRecord(write, { origin });
       updateVersionHistoryCaptureStatus(fileId, result);
       if (result.ok) {
         recordSuccessfulDocumentSave({
@@ -259,7 +265,7 @@ export function useDocumentSaveBoundary({
     if (isCurrentDocumentDirty()) {
       return saveCurrentDocumentRecord(origin);
     }
-    const result = await captureDocumentVersion(createObservedDocumentWrite({
+    const result = refuseSave?.() ? { ok: false, error: "parked" } : await captureDocumentVersion(createObservedDocumentWrite({
       fileId,
       document: documentRef.current,
       observedRevision,
@@ -451,7 +457,7 @@ export function useDocumentSaveBoundary({
         statusBeforeSave = current;
         return current;
       });
-      const saveTask = saveDocumentRecord(write)
+      const saveTask = writeDocumentRecord(write)
         .then(async (result) => {
           updateVersionHistoryCaptureStatus(activeFileId, result);
           if (result.ok) {

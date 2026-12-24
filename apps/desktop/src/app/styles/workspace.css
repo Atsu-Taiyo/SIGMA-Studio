@@ -2804,3 +2804,13 @@ nav.app-menu-list[inert] *,
   position: fixed;
   z-index: 1;
 }
+
+/* A document kept behind the visible one: laid out in the grid's place and size, never painted or reached. */
+.workspace-parked-panes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  position: fixed;
+  visibility: hidden;
+  pointer-events: none;
+}

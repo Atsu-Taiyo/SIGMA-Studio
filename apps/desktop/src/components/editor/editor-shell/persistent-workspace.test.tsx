@@ -49,6 +49,75 @@ describe("mounted workspace document lifecycle", () => {
     expect(workspace.panes).not.toContain(b);
   });
 });
+describe("a saved local material kept behind its tab", () => {
+  function parkable() {
+    const { workspace, a, b } = editors();
+    for (const pane of [a, b]) {
+      pane.save = vi.fn(async () => ({ ok: true }));
+      pane.dirty = () => false;
+      pane.canPark = () => true;
+    }
+    return { workspace, a, b };
+  }
+  it("keeps a saved pane after its save instead of releasing it, and only one", async () => {
+    const { workspace, a, b } = parkable();
+    await workspace.release(b, () => true);
+    expect(b.save).toHaveBeenCalledWith("tab-switch");
+    expect(workspace.panes).toContain(b);
+    expect(b.parked).toBe(true);
+    const c = workspace.addPane("c");
+    c.ready = true;
+    await workspace.release(a, () => true);
+    expect(a.parked).toBe(true);
+    expect(workspace.panes).not.toContain(b);
+    expect(workspace.panes).toEqual([a, c]);
+  });
+  it("releases a pane that may not stay or is still dirty", async () => {
+    const { workspace, a, b } = parkable();
+    a.canPark = () => false;
+    await workspace.release(a, () => true);
+    expect(workspace.panes).not.toContain(a);
+    b.dirty = () => true;
+    b.save = vi.fn(async () => ({ ok: true }));
+    await workspace.release(b, () => true);
+    expect(workspace.panes).not.toContain(b);
+  });
+  it("leaves a kept pane out of saving, cleanup and the focus", async () => {
+    const { workspace, a, b } = parkable();
+    await workspace.release(b, () => true);
+    b.cleanup = vi.fn(async () => ({ ok: true }));
+    vi.mocked(b.save!).mockClear();
+    await workspace.saveOthers(a.id, "app-close");
+    await workspace.cleanupOthers(a.id, () => true);
+    expect(b.save).not.toHaveBeenCalled();
+    expect(b.cleanup).not.toHaveBeenCalled();
+    workspace.panes = [b, a];
+    expect(workspace.isFocused(a.id)).toBe(true);
+  });
+  it("refuses every write of a kept pane, throws it away and counts why", async () => {
+    const { workspace, a, b } = parkable();
+    expect(workspace.refuseParkedWrite(a, "save")).toBe(false);
+    await workspace.release(b, () => true);
+    const counters = await import("@/lib/performance");
+    const count = vi.spyOn(counters, "countPerformanceEvent");
+    expect(workspace.refuseParkedWrite(b, "document-write")).toBe(true);
+    expect(count).toHaveBeenCalledWith("PersistentWorkspace.parkedDiscarded.document-write");
+    expect(workspace.panes).not.toContain(b);
+    count.mockRestore();
+  });
+  it("shows a kept pane again without counting, or throws it away when its tab closes", async () => {
+    const { workspace, a, b } = parkable();
+    await workspace.release(b, () => true);
+    workspace.unpark(b);
+    expect(b.parked).toBe(false);
+    expect(workspace.refuseParkedWrite(b, "save")).toBe(false);
+    await workspace.release(a, () => true);
+    workspace.discardParked(b);
+    expect(workspace.panes).toContain(b);
+    workspace.discardParked(a);
+    expect(workspace.panes).not.toContain(a);
+  });
+});
 describe("body-level grid placement", () => {
   function placedGrid() {
     const workspace = new PersistentWorkspace();

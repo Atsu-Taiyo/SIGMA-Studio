@@ -45,11 +45,19 @@ export function useWorkspaceTabCoordination({ initialDocumentId, getActiveFileId
   const activateWorkspaceGroupTab = useCallback((groupId: string, tab: WorkspaceTab) => {
     const nextLayout = focusWorkspaceTab(getWorkspaceLayout(), groupId, tab.id);
     if (tab.kind === "document" && tab.fileId !== getActiveFileId() && !persistent?.workspace.findFile(tab.fileId)) {
+      // A saved local material stays behind (`PersistentWorkspace.release`): the tab gets a pane of its own instead of
+      // this one loading it, after the same save as before.
+      if (persistent && prepareDocumentReplacement && persistent.pane.canPark?.()) {
+        void (async () => {
+          if (await prepareDocumentReplacement()) persistTabGroupLayout(nextLayout);
+        })();
+        return;
+      }
       void openDocumentInWorkspace(tab.fileId, { nextOpenFileIds: workspaceLayoutOpenFileIds(nextLayout), onOpened: () => persistTabGroupLayout(nextLayout) });
       return;
     }
     persistTabGroupLayout(nextLayout);
-  }, [getActiveFileId, getWorkspaceLayout, openDocumentInWorkspace, persistTabGroupLayout, persistent]);
+  }, [getActiveFileId, getWorkspaceLayout, openDocumentInWorkspace, persistTabGroupLayout, persistent, prepareDocumentReplacement]);
 
   const moveWorkspaceGroupTab = useCallback((tabId: string, targetGroupId: string, targetIndex?: number) => {
     const nextLayout = moveWorkspaceTab(getWorkspaceLayout(), tabId, targetGroupId, targetIndex);
@@ -100,6 +108,12 @@ export function useWorkspaceTabCoordination({ initialDocumentId, getActiveFileId
       if (!workspaceLayoutOpenFileIds(layout).includes(tab.fileId)) return;
       // 並びから外せない最後の 1 枚も渡す。空の教材なら消してワークスペースへ戻り、ほかは閉じられないと知らせる。
       const owner = persistent?.workspace.findFile(tab.fileId);
+      // A pane kept behind does not close its tab itself (it may not write): it goes, and this pane closes the tab.
+      if (owner?.parked) {
+        persistent?.workspace.discardParked(owner);
+        void closeDocumentTab(tab.fileId);
+        return;
+      }
       void (owner?.close ?? closeDocumentTab)(tab.fileId);
       return;
     }
