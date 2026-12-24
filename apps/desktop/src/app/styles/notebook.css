@@ -333,13 +333,16 @@
 .notebook-tools .notebook-row button:not([aria-pressed=true]) { color:var(--text-secondary); }
 .notebook-tools .notebook-row button:is(.notebook-color,.notebook-size) { color:var(--text-primary); }
 .notebook-tools .notebook-row .notebook-color > span { width:22px; height:22px; }
-/* In an island, and in what opens from it, the chosen one has the round face of the bar: it follows the end of the island. */
-:is(.notebook-island,.notebook-pop[data-menu=folded]) button:is(.notebook-kind-icon,.notebook-eraser-size,.notebook-figure)[data-icon-only=true][aria-pressed=true]:not(.notebook-erases > *) {
+/* In an island, and in what opens from it, the chosen one has the round face of the bar: it follows the end of the island.
+   So has the button whose settings are open. */
+:is(.notebook-island,.notebook-pop[data-menu=folded]) button:is(.notebook-kind-icon,.notebook-eraser-size,.notebook-figure)[data-icon-only=true]:is([aria-pressed=true],[aria-haspopup=dialog][aria-expanded=true]) {
   padding:2px; color:var(--text-primary); background-color:var(--surface-muted); background-clip:content-box; border-color:transparent; border-radius:var(--radius-round); box-shadow:none;
 }
 /* The three sizes of the eraser, drawn as large as they are. */
 .notebook-tools .notebook-row button.notebook-eraser-size { width:44px; height:44px; color:var(--text-secondary); }
 .notebook-eraser-face { display:block; flex:none; border:1.5px solid currentColor; border-radius:var(--radius-round); }
+.notebook-eraser-face[data-off] { position:relative; color:var(--text-muted); }
+.notebook-eraser-face[data-off]::after { content:""; position:absolute; left:50%; top:50%; width:26px; height:26px; transform:translate(-50%,-50%); }
 /* What opens the buttons which have no room: the picture of what is chosen, and a small arrow. */
 .notebook-tools .notebook-row button.notebook-folded[data-icon-only=true] { gap:0; padding:0; color:var(--text-primary); }
 .notebook-folded > svg:last-child { color:var(--text-muted); }
@@ -348,16 +351,45 @@
 .notebook-tools .notebook-row button.notebook-eraser-size[aria-pressed=true] { background:var(--surface-muted); color:var(--text-primary); border-color:transparent; border-radius:var(--radius-control); }
 .notebook-erases { display:flex; align-items:center; }
 /* Several of them are on at once: on is a plain dark picture, off a faint one, so a row of them is not a row of boxes. */
-.notebook-tools .notebook-erases button.notebook-kind-icon[aria-pressed=true], .notebook-pop .notebook-erases button.notebook-kind-icon[aria-pressed=true] { background:transparent; color:var(--text-primary); }
+.notebook-tools .notebook-erases button.notebook-kind-icon[aria-pressed=true] { background:transparent; color:var(--text-primary); }
 /* Off is told by its shape as well: a line drawn through the picture. */
 .notebook-erases button.notebook-kind-icon[aria-pressed=false],
-.notebook-erases button.notebook-kind-icon[aria-pressed=false][data-tone]:is(:hover,:focus-visible,:active) {
+.notebook-erases button.notebook-kind-icon[aria-pressed=false][data-tone]:is(:hover,:focus-visible,:active),
+.notebook-eraser-face[data-off]::after {
   color:var(--text-muted); background-color:transparent;
   background-image:linear-gradient(to top right, transparent calc(50% - 1px), var(--text-secondary) calc(50% - 1px), var(--text-secondary) calc(50% + 1px), transparent calc(50% + 1px));
   background-size:26px 26px; background-position:center; background-repeat:no-repeat; background-clip:border-box;
 }
 .notebook-erases button.notebook-kind-icon[aria-pressed=false] > svg { opacity:.45; }
 .notebook-text-size { min-width:32px; text-align:center; font-size:14px; font-variant-numeric:tabular-nums; color:var(--text-primary); }
+/* The settings of the eraser (`EraserSettings.tsx`): in what opens from the island or beside the tip, and in the settings of
+   the app. A row is pressed anywhere, and has its own air above and below. */
+.notebook-pop[data-menu=eraser] { width:min(320px, calc(100vw - 16px)); gap:0; padding:0 var(--space-lg) var(--space-md); }
+/* Beside a place on the screen it has the height of the window, not what is left above or below that place. */
+[data-placement=right] > .notebook-pop[data-menu=eraser] { max-height:calc(100dvh - 16px); }
+.notebook-spot { position:fixed; width:0; height:0; pointer-events:none; }
+.notebook-pop > h2 { display:flex; flex:none; align-items:center; height:32px; margin:0; color:var(--text-muted); font-size:12px; font-weight:650; }
+.notebook-eraser > section { gap:0; }
+.notebook-eraser > section:not(:first-child) { margin-top:var(--space-sm); padding-top:0; }
+.notebook-eraser header { align-items:center; margin-bottom:var(--space-xs); }
+.notebook-eraser header:has(button) { min-height:44px; margin-bottom:0; }
+.notebook-eraser header button { position:relative; margin-right:calc(-1 * var(--space-sm) - 1px); }
+.notebook-eraser header button::after { content:""; position:absolute; inset:-8px 0; }
+.notebook-eraser [data-has-control] { position:relative; min-height:44px; }
+.notebook-eraser [data-has-control=true] { grid-template-columns:minmax(0,1fr) auto; gap:var(--space-sm); }
+.notebook-eraser > section > [data-has-control]:last-child { margin-bottom:calc(-1 * var(--space-sm)); }
+.notebook-eraser [data-has-control] label[for] { min-height:0; padding:0; }
+.notebook-eraser [data-has-control] label[for]::after { content:""; position:absolute; inset:0; }
+.notebook-eraser [role=radiogroup] > div { padding:var(--space-xs) 0; }
+.notebook-eraser [role=radiogroup] > div > div:first-child { grid-template-columns:auto minmax(0,1fr); align-items:center; gap:0 var(--space-sm); }
+.notebook-eraser [role=radiogroup] > div > div:first-child > div { display:contents; }
+.notebook-eraser p { margin:0; color:var(--text-muted); font-size:12px; line-height:1.55; }
+.notebook-eraser p > span { display:block; }
+.notebook-eraser [role=radiogroup] p { grid-column:2; }
+.notebook-eraser [role=group] + p { margin-bottom:var(--space-xs); }
+.notebook-eraser p[data-takes=none] { color:var(--text-primary); font-weight:650; }
+.notebook-eraser > section > p:first-child { margin-top:var(--space-md); }
+.notebook-eraser > section > button { width:100%; min-height:44px; margin-top:var(--space-sm); }
 .notebook-pop[data-menu=inks] { width:max-content; gap:var(--space-sm); padding:var(--space-sm); }
 .notebook-pop[data-menu=inks] hr { width:100%; margin:0; }
 /* A free color is made in the same place, not on a card beside it. */
@@ -395,7 +427,6 @@
 .notebook-arc-color, .notebook-arc-width { display:block; pointer-events:none; border-radius:var(--radius-round); }
 .notebook-arc-color { width:20px; height:20px; border:1px solid color-mix(in srgb, var(--text-primary) 16%, transparent); }
 .notebook-arc-width { width:20px; background:var(--text-primary); }
-.notebook-arc-size { display:block; pointer-events:none; border:1.5px solid currentColor; border-radius:var(--radius-round); }
 /* As on the bar, a small dot below says which color or width is chosen. */
 .notebook-arc button.notebook-arc-choice[data-icon-only=true][aria-pressed=true] { background-color:transparent; border-color:transparent; }
 .notebook-arc-choice[aria-pressed=true]::after {

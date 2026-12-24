@@ -29,10 +29,10 @@ final class SettingsTests: UXMeasure {
                 XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "PC の SIGMA Studio で使えます")).firstMatch.isHittable)
             }
         }
-        // Changed here, it is there after the app has ended.
-        let marker = "蛍光ペンを消す"
-        XCTAssertEqual(control(marker).value as? String, "1")
-        XCTAssertTrue(tap(marker))
+        // Changed here, it is there after the app has ended. The pen of the same name is in the island under the settings.
+        func marker() -> XCUIElement { let all = app.switches.matching(Self.named("蛍光ペン")); return all.element(boundBy: all.count - 1) }
+        XCTAssertEqual(marker().value as? String, "1")
+        marker().tap()
         XCTAssertTrue(tap("閉じる"))
         sleep(2)
         app.terminate()
@@ -40,7 +40,7 @@ final class SettingsTests: UXMeasure {
         XCTAssertTrue(control("その他").waitForExistence(timeout: 20))
         sleep(2)
         tap("その他"); tap("設定"); tap("書く")
-        XCTAssertEqual(control(marker).value as? String, "0", "the eraser leaves the highlighter")
+        XCTAssertEqual(marker().value as? String, "0", "the eraser leaves the highlighter")
         XCTAssertTrue(tap("閉じる"))
         sleep(1)
         // The search finds a setting by another word for it.
