@@ -6,6 +6,9 @@ const typesText = (el: Element | null): el is HTMLElement =>
   el instanceof HTMLElement && (el.isContentEditable || !!el.closest("[contenteditable]:not([contenteditable=false])") || el instanceof HTMLTextAreaElement
     || (el instanceof HTMLInputElement && !["button", "checkbox", "radio", "range", "color", "file", "submit", "reset"].includes(el.type)));
 
+/** Controls and comments laid over the paper keep their fields. */
+const CONTROLS = "[data-notebook-control], [data-comment-popover]";
+
 /**
  * The page follows the tool in hand. The body is editable only with the text tool (`data-notebook-tool`, see
  * notebook.css). With any other tool nothing in the paper keeps the focus or a selection: no caret, no keyboard,
@@ -21,11 +24,10 @@ export function useInputMode(surface: HTMLElement | null, mode: InputMode, finge
     surface.toggleAttribute("data-notebook-finger", fingerWrites && mode.pen === "draw");
     const leave = () => { for (const name of ["data-notebook", "data-notebook-tool", "data-notebook-finger"]) surface.removeAttribute(name); };
     if (mode.editable) return leave;
-    // Controls and comments laid over the paper keep their fields.
     const onPaper = (node: Node | null | undefined) => {
       const el = node instanceof Element ? node : node?.parentElement;
       return !!el && surface.contains(el) && !!el.closest(":is(.page-canvas, .whiteboard-canvas)")
-        && !el.closest("[data-notebook-control], [data-comment-popover]");
+        && !el.closest(CONTROLS);
     };
     const letGo = () => {
       const active = document.activeElement;
@@ -36,10 +38,15 @@ export function useInputMode(surface: HTMLElement | null, mode: InputMode, finge
     letGo();
     // The editor may put its selection back after the focus, as undo does.
     const refuse = (e: FocusEvent) => { if (typesText(e.target as Element) && onPaper(e.target as Node)) { letGo(); requestAnimationFrame(letGo); } };
-    const unselect = () => { const s = getSelection(); if (s?.rangeCount && onPaper(s.getRangeAt(0).startContainer)) s.removeAllRanges(); };
+    // iPadOS selects a word with a finger which taps the paper and comes right back to pull it. Where no word is, it takes one from anywhere.
+    let pressed = false;
+    const press = ({ target }: Event) => { pressed = target instanceof Element && surface.contains(target) && !target.closest(CONTROLS); };
+    const unselect = () => { const s = getSelection(); if (s?.rangeCount && (pressed || onPaper(s.getRangeAt(0).startContainer))) s.removeAllRanges(); };
+    window.addEventListener("pointerdown", press, true);
     surface.addEventListener("focusin", refuse, true);
     document.addEventListener("selectionchange", unselect);
     return () => {
+      window.removeEventListener("pointerdown", press, true);
       surface.removeEventListener("focusin", refuse, true);
       document.removeEventListener("selectionchange", unselect);
       leave();

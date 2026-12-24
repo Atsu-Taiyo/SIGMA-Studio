@@ -100,6 +100,8 @@ export const shapeElement = (canvas: HTMLElement, id: string) =>
   canvas.querySelector<HTMLElement>('[data-overlay-shape-id="' + CSS.escape(id) + '"]');
 /** Where the pencil works. A board goes on beyond the box which holds its figures. */
 export const surfaceOf = (canvas: HTMLElement) => canvas.closest<HTMLElement>(".page-canvas") ?? canvas;
+/** The frame of what is chosen, where it moves with the hand. One which stays (`data-still`) is paper to every tool. */
+export const inMovingFrame = (target: Element) => !!target.closest(".notebook-selection:not([data-still])");
 /** On the paper itself: not on what is laid over it, and not while a dialog is open. */
 export const isPaper = (canvas: HTMLElement, target: EventTarget | null): target is Element =>
   target instanceof Element && surfaceOf(canvas).contains(target) && !canvas.closest("[inert]") && !target.closest("[data-notebook-control]");
@@ -138,6 +140,8 @@ function hold({ altitudeAngle, azimuthAngle, tiltX, tiltY, pointerType }: Pointe
 /**
  * The pencil (or a mouse) works with the tool. A finger moves the page, unless writing with a finger is on.
  * The app only says when the pencil is on the glass, so that a palm beside it does nothing.
+ *
+ * With the text tool the paper is left to the text (`useTextBoxes`), and only what is chosen is moved from here.
  */
 export function useInkGestures(options: {
   canvas: HTMLElement | null;
@@ -195,8 +199,8 @@ export function useInkGestures(options: {
   const penDown = useRef(false);
 
   useEffect(() => {
-    if (!canvas || tool === "text") return;
-    const surface = surfaceOf(canvas);
+    if (!canvas) return;
+    const surface = surfaceOf(canvas), typing = tool === "text";
     let gesture: Gesture | undefined;
     let penAt = -Infinity, workedAt = -Infinity;
     const fingersDown = new Set<number>();
@@ -326,6 +330,8 @@ export function useInkGestures(options: {
     };
     const start = (e: PointerEvent) => {
       const place = landsOn(canvas, e), touch = e.pointerType === "touch";
+      // No other finger is on the glass. The page does not always hear how one has left it.
+      if (touch && e.isPrimary) fingersDown.clear();
       if (!place || e.button !== 0) return;
       if (place === "grip") {
         // The frame hears it, but not the second one of two fingers which zoom the page.
@@ -333,9 +339,16 @@ export function useInkGestures(options: {
         if (touch && fingersDown.size > 1) { e.stopPropagation(); if (gesture?.type === "touch") cancel(); }
         return;
       }
+      const { finger, selection, loose, begin } = latest.current;
+      if (typing && (place === "paper" || !selection.length)) {
+        // The click which comes now goes to the text. A second finger beside what is moved zooms the page.
+        workedAt = -Infinity;
+        if (touch) fingersDown.add(e.pointerId);
+        if (fingersDown.size > 1 && gesture?.type === "touch") cancel();
+        return;
+      }
       // The body under the paper is not being edited with this tool.
       e.stopImmediatePropagation();
-      const { finger, selection, loose, begin } = latest.current;
       if (touch) {
         fingersDown.add(e.pointerId);
         together = fingersDown.size > 1;
@@ -439,7 +452,9 @@ export function useInkGestures(options: {
     // Mouse events follow a tap. They would select the body or a figure and bring up the keyboard.
     const quiet = (e: MouseEvent) => {
       if (!onPage(e.target)) return;
+      if (typing && !inMovingFrame(e.target) && performance.now() - workedAt > PALM_MS) return;
       e.preventDefault(); e.stopImmediatePropagation();
+      if (typing) return;
       // Two fingers which zoom or undo end with a click as well.
       if (e.type === "click" && chose) { chose = false; return; }
       if (e.type === "click" && !gesture && !together && performance.now() - workedAt > PALM_MS && !penDown.current && performance.now() - penAt > PALM_MS) {
@@ -457,7 +472,7 @@ export function useInkGestures(options: {
       if (penDown.current && gesture?.type === "touch") cancel();
     };
     window.addEventListener("sigma-writing", writing);
-    const before = carried;
+    const before = typing ? undefined : carried;
     if (before) {
       before.stop();
       if (before.note === latest.current.note && before.tool === tool) {
@@ -468,7 +483,7 @@ export function useInkGestures(options: {
     return () => {
       unrest();
       const g = gesture, { note } = latest.current;
-      if (note && notebookHost() && (!g || (g.pen && g.mode === "draw" && tool !== "eraser" && tool !== "lasso"))) {
+      if (!typing && note && notebookHost() && (!g || (g.pen && g.mode === "draw" && tool !== "eraser" && tool !== "lasso"))) {
         gesture = undefined;
         if (g) { window.clearTimeout(g.timer); g.live?.remove(); g.live = undefined; }
         clean();
