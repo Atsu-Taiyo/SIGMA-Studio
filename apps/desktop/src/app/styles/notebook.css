@@ -50,7 +50,8 @@
   overflow-x: auto;
   scrollbar-width: none;
 }
-.notebook-pens > i { flex: 0 0 1px; height: 22px; background: var(--border); margin: 0 var(--space-xs); }
+.notebook-pens > div { display: flex; flex: none; align-items: center; gap: inherit; }
+.notebook-pens > div > i { flex: 0 0 1px; height: 22px; background: var(--border); margin: 0 var(--space-xs); }
 .notebook-tools button, .notebook-pop button {
   touch-action: manipulation;
   color: var(--text-secondary);
@@ -63,6 +64,9 @@
   background: var(--primary-surface-selected);
 }
 .notebook-tools button.notebook-kind { min-height: 40px; }
+/* "Write" shows the color of the kind in hand as a dot at its corner. */
+.notebook-tools button:has(> .notebook-tool-ink) { position: relative; }
+.notebook-tool-ink { position: absolute; right: 2px; bottom: 2px; width: 10px; height: 10px; border-radius: var(--radius-round); outline: 2px solid var(--surface); }
 .notebook-tools button.notebook-color, .notebook-tools button.notebook-size { width: 32px; }
 /* A dot below says which color and which width is chosen, and nothing else does: it is seen under a white ink as well. */
 :is(.notebook-tools,.notebook-pop:is([data-menu=options],[data-menu=inks])) button:is(.notebook-color,.notebook-size)[aria-pressed=true] { background: transparent; border-color: transparent; }
@@ -121,7 +125,6 @@
 .notebook-pop .notebook-swatches button[data-icon-only=true] { width:44px; height:44px; }
 .notebook-paper { display:block; flex:none; border:1px solid var(--border); border-radius:var(--radius-inner); background-color:var(--background); }
 [aria-checked=true] > .notebook-paper { outline:2px solid var(--accent); outline-offset:1px; }
-.notebook-pop[data-menu=pages] { width:min(420px,calc(100vw - 16px)); padding:var(--space-md); overflow:hidden; }
 .notebook-cover { position:fixed; left:0; top:0; z-index:var(--z-tooltip); background:var(--background); pointer-events:none; }
 .notebook-cover .notebook-thumb { outline:0; }
 .notebook-thumbs { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--space-sm); overflow-y:auto; min-height:0; }
@@ -129,8 +132,6 @@
 .notebook-thumb { position:relative; display:block; overflow:hidden; background:var(--background); outline:1px solid var(--border); }
 .notebook-thumbs [aria-current=page] .notebook-thumb { outline:2px solid var(--accent); }
 .notebook-thumb-page { position:absolute; left:0; top:0; display:block; transform-origin:top left; pointer-events:none; text-align:left; font-family:var(--editor-body-font-family); }
-.notebook-page-actions { display:grid; grid-template-columns:repeat(7,1fr); border-top:1px solid var(--border-subtle); padding-top:var(--space-sm); }
-.notebook-page-actions button { flex-direction:column; height:auto; min-height:48px; padding:var(--space-xs) 0; gap:2px; font-size:11px; }
 /* The next sheet comes up from below while the note is scrolled past its end: pale as long as it would go back again, and as paper once it stays. */
 .notebook-next { position:absolute; left:0; top:100%; width:100%; pointer-events:none; }
 .notebook-next > .a4-page-sheet { pointer-events:auto; }
@@ -232,10 +233,11 @@
   .notebook-pens { gap: 0; padding: 0 var(--space-xs); }
   .notebook-pens button[data-icon-only=true] { width: 36px; }
 }
-.editor-canvas[data-notebook] .text-formatting-mark { display: none; }
+/* Neither the paper nor its small pictures have the marks of the editor. */
+:is(.editor-canvas[data-notebook], .notebook-thumb) .text-formatting-mark { display: none; }
 
-.editor-canvas[data-notebook] .page-break-marker, .editor-canvas[data-notebook] .page-flow-page-break-marker { visibility: hidden; }
-.editor-canvas[data-notebook] .is-editor-empty::before { display: none; }
+:is(.editor-canvas[data-notebook], .notebook-thumb) :is(.page-break-marker, .page-flow-page-break-marker) { visibility: hidden; }
+:is(.editor-canvas[data-notebook], .notebook-thumb) .is-editor-empty::before { display: none; }
 /* The actions for what is chosen. A press shows at once; the row never covers what it is about (`bar-place.ts`). */
 .notebook-actions {
   position: absolute; z-index: var(--z-page-floating); transform-origin: 0 0; white-space: nowrap; user-select: none;
@@ -305,7 +307,7 @@
 .notebook-tools[data-tablet] :is(.notebook-top,.notebook-start,.notebook-end) > button:not(:disabled)[aria-pressed=true] { background-color:var(--surface-strong); color:var(--text-primary); }
 .notebook-tools[data-tablet] .notebook-top > .notebook-home[data-icon-only=true] { color:var(--text-primary); }
 .notebook-home > svg { width:24px; height:24px; }
-.notebook-title span { overflow:hidden; text-overflow:ellipsis; }
+.notebook-title span { overflow:hidden; text-overflow:ellipsis; line-height:1.4; }
 .notebook-tools[data-tablet] .notebook-count {
   gap:var(--space-xs); min-width:44px; height:44px; padding:0 var(--space-sm); border:2px solid transparent; border-radius:var(--radius-round); background-clip:padding-box; font-size:12px;
 }

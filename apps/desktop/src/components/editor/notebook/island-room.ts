@@ -1,7 +1,7 @@
 /**
  * What an island over the paper shows follows from the room beside the others: it never reaches over the edge of the
- * screen, and nothing in it scrolls. What has no room is under a button, one press away. All lengths are points of
- * the screen, as in `notebook.css`.
+ * screen, and nothing in it scrolls. What has no room is under a button, one press away. So it is with the settings in
+ * the bar of the PC (`PenBar`). All lengths are points of the screen, as in `notebook.css`.
  */
 const BUTTON = 44, LINE = 9;
 /** How far below the bar the islands reach, and a little more. */
@@ -41,6 +41,9 @@ export function inkSight(room: number, all: InkCounts & { basic: number }, besid
   return fitting(all.lead, all.widths, all.basic + ADDED_FIRST) ?? fitting(all.lead, 1, all.basic) ?? fitting(1, all.widths, all.basic)
     ?? fitting(1, 1, 1) ?? fitting(1, 0, 1) ?? of(1, 0, 0);
 }
+
+/** How many colors of a text are in sight on the PC, between the size with its arrows and "＋" with the menu of the rest. */
+export const menuTextSight = (room: number): number => Math.max(1, Math.floor((room - 5 * BUTTON - 2 * LINE) / BUTTON));
 
 /** Which groups of buttons are under one button each, from the last to the first, until all fit in `room`. */
 export function foldedGroups(room: number, groups: readonly number[]): boolean[] {

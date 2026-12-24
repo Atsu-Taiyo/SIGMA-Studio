@@ -1,6 +1,6 @@
 import { appendSheet, convertToSections, notebookSections, setSheetBackground } from "@/lib/notebook";
 import { createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
-import { moveSheet } from "@/lib/notebook-pages";
+import { moveSheets } from "@/lib/notebook-pages";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { getDefaultPageLayout, type SigmaBlock, type SigmaDocument } from "@/features/document";
 import { PAPERS_OF_2_0, anchoredOnly, for20, opened } from "../../sections";
@@ -100,8 +100,8 @@ describe("2.0 の元のファイルへの保存", () => {
   });
 
   it("文字の編集・ページの追加・並べ替えは 2.0 のまま保存でき、開き直しても同じ区切りになる", () => {
-    const doc = convertToSections(material());
-    const added = moveSheet(appendSheet(doc), notebookSections(doc)[2].id, -1);
+    const doc = convertToSections(material()), [, second, third] = notebookSections(doc);
+    const added = moveSheets(appendSheet(doc), new Set([third.id]), second.id);
     expect(starts(added)).toEqual(["a", "d", "c", undefined]);
     const saved = file(for20(added));
     expect(saved.version).toBe("2.0");

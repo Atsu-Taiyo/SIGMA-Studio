@@ -386,7 +386,7 @@ button.workspace-breadcrumb-item:focus-visible {
   min-width: 0;
   height: 26px;
   padding: 0 var(--space-xs);
-  border: 1px solid var(--accent);
+  border: 1px solid var(--border-field-focus);
   border-radius: var(--radius-control);
   background: var(--background);
   color: var(--text-primary);
@@ -396,7 +396,7 @@ button.workspace-breadcrumb-item:focus-visible {
 
 .workspace-inline-rename-input:focus {
   outline: none;
-  box-shadow: var(--shadow-focus-ring);
+  box-shadow: var(--shadow-field-focus);
 }
 
 .workspace-nav-item.editing,

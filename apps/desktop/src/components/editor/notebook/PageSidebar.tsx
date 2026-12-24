@@ -1,6 +1,6 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Button, IconButton } from "@/components/ui/Button";
+import { Button, IconButton, type ButtonProps } from "@/components/ui/Button";
 import { Icon, useIconName } from "@/components/ui/Icon";
 import { ContextMenu, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator } from "@/components/ui/ContextMenu";
 import { Toast } from "@/components/ui/Toast";
@@ -11,7 +11,6 @@ import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { ToolbarPopover } from "../ToolbarPopover";
 import { notebookHost } from "./host";
 import { NotebookOutline } from "./NotebookOutline";
-import { PageCell, THUMB_WIDTH } from "./PageList";
 import { PageOutput, type PaperOutput } from "./PageOutput";
 import { PageThumb } from "./PageThumb";
 import { PagePictures, type PageEntry, type PageLook, type PagePaper } from "./page-pictures";
@@ -21,6 +20,7 @@ import { UndoPageOrder } from "./UndoPageOrder";
 import { usePageDrag } from "./use-page-drag";
 import { ROOM_EASE, ROOM_MS, still } from "./views";
 
+const THUMB_WIDTH = 116;
 /** Pages just changed from the list get other numbers. For this long the list stays with them, and does not go to the page seen. */
 const SETTLE_MS = 1500;
 
@@ -29,7 +29,9 @@ export type PageEdit =
   | { kind: "move"; ids: ReadonlySet<string>; /** The sheet they go in front of, or none for the end. */ before?: string }
   | { kind: "insert"; id: string }
   | { kind: "duplicate" | "remove"; ids: ReadonlySet<string> }
-  | { kind: "paper"; ids: ReadonlySet<string>; background: PageBackground };
+  | { kind: "paper"; ids: ReadonlySet<string>; background: PageBackground }
+  /** It goes on from the sheet before it, or is parted at the block which is written in. */
+  | { kind: "merge" | "split"; id: string };
 
 interface Pages {
   canvas: HTMLElement; doc: SigmaDocument;
@@ -43,6 +45,11 @@ interface Pages {
   /** Of the problems only some parts are on the paper, and `hidden` with the others. The pages can then be seen, and not changed. */
   partial?: boolean;
   hidden?: ReadonlySet<string>;
+  /**
+   * What the menu of a page has on the PC besides, where the keyboard opens it as well: one place on, and sheets joined and
+   * parted. `splits`: the sheet in which the block that is written in can begin a new one.
+   */
+  pc?: { splits?: string };
   /** A heading was pressed, and the paper is there. */
   went(): void;
   /** A new page after the one seen now. */
@@ -79,12 +86,20 @@ export const PageSidebar = memo(function PageSidebar({ panel, ...pages }: Pages 
     return () => { end(); glide.cancel(); };
   }, [panel]);
   useEffect(() => open && form === "over" ? onPaperPress(canvas, close) : undefined, [open, form, canvas, close]);
-  const shell = canvas.closest(".app-shell");
-  return shell && createPortal(<aside ref={side} className="notebook-side" data-form={form} data-open={open || undefined} inert={!open} aria-label={t("notebook.panel")} data-notebook-control=""
+  return <aside ref={side} className="notebook-side" data-form={form} data-open={open || undefined} inert={!open} aria-label={t("notebook.panel")} data-notebook-control=""
     onKeyDown={e => { if (e.key === "Escape" && form === "over" && e.currentTarget.contains(e.target as Node)) close(); }}>
     {used && <PageGrid {...pages} open={open}/>}
-  </aside>, shell);
+  </aside>;
 }, (before, after) => !before.panel.open && !after.panel.open && before.panel.form === after.panel.form);
+
+/** One page in the list: its picture (`children`) over its number. */
+function PageCell({ page, current, children, ...props }: Omit<ButtonProps, "children" | "tone"> & { page: number; current: boolean; children: ReactNode }) {
+  const t = useT("editor");
+  return <Button tone="ghost" {...props} aria-current={current ? "page" : undefined} aria-label={t("notebook.page", { value: page })}>
+    {children}
+    <span>{page}</span>
+  </Button>;
+}
 
 const Cell = memo(function Cell({ index, count, entry, current, chosen, look, paper }: {
   index: number; count: number; entry: PageEntry; current: boolean; chosen?: boolean; look?: PageLook; paper: PagePaper;
@@ -99,7 +114,7 @@ const Cell = memo(function Cell({ index, count, entry, current, chosen, look, pa
 /** The sheets of these pages, each once. */
 const sheetsOf = (pages: readonly PageEntry[]) => [...new Set(pages.flatMap(({ id }) => id ? [id] : []))];
 
-function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, omitTape, go, outline, went, add, spent, edit, undo }: Pages & { open: boolean }) {
+function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, omitTape, go, outline, pc, went, add, spent, edit, undo }: Pages & { open: boolean }) {
   const t = useT("editor"), nameOf = useIconName();
   const list = useRef<HTMLDivElement>(null);
   const [pictures, renew] = useState(() => new PagePictures(canvas, { doc, paged, count, partial, hidden }));
@@ -185,6 +200,14 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, o
   });
   const duplicate = (ids: string[]) => act({ kind: "duplicate", ids: new Set(ids) }, { id: ids.at(-1)!, next: true });
   const remove = (ids: string[]) => act({ kind: "remove", ids: new Set(ids) });
+  /** Puts sheets in front of the sheet `before`, or at the end, and offers the way back. */
+  const move = (ids: ReadonlySet<string>, before?: string) => {
+    if (!act({ kind: "move", ids, before })) return;
+    setMoves(moves + 1);
+    // The pages which stay in front of them. The list has as many as before, and the place is there already.
+    const others = pages.filter(({ id }) => !ids.has(id!));
+    reveal(before ? others.findIndex(({ id }) => id === before) : others.length);
+  };
   /** Whether other pages stay without these. A note is deleted as a whole on the home screen only. */
   const leaves = (ids: readonly string[]) => sheetsOf(pages).length > ids.length;
   const send = (ids: string[], format: PaperOutput["format"]) => {
@@ -200,13 +223,7 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, o
     // In a narrow window the menu has room beside neither side of the finger.
     menu: (id, x = 0, y = 0) => showMenu(id && !selecting ? { id, x: Math.min(x, innerWidth - 216), y } : undefined),
     carried: id => new Set(chosen.includes(id) ? chosen : [id]),
-    drop: (ids, before) => {
-      if (!act({ kind: "move", ids, before })) return;
-      setMoves(moves + 1);
-      // The pages which stay in front of them. The list has as many as before, and the place is there already.
-      const others = pages.filter(({ id }) => !ids.has(id!));
-      reveal(before ? others.findIndex(({ id }) => id === before) : others.length);
-    },
+    drop: move,
   });
   function press(event: ReactMouseEvent) {
     const cell = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-index]") : null;
@@ -223,6 +240,8 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, o
   const inApp = !!notebookHost(), none = !chosen.length;
   const held = menu ? pages.flatMap(({ id }, i) => id === menu.id ? [i + 1] : []) : [];
   const heldLabel = held.length > 1 ? t("notebook.pageRange", { from: held[0], to: held[held.length - 1] }) : t("notebook.page", { value: held[0] ?? 0 });
+  /** The sheets in their order, and where the one is whose menu is open. */
+  const order = menu ? sheetsOf(pages) : [], at = order.indexOf(menu?.id ?? "");
   return <>
     <header>
       {selecting ? <strong aria-live="polite">{t("notebook.selectedPages", { value: pages.filter(({ id }) => chosen.includes(id!)).length })}</strong>
@@ -261,6 +280,10 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, o
       {inApp && <ContextMenuItem icon={<Icon name="exportImage"/>} onSelect={() => send([menu.id], "png")}>{t("notebook.pageImage")}</ContextMenuItem>}
       {inApp && <ContextMenuItem icon={<Icon name="exportPdf"/>} onSelect={() => send([menu.id], "pdf")}>PDF</ContextMenuItem>}
       <ContextMenuItem icon={<Icon name="select"/>} onSelect={() => choose(new Set([menu.id]))}>{nameOf("select")}</ContextMenuItem>
+      {pc && <ContextMenuItem icon={<Icon name="earlier"/>} disabled={at < 1} onSelect={() => move(new Set([menu.id]), order[at - 1])}>{nameOf("earlier")}</ContextMenuItem>}
+      {pc && <ContextMenuItem icon={<Icon name="later"/>} disabled={at > order.length - 2} onSelect={() => move(new Set([menu.id]), order[at + 2])}>{nameOf("later")}</ContextMenuItem>}
+      {pc && at > 0 && <ContextMenuItem icon={<Icon name="merge"/>} onSelect={() => act({ kind: "merge", id: menu.id })}>{nameOf("merge")}</ContextMenuItem>}
+      {pc?.splits === menu.id && <ContextMenuItem icon={<Icon name="split"/>} onSelect={() => act({ kind: "split", id: menu.id })}>{nameOf("split")}</ContextMenuItem>}
       {leaves([menu.id]) && <>
         <ContextMenuSeparator/>
         <ContextMenuItem danger icon={<Icon name="delete"/>} onSelect={() => remove([menu.id])}>{nameOf("delete")}</ContextMenuItem>

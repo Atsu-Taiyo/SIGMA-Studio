@@ -126,7 +126,7 @@ export function FloatingCommentComposer({
       <span className={styles.pin} aria-hidden="true">
         <CommentAuthorAvatar name={author.name} avatarUrl={author.avatarUrl} />
       </span>
-      <div className={`comment-compose-card pending ${styles.card}`}>
+      <div className={`comment-compose-card pending bare ${styles.card}`}>
         <PendingCommentComposer
           anchor={anchor}
           draft={draft}
