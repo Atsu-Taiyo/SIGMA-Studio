@@ -425,6 +425,7 @@ describe("the ink of a shared 2.1 material in the sessions", () => {
       .mockReturnValue({ status: "refused", error: "READ_ONLY" });
     try {
       await app.sessions.queueInk("file", inkIntentOf(read, addInkStrokes(read, [at("mine", "s0", 0)])));
+      await app.write(typed("later body edit"));
       await expect(app.sessions.flush("file", true)).rejects.toThrow("READ_ONLY");
       const posted = app.log.filter(line => line.startsWith("commit ")).map(line => line.slice("commit ".length));
       expect(posted).toHaveLength(2);
@@ -439,7 +440,32 @@ describe("the ink of a shared 2.1 material in the sessions", () => {
     }
     await app.sessions.flush("file", true, true);
     expect(ids(server.check())).toEqual(["mine"]);
+    expect(server.check().content.find(block => block.id === "a")).toMatchObject({ children: [{ text: "later body edit" }] });
     expect((await app.sessions.inkState("file"))!.pending).toEqual([]);
+  });
+
+  it("refreshes a held ink refusal when the writer becomes a viewer", async () => {
+    const server = new InkServer(material());
+    const app = await start(server);
+    await app.sessions.flush("file", true);
+    const read = await shown(app);
+    const refuse = vi.spyOn(server, "commit").mockReturnValue({ status: "refused", error: "INK_CHUNK_CHANGED" });
+    try {
+      await app.sessions.queueInk("file", inkIntentOf(read, addInkStrokes(read, [at("mine", "s0", 0)])));
+      await expect(app.sessions.flush("file", true)).rejects.toThrow("INK_CHUNK_CHANGED");
+      const refusalFile = path.join(app.journal().directory, "refused.json");
+      const held = JSON.parse(await fs.readFile(refusalFile, "utf8"));
+      expect(held).toMatchObject({ code: "INK_CHUNK_CHANGED", position: 1 });
+      expect(held.operationId).toBe(app.log.at(-1)!.slice("commit ".length));
+      app.state.viewer = true;
+      await expect(app.sessions.flush("file", true)).rejects.toThrow("READ_ONLY");
+      const current = JSON.parse(await fs.readFile(refusalFile, "utf8"));
+      expect(current).toMatchObject({ code: "READ_ONLY", operationId: held.operationId, position: 1 });
+      expect(app.events.at(-1)).toMatchObject({ type: "status", role: "viewer", status: "sync-rejected" });
+      expect(ids(app.sessions.project("file")!)).toEqual(["mine"]);
+    } finally {
+      refuse.mockRestore();
+    }
   });
 
   it("sends body edits and ink writes in the order they were made, and tells the window", async () => {
