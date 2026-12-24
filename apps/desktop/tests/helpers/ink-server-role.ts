@@ -114,6 +114,20 @@ export class InkServer {
     return response;
   }
 
+  /**
+   * `POST upgrade` of a 2.1 material: it is 2.2 in a new epoch, and otherwise as it was. The body and the chunks keep their Yjs
+   * history, and only their headers change, so an update of the new epoch fits the old documents and takes their epoch away.
+   */
+  upgrade(): void {
+    this.epoch++;
+    this.body.doc.transact(() => {
+      this.body.doc.getMap("header").set("epoch", this.epoch);
+      this.body.doc.getMap("document").set("version", "2.2");
+    });
+    for (const { doc } of this.units.values()) doc.doc.getMap("header").set("epoch", this.epoch);
+    this.receipts.clear();
+  }
+
   strokesOf(id: string): string[] {
     const unit = this.units.get(id);
     return unit ? (unit.doc.project() as unknown as SharedInkChunk).strokes.map((stroke) => stroke.id) : [];
