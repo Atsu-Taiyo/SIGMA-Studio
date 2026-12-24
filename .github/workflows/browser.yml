@@ -1,12 +1,11 @@
 name: Browser
 
-# Every browser test takes four runners 10 to 13 minutes, so ordinary PRs leave them out. They run on pushes to main,
-# integration PRs (head Atsu-Taiyo/integrate-*), PRs labelled full-ci, and by hand. CONTRIBUTING.md documents the rule.
+# Every browser test takes four runners about 10 minutes, so ordinary PRs leave them out. They run with the full set of
+# checks.yml: on pushes to main, integration and release PRs, PRs labelled full-ci, and by hand (docs/testing-strategy.md).
 on:
   # No `labeled` trigger, for the reason given in checks.yml: the scope job reads the PR's current labels.
   pull_request:
     branches: [main]
-  # What was merged one after another is tried together.
   push:
     branches: [main]
   workflow_dispatch:
@@ -15,11 +14,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: browser-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: browser-${{ github.event_name == 'pull_request' && github.event.pull_request.number || format('{0}-{1}', github.event_name, github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
-  # The same rule as the full set in checks.yml.
+  # The same rule as `full` in ci-scope of checks.yml.
   scope:
     name: Browser scope
     runs-on: ubuntu-latest
@@ -29,7 +28,7 @@ jobs:
     steps:
       - id: scope
         env:
-          FULL: ${{ github.event_name != 'pull_request' || startsWith(github.head_ref, 'Atsu-Taiyo/integrate-') || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+          FULL: ${{ github.event_name != 'pull_request' || startsWith(github.head_ref, 'Atsu-Taiyo/integrate-') || startsWith(github.head_ref, 'Atsu-Taiyo/release-') || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |

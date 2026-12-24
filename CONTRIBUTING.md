@@ -172,20 +172,20 @@ CSS・フォント・画像の扱いも本番設定を通します。`dist` は�
 `test:scripts` は実際のversion CLIを一時ディレクトリで実行し、manifest同期とcheckの読取専用性を検査します。
 
 Pull Requestとmainへのpushでは [Checks](.github/workflows/checks.yml) が基本チェックと公開パッケージの
-ビルド・契約テストを実行します。`Required CI` は必須jobすべての成功を確認し、失敗・キャンセル・skip・結果の欠落では失敗します。
+ビルド・契約テストを実行します。`Required CI` は、そのPRで走るはずのjobすべての成功を確認し、失敗・キャンセル・結果の欠落や、走るはずのjobのskipでは失敗します。
 mainのマージ条件には、この集約checkと個別の必須checkを指定します。最新mainを含む変更でCIを通し、管理者・Botの迂回は許可しません。
-通常のPRでも、macOSのFile lockingとLinux・Windowsのjobを実行します。
-macOSのB4 three-column PDF、SIGMA AI packaged runtime、User journeysは、mainへのpush、
-統合PR (headブランチが `Atsu-Taiyo/integrate-` で始まるもの)、ラベル `full-ci` を付けたPR、
-リリースや手動実行 (`workflow_call`・`workflow_dispatch`) で実行します。版を上げるPRやmacOSでの確認が要る変更には `full-ci` を付けてください。
-開いているPRに後からラベルを付けたときは、次のpushかChecksの「Re-run all jobs」でmacOSの全jobが走ります。
+どの検査をいつ走らせるかは [テスト・検証戦略](docs/testing-strategy.md) にまとめています。通常のPRでは、型検査・lint・デザイン基準・
+影響を受ける単体テスト・依存の検査と、変えた場所の契約の検査だけを実行します。macOS・Windowsのjobや実アプリの試験を含む全部の検査は、
+mainへのpush、統合・配布のPR (headブランチが `Atsu-Taiyo/integrate-`・`Atsu-Taiyo/release-` で始まるもの)、ラベル `full-ci` を付けたPR、
+リリースや手動実行 (`workflow_call`・`workflow_dispatch`) で走ります。
+開いているPRに後からラベルを付けたときは、次のpushか「Re-run all jobs」で全部の検査に切り替わります。
 保存ロックはmacOS・Windows・Linuxの別jobで実プロセスの競合・終了を検査し、
 配布に使うElectronでもネイティブ依存を読み込みます。手元では
 `pnpm --filter @sigma-studio/desktop run test file-lock`で対象テストを実行できます。
 ブラウザの確認範囲と結果はPRに記載してください。
-画面をブラウザで動かす `tests/e2e` は [Browser](.github/workflows/browser.yml) が全件を4つに分けて実行します (1つ10〜13分)。
-普段のPRでは走らせず、mainへのpush・統合PR・`full-ci` を付けたPR・手動実行で走ります。後から付けたラベルの扱いは上のmacOSのjobと同じです。
-枝を選んですぐ流すには `gh workflow run browser.yml --ref <枝>` を使います。普段のPRでは、直した所の試験だけを手元で実行してください。
+画面をブラウザで動かす `tests/e2e` は [Browser](.github/workflows/browser.yml) が全件を4つに分けて実行します (1つ約10分)。
+走るのは上の「全部の検査」と同じときです。通常のPRでは、直した所の試験だけを手元で実行してください。枝を選んですぐ全件を流すには
+`gh workflow run browser.yml --ref <枝>` を使います。
 手元で同じ条件にするには、`pnpm --filter @sigma-studio/desktop run perf:build` の後に
 `pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --workers=4` を実行します (ファイル名や `ファイル名:行番号` を足すと絞れます)。
 計測つきのビルドを使うのは、描き直しや測り直しの回数を見るテストがあり、配布と同じビルドでは数が出ないからです。
