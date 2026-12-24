@@ -12,7 +12,7 @@ async function touch(page: Page, type: "touch" | "pen", points: [number, number]
   await page.evaluate(async ([kind, list, pointerId, begins, finalEvent, wait]) => {
     const target = document.elementFromPoint(...list[0])!;
     const send = (name: string, [clientX, clientY]: [number, number]) => target.dispatchEvent(new PointerEvent(name,
-      { pointerId, pointerType: kind, clientX, clientY, bubbles: true, cancelable: true, composed: true, isPrimary: true, button: 0, buttons: 1, pressure: .5 }));
+      { pointerId, pointerType: kind, clientX, clientY, bubbles: true, cancelable: true, composed: true, isPrimary: pointerId === 11, button: 0, buttons: 1, pressure: .5 }));
     if (begins) send("pointerdown", list[0]);
     for (const p of list.slice(1)) { send("pointermove", p); await new Promise(r => setTimeout(r, 8)); }
     if (wait) await new Promise(r => setTimeout(r, wait));
