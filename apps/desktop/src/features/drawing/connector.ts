@@ -3,7 +3,7 @@ import type { OverlayConnection, OverlayPoint, OverlayShape } from "@/features/d
 import type { PointHandle } from "./interaction-mode";
 import { pagePointToUnrotatedShapePoint } from "./math";
 import { getShapeDimensionBounds, getShapeRotation } from "./shape-bounds";
-import { shapePointTransform } from "./shape-snap-points";
+import { keepUntouchedInPlace, shapePointTransform } from "./shape-snap-points";
 import { getShapeRotationPivot } from "./shape-visual-bounds";
 
 type Connector = Extract<OverlayShape, { type: "arrow" | "line" }>;
@@ -45,9 +45,7 @@ function withPoints(shape: Connector, points: OverlayPoint[]): Connector {
     : { ...shape, props: { ...shape.props, points } };
 }
 
-/** Retain the original transform and origin (including any block anchor) when an end moves.
- * The pivot changes with the path. Translate the local points by that pivot's displacement
- * under the old transform so untouched points remain fixed on the page. */
+/** Retain the original transform and origin (including any block anchor) when an end moves. */
 function route(shape: Connector, start?: OverlayPoint, end?: OverlayPoint): Connector {
   const old = pointsOf(shape);
   const last = old.length - 1;
@@ -76,14 +74,7 @@ function route(shape: Connector, start?: OverlayPoint, end?: OverlayPoint): Conn
   place(0, start);
   place(last, end);
   if (points[0] === old[0] && points[last] === old[last]) return shape;
-  const next = withPoints(shape, points);
-  if (!rotation && !shape.flipX && !shape.flipY) return next;
-  const nextPivot = getShapeRotationPivot(next);
-  const transformed = toPage(nextPivot);
-  return withPoints(next, points.map(({ x, y }) => ({
-    x: x + transformed.x - nextPivot.x,
-    y: y + transformed.y - nextPivot.y,
-  })));
+  return keepUntouchedInPlace(shape, withPoints(shape, points));
 }
 
 export function dragConnectorEndpoint(shape: Connector, end: Endpoint, point: DrawingPoint): Connector {

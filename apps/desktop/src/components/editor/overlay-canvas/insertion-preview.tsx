@@ -2,7 +2,7 @@
 import {
   type BoxedVariant
 } from "@/features/document";
-import { getCurveDrawingHint, getShapeBounds, getTablePlacementBounds, pickStyleDefaultsForInsert, type ClickPointDrawingCommand, type OverlayShapeStyleDefaults } from "@/features/drawing";
+import { getCurveDrawingHint, getRotateReadoutDegrees, getShapeBounds, getTablePlacementBounds, pickStyleDefaultsForInsert, type ClickPointDrawingCommand, type OverlayShapeStyleDefaults } from "@/features/drawing";
 import type { PageArrangement } from "@/features/rendering/core";
 import type { Translate } from "@/lib/i18n";
 import { OverlayPageShift } from "./page-shift";
@@ -286,6 +286,11 @@ export function getAdjustmentDragReadout(
       text: t(`adjustment.${readout.id}` as never, { replace: readout.values } as never) as unknown as string,
       position: pointerPosition,
     };
+  }
+
+  if (mode.id === "overlay.rotate") {
+    const degrees = getRotateReadoutDegrees(mode, shapes);
+    return degrees === null ? null : { text: `${degrees}°`, position: pointerPosition };
   }
 
   if (mode.id === "overlay.insertDrag" && isArcInsertTool(mode.tool)) {
