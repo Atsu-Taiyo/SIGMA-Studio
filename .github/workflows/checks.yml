@@ -4,10 +4,9 @@ on:
   # No `labeled` trigger: a PR opened with a label would start two runs for one commit, and the
   # cancelled one leaves matrix checks that later runs never replace. ci-scope reads the PR's
   # current labels instead, so re-running the jobs after adding full-ci picks it up.
-  # Scoped to main so PRs targeting feature branches such as Atsu-Taiyo/ipad do not trigger the
-  # full desktop suite alongside their own workflow.
+  # PRs targeting Atsu-Taiyo/ipad still run ci-scope, fast-checks (lint/typecheck/design-baseline),
+  # and desktop unit tests, while skipping heavy desktop/platform jobs via ci-scope.
   pull_request:
-    branches: [main]
   push:
     branches: [main]
   # A release, or a manual run, gets the full set (see ci-scope).
@@ -41,13 +40,13 @@ jobs:
             "ci-scope",
             "fast-checks",
             "desktop",
-            "dependency-security",
-            "electron-smoke-required",
-            "public-packages",
-            "file-lock",
-            "file-lock-macos",
           ];
           const scoped = {
+            "dependency-security": "desktop_platform",
+            "electron-smoke-required": "desktop_platform",
+            "public-packages": "desktop_platform",
+            "file-lock": "desktop_platform",
+            "file-lock-macos": "desktop_platform",
             "selection-proof": "selection_proof",
             "shared-sync-model": "shared_sync",
             "electron-smoke": "desktop_e2e",
@@ -88,6 +87,7 @@ jobs:
     timeout-minutes: 2
     outputs:
       full: ${{ steps.scope.outputs.full }}
+      desktop_platform: ${{ steps.paths.outputs.desktop_platform }}
       selection_proof: ${{ steps.paths.outputs.selection_proof }}
       shared_sync: ${{ steps.paths.outputs.shared_sync }}
       public_packages: ${{ steps.paths.outputs.public_packages }}
@@ -107,16 +107,18 @@ jobs:
         run: |
           if [ "$FULL" != true ] && [ -n "$PR_NUMBER" ] && gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" --jq '.[].name' | grep -qx full-ci; then FULL=true; fi
           echo "full=$FULL" >> "$GITHUB_OUTPUT"
-          if [ "$FULL" = true ]; then echo "Full set: all macOS jobs run."; else echo "Ordinary PR: macOS file locking runs. Add the full-ci label for the full macOS set."; fi
+          if [ "$FULL" = true ]; then echo "Full set: all macOS jobs run."; else echo "Ordinary PR: macOS file locking runs on main PRs. Add the full-ci label for the full macOS set."; fi
       - id: paths
         env:
+          BASE_REF: ${{ github.base_ref }}
+          CI_SCOPE_FULL: ${{ steps.scope.outputs.full }}
           EVENT_NAME: ${{ github.event_name }}
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_NUMBER" ]; then
             if gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/pr-files.txt"; then
-              node scripts/ci-scope.mjs --files "$RUNNER_TEMP/pr-files.txt"
+              node scripts/ci-scope.mjs --base-ref "$BASE_REF" --full "$CI_SCOPE_FULL" --files "$RUNNER_TEMP/pr-files.txt"
             else
               echo "Could not list PR files; defaulting to full scope."
               node scripts/ci-scope.mjs --all
@@ -538,6 +540,8 @@ jobs:
 
   dependency-security:
     name: Dependency security
+    needs: [ci-scope]
+    if: ${{ needs.ci-scope.outputs.desktop_platform == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -909,7 +913,7 @@ jobs:
 
   electron-smoke-required:
     name: Electron persistence and IPC smoke
-    if: ${{ always() }}
+    if: ${{ always() && needs.ci-scope.outputs.desktop_platform == 'true' }}
     needs: [ci-scope, fast-checks, electron-smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -930,6 +934,7 @@ jobs:
   public-packages:
     name: Public package build and contracts
     needs: [ci-scope, fast-checks]
+    if: ${{ needs.ci-scope.outputs.desktop_platform == 'true' }}
     runs-on: ubuntu-latest
     # React 19 and React 18 browser suites run concurrently on separate ports (~10-12 min total).
     timeout-minutes: 25
@@ -998,6 +1003,7 @@ jobs:
   file-lock:
     name: File locking (${{ matrix.os }})
     needs: [ci-scope, fast-checks]
+    if: ${{ needs.ci-scope.outputs.desktop_platform == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -1019,9 +1025,12 @@ jobs:
       - name: Load the native lock in the shipped Electron runtime
         run: pnpm --filter @sigma-studio/desktop exec cross-env ELECTRON_RUN_AS_NODE=1 electron scripts/check-native-lock.cjs
 
-  # The Ruleset requires this check by name on every PR.
+  # The Ruleset requires this check by name on every PR targeting main.
+  # Atsu-Taiyo/ipad PRs without full-ci skip macOS runners via ci-scope.
   file-lock-macos:
     name: File locking (macos-latest)
+    needs: [ci-scope]
+    if: ${{ needs.ci-scope.outputs.desktop_platform == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 10
     steps:

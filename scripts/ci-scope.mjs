@@ -15,17 +15,34 @@ const ROOT_MANIFEST_FILES = new Set([
   ".pnpmfile.cjs",
 ]);
 
+const IPAD_BASE_BRANCH = "Atsu-Taiyo/ipad";
+
 const isMarkdown = (file) => file.endsWith(".md");
 const isUnitTest = (file) => /\.(?:test|spec)\.(?:ts|tsx|js|jsx|mjs|cjs)$/.test(file);
 
 /**
  * Classify changed repository paths into CI job scopes.
  * Empty / unavailable file lists fail safe by enabling every scope.
+ * PRs targeting Atsu-Taiyo/ipad (without full-ci) keep ci-scope, fast-checks,
+ * and desktop unit tests running while skipping heavy desktop/platform jobs.
  */
-export function computeCiScope(changedFiles, { forceAll = false } = {}) {
+export function computeCiScope(changedFiles, { forceAll = false, baseRef = "", full = false } = {}) {
   const files = [...new Set((changedFiles ?? []).map((file) => String(file).trim()).filter(Boolean))];
+  if (!forceAll && !full && baseRef === IPAD_BASE_BRANCH) {
+    return {
+      desktop_platform: false,
+      selection_proof: false,
+      shared_sync: false,
+      public_packages: false,
+      desktop_e2e: false,
+      sigma_ai_package: false,
+      changed_electron_specs: extractChangedElectronSpecs(files),
+    };
+  }
+
   if (forceAll || files.length === 0) {
     return {
+      desktop_platform: true,
       selection_proof: true,
       shared_sync: true,
       public_packages: true,
@@ -138,6 +155,7 @@ export function computeCiScope(changedFiles, { forceAll = false } = {}) {
   }
 
   return {
+    desktop_platform: true,
     selection_proof: selectionProof,
     shared_sync: sharedSync,
     public_packages: publicPackages,
@@ -160,15 +178,19 @@ function main() {
   const args = process.argv.slice(2);
   let filesPath = null;
   let forceAll = false;
+  let baseRef = process.env.GITHUB_BASE_REF ?? "";
+  let full = process.env.CI_SCOPE_FULL === "true";
   for (let index = 0; index < args.length; index++) {
     if (args[index] === "--files") filesPath = args[++index];
     else if (args[index] === "--all") forceAll = true;
+    else if (args[index] === "--base-ref") baseRef = args[++index] ?? "";
+    else if (args[index] === "--full") full = (args[++index] ?? "true") === "true";
   }
 
   const changedFiles = filesPath
     ? readFileSync(filesPath, "utf8").split(/\r?\n/u).map((line) => line.trim()).filter(Boolean)
     : [];
-  const scope = computeCiScope(changedFiles, { forceAll });
+  const scope = computeCiScope(changedFiles, { forceAll, baseRef, full });
 
   const lines = Object.entries(scope).map(([key, value]) => `${key}=${value}`);
   for (const line of lines) console.log(line);
@@ -185,9 +207,11 @@ function main() {
         .filter(([key]) => key !== "changed_electron_specs")
         .map(([key, value]) => `| \`${key}\` | ${value ? "run" : "skip"} |`),
       "",
-      scope.changed_electron_specs
-        ? `Changed Electron specs (strict 1st-try pass): \`${scope.changed_electron_specs}\``
-        : `Files inspected: ${forceAll ? "all (non-PR run)" : changedFiles.length}`,
+      baseRef === IPAD_BASE_BRANCH && !full && !forceAll
+        ? "Base branch is `Atsu-Taiyo/ipad` (without `full-ci`): running `fast-checks` and `desktop` unit tests while skipping heavy desktop/platform jobs."
+        : scope.changed_electron_specs
+          ? `Changed Electron specs (strict 1st-try pass): \`${scope.changed_electron_specs}\``
+          : `Files inspected: ${forceAll ? "all (non-PR run)" : changedFiles.length}`,
       "",
     ].join("\n");
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
