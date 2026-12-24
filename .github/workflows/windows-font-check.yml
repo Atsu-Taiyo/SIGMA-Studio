@@ -51,7 +51,7 @@ jobs:
         run: pnpm --filter @sigma-studio/desktop run electron:prepare
       - name: Verify sizes, native copy/paste, persistence, and app restart
         run: pnpm --filter @sigma-studio/desktop run test:e2e:electron font-size.spec.ts font-size-copy-pages.spec.ts font-format-roundtrip.spec.ts clipboard-routing.spec.ts problem-display.spec.ts whiteboard-image-save.spec.ts spreadsheet-paste.spec.ts --reporter=list,html
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: windows-font-and-clipboard-results
