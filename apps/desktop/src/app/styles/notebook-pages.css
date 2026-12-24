@@ -89,13 +89,6 @@
 .notebook-side > footer { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); flex:none; padding:var(--space-xs) var(--space-xs) var(--bottom-room,var(--space-xs)); border-top:1px solid var(--border-subtle); }
 .notebook-side > footer button[data-tone] { flex-direction:column; min-width:0; min-height:52px; padding:0; gap:var(--space-xs); border-color:transparent; background:transparent; font-size:11px; }
 
-/* What the paper inherits, and not the type of the button around the picture. The text has its own, as on the paper (`page-block.ts`). */
-:is(.notebook-side, .notebook-lift) .notebook-thumb-page {
-  color:var(--text-primary); white-space:normal; font-size:16px; font-weight:400; font-variant-numeric:normal; line-height:normal;
-}
 .notebook-page-pattern { position:absolute; inset:0; opacity:.55; }
-.notebook-page-text { position:absolute; inset:0; z-index:1; }
-.notebook-page-marks { position:absolute; left:0; z-index:1; }
-.notebook-page-marks[data-front] { z-index:2; }
 /* Pages on their way to a picture or a PDF are laid out where nobody sees them. */
 .notebook-page-output { position:fixed; inset:0; overflow:hidden; pointer-events:none; opacity:0; }

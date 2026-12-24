@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
-import { getDefaultPageLayout, type SigmaDocument } from "@/features/document";
+import { getDefaultPageLayout, type OverlayShape, type SigmaDocument } from "@/features/document";
+import { createInkLine } from "@/lib/notebook-ink";
 import { readPdf } from "../helpers/pdf-file";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 import { waitForPagedSurfaceSettled } from "./paged-surface";
@@ -94,3 +95,83 @@ test("each sheet has its own rules in the editor, print windows and rendered PDF
     expect(marks, "page " + (index + 1)).toEqual(points.map((_, i) => i === index));
   }
 });
+
+const LONG = "数列の極限を調べるときは、まず単調性と有界性を確かめる。次に収束する値を式から求め、最後に元の条件へ戻して正しいかを確かめる。";
+const p = (id: string, text: string) => ({ type: "paragraph" as const, id, children: [{ type: "text" as const, text }] });
+/** Problems with lists, formulas, frames and a typeface of their own. Text and frames go on from page to page. */
+const problems = (count: number) => Array.from({ length: count }, (_, i) => ({
+  type: "problem", id: `q${i}`, tags: [], lead: [p(`l${i}`, "次の問いに答えよ。")], hints: [p(`h${i}`, "はさみうちの原理を使う。")], solution: [p(`s${i}`, "答えは 1 である。")],
+  prompt: i % 3 === 0 ? [{ type: "list", id: `p${i}`, listType: "ordered", items: Array.from({ length: 4 }, (_, k) => ({ type: "listItem", id: `i${i}_${k}`, children: [{ type: "text", text: LONG }] })) }]
+    : i % 3 === 1 ? [p(`p${i}`, LONG), p(`r${i}`, LONG), p(`t${i}`, LONG)]
+    : [{ ...p(`p${i}`, LONG), children: [{ type: "text", text: "関数 " }, { type: "mathInline", id: `m${i}`, tex: "\\frac{3x+2}{x^{2}+1}", display: "inline" }, { type: "text", text: " について、" + LONG }] }],
+  ...i % 2 && { frame: { enabled: true, styleId: "itembox" } }, ...i % 5 === 1 && { fontFamily: "Klee One" },
+})) as SigmaDocument["content"];
+
+/** The list has these of its pages as they are on the paper. */
+async function samePictures(page: Page, doc: SigmaDocument, which: (last: number) => number[], drawn: string) {
+  await page.setViewportSize({ width: 1500, height: 1300 });
+  await installDesktopRuntimeMock(page, doc);
+  await page.goto("/");
+  await page.locator(".notebook-activate").click();
+  await expect(page.locator(drawn).first()).toBeAttached();
+  await page.locator(".notebook-count").click();
+  const pictures = page.locator(".notebook-side .notebook-thumb");
+  // The paper alone: without what is there to edit it.
+  await page.addStyleTag({ content: `.page-flow button, .problem-area-side-note *, [class^=notebook-]:not(.notebook-whole, .notebook-whole *), .notebook-side * { visibility: hidden !important; }
+    .notebook-whole { position: fixed; z-index: 99999; overflow: hidden; background: white; }` });
+  for (const i of which(await pictures.count() - 1)) {
+    await pictures.nth(i).scrollIntoViewIfNeeded();
+    await expect(pictures.nth(i).locator(".notebook-thumb-page")).toBeAttached();
+    const clip = await page.evaluate(i => {
+      const canvas = document.querySelector<HTMLElement>(".page-canvas")!, view = canvas.closest<HTMLElement>(".editor-canvas")!;
+      const { pageStride, pageHeight } = canvas.dataset, scale = canvas.getBoundingClientRect().width / parseFloat(getComputedStyle(canvas).width);
+      view.scrollTop += canvas.getBoundingClientRect().top + i * Number(pageStride) * scale - 120;
+      const { left, top, width } = canvas.getBoundingClientRect();
+      return { x: left, y: top + i * Number(pageStride) * scale, width, height: Number(pageHeight) * scale };
+    }, i);
+    await expect(page.locator(".page-flow [data-sigma-doc-id]", { hasText: "答えは" }).filter({ visible: true }).first()).toBeAttached();
+    await page.waitForTimeout(500);
+    const paper = await page.screenshot({ clip });
+    await pictures.nth(i).evaluate((picture, { x, y, width, height }) => {
+      const whole = document.body.appendChild(document.createElement("div")), copy = picture.querySelector(".notebook-thumb-page")!.cloneNode(true) as HTMLElement;
+      whole.className = "notebook-thumb notebook-whole";
+      whole.style.cssText = `left: ${x}px; top: ${y}px; width: ${width}px; height: ${height}px`;
+      copy.style.transform = "none";
+      whole.append(copy);
+    }, clip);
+    const picture = await page.screenshot({ clip });
+    await page.locator(".notebook-whole").evaluate(whole => whole.remove());
+    const [{ width, data: a }, { data: b }] = await Promise.all([paper, picture].map(grey));
+    let ink = 0, different = 0;
+    // Rounding puts a line of a far page a pixel above or below its place now and then.
+    for (let k = 0; k < a.length; k++) { if (a[k] < 200) ink++; if ([0, -width, width].every(beside => Math.abs(a[k] - (b[k + beside] ?? 255)) > 60)) different++; }
+    expect(ink, `page ${i + 1} has text`).toBeGreaterThan(5000);
+    expect(different / ink, `page ${i + 1} is as on the paper`).toBeLessThan(.03);
+  }
+}
+
+test("the list of pages shows each page as it is on the paper, near the view and far from it", async ({ page }) => {
+  const doc = seed();
+  // So many that the paper has only the measure of what is far from the view.
+  doc.content = problems(70);
+  // Figures hang on the text. Where they were stored last says nothing.
+  doc.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: Array.from({ length: 35 }, (_, i): OverlayShape => ({ id: `f${i}`, type: "geo", x: 0, y: 0,
+    anchor: { type: "block", blockId: `l${i * 2}`, dx: 180, dy: -6 }, stackLayer: i % 2 ? "background" : "foreground",
+    props: { w: 160, h: 50, geo: "ellipse", fill: "solid", color: "blue", labelColor: "black", dash: "solid", size: "m" } })) } };
+  await samePictures(page, doc, last => [0, 1, last - 5, last - 4, last - 3, last - 2], ".page-flow [data-measured-text]");
+});
+
+test("the list of pages shows handwriting as it is on the paper", async ({ page }) => {
+  const doc = seed(), wave = Array.from({ length: 40 }, (_, k) => ({ x: k * 6, y: 14 * Math.sin(k / 4), pressure: .3 + k / 80, altitude: k < 20 ? 1.2 : .45, azimuth: .8, time: k * 8 }));
+  doc.content = problems(8);
+  doc.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: doc.content.flatMap((_, i) => (["pen", "pencil", "highlighter", "fountain", "tape"] as const)
+    .map((brush, k) => createInkLine(wave, brush, "#1e263b", 6, { type: "text", blockId: `l${i}`, offset: 2, dx: 60 * k, dy: 12 }))) } };
+  await samePictures(page, doc, () => [0, 1], ".page-canvas [data-ink-brush]");
+});
+
+async function grey(png: Buffer) {
+  const image = await loadImage(png), { width, height } = image, context = createCanvas(width, height).getContext("2d");
+  context.drawImage(image, 0, 0);
+  const { data } = context.getImageData(0, 0, width, height);
+  return { width, data: Array.from({ length: data.length / 4 }, (_, i) => (data[i * 4] + data[i * 4 + 1] + data[i * 4 + 2]) / 3) };
+}

@@ -63,8 +63,11 @@ type Shape = { id: string; type: string; y: number; anchor?: object };
 const marks = (at: Locator, onPaper: boolean) => at.evaluateAll((all, onPaper) => all.flatMap(paper => {
   const { x, y, width } = paper.getBoundingClientRect(), scale = parseFloat(getComputedStyle(paper).width) / width;
   const { pageCount, pageStride } = (paper as HTMLElement).dataset, pages: (string | number)[][][] = Array.from({ length: onPaper ? Number(pageCount) : 1 }, () => []);
-  for (const shape of paper.querySelectorAll(".overlay-shape:not(.overlay-shape-hit-target)")) {
-    const box = shape.getBoundingClientRect(), [, kind] = /overlay-shape-(\w+)/.exec(shape.getAttribute("class")!)!, top = (box.y - y) * scale;
+  for (const shape of paper.querySelectorAll(".overlay-shape:not(.overlay-shape-hit-target), .notebook-page-lines > g")) {
+    // A stroke is where its line is: in the list it has no box of its own. A drawing without a size is not shown by every browser.
+    const line = shape.hasAttribute("data-ink-brush") && shape.querySelector("path")!;
+    if (line && parseFloat(getComputedStyle(line.ownerSVGElement!).width) < 1) continue;
+    const box = (line || shape).getBoundingClientRect(), kind = line ? "line" : /overlay-shape-(\w+)/.exec(shape.getAttribute("class")!)![1], top = (box.y - y) * scale;
     const page = onPaper ? Math.floor(top / Number(pageStride)) : 0;
     (pages[page] ??= []).push([kind, (box.x - x) * scale, top - page * Number(pageStride ?? 0), box.width * scale, ...kind === "text" ? [] : [box.height * scale]]);
   }

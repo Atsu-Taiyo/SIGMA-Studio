@@ -3,6 +3,7 @@ import { notebookSections } from "@/lib/notebook";
 import { sheetLengths } from "@/lib/notebook-pages";
 import type { ResolvedOverlayView } from "../overlay-canvas/view-cache";
 import { canvasSpace, sheetPlaces } from "./ink-geometry";
+import { partAround, partsOnPages, type PagePart } from "./page-parts";
 import { onPageView, pageViewOf } from "./page-view";
 import { isWriting } from "./pencil-down";
 
@@ -17,11 +18,10 @@ export interface PagedNote {
 export interface PageEntry { key: string; background?: PageBackground; /** The sheet it is on. The pages of one sheet, on which its text goes on, are changed together. */ id?: string }
 /** What all pages have in common. It stays the same object while strokes are written. */
 export interface PagePaper { width: number; height: number; stride: number; layout?: PageLayout; title: string }
-export interface PlacedBlock { source: HTMLElement; version: number; x: number; y: number; w: number }
 export interface PageMark { shape: OverlayShape; /** The table a chart reads. */ table: SigmaTableSpec | null }
 /** What is on one page. Its lists stay the same objects while nothing in them changes, so that only changed pages are drawn. */
 export interface PageLook {
-  page: number; blocks: readonly PlacedBlock[]; under: readonly PageMark[]; over: readonly PageMark[];
+  page: number; text: readonly PagePart[]; under: readonly PageMark[]; over: readonly PageMark[];
   assets: ResolvedOverlayView["assets"];
 }
 export interface PagesShown { pages: readonly PageEntry[]; editable: boolean; paper: PagePaper; looks: ReadonlyMap<string, PageLook> }
@@ -33,12 +33,12 @@ const AGREE_MS = 600;
 const DRAWN_PER_FRAME = 3;
 const KEPT_PICTURES = 24;
 
-const isBlock = "[data-sigma-doc-id]";
-const outermost = (node: Node) => {
-  let block = (node instanceof Element ? node : node.parentElement)?.closest(isBlock);
-  for (let outer = block; outer; outer = outer.parentElement?.closest(isBlock)) block = outer;
-  return block;
-};
+/** How the paper divides a part among its pages: which of its blocks were moved on, and how much is seen of those which are cut. */
+function divided(part: HTMLElement) {
+  const cut = (el: HTMLElement) => Math.round(parseFloat(el.style.getPropertyValue("--text-flow-box-fragment-visible-height")) || 0);
+  return [cut(part), ...Array.from(part.querySelectorAll<HTMLElement>("[data-flow-dy], [data-box-fragment-source-id]"),
+    el => [el.dataset.flowDx, el.dataset.flowDy].map(by => Math.round(Number(by) || 0)) + "/" + cut(el))].join();
+}
 /** Everything of the layout but what lies on the paper, which changes with each stroke. */
 function samePaper(a: PageLayout | undefined, b: PageLayout | undefined) {
   if (a === b) return true;
@@ -46,8 +46,10 @@ function samePaper(a: PageLayout | undefined, b: PageLayout | undefined) {
   return [...new Set([...Object.keys(a), ...Object.keys(b)] as (keyof PageLayout)[])].every(key => key === "overlay" || a[key] === b[key]);
 }
 const near = (a: number, b: number) => Math.abs(a - b) < .5;
-const sameBlocks = (a: readonly PlacedBlock[], b: readonly PlacedBlock[]) => a.length === b.length && a.every((block, i) =>
-  block.source === b[i].source && block.version === b[i].version && near(block.x, b[i].x) && near(block.y, b[i].y) && near(block.w, b[i].w));
+const sameCut = (a: PagePart["cut"], b: PagePart["cut"]) => !a || !b ? a === b : near(a.from, b.from) && near(a.height, b.height) && a.ends === b.ends;
+const samePart = (a: PagePart, b: PagePart) => a.source === b.source && a.version === b.version && near(a.x, b.x) && near(a.y, b.y) && near(a.w, b.w)
+  && sameCut(a.cut, b.cut) && a.font === b.font && a.text?.headingNumbers === b.text?.headingNumbers && a.text?.mathFractionSizing === b.text?.mathFractionSizing;
+const sameText = (a: readonly PagePart[], b: readonly PagePart[]) => a.length === b.length && a.every((part, i) => samePart(part, b[i]));
 const sameMarks = (a: PageLook, b: PageLook, layer: "under" | "over") => a[layer].length === b[layer].length && a[layer].every(({ shape, table }, i) =>
   shape === b[layer][i].shape && table === b[layer][i].table && (shape.type !== "image" || a.assets[shape.props.assetId] === b.assets[shape.props.assetId]));
 
@@ -61,12 +63,32 @@ function lengthsOf(pages: readonly PageEntry[]) {
 /** The same look when nothing on the page changed, and else what did not change of it. */
 export function keepLook(before: PageLook | undefined, after: PageLook): PageLook {
   if (!before) return after;
-  const blocks = sameBlocks(before.blocks, after.blocks) ? before.blocks : after.blocks;
+  const text = sameText(before.text, after.text) ? before.text : after.text;
   const under = sameMarks(before, after, "under") ? before.under : after.under;
   const over = sameMarks(before, after, "over") ? before.over : after.over;
-  return before.page === after.page && blocks === before.blocks && under === before.under && over === before.over ? before
-    : { ...after, blocks, under, over };
+  return before.page === after.page && text === before.text && under === before.under && over === before.over ? before
+    : { ...after, text, under, over };
 }
+
+function paperOf(canvas: HTMLElement, doc: SigmaDocument): PagePaper {
+  const width = parseFloat(getComputedStyle(canvas).width) || canvas.offsetWidth, height = Number(canvas.dataset.pageHeight) || width * 1.414;
+  return { width, height, stride: canvasSpace(canvas).stride, layout: doc.pageLayout, title: doc.metadata.title };
+}
+
+interface Taken { view?: ResolvedOverlayView; text: PagePart[][]; tables?: ReadonlyMap<string, SigmaTableSpec> }
+function lookAt(page: number, taken: Taken, hidden?: ReadonlySet<string>): PageLook {
+  const { view, text } = taken;
+  const marks = (layer: "background" | "foreground") => (view?.pageSlicesByLayer[layer].find(slice => slice.pageIndex === page)?.shapeIds ?? []).flatMap((id): PageMark[] => {
+    const shape = view!.shapeById.get(id);
+    if (!shape || hidden?.has(id)) return [];
+    const read = shape.type === "chartShape" ? shape.props.sourceTableShapeId : undefined;
+    return [{ shape, table: read ? (taken.tables ??= createOverlayReferenceScope(view!.shapes).tablesById).get(read) ?? null : null }];
+  });
+  return { page, text: text[page] ?? [], under: marks("background"), over: marks("foreground"), assets: view?.assets ?? {} };
+}
+/** The first page as the paper has it now: the cover of the note. */
+export const firstPage = (canvas: HTMLElement, doc: SigmaDocument, hidden?: ReadonlySet<string>) =>
+  ({ paper: paperOf(canvas, doc), look: lookAt(0, { view: pageViewOf(canvas), text: partsOnPages(canvas, 1) }, hidden) });
 
 /**
  * The small pictures of the pages, made from what the paper shows. They are looked at anew once the paper has come to
@@ -77,7 +99,7 @@ export class PagePictures {
   private shown: PagesShown;
   private readonly listeners = new Set<() => void>();
   /** What the looks are taken from: the paper at one moment. */
-  private taken?: { view?: ResolvedOverlayView; blocks: PlacedBlock[][]; tables?: ReadonlyMap<string, SigmaTableSpec> };
+  private taken?: Taken;
   private stale = new Set<string>();
   private wanted = new Set<string>();
   private readonly versions = new WeakMap<Element, number>();
@@ -95,14 +117,14 @@ export class PagePictures {
     for (const changed of this.listeners) changed();
   }
 
-  /** Notes which blocks of the text change. The paper writes the place of every block anew with each stroke, which changes nothing that is seen of it. */
+  /** Notes which parts of the text change. The paper writes the place of every block anew with each stroke, which changes nothing that is seen of it. */
   watch(): () => void {
     const flow = this.canvas.querySelector(".page-flow");
     const text = new MutationObserver(records => {
       for (const { type, target, attributeName } of records) {
-        if (type === "attributes" && (attributeName === "style" || attributeName?.startsWith("data-flow")) && (target as Element).matches(isBlock)) continue;
-        const block = outermost(target);
-        if (block) this.versions.set(block, (this.versions.get(block) ?? 0) + 1);
+        if (type === "attributes" && (attributeName === "style" || attributeName?.startsWith("data-flow")) && (target as Element).matches("[data-sigma-doc-id]:not([data-flow-unit-id])")) continue;
+        const part = partAround(target);
+        if (part) this.versions.set(part, (this.versions.get(part) ?? 0) + 1);
       }
       this.later();
     });
@@ -173,7 +195,7 @@ export class PagePictures {
     if (!next && isWriting(this.canvas)) { this.later(); return; }
     next ??= this.arrange();
     // Behind another note nothing has a place. It is looked at when it comes back in sight (`want`).
-    this.taken = this.canvas.clientWidth ? { view: pageViewOf(this.canvas), blocks: this.measure(next) } : undefined;
+    this.taken = this.canvas.clientWidth ? { view: pageViewOf(this.canvas), text: partsOnPages(this.canvas, next.pages.length) } : undefined;
     this.stale = new Set(next.looks.keys());
     if (next.pages !== this.shown.pages || next.paper !== this.shown.paper || next.editable !== this.shown.editable) this.show(next);
     this.paintSoon();
@@ -199,29 +221,13 @@ export class PagePictures {
     return old?.length === pages.length && pages.every(({ key, id, background }, i) => key === old[i].key && id === old[i].id && background === old[i].background) ? old : pages;
   }
   private paper(): PagePaper {
-    const { canvas, note: { doc }, shown } = this, { stride } = canvasSpace(canvas);
-    const width = parseFloat(getComputedStyle(canvas).width) || canvas.offsetWidth, height = Number(canvas.dataset.pageHeight) || width * 1.414;
-    const paper: PagePaper = { width, height, stride, layout: doc.pageLayout, title: doc.metadata.title }, old = shown?.paper;
-    return old && old.width === width && old.height === height && old.stride === stride && old.title === paper.title && samePaper(old.layout, paper.layout) ? old : paper;
-  }
-  private measure({ pages, paper: { stride } }: PagesShown): PlacedBlock[][] {
-    const space = canvasSpace(this.canvas), placed = pages.map(() => [] as PlacedBlock[]);
-    for (const source of this.canvas.querySelectorAll<HTMLElement>(".page-flow " + isBlock)) {
-      if (source.parentElement?.closest(isBlock)) continue;
-      const { x, y, w, h } = space.box(source.getBoundingClientRect()), version = this.versions.get(source) ?? 0;
-      for (let i = Math.max(0, Math.floor(y / stride)); i < placed.length && i * stride < y + h; i++) placed[i].push({ source, version, x, y: y - i * stride, w });
-    }
-    return placed;
+    const paper = paperOf(this.canvas, this.note.doc), old = this.shown?.paper;
+    return old && old.width === paper.width && old.height === paper.height && old.stride === paper.stride && old.title === paper.title && samePaper(old.layout, paper.layout) ? old : paper;
   }
   private take(page: number): PageLook {
-    const { view, blocks } = this.taken!;
-    const marks = (layer: "background" | "foreground") => (view?.pageSlicesByLayer[layer].find(slice => slice.pageIndex === page)?.shapeIds ?? []).flatMap((id): PageMark[] => {
-      const shape = view!.shapeById.get(id);
-      if (!shape || this.note.hidden?.has(id)) return [];
-      const read = shape.type === "chartShape" ? shape.props.sourceTableShapeId : undefined;
-      return [{ shape, table: read ? (this.taken!.tables ??= createOverlayReferenceScope(view!.shapes).tablesById).get(read) ?? null : null }];
-    });
-    return { page, blocks: blocks[page] ?? [], under: marks("background"), over: marks("foreground"), assets: view?.assets ?? {} };
+    const look = lookAt(page, this.taken!, this.note.hidden);
+    return { ...look, text: look.text.map(part => part.source instanceof HTMLElement
+      ? { ...part, version: (this.versions.get(partAround(part.source)!) ?? 0) + " " + divided(part.source) } : part) };
   }
 
   private paintSoon() { this.frame ||= requestAnimationFrame(() => { this.frame = 0; this.paint(); }); }
