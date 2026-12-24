@@ -109,7 +109,9 @@ async function previewInkSnapshot(element: Locator, rgb: number[]): Promise<Boun
   expect(position.clip.height).toBeGreaterThan(0);
   // Use an integer viewport clip, so subpixel rounding is not stretched across
   // the element's width/height by an element screenshot at fractional DPI.
-  const bitmap = await loadImage(await element.page().screenshot({ clip: position.clip, scale: "css" }));
+  // Hiding the caret writes a style into the staged paper, which can cut the pages anew:
+  // that takes the pane back to its left end, away from the column being read.
+  const bitmap = await loadImage(await element.page().screenshot({ clip: position.clip, scale: "css", caret: "initial" }));
   const canvas = createCanvas(bitmap.width, bitmap.height);
   const context = canvas.getContext("2d");
   context.drawImage(bitmap, 0, 0);
