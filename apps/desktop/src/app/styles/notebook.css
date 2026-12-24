@@ -128,11 +128,7 @@
 .notebook-thumbs button { flex-direction:column; height:auto; padding:var(--space-sm) 0; gap:var(--space-xs); font-size:12px; font-variant-numeric:tabular-nums; }
 .notebook-thumb { position:relative; display:block; overflow:hidden; background:var(--background); outline:1px solid var(--border); }
 .notebook-thumbs [aria-current=page] .notebook-thumb { outline:2px solid var(--accent); }
-/* The picture of a page is written in the type of the paper, not in that of the button around it. */
-.notebook-thumb-page {
-  position:absolute; left:0; top:0; display:block; transform-origin:top left; pointer-events:none; text-align:left; font-family:var(--editor-body-font-family);
-  color:var(--text-primary); white-space:normal; font-size:var(--editor-font-size,var(--doc-font-size)); font-weight:400; font-variant-numeric:normal; line-height:normal;
-}
+.notebook-thumb-page { position:absolute; left:0; top:0; display:block; transform-origin:top left; pointer-events:none; text-align:left; font-family:var(--editor-body-font-family); }
 .notebook-page-actions { display:grid; grid-template-columns:repeat(7,1fr); border-top:1px solid var(--border-subtle); padding-top:var(--space-sm); }
 .notebook-page-actions button { flex-direction:column; height:auto; min-height:48px; padding:var(--space-xs) 0; gap:2px; font-size:11px; }
 /* The next sheet comes up from below while the note is scrolled past its end: pale as long as it would go back again, and as paper once it stays. */
