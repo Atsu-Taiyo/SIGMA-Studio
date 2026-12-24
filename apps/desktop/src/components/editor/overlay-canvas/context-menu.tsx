@@ -1,44 +1,7 @@
 "use client";
 import { useT } from "@/lib/i18n/react";
-import {
-  AlignHorizontalDistributeCenter,
-  AlignHorizontalJustifyCenter,
-  AlignHorizontalJustifyEnd,
-  AlignHorizontalJustifyStart,
-  AlignVerticalDistributeCenter,
-  AlignVerticalJustifyCenter,
-  AlignVerticalJustifyEnd,
-  AlignVerticalJustifyStart,
-  BringToFront,
-  ChartColumnBig,
-  Copy,
-  Crop,
-  Crosshair,
-  FileDown,
-  FileImage,
-  FileCode,
-  ClipboardCopy,
-  FlipHorizontal2,
-  FlipVertical2,
-  Group,
-  Layers,
-  Lock,
-  LockOpen,
-  Maximize2,
-  MoveDown,
-  MoveUp,
-  PackagePlus,
-  PaintBucket,
-  RefreshCw,
-  RotateCcw,
-  RotateCw,
-  SendToBack,
-  Settings2,
-  Shapes,
-  Trash2,
-  Ungroup,
-  type LucideIcon,
-} from "lucide-react";
+import { Icon } from "@/components/ui/Icon";
+import type { IconName } from "@/components/ui/icons";
 import { OverlayFormatControls, OverlayMenuExtras } from "./menu-slots";
 import { Fragment, useContext, useState, type ReactNode } from "react";
 import {
@@ -60,49 +23,49 @@ import {
 } from "./shape-type-change";
 
 /** 項目ごとのアイコン。id が増えたら、ここと文言 (`useShapeMenuLabels`) に足さないと型で止まる。 */
-export const SHAPE_MENU_ICONS: Record<ShapeMenuItemId, LucideIcon> = {
-  chartFromTable: ChartColumnBig,
-  chartSettings: Settings2,
-  editChemistry: Settings2,
-  graphSettings: Settings2,
-  graphCrop: Crop,
-  graphOriginPick: Crosshair,
-  graphFillPick: PaintBucket,
-  graph3dSettings: Settings2,
-  svgConvert: Shapes,
-  imageCrop: Crop,
-  imageReplace: RefreshCw,
-  imageResetCrop: RotateCcw,
-  imageNaturalSize: Maximize2,
-  placement: Maximize2,
-  group: Group,
-  ungroup: Ungroup,
-  changeShapeType: Shapes,
-  "arrange.front": BringToFront,
-  "arrange.forward": MoveUp,
-  "arrange.backward": MoveDown,
-  "arrange.back": SendToBack,
-  "transform.rotateClockwise": RotateCw,
-  "transform.rotateCounterclockwise": RotateCcw,
-  "transform.horizontal": FlipHorizontal2,
-  "transform.vertical": FlipVertical2,
-  "align.left": AlignHorizontalJustifyStart,
-  "align.center": AlignHorizontalJustifyCenter,
-  "align.right": AlignHorizontalJustifyEnd,
-  "align.top": AlignVerticalJustifyStart,
-  "align.middle": AlignVerticalJustifyCenter,
-  "align.bottom": AlignVerticalJustifyEnd,
-  "distribute.horizontal": AlignHorizontalDistributeCenter,
-  "distribute.vertical": AlignVerticalDistributeCenter,
-  lock: Lock,
-  unlock: LockOpen,
-  saveAsMaterial: PackagePlus,
-  exportPdf: FileDown,
-  exportPng: FileImage,
-  exportSvg: FileCode,
-  copyImage: ClipboardCopy,
-  duplicate: Copy,
-  delete: Trash2,
+export const SHAPE_MENU_ICONS: Record<ShapeMenuItemId, IconName> = {
+  chartFromTable: "chart",
+  chartSettings: "partSettings",
+  editChemistry: "partSettings",
+  graphSettings: "partSettings",
+  graphCrop: "crop",
+  graphOriginPick: "graphOrigin",
+  graphFillPick: "fill",
+  graph3dSettings: "partSettings",
+  svgConvert: "shape",
+  imageCrop: "crop",
+  imageReplace: "swap",
+  imageResetCrop: "resetCrop",
+  imageNaturalSize: "naturalSize",
+  placement: "placement",
+  group: "group",
+  ungroup: "ungroup",
+  changeShapeType: "shape",
+  "arrange.front": "toFront",
+  "arrange.forward": "forward",
+  "arrange.backward": "backward",
+  "arrange.back": "toBack",
+  "transform.rotateClockwise": "rotateRight",
+  "transform.rotateCounterclockwise": "rotateLeft",
+  "transform.horizontal": "flipHorizontal",
+  "transform.vertical": "flipVertical",
+  "align.left": "alignShapesLeft",
+  "align.center": "alignShapesCenter",
+  "align.right": "alignShapesRight",
+  "align.top": "alignShapesTop",
+  "align.middle": "alignShapesMiddle",
+  "align.bottom": "alignShapesBottom",
+  "distribute.horizontal": "distributeHorizontal",
+  "distribute.vertical": "distributeVertical",
+  lock: "lock",
+  unlock: "unlock",
+  saveAsMaterial: "addToMaterials",
+  exportPdf: "exportPdf",
+  exportPng: "exportImage",
+  exportSvg: "exportSvg",
+  copyImage: "copy",
+  duplicate: "duplicate",
+  delete: "delete",
 };
 
 /** 項目の文言。並び替えの 4 語はリボン (`chrome.shapeStyle.arrange.*`)、ロックは選択カードと同じ語を引く。 */
@@ -199,12 +162,11 @@ export function OverlayShapeContextMenu({
     id.startsWith("arrange.") ? arrangeShortcutLabels?.[id.slice("arrange.".length) as OverlayArrangeAction] : undefined
   );
   const renderItem = (item: ShapeMenuItem, className?: string) => {
-    const Icon = SHAPE_MENU_ICONS[item.id];
     if (item.id === "changeShapeType") {
       return (
         <ContextMenuItem
           key={item.id}
-          icon={<Icon size={16} />}
+          icon={<Icon name={SHAPE_MENU_ICONS[item.id]} />}
           disabled={item.disabled}
           onSelect={(event) => {
             // 種類の一覧をこのメニューの中に開く。選んでも閉じない。
@@ -221,7 +183,7 @@ export function OverlayShapeContextMenu({
       <ContextMenuItem
         key={id}
         className={className}
-        icon={<Icon size={16} />}
+        icon={<Icon name={SHAPE_MENU_ICONS[item.id]} />}
         shortcut={shortcutFor(id)}
         disabled={item.disabled}
         danger={id === "delete"}
@@ -254,7 +216,7 @@ export function OverlayShapeContextMenu({
           case "submenu":
             return (
               <ContextMenuSub key={entry.id}>
-                <ContextMenuSubTrigger icon={entry.id === "order" ? <Layers size={16} /> : <RotateCw size={16} />}>
+                <ContextMenuSubTrigger icon={<Icon name={entry.id === "order" ? "order" : "rotateRight"} />}>
                   {labels[entry.id]}
                 </ContextMenuSubTrigger>
                 <ContextMenuSubContent className="overlay-shape-context-submenu-panel">
@@ -317,7 +279,6 @@ function ShapeTypePicker({ onChangeShapeType }: { onChangeShapeType: (command: S
               if (!item.command || !isShapeTypeChangeCommand(item.command)) {
                 return null;
               }
-              const Icon = item.icon;
               return (
                 <ContextMenuItem
                   key={item.command}
@@ -326,7 +287,7 @@ function ShapeTypePicker({ onChangeShapeType }: { onChangeShapeType: (command: S
                   textValue={item.label}
                   onSelect={() => onChangeShapeType(item.command as ShapeTypeChangeCommand)}
                 >
-                  <Icon size={16} aria-hidden="true" />
+                  <Icon picture={item.icon} />
                 </ContextMenuItem>
               );
             })}

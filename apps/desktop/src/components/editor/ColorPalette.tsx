@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Ban } from "lucide-react";
+import { Ban } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { formatHex6, parseHexColor } from "@/lib/color";
@@ -12,6 +12,7 @@ import {
   COLOR_PICKER_DIALOG_WIDTH,
   ColorPickerDialog,
 } from "./ColorPickerDialog";
+import { Icon } from "@/components/ui/Icon";
 
 type ColorPaletteProps = {
   value: string | null;
@@ -297,7 +298,7 @@ export function ColorPalette({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={openDialog}
               >
-                <Plus size={14} />
+                <Icon name="add" size={14} />
               </button>
             </div>
           </div>

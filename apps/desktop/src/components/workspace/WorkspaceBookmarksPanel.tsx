@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, FileText, Folder, Loader2 } from "lucide-react";
+import { Bookmark } from "lucide-react";
 
 import { DocumentTitleText } from "@/features/rendering/adapters/react";
 import { useT } from "@/lib/i18n/react";
@@ -9,6 +9,7 @@ import type { WorkspaceBookmarkEntry } from "./workspace-panels-model";
 import { WorkspaceBookmarkButton } from "./WorkspaceBookmarkButton";
 import { WorkspaceSharedBadge } from "./WorkspaceSharedBadge";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { Icon } from "@/components/ui/Icon";
 
 /**
  * What the user has bookmarked, across all workspaces. Choosing a material opens it and choosing a folder goes
@@ -27,7 +28,7 @@ export function WorkspaceBookmarksPanel({ entries, loading, failed, onOpen, onRe
   return (
     <>
       <header className="workspace-panel-header">
-        <h2><Bookmark size={18} aria-hidden="true" />{t("bookmarks.title")}</h2>
+        <h2><Icon name="bookmark" size={18} />{t("bookmarks.title")}</h2>
       </header>
 
       {entries.length > 0 ? (
@@ -41,7 +42,7 @@ export function WorkspaceBookmarksPanel({ entries, loading, failed, onOpen, onRe
                 onClick={() => onOpen(entry)}
               >
                 <span className="workspace-bookmark-icon">
-                  {entry.kind === "folder" ? <Folder size={16} aria-hidden="true" /> : <FileText size={16} aria-hidden="true" />}
+                  {entry.kind === "folder" ? <Icon name="folder" /> : <Icon name="document" />}
                   <span className="visually-hidden">{t(entry.kind === "folder" ? "bookmarks.folder" : "bookmarks.material")}</span>
                 </span>
                 <span className="workspace-bookmark-text">
@@ -57,7 +58,7 @@ export function WorkspaceBookmarksPanel({ entries, loading, failed, onOpen, onRe
           ))}
         </ul>
       ) : loading ? (
-        <p className="workspace-panel-status" role="status"><Loader2 className="workspace-spin" size={14} aria-hidden="true" />{t("status.loading")}</p>
+        <p className="workspace-panel-status" role="status"><Icon name="loading" className="workspace-spin" size={14} />{t("status.loading")}</p>
       ) : failed ? (
         <p className="workspace-panel-status" role="alert">{t("error.loadFailed")}</p>
       ) : (

@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline, Inset } from "@/components/ui/layout";
 
@@ -76,15 +77,7 @@ import { useDocumentReferences } from "./editor-shell/use-document-references";
 import type { MaterialLinkFailureNotice } from "./editor-shell/use-document-file-commands";
 export type { EmbeddedEditorHost } from "./editor-shell/document-lifecycle-types";
 
-import {
-Eye,
-History,
-Loader2,
-PanelLeft,
-RotateCcw,
-TriangleAlert,
-X,
-} from "lucide-react";
+import { History, RotateCcw, TriangleAlert } from "lucide-react";
 import type { CSSProperties,MouseEvent,ReactNode,SetStateAction } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -349,7 +342,6 @@ import { openInkOverlay } from "./overlay-canvas/ink-overlay";
 import { NotebookTools } from "./notebook/NotebookTools";
 import { announceReceived } from "./notebook/received";
 import { Button as NotebookButton } from "@/components/ui/Button";
-import { PenLine as NotebookPen } from "lucide-react";
 import { availableDocumentTitle } from "@/lib/library-ledger";
 import type { LedgerSchemaFailure } from "@/lib/library-schema";
 import { buildOutlineNavigation } from "@/lib/outline-navigation";
@@ -2404,7 +2396,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     if (session) {
       const written = writeToSession(session, current, next, {
         derived: followPictures !== null, coalesce: options?.coalesce,
-        ...(isOverlayDragHistoryGroup(options?.historyGroup) ? { historyGroup: options.historyGroup } : { pages: taken.pages() }),
+        ...(isOverlayDragHistoryGroup(options?.historyGroup) ? { historyGroup: options.historyGroup } : {}), pages: taken.pages(),
         report: documentWriteReport,
         // What follows from an edit by itself (`coalesce`) is nothing that the user entered.
         announce: options?.coalesce ? undefined : (message) => {
@@ -3067,7 +3059,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     selectedBlock?.type === "listItem";
   const selectedTextAlign = canAlignSelectedText ? selectedBlock.align ?? "left" : "left";
   const activeTextAlignOption = TEXT_ALIGN_OPTIONS.find((option) => option.value === selectedTextAlign) ?? TEXT_ALIGN_OPTIONS[0];
-  const ActiveTextAlignIcon = activeTextAlignOption.icon;
   const customFontOptions = useMemo(
     () => customFonts.map((font) => ({ label: font.displayName, value: font.cssFamily })),
     [customFonts],
@@ -3235,7 +3226,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     activeOverlayTool.kind === "insert" && isLineToolCommand(activeOverlayTool.command)
       ? lineToolItems.find((item) => item.command === activeOverlayTool.command) ?? lineToolItems[0]
       : lineToolItems[0];
-  const ActiveLineToolIcon = activeLineToolItem.icon;
   const zoomOptions = useMemo(() => {
     return ZOOM_PRESETS.includes(zoom as (typeof ZOOM_PRESETS)[number])
       ? ZOOM_PRESETS
@@ -5168,7 +5158,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       setMaterialLibraryOpen,
     },
     format: {
-      ActiveTextAlignIcon, activeFontFamilyLabel, activeTextAlignOption,
+      activeFontFamilyLabel, activeTextAlignOption,
       activeTextFontSize, activeTextFontSizeMixed, applyBoxedTextPaddingY, applyBoxedTextRoundness, applyInlineFormat, applyLineHeight,
       applyBlockStructure, applyTextAlign, applyTextStyle, blockStyleState, boldActive, boxedTextActive, boxedTextButtonRef,
       canUseBlockStructure,
@@ -5191,7 +5181,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       fontFamilyMenu,
     },
     insert: {
-      ActiveLineToolIcon, activeLineToolItem, activeOverlayTool, bodyToolbarLockedByAi,
+      activeLineToolItem, activeOverlayTool, bodyToolbarLockedByAi,
       cancelInlineMathMenuClose, inlineMathButtonRef, inlineMathMenuOpen, lineToolMenuButtonRef,
       lineToolMenuOpen, openInlineMathMenu, scheduleInlineMathMenuClose, selectedInlineMath,
       selectedInlineMathDetails, setInlineMathMenuOpen, shapeMenuButtonRef, shapeMenuOpen,
@@ -5433,7 +5423,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       {paneFocused && pageEditorMounted && !notebookActive && !documentWriteBlocked
         && (embeddedHost?.notebook || (!isEmbedded && !isWhiteboardDocument)) &&
         <NotebookButton className="notebook-activate" iconOnly aria-label={tE("notebook.openInk")} title={tE("notebook.openInk")}
-          onClick={() => openInkTools(true)}><NotebookPen size={18}/></NotebookButton>}
+          onClick={() => openInkTools(true)}><Icon name="pen" size={18}/></NotebookButton>}
 
       {paneFocused && pocketVisible && <PocketBar addShortcut={commandTooltip("", "edit.pocketAdd").shortcut} />}
 
@@ -5460,11 +5450,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
                 aria-pressed={outlineOpen}
                 onClick={() => setOutlineOpen((current) => !current)}
               >
-                <PanelLeft size={16} />
+                <Icon name="pages" />
               </button>
             </Tooltip>
             <button type="button" className="panel-icon-button outline-close-button" title={tE("common.close")} aria-label={tE("aria.closePagePreview")} onClick={() => setOutlineOpen(false)}>
-              <X size={14} />
+              <Icon name="close" size={14} />
             </button>
           </div>
           <div className="page-navigator-body">
@@ -5575,7 +5565,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             // ポケットの畳んだチップと同じ見た目)。隠している領域があることを、ホバーを待たず常に示す。
             <div className="problem-display-chip-root" data-problem-display-chip="true" data-notebook-control="">
               <div className="problem-display-chip">
-                <Eye size={14} aria-hidden="true" />
+                <Icon name="problemParts" size={14} />
                 <span className="problem-display-chip-text" role="status">{t("problemDisplay.viewing", {
                   parts: PROBLEM_DISPLAY_PARTS
                     .filter((part) => problemDisplay[part])
@@ -5781,7 +5771,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
                         });
                     }}
                   >
-                    {versionHistoryRestoring && !versionHistoryConfirmingSharedRestore ? <Loader2 className="save-state-spinner" size={14} aria-hidden="true" /> : <RotateCcw size={14} aria-hidden="true" />}
+                    {versionHistoryRestoring && !versionHistoryConfirmingSharedRestore ? <Icon name="loading" className="save-state-spinner" size={14} /> : <RotateCcw size={14} aria-hidden="true" />}
                     {t("versionHistory.restore")}
                   </Button>}
                 </div>
@@ -5824,7 +5814,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
                         });
                     }}
                     >
-                      {versionHistoryRestoring ? <Loader2 className="save-state-spinner" size={14} aria-hidden="true" /> : <RotateCcw size={14} aria-hidden="true" />}
+                      {versionHistoryRestoring ? <Icon name="loading" className="save-state-spinner" size={14} /> : <RotateCcw size={14} aria-hidden="true" />}
                       {t("versionHistory.sharedRestoreConfirmAction")}
                     </Button>
                   </div>

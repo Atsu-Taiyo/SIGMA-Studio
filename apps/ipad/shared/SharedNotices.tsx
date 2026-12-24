@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
-import { Loader2 } from "lucide-react";
 import { InkStashNotice } from "@/components/editor/notebook/InkStashNotice";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Toast } from "@/components/ui/Toast";
 import { Inline, Stack } from "@/components/ui/layout";
@@ -39,7 +39,7 @@ function MoveDialog({ material }: { material: SharedMaterial }) {
         <Inline justify="end" gap="sm">
           <Button tone="secondary" disabled={moving} onClick={stay}>{paper ? tCommon("actions.cancel") : t("ipadShared.moveNo")}</Button>
           <Button tone="primary" disabled={moving} data-modal-initial-focus onClick={() => void material.move()}>
-            {moving && <Loader2 className="workspace-spin" size={14} aria-hidden="true"/>}{t(paper ? "ipadShared.paperYes" : "ipadShared.moveYes")}</Button>
+            {moving && <Icon name="loading" className="workspace-spin" size={14}/>}{t(paper ? "ipadShared.paperYes" : "ipadShared.moveYes")}</Button>
         </Inline>
       </Stack>
     </ModalBody>

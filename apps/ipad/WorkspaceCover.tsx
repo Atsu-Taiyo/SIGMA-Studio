@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { FileText } from "lucide-react";
+import { Icon } from "@/components/ui/Icon";
 import { callNative } from "./shared/native";
 import type { Item } from "./workspace-data";
 
@@ -79,6 +79,6 @@ export function WorkspaceCover({ item }: { item: Item }) {
   }, [item.id, local, visible, url]);
   return <span ref={ref} className="tablet-cover">
     {visible && url ? <img alt="" src={url} draggable={false} decoding="async" onError={()=>setURL(undefined)}/>
-      : <FileText size={18} aria-hidden/>}
+      : <Icon name="document" size={18}/>}
   </span>;
 }

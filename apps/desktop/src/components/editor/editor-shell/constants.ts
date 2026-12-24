@@ -1,11 +1,3 @@
-import {
-  AlignCenter,
-  AlignJustify,
-  AlignLeft,
-  AlignRight,
-  type LucideIcon,
-} from "lucide-react";
-
 import type {
   OverlayAlignAction,
   OverlayArrangeAction,
@@ -13,6 +5,7 @@ import type {
   OverlaySelectionSummary,
 } from "@/components/editor/page-overlay-types";
 import type { OverlayArrowhead, OverlayDash, OverlayTextSize } from "@/components/editor/overlay-canvas/types";
+import type { IconName } from "@/components/ui/icons";
 import type { CustomBlockStyleValue } from "@/lib/editor-command-shortcuts";
 import {
   DEFAULT_BODY_FONT_FAMILY,
@@ -81,11 +74,11 @@ export const BOXED_TEXT_STYLE_OPTIONS: Array<{ variant: BoxedVariant }> = [
   { variant: "double" },
   { variant: "oval" },
 ];
-export const TEXT_ALIGN_OPTIONS: Array<{ value: TextAlign; icon: LucideIcon }> = [
-  { value: "left", icon: AlignLeft },
-  { value: "center", icon: AlignCenter },
-  { value: "right", icon: AlignRight },
-  { value: "justify", icon: AlignJustify },
+export const TEXT_ALIGN_OPTIONS: Array<{ value: TextAlign; icon: IconName }> = [
+  { value: "left", icon: "alignLeft" },
+  { value: "center", icon: "alignCenter" },
+  { value: "right", icon: "alignRight" },
+  { value: "justify", icon: "alignJustify" },
 ];
 export const LINE_HEIGHT_OPTIONS: Array<{ value: LineHeight; label: string }> = LINE_HEIGHT_PRESETS.map((value) => ({
   value,

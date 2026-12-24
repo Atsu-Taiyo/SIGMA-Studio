@@ -1,6 +1,5 @@
 "use client";
 
-import { ArrowUp, ChevronDown, Square, X } from "lucide-react";
 import { useState, type KeyboardEvent, type RefObject } from "react";
 
 import { renderModelMark, renderProviderMark } from "@/components/branding/provider-logos";
@@ -8,6 +7,7 @@ import { AiChatTextInput } from "@/components/editor/AiChatTextInput";
 import { AiModelButtonLabel } from "@/components/editor/AiModelButtonLabel";
 import { AiModelMenuContents } from "@/components/editor/ai-model-menu-contents";
 import { IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import {
   Menu,
   MenuContent,
@@ -101,7 +101,7 @@ export function FrameChatComposer({
               aria-label={t("frame.chat.reviseChipRemove")}
               onClick={onRemoveRevise}
             >
-              <X size={14} aria-hidden="true" />
+              <Icon name="close" size={14} />
             </button>
           </span>
         </div>
@@ -134,7 +134,7 @@ export function FrameChatComposer({
                   modelId={selection.model} modelLabel={modelLabel}
                   effortLabel={provider !== "sigma" && reasoningEffortSupported ? reasoningEffortLabel : null} t={tAi}
                 />
-                <ChevronDown size={14} />
+                <Icon name="openDown" size={14} />
               </button>
             </MenuTrigger>
             <MenuContent
@@ -196,7 +196,7 @@ export function FrameChatComposer({
             label={tAi("composer.stop")}
             onClick={onStop}
           >
-            <Square size={14} fill="currentColor" aria-hidden="true" />
+            <Icon name="stop" size={14} />
           </IconButton>
         ) : (
           <IconButton
@@ -207,7 +207,7 @@ export function FrameChatComposer({
             label={t("frame.chat.send")}
             onClick={onSubmit}
           >
-            <ArrowUp size={16} aria-hidden="true" />
+            <Icon name="send" />
           </IconButton>
         )}
       </div>

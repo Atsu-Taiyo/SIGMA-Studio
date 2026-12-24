@@ -127,19 +127,17 @@ function untimed(note: SigmaDocument): SigmaDocument {
   return { ...note, pageLayout: overlay.overlaySnapshot?.shapes.length ? { ...layout, overlay: { ...overlay, updatedAt: undefined } } : layout };
 }
 
-/**
- * What is on a sheet of the note. An empty text box is there while its first letter is awaited, and goes when none
- * comes (`use-text-boxes.ts`). `lies` tells whether a figure lies there which hangs on nothing of the sheet.
- */
-export function whatIsOn(note: SigmaDocument, sheet: BlankSheet, lies: (shape: OverlayShape) => boolean = () => false): "nothing" | "box" | "something" {
+/** What is written on a sheet of the note, or hangs on it. Where a figure lies which does not is not known here. */
+export function whatIsOn(note: SigmaDocument, sheet: BlankSheet): "nothing" | "box" | "something" {
   if (isWrittenOn(runsOf(note).get(sheet.section) ?? sectionsOf(convertToSections(note).content).find(({ blocks }) => blocks[0]?.id === sheet.paragraph), sheet)) return "something";
   const ids = new Set([sheet.section, sheet.paragraph]), names = (value: unknown) => namedBy(value, undefined, ids).size > 0;
   if (names(note.comments) || names(note.ink)) return "something";
-  const there = (note.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).filter(shape => shape.type !== "inkLayer" && (names(shape) || lies(shape)));
+  const there = (note.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).filter(shape => shape.type !== "inkLayer" && names(shape));
   return !there.length ? "nothing" : there.every(isEmptyBox) ? "box" : "something";
 }
 
-function isEmptyBox(shape: OverlayShape): boolean {
+/** An empty text box is there while its first letter is awaited, and goes when none comes (`use-text-boxes.ts`). */
+export function isEmptyBox(shape: OverlayShape): boolean {
   return shape.type === "text" && shape.props.blocks.every(block => "children" in block && Array.isArray(block.children) && !inlineNodesToPlainText(block.children).trim());
 }
 

@@ -183,7 +183,7 @@ test("立体・グラフ・表・文字の箱・動画の枠は、縁をなぞ�
     geo("video", "rectangle", [60, 720], [240, 135], { fill: "solid", fillColor: "#f1f1f1", radius: 8, label: "YouTube" }));
   Object.assign(doc.pageLayout!.overlay.overlaySnapshot, { extensions: { "sigma.video": { video: { url: "https://www.youtube.com/watch?v=abcdefghijk" } } } });
   await open(page, doc);
-  await button(page, "図形").click(); await button(page, "座標軸").click();
+  await button(page, "図形").click(); await button(page, "グラフ").click();
   await stylus(page, line(...(await onScreen(page, [[60, 420]]))[0], ...(await onScreen(page, [[300, 620]]))[0]));
   await button(page, "挿入").click();
   await page.locator(".notebook-pop[data-menu=insert]").getByRole("button", { name: "表", exact: true }).click();

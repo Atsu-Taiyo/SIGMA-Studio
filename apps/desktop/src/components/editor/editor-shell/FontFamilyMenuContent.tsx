@@ -1,9 +1,9 @@
 "use client";
 
-import { Check } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import { DEFAULT_FONT_FAMILY_VALUE, type FontFamilyGroup } from "@/components/editor/editor-shell/constants";
+import { Icon } from "@/components/ui/Icon";
 import { SearchField } from "@/components/ui/SearchField";
 import type { BrowserFontAccess } from "@/lib/browser-local-fonts";
 import { useT } from "@/lib/i18n/react";
@@ -77,7 +77,7 @@ export function FontFamilyMenuContent({
       >
         <span className="font-family-menu-option-label">{item.label}</span>
         {withShortcut && <FontFamilyMenuShortcut label={font.shortcut(item.value)} />}
-        {checked ? <Check size={14} className="font-family-menu-check" /> : <span className="font-family-menu-check" aria-hidden="true" />}
+        {checked ? <Icon name="check" size={14} className="font-family-menu-check" /> : <span className="font-family-menu-check" aria-hidden="true" />}
       </button>
     );
   };
@@ -126,7 +126,7 @@ export function FontFamilyMenuContent({
             onClick={onClose}
           >
             <span className="font-family-menu-option-label">{font.label}</span>
-            <Check size={14} className="font-family-menu-check" />
+            <Icon name="check" size={14} className="font-family-menu-check" />
           </button>
         </div>
       ) : null}

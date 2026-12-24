@@ -1,9 +1,8 @@
 import type { OverlayShape, SigmaDocument } from "@/features/document";
 import { getRotatedShapeVisualBounds, inkPoint, isInk } from "@/features/drawing";
 import { allInkStrokes, inkShapes } from "@/lib/notebook-ink";
-import { blankSheet, pagesIn, putBack, takeSheets, whatIsOn, withSheets, type BlankSheet } from "@/lib/notebook-next-sheets";
+import { blankSheet, isEmptyBox, pagesIn, putBack, takeSheets, whatIsOn, withSheets, type BlankSheet } from "@/lib/notebook-next-sheets";
 import { pagesDownTo } from "@/lib/notebook-pages";
-import { areStructurallyEqual } from "@/lib/structural-equality";
 
 /** The pages as they are laid out, with the sheets which are shown below the note. */
 export interface LaidOut {
@@ -126,43 +125,42 @@ export class NextSheets {
     const { text, own: count } = this.pages(), blank = this.blank(), own = pagesIn(note), { boxed } = this;
     const down = Math.max(pages, blank.length && !derived ? this.reaches(proposed, from, count) : 0);
     let next = takeSheets(proposed, { from, note, sheets, reached: down > count ? down - text : 0 });
-    // Where they lie now, before the note has changed.
-    const places = new Map(sheets.map(sheet => [sheet.section, this.pageOf(sheet)])), pageOf = ({ section }: BlankSheet) => places.get(section);
-    const left = boxed?.sheets.some(own.has) ? this.whatIsOn(next, boxed.sheets, pageOf) : undefined;
+    const left = boxed && this.whatIsOn(next, boxed.sheets.filter(own.has), boxed.before);
     // The box was left without a letter.
     if (left === "nothing") next = putBack(next, boxed!.sheets, boxed!.before);
+    // Pages which were asked for are the whole change.
+    const came = pages ? [] : blank.filter(pagesIn(next).has), put = this.whatIsOn(next, came, from);
 
-    return { note: next, pages: () => {
-      const fresh = pages ? [] : blank.filter(pagesIn(next).has);
-      return fresh.length && this.whatIsOn(next, fresh, pageOf) === "something" ? takeSheets(from, { from, note, sheets, reached: fresh.length }) : undefined;
-    }, done: after => {
+    return { note: next, pages: () => put === "something" ? takeSheets(from, { from, note, sheets, reached: came.length }) : undefined, done: after => {
       const has = pagesIn(after), taken = pagesIn(next), before = pagesIn(from), wanted = pagesIn(proposed);
       const kept = sheets.filter(sheet => !(before.has(sheet) && !wanted.has(sheet)) && !(taken.has(sheet) && !has.has(sheet)));
       const fresh = kept.filter(sheet => has.has(sheet) && !own.has(sheet));
-      if (fresh.length) this.boxed = !pages && this.whatIsOn(after, fresh, pageOf) === "box" ? { sheets: fresh, before: note } : undefined;
+      if (fresh.length) this.boxed = put === "box" ? { sheets: fresh, before: note } : undefined;
       else if (left !== "box") this.boxed = undefined;
       if (kept.length !== sheets.length) this.set(kept);
     } };
   }
 
-  /** The most there is on any of the sheets. */
-  private whatIsOn(note: SigmaDocument, sheets: readonly BlankSheet[], pageOf: (sheet: BlankSheet) => number | undefined) {
-    const found = sheets.map(sheet => whatIsOn(note, sheet, shape =>
-      Math.floor(getRotatedShapeVisualBounds(shape).y / this.laid!.stride) === pageOf(sheet)));
-    return found.includes("something") ? "something" : found.includes("box") ? "box" : "nothing";
+  /** The most that was put on any of the sheets since the note was as `before`, also from above. Undefined without sheets. */
+  private whatIsOn(note: SigmaDocument, sheets: readonly BlankSheet[], before: SigmaDocument): ReturnType<typeof whatIsOn> | undefined {
+    if (!sheets.length) return;
+    const found = sheets.map(sheet => whatIsOn(note, sheet)), first = Math.min(...sheets.map(sheet => this.pageOf(sheet)));
+    if (found.includes("something") || this.reaches(note, before, first, shape => !isEmptyBox(shape))) return "something";
+    return found.includes("box") || this.reaches(note, before, first) ? "box" : "nothing";
   }
 
   /** The page down to which something reaches that was put or moved there, when it is one after the first `count`. */
-  private reaches(next: SigmaDocument, from: SigmaDocument, count: number): number {
+  private reaches(next: SigmaDocument, from: SigmaDocument, count: number, counts: (shape: OverlayShape) => boolean = () => true): number {
     const { laid } = this;
     if (!laid) return 0;
     const { stride } = laid;
     let page = 0;
     if (next.pageLayout?.overlay !== from.pageLayout?.overlay) {
+      const downTo = (shape: OverlayShape) => { const { y, h } = getRotatedShapeVisualBounds(shape); return pagesDownTo(y + h, laid); };
       const before = new Map(figures(from).map(shape => [shape.id, shape]));
       for (const shape of figures(next)) {
-        const { y, h } = getRotatedShapeVisualBounds(shape), down = pagesDownTo(y + h, laid);
-        if (down > Math.max(count, page) && !areStructurallyEqual(before.get(shape.id), shape)) page = down;
+        const down = downTo(shape), old = before.get(shape.id);
+        if (down > Math.max(count, page) && counts(shape) && !(old && downTo(old) >= down)) page = down;
       }
     }
     if (next.ink !== from.ink) {

@@ -160,15 +160,13 @@ describe("sheets below the note", () => {
 
   it("tells what is on a sheet of the note", () => {
     const note = paged(), below = sheets(1), [sheet] = below;
-    const on = (change: (shown: SigmaDocument) => SigmaDocument) => whatIsOn(edit(note, below, change), sheet, shape => shape.y > 2000);
+    const on = (change: (shown: SigmaDocument) => SigmaDocument) => whatIsOn(edit(note, below, change), sheet);
     expect(on(shown => typed(shown, sheet.paragraph, "書いた"))).toBe("something");
     expect(on(shown => addStroke(shown, stroke(sheet.section)))).toBe("something");
     expect(on(shown => withBox(shown, box("t", "", sheet.paragraph)))).toBe("box");
     expect(on(shown => withBox(shown, box("t", "字", sheet.paragraph)))).toBe("something");
     // Only where it lies tells of a figure which hangs on nothing.
-    const free = edit(note, below, shown => withBox(shown, box("t", "")), { reached: 1 });
-    expect(whatIsOn(free, sheet, shape => shape.y > 2000)).toBe("box");
-    expect(whatIsOn(free, sheet)).toBe("nothing");
+    expect(whatIsOn(edit(note, below, shown => withBox(shown, box("t", "字")), { reached: 1 }), sheet)).toBe("nothing");
     expect(whatIsOn(addSheet(note), sheet)).toBe("nothing");
   });
 

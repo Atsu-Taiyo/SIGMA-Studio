@@ -24,6 +24,9 @@ export const OVERLAY_TEXT_HEIGHT_ATTRIBUTES = [
   "data-sigma-doc-boxed-math",
 ] as const;
 
+/** The least that the layout adds to a length. Less than half of it is only an error in what a scaled page gives. */
+const LAYOUT_UNIT_PX = 1 / 64;
+
 /** Report a new height only once it differs by a whole pixel. */
 const HEIGHT_EPSILON_PX = 1;
 
@@ -78,11 +81,12 @@ export function measureOverlayTextContentHeight(
     .filter((childRect) => childRect.width > 0 || childRect.height > 0)
     .map((childRect) => childRect.bottom);
   const maxBottom = Math.max(rect.bottom, ...descendantBottoms);
+  // On a scaled page a line of 16px is 16.00004 or 15.99998, by where on the screen it is.
   return Math.ceil(Math.max(
     element.scrollHeight,
     rect.height / zoom,
     (maxBottom - rect.top) / zoom,
-  ));
+  ) - LAYOUT_UNIT_PX / 2);
 }
 
 /**

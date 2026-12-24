@@ -457,7 +457,7 @@ export class RendererDocumentSession implements DocumentSession {
     // must not vanish for reusing one (a derived id, a pasted block): give it a fresh id first.
     const names = { isDeleted: deletedEntityIds(this.shared), createId: replacementEntityId, remembered: this.reassignedEntityIds };
     // Not of a change which goes into a step that is there.
-    const paged = pages && !derived && !coalesce && !historyGroup ? JSON.parse(JSON.stringify(pages.document)) as ObjectValue : undefined;
+    const paged = pages && !derived && !coalesce && !(historyGroup && this.isLastGroup(historyGroup)) ? JSON.parse(JSON.stringify(pages.document)) as ObjectValue : undefined;
     if (paged && pages) reassignDeletedEntityIds(before as unknown as ObjectValue, pages.document as unknown as ObjectValue, paged, names);
     const deletedWrites = reassignDeletedEntityIds(before as unknown as ObjectValue, after as unknown as ObjectValue, next, names);
     deletedWrites.reassigned.forEach(() => countPerformanceEvent(DELETED_ENTITY_WRITE_COUNTERS.reassigned));
@@ -513,7 +513,7 @@ export class RendererDocumentSession implements DocumentSession {
    * saved on its way, however long it rested), else as a step that carries the group.
    */
   private writeInGroup(group: string, write: () => void): void {
-    if (this.undo.undoStack.at(-1)?.meta.get(STEP_GROUP) === group) {
+    if (this.isLastGroup(group)) {
       this.writeInLastStep(write);
       return;
     }
@@ -522,6 +522,8 @@ export class RendererDocumentSession implements DocumentSession {
     // Nothing written leaves no step of the group: a step from before must not take in the group's next change.
     if (this.undo.lastChange !== lastChange) this.undo.undoStack.at(-1)?.meta.set(STEP_GROUP, group);
   }
+  /** Whether the last step was written with this group, and takes in what the group writes next. */
+  private isLastGroup(group: string): boolean { return this.undo.undoStack.at(-1)?.meta.get(STEP_GROUP) === group; }
   /** Writes a change into the last step, however long ago that was, and leaves what can be redone. Without a step it is nobody's to undo. */
   private writeInLastStep(write: () => void): void {
     const last = this.undo.undoStack.at(-1);

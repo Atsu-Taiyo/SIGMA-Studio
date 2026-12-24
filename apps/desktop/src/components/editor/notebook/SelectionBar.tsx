@@ -1,6 +1,8 @@
 import { useT } from "@/lib/i18n/react";
-import { useContext, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useContext, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type Ref } from "react";
 import { Button, type ButtonProps } from "@/components/ui/Button";
+import { Icon, useIconName } from "@/components/ui/Icon";
+import type { NamedIcon } from "@/components/ui/icons";
 import { TouchTools } from "../editor-shell/selection-toolbar/controls";
 import { EditorToolbarIconButton } from "../EditorToolbar";
 import type { Area } from "./figures";
@@ -55,11 +57,16 @@ export function SelectionBar({ canvas, area, scale, label, bare = false, gap, pa
   </div>;
 }
 
-/** A picture with a short word below it. On the iPad it is a button of the card, and `round` puts it on a dark circle. */
-export function BarButton({ label, icon, act, pressed, round, ref, ...rest }: Omit<ButtonProps, "children" | "tone" | "className" | "onClick"> & {
-  label: string; icon: ReactNode; act(): void; pressed?: boolean; round?: boolean; ref?: Ref<HTMLButtonElement>;
-}) {
-  if (useContext(TouchTools)) return <EditorToolbarIconButton {...rest} buttonRef={ref} className="selection-toolbar-button" title={label} aria-label={label}
+/**
+ * A picture with a short word below it. On the iPad it is a button of the card, and `round` puts it on a dark circle.
+ * `icon`: what it does (`components/ui/icons.ts`), which gives it the picture and the name, or a picture of its own.
+ */
+export function BarButton({ icon, label, act, pressed, round, ref, ...rest }: Omit<ButtonProps, "children" | "tone" | "className" | "onClick"> & {
+  act(): void; pressed?: boolean; round?: boolean; ref?: Ref<HTMLButtonElement>;
+} & ({ icon: NamedIcon; label?: string } | { icon: ReactElement; label: string })) {
+  const nameOf = useIconName(), touch = useContext(TouchTools);
+  if (typeof icon === "string") { label ??= nameOf(icon); icon = <Icon name={icon}/>; }
+  if (touch) return <EditorToolbarIconButton {...rest} buttonRef={ref} className="selection-toolbar-button" title={label} aria-label={label}
     active={pressed} aria-pressed={pressed} data-round={round || undefined} onClick={act}>{icon}</EditorToolbarIconButton>;
   return <Button {...rest} ref={ref} tone="ghost" className="notebook-action" aria-pressed={pressed} onClick={act}>{icon}<span>{label}</span></Button>;
 }

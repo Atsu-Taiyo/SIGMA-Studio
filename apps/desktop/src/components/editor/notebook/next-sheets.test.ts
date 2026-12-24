@@ -49,6 +49,13 @@ const starts = (note: SigmaDocument) => notebookSections(note).map(({ id }) => i
 const onlyShown = (note: SigmaDocument) => note.content.filter(isOnlyShown).length;
 const withBox = (doc: SigmaDocument, shape: OverlayShape) => withBodyShapes(doc, [...doc.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [], shape]);
 const noBox = (doc: SigmaDocument) => withBodyShapes(doc, []);
+/** Hangs on the text of the first page, and lies partly on the next one. */
+const across = box(HEIGHT + 20, "字", { anchor: { type: "block", blockId: "b", dx: 0, dy: 900 } });
+const reaching: [string, (shown: SigmaDocument) => SigmaDocument][] = [
+  ["a figure", shown => withBox(shown, across)],
+  ["a stroke", shown => addStroke(shown, createInkLine([{ x: 100, y: HEIGHT - 5 }, { x: 110, y: STRIDE + 5 }], "pen", "#111111", 2, { type: "text", blockId: "b", offset: 0, dx: 0, dy: 900 }))],
+  ["a comment", shown => ({ ...shown, comments: [{ id: "c", anchor: { type: "canvasRegion", bounds: { x: 0, y: HEIGHT - 20, w: 50, h: 80 } } }] } as unknown as SigmaDocument)],
+];
 
 describe("sheets pulled up below a note", () => {
   it("are none before the paper is laid out", () => {
@@ -158,12 +165,7 @@ describe("sheets pulled up below a note", () => {
   });
 
   it("come into the note when something reaches them from above", () => {
-    const reach: [string, (shown: SigmaDocument) => SigmaDocument][] = [
-      ["a figure", shown => withBox(shown, box(HEIGHT + 20, "字", { anchor: { type: "block", blockId: "b", dx: 0, dy: 900 } }))],
-      ["a stroke", shown => addStroke(shown, createInkLine([{ x: 100, y: HEIGHT - 5 }, { x: 110, y: STRIDE + 5 }], "pen", "#111111", 2, { type: "text", blockId: "b", offset: 0, dx: 0, dy: 900 }))],
-      ["a comment", shown => ({ ...shown, comments: [{ id: "c", anchor: { type: "canvasRegion", bounds: { x: 0, y: HEIGHT - 20, w: 50, h: 80 } } }] } as unknown as SigmaDocument)],
-    ];
-    for (const [name, change] of reach) {
+    for (const [name, change] of reaching) {
       const e = editor(old());
       e.pull(); e.pull();
       e.change(change);
@@ -182,8 +184,7 @@ describe("sheets pulled up below a note", () => {
   });
 
   it("does not take in more for a figure which already lies there", () => {
-    const start = withBox(old(), box(HEIGHT + 20, "字", { anchor: { type: "block", blockId: "b", dx: 0, dy: 900 } }));
-    const e = editor(start, 2);
+    const e = editor(withBox(old(), across), 2);
     e.pull();
     e.change(shown => withBodyShapes(shown, [...structuredClone(shown.pageLayout!.overlay!.overlaySnapshot!.shapes)]));
     expect(starts(e.note)).toEqual([]);
@@ -205,6 +206,19 @@ describe("sheets pulled up below a note", () => {
         // They are still in sight.
         expect(onlyShown(e.shown)).toBe(2);
       }
+    }
+  });
+
+  it("go again with an empty text box which begins above them, or lies below figures of before", () => {
+    // One figure reaches down from the first page. The other lies on the second one, which has no text.
+    for (const [figures, y] of [[[], STRIDE - 10], [[across], 2 * STRIDE + 60], [[box(STRIDE + 200, "字")], 2 * STRIDE + 60]] as const) {
+      const own = figures.map(figure => ({ ...figure, id: "f" }));
+      const e = editor(withBodyShapes(old(), own), 1 + figures.length), before = e.note;
+      e.pull();
+      e.change(shown => withBox(shown, box(y, "")));
+      expect([starts(e.note).length, e.pages]).toEqual([2 + figures.length, undefined]);
+      e.change(shown => withBodyShapes(shown, own), { derived: true });
+      expect(e.note.content).toEqual(before.content);
     }
   });
 
@@ -262,6 +276,17 @@ describe("sheets pulled up below a note", () => {
     e.pull();
     e.change(note => note, { stored: true, pages: 4 });
     expect([starts(e.note).length, e.pages]).toEqual([4, undefined]);
+  });
+
+  it("come into a shared note before what reaches them from above", () => {
+    for (const [name, change] of reaching) {
+      const e = editor(old());
+      e.pull(); e.pull();
+      const { comments, ink, pageLayout } = e.note;
+      e.change(change);
+      expect(e.pages?.content, name).toEqual(e.note.content);
+      expect([e.pages!.comments, e.pages!.ink, e.pages!.pageLayout], name).toEqual([comments, ink, pageLayout]);
+    }
   });
 
   it("stay the same pages in a shared note of version 2.0, which has them as page breaks", () => {

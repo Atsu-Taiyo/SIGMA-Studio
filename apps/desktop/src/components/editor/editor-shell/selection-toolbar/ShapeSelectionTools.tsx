@@ -2,19 +2,6 @@
 
 import { SketchControls } from "./SketchControls";
 
-import {
-  ChartColumnBig,
-  Crop,
-  Droplets,
-  Group,
-  LockOpen,
-  MoreHorizontal,
-  PaintBucket,
-  PenLine,
-  RefreshCw,
-  Settings2,
-  Ungroup,
-} from "lucide-react";
 import { useContext, useRef } from "react";
 
 import { EditorToolbarMenuButton } from "@/components/editor/EditorToolbar";
@@ -39,6 +26,7 @@ import {
 import { planShapeTools, readSharedOpacity, readSharedStrokeColor } from "./model";
 import { FillPalette, StrokePalette, useOpacitySlider } from "./StyleRows";
 import { TextSelectionTools } from "./TextSelectionTools";
+import { Icon } from "@/components/ui/Icon";
 import { Slider } from "@/components/ui/Slider";
 
 type ShapeMenuId =
@@ -89,7 +77,7 @@ export function ShapeMenuButton({ open, request, onOpen }: {
           request({ type: "openShapeMenu", point: { x: rect.right - SHAPE_MENU_WIDTH, y: rect.bottom + 4 } });
         }}
       >
-        <MoreHorizontal size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
+        <Icon name="more" size={TOOLBAR_ICON_SIZE} />
       </EditorToolbarMenuButton>
     </div>
   );
@@ -154,7 +142,7 @@ export function ShapeSelectionTools({
       <>
         {moreButton}
         <ToolLabelButton label={tEditor("selectionToolbar.unlock")} disabled={!shape.enabled} onClick={() => run({ type: "toggleLock" })}>
-          <LockOpen size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
+          <Icon name="unlock" size={TOOLBAR_ICON_SIZE} />
         </ToolLabelButton>
       </>
     );
@@ -184,7 +172,7 @@ export function ShapeSelectionTools({
           onClose={onClose}
           buttonRef={strokeRef}
           label={t("shapeStyle.stroke.label")}
-          icon={<PenLine size={TOOLBAR_ICON_SIZE} aria-hidden="true" />}
+          icon={<Icon name="stroke" size={TOOLBAR_ICON_SIZE} />}
           swatch={strokeColor}
           disabled={!canEdit}
           palette={({ close }) => (
@@ -201,7 +189,7 @@ export function ShapeSelectionTools({
           onClose={onClose}
           buttonRef={fillRef}
           label={t("shapeStyle.fill.label")}
-          icon={<PaintBucket size={TOOLBAR_ICON_SIZE} aria-hidden="true" />}
+          icon={<Icon name="fill" size={TOOLBAR_ICON_SIZE} />}
           swatch={shape.fillColor}
           disabled={!canEdit}
           palette={({ close }) => (
@@ -269,30 +257,30 @@ export function ShapeSelectionTools({
 
       {!format && plan.quick.has("imageCrop") && (
           <ToolLabelButton label={tEditor("selectionToolbar.crop")} disabled={!canEdit} onClick={() => run({ type: "shapeCommand", command: "imageCrop" })}>
-            <Crop size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
+            <Icon name="crop" size={TOOLBAR_ICON_SIZE} />
           </ToolLabelButton>
       )}
       {!format && plan.quick.has("imageReplace") && (
           <ToolLabelButton label={tEditor("selectionToolbar.replaceImage")} disabled={!canEdit} onClick={() => run({ type: "shapeCommand", command: "imageReplace" })}>
-            <RefreshCw size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
+            <Icon name="swap" size={TOOLBAR_ICON_SIZE} />
           </ToolLabelButton>
       )}
 
       {!format && plan.quick.has("graphSettings") && (
         <ToolLabelButton label={tShape("menu.graphSettings").replace(/…$/, "")} disabled={!canEdit} onClick={() => run({ type: "shapeCommand", command: "graphSettings" })}>
-          <Settings2 size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
+          <Icon name="partSettings" size={TOOLBAR_ICON_SIZE} />
         </ToolLabelButton>
       )}
       {!format && plan.quick.has("graphCrop") && (
           <ToolIconButton label={tShape("graph.trim")} disabled={!canEdit} onClick={() => run({ type: "shapeCommand", command: "graphCrop" })}>
-            <Crop size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
+            <Icon name="crop" size={TOOLBAR_ICON_SIZE} />
           </ToolIconButton>
       )}
 
       {!format && plan.quick.has("graph3dSettings") && (
         <>
           <ToolLabelButton label={tShape("graph3d.menuSettings")} disabled={!canEdit} onClick={() => run({ type: "shapeCommand", command: "graph3dSettings" })}>
-            <Settings2 size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
+            <Icon name="partSettings" size={TOOLBAR_ICON_SIZE} />
           </ToolLabelButton>
           <ToolDivider />
         </>
@@ -301,7 +289,7 @@ export function ShapeSelectionTools({
       {!format && plan.quick.has("chartSettings") && (
         <>
           <ToolLabelButton label={tShape("chartPanel.title")} disabled={!canEdit} onClick={() => run({ type: "shapeCommand", command: "chartSettings" })}>
-            <Settings2 size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
+            <Icon name="partSettings" size={TOOLBAR_ICON_SIZE} />
           </ToolLabelButton>
           <ToolDivider />
         </>
@@ -310,7 +298,7 @@ export function ShapeSelectionTools({
       {!format && plan.quick.has("chartFromTable") && (
         <>
           <ToolLabelButton label={tShape("table.createChart")} disabled={!canEdit} onClick={() => run({ type: "shapeCommand", command: "chartFromTable" })}>
-            <ChartColumnBig size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
+            <Icon name="chart" size={TOOLBAR_ICON_SIZE} />
           </ToolLabelButton>
           <ToolDivider />
         </>
@@ -318,12 +306,12 @@ export function ShapeSelectionTools({
 
       {!format && plan.quick.has("group") && (
         <ToolIconButton label={tShape("menu.group")} disabled={!canEdit} onClick={() => run({ type: "group" })}>
-          <Group size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
+          <Icon name="group" size={TOOLBAR_ICON_SIZE} />
         </ToolIconButton>
       )}
       {!format && plan.quick.has("ungroup") && (
         <ToolIconButton label={tShape("menu.ungroup")} disabled={!canEdit} onClick={() => run({ type: "ungroup" })}>
-          <Ungroup size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
+          <Icon name="ungroup" size={TOOLBAR_ICON_SIZE} />
         </ToolIconButton>
       )}
 
@@ -345,7 +333,7 @@ export function ShapeSelectionTools({
               menus.toggle("opacity");
             }}
           >
-            <Droplets size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
+            <Icon name="opacity" size={TOOLBAR_ICON_SIZE} />
           </EditorToolbarMenuButton>
           <ToolPopover id="opacity" openId={openId} onClose={onClose} buttonRef={opacityRef} className="shape-menu selection-toolbar-opacity" ariaLabel={tShape("menu.opacity")}>
             <OpacitySlider shape={shape} />

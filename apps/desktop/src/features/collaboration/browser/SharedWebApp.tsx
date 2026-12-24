@@ -1,8 +1,9 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, LogOut, RefreshCw, Search, Trash2 } from "lucide-react";
+import { Search } from "lucide-react";
 import { EditorShell } from "@/components/editor/EditorShell";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { APP_READY_EVENT } from "@/components/StartupSplash";
 import { useT } from "@/lib/i18n/react";
 import type { DocumentSessionHost } from "@/features/document-session/contracts";
@@ -124,7 +125,7 @@ export function SharedWebApp() {
   const initialDocument = useMemo(() => opened?.session.project(), [opened]);
   const files = nodes.filter(node => node.kind === "document" && `${node.name} ${locationName(node, nodes)}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   if (opened && client) return <div className={styles.editor}>
-    <div className={styles.editorNavigation}><Button size="sm" onClick={leave} disabled={busy}><ArrowLeft size={14} />{t("webShared.back")}</Button>{error && <span role="alert">{error}</span>}</div>
+    <div className={styles.editorNavigation}><Button size="sm" onClick={leave} disabled={busy}><Icon name="back" size={14} />{t("webShared.back")}</Button>{error && <span role="alert">{error}</span>}</div>
     <EditorShell key={opened.info.binding.sharedDocumentId} sessionHost={host}
       embeddedHost={{ document: initialDocument!, onChange: () => {}, onSave: () => opened.session.flush() }}
       commentIdentity={{ userId: client.user.actorId, name: client.user.displayName || client.user.email || client.user.actorId }} />
@@ -132,9 +133,9 @@ export function SharedWebApp() {
   return <main className={styles.page}>
     <header className={styles.header}><div><div className={styles.brand}>Σ Studio</div><h1>{t("webShared.title")}</h1></div>
       {client && <div className={styles.actions}><span>{client.user.displayName || client.user.email}</span>
-        <Button onClick={refresh} disabled={busy}><RefreshCw size={16} />{t("webShared.refresh")}</Button>
-        <Button onClick={logout} disabled={busy}><LogOut size={16} />{t("webShared.logout")}</Button>
-        {client.bridge.accountDeletion && <Button tone="danger" onClick={() => setDeleting(true)} disabled={busy}><Trash2 size={16} />{tc("collaboration.accountDeletion.menu")}</Button>}</div>}</header>
+        <Button onClick={refresh} disabled={busy}><Icon name="refresh" />{t("webShared.refresh")}</Button>
+        <Button onClick={logout} disabled={busy}><Icon name="signOut" />{t("webShared.logout")}</Button>
+        {client.bridge.accountDeletion && <Button tone="danger" onClick={() => setDeleting(true)} disabled={busy}><Icon name="delete" />{tc("collaboration.accountDeletion.menu")}</Button>}</div>}</header>
     {deleting && client?.bridge.accountDeletion && <AccountDeletionDialog actorId={client.user.actorId} bridge={client.bridge.accountDeletion}
       onClose={() => setDeleting(false)} onDeleted={accountDeleted} openExternal={url => { window.open(url, "_blank", "noopener,noreferrer"); }} />}
     {error && <p role="alert" className={styles.error}>{error}</p>}
