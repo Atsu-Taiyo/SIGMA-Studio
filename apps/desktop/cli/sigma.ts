@@ -257,7 +257,7 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
   },
   pdf: {
     usage: "node sigma.cjs pdf <fileId> <output.pdf> [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite] [--confirm-revision <confirmation>]",
-    summary: "共有教材をアプリの「PDFを書き出す」と同じ紙面で PDF ファイルへ書き出します。--no-clobber は同名のファイルを保護します。既定は上書きです。別アカウントの変更や履歴不明で停止したら、利用者が確認した版だけ error.details.confirmation を --confirm-revision に渡します。SIGINT・SIGTERM で止めると、元のファイルを残して INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
+    summary: "共有教材をアプリの「出力する」の PDF と同じ紙面で PDF ファイルへ書き出します。--no-clobber は同名のファイルを保護します。既定は上書きです。別アカウントの変更や履歴不明で停止したら、利用者が確認した版だけ error.details.confirmation を --confirm-revision に渡します。SIGINT・SIGTERM で止めると、元のファイルを残して INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
     examples: ["node sigma.cjs pdf <fileId> ./教材.pdf"],
   },
   mcp: {

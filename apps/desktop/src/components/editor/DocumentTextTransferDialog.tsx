@@ -14,7 +14,7 @@ import { useT } from "@/lib/i18n/react";
 import styles from "./DocumentTextTransferDialog.module.css";
 
 interface DocumentTextCopyDialogProps {
-  /** 書き出したテキスト。 */
+  /** 出力したテキスト。 */
   text: string;
   onClose: () => void;
 }

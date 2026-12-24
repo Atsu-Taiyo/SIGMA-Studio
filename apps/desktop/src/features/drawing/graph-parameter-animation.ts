@@ -40,7 +40,7 @@ function graphParameterSpans(parameter: GraphParameter): boolean {
  *
  * The page set wins when the author picked one, so the video shows what the worksheet shows.
  * With nothing marked there is no page animation to copy, and the author still pressed
- * “書き出す”: every parameter that spans a range then moves, each on the clock written in its
+ * “動画を出力する”: every parameter that spans a range then moves, each on the clock written in its
  * own card.
  */
 export function graphVideoAnimationParameters(parameters: readonly GraphParameter[]): GraphParameter[] {

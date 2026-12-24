@@ -245,7 +245,7 @@
           "children": [
             {
               "type": "text",
-              "text": "Choose File > Export > Export PDF to open PDF preview. On the web, open it in a new window, then use your browser’s print dialog to save it as a PDF."
+              "text": "Choose File > Export… to check the pages and save them as a PDF. On the web, choose Print there, then use your browser’s print dialog to save a PDF."
             }
           ]
         },

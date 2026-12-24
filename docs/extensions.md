@@ -14,6 +14,7 @@
 | `electron/ipc/plugins.ts` | IPC の受け渡しと、信頼できるメインウィンドウへの通知 |
 | `src/lib/extension-contracts.ts` | メニューの型と、描く前の検査 (`normalizeExtensionMenu`) |
 | `src/components/editor/extensions/` | 拡張機能ダイアログ、メニューの購読 (`use-extension-menu.ts`) |
+| `src/components/transfer/import-kinds.ts` | メニューのボタンを、「取り込む」の一覧の行にする |
 
 描画側 (renderer) が持つのは `window.sigmaPlugins` (状態・取得・有効化) と `window.sigmaExtensions` (メニューの内容・項目の実行) だけです。ホストが返す内容は描画側でも `normalizeExtensionMenu` を通し、形が正しいものだけを描きます。
 
@@ -34,7 +35,7 @@
 
 ## カタログのメニュー (`contributes.menu`)
 
-拡張機能は、メニューバーの一番右の「拡張機能」に出す内容を、データで書きます。
+拡張機能は、「取り込む」の一覧に足す内容を、データで書きます。ボタン1つが一覧の1行になり、拡張機能の名前の見出しの下に並びます。`description` と、同じ区切りの `text` は、その行を選んだときの説明に出ます。2つ目からの区切りの `title` は行の上の見出しになり、`separator` は描きません。
 
 ```json
 {
@@ -58,11 +59,11 @@
 - 項目は `button` / `text` / `separator`。`icon` はアプリが持つ固定の集合 (`EXTENSION_ICON_NAMES`) から選び、任意の画像は使えない。
 - 上限: 見出し付きの区切り 8、項目 32、ボタンのラベル 80 文字、説明 200 文字、本文 300 文字、拡張子 8 個。制御文字は不可。
 - `action` は主プロセスだけが知る。描画側へ渡すメニューには含まれず、描画側が送れるのは **拡張機能の id と項目の id だけ**。実行時の内容は検証済みのカタログから引き直す。
-- 内容があるのは、インストール済み・有効・権限ありの拡張機能だけ。何も無ければ「拡張機能」メニュー自体を出さない。
+- 内容があるのは、インストール済み・有効・権限ありの拡張機能だけ。何も無ければ、見出しも行も出さない。
 
 ## `import-file` の流れ
 
-1. メニューの項目を押すと、描画側が `sigmaExtensions.run(拡張機能 id, 項目 id)` を呼ぶ。
+1. 一覧で行を選んで「取り込む」を押すと、ダイアログを閉じ、描画側が `sigmaExtensions.run(拡張機能 id, 項目 id)` を呼ぶ。
 2. ホストがファイル選択ダイアログ (OS) を出す。受け付けるのは、`action.extensions` に合う、64MB 以下の空でないファイルだけ。
 3. 選ばれたファイルの中身と、`command`・ファイル名を、ワーカーへ渡す。**ワーカーが受け取るのは、選ばれたファイルだけ**で、ほかの教材・設定・ログイン情報には届かない。
 4. ワーカーは `{ ok: true, result: { document, issues, localFontResources? } }` を返す。

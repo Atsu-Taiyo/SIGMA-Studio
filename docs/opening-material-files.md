@@ -1,9 +1,9 @@
 # 教材ファイルの形式と開き方
 
-書き出しと `.sigma` を開く操作の手順は、Web の使い方ガイドの[「保存とファイルの受け渡し」](https://sigma.chocoschools.com/docs/files/)にあります。この文書はファイルの形式とOSとの連携の決まりをまとめます。
+出力と `.sigma` を開く操作の手順は、Web の使い方ガイドの[「保存とファイルの受け渡し」](https://sigma.chocoschools.com/docs/files/)にあります。この文書はファイルの形式とOSとの連携の決まりをまとめます。
 
-Sigma Studioから書き出す教材は `.sigma` ファイルで、中身はSigmaDoc JSONです。
-以前の `.sigma.json`、`.sigmadoc.json`、`.json` 教材も、アプリの「開く」から読み込めます。新しく書き出すと `.sigma` になります。
+Sigma Studioの「出力する」で保存する教材は `.sigma` ファイルで、中身はSigmaDoc JSONです。
+以前の `.sigma.json`、`.sigmadoc.json`、`.json` 教材も、「取り込む」の「sigmaファイル」で選べます。新しく出力すると `.sigma` になります。
 旧形式の `.sigma.json` / `.sigmadoc.json` は、Sigma Studioを明示指定したOSの「開く」やコマンドラインから渡された場合も受け付けます。
 旧ファイルをOSから直接開きたいときは、コピーの末尾全体を `.sigma` に変える方法もあります。JSONの中身を変える必要はありません。
 
@@ -47,5 +47,5 @@ Windowsではユーザー単位/全ユーザーのインストールとAppXも�
 
 ## PDF・PowerPoint の取り込み
 
-「ファイル > PowerPoint・PDFを取り込む」で `.pptx` と `.pdf` を、見た目を保ったページ固定の新しい教材として取り込めます。
+「ファイル > 取り込む…」で PowerPoint か PDF を選ぶと、見た目を保ったページ固定の新しい教材として取り込めます。
 PDF の取り込みの仕組みと確認方法は [pdf-import.md](pdf-import.md) を参照してください。

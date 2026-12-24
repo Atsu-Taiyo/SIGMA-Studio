@@ -7,7 +7,7 @@ import log from "electron-log/node";
 import { scrubReportText, type ReportScrubContext } from "@/lib/diagnostics/report-scrub";
 
 /**
- * 手元に残すログ (userData/logs)。送らない。利用者が「ヘルプ > ログを書き出す」で zip にして渡す。
+ * 手元に残すログ (userData/logs)。送らない。利用者が「ヘルプ > Export Logs…」か設定の「ログを出力する」で zip にして渡す。
  *
  * 残すもの: main の console.warn / console.error、画面 (renderer) の警告とエラー、
  * 窓や子プロセスが消えた理由 (render-process-gone / child-process-gone)、Codex と PDF の子プロセスの終わり方。

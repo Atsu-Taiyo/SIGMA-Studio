@@ -2501,7 +2501,7 @@
   background: var(--surface-muted);
 }
 
-/* 編集画面の印刷プレビュー (全画面の ModalFrame) の本体。ツールバーの下の残りを埋めて、中でスクロールする。 */
+/* 「出力する」の右の紙面。面の残りの高さを埋めて、中でスクロールする。 */
 .preview-scroll {
   flex: 1 1 0;
   min-height: 0;

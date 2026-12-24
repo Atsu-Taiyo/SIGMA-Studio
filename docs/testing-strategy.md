@@ -97,7 +97,7 @@ pnpm run test:scripts
 
 - **下位層で固定する**：分岐・境界値・データ変換・レイアウト計算・永続化ロジックの不具合は、原則として単体テストまたは契約テストで再現・固定する。
 - **E2E を増やさない**：単体テスト・契約テスト・Figma / `DESIGN.md` 照合で担保できる確認のために、新しい Playwright E2E spec ファイルを追加しない。
-- **機能マップに絞る**：実アプリ操作・OS 固有挙動・保存から再起動／PDF 書き出しまでの配線確認は、機能マップ（[`.agents/skills/verify-sigma-studio/features/`](../.agents/skills/verify-sigma-studio/features/README.md)・Issue #733）と `verify-sigma-studio` スキルの代表導線に集約する。
+- **機能マップに絞る**：実アプリ操作・OS 固有挙動・保存から再起動／PDF 出力までの配線確認は、機能マップ（[`.agents/skills/verify-sigma-studio/features/`](../.agents/skills/verify-sigma-studio/features/README.md)・Issue #733）と `verify-sigma-studio` スキルの代表導線に集約する。
 
 ---
 

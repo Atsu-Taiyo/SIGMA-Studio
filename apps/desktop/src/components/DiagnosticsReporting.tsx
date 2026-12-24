@@ -14,7 +14,7 @@ import { Inline, Stack } from "./ui/layout";
  * デスクトップ版の、落ちたときとエラーの記録の画面側。
  * - main で Sentry が動いていれば、画面のエラーも拾う
  * - 最初の起動で一度だけ、送ることを知らせる
- * - 「ヘルプ > ログを書き出す」が失敗したら知らせる (成功したら main が保存先を開いて見せる)
+ * - 「ヘルプ > Export Logs…」が失敗したら知らせる (成功したら main が保存先を開いて見せる)
  */
 export function DiagnosticsReporting() {
   const t = useT("chrome");

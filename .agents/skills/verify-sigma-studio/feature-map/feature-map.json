@@ -86,11 +86,11 @@
     },
     {
       "id": "pdf-export",
-      "title": "プレビュー・PDF保存",
+      "title": "出力する・PDF保存",
       "stage": "guide",
       "owner": "印刷／PDF",
       "priority": "P0",
-      "entryPoints": ["ファイル→エクスポート", "保存ダイアログ復帰", "再試行"],
+      "entryPoints": ["ファイル→出力する", "保存ダイアログ復帰", "再試行"],
       "subFeatures": ["preview", "save", "added-font", "missing-font", "focus-return", "no-guides", "failure-notice"],
       "invariant": "編集時の案内を出さず、ページ数・文字・配置がプレビューと一致。",
       "oracle": "同じ教材を画面・PDF文字座標・領域別画像で照合",
@@ -98,6 +98,7 @@
       "sourcePrefixes": [
         "apps/desktop/electron/pdf-",
         "apps/desktop/src/components/print/",
+        "apps/desktop/src/components/transfer/",
         "apps/desktop/src/lib/print-",
         "apps/desktop/cli/pdf-export"
       ],

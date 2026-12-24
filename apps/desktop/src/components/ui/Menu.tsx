@@ -219,7 +219,7 @@ export function keepOpenWhenAppMovesFocus(event: Event) {
 }
 
 /**
- * サブメニューも、アプリが本文へ焦点を移しただけでは閉じない (起動直後に「書き出す」の中の項目が空振りする)。
+ * サブメニューも、アプリが本文へ焦点を移しただけでは閉じない (起動直後に、開いた中の項目が空振りする)。
  * マウスが親のメニューのほかの項目へ移ると、焦点はメニューの中で動く。そのときは今までどおり閉じる。
  */
 function keepSubmenuOpenWhenAppMovesFocus(event: Event) {

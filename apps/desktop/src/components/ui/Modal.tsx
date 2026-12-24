@@ -67,7 +67,7 @@ const UNREACHABLE_SELECTOR = '[hidden], [inert], [aria-hidden="true"], details:n
 
 /**
  * いま焦点を受けられる部品か。受けられない部品を面の端と数えると、Tab がそこで折り返せずに面の外へ抜ける。
- * `visibility: hidden` の部品 (PDFプレビューの紙面のつまみなど) と閉じた `<details>` の中は、見えなくても
+ * `visibility: hidden` の部品 (「出力する」の紙面のつまみなど) と閉じた `<details>` の中は、見えなくても
  * 大きさを持ったままなので、`getClientRects` だけでは見分けられない。
  */
 function isAvailableFocusTarget(element: HTMLElement): boolean {
@@ -92,7 +92,7 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
 
 /**
  * 面を、同じ段 (`layer`) の中で見た目の下から上の順に積む。同じ段の面は z-index が同じなので、DOM で後ろにある面が
- * 手前に描かれる。body へ移す面は開いた順に body の末尾へ足されるが、置いた場所に描く面 (印刷プレビュー) はアプリの
+ * 手前に描かれる。body へ移す面は開いた順に body の末尾へ足されるが、置いた場所に描く面 (「出力する」) はアプリの
  * 中にあるので、先に開いた body の面より下に描かれる。開いた順に積むと、見た目で手前の面が隔離されて焦点も `Esc` も
  * 届かなくなる。DOM での位置は開いたあと変わらないので、開いたときに一度だけ比べればよい。
  */
