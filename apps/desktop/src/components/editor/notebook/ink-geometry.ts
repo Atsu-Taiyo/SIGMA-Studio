@@ -35,6 +35,13 @@ export function canvasSpace(canvas: HTMLElement) {
   return { rect, point, screen, box, scale, stride };
 }
 
+/** What is seen of the canvas, on the screen: beside the list of pages, and below `top`. */
+export function seenPaper(canvas: HTMLElement, top = 0) {
+  const paper = canvas.getBoundingClientRect(), room = canvas.closest(".editor-canvas")?.getBoundingClientRect() ?? paper;
+  return { left: Math.max(paper.left, room.left, 0), top: Math.max(paper.top, room.top, top),
+    right: Math.min(paper.right, room.right, innerWidth), bottom: Math.min(paper.bottom, room.bottom, innerHeight) };
+}
+
 /** The start of a section is drawn as a marker (`data-page-section-id`), also when the section is empty. */
 function findSectionElement(canvas: HTMLElement, section: NotebookSection) {
   return canvas.querySelector<HTMLElement>('[data-page-section-id="'+CSS.escape(section.id)+'"]')

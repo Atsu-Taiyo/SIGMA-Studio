@@ -74,6 +74,7 @@ import {
   getShapeBounds,
   mergeShapesById,
   pickStyleDefaultsForInsert,
+  type ImageInsertionPlace,
   type OverlayShapeStyleDefaults,
   type OverlaySnapGuide
 } from "@/features/drawing";
@@ -219,6 +220,8 @@ interface OverlayCanvasEditorClientProps {
   imageInsertAreaWidth: number;
   /** Height of the page content area used to fit newly inserted images. */
   imageInsertAreaHeight: number;
+  /** Where an image put in without a point goes. Read when the image is ready; without it, near the top of the canvas. */
+  getImagePlace?: () => ImageInsertionPlace | undefined;
   /** DOM scope used to measure text-flow blocks for body overlay anchors. */
   blockAnchorScopeElement?: HTMLElement | null;
   /**
@@ -324,6 +327,7 @@ export default function OverlayCanvasEditorClient({
   bleedValues,
   imageInsertAreaWidth,
   imageInsertAreaHeight,
+  getImagePlace,
   blockAnchorScopeElement,
   bodyBlockRects = null,
   bodyAnchorableBlocks = null,
@@ -1011,6 +1015,7 @@ export default function OverlayCanvasEditorClient({
     documentId,
     imageInsertAreaWidth,
     imageInsertAreaHeight,
+    getImagePlace,
     canvasWidthRef,
     canvasHeightRef,
     focusedGroupIdRef,

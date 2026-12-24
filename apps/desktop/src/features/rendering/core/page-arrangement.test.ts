@@ -10,6 +10,7 @@ import {
   pageOrigin,
   pageShift,
   planArrangedFlowRender,
+  visiblePageArea,
   visiblePageSpanForDisplayRange,
 } from "./page-arrangement";
 import { buildFlowModel } from "./pagination/build-flow-model";
@@ -113,6 +114,29 @@ function tallParagraph(): ProbeTree {
     ],
   }] };
 }
+
+describe("the page one looks at", () => {
+  const seen = (left: number, top: number, width: number, height: number) => ({ left, top, width, height });
+
+  it("is the page in the middle of what is seen, with the part of it that is seen", () => {
+    expect(visiblePageArea(single, seen(0, 700, 600, 500), 3)).toEqual({ page: 1, area: seen(0, 836, 600, 364) });
+    expect(visiblePageArea(single, seen(0, 500, 600, 600), 3)).toEqual({ page: 0, area: seen(0, 500, 600, 300) });
+    // Enlarged, only a part of one page fits the window.
+    expect(visiblePageArea(single, seen(150, 936, 300, 250), 3)).toEqual({ page: 1, area: seen(150, 936, 300, 250) });
+  });
+
+  it("is the left one of two pages side by side, unless mostly the right one is seen", () => {
+    expect(visiblePageArea(spread, seen(0, 836, 1236, 600), 4)).toEqual({ page: 2, area: seen(0, 2 * 836, 600, 600) });
+    expect(visiblePageArea(spread, seen(500, 836, 700, 600), 4)).toEqual({ page: 3, area: seen(0, 3 * 836, 564, 600) });
+    expect(visiblePageArea(spread, seen(700, 100, 500, 400), 4)).toEqual({ page: 1, area: seen(64, 936, 500, 400) });
+  });
+
+  it("is never a page beyond the last one, and the part that is seen is never less than nothing", () => {
+    expect(visiblePageArea(spread, seen(700, 900, 500, 400), 3)).toMatchObject({ page: 2, area: { width: 0, height: 400 } });
+    expect(visiblePageArea(single, seen(0, 5000, 600, 400), 2)).toMatchObject({ page: 1, area: { width: 600, height: 0 } });
+    expect(visiblePageArea(single, seen(0, 0, 0, 0), 0)).toMatchObject({ page: 0, area: { width: 0, height: 0 } });
+  });
+});
 
 describe("arranged render plan", () => {
   it("is the same object in single-column mode", () => {

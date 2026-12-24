@@ -1,5 +1,5 @@
-import type { OverlayAsset, OverlayPoint, OverlayShape } from "@/features/document";
-import { fitShapesWithinPage } from "./shape-arrangement";
+import type { OverlayAsset, OverlayBounds, OverlayPoint, OverlayShape } from "@/features/document";
+import { fitShapesWithinArea, fitShapesWithinPage } from "./shape-arrangement";
 
 export interface ImageInsertionSize {
   w: number;
@@ -9,6 +9,14 @@ export interface ImageInsertionSize {
 export interface OverlayImageEntry {
   asset: OverlayAsset;
   shape: Extract<OverlayShape, { type: "image" }>;
+}
+
+/** 場所を指定せずに入れる画像の置き場所 (紙面の座標)。 */
+export interface ImageInsertionPlace {
+  /** 見ているページのうち、見えている所。画像はこの真ん中に置く。 */
+  seen: OverlayBounds;
+  /** 画像を収める範囲 (ページの余白の内側)。端の無いホワイトボードでは渡さない。 */
+  paper?: OverlayBounds;
 }
 
 export function fitImageSizeWithinArea(
@@ -60,6 +68,8 @@ export function placeOverlayImageEntries(
     canvasHeight: number;
     gap: number;
     point?: OverlayPoint;
+    /** `point` が無いときの置き場所。無い面 (ヘッダー・フッター・素材) では、面の上のほうの中央に置く。 */
+    place?: ImageInsertionPlace;
     parentId?: string;
   },
 ): OverlayShape[] {
@@ -75,10 +85,14 @@ export function placeOverlayImageEntries(
   const totalWidth = resized.reduce((sum, shape, index) => (
     sum + shape.props.w + (index === 0 ? 0 : options.gap)
   ), 0);
-  const origin = options.point ?? {
+  const place = options.point ? undefined : options.place;
+  const origin = options.point ?? (place ? {
+    x: place.seen.x + (place.seen.w - totalWidth) / 2,
+    y: place.seen.y + (place.seen.h - Math.max(...resized.map((shape) => shape.props.h))) / 2,
+  } : {
     x: options.canvasWidth * 0.5 - totalWidth / 2,
     y: options.canvasHeight * 0.12,
-  };
+  });
   let x = origin.x;
   const shapes = resized.map((shape) => {
     const nextShape: OverlayShape = {
@@ -90,5 +104,8 @@ export function placeOverlayImageEntries(
     x += shape.props.w + options.gap;
     return nextShape;
   });
+  if (place) {
+    return place.paper ? fitShapesWithinArea(shapes, place.paper) : shapes;
+  }
   return fitShapesWithinPage(shapes, options.canvasWidth, options.canvasHeight);
 }
