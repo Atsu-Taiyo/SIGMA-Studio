@@ -238,6 +238,23 @@ test("消せる物が無いページ、選んだ種類が無いページ、す�
   expect(await kept(page)).toHaveLength(1);
 });
 
+test("設定を開いたまま取り消しても、文とボタンはいまの紙に合う", async ({ page }) => {
+  await open(page, note());
+  await pick(page, "ボールペン");
+  await draw(page, [LEFT, 400], [RIGHT, 400]);
+  const settings = await openEraser(page), says = settings.locator("section").last().locator("p"), erase = settings.getByRole("button", { name: "このページの書き込みを消す" });
+  const all = "1ページ目の手書きと図形がすべて消えます。文字、写真、表、グラフなどは残ります。";
+  await expect(says).toHaveText(all);
+  // As the app does it for two fingers on the glass.
+  for (const [step, words, enabled] of [["sigma-undo", "1ページ目に、消せる書き込みはありません。", false], ["sigma-redo", all, true]] as const) {
+    await page.evaluate(step => { window.dispatchEvent(new CustomEvent(step)); }, step);
+    await expect(says).toHaveText(words);
+    await expect(erase).toBeEnabled({ enabled });
+  }
+  await erase.click();
+  await expect.poll(() => kept(page)).toEqual([]);
+});
+
 test("ホワイトボードでは、ボードの書き込みとして消え、戻せる", async ({ page }) => {
   await open(page, { ...sample([], [], "2.1"), pageLayout: { preset: "whiteboard", orientation: "portrait", pageSize: { widthMm: 210, heightMm: 297 }, marginsMm: { top: 18, right: 17, bottom: 18, left: 17 },
     canvas: { type: "whiteboard" }, overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [geo("near", "rectangle", [240, 360], [200, 140]), geo("far", "ellipse", [900, 2600], [200, 140])] } } } });
