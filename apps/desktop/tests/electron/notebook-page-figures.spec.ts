@@ -167,7 +167,7 @@ async function drag(page: Page, number: number, [x, y, w, h]: [number, number, n
 }
 async function writeStroke(page: Page, number: number, x: number, y: number) {
   await openTools(page);
-  const pen = button(page, "ペン");
+  const pen = button(page, "書く");
   if (await pen.getAttribute("aria-pressed") !== "true") await pen.click();
   await drag(page, number, [x, y, 90, 12]);
 }
