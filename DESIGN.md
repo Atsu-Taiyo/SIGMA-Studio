@@ -864,7 +864,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | `font-weight-scale` | 400 と 650 以外の太さ (`bold` や `font` の一括指定の太さも)。紙面の CSS (`document-surface.css`) には掛けない | 400・650 |
 | `shadow-token` | 影の直書き | `var(--shadow-floating)`・`var(--shadow-focus-ring)` |
 | `floating-radius` | `--shadow-floating` を持つルールの、`control`・`dialog`・`round` 以外の角丸 | `var(--radius-control)`、ダイアログは `var(--radius-dialog)` |
-| `icon-scale` | Lucide のアイコンと `Icon` の 14・16・18 以外の `size` と、2 以外の `strokeWidth` | 14・16・18、空の画面は `EmptyState` |
+| `icon-scale` | Lucide のアイコンの 14・16・18 以外の `size` と、2 以外の `strokeWidth`。`Icon` も同じ | 14・16・18、空の画面は `EmptyState` |
 | `focus-ring` | `:focus` の付いたセレクタで、`none`・`var(--outline-focus)` 以外の `outline` | `var(--outline-focus)`、入力欄は `TextField` |
 | `closable-tab` | 閉じられるタブや × の CSS に付けた背景・枠線・下線・影 | [Selection](#selection) の共通色と `TabCloseButton` |
 | `z-index-token` | `11` 以上の `z-index` の直書きと、下の「許す形」に無い式 (`calc(9 + 9)` など) | `var(--z-page-floating)`・`var(--z-modal)`・`var(--z-modal-nested)`・`var(--z-tooltip)` |
