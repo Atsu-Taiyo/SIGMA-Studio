@@ -55,7 +55,10 @@ export type LedgerEvent =
   // それでも断られて送り直しを止めたもの (held)、この端末の版をコピーに残してサーバーの版に戻したもの
   // (followed-server)、戻した後に古い記録あてに届いた編集をコピーに入れたもの (followed-edit-kept)。
   // edit-separated は、相手の編集と合わせて同じ参照が 2 つになった編集を、分ける印と一緒に送ったもの (R37)。
+  // 最初の紙が消えた編集を、補った紙と一緒に送ったものも含む (R43)。
+  // merge-settled は、サーバーへ送る前に、届いた編集・窓の編集に印や最初の紙を足したもの (R37・R43)。
   // MISS R3: 通常の同期ではどれも出ない。
+  | "shared-document-merge-settled"
   | "shared-document-edit-separated"
   | "shared-document-edits-merged"
   | "shared-document-edits-held"

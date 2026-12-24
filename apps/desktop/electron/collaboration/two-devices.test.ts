@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { InkStroke, OverlayShape, SigmaDocument } from "@/features/document";
+import { getPageMetrics, PAGE_GAP_PX, type InkStroke, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { derivedSectionId } from "@/features/document/model/page-section";
 import type { InkLine } from "@/features/drawing";
 import type { CollaborationBridge, CollaborationEvent } from "@/features/collaboration/model/bridge";
@@ -10,6 +10,7 @@ import { RendererDocumentSession } from "@/features/collaboration/renderer/sessi
 import { createBlankDocument } from "@/lib/blank-document";
 import { appendSheet, notebookSections, removeSheet, settleNotebookEdit } from "@/lib/notebook";
 import { allInkStrokes, createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
+import { carryFigures } from "@/lib/notebook-pages";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { HttpInkRoom } from "../../tests/helpers/ink-http-room";
 import { LocalSigmaDocStore } from "../local-sigma-doc-store";
@@ -97,9 +98,9 @@ async function launch(server: HttpInkRoom, index: number, directory: string) {
 type Pc = Awaited<ReturnType<typeof launch>>;
 
 /** Two PCs in the same material, both connected. */
-async function both() {
+async function both(document = material()) {
   vi.stubEnv("SIGMA_COLLABORATION_URL", "");
-  const server = new HttpInkRoom(material(), id, actors);
+  const server = new HttpInkRoom(document, id, actors);
   await server.listen();
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sigma-two-devices-"));
   closing.push(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }), () => server.close());
@@ -348,5 +349,121 @@ describe("two PCs with the same shared material", () => {
       const known = left.includes(line) || aside.includes(line) || (removed.has(sheet) && seenOnRemoved.has(line));
       expect([line, erased.has(line) ? left.includes(line) : removed.has(sheet) || standsIn(sheet) ? known : left.includes(line)], log.join("\n")).toEqual([line, !erased.has(line)]);
     }
+  });
+});
+
+// MISS.md R43: nobody can read the two together. A PC was "offline" from then on, also after a restart.
+describe("text on the first page, which the other PC removes at that moment", () => {
+  const writes = (document: SigmaDocument): SigmaDocument =>
+    ({ ...document, content: document.content.flatMap(block => block.id === "a" ? [block, p("x")] : [block]) as SigmaDocument["content"] });
+  const removes = (document: SigmaDocument) => removeSheet(document, "s0");
+  /** The body with a bar behind each page. `+` is a page that was supplied, for the text or by an app that found the note empty. */
+  const body = ({ content }: SigmaDocument) => content.map(block => block.type !== "pageSection" ? block.id : block.id.startsWith("s") ? `${block.id}|` : "+|").join(" ");
+  /** The first PC writes, and the second one removes the page. */
+  const act = (pcs: Pc[], index: number) => pcs[index].change([writes, removes][index]);
+
+  it.each([0, 1])("is on a page of its own in the end, when PC %i had no connection", async away => {
+    const { server, pcs, agree } = await both();
+    server.disconnect(away);
+    act(pcs, away);
+    act(pcs, 1 - away);
+    await pcs[1 - away].sent();
+    await agree();
+    expect(body(server.document())).toBe("+| x s1| b");
+  });
+
+  it.each([[0, 1], [1, 0]])("is on a page of its own in the end, when both are connected and PC %i is the first", async (first, second) => {
+    const { server, pcs, agree } = await both();
+    const left = new Set<number>(), taken = Promise.withResolvers<void>();
+    server.way = (index, action) => {
+      if (action !== "updates" || left.has(index)) return;
+      left.add(index);
+      if (index === second) return taken.promise;
+      return expect.poll(() => left.size).toBe(2);
+    };
+    act(pcs, 0); act(pcs, 1);
+    await expect.poll(() => server.remote.bodySeq).toBe(1);
+    taken.resolve();
+    await agree();
+    expect(body(server.document())).toBe("+| x s1| b");
+    // The second one's edit went with the page. If it heard of the first one's before that, the page goes once more, and that is all.
+    expect(server.remote.bodySeq).toBeLessThanOrEqual(3);
+  });
+
+  it("is sent once the app is opened again, with the strokes, when an earlier version was left with no way on", async () => {
+    const { server, pcs, agree, again, stashed } = await both();
+    server.disconnect(0);
+    act(pcs, 0);
+    pcs[0].write(stroke("a1", "s0"), stroke("a2", "s1"));
+    pcs[0].change(typed("直した本文"));
+    expect(await pcs[0].session.writesSaved()).toBe(true);
+    act(pcs, 1);
+    await pcs[1].sent();
+    // It could keep neither the removal nor the page that the two need. A refusal which it kept is for this version to try again.
+    const { journal } = (pcs[0].sessions as unknown as { sessions: Map<string, { journal: { directory: string; outbox(): { identity: { operationId: string } }[] } }> }).sessions.get(file)!;
+    const unsent = journal.outbox().map(({ identity }) => identity.operationId);
+    await fs.writeFile(path.join(journal.directory, "refused.json"), JSON.stringify({ version: 1, key: unsent.join(), appVersion: "0.2026.1186", serverRevisionHash: null,
+      code: "INVALID_REQUEST", status: 400, reason: "custom@content.#", operationId: unsent[0], position: 1, at: new Date().toISOString() }));
+    await again(0);
+    await agree();
+    expect(body(server.document())).toBe("+| x s1| b");
+    expect(names(server.document())).toEqual(["a2"]);
+    // The stroke on the removed page is kept for the one who drew it, as ever.
+    await expect.poll(() => stashed(0)).toEqual(["a1"]);
+  });
+
+  it.each([0, 1])("goes back to the page when its removal is taken back, and leaves no empty page: PC %i had no connection", async away => {
+    // Fixed to the paper of the second page. The editor moves it with the pages.
+    const stride = getPageMetrics().page.heightPx + PAGE_GAP_PX, place = stride + 20;
+    const { server, pcs, agree } = await both(withInkShapes(material(), [{ ...box("figure"), y: place, anchor: { type: "page" } } as OverlayShape]));
+    const expectBody = async (expected: string) => {
+      await agree();
+      expect(body(server.document())).toBe(expected);
+      expect(inkShapes(server.document()).map(({ y }) => y)).toEqual([expect.closeTo(place)]);
+    };
+    server.disconnect(away);
+    act(pcs, 0);
+    pcs[1].change(document => carryFigures(removes(document), document, { pages: new Map([["s0", 0], ["s1", 1]]), count: 2, stride }));
+    expect(inkShapes(pcs[1].document)[0].y).toBeCloseTo(20);
+    await pcs[1 - away].sent();
+    await expectBody("+| x s1| b");
+    pcs[1].session.restore("undo");
+    await expectBody("s0| a x s1| b");
+    pcs[1].session.restore("redo");
+    await expectBody("+| x s1| b");
+    pcs[0].session.restore("undo");
+    await expectBody("+| s1| b");
+  });
+
+  it("keeps the page that was supplied when someone has drawn on it", async () => {
+    const { server, pcs, agree } = await both();
+    server.disconnect(1);
+    act(pcs, 0); act(pcs, 1);
+    await agree();
+    pcs[0].write(stroke("a1", pages(pcs[0].document)[0]));
+    await agree();
+    pcs[1].session.restore("undo");
+    await agree();
+    expect(body(server.document())).toBe("+| s0| a x s1| b");
+    expect(names(server.document())).toEqual(["a1"]);
+  });
+
+  it("does not keep a PC that may no longer write from what the others do", async () => {
+    const { server, pcs, agree } = await both();
+    server.disconnect(0);
+    act(pcs, 0);
+    expect(await pcs[0].session.writesSaved()).toBe(true);
+    server.viewers.add(0);
+    act(pcs, 1);
+    await pcs[1].sent();
+    server.offline.clear();
+    await expect(pcs[0].sent()).rejects.toThrow("READ_ONLY");
+    pcs[1].change(document => ({ ...document, content: [...document.content, p("c")] as SigmaDocument["content"] }));
+    await expect.poll(() => body(pcs[0].document)).toBe("+| x s1| b c");
+    expect(body(server.document())).toBe("s1| b c");
+    // What it could not send goes once it may again.
+    server.viewers.clear();
+    await agree();
+    expect(body(server.document())).toBe("+| x s1| b c");
   });
 });

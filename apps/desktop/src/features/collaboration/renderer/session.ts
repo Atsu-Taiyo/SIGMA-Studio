@@ -4,6 +4,7 @@ import { InkHistory, InkView } from "./ink-view";
 import { isEmptyInkIntent, type InkIntent } from "../model/ink-commit";
 import { placeStrokesOnNewSheet } from "@/lib/ink-stash";
 import type { InkStroke, SigmaDocument } from "@/features/document";
+import { isPageSection } from "@/features/document/model/page-section";
 import { DocumentChangeRefused } from "@/features/document-session/contracts";
 import { isNotebookVersion, requiredSigmaDocVersion } from "@/features/document/model/version";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
@@ -40,7 +41,7 @@ import type {
 import { isObject, type ObjectValue } from "../model/value";
 import { listChangedFigures } from "./changed-figures";
 import { putBackImages } from "./returned-images";
-import { leaveWrittenPages } from "./written-pages";
+import { leaveWrittenPages, takeOutSparePage } from "./written-pages";
 import { richText } from "../model/rich-text";
 import type { PresenceState } from "../model/bridge";
 import {
@@ -52,7 +53,8 @@ import { sessionCheckpoint } from "./session-checkpoint";
 import { shareProjection } from "./projection";
 import { textBlockComesFirst } from "./text-block-order";
 import { deletedEntityIds, reassignDeletedEntityIds } from "../model/reinserted-ids";
-import { isRepeatedIdError, isWrittenAfter, separateMergedReferences, separateReferences } from "../model/repeated-references";
+import { settleMerge } from "../model/merged-document";
+import { isWrittenAfter, separateReferences } from "../model/repeated-references";
 import { createId } from "@/lib/id";
 import { collaborationAvatarSource } from "../model/profile-avatar";
 import { countPerformanceEvent, measurePerformance } from "@/lib/performance";
@@ -473,7 +475,7 @@ export class RendererDocumentSession implements DocumentSession {
       else if (coalesce) this.writeInLastStep(write);
       else write();
       // Text put at the start of a formatted part of a reference stays a run of its own, with the same reference.
-      this.separateMergedReferences((character) => !isWritten(character), this.keepInStep);
+      this.settleMerge((character) => !isWritten(character), this.keepInStep);
       this.project();
       if (!derived) this.noteStepFigures(figures);
       // The change names these images: they go first.
@@ -547,17 +549,20 @@ export class RendererDocumentSession implements DocumentSession {
     }
   }
   /**
-   * Gives the references that a merge, an undo or an edit made one their own marks again. `isOthers` tells the text that is not
-   * of this device by its first character; `keep` gets what was written.
+   * Writes what a merge, an undo or an edit left the document without: marks for references that are one again, or the first
+   * page. `isOthers` tells the text that is not of this device by its first character; `keep` gets what was written.
    */
-  private separateMergedReferences(isOthers: ReturnType<typeof isWrittenAfter>, keep: (written: Step) => void): void {
+  private settleMerge(isOthers: ReturnType<typeof isWrittenAfter>, keep: (written: Step) => void): void {
     if (!this.writable) return;
+    let failure: unknown;
     try {
-      this.project();
+      const [first] = this.project().content;
+      // With the ink, the view shows a page of its own before text that has none (`settleSections`). The others need one too.
+      if (!first || !isPageSection(first) || this.shared.doc.getMap("entities").has(first.id)) return;
     } catch (error) {
-      if (!isRepeatedIdError(error)) throw error;
-      this.writeApart(() => separateMergedReferences(this.shared, isOthers), keep);
+      failure = error;
     }
+    this.writeApart(() => { if (!settleMerge(this.shared, isOthers) && failure) throw failure; }, keep);
   }
   /**
    * Makes marks a part of the step that wrote the reference they mark: they go when an undo takes it away, and come
@@ -665,7 +670,8 @@ export class RendererDocumentSession implements DocumentSession {
     const step = stack.at(-1);
     this.activeApprovalIds = step?.meta.get("approvalIds") as string[] | undefined;
     const ownStrokes = new Set(ink && [...ink.added.map(({ stroke }) => stroke.id), ...ink.changed.map(({ after }) => after.id)]);
-    const rest = direction === "undo" && step ? leaveWrittenPages(this.shared, step, this.project(), ownStrokes) : undefined;
+    const before = this.project();
+    const rest = direction === "undo" && step ? leaveWrittenPages(this.shared, step, before, ownStrokes) : undefined;
     // Yjs goes on to the step before when nothing is left of this one. That one is for the next undo.
     const earlier = rest ? stack.splice(0, stack.length, rest).slice(0, -1) : [];
     // The layer of a page that stays does too.
@@ -677,8 +683,10 @@ export class RendererDocumentSession implements DocumentSession {
     stack.unshift(...earlier);
     const reverse = (direction === "undo" ? this.undo.redoStack : this.undo.undoStack).at(-1);
     if (item && reverse) {
-      this.separateMergedReferences(character => !isRestored(character), written => joinStep(reverse, written));
-      this.writeApart(() => putBackImages(this.shared, this.project()), written => joinStep(reverse, written));
+      const keep = (written: Step) => joinStep(reverse, written);
+      this.settleMerge(character => !isRestored(character), keep);
+      this.writeApart(() => takeOutSparePage(this.shared, before, this.project()), keep);
+      this.writeApart(() => putBackImages(this.shared, this.project()), keep);
     }
     this.undo.stopCapturing();
     const restored = item ?? rest;
@@ -776,7 +784,7 @@ export class RendererDocumentSession implements DocumentSession {
       if (ownApproval) this.undo.stopCapturing();
       const { marks } = event;
       if (marks) this.writeApart(() => this.shared.applyUpdate(fromBase64(marks, MAX_DOCUMENT_BYTES), this.aiOrigin), this.keepInStep);
-      if (version !== this.projectionVersion) this.separateMergedReferences(isReceived, this.keepInStep);
+      if (version !== this.projectionVersion) this.settleMerge(isReceived, this.keepInStep);
       if (beforeApproval) this.noteStepFigures(listChangedFigures(beforeApproval, this.project()));
       return true;
     });

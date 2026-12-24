@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ZodError } from "zod";
+import type { SigmaBlock, SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
+import { removeSheet } from "@/lib/notebook";
+import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { CollaborationHttpError } from "../client/transport";
+import { isSuppliedPage } from "../model/first-page";
 import { SharedDocument } from "../model/shared-document";
 import { fromBase64, toBase64 } from "../model/protocol";
 import type { ObjectValue } from "../model/value";
@@ -13,13 +19,23 @@ function store() {
   return { records, get: async (actor: string, id: string) => structuredClone(records.get(`${actor}/${id}`)),
     put: async (record: BrowserSharedRecord) => { records.set(`${record.actorId}/${record.sharedDocumentId}`, structuredClone(record)); } } satisfies SharedBrowserStore & { records: typeof records };
 }
-function fixture() {
-  const original = createBlankDocument("Shared fixture");
-  original.content = [{ id: "paragraph", type: "paragraph", children: [{ type: "text", text: "Original" }] }];
+const paragraph = (id: string, text = id): SigmaBlock => ({ id, type: "paragraph", children: [{ type: "text", text }] });
+function fixture(content = [paragraph("paragraph", "Original")], version: SigmaDocument["version"] = "2.0") {
+  const original = { ...createBlankDocument("Shared fixture"), version, content };
   const server = new SharedDocument();
   server.initialize(JSON.parse(JSON.stringify(original)) as ObjectValue, { sharedDocumentId: id, epoch: 1 });
   let offline = false, role = "editor", seq = 0;
   const acknowledged = new Map<string, number>();
+  /** The service refuses an edit after which it could not read the document. */
+  const check = ({ operationId, update }: { operationId: string; update: string }) => {
+    const candidate = new SharedDocument(server.snapshot());
+    try {
+      candidate.applyUpdate(fromBase64(update));
+      parseSigmaDocument(candidate.project());
+    } catch (error) {
+      throw new CollaborationHttpError("INVALID_REQUEST", 400, 0, { operationId, reason: error instanceof ZodError ? "custom@content.#" : (error as Error).message });
+    } finally { candidate.destroy(); }
+  };
   const request = async <T>(route: string, body?: unknown): Promise<T> => {
     if (offline) throw new Error("offline");
     const input = body as { epoch: number; vector: string; operations: { update: string; operationId: string }[] };
@@ -28,7 +44,7 @@ function fixture() {
     if (route.endsWith("/updates")) {
       if (role === "viewer") throw new Error("READ_ONLY");
       return { acks: input.operations.map(operation => {
-        if (!acknowledged.has(operation.operationId)) { server.applyUpdate(fromBase64(operation.update)); acknowledged.set(operation.operationId, ++seq); }
+        if (!acknowledged.has(operation.operationId)) { check(operation); server.applyUpdate(fromBase64(operation.update)); acknowledged.set(operation.operationId, ++seq); }
         return { operationId: operation.operationId, seq: acknowledged.get(operation.operationId) };
       }) } as T;
     }
@@ -145,6 +161,78 @@ describe("Web connection to the existing shared-document protocol", () => {
     const recovered = new SharedDocument(fromBase64(saved.state));
     expect(recovered.project()).toMatchObject({ metadata: { title: "Pending when closing" } });
     recovered.destroy(); draft.destroy(); remote.server.destroy();
+  });
+});
+
+describe("Web edits which cannot be read together with those of another person", () => {
+  const page = (id: string): SigmaBlock => ({ id, type: "pageSection" });
+  const edits = {
+    write: (document: SigmaDocument) => ({ ...document, content: document.content.flatMap(block => block.id === "a" ? [block, paragraph("x")] : [block]) }),
+    remove: (document: SigmaDocument) => removeSheet(document, "1"),
+  };
+  const refused = (error: unknown) => error instanceof CollaborationHttpError;
+  /** The body with a bar behind each page. `+` is a page that was supplied. */
+  const textOf = (shared: SharedDocument) => (shared.project() as unknown as SigmaDocument).content
+    .map(({ id, type }) => type === "pageSection" ? isSuppliedPage(shared, id) ? "+|" : `${id}|` : id).join(" ");
+
+  it.each(["write", "remove"] as const)("are saved with the first page that they need, whoever the other person is: %s", async own => {
+    const others = own === "write" ? edits.remove : edits.write;
+    for (const when of ["without a connection", "without a connection, and the app was closed", "at the same moment"]) {
+      const remote = fixture([page("1"), paragraph("a"), page("2"), paragraph("c")], "2.1"), journal = store();
+      const meet = () => {
+        const before = remote.server.project();
+        remote.server.change(before, JSON.parse(JSON.stringify(others(before as unknown as SigmaDocument))) as ObjectValue);
+      };
+      let refusals = 0, atOnce = when === "at the same moment";
+      const connect = async () => {
+        const client = new BrowserSharedClient({ actorId: "alice" }, journal, async <T>(route: string, body?: unknown) => {
+          if (route.endsWith("/updates") && atOnce) { atOnce = false; meet(); }
+          return remote.request<T>(route, body).catch(error => { if (refused(error)) refusals += 1; throw error; });
+        });
+        const info = await client.open(id), renderer = new RendererDocumentSession(info, client.bridge);
+        const unsubscribe = client.bridge.onEvent(event => renderer.receive(event));
+        return { client, info, renderer, file: info.binding.localFileId, close: async () => { unsubscribe(); renderer.destroy(); await client.close(); } };
+      };
+      let device = await connect();
+      remote.setOffline(!atOnce);
+      const before = device.renderer.project();
+      device.renderer.change(before, edits[own](before));
+      await device.renderer.flush();
+      if (when !== "at the same moment") {
+        meet();
+        // What a version without this left on the device: it could not read the two, and kept its own edit alone.
+        if (when.endsWith("closed")) { await device.close(); remote.setOffline(false); device = await connect(); }
+        remote.setOffline(false);
+      }
+      await device.client.flush(device.file, true);
+      expect(textOf(remote.server), when).toBe("+| x 2| c");
+      expect(device.renderer.project().content, when).toEqual((remote.server.project() as unknown as SigmaDocument).content);
+      expect(device.info.status, when).toBe("saved");
+      expect(refusals, when).toBe(1);
+      const saved = journal.records.get(`alice/${id}`)!, kept = new SharedDocument(fromBase64(saved.state));
+      expect(saved.outbox, when).toEqual([]);
+      expect(kept.project(), when).toEqual(remote.server.project());
+      kept.destroy(); await device.close(); remote.server.destroy();
+    }
+  });
+
+  it("are refused, and kept, when the service still does not take them", async () => {
+    const remote = fixture([page("1"), paragraph("a")], "2.1"), journal = store(), sent: string[] = [];
+    const client = new BrowserSharedClient({ actorId: "alice" }, journal, async <T>(route: string, body?: unknown) => {
+      if (!route.endsWith("/updates")) return remote.request<T>(route, body);
+      const [{ operationId }] = (body as { operations: { operationId: string }[] }).operations;
+      sent.push(operationId);
+      throw new CollaborationHttpError("INVALID_REQUEST", 400, 0, { operationId, reason: "custom@content.#" });
+    });
+    const info = await client.open(id), renderer = new RendererDocumentSession(info, client.bridge), before = renderer.project();
+    renderer.change(before, edits.write(before));
+    await renderer.flush();
+    expect(info.status).toBe("sync-rejected");
+    // Once as it is, and three times with what it could need, each under an id of its own.
+    expect(new Set(sent).size).toBe(4);
+    expect(sent).toHaveLength(4);
+    expect(journal.records.get(`alice/${id}`)!.outbox.map(({ identity }) => identity.operationId)).toEqual([sent[0]]);
+    renderer.destroy(); await client.close(); remote.server.destroy();
   });
 });
 
