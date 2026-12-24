@@ -1,0 +1,179 @@
+# Temporary: tries the changed jobs of checks.yml on this branch only. Removed before the pull request.
+name: Trial of the real-app groups
+'on':
+  push:
+    branches:
+      - Atsu-Taiyo/every-app-test-runs
+permissions:
+  contents: read
+concurrency:
+  group: trial-real-app-groups
+  cancel-in-progress: true
+jobs:
+  bundle:
+    name: Trial bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.1
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the static desktop renderer, main and preload once for downstream jobs
+        run: |
+          pnpm --filter @sigma-studio/desktop run electron:prepare
+          tar -cf "$RUNNER_TEMP/desktop-bundle.tar" -C apps/desktop out dist-electron
+      - name: Upload prepared desktop bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-prepared-bundle
+          path: ${{ runner.temp }}/desktop-bundle.tar
+          if-no-files-found: error
+          retention-days: 1
+  electron-smoke:
+    name: Electron persistence and IPC smoke (${{ matrix.shard }}/${{ strategy.job-total }})
+    needs:
+      - bundle
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - 1
+          - 2
+          - 3
+          - 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.1
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install the runtime of the built-in AI, which the packaged app carries
+        run: pnpm run sigma-ai:runtime
+      - run: pnpm --filter @sigma-studio/desktop exec playwright install-deps chromium
+      - name: Download prepared desktop bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: desktop-prepared-bundle
+          path: .ci-desktop-bundle
+      - name: Unpack prepared desktop renderer, main and preload
+        shell: bash
+        run: |
+          tar -xf .ci-desktop-bundle/desktop-bundle.tar -C apps/desktop
+          rm -rf .ci-desktop-bundle
+      - name: Allow the installed Electron binary to create its Linux sandbox
+        run: |
+          # Electron may download its binary on first require and log to stdout.
+          # Keep that install output separate from the executable path.
+          electron_path_file="$RUNNER_TEMP/sigma-electron-path"
+          node -e 'require("node:fs").writeFileSync(process.argv[1], require("electron"))' "$electron_path_file"
+          electron_binary="$(cat "$electron_path_file")"
+          test -x "$electron_binary"
+          profile="$RUNNER_TEMP/sigma-electron.apparmor"
+          cat > "$profile" <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile sigma-electron-ci "$electron_binary" flags=(unconfined) {
+            userns,
+          }
+          EOF
+          sudo apparmor_parser --replace "$profile"
+      - name: Run this part of the real-app tests
+        env:
+          SIGMA_ELECTRON_GROUP: electron-smoke
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/real-app-report.json
+        run: |
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install --yes --no-install-recommends -o Acquire::Retries=3 gnome-keyring
+          xvfb-run --auto-servernum dbus-run-session -- bash -euo pipefail -c '
+            printf "%s" "sigma-ci-fixture" | gnome-keyring-daemon --daemonize --components=secrets --unlock >/dev/null
+            export XDG_CURRENT_DESKTOP=GNOME
+            pnpm --filter @sigma-studio/desktop run test:e2e:electron --shard=${{ matrix.shard }}/${{ strategy.job-total }} --retries=1
+          '
+      - name: Summarize retries and enforce strict first-try pass on changed specs
+        if: ${{ !cancelled() }}
+        env:
+          CHANGED_SPECS: ''
+        run: |
+          node scripts/ci-summarize-playwright.mjs \
+            --label "Electron smoke (${{ matrix.shard }}/${{ strategy.job-total }})" \
+            --changed-specs "$CHANGED_SPECS" \
+            "$RUNNER_TEMP/real-app-report.json"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: real-app-report-electron-smoke-${{ matrix.shard }}
+          path: ${{ runner.temp }}/real-app-report.json
+          overwrite: true
+          retention-days: 1
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: electron-smoke-failure-${{ matrix.shard }}
+          path: apps/desktop/test-results/
+          retention-days: 7
+  windows-native:
+    name: Windows fonts, clipboard, pocket tables and TeX
+    needs:
+      - bundle
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.1
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Download prepared desktop bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: desktop-prepared-bundle
+          path: .ci-desktop-bundle
+      - name: Unpack prepared desktop renderer, main and preload
+        shell: bash
+        run: |
+          tar -xf .ci-desktop-bundle/desktop-bundle.tar -C apps/desktop
+          rm -rf .ci-desktop-bundle
+      - name: Check what Windows does differently, up to the saved material and the restarted app
+        env:
+          SIGMA_ELECTRON_GROUP: windows-native
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/real-app-report.json
+        run: pnpm --filter @sigma-studio/desktop run test:e2e:electron
+      - name: Repeat the forced session invitation against Windows focus and hydration
+        env:
+          SIGMA_ELECTRON_GROUP: windows-native
+        run: pnpm --filter @sigma-studio/desktop run test:e2e:electron --grep "preamble circled settings remain reachable" --repeat-each=3
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: real-app-report-windows-native
+          path: ${{ runner.temp }}/real-app-report.json
+          overwrite: true
+          retention-days: 1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-native
+          path: apps/desktop/test-results/
+          retention-days: 7
