@@ -3,11 +3,11 @@ import { createPortal } from "react-dom";
 import type { OverlayAsset } from "../overlay-canvas/types";
 import type { OverlayShape, PageBackground, SigmaDocument } from "@/features/document";
 import { getShapeBounds } from "@/features/drawing";
-import { sanitizePagedClone } from "@/components/print/paged-render/page-windows";
 import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
 import { getWhiteboardBackgroundStyle } from "../page-canvas/whiteboard-background";
 import { waitForNextPaint } from "../region-capture/region-capture-client";
 import { canvasSpace } from "./ink-geometry";
+import { copyBlock } from "./page-block";
 import { paperPictureStyle } from "./PaperPicture";
 
 const COVER_WIDTH = 280;
@@ -38,10 +38,7 @@ function PagePicture({ canvas, background, shapes, assets }: { canvas: HTMLEleme
       if (block.parentElement?.closest("[data-sigma-doc-id]")) continue;
       const box = space.box(block.getBoundingClientRect());
       if (box.y + box.h < 0 || box.y > height) continue;
-      const copy = block.cloneNode(true) as HTMLElement;
-      sanitizePagedClone(copy);
-      Object.assign(copy.style, { position: "absolute", left: box.x + "px", top: box.y + "px", width: box.w + "px", margin: "0" });
-      target.append(copy);
+      target.append(copyBlock(block, box));
     }
     return () => target.replaceChildren();
   }, [canvas, height]);

@@ -217,12 +217,15 @@ test("足したページの空の段落は、ページの数も、本文・手�
     await expect.poll(async () => (await looks(page)).map(look => look.length)).toEqual([1, 1, 2]);
     return atRest(page, async () => ({ count: await count(page).textContent(), looks: await looks(page), text: await side(page).locator(".notebook-page-text").evaluateAll(all => all.map(el => {
       const of = el.closest(".notebook-thumb-page")!.getBoundingClientRect();
-      return Array.from(el.children).filter(p => p.textContent!.trim()).map(p => { const b = p.getBoundingClientRect(); return [b.x - of.x, b.y - of.y, b.width, b.height]; });
+      return Array.from(el.querySelectorAll("p")).filter(p => p.textContent!.trim()).map(p => { const b = p.getBoundingClientRect(); return [b.x - of.x, b.y - of.y, b.width, b.height]; });
     })) }), 700);
   };
   await open(page, note());
   const without = await paper();
   expect(without.text.map(all => all.length)).toEqual([1, 0, 1]);
+  // The small picture has the lines of the paper: they break at the same places, and are as high.
+  const high = (text: Locator, sheet: string) => text.filter({ hasText: LONG }).first().evaluate((p, of) => p.getBoundingClientRect().height / p.closest(of)!.getBoundingClientRect().width, sheet);
+  expect(await high(side(page).locator("p"), ".notebook-thumb-page")).toBeCloseTo(await high(page.locator(".page-flow p"), ".page-canvas"), 2);
   await store(page, note(blank));
   expect((await saved(page)).content.map((block: { id: string }) => block.id)).toEqual(["s1", "p_a", "s2", "p_blank", "s3", "p_c"]);
   // The pictures are not made anew for less than half a px.
