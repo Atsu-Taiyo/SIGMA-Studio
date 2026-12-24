@@ -3,81 +3,80 @@ import { appendFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const SHARED_CI_FILES = new Set([
-  ".github/workflows/checks.yml",
-  "scripts/ci-scope.mjs",
-]);
-
-const ROOT_MANIFEST_FILES = new Set([
-  "package.json",
-  "pnpm-lock.yaml",
-  "pnpm-workspace.yaml",
-  ".pnpmfile.cjs",
-]);
-
 const IPAD_BASE_BRANCH = "Atsu-Taiyo/ipad";
 
 const isMarkdown = (file) => file.endsWith(".md");
-const isUnitTest = (file) => /\.(?:test|spec)\.(?:ts|tsx|js|jsx|mjs|cjs)$/.test(file);
+
+const DIRECT_PUBLIC_PACKAGE_PREFIXES = [
+  "packages/viewer/",
+  "packages/editor/",
+  "tests/public-browser/",
+  "examples/editor-react19/",
+  "tests/fixtures/editor-react18/",
+];
+
+const DIRECT_PUBLIC_PACKAGE_FILES = new Set([
+  "scripts/check-editor-nextjs-consumer.mjs",
+  "scripts/sync-public-package-versions.mjs",
+]);
+
+const DIRECT_SIGMA_AI_PREFIXES = [
+  "apps/desktop/dsh-runtime/",
+  "packages/sigma-ai/",
+];
+
+const SHARED_SYNC_FILES = new Set([
+  "apps/desktop/src/lib/sigma-doc-schema.ts",
+  "apps/desktop/src/types/sigma-doc.ts",
+]);
 
 /**
- * Classify changed repository paths into CI job scopes.
- * Empty / unavailable file lists fail safe by enabling every scope.
- * PRs targeting Atsu-Taiyo/ipad (without full-ci) keep ci-scope, fast-checks,
- * and desktop unit tests running while skipping heavy desktop/platform jobs.
+ * Classify changed repository paths into CI job scopes under the 3-layer test strategy:
+ * - Full runs (`forceAll`, `full` = `full-ci` label / `integrate-*` / `release-*` / `push` / `workflow_call` / `workflow_dispatch`,
+ *   or unavailable file lists): enable EVERY scope so all release gates execute and are required.
+ * - Ordinary `Atsu-Taiyo/ipad` PRs (`!full`): run only `ci-scope`, `fast-checks`, `desktop` (affected unit tests), and `Required CI`.
+ * - Ordinary `main` PRs (`!full`): keep fast required checks (`ci-scope`, `fast-checks` without desktop bundle upload,
+ *   `desktop` affected unit tests, `dependency-security`, `Required CI`) plus path-scoped proofs (`selection-proof`, `shared-sync-model`)
+ *   and direct public-package / SIGMA AI runtime contract jobs only when those packages themselves are modified.
+ *   Heavy cross-platform / E2E suites are deferred to full pre-release runs.
  */
 export function computeCiScope(changedFiles, { forceAll = false, baseRef = "", full = false } = {}) {
   const files = [...new Set((changedFiles ?? []).map((file) => String(file).trim()).filter(Boolean))];
-  if (!forceAll && !full && baseRef === IPAD_BASE_BRANCH) {
-    return {
-      desktop_platform: false,
-      selection_proof: false,
-      shared_sync: false,
-      public_packages: false,
-      desktop_e2e: false,
-      sigma_ai_package: false,
-      changed_electron_specs: extractChangedElectronSpecs(files),
-    };
-  }
+  const changedElectronSpecs = extractChangedElectronSpecs(files);
 
-  if (forceAll || files.length === 0) {
+  if (forceAll || full || files.length === 0) {
     return {
+      dependency_security: true,
       desktop_platform: true,
       selection_proof: true,
       shared_sync: true,
       public_packages: true,
       desktop_e2e: true,
       sigma_ai_package: true,
-      changed_electron_specs: extractChangedElectronSpecs(files),
+      changed_electron_specs: changedElectronSpecs,
+    };
+  }
+
+  if (baseRef === IPAD_BASE_BRANCH) {
+    return {
+      dependency_security: false,
+      desktop_platform: false,
+      selection_proof: false,
+      shared_sync: false,
+      public_packages: false,
+      desktop_e2e: false,
+      sigma_ai_package: false,
+      changed_electron_specs: changedElectronSpecs,
     };
   }
 
   let selectionProof = false;
   let sharedSync = false;
   let publicPackages = false;
-  let desktopE2e = false;
   let sigmaAiPackage = false;
 
   for (const file of files) {
-    if (SHARED_CI_FILES.has(file)) {
-      selectionProof = true;
-      sharedSync = true;
-      publicPackages = true;
-      desktopE2e = true;
-      sigmaAiPackage = true;
-      continue;
-    }
-
-    if (file === "scripts/ci-summarize-playwright.mjs") {
-      desktopE2e = true;
-      continue;
-    }
-
-    if (ROOT_MANIFEST_FILES.has(file) || file.startsWith("patches/") || file.startsWith("scripts/patch-")) {
-      sharedSync = true;
-      publicPackages = true;
-      desktopE2e = true;
-      sigmaAiPackage = true;
+    if (isMarkdown(file)) {
       continue;
     }
 
@@ -87,81 +86,42 @@ export function computeCiScope(changedFiles, { forceAll = false, baseRef = "", f
       continue;
     }
 
-    // Lean 4 shared-sync model and collaboration protocol.
+    // Lean 4 shared-sync model, collaboration protocol, and canonical document schema.
     if (
       file.startsWith("formal/shared-sync/") ||
       file.startsWith("apps/desktop/electron/collaboration/") ||
-      file.startsWith("apps/desktop/src/features/collaboration/")
+      file.startsWith("apps/desktop/src/features/collaboration/") ||
+      SHARED_SYNC_FILES.has(file)
     ) {
       sharedSync = true;
     }
 
-    // Shared library/type modules in desktop can affect collaboration traces too.
+    // Direct edits to published npm packages or their browser/consumer test suites.
     if (
-      (file.startsWith("apps/desktop/src/lib/") || file.startsWith("apps/desktop/src/types/")) &&
-      !isUnitTest(file) &&
-      !isMarkdown(file)
-    ) {
-      sharedSync = true;
-    }
-
-    if (file === "apps/desktop/package.json") {
-      sharedSync = true;
-      publicPackages = true;
-      desktopE2e = true;
-      sigmaAiPackage = true;
-      continue;
-    }
-
-    // Public packages (@sigma-studio/viewer & @sigma-studio/editor) alias apps/desktop/src.
-    if (
-      file.startsWith("packages/") ||
-      file.startsWith("examples/") ||
-      file.startsWith("tests/public-browser/") ||
-      file.startsWith("tests/fixtures/") ||
-      file === "scripts/check-editor-nextjs-consumer.mjs" ||
-      file === "scripts/sync-public-package-versions.mjs" ||
-      (file.startsWith("apps/desktop/src/") && !isUnitTest(file) && !isMarkdown(file))
+      DIRECT_PUBLIC_PACKAGE_FILES.has(file) ||
+      DIRECT_PUBLIC_PACKAGE_PREFIXES.some((prefix) => file.startsWith(prefix))
     ) {
       publicPackages = true;
     }
 
-    // Desktop runtime / E2E suites.
-    if (file.startsWith("apps/desktop/")) {
-      if (isMarkdown(file) || file.startsWith("apps/desktop/docs/")) {
-        continue;
-      }
-      if (isUnitTest(file) && !file.startsWith("apps/desktop/tests/electron/") && !file.startsWith("apps/desktop/tests/e2e/") && !file.startsWith("apps/desktop/tests/cli/")) {
-        continue;
-      }
-      desktopE2e = true;
-      // Unrelated Electron spec-only edits don't require rebuilding the packaged DSH runtime.
-      const isNonSigmaAiElectronSpec =
-        file.startsWith("apps/desktop/tests/electron/") &&
-        file.endsWith(".spec.ts") &&
-        file !== "apps/desktop/tests/electron/sigma-ai.spec.ts";
-      const isBrowserOnlySpec = file.startsWith("apps/desktop/tests/e2e/") && file.endsWith(".spec.ts");
-      if (!isNonSigmaAiElectronSpec && !isBrowserOnlySpec) {
-        sigmaAiPackage = true;
-      }
-      continue;
-    }
-
-    // Changes inside workspace packages can flow into the desktop app via workspace links.
-    if (file.startsWith("packages/") && !isUnitTest(file) && !isMarkdown(file)) {
-      desktopE2e = true;
+    // Direct edits to the packaged SIGMA AI runtime or its dedicated Electron contract spec.
+    if (
+      DIRECT_SIGMA_AI_PREFIXES.some((prefix) => file.startsWith(prefix)) ||
+      file === "apps/desktop/tests/electron/sigma-ai.spec.ts"
+    ) {
       sigmaAiPackage = true;
     }
   }
 
   return {
-    desktop_platform: true,
+    dependency_security: true,
+    desktop_platform: false,
     selection_proof: selectionProof,
     shared_sync: sharedSync,
     public_packages: publicPackages,
-    desktop_e2e: desktopE2e,
+    desktop_e2e: false,
     sigma_ai_package: sigmaAiPackage,
-    changed_electron_specs: extractChangedElectronSpecs(files),
+    changed_electron_specs: changedElectronSpecs,
   };
 }
 
@@ -198,6 +158,12 @@ function main() {
     appendFileSync(process.env.GITHUB_OUTPUT, `${lines.join("\n")}\n`);
   }
   if (process.env.GITHUB_STEP_SUMMARY) {
+    const modeLabel =
+      forceAll || full
+        ? "Full CI mode: running all cross-platform, E2E, public-package, and full unit-test jobs."
+        : baseRef === IPAD_BASE_BRANCH
+          ? "Base branch is `Atsu-Taiyo/ipad` (without `full-ci`): running `fast-checks` and affected `desktop` unit tests while skipping heavy desktop/platform jobs."
+          : "Ordinary `main` PR (fast scope): running `fast-checks`, affected `desktop` unit tests, `dependency-security`, and direct path-scoped contracts. Add `full-ci` (or use `Atsu-Taiyo/integrate-*` / `Atsu-Taiyo/release-*`) for full pre-release E2E.";
     const summary = [
       "### CI scope",
       "",
@@ -207,11 +173,10 @@ function main() {
         .filter(([key]) => key !== "changed_electron_specs")
         .map(([key, value]) => `| \`${key}\` | ${value ? "run" : "skip"} |`),
       "",
-      baseRef === IPAD_BASE_BRANCH && !full && !forceAll
-        ? "Base branch is `Atsu-Taiyo/ipad` (without `full-ci`): running `fast-checks` and `desktop` unit tests while skipping heavy desktop/platform jobs."
-        : scope.changed_electron_specs
-          ? `Changed Electron specs (strict 1st-try pass): \`${scope.changed_electron_specs}\``
-          : `Files inspected: ${forceAll ? "all (non-PR run)" : changedFiles.length}`,
+      modeLabel,
+      scope.changed_electron_specs
+        ? `Changed Electron specs (strict 1st-try pass in full mode): \`${scope.changed_electron_specs}\``
+        : `Files inspected: ${forceAll ? "all (non-PR run)" : changedFiles.length}`,
       "",
     ].join("\n");
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);

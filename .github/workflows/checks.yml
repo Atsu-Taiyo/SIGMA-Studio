@@ -17,8 +17,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: checks-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: checks-${{ github.event_name == 'pull_request' && github.event.pull_request.number || format('{0}-{1}', github.event_name, github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
   required-ci:
@@ -35,6 +35,7 @@ jobs:
           node <<'NODE'
           const results = JSON.parse(process.env.REQUIRED_CI_RESULTS ?? "{}");
           const scope = results["ci-scope"]?.outputs ?? {};
+          const isFull = scope.full === "true";
           const fastChecksOk = results["fast-checks"]?.result === "success";
           const required = [
             "ci-scope",
@@ -42,9 +43,9 @@ jobs:
             "desktop",
           ];
           const scoped = {
-            "dependency-security": "desktop_platform",
+            "dependency-security": "dependency_security",
             "electron-smoke-required": "desktop_platform",
-            "public-packages": "desktop_platform",
+            "public-packages": "public_packages",
             "file-lock": "desktop_platform",
             "file-lock-macos": "desktop_platform",
             "selection-proof": "selection_proof",
@@ -64,7 +65,7 @@ jobs:
           for (const [name, key] of Object.entries(scoped)) {
             const status = results[name]?.result;
             if (status === "success") continue;
-            if (status === "skipped" && fastChecksOk && scope[key] === "false") continue;
+            if (!isFull && status === "skipped" && fastChecksOk && scope[key] === "false") continue;
             incomplete.push(name);
           }
           if (incomplete.length > 0) {
@@ -76,17 +77,18 @@ jobs:
           console.log("All mandatory CI jobs succeeded.");
           NODE
 
-  # Ordinary PRs run macOS file locking. The full set adds the heavier macOS legs. It runs on
-  # pushes to main, integration PRs (head Atsu-Taiyo/integrate-*), PRs labelled full-ci, and on
-  # release or manual runs. CONTRIBUTING.md documents the rule.
-  # Also computes path-based scopes so docs/formal/unrelated PRs skip heavy jobs safely while
-  # push/release/manual runs always execute everything.
+  # 3-layer test strategy (docs/testing-strategy.md):
+  # - Ordinary PRs run fast checks, affected desktop unit tests, dependency-security (on main),
+  #   and direct path-scoped contracts (selection-proof, shared-sync-model, public-packages, sigma-ai-package).
+  # - Full runs (push to main, integration/release PRs Atsu-Taiyo/integrate-* or Atsu-Taiyo/release-*,
+  #   PRs labelled full-ci, workflow_call, workflow_dispatch) run every job and full desktop unit tests.
   ci-scope:
     name: CI scope
     runs-on: ubuntu-latest
     timeout-minutes: 2
     outputs:
       full: ${{ steps.scope.outputs.full }}
+      dependency_security: ${{ steps.paths.outputs.dependency_security }}
       desktop_platform: ${{ steps.paths.outputs.desktop_platform }}
       selection_proof: ${{ steps.paths.outputs.selection_proof }}
       shared_sync: ${{ steps.paths.outputs.shared_sync }}
@@ -101,13 +103,13 @@ jobs:
           sparse-checkout-cone-mode: false
       - id: scope
         env:
-          FULL: ${{ github.event_name != 'pull_request' || startsWith(github.head_ref, 'Atsu-Taiyo/integrate-') || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+          FULL: ${{ github.event_name != 'pull_request' || startsWith(github.head_ref, 'Atsu-Taiyo/integrate-') || startsWith(github.head_ref, 'Atsu-Taiyo/release-') || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           if [ "$FULL" != true ] && [ -n "$PR_NUMBER" ] && gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" --jq '.[].name' | grep -qx full-ci; then FULL=true; fi
           echo "full=$FULL" >> "$GITHUB_OUTPUT"
-          if [ "$FULL" = true ]; then echo "Full set: all macOS jobs run."; else echo "Ordinary PR: macOS file locking runs on main PRs. Add the full-ci label for the full macOS set."; fi
+          if [ "$FULL" = true ]; then echo "Full set: all cross-platform, E2E, and full unit-test jobs run."; else echo "Ordinary PR: fast scope runs (add the full-ci label or use Atsu-Taiyo/integrate-* / Atsu-Taiyo/release-* for full pre-release E2E)."; fi
       - id: paths
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -172,12 +174,12 @@ jobs:
           pnpm --filter @sigma-studio/desktop exec vitest run tests/layout-audit.test.ts src/components/editor/editor-shell/chrome/chrome-i18n.test.ts --testTimeout=30000
           pnpm --filter @sigma-studio/viewer exec vitest run src/styles-sync.test.ts --testTimeout=30000
       - name: Build the static desktop renderer, main and preload once for downstream jobs
-        if: ${{ needs.ci-scope.outputs.desktop_e2e == 'true' }}
+        if: ${{ needs.ci-scope.outputs.desktop_e2e == 'true' || needs.ci-scope.outputs.sigma_ai_package == 'true' }}
         run: |
           pnpm --filter @sigma-studio/desktop run electron:prepare
           tar -cf "$RUNNER_TEMP/desktop-bundle.tar" -C apps/desktop out dist-electron
       - name: Upload prepared desktop bundle
-        if: ${{ needs.ci-scope.outputs.desktop_e2e == 'true' }}
+        if: ${{ needs.ci-scope.outputs.desktop_e2e == 'true' || needs.ci-scope.outputs.sigma_ai_package == 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: desktop-prepared-bundle
@@ -244,13 +246,30 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/test-crash"
           echo "$RUNNER_TEMP/test-crash/core.%e.%p" | sudo tee /proc/sys/kernel/core_pattern
+      - name: Fetch PR base ref for affected unit tests
+        if: ${{ github.event_name == 'pull_request' && needs.ci-scope.outputs.full != 'true' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags --depth=100 origin "$BASE_REF"
+          if ! git merge-base "origin/$BASE_REF" HEAD >/dev/null 2>&1; then
+            git fetch --no-tags --unshallow origin "$BASE_REF" || true
+          fi
       # Source-graph scans and real filesystem tests exceed 5s on shared runners.
       # Standard ubuntu-latest runners provide 4 vCPUs / 16 GiB RAM; 3 workers leave headroom.
+      # Ordinary PRs run affected unit tests (vitest --changed + non-import couplings); full runs execute all unit tests.
       - name: Unit tests
         run: |
           ulimit -c unlimited
-          pnpm --filter @sigma-studio/desktop run test --maxWorkers=3 --testTimeout=30000
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$CI_SCOPE_FULL" != "true" ]; then
+            node scripts/run-affected-unit-tests.mjs --base "origin/$BASE_REF" -- --maxWorkers=3 --testTimeout=30000
+          else
+            pnpm --filter @sigma-studio/desktop run test --maxWorkers=3 --testTimeout=30000
+          fi
         env:
+          BASE_REF: ${{ github.base_ref }}
+          CI_SCOPE_FULL: ${{ needs.ci-scope.outputs.full }}
+          EVENT_NAME: ${{ github.event_name }}
           NODE_OPTIONS: --max-old-space-size=4096 --report-on-fatalerror --report-exclude-env --report-directory=${{ runner.temp }}/test-crash
       - name: Show where a crashed test process stopped
         if: failure()
@@ -541,7 +560,7 @@ jobs:
   dependency-security:
     name: Dependency security
     needs: [ci-scope]
-    if: ${{ needs.ci-scope.outputs.desktop_platform == 'true' }}
+    if: ${{ needs.ci-scope.outputs.dependency_security == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -934,46 +953,30 @@ jobs:
   public-packages:
     name: Public package build and contracts
     needs: [ci-scope, fast-checks]
-    if: ${{ needs.ci-scope.outputs.desktop_platform == 'true' }}
+    if: ${{ needs.ci-scope.outputs.public_packages == 'true' }}
     runs-on: ubuntu-latest
     # React 19 and React 18 browser suites run concurrently on separate ports (~10-12 min total).
     timeout-minutes: 25
     steps:
-      - name: Skip public package suite when no public-package inputs changed
-        if: ${{ needs.ci-scope.outputs.public_packages != 'true' }}
-        run: echo "Public package inputs unchanged in this PR; skipping heavy browser suites."
       - uses: actions/checkout@v7
-        if: ${{ needs.ci-scope.outputs.public_packages == 'true' }}
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        if: ${{ needs.ci-scope.outputs.public_packages == 'true' }}
         with:
           version: 11.1.2
       - uses: actions/setup-node@v7
-        if: ${{ needs.ci-scope.outputs.public_packages == 'true' }}
         with:
           node-version: "24.22.1"
           cache: pnpm
-      - if: ${{ needs.ci-scope.outputs.public_packages == 'true' }}
-        run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
       # Viewer declarations must exist before Editor's public contract checks.
-      - if: ${{ needs.ci-scope.outputs.public_packages == 'true' }}
-        run: pnpm run editor:build
-      - if: ${{ needs.ci-scope.outputs.public_packages == 'true' }}
-        run: pnpm run viewer:typecheck
-      - if: ${{ needs.ci-scope.outputs.public_packages == 'true' }}
-        run: pnpm run editor:typecheck
-      - if: ${{ needs.ci-scope.outputs.public_packages == 'true' }}
-        run: pnpm run viewer:test
-      - if: ${{ needs.ci-scope.outputs.public_packages == 'true' }}
-        run: pnpm --filter @sigma-studio/editor run test
-      - if: ${{ needs.ci-scope.outputs.public_packages == 'true' }}
-        run: pnpm --filter @sigma-studio/editor-react18-fixture run build
-      - if: ${{ needs.ci-scope.outputs.public_packages == 'true' }}
-        run: pnpm --filter @sigma-studio/editor-react19-example run build
-      - if: ${{ needs.ci-scope.outputs.public_packages == 'true' }}
-        run: pnpm --filter @sigma-studio/desktop exec playwright install --with-deps chromium
+      - run: pnpm run editor:build
+      - run: pnpm run viewer:typecheck
+      - run: pnpm run editor:typecheck
+      - run: pnpm run viewer:test
+      - run: pnpm --filter @sigma-studio/editor run test
+      - run: pnpm --filter @sigma-studio/editor-react18-fixture run build
+      - run: pnpm --filter @sigma-studio/editor-react19-example run build
+      - run: pnpm --filter @sigma-studio/desktop exec playwright install --with-deps chromium
       - name: Run React 19 and React 18 public browser suites in parallel
-        if: ${{ needs.ci-scope.outputs.public_packages == 'true' }}
         run: |
           set -uo pipefail
           pnpm --filter @sigma-studio/desktop exec tsc --project ../../tests/public-browser/tsconfig.json
@@ -994,10 +997,8 @@ jobs:
           echo "::endgroup::"
           test "$status19" -eq 0 && test "$status18" -eq 0
       - name: Inspect the public tarballs without publishing
-        if: ${{ needs.ci-scope.outputs.public_packages == 'true' }}
         run: pnpm --filter @sigma-studio/viewer --filter @sigma-studio/editor -r pack --dry-run --config.ignore-scripts=true
       - name: Build a fresh Next.js app from the packed Editor
-        if: ${{ needs.ci-scope.outputs.public_packages == 'true' }}
         run: pnpm run editor:nextjs-check
 
   file-lock:
@@ -1025,8 +1026,7 @@ jobs:
       - name: Load the native lock in the shipped Electron runtime
         run: pnpm --filter @sigma-studio/desktop exec cross-env ELECTRON_RUN_AS_NODE=1 electron scripts/check-native-lock.cjs
 
-  # The Ruleset requires this check by name on every PR targeting main.
-  # Atsu-Taiyo/ipad PRs without full-ci skip macOS runners via ci-scope.
+  # Runs in full pre-release CI (push to main, integrate-*/release-*, full-ci, workflow_call, workflow_dispatch).
   file-lock-macos:
     name: File locking (macos-latest)
     needs: [ci-scope]
