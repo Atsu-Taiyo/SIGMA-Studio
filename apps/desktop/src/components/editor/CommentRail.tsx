@@ -10,6 +10,7 @@ import { useCommentRailLayout } from "@/components/editor/comment-rail/use-comme
 import { IconButton } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import type { SigmaCommentThread, SigmaDocument } from "@/features/document";
+import { commentThreadMentions } from "@/lib/comments";
 import { useT } from "@/lib/i18n/react";
 import styles from "./CommentRail.module.css";
 
@@ -52,9 +53,9 @@ export function CommentRail({ document, panel, open, whiteboard, onPeekHostChang
   const canvasRef = useRef<HTMLElement | null>(null);
   const [expanded, setExpanded] = useState(false);
   const hasComments = open && (panel.threads.length > 0 || Boolean(panel.pendingAnchor));
-  const mentionedThreads = (document.comments ?? []).filter(thread => !thread.resolved
-    && thread.messages.some(message => message.body.some(node => node.type === "text"
-      && node.mentionUserId && node.mentionUserId === panel.currentUserId)));
+  const mentionedThreads = panel.currentUserId
+    ? (document.comments ?? []).filter((thread) => !thread.resolved && commentThreadMentions(thread, panel.currentUserId))
+    : NO_THREADS;
 
   // 本文のキャンバスは、画面に1つだけ。描き直しのたびに探さず、文書が替わったときに引き直す。
   useLayoutEffect(() => {

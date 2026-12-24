@@ -222,9 +222,9 @@
 
 ## コメントとメンション
 
-「…」の「コメント」でコメント一覧が開きます。コメントがあるノートでは、上のバーにも件数付きの吹き出しが出ます。ワークスペースに戻っても、左側の「編集中のノート」から「コメント」と「メンション」を開けます。件数は未解決のスレッド単位です。同じやり取りで複数回メンションされても1件です。
+「…」の「コメント」でコメント一覧が開きます。一覧はパソコン版の編集画面と同じ部品（`CommentDockPanel`）で、見出し・カード・書く欄・下の切り替え（未解決・メンション・すべて）も同じ見た目です。違うのは指で押せる広さだけです。コメントがあるノートでは、上のバーにも件数付きの吹き出しが出ます。ワークスペースに戻っても、左側の「編集中のノート」から「コメント」と「メンション」を開けます。件数は未解決のスレッド単位です。同じやり取りで複数回メンションされても1件です。
 
-- ノート全体にコメントを追加できます。手書きや数式の場所を伝えるときは、なげなわで囲んで「コメント」を押します。
+- 何も選ばずに「コメントを追加」を押すと、ノート全体へのコメントになります。図形を選んで押すとその図形に付き、図形を動かしても離れません。本文を書いている途中なら、その段落に付きます。手書きや数式の場所を伝えるときは、なげなわで囲んで押します。どこに付くかは、手書き以外はパソコン版と同じ決まり（`createOverlaySelectionCommentAnchor`）です。
 - 返信で `@` を入力すると、ノートに名前と ID が記録された参加者が候補に出ます。氏名を入力しただけの文章はメンションに数えません。
 - 返信・メンション先の ID・解決状態は同じ `.sigma` に保存します。テープや蛍光線と同様、コメントの操作で本文の文字や式は変わりません。
 - ローカルファイルでは本人を特定しないため、宛先を問わずノート内のメンションを表示します。共有サーバーへの自動送信、宛先へのプッシュ通知、コメントからのエージェント起動はありません。ファイルを共有するときは、コメントの内容と参加者情報も含まれることを確認してください。
@@ -309,6 +309,7 @@ TypeScript または CSS を変更したら再度 `build-web.mjs` を実行し�
 - `tests/browser/one-finger.spec.ts` は、指1本の決まりを表にして回します。道具（7つ）× 指が触れる所（16か所と、選んでいるもの・つまみ）× その前にしたこと（本文を直している、キーボードが出ている、箱に書いている、選んでいる、ペンを使った、拡大している、一覧やメニューを開いている、ホワイトボード、共有の教材、タブの行き来など）で、引くと紙の位置が動くことと、動かさずに離したときに何が起きるかを確かめます。指は、画面のスクリプトが作るイベントではなく、WebKit 自身のタッチです（`fingers.ts`）。表は `one-finger.ts` にあり、紙の上に新しい部品を足したら、ここに場所を足します。検査のブラウザは自分ではスクロールしないので、iPadOS のスクロールを止めるものが画面のどこにも無いことを `stops` で、紙が指に付いて動くことを `use-finger-scroll.ts` を通して見ます。
 - `tests/browser/same-selection.spec.ts` は、同じ図形をパソコン版の編集画面と iPad の画面で選び、枠・つまみ・大きさの数字の場所と、計算後のスタイルを比べます。1つでも違うと落ちます。パソコン版の画面は、流すたびに `pc-page/` から作ります。部品どうしの比較は `apps/desktop/src/components/editor/notebook/same-selection.test.tsx` にあり、CI でも動きます。比べる図形はどちらも `apps/desktop/tests/helpers/chosen-figures.ts` です。枠の見た目を変えるときは、パソコン版の `selection-chrome.tsx` と `page-and-selection.css` を直すと、iPad も同じように変わります。
 - `tests/browser/same-icons.spec.ts` は、道具・挿入・「…」・選んだものの帯とメニューを、パソコン版の編集画面と iPad の画面の両方で開き、同じ操作のボタンに同じ絵が描かれることを比べます。`tests/unit/icons.test.ts` は、iPad の画面がアイコンのライブラリを直接読み込むと落ちます。絵を足すときは `icons.ts` に操作を足します。
+- `tests/unit/same-parts.test.ts` は、パソコン版の編集画面の部品をそのまま出す所（いまはコメントの一覧）を守ります。iPad の画面が見出しやカードを自分で組んだり、iPad の CSS がその部品に、指で押せる広さと置き場所のほかの見た目（色・文字・余白・線・角）を付けたりすると落ちます。部品を増やしたら `PARTS` に足します。コメントがどこに付くかは `apps/desktop/src/components/editor/notebook/comments.test.ts`、画面からファイルに届くまでは `tests/browser/people.spec.ts` にあります。
 - `NotebookUITests` は、ペンの線が画面から保存まで届くこと、指で動かすときに書かれないこと、書いた直後に終了しても残ることをシミュレータで確かめます。シミュレータにはペンがないので、Debug ビルドの `SimulatorPencil.swift` が、`SIGMA_PENCIL_FILE` で渡したファイルの座標・筆圧・傾きを本物のペンの入力として流します（配布版には入りません）。握る操作とダブルタップも、手順の `squeeze-began`・`squeeze-ended`・`tap` で、`PencilInput` が送るのと同じ形でページに届きます。`"outside": n` を足すと、書いている間に別の書き手として開いているファイルへ段落を n 回足します。`node --no-warnings apps/ipad/tests/reload-sim.mjs <シミュレータ>` は、Debug ビルドで休まず300画を書きながら外から30回書き換え、線が全部1回ずつ残り、外からの変更も残ることを約1分で確かめます。`PencilControlTests` は、一覧・ダイアログ・メニュー・道具の帯をペンだけで押します。`UXTaskTests` は日常の操作のタップ数を数えます。個人のノートが入っていない専用のシミュレータで実行してください。
 - `tests/AccountTest.swift` は、PKCE・戻り先の検査・トークンの更新を1本にまとめること・キーチェーンに書く前に使わないこと・許可するルートの検査です。`xcrun swiftc -parse-as-library apps/ipad/Notebook/AccountCore.swift apps/ipad/tests/AccountTest.swift -o tmp/ipad/account-test && tmp/ipad/account-test` で実行します。
 - `tests/SharedInkFilesTest.swift` は、共有の手書きのファイルの読み書きと名前の検査です。`xcrun swiftc -parse-as-library apps/ipad/Notebook/AccountCore.swift apps/ipad/Notebook/SharedInkFiles.swift apps/ipad/tests/SharedInkFilesTest.swift -o tmp/ipad/shared-ink-test && tmp/ipad/shared-ink-test` で実行します。

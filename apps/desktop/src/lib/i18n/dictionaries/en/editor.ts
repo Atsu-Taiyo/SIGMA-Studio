@@ -67,9 +67,7 @@ export const editor = {
     insertAfter: "Insert after",
     pageImage: "Image",
     pageOutputFailed: "Could not export this page",
-    mentions: "Mentions",
-    noMentions: "No mentions in this notebook",
-    fileDiscussion: "Comments are saved in the notebook. No notifications are sent.",
+    fileMentionsHint: "No notifications are sent.",
     ballpoint: "Ballpoint pen",
     home: "Home",
     history: "Undo and redo",
@@ -1419,6 +1417,7 @@ export const editor = {
     agentAvatarAria: "{{name}} ({{vendor}} AI) avatar",
     filterAria: "Filter comments",
     filterOpen: "Open",
+    filterMentions: "Mentions",
     filterAll: "All",
     anchor: {
       orphan: "No target",

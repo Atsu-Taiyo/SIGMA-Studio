@@ -4,8 +4,9 @@ import type { InkRoom, RoomSocketEnd } from "../../../desktop/tests/helpers/ink-
 import { ShareService } from "../../../desktop/tests/helpers/share-service";
 import { createBlankDocument } from "../../../desktop/src/lib/blank-document";
 import { parseSigmaDocument } from "../../../desktop/src/lib/sigma-doc-schema";
-import { button, LONG, ready, shape, text } from "./notebook";
-import { material as figures, make } from "./material";
+import { openInApp } from "./fixtures";
+import { button, LONG, ready, shape, stylus, text } from "./notebook";
+import { action, item, material as figures, make, note, tap } from "./material";
 import { TabletApp, type Account } from "./tablet-app";
 
 /** The names and the pictures of the people who share: of the person signed in, and of whoever else has the material open. */
@@ -213,4 +214,46 @@ test("コメントには、書いた人の今の名前と画像を出す。宛�
   await expect(options.filter({ hasText: "Emma Brown" }).locator("img")).toHaveAttribute("data-picture", pictureOf(actor(0xb3), 5));
   await expect(options.filter({ hasText: "山田 花子" })).toHaveCount(0);
   await shot(page, "people-mentions");
+});
+
+test("コメントは、選んだ図形・書いている段落・囲んだ手書きに付き、何も選ばなければ全体に付く。どのボタンも指で押せる", async ({ page }) => {
+  await openInApp(page, figures([make("rectangle", "box", 480, 420, 160, 90)], {}, [text("p_a", LONG), text("p_b", "二つ目の段落")]));
+  const dock = page.locator(".notebook-comments"), add = dock.locator("header").getByRole("button", { name: "コメントを追加" });
+  /** Writes the comment which was begun, and says where it went in the file. */
+  const says = async (words: string) => {
+    await dock.locator(".comment-compose-card [contenteditable=true]").click();
+    await page.keyboard.type(words);
+    await dock.locator(".comment-compose-card .comment-composer-send").tap();
+    await expect(dock.locator(".comment-thread-card", { hasText: words })).toHaveCount(1);
+    const { comments } = await note(page);
+    await dock.getByRole("button", { name: "コメントを閉じる" }).tap();
+    return comments!.find(({ messages }) => JSON.stringify(messages).includes(words))!.anchor;
+  };
+  // Nobody has touched the text. The editor has its first paragraph at hand all the same.
+  await button(page, "その他").tap(); await button(page, "コメント").tap(); await add.tap();
+  const rooms = await dock.locator("button:visible").evaluateAll(all => all.map(b => {
+    const { left, top, width, height } = b.getBoundingClientRect(), x = left + width / 2, y = top + height / 2;
+    const reach = (dx: number, dy: number) => { let n = 0; while (n < 30 && document.elementFromPoint(x + dx * (n + 1), y + dy * (n + 1))?.closest("button") === b) n++; return n; };
+    return { name: b.getAttribute("aria-label") ?? b.textContent, least: Math.min(reach(-1, 0) + reach(1, 0), reach(0, -1) + reach(0, 1)) + 1 };
+  }));
+  expect(rooms.map(({ name }) => name)).toEqual(expect.arrayContaining(["コメントを追加", "コメントを閉じる", "キャンセル", "追加"]));
+  for (const { name, least } of rooms) expect(least, name!).toBeGreaterThanOrEqual(43);
+  expect(await says("全体について")).toEqual({ type: "document" });
+
+  const { x, y } = (await page.locator('.page-canvas [data-sigma-doc-id="p_b"]').first().boundingBox())!;
+  await page.touchscreen.tap(x + 20, y + 10);
+  await expect(page.locator(".page-canvas .ProseMirror").first()).toBeFocused();
+  await button(page, "コメント").tap(); await add.tap();
+  expect(await says("ここを直す")).toMatchObject({ type: "block", blockId: "p_b" });
+
+  await tap(page, "box"); await action(page, "コメントを追加").tap();
+  expect(await says("辺の長さを足す")).toMatchObject({ type: "overlayShape", shapeIds: ["box"] });
+
+  const paper = (await page.locator(".page-canvas").first().boundingBox())!, [left, top] = [paper.x + 200, paper.y + 600];
+  await button(page, "書く").tap();
+  await stylus(page, [[left, top], [left + 60, top + 20], [left + 120, top]]);
+  await button(page, "なげなわ").tap();
+  await stylus(page, [[left - 20, top - 30], [left + 150, top - 30], [left + 150, top + 50], [left - 20, top + 50], [left - 20, top - 28]]);
+  await action(page, "その他").tap(); await item(page, "コメントを追加").tap();
+  expect(await says("この印は何ですか")).toMatchObject({ type: "canvasRegion", quote: "選択した領域" });
 });

@@ -28,9 +28,13 @@ import {
 } from "@/components/editor/comment-reactions";
 import { getCommentQuoteContent } from "@/lib/comment-quote-content";
 import {
+  commentViewsFor,
+  countCommentThreads,
   getCommentAnchorQuote,
   isCommentAnchorOrphan,
   isInlineBodyEmpty,
+  shownCommentView,
+  type CommentView,
 } from "@/lib/comments";
 import { useAppLocale, useT } from "@/lib/i18n/react";
 import type { SigmaCommentAgent, SigmaCommentAnchor, SigmaCommentMessage, SigmaCommentReaction, SigmaCommentThread, SigmaDocument, InlineNode } from "@/features/document";
@@ -39,6 +43,7 @@ import { splitCommentAiMentions } from "@/lib/comment-agent-mentions";
 
 import type { CommentMentionCandidate, LoadCommentMentionCandidates } from "./comment-mentions";
 
+const VIEW_LABELS = { open: "comment.filterOpen", mentions: "comment.filterMentions", all: "comment.filterAll" } as const satisfies Record<CommentView, string>;
 const COMMENT_CARD_GAP_PX = 12;
 const COMMENT_EMPTY_STATE_HEIGHT_PX = 150;
 const COMMENT_THREAD_CARD_HEIGHT_PX = 152;
@@ -68,7 +73,7 @@ export interface CommentThreadsPanelProps {
   pendingAnchor: SigmaCommentAnchor | null;
   pendingDraft: InlineNode[];
   replyDrafts: Record<string, InlineNode[]>;
-  showResolved: boolean;
+  view: CommentView;
   candidateTop?: number | null;
   panelHeight?: number;
   pendingTop?: number | null;
@@ -88,7 +93,7 @@ export interface CommentThreadsPanelProps {
   onResolveThread: (threadId: string) => void;
   onReopenThread: (threadId: string) => void;
   onSelectThread: (threadId: string) => void;
-  onShowResolvedChange: (showResolved: boolean) => void;
+  onViewChange: (view: CommentView) => void;
   onStartThread: (anchor: SigmaCommentAnchor | null) => void;
   onThreadHoverChange?: (threadId: string | null) => void;
   onToggleReaction: (threadId: string, messageId: string, emoji: string) => void;
@@ -105,7 +110,7 @@ export function CommentThreadsPanel({
   pendingAnchor,
   pendingDraft,
   replyDrafts,
-  showResolved,
+  view,
   panelHeight,
   pendingTop = null,
   threadPositions,
@@ -123,16 +128,15 @@ export function CommentThreadsPanel({
   onResolveThread,
   onReopenThread,
   onSelectThread,
-  onShowResolvedChange,
+  onViewChange,
   onStartThread,
   onThreadHoverChange,
   onToggleReaction,
 }: CommentThreadsPanelProps) {
   const t = useT("editor");
   const mathFractionSizing = document.metadata.mathFractionSizing;
-  const allThreads = document.comments ?? [];
-  const unresolvedCount = allThreads.filter((thread) => !thread.resolved).length;
-  const resolvedCount = allThreads.length - unresolvedCount;
+  const counts = countCommentThreads(document.comments, currentUserId);
+  const views = commentViewsFor(counts);
   const panelBodyRef = useRef<HTMLDivElement | null>(null);
   const [measuredCardHeights, setMeasuredCardHeights] = useState<Record<string, number>>({});
   const [editingMessageKey, setEditingMessageKey] = useState<string | null>(null);
@@ -256,7 +260,7 @@ export function CommentThreadsPanel({
   return (
     <aside
       className="comment-thread-panel"
-      aria-label={t("comment.panelAria", { comments: unresolvedCount })}
+      aria-label={t("comment.panelAria", { comments: counts.open })}
       style={{ minHeight: panelHeight ? `${Math.max(240, panelHeight)}px` : undefined }}
     >
       <div className="comment-thread-panel-body" ref={panelBodyRef}>
@@ -519,25 +523,20 @@ export function CommentThreadsPanel({
         })}
       </div>
 
-      {resolvedCount > 0 && (
+      {views.length > 1 && (
         <div className="comment-thread-panel-footer">
           <Segmented fill className="comment-filter-switch" role="group" aria-label={t("comment.filterAria")}>
-            <button
-              type="button"
-              aria-pressed={!showResolved}
-              onClick={() => onShowResolvedChange(false)}
-            >
-              <span>{t("comment.filterOpen")}</span>
-              <em>{unresolvedCount}</em>
-            </button>
-            <button
-              type="button"
-              aria-pressed={showResolved}
-              onClick={() => onShowResolvedChange(true)}
-            >
-              <span>{t("comment.filterAll")}</span>
-              <em>{allThreads.length}</em>
-            </button>
+            {views.map((choice) => (
+              <button
+                key={choice}
+                type="button"
+                aria-pressed={choice === shownCommentView(view, counts)}
+                onClick={() => onViewChange(choice)}
+              >
+                <span>{t(VIEW_LABELS[choice])}</span>
+                <em>{counts[choice]}</em>
+              </button>
+            ))}
           </Segmented>
         </div>
       )}

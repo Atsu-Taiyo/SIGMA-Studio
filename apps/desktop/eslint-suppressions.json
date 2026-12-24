@@ -65,7 +65,7 @@
       "count": 2
     },
     "design-system/spacing-token": {
-      "count": 68
+      "count": 67
     },
     "design-system/z-index-token": {
       "count": 10
@@ -169,11 +169,6 @@
   },
   "src/components/editor/ColumnRuleControls.tsx": {
     "design-system/use-button": {
-      "count": 1
-    }
-  },
-  "src/components/editor/CommentDock.tsx": {
-    "design-system/use-icon-button": {
       "count": 1
     }
   },

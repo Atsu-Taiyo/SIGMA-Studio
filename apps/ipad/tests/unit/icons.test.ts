@@ -1,22 +1,12 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ICONS, iconName, type IconName, type NamedIcon } from "@/components/ui/icons";
+import { having, sources } from "./screens";
 
 /**
  * What a button does has one picture, the one of the desktop app. The screens of the iPad draw it with `Icon`
  * (`components/ui/Icon.tsx`) by the name of what it does (`components/ui/icons.ts`), and take no picture from elsewhere.
  * `tests/browser/same-icons.spec.ts` compares what is drawn with the editor of the material.
  */
-const REPO = join(import.meta.dirname, "../../../.."), SCREENS = ["apps/ipad", "apps/desktop/src/components/editor/notebook"], NOT_SCREENS = /^(node_modules|tests|Web|build|Notebook|NotebookUITests|SigmaNotebook\.xcodeproj)$/;
-const files = (dir: string): string[] => readdirSync(join(REPO, dir), { withFileTypes: true }).flatMap(entry => {
-  const path = `${dir}/${entry.name}`;
-  if (entry.isDirectory()) return NOT_SCREENS.test(entry.name) ? [] : files(path);
-  return /\.tsx?$/.test(path) && !/\.(test|d)\.tsx?$/.test(path) ? [path] : [];
-});
-const sources = SCREENS.flatMap(files).map(path => ({ path, text: readFileSync(join(REPO, path), "utf8") }));
-const having = (pattern: RegExp) => sources.filter(({ text }) => pattern.test(text)).map(({ path }) => path);
-
 describe("iPad の画面の絵", () => {
   it("絵は Icon で出し、アイコンのライブラリを直接読み込まない", () => {
     expect(sources.length).toBeGreaterThan(60);
