@@ -539,6 +539,8 @@ test("断片が何個あっても復元でのフォーカス移動は 1 回", as
 
 test("跨ぎ選択の帯が二重に塗られない", async ({ page }) => {
   test.setTimeout(120_000);
+  // Both pages are in view, for the same reason as in the test above that crosses every page.
+  await page.setViewportSize({ width: 1280, height: 1500 });
   await installDesktopRuntimeMock(page, boxDocument(1, false, 24));
   await openEditor(page);
 
