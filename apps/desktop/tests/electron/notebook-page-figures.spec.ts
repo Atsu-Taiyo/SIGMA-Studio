@@ -6,6 +6,7 @@ import { addInkStrokes, allInkStrokes, createInkStroke } from "@/lib/notebook-in
 import { notebookSections } from "@/lib/notebook";
 import { getDefaultPageLayout, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { launchEnv, seedProfile } from "./ai-proposal-fixtures";
+import { turnToPage } from "./notebook-page-list";
 import { openMaterial } from "./open-material";
 
 /**
@@ -133,21 +134,9 @@ async function closeTools(page: Page) {
   if (await count(page).isVisible()) await button(page, "通常の編集画面に戻る").click();
   await expect(count(page)).toBeHidden();
 }
-async function turnTo(page: Page, number: number) {
-  await openTools(page);
-  await count(page).click();
-  await page.locator('.notebook-pop[data-menu="pages"]').getByRole("button", { name: `${number} ページ`, exact: true }).click();
-  await expect(count(page)).toHaveText(new RegExp(`^${number} /`));
-  // なめらかに動くので、着く前に次の操作をしない。
-  await expect.poll(() => page.evaluate(async () => {
-    const scroller = document.querySelector(".editor-canvas")!;
-    const before = scroller.scrollTop;
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    return scroller.scrollTop - before;
-  })).toBe(0);
-}
 async function act(page: Page, number: number, action: "削除" | "後ろへ" | "複製") {
-  await turnTo(page, number);
+  await openTools(page);
+  await turnToPage(page, number);
   await count(page).click();
   await page.locator('.notebook-pop[data-menu="pages"]').getByRole("button", { name: action, exact: true }).click();
 }
