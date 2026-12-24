@@ -25,15 +25,17 @@ export interface FigureCut {
   rest(): FigureRest;
 }
 
-/** The eraser of whole strokes: a figure goes as soon as its line is touched. */
+/** The eraser of whole strokes: a figure goes as soon as its line is touched, which is where the other eraser would cut it. A solid has only edges to touch. */
 export function takeFigure(figure: Figure): FigureCut | undefined {
-  const lines = figureOutline(figure);
+  const line = cutFigure(figure), edges = line ? undefined : figureOutline(figure);
   let gone = false;
-  return lines && {
-    rub: (places, radius) => !gone && (gone = places.some(place => onLines(figure, place, radius, lines))),
+  return (line || edges) && {
+    rub: (places, radius) => !gone && (gone = line ? line.rub(places, radius) : places.some(place => onLines(figure, place, radius + widthOf(figure) / 2, edges))),
     rest: () => gone ? { figure, pieces: [], whole: true } : { figure, pieces: [figure] },
   };
 }
+/** How thick the line of a figure is drawn. */
+const widthOf = ({ props }: Figure) => overlayStrokeWidth((props as Lined["props"]).size, (props as Lined["props"]).strokeScale);
 
 type Lined = Extract<Figure, { type: "geo" | "arc" | "arrow" | "line" }>;
 /** A place on a line: on its step `i`, the share `t` of the way along it. */
@@ -69,7 +71,7 @@ export function cutFigure(figure: Figure): FigureCut | undefined {
   if (!track || !isLined(figure)) return;
   const { points, closed } = track, along = [0];
   for (let i = 1; i < points.length; i++) along.push(along[i - 1] + length(points[i - 1], points[i]));
-  const whole = along[along.length - 1], width = overlayStrokeWidth(figure.props.size, figure.props.strokeScale), heads = headsOf(figure, width);
+  const whole = along[along.length - 1], width = widthOf(figure), heads = headsOf(figure, width);
   if (!(whole > 0)) return;
   const xs = points.map(p => p.x), ys = points.map(p => p.y), [left0, top, right, bottom] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   const place = (at: number): Place => {

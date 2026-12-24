@@ -74,6 +74,9 @@
   --z-modal: 5000;
   --z-modal-nested: 5100;
   --z-tooltip: 5200;
+  /* 透明を表す市松模様 (DESIGN.md > Colors)。1ます 4px。灰色のますは使う要素の `color`、もう片方のますは少し透ける白。
+     地が白でない所では、背景色に白を敷く。 */
+  --checkerboard: repeating-conic-gradient(currentColor 0% 25%, color-mix(in srgb, var(--background) 60%, transparent) 0% 50%) 0 0 / 8px 8px;
   --accent: var(--primary-500);
   --accent-soft: var(--primary-50);
   /* ネイティブ選択と複数 TextFlowEditor の選択帯で共有する固定色。system Highlight は
@@ -2379,15 +2382,8 @@ button:disabled {
    * as transparent rather than as white. The alpha is in the colour rather than on the element:
    * `opacity` would fade the checkerboard along with it and leave a uniformly faint box.
    */
-  background-color: transparent;
-  background-image:
-    linear-gradient(var(--fill-chip-color, transparent), var(--fill-chip-color, transparent)),
-    linear-gradient(45deg, var(--border) 25%, transparent 25%),
-    linear-gradient(-45deg, var(--border) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, var(--border) 75%),
-    linear-gradient(-45deg, transparent 75%, var(--border) 75%);
-  background-size: auto, 8px 8px, 8px 8px, 8px 8px, 8px 8px;
-  background-position: 0 0, 0 0, 0 4px, 4px -4px, -4px 0;
+  color: var(--border);
+  background: linear-gradient(var(--fill-chip-color, transparent), var(--fill-chip-color, transparent)), var(--checkerboard);
 }
 
 .color-palette-fill-chip {
@@ -2564,17 +2560,10 @@ button:disabled {
   );
 }
 
-/* Same checkerboard recipe as the fill chip, with the colour ramp laid over it. */
+/* The checkerboard of the fill chip, with the colour ramp laid over it. */
 .color-picker-alpha-slider::-webkit-slider-runnable-track {
-  background-color: transparent;
-  background-image:
-    linear-gradient(to right, transparent, var(--color-picker-alpha-color)),
-    linear-gradient(45deg, var(--border) 25%, transparent 25%),
-    linear-gradient(-45deg, var(--border) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, var(--border) 75%),
-    linear-gradient(-45deg, transparent 75%, var(--border) 75%);
-  background-size: auto, 8px 8px, 8px 8px, 8px 8px, 8px 8px;
-  background-position: 0 0, 0 0, 0 4px, 4px -4px, -4px 0;
+  color: var(--border);
+  background: linear-gradient(to right, transparent, var(--color-picker-alpha-color)), var(--checkerboard);
 }
 
 .color-picker-fields {

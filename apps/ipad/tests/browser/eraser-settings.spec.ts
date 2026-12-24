@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { button, ERASED, erased, eraserButton, eraserSettings, finger, line, lined, LONG, named, onScreen, open, openEraser, pick, reopen, sample, setEraser, strokes, stylus, stylusTap, text, type At } from "./notebook";
+import { button, ERASED, erased, eraserButton, eraserSettings, finger, line, lined, LONG, named, onScreen, open, openEraser, openFineEraser, pick, reopen, sample, setEraser, strokes, stylus, stylusTap, text, type At } from "./notebook";
 
 /**
  * The settings of the eraser, beside its sizes in the island and from the arc beside the tip: what they show, where they
@@ -42,14 +42,15 @@ test("消しゴムを選ぶと、島には大きさと設定のボタンだけ�
   await expect(eraserSettings(page)).toBeHidden();
   await eraserButton(page).click();
   const settings = page.getByRole("dialog", { name: "消しゴムの設定", exact: true });
-  await expect(settings.getByRole("heading")).toHaveText(["消しゴムの設定", "消し方", "何を消すか"]);
+  await expect(settings.getByRole("heading")).toHaveText(["消しゴムの設定", "大きさ", "消し方", "何を消すか"]);
   // Each way with a line which tells what happens.
   await expect(settings.getByRole("radiogroup", { name: "消し方" }).locator("[data-has-control]")).toHaveText(["部分なぞった所だけが消えます。", "線ごと触れた線や図形が、丸ごと消えます。"]);
   expect(await erased(settings)).toEqual(ERASED);
   await expect(settings).toContainText("切った種類は、消しゴムでなぞっても残ります。");
   await expect(settings.getByRole("switch", { name: "消したら前の道具に戻る" })).not.toBeChecked();
   // Nothing has to be confirmed, and nothing here is about the pencil itself.
-  await expect(settings.getByRole("button")).toHaveText(["すべて選ぶ", "このページの書き込みを消す"]);
+  expect((await named(settings)).slice(0, 3)).toEqual(["消しゴムの大きさ 4", "消しゴムの大きさ 8", "消しゴムの大きさ 16"]);
+  await expect(settings.getByRole("button")).toHaveText(["", "", "", "すべて選ぶ", "このページの書き込みを消す"]);
   await expect(settings).not.toContainText(/完了|接続/);
 });
 
@@ -116,18 +117,19 @@ test.describe("開いたまま書き始める", () => {
     await finger(page, ...over(0));
     await gone(page, 0);
   });
-  test("狭い幅で畳んだ大きさを開いたままでも同じ", async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 834 });
+  for (const width of [834, 320]) test(`幅 ${width} で大きさのスライダーを開いたままでも同じ`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 834 });
     await open(page, note());
-    await pick(page, "消しゴム");
-    const sizes = island(page).locator("[data-row=eraser] > .notebook-folded");
-    await sizes.click();
-    await page.locator(".notebook-pop[data-menu=folded]").getByRole("button", { name: "消しゴムの大きさ 16" }).click();
-    await expect(sizes).toHaveAttribute("aria-label", "消しゴムの大きさ 16");
-    await sizes.click();
-    await expect(page.locator(".notebook-pop[data-menu=folded]")).toBeVisible();
-    await rub(page, 3);
-    await gone(page, 3);
+    const fine = await openFineEraser(page), own = island(page).locator(".notebook-eraser-size[aria-pressed=true]");
+    // Where the island has no room for the three, only the one in hand is there, and the others open with the slider.
+    await expect(island(page).locator(".notebook-eraser-size")).toHaveCount(width === 320 ? 1 : 3);
+    await expect(fine.locator(".notebook-eraser-size")).toHaveCount(width === 320 ? 3 : 0);
+    if (width === 320) await fine.getByRole("button", { name: "消しゴムの大きさ 16" }).click();
+    await fine.getByRole("slider").fill("12");
+    await expect(own).toHaveAttribute("aria-label", "消しゴムの大きさ 12");
+    await expect(fine).toBeVisible();
+    await rub(page, 1);
+    await gone(page, 1);
   });
   for (const [how, take] of [["バーの「書く」", (page: Page) => stylusTap(page, "書く")], ["ダブルタップ", (page: Page) => pencilAction(page, { gesture: "tap", system: "eraser" })]] as const) {
     test(`${how}でペンに替えて書いても、1本目が残る`, async ({ page }) => {
@@ -307,7 +309,7 @@ for (const [width, height] of [[834, 1194], [320, 834]] as const) test(`英語�
   await open(page, note());
   await button(page, "Eraser").click();
   await eraserButton(page).click();
-  await expect(eraserSettings(page).getByRole("heading")).toHaveText(["Eraser settings", "Mode", "What to erase"]);
+  await expect(eraserSettings(page).getByRole("heading")).toHaveText(["Eraser settings", "Size", "Mode", "What to erase"]);
   expect(await faults(page)).toEqual([]);
   await eraserSettings(page).getByText("Highlighter", { exact: true }).click();
   await expect(eraserButton(page)).toHaveAttribute("aria-label", "Eraser settings (Highlighter stay)");

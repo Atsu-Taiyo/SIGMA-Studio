@@ -1,8 +1,9 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { compare, drawn, handwriting, play, quantiles, type Played } from "./handwriting";
+import { compare, drawn, handwriting, play, quantiles, type Played, type Step } from "./handwriting";
 import { filledNote, inkInApp, openInApp } from "./fixtures";
+import { onScreen, pick, type At } from "./notebook";
 
 /** Where `SIGMA_STATE_LABEL` puts the measurements of each kind of note. */
 const OUT = resolve(__dirname, "../../../../tmp/ipad/state") + "/";
@@ -66,6 +67,38 @@ for (const kind of Object.keys(notes) as (keyof typeof notes)[]) {
     expect(result.nextStroke.p95).toBeLessThan(250);
   });
 }
+
+/** The eraser goes over the page at the speed of a hand, to and fro, and its places come at 120 Hz. */
+for (const [mode, says] of [["partial", "部分"], ["stroke", "線ごと"]] as const) test(`線が5千本あるページで、${says}でいちばん大きい消しゴムを速く動かしても遅くならず、通った所だけが消える`, async ({ page }) => {
+  test.setTimeout(240_000);
+  const doc = notes.dense(), way = Array.from({ length: 73 }, (_, i): At => [150 + 14 * (i < 37 ? i : 72 - i), i < 37 ? 400 : 440]);
+  /** How far the way comes to the nearest and to the farthest point of a stroke. */
+  const reach = ({ x, y, props: { points } }: ReturnType<typeof filledNote>["pageLayout"]["overlay"]["overlaySnapshot"]["shapes"][number]) => {
+    const all = points.map(p => Math.min(...way.slice(1).map(([bx, by], i) => {
+      const [ax, ay] = way[i], dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x + p.x - ax) * dx + (y + p.y - ay) * dy) / (dx * dx + dy * dy)));
+      return Math.hypot(x + p.x - ax - t * dx, y + p.y - ay - t * dy);
+    })));
+    return [Math.min(...all), Math.max(...all)];
+  };
+  const far = doc.pageLayout.overlay.overlaySnapshot.shapes.map(s => ({ id: s.id, reach: reach(s) })), took: Record<number, ReturnType<typeof quantiles>> = {};
+  for (const size of [16, 48]) {
+    await page.addInitScript(([eraser, size]) => localStorage.setItem("sigma-notebook-inks", JSON.stringify({ eraser, eraserSize: { widths: [4, size, 16], at: 1 } })), [mode, size] as const);
+    await openInApp(page, doc);
+    await pick(page, "消しゴム");
+    const places = await onScreen(page, way), end = places.length * 1000 / 120;
+    const played = await play(page, [...places.map(([x, y], i): Step => ({ t: i * 1000 / 120, type: i ? "move" : "down", stroke: 0, x, y })), { t: end, type: "up", stroke: 0, x: places[72][0], y: places[72][1] }]);
+    await expect.poll(async () => (await inkInApp(page)).length, { timeout: 60_000 }).not.toBe(5000);
+    const left = new Set((await inkInApp(page)).map(s => s.id));
+    // Within two points of the edge of the eraser a stroke may be touched or not: it is that wide itself.
+    expect(far.filter(({ id, reach: [near] }) => near > size + 2 && !left.has(id)), `${size}`).toEqual([]);
+    expect(far.filter(({ id, reach: [near, farthest] }) => (mode === "stroke" ? near : farthest) < size - 2 && left.has(id)), `${size}`).toEqual([]);
+    took[size] = quantiles(played.events.filter(e => e.type === "move").map(e => e.took));
+  }
+  console.info(mode, JSON.stringify(took));
+  // As above, the speed is looked at on a Mac only.
+  if (process.env.CI) return;
+  expect(took[48].median).toBeLessThan(Math.max(25, 2 * took[16].median));
+});
 
 const signal = (page: Page, name: string) => page.evaluate((name) => window.dispatchEvent(new CustomEvent(name, { detail: true })), name);
 
