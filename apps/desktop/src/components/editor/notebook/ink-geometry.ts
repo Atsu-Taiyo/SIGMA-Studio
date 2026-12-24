@@ -1,19 +1,37 @@
-import type { InkPin, OverlayPoint, OverlayShape } from "@/features/document";
-import type { NotebookSection } from "@/lib/notebook";
+import { pageFigureBounds } from "./page-view";
+import type { InkPin, OverlayPoint, OverlayShape, SigmaDocument } from "@/features/document";
+import { notebookSections, type NotebookSection } from "@/lib/notebook";
 import type { InkFrame } from "@/lib/notebook-ink";
 import { distanceToInk, isInk, resolveInk, strokeBounds, type InkGeometry, type InkLine } from "@/features/drawing";
+import { displayRectToModel, displayToModel, modelToDisplay } from "@/features/rendering/core";
 import { findBlockElement, findOverlayShapeElement } from "../page-canvas/comment-geometry";
 import { glyphRect, textRuns } from "../page-canvas/block-text-dom";
+import { readCanvasPageArrangement } from "../page-canvas/page-arrangement-dom";
 import { shownClientRects } from "../page-canvas/layout-snapshot";
+import type { SheetPlaces } from "@/lib/notebook-pages";
 
 export type CanvasSpace = ReturnType<typeof canvasSpace>;
 export function canvasSpace(canvas: HTMLElement) {
   const rect = canvas.getBoundingClientRect();
   const scale = rect.width / (parseFloat(getComputedStyle(canvas).width) || canvas.offsetWidth || rect.width) || 1;
   const stride = Number(canvas.dataset.pageStride) || rect.height / scale || 1;
-  const point = (x: number, y: number) => ({ x: (x-rect.left)/scale, y: (y-rect.top)/scale });
-  const box = (r: DOMRect) => ({ ...point(r.left, r.top), w: r.width/scale, h: r.height/scale });
-  const screen = (p: OverlayPoint) => ({ x: p.x*scale+rect.left, y: p.y*scale+rect.top });
+  // Two pages side by side are only shown so. The note has its places in one column.
+  const spread = readCanvasPageArrangement(canvas);
+  const point = (x: number, y: number) => {
+    const p = { x: (x-rect.left)/scale, y: (y-rect.top)/scale };
+    if (!spread) return p;
+    const at = displayToModel(spread, p);
+    return { x: at.x, y: at.y };
+  };
+  const box = (r: DOMRect) => {
+    const p = { left: (r.left-rect.left)/scale, top: (r.top-rect.top)/scale, width: r.width/scale, height: r.height/scale };
+    const at = spread ? displayRectToModel(spread, p) : p;
+    return { x: at.left, y: at.top, w: at.width, h: at.height };
+  };
+  const screen = (p: OverlayPoint) => {
+    const at = spread ? modelToDisplay(spread, p) : p;
+    return { x: at.x*scale+rect.left, y: at.y*scale+rect.top };
+  };
   return { rect, point, screen, box, scale, stride };
 }
 
@@ -24,11 +42,22 @@ function findSectionElement(canvas: HTMLElement, section: NotebookSection) {
 }
 
 export function locateSheets(canvas: HTMLElement, sections: NotebookSection[], space = canvasSpace(canvas)) {
+  // Asked for at every change of a note: one look through the page, not one for each of its sheets.
+  const heads = new Map(Array.from(canvas.querySelectorAll<HTMLElement>("[data-page-section-id]")).reverse().map(el => [el.dataset.pageSectionId, el]));
   return sections.map((section, index) => {
-    const head = findSectionElement(canvas, section);
+    const head = heads.get(section.id) ?? findSectionElement(canvas, section);
     const y = head && space.box(head.getBoundingClientRect()).y;
-    return { ...section, page: !index ? 0 : y == null ? undefined : Math.max(0, Math.floor(y/space.stride)) };
+    // A zero-margin PDF starts exactly at the stride. WebKit rounds the block's top
+    // to a layout subpixel, sometimes just inside the gap above its sheet.
+    return { ...section, page: !index ? 0 : y == null ? undefined : Math.max(0, Math.floor((y + .5)/space.stride)) };
   });
+}
+
+/** Where the sheets lie now. Nothing is known about a sheet whose start is not drawn. */
+export function sheetPlaces(canvas: HTMLElement, doc: SigmaDocument, count = Number(canvas.dataset.pageCount) || 1): SheetPlaces {
+  const space = canvasSpace(canvas);
+  return { count, stride: space.stride, drawn: id => pageFigureBounds(canvas, id), pages: new Map(locateSheets(canvas, notebookSections(doc), space)
+    .flatMap(({ id, page }) => page === undefined ? [] : [[id, page] as const])) };
 }
 
 /** Where a glyph is drawn, also when its paragraph continues on the next page (`shownClientRects`). */
@@ -323,6 +352,7 @@ export function resolveCanvasInk(canvas: HTMLElement, shapes: OverlayShape[], se
     figure(id) {
       const el = findOverlayShapeElement(canvas,id);
       if (el?.getBoundingClientRect().width) return space.box(el.getBoundingClientRect());
+      return pageFigureBounds(canvas, id);
     },
   };
   let changed = false;

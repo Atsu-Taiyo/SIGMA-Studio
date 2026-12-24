@@ -26,9 +26,10 @@ import { addStroke } from "../overlay-canvas/ink-overlay";
 import { createInkLine, inkOpacity, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
-import { insertInk, appendSheet, duplicateSheet, mergeSheet, moveSheet, notebookSections, removeSheet, setSheetBackground, splitSheet } from "@/lib/notebook";
+import { convertToSections, insertInk, notebookSections, setSheetBackground, splitSheet } from "@/lib/notebook";
+import { addSheet, carryFigures, duplicateSheet, figuresOnPaper, joinSheet, moveSheet, ownSheets, removeSheet } from "@/lib/notebook-pages";
 import { createId } from "@/lib/id";
-import { anchorInk, canvasSpace, pinFrames, coversMarks, isMarker, justWritten, locateSheets, resolveCanvasInk, sameLetter, strokeBounds, strokesAround, type WrittenStroke } from "./ink-geometry";
+import { anchorInk, canvasSpace, pinFrames, coversMarks, isMarker, justWritten, locateSheets, resolveCanvasInk, sameLetter, sheetPlaces, strokeBounds, strokesAround, type WrittenStroke } from "./ink-geometry";
 import { useInkPreferences, type DrawingTool, type NotebookTool } from "./ink-preferences";
 import { clipSelection, lassoHits } from "./lasso";
 import { NextSheet } from "./NextSheet";
@@ -125,6 +126,8 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
   const preview = useRef<SVGPathElement>(null);
   const leftovers = useRef<SVGGElement>(null);
   const sections = notebookSections(doc);
+  /** The material as page operations see it. One without sections gets them with the first operation. */
+  const paged = useMemo(() => convertToSections(doc), [doc]);
   const drawing = isDrawingTool(tool) ? tool : undefined;
   const brush = drawing === "pen" ? preferences.kind : drawing;
   const outlined = brush === "pencil" || brush === "fountain";
@@ -251,30 +254,37 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
     const section = atEnd ? sections.at(-1) : activeSection();
     const next = section && sections[sections.findIndex(s => s.id === section.id)+1];
     const nextPage = canvas && next && locateSheets(canvas,sections).find(s => s.id === next.id)?.page;
-    commit(d => appendSheet(d,section?.id));
+    const places = canvas && sheetPlaces(canvas,paged,pageCount);
+    const owned = places && ownSheets(paged,places);
+    commit(d => owned && d === doc ? carryFigures(addSheet(owned,section?.id),owned,places) : addSheet(d,section?.id));
     setMenu(null);
     // 移動中に現在ページが元の紙へ戻ると、追加直後の削除が元の紙に作用する。
     setTimeout(() => go((nextPage ?? pageCount)+1, "instant"), 220);
   }
   function actOnPage(action: PageAction) {
     const section = activeSection();
-    if (!canvas || !section) return;
+    if (!canvas || !section || section.page === undefined) return;
+    const places = sheetPlaces(canvas,paged,pageCount);
+    // What is fixed to a page goes with it. Nothing changes when the page cannot be edited so.
+    const change = (next: (d: SigmaDocument) => SigmaDocument, options?: Parameters<typeof carryFigures>[3]) => commit(d => {
+      const owned = ownSheets(d === doc ? paged : convertToSections(d), places), after = next(owned);
+      return after === owned ? d : carryFigures(after, owned, places, options);
+    });
+    const at = sections.findIndex(s=>s.id===section.id);
+    const end = places.pages.get(sections[at+1]?.id) ?? pageCount;
+    // What is fixed to the paper of this sheet, and hangs on nothing which already belongs to it.
+    const there = new Set(Array.from(figuresOnPaper(ownSheets(paged,places),places)).flatMap(([id,page]) => page >= section.page! && page < end ? [id] : []));
     if (action === "split") { if (selectedId) commit(d=>splitSheet(d,selectedId)); }
-    else if (action === "duplicate") commit(d=>duplicateSheet(d,section.id));
-    else if (action === "earlier" || action === "later") commit(d=>moveSheet(d,section.id,action === "earlier" ? -1 : 1));
-    else {
-      const sheets = locateSheets(canvas,sections);
-      const at = sheets.findIndex(s=>s.id===section.id);
-      if (section.page === undefined) return;
-      if (action === "merge") {
-        const previous = sheets[at-1]?.page;
-        if (previous === undefined) return;
-        commit(d=>mergeSheet(d,section.id,section.page!-previous));
-      } else {
-        commit(d=>removeSheet(d,section.id));
-        clear();
-        setStatus(t("notebook.pageRemoved"));
-      }
+    else if (action === "duplicate") change(d=>duplicateSheet(d,section.id,there,(end-section.page!)*places.stride),{added:end-section.page});
+    else if (action === "earlier" || action === "later") change(d=>moveSheet(d,section.id,action === "earlier" ? -1 : 1));
+    else if (action === "merge") {
+      const previous = places.pages.get(sections[at-1]?.id);
+      if (previous === undefined) return;
+      change(d=>joinSheet(d,section.id,section.page!-previous),{joined:section.id});
+    } else {
+      change(d=>removeSheet(d,section.id,there));
+      clear();
+      setStatus(t("notebook.pageRemoved"));
     }
     setMenu(null);
   }
@@ -304,7 +314,7 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
     if (brush === "highlighter" && !coversMarks(canvas,coords)) shape.stackLayer = "background";
     if (beyond) commit(d => {
       const known = newest.current?.page === page ? newest.current.id : undefined;
-      const added = known && notebookSections(d).some(s=>s.id===known) ? d : appendSheet(d);
+      const added = known && notebookSections(d).some(s=>s.id===known) ? d : addSheet(d);
       const sectionId = added === d ? known! : notebookSections(added).at(-1)!.id;
       newest.current = { id: sectionId, page };
       const pin: InkPin = { type:"sheet", sectionId, leaf:0, dx:shape.x, dy:shape.y-page*stride };

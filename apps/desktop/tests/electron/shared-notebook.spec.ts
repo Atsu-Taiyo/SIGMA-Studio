@@ -5,6 +5,7 @@ import { addInkStrokes, allInkStrokes, createInkStroke } from "@/lib/notebook-in
 import { notebookSections } from "@/lib/notebook";
 import type { SigmaDocument } from "@/features/document";
 import { NotebookPeer, NotebookRoom } from "../helpers/ink-electron";
+import { turnToPage } from "./notebook-page-list";
 
 const empty = (): SigmaDocument => ({
   ...createBlankDocument("共有ノート"), version: "2.1",
@@ -190,6 +191,95 @@ test("same layer: retain a live stroke and the caret between keystrokes", async 
   const written = await observed(a.page);
   expect(written).toEqual(expect.arrayContaining(both));
   await converge(editing, written as string[]);
+});
+
+type BoxWatch = typeof globalThis & { __box?: () => { open: boolean; left: number; ended: number } };
+/** The text of every text box, in the order of the figures. */
+const boxes = (d: SigmaDocument) => (d.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).flatMap(shape => shape.type === "text"
+  ? [(shape.props.blocks ?? []).map(block => block.type === "paragraph" ? block.children.map(child => child.type === "text" ? child.text : "").join("") : "").join("\n")] : []);
+/**
+ * A text box drawn under the text of the second page and still being written in. The answer tells whether that same
+ * box is still open, and how often the keyboard left it or a conversion in it ended.
+ */
+async function writeBox(p: NotebookPeer, text: string) {
+  await exit(p);
+  const next = p.page.locator('.text-flow-editor [data-sigma-doc-id="p_next"]').first();
+  await next.evaluate(element => element.scrollIntoView({ block: "center" }));
+  await button(p.page, "テキスト").click();
+  await expect(p.page.locator(".overlay-canvas-editor.inserting").first()).toBeVisible();
+  const { x, y } = (await next.boundingBox())!;
+  await p.page.mouse.move(x + 40, y + 80);
+  await p.page.mouse.down();
+  await p.page.mouse.move(x + 260, y + 140, { steps: 6 });
+  await p.page.mouse.up();
+  const box = p.page.locator(".overlay-text-shape-content:focus");
+  await expect(box).toHaveCount(1);
+  await box.evaluate(element => {
+    let left = 0, ended = 0;
+    element.addEventListener("blur", () => { left += 1; });
+    element.addEventListener("compositionend", () => { ended += 1; });
+    (globalThis as BoxWatch).__box = () => ({ open: element.isConnected && element === document.activeElement, left, ended });
+  });
+  await p.page.keyboard.type(text);
+  return () => p.page.evaluate(() => (globalThis as BoxWatch).__box!());
+}
+
+test("a box being written in: only the removal of its page closes it", async ({ editing }) => {
+  const { room, a, b } = editing;
+  const box = await writeBox(a, "はこ");
+  await expect.poll(() => boxes(room.document())).toEqual(["はこ"]);
+  const ime = await a.page.context().newCDPSession(a.page);
+  const convert = (text: string) => ime.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+  const settle = (text: string) => ime.send("Input.insertText", { text });
+  const saved = async () => ids((await a.saved())!).length;
+
+  // The other person draws while a word is being converted.
+  await convert("にほんご");
+  await draw(b, 300);
+  await expect.poll(saved).toBe(2);
+  expect(await box()).toEqual({ open: true, left: 0, ended: 0 });
+  await settle("日本語");
+  await expect.poll(() => boxes(room.document())).toEqual(["はこ日本語"]);
+  await expect.poll(() => observed(a.page)).toEqual(ids(room.document()));
+
+  // The connection drops and comes back while a word is being converted.
+  await convert("せつ");
+  room.disconnect(0);
+  await draw(b, 340);
+  await expect.poll(() => ids(room.document()).length).toBe(3);
+  await convert("せつぞく");
+  room.offline.delete(0);
+  await a.sync();
+  await expect.poll(saved).toBe(3);
+  expect(await box()).toEqual({ open: true, left: 0, ended: 1 });
+  await settle("接続");
+  await expect.poll(() => boxes(room.document())).toEqual(["はこ日本語接続"]);
+  await expect.poll(() => observed(a.page)).toEqual(ids(room.document()));
+
+  // The whole material is replaced by the server's version while a word is being converted.
+  await convert("さしかえ");
+  await a.page.evaluate(file => window.desktopAPI!.collaboration!.keepCopyAndFollowServer!(file, "手元の版"), a.file);
+  await draw(b, 380);
+  await expect.poll(saved).toBe(4);
+  expect(await box()).toEqual({ open: true, left: 0, ended: 2 });
+  await settle("差し替え");
+  await expect.poll(() => boxes(room.document())).toEqual(["はこ日本語接続差し替え"]);
+  await expect.poll(() => observed(a.page)).toEqual(ids(room.document()));
+
+  // The other person removes the page the box is on: a word being converted is finished first, then the box closes.
+  await convert("けす");
+  await turnToPage(b.page, 2);
+  await removePage(b);
+  await expect.poll(() => notebookSections(room.document()).map(({ id }) => id)).toEqual(["first"]);
+  await expect.poll(async () => boxes((await a.saved())!)).toEqual([]);
+  expect(await box()).toEqual({ open: true, left: 0, ended: 3 });
+  await settle("消す");
+  await expect(a.page.locator(".overlay-shape-text, .overlay-text-shape-content")).toHaveCount(0);
+  await expect(a.page.locator('.page-canvas [data-page-section-id="second"]')).toHaveCount(0);
+  await expect.poll(() => observed(a.page)).toEqual(ids(room.document()));
+  await button(b.page, "取り消す").click();
+  for (const p of [a, b]) await expect(p.page.locator(".overlay-shape-text")).toHaveText(/^はこ日本語接続差し替え/);
+  expect(boxes(room.document())).toEqual(boxes((await a.saved())!));
 });
 
 test("offline: draw, erase, add and remove a page before reconnecting", async ({ editing }) => {

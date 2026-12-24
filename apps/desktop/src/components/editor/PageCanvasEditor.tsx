@@ -1,6 +1,7 @@
 "use client";
 import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { flushSync } from "react-dom";
+import { usePublishPageView } from "./notebook/page-view";
 import { useInkLayout } from "./notebook/use-ink-layout";
 import { openInkOverlay } from "./overlay-canvas/ink-overlay";
 import { FLOW_SECTION_START_ATTRIBUTE, FLOW_SPAN_ATTRIBUTE } from "./page-canvas/flow-probe";
@@ -1215,6 +1216,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     )),
     [blockRects, isWhiteboard, layoutViewState.revision, drawingOverlay, overlayIdentityCache, overlayPageHeightPx, pageWidthPx, reserveSpaceGaps, totalHeight],
   );
+  usePublishPageView(canvasRef, overlayView);
   const overlayPresentation = useMemo(
     () => resolveOverlayPresentation?.({
       overlayShapes: overlay.overlaySnapshot?.shapes ?? [],
@@ -2458,7 +2460,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       selection: selection ?? null,
       canInsertAt: (point) => canInsertManualPageBreakAt(content, point),
     };
-    window.dispatchEvent(new CustomEvent(REQUEST_TEXT_PAGE_BREAK_EVENT, { detail }));
+    // 区切りの後ろの面が描かれ、そこへキャレットが移ってから戻る。描き直しを後に回すと、それより先に
+    // 来た文字が前のページの古い面に入る。その面はまだ区切りを知らないので、改ページも文字も消える。
+    flushSync(() => window.dispatchEvent(new CustomEvent(REQUEST_TEXT_PAGE_BREAK_EVENT, { detail })));
     if (detail.handled) {
       if (detail.rejected) {
         return false;
@@ -3960,7 +3964,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   key="overlay-canvas"
                   externalRevision={historyRevision}
                   documentId={document.docId}
-                  overlay={overlay}
+                  overlay={drawingOverlay}
                   placementMetrics={isWhiteboard ? undefined : metrics}
                   canvasWidth={pageWidthPx}
                   canvasHeight={totalHeight}

@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import model from "../../../../formal/frames.json";
 import { createBlankDocument } from "@/lib/blank-document";
-import type { OverlayGeoShape } from "@/features/document";
+import type { OverlayGeoShape, OverlayShape } from "@/features/document";
 import { denseGraph3DSpec, graph3DMaterial } from "./pdf-dense-graph3d.fixture";
 import { openForParity } from "./pdf-parity-session";
 import { handleSessionPrompts } from "./session-prompts";
@@ -161,6 +161,79 @@ for (const id of cases) test(`select ${id} from preview twice`, async ({}, info)
         await page.mouse.click(b.x + b.width + 70, b.y + b.height / 2);
       }
     }
+  } finally {
+    await close();
+  }
+});
+
+const PEN = { color: "#223344", labelColor: "#223344", fill: "none", dash: "solid", size: "m" };
+/** 点のつまみを持つ図形。左の列にそのまま、右の列に上下左右を反転して置く。 */
+const TWINS = {
+  triangle: { type: "geo", props: { geo: "triangle", w: 160, h: 80, apexX: 40, ...PEN } },
+  "block arrow": { type: "geo", props: { geo: "blockArrow", w: 160, h: 80, ...PEN } },
+  callout: { type: "callout", props: { w: 160, h: 60, radius: 16, blocks: [], strokeWidth: "m", ...PEN, tail: { baseStart: { x: 30, y: 60 }, baseEnd: { x: 60, y: 60 }, tip: { x: 16, y: 90 } } } },
+  arc: { type: "arc", props: { kind: "arc", r: 80, startAngle: -1.2, endAngle: 0, ...PEN } },
+  line: { type: "line", props: { kind: "polyline", closed: false, points: [{ x: 0, y: 0 }, { x: 60, y: 80 }, { x: 160, y: 20 }], ...PEN } },
+  solid: { type: "geo", props: { geo: "pyramid", baseSides: 3, w: 160, h: 90, ...PEN } },
+};
+
+function twins() {
+  const doc = createBlankDocument("反転した図形");
+  doc.content = [{ type: "paragraph", id: "intro", children: [{ type: "text", text: "反転した図形" }] }];
+  doc.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: Object.entries(TWINS).flatMap(([id, figure], row) => (
+    [false, true].map((flip) => ({ ...figure, id: flip ? `${id} mirrored` : id, x: flip ? 440 : 120, y: 130 + row * 115, flipX: flip, flipY: flip, anchor: { type: "page" } }))
+  )) as unknown as OverlayShape[] } };
+  return doc;
+}
+
+/** 選択枠と、その左上から測った点のつまみの真ん中。 */
+function pointHandles() {
+  const box = document.querySelector(".page-canvas .overlay-selection-box")!;
+  const { x, y, width, height } = box.getBoundingClientRect();
+  return { x, y, width, height, points: Array.from(box.querySelectorAll(":scope > :is(.overlay-point-handle, .overlay-line-insert-handle)"), (handle) => {
+    const at = handle.getBoundingClientRect();
+    return { x: at.x + at.width / 2 - x, y: at.y + at.height / 2 - y };
+  }) };
+}
+
+test("the handles of a mirrored figure lie where it is drawn, and stay under the pointer", async ({}, info) => {
+  const { page, close } = await openForParity(twins(), "intro");
+  try {
+    await handleSessionPrompts(page);
+    // 選択カードは、隣の図形に重なる。
+    await page.addStyleTag({ content: ".selection-action-popover { visibility: hidden !important; pointer-events: none !important; }" });
+    const select = async (id: string) => {
+      const [x, y] = await page.locator(`.page-stack .overlay-shape[data-overlay-shape-id="${id}"]:not(.overlay-shape-hit-target) svg :is(path, polygon, polyline)`).first()
+        .evaluate((drawn: SVGGeometryElement) => {
+          const at = drawn.getPointAtLength(drawn.getTotalLength() * 0.3).matrixTransform(drawn.getScreenCTM()!);
+          return [at.x, at.y];
+        });
+      await page.mouse.click(x, y);
+      await expect(page.locator(`.page-canvas .overlay-shape.selected[data-overlay-shape-id="${id}"]`).first()).toBeVisible();
+      return page.evaluate(pointHandles);
+    };
+    for (const id of Object.keys(TWINS)) {
+      const plain = await select(id);
+      const mirrored = await select(`${id} mirrored`);
+      await page.screenshot({ path: info.outputPath(`${id}.png`), clip: { x: plain.x - 40, y: plain.y - 50, width: mirrored.x + mirrored.width - plain.x + 80, height: plain.height + 90 } });
+      expect(plain.points.length, id).toBeGreaterThan(0);
+      expect(mirrored.points, id).toHaveLength(plain.points.length);
+      for (const [index, point] of plain.points.entries()) {
+        // 枠の線の太さ (1.5px) だけずれていても、鏡写しにすると 3px の差になる。
+        expect(Math.abs(mirrored.width - mirrored.points[index].x - point.x), `${id} ${index}: x`).toBeLessThan(0.5);
+        expect(Math.abs(mirrored.height - mirrored.points[index].y - point.y), `${id} ${index}: y`).toBeLessThan(0.5);
+      }
+    }
+    // 反転した三角形の頂点を左へ引くと、頂点もつまみも指した所まで来る。
+    const { x, y, points: [apex] } = await select("triangle mirrored");
+    await page.mouse.move(x + apex.x, y + apex.y);
+    await page.mouse.down();
+    await page.mouse.move(x + apex.x - 30, y + apex.y, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(async () => {
+      const after = await page.evaluate(pointHandles);
+      return Math.abs(after.x + after.points[0].x - (x + apex.x - 30));
+    }).toBeLessThan(1);
   } finally {
     await close();
   }

@@ -50,7 +50,11 @@ export function useOverlaySnapshotState({
   const pendingOverlaySaveHistoryGroupRef = useRef<string | null>(null);
   const imageCropDirtyRef = useRef(false);
   const mountedRef = useRef(false);
-  const suppressNextSaveRef = useRef(false);
+  /**
+   * The states of the shapes which `useOverlaySaveEffects` saves nothing for: whoever made them saves them, or they
+   * are no edit (taken in from the document, or moved along with the text). Each state is told by itself: two of
+   * them can come in a row, and the second is no edit either.
+   */
   const explicitlySavedShapeStatesRef = useRef(new WeakSet<OverlayShape[]>());
   const externalRevisionRef = useRef(externalRevision);
   // 直近に自分が文書へ書いたスナップショットと、文書側で最後に見たスナップショット。
@@ -120,7 +124,6 @@ export function useOverlaySnapshotState({
     pendingOverlaySaveHistoryGroupRef,
     imageCropDirtyRef,
     mountedRef,
-    suppressNextSaveRef,
     explicitlySavedShapeStatesRef,
     externalRevisionRef,
     lastEmittedSnapshotRef,

@@ -1233,6 +1233,64 @@ describe("a drag saved on its way (item 404)", () => {
   });
 });
 
+it("takes what follows from an edit by itself into its step of undo, however late, and leaves what can be redone", async () => {
+  function open() {
+    const document = createBlankDocument();
+    document.content = [{ type: "paragraph", id: "words", children: [{ type: "text", text: "0" }] }];
+    document.pageLayout = { ...document.pageLayout!, overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [
+      { id: "ring", type: "geo", x: 10, y: 10, rotation: 0, props: { w: 40, h: 20, geo: "ellipse", fill: "none", color: "#111111", labelColor: "#111111", dash: "solid", size: "s" }, anchor: { type: "block", blockId: "words", dy: 0, line: { index: 0, dy: 0 } } },
+    ] } } };
+    const peer = new SharedDocument();
+    peer.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
+    const session = new RendererDocumentSession(
+      { binding: { protocol: 1, epoch: 1, sharedDocumentId: "shared", docId: document.docId, localFileId: "file" }, state: toBase64(peer.snapshot()), role: "editor", status: "saved", actorId: "self", assets: {} },
+      { update: vi.fn(async () => {}), presence: vi.fn(async () => {}) } as unknown as CollaborationBridge,
+    );
+    sessions.push(session);
+    peer.destroy();
+    const ring = (document: SigmaDocument) => document.pageLayout!.overlay!.overlaySnapshot!.shapes[0]!;
+    const change = (edit: (document: SigmaDocument) => void, options?: { coalesce: boolean }) => {
+      const before = session.project(), after = structuredClone(before);
+      edit(after);
+      session.change(before, after, options);
+    };
+    return {
+      type: (text: string) => change(after => { after.content = [{ type: "paragraph", id: "words", children: [{ type: "text", text }] }]; }),
+      tie: (index: number) => change(after => { ring(after).anchor = { type: "block", blockId: "words", dy: 0, line: { index, dy: 0 } }; }, { coalesce: true }),
+      restore: (direction: "undo" | "redo") => session.restore(direction),
+      show: () => {
+        const document = session.project(), { anchor } = ring(document);
+        return [(document.content as Array<{ children: Array<{ text: string }> }>)[0]!.children[0]!.text, anchor?.type === "block" ? anchor.line?.index : undefined];
+      },
+    };
+  }
+  // Longer than the shared undo's capture window (500ms). Yjs reads the clock it had when loaded: fake timers do not move it.
+  const rest = () => new Promise((resolve) => setTimeout(resolve, 600));
+
+  const { type, tie, restore, show } = open();
+  tie(1);
+  expect(restore("undo"), "nothing was edited").toBeNull();
+  expect(show()).toEqual(["0", 1]);
+
+  type("01");
+  await rest();
+  tie(2);
+  await rest();
+  type("012");
+  await rest();
+  tie(3);
+  restore("undo");
+  expect(show()).toEqual(["01", 2]);
+  tie(4);
+  restore("redo");
+  // What was written last stays.
+  expect(show()).toEqual(["012", 4]);
+  restore("undo");
+  expect(show()).toEqual(["01", 4]);
+  restore("undo");
+  expect(show()).toEqual(["0", 1]);
+});
+
 describe("two people editing one line while the server hears of it late", () => {
   /** Two real sessions and a server between them. Nothing is delivered until the test says so. */
   function open(line: string) {
