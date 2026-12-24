@@ -86,7 +86,7 @@ import { FigureSketch } from "./FigureSketch";
 import { coversText, figureArea, isDrawn, surrounds } from "./figures";
 import { fingerTap } from "./finger-tap";
 import { mainPiece, withPieces, type FigureRest } from "./cut-figure";
-import { eraseAll, pageOf } from "./page-eraser";
+import { eraseAll, kindsOn, pageOf } from "./page-eraser";
 import { isGraph } from "./graph-crop";
 import { RubbedFigures, type RubbedFiguresView } from "./RubbedFigures";
 import { CropActions, PasteAction, SelectionActions, type PhotoActions } from "./SelectionActions";
@@ -436,29 +436,6 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
 
   /** Whether what lies there is on the page in sight. A board is one page. */
   const inSight = ({ stride } = canvasSpace(canvas!), page = Math.min(currentPage, pageCount) - 1) => (area: Area) => !!board || pageOf(area, stride, pageCount) === page;
-  /** All that the eraser takes of it. */
-  const erasedHere = (ink: InkLine[]) => eraseAll(ink, erasableFigures(), preferences.erases, inSight());
-  /** The same in words. What it says and what it does come from the same kinds. */
-  const pageEraser = (): PageEraser => {
-    const { on, takes } = erasesOf(preferences.erases), all = takes === "all", names = on.map(kind => erasable[kind]).join(t("notebook.listComma"));
-    const where = board ? t("notebook.clearing.board") : t("notebook.clearing.page", { page: Math.min(currentPage, pageCount) });
-    const { rest, cuts } = erasedHere(resolved().filter(isInk)), nothing = !rest.size && !cuts.length, here = inSight();
-    const locked = preferences.erases.shape && selection.takeable()[1].some(s => isDrawn(s) && here(figureArea(s)));
-    return {
-      name: t(board ? all ? "notebook.clearing.clearBoard" : "notebook.clearing.clearBoardSome" : all ? "notebook.clearing.clearPage" : "notebook.clearing.clearPageSome"),
-      says: takes === "none" ? [t("notebook.clearing.noKindHint")] : nothing ? [t(all ? "notebook.clearing.emptyHint" : "notebook.clearing.emptySomeHint", { where })] : [
-        t(all ? "notebook.clearing.allHint" : "notebook.clearing.someHint", { where, names }), t(all ? "notebook.clearing.allStayHint" : "notebook.clearing.someStayHint"),
-        ...(locked ? [t("notebook.clearing.lockedHint")] : []), ...(partial ? [t("notebook.clearing.hiddenHint")] : [])],
-      disabled: nothing,
-      erase() {
-        const { rest, cuts } = erasedHere(allInk());
-        if (!erase(rest, cuts)) return;
-        clear(); setMenu(null); erased();
-        canComeBack(t(all ? "notebook.clearing.gone" : "notebook.clearing.goneSome", { where, names }), t("notebook.clearing.back"));
-      },
-    };
-  };
-
   const fingerText = useFingerText({ canvas, doc, enabled: tablet, body: !board, act });
   const writing = useTextBoxes({ canvas, doc, active: tablet && !board && tool === "text", boxes: textBoxes, commit,
     leave: visit && (() => act({ type: "edited" })) });
@@ -466,6 +443,31 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const { area, region } = selection;
   /** What the eraser goes over besides handwriting. The frame of a video is a box in the material, and a picture on the paper. */
   const erasableFigures = () => selection.figures().filter(s => !videoOf(doc, s.id));
+  /** What of that is on the page in sight. Looked up once while the settings of the eraser are open, not with every choice made in them: a note can have thousands of strokes. */
+  const onPage = useMemo(() => {
+    if (menu !== "eraser" || !canvas) return;
+    const here = inSight();
+    return { kinds: kindsOn(resolved().filter(isInk), erasableFigures(), here), locked: selection.takeable()[1].some(s => isDrawn(s) && here(figureArea(s))) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the note and the page in sight change it
+  }, [menu, canvas, seen, currentPage, pageCount]);
+  /** Everything of the page at once. What it says and what it does come from the same kinds. */
+  const pageEraser = ({ kinds, locked }: NonNullable<typeof onPage>): PageEraser => {
+    const { on, takes } = erasesOf(preferences.erases), all = takes === "all", names = on.map(kind => erasable[kind]).join(t("notebook.listComma"));
+    const where = board ? t("notebook.clearing.board") : t("notebook.clearing.page", { page: Math.min(currentPage, pageCount) }), nothing = !on.some(kind => kinds.has(kind));
+    return {
+      name: t(board ? all ? "notebook.clearing.clearBoard" : "notebook.clearing.clearBoardSome" : all ? "notebook.clearing.clearPage" : "notebook.clearing.clearPageSome"),
+      says: takes === "none" ? [t("notebook.clearing.noKindHint")] : nothing ? [t(all ? "notebook.clearing.emptyHint" : "notebook.clearing.emptySomeHint", { where })] : [
+        t(all ? "notebook.clearing.allHint" : "notebook.clearing.someHint", { where, names }), t(all ? "notebook.clearing.allStayHint" : "notebook.clearing.someStayHint"),
+        ...(locked && preferences.erases.shape ? [t("notebook.clearing.lockedHint")] : []), ...(partial ? [t("notebook.clearing.hiddenHint")] : [])],
+      disabled: nothing,
+      erase() {
+        const { rest, cuts } = eraseAll(allInk(), erasableFigures(), preferences.erases, inSight());
+        if (!erase(rest, cuts)) return;
+        clear(); setMenu(null); erased();
+        canComeBack(t(all ? "notebook.clearing.gone" : "notebook.clearing.goneSome"), t("notebook.clearing.back"));
+      },
+    };
+  };
   /** What a question, a picture and a comment are about: all that the lasso went around, and else what is chosen. */
   const about = region ?? area;
   const scale = zoom / 100;
@@ -1347,7 +1349,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
 
   const contents: Record<Exclude<Menu,"comments">, ()=>ReactNode> = {
     options: () => tool === "shape" && <FigureOptions preferences={preferences} change={prefer} all={tablet}/>,
-    eraser: () => <><h2>{menuTitle}</h2><EraserOptions preferences={preferences} change={prefer} page={canvas ? pageEraser() : undefined}/></>,
+    eraser: () => <><h2>{menuTitle}</h2><EraserOptions preferences={preferences} change={prefer} page={onPage && pageEraser(onPage)}/></>,
     insert: () => inserts.map(entry => <Button key={entry.id} tone="ghost" onClick={()=>{setMenu(null);entry.run(inserting);}}>
       <entry.icon size={18}/>{entry.label(chrome as (key: string) => string, t as (key: string) => string)}</Button>),
     pages: () => canvas && <PageList canvas={canvas} doc={doc} shapes={resolved()} pageCount={pageCount} currentPage={currentPage}

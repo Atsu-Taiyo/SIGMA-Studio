@@ -4,7 +4,7 @@ import { createInkLine } from "@/lib/notebook-ink";
 import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
 import { figureArea, type Figure } from "./figures";
 import { ERASABLE, type Erasable } from "./ink-preferences";
-import { eraseAll, pageOf } from "./page-eraser";
+import { eraseAll, kindsOn, pageOf } from "./page-eraser";
 
 const PAGE = 1123, STRIDE = PAGE + 24;
 const area = (top: number, height = 10) => ({ left: 0, top, width: 10, height });
@@ -59,5 +59,22 @@ describe("everything of a page at once", () => {
     expect(taken.map(ids => ids.length)).toEqual([3, 2, 1]);
     expect(taken.flat().sort()).toEqual([...all, ...boxes].map(s => s.id).sort());
     expect(boxes.map(box => pageOf(figureArea(box), STRIDE, 3))).toEqual([0, 1]);
+  });
+});
+
+describe("the kinds which lie on a page", () => {
+  const here = (page: number) => (a: ReturnType<typeof area>) => pageOf(a, STRIDE, 3) === page;
+
+  it("are told once each, and those of the other pages are not", () => {
+    const ink = [stroke("pen"), stroke("fountain", 200), stroke("tape", 300), stroke("tape", 400), stroke("highlighter", STRIDE + 100)];
+    expect([0, 1, 2].map(page => [...kindsOn(ink, [make("rectangle", STRIDE + 100), make("line", STRIDE + 300)], here(page))])).toEqual([["pen", "tape"], ["highlighter", "shape"], []]);
+  });
+
+  it("are the ones of which something goes when they alone are on", () => {
+    const ink = (["fountain", "pencil", "tape"] as const).map(brush => stroke(brush));
+    for (const figures of [[], [make("arrow")], [make("table"), make("graph")], [{ ...make("rectangle"), locked: true }]]) {
+      const found = ERASABLE.filter(kind => { const { rest, cuts } = eraseAll(ink, figures, only(kind), everywhere); return rest.size + cuts.length > 0; });
+      expect([...kindsOn(ink, figures, everywhere)]).toEqual(found);
+    }
   });
 });

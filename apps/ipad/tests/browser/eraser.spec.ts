@@ -184,7 +184,7 @@ test("このページの書き込みを消すと、手書きと図形だけが�
   await expect.poll(() => kept(page)).toEqual(cleared);
   const after = await saved(page);
   expect([bodyOf(after), sheetsOf(after)]).toEqual([bodyOf(before), sheetsOf(before)]);
-  await expect(notice(page)).toContainText("2ページ目の書き込みを消しました");
+  await expect(notice(page)).toContainText("書き込みを消しました");
   // The button in the notice, and the arrow: each is one step.
   for (const back of ["消した書き込みを戻す", "取り消す"]) {
     await button(page, back).click();
@@ -213,7 +213,7 @@ test("種類を絞ると、その種類だけがこのページから消え、�
   const cleared = all.filter(s => pageOf(s) !== 2 || !["鉛筆", "図形"].includes(kindOf(s)));
   expect(all.length - cleared.length).toBe(4);
   await expect.poll(() => kept(page)).toEqual(cleared);
-  await expect(notice(page)).toContainText("3ページ目の鉛筆、図形を消しました");
+  await expect(notice(page)).toContainText("選んだ種類を消しました");
   await undo(page);
   await expect.poll(() => saved(page)).toEqual(before);
 });
@@ -249,7 +249,7 @@ test("ホワイトボードでは、ボードの書き込みとして消え、�
   await settings.getByRole("button", { name: "ボードの書き込みを消す" }).click();
   // What lies far away goes as well: the board is one sheet.
   await expect.poll(() => kept(page)).toEqual([]);
-  await expect(notice(page)).toContainText("ボードの書き込みを消しました");
+  await expect(notice(page)).toContainText("書き込みを消しました");
   await button(page, "消した書き込みを戻す").click();
   await expect.poll(() => kept(page)).toEqual(before);
 });

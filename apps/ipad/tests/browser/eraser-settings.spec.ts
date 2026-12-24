@@ -170,7 +170,7 @@ test.describe("絞っていること", () => {
     await open(page, note());
     await setEraser(page, { takes: [] });
     await rub(page, 0);
-    await expect(notice(page)).toContainText("消す種類がすべて切れています");
+    await expect(notice(page)).toContainText("何も消えない設定です");
     expect(await left(page)).toHaveLength(ROWS.length);
     await button(page, "何を消すかを選ぶ").click();
     await expect(eraserSettings(page)).toBeVisible();
