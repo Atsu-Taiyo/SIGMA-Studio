@@ -3,7 +3,7 @@
 CI の [iPad](../../../../.github/workflows/ipad.yml) は、落ちた試験だけを、同じ実行の中で1回だけ流し直します。
 
 - 2回とも落ちたら赤です。
-- 1回目だけ落ちた試験は、名前と理由を「iPad tests」の要約に毎回出します（`falls.mjs`）。下の一覧に無い名前が出たら、原因を調べて足します。
+- 1回目だけ落ちた試験は、名前と理由を「iPad tests」の要約に毎回出します（`falls.mjs`）。下の一覧に無い名前と、直したのにまた落ちた名前は、原因を調べて直します。
 - その PR で足した、または変えた試験ファイルは流し直しません。新しい試験の揺れは、入れる前に直します。
 - 1回目に4件以上落ちた実行は、流し直しで通っても赤です。
 
@@ -34,7 +34,7 @@ done
 | `pages.spec.ts` 本文が次のページへ続く紙は、どのページを引いてもまとめて動き、間には何も入らない | 試験。描き直している途中の一覧を読んだ | 同上（`listPlaces`） |
 | `insert.spec.ts` 拡大した紙でセルがずれず、キーボードの上で変換を続けられる | 試験。紙と編集画面の場所を、別の瞬間に読んだ | 同じ瞬間に読む |
 | `hover.spec.ts` なげなわと図形の道具では、押すと選ばれる図形に印が付き、押すとそれが選ばれる | 試験。道具が替わる前に1回だけペンを近づけた | 印が付くまでペンを近づける |
-| `same-selection.spec.ts` a figure which is dragged shows the guides of the editor of the material | 試験。引いている途中の線を読んだ | 引き終わりの絵になってから読む |
+| `same-selection.spec.ts` a figure which is dragged shows the guides of the editor of the material と a rectangle which is pulled around figures looks as in the editor of the material | 試験。引いている途中の線と枠を読んだ | 引き終わりの絵になってから読む（`settled`） |
 | `replace.spec.ts` すべて置き換えると、箱は文字に合った大きさになり、一度で元に戻せる | 試験。測り直している途中の、箱の高さを読んだ | 測り直されるのを待つ（#1128） |
 | `files.spec.ts` テキストでコピーした教材を貼ると、写真ごと同じ教材になる。消した写真は入らない | 試験。開いたダイアログが最初のコマで焦点を移す前に、欄へ貼った | 焦点が移ってから貼る（#1140） |
 | `pick-figure.spec.ts` 指で書くとき、紙を動かしたとき、動いている紙を止めたとき、手のひらでは、図形は選ばれない | 試験。紙が動く0.7秒の間に、指が届かなかった | 指が触れるまで紙を動かし続ける |
