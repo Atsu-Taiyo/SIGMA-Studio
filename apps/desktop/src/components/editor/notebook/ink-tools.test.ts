@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { colorsInSight, DEFAULT_INK_PREFERENCES, dropColor, figureSize, fineWidth, INK_COLORS, ownColors, readInkPreferences, takeColor, widthOf, withWidth, type InkPreferences } from "./ink-preferences";
+import { colorsInSight, DEFAULT_INK_PREFERENCES, dropColor, ERASABLE, erasesOf, figureSize, fineWidth, INK_COLORS, ownColors, readInkPreferences, takeColor, widthOf, withWidth, type InkPreferences } from "./ink-preferences";
 import type { InkStyle } from "@/features/document";
 import type { InkPoint } from "@/features/drawing";
 import { recognizeShape, shapePoints } from "./held-shape";
@@ -33,6 +33,18 @@ describe("tools as they were left", () => {
     expect(readInkPreferences(JSON.stringify({ eraser: "highlight" }))).toMatchObject({ eraser: "stroke",
       erases: { pen: false, pencil: false, highlighter: true, tape: false, shape: false } });
     expect(readInkPreferences(JSON.stringify({ eraserSize: 5, erases: "all" }))).toMatchObject({ eraserSize: 8, erases: DEFAULT_INK_PREFERENCES.erases });
+  });
+  it("the eraser stays in hand until somebody wants it to go back", () => {
+    expect(DEFAULT_INK_PREFERENCES.eraserReturns).toBe(false);
+    for (const eraserReturns of [undefined, "yes", 1, null]) expect(readInkPreferences(JSON.stringify({ eraserReturns })).eraserReturns).toBe(false);
+    expect(readInkPreferences(JSON.stringify({ ...DEFAULT_INK_PREFERENCES, eraserReturns: true }))).toEqual({ ...DEFAULT_INK_PREFERENCES, eraserReturns: true });
+  });
+  it("tells which kinds the eraser takes and which stay, in their order", () => {
+    const { erases } = DEFAULT_INK_PREFERENCES, none = Object.fromEntries(ERASABLE.map(kind => [kind, false])) as typeof erases;
+    expect(erasesOf(erases)).toEqual({ on: ERASABLE, off: [], takes: "all" });
+    expect(erasesOf({ ...erases, shape: false, pencil: false })).toEqual({ on: ["pen", "highlighter", "tape"], off: ["pencil", "shape"], takes: "some" });
+    for (const kind of ERASABLE) expect(erasesOf({ ...none, [kind]: true })).toMatchObject({ on: [kind], takes: "some" });
+    expect(erasesOf(none)).toEqual({ on: [], off: ERASABLE, takes: "none" });
   });
 });
 
