@@ -109,6 +109,7 @@ const end = (page: Page, how: "there" | "at the caret" | "selected again") => pa
   if (how === "selected again") {
     // The text which was converted is selected and written once more. When it has left the page, nothing is selected.
     if (!text.isConnected) { selection.removeAllRanges(); return; }
+    (field as HTMLElement).focus({ preventScroll: true });
     selection.setBaseAndExtent(text, from, text, from + 2);
     document.execCommand("insertText", false, "へん");
   }
@@ -137,3 +138,28 @@ for (const [when, how] of [["押す前に変換が終わる", "there"], ["カー
     await expect.poll(async () => (await body(page)).length).toBe(LINES.length + 2);
   });
 }
+// A box takes the focus only some time after the tap. The conversion may end after that as well.
+test("日本語の変換の途中で別の箱を押すと、変換中の字は残り、次の字は押した箱に入る", async ({ page }) => {
+  const into = async (typed: string) => {
+    const at = (await page.locator(".page-canvas [data-overlay-shape-id]").filter({ hasText: typed }).first().boundingBox())!;
+    await convert(page);
+    await page.touchscreen.tap(at.x + at.width - 2, at.y + at.height / 2);
+    await expect(box(page)).toContainText(typed);
+    await expect(box(page)).toBeFocused();
+    await end(page, "selected again");
+    await expect.poll(() => box(page).evaluate(el => el === document.activeElement && el.contains(window.getSelection()?.anchorNode ?? null))).toBe(true);
+  };
+  await open(page, note());
+  await button(page, "テキスト・数式").click();
+  await writeBox(page, 200, 850, "two");
+  await tapLine(page, 0);
+  await writeBox(page, 200, 700, "one");
+  await into("two");
+  await page.keyboard.type("X");
+  // And out of the body.
+  await tapLine(page, 0);
+  await into("one");
+  await page.keyboard.type("Y");
+  await expect.poll(() => boxes(page)).toEqual(["twoX", "oneへんY"]);
+  await expect.poll(() => added(page)).toEqual(["へん", "", ""]);
+});

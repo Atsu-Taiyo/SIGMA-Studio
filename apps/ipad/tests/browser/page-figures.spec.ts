@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addPage, button, givePen, line, LONG, open, pencil, reopen, sample, saved, stylus, text } from "./notebook";
+import { addPage, atRest, button, givePen, line, listPlaces, LONG, open, pencil, reopen, sample, saved, stylus, text, writeAt } from "./notebook";
 
 /** Whatever is done with the pages of a note, a figure stays on the page it is seen on: with its text, or on a page without any. */
 const WORD = "memo";
@@ -33,9 +33,7 @@ async function finger(page: Page, points: [number, number][], hold = 0) {
 /** A box, a figure, a graph, a photo which was moved by hand, and a stroke, on the page seen now. */
 async function fill(page: Page) {
   await button(page, "テキスト・数式").click();
-  await page.touchscreen.tap(300, 330);
-  await page.waitForTimeout(500);
-  await page.keyboard.type(WORD);
+  await writeAt(page, 300, 330, WORD);
   await page.waitForTimeout(300);
   await button(page, "図形").click();
   await button(page, "四角形").click();
@@ -91,7 +89,7 @@ async function fromMenu(page: Page, number: number, name: string) {
 }
 /** Holds a page of the list, and lets it go before or after another one. */
 async function carry(page: Page, from: number, to: number, at: number) {
-  const a = (await cell(page, from).boundingBox())!, b = (await cell(page, to).boundingBox())!;
+  const [a, b] = await listPlaces(page, from, to);
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
   await page.mouse.down();
   await expect(page.locator(".notebook-lift")).toBeVisible();
@@ -172,9 +170,7 @@ for (const [name, tool] of [["ペンに持ち替えてから", "書く"], ["文�
     await expect(count(page)).toHaveText("1 / 2");
     await page.waitForTimeout(900);
     await button(page, "テキスト・数式").click();
-    await page.touchscreen.tap(700, 600);
-    await page.waitForTimeout(500);
-    await page.keyboard.type(WORD);
+    await writeAt(page, 700, 600, WORD);
     await expect.poll(async () => (await looks(page)).map(kinds)).toEqual(["line text", "line"]);
     await button(page, tool).click();
     await fromMenu(page, 1, "削除");
@@ -201,9 +197,7 @@ test("前のページに行を足しても、足したページの物は動か�
   await page.waitForTimeout(900);
   await button(page, "テキスト・数式").click();
   const at = (await page.locator(".page-flow .ProseMirror p", { hasText: LONG.slice(0, 8) }).first().boundingBox())!;
-  await page.touchscreen.tap(at.x + 60, at.y + 10);
-  // The caret comes some frames after the tap. What is typed before that goes nowhere.
-  await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest(".page-flow .ProseMirror"))).toBe(true);
+  await writeAt(page, at.x + 60, at.y + 10);
   for (let i = 0; i < 4; i++) await page.keyboard.press("Enter");
   await expect.poll(async () => (await saved(page)).content.length).toBe(8);
   await page.waitForTimeout(900);
@@ -217,16 +211,14 @@ test("足したページの空の段落は、ページの数も、本文・手�
   const box = { id: "box", type: "geo", x: 120, y: 2700, anchor: { type: "block", blockId: "p_c", dx: 40, dy: 200 }, props: { geo: "rectangle", w: 90, h: 60, fill: "none", color: "#111111", labelColor: "#111111", dash: "solid", size: "m" } };
   const note = (...added: object[]) => sample([S("s1"), text("p_a", LONG), S("s2"), ...added, S("s3"), text("p_c", LONG)], [stroke("on-1", "s1"), stroke("on-2", "s2"), stroke("on-3", "s3"), box], "2.1");
   await page.setViewportSize({ width: 1194, height: 834 });
-  /** The pages, and all that is on them with its place. */
+  /** The pages, and all that is on them with its place, once the list is at rest: it is drawn at once, and again when nothing changed on the paper for half a second. */
   const paper = async () => {
     await show(page);
     await expect.poll(async () => (await looks(page)).map(look => look.length)).toEqual([1, 1, 2]);
-    // The paper still makes room for the list, and the pictures made meanwhile are some px off. They are made anew once it has come to rest.
-    await page.waitForTimeout(900);
-    return { count: await count(page).textContent(), looks: await looks(page), text: await side(page).locator(".notebook-page-text").evaluateAll(all => all.map(el => {
+    return atRest(page, async () => ({ count: await count(page).textContent(), looks: await looks(page), text: await side(page).locator(".notebook-page-text").evaluateAll(all => all.map(el => {
       const of = el.closest(".notebook-thumb-page")!.getBoundingClientRect();
-      return Array.from(el.children).filter(p => p.textContent!.trim()).map(p => { const b = p.getBoundingClientRect(); return [b.x - of.x, b.y - of.y, b.width, b.height].map(v => Math.round(v * 10) / 10); });
-    })) };
+      return Array.from(el.children).filter(p => p.textContent!.trim()).map(p => { const b = p.getBoundingClientRect(); return [b.x - of.x, b.y - of.y, b.width, b.height]; });
+    })) }), 700);
   };
   await open(page, note());
   const without = await paper();

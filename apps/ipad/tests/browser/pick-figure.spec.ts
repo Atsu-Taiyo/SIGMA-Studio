@@ -452,13 +452,17 @@ test("指で書くとき、紙を動かしたとき、動いている紙を止�
   const [at, up] = await onScreen(page, [[380, 760], [380, 560]]);
   await drag(page, line(...at, ...up), "pointercancel");
   await expect(frame(page)).toHaveCount(0);
-  await page.evaluate(() => {
-    const view = document.querySelector(".editor-canvas")!, until = performance.now() + 700;
-    const glide = () => { view.scrollTop += 1; if (performance.now() < until) requestAnimationFrame(glide); };
+  // The paper goes on until the finger has landed, however long that takes here. To and fro, so that the figure stays under it.
+  const paper = await page.evaluateHandle(() => {
+    const view = document.querySelector(".editor-canvas")!, paper = { glides: true };
+    let by = 1;
+    const glide = () => { if (!paper.glides) return; view.scrollTop += by; by = -by; requestAnimationFrame(glide); };
     glide();
+    return paper;
   });
   await page.waitForTimeout(200);
   await page.touchscreen.tap(...at);
+  await paper.evaluate(paper => { paper.glides = false; });
   await page.waitForTimeout(800);
   await expect(frame(page)).toHaveCount(0);
   // The palm beside the pencil, and just after it.
