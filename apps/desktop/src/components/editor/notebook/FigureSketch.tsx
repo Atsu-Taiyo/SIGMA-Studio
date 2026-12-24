@@ -5,7 +5,7 @@ import { useT } from "@/lib/i18n/react";
 import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
 import { SnapGuides } from "../overlay-canvas/snap-guides";
 import type { Guides } from "./snap";
-import { shapesArea } from "./use-selection";
+import { shapesArea } from "./figures";
 import { BarButton, SelectionBar } from "./SelectionBar";
 import type { SketchView } from "./use-figure-tool";
 
