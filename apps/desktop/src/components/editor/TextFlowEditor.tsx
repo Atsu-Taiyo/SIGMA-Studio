@@ -913,6 +913,18 @@ function TextFlowEditorImpl({
   const followsDocumentRef = useRef(false);
   const followedBlocksKeyRef = useRef<string | null>(null);
   const [documentFollowRequest, setDocumentFollowRequest] = useState(0);
+  /**
+   * この面の最後の書き込みが入った、教材の版。打った文字は後回しで描くので、先に描く変更 (見出し番号の自動付け・
+   * 図形の保存など) の描画には、打つ前の本文が入っていることがある。それを入れ直すと、あとから打った文字が消える。
+   * だから、書き込みより古い描画では面を変えず、書き込みの入った描画が届いたら必ず一度比べる。描かれる前に教材が
+   * 元の中身へ戻ると `blocks` は変わらないので、比べるきっかけはこれしか無い。
+   */
+  const lastWriteVersionRef = useRef(0);
+  const [drawnWriteVersion, setDrawnWriteVersion] = useState(0);
+  const isOlderThanLastWrite = useCallback(
+    () => documentWriteReport.drawnVersion < lastWriteVersionRef.current,
+    [documentWriteReport],
+  );
   const onChange = useCallback<TextFlowEditorProps["onChange"]>((ids, nextBlocks, activeId, context) => {
     const unsettledBefore = documentWriteReport.unsettled;
     try {
@@ -930,6 +942,10 @@ function TextFlowEditorImpl({
         // (transition) がまだ届いていないことがあるので、それより後に突き合わせる。
         if (documentSessionRef.current) setDocumentFollowRequest((request) => request + 1);
         else startTransition(() => setDocumentFollowRequest((request) => request + 1));
+      } else {
+        const { writtenVersion } = documentWriteReport;
+        lastWriteVersionRef.current = writtenVersion;
+        startTransition(() => setDrawnWriteVersion(writtenVersion));
       }
     }
   }, [boxFragmentReplicaId, documentWriteReport, onDocumentChange]);
@@ -1788,9 +1804,10 @@ function TextFlowEditorImpl({
     onUpdate: ({ editor: activeEditor, transaction }) => measurePerformance("TextFlowEditor.onUpdate", () => {
       // この入力が新しい書き込みになる。前の書き込みの結果に従う状態は、ここで終わる。
       followsDocumentRef.current = false;
-      // 最後に教材から入れた中身は、もう面に無い。印を残すと、教材が同じ中身へ戻ったときに「入れてある」とみなし、
-      // 打った文字が画面にだけ残る。
+      // 最後に教材から入れた中身も、開いたときの中身も、もう面に無い。印を残すと、教材が同じ中身へ戻ったときに
+      // 「入れてある」とみなし、打った文字が画面にだけ残る。
       syncedContentKeyRef.current = null;
+      mountContentKeyRef.current = null;
       // このエディタ自身の編集が始まった時点で、未消化の跨ぎ置換マークは古い (置換がこの
       // ユニットの内容を変えなかったときだけ残る)。放置すると、この編集の blocksSyncKey
       // 変化でタイピング途中の setContent + 古い選択復元が走り、キャレットが飛ぶ。
@@ -2169,7 +2186,7 @@ function TextFlowEditorImpl({
       syncedContentKeyRef.current,
       mountContentKeyRef.current,
       blocksSyncKey,
-    )) {
+    ) || isOlderThanLastWrite()) {
       return;
     }
     if (documentSession) applySharedTextFlowProjection(editor, blocks);
@@ -2177,7 +2194,7 @@ function TextFlowEditorImpl({
     syncedContentKeyRef.current = blocksSyncKey;
     // `blocks` はこのレンダーが渡されたものを使い、同期対象のリビジョンを揃える。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blocksSyncKey, editor, documentSession]);
+  }, [blocksSyncKey, documentSession, drawnWriteVersion, editor]);
 
   // The document did not take this surface's write as written (MISS R26): bring the view back
   // to the document, so the measured DOM and the rendered blocks cannot stay apart. The ordinary
@@ -2229,14 +2246,14 @@ function TextFlowEditorImpl({
     if (!editor || editor.isDestroyed || editor.view.composing || crossEditorSyncRef.current) {
       return;
     }
-    if (areTextFlowBlockIdSequencesEqual(getEditorTextBlockIds(editor), getTextFlowBlockIds(blocks))) {
+    if (areTextFlowBlockIdSequencesEqual(getEditorTextBlockIds(editor), getTextFlowBlockIds(blocks)) || isOlderThanLastWrite()) {
       return;
     }
     setTextFlowContentPreservingSelection(editor, blocks);
     syncedContentKeyRef.current = blocksSyncKey;
     // The key includes all blocks assigned to this render's editing surface.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blocksSyncKey, editor]);
+  }, [blocksSyncKey, drawnWriteVersion, editor]);
 
   useEffect(() => {
     if (!editor) {
@@ -2250,7 +2267,7 @@ function TextFlowEditorImpl({
       syncedContentKeyRef.current,
       mountContentKeyRef.current,
       blocksSyncKey,
-    )) {
+    ) || isOlderThanLastWrite()) {
       return;
     }
     // 以降このエディタの内容はマウント時のものではない (下でこのレンダーの blocks を入れるか、
@@ -2320,7 +2337,7 @@ function TextFlowEditorImpl({
         (shouldSyncFocusedTextFlowContent(getEditorTextBlockIds(editor), blocksRef.current)
           || hasTextFlowBlockKindChange(getEditorTextBlockKinds(editor), blocksRef.current)
           || hasTextFlowBlockAttributeChange(getEditorTextBlockAttributes(editor), blocksRef.current));
-      if (!editor.isDestroyed && (!editor.isFocused || shouldSyncFocusedEditor)) {
+      if (!editor.isDestroyed && (!editor.isFocused || shouldSyncFocusedEditor) && !isOlderThanLastWrite()) {
         applySync(() => {
           setTextFlowContentPreservingSelection(editor, blocksRef.current);
           if (crossEditorSync?.selection) {
@@ -2342,7 +2359,7 @@ function TextFlowEditorImpl({
         window.clearTimeout(retryTimeoutId);
       }
     };
-  }, [blocksSyncKey, editor, syncFocusedContent]);
+  }, [blocksSyncKey, drawnWriteVersion, editor, isOlderThanLastWrite, syncFocusedContent]);
 
   useLayoutEffect(() => {
     if (!editor || editor.isDestroyed) return;

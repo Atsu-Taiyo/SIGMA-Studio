@@ -93,6 +93,7 @@ Suspense,
 startTransition,
 useCallback,
 useEffect,
+useInsertionEffect,
 useLayoutEffect,
 useMemo,
 useRef,
@@ -2317,6 +2318,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // 共有セッションへ渡した書き込み (何が教材に入るかはセッションが決める) で進める。書いた編集面は自分の
   // `onChange` の中でこれが進んだのを見て、次の描画で自分の表示を教材と突き合わせる。
   const [documentWriteReport] = useState(() => new DocumentWriteReport());
+  // どの版が画面に出ているかも知らせる。編集面の layout effect が読むので、それより先に走る effect で書く。
+  useInsertionEffect(() => documentWriteReport.markDrawn(documentStateStamp), [documentStateStamp, documentWriteReport]);
   const commitDocumentChange = useCallback((change: DocumentChange, options?: DocumentChangeOptions) => measurePerformance("EditorShell.commitDocumentChange", () => {
     const session = documentSessionRef.current;
     if (!sessionWritableRef.current) {
@@ -2415,6 +2418,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     noteLocalEdit(next.content);
     documentDirtyRevisionRef.current += 1;
     const nextDocumentStateStamp = documentDirtyRevisionRef.current;
+    documentWriteReport.markWritten(nextDocumentStateStamp);
     // A list, box or problem can survive the deletion of the actual figure
     // target inside it. Do not index the body for text-only materials.
     const hasBlockAnchors = current.content !== next.content && next.pageLayout?.overlay?.overlaySnapshot?.shapes.some(

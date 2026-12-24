@@ -432,8 +432,12 @@ export default function OverlayCanvasEditorClient({
    *
    * The target ids are captured when the preview starts, so it stays on the figures it was started
    * on instead of following a selection that moves underneath it.
+   *
+   * A released preview stays until the change that was asked for along with the release is in the
+   * figures: that takes a moment, and the old look must not show in between. Without a change it goes now.
    */
-  const [preview, setPreview] = useState<{ style: OverlaySelectionStylePatch; targetIds: Set<string> } | null>(null);
+  const [preview, setPreview] = useState<{ style: OverlaySelectionStylePatch; targetIds: Set<string>; released?: boolean } | null>(null);
+  if (preview?.released && actionRequest?.type !== "style") setPreview(null);
   const insertedTableFocusRef = useRef<OverlayShapeId | null>(null);
   const [contextMenu, setContextMenu] = useState<OverlayContextMenuState | null>(null);
   const [focusedGroupId, setFocusedGroupId] = useState<OverlayShapeId | null>(null);
