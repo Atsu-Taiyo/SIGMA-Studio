@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, line, LONG, open, reopen, sample, saved, shape, strokes, stylus, text } from "./notebook";
+import { button, line, LONG, open, opened, reopen, sample, saved, shape, strokes, stylus, text } from "./notebook";
 
 /**
  * References: what to look at for more about something on the paper. They are attached from the menu of a selection,
@@ -36,7 +36,7 @@ test("参照先を付けると印が出て、押すと名前と場所が出て�
   await choose(page, "box_a");
   await more(page, "参照先に貼る");
   await more(page, "参照先");
-  const dialog = page.getByRole("dialog");
+  const dialog = await opened(page.getByRole("dialog"));
   await dialog.getByRole("textbox", { name: "URL" }).fill("javascript:alert(1)");
   await dialog.getByRole("button", { name: "付ける", exact: true }).first().click();
   await expect(dialog.getByRole("textbox", { name: "URL" })).toHaveAttribute("aria-invalid", "true");
@@ -110,11 +110,13 @@ test("参照先は、欄に打ったまま閉じても付く。リンクでな�
   const dialog = page.getByRole("dialog"), close = async () => { await dialog.getByRole("button", { name: "閉じる" }).click(); await expect(dialog).toHaveCount(0); };
   await choose(page, "box_a");
   await more(page, "参照先");
+  await opened(dialog);
   await dialog.getByRole("textbox", { name: "URL" }).fill("https://example.com/limits");
   await dialog.getByRole("textbox", { name: "書名・資料名" }).fill("基礎の問題集");
   await close();
   expect(Object.values(await rows(page)).map(row => row.url ?? row.title).sort()).toEqual(["https://example.com/limits", "基礎の問題集"]);
   await more(page, "参照先");
+  await opened(dialog);
   await dialog.getByRole("textbox", { name: "URL" }).fill("javascript:alert(1)");
   await close();
   expect(Object.values(await rows(page))).toHaveLength(2);

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { bodyOf, button, glyph, LONG, shape, text } from "./notebook";
+import { bodyOf, button, glyph, LONG, shape, text, writeAt } from "./notebook";
 import { action, actions, apart, colors, kept, library, make, note, one, panel, row, tab, tap, touch, type Kept } from "./material";
 
 /**
@@ -160,9 +160,8 @@ test("文字の道具で書いている間、選んだ範囲とキャレット�
   await expect(tools.getByRole("button", { name: "色 3", exact: true })).toBeDisabled();
   await expect(panel(page).getByRole("button", { name: "書式・数式ツール" })).toBeEnabled();
   await tools.getByRole("button", { name: "書式", exact: true }).tap();
-  await touch(page, 200, 620);
-  await page.waitForTimeout(400);
-  await page.keyboard.type("limit abc");
+  await page.waitForTimeout(600);
+  await writeAt(page, 200, 620, "limit abc");
   await select(page, 3);
   await tools.getByRole("button", { name: "太字", exact: true }).tap();
   await tools.getByRole("button", { name: "色 3", exact: true }).tap();
@@ -221,9 +220,8 @@ test("表のセルは、編集している間に書式を変えられる。行�
   await tap(page, "grid");
   await action(page, "編集").tap();
   await expect(toolbar(page).getByRole("button", { name: "書式" })).toHaveCount(0);
-  await page.locator(".notebook-shape-editor td").nth(4).tap();
-  await page.waitForTimeout(400);
-  await page.keyboard.type("x=12");
+  const cell = (await page.locator(".notebook-shape-editor td").nth(4).boundingBox())!;
+  await writeAt(page, cell.x + cell.width / 2, cell.y + cell.height / 2, "x=12");
   await select(page, 2);
   await toolbar(page).getByRole("button", { name: "書式", exact: true }).tap();
   await beside(page, await writing(page));

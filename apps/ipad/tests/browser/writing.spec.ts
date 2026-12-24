@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addPage, bodyOf, button, givePen, glyph, line, LONG, open, pencil, pick, reopen, sample, saved, shape, sheetsOf, strokes, text, writingSettings } from "./notebook";
+import { addPage, atRest, bodyOf, button, givePen, glyph, line, LONG, open, pencil, pick, reopen, sample, saved, shape, sheetsOf, strokes, text, writingSettings } from "./notebook";
 
 const note = () => sample([text("p_a", LONG), text("p_b", LONG)], [], "2.1");
 const tablet = (page: Page) => page.locator(".editor-canvas");
@@ -434,8 +434,8 @@ test("紙面に固定した線は、上で改行しても動かない", async ({
   const id = (await strokes(page))[0].id;
   const before = await shape(page, id);
   await button(page, "テキスト・数式").click();
-  await page.locator('.editor-canvas [data-sigma-doc-id="p_a"]').click();
-  await page.keyboard.press("Home");
+  const first = await glyph(page, "数列");
+  await page.mouse.click(first.x + 1, first.y + 8);
   for (let i = 0; i < 3; i++) await page.keyboard.press("Enter");
   await page.waitForTimeout(400);
   expect(await shape(page, id)).toEqual(before);
@@ -465,7 +465,6 @@ test("図は何本で描いてもばらばらにならず、上の文章と一�
   await button(page, "テキスト・数式").click();
   const first = await glyph(page, "まず");
   await page.mouse.click(first.x+1, first.y+8);
-  await page.keyboard.press("Home");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(700);
@@ -514,13 +513,11 @@ test("囲んで動かした図も、そのあと一緒に動く", async ({ page 
   await page.mouse.down();
   await page.mouse.move(x+140, y-60, { steps: 8 });
   await page.mouse.up();
-  await page.waitForTimeout(300);
   const ids: string[] = (await strokes(page)).map((s: { id: string }) => s.id);
-  const before = await Promise.all(ids.map(id => shape(page, id)));
+  const before = await atRest(page, () => Promise.all(ids.map(id => shape(page, id))));
   await button(page, "テキスト・数式").click();
   const first = await glyph(page, "まず");
   await page.mouse.click(first.x+1, first.y+8);
-  await page.keyboard.press("Home");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(700);
   const after = await Promise.all(ids.map(id => shape(page, id)));

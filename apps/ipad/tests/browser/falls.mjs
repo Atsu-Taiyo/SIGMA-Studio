@@ -8,7 +8,7 @@ import { join } from "node:path";
  */
 const MANY = 4;
 const [folder] = process.argv.slice(2);
-const [waiting] = readFileSync(new URL("unsteady.md", import.meta.url), "utf8").split("\n## 直した");
+const [waiting, mended] = readFileSync(new URL("unsteady.md", import.meta.url), "utf8").split("\n## 直した");
 
 /** What was wrong, in one line: what Playwright says first, then what it expected and what it got. */
 function reason({ error, errors }) {
@@ -33,7 +33,7 @@ const cell = text => text.replace(/[|<>*_`[\]\\]/g, sign => "\\" + sign);
 const told = !reports.length ? ["### 試験の結果がありません"] : !fallen.length ? [`### ${ran}件すべてが、1回目で通りました`] : [
   `### ${ran}件のうち、1回目に落ちた試験: ${fallen.length}件`, "",
   "| 試験 | 落ちた理由 | 流し直し | [一覧](unsteady.md) |".replace("unsteady.md", `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/blob/${process.env.GITHUB_SHA}/apps/ipad/tests/browser/unsteady.md`), "|---|---|---|---|",
-  ...fallen.map(({ title, name, why, then }) => `| ${cell(name)} | ${cell(why)} | ${then} | ${waiting.includes(title) ? "まだ直していない" : "**載っていない**"} |`),
+  ...fallen.map(({ title, name, why, then }) => `| ${cell(name)} | ${cell(why)} | ${then} | ${waiting.includes(title) ? "まだ直していない" : mended.includes(title) ? "**直したのに落ちた**" : "**載っていない**"} |`),
   ...fallen.length < MANY ? [] : ["", `${MANY}件以上落ちたので、流し直しで通っていても赤にします。`],
 ];
 console.log(told.join("\n"));

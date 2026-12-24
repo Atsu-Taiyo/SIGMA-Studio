@@ -132,9 +132,8 @@ test("なげなわで囲むと枠が写真の端に合い、回して、切り�
   await page.mouse.down();
   await page.mouse.move(grip.x + grip.width / 2 + 100, grip.y + grip.height / 2 + 60, { steps: 40 });
   await page.mouse.up();
-  await page.waitForTimeout(200);
+  await expect.poll(async () => (await photosOf(page))[0].props.crop?.topLeft.x ?? 0).toBeGreaterThan(.1);
   const [cut] = await photosOf(page);
-  expect(cut.props.crop!.topLeft.x).toBeGreaterThan(.1);
   expect(cut.props.crop!.topLeft.y).toBeGreaterThan(.1);
   expect(cut.props.crop!.bottomRight).toEqual({ x: 1, y: 1 });
   // Cropped, the photo stays in its place on the page.
