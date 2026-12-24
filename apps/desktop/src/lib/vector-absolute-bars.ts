@@ -18,6 +18,7 @@
  * - ふつうの | が中身の上端まで届くとき (`\vec{a}`) は書き換えない。
  * 寸法は呼び出し側が渡す `measure` (静的描画と同じ MathLive の箱) で測る。
  */
+import { separateLeftScripts } from "@/lib/left-scripts";
 
 export interface MathBoxEm {
   height: number;
@@ -157,8 +158,13 @@ function seatPair(body: string, measure: MeasureMathBox): string | null {
   return `{${exactBar("l", bottom, top)}${body}${exactBar("r", bottom, top)}}`;
 }
 
-/** ベクトルを囲む `\left| … \right|` を、ベースラインに座らせた縦棒に替えた描画用の TeX。 */
-export function seatVectorAbsoluteBars(tex: string, measure: MeasureMathBox): string {
+/**
+ * ベクトルを囲む `\left| … \right|` を、ベースラインに座らせた縦棒に替えた描画用の TeX。
+ * 描く TeX と幅を測る TeX は必ずここを通る (`toDrawnMathTex`) ので、左の添字の切り離しもここで行う。
+ * `math-tex.ts` は共有サーバーとの契約に入っていて、呼び出しを足すとサーバーの更新が要る。
+ */
+export function seatVectorAbsoluteBars(source: string, measure: MeasureMathBox): string {
+  const tex = separateLeftScripts(source);
   if (!tex.includes("\\left") || !VECTOR.test(tex) || containsTexComment(tex)) return tex;
   let result = tex;
   for (const pair of findVectorAbsolutePairs(tex).sort((a, b) => b.start - a.start)) {

@@ -223,6 +223,8 @@
    through those of all pages in each frame of a stroke. */
 .editor-canvas[data-notebook]:not([data-notebook-tool=text]) .text-flow-side-selection-gutter { display: none; }
 .editor-canvas[data-notebook]:not([data-notebook-tool=text]) .page-canvas [contenteditable]:not(.notebook-shape-editor *) { -webkit-user-modify: read-only !important; }
+/* A tool that works on the paper writes there, also where the window of the selected text was. The bar of what the lasso has chosen stays. */
+.editor-canvas[data-notebook]:not([data-notebook-tool=text]) .selection-action-popover:not(.notebook-actions, .notebook-actions *) { visibility: hidden; }
 .editor-canvas[data-notebook] [data-ink-brush=tape][data-revealed] { opacity: .14 !important; }
 .editor-canvas[data-notebook] [data-ink-brush] { pointer-events: none; }
 @media (max-width: 900px) {

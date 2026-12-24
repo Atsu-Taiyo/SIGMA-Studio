@@ -388,6 +388,25 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     untouchableShapeIdsRef.current = untouchableShapeIds;
   }, [preservedShapeIds, untouchableShapeIds]);
 
+  /** 描いている紙面が、いちばん新しい計測で組まれ、その計測が、いまの字体で測ったものか。違えば、測り直しが届く。 */
+  const isDrawnAsMeasured = useCallback(() => {
+    const measured = layoutViewStateRef.current;
+    if (drawnViewStateRef.current !== measured) return false;
+    const fonts = readMeasuredFonts();
+    if (measuredFontsHold(measured.fonts, fonts)) return true;
+    remeasureWithFonts(fonts);
+    return false;
+  }, [remeasureWithFonts]);
+
+  /**
+   * いまの教材で紙面を組み終えたか。PDF とプレビューは、これが真になってから用紙に切る。測り直しは描画や知らせを
+   * 待って遅れて走り、どれだけ遅れるかは決まっていないので、紙面がしばらく変わらないことは、組み終えたことを意味しない。
+   */
+  const isLayoutSettled = useCallback(
+    () => layoutViewStateRef.current.input === layoutInput && recomputeFrameRef.current === null && isDrawnAsMeasured(),
+    [isDrawnAsMeasured, layoutInput],
+  );
+
   /**
    * 計測した行へ図形を繋いでよいか。繋ぎ方は教材へ書かれるので、計測した行が、いま描かれている位置にあるときだけ
    * 繋ぐ。字体が載った・ページ割りが本文を次のページや隣の段へ動かしたことによる測り直しは、描画や知らせを待って
@@ -395,17 +414,19 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
    * 錨の無い図形を繋ぐ所 (開いたときの 1 回・計測のたびの補修・図形の編集面) は、どれもここで確かめる。
    */
   const linesAreSettled = useCallback(() => {
-    const flow = flowRef.current, measured = layoutViewStateRef.current;
-    if (!flow || drawnViewStateRef.current !== measured) return false;
-    const fonts = readMeasuredFonts();
-    if (!measuredFontsHold(measured.fonts, fonts)) {
-      remeasureWithFonts(fonts);
-      return false;
-    }
-    if (recomputeFrameRef.current === null && measured.drawnOffsets === readFlowDisplacementSignature(flow)) return true;
+    const flow = flowRef.current;
+    if (!flow || !isDrawnAsMeasured()) return false;
+    if (recomputeFrameRef.current === null && layoutViewStateRef.current.drawnOffsets === readFlowDisplacementSignature(flow)) return true;
     publishNextMeasureRef.current = true;
     return false;
-  }, [flowRef, remeasureWithFonts]);
+  }, [flowRef, isDrawnAsMeasured]);
+
+  /** いま描かれている字体で、行の折り返しが決まるか。まだなら、載ったところで新しい計測が届く。 */
+  const fontsAreLoaded = useCallback(() => {
+    const fonts = readMeasuredFonts();
+    if (!fonts.loaded) remeasureWithFonts(fonts);
+    return fonts.loaded;
+  }, [remeasureWithFonts]);
 
   // 開いたときに 1 回だけ、本文と繋がっていない図形 (ページに固定・錨なし) を、
   // その図形がある高さの本文へ繋ぐ。紙面が落ち着くまで待つ。
@@ -429,7 +450,9 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
   // pass above connects those shapes then, at the heights the text settles at.
   useLayoutEffect(() => {
     const snapshot = overlayRef.current.overlaySnapshot;
-    if (isWhiteboard || !snapshot || layoutViewState.blockRects.size === 0 || isOpenPassPending()) {
+    // 教材が変わった直後は、前の教材の本文を測ったものしかない。動かした・消した・戻したページの図形は先に新しい
+    // 場所へ来るので、前にそこにあった別のページの本文へ付いてしまう。いまの本文を測ったら、もう一度ここへ来る。
+    if (isWhiteboard || !snapshot || layoutViewState.input !== layoutInput || layoutViewState.blockRects.size === 0 || isOpenPassPending()) {
       return;
     }
 
@@ -440,10 +463,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       pageHeightPx + PAGE_GAP_PX,
       preservedShapeIdsRef.current,
     );
-    // Only the lines of this text count. A page that is moved, taken away or brought back has its figures in their new
-    // place at once, and its text only with the measurement that follows: until then they would hang on the text of
-    // another page. That measurement asks here again.
-    if (nextShapes === normalized.shapes || layoutViewState.input !== layoutInput || !linesAreSettled()) {
+    if (nextShapes === normalized.shapes || !linesAreSettled()) {
       return;
     }
 
@@ -461,7 +481,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     enabled: !isWhiteboard && !isPagedRender && !layoutFiltered,
     docId: pageDocument.docId, content: pageDocument.content, zoomFactor: zoom / 100,
     fontRevision: layoutViewState.fontRevision, blockRects: layoutViewState.blockRects,
-    overlay, flowRef, overlayRef, commitRef: onReanchorOverlayRef, preservedShapeIdsRef,
+    overlay, flowRef, overlayRef, commitRef: onReanchorOverlayRef, preservedShapeIdsRef, fontsAreLoaded,
   });
 
   // When a content block is deleted, re-anchor figures glued to it and move them
@@ -1251,6 +1271,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     layoutViewState,
     layoutViewStateRef,
     linesAreSettled,
+    isLayoutSettled,
     cancelBlockSpaceAfterDragRef,
     thawSpaceAfterRecompute,
     releaseSpaceAfterPreviewWhenPaintedRef,

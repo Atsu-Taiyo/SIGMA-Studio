@@ -42,6 +42,35 @@ describe("image insertion geometry", () => {
     ]);
   });
 
+  describe("without a point, where one looks", () => {
+    const seen = { x: 0, y: 1000, w: 600, h: 400 };
+    const paper = { x: 60, y: 900, w: 480, h: 700 };
+    const place = (options: Partial<Parameters<typeof placeOverlayImageEntries>[1]>) => placeOverlayImageEntries([entry("one", 100, 50), entry("two", 60, 40)], {
+      areaWidth: 480, canvasWidth: 600, canvasHeight: 3000, gap: 16, ...options,
+    });
+
+    it("puts the row in the middle of what is seen", () => {
+      expect(place({ place: { seen, paper } })).toMatchObject([{ id: "one", x: 212, y: 1175 }, { id: "two", x: 328, y: 1175 }]);
+    });
+
+    it("keeps the row inside the paper when only an edge of the page is seen", () => {
+      expect(place({ place: { seen: { x: 0, y: 836, w: 600, h: 80 }, paper } })).toMatchObject([{ x: 212, y: 900 }, { x: 328, y: 900 }]);
+      expect(place({ place: { seen: { x: 0, y: 1560, w: 90, h: 76 }, paper } })).toMatchObject([{ x: 60, y: 1550 }, { x: 176, y: 1550 }]);
+    });
+
+    it("does not hold the row back on a board, which has no edge", () => {
+      expect(place({ place: { seen: { x: -900, y: -700, w: 600, h: 400 } } })).toMatchObject([{ x: -688, y: -525 }, { x: -572, y: -525 }]);
+    });
+
+    it("goes to the point when there is one", () => {
+      expect(place({ point: { x: 40, y: 100 }, place: { seen, paper } })).toEqual(place({ point: { x: 40, y: 100 } }));
+    });
+
+    it("keeps an empty row empty", () => {
+      expect(placeOverlayImageEntries([], { areaWidth: 480, canvasWidth: 600, canvasHeight: 3000, gap: 16, place: { seen, paper } })).toEqual([]);
+    });
+  });
+
   it("keeps an empty row empty", () => {
     expect(placeOverlayImageEntries([], { areaWidth: 800, canvasWidth: 800, canvasHeight: 600, gap: 16 })).toEqual([]);
   });

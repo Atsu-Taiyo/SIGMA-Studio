@@ -48,6 +48,7 @@ function setup(shapes: OverlayShape[]) {
       modeRef: { current: createInitialOverlayInteractionMode() },
       activeTextEditorRef: { current: null },
       explicitlySavedShapeStatesRef,
+      hasUnqueuedEdit: () => false,
       setShapes,
       commitOverlayChangeNow,
       queueOverlaySave,
