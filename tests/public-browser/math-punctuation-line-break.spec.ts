@@ -5,7 +5,7 @@ import { openViewerHostWithPdfFont } from "./pdf-parity";
 import { bundleViewer, mountViewer, openViewerHost } from "./viewer-page";
 
 /**
- * 数式の直後の「、」が行頭に来ないこと、そして編集画面・書き出す PDF・viewer が同じ場所で折り返すこと。
+ * 数式の直後の「、」が行頭に来ないこと、そして編集画面・出力する PDF・viewer が同じ場所で折り返すこと。
  *
  * 数式の外枠は inline-block で、Chromium はその直後を、続く字が行頭禁則の「、」でも折り返す。数式がちょうど行末に
  * 収まり「、」だけが収まらない段落で、「、」が次の行の頭へ送られていた。数式を `inline-math-glue` (nowrap の
@@ -75,7 +75,7 @@ test("a comma after inline math never starts a line, and the editor, the exporte
  *
  * Chromium は数式の外枠 (inline-block) の前を、前の字が「（」でも折り返してよい場所として扱う。数式の前の字数を
  * 1 字ずつ変えると、どれかの段落で「（」までが行末に収まり数式が収まらない。そこで「（」が数式といっしょに
- * 次の行へ移ること、編集画面・書き出す PDF・viewer が同じ場所で折り返すことを見る。
+ * 次の行へ移ること、編集画面・出力する PDF・viewer が同じ場所で折り返すことを見る。
  */
 test("an opening bracket right before inline math never ends a line, and the editor, the exported PDF and the viewer break at the same place", async ({ page }) => {
   test.setTimeout(120_000);
@@ -147,11 +147,10 @@ async function openEditor(page: Page, material: SigmaDocument, firstId: string) 
   await expect(page.locator(`[data-sigma-doc-id="${firstId}"]`).first()).toBeVisible({ timeout: 30_000 });
 }
 
-/** 書き出しプレビュー (PDF と同じ紙面エンジンが描く、確定したページ) を開く。 */
+/** 「出力する」の紙面 (PDF と同じ紙面エンジンが描く、確定したページ) を開く。 */
 async function openExportPreview(page: Page) {
   await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出す", exact: true }).click();
+  await page.getByRole("menuitem", { name: "出力する…", exact: true }).click();
   await expect(page.locator('.preview-drawer .paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 30_000 });
 }
 

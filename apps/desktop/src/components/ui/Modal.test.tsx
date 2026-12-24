@@ -36,21 +36,21 @@ describe("ModalFrame", () => {
     document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   }
 
-  it("marks the fullscreen size on the backdrop and the surface", async () => {
+  it("marks the paper size on the backdrop and the surface", async () => {
     await act(async () => {
       root.render(
-        <ModalFrame open onDismiss={() => {}} size="fullscreen" ariaLabel="PDFプレビュー" surfaceClassName="preview-drawer">
+        <ModalFrame open onDismiss={() => {}} size="paper" ariaLabel="出力する" surfaceClassName="preview-drawer">
           <button type="button">閉じる</button>
         </ModalFrame>,
       );
     });
     const surface = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
 
-    expect(surface.dataset.size).toBe("fullscreen");
-    expect(surface.parentElement?.dataset.size).toBe("fullscreen");
+    expect(surface.dataset.size).toBe("paper");
+    expect(surface.parentElement?.dataset.size).toBe("paper");
     expect(surface.parentElement?.hasAttribute("data-modal-backdrop")).toBe(true);
     expect(surface.classList.contains("preview-drawer")).toBe(true);
-    expect(surface.getAttribute("aria-label")).toBe("PDFプレビュー");
+    expect(surface.getAttribute("aria-label")).toBe("出力する");
   });
 
   it("asks for no focus ring on the first button when a pointer opened it, and keeps the ring for a key", async () => {
@@ -106,11 +106,11 @@ describe("ModalFrame", () => {
     expect(surface.querySelector("button")).toBeNull();
   });
 
-  it("puts a dialog opened from a fullscreen surface on top and leaves Escape to it", async () => {
+  it("puts a dialog opened from the paper surface on top and leaves Escape to it", async () => {
     const closePreview = vi.fn();
     const closeChild = vi.fn();
     const render = (childOpen: boolean) => root.render(
-      <ModalFrame open onDismiss={closePreview} size="fullscreen" closeOnEscape={false} ariaLabel="PDFプレビュー">
+      <ModalFrame open onDismiss={closePreview} size="paper" closeOnEscape={false} ariaLabel="出力する">
         <button type="button" data-modal-initial-focus>プレビューを閉じる</button>
         <ModalFrame open={childOpen} onDismiss={closeChild} size="sm" ariaLabel="保存しました">
           <button type="button">閉じる</button>
@@ -188,7 +188,7 @@ describe("ModalFrame", () => {
       <div className="app">
         <main><button type="button">本文</button></main>
         {toast ? <aside className="toast">通知</aside> : null}
-        <ModalFrame open={open} portal={false} onDismiss={() => {}} size="fullscreen" closeOnEscape={false} ariaLabel="PDFプレビュー">
+        <ModalFrame open={open} portal={false} onDismiss={() => {}} size="paper" closeOnEscape={false} ariaLabel="出力する">
           <button type="button" data-modal-initial-focus>プレビューを閉じる</button>
           <ModalFrame open={childOpen} onDismiss={() => {}} size="sm" ariaLabel="保存しました">
             <button type="button">閉じる</button>
@@ -453,7 +453,7 @@ describe("ModalFrame paint order across placements", () => {
     act(() => root.render(<>
       <div className="app">
         <main><button type="button" id="modal-trigger">本文</button></main>
-        <ModalFrame open={preview} portal={false} size="fullscreen" ariaLabel="PDFプレビュー" onDismiss={closePreview}>
+        <ModalFrame open={preview} portal={false} size="paper" ariaLabel="出力する" onDismiss={closePreview}>
           <button type="button" data-modal-initial-focus>プレビューを閉じる</button>
         </ModalFrame>
       </div>
@@ -507,7 +507,7 @@ describe("ModalFrame paint order across placements", () => {
 
     // 設定を開いたまま、メニューなどからプレビューを開く。
     renderApp({ settings: true, preview: true });
-    expect({ settings: state("設定"), preview: state("PDFプレビュー"), focused: document.activeElement?.textContent }).toEqual({
+    expect({ settings: state("設定"), preview: state("出力する"), focused: document.activeElement?.textContent }).toEqual({
       settings: { ariaModal: "true", isolated: false },
       preview: { ariaModal: "false", isolated: true },
       focused: "設定の次の操作",
@@ -517,7 +517,7 @@ describe("ModalFrame paint order across placements", () => {
     pressEscape();
     expect({ settings: closeSettings.mock.calls.length, preview: closePreview.mock.calls.length }).toEqual({ settings: 1, preview: 0 });
     renderApp({ settings: false, preview: true });
-    expect(state("PDFプレビュー")).toEqual({ ariaModal: "true", isolated: false });
+    expect(state("出力する")).toEqual({ ariaModal: "true", isolated: false });
     expect(container.querySelector("main")!.hasAttribute("inert")).toBe(true);
     expect(document.activeElement?.textContent).toBe("プレビューを閉じる");
 
@@ -534,7 +534,7 @@ describe("ModalFrame paint order across placements", () => {
     expect(document.activeElement?.textContent).toBe("プレビューを閉じる");
 
     renderApp({ settings: true, preview: true });
-    expect({ settings: state("設定"), preview: state("PDFプレビュー"), focused: document.activeElement?.textContent }).toEqual({
+    expect({ settings: state("設定"), preview: state("出力する"), focused: document.activeElement?.textContent }).toEqual({
       settings: { ariaModal: "true", isolated: false },
       preview: { ariaModal: "false", isolated: true },
       focused: "設定の最初の操作",
@@ -543,7 +543,7 @@ describe("ModalFrame paint order across placements", () => {
     pressEscape();
     expect({ settings: closeSettings.mock.calls.length, preview: closePreview.mock.calls.length }).toEqual({ settings: 1, preview: 0 });
     renderApp({ settings: false, preview: true });
-    expect(state("PDFプレビュー")).toEqual({ ariaModal: "true", isolated: false });
+    expect(state("出力する")).toEqual({ ariaModal: "true", isolated: false });
     expect(document.activeElement?.textContent).toBe("プレビューを閉じる");
 
     pressEscape();
@@ -572,7 +572,7 @@ describe("ModalFrame focus return across a chain of surfaces", () => {
           <div id="body-editor" tabIndex={0}>本文</div>
           {menuItem ? <button type="button" id="menu-item">メニューの項目</button> : null}
         </main>
-        <ModalFrame open={preview} portal={false} size="fullscreen" ariaLabel="PDFプレビュー" onDismiss={closePreview}>
+        <ModalFrame open={preview} portal={false} size="paper" ariaLabel="出力する" onDismiss={closePreview}>
           <button type="button" data-modal-initial-focus>プレビューを閉じる</button>
         </ModalFrame>
       </div>
@@ -610,7 +610,7 @@ describe("ModalFrame focus return across a chain of surfaces", () => {
     renderApp({ settings: true, language: true, preview: false });
     expect(document.activeElement?.textContent).toBe("Englishへ切り替える");
     renderApp({ settings: true, language: true, preview: true });
-    expect({ language: state("表示言語を選択"), settings: state("設定"), preview: state("PDFプレビュー") }).toEqual({
+    expect({ language: state("表示言語を選択"), settings: state("設定"), preview: state("出力する") }).toEqual({
       language: { ariaModal: "true", isolated: false },
       settings: { ariaModal: "false", isolated: true },
       preview: { ariaModal: "false", isolated: true },
@@ -649,7 +649,7 @@ describe("ModalFrame focus return across a chain of surfaces", () => {
     pressEscape();
     expect(closeSettings).toHaveBeenCalledTimes(1);
     renderApp({ settings: false, language: false, preview: true });
-    expect(state("PDFプレビュー")).toEqual({ ariaModal: "true", isolated: false });
+    expect(state("出力する")).toEqual({ ariaModal: "true", isolated: false });
     expect(document.activeElement?.textContent).toBe("プレビューを閉じる");
 
     // プレビューが受け継いだ戻り先 (設定の中の「表示言語を変更」) はもう無い。たどった先の本文へ戻り、

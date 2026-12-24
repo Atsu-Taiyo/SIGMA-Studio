@@ -156,7 +156,7 @@ export interface PageCanvasEditorProps {
   onMaterialInsert?: (request: TextFlowMaterialInsertRequest & { origin: OverlayPoint }) => void;
   onMaterialSaveRequest?: (targetBlockId?: string | null) => void;
   onSelectionMaterialSaveRequest?: (blockIds: string[]) => void;
-  /** 選択中の図形だけを PDF に書き出す。書き出せる環境でだけ渡る。 */
+  /** 選択中の図形だけを PDF に出力する。出力できる環境でだけ渡る。 */
   onSelectionPdfExport?: () => void;
   onProblemCommand?: (request: TextFlowProblemCommandRequest) => boolean;
   onBodyBlockCommand?: (request: TextFlowBodyBlockCommandRequest) => boolean;

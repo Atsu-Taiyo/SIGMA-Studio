@@ -185,7 +185,7 @@ export const CLIPS: readonly Clip[] = [
   },
   {
     name: "pdf-export",
-    shows: "PDF に書き出す",
+    shows: "PDF に出力する",
     run: async (session, film) => {
       const { page } = session;
       await openDocument(session, finishedSample());
@@ -195,21 +195,12 @@ export const CLIPS: readonly Clip[] = [
         await press(page, menuButton(page, "ファイル"));
         const file = page.getByRole("menu", { name: "ファイル" });
         await expect(file).toBeVisible();
-        const exportItem = file.getByRole("menuitem", { name: "書き出す", exact: true }).first();
-        const exportAt = await centre(exportItem);
-        // Down the menu first, then onto the item: a diagonal would leave the menu.
-        await glide(page, { x: (await boxOf(exportItem)).x + 20, y: exportAt.y });
-        await glide(page, exportAt, 300);
-        const pdfItem = page.getByRole("menuitem", { name: "PDFを書き出す", exact: true });
-        await expect(pdfItem).toBeVisible();
-        await hold(page, 400);
-        await glide(page, { x: (await boxOf(pdfItem)).x + 20, y: exportAt.y }, 300);
-        await press(page, pdfItem);
-        const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
-        await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
+        await press(page, file.getByRole("menuitem", { name: "出力する…", exact: true }));
+        const output = page.getByRole("dialog", { name: "出力する", exact: true });
+        await expect(output.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
         await hold(page, 2000);
         // Saving opens the system's save dialog, which the video cannot show: rest on the button instead.
-        await glide(page, await centre(preview.getByRole("button", { name: "PDF保存", exact: true })), 900);
+        await glide(page, await centre(output.getByRole("button", { name: "出力する", exact: true })), 900);
         await hold(page, 2500);
       });
     },

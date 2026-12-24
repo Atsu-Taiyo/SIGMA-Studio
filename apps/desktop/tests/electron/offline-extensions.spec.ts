@@ -8,6 +8,7 @@ import { _electron as electron, expect, test, type ElectronApplication } from "@
 import type { SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { digest, type CatalogPlugin } from "../../electron/plugins/manifest";
+import { openImport } from "../e2e/paged-surface";
 import { openMaterial } from "./open-material";
 
 test("a signed installed extension keeps its organization, menu and real local worker after an offline restart with an expired token", async ({}, testInfo) => {
@@ -86,10 +87,12 @@ test("a signed installed extension keeps its organization, menu and real local w
     await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
     const status = await page.evaluate(() => window.sigmaPlugins!.status());
     expect(status).toMatchObject({ requiresLogin: false, requiresRole: false, offline: true, organizations: [{ name: "テスト所属" }] });
-    const bar = page.getByRole("navigation", { name: "メニュー" });
-    await bar.getByRole("button", { name: "拡張機能", exact: true }).click();
-    await expect(page.getByRole("group", { name: "オフライン変換" })).toBeVisible();
-    await page.getByRole("menuitem", { name: "拡張機能を管理…" }).click();
+    const importing = await openImport(page, "サンプルを変換");
+    await expect(importing.getByText("オフライン変換", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(importing).toHaveCount(0);
+    await page.getByRole("navigation", { name: "メニュー" }).getByRole("button", { name: "設定", exact: true }).click();
+    await page.getByRole("menuitem", { name: "拡張機能", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "拡張機能", exact: true });
     await expect(dialog).toContainText("テスト所属");
     await expect(dialog).toContainText("オフラインです");

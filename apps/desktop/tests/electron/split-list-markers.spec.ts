@@ -11,7 +11,7 @@ import { createBoxBlock } from "@/lib/box-blocks";
 import { launchEnv, seedProfile } from "./ai-proposal-fixtures";
 import { openMaterials } from "./open-material";
 import { captureEditorPages, inspectPdf, waitForEditorSettled, type PageImage } from "./pdf-parity-metrics";
-import { openForParity, openPreviewAndExportTwice } from "./pdf-parity-session";
+import { openForParity, openPdfPreview, savePdfFromPreview } from "./pdf-parity-session";
 
 /**
  * ページや段をまたいで分かれたリストの番号が、編集画面でも保存した PDF でも左まで全部見えること。
@@ -128,18 +128,20 @@ function expectWholeMarkers(images: ReadonlyMap<number, PageImage>, markers: Dra
   expect(wrong, `${surface}: 番号の左端が本来の位置に無い`).toEqual([]);
 }
 
-/** 編集画面と、保存した PDF の各ページの画像。プレビューは開いたまま返す。 */
-async function capture(opened: Awaited<ReturnType<typeof openForParity>>, outputPath: (name: string) => string) {
+/** 編集画面と、保存した PDF の各ページの画像。`read` は、保存する前に、開いている紙面を読む (保存すると閉じる)。 */
+async function capture<T = void>(opened: Awaited<ReturnType<typeof openForParity>>, outputPath: (name: string) => string, read?: () => Promise<T>) {
   const { app, page } = opened;
   const pageCount = await waitForEditorSettled(page);
   const editor = (await captureEditorPages(page, Array.from({ length: pageCount }, (_, index) => index))).images;
   const output = outputPath("split-list.pdf");
-  await openPreviewAndExportTwice(app, page, output, outputPath("split-list-again.pdf"));
+  await openPdfPreview(page);
+  const paper = await read?.() as T;
+  await savePdfFromPreview(app, page, output);
   const saved = await inspectPdf(readFileSync(output));
   expect(saved.pageCount).toBe(pageCount);
   const pdf = new Map(saved.pages.map((item) => [item.pageIndex, item.image!]));
   pdf.forEach((image, index) => writeFileSync(outputPath(`pdf-page-${index + 1}.png`), image.png));
-  return { editor, pdf };
+  return { editor, pdf, paper };
 }
 
 test("a list split across pages keeps its numbers whole in the editor and the saved PDF", async ({}, testInfo) => {
@@ -174,8 +176,7 @@ test("a list split across pages keeps its numbers whole in the editor and the sa
     paragraph("last", "終わりの文"),
   ], 1), "first");
   try {
-    const { editor, pdf } = await capture(opened, (name) => testInfo.outputPath(name));
-    const drawn = await readMarkers(opened.page, "preview", markers);
+    const { editor, pdf, paper: drawn } = await capture(opened, (name) => testInfo.outputPath(name), () => readMarkers(opened.page, "preview", markers));
     for (const [id, labels] of Object.entries(markers)) {
       const pages = drawn.splice(0, labels.length);
       expect(new Set(pages.map((marker) => marker.page)).size, `${id} が分かれていない`).toBeGreaterThan(1);
@@ -207,8 +208,7 @@ test("a list split across columns shows its numbers, and nothing else, outside i
     expect(await page.evaluate(() => window.getSelection()!.anchorNode!.parentElement!.closest("[data-sigma-doc-id]")!.getAttribute("data-sigma-doc-id"))).toBe("first");
     expect(await page.locator(".page-mode").evaluate((scroller) => scroller.scrollWidth - scroller.clientWidth)).toBe(0);
 
-    const { editor, pdf } = await capture(opened, (name) => testInfo.outputPath(name));
-    const drawn = await readMarkers(page, "preview", { wide: decimals(96, 10) });
+    const { editor, pdf, paper: drawn } = await capture(opened, (name) => testInfo.outputPath(name), () => readMarkers(page, "preview", { wide: decimals(96, 10) }));
     expect(new Set(drawn.map((marker) => `${marker.page}:${marker.textStart > 300}`)).size).toBeGreaterThan(2);
     expectWholeMarkers(editor, drawn, "編集画面");
     expectWholeMarkers(pdf, drawn, "PDF");
@@ -287,10 +287,9 @@ test("a titled box split across pages shows its whole title in the editor and th
     { ...titled("whole", 1), pagination: { break: true } },
   ], 1), "first");
   try {
-    const { editor, pdf } = await capture(opened, (name) => testInfo.outputPath(name));
     // PDF に渡す紙面の窓で、見出しの位置 (その紙の左上から) を読む。続きの帯の複製にも見出しがあるが、
     // 帯の外なので見えない。
-    const titles = await opened.page.evaluate(() => {
+    const { editor, pdf, paper: titles } = await capture(opened, (name) => testInfo.outputPath(name), () => opened.page.evaluate(() => {
       const papers = Array.from(document.querySelectorAll(".paged-surface-page"));
       return Object.fromEntries(["split", "whole"].map((id) => {
         const shown = papers.flatMap((paper, page) => {
@@ -304,7 +303,7 @@ test("a titled box split across pages shows its whole title in the editor and th
         if (shown.length !== 1) throw new Error(`${id} title is shown ${shown.length} times`);
         return [id, shown[0]!];
       }));
-    });
+    }));
     const split = titles.split!;
     const whole = titles.whole!;
     expect(split.page, "見出しの箱が分かれていない").toBeLessThan(whole.page);

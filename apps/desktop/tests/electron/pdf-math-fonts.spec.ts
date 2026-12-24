@@ -5,6 +5,7 @@ import { createCanvas } from "@napi-rs/canvas";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
 import { openMaterial } from "./open-material";
+import { openOutput, pressOutput } from "../e2e/paged-surface";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const FONT_FAMILY = '"Yu Mincho", YuMincho, "Hiragino Mincho ProN", "BIZ UDPMincho", serif';
@@ -61,10 +62,7 @@ for (const fontSize of [9, 18]) for (const coldFonts of [false, true]) test(`PDF
     }, fixture(fontSize));
     await openMaterial(page, fileId);
     await expect(page.locator('.page-flow [data-id="formula"] .ML__frac-line').first()).toBeVisible();
-    await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "書き出す" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
-    const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
+    const preview = await openOutput(page, "PDF");
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible();
     const bar = await preview.locator(".paged-surface-page .ML__frac-line").first().evaluate(element => {
       const paper = element.closest(".paged-surface-page")!.getBoundingClientRect();
@@ -91,7 +89,7 @@ for (const fontSize of [9, 18]) for (const coldFonts of [false, true]) test(`PDF
       });
       (globalThis as unknown as { pdfFontRequests: () => number }).pdfFontRequests = () => count;
     }, { output, coldFonts });
-    await preview.getByRole("button", { name: "PDF保存", exact: true }).click();
+    await pressOutput(preview);
     await expect(page.getByRole("dialog", { name: "PDFを保存しました" })).toBeVisible({ timeout: 60_000 });
     if (coldFonts) expect(await app.evaluate(() => (globalThis as unknown as { pdfFontRequests: () => number }).pdfFontRequests())).toBeGreaterThan(0);
     const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");

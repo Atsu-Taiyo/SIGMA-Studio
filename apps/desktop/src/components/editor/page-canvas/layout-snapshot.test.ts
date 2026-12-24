@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { MeasuredBlock } from "../overlay-canvas/anchor";
 import { createPageArrangement } from "@/features/rendering/core";
-import { publishLayoutSnapshot, readFragmentClientRect, shownBlockRects, shownClientRects, type FragmentGeometrySnapshot } from "./layout-snapshot";
+import { publishLayoutSnapshot, readContinuations, readDrawnBands, readFragmentClientRect, shownBlockRects, shownClientRects, type FragmentGeometrySnapshot } from "./layout-snapshot";
 import { visibleBlockClientRect } from "./visible-block-rect";
 
 afterEach(() => document.body.replaceChildren());
@@ -73,6 +73,27 @@ describe("published fragment geometry", () => {
     plain.getBoundingClientRect = () => new DOMRect(0, 900, 10, 10);
     expect(shownClientRects(plain)).toMatchObject([{ top: 900 }]);
     release();
+  });
+
+  it("tells where text is drawn which is only measured: split, moved to the next page, or in its place", () => {
+    const canvas = document.createElement("div"), at = (y: number) => ({ x: 10, y, width: 200, height: 20 });
+    const release = publishLayoutSnapshot(canvas, {
+      revision: 1,
+      unitPieces: {},
+      boxFragmentSourceLayouts: { split: { visibleHeight: 50, totalHeight: 130, origin: { x: 10, y: 20, width: 200 } } },
+      boxBlockFragmentLayouts: { split: [{ blockId: "split", fragmentIndex: 1, sourceOffsetY: 50, height: 80, totalHeight: 130, x: 10, y: 200, width: 200 }] },
+      nodeDisplacements: { split: { dx: 0, dy: 0 }, moved: { dx: 0, dy: 110 } },
+    });
+    expect(readDrawnBands(canvas, "split", at(20))).toMatchObject([
+      { x: 10, y: 20, width: 200, height: 50, sourceOffsetY: 0 },
+      { x: 10, y: 200, width: 200, height: 80, sourceOffsetY: 50 },
+    ]);
+    expect(readContinuations(canvas, "split")).toMatchObject([{ y: 200, sourceOffsetY: 50 }]);
+    expect(readDrawnBands(canvas, "moved", at(90))).toEqual([{ ...at(200), sourceOffsetY: 0 }]);
+    expect(readDrawnBands(canvas, "still", at(300))).toEqual([{ ...at(300), sourceOffsetY: 0 }]);
+    expect(readContinuations(canvas, "still")).toEqual([]);
+    release();
+    expect(readContinuations(canvas, "split")).toEqual([]);
   });
 
   it("places the measured lines of a split block in the bands that display them", () => {

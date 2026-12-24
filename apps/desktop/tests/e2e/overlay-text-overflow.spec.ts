@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { sampleDocument } from "@/lib/sample-document";
 import type { SigmaDocument } from "@/types/sigma-doc";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
-import { waitForPagedSurfaceSettled } from "./paged-surface";
+import { openOutput, waitForPagedSurfaceSettled } from "./paged-surface";
 
 /**
  * Regression cover for overlay text that outgrows its stored box.
@@ -145,10 +145,7 @@ test("draws overflowing overlay text at its content height in the PDF preview", 
   await expect.poll(async () => (await sourceMathText.boundingBox())?.height ?? 0)
     .toBeGreaterThan(TEXT_SHAPE_STORED_HEIGHT * 1.8);
 
-  await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "書き出す" }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
-  await expect(page.getByRole("dialog", { name: "PDFプレビュー" })).toBeVisible();
+  await openOutput(page, "PDF");
   await waitForPagedSurfaceSettled(page);
 
   // Measure the page windows: those are the printed output. `.paged-surface-stage` is only the

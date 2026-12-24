@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
+import { openOutput, pressOutput } from "../e2e/paged-surface";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 // A content-addressed application font (as a plugin font such as MS Mincho is referenced) that this
@@ -53,13 +54,10 @@ test("a document whose application font is not on this PC still exports to PDF i
     // Once the PC is known not to have the font, its face is dropped instead of left failed.
     await expect.poll(() => page.evaluate(family => Array.from(document.fonts).filter(face => face.family.replace(/"/g, "") === family).map(face => face.status), FAMILY)).toEqual([]);
 
-    await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "書き出す" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
-    const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
+    const preview = await openOutput(page, "PDF");
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
     await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, output);
-    await preview.getByRole("button", { name: "PDF保存", exact: true }).click();
+    await pressOutput(preview);
     // Before: "フォントの読み込みが終わらないため、PDFの書き出しを中止しました" on every attempt.
     await expect(page.getByRole("dialog", { name: "PDFを保存しました" })).toBeVisible({ timeout: 60_000 });
     expect(existsSync(output)).toBe(true);

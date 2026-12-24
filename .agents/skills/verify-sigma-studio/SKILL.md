@@ -1,6 +1,6 @@
 ---
 name: verify-sigma-studio
-description: SIGMA Studio のデスクトップ版 (Electron) とブラウザ版を、利用者と同じ操作 (クリック・入力・メニュー・保存・再起動) で動かし、保存されたファイルや書き出した PDF まで確かめて証拠を残す手順と道具。PR の変更が実際のアプリで動くことを示すとき、不具合を実アプリで再現するとき、「実際に動かして確かめて」「アプリで確認して」と言われたときに使う。単体テストや e2e spec を書くだけの作業には使わない。
+description: SIGMA Studio のデスクトップ版 (Electron) とブラウザ版を、利用者と同じ操作 (クリック・入力・メニュー・保存・再起動) で動かし、保存されたファイルや出力した PDF まで確かめて証拠を残す手順と道具。PR の変更が実際のアプリで動くことを示すとき、不具合を実アプリで再現するとき、「実際に動かして確かめて」「アプリで確認して」と言われたときに使う。単体テストや e2e spec を書くだけの作業には使わない。
 ---
 
 # SIGMA Studio を利用者と同じ操作で確かめる
@@ -49,7 +49,7 @@ sv launch --run proof                                       # 起動して、使
 
 - 準備完了の判定: `window.desktopAPI.storage` が使え、起動スプラッシュが消え、本文エディタ・開けなかった教材の案内・クラッシュ画面のどれかが表示されたとき。空のデータから始めると「無題の教材」が1つ開いた編集画面になる。
 - データは `tmp/verify/<run>/profile` (アプリの `SIGMA_STUDIO_USER_DATA_DIR`)。`launch` は profile を作ったときに、この run が作ったという印 `profile/.sigma-verify-owner.json` (run 名と合言葉) を置き、同じ合言葉を run の記録にも書く。すでに profile があるときは、印の run 名と合言葉の両方が run の記録と一致するときだけ使う。印が無い・別の run の印・合言葉が記録と違う・記録が無い、のどれでも、`launch` は (`--fresh` でも) 起動せず、何も書かない。使い続ける profile の中に、別の場所へのリンク (Chromium のロック用の `SingletonLock` など、アプリの AI エージェント Codex が `data/codex-agent-home/tmp/arg0*/codex-arg0*/` に置く自分自身へのリンク `apply_patch`・`applypatch`・`codex-linux-sandbox` は除く。どちらもリンクを通して書くことはない) や、profile の外にも名前があるファイル (ハードリンク) があれば、アプリがそこを通して外へ書くので起動しない (`--fresh` で作り直すか、自分でどける)。アプリや開発サーバーを起動する経路 (`launch`・`restart`・ブラウザ版の `next dev`) は、どれも起動の直前に同じ検査 (`checkBeforeStart`) を通る。profile の持ち主と中身、アプリがダウンロードを置く `evidence/downloads`、ブラウザ版なら `next dev` がこのチェックアウトに書く唯一のファイル `apps/desktop/next-env.d.ts` (リンク・ハードリンクでないこと、中身が Next.js の書く形のままであること。手で足した行があると `next dev` がファイルごと書き直して消すので起動しない。足した型は別の `.d.ts` に移す) を確かめ、どれかが外へ通じていれば起動しない。ブラウザ版の `next dev` は、ビルドの出力と読む tsconfig を profile の中の `next-dev/` に置く (`apps/desktop/.next` と `tsconfig.json` には書かない。`next.config.ts` が環境変数 `SIGMA_VERIFY_NEXT_DIR` で出力先を切り替える)。そのため profile の中身として起動のたびに確かめられ、`stop` で profile と一緒に消える。`restart` はアプリを閉じる前にも確かめるので、断ったときはアプリが動いたまま残る。初回だけ `data/settings.json` に `uiLocale` を書き、表示言語を日本語に固定する (`--locale en` で英語)。機能マップの名前は日本語表示が前提。
-- アプリが「ダウンロード」フォルダに書くもの (画像・動画の書き出し、アプリ内ブラウザのダウンロード) は、利用者のダウンロードフォルダではなく `evidence/downloads/` に入る。
+- アプリが「ダウンロード」フォルダに書くもの (画像・動画の出力、アプリ内ブラウザのダウンロード) は、利用者のダウンロードフォルダではなく `evidence/downloads/` に入る。
 - 共有サーバー・ログインの接続先は空にして起動する。実際の共有教材には触れない。共有の検証は [共有教材の編集](features/shared-editing.md) を見る。
 - macOS では隠した状態で起動する (作業中の画面の上に窓が出ない)。見ながら確かめたいときは `--show`。
 - そのほかの起動方法:
@@ -76,13 +76,13 @@ sv doctor --run proof
 
 ```sh
 sv snapshot                                         # 画面全体の ARIA ツリー
-sv snapshot --within 'role=dialog[name="PDFプレビュー"]'
+sv snapshot --within 'role=dialog[name="出力する"]'
 sv click --role button --name 新規教材 --exact
 sv fill --role textbox --name 教材タイトル --value "検証 二次関数の演習"
 sv click --selector ".page-flow .ProseMirror" --nth 0
 sv type --text "放物線 y=x^2 の頂点を求めよ。"      # 本物のキー入力
 sv press --key ControlOrMeta+c                      # macOS では ⌘、それ以外では Ctrl
-sv hover --role menuitem --name 書き出す
+sv hover --role menuitem --name 表示 --exact
 sv drag --selector ".overlay-canvas-editor.inserting" --from 200,300 --to 360,400
 sv wait --role dialog --name PDFを保存しました --timeout 60000
 sv assert --role tab --name "検証 二次関数の演習" --visible
@@ -117,7 +117,7 @@ sv read --selector ".page-flow .ProseMirror" --nth 0
 
 - `commands.log`: 実行したコマンドと結果の要約が時刻つきで自動で残る。操作の順番の証拠になる。
 - `logs/`: `driver.log` (操作役)、`main-process.log` (アプリの main プロセスの標準出力)、`renderer-console.log` (画面側のコンソールと捕まえていないエラー)。ブラウザ版は `web-dev-server.log` も。
-- 自分で残すもの: `sv screenshot --out <名前>.png [--within <セレクタ>] [--full]`、`sv snapshot --out <名前>.aria.yml`。名前は証拠フォルダからの相対パスで、`..` や絶対パスで外へ出る名前は断る (`pdf --render`・`dialog --save evidence:`・`run` の `evidence()` も同じ)。`sv dialog --save <パス>` は、答えるパスそのものではなく、アプリが実際に書く名前をすべて確かめる (PDF の書き出しは末尾が `.pdf` でなければ `.pdf` を、TeX の書き出しは `.zip` でなければ `.zip` を付けて書くので、`report` と答えると `report`・`report.pdf`・`report.zip` のすべて。`scripts/app-save-names.mjs`)。証拠フォルダの中を指すなら書き方 (`evidence:<名前>` かふつうのパス) にかかわらず同じ確認を通し、外を指すならまだ無い名前だけ受け付ける (差し替えたダイアログは上書きの確認をしないため)。設定したときだけでなく、アプリがダイアログを開いて答える時点でも同じ確認をやり直す。そのあいだに外の名前にファイルができていたら、答えずにキャンセルを返す (アプリは何も書かない)。理由は `sv dialog --calls` の `refused` に出る。ログ (`commands.log`・`logs/`) も含め、リンクを通しては書かず、外にも名前があるファイル (ハードリンク) にも書かない。
+- 自分で残すもの: `sv screenshot --out <名前>.png [--within <セレクタ>] [--full]`、`sv snapshot --out <名前>.aria.yml`。名前は証拠フォルダからの相対パスで、`..` や絶対パスで外へ出る名前は断る (`pdf --render`・`dialog --save evidence:`・`run` の `evidence()` も同じ)。`sv dialog --save <パス>` は、答えるパスそのものではなく、アプリが実際に書く名前をすべて確かめる (PDF の出力は末尾が `.pdf` でなければ `.pdf` を、TeX の出力は `.zip` でなければ `.zip` を付けて書くので、`report` と答えると `report`・`report.pdf`・`report.zip` のすべて。`scripts/app-save-names.mjs`)。証拠フォルダの中を指すなら書き方 (`evidence:<名前>` かふつうのパス) にかかわらず同じ確認を通し、外を指すならまだ無い名前だけ受け付ける (差し替えたダイアログは上書きの確認をしないため)。設定したときだけでなく、アプリがダイアログを開いて答える時点でも同じ確認をやり直す。そのあいだに外の名前にファイルができていたら、答えずにキャンセルを返す (アプリは何も書かない)。理由は `sv dialog --calls` の `refused` に出る。ログ (`commands.log`・`logs/`) も含め、リンクを通しては書かず、外にも名前があるファイル (ハードリンク) にも書かない。
 - 保存の第二の見方: `sv saved` はディスク上の `profile/data/library.json` と `documents/*.sigmadoc.json` を直接読み (この run の印がある profile だけ)、教材ごとの題名・ワークスペース・版・ブロックの種類と数・図形の数・本文の文字を出す。アプリを通さないので、画面の表示と独立した証拠になる。`--file <fileId> --json` で文書全体も出る。
 - PDF: `sv pdf --file <path> [--render <名前>]` はページ数・用紙の大きさ・各ページの文字・フォント (名前・種類・埋め込みの有無) を出し、`--render` で各ページを PNG にする。
 

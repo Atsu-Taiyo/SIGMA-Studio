@@ -8,7 +8,7 @@ import type { RefObject } from "react";
 export const COMPACT_CHROME_MAX_WIDTH = 820;
 
 /**
- * 名前を共有できない知らせ (`UnsharedTitleStatus`) の文言まで、文字付きのまま収まる最小の幅。英語の実測
+ * 右上の知らせ (`UnsharedTitleStatus`・`SetAsideStatus`) の文言まで、文字付きのまま収まる最小の幅。英語の実測
  * (約 1200px) に余裕を足した値。これより狭い列では、知らせが出ている間だけ文字を省く。
  */
 export const NOTICE_CHROME_MAX_WIDTH = 1220;

@@ -1,4 +1,4 @@
-# PDF書き出し性能の再現と計測
+# PDF出力の性能の再現と計測
 
 合成教材だけを使う。ローカルの一時プロファイルに作成・保存・再読込し、終了時に削除する。
 既存アプリ、他worktree、本番サービスには接続しない。結果は `apps/desktop/test-results/` に出る。
@@ -37,7 +37,7 @@ CPUプロファイル採取自体の負荷と、他のローカル処理の影�
 
 | ステージ | 所有するコード・動作 |
 |---|---|
-| UI起動・保存 | `editor-shell/chrome/editor-chrome.tsx` → `use-document-print-controller.ts`。teacherプレビューを開き、保存時に現在の教材を保存して同一OutputSessionを渡す |
+| UI起動・保存 | `editor-shell/chrome/editor-chrome.tsx` → `use-document-print-controller.ts`。「出力する」がteacherの紙面を組み、保存時に現在の教材を保存して同一OutputSessionを渡す |
 | 投影・レイアウト・分割 | `PagedRenderSurface.tsx` → `getPrintableDocument` → `PageCanvasEditor` / `use-page-canvas-measurement.ts`。フォント・画像待ち、100ms×5の安定観測後に `page-windows.ts` で確定DOMをページ窓へ複製 |
 | 数式 | `rendering/adapters/math-html.ts` → `lib/math-tex.ts`。MathLiveの静的markupが第一候補、KaTeXがfallback。LRUキャッシュあり。MathJaxはこの経路にない。PDF保存時の再組版はない |
 | TikZ・SVG | `tikz/use-tikz-editor.tsx` → IPC → `tikz-renderer.ts` → `tikz-worker.ts` / node-tikzjax。挿入・編集時にSVG画像化。PDF保存時のTeXコンパイルはない。通常の図形は画面と共通のSVG/React描画 |
