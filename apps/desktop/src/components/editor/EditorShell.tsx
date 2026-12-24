@@ -517,6 +517,8 @@ export interface EditorShellProps {
   embeddedHost?: EmbeddedEditorHost;
   sessionHost?: DocumentSessionHost;
   renderDocumentActions?: (context: { fileId: string; document: SigmaDocument; getDocument: () => SigmaDocument; flush: () => Promise<unknown> }) => ReactNode;
+  /** What the host has to ask about the handwriting, while the handwriting screen is open: the document actions are not there. */
+  renderInkNotice?: (fileId: string) => ReactNode;
   /** Host-owned account chrome; public Editor remains authentication agnostic. */
   accountAction?: ReactNode;
 }
@@ -550,7 +552,7 @@ export function EditorShell(props: EditorShellProps = {}) {
   return props.embeddedHost ? <EditorShellInstance {...props} /> : <PersistentWorkspaceEditors renderPane={() => <EditorShellInstance {...props} />} />;
 }
 
-function EditorShellInstance({ embeddedHost, sessionHost, renderDocumentActions, renderSelectionActions, accountAction, commentIdentity, loadCommentMentionCandidates, loadCommentPeople }: EditorShellProps = {}) {
+function EditorShellInstance({ embeddedHost, sessionHost, renderDocumentActions, renderInkNotice, renderSelectionActions, accountAction, commentIdentity, loadCommentMentionCandidates, loadCommentPeople }: EditorShellProps = {}) {
   // **毎レンダーで呼ばない。** `createEmptyEditorDocument()` は文書 1 個分を
   // 組み立てる (旧 `emptyEditorDocument` は module 定数だった)。打鍵のたびに
   // 走ると perf 予算 `typing.longTasksPerChar` を割る。
@@ -566,7 +568,7 @@ function EditorShellInstance({ embeddedHost, sessionHost, renderDocumentActions,
 
   return (
     <EditorStoreProvider store={editorStore}>
-      <EditorShellBody embeddedHost={embeddedHost} sessionHost={sessionHost} renderDocumentActions={renderDocumentActions} renderSelectionActions={renderSelectionActions} accountAction={accountAction} commentIdentity={commentIdentity} loadCommentMentionCandidates={loadCommentMentionCandidates} loadCommentPeople={loadCommentPeople} editorStore={editorStore} />
+      <EditorShellBody embeddedHost={embeddedHost} sessionHost={sessionHost} renderDocumentActions={renderDocumentActions} renderInkNotice={renderInkNotice} renderSelectionActions={renderSelectionActions} accountAction={accountAction} commentIdentity={commentIdentity} loadCommentMentionCandidates={loadCommentMentionCandidates} loadCommentPeople={loadCommentPeople} editorStore={editorStore} />
     </EditorStoreProvider>
   );
 }
@@ -644,7 +646,7 @@ function canScrollWithin(
   return false;
 }
 
-function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, renderSelectionActions, accountAction, commentIdentity, loadCommentMentionCandidates, loadCommentPeople, editorStore }: EditorShellProps & { editorStore: EditorStore }) {
+function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, renderInkNotice, renderSelectionActions, accountAction, commentIdentity, loadCommentMentionCandidates, loadCommentPeople, editorStore }: EditorShellProps & { editorStore: EditorStore }) {
   const { assistance, chemicalInsertionEnabled = false } = useEditorHost();
   const {
     EMPTY_AI_LOCKED_TARGETS,
@@ -5381,6 +5383,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       <KeptPagesNotice key={activeFileId}/>
 
       {paneFocused && pocketVisible && <PocketBar addShortcut={commandTooltip("", "edit.pocketAdd").shortcut} />}
+      {paneFocused && notebookActive && renderInkNotice?.(activeFileId)}
 
       <main
         className={workspaceClassName}

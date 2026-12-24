@@ -5,6 +5,7 @@ import type { SharedInkState } from "../model/bridge";
 import {
   applyInkIntents, emptiedInkChunks, inkIntentBase, inverseInkIntent, isEmptyInkIntent, parseInkIntent, splitInkEdit, withMissingChunks, type InkIntent,
 } from "../model/ink-commit";
+import { withoutStrokesOfRemovedPages } from "../model/ink-pages";
 import { placedChunkIds, splitInkForSharing } from "../model/ink-units";
 import { fromBase64, MAX_DOCUMENT_BYTES } from "../model/protocol";
 import { SharedDocument } from "../model/shared-document";
@@ -42,7 +43,8 @@ export class InkView {
   project(body: SharedDocument, partial = false): SigmaDocument | undefined {
     if (!partial && placedChunkIds(body.project() as unknown as SigmaDocument).some(id => !this.units.has(id))) return;
     const base = inkIntentBase(withMissingChunks({ body, units: this.units }));
-    return settleMergedNotebook(applyInkIntents(base, [...this.pending, ...this.saving]).document);
+    const { document } = applyInkIntents(base, [...this.pending, ...this.saving]);
+    return settleMergedNotebook(withoutStrokesOfRemovedPages(document, body));
   }
 
   split(before: SigmaDocument, after: SigmaDocument) {
