@@ -76,7 +76,7 @@ enum PhotoPage {
     }
 }
 
-/// A single conversion runs at a time. Only a selected file can start one.
+/// A single conversion runs at a time. The page begins one for what was chosen in 「取り込む」 (`imports.ts`), the app for a file from elsewhere.
 final class ImportBridge: NSObject, WKScriptMessageHandlerWithReply {
     weak var owner: NotebookController?
     private var folder: URL?
@@ -109,32 +109,53 @@ final class ImportBridge: NSObject, WKScriptMessageHandlerWithReply {
         saved = 0
     }
 
-    func finish(_ report: String, cancelled: Bool) {
-        guard let owner, let folder else { return }
-        let opens = cancelled && batch || landed != nil ? nil : first
+    /// A page which starts again knows nothing of the import that went on. What it had made stays.
+    func reset() {
+        guard let folder else { return }
         // Nothing came out of the archive, so its folder is still empty.
         if batch, saved == 0 { try? FileManager.default.removeItem(at: folder); made = [] }
         self.folder = nil
         pdf = nil
         pdfKey = nil
-        if let landed {
-            self.landed = nil
-            landed(saved == 0 ? [] : made)
-        } else if opens == nil { owner.dispatch("sigma-loading", false) }
+        let landed = landed
+        self.landed = nil
+        landed?(saved == 0 ? [] : made)
+    }
+
+    func finish(_ report: String, cancelled: Bool) {
+        guard let owner, let folder else { return }
+        let opens = cancelled && batch || landed != nil ? nil : first
+        if landed == nil, opens == nil { owner.dispatch("sigma-loading", false) }
+        reset()
         if let opens { owner.requestOpen(opens) }
         else if owner.document == nil || saved > 0 { owner.library.handle([:], in: owner) }
         if cancelled { return }
-        if saved == 0 { owner.notice("読み込めませんでした", report.isEmpty ? "ファイルを確かめて、もう一度お試しください。" : String(report.prefix(4000))) }
+        if saved == 0 { owner.notice("取り込めませんでした", report.isEmpty ? "ファイルを確かめて、もう一度お試しください。" : String(report.prefix(4000))) }
         else if batch || !report.isEmpty {
-            owner.notice(batch ? "ノートを\(saved)件読み込みました" : "読み込みました",
+            owner.notice(batch ? "ノートを\(saved)件取り込みました" : "取り込みました",
                          ([batch ? "「\(folder.lastPathComponent)」フォルダに保存しました。" : ""]+[String(report.prefix(4000))]).filter { !$0.isEmpty }.joined(separator: "\n"))
         }
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping @MainActor (Any?, String?) -> Void) {
-        guard let folder, let owner, message.frameInfo.isMainFrame, owner.launch.isEntry(message.frameInfo.request.url),
-              let body = message.body as? [String:Any] else { replyHandler(nil,"読み込み中のファイルがありません"); return }
+        guard let owner, message.frameInfo.isMainFrame, owner.launch.isEntry(message.frameInfo.request.url),
+              let body = message.body as? [String:Any] else { replyHandler(nil,"このファイルは取り込めません"); return }
+        if let extensions = body["pick"] as? [String] {
+            Task {
+                do {
+                    guard let (name, data) = try await owner.chooseFile(extensions) else { replyHandler(NSNull(), nil); return }
+                    replyHandler(["name":name, "base64":data.base64EncodedString()], nil)
+                } catch { replyHandler(nil, NotebookController.refusal(error)) }
+            }
+            return
+        }
+        if let name = body["begin"] as? String {
+            guard !isRunning else { replyHandler(nil,"前の取り込みが終わるのを待って、もう一度お試しください。"); return }
+            do { try begin(name); replyHandler(true,nil) } catch { replyHandler(nil,error.localizedDescription) }
+            return
+        }
+        guard let folder else { replyHandler(nil,"取り込み中のファイルがありません"); return }
         do {
             if let data = body["rtf"] as? String, let raw = Data(base64Encoded: data) {
                 let text = try NSAttributedString(data: raw, options: [.documentType:NSAttributedString.DocumentType.rtf], documentAttributes: nil)

@@ -16,6 +16,11 @@
   flex: 1 1 0;
 }
 
+/* 縦に積む狭い窓でも、絵の中身と書き込む余白が分かる高さにする。 */
+.pictured {
+  --pane-min: clamp(200px, 56vh, 304px);
+}
+
 /* 選んだもの。絵が残りの高さを使い、名前と選び直すボタンはいつも見えている。 */
 .chosen {
   display: flex;
@@ -67,19 +72,31 @@
 .picture {
   position: relative;
   display: grid;
+  container-type: size;
   flex: 1 1 0;
   min-height: 64px;
   place-items: center;
   color: var(--text-muted);
 }
 
-.picture img {
+/* 絵を載せる紙。大きさは絵から決まり、書き込む余白の分だけ右か下へ広がる。広げても `.picture` に収まるように、絵のほうを縮める。 */
+.paper {
   position: absolute;
   inset: 0;
-  max-width: 100%;
-  max-height: 100%;
+  display: grid;
+  width: max-content;
+  height: max-content;
   margin: auto;
-  border: 1px solid var(--border-subtle);
+  background-color: var(--background);
+  outline: 1px solid var(--border-subtle);
+  outline-offset: -1px;
+}
+
+.paper img {
+  max-width: calc(100cqw / var(--wide));
+  max-height: calc(100cqh / var(--tall));
+  /* PDF の紙の色は、描く側によっては透けたまま届く。 */
+  background: var(--background);
 }
 
 .text {

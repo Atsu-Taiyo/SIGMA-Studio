@@ -144,6 +144,11 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
         case "copy":
             UIPasteboard.general.string = body["text"] as? String
             return NSNull()
+        // The pages of 「出力する」 as a PDF (`pdf-output.ts`).
+        case "pdf":
+            guard let owner, let surface = body["surface"] as? String, let revision = body["revision"] as? Int, let name = body["name"] as? String
+            else { throw SharedFailure("INVALID_REQUEST") }
+            do { return try await owner.savePDF(surface: surface, revision: revision, name: name) } catch { throw SharedFailure("WRITE_FAILED") }
         // A TeX project (`tex-output.ts`).
         case "texBegin":
             guard let owner, let width = body["width"] as? Double, let height = body["height"] as? Double, width > 0, height > 0
@@ -159,8 +164,7 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
             return NSNull()
         case "texSave":
             guard let owner, let name = body["name"] as? String, let sources = body["sources"] as? [String: String] else { throw SharedFailure("INVALID_REQUEST") }
-            do { try await owner.saveTex(sources, name: name) } catch { throw SharedFailure("WRITE_FAILED") }
-            return NSNull()
+            do { return try await owner.saveTex(sources, name: name) } catch { throw SharedFailure("WRITE_FAILED") }
         case "texEnd": owner?.endTex(); return NSNull()
         case "md5":
             guard let text = body["text"] as? String else { throw SharedFailure("INVALID_REQUEST") }

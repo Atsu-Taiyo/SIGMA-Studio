@@ -3,12 +3,12 @@ import "../../../desktop/tests/electron/node-mathlive";
 import { ShareService } from "../../../desktop/tests/helpers/share-service";
 import { FALLBACK_FORMULAS, SAMPLE_TITLE, texExportSampleMaterial } from "../../../desktop/tests/electron/tex-export.fixture";
 import { TEX_FONT_FILES } from "../../../desktop/src/lib/tex-project/source";
-import { button, ready } from "./notebook";
+import { openTransfer, ready, transfer } from "./notebook";
 import { TabletApp, type Account } from "./tablet-app";
 
 /** A TeX project out of a note: what the desktop app writes as well, measured and printed on the iPad (`tex-output.ts`). */
 const alice: Account = { actorId: "00000000-0000-4000-8000-0000000000a1", email: "alice@example.test", displayName: "alice" };
-const preview = (page: Page) => page.getByRole("dialog", { name: "出力する", exact: true });
+const preview = (page: Page) => transfer(page, "出力する");
 const save = (page: Page) => preview(page).getByRole("button", { name: "出力する", exact: true });
 const surface = (page: Page) => preview(page).locator("[data-paged-surface-state]");
 
@@ -18,14 +18,9 @@ async function start(page: Page) {
   await tablet.start();
   await page.getByRole("button", { name: new RegExp(`^${SAMPLE_TITLE}(?!の操作)`) }).click();
   await ready(page);
-  await ask(page);
-  return tablet;
-}
-async function ask(page: Page) {
-  await button(page, "その他").tap();
-  await button(page, "TeX").tap();
-  await expect(preview(page).getByRole("radio", { name: "TeX" })).toBeChecked();
+  await openTransfer(page, "出力する", "TeX");
   await expect(surface(page)).toHaveAttribute("data-paged-surface-state", "ready");
+  return tablet;
 }
 async function exported(page: Page, tablet: TabletApp) {
   const before = tablet.tex.length;
@@ -54,13 +49,13 @@ test("TeX の出力は、本文と数式を直せる TeX と、元の紙面、�
     const paper = el.closest<HTMLElement>(".paged-surface-page")!, box = paper.getBoundingClientRect(), own = el.getBoundingClientRect(), points = .75 * paper.offsetWidth / box.width;
     return { x: (own.x - box.x) * points, top: (own.y - box.y) * points, bottom: (own.bottom - box.y) * points };
   });
-  let fontLoads: number | undefined;
-  tablet.before = async method => { if (method === "texEnd") fontLoads = await page.evaluate(() => (window as unknown as { fontLoads: number }).fontLoads); };
   await page.evaluate(() => {
     const counting = window as unknown as { fontLoads: number };
     counting.fontLoads = 0;
     document.fonts.addEventListener("loading", () => { counting.fontLoads++; });
   });
+  let fontLoads: number | undefined;
+  tablet.before = async method => { if (method === "texEnd") fontLoads = await page.evaluate(() => (window as unknown as { fontLoads: number }).fontLoads); };
   const { name, sources, sheets, width, height } = await exported(page, tablet);
   expect(name).toBe(`${SAMPLE_TITLE}.zip`);
   expect([width, height]).toEqual([expect.closeTo(210 / 25.4 * 72, 3), expect.closeTo(297 / 25.4 * 72, 3)]);
@@ -103,7 +98,9 @@ test("画面より大きい紙も、横向きでも、文字は同じ所に入�
   test.setTimeout(120_000);
   const tablet = await start(page), upright = placed((await exported(page, tablet)).sources["pages/page-001.tex"]);
   await page.setViewportSize({ width: 1194, height: 834 });
-  await ask(page);
+  // It opens on what was used last.
+  await expect((await openTransfer(page, "出力する")).getByRole("radio", { name: "TeX" })).toBeChecked();
+  await expect(surface(page)).toHaveAttribute("data-paged-surface-state", "ready");
   const { sources, sheets } = await exported(page, tablet), across = placed(sources["pages/page-001.tex"]);
   for (const sheet of sheets) expect(sheet.scale).toBeCloseTo(834 / 1123, 2);
   // What keeps its look is cut out of the page by numbers, which are only nearly the same.
@@ -113,7 +110,7 @@ test("画面より大きい紙も、横向きでも、文字は同じ所に入�
   await putAway(page);
 });
 
-test("出力できなかったときは理由を言い、画面は元のままで、もう一度出力できる", async ({ page }) => {
+test("出力できなかったときは理由を言い、置き場所を選ばずにやめたときも開いたままで、もう一度出力できる", async ({ page }) => {
   test.setTimeout(90_000);
   const tablet = await start(page);
   let failing = true;
@@ -125,7 +122,17 @@ test("出力できなかったときは理由を言い、画面は元のまま�
   expect(tablet.tex[0].name).toBeUndefined();
   await putAway(page);
   failing = false;
+  // The files are made. The person calls it off where the app asks for their place, and is back at the choices, as on the PC.
+  tablet.placed = false;
+  for (const [row, made] of [["TeX", () => tablet.tex.at(-1)!.ended && tablet.tex.at(-1)!.name], ["PDF", () => tablet.pdfs.at(-1)]] as const) {
+    await preview(page).getByRole("radio", { name: row, exact: true }).click();
+    await save(page).tap();
+    await expect.poll(made, { timeout: 40_000 }).toBe(`${SAMPLE_TITLE}.${row === "TeX" ? "zip" : "pdf"}`);
+    await expect(save(page)).toBeEnabled();
+    await expect(preview(page).getByRole("alert")).toHaveCount(0);
+  }
+  tablet.placed = true;
+  await preview(page).getByRole("radio", { name: "TeX", exact: true }).click();
   expect((await exported(page, tablet)).name).toBe(`${SAMPLE_TITLE}.zip`);
-  await expect(preview(page).getByRole("alert")).toHaveCount(0);
   await putAway(page);
 });

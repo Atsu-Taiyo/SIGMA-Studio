@@ -2,7 +2,7 @@ import { blobToBase64, downloadGeneratedFile } from "@/lib/download-file";
 
 export type NotebookMessage = {
   /** `restart`: the page cannot go on. The app loads it again, with the notes and the strokes as it has them. */
-  action: "ready" | "visible" | "restart" | "open" | "folder" | "share" | "export" | "save" | "pageOutput" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink" | "dragmap" | "inkLog" | "photo" | "pull" | "reference" | "video" | "tabs" | "picture" | "field" | "file";
+  action: "ready" | "visible" | "restart" | "open" | "folder" | "save" | "pageOutput" | "imported" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink" | "dragmap" | "inkLog" | "photo" | "pull" | "reference" | "video" | "tabs" | "picture" | "field" | "file";
   operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename"
     /** The name typed so far for a note or folder of the library, kept until the dialog closes. Without a name, none is. */
     | "naming" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy" | "add" | "taken" | "drop" | "undo" | "switch" | "new" | "order" | "others" | "shared" | "ended" | "refresh"
@@ -27,8 +27,6 @@ export type NotebookMessage = {
   /** A shared material which is open, by its shared id, and the account it is opened for. */
   shared?: string;
   actor?: string;
-  /** Where an imported PDF leaves room to write. */
-  room?: "none" | "below" | "beside";
   /** Where photos come from: the library, the camera, the scanner of documents, or picture files. */
   source?: "library" | "camera" | "scan" | "file";
   /** `field`: the field with the focus holds a formula, so that its keyboard opens with the letters of English. */
@@ -66,6 +64,14 @@ export function notebookHost() {
 }
 export function sendToTablet(message: NotebookMessage) {
   notebookHost()?.postMessage(message);
+}
+/** The app around a note shows this for a moment. The tools of a note have no line for the state of its file. */
+export function tellApp(message: string) {
+  window.dispatchEvent(new CustomEvent("sigma-status", { detail: message }));
+}
+/** This stays until it is closed, as it is to be read. */
+export function noticeInApp(title: string, message: string) {
+  window.dispatchEvent(new CustomEvent("sigma-notice", { detail: { title, message } }));
 }
 /** A file made on the page goes to the share sheet of the iPad, or is downloaded in a browser. */
 export async function shareFile(blob: Blob, name: string) {

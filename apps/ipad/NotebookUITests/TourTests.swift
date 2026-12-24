@@ -64,9 +64,9 @@ final class TourTests: UXMeasure {
         sleep(1); shot("v-4-board")
 
         tap("ホーム"); sleep(2); shot("v-5-library")
-        new("PDFに書き込む", ["右に余白を足す"])
+        new("PDFに書き込む", ["右"])
         shot("v-6-pdf-dialog")
-        tap("PDFを選ぶ")
+        tap("ファイルを選ぶ")
         let file = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "教材")).firstMatch
         for name in ["このiPad内", "sigma note"] where !file.waitForExistence(timeout: 4) {
             // The name also stands in the bar of the picker. The place to touch is the last one on the screen.
@@ -77,6 +77,10 @@ final class TourTests: UXMeasure {
         shot("v-7-picker")
         XCTAssertTrue(file.waitForExistence(timeout: 5))
         file.tap()
+        // The dialog shows what was chosen, and its button takes it in.
+        XCTAssertTrue(control("別のファイルを選ぶ").waitForExistence(timeout: 30))
+        shot("v-7-chosen")
+        tap("取り込む")
         XCTAssertTrue(app.staticTexts["教材"].waitForExistence(timeout: 30) || control("教材").waitForExistence(timeout: 10))
         sleep(2)
         take("ボールペン"); tap("色 3")

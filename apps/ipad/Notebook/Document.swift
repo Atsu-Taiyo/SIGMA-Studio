@@ -505,19 +505,39 @@ extension NotebookController: UIDocumentPickerDelegate {
     }
 
     func chooseDirectory() {
-        choosingDirectory=true
         let picker=UIDocumentPickerViewController(forOpeningContentTypes:[.folder], asCopy:false)
         picker.delegate=self
         present(picker, animated:true)
     }
-    /// A PDF from the dialog for a new note, or any file the app can read.
-    func pick(pdf room: String? = nil) {
-        choosingDirectory=false
-        self.room = room
-        let types: [UTType] = room != nil ? [.pdf] : [.json,.zip,.pdf,.image] + ["sigma","goodnotes","pptx","tex","latex"].compactMap { UTType(filenameExtension: $0) }
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: false)
-        picker.delegate = self
-        present(picker, animated: true)
+    /// 「取り込む」 asks for a file. The page gets it whole, or nothing: none was chosen, or the person did not wait for it.
+    func chooseFile(_ extensions: [String]) async throws -> (name: String, data: Data)? {
+        guard let url = await picker.choose(extensions.compactMap { UTType(filenameExtension: $0) }, over: self) else { return nil }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let ticket = UUID()
+        arriving = ticket
+        dispatch("sigma-import-progress", ["name":url.deletingPathExtension().lastPathComponent, "done":0, "total":0] as [String:Any])
+        let read = await Task.detached { try Self.contents(of: url) }.result
+        guard arriving == ticket else { return nil }
+        arriving = nil
+        dispatch("sigma-import-progress", ["name":""])
+        return (url.lastPathComponent, try read.get())
+    }
+    /// What is in a file. One which is still in the cloud arrives first.
+    nonisolated static func contents(of url: URL) throws -> Data {
+        var refused: NSError?, result: Result<Data, Error> = .failure(CocoaError(.fileReadUnknown))
+        NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &refused) { url in
+            result = Result {
+                guard let size = try url.resourceValues(forKeys:[.fileSizeKey]).fileSize, size<=256*1024*1024 else { throw CocoaError(.fileReadTooLarge) }
+                return try Data(contentsOf: url, options: .mappedIfSafe)
+            }
+        }
+        if let refused { throw refused }
+        return try result.get()
+    }
+    /// Why a file did not come in.
+    static func refusal(_ error: Error) -> String {
+        (error as? CocoaError)?.code == .fileReadTooLarge ? "256MBまでのファイルを取り込めます。" : "ファイルを確かめて、もう一度お試しください。"
     }
     /// Where a copy lies before it is handed over. It goes under the name of the note.
     func copyURL(_ ext: String) throws -> URL {
@@ -525,30 +545,13 @@ extension NotebookController: UIDocumentPickerDelegate {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder.appendingPathComponent(document?.fileURL.shownName ?? "ノート").appendingPathExtension(ext)
     }
-    func export(_ json: String, share:Bool) {
-        do {
-            let url = try copyURL("sigma")
-            try Data(json.utf8).write(to: url, options: .atomic)
-            if share {
-                let sheet=UIActivityViewController(activityItems:[url],applicationActivities:nil)
-                sheet.popoverPresentationController?.sourceView=web
-                sheet.popoverPresentationController?.sourceRect=CGRect(x:web.bounds.width-45,y:12,width:36,height:36)
-                present(sheet,animated:true)
-                return
-            }
-            choosingDirectory=false
-            let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: false)
-            picker.delegate = self
-            present(picker, animated: true)
-        } catch { status("書き出せませんでした") }
-    }
     /// Where a file lies on its way out, in a folder of its own.
     func temporaryFile(_ name: String) throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return folder.appendingPathComponent((name as NSString).lastPathComponent)
+        return folder.appendingPathComponent(name.replacingOccurrences(of: "/", with: "-"))
     }
-    /// A file made on the page goes to the share sheet under a name of its own, never the name of the note.
+    /// A file made on the page goes to the share sheet, under the name the page gives it.
     func shareFile(_ data: Data, name: String) {
         do {
             let url = try temporaryFile(name)
@@ -557,12 +560,10 @@ extension NotebookController: UIDocumentPickerDelegate {
             sheet.popoverPresentationController?.sourceView=web
             sheet.popoverPresentationController?.sourceRect=CGRect(x:web.bounds.width-45,y:12,width:36,height:36)
             present(sheet,animated:true)
-        } catch { status("書き出せませんでした") }
+        } catch { status("出力できませんでした") }
     }
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let url=urls.first else { return }
-        if !choosingDirectory { requestOpen(url); room = nil; return }
-        choosingDirectory=false
         let opened=url.startAccessingSecurityScopedResource()
         do {
             let bookmark=try url.bookmarkData(options:.minimalBookmark,includingResourceValuesForKeys:nil,relativeTo:nil)
@@ -576,12 +577,10 @@ extension NotebookController: UIDocumentPickerDelegate {
             status("保存先を設定できませんでした")
         }
     }
-    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { room = nil }
 
     /// Dropped files land in `place` and stay in the library; `landed` hears what was made, or nothing when it could not start.
     func importNotebook(_ url: URL, scope: URL?, into place: URL? = nil, landed: (([URL]) -> Void)? = nil) {
         guard !importer.isRunning else { scope?.stopAccessingSecurityScopedResource(); landed?([]); return }
-        let layout = room ?? "none"
         let isPhoto = UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true
         let ticket = UUID()
         arriving = ticket
@@ -590,18 +589,7 @@ extension NotebookController: UIDocumentPickerDelegate {
         dispatch("sigma-import-progress", ["name":url.deletingPathExtension().lastPathComponent, "done":0, "total":0] as [String:Any])
         Task {
             defer { scope?.stopAccessingSecurityScopedResource() }
-            // A file which is still in the cloud arrives first.
-            let read = await Task.detached { () -> Data in
-                var refused: NSError?, result: Result<Data, Error> = .failure(CocoaError(.fileReadUnknown))
-                NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &refused) { url in
-                    result = Result {
-                        guard let size = try url.resourceValues(forKeys:[.fileSizeKey]).fileSize, size<=256*1024*1024 else { throw CocoaError(.fileReadTooLarge) }
-                        return try Data(contentsOf: url, options: .mappedIfSafe)
-                    }
-                }
-                if let refused { throw refused }
-                return isPhoto ? try PhotoPage.pdf(result.get()) : try result.get()
-            }.result
+            let read = await Task.detached { isPhoto ? try PhotoPage.pdf(Self.contents(of: url)) : try Self.contents(of: url) }.result
             // The person did not wait for it.
             guard arriving == ticket else { landed?([]); return }
             arriving = nil
@@ -609,11 +597,11 @@ extension NotebookController: UIDocumentPickerDelegate {
                 let data = try read.get()
                 let name = NotebookLibrary.clean(url.deletingPathExtension().lastPathComponent)
                 try importer.begin(url.lastPathComponent, into: place, landed: landed)
-                dispatch("sigma-import", ["name":(name.isEmpty ? "ノート" : name)+"."+(isPhoto ? "pdf" : url.pathExtension), "base64":data.base64EncodedString(), "room":layout])
+                dispatch("sigma-import", ["name":(name.isEmpty ? "ノート" : name)+"."+(isPhoto ? "pdf" : url.pathExtension), "base64":data.base64EncodedString()])
             } catch {
                 landed?([])
                 endImport()
-                notice("読み込めませんでした", (error as? CocoaError)?.code == .fileReadTooLarge ? "256MBまでのファイルを読み込めます。" : "ファイルを確かめて、もう一度お試しください。")
+                notice("取り込めませんでした", Self.refusal(error))
             }
         }
     }
@@ -629,4 +617,49 @@ extension NotebookController: UIDocumentPickerDelegate {
         // Nothing was on the screen yet when the app was started with the file.
         if document == nil, sharedFront == nil { library.handle([:], in: self) }
     }
+}
+
+/// The system's picker, for a file to take in and for the place of what goes out. It answers once.
+@MainActor
+final class FilePicker: NSObject, UIDocumentPickerDelegate {
+    private var shown: UIDocumentPickerViewController?
+    private var answer: CheckedContinuation<[URL]?, Never>?
+
+    func choose(_ types: [UTType], over controller: UIViewController) async -> URL? {
+        await show(UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: false), over: controller)?.first
+    }
+    /// Moves the files to where the person wants them. `false`: the person called it off.
+    func place(_ files: [URL], over controller: UIViewController) async -> Bool {
+        await show(UIDocumentPickerViewController(forExporting: files, asCopy: false), over: controller) != nil
+    }
+    private func show(_ picker: UIDocumentPickerViewController, over controller: UIViewController) async -> [URL]? {
+        if let shown { end(shown, nil) }
+        return await withCheckedContinuation { answer in
+            self.answer = answer
+            shown = picker
+            picker.delegate = self
+            controller.present(picker, animated: true)
+            watch(picker)
+        }
+    }
+    /// A picker which is swiped down, or whose service quits, tells its delegate nothing (developer.apple.com/forums/thread/705166 and
+    /// 773879). One which was on the screen and is not there any more was called off. It can take seconds to come up.
+    private func watch(_ picker: UIDocumentPickerViewController) {
+        Task {
+            var seen = false, missing = 0
+            while shown === picker {
+                try? await Task.sleep(for: .seconds(1))
+                if picker.viewIfLoaded?.window != nil { (seen, missing) = (true, 0) } else { missing += 1 }
+                if missing >= (seen ? 2 : 15) { end(picker, nil) }
+            }
+        }
+    }
+    private func end(_ picker: UIDocumentPickerViewController, _ urls: [URL]?) {
+        guard shown === picker else { return }
+        shown = nil
+        answer?.resume(returning: urls)
+        answer = nil
+    }
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { end(controller, urls) }
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { end(controller, nil) }
 }

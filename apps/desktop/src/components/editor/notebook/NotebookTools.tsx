@@ -29,15 +29,14 @@ import { Toast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import { Icon, useIconName } from "@/components/ui/Icon";
 import type { IconName, NamedIcon } from "@/components/ui/icons";
-import { insertTopLevelDocumentBlocks, pruneUnusedDocumentOverlayAssets, type InkPin, type OverlayPoint, type OverlayShape, type PageBackground, type SigmaCommentAnchor, type SigmaDocument } from "@/features/document";
+import { insertTopLevelDocumentBlocks, type InkPin, type OverlayPoint, type OverlayShape, type PageBackground, type SigmaCommentAnchor, type SigmaDocument } from "@/features/document";
 import { pageTopInset } from "../editor-shell/page-navigation";
 import type { ZoomAnchor } from "../editor-shell/paper-zoom";
-import { ensurePageLayout, getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
+import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
 import { getShapeBounds, hitsInk, inkParts, inkPoint, isInk, isTape, type InkLine, type InkPoint } from "@/features/drawing";
 import { overlayStrokeWidth } from "@/features/rendering/core";
 import { createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { storedNote } from "@/lib/notebook-next-sheets";
-import { writeTextToClipboard } from "@/lib/clipboard-text";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
 import { convertToSections, insertInk, notebookSections, setSheetBackground, splitSheet } from "@/lib/notebook";
@@ -47,7 +46,7 @@ import { createId } from "@/lib/id";
 import type { OutlineNavigationItem } from "@/lib/outline-navigation";
 import { cloneMaterialContentForInsert } from "@/lib/materials";
 import type { MaterialContent } from "@/types/material";
-import { addVideo, embedUrl, parseVideoUrl, videoFrame, videoOf, watchUrl, withoutLostVideos, LINK_FRAME, VIDEO_FRAME, type VideoSource } from "@/lib/notebook-video";
+import { addVideo, embedUrl, parseVideoUrl, videoFrame, videoOf, watchUrl, LINK_FRAME, VIDEO_FRAME, type VideoSource } from "@/lib/notebook-video";
 import { createOverlayDragHistoryGroup } from "../overlay-canvas/drag-history-group";
 import { createTextShapeFromBlocks } from "../overlay-canvas/clipboard-overlay-payload";
 import { prepareOverlayShapesForPaste, type PrepareOverlayShapesForPasteInput } from "../overlay-canvas/paste-shapes";
@@ -101,7 +100,7 @@ import { Inline, Stack } from "@/components/ui/layout";
 import type { Area } from "./figures";
 import { placeLabel, ReferenceMarks, ReferencesDialog } from "./References";
 import { areaOfPlace, copiedPlaceFor, copyPlace, hereNow, openNote, openWebPage, scrollBack, scrollToArea, takeWaitingPlace, type BackPoint } from "./reference-places";
-import { addReference, findPlace, followShapes, followStrokes, ownerOfChoice, referencesOf, removeReference, withInkGroup, withoutLostReferences, type Reference, type ReferenceOwner, type ReferencePlace } from "@/lib/object-references";
+import { addReference, findPlace, followShapes, followStrokes, ownerOfChoice, referencesOf, removeReference, withInkGroup, type Reference, type ReferenceOwner, type ReferencePlace } from "@/lib/object-references";
 import { NoteSearchPanel, SearchPanel, type BodySearch } from "./SearchPanel";
 import { SelectionFrame } from "./SelectionFrame";
 import { framePasted, siteName, VideoDialog, VideoFrames, type ScreenRect, type VideoPlaying } from "./Videos";
@@ -156,9 +155,7 @@ interface Props {
   releaseFigures(): void;
   tablet: boolean;
   /** The file the document is kept in, where the host has one. */
-  file?: Pick<EmbeddedEditorHost, "name" | "rename" | "share" | "contents" | "copyText" | "exportTex" | "inkSession" | "mark">;
-  /** The document with its pictures in it. In a shared one they are only named (`exportDocument` of its session). */
-  whole(): Promise<SigmaDocument>;
+  file?: Pick<EmbeddedEditorHost, "name" | "rename" | "share" | "inkSession" | "mark">;
   /** A whiteboard: one surface without pages or edges, whose strokes stay where they are drawn. */
   board?: Board;
   /** The text boxes on the pages of a note (`use-text-boxes.ts`). */
@@ -190,9 +187,9 @@ interface Props {
   /** The shelf of materials, whose dialogs are shown here (`NotebookMaterials`). */
   materials?: MaterialLibraryController;
   openFile(fileId: string): Promise<void>;
-  /** The dialogs behind 「取り込む」 and 「出力する」. `withoutTape`: the pages are shown without their tape at first. */
-  openImport(): void;
-  openOutput(format?: "pdf" | "tex", withoutTape?: boolean): void;
+  /** The dialogs behind 「取り込む」 and 「出力する」. A file goes into the body under the block `below`. */
+  openImport(below: string | null): void;
+  openOutput(): void;
   ask(attachment: AiEditAttachment, anchor: { left: number; top: number }): void;
 }
 
@@ -236,7 +233,7 @@ function canvasIn(surface: HTMLElement | null) {
   return surface?.querySelector<HTMLElement>(".whiteboard-canvas") ?? surface?.querySelector<HTMLElement>(".page-canvas") ?? null;
 }
 
-export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, figureSelected, releaseFigures, magnify, zoom, undo, redo, close, openFile, openImport, openOutput, ask, addBlock, outline, parts, textTools, materials, nextStep, undoStep, whole }: Props) {
+export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, figureSelected, releaseFigures, magnify, zoom, undo, redo, close, openFile, openImport, openOutput, ask, addBlock, outline, parts, textTools, materials, nextStep, undoStep }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome"), common=useT("common");
   const renderSettings = useContext(NotebookPreferences);
@@ -301,7 +298,6 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const { removed, canComeBack, letGo } = useRemoved(doc, undoStep);
   const pageRemoved = () => tablet ? canComeBack(t("notebook.pageGone"), t("notebook.bringPageBack")) : setStatus(t("notebook.pageRemoved"));
   const [hint, setHint] = useState(false);
-  const [omitTape, setOmitTape] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [rename, setRename] = useState(false);
   const [cover, setCover] = useState<(size: CoverSize) => void>();
@@ -683,11 +679,16 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       return el && space.box(el.getBoundingClientRect()).y <= y;
     }).at(-1) ?? doc.content[0];
   };
-  /** Text goes into the body with its figures: below what is being written there, or in the middle of what is seen. One step of undo. */
+  /** What goes into the body comes below what is being written there, or in the middle of what is seen. */
+  function bodyPlace(): string | null {
+    const middle = seenMiddle();
+    return (tool === "text" ? selectedId : undefined) ?? (canvas && middle ? blockAbove(canvas, middle.y)?.id : undefined) ?? null;
+  }
+  /** Text goes into the body with its figures: one step of undo. */
   function putText(content: MaterialContent) {
     const middle = seenMiddle();
     if (!canvas || !middle) return;
-    const below = (tool === "text" ? selectedId : undefined) ?? blockAbove(canvas, middle.y)?.id ?? null;
+    const below = bodyPlace();
     const made = cloneMaterialContentForInsert(content, { origin: middle });
     clear();
     commit(d => addShapes(insertTopLevelDocumentBlocks(d, below, made.blocks, DOCUMENT_BLOCK_OPERATION_PORTS), made.overlaySnapshot.shapes, made.overlaySnapshot.assets));
@@ -709,20 +710,6 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     commit(d=>insertInk(d,chosenIds,target.id,getPageMetrics(d.pageLayout).flow.columnWidthPx));
     clear();
     setStatus(t("notebook.inserted"));
-  }
-  async function exportDocument(to: "export" | "share" | "copy") {
-    setMenu(null);
-    try {
-      // A copy of the note leaves out the pictures, the references and the videos of what is gone. In the note itself an undo may bring them back.
-      const copy = pruneUnusedDocumentOverlayAssets(ensurePageLayout(withoutLostVideos(withoutLostReferences(await whole()))));
-      const json = file?.contents?.(copy) ?? JSON.stringify(copy);
-      if (to === "copy") {
-        if (file?.copyText) await file.copyText(json);
-        else if (!await writeTextToClipboard(json)) throw new Error("CLIPBOARD");
-        setStatus(t("status.documentTextCopied"));
-      } else if (notebookHost()) sendToTablet({ action: to, json });
-      else await downloadGeneratedFile(new Blob([json],{type:"application/json"}),doc.metadata.title+".sigma");
-    } catch { setStatus(t(to === "copy" ? "status.copyFailed" : "notebook.saveError")); }
   }
 
   function activeSection(among = sheets) {
@@ -1222,12 +1209,13 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
         const { photos = [], scan = false } = detail as { photos?: Photo[]; scan?: boolean };
         if (scan && photos.length > 1 && !board) setScans(photos); else insertPhotos(photos);
       },
-      // Pictures dropped on the page or pasted there, as files. They are made ready as the app makes its photos.
+      // Pictures dropped on the page, pasted there or taken in as files. They are made ready as the app makes its photos.
       "sigma-photo-files": detail => {
         const files = detail as readonly File[];
-        void Promise.all(files.map(file => preparePhoto(file, file.name || undefined))).then(photos => {
+        void Promise.all(files.map(file => preparePhoto(file).catch(() => undefined))).then(photos => {
           const ready = photos.filter(photo => photo !== undefined);
-          if (ready.length) insertPhotos(ready);
+          insertPhotos(ready);
+          if (ready.length < files.length) setStatus(t("notebook.pictureUnreadable"));
         });
       },
       // The player of the app (`VideoPlayer.swift`) plays, stopped or could not play.
@@ -1426,15 +1414,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       {tablet && item("comments",openComments)}
       {tablet && parts && problemParts().size > 1 && item("problemParts",()=>setMenu("parts"))}
       <hr/>
-      {tablet && item("shareSheet",()=>void exportDocument("share"))}
-      {!tablet && item("import",openImport,chrome("appMenu.file.import"))}
-      {!tablet && item("export",()=>openOutput(),chrome("appMenu.file.export"))}
-      {tablet && item("export",()=>openOutput("pdf",omitTape),t("notebook.pdf"))}
-      {file?.exportTex && item("export",()=>openOutput("tex",omitTape),chrome("transfer.output.tex"))}
-      {tablet && tapes.length>0 && <SwitchField label={t("notebook.noTape")} checked={omitTape} onCheckedChange={setOmitTape}/>}
-      {tablet && item("export",()=>void exportDocument("export"),t("notebook.save"))}
-      {tablet && item("copy",()=>void exportDocument("copy"),chrome("transfer.output.text"))}
-      {tablet && item("import",()=>sendToTablet({action:"open"}),t("notebook.open"))}
+      {item("import",()=>openImport(bodyPlace()),chrome("appMenu.file.import"))}
+      {item("export",openOutput,chrome("appMenu.file.export"))}
       {tablet && item("location",()=>sendToTablet({action:"folder"}))}
       <div className="notebook-file">{toolButton(nameOf("zoomOut"),"zoomOut",()=>zoomTo(zoom-10))}
         <Button tone="ghost" aria-label={fitLabel} title={fitLabel} onClick={()=>view ? view.fit() : magnify(100)}>{Math.round(zoom)}%</Button>
@@ -1539,7 +1520,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     {cover && canvas && <NoteCover canvas={canvas} doc={doc} shapes={resolved()} hidden={parts?.hidden} board={!!board} ready={cover}
       background={(board ? undefined : sections[0]?.background) ?? doc.pageLayout?.background}/>}
     {!board && canvas && <PageSidebar panel={pagePanel} spent={()=>{ putAway.current = performance.now(); }} canvas={canvas} doc={note} paged={paged} count={pageCount}
-      current={Math.min(currentPage,pageCount)} omitTape={omitTape} add={()=>addPage()} edit={actOnPage} undo={undoNow}
+      current={Math.min(currentPage,pageCount)} add={()=>addPage()} edit={actOnPage} undo={undoNow}
       go={(page,behavior)=>{ go(page,behavior); if (narrow) showPages(false); }} outline={outline} went={()=>{ if (narrow) showPages(false); }}
       hidden={parts?.hidden} partial={partial} pc={tablet ? undefined : { splits: partedAt() }}/>}
     {menu==="eraser" && eraserAt && <span ref={eraserSpot} className="notebook-spot" style={{ left: eraserAt.x, top: eraserAt.y }}/>}

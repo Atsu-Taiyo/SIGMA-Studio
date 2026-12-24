@@ -296,11 +296,11 @@ final class LibraryDrag: NSObject, UIDragInteractionDelegate, UIDropInteractionD
             if landed.isEmpty { skipped += 1 } else { made += landed }
         }
         owner.library.handle([:], in: owner)
-        if skipped > 0 && made.isEmpty { owner.status("読み込めませんでした"); return }
+        if skipped > 0 && made.isEmpty { owner.status("取り込めませんでした"); return }
         guard !made.isEmpty else { return }
-        let message = (made.count == 1 ? "「\(made[0].shownName(folder: made[0].hasDirectoryPath))」を" : "\(made.count)件を") + "読み込みました"
-            + (skipped > 0 ? "（\(skipped)件は読み込めませんでした）" : "")
-        owner.library.undoable(message, undo: made.count == 1 ? "読み込んだノートを消す" : "読み込んだ\(made.count)件を消す", in: owner) { [weak owner] in
+        let message = (made.count == 1 ? "「\(made[0].shownName(folder: made[0].hasDirectoryPath))」を" : "\(made.count)件を") + "取り込みました"
+            + (skipped > 0 ? "（\(skipped)件は取り込めませんでした）" : "")
+        owner.library.undoable(message, undo: made.count == 1 ? "取り込んだノートを消す" : "取り込んだ\(made.count)件を消す", in: owner) { [weak owner] in
             guard let owner else { return }
             await owner.library.discard(made, in: owner)
         }

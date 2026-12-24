@@ -89,6 +89,11 @@
 .notebook-side > footer { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); flex:none; padding:var(--space-xs) var(--space-xs) var(--bottom-room,var(--space-xs)); border-top:1px solid var(--border-subtle); }
 .notebook-side > footer button[data-tone] { flex-direction:column; min-width:0; min-height:52px; padding:0; gap:var(--space-xs); border-color:transparent; background:transparent; font-size:11px; }
 
+/* A setting of the pages which go out: above the buttons of the chosen ones, and in the menu of one page. */
+:is(.notebook-side, .tablet-menu) .notebook-tape { width:auto; min-height:44px; padding:0 var(--space-md); font-size:14px; }
+.notebook-side > .notebook-tape { flex:none; border-top:1px solid var(--border-subtle); }
+.notebook-side > .notebook-tape + footer { border-top:0; }
+
 .notebook-page-pattern { position:absolute; inset:0; opacity:.55; }
 /* Pages on their way to a picture or a PDF are laid out where nobody sees them. */
 .notebook-page-output { position:fixed; inset:0; overflow:hidden; pointer-events:none; opacity:0; }

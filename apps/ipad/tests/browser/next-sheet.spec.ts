@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { pull, touch } from "./fingers";
 import { openInApp, savedInApp } from "./fixtures";
 import { library } from "./material";
-import { addPage, atRest, button, geo, line, LONG, nothingComes, open, pencil, pick, reopen, sample, saved, settled, shapesOf, sheetsOf, strokes, stylus, text, writeAt, type At } from "./notebook";
+import { addPage, atRest, button, geo, line, LONG, nothingComes, open, openTransfer, pencil, pick, reopen, sample, saved, settled, shapesOf, sheetsOf, strokes, stylus, text, writeAt, type At } from "./notebook";
 import { everything } from "./one-finger";
 import { asked, ORIGIN, take } from "./placing";
 
@@ -370,10 +370,9 @@ test.describe("何も書かない次の紙は、ノートに入らない", () =>
     await settled(page);
     await expect(page.getByRole("complementary", { name: "ページ一覧" }).getByRole("button", { name: / ページ$/ })).toHaveCount(2);
     await button(page, "ページ一覧").click();
-    await button(page, "その他").click();
-    await button(page, "PDFにする").click();
+    const output = await openTransfer(page, "出力する");
     await expect(page.locator(".preview-drawer [data-paged-surface-state=ready] .paged-surface-page")).toHaveCount(2);
-    await page.getByRole("dialog", { name: "出力する", exact: true }).getByRole("button", { name: "閉じる" }).click();
+    await output.getByRole("button", { name: "閉じる" }).click();
     await expect(page.locator(".preview-drawer")).toHaveCount(0);
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-flush", { detail: true })));
     await toTop(page, 2);

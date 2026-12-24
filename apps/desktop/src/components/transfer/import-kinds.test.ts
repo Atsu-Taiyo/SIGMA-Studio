@@ -41,6 +41,20 @@ describe("listImportKinds", () => {
     expect(list({ readsPdf: false, isEmbedded: true }).map((kind) => kind.value)).not.toContain("pdf");
   });
 
+  it("gives the app of notes its own rows, and a new note for pictures as well", () => {
+    const notebook = { pdfRoom: "below" } as const;
+    const inNote: ImportScope = { readsPdf: true, notebook, here: { content: true, image: true } };
+    expect(summary(inNote)).toEqual([
+      "pdf: fresh", "goodnotes: fresh", "powerPoint: fresh", "tex: here fresh", "image: here fresh", "sigma: here fresh", "text: here fresh",
+    ]);
+    expect(summary({ readsPdf: true, notebook })).toContain("image: fresh");
+    expect(list(inNote).filter((kind) => kind.room).map((kind) => kind.value)).toEqual(["pdf"]);
+    // It draws a photo anew as a JPEG, so it takes every kind the iPad can read.
+    const photo = file("IMG_0001.HEIC", "image/heic");
+    const takenBy = (scope: ImportScope) => list(scope).filter((kind) => kind.file?.takes(photo)).map((kind) => kind.value);
+    expect([takenBy(inNote), takenBy({ readsPdf: true, here: { content: true, image: true } })]).toEqual([["image"], []]);
+  });
+
   it("knows a dropped file by its name, and pictures by what the editor can show", () => {
     const kinds = list({ readsPdf: true, here: { content: true, image: true } });
     const takenBy = (dropped: File) => kinds.filter((kind) => kind.file?.takes(dropped)).map((kind) => kind.value);

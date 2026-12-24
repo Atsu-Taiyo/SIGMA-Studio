@@ -8,7 +8,6 @@ import { SvgConversionError } from "@/lib/svg-image-source";
 import { convertSvgImageToSigma } from "@/lib/svg-to-sigma";
 import { useDocumentSession } from "../document-session-context";
 import { replaceOverlayImageAsset, resizeOverlayImageToNaturalSize } from "../overlay-canvas/image-actions";
-import { createOverlayImageAsset } from "../overlay-canvas/image-file";
 import { measureSvgFragment } from "../overlay-canvas/svg-fragment-bounds";
 import { measureSvgOverlayText } from "../overlay-canvas/svg-text-measurement";
 import { selectionSvg } from "../overlay-canvas/use-selection-image-export";
@@ -18,13 +17,6 @@ import { PageOutput, type PaperOutput } from "./PageOutput";
 import { isPhoto, photoAsset } from "./photos";
 import { preparePhoto } from "./prepare-photo";
 import type { Selection } from "./use-selection";
-
-/** A picture file as the note keeps it. An SVG stays one, so that it can still become figures. */
-async function pictureAsset(file: File): Promise<OverlayAsset | undefined> {
-  if (file.type === "image/svg+xml") return createOverlayImageAsset(file);
-  const photo = await preparePhoto(file, file.name || undefined);
-  return photo && photoAsset(photo);
-}
 
 /** What the editor of the material does with a picture, and the files it makes of what is chosen. */
 export function useFigureFiles({ doc, selection, room, say }: {
@@ -42,8 +34,8 @@ export function useFigureFiles({ doc, selection, room, say }: {
 
   /** The picture chosen in the window of the system takes the place of the one in the frame. */
   const replace = async (id: string, file: File) => {
-    const asset = await pictureAsset(file).catch(() => undefined);
-    if (asset) selection.remake(id, (shapes, assets) => replaceOverlayImageAsset(shapes, assets, id, asset));
+    const photo = await preparePhoto(file).catch(() => undefined);
+    if (photo) selection.remake(id, (shapes, assets) => replaceOverlayImageAsset(shapes, assets, id, photoAsset(photo)));
     else say(words("notebook.pictureUnreadable"));
   };
   const convert = async (id: string) => {

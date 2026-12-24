@@ -6,7 +6,6 @@ import { FigureProblemsToast } from "@/components/print/FigureProblems";
 import type { PagedRenderStateSnapshot } from "@/components/print/paged-render/PagedRenderSurface";
 import { PaperPreview } from "@/components/print/PaperPreview";
 import { Checkbox } from "@/components/ui/Checkable";
-import type { ChoiceGroupOption } from "@/components/ui/ChoiceGroup";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ICONS } from "@/components/ui/icons";
 import { SwitchField } from "@/components/ui/settings";
@@ -24,7 +23,7 @@ import {
 import { useT } from "@/lib/i18n/react";
 import { allInkStrokes, forTapeExport } from "@/lib/notebook-ink";
 
-import { isPaperFormat, type OutputFormat } from "./output-formats";
+import { isPaperFormat, type OutputFormat, type OutputFormatRow } from "./output-formats";
 import styles from "./OutputDialog.module.css";
 import { TransferDialog, TransferSetting } from "./TransferDialog";
 
@@ -38,7 +37,7 @@ interface OutputDialogProps {
   document: SigmaDocument;
   /** 保存するファイルの名前 (拡張子つき)。 */
   fileName: string;
-  formats: readonly ChoiceGroupOption<OutputFormat>[];
+  formats: readonly OutputFormatRow[];
   format: OutputFormat;
   onFormatChange(format: OutputFormat): void;
   /** 画面で絞っている表示。開いたときの「載せるもの」になり、ここで変えても画面は変わらない。 */
@@ -69,6 +68,7 @@ export function OutputDialog({
   const t = useT("chrome");
   const tPrint = useT("print");
   const onPaper = isPaperFormat(format);
+  const about = formats.find((row) => row.value === format)?.about;
   // 一度組んだ紙面は、ほかの形式を見ている間も残す。戻るたびに組み直さない。
   const [paperWanted, setPaperWanted] = useState(onPaper);
   if (onPaper && !paperWanted) setPaperWanted(true);
@@ -142,8 +142,8 @@ export function OutputDialog({
         <EmptyState
           className={styles.file}
           icon={format === "sigma" ? ICONS.formatSigma.picture : ICONS.copy.picture}
-          message={format === "sigma" ? fileName : t("transfer.output.textNote")}
-          detail={format === "sigma" ? t("transfer.output.sigmaNote") : undefined}
+          message={format === "sigma" ? fileName : about}
+          detail={format === "sigma" ? about : undefined}
         />
       )}
       {onPaper && <div className={styles.notice}><FigureProblemsToast problems={renderState.problems} /></div>}

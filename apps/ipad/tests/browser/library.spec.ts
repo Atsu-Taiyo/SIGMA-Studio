@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { SPLASH_MAX_VISIBLE_MS } from "../../../desktop/src/components/StartupSplash";
 import { touch } from "./fingers";
-import { button, line, ready, sample, sheetsOf, stored, strokes, stylus, text } from "./notebook";
+import { button, line, ready, sample, sheetsOf, stored, strokes, stylus, text, transfer } from "./notebook";
 
 /** The app side of the bridge: it records what the page asks for, and answers with a listing. */
 async function library(page: Page, items: object[] = [], more: object = {}, path = "/") {
@@ -216,45 +216,54 @@ test("a whiteboard is made with its background, and opens with the pens", async 
   await expect(page.locator(".note-tabs").getByRole("tab")).toHaveText(["板書"]);
 });
 
-test("a PDF is chosen with room to write", async ({ page }) => {
-  await library(page);
+/** 「PDFに書き込む」 takes a PDF in with room to write. The app picks it and draws its pages; here a small picture stands in for each. */
+async function pdf(page: Page, room: string, size = { width: 595, height: 842, count: 2 }) {
+  await page.evaluate(size => {
+    (window as unknown as { convert: unknown }).convert = (message: { pick?: string[]; pdf?: string }) =>
+      message.pick ? { name: "第3章.pdf", base64: btoa("%PDF-1.4") } : message.pdf ? { src: "data:image/png;base64,iVBORw0KGgo=", ...size } : true;
+    // Only the WebKit of Apple's systems draws a PDF as a picture. An empty one, as large as the page, stands in for it.
+    const make = URL.createObjectURL, { width, height } = size;
+    URL.createObjectURL = source => (source as Blob).type === "application/pdf"
+      ? "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`) : make(source);
+  }, size);
   await button(page, "PDFに書き込む").click();
-  await page.getByRole("radio", { name: "右に余白を足す" }).click();
-  await button(page, "PDFを選ぶ").click();
-  expect(await sent(page, "pick")).toEqual([{ action: "pick", room: "beside" }]);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-});
-
-/** Two pages, each a picture. The app draws them; here a small picture stands in. */
-async function pdf(page: Page, room: string, detail: object = {}, size = { width: 595, height: 842, count: 2 }) {
-  await page.evaluate(size => { (window as unknown as { convert: unknown }).convert = (message: { pdf?: string }) =>
-    message.pdf ? { src: "data:image/png;base64,iVBORw0KGgo=", ...size } : true; }, size);
-  await page.evaluate(detail => window.dispatchEvent(new CustomEvent("sigma-import", { detail })), { name: "第3章.pdf", base64: Buffer.from("%PDF-1.4").toString("base64"), room, ...detail });
-  await expect.poll(async () => (await sent(page, "imported")).length).toBe(1);
-  return page.evaluate(() => JSON.parse((window as unknown as { sent: { json?: string }[] }).sent.find(m => m.json)!.json!));
+  const dialog = transfer(page, "取り込む"), take = dialog.getByRole("button", { name: "取り込む", exact: true });
+  await expect(dialog.getByRole("radio", { name: "PDF", exact: true })).toBeChecked();
+  await dialog.getByRole("group", { name: "書き込む余白" }).getByRole("button", { name: room, exact: true }).click();
+  // Nothing comes in before the last button is pressed, and that waits for a file.
+  await expect(take).toBeDisabled();
+  await button(page, "ファイルを選ぶ").click();
+  await expect(dialog.getByRole("figure")).toHaveText("第3章.pdf");
+  await expect(dialog.locator("figure img")).toBeVisible();
+  const shown = await dialog.locator("figure img").evaluate(img => { const { width, height } = img.parentElement!.getBoundingClientRect(); return width / height; });
+  await take.click();
+  await expect(dialog).toHaveCount(0);
+  expect(await sent(page, "imported")).toEqual([{ action: "imported", report: "" }]);
+  const doc = await page.evaluate(() => JSON.parse((window as unknown as { sent: { json?: string }[] }).sent.find(m => m.json)!.json!));
+  // The dialog has shown the first page on the paper it lies on now, with the same room beside it.
+  expect(shown).toBeCloseTo(doc.pageLayout.pageSize.widthMm / doc.pageLayout.pageSize.heightMm, 1);
+  return doc;
 }
-for (const [room, width, height] of [["none", 210, 297.2], ["below", 210, 445.8], ["beside", 336, 297.2]] as const) {
+for (const [room, width, height] of [["なし", 210, 297.2], ["下", 210, 445.8], ["右", 336, 297.2]] as const) {
   test(`a PDF becomes pages to write on (${room})`, async ({ page }) => {
     await library(page);
     const doc = await pdf(page, room);
     expect(doc.pageLayout.pageSize.widthMm).toBeCloseTo(width, 0);
     expect(doc.pageLayout.pageSize.heightMm).toBeCloseTo(height, 0);
     expect(sheetsOf(doc)).toHaveLength(2);
-    expect(doc.pageLayout.background).toBe(room === "none" ? undefined : "lines");
+    expect(doc.pageLayout.background).toBe(room === "なし" ? undefined : "lines");
     const { shapes } = doc.pageLayout.overlay.overlaySnapshot;
     expect(shapes).toHaveLength(2);
     for (const picture of shapes) expect(picture).toMatchObject({ type: "image", locked: true, stackLayer: "background", x: 0 });
     // The page of the PDF keeps its shape, whatever room there is.
     expect(shapes[0].props.w / shapes[0].props.h).toBeCloseTo(595 / 842, 1);
-    expect(await sent(page, "imported")).toEqual([{ action: "imported", report: "" }]);
-    await expect(page.locator(".note-loading")).toHaveCount(0);
   });
 }
 
 for (const [name, width, height, count] of [["A4", 595.28, 841.89, 1], ["B5", 515.91, 728.5, 1], ["a slide", 960, 540, 1], ["A4 of three pages", 595.28, 841.89, 3]] as const) {
   test(`a PDF lies exactly on its paper and adds no page (${name})`, async ({ page }) => {
     await library(page);
-    const doc = await pdf(page, "none", {}, { width, height, count });
+    const doc = await pdf(page, "なし", { width, height, count });
     await page.evaluate(json => window.dispatchEvent(new CustomEvent("sigma-open", { detail: { session: "s", json, name: "資料" } })), JSON.stringify(doc));
     const canvas = page.locator(".editor-canvas .page-canvas"), pictures = canvas.locator("[data-overlay-shape-id]");
     const off = () => canvas.evaluate(root => {
@@ -293,7 +302,7 @@ test("a long import shows how far it is and can be stopped", async ({ page }) =>
     if (message.page > 2) await new Promise(done => setTimeout(done, 400));
     return { src: "data:image/png;base64,iVBORw0KGgo=", width: 595, height: 842, count: 40 };
   }; });
-  await page.evaluate(base64 => window.dispatchEvent(new CustomEvent("sigma-import", { detail: { name: "教科書.pdf", base64, room: "none" } })), Buffer.from("%PDF-1.4").toString("base64"));
+  await page.evaluate(base64 => window.dispatchEvent(new CustomEvent("sigma-import", { detail: { name: "教科書.pdf", base64 } })), Buffer.from("%PDF-1.4").toString("base64"));
   await expect(page.getByText(/^\d+ \/ 40 ページ$/)).toBeVisible();
   await button(page, "キャンセル").click();
   expect(await sent(page, "open")).toEqual([{ action: "open", operation: "stop" }]);
@@ -356,15 +365,20 @@ test("the note and its file have one name, and it hands over a picture of its fi
 
 test("新しく作るにまとめた操作は空のフォルダからも使える", async ({page}) => {
   await library(page);
-  for (const [name, action] of [["保存先を選ぶ","folder"],["読み込む","open"],["新しいフォルダ","workspace"]]) {
-    await button(page,"新しく作る").click();
-    await page.getByRole("menuitem", { name, exact:true }).click();
-    if (action === "workspace") {
-      await page.getByRole("textbox",{name:"名前"}).fill("演習");
-      await button(page,"作成").click();
-      expect(await sent(page,action)).toEqual([{ action, operation:"create", folder:true, name:"演習" }]);
-    } else expect(await sent(page,action)).toEqual([{action}]);
-  }
+  const choose = async (name: string) => { await button(page,"新しく作る").click(); await page.getByRole("menuitem", { name, exact:true }).click(); };
+  await choose("保存先を選ぶ");
+  expect(await sent(page,"folder")).toEqual([{ action:"folder" }]);
+  await choose("取り込む…");
+  const dialog = transfer(page,"取り込む");
+  await expect(dialog.getByRole("radio")).toHaveText(["PDF","Goodnotes","PowerPoint","TeX","画像","sigmaファイル","テキスト"]);
+  // A file which is dropped now is for the dialog, not for the list under it.
+  expect((await sent(page,"dragmap")).at(-1)).toEqual({ action:"dragmap", items:[] });
+  await dialog.getByRole("button",{name:"閉じる"}).click();
+  await expect.poll(async () => (await sent(page,"dragmap")).at(-1)).toHaveProperty("area");
+  await choose("新しいフォルダ");
+  await page.getByRole("textbox",{name:"名前"}).fill("演習");
+  await button(page,"作成").click();
+  expect(await sent(page,"workspace")).toEqual([{ action:"workspace", operation:"create", folder:true, name:"演習" }]);
 });
 
 test("2ページ目だけを変えても同じ表紙を使い、1ページ目の修正で更新する", async ({page}) => {

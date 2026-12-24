@@ -27,10 +27,8 @@ const PAGES_LOOK_MS = 100;
 interface PrintPorts {
   /** 「出力する」に並ぶ形式。 */
   formats: readonly ChoiceGroupOption<OutputFormat>[];
-  /** 器 (iPad) が紙面を読んで PDF にする。終わりは知らされないので、ダイアログは開いたままにする。 */
-  hostPdf?: () => void;
-  /** The app around the editor: the name it has for the document, and its way to write a TeX project. */
-  host?: Pick<EmbeddedEditorHost, "name" | "exportTex">;
+  /** The app around the editor: the name it has for the document, and its way to write a PDF or a TeX project. */
+  host?: Pick<EmbeddedEditorHost, "name" | "exportPdf" | "exportTex">;
   figureWarning?: string | null;
   getDocument: () => SigmaDocument;
   getActiveFileId: () => string;
@@ -43,7 +41,7 @@ interface PrintPorts {
 }
 /** 「出力する」のダイアログの開閉と、紙面を組む形式 (PDF・TeX・印刷) の出力。 */
 export function useDocumentPrintController({
-  formats, hostPdf, host, figureWarning, getDocument, getActiveFileId, hasDocumentOpenFailed,
+  formats, host, figureWarning, getDocument, getActiveFileId, hasDocumentOpenFailed,
   flushOverlayChanges, inFlightSavePromiseRef, saveCurrentDocumentRecord, setSaveState, setStatusMessage,
 }: PrintPorts) {
   const captureLifetime = useEditorOwnerLifetime();
@@ -110,11 +108,11 @@ export function useDocumentPrintController({
     setPdfExportError(null);
   };
 
-  /** 「出力する」を開く。形式を頼まれなければ、前に使ったものを選んでおく。`tapeOut`: テープを外した紙面から始める。 */
-  const openPrintPreview = (wanted?: OutputFormat, tapeOut = false) => {
+  /** 「出力する」を開く。形式を頼まれなければ、前に使ったものを選んでおく。 */
+  const openPrintPreview = (wanted?: OutputFormat) => {
     if (reportUnavailableDocument()) return;
     flushOverlayChanges();
-    setWithoutTape(tapeOut);
+    setWithoutTape(false);
     setFormat(chooseOutputFormat(formats, wanted, readLastTransfer("output")));
     setPreviewOpen(true);
   };
@@ -162,8 +160,8 @@ export function useDocumentPrintController({
     }
 
     const bridge = getDesktopBridge();
-    const hostExportTex = format === "tex" ? host?.exportTex : undefined;
-    const exportFile = hostExportTex ?? (format === "tex" ? bridge?.file.exportTex : bridge?.file.exportPdf);
+    const hostExport = format === "tex" ? host?.exportTex : host?.exportPdf;
+    const exportFile = hostExport ?? (format === "tex" ? bridge?.file.exportTex : bridge?.file.exportPdf);
     if (!exportFile) {
       setPdfExportError(tEditor("status.pdfDesktopOnly"));
       setPdfExporting(false);
@@ -197,11 +195,11 @@ export function useDocumentPrintController({
           failExport(saveResult.error ?? tEditor("status.saveFailed"));
           return;
         }
-        if (!hostExportTex) break;
+        if (!hostExport) break;
         const settled = await pagesOfSaved(saved, until, printPreviewRenderState.revision, isCurrent);
         if (!isCurrent()) return;
         if (!settled) {
-          failExport(tEditor("status.texExportFailed"));
+          failExport(tEditor(format === "tex" ? "status.texExportFailed" : "status.pdfExportFailed"));
           return;
         }
         if (settled === "changed") continue;
@@ -221,10 +219,10 @@ export function useDocumentPrintController({
       });
       if (!isCurrent()) return;
       // The app around the editor asks where the file goes, and tells the rest.
-      if (hostExportTex) {
+      if (typeof result === "boolean") {
         setSaveState("saved");
         setStatusMessage("");
-        setPreviewOpen(false);
+        if (result) setPreviewOpen(false);
       } else if (result) {
         setSaveState("saved");
         setStatusMessage(tEditor(format === "tex" ? "status.texExported" : "status.pdfExported", { path: result.filePath }));
@@ -248,7 +246,6 @@ export function useDocumentPrintController({
    */
   const output = async (write: (format: "sigma" | "text") => Promise<OutputResult>) => {
     rememberTransfer("output", format);
-    if (format === "pdf" && hostPdf) return hostPdf();
     if (format !== "sigma" && format !== "text") return exportPaper();
     const alive = captureLifetime();
     setPdfExportError(null);

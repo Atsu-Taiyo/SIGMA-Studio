@@ -98,6 +98,16 @@ export async function shape(page: Page, id: string) {
 /** The arrows say what comes back ("書いた線を戻す"), so undo and redo are found by what they do. */
 const ARROWS: Record<string, string> = { "取り消す": "undo", "やり直す": "redo" };
 export const button = (page: Page, name: string) => ARROWS[name] ? page.locator(`button[data-hint=${ARROWS[name]}]`).first() : page.getByRole("button", { name, exact: true }).first();
+/** All which goes out of a note, and all which comes in, is chosen in one dialog each. */
+export const transfer = (page: Page, name: "出力する" | "取り込む") => page.getByRole("dialog", { name, exact: true });
+/** Opens it from the 「…」 of the note, on one of its rows, or on the one it chooses by itself (the PDF, until something else was used). */
+export async function openTransfer(page: Page, name: "出力する" | "取り込む", row?: string) {
+  await button(page, "その他").click();
+  await button(page, name + "…").click();
+  const dialog = transfer(page, name);
+  if (row) await dialog.getByRole("radio", { name: row, exact: true }).click();
+  return dialog;
+}
 /** What `read` tells once it stays the same for `gap` ms and a frame: for what comes to rest on its own and does not say when, as the list of the pages, which is drawn more than once after a change. */
 export async function atRest<T>(page: Page, read: () => Promise<T>, gap = 250): Promise<T> {
   let now = await read();

@@ -825,6 +825,7 @@ export const chrome = {
       withoutTape: "テープを外す",
       waitForPaper: "紙面の準備が終わると出力できます",
       sigmaNote: "Sigma Studio で開いて、そのまま編集できます。",
+      sigmaOnIpadNote: "Sigma Note と、PC の Sigma Studio で開いて、そのまま編集できます。",
       textNote: "チャットやメールにそのまま貼れます。",
     },
     import: {
@@ -833,6 +834,7 @@ export const chrome = {
       kinds: "取り込むもの",
       sigma: "sigmaファイル",
       pdf: "PDF",
+      goodnotes: "Goodnotes",
       powerPoint: "PowerPoint",
       tex: "TeX",
       image: "画像",
@@ -847,7 +849,18 @@ export const chrome = {
       freshIn: "「{{name}}」の新しい教材",
       replace: "いまの教材と入れ替え",
       freshOnly: "この教材には入れられない内容です。新しい教材に取り込みます。",
+      done: "取り込みました",
       hereFailed: "この教材に入れられませんでした。編集できる状態か確かめて、もう一度お試しください。",
+      // iPad では、教材をノートと呼ぶ。
+      note: {
+        here: "このノート",
+        fresh: "新しいノート",
+        freshIn: "「{{name}}」の新しいノート",
+        freshOnly: "このノートには入れられない内容です。新しいノートに取り込みます。",
+        hereFailed: "このノートに入れられませんでした。編集できる状態か確かめて、もう一度お試しください。",
+      },
+      room: "書き込む余白",
+      rooms: { none: "なし", below: "下", beside: "右" },
     },
   },
   problemDisplay: {

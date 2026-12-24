@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { button, open, reopen, sample, text } from "./notebook";
+import { button, open, openTransfer, reopen, sample, text } from "./notebook";
 
 const id = "font_0123456789abcdef";
 const hash = "a".repeat(64);
@@ -72,8 +72,7 @@ test("追加・更新・有効無効・削除と、PCで選んだ書体の復元
   await button(page, "フォント: 等幅書体").click();
   await expect(page.locator(".font-family-menu").getByText("等幅書体", { exact: true }).first()).toBeVisible();
   await reopen(page);
-  await button(page, "その他").click();
-  await button(page, "PDFにする").click();
+  await openTransfer(page, "出力する");
   const preview = page.locator(".preview-drawer .paged-surface-page").first();
   await expect(preview).toBeVisible();
   for (const area of [page.locator(".editor-canvas"), preview]) {

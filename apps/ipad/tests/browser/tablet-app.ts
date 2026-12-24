@@ -8,9 +8,11 @@ interface Tab { id: string; name: string; session?: string; shared?: string; act
 type Message = Record<string, string> & { action: string; operation?: string; ids?: string[] };
 /** What was seen when a sheet was printed: the words on it, and those beside it or under it. */
 interface Sheet { sheets: "reference" | "artwork"; width: number; height: number; scale: number; words: string[]; others: string[] }
+/** What the page asks the converter of the app for (`Import.swift`): a file of the person, the begin of an import, and a note which came of it. */
+interface Conversion { pick?: string[]; begin?: string; path?: string[]; json?: string }
 /** A TeX project of the page (`TexProject.swift`): its paper, its sheets, and what was saved of it. */
 export interface TexProject { width: number; height: number; sheets: Sheet[]; name?: string; sources?: Record<string, string>; ended?: boolean }
-type Host = Window & { nativeSide(message: object): Promise<{ value?: unknown; refused?: string }>; notebookSide(message: object): Promise<void>; convertSide(message: object): Promise<void>; sent: Message[] };
+type Host = Window & { nativeSide(message: object): Promise<{ value?: unknown; refused?: string }>; notebookSide(message: object): Promise<void>; convertSide(message: object): Promise<unknown>; sent: Message[] };
 export interface Account { actorId: string; email: string; displayName: string }
 
 /**
@@ -25,6 +27,12 @@ export class TabletApp {
   /** Pictures which the person signed in has chosen, as they were sent. */
   readonly pictures: { type: string; data: string }[] = [];
   readonly tex: TexProject[] = [];
+  /** The PDFs which were made of a note, by their names. */
+  readonly pdfs: string[] = [];
+  /** Whether the person chooses a place for a PDF or a TeX project, or calls it off there. */
+  placed = true;
+  /** The file which the person picks when the page asks for one. Without it nothing is picked. */
+  picked?: { name: string; content: Uint8Array | string };
   /** What the page said of the file it read last (`take`). */
   report?: string;
   /** The notes which were made of that file. */
@@ -62,7 +70,7 @@ export class TabletApp {
       try { await this.before(message.method as string, message); return { value: await this.answer(message.method as string, message) ?? null }; }
       catch (error) { return { refused: (error as Error).message }; }
     });
-    await this.page.exposeFunction("convertSide", ({ path, json }: { path: string[]; json: string }) => { this.made.push(this.write(path.at(-1)!.replace(/\.[^.]+$/, ""), json)); });
+    await this.page.exposeFunction("convertSide", (message: Conversion) => this.convert(message));
     await this.page.addInitScript(() => {
       const host = window as unknown as Host;
       host.sent = [];
@@ -100,11 +108,19 @@ export class TabletApp {
     this.notes.set(name, json);
     return name;
   }
-  /** The person picks a file of another kind. The page reads it, and what it makes of it opens (`Import.swift`). */
+  private convert({ pick, begin, path, json }: Conversion) {
+    if (pick) {
+      const { name, content } = this.picked ?? {};
+      return name && pick.includes(name.split(".").at(-1)!.toLowerCase()) ? { name, base64: Buffer.from(content!).toString("base64") } : null;
+    }
+    if (begin) { this.made = []; this.report = undefined; } else this.made.push(this.write(path!.at(-1)!.replace(/\.[^.]+$/, ""), json!));
+    return true;
+  }
+  /** A file of another kind comes from another app. The page reads it, and what it makes of it opens (`Import.swift`). */
   async take(name: string, content: Uint8Array | string) {
-    this.made = []; this.report = undefined;
+    this.convert({ begin: name });
     await this.emit("sigma-loading", true);
-    await this.emit("sigma-import", { name, base64: Buffer.from(content).toString("base64"), room: "none" });
+    await this.emit("sigma-import", { name, base64: Buffer.from(content).toString("base64") });
     await expect.poll(() => this.report).toBeDefined();
   }
   private publish() {
@@ -176,9 +192,10 @@ export class TabletApp {
   }
   private async answer(method: string, message: Record<string, unknown>): Promise<unknown> {
     switch (method) {
+      case "pdf": this.pdfs.push(message.name as string); return this.placed;
       case "texBegin": this.tex.push({ width: message.width as number, height: message.height as number, sheets: [] }); return null;
       case "texSheet": await this.print(message); return null;
-      case "texSave": Object.assign(this.tex.at(-1)!, { name: message.name, sources: message.sources }); return null;
+      case "texSave": Object.assign(this.tex.at(-1)!, { name: message.name, sources: message.sources }); return this.placed;
       case "texEnd": this.tex.at(-1)!.ended = true; return null;
       case "md5": return createHash("md5").update(message.text as string).digest("hex").toUpperCase();
       case "account": return this.account;

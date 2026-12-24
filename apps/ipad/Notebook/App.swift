@@ -58,6 +58,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     let stage = UIView()
     let library = NotebookLibrary()
     let importer = ImportBridge()
+    let picker = FilePicker()
     let photos = PhotoTaker()
     let shared = SharedBridge()
     var selectionImage: UIImage?
@@ -82,7 +83,6 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     var requestedURL: URL?
     var ready = false
     let launch = NotebookLaunch()
-    var choosingDirectory = false
     var notebookDirectory: URL?
     var switching = false
     /// The note whose file is being read, to come to the front; and the file which is on its way to the page to be imported.
@@ -94,9 +94,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     var inkSessions: [(session: String, key: String)] = []
     /// The file changed while the pencil was writing. It is read again once the stroke is with the app.
     var reloadWaiting: NotebookDocument?
-    /// Where the chosen PDF leaves room to write.
-    var room: String?
-    /// The TeX project which the page writes, and a picture of the page over the page while that shows its sheets (`beginTex`).
+    /// The TeX project which the page writes, and a picture of the page over the page while that shows its sheets (`holdScreen`).
     var texProject: TexProject?
     var heldScreen: UIView?
     let coverRenderer = LibraryCoverRenderer()
@@ -203,6 +201,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
             ready = true
             launch.answered()
             shared.reset()
+            importer.reset()
             // A page which started again has no screen for the note behind: it is put away, and read again when shown.
             if let parked { self.parked = nil; putAway(parked) }
             sharedFront = nil
@@ -224,10 +223,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
             else { library.handle(body, in:self) }
         case "dragmap": drag.update(body)
         case "folder": chooseDirectory()
-        case "open": if body["operation"] as? String == "stop" { stopImport() } else { pick() }
-        case "pick": pick(pdf: body["room"] as? String ?? "none")
-        case "export","share":
-            if let json = body["json"] as? String { export(json, share:action == "share") }
+        case "open": if body["operation"] as? String == "stop" { stopImport() }
         case "ink": ink(body)
         case "inkLog": if let json = body["json"] as? String { shareFile(Data(json.utf8), name: "ink-record.json") }
         case "file":
@@ -238,7 +234,6 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         case "pull": input.pulled(body["armed"] as? Bool == true)
         case "video": video.handle(body, rect: rect)
         case "field": keyboard.focus(formula: body["formula"] as? Bool == true)
-        case "pdf": Task { await saveOutput() }
         case "pageOutput":
             guard let input = body["output"] as? [String:Any], let output = PageOutput(input) else { return }
             Task { await saveOutput(output) }

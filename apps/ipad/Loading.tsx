@@ -3,7 +3,7 @@ import { APP_READY_EVENT, LogoReveal, SPLASH_FADE_OUT_MS, SPLASH_MARKER_ATTRIBUT
 import { Button } from "@/components/ui/Button";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { sendToTablet } from "@/components/editor/notebook/host";
-import type { ImportProgress } from "./import";
+import { howFar, type ImportProgress } from "./converter";
 import { NoteLogo } from "./NoteMark";
 
 /** A wait of up to a second needs no sign. The ground comes in the last fifth of it (`note-quiet`), and then the strokes begin. */
@@ -51,12 +51,12 @@ export function Loading({ on, children, late }: { on: boolean; children?: ReactN
   </div>;
 }
 
-function Importing({ name, done = 0, total }: ImportProgress) {
+function Importing({ name, ...progress }: ImportProgress) {
   const [stopping, stop] = useState(false);
   return <>
     <strong>{name}</strong>
-    <progress className="tablet-progress" aria-label="読み込み" {...(total && { value: done, max: total })}/>
-    <span>{stopping ? "やめています…" : total ? `${done} / ${total} ページ` : done ? `${done}冊目` : "読み込んでいます"}</span>
+    <progress className="tablet-progress" aria-label="取り込み" {...(progress.total && { value: progress.done, max: progress.total })}/>
+    <span>{stopping ? "やめています…" : howFar(progress)}</span>
     <Button tone="secondary" disabled={stopping} onClick={() => {
       stop(true);
       window.dispatchEvent(new Event("sigma-import-cancel"));
