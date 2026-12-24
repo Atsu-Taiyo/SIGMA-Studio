@@ -480,7 +480,7 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
   const contents: Record<Exclude<Menu,"comments">, ()=>ReactNode> = {
     options: () => tool !== "hand" && tool !== "text" &&
       <ToolOptions tool={tool} preferences={preferences} change={prefer} tapes={tool==="tape" ? tapeSwitch : undefined}/>,
-    pages: () => canvas && <PageList canvas={canvas} doc={doc} shapes={resolved()} pageCount={pageCount} currentPage={currentPage}
+    pages: () => canvas && <PageList canvas={canvas} pageCount={pageCount} currentPage={currentPage}
       backgrounds={pageBackgrounds(canvas)} go={page=>{go(page);setMenu(null);}} act={actOnPage}
       disabled={{ split:!selectedId, merge:sections.length<2 || activeSection()?.id===sections[0]?.id,
         earlier:activeSection()?.id===sections[0]?.id, later:activeSection()?.id===sections.at(-1)?.id }}/>,
