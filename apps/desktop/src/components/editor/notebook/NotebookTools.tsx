@@ -5,6 +5,7 @@ import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef
 import { createPortal, flushSync } from "react-dom";
 import { ISLANDS_REACH } from "./island-room";
 import { Islands, type IslandsControl } from "./Islands";
+import { PenBar } from "./PenBar";
 import { ProblemParts } from "./ProblemParts";
 import { hangPlaced, seenNote, type ShownParts } from "./shown-parts";
 import { collectProblemDisplayParts, isProblemDisplayFiltered } from "@/features/rendering/core";
@@ -39,7 +40,7 @@ import { writeTextToClipboard } from "@/lib/clipboard-text";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
 import { convertToSections, insertInk, notebookSections, setSheetBackground, splitSheet } from "@/lib/notebook";
-import { addShapes, addSheet, addStroke, carryFigures, duplicateSheet, editSelectedPages, figuresOnPaper, findRoom, insertFigures, joinSheet, moveSheet, moveSheets, ownSheets, removeSheet, sheetLengths, type PaperBox, type SheetPlaces } from "@/lib/notebook-pages";
+import { addShapes, addSheet, addStroke, carryFigures, editSelectedPages, findRoom, insertFigures, joinSheet, moveSheets, ownSheets, sheetLengths, type PaperBox, type SheetPlaces } from "@/lib/notebook-pages";
 import { sectionOfBlocks } from "@/features/document/model/page-section";
 import { createId } from "@/lib/id";
 import type { OutlineNavigationItem } from "@/lib/outline-navigation";
@@ -79,7 +80,6 @@ import { PageSidebar, type PageEdit } from "./PageSidebar";
 import { paperPressed, showPages, usePagePanel } from "./page-panel";
 import { holdSheet, whenLaidOut } from "./hold-sheet";
 import type { NextSheets } from "./next-sheets";
-import { PageList, type PageAction } from "./PageList";
 import { PaperChoice } from "./PaperPicture";
 import { MovingLines, type MovingView } from "./DragLines";
 import { FigureSketch } from "./FigureSketch";
@@ -127,7 +127,7 @@ import type { MaterialLibraryController } from "../editor-shell/use-material-lib
 
 const NotebookChemistry = lazy(() => import("./NotebookChemistry"));
 
-type Menu = "options" | "eraser" | "pages" | "more" | "search" | "comments" | "insert" | "parts";
+type Menu = "options" | "eraser" | "more" | "search" | "comments" | "insert" | "parts";
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string; coalesce?: boolean; settled?: boolean; stored?: boolean; pages?: number }) => boolean;
 
 /** The parts whose settings open from the paper, as a double click opens them in the editor of the material. */
@@ -259,7 +259,6 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const [sizing, setSizing] = useState<DOMRect>();
   const searchAnchor = useRef<HTMLButtonElement>(null);
   const pagePanel = usePagePanel();
-  const pagesAnchor = useRef<HTMLButtonElement>(null);
   const moreAnchor = useRef<HTMLButtonElement>(null);
   /** Scanned pages which wait for the choice where they go. */
   const [scans, setScans] = useState<Photo[]>();
@@ -834,18 +833,16 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     if (notebookHost()) sendToTablet({ action: "video", operation: "open", link });
     else window.open(link, "_blank", "noopener,noreferrer");
   }
-  function actOnPage(action: PageAction | PageEdit): boolean | void {
-    const edit = typeof action === "object" ? action : undefined;
-    if (action === "add") { addPage(); return; }
+  function actOnPage(edit: PageEdit): boolean | void {
     if (!canvas) return;
     const places = sheetPlaces(canvas,paged,pageCount);
     // Recheck against the current layout, including after a remote edit during a long press.
-    if (edit && !sheetLengths(paged, places)) return;
-    const live = edit && locateSheets(canvas, sheets);
-    const gone = edit?.kind === "remove" ? edit.ids : undefined, seenPage = Math.min(currentPage,pageCount) - 1;
+    if (!sheetLengths(paged, places)) return;
+    const live = locateSheets(canvas, sheets);
+    const gone = edit.kind === "remove" ? edit.ids : undefined, seenPage = Math.min(currentPage,pageCount) - 1;
     /** The sheet seen, or the one which takes its place. */
-    const on = live?.findLastIndex(s => s.page! <= seenPage) ?? -1;
-    const seen = live && (live.slice(on).find(s => !gone?.has(s.id)) ?? live.slice(0,on).findLast(s => !gone?.has(s.id)));
+    const on = live.findLastIndex(s => s.page! <= seenPage);
+    const seen = live.slice(on).find(s => !gone?.has(s.id)) ?? live.slice(0,on).findLast(s => !gone?.has(s.id));
     const commitHere: Change = change => {
       let changed = false;
       const run = () => changed = commitPages(change);
@@ -857,49 +854,38 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       const owned = ownSheets(d === note ? paged : convertToSections(d), places), after = next(owned);
       return after === owned ? d : carryFigures(after, owned, places, options);
     });
-    if (edit?.kind === "paper") {
+    if (edit.kind === "paper") {
       commitPages(d => [...edit.ids].reduce((next, id) => setSheetBackground(next, id, edit.background), d === note ? paged : convertToSections(d)));
       return;
     }
-    if (edit?.kind === "move") return change(d => moveSheets(d, edit.ids, edit.before));
-    if (edit && "ids" in edit) {
-      const changed = commitHere(d => {
-        const before = d === note ? paged : convertToSections(d), after = editSelectedPages(before, places, edit.ids, edit.kind);
-        return after === before ? d : after;
-      });
-      if (changed && edit.kind === "remove") {
-        clear();
-        pageRemoved();
-      }
-      return;
+    if (edit.kind === "move") return change(d => moveSheets(d, edit.ids, edit.before));
+    if (edit.kind === "split") { if (selectedId) splitAt(selectedId, places); return; }
+    if ("id" in edit) {
+      const at = sheets.findIndex(s => s.id === edit.id);
+      // It may have gone while its menu was open.
+      if (at < 0) return;
+      if (edit.kind === "insert") return change(d => addSheet(d, edit.id));
+      return at > 0 && change(d => joinSheet(d, edit.id, places.pages.get(edit.id)! - places.pages.get(sheets[at-1].id)!), { joined: edit.id });
     }
-    const section = edit ? live?.find(s => s.id === edit.id) : activeSection();
-    if (!section || section.page === undefined) return;
-    const at = sheets.findIndex(s=>s.id===section.id);
-    const end = places.pages.get(sheets[at+1]?.id) ?? pageCount;
-    // What is fixed to the paper of this sheet, and hangs on nothing which already belongs to it.
-    const there = new Set(Array.from(figuresOnPaper(ownSheets(paged,places),places)).flatMap(([id,page]) => page >= section.page! && page < end ? [id] : []));
-    if (edit?.kind === "insert") change(d => addSheet(d, section.id));
-    else if (action === "split") { if (selectedId) splitAt(selectedId, places); }
-    else if (action === "duplicate") change(d=>duplicateSheet(d,section.id,there,(end-section.page!)*places.stride),{added:end-section.page});
-    else if (action === "earlier" || action === "later") change(d=>moveSheet(d,section.id,action === "earlier" ? -1 : 1));
-    else if (action === "merge") {
-      const previous = places.pages.get(sheets[at-1]?.id);
-      if (previous === undefined) return;
-      change(d=>joinSheet(d,section.id,section.page!-previous),{joined:section.id});
-    } else if (action === "remove") {
-      change(d=>removeSheet(d,section.id,there));
+    const changed = commitHere(d => {
+      const before = d === note ? paged : convertToSections(d), after = editSelectedPages(before, places, edit.ids, edit.kind);
+      return after === before ? d : after;
+    });
+    if (changed && edit.kind === "remove") {
       clear();
       pageRemoved();
     }
-    // The list at the left of the paper stays: the next page is moved or copied there as well.
-    if (!edit) setMenu(null);
   }
   /** A block of the body opens a new page. What is written on the pages after the one it is on goes with it. */
   function splitAt(blockId: string, places: SheetPlaces) {
     const el = canvas && findBlockElement(canvas, blockId), first = places.pages.get(sectionOfBlocks(paged.content).get(blockId) ?? "");
     const leaf = el && first !== undefined ? Math.max(0, Math.floor((canvasSpace(canvas).box(el.getBoundingClientRect()).y + .5) / places.stride) - first) : undefined;
     commitPages(d => splitSheet(d, blockId, leaf));
+  }
+  /** The sheet in which the block that is written in can begin a new one. */
+  function partedAt() {
+    const id = pagePanel.open && selectedId ? sectionOfBlocks(paged.content).get(selectedId) : undefined;
+    return sheets.find(s => s.id === id)?.firstBlockId === selectedId ? undefined : id;
   }
   /** With the blank sheets below them. */
   const shownSheets = doc === note ? sheets : sections;
@@ -1362,19 +1348,21 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     title={id === "write" ? barLooks.write[0] + " (" + nameOf(kind) + ")" : undefined} action={() => choose(id)}
     active={id === shownTool} ref={id === "shape" ? shapeAnchor : undefined}
     ink={id === "write" ? writeInk : undefined} switched={id === shownTool ? switched : undefined}/>);
-  const pagesOpen = tablet ? pagePanel.open : menu === "pages", pageSeen = Math.min(currentPage,pageCount);
-  const pagesButton = <Button className="notebook-count" tone="ghost" ref={pagesAnchor} aria-label={nameOf("pages")} title={nameOf("pages")}
-    aria-expanded={pagesOpen} aria-pressed={pagesOpen} onClick={()=>tablet ? togglePages() : toggle("pages")}>
-    {tablet && !narrow && <Icon name="pages" size={18}/>}
-    <span>{!tablet || !narrow ? `${pageSeen} / ${pageCount}` : pageCount < 100 ? `${pageSeen}/${pageCount}` : pageSeen}</span></Button>;
+  const pageSeen = Math.min(currentPage,pageCount), small = tablet && narrow;
+  const pagesButton = <Button className="notebook-count" tone="ghost" aria-label={nameOf("pages")} title={nameOf("pages")}
+    aria-expanded={pagePanel.open} aria-pressed={pagePanel.open} onClick={togglePages}>
+    {!small && <Icon name="pages" size={18}/>}
+    <span>{!small ? `${pageSeen} / ${pageCount}` : pageCount < 100 ? `${pageSeen}/${pageCount}` : pageSeen}</span></Button>;
   const tapeLabel = tapeSwitch?.open ? t("notebook.cover") : t("notebook.reveal");
   const tapeButton = tapeSwitch && (tablet
-    ? <Button tone="ghost" iconOnly className="notebook-kind-icon" aria-label={tapeLabel} title={tapeLabel} aria-pressed={tapeSwitch.open} onClick={tapeSwitch.toggle}><Icon name="openTapes" size={18}/></Button>
-    : <Button tone="ghost" className="notebook-kind" onClick={tapeSwitch.toggle}>{tapeLabel}</Button>);
-  /** What belongs to the tool in hand: in an island over the paper as wide as `room`, or in the bar of the PC. */
-  const settings = (room?: number) => <ToolRow hand={hand} preferences={preferences} change={prefer} takeHand={takeHand} figures={{ anchor: figuresAnchor, open: menu === "options", toggle: () => toggle("options") }}
+    ? { wide: 1, button: <Button tone="ghost" iconOnly className="notebook-kind-icon" aria-label={tapeLabel} title={tapeLabel} aria-pressed={tapeSwitch.open} onClick={tapeSwitch.toggle}><Icon name="openTapes" size={18}/></Button> }
+    : { wide: 4, button: <Button tone="ghost" className="notebook-kind" onClick={tapeSwitch.toggle}>{tapeLabel}</Button> });
+  /** What belongs to the tool in hand, as wide as `room`: in an island over the paper, or in the bar of the PC. */
+  const settings = (room: number) => <ToolRow bar={!tablet} hand={hand} preferences={preferences} change={prefer} takeHand={takeHand} figures={{ anchor: figuresAnchor, open: menu === "options", toggle: () => toggle("options") }}
     room={room} text={tool === "text" && textTools ? { ...textTools, ribbon: close, ...(writing === "box" && !board && { math: insertFormula }) } : undefined} tapes={tapeButton}
     eraser={{ anchor: eraserAnchor, open: menu === "eraser" && !eraserAt, toggle: () => { setSpared(false); setEraserAt(undefined); toggle("eraser"); }, show: setSizing }}/>;
+  /** How much wider the settings of "write" get with another of its kinds. */
+  const spare = isWriteKind(hand) ? (room: number) => { const sight = sightOf(hand, preferences, room, tapeButton?.wide); return sight.widest - sight.width; } : undefined;
   /** The buttons at the right end of the tools, in the order of `BAR_END` (`bar-items.ts`). */
   const inserts = INSERT_ITEMS.filter(entry => entry.shown?.(inserting) ?? true);
   const endButtons: Record<BarEnd, ReactNode> = {
@@ -1390,7 +1378,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const item = (name:NamedIcon, action:()=>void, label = nameOf(name)) =>
     <Button key={label} tone="ghost" onClick={()=>{setMenu(null);action();}}><Icon name={name}/>{label}</Button>;
   const paper = (board ? undefined : activeSection(shownSheets)?.background) ?? doc.pageLayout?.background ?? "none";
-  const menuTitle = menu==="pages" ? nameOf("pagePictures") : menu==="eraser" ? nameOf("eraserSettings")
+  const menuTitle = menu==="eraser" ? nameOf("eraserSettings")
     : menu==="comments" ? t("comment.dockPanel") : nameOf(menu==="parts" ? "problemParts" : !menu || menu==="options" ? "more" : menu);
 
   const zoomTo = view?.zoomTo ?? magnify;
@@ -1401,10 +1389,6 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     eraser: () => <><h2>{menuTitle}</h2><EraserOptions preferences={preferences} change={prefer} show={setSizing} page={onPage && pageEraser(onPage)}/></>,
     // A part which is on its way ends as it is once something else is chosen.
     insert: () => inserts.map(({ icon, run }) => item(icon, () => { if (placing) act({ type: "placed" }); run(inserting); })),
-    pages: () => canvas && <PageList canvas={canvas} doc={doc} shapes={resolved()} pageCount={pageCount} currentPage={currentPage}
-      backgrounds={pageBackgrounds(canvas)} go={page=>{go(page);setMenu(null);}} act={actOnPage}
-      disabled={{ split:!selectedId, merge:sheets.length<2 || activeSection()?.id===sheets[0]?.id,
-        earlier:activeSection()?.id===sheets[0]?.id, later:activeSection()?.id===sheets.at(-1)?.id }}/>,
     search: () => tablet && !board && canvas
       ? <NoteSearchPanel search={search} canvas={canvas} doc={doc} hidden={{ blocks: search.hidden, shapes: parts?.hidden }} commit={commit} select={search.select}
         replaced={count => canComeBack(t("notebook.replacedAll", { count }), t("notebook.bringWordsBack"))}/>
@@ -1442,11 +1426,6 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
         {toolButton(nameOf("zoomIn"),"zoomIn",()=>zoomTo(zoom+10))}</div>
     </>,
   };
-  function pageBackgrounds(on: HTMLElement) {
-    const drawn = locateSheets(on,sections);
-    return Array.from({length:pageCount},(_,i)=>
-      drawn.findLast(s=>s.page!==undefined && s.page<=i)?.background ?? doc.pageLayout?.background);
-  }
   const name = file?.name ?? doc.metadata.title;
   const renameTo = (value: string) => {
     if (!value || value === name) return;
@@ -1502,18 +1481,17 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
         <Islands control={islands} history={historyButtons}
           back={back && <Button tone="ghost" onClick={goBack}><Icon name="back" size={14}/>{t("notebook.goBack")}</Button>} open={!preferences.folded} setOpen={open => setPreferences({ folded: !open })}
           settings={placing?.listed || (tool === "text" && !textTools) ? undefined : settings}
-          spare={isWriteKind(hand) ? room => { const sight = sightOf(hand, preferences, room, tapeButton ? 1 : 0); return sight.widest - sight.width; } : undefined}/>
+          spare={spare}/>
       </> : <>
         <div className="notebook-file">
+          {pagesButton}
           {title}
           {status && <span role="status">{status}</span>}
           <div className="notebook-spacer"/>
-          {endButtons.sheet}{pagesButton}{addButton}{moreButton}
+          {endButtons.sheet}{addButton}{moreButton}
           {toolButton(t("notebook.exit"),"close",close)}
         </div>
-        <div className="notebook-pens">
-          {historyButtons}<i/>{toolButtons}<i/>{settings()}
-        </div>
+        <PenBar settings={settings} spare={spare}>{historyButtons}<i/>{toolButtons}<i/></PenBar>
       </>}
     </div>
     {tablet && <PencilPalette control={arc} hand={placing?.before.hand ?? hand} preferences={preferences} change={prefer} choose={choose} takeHand={takeHand} setEraser={openEraser}
@@ -1544,15 +1522,15 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     {askVideo && <VideoDialog insert={insertVideo} close={()=>setAskVideo(false)}/>}
     {cover && canvas && <NoteCover canvas={canvas} doc={doc} shapes={resolved()} board={!!board} ready={cover}
       background={(board ? undefined : sections[0]?.background) ?? doc.pageLayout?.background}/>}
-    {tablet && !board && canvas && <PageSidebar panel={pagePanel} spent={()=>{ putAway.current = performance.now(); }} canvas={canvas} doc={note} paged={paged} count={pageCount}
+    {!board && canvas && <PageSidebar panel={pagePanel} spent={()=>{ putAway.current = performance.now(); }} canvas={canvas} doc={note} paged={paged} count={pageCount}
       current={Math.min(currentPage,pageCount)} omitTape={omitTape} add={()=>addPage()} edit={actOnPage} undo={undoNow}
       go={(page,behavior)=>{ go(page,behavior); if (narrow) showPages(false); }} outline={outline} went={()=>{ if (narrow) showPages(false); }}
-      hidden={parts?.hidden} partial={partial}/>}
+      hidden={parts?.hidden} partial={partial} pc={tablet ? undefined : { splits: partedAt() }}/>}
     {menu==="eraser" && eraserAt && <span ref={eraserSpot} className="notebook-spot" style={{ left: eraserAt.x, top: eraserAt.y }}/>}
     {tool === "shape" && <FigureList preferences={preferences} change={prefer} open={menu === "options"} anchorRef={tablet && preferences.folded ? shapeAnchor : figuresAnchor}
       // By a finger it closes after the button which was pressed has opened its own menu.
       close={() => setMenu(now => now === "options" ? null : now)}/>}
-    {menu && menu !== "options" && <ToolbarPopover key={menu} open anchorRef={menu==="eraser" ? eraserAt ? eraserSpot : eraserAnchor : menu==="pages" ? pagesAnchor : menu==="insert" && !folded("insert") ? insertAnchor : menu==="search" && tablet ? searchAnchor : moreAnchor} onClose={event=>{
+    {menu && menu !== "options" && <ToolbarPopover key={menu} open anchorRef={menu==="eraser" ? eraserAt ? eraserSpot : eraserAnchor : menu==="insert" && !folded("insert") ? insertAnchor : menu==="search" && tablet ? searchAnchor : moreAnchor} onClose={event=>{
         // A list which was opened from here lies outside of it.
         if (event?.target instanceof Element && event.target.closest(menu==="comments" ? "[data-comment-popover]" : ".ui-select-menu")) return;
         setMenu(null);
@@ -1592,7 +1570,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
         playing={video} play={playVideo} stop={stopVideo} open={openVideo}
         follow={rect => { if (rect) sendToTablet({ action: "video", operation: "move", rect }); else stopVideo(); }}/>
       <ReferenceMarks canvas={canvas} doc={doc} seen={seen} scale={scale} go={goTo} writing={drawsOver}/>
-      {area && !photo && !plot && !inline && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} inks={tablet ? { preferences, change: prefer } : undefined} board={!!board} toolbar={textTools} photos={tablet ? photoActions : undefined} files={files} references={referenceActions}
+      {area && !photo && !plot && !inline && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} inks={{ preferences, change: prefer }} board={!!board} toolbar={textTools} photos={tablet ? photoActions : undefined} files={files} references={referenceActions}
         menuAt={menuAt} openMenu={setMenuAt}
         ask={() => void query()} insert={insert} copied={() => setStatus(t("notebook.copiedParts"))}
         edit={editable ? () => setEditing(editable) : undefined}

@@ -13,6 +13,6 @@ const all = SCREENS.flatMap(files);
 export const sources = all.filter(path => /\.tsx?$/.test(path) && !/\.(test|d)\.tsx?$/.test(path)).map(read);
 export const having = (pattern: RegExp) => sources.filter(({ text }) => pattern.test(text)).map(({ path }) => path);
 /** Each rule of their CSS, those inside of `@media` and the like among them, with what it sets. */
-export const rules = [...all.filter(path => path.endsWith(".css")), "apps/desktop/src/app/styles/notebook.css"].map(read).flatMap(({ path, text }) =>
+export const rules = [...all.filter(path => path.endsWith(".css")), "apps/desktop/src/app/styles/notebook.css", "apps/desktop/src/app/styles/notebook-pages.css"].map(read).flatMap(({ path, text }) =>
   Array.from(text.replace(/\/\*[^]*?\*\//g, "").matchAll(/([^{};]+)\{([^{}]*)\}/g), ([, selector, body]) =>
     ({ path, selector: selector.trim(), body, sets: body.split(";").map(line => line.split(":")[0].trim()).filter(Boolean) })));

@@ -6,7 +6,9 @@ import { getShapeBounds } from "@/features/drawing";
 import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
 import { getWhiteboardBackgroundStyle } from "../page-canvas/whiteboard-background";
 import { waitForNextPaint } from "../region-capture/region-capture-client";
-import { PagePicture } from "./PageList";
+import { canvasSpace } from "./ink-geometry";
+import { copyBlock } from "./page-block";
+import { paperPictureStyle } from "./PaperPicture";
 
 const COVER_WIDTH = 280;
 const COVER_HEIGHT = 372;
@@ -26,11 +28,37 @@ function BoardPicture({ shapes, assets, background }: { shapes: OverlayShape[]; 
   </span>;
 }
 
+/** A small picture of the first page, made from what the editor shows. */
+function PagePicture({ canvas, background, shapes, assets }: { canvas: HTMLElement; background?: PageBackground; shapes: OverlayShape[]; assets: Record<string, OverlayAsset> }) {
+  const body = useRef<HTMLDivElement>(null);
+  const width = parseFloat(getComputedStyle(canvas).width) || canvas.offsetWidth, height = pageHeight(canvas, width), scale = COVER_WIDTH / width;
+  useLayoutEffect(() => {
+    const target = body.current!, space = canvasSpace(canvas);
+    for (const block of canvas.querySelectorAll<HTMLElement>(".page-flow [data-sigma-doc-id]")) {
+      if (block.parentElement?.closest("[data-sigma-doc-id]")) continue;
+      const box = space.box(block.getBoundingClientRect());
+      if (box.y + box.h < 0 || box.y > height) continue;
+      target.append(copyBlock(block, box));
+    }
+    return () => target.replaceChildren();
+  }, [canvas, height]);
+  return <span className="notebook-thumb" style={{ width: COVER_WIDTH, height: height * scale, ...paperPictureStyle(background, COVER_WIDTH, { width, height }) }}>
+    <span className="notebook-thumb-page" inert style={{ width, height, transform: `scale(${scale})` }}>
+      <div ref={body}/>
+      <span style={{ position: "absolute", left: 0, top: 0 }}>
+        {shapes.map(shape => <OverlayShapeReadOnlyView key={shape.id} shape={shape} assets={assets}/>)}
+      </span>
+    </span>
+  </span>;
+}
+
 export type CoverSize = { width: number; height: number; docId: string; page: string };
 
-/** Only the first sheet participates. The page list also partitions overlays before it renders PagePicture. */
+const pageHeight = (canvas: HTMLElement, width: number) => Number(canvas.dataset.pageHeight) || width * 1.414;
+
+/** Only the first sheet participates. */
 function firstSheet(canvas: HTMLElement, shapes: OverlayShape[]) {
-  const height = Number(canvas.dataset.pageHeight) || canvas.offsetWidth * 1.414;
+  const height = pageHeight(canvas, canvas.offsetWidth);
   return shapes.filter(shape => {
     const box = getShapeBounds(shape);
     return box.y < height && box.y + box.h >= 0;
@@ -69,6 +97,6 @@ export function NoteCover({ canvas, doc, shapes, background, board, ready }: {
   }, [ready, doc.docId]);
   return createPortal(<div ref={holder} className="notebook-cover" aria-hidden="true">
     {board ? <BoardPicture shapes={shapes} assets={assets} background={background}/>
-      : <PagePicture canvas={canvas} page={0} width={COVER_WIDTH} background={background} shapes={firstSheet(canvas, shapes)} assets={assets} eager/>}
+      : <PagePicture canvas={canvas} background={background} shapes={firstSheet(canvas, shapes)} assets={assets}/>}
   </div>, document.body);
 }

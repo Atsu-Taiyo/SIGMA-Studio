@@ -6,11 +6,11 @@ import { addInkStrokes, allInkStrokes, createInkStroke } from "@/lib/notebook-in
 import { notebookSections } from "@/lib/notebook";
 import { getDefaultPageLayout, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { launchEnv, seedProfile } from "./ai-proposal-fixtures";
-import { turnToPage } from "./notebook-page-list";
+import { onPage, pullBehindNext, turnToPage } from "./notebook-page-list";
 import { openMaterial } from "./open-material";
 
 /**
- * 手書きツールのページのメニュー (削除・後ろへ・複製) で、ページに置いた箱・図形・手書きの線が、そのページと
+ * 手書きツールのページの一覧 (メニューの削除・複製と、引いて動かす) で、ページに置いた箱・図形・手書きの線が、そのページと
  * 一緒に動く。見えている場所とファイルの両方で確かめる (MISS.md R33 の「消したほうが勝つ」も)。
  *
  * 以前は、前のページを消すと足したページの箱と図形も消え、ページを動かすと図形が元の場所に残り、図形を1つでも
@@ -140,8 +140,7 @@ async function closeTools(page: Page) {
 async function act(page: Page, number: number, action: "削除" | "後ろへ" | "複製") {
   await openTools(page);
   await turnToPage(page, number);
-  await count(page).click();
-  await page.locator('.notebook-pop[data-menu="pages"]').getByRole("button", { name: action, exact: true }).click();
+  await (action === "後ろへ" ? pullBehindNext(page, number) : onPage(page, action, { number }));
 }
 
 /** 紙の上の場所を、窓の中へ動かしてから、画面の場所にする。2列のときは、そのページが見えている所。 */
@@ -232,14 +231,14 @@ test("a page takes its boxes, figures and ink with it, and undo and redo give ba
 
   // 書いている箱も、ページが消えると一緒に消える。線も残らない。
   await closeTools(page);
-  await page.locator(".overlay-shape-text").first().dblclick();
+  await page.locator(".page-canvas .overlay-shape-text").first().dblclick();
   await expect(page.locator(".overlay-text-shape-content:focus")).toHaveCount(1);
   await page.keyboard.type("の続き");
   await act(page, 2, "削除");
   await expect(page.locator(".overlay-shape-text, .overlay-text-shape-content")).toHaveCount(0);
   await expectShown(material, things.filter((thing) => thing.page === 1), "書いている箱のページを削除");
   await button(page, "取り消す").click();
-  await expect(page.locator(".overlay-shape-text")).toHaveText(/の続き/);
+  await expect(page.locator(".page-canvas .overlay-shape-text")).toHaveText(/の続き/);
   await expect.poll(async () => (await material.shown()).map(({ kind, page }) => `${page} ${kind}`)).toEqual(["1 stroke", "2 geo", "2 stroke", "2 text"]);
 });
 

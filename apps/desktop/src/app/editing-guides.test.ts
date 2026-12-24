@@ -18,6 +18,7 @@ const DRAWN_BY_PSEUDO_ELEMENTS: Record<string, string> = {
   "attr(data-placeholder)": "入力の案内。`.paged-render [data-placeholder]` がまとめて隠す",
   "attr(data-problem-number)": "教材の中身 (問題番号)。紙面にも出す",
   "attr(data-code-language)": "教材の中身 (コードの言語名)。紙面にも出す",
+  "attr(data-count)": "ページの一覧で引いているページの枚数。紙面の外",
   "attr(data-readout)": "段の幅のつまみが出す比率。つまみは button なので `.paged-render button` で隠れる",
   "\"↵\"": "編集記号。`.paged-render .text-formatting-mark` が隠す",
   "\"\\200b\"": "編集中の数式の高さをそろえる、幅も見た目も無い文字",

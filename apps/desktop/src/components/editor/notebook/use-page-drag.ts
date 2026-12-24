@@ -25,7 +25,8 @@ export interface PagePress {
 
 /**
  * The presses on a list of pages in columns, by a finger or the pencil: held, a page opens its menu, and pulled then, it
- * goes to another place, with the pages of the same sheet and with those chosen.
+ * goes to another place, with the pages of the same sheet and with those chosen. A mouse has its wheel to scroll the list
+ * and its second button for the menu: it pulls a page at once.
  */
 export function usePageDrag(list: RefObject<HTMLElement | null>, press: PagePress) {
   const enabled = useStableCallback(() => press.enabled), menu = useStableCallback(press.menu);
@@ -40,6 +41,7 @@ export function usePageDrag(list: RefObject<HTMLElement | null>, press: PagePres
     /** The click which ends a hold, or comes from a hand beside the pencil, is not one on a page. */
     let swallow = false;
     const cellsOf = () => [...root.querySelectorAll<HTMLElement>("[data-sheet]")];
+    const byMouse = () => start?.pointerType === "mouse";
 
     function reset() {
       window.clearTimeout(timer);
@@ -85,10 +87,9 @@ export function usePageDrag(list: RefObject<HTMLElement | null>, press: PagePres
       if (target && target.dataset.destination !== side) target.dataset.destination = side;
       frame = requestAnimationFrame(track);
     }
-    function lift() {
+    function lift(): boolean {
       const cell = source!, paper = cell.querySelector<HTMLElement>(".notebook-thumb"), id = cell.dataset.sheet!, { pointerId, isTrusted } = start!;
-      if (!paper || !cell.isConnected) { reset(); return; }
-      swallow = true;
+      if (!paper || !cell.isConnected) { reset(); return false; }
       ids = carried(id);
       const own = cellsOf().filter(each => ids.has(each.dataset.sheet!));
       for (const each of own) each.dataset.lifted = "";
@@ -105,7 +106,9 @@ export function usePageDrag(list: RefObject<HTMLElement | null>, press: PagePres
       if (isTrusted) try { cell.setPointerCapture(pointerId); } catch { /* It has left the glass already. */ }
       last = 0;
       track(performance.now());
-      timer = window.setTimeout(() => { open = true; menu(id, x, y); }, MENU_MS);
+      swallow = !byMouse();
+      if (swallow) timer = window.setTimeout(() => { open = true; menu(id, x, y); }, MENU_MS);
+      return true;
     }
     function down(event: PointerEvent) {
       // The hand which holds the pencil comes down beside a page as well, and does not make it fall.
@@ -122,13 +125,14 @@ export function usePageDrag(list: RefObject<HTMLElement | null>, press: PagePres
     }
     function move(event: PointerEvent) {
       if (!start || event.pointerId !== start.pointerId) return;
+      const pulled = moved || Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > MOVE_PX;
+      if (pulled && !ghost && !(byMouse() && lift())) { reset(); return; }
       x = event.clientX;
       y = event.clientY;
-      if (moved || Math.hypot(x - start.clientX, y - start.clientY) <= MOVE_PX) return;
-      if (!ghost) { reset(); return; }
-      moved = true;
+      if (moved || !pulled) return;
+      moved = swallow = true;
       // Smaller on its way, it leaves the place it goes to in sight.
-      ghost.dataset.pulled = "";
+      ghost!.dataset.pulled = "";
       window.clearTimeout(timer);
       if (open) { open = false; menu(); }
     }
@@ -136,11 +140,18 @@ export function usePageDrag(list: RefObject<HTMLElement | null>, press: PagePres
       if (!start || event.pointerId !== start.pointerId) return;
       x = event.clientX;
       y = event.clientY;
-      const id = source?.dataset.sheet, end = moved ? destination() : undefined, resting = ghost && !moved && !open;
+      const id = source?.dataset.sheet, end = moved ? destination() : undefined, resting = ghost && !moved && !open && !byMouse();
       reset();
       if (resting) menu(id, x, y); else if (end) drop(ids, end.before);
     }
     function cancel(event: Event) { if (!(event instanceof PointerEvent) || event.pointerId === start?.pointerId) reset(); }
+    /** Escape gives a pulled page back, as it does a block of the text. The button is let go of later, which is no press on a page. */
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || !moved) return;
+      event.preventDefault();
+      event.stopPropagation();
+      reset();
+    }
     function click(event: MouseEvent) {
       if (swallow && event.detail) { event.preventDefault(); event.stopPropagation(); }
       swallow = !!ghost;
@@ -161,6 +172,7 @@ export function usePageDrag(list: RefObject<HTMLElement | null>, press: PagePres
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", cancel);
     window.addEventListener("blur", cancel);
+    window.addEventListener("keydown", escape, true);
     return () => {
       reset();
       root.removeEventListener("pointerdown", down);
@@ -171,6 +183,7 @@ export function usePageDrag(list: RefObject<HTMLElement | null>, press: PagePres
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
       window.removeEventListener("blur", cancel);
+      window.removeEventListener("keydown", escape, true);
     };
   }, [list, enabled, menu, carried, drop]);
 }

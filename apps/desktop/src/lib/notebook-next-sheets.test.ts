@@ -3,7 +3,7 @@ import type { OverlayShape, SigmaBlock, SigmaDocument } from "@/features/documen
 import { allInkStrokes, createInkLine, withBodyShapes } from "@/lib/notebook-ink";
 import { createBlankDocument } from "./blank-document";
 import { convertToSections, notebookSections, setSheetBackground, settleNotebookEdit, splitSheet } from "./notebook";
-import { addSheet, addStroke, removeSheet } from "./notebook-pages";
+import { addSheet, addStroke, removeSheets } from "./notebook-pages";
 import { blankSheet, isOnlyShown, putBack, storedNote, takeSheets, whatIsOn, withSheets, type BlankSheet } from "./notebook-next-sheets";
 import { parseSigmaDocument } from "./sigma-doc-schema";
 
@@ -127,11 +127,11 @@ describe("sheets below the note", () => {
 
   it("leaves out what is left of a sheet which was removed or joined", () => {
     const note = paged(), below = sheets(2);
-    expect(edit(note, below, shown => removeSheet(shown, below[0].section))).toBe(note);
+    expect(edit(note, below, shown => removeSheets(shown, new Set([below[0].section])))).toBe(note);
     // Its blank paragraph went to the sheet above.
     expect(edit(note, below, shown => ({ ...shown, content: shown.content.filter(block => block.id !== below[0].section) }))).toBe(note);
     // The sheet above one which is written on was removed: it does not come back.
-    const next = edit(note, below, shown => typed(removeSheet(shown, below[0].section), below[1].paragraph, "書いた"));
+    const next = edit(note, below, shown => typed(removeSheets(shown, new Set([below[0].section])), below[1].paragraph, "書いた"));
     expect(notebookSections(next).map(s => s.id)).toEqual([...notebookSections(note).map(s => s.id), below[1].section]);
   });
 

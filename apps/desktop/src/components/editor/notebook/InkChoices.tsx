@@ -7,7 +7,8 @@ import type { OverlayDash } from "@/features/document";
 import { ColorPickerDialog } from "../ColorPickerDialog";
 import { dashToStrokeDasharray } from "../overlay-canvas/render-attrs";
 import { ToolbarPopover } from "../ToolbarPopover";
-import { INK_WIDTHS, WIDTH_RANGE, type DrawingTool } from "./ink-preferences";
+import { addColor, INK_COLORS, INK_WIDTHS, ownColors, WIDTH_RANGE, type DrawingTool, type InkPreferences } from "./ink-preferences";
+import { ColorButton } from "./InkButtons";
 import { onToolPress } from "./page-panel";
 
 /** What opens from a button for the inks and the eraser: from the settings of a tool, and from the bar of what is chosen. */
@@ -40,6 +41,21 @@ export function FineWidth({ palette, steps, width, color, dash = "solid", change
     <FineSlider range={steps ? { min: 0, max: five.length - 1, step: 1 } : WIDTH_RANGE[palette]} value={steps ? five.indexOf(width) : width} says={width} aria-label={t("notebook.fineWidth")}
       onChange={e => { const value = Number(e.currentTarget.value); change(steps ? five[value] : value); }} onPointerUp={settle} onKeyUp={settle} onBlur={settle}/>
   </>;
+}
+
+/** What "＋" after the colors of a text or of what is chosen opens: all colors. What is taken there for the first time comes after the others from then on. */
+export function AddColor({ anchorRef, palette, color, preferences, change, take, close }: {
+  anchorRef: RefObject<HTMLButtonElement | null>; palette: DrawingTool; color?: string;
+  preferences: InkPreferences; change(next: Partial<InkPreferences>): void; take(color: string): void; close(): void;
+}) {
+  const t = useT("editor"), own = ownColors(preferences, palette);
+  const choose = (value: string) => { change(addColor(preferences, palette, value)); take(value); close(); };
+  return <InkPopover anchorRef={anchorRef} right label={t("notebook.addColor")} close={close}>
+    <MoreColors start={color ?? own[0]} take={choose}>
+      <div className="notebook-swatches">{[...new Set([...INK_COLORS[palette], ...own])].map(value =>
+        <ColorButton key={value} value={value} label={t("notebook.color", { value: INK_COLORS[palette].indexOf(value) + 1 || value })} selected={value === color} choose={() => choose(value)}/>)}</div>
+    </MoreColors>
+  </InkPopover>;
 }
 
 /** All colors, as `children`, and a free one, which begins at `start`. */

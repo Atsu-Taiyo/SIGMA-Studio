@@ -78,14 +78,6 @@ export function addSheet(doc: SigmaDocument, after?: string): SigmaDocument {
   return withParagraphs(appendSheet(doc, after), doc);
 }
 
-export function moveSheet(doc: SigmaDocument, sectionId: string, delta: number): SigmaDocument {
-  const runs = sectionsOf(doc.content), from = runs.findIndex(run => run.section.id === sectionId);
-  if (from < 0 || !delta || !runs[from + delta]) return doc;
-  const [moved] = runs.splice(from, 1);
-  runs.splice(from + delta, 0, moved);
-  return withRuns(doc, runs);
-}
-
 /** Move sheets, in the order they have, in front of the sheet `before`, or to the end. */
 export function moveSheets(doc: SigmaDocument, ids: ReadonlySet<string>, before?: string): SigmaDocument {
   const runs = sectionsOf(doc.content), moved = runs.filter(run => ids.has(run.section.id)), next = runs.filter(run => !ids.has(run.section.id));
@@ -128,12 +120,8 @@ function shapesByOwner(shapes: OverlayShape[]) {
   return owned;
 }
 
-/** Remove a sheet with everything on it. `drawnThere` names figures without an owner. The last sheet becomes blank. */
-export function removeSheet(doc: SigmaDocument, sectionId: string, drawnThere: ReadonlySet<string> = new Set()): SigmaDocument {
-  return removeSheets(doc, new Set([sectionId]), drawnThere);
-}
-
-function removeSheets(doc: SigmaDocument, selected: ReadonlySet<string>, drawnThere: ReadonlySet<string>): SigmaDocument {
+/** Remove sheets with everything on them. `drawnThere` names figures without an owner. The last sheet becomes blank. */
+export function removeSheets(doc: SigmaDocument, selected: ReadonlySet<string>, drawnThere: ReadonlySet<string> = new Set()): SigmaDocument {
   const removed = notebookSections(doc).filter(s => selected.has(s.id));
   if (!removed.length || removed.length !== selected.size) return doc;
   const gone = new Set(drawnThere), owned = shapesByOwner(inkShapes(doc));
@@ -144,24 +132,20 @@ function removeSheets(doc: SigmaDocument, selected: ReadonlySet<string>, drawnTh
   return withParagraphs(settleFirst(kept.length === shapes.length ? rest : withInkShapes(rest, kept), doc), doc);
 }
 
-/**
- * Renumber only copied entities, and only references internal to that selection. Assets remain shared.
- * `drawnThere` names figures without an owner. Their copies lie `below` them, on the new sheet.
- */
-export function duplicateSheet(doc: SigmaDocument, sectionId: string, drawnThere: ReadonlySet<string> = new Set(), below = 0): SigmaDocument {
-  return duplicateSheets(doc, new Set([sectionId]), new Map(Array.from(drawnThere, id => [id, below])));
-}
-
 const ID_PREFIXES: Readonly<Record<string, string>> = { paragraph: "p", pageSection: "page_section", line: "overlay_shape", image: "overlay_shape" };
 const STROKE_PREFIXES: Readonly<Record<string, string>> = { highlighter: "highlight", tape: "tape" };
 
-// Mint the whole selection before following references, including those between two copied pages.
-function duplicateSheets(doc: SigmaDocument, selected: ReadonlySet<string>, shifts: ReadonlyMap<string, number>): SigmaDocument {
+/**
+ * Renumber only copied entities, and only references internal to that selection. Assets remain shared.
+ * `shifts` names figures without an owner, and how far below them their copies lie, on the new sheets.
+ */
+export function duplicateSheets(doc: SigmaDocument, selected: ReadonlySet<string>, shifts: ReadonlyMap<string, number> = new Map()): SigmaDocument {
   const runs = sectionsOf(doc.content);
   const index = runs.findLastIndex(run => selected.has(run.section.id));
   const copiesOfSheets = structuredClone(runs.filter(run => selected.has(run.section.id)));
   if (index < 0 || copiesOfSheets.length !== selected.size) return doc;
   const ids = new Map<string, string>();
+  // The whole selection gets its numbers before references are followed, including those between two copied pages.
   const mint = (node: unknown, prefix?: string) => {
     if (!node || typeof node !== "object") return;
     const record = node as Record<string, unknown>;
