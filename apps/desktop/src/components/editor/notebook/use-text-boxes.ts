@@ -89,10 +89,11 @@ export function caretInBody(x: number, y: number) {
 }
 
 /**
- * Ends a conversion (Japanese) before the caret goes to another place, which `go` does (`again`: it was there already). By the source of WebKit the keyboard of
- * the iPad ends it only after the caret has left (`Editor::confirmMarkedText`): the converted text is selected once more, or
- * written where the caret is by then. And as long as the body keeps the focus it does not end at all: what is typed next would
- * be added to it, and be seen nowhere. A field which is not seen takes the focus in between, for less than a tenth of a second.
+ * Ends a conversion (Japanese) before the caret goes to another place, which `go` does (`again`: it was there already).
+ * By the source of WebKit the keyboard of the iPad ends it only after the caret has left (`Editor::confirmMarkedText`): the
+ * converted text is selected once more, or written where the caret is by then. And as long as the body keeps the focus it
+ * does not end at all: what is typed next would be added to it, and be seen nowhere. A field which is not seen takes the
+ * focus in between, for less than a tenth of a second.
  */
 function endConversion(go: (again: boolean) => void) {
   const field = document.createElement("input"), watch = new AbortController();
