@@ -9,10 +9,12 @@
   background: color-mix(in srgb, var(--primary-50) 20%, var(--surface-muted));
   overscroll-behavior: contain;
 }
+/* 右上の丸いボタン。紙面の入れ物 (.workspace-persistent-grid) のすぐ上に置く。検索や、上の帯・右クリックから開く
+   メニューなど、後から開く物は、どれもこの上に出る。コメントの並びは、このボタンの下から始まる (CommentRail.module.css)。 */
 .app-shell .notebook-activate {
   position: absolute;
-  z-index: var(--z-page-floating);
-  top: calc(var(--editor-chrome-height) + var(--space-lg));
+  z-index: 2;
+  top: calc(var(--editor-chrome-height) + var(--space-md));
   right: calc(var(--right-dock-column, 0px) + var(--space-xl));
   background: var(--background);
   color: var(--accent);

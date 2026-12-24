@@ -15,6 +15,12 @@
   pointer-events: none;
 }
 
+/* 右上に「手書きツール」の丸いボタン (34px) がある間は、その下から始める。カードの操作の列・小さなアイコン・
+   たたむボタン・サイドバーのカードの、どれもボタンに隠れない。 */
+:global(.notebook-activate) ~ .rail {
+  top: calc(var(--editor-chrome-height) + var(--space-md) + 34px + var(--space-xs));
+}
+
 /* ホワイトボードは右下にズームの操作があるので、カードの一覧がそこへ被らないよう下を空ける。 */
 .rail[data-whiteboard="true"] {
   bottom: calc(var(--editor-statusbar-height) + var(--space-md) + 56px);

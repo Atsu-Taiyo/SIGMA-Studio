@@ -41,6 +41,13 @@ test("full-height sidebar and compact comment cards keep document and browser st
     const rail = page.locator("[data-comment-rail]");
     await expect(rail.locator(".comment-thread-card")).toBeVisible();
     await expect(rail.locator('[data-participant-count="2"]')).toBeVisible();
+    // 右上の「手書きツール」の丸いボタンは、並びのどの形とも重ならない。
+    const pen = page.getByRole("button", { name: "手書きツール", exact: true });
+    const expectRoomForPen = () => expect.poll(async () => {
+      const [button, cards] = [(await pen.boundingBox())!, (await rail.boundingBox())!];
+      return cards.y - (button.y + button.height);
+    }).toBeGreaterThanOrEqual(0);
+    await expectRoomForPen();
 
     await page.getByRole("button", { name: "サイドバーを開く", exact: true }).click();
     const dock = page.locator("[data-right-dock]");
@@ -58,6 +65,7 @@ test("full-height sidebar and compact comment cards keep document and browser st
     await expect(dock).toBeHidden();
     const peek = page.locator("[data-right-dock-peek]");
     await expect(peek).toBeVisible();
+    await expectRoomForPen();
     await page.screenshot({ animations: "disabled", path: testInfo.outputPath("wide-comments-and-browser.png") });
     await peek.locator('[data-kind="browser"]').click();
     await expect(dock).toHaveAttribute("data-page", "browser");
