@@ -8,6 +8,23 @@ type TypingStyle = { fontFamily: string | null; fontSize: number | null };
 // remains authoritative for existing text; this only seeds an empty insertion point.
 const preferences = new WeakMap<Document, TypingStyle>();
 
+/**
+ * A note which was opened, until something is typed in it or a size is chosen. A box begins with `size` until then
+ * (`null`: the size of the document), whatever was typed in another note before.
+ */
+const untouched = new WeakMap<Document, { size: number | null }>();
+export const noteOpened = (ownerDocument: Document) => { untouched.set(ownerDocument, { size: null }); };
+/** The size of the text by which the next box is put. It only arms the caret: the note is not changed. */
+export function beginBoxesWith(ownerDocument: Document, size: () => number | null): void {
+  if (untouched.has(ownerDocument)) untouched.set(ownerDocument, { size: size() });
+}
+/** What a box of an untouched note begins with. */
+const boxStart = (ownerDocument: Document, dom: Element | null) => dom?.closest("[data-overlay-shape-id]") ? untouched.get(ownerDocument) : undefined;
+function rememberedFor(ownerDocument: Document, dom: Element | null): TypingStyle | undefined {
+  const remembered = preferences.get(ownerDocument), start = boxStart(ownerDocument, dom);
+  return start ? { fontFamily: remembered?.fontFamily ?? null, fontSize: start.size } : remembered;
+}
+
 /** The next empty line follows the default font again instead of the last typed one; the size is kept. */
 export function forgetRememberedFontFamily(ownerDocument: Document): void {
   const remembered = preferences.get(ownerDocument);
@@ -39,7 +56,7 @@ function seedTransaction(state: EditorState, remembered: TypingStyle | undefined
 }
 
 function seed(view: EditorView) {
-  const transaction = seedTransaction(view.state, preferences.get(view.dom.ownerDocument), () => readProblemFontFamily(view.dom));
+  const transaction = seedTransaction(view.state, rememberedFor(view.dom.ownerDocument, view.dom), () => readProblemFontFamily(view.dom));
   if (transaction) view.dispatch(transaction);
 }
 
@@ -54,6 +71,10 @@ export const RememberedTypingStyle = Extension.create({
         init: () => null,
         apply: (transaction, value, previous, next) => {
           if (!ownerDocument || transaction.getMeta("preventUpdate") || !next.selection.$from.parent.type.allowsMarkType(next.schema.marks.styledText)) return value;
+          // What only arms the caret is no choice of the person.
+          const seeding = !transaction.docChanged && transaction.getMeta("addToHistory") === false;
+          if (seeding && boxStart(ownerDocument, editorDom)) return value;
+          if (!seeding && (transaction.docChanged || transaction.storedMarksSet) && editorDom?.contains(ownerDocument.activeElement)) untouched.delete(ownerDocument);
           if (transaction.docChanged && next.selection.$from.parent.content.size > 0) {
             preferences.set(ownerDocument, styleAt(next));
           } else if (transaction.storedMarksSet && next.storedMarks && transaction.doc === previous.doc) {
@@ -65,7 +86,7 @@ export const RememberedTypingStyle = Extension.create({
       view: view => { ownerDocument = view.dom.ownerDocument; editorDom = view.dom; return {}; },
       appendTransaction: (transactions, _previous, next) => {
         if (!ownerDocument || transactions.some(transaction => transaction.getMeta("preventUpdate"))) return null;
-        return seedTransaction(next, preferences.get(ownerDocument), () => readProblemFontFamily(editorDom));
+        return seedTransaction(next, rememberedFor(ownerDocument, editorDom), () => readProblemFontFamily(editorDom));
       },
       props: {
         handleDOMEvents: {

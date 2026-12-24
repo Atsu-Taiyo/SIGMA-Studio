@@ -53,6 +53,8 @@ export interface PagedRenderStateSnapshot {
   problems: readonly string[];
   /** The material holds something these pages do not show (`hidesContent`). */
   hidesContent: boolean;
+  /** The document these pages show, once they are ready. */
+  document?: SigmaDocument;
 }
 
 const NO_PROBLEMS: readonly FigureProblem[] = [];
@@ -362,8 +364,9 @@ export function PagedRenderSurface({
       pageHeightMm: paper.heightMm,
       problems,
       hidesContent: contentHidden,
+      document: displayState === "ready" ? sourceDocument : undefined,
     });
-  }, [contentHidden, displayState, onRenderStateChange, pageCount, paper.heightMm, paper.widthMm, problems, revision, surfaceId]);
+  }, [sourceDocument, contentHidden, displayState, onRenderStateChange, pageCount, paper.heightMm, paper.widthMm, problems, revision, surfaceId]);
 
   return (
     <div

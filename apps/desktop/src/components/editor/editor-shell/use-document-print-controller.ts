@@ -8,12 +8,17 @@ import { getAppRouteHref } from "@/lib/app-navigation";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { ipcFailureReason } from "@/lib/ipc-failure-reason";
 import { resolveDocumentTitle } from "@/lib/document-title";
-import { useState } from "react";
+import { areStructurallyEqual } from "@/lib/structural-equality";
+import { useLayoutEffect, useRef, useState } from "react";
 import { tEditor } from "./editor-translations";
 import type { EmbeddedEditorHost } from "./document-lifecycle-types";
 import type { SaveState } from "./types";
 
 import { useEditorOwnerLifetime } from "./use-editor-owner-lifetime";
+
+/** How long the app around the editor waits for the pages of the saved document. */
+const PAGES_WAIT_MS = 20_000;
+const PAGES_LOOK_MS = 100;
 
 interface PrintPorts {
   figureWarning?: string | null;
@@ -52,6 +57,8 @@ export function useDocumentPrintController({
     problems: [],
     hidesContent: false,
   });
+  const latest = useRef({ renderState, getDocument });
+  useLayoutEffect(() => { latest.current = { renderState, getDocument }; });
   const printPreviewRenderState = figureWarning
     ? { ...renderState, problems: [figureWarning, ...renderState.problems] }
     : renderState;
@@ -66,6 +73,25 @@ export function useDocumentPrintController({
     setSaveState("error");
     setStatusMessage(message);
     setPdfExportError(message);
+  };
+
+  /**
+   * 保存した文書のページが揃うのを待つ。保存を待つ間に字体が届くなどしてプレビューが割り直されると、押したときの
+   * 版番号ではもう書き出せない。待つ間に文書が変わったら `changed` (保存からやり直す)、間に合わなければ `null`。
+   */
+  const pagesOfSaved = async (saved: SigmaDocument, until: number, pressed: number, isCurrent: () => boolean) => {
+    for (;;) {
+      const { renderState: now, getDocument } = latest.current;
+      if (!isCurrent()) return null;
+      if (now.state === "ready" && (!now.document || areStructurallyEqual(now.document, saved))) return now;
+      if (!areStructurallyEqual(getDocument(), saved)) return "changed";
+      if (now.state === "stalled" || Date.now() >= until) {
+        // 教材の中身は記録に入れない。
+        console.warn("The pages of the saved document were not ready to be written", { pressed, revision: now.revision, state: now.state, otherDocument: now.state === "ready" });
+        return null;
+      }
+      await new Promise(done => window.setTimeout(done, PAGES_LOOK_MS));
+    }
   };
 
   const openPrintPreview = (format: "pdf" | "tex" = "pdf") => {
@@ -140,26 +166,41 @@ export function useDocumentPrintController({
       }
       setSaveState("saving");
       setStatusMessage(tEditor(format === "tex" ? "status.texExporting" : "status.pdfExporting"));
-      const saveResult = await saveCurrentDocumentRecord();
-      if (!isCurrent()) return;
-      if (reportUnavailableDocument(saveResult.skippedReason)) {
-        setPdfExportError(tEditor("status.openFailedWithReason"));
-        return;
-      }
-      if (!saveResult.ok) {
-        failExport(saveResult.error ?? tEditor("status.saveFailed"));
-        return;
+      let pages: PagedRenderStateSnapshot = printPreviewRenderState;
+      const until = Date.now() + PAGES_WAIT_MS;
+      for (;;) {
+        const saved = latest.current.getDocument();
+        const saveResult = await saveCurrentDocumentRecord();
+        if (!isCurrent()) return;
+        if (reportUnavailableDocument(saveResult.skippedReason)) {
+          setPdfExportError(tEditor("status.openFailedWithReason"));
+          return;
+        }
+        if (!saveResult.ok) {
+          failExport(saveResult.error ?? tEditor("status.saveFailed"));
+          return;
+        }
+        if (!hostExportTex) break;
+        const settled = await pagesOfSaved(saved, until, printPreviewRenderState.revision, isCurrent);
+        if (!isCurrent()) return;
+        if (!settled) {
+          failExport(tEditor("status.texExportFailed"));
+          return;
+        }
+        if (settled === "changed") continue;
+        pages = settled;
+        break;
       }
 
       const result = await exportFile({
         suggestedName: suggestedPdfFileName(host?.name ?? resolveDocumentTitle(getDocument()), format === "tex" ? "zip" : "pdf"),
         // プレビューに出していない内容があるなら、そこだけが使うマクロの定義も TeX に書かない。
-        ...(format === "tex" ? { texPreamble: getDocument().metadata.texPreamble, texExpandMacros: printPreviewRenderState.hidesContent } : {}),
-        surfaceId: printPreviewRenderState.surfaceId,
-        revision: printPreviewRenderState.revision,
-        pageCount: printPreviewRenderState.pageCount,
-        pageWidthMm: printPreviewRenderState.pageWidthMm,
-        pageHeightMm: printPreviewRenderState.pageHeightMm,
+        ...(format === "tex" ? { texPreamble: getDocument().metadata.texPreamble, texExpandMacros: pages.hidesContent } : {}),
+        surfaceId: pages.surfaceId,
+        revision: pages.revision,
+        pageCount: pages.pageCount,
+        pageWidthMm: pages.pageWidthMm,
+        pageHeightMm: pages.pageHeightMm,
       });
       if (!isCurrent()) return;
       // The app around the editor asks where the file goes, and tells the rest.
