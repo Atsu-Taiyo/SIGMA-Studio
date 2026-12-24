@@ -177,12 +177,15 @@ test("a rectangle which is pulled around figures looks as in the editor of the m
   await editor.keyboard.down("ControlOrMeta");
   await editor.mouse.move(...from); await editor.mouse.down(); await editor.mouse.move(...to, { steps: 6 });
   await expect(editor.locator(box)).toBeVisible();
+  // It is seen from the first step on.
+  await settled(editor);
   const there = await look(editor, box);
   await editor.mouse.up(); await editor.keyboard.up("ControlOrMeta");
   await button(note, "なげなわ").tap();
   await button(note, "四角で囲む").tap();
   const [a, b] = await onPaper(note, PULLED);
   await stylus(note, [a, [(a[0] + b[0]) / 2, a[1]], b], { lift: false });
+  await settled(note);
   const here = await look(note, box);
   await stylus(note, [b], { down: false });
   await expect(note.locator(box)).toHaveCount(0);
@@ -257,7 +260,7 @@ for (const id of ["callout", "arc"]) test(`${id}: what is said of its points whi
     for (const page of [editor, note]) {
       const { x, y, width, height } = (await page.locator(points).nth(i).boundingBox())!, from: [number, number] = [x + width / 2, y + height / 2], to: [number, number] = [from[0] + 14, from[1] + 11];
       await page.mouse.move(...from); await page.mouse.down(); await page.mouse.move(...to, { steps: 6 });
-      await page.waitForTimeout(80);
+      await settled(page);
       seen[page === note ? 1 : 0] = await look(page, said);
       if (page === note) for (const label of await page.locator(said).all()) {
         // The hand does not lie over it.
