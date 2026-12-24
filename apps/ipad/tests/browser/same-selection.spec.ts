@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import "../../../desktop/tests/electron/node-mathlive";
 import { CHOICES, FIGURE_ASSETS, FIGURES, type Choice } from "../../../desktop/tests/helpers/chosen-figures";
 import { openInApp } from "./fixtures";
-import { kept, material, type Kept } from "./material";
+import { kept, material, tab, type Kept } from "./material";
 import { button, settled, shapesOf, stylus } from "./notebook";
 import { openEditor, placeOf } from "./pc-page/open";
 
@@ -194,7 +194,7 @@ test("the points of a line which is placed point by point look as in the editor 
   await editor.keyboard.press("Escape");
   await expect(editor.locator(marks)).toHaveCount(0);
 
-  await button(note, "図形").tap(); await button(note, "ほかの図形").tap(); await button(note, "折れ線").tap();
+  await button(note, "図形").tap(); await button(note, "ほかの図形").tap(); await note.getByRole("menuitem", { name: "折れ線", exact: true }).tap();
   for (const at of await onPaper(note, POINTS)) await stylus(note, [at]);
   // Between two taps nothing hovers. The point which closes the figure shows all the same.
   alikeParts(await look(note, marks), closing);
@@ -206,6 +206,71 @@ test("the points of a line which is placed point by point look as in the editor 
   await stylus(note, [start], { down: false });
   await expect(note.locator(marks)).toHaveCount(0);
   await button(note, "取り消す").tap();
+});
+
+/** A menu of figures: the menu, its groups with their names, and its figures, each with its picture and all that its style comes to. How much place there is for each figure is for a finger to say. */
+const listed = (page: Page) => page.getByRole("menu").evaluate((menu, unseen) => {
+  const skip = new RegExp(unseen), style = (el: Element) => { const all = getComputedStyle(el); return Object.fromEntries(Array.from(all).filter(name => !skip.test(name)).map(name => [name, all.getPropertyValue(name)])); };
+  return { style: style(menu), groups: Array.from(menu.querySelectorAll("[role=group]"), group => {
+    const [title, grid] = Array.from(group.children);
+    return { name: title.textContent, looks: [group, title, grid].map(style), figures: Array.from(grid.children, figure => {
+      const { width, height } = figure.getBoundingClientRect(), picture = figure.querySelector("svg")!;
+      return { name: figure.getAttribute("aria-label")!, room: Math.min(width, height), now: figure.hasAttribute("data-current"), looks: { picture: picture.innerHTML, line: style(picture), face: style(figure) } };
+    }) };
+  }) };
+}, `${UNSEEN}|^(cursor|transform|transform-origin|perspective-origin|grid-template-(columns|rows)|row-gap|column-gap|top|right|bottom|left|inset.*|((min|max)-)?(width|height|inline-size|block-size))$`);
+
+test("all figures are in the list of the editor of the material: the groups, the order, the pictures and the look are the same, and each has the place which a finger needs", async () => {
+  await inBlue(note);
+  await chooseInEditor({ ids: ["rectangle"] });
+  const closed = async (page: Page) => { await page.keyboard.press("Escape"); await expect(page.getByRole("menu")).toHaveCount(0); };
+  // Where the kind of a figure is changed, the editor has figures and lines in one list.
+  await editor.getByRole("button", { name: "図形の種類を変更", exact: true }).first().click();
+  await editor.mouse.move(2, 2);
+  const there = await listed(editor);
+  await closed(editor);
+  await button(note, "図形").tap(); await button(note, "ほかの図形").tap();
+  const here = await listed(note), place = (await note.getByRole("menu").boundingBox())!, window = note.viewportSize()!;
+  await closed(note);
+  expect(here.style).toEqual(there.style);
+  expect(here.groups.map(({ name }) => name)).toEqual(there.groups.map(({ name }) => name));
+  // No kind to change to is an arc through three points, and a graph has its own button there. A line drawn by hand is one of the pens here.
+  const own = ["3点円弧", "グラフ"], pens = ["フリーハンド"];
+  expect(here.groups.flatMap(({ figures }) => figures).filter(({ name }) => own.includes(name))).toHaveLength(own.length);
+  for (const [i, group] of here.groups.entries()) {
+    expect(group.looks, group.name!).toEqual(there.groups[i].looks);
+    const [mine, theirs] = [group.figures.filter(({ name }) => !own.includes(name)), there.groups[i].figures.filter(({ name }) => !pens.includes(name))];
+    expect(mine.map(({ name }) => name)).toEqual(theirs.map(({ name }) => name));
+    for (const [n, { name, now, looks }] of mine.entries()) if (!now) expect(looks, name).toEqual(theirs[n].looks);
+    for (const { name, room } of group.figures) expect(room, name).toBeGreaterThanOrEqual(44);
+  }
+  expect(place.x).toBeGreaterThanOrEqual(0); expect(place.x + place.width).toBeLessThanOrEqual(window.width);
+  expect(place.y).toBeGreaterThanOrEqual(0); expect(place.y + place.height).toBeLessThanOrEqual(window.height);
+
+  // The one in hand is marked in both.
+  await editor.getByRole("button", { name: "図形", exact: true }).first().click(); await editor.getByRole("menuitem", { name: "正五角形", exact: true }).click();
+  await editor.getByRole("button", { name: "図形", exact: true }).first().click(); await editor.mouse.move(2, 2);
+  await button(note, "ほかの図形").tap(); await note.getByRole("menuitem", { name: "正五角形", exact: true }).tap(); await button(note, "ほかの図形").tap();
+  const [held, taken] = (await Promise.all([editor, note].map(listed))).map(({ groups }) => groups.flatMap(({ figures }) => figures).filter(({ now }) => now).map(({ name, looks }) => ({ name, looks })));
+  expect(held.map(({ name }) => name)).toEqual(["正五角形"]);
+  expect(taken).toEqual(held);
+  for (const page of [editor, note]) await closed(page);
+  await editor.keyboard.press("Escape");
+  await button(note, "線").tap();
+});
+
+test("the kind of the line of the next figure is chosen in the row of the format of a figure", async () => {
+  const row = (page: Page) => page.locator(".whiteboard-style-row").filter({ has: page.getByRole("button", { name: "点線", exact: true }) });
+  const seen = async () => { await expect(row(note)).toHaveCount(1); return { title: await row(note).locator("> span").evaluate(el => { const { fontSize, color, lineHeight } = getComputedStyle(el); return { text: el.textContent, fontSize, color, lineHeight }; }), kinds: await offered(row(note)) }; };
+  await chooseInNote({ ids: ["rectangle"] });
+  await note.locator(".notebook-actions").getByRole("button", { name: "書式", exact: true }).tap();
+  await tab(note, "線");
+  const there = await seen();
+  expect(there.kinds.map(({ name }) => name)).toEqual(["実線", "破線", "点線"]);
+  await note.getByRole("button", { name: "閉じる", exact: true }).tap();
+  await button(note, "図形").tap(); await button(note, "太さ 3.5").tap();
+  expect(await seen()).toEqual(there);
+  await note.keyboard.press("Escape");
 });
 
 test("where the tip hovers over a line of the chosen solid, that edge shines as in the editor of the material", async () => {

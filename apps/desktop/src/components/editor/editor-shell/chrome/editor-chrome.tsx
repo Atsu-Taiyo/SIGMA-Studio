@@ -33,6 +33,7 @@ import { degradedWatcherMessage } from "@/components/editor/editor-shell/workspa
 import { isLineToolCommand, isShapeMenuCommand } from "@/components/editor/overlay-canvas/shape-gallery";
 import { OverlayLineDashMenuButton, OverlayLineWidthMenuButton } from "@/components/editor/overlay-line-style-menus";
 import { dispatchOverlayStylePreview } from "@/components/editor/page-overlay-types";
+import { ShapeGalleryMenu } from "@/components/editor/shape-gallery-menu";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Menu, MenuCheckboxItem, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "@/components/ui/Menu";
@@ -1755,41 +1756,23 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           <Icon name="shape" size={EDITOR_TOOLBAR_TEXT_ICON_SIZE} />
           <Icon name="openDown" size={EDITOR_TOOLBAR_CARET_SIZE} />
         </EditorToolbarMenuButton>
-        <Menu open={shapeMenuOpen} anchorRef={shapeMenuButtonRef} onOpenChange={() => setShapeMenuOpen(false)}>
-          <MenuContent aria-label={t("insert.shape.label")} className="shape-gallery">
-            {shapeGallerySections.map((section) => (
-              <MenuGroup className="shape-gallery-section" key={section.id} aria-label={section.label}>
-                <MenuLabel aria-hidden="true">{section.label}</MenuLabel>
-                <div className="shape-gallery-grid" role="presentation">
-                  {section.items.map((item) => {
-                    const isActive =
-                      item.action === "command" &&
-                      activeOverlayTool.kind === "insert" &&
-                      activeOverlayTool.command === item.command;
-                    return (
-                      <MenuItem
-                        key={item.command ?? item.label}
-                        title={item.label}
-                        aria-label={item.label}
-                        data-current={isActive || undefined}
-                        onSelect={() => {
-                          if (item.action === "image") {
-                            setLineToolMenuOpen(false);
-                            imageInputRef.current?.click();
-                            return;
-                          }
-                          runOverlayCommand(item.command!);
-                        }}
-                      >
-                        <Icon picture={item.icon} size={18} />
-                      </MenuItem>
-                    );
-                  })}
-                </div>
-              </MenuGroup>
-            ))}
-          </MenuContent>
-        </Menu>
+        <ShapeGalleryMenu
+          open={shapeMenuOpen}
+          anchorRef={shapeMenuButtonRef}
+          label={t("insert.shape.label")}
+          sections={shapeGallerySections}
+          current={activeOverlayTool.kind === "insert" ? activeOverlayTool.command : undefined}
+          iconSize={18}
+          onSelect={(item) => {
+            if (item.action === "image") {
+              setLineToolMenuOpen(false);
+              imageInputRef.current?.click();
+              return;
+            }
+            runOverlayCommand(item.command!);
+          }}
+          onClose={() => setShapeMenuOpen(false)}
+        />
       </div>
   );
 

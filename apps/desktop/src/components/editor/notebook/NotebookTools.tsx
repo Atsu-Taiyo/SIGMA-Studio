@@ -106,7 +106,7 @@ import { useFigureTool, type SketchView } from "./use-figure-tool";
 import { hasCopied, useSelection } from "./use-selection";
 import { useSnapping } from "./use-snapping";
 import { shapePoints } from "./held-shape";
-import { FigureOptions } from "./ToolOptions";
+import { FigureList } from "./ToolOptions";
 import { ToolHints } from "./ToolHints";
 import { useBoardView, type Board } from "./use-board-view";
 import { useHeldMenu } from "./use-held-menu";
@@ -240,7 +240,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const mode = inputMode(tool);
   /** Set when the tool changed without the bar, from the pencil or after erasing, so that the bar shows it. */
   const [switched, setSwitched] = useState(0);
-  const optionsAnchor = useRef<HTMLButtonElement>(null);
+  /** The list of all figures opens from the last of the figures in sight, or from the tool while its settings are folded away. */
+  const figuresAnchor = useRef<HTMLButtonElement>(null), shapeAnchor = useRef<HTMLButtonElement>(null);
   /** The settings of the eraser open below their button in the island, or beside the place `eraserAt` where the arc had them. */
   const eraserAnchor = useRef<HTMLButtonElement>(null), eraserSpot = useRef<HTMLSpanElement>(null);
   const [eraserAt, setEraserAt] = useState<ScreenPoint>();
@@ -1307,7 +1308,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   // "Write" is always called so, and tells the kind in hand in its tip and by the face of the kind in the row below.
   const toolButtons = BAR_TOOLS.map(id => <ToolButton key={id} label={barLooks[id][0]} icon={barLooks[id][1]}
     title={id === "write" ? barLooks.write[0] + " (" + nameOf(kind) + ")" : undefined} action={() => choose(id)}
-    active={id === barOf(hand)} expanded={id === "shape" && menu === "options"} ref={id === "shape" ? optionsAnchor : undefined}
+    active={id === barOf(hand)} ref={id === "shape" ? shapeAnchor : undefined}
     ink={id === "write" ? writeInk : undefined} switched={id === barOf(hand) ? switched : undefined}/>);
   const pagesOpen = tablet ? pagePanel.open : menu === "pages", pageSeen = Math.min(currentPage,pageCount);
   const pagesButton = <Button className="notebook-count" tone="ghost" ref={pagesAnchor} aria-label={nameOf("pages")} title={nameOf("pages")}
@@ -1322,7 +1323,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const textNow = textTools && tablet && !board && !writing
     ? { ...textTools, text: { ...textTools.text, enabled: false, canAlign: false, canBlockStructure: false, canBlockStyle: false, fontSize: null } } : textTools;
   /** What belongs to the tool in hand: in an island over the paper as wide as `room`, or in the bar of the PC. */
-  const settings = (room?: number) => <ToolRow hand={hand} preferences={preferences} change={prefer} takeHand={takeHand} moreFigures={() => toggle("options")}
+  const settings = (room?: number) => <ToolRow hand={hand} preferences={preferences} change={prefer} takeHand={takeHand} figures={{ anchor: figuresAnchor, open: menu === "options", toggle: () => toggle("options") }}
     room={room} text={tool === "text" && textNow ? { ...textNow, ribbon: close, ...(writing === "box" && { math: insertFormula }), ...(tablet && canvas && { panel: { page: textPage, open: setTextPage,
       view: textPage && <TextFormatPanel canvas={canvas} toolbar={textNow} page={textPage} open={setTextPage} close={() => setTextPage(undefined)} ribbon={close} paragraph={openBodyMenu}/> } }) } : undefined} tapes={tapeButton}
     eraser={{ anchor: eraserAnchor, open: menu === "eraser" && !eraserAt, toggle: () => { setSpared(false); setEraserAt(undefined); toggle("eraser"); }, show: setSizing }}/>;
@@ -1341,15 +1342,14 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const item = (name:NamedIcon, action:()=>void, label = nameOf(name)) =>
     <Button key={label} tone="ghost" onClick={()=>{setMenu(null);action();}}><Icon name={name}/>{label}</Button>;
   const paper = (board ? undefined : activeSection()?.background) ?? doc.pageLayout?.background ?? "none";
-  const menuTitle = menu==="options" ? t("notebook.moreFigures") : menu==="pages" ? nameOf("pagePictures") : menu==="eraser" ? nameOf("eraserSettings")
-    : menu==="comments" ? t("comment.dockPanel") : nameOf(menu==="parts" ? "problemParts" : menu ?? "more");
+  const menuTitle = menu==="pages" ? nameOf("pagePictures") : menu==="eraser" ? nameOf("eraserSettings")
+    : menu==="comments" ? t("comment.dockPanel") : nameOf(menu==="parts" ? "problemParts" : !menu || menu==="options" ? "more" : menu);
 
   const zoomTo = view?.zoomTo ?? magnify;
   const problemParts = () => collectProblemDisplayParts(doc.content);
   const fitLabel = board ? t("notebook.fitBoard") : t("notebook.fitWidth");
 
-  const contents: Record<Exclude<Menu,"comments">, ()=>ReactNode> = {
-    options: () => tool === "shape" && <FigureOptions preferences={preferences} change={prefer} all={tablet}/>,
+  const contents: Record<Exclude<Menu,"comments"|"options">, ()=>ReactNode> = {
     eraser: () => <><h2>{menuTitle}</h2><EraserOptions preferences={preferences} change={prefer} show={setSizing} page={onPage && pageEraser(onPage)}/></>,
     insert: () => inserts.map(({ icon, run }) => item(icon, () => run(inserting))),
     pages: () => canvas && <PageList canvas={canvas} doc={doc} shapes={resolved()} pageCount={pageCount} currentPage={currentPage}
@@ -1500,13 +1500,16 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       go={(page,behavior)=>{ go(page,behavior); if (narrow) showPages(false); }} outline={outline} went={()=>{ if (narrow) showPages(false); }}
       hidden={parts?.hidden} partial={partial}/>}
     {menu==="eraser" && eraserAt && <span ref={eraserSpot} className="notebook-spot" style={{ left: eraserAt.x, top: eraserAt.y }}/>}
-    {menu && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="eraser" ? eraserAt ? eraserSpot : eraserAnchor : menu==="pages" ? pagesAnchor : menu==="insert" && !folded("insert") ? insertAnchor : menu==="search" && tablet ? searchAnchor : moreAnchor} onClose={event=>{
+    {tool === "shape" && <FigureList preferences={preferences} change={prefer} open={menu === "options"} anchorRef={tablet && preferences.folded ? shapeAnchor : figuresAnchor}
+      // By a finger it closes after the button which was pressed has opened its own menu.
+      close={() => setMenu(now => now === "options" ? null : now)}/>}
+    {menu && menu !== "options" && <ToolbarPopover key={menu} open anchorRef={menu==="eraser" ? eraserAt ? eraserSpot : eraserAnchor : menu==="pages" ? pagesAnchor : menu==="insert" && !folded("insert") ? insertAnchor : menu==="search" && tablet ? searchAnchor : moreAnchor} onClose={event=>{
         // A list which was opened from here lies outside of it.
         if (event?.target instanceof Element && event.target.closest(menu==="comments" ? "[data-comment-popover]" : ".ui-select-menu")) return;
         setMenu(null);
       }}
       {...(menu==="eraser" && eraserAt && { placement: "right", gap: 30 })}
-      align={menu==="options" || menu==="eraser" ? "left" : "right"} ariaLabel={menuTitle} zIndex={menu==="comments" ? 130 : 250}>
+      align={menu==="eraser" ? "left" : "right"} ariaLabel={menuTitle} zIndex={menu==="comments" ? 130 : 250}>
       {menu==="comments" ? <section className="comment-dock notebook-comments" data-notebook-control="">
         <header className="comment-dock-header">
           <Button tone="ghost" aria-pressed={filter==="all"} onClick={()=>setFilter("all")}>{t("comment.toggle")} {counts.all}</Button>

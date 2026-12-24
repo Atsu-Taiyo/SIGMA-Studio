@@ -339,6 +339,10 @@
 .overlay-shape-context-menu .overlay-shape-type-picker { max-height:none; }
 .overlay-shape-context-menu .overlay-shape-type-grid { grid-template-columns:repeat(5,44px); }
 [role=menu]:has(.endpoint-size-grid) [role=menuitemradio] { min-height:44px; }
+.notebook-pop [data-fill] > button { min-height:44px; }
+/* The list of all figures (`ShapeGalleryMenu`), as on the PC but for the place which a finger needs for each. */
+.shape-gallery-grid { grid-template-columns:repeat(6,44px); gap:0; }
+.shape-gallery-grid > [role=menuitem] { width:44px; min-height:44px; }
 /*
  * 開いているノートのタブ。上の帯のいちばん上の列に、ロゴと検索の間へ並べる。1冊だけのときも同じ見た目にする。
  * 色は帯に合わせ、手前のタブだけを紙の色の面にする。

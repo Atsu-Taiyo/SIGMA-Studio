@@ -4,9 +4,9 @@ import { useRef, useState } from "react";
 
 import { EditorToolbarMenuButton } from "@/components/editor/EditorToolbar";
 import { Icon, type IconSize } from "@/components/ui/Icon";
-import { Menu, MenuContent, MenuGroup, MenuItem, MenuLabel } from "@/components/ui/Menu";
 import { buildShapeTypeChangeSections } from "@/components/editor/overlay-canvas/shape-gallery";
 import { isShapeTypeChangeCommand, type ShapeTypeChangeCommand } from "@/components/editor/overlay-canvas/shape-type-change";
+import { ShapeGalleryMenu } from "@/components/editor/shape-gallery-menu";
 import { useT } from "@/lib/i18n/react";
 
 /**
@@ -69,28 +69,17 @@ export function ShapeTypeMenuButton({
       >
         <Icon name="shape" size={iconSize} />
       </EditorToolbarMenuButton>
-      <Menu open={open} anchorRef={buttonRef} onOpenChange={close}>
-        <MenuContent aria-label={label} className="shape-gallery" side={placement}>
-          {buildShapeTypeChangeSections(t).map((section) => (
-            <MenuGroup className="shape-gallery-section" key={section.id} aria-label={section.label}>
-              <MenuLabel aria-hidden="true">{section.label}</MenuLabel>
-              <div className="shape-gallery-grid" role="presentation">
-                {section.items.map((item) => {
-                  if (!item.command || !isShapeTypeChangeCommand(item.command)) {
-                    return null;
-                  }
-                  const command = item.command;
-                  return (
-                    <MenuItem key={command} title={item.label} aria-label={item.label} onSelect={() => onSelect(command)}>
-                      <Icon picture={item.icon} />
-                    </MenuItem>
-                  );
-                })}
-              </div>
-            </MenuGroup>
-          ))}
-        </MenuContent>
-      </Menu>
+      <ShapeGalleryMenu
+        open={open}
+        anchorRef={buttonRef}
+        label={label}
+        sections={buildShapeTypeChangeSections(t)}
+        side={placement}
+        onSelect={({ command }) => {
+          if (command && isShapeTypeChangeCommand(command)) onSelect(command);
+        }}
+        onClose={close}
+      />
     </div>
   );
 }

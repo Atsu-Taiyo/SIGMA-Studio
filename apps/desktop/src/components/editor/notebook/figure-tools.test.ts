@@ -4,19 +4,28 @@ import { createBlankDocument } from "@/lib/blank-document";
 import { createTranslator } from "@/lib/i18n";
 import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
-import { drawFigure, FIRST_FIGURES, isPlaced, moreFigures, tidyEnd } from "./figure-tools";
+import { buildShapeTypeChangeSections } from "../overlay-canvas/shape-gallery";
+import { drawFigure, figureSections, figuresOf, FIRST_FIGURES, firstFigures, isFigureCommand, isPlaced, tidyEnd } from "./figure-tools";
 
 const style = { color: "#255fd7", size: "m", dash: "solid" } as const;
-const rest = moreFigures(createTranslator("ja", "shape")).flatMap(s => s.items);
-const all = [...FIRST_FIGURES, ...rest.map(i => i.command)];
+const t = createTranslator("ja", "shape"), sections = figureSections(t, "グラフ"), figures = figuresOf(sections), all = figures.map(figure => figure.command);
 const from = { x: 100, y: 100 }, to = { x: 260, y: 190 };
 
 describe("the figures of the notebook", () => {
   it("offers each figure of the editor once, and none which another tool makes", () => {
     expect(new Set(all).size).toBe(all.length);
     expect(all).toEqual(expect.arrayContaining(["polyline", "curve", "arc", "sector", "sphere", "pyramid4", "prism6", "hexagon", "diamond", "blockArrow"]));
-    for (const other of ["text", "table", "freehand"]) expect(all).not.toContain(other);
-    expect(rest.every(i => i.label)).toBe(true);
+    for (const other of ["text", "table", "freehand"]) { expect(all).not.toContain(other); expect(isFigureCommand(other)).toBe(false); }
+    expect(all.every(isFigureCommand)).toBe(true);
+    expect(figures.every(figure => figure.label)).toBe(true);
+    expect(firstFigures(figures).map(figure => figure.command)).toEqual(FIRST_FIGURES);
+  });
+  it("has the groups, the order, the names and the pictures of the editor, where the kind of a figure is changed", () => {
+    const there = buildShapeTypeChangeSections(t), only = (command?: string) => command === "threePointArc" || command === "graph";
+    expect(sections.map(({ id, label }) => [id, label])).toEqual(there.map(({ id, label }) => [id, label]));
+    expect(sections.map(({ items }) => items.filter(({ command }) => !only(command)))).toEqual(there.map(({ items }) => items.filter(({ command }) => command !== "freehand")));
+    // What the editor has a button of its own for, and an arc which is no kind to change to.
+    expect(figures.filter(({ command }) => only(command)).map(({ label }) => label)).toEqual(["3点円弧", "グラフ"]);
   });
   it.each(all.filter(c => !isPlaced(c)))("draws a %s with one line of the pencil, in the form which is kept", command => {
     const shape = drawFigure(command, from, to, style)!;

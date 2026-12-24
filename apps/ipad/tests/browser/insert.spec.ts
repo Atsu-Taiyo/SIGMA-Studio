@@ -430,7 +430,24 @@ test("挿入の図形から図形の一覧を開ける", async ({ page }) => {
   await open(page, note());
   await insertPart(page, "図形");
   await expect(button(page, "図形")).toHaveAttribute("aria-pressed", "true");
-  await page.locator(".notebook-pop").getByRole("button", { name: "折れ線", exact: true }).tap();
-  await expect(button(page, "折れ線")).toHaveAttribute("aria-pressed", "true");
-  await expect(button(page, "ほかの図形")).toHaveAttribute("aria-pressed", "true");
+  const rest = button(page, "ほかの図形"), list = page.getByRole("menu", { name: "ほかの図形" }), take = (name: string) => list.getByRole("menuitem", { name, exact: true }).tap();
+  await take("折れ線");
+  // One is enough: the list goes, and its button shows which one was taken.
+  await expect(list).toHaveCount(0);
+  await expect(rest).toHaveAttribute("aria-pressed", "true"); await expect(rest).toHaveAttribute("title", "折れ線");
+  // Its button closes it as well, and so does another one, which opens what is its own.
+  await rest.tap(); await expect(list.locator("[data-current]")).toHaveAccessibleName("折れ線");
+  await rest.tap(); await expect(list).toHaveCount(0);
+  await rest.tap(); await expect(list).toBeVisible();
+  await button(page, "挿入").tap(); await expect(list).toHaveCount(0);
+  // While the settings of the tool are folded away the list opens from the tool.
+  await page.locator(".notebook-pop[data-menu=insert]").getByRole("button", { name: "数式", exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await button(page, "書く").tap(); await button(page, "設定を閉じる").tap(); await expect(rest).toHaveCount(0);
+  await insertPart(page, "図形");
+  const [tool, below] = [(await button(page, "図形").boundingBox())!, (await list.boundingBox())!];
+  expect(below.y).toBeGreaterThanOrEqual(tool.y + tool.height); expect(below.y).toBeLessThan(tool.y + tool.height + 16);
+  await take("円弧"); await expect(list).toHaveCount(0);
+  await button(page, "設定を開く").tap();
+  await expect(rest).toHaveAttribute("title", "円弧");
 });

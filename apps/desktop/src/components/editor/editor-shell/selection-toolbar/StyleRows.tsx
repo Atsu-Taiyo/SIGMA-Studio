@@ -9,7 +9,7 @@ import { Segmented } from "@/components/ui/Segmented";
 import { Slider, type SliderProps } from "@/components/ui/Slider";
 import { SHAPE_MENU_ICONS, useShapeMenuLabels } from "../../overlay-canvas/context-menu";
 import { shapeMenuItemAction, type ShapeMenuEntry } from "../../overlay-canvas/shape-action-menu";
-import type { OverlayArrowhead } from "../../overlay-canvas/types";
+import type { OverlayArrowhead, OverlayDash } from "../../overlay-canvas/types";
 import { LineDashMenuPreview, LineWidthPreview, OVERLAY_LINE_DASH_VALUES, OVERLAY_LINE_WIDTH_VALUES } from "../../overlay-line-style-menus";
 import { dispatchOverlayStylePreview, type OverlaySelectionStylePatch } from "../../page-overlay-types";
 import { getSharedOverlayLineDash, getSharedOverlayLineSize } from "../overlay-helpers";
@@ -142,6 +142,19 @@ export function FillPalette({ shape, className, done }: PaletteProps) {
   />;
 }
 
+/** 線の種類。iPad では、これから描く図形の太さの箱 (`notebook/IslandInks`) にも出る。 */
+export function LineDashRow({ dash, disabled = false, choose }: { dash: OverlayDash | null; disabled?: boolean; choose: (dash: OverlayDash) => void }) {
+  const chrome = useT("chrome");
+  return <StyleRow segmented label={chrome("format.lineDash.label")}>
+    {OVERLAY_LINE_DASH_VALUES.map(option => (
+      <button key={option.value} type="button" disabled={disabled} aria-pressed={dash === option.value}
+        title={chrome(`format.lineDash.${option.value}`)} onClick={() => choose(option.value)}>
+        <LineDashMenuPreview option={{ ...option, label: chrome(`format.lineDash.${option.value}`) }} />
+      </button>
+    ))}
+  </StyleRow>;
+}
+
 /** 線の太さ・種類・手描き風・角。 */
 export function LineStyleRows({ shape, disabled }: { shape: SelectionToolbarShapeBinding; disabled: boolean }) {
   const chrome = useT("chrome");
@@ -157,14 +170,7 @@ export function LineStyleRows({ shape, disabled }: { shape: SelectionToolbarShap
         </Button>
       ))}
     </StyleRow>
-    <StyleRow segmented label={chrome("format.lineDash.label")}>
-      {OVERLAY_LINE_DASH_VALUES.map(option => (
-        <button key={option.value} type="button" disabled={disabled} aria-pressed={dash === option.value}
-          title={chrome(`format.lineDash.${option.value}`)} onClick={() => applyStyle({ dash: option.value })}>
-          <LineDashMenuPreview option={{ ...option, label: chrome(`format.lineDash.${option.value}`) }} />
-        </button>
-      ))}
-    </StyleRow>
+    <LineDashRow dash={dash} disabled={disabled} choose={value => applyStyle({ dash: value })} />
     <SketchControls shape={shape} disabled={disabled} />
   </>;
 }
