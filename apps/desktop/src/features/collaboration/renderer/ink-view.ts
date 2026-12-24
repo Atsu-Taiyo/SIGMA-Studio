@@ -3,7 +3,7 @@ import { createId } from "@/lib/id";
 import { settleMergedNotebook } from "@/lib/notebook";
 import type { SharedInkState } from "../model/bridge";
 import {
-  applyInkIntents, emptiedInkChunks, inkIntentBase, inverseInkIntent, parseInkIntent, splitInkEdit, withMissingChunks, type InkIntent,
+  applyInkIntents, emptiedInkChunks, inkIntentBase, inverseInkIntent, isEmptyInkIntent, parseInkIntent, splitInkEdit, withMissingChunks, type InkIntent,
 } from "../model/ink-commit";
 import { placedChunkIds, splitInkForSharing } from "../model/ink-units";
 import { fromBase64, MAX_DOCUMENT_BYTES } from "../model/protocol";
@@ -81,7 +81,13 @@ export class InkHistory {
     return step?.depth === depth ? step : undefined;
   }
 
-  reverse(direction: "undo" | "redo", step: InkStep, depth: number, current: SigmaDocument) {
+  /** The body's step was taken off without a redo: nothing of it was left to take back. What comes after it moves up. */
+  dropBody() {
+    for (const later of this.redo) later.depth--;
+  }
+
+  /** What takes back `step`. */
+  inverse(step: InkStep, current: SigmaDocument) {
     const intent = inverseInkIntent(step.intent);
     const removed = new Set(intent.removed.map(item => item.stroke.id));
     // Another writer may have drawn on the layer we created.
@@ -89,6 +95,11 @@ export class InkHistory {
     if (!step.body) intent.unplace = [];
     intent.unplace = intent.unplace.filter(({ chunkId }) => !current.ink?.chunks
       .find(chunk => chunk.id === chunkId)?.strokes.some(stroke => !removed.has(stroke.id)));
+    return intent;
+  }
+
+  reverse(direction: "undo" | "redo", step: InkStep, depth: number, current: SigmaDocument) {
+    const intent = this.inverse(step, current);
     // An unplaced layer still owns its strokes. Otherwise a deleted stroke needs a new identity.
     const restored = new Set(intent.placed.map(layer => layer.chunkId));
     const replacements = new Map<string, string>();
@@ -99,6 +110,7 @@ export class InkHistory {
       return { ...item, stroke: { ...item.stroke, id } };
     });
     this[direction].pop();
+    if (isEmptyInkIntent(intent)) return intent;
     for (const other of [...this.undo, ...this.redo]) {
       for (const { stroke } of [...other.intent.added, ...other.intent.removed]) stroke.id = replacements.get(stroke.id) ?? stroke.id;
       for (const { before, after } of other.intent.changed) {
