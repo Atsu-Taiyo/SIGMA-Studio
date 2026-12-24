@@ -56,6 +56,8 @@ async function chooseInEditor({ ids, crop, edge }: Choice) {
   for (const [i, id] of ids.entries()) {
     const key = i ? "Shift" : "ControlOrMeta";
     await editor.keyboard.down(key); await editor.mouse.click(...await placeOf(editor, id)); await editor.keyboard.up(key);
+    // The next one is pressed only when this one is chosen: each has a frame, and several have one more around all of them.
+    await expect(frames(editor)).toHaveCount(i ? i + 2 : 1);
   }
   if (crop) await editor.mouse.dblclick(...await placeOf(editor, ids[0]));
   if (edge !== undefined) await editor.mouse.click(...await placeOf(editor, ids[0], edge));
