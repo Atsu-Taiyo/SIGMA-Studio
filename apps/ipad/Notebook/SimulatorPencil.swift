@@ -94,6 +94,7 @@ import WebKit
 
     private var note: () -> URL? = { nil }
     func listen(to web: WKWebView, file note: @escaping () -> URL?) {
+        if ProcessInfo.processInfo.environment["SIGMA_IN_HAND"] == "yes" { inHand(web) }
         guard let file, timer == nil else { return }
         self.web = web
         self.note = note
@@ -106,6 +107,22 @@ import WebKit
                 Task { await self.play(script) }
             }
         }
+    }
+    /// The simulator has the keyboard of the Mac and no Scribble. With this it does as an iPad in the hand: no keyboard is attached,
+    /// and after a touch of the pencil the system expects handwriting and shows its small toolbar in the place of the keyboard.
+    private func inHand(_ web: WKWebView) {
+        let yes: @convention(block) (AnyObject) -> Bool = { _ in true }, no: @convention(block) (AnyObject) -> Bool = { _ in false }
+        let languages: @convention(block) (AnyObject) -> NSArray = { _ in ["ja_JP"] }
+        guard let keyboard = NSClassFromString("UIKeyboard") as? NSObject.Type, let settings = NSClassFromString("PKTextInputSettings"),
+              let policy = NSClassFromString("PKTextInputKeyboardSuppressionPolicyDelegate") as? NSObject.Type else { return }
+        for (method, answer) in [(class_getClassMethod(keyboard, NSSelectorFromString("isInHardwareKeyboardMode")), no as Any),
+                                 (class_getInstanceMethod(settings, NSSelectorFromString("_isFeatureAvailableAndEnabled")), yes as Any),
+                                 (class_getInstanceMethod(settings, NSSelectorFromString("recognitionLocaleIdentifiers")), languages as Any)] {
+            if let method { method_setImplementation(method, imp_implementationWithBlock(answer)) }
+        }
+        // The keyboard holds it weakly.
+        _ = keyboard.perform(NSSelectorFromString("setSuppressionPolicyDelegate:"), with: Unmanaged.passRetained(policy.init()).takeUnretainedValue())
+        web.addGestureRecognizer(PencilExpected())
     }
     private func play(_ script: Script) async {
         sent = []
@@ -186,6 +203,14 @@ import WebKit
         function("IOHIDEventAppendEvent", in: kit, as: Append.self)(outer, inner, 0)
         function("BKSHIDEventSetDigitizerInfo", in: board, as: Address.self)(outer, context, false, false, nil, 0, 0)
         UIApplication.shared.perform(NSSelectorFromString("_enqueueHIDEvent:"), with: outer)
+    }
+}
+
+/// As the system does for a real pencil: the text which is written next is expected from it.
+private final class PencilExpected: UIGestureRecognizer {
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if touches.contains(where: { $0.type == .pencil }) { UITextInputContext.current().isPencilInputExpected = true }
+        state = .failed
     }
 }
 #endif

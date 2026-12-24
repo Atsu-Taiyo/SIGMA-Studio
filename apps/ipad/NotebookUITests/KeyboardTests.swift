@@ -189,4 +189,46 @@ final class KeyboardTests: UXMeasure {
         XCTAssertGreaterThan(ink(CGRect(x: 280, y: 660, width: 120, height: 200)), 100, "the first box")
         XCTAssertGreaterThan(ink(CGRect(x: 560, y: 520, width: 160, height: 200)), 60, "the second box")
     }
+
+    /// The one press after which the letters can be typed, as on an iPad in the hand (`SimulatorPencil.inHand`).
+    private func opens(_ what: String, pencil by: Bool, _ place: CGPoint, line: UInt = #line) {
+        if by { pencil([[place]]) } else { point(place.x, place.y).tap() }
+        keeps(what, line: line)
+    }
+    private func opens(_ name: String, pencil by: Bool, line: UInt = #line) {
+        let items = app.descendants(matching: .any).matching(Self.named(name))
+        guard items.firstMatch.waitForExistence(timeout: 5), let item = items.allElementsBoundByIndex.last(where: \.isHittable) else { return XCTFail(name, line: line) }
+        opens(name, pencil: by, CGPoint(x: item.frame.midX, y: item.frame.midY), line: line)
+    }
+    private func gone(_ what: String, line: UInt = #line) {
+        sleep(2)
+        XCTAssertFalse(keyboard.exists, what, line: line)
+    }
+    private func onePressOpens(pencil by: Bool) {
+        app.launchEnvironment["SIGMA_IN_HAND"] = "yes"
+        openLines()
+        gone("the tool alone brings no keyboard")
+        // The pencil has written before: the system expects it from then on, also when a finger presses.
+        tap("書く"); pencil([(0...20).map { CGPoint(x: 500 + $0 * 6, y: 800) }]); gone("the pencil writes by hand")
+        tap("テキスト・数式")
+        guard let body = place("直線") else { return XCTFail("直線 is not on the paper") }
+        opens("the body", pencil: by, CGPoint(x: body.maxX - 3, y: body.midY)); app.typeText("a"); leave()
+        tap("入力した文字を戻す"); gone("undo brings no keyboard")
+        tap("テキスト・数式"); opens("a new box", pencil: by, CGPoint(x: 300, y: 560)); app.typeText("box"); leave()
+        tap("テキスト・数式"); opens("the box again", pencil: by, CGPoint(x: 310, y: 572)); leave()
+        choose("その他"); opens("名前を変える", pencil: by); choose("閉じる"); gone("the dialog is closed")
+    }
+    func testOnePressOfAFingerBringsTheKeyboard() { onePressOpens(pencil: false) }
+    func testOnePressOfThePencilBringsTheKeyboard() { onePressOpens(pencil: true) }
+
+    /// The field of a comment and that of an answer are written in at once, without another press.
+    func testACommentIsWrittenAtOnce() {
+        app.launchEnvironment["SIGMA_IN_HAND"] = "yes"
+        newNote()
+        choose("その他")
+        let menu = point(650, 640); menu.press(forDuration: 0.05, thenDragTo: point(650, 380)); sleep(1)
+        choose("コメント")
+        opens("コメントを追加", pencil: false); app.typeText("abc"); choose("追加"); gone("the comment is sent")
+        opens("返信する", pencil: true); app.typeText("re"); shot("comment-answer")
+    }
 }
