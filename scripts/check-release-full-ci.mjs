@@ -4,44 +4,54 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const CHECKS_WORKFLOW_FILE = "checks.yml";
 
 /**
- * Events that guarantee Checks ran in full mode (all cross-platform, E2E,
- * public-package, and full unit-test jobs). Ordinary pull_request runs skip
- * heavy release jobs and therefore cannot satisfy the release gate.
+ * The workflows which must have passed in full before a release tag may proceed.
+ *
+ * `events` always run the full set. An ordinary pull_request run leaves the long jobs out and still concludes with
+ * `success`, so it cannot satisfy the release gate. `jobs` must all conclude with `success` (never `skipped`).
  */
-export const FULL_CI_EVENTS = new Set(["push", "workflow_dispatch", "workflow_call"]);
-
-/**
- * Core jobs that must all conclude with `success` (never `skipped`) inside a
- * full Checks run before a release tag may proceed.
- */
-export const REQUIRED_RELEASE_CHECK_JOBS = [
-  "CI scope",
-  "Desktop build and checks",
-  "Dependency security",
-  "Electron persistence and IPC smoke",
-  "Public package build and contracts",
-  "File locking (macos-latest)",
-  "Required CI",
+export const RELEASE_WORKFLOWS = [
+  {
+    name: "Checks",
+    file: "checks.yml",
+    events: ["push", "workflow_dispatch", "workflow_call"],
+    jobs: [
+      "CI scope",
+      "Desktop build and checks",
+      "Dependency security",
+      "Electron persistence and IPC smoke",
+      "Public package build and contracts",
+      "File locking (macos-latest)",
+      "Required CI",
+    ],
+  },
+  {
+    name: "Browser",
+    file: "browser.yml",
+    events: ["push", "workflow_dispatch"],
+    // Succeeds only if all four parts did, and fails as well when too many tests needed a second try.
+    jobs: ["Browser tests"],
+  },
 ];
 
 /**
- * Evaluate whether GitHub Actions runs + jobs for `sha` prove that a full
- * Checks suite passed for this exact commit.
+ * Evaluate whether GitHub Actions runs + jobs for `sha` prove that the full
+ * set of `workflow` passed for this exact commit.
  */
-export function evaluateReleaseFullCi({ sha, runs = [], jobsByRunId = {} }) {
+export function evaluateReleaseFullCi({ workflow, sha, runs = [], jobsByRunId = {} }) {
   if (!sha || !String(sha).trim()) {
     return {
       ok: false,
       reason: "missing target commit SHA",
       matchingRun: null,
-      missingJobs: [...REQUIRED_RELEASE_CHECK_JOBS],
+      missingJobs: [...workflow.jobs],
     };
   }
 
-  const fullRuns = runs.filter((run) => FULL_CI_EVENTS.has(run?.event));
+  // The API was asked for this commit alone. A pass of any other commit must not count, whatever it answers.
+  const commitRuns = runs.filter((run) => run?.head_sha === sha);
+  const fullRuns = commitRuns.filter((run) => workflow.events.includes(run?.event));
   const successfulFullRuns = fullRuns.filter(
     (run) => run?.status === "completed" && run?.conclusion === "success",
   );
@@ -51,28 +61,28 @@ export function evaluateReleaseFullCi({ sha, runs = [], jobsByRunId = {} }) {
     if (inProgress) {
       return {
         ok: false,
-        reason: `full Checks run (${inProgress.event}, id=${inProgress.id}) for ${sha} is still ${inProgress.status}`,
+        reason: `full ${workflow.name} run (${inProgress.event}, id=${inProgress.id}) for ${sha} is still ${inProgress.status}`,
         matchingRun: inProgress,
-        missingJobs: [...REQUIRED_RELEASE_CHECK_JOBS],
+        missingJobs: [...workflow.jobs],
       };
     }
     const failed = fullRuns[0];
     if (failed) {
       return {
         ok: false,
-        reason: `latest full Checks run (${failed.event}, id=${failed.id}) for ${sha} concluded with ${failed.conclusion ?? "unknown"}`,
+        reason: `latest full ${workflow.name} run (${failed.event}, id=${failed.id}) for ${sha} concluded with ${failed.conclusion ?? "unknown"}`,
         matchingRun: failed,
-        missingJobs: [...REQUIRED_RELEASE_CHECK_JOBS],
+        missingJobs: [...workflow.jobs],
       };
     }
-    const partialPrRun = runs.find((run) => run?.event === "pull_request");
+    const partialPrRun = commitRuns.find((run) => run?.event === "pull_request");
     return {
       ok: false,
       reason: partialPrRun
-        ? `only pull_request Checks run(s) found for ${sha}; a completed full run (push to main, workflow_dispatch, or workflow_call) is required before release`
-        : `no completed full Checks workflow run found for ${sha}`,
+        ? `only pull_request ${workflow.name} run(s) found for ${sha}; a completed full run (${workflow.events.join(", ")}) is required before release`
+        : `no completed full ${workflow.name} workflow run found for ${sha}`,
       matchingRun: null,
-      missingJobs: [...REQUIRED_RELEASE_CHECK_JOBS],
+      missingJobs: [...workflow.jobs],
     };
   }
 
@@ -84,17 +94,17 @@ export function evaluateReleaseFullCi({ sha, runs = [], jobsByRunId = {} }) {
         .filter((job) => job?.status === "completed" && job?.conclusion === "success")
         .map((job) => job.name),
     );
-    const missingJobs = REQUIRED_RELEASE_CHECK_JOBS.filter((name) => !succeededNames.has(name));
+    const missingJobs = workflow.jobs.filter((name) => !succeededNames.has(name));
     const failedOrSkippedFullJobs = jobs.filter(
       (job) =>
-        REQUIRED_RELEASE_CHECK_JOBS.includes(job?.name) &&
+        workflow.jobs.includes(job?.name) &&
         job?.conclusion !== "success",
     );
 
     if (missingJobs.length === 0 && failedOrSkippedFullJobs.length === 0) {
       return {
         ok: true,
-        reason: `full Checks run (${run.event}, id=${run.id}) passed all required release checks for ${sha}`,
+        reason: `full ${workflow.name} run (${run.event}, id=${run.id}) passed all required release checks for ${sha}`,
         matchingRun: run,
         missingJobs: [],
       };
@@ -107,7 +117,7 @@ export function evaluateReleaseFullCi({ sha, runs = [], jobsByRunId = {} }) {
 
   return {
     ok: false,
-    reason: `Checks run id=${bestAttempt.run.id} for ${sha} did not succeed all required release jobs: ${bestAttempt.missingJobs.join(", ")}`,
+    reason: `${workflow.name} run id=${bestAttempt.run.id} for ${sha} did not succeed all required release jobs: ${bestAttempt.missingJobs.join(", ")}`,
     matchingRun: bestAttempt.run,
     missingJobs: bestAttempt.missingJobs,
   };
@@ -178,30 +188,33 @@ async function main() {
 
   const token = resolveToken();
   const apiBase = (process.env.GITHUB_API_URL || "https://api.github.com").replace(/\/$/u, "");
-  const runsUrl = `${apiBase}/repos/${repo}/actions/workflows/${CHECKS_WORKFLOW_FILE}/runs?head_sha=${encodeURIComponent(sha)}&per_page=50`;
-  const { data } = await fetchJson(runsUrl, token);
-  const runs = Array.isArray(data.workflow_runs) ? data.workflow_runs : [];
+  let blocked = false;
+  for (const workflow of RELEASE_WORKFLOWS) {
+    const runsUrl = `${apiBase}/repos/${repo}/actions/workflows/${workflow.file}/runs?head_sha=${encodeURIComponent(sha)}&per_page=50`;
+    const { data } = await fetchJson(runsUrl, token);
+    const runs = Array.isArray(data.workflow_runs) ? data.workflow_runs : [];
 
-  const jobsByRunId = {};
-  for (const run of runs) {
-    if (FULL_CI_EVENTS.has(run?.event) && run?.status === "completed" && run?.conclusion === "success") {
-      jobsByRunId[run.id] = await fetchAllJobs(apiBase, repo, run.id, token);
+    const jobsByRunId = {};
+    for (const run of runs) {
+      if (workflow.events.includes(run?.event) && run?.status === "completed" && run?.conclusion === "success") {
+        jobsByRunId[run.id] = await fetchAllJobs(apiBase, repo, run.id, token);
+      }
+    }
+
+    const result = evaluateReleaseFullCi({ workflow, sha, runs, jobsByRunId });
+    const link = result.matchingRun?.html_url ? ` ${result.matchingRun.html_url}` : "";
+    if (result.ok) {
+      console.log(`Release CI gate passed: ${result.reason}${link}`);
+    } else {
+      blocked = true;
+      console.error(`Release blocked: ${result.reason}${link}`);
+      console.error(
+        `Wait for the ${workflow.name} run of the push to main. If a newer push cancelled it, run it again on this commit: gh run rerun <run id>, or gh workflow run ${workflow.file} --ref <release tag>. Then re-run this job.`,
+      );
     }
   }
-
-  const result = evaluateReleaseFullCi({ sha, runs, jobsByRunId });
-  if (!result.ok) {
-    console.error(`Release blocked: ${result.reason}`);
-    console.error(
-      "Wait for the main push Checks workflow (or trigger Checks via workflow_dispatch on this commit) to pass Required CI, then re-run.",
-    );
-    process.exit(1);
-  }
-
-  console.log(`Release CI gate passed: ${result.reason}`);
-  if (result.matchingRun?.html_url) {
-    console.log(`Checks run: ${result.matchingRun.html_url}`);
-  }
+  // Every workflow is looked at first, so that one look names all that is missing.
+  if (blocked) process.exit(1);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

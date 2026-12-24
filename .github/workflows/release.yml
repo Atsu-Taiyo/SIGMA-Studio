@@ -30,8 +30,8 @@ jobs:
         env:
           SIGMA_COLLABORATION_URL: ${{ secrets.SIGMA_COLLABORATION_URL }}
 
-  # Ordinary PRs run a fast subset of Checks; require a completed full Checks run
-  # (push to main, workflow_dispatch, or workflow_call) on this exact commit before releasing.
+  # Ordinary PRs run a fast subset of Checks and none of the browser tests; require a completed full run
+  # of Checks and of Browser (push to main or workflow_dispatch) on this exact commit before releasing.
   full-ci-gate:
     name: Require full CI on release commit
     runs-on: ubuntu-latest
@@ -44,7 +44,7 @@ jobs:
         with:
           sparse-checkout: scripts/check-release-full-ci.mjs
           sparse-checkout-cone-mode: false
-      - name: Verify full Checks (Required CI) succeeded for this commit
+      - name: Verify full Checks (Required CI) and Browser (Browser tests) succeeded for this commit
         run: node scripts/check-release-full-ci.mjs --sha "$GITHUB_SHA"
         env:
           GH_TOKEN: ${{ github.token }}
