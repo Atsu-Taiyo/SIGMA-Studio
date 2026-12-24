@@ -7,11 +7,12 @@ import { getShapeBounds } from "@/features/drawing";
 import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { createId } from "@/lib/id";
 import {
-  changeGraphSpec, fillPickSpec, graphSettingsView, originPickSpec, setGraphAxisLabel, setGraphAxisLabelVisible,
+  changeGraphSpec, fillPickSpec, graphSettingsView, setGraphAxisLabel, setGraphAxisLabelVisible,
   setGraphFormulaLabelVisible, setGraphSpec,
 } from "../overlay-canvas/graph-shape-edits";
 import { graphSvgPointFromClient } from "../overlay-canvas/interaction-geometry";
 import { isGraph } from "./graph-crop";
+import { GraphOrigin } from "./GraphOrigin";
 import { canvasSpace } from "./ink-geometry";
 
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string }) => boolean;
@@ -20,8 +21,9 @@ type Pick = "origin" | "fill";
 /**
  * The settings of a graph on the paper: the panel of the editor of the material, the same parts and the same
  * changes of the shapes (`graph-shape-edits.ts`), written into the note. The editor of the material picks the
- * origin and the filled region with a click on the graph; here a tap of the finger or the pencil on the graph
- * does it, on a layer over the graph that the gestures of the paper do not see while it is there.
+ * origin and the filled region with a click on the graph; here the finger or the pencil on the graph does it, on a
+ * layer over the graph that the gestures of the paper do not see while it is there. The origin is picked as for a graph
+ * which was just put on the paper (`GraphOrigin`).
  */
 export function NotebookGraphSettings({ doc, shapeId, drawn, canvas, commit, close }: {
   doc: SigmaDocument; shapeId: string;
@@ -50,18 +52,13 @@ export function NotebookGraphSettings({ doc, shapeId, drawn, canvas, commit, clo
     onStartFillPick: () => setPicking(picking === "fill" ? undefined : "fill"),
     onClose: close,
   };
-  const pick = (event: PointerEvent<HTMLDivElement>) => {
+  const fill = (event: PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     event.stopPropagation();
     const shown = drawn();
     if (!isGraph(shown)) return;
     const space = canvasSpace(canvas);
     const point = graphSvgPointFromClient(shown, event.clientX, event.clientY, space.point);
-    if (picking === "origin") {
-      const spec = point && originPickSpec(shown, point);
-      if (spec) { change(s => setGraphSpec(s, shapeId, spec)); setPicking(undefined); }
-      return;
-    }
     const spec = point ? fillPickSpec(shown, point) : null;
     if (spec) change(s => setGraphSpec(s, shapeId, spec));
     else window.dispatchEvent(new CustomEvent(GRAPH_FILL_UNRESOLVED_EVENT, { detail: { shapeId } }));
@@ -69,7 +66,9 @@ export function NotebookGraphSettings({ doc, shapeId, drawn, canvas, commit, clo
   const shown = picking && drawn(), box = isGraph(shown) ? getShapeBounds(shown) : undefined;
   return <>
     <GraphSettingsPanel selectedOverlayGraph={detail} onClose={close} fitVisibleViewport/>
-    {box && createPortal(<div className="notebook-graph-pick" data-notebook-control="" data-picking={picking}
-      style={{ left: box.x, top: box.y, width: box.w, height: box.h }} onPointerDown={pick}/>, canvas)}
+    {isGraph(shown) && box && createPortal(picking === "origin"
+      ? <GraphOrigin graph={shown} canvas={canvas} pick={spec => { change(s => setGraphSpec(s, shapeId, spec)); setPicking(undefined); }}/>
+      : <div className="notebook-graph-pick" data-notebook-control="" data-picking="fill"
+        style={{ left: box.x, top: box.y, width: box.w, height: box.h }} onPointerDown={fill}/>, canvas)}
   </>;
 }

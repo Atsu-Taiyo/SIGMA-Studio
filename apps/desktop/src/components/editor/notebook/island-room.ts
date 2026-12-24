@@ -12,8 +12,6 @@ const EDGE = 4, GRIP = 28, FOLD = BUTTON;
 const GRIP_FROM = 360;
 /** With this many added colors in sight the kinds and the widths still have all their buttons. More of them take the place of the widths. */
 const ADDED_FIRST = 2;
-/** This many colors of a text are in sight, or only the one in hand. */
-const COLORS_FIRST = 4;
 
 /** What is left for the settings of a tool in `space`, from one end of the island to the other. */
 export function islandRoom(space: number): { grip: boolean; room: number } {
@@ -42,20 +40,6 @@ export function inkSight(room: number, all: InkCounts & { basic: number }, besid
   if (like) return fitting(like.lead, like.widths, 1) ?? of(like.lead, like.widths, 0);
   return fitting(all.lead, all.widths, all.basic + ADDED_FIRST) ?? fitting(all.lead, 1, all.basic) ?? fitting(1, all.widths, all.basic)
     ?? fitting(1, 1, 1) ?? fitting(1, 0, 1) ?? of(1, 0, 0);
-}
-
-export interface TextSight { arrows: boolean; colors: number; marks: boolean; math: boolean }
-/**
- * The size of text, its color and the button for all settings are always there. As the room gets smaller, first bold,
- * italic and underline go, then the colors but the one in hand, then the arrows of the size and the formula: all of
- * them are in the panel as well.
- */
-export function textSight(room: number, all: number): TextSight {
-  for (const [arrows, marks, math, least] of [[true, true, true, COLORS_FIRST], [true, false, true, COLORS_FIRST], [true, false, true, 0], [false, false, true, 0]] as const) {
-    const buttons = 3 + (arrows ? 2 : 0) + (marks ? 3 : 0) + (math ? 1 : 0), colors = Math.min(all, Math.floor((room - buttons * BUTTON - 2 * LINE) / BUTTON));
-    if (colors >= least) return { arrows, colors: colors < COLORS_FIRST ? 0 : colors, marks, math };
-  }
-  return { arrows: false, colors: 0, marks: false, math: false };
 }
 
 /** How many colors of a text are in sight on the PC, between the size with its arrows and "＋" with the menu of the rest. */

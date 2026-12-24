@@ -39,10 +39,8 @@ function Stepper({ label, less, more, least = false, most = false, step, childre
  * What the toolbar of the editor of the material has for a text, for a finger. A page stays open after a choice, so
  * that another can be tried at once.
  */
-export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, page, open, recent, ribbon, paragraph }: {
+export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, page, open, recent, paragraph }: {
   format: TextFormat; page: TextPage; open(page: TextPage): void; recent: readonly string[];
-  /** The whole ribbon of the editor, for everything else. Left out where it knows nothing of the text. */
-  ribbon?: () => void;
   /** What else can be done with the part of the body which is written in: columns, a new page, its frame, to delete it. */
   paragraph?: () => void;
 }) {
@@ -113,6 +111,5 @@ export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, pa
     {text.canBlockStyle && <Segmented fill role="group" aria-label={chrome("format.blockStyle.aria")}>{BLOCK_STYLE_OPTIONS.map(value =>
       <button key={value} type="button" aria-pressed={value === text.blockStyle} onClick={() => text.applyBlockStyle(value)}>{chrome(`format.blockStyle.${value}`)}</button>)}</Segmented>}
     {paragraph && <Button tone="ghost" className={styles.other} onClick={paragraph}><Icon name="paragraphActions" size={14}/>{nameOf("paragraphActions")}</Button>}
-    {ribbon && <Button tone="ghost" className={styles.other} onClick={ribbon}><Icon name="ribbon" size={14}/>{nameOf("ribbon")}</Button>}
   </>;
 }

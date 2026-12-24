@@ -29,7 +29,7 @@ describe.each(Object.entries(PARTS))("%s は、PC の編集画面の部品をそ
  * one place of the screen, and what it is made of (`made`) in its own files (`by`). It looks the same on both as well.
  */
 const BOTH = {
-  "道具の色と太さ": { part: /<ToolRow\b/g, made: /\bnotebook-(color|size|add-color)\b/, by: ["InkButtons.tsx", "ToolRow.tsx"], css: /\.notebook-(row|color|size|add-color|swatches)\b/ },
+  "道具の色と太さ": { part: /<ToolRow\b/g, made: /\bnotebook-(color|size|add-color)\b/, by: ["InkButtons.tsx"], css: /\.notebook-(row|color|size|add-color|swatches)\b/ },
   "選んだ物の色と太さ": { part: /<SelectionActions\b/g, made: /<ChosenInks\b/, by: ["SelectionActions.tsx"], css: /\.notebook-(color|size|add-color)\b/ },
   "ページの一覧": { part: /<PageSidebar\b/g, made: /\bnotebook-thumbs\b|<PageThumb\b/, by: ["PageSidebar.tsx"], css: /\.notebook-(side|thumbs?|page)\b/ },
 };

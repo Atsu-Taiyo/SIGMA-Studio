@@ -100,6 +100,62 @@ for (const [mode, says] of [["partial", "部分"], ["stroke", "線ごと"]] as c
   expect(took[48].median).toBeLessThan(Math.max(25, 2 * took[16].median));
 });
 
+/** The next sheet comes up past the end of the note, and is a page of it once the hand has gone (`next-sheet.spec.ts`). */
+test("線が5千本あるページの先に次の紙が出て、ページになる間、紙は引っかからずに動く", async ({ page }) => {
+  test.setTimeout(120_000);
+  await openInApp(page, notes.dense());
+  await page.waitForTimeout(800);
+  const measured = await page.evaluate(async () => {
+    const scroller = document.querySelector<HTMLElement>(".tablet-editor:not([hidden]) .editor-canvas")!, mode = scroller.querySelector<HTMLElement>(".page-mode")!;
+    const frame = () => new Promise<number>(done => requestAnimationFrame(done)), pages = () => scroller.querySelector<HTMLElement>(".page-canvas")!.dataset.pageCount;
+    /** How long the frames take while the paper moves on by so much in each. */
+    const gaps = async (count: number, by = 0) => {
+      const all: number[] = [];
+      for (let i = 0, last = await frame(); i < count; i++) { if (by) scroller.scrollTop += by; const now = await frame(); all.push(now - last); last = now; }
+      return all;
+    };
+    /** How long the page takes to follow a variable on the box around all pages. */
+    const follows = (name: string) => {
+      const before = mode.style.getPropertyValue(name), from = performance.now();
+      mode.style.setProperty(name, "1234px");
+      void scroller.scrollHeight;
+      const took = performance.now() - from;
+      mode.style.setProperty(name, before);
+      void scroller.scrollHeight;
+      return took;
+    };
+    const hold = (detail: boolean) => window.dispatchEvent(new CustomEvent("sigma-hold", { detail }));
+    const rounds = [];
+    for (let round = 0; round < 3; round++) {
+      scroller.scrollTop = 0;
+      for (let i = 0; i < 90 && pages() !== "1"; i++) await frame();
+      await gaps(10);
+      const alone = pages();
+      // All the strokes are styled again for a variable which they inherit.
+      const whole = follows("--everything"), height = follows("--page-stack-natural-height");
+      scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - 240;
+      await gaps(10);
+      const plain = await gaps(20, 12);
+      hold(true);
+      const pull = await gaps(20, 12);
+      hold(false);
+      const stays = await gaps(30);
+      rounds.push({ pages: [alone, pages()], whole, height, plain, pull, stays: Math.max(...stays) });
+    }
+    return rounds;
+  });
+  const middle = (all: number[]) => quantiles(all).median, whole = middle(measured.map(r => r.whole)), stays = Math.min(...measured.map(r => r.stays));
+  const plain = middle(measured.flatMap(r => r.plain)), pull = middle(measured.flatMap(r => r.pull)), height = middle(measured.map(r => r.height));
+  console.info(JSON.stringify({ whole, height, stays, plain, pull }));
+  expect(measured.map(r => r.pages)).toEqual(Array(3).fill(["1", "2"]));
+  // A page more does not style the strokes again: that alone would hold the paper still for a third of a second.
+  expect(height).toBeLessThan(whole / 4);
+  // As above, the speed is looked at on a Mac only.
+  if (process.env.CI) return;
+  expect(stays).toBeLessThan(whole);
+  expect(pull).toBeLessThan(1.5 * plain);
+});
+
 const signal = (page: Page, name: string) => page.evaluate((name) => window.dispatchEvent(new CustomEvent(name, { detail: true })), name);
 
 test("書いた直後に取り消すと、最後の線から1本ずつ消え、やり直すと順に戻る", async ({ page }) => {

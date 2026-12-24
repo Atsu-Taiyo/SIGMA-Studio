@@ -4,7 +4,6 @@ import { addPage, atRest, bodyOf, button, givePen, glyph, line, LONG, open, penc
 const note = () => sample([text("p_a", LONG), text("p_b", LONG)], [], "2.1");
 const tablet = (page: Page) => page.locator(".editor-canvas");
 const pages = async (page: Page) => (await button(page, "ページ一覧").innerText()).replaceAll(" ", "");
-const end = (page: Page) => tablet(page).evaluate(el => { el.scrollTop = el.scrollHeight; });
 
 /** What WebKit sends for a finger, a palm, a mouse or a pencil. */
 async function touch(page: Page, type: "touch" | "pen", points: [number, number][], { id = 11, first = true, last = "pointerup", hold = 0 } = {}) {
@@ -53,88 +52,6 @@ test("指の書き始めの点が2度届いても、線は1度だけ引かれる
 
 const emit = (page: Page, name: string, detail: unknown) =>
   page.evaluate(([type, value]) => { window.dispatchEvent(new CustomEvent(type as string, { detail: value })); }, [name, detail]);
-
-/** What the iPad app sends while a finger pulls the end of the last page up, then lets go. */
-async function pull(page: Page, distances: number[], { lift = true } = {}) {
-  for (const distance of distances) { await emit(page, "sigma-pull", { phase: "changed", distance }); await page.waitForTimeout(16); }
-  if (lift) await emit(page, "sigma-pull", { phase: "ended" });
-  await page.waitForTimeout(lift ? 400 : 60);
-}
-/** What the page tells the iPad app, from the moment this is called. */
-const listen = (page: Page) => page.evaluate(() => {
-  const told: unknown[] = [];
-  Object.assign(window, { told, webkit: { messageHandlers: { notebook: { postMessage: (m: unknown) => told.push(m) } } } });
-});
-const told = (page: Page, action: string) =>
-  page.evaluate(name => (window as unknown as { told: { action: string }[] }).told.filter(m => m.action === name), action);
-
-test("最後のページの下を決めた長さより引いて離すと、同じ紙のページが1枚だけ増えてそこへ移る", async ({ page }) => {
-  await open(page, note());
-  await button(page, "その他").click();
-  await page.getByRole("radio", { name: "横罫" }).click();
-  await button(page, "その他").click();
-  await end(page);
-  await pull(page, [10, 40, 70], { lift: false });
-  const mark = page.locator(".notebook-pull");
-  await expect(mark).toBeVisible();
-  await expect(mark).not.toHaveAttribute("data-armed");
-  // Far past the length it is still one page.
-  await pull(page, [85, 160, 240, 200], { lift: false });
-  await expect(mark).toHaveAttribute("data-armed", "");
-  await pull(page, []);
-  await expect(mark).toHaveCount(0);
-  await expect.poll(() => pages(page)).toBe("2/2");
-  await page.waitForTimeout(600);
-  expect(await pages(page)).toBe("2/2");
-  const doc = await saved(page);
-  expect(sheetsOf(doc).map(sheet => sheet.background)).toEqual(["lines", "lines"]);
-  // One step of undo takes it away again.
-  await button(page, "取り消す").click();
-  await expect.poll(async () => (await pages(page)).split("/")[1]).toBe("1");
-  await button(page, "やり直す").click();
-  await expect.poll(async () => (await pages(page)).split("/")[1]).toBe("2");
-  await reopen(page);
-  expect((await pages(page)).split("/")[1]).toBe("2");
-});
-
-test("決めた長さに届かずに離すと何も起きず、戻してから離しても増えない", async ({ page }) => {
-  await open(page, note());
-  await end(page);
-  await pull(page, [20, 50, 79]);
-  await pull(page, [60, 100, 120, 70, 30]);
-  await page.waitForTimeout(300);
-  expect(await pages(page)).toBe("1/1");
-  expect(sheetsOf(await saved(page))).toHaveLength(0);
-  // Sending the page down to its end makes no page either.
-  await end(page);
-  await page.waitForTimeout(300);
-  expect(await pages(page)).toBe("1/1");
-});
-
-test("速く送った指が下の端を大きく越えても増えず、遅くなってから離すと増える", async ({ page }) => {
-  await open(page, note());
-  await end(page);
-  await listen(page);
-  for (const distance of [40, 130, 190]) await emit(page, "sigma-pull", { phase: "changed", distance, fast: true });
-  await emit(page, "sigma-pull", { phase: "ended" });
-  await page.waitForTimeout(400);
-  expect(await pages(page)).toBe("1/1");
-  expect(await told(page, "pull")).toEqual([]);
-  await emit(page, "sigma-pull", { phase: "changed", distance: 150, fast: true });
-  await emit(page, "sigma-pull", { phase: "changed", distance: 170, fast: false });
-  await emit(page, "sigma-pull", { phase: "ended" });
-  await expect.poll(() => pages(page)).toBe("2/2");
-});
-
-test("引いて決めた長さを越えたときと戻したときに、アプリへ知らせる", async ({ page }) => {
-  await open(page, note());
-  await listen(page);
-  await pull(page, [30, 90, 120, 40]);
-  expect(await told(page, "pull")).toEqual([{ action: "pull", armed: true }, { action: "pull", armed: false }]);
-  // The app lets the end of the pages bounce, and pulls it.
-  await page.evaluate(() => window.dispatchEvent(new Event("resize")));
-  expect((await told(page, "tool")).at(-1)).toMatchObject({ pages: true });
-});
 
 test("ページを足すボタンは上のバーに無く、その他とページ一覧にある", async ({ page }) => {
   await open(page, note());

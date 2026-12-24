@@ -132,12 +132,17 @@
 .notebook-thumb { position:relative; display:block; overflow:hidden; background:var(--background); outline:1px solid var(--border); }
 .notebook-thumbs [aria-current=page] .notebook-thumb { outline:2px solid var(--accent); }
 .notebook-thumb-page { position:absolute; left:0; top:0; display:block; transform-origin:top left; pointer-events:none; text-align:left; font-family:var(--editor-body-font-family); }
-.notebook-pull {
-  position:fixed; display:grid; place-items:center; width:36px; height:36px; margin-top:calc(-1 * var(--space-lg));
-  border:1.5px solid var(--text-muted); border-radius:var(--radius-round); color:var(--text-secondary);
-  background:var(--background); pointer-events:none; z-index:calc(var(--z-page-floating) - 1);
+/* The next sheet comes up from below while the note is scrolled past its end: pale as long as it would go back again, and as paper once it stays. */
+.notebook-next { position:absolute; left:0; top:100%; width:100%; pointer-events:none; }
+.notebook-next > .a4-page-sheet { pointer-events:auto; }
+/* A layer of its own. Else WebKit would lay out and paint the page above in every frame of the pull. */
+.notebook-coming { opacity:calc(var(--seen,0) * .55); transform:translateY(var(--early,0)); will-change:transform, opacity; box-shadow:none; }
+.notebook-coming > span { position:absolute; inset:0; opacity:0; }
+.notebook-coming[data-ready] { opacity:1; box-shadow:var(--shadow-floating); }
+@media (prefers-reduced-motion:no-preference) {
+  .notebook-coming[data-ready], .notebook-coming[data-ready] > span { transition:opacity 140ms, box-shadow 140ms; }
 }
-.notebook-pull[data-armed] { border-color:var(--text-primary); background:var(--text-primary); color:var(--background); }
+.notebook-coming[data-ready] > span { opacity:1; }
 .notebook-pop > button { justify-content: flex-start; }
 .notebook-pop > .notebook-file { padding: 0 var(--space-sm); }
 .notebook-preview {
@@ -259,6 +264,10 @@
 .notebook-actions[data-bare] .selection-toolbar-row ~ .selection-toolbar-row + .selection-action-divider { display: block; flex: 0 0 100%; height: 0; order: -1; }
 .notebook-actions[data-bare] .selection-toolbar-more-anchor { margin-left: auto; }
 .notebook-actions[data-bare] .selection-toolbar-labeled > span { display: none; }
+/* Beside the text being written (`TextIsland.tsx`): the two rows of the card, on one line where the screen is wide enough. */
+.notebook-actions[data-text] .notebook-action-row { max-width: calc(100vw - 26px); }
+.notebook-actions[data-text] .selection-toolbar-row { flex-wrap: nowrap; min-width: 0; }
+@media (max-width: 730px) { .notebook-actions[data-text] .notebook-action-row { flex-direction: column; align-items: stretch; } }
 /* The question to SIGMA AI: a circle. */
 .notebook-actions.selection-action-popover[data-bare] .notebook-action-row button[data-round] { border-radius: var(--radius-round); background-color: var(--text-primary); color: var(--background); }
 .notebook-action-style { margin-top: var(--space-xs); padding-top: var(--space-xs); border-top: 1px solid var(--border-subtle); }
@@ -515,7 +524,7 @@ button.notebook-eraser-size[data-icon-only=true][data-size] { width:44px; height
 [data-notebook-editing=callout] .overlay-callout-text-frame { visibility:hidden; }
 .notebook-shape-editor[data-shape=callout] { display:flex; align-items:center; justify-content:center; }
 /* The temporary selection of a formula belongs to the shape, not to a comment on the body. */
-.app-shell[data-notebook]:has(.notebook-shape-editor) .selection-action-popover { display:none; }
+.app-shell[data-notebook]:has(.notebook-shape-editor) .selection-action-popover:not(.notebook-actions) { display:none; }
 .notebook-shape-editor {
   position:absolute; z-index:var(--z-page-floating);
   user-select:text; -webkit-user-select:text;

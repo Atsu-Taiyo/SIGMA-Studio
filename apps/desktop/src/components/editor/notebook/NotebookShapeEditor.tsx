@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { commitInlineMathDrafts } from "@/components/tiptap/inline-math-draft-commit";
 import { requestInlineMathEdit } from "@/components/tiptap/inline-math-edit-request";
-import { Button, IconButton } from "@/components/ui/Button";
+import { IconButton } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { syncChartDataSnapshots, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { getCalloutTextRect, getShapeBounds, getShapeRotation, getShapeRotationPivot } from "@/features/drawing";
@@ -18,10 +18,13 @@ import { OverlayTextShapeEditor } from "../overlay-canvas/text-shape-editor";
 import { measuredShapeHeight } from "../overlay-canvas/text-shape-measure";
 import { findOverlayShapeElement } from "../page-canvas/comment-geometry";
 import { figureArea, reshaped } from "./figures";
+import { onScreen } from "./SelectionBar";
 import { SelectionChrome } from "./SelectionFrame";
 import { TextFormatPanel } from "./TextFormatPanel";
 import type { TextPage } from "./TextFormatRows";
-import type { TextFormat } from "./text-format";
+import { TextIsland } from "./TextIsland";
+import type { SendFormat, TextFormat } from "./text-format";
+import { onceConverted } from "./use-text-boxes";
 
 type Part = Extract<OverlayShape, { type: "tableShape" | "text" | "callout" }>;
 /** A figure with text to be written. */
@@ -149,8 +152,8 @@ export function NotebookShapeEditor({ shape, canvas, scale, commit, toolbar, clo
   };
   const [page, setPage] = useState<TextPage>();
   const box = writtenBox(shape), pivot = getShapeRotationPivot(shape);
-  return <>{toolbar && page && <TextFormatPanel canvas={canvas} toolbar={toolbar} cell={shape.type === "tableShape"} page={page} open={setPage} close={() => setPage(undefined)}
-      send={(command, value) => { if (active.current && !active.current.isDestroyed) formatTextEditor(active.current, command, value); }}/>}
+  const send: SendFormat = (command, value) => onceConverted(() => { if (active.current && !active.current.isDestroyed) formatTextEditor(active.current, command, value); });
+  return <>{toolbar && page && <TextFormatPanel canvas={canvas} toolbar={toolbar} cell={shape.type === "tableShape"} page={page} open={setPage} close={() => setPage(undefined)} send={send}/>}
     {createPortal(<>
     <div className="notebook-shape-editor" data-shape={formula ? "formula" : shape.type} data-notebook-control="" ref={layer}
       style={{ left: box.x, top: box.y, width: box.w, height: box.h,
@@ -175,12 +178,13 @@ export function NotebookShapeEditor({ shape, canvas, scale, commit, toolbar, clo
               return h === s.props.h ? s : { ...s, props: { ...s.props, h } } as Part;
             }, true);
           }}/>
-        <FloatingEditorToolbar className="overlay-table-floating-toolbar" anchorRef={layer} aboveAnchor position={{ x: 0, y: 0 }}>
-          {!formula && <Button tone="ghost" onMouseDown={e => e.preventDefault()} onClick={() => setPage("all")}>{t("notebook.format")}</Button>}
+        {(formula || !toolbar) && <FloatingEditorToolbar className="overlay-table-floating-toolbar" anchorRef={layer} aboveAnchor position={{ x: 0, y: 0 }}>
           <IconButton tone="ghost" label={common("actions.close")} onClick={finish}><Icon name="close"/></IconButton>
-        </FloatingEditorToolbar>
+        </FloatingEditorToolbar>}
       </>}
     </div>
     <SelectionChrome chosen={[shape]} area={figureArea(shape)} scale={scale} locked/>
+    {toolbar && !page && !formula && shape.type !== "tableShape" && <TextIsland canvas={canvas} scale={scale} toolbar={toolbar} send={send} more={() => setPage("all")} close={finish}
+      around={() => onScreen(canvas, figureArea(shape), scale)}/>}
     </>, canvas)}</>;
 }

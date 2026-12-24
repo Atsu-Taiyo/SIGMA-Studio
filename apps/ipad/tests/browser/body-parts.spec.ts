@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { apart, hold, item, library, note, panel, start, material, touch } from "./material";
+import { action, apart, hold, item, library, note, panel, start, material, touch } from "./material";
 import { bodyOf, button, glyph, LONG, stylus, text } from "./notebook";
 
 /**
@@ -121,11 +121,11 @@ test("押した所の下に本文・見出し・問題を足して、そのま�
   await lib.roundTrip();
 });
 
-test("打っている間は「書式」から同じメニューが開き、選んだ段落をまとめて扱える", async ({ page }, info) => {
+test("打っている間は「ほかの書式」から同じメニューが開き、選んだ段落をまとめて扱える", async ({ page }, info) => {
   const lib = await library(page, info, [], undefined, content());
   const at = await glyph(page, "単調に");
   await touch(page, at.x, at.y); await page.waitForTimeout(400);
-  await button(page, "書式").tap();
+  await action(page, "ほかの書式").tap();
   await panel(page).getByRole("button", { name: "段落の操作" }).tap();
   await expect(menu(page, "本文操作")).toBeVisible();
   await expect(panel(page)).toHaveCount(0);

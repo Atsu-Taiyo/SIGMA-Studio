@@ -12,12 +12,12 @@ import { AddColorButton, ColorButton } from "./InkButtons";
 import { AddColor, InkPopover } from "./InkChoices";
 import { IslandInks } from "./IslandInks";
 import { FIRST_FIGURES } from "./figure-tools";
-import { foldedGroups, inkSight, menuTextSight, textSight, type InkSight } from "./island-room";
+import { foldedGroups, inkSight, menuTextSight, type InkSight } from "./island-room";
 import { onPaperPress } from "./page-panel";
 import { FigureChoices, type FigureListControl } from "./ToolOptions";
 import type { TextFormat } from "./text-format";
-import type { TextPage } from "./TextFormatRows";
 import { WRITE_KINDS, type Hand, type WriteKind } from "./tool-state";
+import { onceConverted } from "./use-text-boxes";
 
 type Change = (next: Partial<InkPreferences>) => void;
 
@@ -125,7 +125,7 @@ export function ToolRow({ hand, preferences, change, takeHand, figures, room, ba
       <IslandInks inkKey="shape" preferences={preferences} change={change} sight={sight}/>
     </div>;
   }
-  return text ? <TextRow text={text} room={room} preferences={preferences} change={change}/> : null;
+  return !text ? null : bar ? <TextRow text={text} room={room} preferences={preferences} change={change}/> : <TextInserts text={text}/>;
 }
 
 /**
@@ -161,58 +161,41 @@ export interface NotebookText extends TextFormat {
   math(): void;
   /** The whole ribbon of the editor, for everything else. */
   ribbon(): void;
-  /** All settings, in a panel beside the text (on the tablet). Without it the other formats are under "more". */
-  panel?: { page?: TextPage; open(page?: TextPage): void; view: ReactNode };
 }
-/**
- * Size and the colors of the pen in sight; bold, italic, underline and math as well on the tablet, as far as there is room,
- * where all the rest is in the panel. The text keeps its selection.
- */
-function TextRow({ text: { text, math, ribbon, panel }, room, preferences, change }: { text: NotebookText; room: number; preferences: InkPreferences; change: Change }) {
-  const t = useT("editor"), nameOf = useIconName(), own = ownColors(preferences, "pen");
+const keepText = (e: { preventDefault(): void }) => e.preventDefault();
+/** In an island over the paper: what the text tool has besides the format, which is right beside the text (`TextIsland`). */
+function TextInserts({ text: { math, ribbon } }: { text: NotebookText }) {
+  const nameOf = useIconName();
+  return <div className="notebook-row" data-row="text" onPointerDown={keepText} onMouseDown={keepText}>{([["math", () => onceConverted(math)], ["ribbon", ribbon]] as const).map(([name, act]) =>
+    <Button key={name} tone="ghost" iconOnly aria-label={nameOf(name)} title={nameOf(name)} onClick={act}><Icon name={name} size={18}/></Button>)}</div>;
+}
+/** Size and the colors of the pen in sight in the bar of the PC, and the other formats under "more". The text keeps its selection. */
+function TextRow({ text: { text, math, ribbon }, room, preferences, change }: { text: NotebookText; room: number; preferences: InkPreferences; change: Change }) {
+  const t = useT("editor"), nameOf = useIconName();
   const anchor = useRef<HTMLButtonElement>(null), addAnchor = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false), [adding, setAdding] = useState(false), page = panel?.page, setPage = (next?: TextPage) => panel?.open(next);
-  const sight = panel && textSight(room, own.length), off = !!panel && !text.enabled;
+  const [open, setOpen] = useState(false), [adding, setAdding] = useState(false);
   const size = text.fontSize === null ? "–" : formatFontSize(text.fontSize);
   const now = text.textColor.toLowerCase();
-  const colors = colorsInSight(own, now, sight ? sight.colors : menuTextSight(room)).map(value => <ColorButton key={value} value={value}
-    label={t("notebook.color", { value: INK_COLORS.pen.indexOf(value) + 1 || value })} selected={!off && value === now} disabled={off} choose={() => text.setTextColor(value)}/>);
-  const marks = (["bold", "italic", "underline"] as const).map(mark =>
-    <Button key={mark} tone="ghost" iconOnly className="notebook-kind-icon" disabled={off} aria-label={nameOf(mark)} title={nameOf(mark)}
-      aria-pressed={text[mark]} onClick={() => text.toggleInline(mark)}><Icon name={mark} size={18}/></Button>);
-  const smaller = <Button tone="ghost" iconOnly disabled={off} aria-label={t("notebook.textSmaller")} title={t("notebook.textSmaller")} onClick={() => text.stepFontSize(-1)}><Icon name="less" size={18}/></Button>;
-  const larger = <Button tone="ghost" iconOnly disabled={off} aria-label={t("notebook.textLarger")} title={t("notebook.textLarger")} onClick={() => text.stepFontSize(1)}><Icon name="plus" size={18}/></Button>;
-  const keep = (e: { preventDefault(): void }) => e.preventDefault();
-  // The panel and all other colors are beside the row: in them, `keep` would hold the focus back from what is typed, and a slider still.
-  return <><div className="notebook-row" data-row="text" onPointerDown={keep} onMouseDown={keep}>{sight ? <>
-    {sight.arrows && smaller}
-    <Button tone="ghost" iconOnly className="notebook-text-size" disabled={off} aria-label={`${t("notebook.textSize")} ${size}`} title={t("notebook.textSize")} onClick={() => setPage("size")}>{size}</Button>
-    {sight.arrows && larger}
-    <i/>
-    {sight.colors > 0 && colors}
-    <Button tone="ghost" iconOnly className={sight.colors ? undefined : "notebook-color"} disabled={off} aria-label={t("notebook.moreColors")} title={t("notebook.moreColors")} onClick={() => setPage("color")}>
-      {sight.colors ? <Icon name="color" size={18}/> : <span style={{ background: text.textColor }}/>}</Button>
-    <i/>
-    {sight.marks && marks}
-    {sight.math && <Button tone="ghost" iconOnly aria-label={nameOf("math")} title={nameOf("math")} onClick={math}><Icon name="math" size={18}/></Button>}
-    <Button tone="ghost" iconOnly className="notebook-kind-icon" aria-label={nameOf("format")} title={nameOf("format")} aria-pressed={!!page} onClick={() => setPage(page ? undefined : "all")}><Icon name="format" size={18}/></Button>
-  </> : <>
-    {smaller}
+  // All other colors are beside the row: in them, `keepText` would hold the focus back from what is typed, and a slider still.
+  return <><div className="notebook-row" data-row="text" onPointerDown={keepText} onMouseDown={keepText}>
+    <Button tone="ghost" iconOnly aria-label={t("notebook.textSmaller")} title={t("notebook.textSmaller")} onClick={() => text.stepFontSize(-1)}><Icon name="less" size={18}/></Button>
     <span className="notebook-text-size" aria-label={t("notebook.textSize")}>{size}</span>
-    {larger}
+    <Button tone="ghost" iconOnly aria-label={t("notebook.textLarger")} title={t("notebook.textLarger")} onClick={() => text.stepFontSize(1)}><Icon name="plus" size={18}/></Button>
     <i/>
-    {colors}
+    {colorsInSight(ownColors(preferences, "pen"), now, menuTextSight(room)).map(value => <ColorButton key={value} value={value}
+      label={t("notebook.color", { value: INK_COLORS.pen.indexOf(value) + 1 || value })} selected={value === now} choose={() => text.setTextColor(value)}/>)}
     <AddColorButton ref={addAnchor} label={t("notebook.addColor")} aria-expanded={adding} onClick={() => setAdding(!adding)}/>
     <i/>
     <Button tone="ghost" iconOnly ref={anchor} aria-label={t("notebook.moreText")} title={t("notebook.moreText")} aria-expanded={open}
       onClick={() => setOpen(!open)}><Icon name="openDown" size={18}/></Button>
     {open && <ToolbarPopover open anchorRef={anchor} onClose={() => setOpen(false)} align="right" ariaLabel={t("notebook.moreText")} zIndex={250}>
-      <div className="notebook-pop" data-menu="text" data-notebook-control="" onPointerDown={keep} onMouseDown={keep}>
-        <div className="notebook-swatches">{marks}</div>
+      <div className="notebook-pop" data-menu="text" data-notebook-control="" onPointerDown={keepText} onMouseDown={keepText}>
+        <div className="notebook-swatches">{(["bold", "italic", "underline"] as const).map(mark =>
+          <Button key={mark} tone="ghost" iconOnly className="notebook-kind-icon" aria-label={nameOf(mark)} title={nameOf(mark)}
+            aria-pressed={text[mark]} onClick={() => text.toggleInline(mark)}><Icon name={mark} size={18}/></Button>)}</div>
         <Button tone="ghost" onClick={() => { setOpen(false); math(); }}><Icon name="math"/>{nameOf("math")}</Button>
         <Button tone="ghost" onClick={() => { setOpen(false); ribbon(); }}><Icon name="ribbon"/>{nameOf("ribbon")}</Button>
       </div>
     </ToolbarPopover>}
-  </>}</div>{panel?.view}
-    {adding && <AddColor anchorRef={addAnchor} palette="pen" color={now} preferences={preferences} change={change} take={text.setTextColor} close={() => setAdding(false)}/>}</>;
+  </div>{adding && <AddColor anchorRef={addAnchor} palette="pen" color={now} preferences={preferences} change={change} take={text.setTextColor} close={() => setAdding(false)}/>}</>;
 }

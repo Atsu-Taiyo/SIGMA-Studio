@@ -37,7 +37,16 @@ code {
 
 /* The stack is scaled with a transform, which leaves no footprint of its own, so this
  * reserves the scaled space for it. `--page-stack-natural-*` are published by the page
- * canvas from the stack's untransformed `offsetWidth`/`offsetHeight`. */
+ * canvas from the stack's untransformed `offsetWidth`/`offsetHeight`.
+ *
+ * Only this box reads the height. Were it inherited, each change of it, so each page which comes or goes, would
+ * style everything on the pages again: about 0.3 s in WebKit where there are 5000 strokes. */
+@property --page-stack-natural-height {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 .page-mode {
   position: relative;
   min-width: 0;
@@ -1776,6 +1785,7 @@ body.page-block-dragging * {
   border-radius: var(--radius-tool-sm);
   background: var(--surface-muted);
   color: var(--text-secondary);
+  font-family: var(--app-ui-font-family);
   font-size: 12px;
   line-height: 1.4;
   white-space: nowrap;

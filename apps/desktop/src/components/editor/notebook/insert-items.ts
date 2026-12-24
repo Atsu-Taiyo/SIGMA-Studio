@@ -1,12 +1,8 @@
 import type { NamedIcon } from "@/components/ui/icons";
 import type { OverlayShape } from "@/features/document";
-import { createGraph3DSpecPreset } from "@/features/drawing";
-import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
-import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { createId } from "@/lib/id";
 import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
-import { createTableShapeProps, TABLE_CLICK_CELL } from "../overlay-canvas/shapes/table";
-import { createGraphShapeFromPlotBounds, createGraphShapeProps } from "../overlay-canvas/shapes/graph";
+import type { PlacedPart } from "./tool-state";
 
 /** What an entry of "挿入" can reach when it is chosen. Add to it when a new entry needs more of the note. */
 export interface InsertContext {
@@ -20,6 +16,8 @@ export interface InsertContext {
    * material opens them after a part is placed.
    */
   place(shapes: OverlayShape[]): void;
+  /** Puts a part on the paper in the steps of the editor of the material, which begin with its area (`use-placement.ts`). */
+  pull(part: PlacedPart): void;
   /** Asks the app for photos: from the library, from the camera, or pages scanned with it. */
   photo(source: "library" | "camera" | "scan"): void;
   /** Asks for the address of a video. */
@@ -36,31 +34,6 @@ export interface InsertItem {
   /** Left out of the list where it cannot be used (for example on a whiteboard). */
   shown?: (context: Pick<InsertContext, "board">) => boolean;
   run: (context: InsertContext) => void;
-}
-
-/** A graph as the editor of the material makes it: the blank axes of its own size (`createGraphShapeProps`). */
-export function newGraph(id = createId("overlay_shape")): OverlayShape {
-  const { w, h } = createGraphShapeProps("blank");
-  return createGraphShapeFromPlotBounds(id, { x: 0, y: 0, w, h }, "blank");
-}
-
-/** The size of a 3D figure made without a drag, as the tools of AI make one (`insert_graph3d`). */
-export const GRAPH3D_SIZE = { w: 360, h: 280 };
-
-/** A 3D figure as the editor of the material makes it: the solid of revolution its tool starts with. */
-export function newGraph3D(id = createId("overlay_shape")): OverlayShape {
-  const spec = createGraph3DSpecPreset("revolution", buildGraph3DPresetNames(createCurrentLocaleTranslator("shape")));
-  return { id, type: "graph3dShape", x: 0, y: 0, rotation: 0, props: { ...GRAPH3D_SIZE, spec } };
-}
-
-/** A click of the table tool, or the existing variation template with its own size. */
-export function newTable(variation: boolean, id = createId("overlay_shape")) {
-  const origin = { x: 0, y: 0 };
-  const template = variation ? createTableShapeProps("variation") : undefined;
-  const shape = buildInsertShape({ kind: "insert", command: "table", ...(template
-    ? { table: template.table, tableSize: { w: template.w, h: template.h } } : { tableCellSize: TABLE_CLICK_CELL }) }, origin, origin, id);
-  if (shape?.type !== "tableShape") throw new Error("Expected a table");
-  return shape;
 }
 
 /** The desktop text tool's box with a single inline formula, outside the body. */
@@ -84,12 +57,12 @@ export const INSERT_ITEMS: InsertItem[] = [
   { icon: "camera", run: context => context.photo("camera") },
   { icon: "scan", run: context => context.photo("scan") },
   { icon: "math", run: context => context.place([newFormula()]) },
-  { icon: "graph", run: context => context.place([newGraph()]) },
-  { icon: "graph3d", run: context => context.place([newGraph3D()]) },
+  { icon: "graph", run: context => context.pull("graph") },
+  { icon: "graph3d", run: context => context.pull("graph3d") },
   { icon: "apparatus", run: context => context.materials("apparatus") },
   { icon: "chemistry", run: context => context.chemistry() },
-  { icon: "table", run: context => context.place([newTable(false)]) },
-  { icon: "variationTable", run: context => context.place([newTable(true)]) },
+  { icon: "table", run: context => context.pull("table") },
+  { icon: "variationTable", run: context => context.pull("variation") },
   { icon: "shape", run: context => context.chooseShape() },
   { icon: "material", run: context => context.materials() },
   { icon: "video", run: context => context.video() },

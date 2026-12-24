@@ -207,6 +207,7 @@ export const editor = {
     addBelow: "Add below",
     paragraphActions: "Paragraph actions",
     format: "Format",
+    textFormat: "Text format",
     letters: "Text",
     arrangement: "Arrange",
     recentColors: "Recent colors",
@@ -264,6 +265,14 @@ export const editor = {
     sheetDensity: "Density",
     sheetHint: "Answers written in red pen disappear under the sheet.",
     fingerHint: "A finger moves the page. To write with one, see the settings under “…”.",
+    placing: {
+      graph: "Drag to set the graph area, then tap the origin",
+      graph3d: "Drag to place the 3D figure",
+      table: "Tap to place 2 rows × 2 columns, drag to add rows and columns",
+      variation: "Tap to place the variation table, drag to set its size",
+      origin: "Tap on the graph to set the origin",
+      middle: "Keep it centered",
+    },
     /** Shown beside the name when the pencil hovers over a button, or after a long press. Not for names which say it all. */
     hints: {
       home: "Back to the list of notes",

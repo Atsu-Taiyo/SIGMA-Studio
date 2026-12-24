@@ -199,7 +199,7 @@ import { boardImagePlace, pageImagePlace } from "./page-canvas/image-place";
 import { getFlowExtensionNodeId,getProblemAfterContentUnitIds,getProblemAfterInlineContent } from "./page-canvas/inline-content-composition";
 import { calculateReserveSpaceGaps } from "./page-canvas/layout-measure";
 import { LayoutSectionFlowUnit,layoutSectionSideLabel } from "./page-canvas/layout-section-view";
-import { publishLayoutSnapshot } from "./page-canvas/layout-snapshot";
+import { ownPageCount, publishLayoutSnapshot } from "./page-canvas/layout-snapshot";
 import { canInsertManualBreakAtBlock } from "./page-canvas/manual-break-context";
 import {
   materializeEmptyProblemAreaOverlayAnchors,
@@ -276,7 +276,7 @@ import {
   type DocumentChunkBoundaryState,
 } from "./page-canvas/text-run-chunking";
 import { assignTextRunGroupIds } from "./page-canvas/text-run-groups";
-import type { RenderUnit } from "./page-canvas/types";
+import type { RenderUnit, RunningRegionKind } from "./page-canvas/types";
 import { useBlockDrag } from "./page-canvas/use-block-drag";
 import { createShapeHover, overBodyText, pickOnSurface, toolTakesPress } from "./overlay-canvas/pick-shape-at-point";
 import { useOverlayPreviewHandoff } from "./page-canvas/use-overlay-preview-handoff";
@@ -360,6 +360,7 @@ function PageCanvasEditorImpl({
   shortcutsSuppressed = false,
   progressiveOpen = false,
   onPageCountChange,
+  renderBelowPages,
   onMeasuredBlockRectsChange,
   editorExtensions,
   pageExtension,
@@ -984,8 +985,9 @@ const {
       }
     };
     publish();
+    // The padding alone can change as well: that of a note goes with the zoom (`tablet.css`).
     const observer = new ResizeObserver(publish);
-    observer.observe(stack);
+    observer.observe(stack, { box: "border-box" });
     return () => observer.disconnect();
   }, [stackElement]);
   const {
@@ -1040,11 +1042,12 @@ const {
     requestCaretKeeperReanchor();
   }, [layoutViewState]);
   // ページ総数の真値はここ (layoutViewState) にしかない。Word風のステータスバーが
-  // 「ページ N / M」を出すので上へ通知する。pageCount は数値なので、値が変わった
-  // ときだけ発火する (毎レイアウトで呼ばない)。
+  // 「ページ N / M」を出すので上へ通知する。数値なので、値が変わったときだけ発火する
+  // (毎レイアウトで呼ばない)。
+  const ownPages = useMemo(() => ownPageCount(layoutViewState), [layoutViewState]);
   useEffect(() => {
-    onPageCountChange?.(pageCount);
-  }, [onPageCountChange, pageCount]);
+    onPageCountChange?.(ownPages, pageCount);
+  }, [onPageCountChange, ownPages, pageCount]);
   useLayoutEffect(() => {
     onMeasuredBlockRectsChange?.(loadingBody ? new Map() : blockRects);
   }, [blockRects, loadingBody, onMeasuredBlockRectsChange]);
@@ -2205,11 +2208,10 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
 
   const handleRequestTextMode = useCallback((screenPoint?: ClientPoint) => {
     setOverlayEditing(false);
+    // 点が無いのは、もう本文にキャレットがあるとき (`backToBody`)。選ばれている段落はそのまま。
+    if (!screenPoint) return;
     onSelect(null);
-
-    if (screenPoint) {
-      focusUnderlyingEditorAtPoint(screenPoint);
-    }
+    focusUnderlyingEditorAtPoint(screenPoint);
   }, [onSelect]);
 
   /**
@@ -2835,10 +2837,15 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     onOverlayChange(materialized.overlay, options);
   }, [editorExtensions?.overlayEditPolicy?.preservedShapeIds, flowElement, onAddProblemBlock, onOverlayChange, overlayBackgroundLayerElement, pageDocument, pageWidthPx, totalHeight]);
 
+  // 図形の編集面は、箱を閉じた後も紙面に残っている。
+  const editNotebookRegion = useCallback((kind: RunningRegionKind | null, page?: number) => {
+    if (kind) setOverlayEditing(false);
+    editRunningRegion(kind, page);
+  }, [editRunningRegion]);
   const { draft: notebookRegionDraft, tapNotebookRegion } = useNotebookRegions({
-    canvasRef, writable: documentWritable && !isPagedRender && !isWhiteboard && !isOverlayEditing,
+    canvasRef, writable: documentWritable && !isPagedRender && !isWhiteboard && !activeRunningRegionOverlayEditing,
     metrics, pageCount, layout: visibleLayout, editing: runningRegionEditKind,
-    edit: editRunningRegion, enable: enableRunningRegion,
+    edit: editNotebookRegion, enable: (kind, page) => { setOverlayEditing(false); enableRunningRegion(kind, page); },
   });
   const handlePagePointerDownCapture = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) {
@@ -3432,7 +3439,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                     layout={visibleLayout}
                     title={pageDocument.metadata.title}
                     pageNumber={index + 1}
-                    totalPages={pageCount}
+                    totalPages={Math.max(ownPages, index + 1)}
                     metrics={metrics}
                     mathFractionSizing={mathFractionSizing}
                   />
@@ -3444,7 +3451,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                     layout={visibleLayout}
                     title={pageDocument.metadata.title}
                     pageNumber={index + 1}
-                    totalPages={pageCount}
+                    totalPages={Math.max(ownPages, index + 1)}
                     metrics={metrics}
                     mathFractionSizing={mathFractionSizing}
                   />
@@ -3452,6 +3459,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
               </div>
             ))}
           </div>
+          {!isPagedRender && arrangement.columns === 1 && renderBelowPages?.({
+            layout: layoutViewState, height: pageHeightPx, stride: pageHeightPx + PAGE_GAP_PX, pattern: sheetBackgroundStyle(pageCount - 1), zoom,
+          })}
 
           <div className="page-overlay-background-layer" ref={setOverlayBackgroundLayerElement} aria-hidden="true">
             {!pageOverlayEditing && (
@@ -3503,7 +3513,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   pageLeftPx={pageOrigin(arrangement, index).x}
                   pageNumber={index + 1}
                   title={pageDocument.metadata.title}
-                  totalPages={pageCount}
+                  totalPages={Math.max(ownPages, index + 1)}
                   mathFractionSizing={mathFractionSizing}
                   editingKind={runningRegionEditKind}
                   editingPageNumber={runningRegionEditPageNumber}
@@ -3511,9 +3521,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   focusRequest={runningRegionFocusRequest}
                   historyRevision={historyRevision}
                   onEdit={editRunningRegion}
-                  onShownOnPageChange={(kind, pageNumber, shown) => setRunningRegionShownOnPageAt(kind, pageNumber, shown, pageCount)}
+                  onShownOnPageChange={(kind, pageNumber, shown) => setRunningRegionShownOnPageAt(kind, pageNumber, shown, ownPages)}
                   onPageRangeChange={setRunningRegionPageRangeFor}
-                  onPageContentChange={(kind, pageNumber, enabled) => setRunningRegionPageContentAt(kind, pageNumber, enabled, pageCount)}
+                  onPageContentChange={(kind, pageNumber, enabled) => setRunningRegionPageContentAt(kind, pageNumber, enabled, ownPages)}
                   onClearPageContents={clearRunningRegionPageContentsFor}
                   onBlocksChange={updateRunningRegionBlocks}
                   onContentHeightChange={notebookRegionDraft ? () => {} : resizeRunningRegionForContent}

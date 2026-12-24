@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import { createBlankDocument } from "@/lib/blank-document";
+import { convertToSections } from "@/lib/notebook";
 import { createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
+import { addSheet } from "@/lib/notebook-pages";
 import type { OverlayShape, SigmaDocument } from "@/features/document";
 import { DocumentChangeRefused } from "@/features/document-session/contracts";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
@@ -223,6 +225,22 @@ describe("handwriting on a shared material of 2.0", () => {
     const typed = { ...doc, content: paragraph("Edited") };
     expect(session.change(doc, typed)).toBe(typed);
     expect(changes).toEqual([typed]);
+  });
+
+  it("gets a new page first as a page break too", () => {
+    const changes: [SigmaDocument, SigmaDocument | undefined][] = [];
+    const session = materialSession({ change: (_before: SigmaDocument, after: SigmaDocument, options?: { pages?: SigmaDocument }) => { changes.push([after, options?.pages]); return after; } } as never, () => { throw new Error("newer"); });
+    const doc = material(), pages = addSheet(convertToSections(doc)), last = pages.content.at(-1)!;
+    session.change(doc, { ...pages, content: [...pages.content.slice(0, -1), { ...paragraph("Next")[0], id: last.id }] }, { pages });
+    const [[whole, first]] = changes;
+    for (const note of [whole, first!]) {
+      expect(note.version).toBe("2.0");
+      expect(note.content.map(({ id, pagination }) => [id, !!pagination?.break])).toEqual([...doc.content.map(({ id }) => [id, false]), [last.id, true]]);
+    }
+    expect(first!.content.at(-1)).toMatchObject({ children: [] });
+    // Handwriting is refused, and leaves no blank page.
+    expect(() => session.change(doc, written(pages, ["s1"]), { pages })).toThrow("newer");
+    expect(changes).toHaveLength(1);
   });
 
   it("replaces a changed stroke in the draft instead of adding it twice", () => {
