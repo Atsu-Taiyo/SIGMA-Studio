@@ -27,6 +27,8 @@ const START_WIDTH = getTextShapeLineHeightPx("m") * 2;
 const EDGE_PX = 16;
 /** A box being written in is kept this far above the keyboard. */
 const KEYBOARD_GAP_PX = 24;
+/** The keyboard ends a conversion within this time after the caret has left it. */
+const CONVERSION_MS = 1000;
 /** On the canvas while the text tool writes into boxes (`tablet.css`): the body is read only. */
 const TEXT_BOXES = "data-text-boxes";
 /** On the canvas while the text of the body is written in, after it was tapped. */
@@ -66,7 +68,7 @@ export function runningRegionAt(canvas: HTMLElement, at: { clientX: number; clie
   return canvas instanceof HTMLDivElement && !!notebookRegionAt(canvas, at, layout, getPageMetrics(layout), Number(canvas.dataset.pageCount) || 1);
 }
 
-/** The caret into the text of the body at the point. */
+/** The caret into the text of the body at the point. What it returns puts the caret there again. */
 export function caretInBody(x: number, y: number) {
   // The layer of the figures stays over the body for a while: it is looked through.
   const over: [HTMLElement, string][] = [];
@@ -79,10 +81,30 @@ export function caretInBody(x: number, y: number) {
   const start = range?.startContainer;
   const editor = (start instanceof Element ? start : start?.parentElement)?.closest<HTMLElement>(".page-canvas .ProseMirror");
   if (!range || !editor || editor.closest("[data-overlay-shape-id]")) return;
-  editor.focus({ preventScroll: true });
-  const selection = window.getSelection();
-  selection?.removeAllRanges();
-  selection?.addRange(range);
+  const put = () => {
+    editor.focus({ preventScroll: true });
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  };
+  put();
+  return put;
+}
+
+/**
+ * The caret has left a conversion (Japanese) which was going on. By the source of WebKit the keyboard of the iPad ends it only
+ * after that (`Editor::confirmMarkedText`): the converted text is selected again, or nothing when it has left the page, and
+ * what is typed next would go there, or nowhere. `put` takes the caret back.
+ */
+function afterConversion(put: () => void) {
+  const watch = new AbortController();
+  const on = (type: string, heard: () => void) => window.addEventListener(type, heard, { capture: true, signal: watch.signal });
+  const again = () => { watch.abort(); window.setTimeout(put); };
+  on("compositionend", again);
+  on("selectionchange", () => { if (!window.getSelection()?.rangeCount) again(); });
+  // From then on the caret is the user's.
+  for (const type of ["pointerdown", "keydown", "compositionstart"]) on(type, () => watch.abort());
+  window.setTimeout(() => watch.abort(), CONVERSION_MS);
 }
 
 /** The line being written in the body stays above the keyboard. */
@@ -134,7 +156,8 @@ export function textBoxPastePoint(canvas: HTMLElement | null, target: EventTarge
   return { x: (left + right) / 2, y: (top + bottom) / 2 };
 }
 
-const boxEditor = () => (document.activeElement?.closest(".page-canvas [data-overlay-shape-id] .ProseMirror") as (Element & { editor?: Editor }) | null)?.editor;
+const focusedEditor = (within: string) => (document.activeElement?.closest(within) as (Element & { editor?: Editor }) | null)?.editor;
+const boxEditor = () => focusedEditor(".page-canvas [data-overlay-shape-id] .ProseMirror");
 /** Whether a box is written in, or other text of the note. A field in the panel of the format is still a part of that. */
 type Writing = "box" | "body" | undefined;
 const nowWriting = (before: Writing): Writing => {
@@ -205,10 +228,14 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit, leave }: {
       const { boxes, doc } = latest.current;
       if (!boxes) return;
       if (from.body) {
-        // The figure lets go, and the caret goes into the body under the tap.
+        // The figure or the box lets go, and the caret goes into the body under the tap. At once, within the tap: only then
+        // the keyboard of the iPad comes up, and nothing typed is lost. The focus which was let go ends the writing (`left`)
+        // unless the body has it by then.
+        const converting = focusedEditor(".page-canvas .ProseMirror")?.view.composing;
         boxes.release();
-        const { clientX: x, clientY: y } = e;
-        window.requestAnimationFrame(() => window.requestAnimationFrame(() => caretInBody(x, y)));
+        canvas.setAttribute(BODY_WRITING, "");
+        const put = caretInBody(e.clientX, e.clientY);
+        if (converting && put) afterConversion(() => { canvas.setAttribute(BODY_WRITING, ""); put(); });
         return;
       }
       if (latest.current.leave) { latest.current.leave(); return; }
