@@ -33,7 +33,7 @@ jobs:
           node-version: "24.22.1"
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @sigma-studio/desktop run perf:build
-      - run: node apps/desktop/scripts/zz-late-frames.mjs apps/desktop/out 50
+      - run: node apps/desktop/scripts/zz-late-frames.mjs apps/desktop/out 50 && touch apps/desktop/out/.sigma-perf-build
       - run: pnpm --filter @sigma-studio/desktop exec playwright install chromium
       - run: pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --fully-parallel --shard=${{ matrix.shard }}/4 --workers=4 --timeout=60000
         env:
