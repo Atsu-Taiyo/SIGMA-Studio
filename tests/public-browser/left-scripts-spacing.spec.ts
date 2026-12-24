@@ -6,7 +6,7 @@ import { bundleViewer, mountViewer, openViewerHost } from "./viewer-page";
 /**
  * 左に添字の付く記号 (`{}_{2n}\mathrm{C}_n`) の字間。MathLive は、等号・引き算・分数の後の空きを、左の添字と記号の
  * 間に入れていた (`= ₂ₙ␣C`)。空きは左の添字の前に入り、添字と記号の間は前に何があっても同じになる
- * (`scripts/patch-mathlive.mjs`)。編集画面の確定した式と編集中の式・書き出す PDF・viewer の紙面・流す形で測る。
+ * (`scripts/patch-mathlive.mjs`)。編集画面の確定した式と編集中の式・出力する PDF・viewer の紙面・流す形で測る。
  */
 const raw = String.raw;
 const STORAGE_KEY = "sigma-sdk-answer-share-document-v2";
@@ -77,8 +77,7 @@ test("scripts to the left of a symbol sit against it, wherever they are drawn", 
   readings["editor"] = await readAll(page, ".page-canvas");
 
   await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出す", exact: true }).click();
+  await page.getByRole("menuitem", { name: "出力する…", exact: true }).click();
   await expect(page.locator('.preview-drawer .paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 30_000 });
   readings["PDF"] = await readAll(page, ".preview-drawer .paged-surface-page");
 

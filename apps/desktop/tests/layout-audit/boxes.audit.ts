@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import { test } from "@playwright/test";
 import fc from "fast-check";
 import { APP_ROOT, close, launch, openDocument, type Session } from "../docs-shots/harness";
 import { auditPagination, EXCLUDED_SELECTOR, FRAGMENT_ROOT_SELECTOR } from "../e2e/pagination-audit";
