@@ -139,7 +139,7 @@
   width: 68px;
 }
 
-.styleRow .checkbox {
+.styleSwitch {
   min-height: 30px;
 }
 
@@ -276,13 +276,13 @@
 .detailsPopover {
   width: min(380px, calc(100vw - 24px));
   max-width: calc(100vw - 24px);
+  max-height: min(70vh, 640px);
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .detailsContent {
   width: 100%;
-  max-height: min(70vh, 640px);
-  overflow: auto;
-  overscroll-behavior: contain;
 }
 
 /* 見出しの名前。行内のままでは overflow が効かず、長い名前が「…」にならずに枠の外へ出る。 */

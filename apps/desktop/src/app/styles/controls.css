@@ -1430,7 +1430,8 @@ button:disabled {
   box-shadow: var(--shadow-floating);
 }
 
-.shape-menu button {
+/* 中に置いたスイッチは項目ではないので、行の幅と地の色を与えない。 */
+.shape-menu button:where(:not([role="switch"])) {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
@@ -1446,7 +1447,7 @@ button:disabled {
   cursor: pointer;
 }
 
-.shape-menu button:hover {
+.shape-menu button:where(:not([role="switch"])):hover {
   background: var(--surface-muted);
 }
 
