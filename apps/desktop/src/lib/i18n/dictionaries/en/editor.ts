@@ -607,6 +607,7 @@ export const editor = {
     replyDeleted: "Deleted the reply",
     undoFailed: "Could not undo the change. The document is unchanged.",
     redoFailed: "Could not redo the change. The document is unchanged.",
+    pageKept: "Kept the page because it has other writing on it",
     receiveFailed: "Could not apply an incoming change. Reopen the shared document.",
     nothingToUndo: "Nothing to undo",
     nothingToRedo: "Nothing to redo",

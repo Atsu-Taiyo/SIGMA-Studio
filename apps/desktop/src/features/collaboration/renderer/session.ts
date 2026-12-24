@@ -1,7 +1,7 @@
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import * as Y from "yjs";
 import { InkHistory, InkView } from "./ink-view";
-import { inverseInkIntent, isEmptyInkIntent, type InkIntent } from "../model/ink-commit";
+import { isEmptyInkIntent, type InkIntent } from "../model/ink-commit";
 import { placeStrokesOnNewSheet } from "@/lib/ink-stash";
 import type { InkStroke, SigmaDocument } from "@/features/document";
 import { DocumentChangeRefused } from "@/features/document-session/contracts";
@@ -40,6 +40,7 @@ import type {
 import { isObject, type ObjectValue } from "../model/value";
 import { listChangedFigures } from "./changed-figures";
 import { putBackImages } from "./returned-images";
+import { leaveWrittenPages } from "./written-pages";
 import { richText } from "../model/rich-text";
 import type { PresenceState } from "../model/bridge";
 import {
@@ -63,6 +64,8 @@ const STEP_FIGURES = "figures";
 /** The history group a step was written with (`DocumentSession.change`). */
 const STEP_GROUP = "historyGroup";
 type Step = Y.UndoManager["undoStack"][number];
+/** A step that was taken back or done again. `keptPages`: its pages stay, as someone else has written on them, and `changed` tells whether anything else of it went. */
+interface Restored { step: Step; changed: boolean; keptPages: boolean }
 type ChangeOptions = NonNullable<Parameters<DocumentSession["change"]>[2]>;
 const readStepFigures = (step: Step | null | undefined) => (step?.meta.get(STEP_FIGURES) ?? []) as string[];
 /** Makes what `written` did a part of `step`. */
@@ -133,6 +136,7 @@ export class RendererDocumentSession implements DocumentSession {
   private listeners = new Set<() => void>();
   private unreportedReceiveFailure = false;
   private updateFailureListeners = new Set<(operation: "undo" | "redo" | "receive") => void>();
+  private keptPagesListeners = new Set<() => void>();
   private beforeUpdateListeners = new Set<() => void>();
   private approvalListeners = new Set<(proposalIds: readonly string[]) => void>();
   private pending: Promise<unknown> = Promise.resolve();
@@ -655,21 +659,30 @@ export class RendererDocumentSession implements DocumentSession {
       }
     }
   }
-  private restoreStep(direction: "undo" | "redo"): Step | null {
+  private restoreStep(direction: "undo" | "redo", ink?: InkIntent): Restored | null {
     this.undo.stopCapturing();
     const stack = direction === "undo" ? this.undo.undoStack : this.undo.redoStack;
-    this.activeApprovalIds = stack.at(-1)?.meta.get("approvalIds") as string[] | undefined;
+    const step = stack.at(-1);
+    this.activeApprovalIds = step?.meta.get("approvalIds") as string[] | undefined;
+    const ownStrokes = new Set(ink && [...ink.added.map(({ stroke }) => stroke.id), ...ink.changed.map(({ after }) => after.id)]);
+    const rest = direction === "undo" && step ? leaveWrittenPages(this.shared, step, this.project(), ownStrokes) : undefined;
+    // Yjs goes on to the step before when nothing is left of this one. That one is for the next undo.
+    const earlier = rest ? stack.splice(0, stack.length, rest).slice(0, -1) : [];
+    // The layer of a page that stays does too.
+    if (rest) this.pairing = undefined;
     const followSelection = this.followSelectionThroughUpdate();
     const isRestored = isWrittenAfter(this.shared.vector());
     const item = this.undo[direction]();
     followSelection();
+    stack.unshift(...earlier);
     const reverse = (direction === "undo" ? this.undo.redoStack : this.undo.undoStack).at(-1);
     if (item && reverse) {
       this.separateMergedReferences(character => !isRestored(character), written => joinStep(reverse, written));
       this.writeApart(() => putBackImages(this.shared, this.project()), written => joinStep(reverse, written));
     }
     this.undo.stopCapturing();
-    return item;
+    const restored = item ?? rest;
+    return restored ? { step: restored, changed: Boolean(item), keptPages: Boolean(rest) } : null;
   }
   restore(direction: "undo" | "redo"): SigmaDocument | null {
     if (!this.writable) return null;
@@ -677,15 +690,24 @@ export class RendererDocumentSession implements DocumentSession {
     const step = this.ink && this.inkHistory.next(direction, this.undo.undoStack.length);
     const current = step && this.project();
     this.sentBody = undefined;
-    this.pairing = step?.body && step.intent.placed.length ? inverseInkIntent(step.intent) : undefined;
-    let item: Step | null | undefined;
+    const ink = step?.body ? this.inkHistory.inverse(step, current!) : undefined;
+    this.pairing = ink?.unplace.length ? ink : undefined;
+    let restored: Restored | null | undefined;
     try {
-      item = step && !step.body ? null : this.tryUpdate(direction, () => this.restoreStep(direction));
+      restored = step && !step.body ? null : this.tryUpdate(direction, () => this.restoreStep(direction, step?.intent));
     } finally { this.pairing = undefined; }
-    if (!item && (!step || step.body)) return null;
-    if (step) this.saveInk(this.inkHistory.reverse(direction, step, this.undo.undoStack.length, current!), direction);
+    if (!restored && (!step || step.body)) return null;
+    const { changed = true, keptPages = false } = restored ?? {};
+    if (!changed) this.inkHistory.dropBody();
+    if (step) {
+      // Of the ink only what the step drew goes with it: strokes moved for a page that stays, and its layer, stay too.
+      const taken = keptPages ? { ...step, body: changed, intent: { ...step.intent, changed: [], placed: [] } } : step;
+      const intent = this.inkHistory.reverse(direction, taken, this.undo.undoStack.length, current!);
+      if (!isEmptyInkIntent(intent)) this.saveInk(intent, direction);
+    }
     this.offerRepair();
-    const ids = item?.meta.get("approvalIds") as string[] | undefined;
+    if (keptPages) this.keptPagesListeners.forEach(listener => listener());
+    const ids = restored?.step.meta.get("approvalIds") as string[] | undefined;
     const storage = getDesktopBridge()?.storage;
     if (ids?.length && storage) {
       void this.pending.then(() => direction === "undo" ? storage.markMcpEditProposalsReverted?.(ids) : storage.markMcpEditProposalsReapplied?.(ids)).catch(() => {});
@@ -799,15 +821,17 @@ export class RendererDocumentSession implements DocumentSession {
     if (operationIds.some((id) => !covered.has(id))) return false;
     // The whole selection must succeed before any proposal is marked reverted.
     this.announceUpdate();
+    let keptPages = false;
     const applied = this.tryUpdate("undo", () => {
       this.undo.undoStack = [...selected];
-      while (this.undo.undoStack.length) this.restoreStep("undo");
+      while (this.undo.undoStack.length) if (this.restoreStep("undo")?.keptPages) keptPages = true;
       this.undo.undoStack = original.filter(item => !selected.includes(item));
       return true;
     });
     if (!applied) return false;
     this.offerRepair();
     this.notifyDocument();
+    if (keptPages) this.keptPagesListeners.forEach(listener => listener());
     await this.pending;
     await getDesktopBridge()?.storage.markMcpEditProposalsReverted?.([...covered]);
     return true;
@@ -840,6 +864,10 @@ export class RendererDocumentSession implements DocumentSession {
       listener("receive");
     }
     return () => { this.updateFailureListeners.delete(listener); };
+  }
+  subscribeKeptPages(listener: () => void): () => void {
+    this.keptPagesListeners.add(listener);
+    return () => { this.keptPagesListeners.delete(listener); };
   }
   subscribeBeforeUpdate(listener: () => void): () => void {
     this.beforeUpdateListeners.add(listener);
