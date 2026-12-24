@@ -254,6 +254,8 @@ test.describe("ページの並び: 2列", () => {
 
   test("右の列の 2 ページ目でも下余白つまみで段落の下の余白を伸ばせる", async ({ page }) => {
     await openSpreadDocument(page);
+    // 開いたすぐ後に、段落と結び付いていない図形が結び付く。それまでに始めたドラッグは取りやめになる。
+    await expect.poll(async () => shapeById(await savedDocument(page), PAGE3_SHAPE_ID)?.anchor).toBeTruthy();
     const block = page.locator('.page-flow [data-sigma-doc-id="spread_p2"]').first();
     const follower = page.locator('.page-flow [data-sigma-doc-id="spread_p2b"]').first();
     const handle = page.locator('.page-block-space-handle[data-block-id="spread_p2"]');

@@ -186,6 +186,8 @@ test("changes the chart type from the keyboard", async ({ page }) => {
 
   // 種類は radiogroup なので、選択中の項目にフォーカスして矢印キーで隣へ移ると即座に切り替わる。
   const bar = panel.getByRole("radio", { name: "棒グラフ" });
+  // 開いた窓は、次のフレームで自分に焦点を移す。その前に項目へ移すと、取り返される。
+  await expect(panel).toBeFocused();
   await bar.focus();
   await expect(bar).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("ArrowRight");
