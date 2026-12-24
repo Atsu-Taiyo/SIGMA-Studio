@@ -36,6 +36,14 @@ async function app(page: Page, notes: SigmaDocument[] = []) {
 }
 const open = async (page: Page, name: string) => { await page.getByRole("button", { name: new RegExp(`^${name}(?!の操作)`) }).click(); await ready(page); };
 const more = async (page: Page, name: string) => { await button(page, "その他").click(); await button(page, name).click(); };
+/** Opens the dialog for a pasted text. It takes the focus a frame later: what is put in before that is lost. */
+async function pasting(page: Page) {
+  await button(page, "新しく作る").click();
+  await page.getByRole("menuitem", { name: "テキストから取り込む" }).click();
+  const dialog = page.getByRole("dialog", { name: "テキストから取り込む" });
+  await expect(dialog.getByRole("button", { name: "閉じる" })).toBeFocused();
+  return dialog;
+}
 /** Kept in the library of the desktop app, opened there, and shown: nothing looks different. */
 async function onPc(page: Page, info: TestInfo, tablet: TabletApp, name: string) {
   const seen = await looks(page), dir = info.outputPath("library");
@@ -114,9 +122,7 @@ test("読めないファイルは、ノートを作らずに理由を言う", as
 
 test("貼り付けたテキストが、今のフォルダのノートになる。読めないときは、欄をそのままにして理由を言う", async ({ page }) => {
   const tablet = await app(page, [note("二次関数", "2.0")]);
-  const dialog = page.getByRole("dialog", { name: "テキストから取り込む" }), field = dialog.getByRole("textbox"), take = dialog.getByRole("button", { name: "取り込む" });
-  const start = async () => { await button(page, "新しく作る").click(); await page.getByRole("menuitem", { name: "テキストから取り込む" }).click(); await expect(dialog).toBeVisible(); };
-  await start();
+  const dialog = await pasting(page), field = dialog.getByRole("textbox"), take = dialog.getByRole("button", { name: "取り込む" });
   // The keyboard comes with a tap on the field, and there is one way out.
   await expect(field).not.toBeFocused();
   await expect(dialog.getByRole("button", { name: "キャンセル" })).toHaveCount(0);
@@ -149,10 +155,9 @@ test("テキストでコピーした教材を貼ると、写真ごと同じ教�
   expect(Object.values(copy.pageLayout!.overlay!.overlaySnapshot!.assets)).toMatchObject([{ id: "kept", props: { src: PHOTO } }]);
 
   await button(page, "ホーム").click();
-  await button(page, "新しく作る").click();
-  await page.getByRole("menuitem", { name: "テキストから取り込む" }).click();
-  await page.getByRole("dialog").getByRole("textbox").fill(tablet.clipboard[0]);
-  await button(page, "取り込む").click();
+  const dialog = await pasting(page);
+  await dialog.getByRole("textbox").fill(tablet.clipboard[0]);
+  await dialog.getByRole("button", { name: "取り込む" }).click();
   await expect.poll(() => tablet.note("二次関数 2")).toBeTruthy();
   await ready(page);
   const again = tablet.note("二次関数 2")!;
