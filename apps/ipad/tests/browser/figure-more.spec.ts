@@ -27,7 +27,7 @@ const about = (middle: [number, number], degrees: number) => ([x, y]: [number, n
 const middleOf = async (page: Page, id: string): Promise<[number, number]> => { const b = await shape(page, id); return [b.x + b.width / 2, b.y + b.height / 2]; };
 const degrees = ({ rotation = 0 }: Kept) => Math.round(rotation * 1800 / Math.PI) / 10;
 const field = (page: Page, name: string) => panel(page).getByRole("spinbutton", { name, exact: true });
-const numbers = async (page: Page) => { await action(page, "その他").tap(); await item(page, "位置とサイズ").tap(); await page.waitForTimeout(250); };
+const numbers = async (page: Page) => { await action(page, "その他").tap(); await item(page, "位置とサイズ").tap(); await expect(panel(page)).toBeFocused(); };
 const callout = (id: string, x: number, y: number, value: string) => { const made = make("callout", id, x, y, 200, 120) as unknown as Kept; return { ...made, props: { ...made.props, blocks: [text(id + "-1", value)] } }; };
 const letters = ({ props }: Kept) => (props.blocks as { children: { text?: string }[] }[]).map(({ children }) => children.map(c => c.text).join("")).join("\n");
 const MM = 96 / 25.4;

@@ -1,7 +1,9 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
+import { testPort } from "../../../desktop/tests/helpers/test-port.js";
+import { web } from "./own-build.mjs";
 
-const port = Number(process.env.SIGMA_NOTE_TEST_PORT ?? 4188);
+const port = Number(process.env.SIGMA_NOTE_TEST_PORT ?? testPort(web));
 /** The bundle runs in WebKit, the engine of the iPad app. Run build-web.mjs first. */
 export default defineConfig({
   testDir: ".",
@@ -23,4 +25,5 @@ export default defineConfig({
     url: `http://127.0.0.1:${port}`,
     reuseExistingServer: true,
   },
+  globalSetup: "./own-build.mjs",
 });

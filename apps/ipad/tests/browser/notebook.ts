@@ -37,10 +37,27 @@ export async function open(page: Page, doc: object) {
 /** The tools take a stroke once they have found the page, and figures settle a moment after opening. */
 export async function ready(page: Page) {
   // A note in a tab behind keeps a screen of its own, hidden.
-  await expect(page.locator(".tablet-editor:not([hidden]) .editor-canvas .page-canvas")).toBeVisible();
+  // A note of thousands of strokes takes a slow machine long to open.
+  await expect(page.locator(".tablet-editor:not([hidden]) .editor-canvas .page-canvas")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(".tablet-editor:not([hidden]) .editor-canvas .notebook-preview")).toBeAttached();
   await page.waitForTimeout(700);
+  // The letters come in pieces, and what is written on the text goes with every one of them.
+  await page.evaluate(async () => { await document.fonts.ready; });
+  await settled(page);
 }
+/** Until the page has drawn all that followed: nothing in it changes for four rounds of its own timers, which take longer where it is slow. */
+export const settled = (page: Page) => page.evaluate(async () => {
+  let changed = false;
+  const watch = new MutationObserver(() => { changed = true; });
+  watch.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  for (let still = 0, round = 0; still < 4 && round < 100; round++) {
+    changed = false;
+    await new Promise(done => setTimeout(done, 30));
+    await new Promise(done => requestAnimationFrame(done));
+    still = changed ? 0 : still + 1;
+  }
+  watch.disconnect();
+});
 export async function reopen(page: Page) {
   await page.reload();
   await ready(page);
@@ -81,6 +98,11 @@ const ARROWS: Record<string, string> = { "取り消す": "undo", "やり直す":
 export const button = (page: Page, name: string) => ARROWS[name] ? page.locator(`button[data-hint=${ARROWS[name]}]`).first() : page.getByRole("button", { name, exact: true }).first();
 /** What the buttons in `at` are called, and "!" before one which shows a word as well. */
 export const named = (at: Locator) => at.getByRole("button").evaluateAll(all => all.map(el => ((el as HTMLElement).innerText.trim() ? "!" : "") + (el.getAttribute("aria-label") ?? el.title)));
+/** Types into the formula which has the focus. It takes the keys in a moment after they are pressed: `tex` is what it holds then. */
+export async function formula(page: Page, keys: string, tex = keys) {
+  await page.keyboard.type(keys);
+  await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.value)).toBe(tex);
+}
 /** A page after the one in view, from the menu "…". */
 export async function addPage(page: Page) {
   await button(page, "その他").click();
@@ -106,10 +128,11 @@ type Tip = { altitude?: number; azimuth?: number; pressure?: number };
 declare global { interface Window { pen(name: string, point: readonly [number, number], tip?: Tip, time?: number): void } }
 /** `pen` in the page sends what WebKit makes of an Apple Pencil. It is gone after a reload. */
 export const givePen = (page: Page) => page.evaluate(() => {
-  // A made-up pointer cannot be captured. The mouse and the finger of the browser are, as in the app: else a grip loses them when the page draws late.
-  if (!window.pen) {
-    const capture = Element.prototype.setPointerCapture;
-    Element.prototype.setPointerCapture = function (id) { try { capture.call(this, id); } catch { /* made up */ } };
+  if (window.pen) return;
+  // A made-up pointer cannot be captured. A real one still is: else a slow page loses what the mouse drags.
+  for (const name of ["setPointerCapture", "releasePointerCapture"] as const) {
+    const real = Element.prototype[name];
+    Element.prototype[name] = function (id) { try { real.call(this, id); } catch { /* made up */ } };
   }
   window.pen = (name, [clientX, clientY], { altitude = 1.1, azimuth = .8, pressure = .4 } = {}, time) => {
     const event = new PointerEvent(name, { pointerId: 21, pointerType: "pen", clientX, clientY, bubbles: true, cancelable: true, composed: true,

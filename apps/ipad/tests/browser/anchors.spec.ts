@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, line, open, pencil, pick, reopen, sample, saved, shape, strokes, text } from "./notebook";
+import { button, line, open, pencil, pick, reopen, sample, saved, settled, shape, strokes, text } from "./notebook";
 
 // Unique characters stand for "the text beside the figure". Everything is compared with how far they moved.
 const BODY = "数列の極限を調べるときは、まず①単調性と有界性を確かめる。次に収束する値を式から求め、最後に元の条件へ戻して正しいかを確かめる。二つの数列②で挟むときは、両側の極限が同じ値になることを先に示しておく。はじめの数項だけが例外になるときは、そこを除いて考えてもよい③ことを一言そえる。答えは";
@@ -70,6 +70,7 @@ const edits: Record<string, (page: Page) => Promise<unknown>> = {
   "前の段落に改行を足す": async p => { await caret(p, "め"); await press(p, "Enter", 2); },
   "前の段落とつなげる": async p => { await caret(p, "数"); await press(p, "Backspace"); },
   "前の行に文字を足して折り返す": async p => { await caret(p, "極"); await p.keyboard.type("ここに長い文を足して行を折り返させる。ここに長い文を足して行を折り返させる。"); },
+  "前の行に珍しい字を足し、その字体が載ってからも打ち続ける": async p => { await caret(p, "極"); await p.keyboard.type("麒麟と鳳凰と獅子が並ぶ絵を"); await p.waitForTimeout(700); await p.keyboard.type("描いてから、長い文を足して行を折り返させる。"); },
   "前の文を消す": async p => { await caret(p, "極"); await press(p, "Delete", 9); },
   "図形より前の本文が次のページへ送られる": async p => { await caret(p, "め"); await press(p, "Enter", 40); await p.waitForTimeout(1200); },
 };
@@ -174,7 +175,9 @@ for (const version of ["2.0", "2.1"] as const) for (const [name, edit] of [
   await button(page, "その他").click();
   await page.getByRole("button", { name: "PDFにする" }).click();
   await expect(page.locator(".paged-surface-page-slot .page-canvas [data-overlay-shape-id=geo_2]").first()).toBeAttached();
-  await page.waitForTimeout(500);
+  // The text comes to its pages a moment later.
+  await expect(async () => { await printed(page, marks); }).toPass();
+  await settled(page);
   same(await printed(page, marks), shown);
 });
 

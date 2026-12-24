@@ -22,8 +22,10 @@ const menu = async (page: Page, name: string) => { await action(page, "その他
 const cells = (page: Page) => page.locator(".notebook-shape-editor td");
 async function write(page: Page, cell: number, text: string) {
   await cells(page).nth(cell).tap();
-  await expect(cells(page).nth(cell).locator("[contenteditable=true]")).toBeFocused();
-  await page.keyboard.press("ControlOrMeta+a");
+  const written = cells(page).nth(cell).locator("[contenteditable=true]");
+  await expect(written).toBeFocused();
+  // Without a key: the app has those of an iPad, where Ctrl+A, which a test on Linux would press, goes to the start of the line.
+  await written.selectText();
   await page.keyboard.insertText(text);
 }
 

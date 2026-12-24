@@ -255,15 +255,26 @@ test.describe("握って出る弧", () => {
   const item = (page: Page, name: string) => arc(page).getByRole("button", { name, exact: true });
   const choices = (page: Page) => arc(page).locator(".notebook-arc-choice");
   const names = (page: Page) => choices(page).evaluateAll(els => els.map(el => el.getAttribute("aria-label")));
+  /** What is open in the next frames after the tip went over a button, long before it has rested there. */
+  const opened = async (page: Page, name: string) => {
+    await over(page, item(page, name));
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    return names(page);
+  };
   /** The tip goes there at the speed of a hand, or slowly, with a report every few points. */
   const slide = (page: Page, from: readonly [number, number], to: readonly [number, number], slow = false) => page.evaluate(async ([a, b, wait]) => {
+    // The page is told the time of the hand. On a busy machine each step takes longer, which would be a rest.
+    let now = performance.now();
+    performance.now = () => now;
     const steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4);
     for (let i = 1; i <= steps; i++) {
       const clientX = a[0] + (b[0] - a[0]) * i / steps, clientY = a[1] + (b[1] - a[1]) * i / steps;
       (document.elementFromPoint(clientX, clientY) ?? document.body).dispatchEvent(new PointerEvent("pointermove",
         { pointerType: "pen", pointerId: 21, clientX, clientY, button: -1, buttons: 0, bubbles: true, composed: true }));
-      await new Promise(r => setTimeout(r, wait));
+      now += wait;
+      await new Promise(r => setTimeout(r, 8));
     }
+    delete (performance as { now?: unknown }).now;
   }, [from, to, slow ? 60 : 8] as const);
 
   test("道具・太さ・色の上に少しとどまると中身が開き、隣へ滑らせるとすぐ切り替わる。近づけただけでは選ばれない", async ({ page }) => {
@@ -276,16 +287,11 @@ test.describe("握って出る弧", () => {
     expect(await names(page)).toEqual([]);
     await expect.poll(() => names(page)).toEqual(["色 1", "色 2", "色 3", "色 4", "色 8"]);
     await expect(hint(page)).toHaveText("色");
-    await over(page, item(page, "太さ"));
-    expect(await names(page)).toEqual(["太さ 2", "太さ 3.5", "太さ 6"]);
-    await over(page, item(page, "なげなわ"));
-    expect(await names(page)).toEqual(["自由に囲む", "四角で囲む"]);
-    await over(page, item(page, "消しゴム"));
-    expect(await names(page)).toEqual(["線ごと消す", "なぞった所だけ消す", "消しゴムの大きさ 4", "消しゴムの大きさ 8", "消しゴムの大きさ 16"]);
-    await over(page, item(page, "書く"));
-    expect(await names(page)).toEqual(["ボールペン", "万年筆", "鉛筆", "蛍光ペン", "マスキングテープ"]);
-    await over(page, item(page, "直前の操作を戻す"));
-    expect(await names(page)).toEqual([]);
+    expect(await opened(page, "太さ")).toEqual(["太さ 2", "太さ 3.5", "太さ 6"]);
+    expect(await opened(page, "なげなわ")).toEqual(["自由に囲む", "四角で囲む"]);
+    expect(await opened(page, "消しゴム")).toEqual(["線ごと消す", "なぞった所だけ消す", "消しゴムの大きさ 4", "消しゴムの大きさ 8", "消しゴムの大きさ 16"]);
+    expect(await opened(page, "書く")).toEqual(["ボールペン", "万年筆", "鉛筆", "蛍光ペン", "マスキングテープ"]);
+    expect(await opened(page, "直前の操作を戻す")).toEqual([]);
     await expect(hint(page)).toHaveText("直前の操作を戻す");
     expect(await tool(page)).toBe("書く");
     await expect(arc(page)).toBeVisible();
