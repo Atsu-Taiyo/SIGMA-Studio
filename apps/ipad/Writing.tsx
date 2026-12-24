@@ -1,14 +1,14 @@
 import { Button } from "@/components/ui/Button";
 import { Segmented } from "@/components/ui/Segmented";
-import { SettingsRow, SettingsSection } from "@/components/ui/settings";
+import { SettingsSection } from "@/components/ui/settings";
 import { NotebookSettings } from "@/components/editor/notebook/NotebookSettings";
 import type { NotebookPreferencesProps } from "@/components/editor/notebook/NotebookPreferences";
-import { EraserOptions, EraserSizes } from "@/components/editor/notebook/EraserSettings";
+import { EraserOptions } from "@/components/editor/notebook/EraserSettings";
 import { SettingsNumberField } from "@/components/editor/SettingsNumberField";
 import { MAX_ZOOM, MIN_ZOOM } from "@/components/editor/editor-shell/constants";
 import { setAppLocale, useAppLocale, useT } from "@/lib/i18n/react";
 
-export function Writing({ doc, preferences, change, exportRecord }: NotebookPreferencesProps) {
+export function Writing({ doc, preferences, change, showEraser, exportRecord }: NotebookPreferencesProps) {
   const t = useT("editor");
   const controls = { exportRecord, preferences, change, pencil: true, board: doc.pageLayout?.preset === "whiteboard" };
   return <div className="note-writing">
@@ -23,8 +23,7 @@ export function Writing({ doc, preferences, change, exportRecord }: NotebookPref
       <NotebookSettings {...controls} group="pencil"/>
     </SettingsSection>
     <SettingsSection title={t("notebook.eraser")}>
-      <SettingsRow label="大きさ" control={<EraserSizes preferences={preferences} change={change}/>}/>
-      <EraserOptions preferences={preferences} change={change}/>
+      <EraserOptions preferences={preferences} change={change} show={showEraser}/>
     </SettingsSection>
     <SettingsSection>
       <NotebookSettings {...controls} group="record"/>

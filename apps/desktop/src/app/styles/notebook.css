@@ -162,10 +162,10 @@
   position: absolute; width: 1px; height: 1px; overflow: visible;
   fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-dasharray: 6 4; stroke-linecap: round; stroke-linejoin: round;
 }
-/* The eraser at the tip, as large as it is chosen: what lies under it goes. */
+/* The eraser at the tip, as large as it is chosen: what lies under it goes, and is seen through the checkerboard until then. */
 .notebook-ring {
-  border: 1px solid color-mix(in srgb, var(--text-muted) 70%, transparent); border-radius: var(--radius-round);
-  background: color-mix(in srgb, var(--text-muted) 12%, transparent);
+  border: 1px solid var(--text-secondary); border-radius: var(--radius-round); transform-origin: 0 0;
+  color: color-mix(in srgb, var(--text-muted) 40%, transparent); background: var(--checkerboard); background-position: center;
 }
 /* The editor of the material marks the figure which a click takes. With a tool of the pencil a press there is not its
    own, and neither mark is part of a picture. */
@@ -339,13 +339,13 @@
 .notebook-tools .notebook-row .notebook-color > span { width:22px; height:22px; }
 /* In an island, and in what opens from it, the chosen one has the round face of the bar: it follows the end of the island.
    So has the button whose settings are open. */
-:is(.notebook-island,.notebook-pop[data-menu=folded]) button:is(.notebook-kind-icon,.notebook-eraser-size,.notebook-figure)[data-icon-only=true]:is([aria-pressed=true],[aria-haspopup=dialog][aria-expanded=true]) {
+:is(.notebook-island,.notebook-pop:is([data-menu=folded],[data-menu=inks]),.notebook-eraser) button:is(.notebook-kind-icon,.notebook-eraser-size,.notebook-figure)[data-icon-only=true]:is([aria-pressed=true],[aria-haspopup=dialog][aria-expanded=true]) {
   padding:2px; color:var(--text-primary); background-color:var(--surface-muted); background-clip:content-box; border-color:transparent; border-radius:var(--radius-round); box-shadow:none;
 }
-/* The three sizes of the eraser, drawn as large as they are. */
-.notebook-tools .notebook-row button.notebook-eraser-size { width:44px; height:44px; color:var(--text-secondary); }
-.notebook-eraser-face { display:block; flex:none; border:1.5px solid currentColor; border-radius:var(--radius-round); }
-.notebook-eraser-face[data-off] { position:relative; color:var(--text-muted); }
+/* The three sizes of the eraser. Their faces and the eraser on the paper have the checkerboard which stands for "transparent" on the PC. */
+button.notebook-eraser-size[data-icon-only=true][data-size] { width:44px; height:44px; }
+.notebook-eraser-face { display:block; flex:none; border:1px solid var(--text-muted); border-radius:var(--radius-round); color:var(--border-strong); background:var(--checkerboard), var(--background); background-position:center; }
+.notebook-eraser-face[data-off] { position:relative; }
 .notebook-eraser-face[data-off]::after { content:""; position:absolute; left:50%; top:50%; width:26px; height:26px; transform:translate(-50%,-50%); }
 /* What opens the buttons which have no room: the picture of what is chosen, and a small arrow. */
 .notebook-tools .notebook-row button.notebook-folded[data-icon-only=true] { gap:0; padding:0; color:var(--text-primary); }
@@ -375,10 +375,10 @@
 .notebook-pop > h2 { display:flex; flex:none; align-items:center; height:32px; margin:0; color:var(--text-muted); font-size:12px; font-weight:650; }
 .notebook-eraser > section { gap:0; }
 .notebook-eraser > section:not(:first-child) { margin-top:var(--space-sm); padding-top:0; }
-.notebook-eraser header { align-items:center; margin-bottom:var(--space-xs); }
-.notebook-eraser header:has(button) { min-height:44px; margin-bottom:0; }
-.notebook-eraser header button { position:relative; margin-right:calc(-1 * var(--space-sm) - 1px); }
-.notebook-eraser header button::after { content:""; position:absolute; inset:-8px 0; }
+.notebook-eraser header { align-items:center; margin:var(--space-md) 0 var(--space-xs); }
+.notebook-eraser header:has(button) { min-height:44px; margin:0; }
+.notebook-eraser header button:not([data-icon-only=true]) { position:relative; margin-right:calc(-1 * var(--space-sm) - 1px); }
+.notebook-eraser header button:not([data-icon-only=true])::after { content:""; position:absolute; inset:-8px 0; }
 .notebook-eraser [data-has-control] { position:relative; min-height:44px; }
 .notebook-eraser [data-has-control=true] { grid-template-columns:minmax(0,1fr) auto; gap:var(--space-sm); }
 .notebook-eraser > section > [data-has-control]:last-child { margin-bottom:calc(-1 * var(--space-sm)); }
@@ -406,7 +406,16 @@
 .notebook-width-line { display:grid; place-items:center; }
 .notebook-width-line > span { width:160px; border-radius:var(--radius-round); }
 .notebook-width-fine { display:grid; grid-template-columns:1fr 32px; align-items:center; gap:var(--space-sm); min-height:44px; padding:0 var(--space-xs); }
+.notebook-width-fine > input { height:44px; }
 .notebook-width-fine > span { text-align:right; font-size:14px; font-variant-numeric:tabular-nums; }
+/* While the size of the eraser is slid, the settings it is in give way to the paper, all but the slider (`EraserSlider`).
+   A short press does not make them blink. */
+[data-aside] { visibility:hidden; transition:visibility 0s 150ms; }
+[data-aside] .notebook-width-fine { position:relative; isolation:isolate; visibility:visible; }
+[data-aside] .notebook-width-fine::before {
+  content:""; position:absolute; z-index:-1; inset:calc(-1 * var(--space-xs));
+  border:1px solid var(--border-subtle); border-radius:var(--radius-control); background:var(--background); box-shadow:var(--shadow-floating);
+}
 /* The arc of tools beside the tip of the pencil (PencilPalette.tsx). Only the buttons take touches: a stroke
    which begins on the band goes onto the paper, and closes the arc. */
 .notebook-arc { position:fixed; inset:0; z-index:calc(var(--z-page-floating) + 1); pointer-events:none; user-select:none; }

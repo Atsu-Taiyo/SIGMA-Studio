@@ -31,7 +31,7 @@ const EDGE_PX = 16;
 const KEYBOARD_GAP_PX = 24;
 /** On the canvas while the text tool writes into boxes (`tablet.css`): the body is read only. */
 const TEXT_BOXES = "data-text-boxes";
-/** On the canvas while the text of the body is written in, after it was tapped. */
+/** On the canvas while the text of the body is written in: it was tapped, or the caret came back to it. */
 export const BODY_WRITING = "data-body-writing";
 /** How far from the text a tap still means it. A finger is less exact than the pencil. */
 const REACH = { x: 6, y: 4 };
@@ -306,6 +306,8 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
     const focused = (e: FocusEvent) => {
       const id = (e.target as Element | null)?.closest?.("[data-overlay-shape-id]")?.getAttribute("data-overlay-shape-id");
       if (id && begun.current.has(id)) seen.current.add(id);
+      // Where the caret is, letters are taken. It also comes back to the body without a tap on it: after undo, or from the search of the fonts.
+      if (!id && (e.target as Element | null)?.closest?.(".page-flow .ProseMirror")) canvas.setAttribute(BODY_WRITING, "");
       setWriting(id ? "box" : nowWriting);
       if (id) keepInSight();
     };
