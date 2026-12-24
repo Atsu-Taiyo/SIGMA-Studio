@@ -351,6 +351,19 @@ describe("ordinary autosave without a document session or embedded host", () => 
 
       expect(status.current).toBe("ディスクに空きがありません");
     });
+
+    it("does not show what the system said when the autosave breaks", async () => {
+      const { fixture, status, save } = withStatusLine();
+      const failure = new Error("Error invoking remote method 'storage:save-workspace': Error: EACCES: permission denied");
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      await advanceTime(450);
+      await act(async () => { save.reject(failure); });
+
+      expect(fixture.ports.setSaveState).toHaveBeenLastCalledWith("error");
+      expect(status.current).toBe("教材を保存できませんでした。もう一度お試しください。");
+      expect(log).toHaveBeenCalledWith(expect.any(String), failure);
+      log.mockRestore();
+    });
   });
 
   describe("the save mark when the edit was rendered only after its save had begun", () => {

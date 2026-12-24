@@ -110,6 +110,14 @@ function setup(overrides: Partial<Ports> = {}) {
     expect(fixture.notifyCloseReady).not.toHaveBeenCalled();
     expect(current.windowCloseSaveDialog).toEqual({ error: "disk full", saving: false });
   });
+  it("does not show what the system said when the save itself breaks", async () => {
+    const failure = new Error("Error invoking remote method 'storage:save-document': Error: EACCES: permission denied");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    setup({ attemptBoundarySave: async () => { throw failure; }, isCurrentDocumentDirty: () => true });
+    await act(async () => current.attemptWindowCloseSave());
+    expect(current.windowCloseSaveDialog).toEqual({ error: tE("windowCloseSave.unknownError"), saving: false });
+    expect(log).toHaveBeenCalledWith(expect.any(String), failure);
+  });
   it("offers the choices when the draft cleanup throws", async () => {
     const fixture = setup({ cleanupUntouchedDraftsBeforeClose: async () => { throw new Error("cannot read"); } });
     await act(async () => current.attemptWindowCloseSave());

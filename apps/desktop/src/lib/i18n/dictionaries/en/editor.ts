@@ -627,7 +627,7 @@ export const editor = {
     localAutosavedThisPc: "Auto-saved on this computer",
     localAutosaved: "Auto-saved locally",
     reloadingOtherChanges: "Loading other changes. Review them, then save again.",
-    saveFailedShort: "Save failed",
+    autosaveFailed: "Could not save the teaching material. Try again.",
     mathCopied: "Copied the inline math",
     problemCopied: "Copied the problem",
     bodyBlockCopied: "Copied the body block",

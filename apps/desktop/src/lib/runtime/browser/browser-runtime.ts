@@ -68,6 +68,7 @@ import {
   describeLedgerFailure,
   describeStorageError,
   duplicateTitle,
+  isQuotaExceeded,
   loadStoredDocument,
   readLibrary,
   repairLibrary,
@@ -461,7 +462,8 @@ export function createBrowserRuntime(options: BrowserRuntimeOptions): AppRuntime
           versionCaptureError,
         };
         } catch (error) {
-          return { ok: false, error: describeStorageError(error, tWorkspace("error.saveFailed")) };
+          console.error("Failed to save the document.", error);
+          return { ok: false, error: tWorkspace(isQuotaExceeded(error) ? "error.saveQuotaExceeded" : "error.saveFailed") };
         } finally {
           if (saved) {
             publishDocumentChange(fileId, "changed");

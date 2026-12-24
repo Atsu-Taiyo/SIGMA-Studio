@@ -680,7 +680,7 @@ export const editor = {
     localAutosavedThisPc: "このPCに自動保存済み",
     localAutosaved: "ローカルに自動保存済み",
     reloadingOtherChanges: "他の変更を読み込んでいます。内容を確認してから再保存します。",
-    saveFailedShort: "保存に失敗",
+    autosaveFailed: "教材を保存できませんでした。もう一度お試しください。",
     mathCopied: "インライン数式をコピーしました",
     problemCopied: "問題をコピーしました",
     bodyBlockCopied: "本文ブロックをコピーしました",

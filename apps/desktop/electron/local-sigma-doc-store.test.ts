@@ -19,7 +19,7 @@ import { ensurePageLayout } from "@/features/document";
 import { createTableShapeProps } from "@/components/editor/overlay-canvas/shapes/table";
 import { cloneOverlayShapesForPaste, createOverlayClipboardPayload } from "@/lib/editor-clipboard";
 import type { SigmaDocument } from "@/types/sigma-doc";
-import { setAppLocale } from "@/lib/i18n";
+import { createTranslator, setAppLocale } from "@/lib/i18n";
 import {
   aiWorkspaceTab,
   createSingleGroupWorkspaceLayout,
@@ -2016,7 +2016,8 @@ describe("LocalSigmaDocStore write durability (#B4)", () => {
         if (stage === "validation") {
           expect(write.mock.calls.some(([filePath]) => isBodyTemporaryFile(filePath))).toBe(false);
         } else {
-          expect(result.error).toContain(error.message);
+          expect(result.error).toBe(createTranslator("ja", "error")("electron.storage.saveFailed"));
+          expect(await fs.readFile(path.join(dataDir, "logs", "ledger.log"), "utf8")).toContain(error.message);
         }
         if (stage === "sync" || stage === "stat" || stage === "close") {
           expect(handle?.fd).toBe(-1);
@@ -2039,6 +2040,26 @@ describe("LocalSigmaDocStore write durability (#B4)", () => {
       expect(restored?.metadata.title).toBe(edited.metadata.title);
     },
   );
+
+  it.each([
+    ["the lock", "EACCES", "saveRefused", "library.lock.mutex"],
+    ["the body", "ENOSPC", "saveDiskFull", ".sigmadoc.json."],
+  ] as const)("tells the user what to do when %s cannot be written, and the log what the system said (%s)", async (_what, code, key, name) => {
+    const { file, document } = await store.createFileFromDocument({ document: sampleDocument });
+    const realOpen = fs.open;
+    const open = vi.spyOn(fs, "open").mockImplementation(async (...args) => {
+      if (String(args[0]).includes(name)) throw Object.assign(new Error(`${code}: open '${String(args[0])}'`), { code });
+      return realOpen(...args);
+    });
+    try {
+      await expect(store.saveDocument(file.fileId, { ...document, content: [] }, { expectedRevision: file.revision }))
+        .resolves.toEqual({ ok: false, error: createTranslator("ja", "error")(`electron.storage.${key}`) });
+    } finally {
+      open.mockRestore();
+    }
+    const log = await fs.readFile(path.join(userDataDir, "data", "logs", "ledger.log"), "utf8");
+    expect(log.split("\n").filter((line) => line.includes('"document-save-failed"'))).toEqual([expect.stringContaining(`${code}: open`)]);
+  });
 
   it("a create whose body write fails leaves a visible ledger row, not an invisible orphan", async () => {
     // 先に1件正常に作っておき、ensureLibraryのサンプル教材自動生成分岐を通り過ぎて

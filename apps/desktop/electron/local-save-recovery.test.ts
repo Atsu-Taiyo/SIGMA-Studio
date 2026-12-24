@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createBlankDocument } from "@/lib/blank-document";
 import type { SigmaDocument } from "@/types/sigma-doc";
 import { LocalSigmaDocStore } from "./local-sigma-doc-store";
+import { saveFailureMessage } from "./save-failure";
 
 function edit(document: SigmaDocument, text: string, title = document.metadata.title): SigmaDocument {
   return {
@@ -39,6 +40,13 @@ describe("consistent document body and ledger revision", () => {
     });
   }
 
+  /** The user reads what to do next; which step failed is in the log. */
+  async function expectSaveFailure(saving: ReturnType<LocalSigmaDocStore["saveDocument"]>, reason: string) {
+    await expect(saving).resolves.toEqual({ ok: false, error: saveFailureMessage(new Error(reason)) });
+    const log = await fs.readFile(path.join(profile, "data", "logs", "ledger.log"), "utf8");
+    expect(log.split("\n").filter(line => line.includes('"document-save-failed"')).at(-1)).toContain(reason);
+  }
+
   async function interruptSave(renameTitle: boolean) {
     const { file, document } = await writer.createFileFromDocument({ document: edit(createBlankDocument("A"), "first") });
     const peer = new LocalSigmaDocStore(profile);
@@ -49,8 +57,7 @@ describe("consistent document body and ledger revision", () => {
     const oldLedger = await fs.readFile(ledgerPath, "utf8");
     const fail = failLedger();
     try {
-      await expect(writer.saveDocument(file.fileId, edited, { expectedRevision: file.revision }))
-        .resolves.toMatchObject({ ok: false, error: "ledger rename failed" });
+      await expectSaveFailure(writer.saveDocument(file.fileId, edited, { expectedRevision: file.revision }), "ledger rename failed");
     } finally {
       fail.mockRestore();
     }
@@ -93,8 +100,7 @@ describe("consistent document body and ledger revision", () => {
       expect(stale).toMatchObject({ ok: false, code: "revision-mismatch", currentRevision: file.revision + 1 });
       const current = await peer.loadDocumentWithRecovery(file.fileId);
       expect(current).toMatchObject({ ok: true, revision: file.revision + 1, document: { content: edited.content } });
-      const retry = await peer.saveDocument(file.fileId, edit(edited, "retry"), { expectedRevision: file.revision + 1 });
-      expect(retry).toMatchObject({ ok: false, error: "ledger rename failed" });
+      await expectSaveFailure(peer.saveDocument(file.fileId, edit(edited, "retry"), { expectedRevision: file.revision + 1 }), "ledger rename failed");
       expect(JSON.parse(await fs.readFile(bodyPath, "utf8")).content).toEqual(edited.content);
     } finally {
       failure.mockRestore();
@@ -180,8 +186,7 @@ describe("consistent document body and ledger revision", () => {
       if (String(to).includes("document-save.pending")) throw new Error("no space for marker");
       await rename(from, to);
     });
-    await expect(writer.saveDocument(file.fileId, edit(document, "second"), { expectedRevision: file.revision }))
-      .resolves.toMatchObject({ ok: false, error: "no space for marker" });
+    await expectSaveFailure(writer.saveDocument(file.fileId, edit(document, "second"), { expectedRevision: file.revision }), "no space for marker");
     await expect(fs.readFile(body)).resolves.toEqual(original);
     await expect(writer.loadDocumentWithRecovery(file.fileId)).resolves.toMatchObject({ ok: true, revision: file.revision });
   });

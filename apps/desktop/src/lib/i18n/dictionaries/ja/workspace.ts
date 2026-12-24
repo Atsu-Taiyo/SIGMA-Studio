@@ -84,7 +84,7 @@ export const workspace = {
     invalidFolderMove: "自分自身または配下のフォルダへ移動できません",
     noSavedMaterials: "保存済みの教材がありません",
     saveQuotaExceeded: "ブラウザの保存容量が上限に達したため保存できませんでした。不要な教材を削除してください。",
-    saveFailed: "教材を保存できませんでした",
+    saveFailed: "教材を保存できませんでした。もう一度お試しください。続くときは、sigmaファイルを書き出して控えを残してください。",
     saveConflict: "他の変更が先に保存されているため、この内容を保存できませんでした",
     templateMissing: "テンプレートが見つかりません",
     templateInvalidContent: "テンプレートの内容が正しくありません",

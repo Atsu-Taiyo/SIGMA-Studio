@@ -81,7 +81,7 @@ export const workspace = {
     invalidFolderMove: "A folder cannot move into itself or one of its own subfolders.",
     noSavedMaterials: "There are no saved materials.",
     saveQuotaExceeded: "Saving failed because this browser's storage limit was reached. Delete materials you no longer need.",
-    saveFailed: "Couldn't save the material.",
+    saveFailed: "Couldn't save the material. Try again. If this keeps happening, export a sigma file to keep a copy.",
     saveConflict: "Another change was saved first, so this content could not be saved.",
     templateMissing: "The template was not found.",
     templateInvalidContent: "The template content is invalid.",
