@@ -8,7 +8,8 @@ const partial = "部分", whole = "線ごと";
 
 /**
  * The biggest difference of a color channel, and how many pixels differ by more than a trace. WebKit draws only the new part
- * of a stroke while it grows, which leaves a seam of up to 21 of 255 on a pixel here and there.
+ * of a stroke while it grows, which leaves a seam of up to 21 of 255 on a pixel here and there. And it draws the same grains
+ * of the pencil in one of two ways, from one time to the next: up to 35 on a few pixels.
  */
 async function difference(page: Page, before: Buffer, after: Buffer) {
   return page.evaluate(async ([a, b]) => {
@@ -27,7 +28,7 @@ async function difference(page: Page, before: Buffer, after: Buffer) {
     for (let i = 0; i < p.length; i++) {
       const d = Math.abs(p[i] - q[i]);
       most = Math.max(most, d);
-      if (d > 24) many++;
+      if (d > 40) many++;
     }
     return { most, many };
   }, [before.toString("base64"), after.toString("base64")] as const);
