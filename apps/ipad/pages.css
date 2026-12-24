@@ -87,10 +87,6 @@
 .notebook-side > footer { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); flex:none; padding:var(--space-xs) var(--space-xs) var(--bottom-room); border-top:1px solid var(--border-subtle); }
 .notebook-side > footer button[data-tone] { flex-direction:column; min-width:0; min-height:52px; padding:0; gap:var(--space-xs); border-color:transparent; background:transparent; font-size:11px; }
 
-/* The picture of a page is written in the type of the paper, not in that of the button around it. */
-:is(.notebook-side, .notebook-lift) .notebook-thumb-page {
-  color:var(--text-primary); white-space:normal; font-size:var(--editor-font-size,12pt); font-weight:400; font-variant-numeric:normal; line-height:normal;
-}
 .notebook-page-pattern { position:absolute; inset:0; opacity:.55; }
 .notebook-page-text { position:absolute; inset:0; z-index:1; }
 .notebook-page-marks { position:absolute; left:0; z-index:1; }
