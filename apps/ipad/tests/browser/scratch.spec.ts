@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { chance, scribble, written } from "../../../desktop/tests/fixtures/scribbles";
-import { bodyOf, button, pick, givePen, glyph, line, LONG, open, reopen, sample, saved, strokes, stylus, text, writingSettings } from "./notebook";
+import { bodyOf, button, ERASED, givePen, glyph, line, LONG, open, pick, reopen, sample, saved, setEraser, strokes, stylus, text, writingSettings } from "./notebook";
 
 type Spot = [number, number];
 const X = 220, Y = 560;
@@ -92,9 +92,7 @@ test("消しゴムの「何を消すか」でペンを切っても、ぐちゃ�
   await open(page, note());
   await write(page, "73+2");
   const before = await strokes(page);
-  await pick(page, "消しゴム");
-  await button(page, "ペンを消す").click();
-  await expect(button(page, "ペンを消す")).toHaveAttribute("aria-pressed", "false");
+  await setEraser(page, { takes: ERASED.filter(kind => kind !== "ペン") });
   await pick(page, "ボールペン");
   await over(page, X, Y, 54);
   expect(await strokes(page)).toEqual(before.slice(2));

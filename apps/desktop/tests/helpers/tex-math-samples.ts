@@ -1,6 +1,6 @@
 import { namedColors } from "@csstools/color-helpers";
 import { TEX_COMMAND_REFERENCES } from "@/lib/tex-command-reference";
-import { FONT_SWITCHES, MATH_CHARACTERS } from "../../electron/tex-project-math";
+import { FONT_SWITCHES, MATH_CHARACTERS } from "@/lib/tex-project/math";
 import { CHEMISTRY } from "./chemistry";
 
 const raw = String.raw;

@@ -114,8 +114,7 @@ final class ShapeTests: UXMeasure {
         leftOver("smaller"); XCTAssertEqual(ink(CGRect(x: 340, y: 450, width: 40, height: 130)), 0, "it is smaller")
         XCTAssertGreaterThan(ink(CGRect(x: 120, y: 380, width: 220, height: 180)), 300, "and still there")
         undo(); leftOver("large again")
-        tap("消しゴム"); sleep(1)
-        if control("線ごと消す").exists { tap("線ごと消す") }
+        setEraser("線ごと"); sleep(1)
         pencil([[CGPoint(x: 260, y: 400), CGPoint(x: 260, y: 440)]]); sleep(1)
         XCTAssertEqual(ink(all), 0, "it was erased"); leftOver("erased")
     }

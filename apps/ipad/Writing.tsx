@@ -3,7 +3,7 @@ import { Segmented } from "@/components/ui/Segmented";
 import { SettingsRow, SettingsSection } from "@/components/ui/settings";
 import { NotebookSettings } from "@/components/editor/notebook/NotebookSettings";
 import type { NotebookPreferencesProps } from "@/components/editor/notebook/NotebookPreferences";
-import { EraserSizes, Erases } from "@/components/editor/notebook/ToolRow";
+import { EraserOptions, EraserSizes } from "@/components/editor/notebook/EraserSettings";
 import { SettingsNumberField } from "@/components/editor/SettingsNumberField";
 import { MAX_ZOOM, MIN_ZOOM } from "@/components/editor/editor-shell/constants";
 import { setAppLocale, useAppLocale, useT } from "@/lib/i18n/react";
@@ -23,9 +23,8 @@ export function Writing({ doc, preferences, change, exportRecord }: NotebookPref
       <NotebookSettings {...controls} group="pencil"/>
     </SettingsSection>
     <SettingsSection title={t("notebook.eraser")}>
-      <NotebookSettings {...controls} group="eraser"/>
       <SettingsRow label="大きさ" control={<EraserSizes preferences={preferences} change={change}/>}/>
-      <SettingsRow label={t("notebook.whatToErase")} control={<Erases preferences={preferences} change={change} folded={false}/>}/>
+      <EraserOptions preferences={preferences} change={change}/>
     </SettingsSection>
     <SettingsSection>
       <NotebookSettings {...controls} group="record"/>

@@ -5,9 +5,9 @@ import path from "node:path";
 import JSZip from "jszip";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import type { TexPageRun } from "./tex-page-runs";
+import type { TexPageRun } from "@/lib/tex-project/page-runs";
 import { createTexProject, readTexCharacters } from "./tex-project";
-import { createNativeTexMath, FONT_SWITCHES, type TexFontFamily, typesetCharacter } from "./tex-project-math";
+import { createNativeTexMath, FONT_SWITCHES, type TexFontFamily, typesetCharacter } from "@/lib/tex-project/math";
 import { TEX_MATH_PREAMBLE, TEX_MATH_SAMPLES } from "../tests/helpers/tex-math-samples";
 import { prepareTexProjectFonts } from "../tests/helpers/tex-project-fonts";
 

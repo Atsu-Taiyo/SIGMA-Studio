@@ -10,6 +10,7 @@ import { materials } from "./materials";
 import { copyText } from "./shared/native";
 import { newDocument, NEW_NOTE } from "./new-note";
 import { anchoredOnly, for20, opened as openedNote, printsTitle } from "./sections";
+import { exportTex } from "./tex-output";
 import { fromTrial } from "./trial-notes";
 import { losesEdit, withUnsavedFigures } from "./unsaved";
 
@@ -160,6 +161,7 @@ export function OpenNote({ opened, front, covered, events, share }: { opened: Op
         onSave: save,
         contents,
         copyText,
+        exportTex,
         materials: materials(),
       }}/>
     </Suspense>

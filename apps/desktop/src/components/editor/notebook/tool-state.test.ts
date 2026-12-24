@@ -16,6 +16,7 @@ const events: ToolEvent[] = [
   ...actions.map(action => ({ type: "pencil", action }) as const),
   { type: "edit" },
   { type: "edited" },
+  { type: "erased" },
   { type: "resume" },
 ];
 const name = ({ hand, previous, kind }: ToolState) => `${hand}(${previous},${kind})`;
@@ -31,6 +32,8 @@ function expected(state: ToolState, event: ToolEvent): { hand: Hand; palette?: b
     case "edit": return { hand: "text" };
     // Only an editing which a tap began ends by itself (below).
     case "edited": return { hand };
+    // Only the eraser is borrowed.
+    case "erased": return { hand: hand === "eraser" ? previous : hand };
     case "resume": return { hand: text ? previous : hand };
     case "pencil":
       if (event.action === "nothing") return { hand };
@@ -80,6 +83,43 @@ describe("the tool in hand", () => {
     });
     it("opening the tools again starts with the tool of the pencil", () => {
       for (const { before, visit } of visits) expect(nextToolState(visit, { type: "resume" }).state.hand).toBe(before.hand);
+    });
+  });
+
+  describe("an eraser which was only borrowed", () => {
+    const takes = [{ type: "choose", tool: "eraser" }, { type: "hand", hand: "eraser" }, { type: "pencil", action: "eraser" }] as const;
+    it("gives back the tool before it, however it was taken up", () => {
+      for (const state of states.filter(s => s.hand !== "eraser")) for (const event of takes) {
+        const borrowed = nextToolState(state, event).state;
+        expect(borrowed.hand).toBe("eraser");
+        const { state: after, effect } = nextToolState(borrowed, { type: "erased" });
+        expect(after).toMatchObject({ hand: state.hand, tool: state.tool, kind: state.kind });
+        expect(after.fromText).toBeUndefined();
+        expect(effect).toBeUndefined();
+        // It is over: nothing is given back twice.
+        expect(nextToolState(after, { type: "erased" }).state).toBe(after);
+      }
+    });
+    it("leaves the text as if it had never been taken, and the pencil goes to its own tool from it", () => {
+      for (const state of states.filter(s => s.hand === "text")) for (const event of takes) {
+        const borrowed = nextToolState(state, event).state, own = state.previous === "eraser" ? state.kind : state.previous;
+        expect(nextToolState(borrowed, { type: "erased" }).state).toEqual({ ...state, previous: own });
+        // The side of the pencil never goes to the text.
+        expect(nextToolState(borrowed, { type: "pencil", action: "previous" }).state.hand).toBe(own);
+      }
+    });
+    it("gives back the tool of the pencil where a finger was only editing the body", () => {
+      for (const state of states.filter(s => s.hand !== "text" && s.hand !== "eraser")) {
+        const visit = nextToolState(state, { type: "edit" }).state, borrowed = nextToolState(visit, { type: "choose", tool: "eraser" }).state;
+        expect(nextToolState(borrowed, { type: "erased" }).state.hand).toBe(state.hand);
+      }
+    });
+    it("stays where another tool was chosen after it", () => {
+      for (const state of states.filter(s => s.hand === "text")) for (const hand of hands.filter(h => h !== "eraser")) {
+        const other = nextToolState(nextToolState(state, takes[0]).state, { type: "hand", hand }).state;
+        expect(other.fromText).toBeUndefined();
+        expect(nextToolState(other, { type: "erased" }).state).toBe(other);
+      }
     });
   });
 

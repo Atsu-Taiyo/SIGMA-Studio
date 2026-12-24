@@ -52,20 +52,28 @@ final class WritingTests: UXMeasure {
         pencil([[CGPoint(x: item.frame.midX, y: item.frame.midY)]])
         usleep(400_000)
     }
-    /// The pencil taps the choice and erases with it, without a finger or a switch of tools in between.
+    /// As `choose`, with the pencil.
+    func pencilChoose(_ name: String) {
+        let items = app.descendants(matching: .any).matching(Self.named(name))
+        XCTAssertTrue(items.firstMatch.waitForExistence(timeout: 5), name)
+        guard let item = items.allElementsBoundByIndex.last(where: \.isHittable) else { XCTFail(name); return }
+        pencil([[CGPoint(x: item.frame.midX, y: item.frame.midY)]])
+        usleep(400_000)
+    }
+    /// The pencil sets how the eraser works and erases with it, without a finger or a switch of tools in between. The settings
+    /// are still open then: the first stroke closes them and is not lost.
     func testEraserDoesWhatIsChosenWithThePencil() {
         newNote()
         pencil([line(150, 400, 520, 400), line(150, 460, 520, 460)])
         pencilTap("消しゴム")
-        XCTAssertTrue(control("線ごと消す").exists, "what the eraser takes is in sight before anything is erased")
-        pencilTap("なぞった所だけ消す")
+        pencilTap("消しゴムの設定"); pencilChoose("部分")
         pencil([line(330, 380, 330, 420)])
         sleep(1)
         shot("n4-partial")
         XCTAssertEqual(ink(CGRect(x: 326, y: 394, width: 8, height: 12)), 0)
         XCTAssertGreaterThan(ink(CGRect(x: 160, y: 394, width: 140, height: 12)), 400)
         XCTAssertGreaterThan(ink(CGRect(x: 360, y: 394, width: 140, height: 12)), 400)
-        pencilTap("線ごと消す")
+        pencilTap("消しゴムの設定"); pencilChoose("線ごと")
         pencil([line(330, 440, 330, 480)])
         sleep(1)
         XCTAssertEqual(ink(CGRect(x: 140, y: 450, width: 400, height: 20)), 0)

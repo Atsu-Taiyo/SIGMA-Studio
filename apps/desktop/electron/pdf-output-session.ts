@@ -6,7 +6,7 @@ const te = createCurrentLocaleTranslator("error");
 
 import { FREEZE_ANIMATED_IMAGES_SOURCE } from "./pdf-animated-image-freeze";
 import { SNAPSHOT_PDF_FLOW_SOURCE } from "./pdf-flow-snapshot";
-import { extractTexPageRuns, type TexPageRun } from "./tex-page-runs";
+import { extractTexPageRuns, type TexPageRun } from "@/lib/tex-project/page-runs";
 import { PdfExportProfile } from "./pdf-export-profile";
 import {
   SETTLE_DOCUMENT_FONTS_MAX_ROUNDS,

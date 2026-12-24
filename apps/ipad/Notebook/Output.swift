@@ -47,6 +47,36 @@ extension NotebookController {
         return message
     }
 
+    /// A TeX project begins (`tex-output.ts`). The screen stays as it is, and nothing on it can be pressed, while the page shows its sheets.
+    func beginTex(paper: CGSize) async throws {
+        endTex()
+        texProject = try TexProject(paper: paper)
+        guard let picture = try? await web.takeSnapshot(configuration: nil) else { return }
+        let view = UIImageView(image: picture)
+        view.frame = web.frame
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.isUserInteractionEnabled = true
+        stage.addSubview(view)
+        heldScreen = view
+    }
+    /// All sheets are printed. The person chooses where the ZIP goes.
+    func saveTex(_ sources: [String: String], name: String) async throws {
+        guard let texProject else { throw CocoaError(.fileNoSuchFile) }
+        releaseScreen()
+        let url = try temporaryFile(name)
+        try await texProject.pack(sources, fonts: WebResources.bundled.directory.appendingPathComponent("tex-fonts", isDirectory: true), to: url)
+        present(UIDocumentPickerViewController(forExporting: [url], asCopy: false), animated: true)
+    }
+    func endTex() {
+        texProject?.remove()
+        texProject = nil
+        releaseScreen()
+    }
+    private func releaseScreen() {
+        heldScreen?.removeFromSuperview()
+        heldScreen = nil
+    }
+
     // Render the public print surface one page at a time, including its own
     // pagination and visible layers. Rasterize to keep masked text out of PDF extraction.
     func saveOutput(_ selected: PageOutput? = nil) async {

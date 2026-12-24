@@ -44,6 +44,14 @@ describe("the room of an island", () => {
     expect(foldedGroups(roomIn(320), [2, 3, 5])).toEqual([true, true, true]);
   });
 
+  it("has the three sizes of the eraser beside the button of its settings, and folds them in the narrowest window only", () => {
+    for (const window of WINDOWS) {
+      const [sizes] = foldedGroups(roomIn(window), [3, 1]);
+      expect(sizes, String(window)).toBe(window === 320);
+      expect((sizes ? 2 : 4) * 44 + 9).toBeLessThanOrEqual(roomIn(window));
+    }
+  });
+
   it("gives every kind of the same tool as many kinds and widths", () => {
     for (const window of WINDOWS) for (const added of [0, 2, 6]) {
       // The tape has a button more: every kind leaves its place free.

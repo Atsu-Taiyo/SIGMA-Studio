@@ -124,6 +124,34 @@ export async function pick(page: Page, name: string) {
   if (await button(page, name).getAttribute("aria-pressed") !== "true") await button(page, name).click();
 }
 
+/** What the eraser can take, in the order of its settings. */
+export const ERASED = ["ペン", "鉛筆", "蛍光ペン", "マスキングテープ", "図形"];
+/** The settings of the eraser, which open from their button beside its sizes, or from the arc beside the tip. */
+export const eraserSettings = (page: Page) => page.locator(".notebook-pop[data-menu=eraser]");
+export const eraserButton = (page: Page) => page.locator("[data-island=tool] [data-row=eraser] > [aria-haspopup=dialog]");
+export async function openEraser(page: Page, press = (control: Locator) => control.click()) {
+  await pick(page, "消しゴム");
+  if (!await eraserSettings(page).isVisible()) await press(eraserButton(page));
+  await expect(eraserSettings(page)).toBeVisible();
+  return eraserSettings(page);
+}
+/** Which kinds are on, in their order, in the settings of the eraser or in those of the app. */
+export const erased = (at: Locator) => at.getByRole("group", { name: "何を消すか" }).getByRole("switch").evaluateAll(all =>
+  all.filter(el => el.getAttribute("aria-checked") === "true").map(el => el.getAttribute("aria-label")));
+/** Takes the eraser and sets it as someone does: how it erases, its size, and what it takes. */
+export async function setEraser(page: Page, { mode, size, takes }: { mode?: "部分" | "線ごと"; size?: number; takes?: readonly string[] }) {
+  const settings = await openEraser(page);
+  if (mode) { await settings.getByText(mode, { exact: true }).click(); await expect(settings.getByRole("radio", { name: mode })).toBeChecked(); }
+  if (takes) {
+    const now = await erased(settings);
+    for (const kind of ERASED) if (now.includes(kind) !== takes.includes(kind)) await settings.getByText(kind, { exact: true }).click();
+    await expect.poll(() => erased(settings)).toEqual(ERASED.filter(kind => takes.includes(kind)));
+  }
+  await eraserButton(page).click();
+  await expect(settings).toBeHidden();
+  if (size) { await button(page, `消しゴムの大きさ ${size}`).click(); await expect(button(page, `消しゴムの大きさ ${size}`)).toHaveAttribute("aria-pressed", "true"); }
+}
+
 type Tip = { altitude?: number; azimuth?: number; pressure?: number };
 declare global { interface Window { pen(name: string, point: readonly [number, number], tip?: Tip, time?: number): void } }
 /** `pen` in the page sends what WebKit makes of an Apple Pencil. It is gone after a reload. */
@@ -182,6 +210,37 @@ export async function stylusTap(page: Page, control: string | Locator) {
   await page.touchscreen.tap(x + width / 2, y + height / 2);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-writing", { detail: false })));
   await page.waitForTimeout(60);
+}
+
+export type At = [x: number, y: number];
+/** Figures as the editor of the material keeps them, at places of the paper. */
+export const PEN = { color: "#1f2937", labelColor: "#1f2937", dash: "solid", size: "m" };
+export const HEADS = { arrowheadStart: "none", arrowheadEnd: "none" };
+export const geo = (id: string, geo: string, [x, y]: At, [w, h]: At, props: object = {}, more: object = {}) =>
+  ({ id, type: "geo", x, y, rotation: 0, ...more, props: { geo, w, h, fill: "none", fillColor: "#ffffff", ...PEN, ...props } });
+export const lined = (id: string, kind: string, [x, y]: At, points: At[], props: object = {}) =>
+  ({ id, type: "line", x, y, rotation: 0, props: { kind, points: points.map(([x, y]) => ({ x, y })), closed: false, fill: "none", ...HEADS, ...PEN, ...props } });
+/** Where a place of the paper is on the screen. */
+export async function onScreen(page: Page, points: readonly At[]): Promise<At[]> {
+  const { left, top, scale } = await page.locator(".editor-canvas .page-canvas").first().evaluate(canvas => {
+    const box = canvas.getBoundingClientRect();
+    return { left: box.left, top: box.top, scale: box.width / (canvas as HTMLElement).offsetWidth };
+  });
+  return points.map(([x, y]) => [left + x * scale, top + y * scale]);
+}
+/** A finger from one place of the paper to another, as WebKit sends it. */
+export async function finger(page: Page, from: At, to: At) {
+  const [a, b] = await onScreen(page, [from, to]);
+  await givePen(page);
+  await page.evaluate(async list => {
+    const target = document.elementFromPoint(...list[0])!;
+    const send = (name: string, [clientX, clientY]: [number, number]) => target.dispatchEvent(new PointerEvent(name,
+      { pointerId: 11, pointerType: "touch", clientX, clientY, bubbles: true, cancelable: true, composed: true, isPrimary: true, button: 0, buttons: 1 }));
+    send("pointerdown", list[0]);
+    for (const p of list.slice(1)) { send("pointermove", p); await new Promise(r => setTimeout(r, 8)); }
+    send("pointerup", list[list.length - 1]);
+  }, line(...a, ...b));
+  await page.waitForTimeout(200);
 }
 
 export async function writingSettings(page: Page) {
