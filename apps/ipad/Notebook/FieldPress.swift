@@ -11,21 +11,25 @@ struct FieldPress {
 
     private var start = CGPoint.zero
     private var pencil = false, moved = false
-    private(set) var down = 0
-    private var liftedAt = -Double.infinity
+    /// The pencil touches the glass. A hand which rests there meanwhile presses nothing.
+    private var tip = false
+    private var last = -Double.infinity
 
-    mutating func began(at point: CGPoint, pencil: Bool) {
-        if down == 0 { start = point; self.pencil = pencil; moved = false } else { moved = true }
-        down += 1
+    mutating func began(at point: CGPoint, pencil: Bool, time: TimeInterval) {
+        guard !tip else { return }
+        start = point; self.pencil = pencil; tip = pencil; moved = false
+        last = time
     }
-    mutating func went(to point: CGPoint) { if hypot(point.x-start.x, point.y-start.y) > Self.still { moved = true } }
-    mutating func ended(at time: TimeInterval) {
-        down = max(0, down-1)
-        liftedAt = time
+    mutating func went(to point: CGPoint, pencil: Bool) {
+        if pencil == self.pencil, hypot(point.x-start.x, point.y-start.y) > Self.still { moved = true }
+    }
+    mutating func ended(pencil: Bool, time: TimeInterval) {
+        if pencil { tip = false }
+        if !tip { last = time }
     }
 
     /// The keyboard is wanted for what has been pressed: with the pencil after a tap, but not while it writes.
-    var wantsKeyboard: Bool { down == 0 && (!pencil || !moved) }
+    var wantsKeyboard: Bool { !tip && (!pencil || !moved) }
     /// What gets the focus now was opened by the last press.
-    func opens(at time: TimeInterval) -> Bool { down > 0 || time-liftedAt <= Self.late }
+    func opens(at time: TimeInterval) -> Bool { time-last <= Self.late }
 }

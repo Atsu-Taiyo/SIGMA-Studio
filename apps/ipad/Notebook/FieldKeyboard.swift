@@ -50,18 +50,18 @@ final class FieldKeyboard: NSObject {
     }
 
     private func pressed(_ phase: UITouch.Phase, _ touch: UITouch) {
-        let point = touch.location(in: nil)
+        let point = touch.location(in: nil), pencil = touch.type == .pencil, now = CACurrentMediaTime()
         switch phase {
         case .began:
-            press.began(at: point, pencil: touch.type == .pencil)
+            press.began(at: point, pencil: pencil, time: now)
             // A keyboard which is up stays. Going away at the touch of the pencil it would move the page under the tip, and
             // what was pressed there would hear nothing.
-            guard up, touch.type == .pencil else { return }
+            guard up, pencil else { return }
             UITextInputContext.current()?.isPencilInputExpected = false
             DispatchQueue.main.async { UITextInputContext.current()?.isPencilInputExpected = false }
-        case .moved: press.went(to: point)
+        case .moved: press.went(to: point, pencil: pencil)
         default:
-            press.ended(at: CACurrentMediaTime())
+            press.ended(pencil: pencil, time: now)
             expectKeyboard()
             // Scribble looks at the tap as well, and says a little later that it was the pencil.
             for wait in [0.15, 0.5] { DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.expectKeyboard() } }
