@@ -93,6 +93,17 @@ async function open(
   await page.waitForTimeout(400);
 }
 
+/** 用紙の右に余白が無い見え方。コメントは小さなアイコンになる。 */
+const isTight = (view: View) => Boolean(view.zoom || view.spread);
+
+/** コメントをカードで見せる。小さなアイコンになっていれば、1つ押して広げる。 */
+async function showCommentCards(page: Page, view: View): Promise<void> {
+  if (!isTight(view)) return;
+  const rail = page.locator("[data-comment-rail]");
+  await expect(rail).toHaveAttribute("data-compact", "true");
+  await rail.getByRole("button", { name: /^コメントを開く/ }).first().click();
+}
+
 interface Box { left: number; top: number; right: number; bottom: number }
 
 /** 見えている文字列の矩形。切り取られた側 (正本の続き・複製の前後) は数えない。 */
@@ -209,6 +220,7 @@ for (const view of VIEWS) {
       comment("t_last", ["b3", 27], ["b3", 36]),
       comment("t_gone", ["missing", 0], ["missing", 3]),
     ]), view);
+    await showCommentCards(page, view);
     const card = page.locator(".comment-thread-card", { hasText: "t_last について" });
     await expect(card.locator(".comment-anchor-quote")).toHaveText("b3 の 4 行目");
     await expect(card).not.toContainText("対象なし");
@@ -250,6 +262,7 @@ for (const view of VIEWS) {
     expect(await marksOn(page, "t_through", "b2 の 2 行目")).toBe(0);
 
     // カードを押すと、見えている続きの行が窓の中ほどに来て、その行だけが光る。
+    await showCommentCards(page, view);
     await page.locator(".editor-canvas").first().evaluate((scroller) => { scroller.scrollTop = 0; });
     const card = page.locator(".comment-thread-card", { hasText: "t_last について" });
     await card.click();
@@ -270,7 +283,11 @@ for (const view of VIEWS) {
     }, { x: line.left + 20, y: (line.top + line.bottom) / 2 });
     expect(color).toContain("comment-highlight-active");
 
-    // 続きの行の印を押すと、そのコメントが選ばれる。
+    // 続きの行の印を押すと、そのコメントが選ばれる。小さなアイコンに戻っていても、カードが開く。
+    if (isTight(view)) {
+      await page.keyboard.press("Escape");
+      await expect(page.locator(".comment-thread-card")).toHaveCount(0);
+    }
     await scrollToText(page, "b1 の 8 行目");
     const [through] = await shownText(page, "b1 の 8 行目");
     await page.mouse.click(through.left + 20, (through.top + through.bottom) / 2);

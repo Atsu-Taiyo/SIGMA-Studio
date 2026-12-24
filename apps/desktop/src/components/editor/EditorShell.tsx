@@ -1346,6 +1346,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const [rightDockPeekHost, setRightDockPeekHost] = useState<HTMLElement | null>(null);
   // その並びが小さなアイコンだけのとき、サイドバーの内容のカードも同じ大きさに合わせる。
   const [commentRailCompact, setCommentRailCompact] = useState(false);
+  // アイコンだけになったコメントを、いまカードに広げているか。
+  const [commentCardsExpanded, setCommentCardsExpanded] = useState(false);
   const materialMenuCloseRef = useRef<() => void>(() => {});
   const closeMaterialMenu = useCallback(() => materialMenuCloseRef.current(), []);
   const { shapeMenuOpen, setShapeMenuOpen, lineToolMenuOpen, setLineToolMenuOpen, inlineMathMenuOpen, setInlineMathMenuOpen, fontFamilyMenuOpen, setFontFamilyMenuOpen, blockStyleMenuOpen, setBlockStyleMenuOpen, boxedTextMenuOpen, setBoxedTextMenuOpen, lineHeightMenuOpen, setLineHeightMenuOpen, textAlignMenuOpen, setTextAlignMenuOpen, orderedListMenuOpen, setOrderedListMenuOpen, moreBlocksMenuOpen, setMoreBlocksMenuOpen, lineDashMenuOpen, setLineDashMenuOpen, lineWidthMenuOpen, setLineWidthMenuOpen, colorStylePanel, setColorStylePanel, lineEndpointMenu, setLineEndpointMenu, activeMenu, setActiveMenu, newDocMenuOpen, setNewDocMenuOpen, ribbonTabState, ribbonBackstageState, ribbonBackstageOpen, ribbonCollapse, ribbonContextualTabVisible, ribbonIdPrefix, selectRibbonTab, toggleRibbonCollapse, toggleRibbonBackstage, closeRibbonBackstage, selectRibbonBackstageSection, toggleMenu } = useEditorChromeController({ contextualVisible: overlaySelection.selectedCount > 0, uiLayoutPreference, updateUiLayoutPreference, closeMaterialMenu, setSearchOpen });
@@ -1454,6 +1456,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const selectCommentThread = useCallback((threadId: string) => {
     setActiveCommentThreadId(threadId);
     setCommentsPanelOpen(true);
+    // 窓が狭くてコメントが小さなアイコンになっていても、選んだコメントは読めるように広げる。
+    setCommentCardsExpanded(true);
     focusCommentLocation(threadId);
   }, [setCommentsPanelOpen, focusCommentLocation, setActiveCommentThreadId]);
   // The workspace's comment list links here with `?commentThreadId=` to land on one thread.
@@ -5836,7 +5840,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           document={document}
           panel={commentPanelProps}
           open={commentsPanelOpen && rightDockAvailable && !versionHistoryOpen}
+          canvas={editorCanvasElement}
           whiteboard={isWhiteboardDocument}
+          expanded={commentCardsExpanded}
+          onExpandedChange={setCommentCardsExpanded}
           onPeekHostChange={setRightDockPeekHost}
           onCompactChange={setCommentRailCompact}
         />

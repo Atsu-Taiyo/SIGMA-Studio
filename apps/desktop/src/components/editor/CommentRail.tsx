@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { CommentAuthorAvatar } from "@/components/editor/CommentAuthorAvatar";
 import { CommentThreadsPanel, type CommentThreadsPanelProps } from "@/components/editor/CommentThreadsPanel";
@@ -29,7 +29,12 @@ export interface CommentRailProps {
   panel: CommentRailPanelProps;
   /** コメントを見せるか。閉じていても、サイドバーの内容のカードを置く場所は残す。 */
   open: boolean;
+  /** 本文のキャンバス。並びより後に現れ、並べた画面の間を動くこともある。まだ無い間は null。 */
+  canvas: HTMLElement | null;
   whiteboard: boolean;
+  /** 余白が足りず小さなアイコンになったコメントを、カードに広げているか。 */
+  expanded: boolean;
+  onExpandedChange(expanded: boolean): void;
   /** サイドバーの内容のカードを差し込む場所。 */
   onPeekHostChange(element: HTMLElement | null): void;
   /** いま小さなアイコンだけで描いているか (カードを差し込む側も、同じ大きさに合わせる)。 */
@@ -43,43 +48,35 @@ export interface CommentRailProps {
  * 2人以上が発言したスレッドは、見出しに発言者を重ねて見せる。
  *
  * 用紙の右に置く余白が足りないとき (窓が狭い・サイドバーを開いた・拡大した) は、本文の邪魔に
- * ならないよう小さなアイコンだけにする。コメントのアイコンを押すと、その場でカードに広がる。
+ * ならないよう小さなアイコンだけにする。コメントのアイコンか本文の印を押すと、その場でカードに広がる。
  */
-export function CommentRail({ document, panel, open, whiteboard, onPeekHostChange, onCompactChange }: CommentRailProps) {
+export function CommentRail({ document, panel, open, canvas, whiteboard, expanded, onExpandedChange, onPeekHostChange, onCompactChange }: CommentRailProps) {
   const t = useT("editor");
-  const railRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLElement | null>(null);
-  const [expanded, setExpanded] = useState(false);
   const hasComments = open && (panel.threads.length > 0 || Boolean(panel.pendingAnchor));
   const mentionedThreads = (document.comments ?? []).filter(thread => !thread.resolved
     && thread.messages.some(message => message.body.some(node => node.type === "text"
       && node.mentionUserId && node.mentionUserId === panel.currentUserId)));
 
-  // 本文のキャンバスは、画面に1つだけ。描き直しのたびに探さず、文書が替わったときに引き直す。
-  useLayoutEffect(() => {
-    canvasRef.current = railRef.current?.closest(".app-shell")?.querySelector<HTMLElement>(".editor-canvas") ?? null;
-  }, [document.docId, hasComments]);
-
   const threadIds = useMemo(() => panel.threads.map((thread) => thread.id), [panel.threads]);
-  const layout = useCommentRailLayout({ threadIds, canvasRef, listRef, whiteboard });
+  const layout = useCommentRailLayout({ threadIds, canvas, listRef, whiteboard });
 
   // 小さなアイコンのままにするか。書きかけのコメントは、見えていないと書けないので広げる。
   const showCards = !layout.compact || expanded || Boolean(panel.pendingAnchor);
   const compactActive = layout.compact && !showCards;
   useEffect(() => onCompactChange(compactActive), [compactActive, onCompactChange]);
 
-  // 広がったカードは、外側を押す・Esc で、アイコンへ戻す。カードの中のメニュー (リアクションなど) は外側に数えない。
-  const expandedCompact = layout.compact && expanded;
+  // 広がったカードは、外側を押す・Esc で、アイコンへ戻す。カードの中のメニュー (リアクションなど) と、
+  // 押すとそのカードを見せる本文の印は、外側に数えない。
   useEffect(() => {
-    if (!expandedCompact) return;
+    if (!expanded) return;
     const collapse = (event: Event) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest("[data-comment-rail], [data-comment-popover], [role='menu'], [role='dialog']")) return;
-      setExpanded(false);
+      if (target?.closest("[data-comment-rail], [data-comment-popover], [role='menu'], [role='dialog'], [data-comment-thread-id]")) return;
+      onExpandedChange(false);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setExpanded(false);
+      if (event.key === "Escape") onExpandedChange(false);
     };
     window.addEventListener("mousedown", collapse);
     window.addEventListener("keydown", onKey);
@@ -87,7 +84,7 @@ export function CommentRail({ document, panel, open, whiteboard, onPeekHostChang
       window.removeEventListener("mousedown", collapse);
       window.removeEventListener("keydown", onKey);
     };
-  }, [expandedCompact]);
+  }, [expanded, onExpandedChange]);
 
   // 上から下へ、本文の並びに合わせる。まだ測れていないスレッド (場所を持たないものを含む) は先頭に置く。
   const orderedThreads = useMemo(() => {
@@ -127,11 +124,17 @@ export function CommentRail({ document, panel, open, whiteboard, onPeekHostChang
     list.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
   }, [activeThreadId, firstVisibleId, layout.placements, orderedThreads]);
 
-  // 選んだスレッドのカードが、一覧の窓の外にあれば寄せる (広げた直後にも効く)。
+  // 選んだスレッドのカードが、一覧の窓の外にあれば寄せる。広げた直後は動かして見せず、初めの位置で全部が
+  // 見えなければ一覧の先頭に置く。上の操作バーと下の縁の薄れの分は、一覧の scroll-padding が空ける。
+  const cardsShownRef = useRef(showCards);
   useEffect(() => {
-    if (!activeThreadId || !showCards) return;
-    listRef.current?.querySelector<HTMLElement>(`[data-comment-card-key="${CSS.escape(activeThreadId)}"]`)
-      ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const justOpened = showCards && !cardsShownRef.current;
+    cardsShownRef.current = showCards;
+    const list = listRef.current;
+    if (!list || !activeThreadId) return;
+    const card = list.querySelector<HTMLElement>(`[data-comment-card-key="${CSS.escape(activeThreadId)}"]`);
+    card?.scrollIntoView({ block: "nearest", behavior: justOpened ? "auto" : "smooth" });
+    if (justOpened && list.scrollTop > 0) card?.scrollIntoView({ block: "start" });
   }, [activeThreadId, showCards]);
 
   const compactThreads = orderedThreads.slice(0, COMPACT_THREAD_LIMIT);
@@ -148,14 +151,13 @@ export function CommentRail({ document, panel, open, whiteboard, onPeekHostChang
   );
   const hiddenThreadCount = orderedThreads.length - compactThreads.length;
   const openThread = (threadId: string | null) => {
-    setExpanded(true);
+    onExpandedChange(true);
     if (threadId) panel.onSelectThread(threadId);
   };
 
   return (
     <div
       className={styles.rail}
-      ref={railRef}
       data-compact={compactActive ? "true" : undefined}
       data-whiteboard={whiteboard ? "true" : undefined}
       data-comment-rail="true"
@@ -211,9 +213,9 @@ export function CommentRail({ document, panel, open, whiteboard, onPeekHostChang
           data-more-above={layout.listMore.above ? "true" : undefined}
           data-more-below={layout.listMore.below ? "true" : undefined}
         >
-          {expandedCompact && (
+          {layout.compact && expanded && (
             <div className={styles.collapse}>
-              <IconButton label={t("comment.railCollapse")} tone="ghost" size="sm" onClick={() => setExpanded(false)}>
+              <IconButton label={t("comment.railCollapse")} tone="ghost" size="sm" onClick={() => onExpandedChange(false)}>
                 <X size={14} aria-hidden="true" />
               </IconButton>
             </div>

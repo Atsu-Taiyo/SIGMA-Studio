@@ -60,6 +60,8 @@
   /* 上に出る操作バー (34px) もスクロール領域に含め、先頭カードで切らない。 */
   padding: calc(var(--space-sm) + 34px) var(--space-sm) var(--space-lg);
   scroll-padding-top: calc(var(--space-sm) + 34px);
+  /* 選んだカードを、続きがあるときの下の縁の薄れ (32px) に掛けない。 */
+  scroll-padding-bottom: var(--space-2xl);
   scrollbar-width: thin;
   overscroll-behavior: contain;
   pointer-events: auto;
@@ -116,6 +118,11 @@
 .rail[data-compact="true"] {
   width: 40px;
   align-items: flex-end;
+}
+
+/* 小さなアイコンの中心を、上の「手書きツール」の丸いボタンの中心にそろえる。 */
+:global(.notebook-activate) ~ .rail[data-compact="true"] {
+  right: calc(var(--right-dock-column, 0px) + var(--space-xl) - 1px);
 }
 
 .rail[data-compact="true"] .peekSlot {

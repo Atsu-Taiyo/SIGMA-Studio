@@ -89,9 +89,20 @@ function commentThreadSelector(threadId: string): string {
   return `[data-comment-thread-id="${escaped}"], [data-comment-thread-ids~="${escaped}"]`;
 }
 
-/** コメントの印が見えている矩形 (画面座標)。ページ・段をまたぐ印は帯ごとに分かれる。 */
-export function commentMarkRects(canvas: HTMLElement, threadId: string): DOMRect[] {
-  return sourceElements(canvas, commentThreadSelector(threadId)).flatMap((element) => shownClientRects(element));
+/**
+ * コメントの印が見えている矩形 (画面座標) を、スレッドごとに。ページ・段をまたぐ印は帯ごとに分かれる。
+ * スクロールの間は毎フレーム測るので、本文をスレッドの数だけ引き直さず、1回だけ辿る。
+ */
+export function commentMarkRects(canvas: HTMLElement): ReadonlyMap<string, DOMRect[]> {
+  const marks = new Map<string, DOMRect[]>();
+  for (const element of sourceElements(canvas, "[data-comment-thread-id], [data-comment-thread-ids]")) {
+    const { commentThreadId = "", commentThreadIds = "" } = element.dataset;
+    const rects = shownClientRects(element);
+    for (const threadId of new Set([commentThreadId, ...commentThreadIds.split(" ")])) {
+      if (threadId) marks.set(threadId, (marks.get(threadId) ?? []).concat(rects));
+    }
+  }
+  return marks;
 }
 
 /** コメントの印の始まりを、本文の窓の中ほどへ送る。見えている印の要素を返す。 */
