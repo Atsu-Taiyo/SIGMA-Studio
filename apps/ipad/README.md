@@ -332,7 +332,7 @@ TypeScript または CSS を変更したら再度 `build-web.mjs` を実行し�
 
 ホーム画面とアプリ内の表示名は `sigma note` です。iPad 版の Bundle ID は `com.chocoschools.sigma.note` です。開発時の別 ID で作成したノートは、旧アプリを削除する前に「ファイル」から iCloud Drive などにコピーし、新しいアプリで開きます。PC と共通の SigmaDoc のファイル形式とタイプ識別子は変わりません。Xcode のスキーム名は `SigmaNotebook` です。`Notebook/PrivacyInfo.xcprivacy` は端末内で使う設定、更新日時の表示とユーザーが許可したファイルの情報取得を申告しています。
 
-配信用の Release アーカイブは通常の Web バンドルから作成します。シミュレータの自動操作コードや試験用文書を含めません。共有サービスと SIGMA AI の中継の設定は、`envrun -f <参照ファイル> -- node apps/ipad/release.mjs -destination 'generic/platform=iOS' -archivePath <出力先> archive` で渡します。設定が空のとき、公開鍵でないとき、アーカイブに届いていないときは失敗します。App Store Connect のアプリ名・Bundle ID・チーム・既存のビルド番号を照合し、署名後に検証してアップロードします。処理完了後、テスト内容の日本語欄に [確認項目](TestFlight.ja.txt) を使います。
+配信用の Release アーカイブは通常の Web バンドルから作成します。シミュレータの自動操作コードや試験用文書を含めません。共有サービスと SIGMA AI の中継の設定は、`envrun -f <参照ファイル> -- node apps/ipad/release.mjs -destination 'generic/platform=iOS' -archivePath <出力先> archive` で渡します。設定が空のとき、公開鍵でないとき、アーカイブに届いていないときは失敗します。App Store Connect のアプリ名・Bundle ID・チーム・既存のビルド番号を照合し、署名後に検証してアップロードします。処理完了後、テスト内容の[日本語](TestFlight.ja.txt)と[英語](TestFlight.en.txt)の欄に、確認項目を入れます。
 
 ## 検証
 
