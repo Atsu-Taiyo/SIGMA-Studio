@@ -21,7 +21,8 @@ export function useHeldMenu(canvas: HTMLElement | null, tool: string, open: (pre
   useEffect(() => {
     const surface = canvas?.closest<HTMLElement>(".editor-canvas");
     if (!canvas || !surface) return;
-    const down = new Set<number>();
+    /** What is on the glass, and whether it is a finger. */
+    const down = new Map<number, boolean>();
     let press: { id: number; x: number; y: number; timer: number } | undefined, opened = false;
     const opens = (e: MouseEvent, element: Element, pencil: boolean) =>
       latest.current({ point: canvasSpace(canvas).point(e.clientX, e.clientY), element, pencil, at: { x: e.clientX, y: e.clientY } });
@@ -31,8 +32,10 @@ export function useHeldMenu(canvas: HTMLElement | null, tool: string, open: (pre
     const start = (e: PointerEvent) => {
       opened = false;
       leave();
-      down.add(e.pointerId);
-      const { target } = e;
+      const { target } = e, touch = e.pointerType === "touch";
+      // No other finger is on the glass. The page does not always hear how one has left it.
+      if (touch && e.isPrimary) for (const [id, finger] of down) if (finger) down.delete(id);
+      down.set(e.pointerId, touch);
       // More fingers move the page.
       if (e.button !== 0 || down.size > 1 || e.pointerType === "mouse" || !onPage(target)) return;
       press = { id: e.pointerId, x: e.clientX, y: e.clientY, timer: window.setTimeout(() => {

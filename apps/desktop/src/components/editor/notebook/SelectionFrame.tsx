@@ -196,7 +196,7 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
     {number && number.text !== null && <HandReadout canvas={canvas} scale={scale} text={number.text} at={number.at}/>}
     {chosen.length > 0 && <SelectionChrome {...now} scale={scale} crop={free} locked={locked} edge={edge} hoverEdge={hoverEdge}/>}
     <div className="notebook-selection" style={lies ? { ...box, rotate: lies.angle + "rad", transformOrigin: `${lies.middle.x - box.left}px ${lies.middle.y - box.top}px` } : box}
-      data-changing={change ? "" : undefined} data-locked={locked ? "" : undefined}>
+      data-changing={change ? "" : undefined} data-locked={locked ? "" : undefined} data-still={locked || !chosen.length ? "" : undefined}>
       {!chosen.length && <svg className="notebook-outline">{polygon
         ? <polygon points={polygon.map(p => `${p.x - box.left},${p.y - box.top}`).join(" ")} fillRule="evenodd"/>
         : <rect width="100%" height="100%"/>}</svg>}

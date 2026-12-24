@@ -31,3 +31,25 @@ export const still = () => window.matchMedia("(prefers-reduced-motion: reduce)")
 export const ZOOM_MS = 200;
 /** What takes room beside the paper comes and goes together with it. */
 export const ROOM_MS = 200, ROOM_EASE = "cubic-bezier(.2, 0, 0, 1)";
+
+/** Where the fingers were, and when. */
+export interface Passed extends ScreenPoint { time: number }
+/** The speed left after one millisecond, as in the scroll views of iPadOS. */
+const FRICTION = .998;
+/** Fingers throw what they move as fast as they went at the end, unless they rested before they left. */
+const THROW_MS = 80, REST_MS = 60;
+export const passed = (trail: readonly Passed[], at: Passed) => [...trail.filter(p => at.time - p.time < THROW_MS), at];
+/** What fingers have thrown when they left. Each call tells how far it went since the last one, until it `rests`. */
+export function thrown(trail: readonly Passed[]) {
+  const first = trail[0], end = trail[trail.length - 1], lasted = end ? end.time - first.time : 0;
+  if (still() || !lasted || performance.now() - end.time > REST_MS) return;
+  let x = (end.x - first.x) / lasted, y = (end.y - first.y) / lasted, at = performance.now();
+  if (Math.hypot(x, y) < .15) return;
+  return () => {
+    const time = performance.now() - at, left = FRICTION ** time, way = (left - 1) / Math.log(FRICTION), by = { x: x * way, y: y * way };
+    at += time;
+    x *= left;
+    y *= left;
+    return { ...by, rests: Math.hypot(x, y) < .02 };
+  };
+}

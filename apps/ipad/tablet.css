@@ -22,15 +22,19 @@
   --shadow-focus-ring:0 0 0 2px color-mix(in srgb,var(--accent) 22%,transparent);
 }
 /* The page takes the whole width below the bar, and goes on under what floats over it. Above the first page there is
-   room to pull it out from there. Under the last page the end of the note shows; pulling it up adds a page. Only here:
+   room to pull it out from there, and for a figure which goes beyond its edge: the scroller moves on by that much, so
+   that the page stays where it is. Under the last page the end of the note shows; pulling it up adds a page. Only here:
    the pages of a PDF are copied out of their preview (`Output.swift`) and must not depend on where they are. */
 .tablet-editor .app-shell[data-notebook] { --editor-chrome-height:var(--note-bar); }
 .tablet-editor .app-shell[data-notebook] .editor-canvas { padding:0; }
 .tablet-editor .app-shell[data-notebook] .editor-canvas .page-stack:not(.whiteboard-page-stack) {
   min-width:calc(100% / var(--editor-zoom,1));
-  padding-top:calc((var(--space-lg) + 52px) / var(--editor-zoom,1));
+  padding-top:calc((var(--space-lg) + 52px) / var(--editor-zoom,1) + var(--overlay-bleed-top,0px));
   padding-bottom:calc(72px / var(--editor-zoom,1));
 }
+/* A notice stays over the paper until it is closed. A finger pulls the page through it, and only its buttons are pressed. */
+[data-toast] { pointer-events:none; }
+[data-toast] button { pointer-events:auto; }
 /* Which parts of the problems are shown is said below the paper, where nothing of the tools lies. What else floats there goes above it. */
 .tablet-editor .app-shell[data-problem-display=filtered] { --bottom-room:calc(var(--safe-bottom) + var(--space-xl) + 44px + var(--space-sm)); }
 .tablet-editor .problem-display-chip-root { position:fixed; inset:auto 0 calc(var(--safe-bottom) + var(--space-xl)); z-index:var(--z-page-floating); height:44px; pointer-events:none; }
@@ -288,6 +292,13 @@
 .tablet-editor .app-shell[data-notebook] :is(.overlay-rotate-handle, .overlay-point-handle, .overlay-resize-handle:not(.hit-only), .overlay-shape-dimension-label, .overlay-anchor-handle,
   .overlay-anchor-leader, .overlay-anchor-target, .overlay-anchor-rule, .overlay-text-space-handle):not(.notebook-chrome *) { display:none; }
 .tablet-editor .app-shell[data-notebook] :is(.selection-toolbar-font, .boxed-text-toolbar-control, .selection-action-popover):not(.notebook-actions, .notebook-actions *) { display:none; }
+/* The layer of the boxes lies over the whole page once one was written in, and there a finger still moves the page. It stops
+   only at what it moves itself: what is chosen and not written in, and the edges which make a box wider (`pullsFigure`). */
+.tablet-editor .page-canvas:not(.whiteboard-page-canvas) .overlay-canvas-bleed-surface { touch-action:auto; }
+.tablet-editor .overlay-canvas-bleed-surface :is(.overlay-shape.selected:not(:has([contenteditable=true])), .overlay-resize-handle) { touch-action:none; }
+/* What is pulled in the body itself is for the pencil and a mouse: the gap of two columns, the parts of a title, and what a mouse
+   finds beside a line. A finger moves the page from there as well, unless the block of the grip is chosen. */
+.tablet-editor :is(.layout-section-column-resize-handle, .sigma-doc-box-split-handle, .page-block-handle:not(.selected), .page-block-space-handle) { touch-action:auto; }
 /* With the text tool the text goes into boxes: the body takes no writing, nor Scribble, but where its text was tapped. */
 .page-canvas[data-text-boxes]:not([data-body-writing]) .ProseMirror:not([data-overlay-shape-id] .ProseMirror, .notebook-shape-editor .ProseMirror, .page-running-direct-editor .ProseMirror) { -webkit-user-modify:read-only; }
 /* The settings of a graph, a box, a problem and the columns are those of the editor of the material. A finger and the pencil need 44pt to press each thing in them.

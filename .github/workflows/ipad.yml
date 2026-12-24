@@ -60,8 +60,8 @@ jobs:
       - run: pnpm --filter @sigma-studio/desktop exec vitest run --root ../ipad --config "$PWD/apps/desktop/vitest.config.ts" tests/unit
 
   webkit:
-    name: iPad WebKit (${{ matrix.shard }}/4)
-    # Gate the 4 WebKit shards behind the ~45s unit + tsc job to avoid wasting ~38 runner-min on type/unit failures.
+    name: iPad WebKit (${{ matrix.shard }}/6)
+    # Gate the WebKit shards behind the ~45s unit + tsc job to avoid wasting ~38 runner-min on type/unit failures.
     needs: [scope, unit]
     if: ${{ needs.scope.outputs.run == 'true' }}
     runs-on: ubuntu-latest
@@ -73,7 +73,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -87,13 +87,11 @@ jobs:
       # Nothing to do, unless Playwright is newer than the image.
       - run: pnpm --filter @sigma-studio/desktop exec playwright install webkit
       # A test tagged @picture looks at single points of a picture, as measured on a Mac. Linux draws lines and their edges another way.
-      # Shards 1 and 4 are heavier than 2 and 3; weight them to keep wall-clock balanced under 25 minutes even on slower runners.
       - env:
           SIGMA_NOTE_TESTS_CHANGED: ${{ needs.scope.outputs.tests }}
-          PWTEST_SHARD_WEIGHTS: "22:28:28:22"
         run: |
           export PLAYWRIGHT_JSON_OUTPUT_FILE="$PWD/test-results/ipad-report.json"
-          pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --grep-invert @picture --shard=${{ matrix.shard }}/4 --workers=3 --reporter=list,json
+          pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --grep-invert @picture --shard=${{ matrix.shard }}/6 --workers=3 --reporter=list,json
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
