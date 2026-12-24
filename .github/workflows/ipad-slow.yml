@@ -1,0 +1,96 @@
+name: iPad slow page
+
+# The tests of the iPad app on a page whose drawing and timers come late (`late.js`), as on a busy machine. A test which does
+# not wait for what it needs falls here every time, before it falls now and then in the pull requests of others.
+on:
+  # Once a day, after the first merge past 3:00 in Japan. (`schedule` runs on the default branch only.)
+  push:
+    branches: [Atsu-Taiyo/ipad]
+  pull_request:
+    paths: [.github/workflows/ipad-slow.yml, apps/ipad/tests/browser/late.js]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ipad-slow-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  due:
+    name: Once a day
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      run: ${{ steps.last.outputs.run }}
+    steps:
+      - id: last
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          today=$(date -u -d "$(date -u -d '18 hours ago' +%F) 18:00" +%FT%TZ)
+          last=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ipad-slow-report-0&per_page=100" --jq '[.artifacts[] | select(.workflow_run.head_branch == env.GITHUB_REF_NAME).created_at] | max // ""')
+          run=true
+          if [ "$GITHUB_EVENT_NAME" = push ] && [[ "$last" > "$today" ]]; then run=false; fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+
+  webkit:
+    name: iPad slow page (${{ matrix.shard }}/4)
+    needs: due
+    if: ${{ needs.due.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.0-resolute
+      options: --ipc=host
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      # The pull requests come first.
+      max-parallel: 2
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+      - run: pnpm install --frozen-lockfile
+      - run: node apps/ipad/build-web.mjs
+      - run: pnpm --filter @sigma-studio/desktop exec playwright install webkit
+      - env:
+          SIGMA_NOTE_TEST_SLOW: 1
+        run: |
+          export PLAYWRIGHT_JSON_OUTPUT_FILE="$PWD/test-results/ipad-report.json"
+          pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --grep-invert @picture --shard=${{ matrix.shard }}/4 --workers=3 --reporter=list,json
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: ipad-slow-report-${{ strategy.job-index }}
+          path: test-results/ipad-report.json
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: ipad-slow-webkit-${{ strategy.job-index }}
+          path: test-results/ipad-browser/
+          retention-days: 7
+
+  fallen:
+    name: What fell
+    needs: webkit
+    if: ${{ !cancelled() && needs.webkit.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: apps/ipad/tests/browser
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ipad-slow-report-*
+          path: reports
+      - run: node apps/ipad/tests/browser/falls.mjs reports

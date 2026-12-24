@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { compare, drawn, handwriting, play, quantiles, type Played, type Step } from "./handwriting";
 import { filledNote, inkInApp, openInApp } from "./fixtures";
-import { onScreen, pick, type At } from "./notebook";
+import { onScreen, pick, slowPage, type At } from "./notebook";
 
 /** Where `SIGMA_STATE_LABEL` puts the measurements of each kind of note. */
 const OUT = resolve(__dirname, "../../../../tmp/ipad/state") + "/";
@@ -62,7 +62,7 @@ for (const kind of Object.keys(notes) as (keyof typeof notes)[]) {
       .toEqual({ missing: 0, joined: 0, short: 0, extra: 0, saved: 300 });
     // The next stroke does not wait for the ones before it to be taken in. Loose bounds: a busy machine is slower.
     // The machines of the CI draw without a graphics card, so their speed says nothing about an iPad.
-    if (process.env.CI) return;
+    if (process.env.CI || slowPage) return;
     expect(result.nextStroke.median).toBeLessThan(50);
     expect(result.nextStroke.p95).toBeLessThan(250);
   });
@@ -96,7 +96,7 @@ for (const [mode, says] of [["partial", "部分"], ["stroke", "線ごと"]] as c
   }
   console.info(mode, JSON.stringify(took));
   // As above, the speed is looked at on a Mac only.
-  if (process.env.CI) return;
+  if (process.env.CI || slowPage) return;
   expect(took[48].median).toBeLessThan(Math.max(25, 2 * took[16].median));
 });
 
@@ -151,7 +151,7 @@ test("線が5千本あるページの先に次の紙が出て、ページにな�
   // A page more does not style the strokes again: that alone would hold the paper still for a third of a second.
   expect(height).toBeLessThan(whole / 4);
   // As above, the speed is looked at on a Mac only.
-  if (process.env.CI) return;
+  if (process.env.CI || slowPage) return;
   expect(stays).toBeLessThan(whole);
   expect(pull).toBeLessThan(1.5 * plain);
 });
