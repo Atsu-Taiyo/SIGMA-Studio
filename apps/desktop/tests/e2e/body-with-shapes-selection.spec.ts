@@ -5,7 +5,7 @@ import { sampleDocument } from "@/lib/sample-document";
 import type { SigmaDocument } from "@/types/sigma-doc";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
-import { clickAfterLastLetter } from "./hit-testing";
+import { clickAfterLastLetter, visibleSpotOnText } from "./hit-testing";
 
 const ANCHORED_BLOCK_ID = "p_anchor";
 const OUTSIDE_BLOCK_ID = "p_outside";
@@ -500,12 +500,15 @@ test("copies body and shapes twice in a row, the second time across a page break
 
 test("keeps a manual page break inside the copied range", async ({ page }) => {
   await openEditor(page, { pageBreakBeforeBlockId: "p_filler_0" });
+  // 上の試験と同じ理由で、2 ページ目までを 1 画面に入れる。
+  await page.setViewportSize({ width: 1400, height: 1500 });
 
   await dragSelectRange(page, OUTSIDE_BLOCK_ID, "p_filler_1");
   await page.keyboard.press("ControlOrMeta+C");
 
-  const destination = page.locator('[data-sigma-doc-id="p_filler_3"]').first();
-  await clickAfterLastLetter(page, destination);
+  // 選んだ文字の操作の札が、貼り付け先の行末を覆うことがある。
+  const destination = await visibleSpotOnText(page.locator('[data-sigma-doc-id="p_filler_3"]').first());
+  await page.mouse.click(destination.x, destination.y);
   await page.keyboard.press("End");
   await page.keyboard.press("ControlOrMeta+V");
 
