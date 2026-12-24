@@ -191,6 +191,7 @@ import {
   mergeFlowUnitStyle,
 } from "./page-canvas/flow-presentation";
 import { getCanvasArrangementAttributes, pageShiftAtCanvasPoint } from "./page-canvas/page-arrangement-dom";
+import { boardImagePlace, pageImagePlace } from "./page-canvas/image-place";
 import { getFlowExtensionNodeId,getProblemAfterContentUnitIds,getProblemAfterInlineContent } from "./page-canvas/inline-content-composition";
 import { calculateReserveSpaceGaps } from "./page-canvas/layout-measure";
 import { LayoutSectionFlowUnit,layoutSectionSideLabel } from "./page-canvas/layout-section-view";
@@ -1320,6 +1321,15 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     });
   }, []);
 
+  /** 写真のボタンのように、場所を指定せずに入れる画像の置き場所。 */
+  const getImagePlace = useStableCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return undefined;
+    return isWhiteboard
+      ? boardImagePlace(canvas, getOverlayPointFromClient)
+      : pageImagePlace(canvas, arrangement, metrics, pageCount);
+  });
+
   const getOverflowOverlayPointFromClient = useCallback((clientX: number, clientY: number): OverlayPoint | null => (
     getClientOverlayPointOnCanvas({
       canvas: canvasRef.current,
@@ -2273,6 +2283,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     context?: TextFlowChangeContext,
   ) => {
     markUnitMeasureDirty(sectionId);
+    if (editTouchesPageSplitBlock(previousIds, nextBlocks, activeBlockId)) {
+      paginateBeforePaintRef.current = true;
+    }
     const transition = resolveBodyTextFlowTransition(pageContentRef.current, {
       scope: "layoutSection",
       targetId: sectionId,
@@ -3187,6 +3200,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 bleedValues={{ x: 0, top: 0 }}
                 imageInsertAreaWidth={20000}
                 imageInsertAreaHeight={20000}
+                getImagePlace={getImagePlace}
                 blockAnchorScopeElement={null}
                 bodyBlockRects={null}
                 bodyAnchorableBlocks={null}
@@ -3971,6 +3985,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   bleedValues={bleed}
                   imageInsertAreaWidth={contentWidthPx}
                   imageInsertAreaHeight={contentHeightPx}
+                  getImagePlace={getImagePlace}
                   blockAnchorScopeElement={flowElement}
                   bodyBlockRects={blockRects}
                   bodyAnchorableBlocks={layoutViewState.blockAnchorable}

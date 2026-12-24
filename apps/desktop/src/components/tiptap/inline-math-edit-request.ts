@@ -65,6 +65,12 @@ export function requestInlineMathEdit(
     clear();
     input.edit({ cursorPosition, pendingLatexCommandTrigger: options.pendingLatexCommandTrigger });
   };
+  // Focus going elsewhere calls the request off, so it has to start in the text. Tiptap's own focus() waits for the
+  // next frame: a menu that closes first gives the focus back to its button, and the formula never opens.
+  const started = getEditor();
+  if (started && !started.isDestroyed && !started.view.dom.contains(started.view.dom.ownerDocument.activeElement)) {
+    started.view.focus();
+  }
   cancelPending = cancel;
   ownerWindow.addEventListener("pointerdown", cancel, true);
   ownerWindow.addEventListener("focusin", onFocus, true);

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { SigmaDocument, SigmaBlock } from "@/features/document";
 import { createBoxBlock } from "@/lib/box-blocks";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
@@ -155,38 +155,43 @@ for (const kind of ["paragraph", "problem", "columns", "localColumns", "box", "q
   });
 }
 
+/** 続きの面に見えている本文の末尾へ、クリックでキャレットを置く。 */
+async function clickAtBodyEnd(page: Page, replica: Locator) {
+  const readLastTextPoint = () => replica.locator('[data-sigma-doc-id="long_body"]').evaluate(element => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    let last: Text | null = null;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.textContent?.trim()) last = node as Text;
+    }
+    const range = document.createRange();
+    range.setStart(last!, last!.length - 1);
+    range.setEnd(last!, last!.length);
+    const rect = range.getBoundingClientRect();
+    return { x: rect.right - 1, y: (rect.top + rect.bottom) / 2 };
+  });
+  // Mouse coordinates have no Playwright actionability wait. Wait for layout/font
+  // measurement to settle before clicking the last visible character.
+  let previousPoint = "";
+  let stableSamples = 0;
+  await expect.poll(async () => {
+    const point = JSON.stringify(await readLastTextPoint());
+    stableSamples = point === previousPoint ? stableSamples + 1 : 0;
+    previousPoint = point;
+    return stableSamples;
+  }).toBeGreaterThanOrEqual(2);
+  const lastTextPoint = await readLastTextPoint();
+  await page.mouse.click(lastTextPoint.x, lastTextPoint.y);
+  await page.keyboard.press("End");
+  await expect.poll(async () => {
+    const caret = await readCaretSurface(page);
+    return caret.blockId === "long_body" && caret.caretVisible && caret.offset === caret.text.length;
+  }).toBe(true);
+}
+
 for (const kind of ["paragraph", "problem", "columns", "localColumns", "box", "quote", "nestedBox"] as const) {
   test(`Enter in the continuation preserves the new paragraph and following content: ${kind}`, async ({ page }) => {
     const replica = await open(page, kind);
-    const readLastTextPoint = () => replica.locator('[data-sigma-doc-id="long_body"]').evaluate(element => {
-      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-      let last: Text | null = null;
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        if (node.textContent?.trim()) last = node as Text;
-      }
-      const range = document.createRange();
-      range.setStart(last!, last!.length - 1);
-      range.setEnd(last!, last!.length);
-      const rect = range.getBoundingClientRect();
-      return { x: rect.right - 1, y: (rect.top + rect.bottom) / 2 };
-    });
-    // Mouse coordinates have no Playwright actionability wait. Wait for layout/font
-    // measurement to settle before clicking the last visible character.
-    let previousPoint = "";
-    let stableSamples = 0;
-    await expect.poll(async () => {
-      const point = JSON.stringify(await readLastTextPoint());
-      stableSamples = point === previousPoint ? stableSamples + 1 : 0;
-      previousPoint = point;
-      return stableSamples;
-    }).toBeGreaterThanOrEqual(2);
-    const lastTextPoint = await readLastTextPoint();
-    await page.mouse.click(lastTextPoint.x, lastTextPoint.y);
-    await page.keyboard.press("End");
-    await expect.poll(async () => {
-      const caret = await readCaretSurface(page);
-      return caret.blockId === "long_body" && caret.caretVisible && caret.offset === caret.text.length;
-    }).toBe(true);
+    await clickAtBodyEnd(page, replica);
     await page.keyboard.press("Enter");
     await page.keyboard.insertText("改ページ先で作成した段落");
     await expect.poll(() => page.evaluate(() => localStorage.getItem("sigma-studio:e2e-document")))
@@ -200,5 +205,32 @@ for (const kind of ["paragraph", "problem", "columns", "localColumns", "box", "q
     await page.reload();
     await expect(page.locator(".startup-splash")).toBeHidden();
     await expect(page.locator(".page-flow")).toContainText("改ページ先で作成した段落");
+  });
+}
+
+// 新しい段落のキャレットは、改ページを取り直した後で配られる。遅い機械では、それより先に次の字が来る。
+// 起きるかどうかが機械の速さで変わらないように、画面のコマを止めている間に打つ。
+for (const kind of ["paragraph", "problem", "localColumns"] as const) {
+  test(`text typed before the next frame goes into the new paragraph: ${kind}`, async ({ page }) => {
+    const replica = await open(page, kind);
+    await clickAtBodyEnd(page, replica);
+    await page.evaluate(() => {
+      const { requestAnimationFrame: request, cancelAnimationFrame: cancel } = window;
+      const held = new Map<number, FrameRequestCallback>();
+      let next = -1;
+      window.requestAnimationFrame = (callback) => { held.set(next, callback); return next--; };
+      window.cancelAnimationFrame = (id) => { if (!held.delete(id)) cancel.call(window, id); };
+      Object.assign(window, { releaseFrames: () => {
+        Object.assign(window, { requestAnimationFrame: request, cancelAnimationFrame: cancel });
+        held.forEach((callback) => request.call(window, callback));
+      } });
+    });
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("abc");
+    await page.evaluate(() => (window as unknown as { releaseFrames: () => void }).releaseFrames());
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("sigma-studio:e2e-document"))).toContain("abc");
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("sigma-studio:e2e-document")!)) as SigmaDocument;
+    expect(findBody(saved)).toEqual(findBody(fixture(kind)));
+    expect(JSON.stringify(saved)).toContain('"text":"abc"');
   });
 }
