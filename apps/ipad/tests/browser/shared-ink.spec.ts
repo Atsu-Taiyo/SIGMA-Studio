@@ -13,7 +13,7 @@ import { moveSheets } from "../../../desktop/src/lib/notebook-pages";
 import { parseSigmaDocument } from "../../../desktop/src/lib/sigma-doc-schema";
 import { NativeSide } from "../native-side";
 import { pull } from "./fingers";
-import { addPage, atRest, button, line, LONG, pencil, ready, stylus, text, writeAt } from "./notebook";
+import { addPage, atRest, button, line, LONG, nothingComes, pencil, ready, stylus, text, writeAt } from "./notebook";
 
 /** What the hand writes on a shared material of the iPad, all the way to the shared service of the desktop app's tests. */
 const id = "00000000-0000-4000-8000-000000000021";
@@ -532,12 +532,14 @@ const pagesNow = (page: Page) => page.evaluate(() => {
   const canvas = document.querySelector<HTMLElement>("[data-shared-screen] .page-canvas")!;
   return { pages: Number(canvas.dataset.pageCount), next: !!canvas.querySelector(".notebook-next") };
 });
-/** A finger pulls the end of the last page up. */
-async function pastTheEnd(page: Page) {
+/** A finger pulls the end of the last page up. Then there are so many pages. */
+async function pastTheEnd(page: Page, pages: number, next = true) {
   await page.locator("[data-shared-screen] .editor-canvas").evaluate(el => { el.scrollTop = el.scrollHeight; });
   await atRest(page, () => pagesNow(page));
   await pull(page, [400, 1000], [0, -500]);
-  return atRest(page, () => pagesNow(page));
+  await nothingComes(page);
+  await expect.poll(() => pagesNow(page)).toEqual({ pages, next });
+  expect(await atRest(page, () => pagesNow(page))).toEqual({ pages, next });
 }
 const starts = (document: SigmaDocument) => document.content.flatMap(block => block.type === "pageSection" ? [block.id] : []);
 /** Says that strokes have lost their page. */
@@ -549,7 +551,7 @@ test("共有の教材でも最後のページの先に次の紙が出る。書�
   await write(page);
   await atRest(page, () => pagesNow(page));
   const writes = () => server.asked.filter(what => /updates|commit|upgrade/.test(what)).length, before = writes();
-  expect(await pastTheEnd(page)).toEqual({ pages: 3, next: true });
+  await pastTheEnd(page, 3);
   await page.waitForTimeout(1500);
   expect(writes()).toBe(before);
   expect(starts(server.document())).toEqual(["s0", "s1"]);
@@ -581,7 +583,7 @@ test("次の紙から出来たページを相手が消すと、こちらでも�
   const server = room(material("2.1")), { launch } = await app(page, server), pc = await other(server);
   await launch();
   await write(page);
-  await pastTheEnd(page);
+  await pastTheEnd(page, 3);
   await pencil(page, line(200, 900, 360, 910));
   await expect.poll(() => starts(server.document())).toHaveLength(3);
   const added = starts(server.document())[2];
@@ -590,7 +592,7 @@ test("次の紙から出来たページを相手が消すと、こちらでも�
   await expect.poll(() => names(server.document())).toEqual([]);
   await expect.poll(() => pagesNow(page)).toEqual({ pages: 2, next: true });
 
-  expect(await pastTheEnd(page)).toEqual({ pages: 3, next: true });
+  await pastTheEnd(page, 3);
   await pencil(page, line(200, 900, 360, 910));
   await expect.poll(() => names(server.document())).toHaveLength(1);
   const sections = starts(server.document());
@@ -605,7 +607,7 @@ test("2.0 の共有の教材でも、次の紙に打つと改ページになっ�
   const server = room(material("2.0")), { launch } = await app(page, server);
   await launch();
   await button(page, "テキスト・数式").click();
-  expect(await pastTheEnd(page)).toEqual({ pages: 2, next: true });
+  await pastTheEnd(page, 2);
   await page.waitForTimeout(700);
   expect(server.document().content).toHaveLength(1);
   await writeAt(page, 300, 900, "memo");
@@ -617,7 +619,7 @@ test("2.0 の共有の教材でも、次の紙に打つと改ページになっ�
   await writeAt(page, 312, 900);
 
   await write(page);
-  expect(await pastTheEnd(page)).toEqual({ pages: 3, next: true });
+  await pastTheEnd(page, 3);
   await pencil(page, line(200, 900, 360, 910));
   await dialog(page).getByRole("button", { name: "手書きを入れる" }).click();
   await expect.poll(() => names(server.document())).toHaveLength(1);
@@ -634,5 +636,5 @@ test("見るだけの共有の教材では、最後のページの先に何も�
   server.viewers.add(0);
   const { launch } = await app(page, server);
   await launch();
-  expect(await pastTheEnd(page)).toEqual({ pages: 2, next: false });
+  await pastTheEnd(page, 2, false);
 });

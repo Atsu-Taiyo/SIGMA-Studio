@@ -150,9 +150,9 @@ test("線が5千本あるページの先に次の紙が出て、ページにな�
   expect(measured.map(r => r.pages)).toEqual(Array(3).fill(["1", "2"]));
   // A page more does not style the strokes again: that alone would hold the paper still for a third of a second.
   expect(height).toBeLessThan(whole / 4);
-  expect(stays).toBeLessThan(whole);
   // As above, the speed is looked at on a Mac only.
   if (process.env.CI) return;
+  expect(stays).toBeLessThan(whole);
   expect(pull).toBeLessThan(1.5 * plain);
 });
 

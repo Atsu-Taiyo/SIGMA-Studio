@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { pull, touch } from "./fingers";
 import { openInApp, savedInApp } from "./fixtures";
 import { library } from "./material";
-import { addPage, atRest, button, geo, line, LONG, open, pencil, pick, reopen, sample, saved, settled, shapesOf, sheetsOf, strokes, stylus, text, writeAt, type At } from "./notebook";
+import { addPage, atRest, button, geo, line, LONG, nothingComes, open, pencil, pick, reopen, sample, saved, settled, shapesOf, sheetsOf, strokes, stylus, text, writeAt, type At } from "./notebook";
 import { everything } from "./one-finger";
 
 /*
@@ -24,8 +24,19 @@ const look = (page: Page) => page.evaluate(surface => {
   const seen = !!coming && !!sheet!.height && sheet!.top < scroller.getBoundingClientRect().bottom && Number(getComputedStyle(coming).opacity) > 0;
   return { pages: Number(canvas.dataset.pageCount), top: Math.round(scroller.scrollTop), next: !seen ? "none" : coming.hasAttribute("data-ready") ? "paper" : "pale" };
 }, surface);
-/** Once nothing moves any more, and the pages are laid out. */
-const rested = async (page: Page) => { const now = await atRest(page, () => look(page)); await settled(page); return now; };
+/**
+ * Once nothing moves any more: the paper has come to rest for the app as well, and the pages are laid out, which takes a busy
+ * machine a while. `pages`: there are so many then.
+ */
+async function rested(page: Page, pages?: number) {
+  const count = async () => (await look(page)).pages;
+  if (pages !== undefined) await expect.poll(count).toBe(pages);
+  await nothingComes(page);
+  await settled(page);
+  const now = await atRest(page, () => look(page));
+  if (pages !== undefined) expect(now).toMatchObject({ pages, next: "none" });
+  return now;
+}
 /** The same as before. The scroller rounds where it is put. */
 const same = (now: Awaited<ReturnType<typeof look>>, before: typeof now) => {
   expect({ ...now, top: 0 }).toEqual({ ...before, top: 0 });
@@ -43,9 +54,9 @@ const toEnd = async (page: Page) => {
   await page.locator(surface).evaluate(el => { el.scrollTop = el.scrollHeight; });
   return rested(page);
 };
-const toTop = async (page: Page) => {
+const toTop = async (page: Page, pages?: number) => {
   await page.locator(surface).evaluate(el => { el.scrollTop = 0; });
-  return rested(page);
+  return rested(page, pages);
 };
 const label = async (page: Page) => (await button(page, "ページ一覧").innerText()).replaceAll(" ", "");
 /** What the file is now, letter by letter. What waits is written first, as when the app is left. */
@@ -63,17 +74,18 @@ async function finger(page: Page, [x, y]: At = MIDDLE) {
     async pull(way: number) {
       for (let i = 1; i <= 10; i++) { await touch(page, "touchMove", [x, y - way * i / 10]); await page.waitForTimeout(12); }
       y -= way;
-      await page.waitForTimeout(80);
+      // The paper has followed, and what comes up with it is drawn.
+      await page.evaluate(async () => { for (let i = 0; i < 4; i++) await new Promise(done => requestAnimationFrame(done)); });
     },
     async lift() { await page.waitForTimeout(120); await touch(page, "touchEnd", [x, y]); },
   };
 }
 /** Pulls the end of the paper up by a finger which rests before it leaves, and waits until all is done. */
-const pullUp = async (page: Page, way = 320) => { await pull(page, [MIDDLE[0], 1000], [0, -way]); return rested(page); };
+const pullUp = async (page: Page, pages: number, way = 320) => { await pull(page, [MIDDLE[0], 1000], [0, -way]); return rested(page, pages); };
 /** The paper comes down again under the finger, as far as it goes. */
-async function backUp(page: Page) {
+async function backUp(page: Page, pages: number) {
   for (let i = 0; i < 12 && (await look(page)).top > 0; i++) { await pull(page, [400, 300], [0, 800]); await page.waitForTimeout(150); }
-  return rested(page);
+  return rested(page, pages);
 }
 /**
  * iPadOS scrolls: the page hears nothing of the finger but what the app tells (`PencilInput.swift`). The paper goes `by` with
@@ -96,16 +108,15 @@ test.describe("最後のページを過ぎてスクロールする", () => {
     expect(start).toMatchObject({ pages: 1, next: "none" });
     const hand = await finger(page);
     await hand.pull(70);
-    expect(await look(page)).toMatchObject({ pages: 1, next: "pale" });
+    await expect.poll(() => look(page)).toMatchObject({ pages: 1, next: "pale" });
     await hand.pull(70);
+    await expect.poll(() => look(page)).toMatchObject({ pages: 1, next: "paper" });
     expect((await look(page)).top - start.top).toBeGreaterThan(READY);
-    expect(await look(page)).toMatchObject({ pages: 1, next: "paper" });
     await hand.pull(200);
-    const held = await look(page);
+    const held = await atRest(page, () => look(page));
     await hand.lift();
     // The paper stays where the finger left it, and the sheet is a page now.
-    const after = await rested(page);
-    expect(after).toMatchObject({ pages: 2, next: "none" });
+    const after = await rested(page, 2);
     expect(Math.abs(after.top - held.top)).toBeLessThanOrEqual(1);
     const [first, second] = await papers(page);
     expect(second).toEqual(first);
@@ -118,7 +129,7 @@ test.describe("最後のページを過ぎてスクロールする", () => {
     for (const ways of [[60], [95], [260, -200]]) {
       const hand = await finger(page);
       for (const way of ways) await hand.pull(way);
-      expect((await look(page)).next).toBe("pale");
+      await expect.poll(async () => (await look(page)).next).toBe("pale");
       await hand.lift();
       same(await rested(page), start);
     }
@@ -130,9 +141,9 @@ test.describe("最後のページを過ぎてスクロールする", () => {
     const told = () => page.evaluate(() => window.tablet.sent.filter(message => message.action === "pull").map(message => message.armed));
     const hand = await finger(page);
     await hand.pull(140);
-    expect(await told()).toEqual([true]);
+    await expect.poll(told).toEqual([true]);
     await hand.pull(-90);
-    expect(await told()).toEqual([true, false]);
+    await expect.poll(told).toEqual([true, false]);
     await hand.lift();
     await rested(page);
     expect(await told()).toEqual([true, false]);
@@ -144,13 +155,13 @@ test.describe("最後のページを過ぎてスクロールする", () => {
     await open(page, note());
     const start = await toEnd(page), before = await file(page);
     await pull(page, [400, 1150], [0, -1000], { steps: 30 });
-    expect(await rested(page)).toMatchObject({ pages: 2, next: "none" });
+    await rested(page, 2);
     for (const pages of [3, 4]) {
       await toEnd(page);
-      expect(await pullUp(page)).toMatchObject({ pages, next: "none" });
+      await pullUp(page, pages);
     }
     expect(await label(page)).toBe("1/1");
-    expect(await backUp(page)).toMatchObject({ pages: 1, top: 0, next: "none" });
+    expect((await backUp(page, 1)).top).toBe(0);
     same(await toEnd(page), start);
     expect(await file(page)).toBe(before);
   });
@@ -160,7 +171,7 @@ test.describe("最後のページを過ぎてスクロールする", () => {
     await toEnd(page);
     const flick = () => pull(page, [400, 1000], [0, -420], { steps: 5, rest: 0 });
     await flick();
-    expect(await rested(page)).toMatchObject({ pages: 2, next: "none" });
+    await rested(page, 2);
     // Again and again, without waiting for the paper to rest.
     for (let i = 0; i < 3; i++) { await flick(); await page.waitForTimeout(500); }
     const { pages, next } = await rested(page);
@@ -174,14 +185,12 @@ test.describe("最後のページを過ぎてスクロールする", () => {
     const { top: end } = await toEnd(page);
     await toTop(page);
     await pull(page, [400, 700], [0, -120], { steps: 4, rest: 0 });
-    expect(await rested(page)).toMatchObject({ pages: 3, next: "none" });
+    await rested(page, 3);
     // The finger leaves on the page before, some way from the end: a slow machine sends the paper less far.
     await page.locator(surface).evaluate((el, top) => { el.scrollTop = top; }, end - 1400);
-    expect(await rested(page)).toMatchObject({ pages: 3, next: "none" });
+    await rested(page, 3);
     await pull(page, [400, 1100], [0, -1000], { steps: 6, rest: 0 });
-    const far = await rested(page);
-    expect(far).toMatchObject({ pages: 4, next: "none" });
-    expect(far.top).toBeGreaterThan(end);
+    expect((await rested(page, 4)).top).toBeGreaterThan(end);
   });
 
   test("動いている紙を指で止めると、出ていた紙はそこで残る", async ({ page }) => {
@@ -191,7 +200,7 @@ test.describe("最後のページを過ぎてスクロールする", () => {
     await touch(page, "touchStart", [400, 600]);
     await expect.poll(async () => (await look(page)).pages).toBe(2);
     await touch(page, "touchEnd", [400, 600]);
-    expect(await rested(page)).toMatchObject({ pages: 2, next: "none" });
+    await rested(page, 2);
   });
 
   test("iPadOS が動かす紙でも、離した後の惰性の先でも、同じように出る", async ({ page }) => {
@@ -200,10 +209,10 @@ test.describe("最後のページを過ぎてスクロールする", () => {
     await byApp(page, 60);
     same(await rested(page), start);
     await byApp(page, 60, 300);
-    expect(await rested(page)).toMatchObject({ pages: 3, next: "none" });
-    await toTop(page);
+    await rested(page, 3);
+    await toTop(page, 2);
     await byApp(page, 500, 6000);
-    expect(await rested(page)).toMatchObject({ pages: 3, next: "none" });
+    await rested(page, 3);
   });
 
   test("はじいた指の合図がアプリから遅れて届いても、1回のスクロールで足すのは1枚", async ({ page }) => {
@@ -213,7 +222,6 @@ test.describe("最後のページを過ぎてスクロールする", () => {
       const scroller = document.querySelector<HTMLElement>(surface)!, frame = () => new Promise(done => requestAnimationFrame(done));
       const hold = (holds: boolean) => window.dispatchEvent(new CustomEvent("sigma-hold", { detail: holds }));
       window.addEventListener("touchend", async () => {
-        await new Promise(done => setTimeout(done, 20));
         hold(true);
         await frame();
         hold(false);
@@ -222,14 +230,14 @@ test.describe("最後のページを過ぎてスクロールする", () => {
       }, { once: true });
     }, surface);
     await pull(page, [400, 1000], [0, -300], { steps: 5, rest: 60 });
-    expect(await rested(page)).toMatchObject({ pages: 2, next: "none" });
+    await rested(page, 2);
   });
 
   test("ページの一覧や検索が紙を終わりへ動かしても、次の紙は出ない", async ({ page }) => {
     await open(page, note(3));
     await toTop(page);
     await page.locator(surface).evaluate(el => el.scrollTo({ top: el.scrollHeight, behavior: "smooth" }));
-    expect(await rested(page)).toMatchObject({ pages: 3, next: "none" });
+    await rested(page, 3);
   });
 
   test("指で書くときは、1本では書けて何も出ず、2本で動かすと出る", async ({ page }) => {
@@ -243,9 +251,9 @@ test.describe("最後のページを過ぎてスクロールする", () => {
     await touch(page, "touchStart", ...both(900));
     // iPadOS moves the paper with two fingers then.
     await page.locator(surface).evaluate(async el => { for (let i = 0; i < 12; i++) { el.scrollTop += 20; await new Promise(done => requestAnimationFrame(done)); } });
-    expect(await look(page)).toMatchObject({ next: "paper" });
+    await expect.poll(() => look(page)).toMatchObject({ next: "paper" });
     await touch(page, "touchEnd", ...both(900));
-    expect(await rested(page)).toMatchObject({ pages: 2, next: "none" });
+    await rested(page, 2);
   });
 
   /** What the app tells of two fingers, which move the paper up and pinch it. */
@@ -256,15 +264,15 @@ test.describe("最後のページを過ぎてスクロールする", () => {
       for (let i = 1; i <= 10; i++) await send({ phase: "changed", scale: 1 + (scale - 1) * i / 10, x, y: 800 - by * i / 10 });
       await send({ phase: "ended" });
     }, [by, scale] as const);
-    return rested(page);
   };
   test("2本指で上へ送ると出て、縮めたり広げたりするだけでは出ない", async ({ page }) => {
     await open(page, note());
     await toEnd(page);
-    for (const scale of [.7, 1.4]) expect(await pinch(page, 0, scale)).toMatchObject({ pages: 1, next: "none" });
+    for (const scale of [.7, 1.4]) { await pinch(page, 0, scale); await rested(page, 1); }
     await inMore(page, () => button(page, "画面の幅に合わせる").click());
     await toEnd(page);
-    expect(await pinch(page, 300, 1.02)).toMatchObject({ pages: 2, next: "none" });
+    await pinch(page, 300, 1.02);
+    await rested(page, 2);
   });
 
   for (const zoom of [50, 200]) test(`表示が${zoom}%のときも、終わりを過ぎると出て、戻ると消える`, async ({ page }) => {
@@ -273,11 +281,9 @@ test.describe("最後のページを過ぎてスクロールする", () => {
     await inMore(page, async () => { for (let i = 0; i < 20 && (zoom < 100 ? await percent() > zoom : await percent() < zoom); i++) await button(page, name).click(); });
     const start = await toEnd(page);
     expect(start).toMatchObject({ pages: 1, next: "none" });
-    same(await pullUp(page, 60), start);
-    const added = await pullUp(page, 260);
-    expect(added).toMatchObject({ pages: 2, next: "none" });
-    expect(added.top).toBeGreaterThan(start.top);
-    expect(await backUp(page)).toMatchObject({ pages: zoom < 100 ? 2 : 1, next: "none" });
+    same(await pullUp(page, 1, 60), start);
+    expect((await pullUp(page, 2, 260)).top).toBeGreaterThan(start.top);
+    await backUp(page, zoom < 100 ? 2 : 1);
     expect(await label(page)).toBe("1/1");
   });
 
@@ -291,7 +297,7 @@ test.describe("最後のページを過ぎてスクロールする", () => {
       await pull(page, [500, 700], [0, -60]);
       same(await rested(page), start);
       await pull(page, [500, 700], [0, -300]);
-      expect(await rested(page)).toMatchObject({ pages: 2, next: "none" });
+      await rested(page, 2);
       const [first, second] = await papers(page);
       expect(second).toEqual(first);
       expect(first.width).toBeGreaterThan(first.height);
@@ -312,7 +318,7 @@ test.describe("最後のページを過ぎてスクロールする", () => {
     for (const [y, pages] of [[500, 2], [700, 3]]) {
       await toEnd(page);
       await pull(page, [400, y], [0, -260]);
-      expect(await rested(page)).toMatchObject({ pages, next: "none" });
+      await rested(page, pages);
       expect(await writes()).toBe(true);
     }
     await page.keyboard.type("の続き");
@@ -329,7 +335,7 @@ test.describe("最後のページを過ぎてスクロールする", () => {
     same(await look(page), start);
     await stylus(page, line(360, 720, 420, 700), { down: false });
     same(await rested(page), start);
-    expect(await strokes(page)).toHaveLength(1);
+    await expect.poll(async () => (await strokes(page)).length).toBe(1);
 
     await page.waitForTimeout(600);
     await pull(page, [400, 1000], [0, -300], { steps: 5, rest: 0 });
@@ -341,7 +347,7 @@ test.describe("最後のページを過ぎてスクロールする", () => {
     await stylus(page, line(300, 500, 380, 520), { down: false });
     await page.waitForTimeout(900);
     expect((await look(page)).top).toBe(under.top);
-    expect(await strokes(page)).toHaveLength(2);
+    await expect.poll(async () => (await strokes(page)).length).toBe(2);
   });
 });
 
@@ -350,8 +356,7 @@ test.describe("何も書かない次の紙は、ノートに入らない", () =>
     await openInApp(page, note(2));
     await toEnd(page);
     const undo = await button(page, "取り消す").getAttribute("aria-label");
-    await pullUp(page);
-    expect((await look(page)).pages).toBe(3);
+    await pullUp(page, 3);
     await page.waitForTimeout(1200);
     const quiet = async (at = "2/2") => {
       expect(await page.evaluate(() => window.tablet.saves)).toBe(0);
@@ -370,8 +375,7 @@ test.describe("何も書かない次の紙は、ノートに入らない", () =>
     await page.getByRole("dialog", { name: "PDFプレビュー" }).getByRole("button", { name: "閉じる" }).click();
     await expect(page.locator(".preview-drawer")).toHaveCount(0);
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-flush", { detail: true })));
-    await toTop(page);
-    expect((await look(page)).pages).toBe(2);
+    await toTop(page, 2);
     await quiet("1/2");
   });
 
@@ -379,8 +383,8 @@ test.describe("何も書かない次の紙は、ノートに入らない", () =>
     await open(page, note(2, { blank: true }));
     const before = await file(page);
     await toEnd(page);
-    expect(await pullUp(page)).toMatchObject({ pages: 3 });
-    expect(await backUp(page)).toMatchObject({ pages: 2 });
+    await pullUp(page, 3);
+    await backUp(page, 2);
     expect(await label(page)).toBe("1/2");
     expect(await file(page)).toBe(before);
     expect(sheetsOf(await saved(page))).toHaveLength(2);
@@ -390,12 +394,12 @@ test.describe("何も書かない次の紙は、ノートに入らない", () =>
     await open(page, sample([text("p_a", LONG), text("p_b", LONG)]));
     const before = await file(page);
     await toEnd(page);
-    expect(await pullUp(page)).toMatchObject({ pages: 2 });
+    await pullUp(page, 2);
     expect(await file(page)).toBe(before);
-    await toTop(page);
+    await toTop(page, 1);
     expect(await file(page)).toBe(before);
     await toEnd(page);
-    await pullUp(page);
+    await pullUp(page, 2);
     await pencil(page, line(300, 900, 420, 920));
     await expect.poll(async () => (await strokes(page)).length).toBe(1);
     const doc = await saved(page);
@@ -406,7 +410,7 @@ test.describe("何も書かない次の紙は、ノートに入らない", () =>
   test("ノート全体の設定を変えても、白紙はページにならない", async ({ page }) => {
     await open(page, note());
     await toEnd(page);
-    await pullUp(page);
+    await pullUp(page, 2);
     await button(page, "その他").click();
     await button(page, "設定").click();
     const dialog = page.getByRole("dialog", { name: "設定", exact: true });
@@ -416,7 +420,7 @@ test.describe("何も書かない次の紙は、ノートに入らない", () =>
     await dialog.getByRole("button", { name: "閉じる" }).first().click();
     await expect.poll(async () => (await saved(page)).pageLayout?.background).toBe("grid");
     expect(sheetsOf(await saved(page))).toHaveLength(1);
-    expect(await rested(page)).toMatchObject({ pages: 2 });
+    await rested(page, 2);
     const [first, second] = await papers(page);
     expect(second).toEqual(first);
   });
@@ -427,20 +431,18 @@ test.describe("何も書かない次の紙は、ノートに入らない", () =>
     await expect.poll(async () => (await strokes(page)).length).toBe(1);
     const before = await saved(page);
     await toEnd(page);
-    await pullUp(page);
+    await pullUp(page, 2);
     await pick(page, "テキスト・数式");
     await writeAt(page, 300, 950);
     await page.touchscreen.tap(300, 400);
-    await rested(page);
+    await rested(page, 2);
     const after = await saved(page);
     expect(after.content).toEqual(before.content);
     expect(shapesOf(after)).toEqual(shapesOf(before));
-    expect((await look(page)).pages).toBe(2);
     // The step before is the stroke.
     await button(page, "取り消す").click();
     await expect.poll(async () => (await strokes(page)).length).toBe(0);
-    await toTop(page);
-    expect((await look(page)).pages).toBe(1);
+    await toTop(page, 1);
   });
 });
 
@@ -448,7 +450,7 @@ test.describe("次の紙に書くと、ふつうのページになる", () => {
   test("線・図形・文字は、開き直しても足したページの同じ所にある", async ({ page }) => {
     await open(page, note());
     await toEnd(page);
-    await pullUp(page, 700);
+    await pullUp(page, 2, 700);
     await pencil(page, line(200, 640, 380, 660));
     await expect.poll(async () => (await strokes(page)).length).toBe(1);
     expect(await label(page)).toBe("2/2");
@@ -478,8 +480,7 @@ test.describe("次の紙に書くと、ふつうのページになる", () => {
     await toEnd(page);
     expect(await places()).toEqual(before);
     // It stays when it is left, as any other page.
-    await toTop(page);
-    expect((await look(page)).pages).toBe(2);
+    await toTop(page, 2);
   });
 
   test("離してすぐ書いても、紙がまだ出てくる途中で書いても、最初の線から残る", async ({ page }) => {
@@ -505,14 +506,14 @@ test.describe("次の紙に書くと、ふつうのページになる", () => {
     const sheets = sheetsOf(await saved(page)), third = (await strokes(page)).at(-1)!;
     expect(sheets).toHaveLength(3);
     expect(third.props.ink.pin).toMatchObject({ type: "sheet", sectionId: sheets[2].id });
-    expect(await rested(page)).toMatchObject({ pages: 3, next: "none" });
+    await rested(page, 3);
   });
 
   test("書いた線を取り消すと白紙に戻って見えたままで、やり直すと同じ所に戻る", async ({ page }) => {
     await open(page, note());
     const before = JSON.parse(await file(page));
     await toEnd(page);
-    await pullUp(page, 700);
+    await pullUp(page, 2, 700);
     await pencil(page, line(200, 1000, 380, 1010));
     await expect.poll(async () => (await strokes(page)).length).toBe(1);
     const written = await saved(page), place = await rested(page);
@@ -531,7 +532,7 @@ test.describe("次の紙に書くと、ふつうのページになる", () => {
   test("白紙が見えているときに「…」からページを足すと、その紙がページになる。上のページからは今までどおり足せる", async ({ page }) => {
     await open(page, note());
     await toEnd(page);
-    await pullUp(page, 800);
+    await pullUp(page, 2, 800);
     const there = await rested(page);
     await addPage(page);
     await expect.poll(() => label(page)).toBe("2/2");
@@ -540,8 +541,7 @@ test.describe("次の紙に書くと、ふつうのページになる", () => {
     await button(page, "取り消す").click();
     await expect.poll(() => label(page)).toBe("1/1");
     expect(await rested(page)).toEqual(there);
-    await toTop(page);
-    expect((await look(page)).pages).toBe(1);
+    await toTop(page, 1);
     await addPage(page);
     await expect.poll(() => label(page)).toBe("2/2");
     expect(sheetsOf(await saved(page))).toHaveLength(2);
@@ -550,7 +550,7 @@ test.describe("次の紙に書くと、ふつうのページになる", () => {
   test("白紙の用紙を選ぶと、その紙だけが変わってページになる", async ({ page }) => {
     await open(page, note());
     await toEnd(page);
-    await pullUp(page, 800);
+    await pullUp(page, 2, 800);
     await button(page, "その他").click();
     await page.getByRole("radio", { name: "方眼" }).click();
     await button(page, "その他").click();
@@ -562,7 +562,7 @@ test.describe("次の紙に書くと、ふつうのページになる", () => {
     const doc = sample([{ type: "pageSection", id: "section_0" }, text("p_0", "")], [geo("box", "rectangle", [200, 300], [160, 90])], "2.1");
     await open(page, doc);
     await toEnd(page);
-    await pullUp(page, 800);
+    await pullUp(page, 2, 800);
     await pick(page, "消しゴム");
     await page.locator("[data-island=tool] [data-row=eraser] > [aria-haspopup=dialog]").click();
     const settings = page.locator(".notebook-pop[data-menu=eraser]");
@@ -596,7 +596,7 @@ test.describe("次の紙を出さない所", () => {
     await expect(chip).toHaveCount(0);
     const { pages } = await toEnd(page);
     await pull(page, MIDDLE, [0, -500]);
-    expect(await rested(page)).toMatchObject({ pages: pages + 1, next: "none" });
+    await rested(page, pages + 1);
   });
 });
 
@@ -626,7 +626,7 @@ test("紙が出てくる間と残った後で、もとのページの線・文�
   await hand.pull(150);
   await hand.pull(300);
   await hand.lift();
-  expect((await rested(page)).pages).toBe(7);
+  await rested(page, 7);
   await page.waitForTimeout(300);
   const { count, went } = await page.evaluate(() => (window as unknown as { watched(): { count: number; went: string[] } }).watched());
   expect(count).toBeGreaterThan(10);

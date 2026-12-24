@@ -108,6 +108,8 @@ export async function atRest<T>(page: Page, read: () => Promise<T>, gap = 250): 
   }).toBe(true);
   return now;
 }
+/** The paper has come to rest, and the sheet which came up past the last page has gone again or is laid out as a page (`NextSheet.tsx`). */
+export const nothingComes = (page: Page) => expect(page.locator(".notebook-next > *").filter({ visible: true })).toHaveCount(0);
 /** Where these pages of the list lie. */
 export const listPlaces = (page: Page, ...numbers: number[]) => atRest(page, () => Promise.all(numbers.map(async number => {
   const at = button(page, number + " ページ");
