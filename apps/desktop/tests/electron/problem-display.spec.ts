@@ -11,7 +11,7 @@ import { ensurePageLayout, type Graph3DSpec, type OverlayShape, type SigmaDocume
 import { getGraph3DPreviewSourceHash } from "@/features/drawing/graph3d-preview";
 import { createGraph3DSpecPreset } from "@/features/drawing/graph3d-presets";
 import { grabShapeFromBody } from "../e2e/body-overlay-entry";
-import { waitForPagedSurfaceSettled } from "../e2e/paged-surface";
+import { openOutput, pressOutput, waitForPagedSurfaceSettled } from "../e2e/paged-surface";
 import { readPdf, readPdfStrings } from "../helpers/pdf-file";
 import { openMaterial } from "./open-material";
 import { openForParity } from "./pdf-parity-session";
@@ -295,10 +295,7 @@ test("問題だけで開いた PDF プレビューと保存先の各ページは
     await expect(page.locator(nestedFigure)).toBeVisible();
 
     const openPreview = async () => {
-      await page.getByRole("button", { name: "ファイル", exact: true }).click();
-      await page.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
-      await page.getByRole("menuitem", { name: "PDFを書き出す", exact: true }).click();
-      const preview = page.getByRole("dialog", { name: "PDFプレビュー", exact: true });
+      const preview = await openOutput(page, "PDF");
       await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
       return preview;
     };
@@ -316,10 +313,10 @@ test("問題だけで開いた PDF プレビューと保存先の各ページは
     await expect.soft(paper.nth(1).locator(echoNumber)).toHaveText("3", { timeout: 2_000 });
     await expect.soft(paper.nth(1).locator(boxedNumber)).toHaveAttribute("data-problem-number", "4", { timeout: 2_000 });
 
-    const save = preview.getByRole("button", { name: "PDF保存", exact: true });
+    const save = preview.getByRole("button", { name: "出力する", exact: true });
     await app.evaluate(({ dialog }) => { dialog.showSaveDialog = async () => ({ canceled: true, filePath: "" }); });
     await save.click();
-    await expect(page.getByText("PDF書き出しをキャンセルしました", { exact: true })).toBeAttached();
+    await expect(page.getByText("PDFの出力をキャンセルしました", { exact: true })).toBeAttached();
     await expect(save).toBeEnabled();
     await expect(page.getByRole("dialog", { name: "PDFを保存しました" })).toHaveCount(0);
     await preview.getByRole("button", { name: "閉じる", exact: true }).click();
@@ -350,7 +347,6 @@ test("問題だけで開いた PDF プレビューと保存先の各ページは
     for (const kept of ["見出しKILO", "図LIMA", "表MIKE", "SOLIDNOVEMBER"]) expect.soft(pages[0]).toContain(kept);
     expect.soft(pages.join("\n")).not.toContain(PHANTOM_VALUE);
     expect.soft(pages[1].match(/\d+/g)?.sort()).toEqual(["3", "4"]);
-    await preview.getByRole("button", { name: "閉じる", exact: true }).click();
     await expect(chip(page)).toContainText("問題だけを表示中");
     await expect(editorBlock(page, "q1_solution")).toHaveCount(0);
 
@@ -411,20 +407,16 @@ function texExportDocument(): SigmaDocument {
 
 /** プレビューを開いて ZIP に保存し、中身を読む。`files` はすべてのファイルの文字で、PDF は見える文字と、見えない所 (題や説明など) の文字。 */
 async function exportTex(app: ElectronApplication, page: Page, testInfo: TestInfo, fileName: string) {
-  await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
-  await page.getByRole("menuitem", { name: "TeXを書き出す", exact: true }).click();
-  const preview = page.getByRole("dialog", { name: "TeXプレビュー", exact: true });
+  const preview = await openOutput(page, "TeX");
   await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
   await waitForPagedSurfaceSettled(page);
   const previewText = await preview.locator(".paged-surface-pages").innerText();
   const output = testInfo.outputPath(fileName);
   await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, output);
-  await preview.getByRole("button", { name: "TeXを保存（ZIP）", exact: true }).click();
+  await pressOutput(preview);
   const saved = page.getByRole("dialog", { name: "TeXを保存しました", exact: true });
   await expect(saved).toBeVisible({ timeout: 60_000 });
   await saved.getByRole("button", { name: "閉じる", exact: true }).click();
-  await preview.getByRole("button", { name: "閉じる", exact: true }).click();
 
   const zip = await JSZip.loadAsync(readFileSync(output));
   const files = new Map(await Promise.all(Object.values(zip.files).filter((entry) => !entry.dir)
@@ -885,9 +877,7 @@ test("解答を隠している間に問題文が伸びたら、解答を戻し�
 
     // PDF プレビューでも、解答の図は解答の横に付いたまま。
     // (箱の中の問題に錨を下ろした図は、PDF では絞り込みと関係なく描かれない既存の制約があるので外す。)
-    await page.locator(".editor-menubar").getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出す", exact: true }).click();
+    await openOutput(page, "PDF");
     const pdfFigures = FOLLOWING_FIGURES.filter(([figureId]) => figureId !== "fig_boxed_solution");
     const pdfOffsetsBefore = Object.fromEntries(pdfFigures.map(([figureId]) => [figureId, offsetsBefore[figureId]]));
     await expect.poll(async () => figureOffsets(page, ".preview-drawer .paged-surface-pages", pdfFigures), { timeout: 30_000 })

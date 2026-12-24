@@ -285,7 +285,7 @@ export const error = {
     },
     pdf: {
       sessionNotFound: "PDFプレビューの出力セッションが見つかりません",
-      layoutNotReady: "PDFプレビューのレイアウトが確定していません",
+      layoutNotReady: "紙面の準備が終わっていないため、出力を中止しました。もう一度お試しください。",
       pageStructureMismatch: "PDFプレビューのページ構成が確定結果と一致しません",
       previewChanged: "紙面が更新されたため、出力を中止しました。もう一度お試しください。",
       pageCountMismatch: "PDFのページ数がプレビューと一致しません（予定 {{expected}}、実際 {{actual}}）",

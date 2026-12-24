@@ -5,7 +5,8 @@ import type { Graph3DSpec } from "@/features/document";
 import { crowdedGraph3DMaterial, denseGraph3DSpec, graph3DMaterial, speckGraph3DSpec } from "./pdf-dense-graph3d.fixture";
 import { readInk } from "./pdf-dense-graph3d.ink";
 import { inspectPdf } from "./pdf-parity-metrics";
-import { openForParity, openPreviewAndExportTwice } from "./pdf-parity-session";
+import { openForParity, openPdfPreview, openPreviewAndExportTwice, savePdfFromPreview } from "./pdf-parity-session";
+import { pressOutput } from "../e2e/paged-surface";
 
 /**
  * Paper is drawn without a GPU, so one picture of a 3D figure has a budget. A figure authored past it
@@ -30,13 +31,15 @@ async function exportFigure(spec: Graph3DSpec, picture: "older" | "none", output
     const { app, page } = session;
     const output = outputPath("figure.pdf");
     const timings = await openPreviewAndExportTwice(app, page, output, outputPath("figure-again.pdf"));
+    // Opened once more, to read the paper and its notice, and saved, to read the dialog that reports the file.
+    await openPdfPreview(page);
     const preview = await page.locator(SHEET).first().screenshot({ path: outputPath("preview.png") });
+    const sheetText = await page.locator(SHEET).first().innerText();
+    const notice = await page.locator(NOTICE).allInnerTexts();
     await page.screenshot({ path: outputPath("screen.png") });
     const sheet = (await inspectPdf(readFileSync(output))).pages[0]!;
     writeFileSync(outputPath("pdf.png"), sheet.image!.png);
-
-    // Saved once more, to read the dialog that reports the file.
-    await page.getByRole("button", { name: "PDF保存", exact: true }).click();
+    await pressOutput(page.getByRole("dialog", { name: "出力する", exact: true }));
     const saved = page.getByRole("dialog", { name: "PDFを保存しました" });
     await expect(saved).toBeVisible({ timeout: 120_000 });
     await page.screenshot({ path: outputPath("saved.png") });
@@ -52,8 +55,8 @@ async function exportFigure(spec: Graph3DSpec, picture: "older" | "none", output
       preview: await readInk(page, preview),
       pdf: await readInk(page, sheet.image!.png),
       paperText: sheet.fullText,
-      sheetText: await page.locator(SHEET).first().innerText(),
-      notice: await page.locator(NOTICE).allInnerTexts(),
+      sheetText,
+      notice,
       savedText: await saved.innerText(),
       spec: stored,
       timings,
@@ -106,6 +109,7 @@ test("every figure to check can be read off the list, and found on its page", as
   try {
     const { app, page } = session;
     await openPreviewAndExportTwice(app, page, testInfo.outputPath("figure.pdf"), testInfo.outputPath("figure-again.pdf"));
+    await openPdfPreview(page);
     const read = async (list: Locator, name: string) => {
       await expect(list.getByRole("listitem")).toHaveCount(3);
       await page.screenshot({ path: testInfo.outputPath(`${name}-folded.png`) });
@@ -134,7 +138,7 @@ test("every figure to check can be read off the list, and found on its page", as
     await expect(page.locator(NOTICE).getByRole("button", { name: "知らせを閉じる" })).toBeInViewport({ ratio: 1 });
     await window.evaluate((win) => win.setContentSize(1400, 1000));
 
-    await page.getByRole("button", { name: "PDF保存", exact: true }).click();
+    await pressOutput(page.getByRole("dialog", { name: "出力する", exact: true }));
     const saved = page.getByRole("dialog", { name: "PDFを保存しました" });
     await expect(saved).toBeVisible({ timeout: 120_000 });
     expect(await read(saved.getByTestId("saved-figure-problems"), "saved")).toEqual(items);
@@ -190,15 +194,16 @@ test("selecting a figure on the canvas stores its picture at the figure's size",
     expect(picture.h).toBeGreaterThan(300);
 
     const output = testInfo.outputPath("figure.pdf");
-    await openPreviewAndExportTwice(app, page, output, testInfo.outputPath("figure-again.pdf"));
+    await openPdfPreview(page);
     const preview = await readInk(page, await page.locator(SHEET).first().screenshot({ path: testInfo.outputPath("preview.png") }));
+    await expect(page.locator(NOTICE)).toHaveCount(0);
+    await savePdfFromPreview(app, page, output);
     const sheet = (await inspectPdf(readFileSync(output))).pages[0]!;
     writeFileSync(testInfo.outputPath("pdf.png"), sheet.image!.png);
     for (const ink of [preview, await readInk(page, sheet.image!.png)]) {
       expect.soft(ink.old).toBe(0);
       expect.soft(ink.solid).toBeGreaterThan(700);
     }
-    await expect(page.locator(NOTICE)).toHaveCount(0);
   } finally {
     await session.close();
   }
@@ -228,7 +233,7 @@ test("a figure with a part that cannot be computed is reported by a shapes-only 
       dialog.showSaveDialog = async () => ({ canceled: false, filePath });
     }, testInfo.outputPath("shape.pdf"));
     await page.mouse.click(centre.x, centre.y, { button: "right" });
-    await page.getByRole("menuitem", { name: "PDFを書き出す", exact: true }).click();
+    await page.getByRole("menuitem", { name: "PDFを出力する", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "PDFを保存しました" })).toContainText("立体2", { timeout: 60_000 });
   } finally {
     await session.close();

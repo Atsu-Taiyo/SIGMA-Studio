@@ -65,9 +65,6 @@ async function evaluate(session: Session, model: BoxCase, label: string, pdf: bo
     mkdirSync(BOX_DIR, { recursive: true });
     await openPdfPreview(page);
     await savePdfFromPreview(app, page, file);
-    const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
-    await preview.getByRole("button", { name: /^(閉じる|キャンセル)$/ }).first().click();
-    await expect(preview).toBeHidden({ timeout: 15_000 });
     const inspection = await inspectPdf(readFileSync(file));
     if (inspection.pageCount !== pages) {
       issues.push({ rule: "pdf-page-count", kind: "page-count", severity: "high", page: 0, property: "pages", value: inspection.pageCount, expected: pages, deviation: Math.abs(inspection.pageCount - pages), unit: "count", detail: `the editor has ${pages} pages, the PDF ${inspection.pageCount}`, surface: "pdf" });

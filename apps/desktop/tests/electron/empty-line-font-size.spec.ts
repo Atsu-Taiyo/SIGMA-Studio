@@ -5,6 +5,7 @@ import { _electron as electron, expect, test } from "@playwright/test";
 import type { Editor } from "@tiptap/core";
 import type { SigmaDocument } from "@/features/document";
 import { openMaterial } from "./open-material";
+import { openOutput } from "../e2e/paged-surface";
 
 for (const fontSize of [10, 18]) {
   test(`Enter draws the empty caret line at ${fontSize}pt before typing`, async () => {
@@ -100,10 +101,7 @@ for (const fontSize of [10, 18]) {
       await expect(page.locator(`.page-flow [data-sigma-doc-id="${saved.content.at(-1)!.id}"]`).first()).toHaveText("continued");
       expect((await read())!.content).toEqual(saved.content);
       expect(await blankGeometry()).toEqual(geometry);
-      await page.getByRole("button", { name: "ファイル", exact: true }).click();
-      await page.getByRole("menuitem", { name: "書き出す" }).hover();
-      await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
-      const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
+      const preview = await openOutput(page, "PDF");
       await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible();
       const outputBlank = preview.locator(`[data-sigma-doc-id="${blankId}"]`).first();
       await expect(outputBlank).toBeVisible();

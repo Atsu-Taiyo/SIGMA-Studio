@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 /**
  * Waits until the paged surface stops rebuilding its page windows.
@@ -27,4 +27,43 @@ export async function waitForPagedSurfaceSettled(page: Page): Promise<void> {
     }
     await page.waitForTimeout(120);
   }
+}
+
+export type OutputFormatName = "PDF" | "TeX" | "印刷" | "sigmaファイル" | "テキストでコピー";
+
+/** File > 出力する…, with the format chosen: the dialog opens on the one used last. Returns the dialog. */
+export async function openOutput(page: Page, format: OutputFormatName): Promise<Locator> {
+  await page.getByRole("button", { name: "ファイル", exact: true }).click();
+  await page.getByRole("menuitem", { name: "出力する…", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "出力する", exact: true });
+  await dialog.getByRole("radio", { name: format, exact: true }).click();
+  return dialog;
+}
+
+/**
+ * Shows the papers at their own size. One wider than the dialog's pane (B4, a landscape sheet) is shown smaller, which
+ * scales every rect and picture a test takes of it; what is printed and saved never is.
+ */
+export async function showPaperAtFullSize(page: Page): Promise<void> {
+  await page.addStyleTag({ content: ".preview-scroll .paged-surface-pages { margin-bottom: 0 !important; transform: none !important; }" });
+}
+
+/** The dialog's one button. A finished PDF, TeX, sigma file or copy closes the dialog; an error keeps it open. */
+export async function pressOutput(dialog: Locator): Promise<void> {
+  await dialog.getByRole("button", { name: "出力する", exact: true }).click();
+}
+
+/** File > 取り込む…, with one of its rows chosen: PDF, PowerPoint, TeX, 画像, sigmaファイル, テキスト, or an extension's. Returns the dialog. */
+export async function openImport(page: Page, kind: string): Promise<Locator> {
+  await page.getByRole("button", { name: "ファイル", exact: true }).click();
+  await page.getByRole("menuitem", { name: "取り込む…", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "取り込む", exact: true });
+  await dialog.getByRole("radio", { name: kind, exact: true }).click();
+  return dialog;
+}
+
+/** Holds the file the stand-in picker answers, then puts it in: choosing alone imports nothing. */
+export async function pressImport(dialog: Locator): Promise<void> {
+  await dialog.getByRole("button", { name: "ファイルを選ぶ", exact: true }).click();
+  await dialog.getByRole("button", { name: "取り込む", exact: true }).click();
 }

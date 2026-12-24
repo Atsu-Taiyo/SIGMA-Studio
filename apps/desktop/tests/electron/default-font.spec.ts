@@ -6,6 +6,7 @@ import { _electron as electron, expect, test, type Page } from "@playwright/test
 import { createBlankDocument } from "@/lib/blank-document";
 import { DEFAULT_SERIF_BODY_FONT_FAMILY, TEX_BODY_FONT_FAMILY, type SigmaBlock } from "@/features/document";
 import { openMaterial } from "./open-material";
+import { openOutput, pressOutput } from "../e2e/paged-surface";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const body = (page: Page) => page.locator(".page-flow .ProseMirror").first();
@@ -183,15 +184,12 @@ test("the TeX font can be chosen for existing text and is embedded in the export
       { type: "paragraph", id: "old", children: [{ type: "text", text, fontFamily: TEX_BODY_FONT_FAMILY }] },
     ]);
 
-    await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "書き出す" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
-    const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
+    const preview = await openOutput(page, "PDF");
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible();
     await app.evaluate(({ dialog }, output) => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: output });
     }, output);
-    await preview.getByRole("button", { name: "PDF保存", exact: true }).click();
+    await pressOutput(preview);
     await expect(page.getByRole("dialog", { name: "PDFを保存しました" })).toBeVisible({ timeout: 60_000 });
 
     const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");

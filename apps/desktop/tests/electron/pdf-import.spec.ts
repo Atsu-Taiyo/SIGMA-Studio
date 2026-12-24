@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import type { OverlayTextShape, SigmaDocument } from "@/features/document";
+import { openImport, pressImport } from "../e2e/paged-surface";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const PAGE_COUNT = 200;
@@ -102,8 +103,7 @@ test("a 200-page PDF imports as fixed pages whose text lands on the PDF baseline
       dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [file] })) as typeof dialog.showOpenDialog;
     }, pdfPath);
     const started = Date.now();
-    await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "PowerPoint・PDFを取り込む" }).click();
+    await pressImport(await openImport(page, "PDF"));
     await expect(page.getByText("PDFをSigmaDocへ変換しました")).toBeVisible({ timeout: 300_000 });
     const importMs = Date.now() - started;
 
@@ -201,8 +201,7 @@ test("a mixed-size PDF keeps the larger page's edge text and graphics on its own
     await app.evaluate(({ dialog }, file) => {
       dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [file] })) as typeof dialog.showOpenDialog;
     }, pdfPath);
-    await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "PowerPoint・PDFを取り込む" }).click();
+    await pressImport(await openImport(page, "PDF"));
     await expect(page.getByText("PDFをSigmaDocへ変換しました")).toBeVisible();
     const imported = async () => (await savedDocuments(profile)).find(({ metadata }) => metadata.title === "mixed-sizes");
     await expect.poll(imported).toBeDefined();
@@ -265,8 +264,7 @@ test("a real PDF given by SIGMA_PDF_IMPORT_FILE imports and renders the requeste
       dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [file] })) as typeof dialog.showOpenDialog;
     }, source!);
     const started = Date.now();
-    await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "PowerPoint・PDFを取り込む" }).click();
+    await pressImport(await openImport(page, "PDF"));
     await expect(page.getByText("PDFをSigmaDocへ変換しました")).toBeVisible({ timeout: 850_000 });
     const importMs = Date.now() - started;
     await expect.poll(async () => (await savedDocuments(profile)).some((doc) => doc.metadata.source?.format === "pdf"), { timeout: 120_000 }).toBe(true);

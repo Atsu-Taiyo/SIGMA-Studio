@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
+import { openImport } from "../e2e/paged-surface";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 
@@ -18,6 +19,9 @@ const GROUPS = [{
     ],
   }],
 }];
+
+/** アプリ自身が取り込めるもの。 */
+const OWN = ["PDF", "PowerPoint", "TeX", "画像", "sigmaファイル", "テキスト"];
 
 const RESULT = {
   ok: true,
@@ -46,7 +50,7 @@ async function stubExtensionHost(app: ElectronApplication, groups: unknown, resu
   }, { groups, result });
 }
 
-test("the Extensions menu at the right end of the menu bar is drawn from the extension's data and imports a document", async () => {
+test("the rows an extension adds to 取り込む are drawn from its data and import a document", async () => {
   test.skip(!existsSync(path.join(APP_ROOT, "dist-electron/main.cjs")) || !existsSync(path.join(APP_ROOT, "out/index.html")), "Build the static renderer and Electron first.");
   const profile = mkdtempSync(path.join(os.tmpdir(), "sigma-extensions-menu-"));
   const env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
@@ -63,43 +67,39 @@ test("the Extensions menu at the right end of the menu bar is drawn from the ext
       localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true, ribbonCollapsed: false }));
     });
 
-    // 拡張機能が何も足していないあいだは、メニューは出ない。
+    // 拡張機能が何も足していないあいだは、「取り込む」にアプリ自身の行だけが並ぶ。
     await stubExtensionHost(app, [], { ok: false, error: "canceled" });
     await page.reload();
-    const bar = page.getByRole("navigation", { name: "メニュー" });
-    await expect(bar.getByRole("button", { name: "設定", exact: true })).toBeVisible();
-    await expect(bar.getByRole("button", { name: "拡張機能", exact: true })).toHaveCount(0);
+    let importing = await openImport(page, "PDF");
+    await expect(importing.getByRole("radio")).toHaveText(OWN);
+    await page.keyboard.press("Escape");
+    await expect(importing).toHaveCount(0);
 
-    // 足されると、メニューバーの一番右に出る。
+    // 足されると、拡張機能の名前の見出しの下に、そのボタンが続く。メニューバーには何も増えない。
     await stubExtensionHost(app, GROUPS, RESULT);
     await page.reload();
-    await expect(bar.getByRole("button", { name: "拡張機能", exact: true })).toBeVisible();
-    const labels = await bar.getByRole("button").allTextContents();
-    expect(labels.at(-1)).toBe("拡張機能");
-    expect(labels.at(-2)).toBe("設定");
-
-    // 中身は拡張機能のデータどおり (名前・見出し・説明文・ボタン・区切り線) で、管理への入口が最後にある。
-    await bar.getByRole("button", { name: "拡張機能", exact: true }).click();
-    const menu = page.getByRole("menu", { name: "拡張機能" });
-    await expect(menu).toBeVisible();
-    await expect(menu.getByRole("group", { name: "サンプル変換" })).toBeVisible();
-    await expect(menu.getByText("取り込み", { exact: true })).toBeVisible();
-    await expect(menu.getByText("ファイルを選んで教材として取り込みます。")).toBeVisible();
-    await expect(menu.getByRole("separator")).toHaveCount(2);
-    const items = await menu.getByRole("menuitem").allTextContents();
-    expect(items).toEqual(["サンプルを取り込む", "別の形式を取り込む", "拡張機能を管理…"]);
-    await expect(menu.getByRole("menuitem", { name: "サンプルを取り込む" })).toHaveAttribute("title", "対応するファイルを選びます");
-    // 開く動き (ui-menu-in) が終わってから撮る。
+    importing = await openImport(page, "サンプルを取り込む");
+    await expect(importing.getByRole("radio")).toHaveText([...OWN, "サンプルを取り込む", "別の形式を取り込む"]);
+    await expect(importing.getByText("サンプル変換", { exact: true })).toBeVisible();
+    // 選んだ行が何をするかは、右に出る。
+    await expect(importing).toContainText("対応するファイルを選びます");
+    await expect(importing).toContainText("ファイルを選んで教材として取り込みます。");
+    // 開く動きが終わってから撮る。
     await page.waitForTimeout(400);
     await page.screenshot({ path: "test-results/extensions-menu.png" });
+    await page.keyboard.press("Escape");
+    await expect(importing).toHaveCount(0);
+    const bar = page.getByRole("navigation", { name: "メニュー" });
+    await expect(bar.getByRole("button", { name: "拡張機能", exact: true })).toHaveCount(0);
 
-    // 管理への入口は、設定の拡張機能と同じダイアログを開く。
-    await menu.getByRole("menuitem", { name: "拡張機能を管理…" }).click();
+    // 入れる・消す・更新するのは、設定の拡張機能から。
+    await bar.getByRole("button", { name: "設定", exact: true }).click();
+    await page.getByRole("menuitem", { name: "拡張機能", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "拡張機能" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "拡張機能" })).toHaveCount(0);
 
-    // 項目を押すと、id だけがホストへ渡り、返った教材が別の教材として開く。取り込みの所見は通知で見せる。
+    // 「取り込む」を押すと、id だけがホストへ渡り、返った教材が別の教材として開く。取り込みの所見は通知で見せる。
     const before = await page.evaluate(async () => (await window.desktopAPI!.storage.listFiles()).length);
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler("extensions:run");
@@ -110,8 +110,8 @@ test("the Extensions menu at the right end of the menu bar is drawn from the ext
         });
       });
     });
-    await bar.getByRole("button", { name: "拡張機能", exact: true }).click();
-    await page.getByRole("menuitem", { name: "サンプルを取り込む" }).click();
+    importing = await openImport(page, "サンプルを取り込む");
+    await importing.getByRole("button", { name: "取り込む", exact: true }).click();
     const loading = page.getByRole("dialog", { name: "教材を読み込み中…" });
     await expect(loading).toBeVisible();
     await expect(loading.locator(".ui-shimmer-surface")).toHaveCount(5);
@@ -148,16 +148,18 @@ test("the Extensions menu at the right end of the menu bar is drawn from the ext
     // ホストが失敗を返したら、文書を作らずに理由を伝える。
     await stubExtensionHost(app, GROUPS, { ok: false, error: "forbidden" });
     await page.reload();
-    await bar.getByRole("button", { name: "拡張機能", exact: true }).click();
-    await page.getByRole("menuitem", { name: "別の形式を取り込む" }).click();
+    importing = await openImport(page, "別の形式を取り込む");
+    await importing.getByRole("button", { name: "取り込む", exact: true }).click();
     await expect(page.getByText("このアカウントではこの拡張機能を使えません")).toBeVisible();
     expect(await page.evaluate(async () => (await window.desktopAPI!.storage.listFiles()).length)).toBe(before + 1);
 
-    // 権限が外れた通知が来たら、メニューはその場で消える。
+    // 権限が外れた通知が来たら、開いている一覧からもその場で消える。
+    importing = await openImport(page, "別の形式を取り込む");
     await app.evaluate(({ BrowserWindow }) => {
       for (const window of BrowserWindow.getAllWindows()) window.webContents.send("extensions:menu-change", []);
     });
-    await expect(bar.getByRole("button", { name: "拡張機能", exact: true })).toHaveCount(0);
+    await expect(importing.getByRole("radio")).toHaveText(OWN);
+    await expect(importing.getByRole("radio", { checked: true })).toHaveText("PDF");
   } finally {
     await app?.close();
     rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

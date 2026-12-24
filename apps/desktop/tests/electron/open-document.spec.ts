@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
+import { openImport, openOutput, pressImport, pressOutput } from "../e2e/paged-surface";
 import { openMaterial } from "./open-material";
 import { handleSessionPrompts } from "./session-prompts";
 
@@ -151,9 +152,9 @@ test("keeps an unknown figure read-only through quit and only edits a confirmed 
     await app.evaluate(({ dialog }, file) => {
       dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [file] })) as typeof dialog.showOpenDialog;
     }, original);
-    const menu = page.getByRole("button", { name: "ファイル", exact: true });
-    await menu.click();
-    await page.getByRole("menuitem", { name: "取り込む（.sigma / TeX）" }).click();
+    const importing = await openImport(page, "sigmaファイル");
+    await importing.getByRole("button", { name: "新しい教材", exact: true }).click();
+    await pressImport(importing);
     const message = /この版では表示できない種類の図.*読み取り専用.*更新/;
     await expect(page.getByRole("status").filter({ hasText: message })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "教材タイトル" })).toBeDisabled();
@@ -173,14 +174,11 @@ test("keeps an unknown figure read-only through quit and only edits a confirmed 
     await app.evaluate(({ dialog }, filePath) => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath });
     }, pdf);
-    await menu.click();
-    await page.getByRole("menuitem", { name: "書き出す" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
-    const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
-    await expect(preview.getByTestId("figure-problems")).toContainText("図は書き出されません");
-    await preview.getByRole("button", { name: "PDF保存", exact: true }).click({ timeout: 60_000 });
+    const preview = await openOutput(page, "PDF");
+    await expect(preview.getByTestId("figure-problems")).toContainText("図は出力されません");
+    await pressOutput(preview);
     const saved = page.getByRole("dialog", { name: "PDFを保存しました" });
-    await expect(saved.getByTestId("saved-figure-problems")).toContainText("図は書き出されません", { timeout: 60_000 });
+    await expect(saved.getByTestId("saved-figure-problems")).toContainText("図は出力されません", { timeout: 60_000 });
     expect(readFileSync(pdf).subarray(0, 5).toString()).toBe("%PDF-");
     await app.close();
     app = undefined;
@@ -193,24 +191,20 @@ test("keeps an unknown figure read-only through quit and only edits a confirmed 
     await app.evaluate(({ dialog }, file) => {
       dialog.showSaveDialog = (async () => ({ canceled: false, filePath: file })) as typeof dialog.showSaveDialog;
     }, exported);
-    const fileMenu = reopened.getByRole("button", { name: "ファイル", exact: true });
-    const exportCopy = async () => {
-      await fileMenu.click();
-      await reopened.getByRole("menuitem", { name: "書き出す" }).hover();
-      await reopened.getByRole("menuitem", { name: "sigmaファイルを書き出す" }).click();
-    };
-    await exportCopy();
+    const output = await openOutput(reopened, "sigmaファイル");
+    await pressOutput(output);
     const confirmation = reopened.getByRole("dialog", { name: "一部の図を除いてコピーしますか？" });
     await expect(confirmation).toContainText("コピーに含まれません");
     await reopened.screenshot({ path: testInfo.outputPath("confirm-copy.png"), animations: "disabled" });
     await confirmation.getByRole("button", { name: "キャンセル" }).click();
     await expect(confirmation).toHaveCount(0);
     expect(existsSync(exported)).toBe(false);
-    await exportCopy();
+    // Saying no comes back to the output dialog, which still has the format chosen.
+    await pressOutput(output);
     await confirmation.getByRole("button", { name: "図を除いてコピー" }).click();
     await expect.poll(() => existsSync(exported) ? readFileSync(exported, "utf8") : "").toContain("次の図");
     expect(readFileSync(exported, "utf8")).not.toContain("futureDiagram");
-    await fileMenu.click();
+    await reopened.getByRole("button", { name: "ファイル", exact: true }).click();
     await reopened.getByRole("menuitem", { name: "現在の教材を複製" }).click();
     await confirmation.getByRole("button", { name: "図を除いてコピー" }).click();
     const copy = reopened.locator("[data-workspace-editor-file]:visible");
@@ -272,9 +266,8 @@ test("quitting after a managed document fails to open preserves its bytes and re
     const failedPage = await app.firstWindow();
     await expect(failedPage.getByTestId("document-open-failure")).toBeVisible({ timeout: 30_000 });
     await failedPage.getByRole("button", { name: "ファイル", exact: true }).click();
-    await failedPage.getByRole("menuitem", { name: "書き出す" }).hover();
-    await failedPage.getByRole("menuitem", { name: "PDFを書き出す" }).click();
-    await expect(failedPage.getByRole("dialog", { name: "PDFプレビュー" })).toHaveCount(0);
+    await failedPage.getByRole("menuitem", { name: "出力する…", exact: true }).click();
+    await expect(failedPage.getByRole("dialog", { name: "出力する", exact: true })).toHaveCount(0);
     await expect(failedPage.getByTestId("document-open-failure")).toBeVisible();
     expect(readFileSync(filePath)).toEqual(damaged);
     const child = app.process();
@@ -288,10 +281,7 @@ test("quitting after a managed document fails to open preserves its bytes and re
     const repairedPage = await app.firstWindow();
     await expect(repairedPage.locator(BODY).first()).toContainText("RECOVERED_BODY", { timeout: 30_000 });
     await expect(repairedPage.getByTestId("document-open-failure")).toHaveCount(0);
-    await repairedPage.getByRole("button", { name: "ファイル", exact: true }).click();
-    await repairedPage.getByRole("menuitem", { name: "書き出す" }).hover();
-    await repairedPage.getByRole("menuitem", { name: "PDFを書き出す" }).click();
-    const preview = repairedPage.getByRole("dialog", { name: "PDFプレビュー" });
+    const preview = await openOutput(repairedPage, "PDF");
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toContainText("RECOVERED_BODY");
   } finally {
     try {
