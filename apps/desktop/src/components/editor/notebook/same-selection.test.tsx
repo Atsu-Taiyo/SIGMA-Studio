@@ -285,7 +285,7 @@ describe("the look of the frame", () => {
   it("is decided by the editor of the material alone", () => {
     expect(material.length).toBeGreaterThan(20);
     // Where it lies and what takes hold of it is all that a note says of it.
-    const allowed = /^(position|left|top|transform-origin|z-index|pointer-events|visibility)$/;
+    const allowed = /^(position|left|top|transform-origin|z-index|pointer-events|touch-action|visibility)$/;
     for (const { selector, names } of own) if ((FRAME.test(selector) || selector.includes(".notebook-chrome")) && !selector.endsWith(":not(.notebook-chrome *)")) {
       expect(names.filter(name => !allowed.test(name) && !name.startsWith("--")), selector).toEqual([]);
     }

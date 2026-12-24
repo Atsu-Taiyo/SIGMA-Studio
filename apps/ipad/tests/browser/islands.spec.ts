@@ -20,12 +20,16 @@ const faults = (page: Page) => page.evaluate(() => {
   if (boxes.length !== 2) found.push(`${boxes.length} islands`);
   if (boxes[1].left < boxes[0].right + 4) found.push("one island on the other");
   islands.forEach((el, i) => {
-    const own = boxes[i];
+    const own = boxes[i], sign = innerWidth < 360 && el.matches("[data-island=history]") && el.children.length > 2;
     if (own.left < 4 || own.right > innerWidth - 4) found.push(`${el.dataset.island} beyond the window: ${own.left}–${own.right}`);
-    if (own.top < bar.bottom + 4 || own.height !== 48) found.push(`${el.dataset.island} at ${own.top}, ${own.height} high`);
-    let last = own.left - 1;
+    if (own.top < bar.bottom + 4 || own.height !== (sign ? 92 : 48)) found.push(`${el.dataset.island} at ${own.top}, ${own.height} high`);
+    let last = own.left - 1, line = 0;
     for (const one of Array.from(el.querySelectorAll<HTMLElement>("button")).filter(seen)) {
-      const { left, right, width, height } = one.getBoundingClientRect(), name = one.getAttribute("aria-label");
+      const { left, right, top, bottom, width, height } = one.getBoundingClientRect(), name = one.getAttribute("aria-label");
+      // Only the sign that a finger writes begins a line of its own, in the narrowest windows.
+      if (sign && line && top >= line) last = own.left - 1;
+      line = bottom - 1;
+      if (top < own.top || bottom > own.bottom) found.push(`${name}: ${top}–${bottom} in ${own.top}–${own.bottom}`);
       // The grip is reached from the edge of the island as well (`::before`).
       if (height < 44 || width < (one.matches(".notebook-grip") ? 28 : 44)) found.push(`${name}: ${width}×${height}`);
       if (left < last - .5 || right > own.right + .5) found.push(`${name}: ${left}–${right} after ${last}, in ${own.left}–${own.right}`);
@@ -56,6 +60,24 @@ for (const [width, height] of WINDOWS) test(`${width}×${height}: the settings o
   for (const name of TOOLS) { await pick(page, name); expect(await faults(page), name).toEqual([]); }
   // The paper goes on under the islands.
   expect((await box(page.locator(".editor-canvas"))).y).toBeLessThan((await box(history(page))).y);
+});
+
+test("while a finger writes, its sign is with undo and redo in every window, and the settings of every tool still have their room", async ({ page }) => {
+  await open(page, note());
+  await pick(page, "マスキングテープ");
+  await stylus(page, line(120, 420, 260, 420));
+  await expect(page.getByRole("button", { name: "テープをすべて開く" })).toBeVisible();
+  await button(page, "その他").click();
+  await page.getByRole("switch", { name: "指で書く" }).click();
+  await button(page, "その他").click();
+  for (const [width, height] of [...WINDOWS, [360, 834]]) {
+    await page.setViewportSize({ width, height });
+    await expect(history(page).getByRole("button")).toHaveCount(3);
+    for (const name of [...KINDS, ...TOOLS]) {
+      await pick(page, name);
+      expect(await faults(page), `${name}, ${width}`).toEqual([]);
+    }
+  }
 });
 
 test("the settings fold to one button and stay so, for every tool and the next time as well, until they are opened", async ({ page }) => {

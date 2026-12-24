@@ -6,7 +6,7 @@ import {
   FileCode, FileCog, FileDown, FileImage, FilePlus, FileQuestion, FileText, FlaskConical, FlipHorizontal2, FlipVertical2, Folder, FolderInput, FolderOpen, FolderPlus, FolderSync, Funnel, Globe, Grid3x3, GripHorizontal, GripVertical, Group,
   Highlighter, Image as ImageIcon, Italic, Keyboard, Lasso, Layers, LayoutGrid, LayoutTemplate, Library, Link, Link2, List, ListChevronsUpDown, ListOrdered, ListPlus, Loader2, Lock, LockOpen, LogIn, LogOut,
   MapPin, Maximize2, Merge, MessageSquare, MessageSquarePlus, MessagesSquare, Minus, MinusCircle, Move, MoveDown, MoveUp, NotebookPen, PackagePlus, PaintBucket, Palette, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelTop, PanelTopOpen,
-  Pencil, PenLine, PenTool, Pilcrow, Pin, Play, Plus, PlusCircle, Puzzle, Quote, RectangleVertical, Redo2, RefreshCw, Replace, RotateCcw, RotateCw, Rows3, Scan, ScanEye, ScanText, Search, SendToBack, SeparatorHorizontal, Settings, Settings2,
+  Pencil, PenLine, PenTool, Pilcrow, Pin, Play, Plus, PlusCircle, Pointer, Puzzle, Quote, RectangleVertical, Redo2, RefreshCw, Replace, RotateCcw, RotateCw, Rows3, Scan, ScanEye, ScanText, Search, SendToBack, SeparatorHorizontal, Settings, Settings2,
   Shapes, Share, Share2, ShieldCheck, Sigma, Slash, SlidersHorizontal, Sparkles, Split, Square, SquareDashed, SquareFunction, SquarePlus, TableOfContents, Tablet, Trash2, TrendingUp, Type, Underline, Undo2, Ungroup, UserPen, Users, Video, X, Zap,
   createLucideIcon, type LucideIcon,
 } from "lucide-react";
@@ -226,6 +226,7 @@ export const ICONS = {
   freehand: { picture: Lasso, word: ["editor", "notebook.freehand"] },
   rectangle: { picture: SquareDashed, word: ["editor", "notebook.rectangle"] },
   colorSheet: { picture: EyeOff, word: ["editor", "notebook.sheet"] },
+  finger: { picture: Pointer, word: ["editor", "notebook.finger"] },
   color: { picture: Palette, word: ["editor", "notebook.style"] },
   pin: { picture: Pin, word: ["editor", "notebook.pin"] },
   follow: { picture: Move, word: ["editor", "notebook.follow"] },

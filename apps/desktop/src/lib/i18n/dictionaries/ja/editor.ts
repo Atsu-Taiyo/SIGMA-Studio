@@ -267,7 +267,7 @@ export const editor = {
     sheetOtherColor: "ほかの色",
     sheetDensity: "濃さ",
     sheetHint: "赤ペンで書いた答えは、シートを通すと見えなくなります。",
-    fingerHint: "Apple Pencilで書けます。指では紙が動きます。",
+    fingerHint: "指では紙が動きます。指で書くときは、「…」の設定で入れます。",
     /** ペンを近づけるか長押ししたときの補足。名前だけで分かるものには付けない。 */
     hints: {
       home: "ノートの一覧に戻る",
@@ -283,6 +283,7 @@ export const editor = {
       pencil: "寝かせると太く薄くなる",
       highlighter: "文字の下に入る帯",
       tape: "答えを隠す帯。押すと開く",
+      finger: "指が線を引き、紙は2本指で動く",
     },
     stashNotice: "ページが消えていたため、入れられなかった線が {{value}} 本あります",
     stashPlace: "新しいページに入れる",

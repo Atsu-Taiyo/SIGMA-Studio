@@ -144,6 +144,23 @@ final class KeyboardTests: UXMeasure {
     }
 
     /// The letters are still being made into words when another place is pressed. They stay, and the next ones are where it was pressed.
+    /// One finger along the glass moves the page, from the free paper and from the text of the body, and the writing goes on.
+    func testAPullMovesThePageAndTheWritingGoesOn() {
+        openLines()
+        point(300, 700).tap(); keeps("a box")
+        change(toLetters: false)
+        type("さくら"); shot("pull-1-making")
+        let line = app.webViews.staticTexts.matching(NSPredicate(format: "label == %@", "直線")).firstMatch
+        let free = line.frame.minY
+        drag(600, 560, 600, 420); sleep(1); shot("pull-2-free-paper")
+        XCTAssertLessThan(line.frame.minY, free - 60, "the page went along from the free paper")
+        let body = line.frame
+        drag(body.midX, body.midY, body.midX, body.midY + 120); sleep(1); shot("pull-3-body")
+        XCTAssertGreaterThan(line.frame.minY, body.minY + 50, "the page went along from the body")
+        keeps("a pull")
+        type("もり"); tap("書く"); expect("さくらもり"); expect("直線")
+        shot("pull-4-written")
+    }
     func testLettersInTheMakingStayWhenAnotherPlaceIsPressed() {
         openLines()
         point(300, 700).tap(); keeps("a box")
