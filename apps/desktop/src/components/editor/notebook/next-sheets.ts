@@ -74,8 +74,15 @@ export class NextSheets {
     const starts = this.made.size ? startsIn(this.note()) : undefined, blank = this.blank().length;
     let { text } = laid;
     for (const section of this.made) if (!starts!.has(section)) text = Math.min(text, laid.starts[section] ?? text);
+    // Those which were written on a moment ago are not laid out yet.
+    for (const { section } of this.get()) if (starts!.has(section) && laid.starts[section] === undefined) text++;
     const own = Math.max(text, laid.figures);
     return { text, own, all: blank ? Math.max(own, text + blank) : own };
+  }
+  /** The page of a sheet (from 0), also of one which is not laid out yet: those come last, one below the other. */
+  private pageOf({ section }: BlankSheet): number {
+    const sheets = this.get();
+    return this.laid?.starts[section] ?? this.pages().text + this.blank().length - sheets.length + sheets.findIndex(sheet => sheet.section === section);
   }
 
   /** Shows so many pages. Those of the note stay, whatever the number. */
@@ -92,12 +99,12 @@ export class NextSheets {
     }
   }
   clear() { if (this.get().length) this.set(NONE); }
-  /** The sheet of a page (from 0) which the note does not have. It is shown from now on, with those above it. */
+  /** The sheet which is on a page (from 0). One which the note does not have is shown from now on, with those above it. */
   at(page: number): BlankSheet | undefined {
-    const { text, own, all } = this.pages();
-    if (!this.laid || page < own || page >= own + FAR_PAGES) return;
+    const { own, all } = this.pages();
+    if (!this.laid || page >= own + FAR_PAGES) return;
     if (page >= all) this.resize(page + 1);
-    return this.blank()[page - text];
+    return this.get().find(sheet => this.pageOf(sheet) === page);
   }
 
   /** The note as it is shown. */
@@ -113,8 +120,8 @@ export class NextSheets {
     const { text, own: count } = this.pages(), blank = this.blank(), own = startsIn(note), { boxed } = this;
     const down = Math.max(pages, blank.length && !derived ? this.reaches(proposed, from, count) : 0);
     let next = takeSheets(proposed, { from, note, sheets, reached: down > count ? down - text : 0 });
-    /** Where a sheet lies. One which came a moment ago is not laid out yet. */
-    const pageOf = ({ section }: BlankSheet) => this.laid?.starts[section] ?? text + blank.findIndex(sheet => sheet.section === section);
+    // Where they lie now, before the note has changed.
+    const places = new Map(sheets.map(sheet => [sheet.section, this.pageOf(sheet)])), pageOf = ({ section }: BlankSheet) => places.get(section);
     const left = boxed?.sheets.some(({ section }) => own.has(section)) ? this.whatIsOn(next, boxed.sheets, pageOf) : undefined;
     // The box was left without a letter.
     if (left === "nothing") next = putBack(next, boxed!.sheets, boxed!.before);
@@ -130,7 +137,7 @@ export class NextSheets {
   }
 
   /** The most there is on any of the sheets. */
-  private whatIsOn(note: SigmaDocument, sheets: readonly BlankSheet[], pageOf: (sheet: BlankSheet) => number) {
+  private whatIsOn(note: SigmaDocument, sheets: readonly BlankSheet[], pageOf: (sheet: BlankSheet) => number | undefined) {
     const found = sheets.map(sheet => whatIsOn(note, sheet, shape =>
       Math.floor(getRotatedShapeVisualBounds(shape).y / this.laid!.stride) === pageOf(sheet)));
     return found.includes("something") ? "something" : found.includes("box") ? "box" : "nothing";

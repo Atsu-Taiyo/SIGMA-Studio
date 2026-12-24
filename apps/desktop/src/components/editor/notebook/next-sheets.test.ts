@@ -105,6 +105,22 @@ describe("sheets pulled up below a note", () => {
     expect(e.sheets.pages().all).toBe(4);
   });
 
+  it("are written on before they are laid out, one stroke after the other", () => {
+    const e = editor(old()), first = e.sheets.at(1)!;
+    for (const dy of [40, 90]) {
+      expect(e.sheets.at(1)).toBe(first);
+      e.change(shown => addStroke(shown, stroke(STRIDE + dy, first.section, dy)), { layout: false });
+      // The paper has one page as yet, and the note has two.
+      expect([e.sheets.laid!.text, e.sheets.pages().own, e.sheets.pages().all]).toEqual([1, 2, 2]);
+    }
+    const second = e.sheets.at(2)!;
+    e.change(shown => addStroke(shown, stroke(2 * STRIDE + 40, second.section, 40)), { layout: false });
+    expect(starts(e.note).slice(1)).toEqual([first.section, second.section]);
+    expect([e.sheets.at(1), e.sheets.at(2)]).toEqual([first, second]);
+    e.lay();
+    expect([e.sheets.pages().own, e.sheets.pages().all, e.sheets.at(1), e.sheets.at(2)]).toEqual([3, 3, first, second]);
+  });
+
   it("are pages of the note once something is on them, and blank again after an undo", () => {
     const e = editor(old());
     e.pull(); e.pull();

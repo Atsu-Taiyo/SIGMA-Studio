@@ -105,12 +105,15 @@ export function followScroll({ canvas, below, coming }: SheetParts, sheets: Next
     frame = 0;
     if (slide) { glide(slide); return; }
     if (!scroll) return;
-    const now = performance.now(), top = scroller.scrollTop;
+    follow(scroll);
+    if (held() || performance.now() - scroll.since < REST_MS || scroll.frames < REST_FRAMES) go(); else rest();
+  };
+  /** Where the paper has gone by now. */
+  const follow = (scroll: Scroll) => {
     // Only the picture of the paper moves while fingers pinch it, and until it has settled.
-    const busy = pinching || stack.getAnimations().length > 0;
-    if (top !== scroll.top || busy) { scroll.moved ||= scroll.hand; Object.assign(scroll, { top, since: now, frames: 0 }); } else scroll.frames++;
+    const top = scroller.scrollTop, busy = pinching || stack.getAnimations().length > 0;
+    if (top !== scroll.top || busy) { scroll.moved ||= scroll.hand; Object.assign(scroll, { top, since: performance.now(), frames: 0 }); } else scroll.frames++;
     if (!busy) draw();
-    if (held() || now - scroll.since < REST_MS || scroll.frames < REST_FRAMES) go(); else rest();
   };
   const glide = ({ from, to, at, then }: NonNullable<typeof slide>) => {
     const share = still() ? 1 : Math.min(1, (performance.now() - at) / SLIDE_MS);
@@ -145,7 +148,11 @@ export function followScroll({ canvas, below, coming }: SheetParts, sheets: Next
   /** `stops`: a hand came down on the paper. The sheet which it went past until then has stayed, and this is another scroll. */
   const hold = (stops: boolean) => {
     halt();
-    if (stops && ready && scroll?.moved && !pinched()) sheets.resize(sheets.pages().all + 1);
+    if (stops && scroll) {
+      // It can have moved on since the last frame.
+      follow(scroll);
+      if (ready && scroll.moved && !pinched()) sheets.resize(sheets.pages().all + 1);
+    }
     if (!scroll || stops) scroll = begin(true);
     slide = undefined;
     scroll.hand = true;

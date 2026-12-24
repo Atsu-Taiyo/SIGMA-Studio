@@ -905,6 +905,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // 描画されたページ総数。真値は PageCanvasEditor の layoutViewState.pageCount だけなので
   // prop で上げてもらう（DOM の data-page-count から読み戻すのは派生の逆流）。
   const [editorPageCount, setEditorPageCount] = useState(1);
+  // 最後のページの下に見せている白紙も入れた枚数。
+  const [laidOutPageCount, setLaidOutPageCount] = useState(1);
+  const showPageCounts = useCallback((own: number, laidOut: number) => { setEditorPageCount(own); setLaidOutPageCount(laidOut); }, []);
   const selectedInlineMath = useStore(editorStore, (state) => state.selectedInlineMath);
   const { setSelectedOverlayGraph, setSelectedOverlayChart, closeGraphSettings, closeChartSettings, closeGraph3DSettings, graph3DSettingsShapeId, overlayGraphSettingsDialog, overlayChartSettingsDialog } = useOverlaySettingsController(document, getCurrentSessionDocument);
   const [aiEditReference, setAiEditReference] = useState<AiEditReference | null>(null);
@@ -3012,7 +3015,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     document.pageLayout,
     editorCanvasElement,
     // A page added below the view changes which one is in the middle, without a scroll.
-    editorPageCount,
+    laidOutPageCount,
     updateActivePageFromScroll,
     workspaceReady,
   ]);
@@ -5604,7 +5607,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             publishesSessionPresence={paneFocused}
             aiEnabled={!isEmbedded}
             progressiveOpen={!isEmbedded && !searchOpen && !replaceOpen && !previewOpen && !visibleAiEditPreviewGroups.length}
-            onPageCountChange={setEditorPageCount}
+            onPageCountChange={showPageCounts}
             onMeasuredBlockRectsChange={captureMeasuredBodyBlockRects}
             // Backstage は本文を覆うので、その間は本文側の window ショートカットも降ろす。
             // capture の stopPropagation も <main inert> も window リスナーには効かない

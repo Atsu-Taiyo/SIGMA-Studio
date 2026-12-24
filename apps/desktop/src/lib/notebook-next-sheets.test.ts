@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { OverlayShape, SigmaBlock, SigmaDocument } from "@/features/document";
-import { hasPageSections } from "@/features/document/model/page-section";
 import { allInkStrokes, createInkLine, withBodyShapes } from "@/lib/notebook-ink";
 import { createBlankDocument } from "./blank-document";
 import { convertToSections, notebookSections, setSheetBackground, settleNotebookEdit, splitSheet } from "./notebook";
@@ -182,11 +181,23 @@ describe("sheets below the note", () => {
       const left = withBodyShapes(boxed, []);
       expect(whatIsOn(left, sheet)).toBe("nothing");
       const back = putBack(left, below, note);
-      expect(ids(back)).toEqual(ids(note));
-      expect(hasPageSections(back.content)).toBe(hasPageSections(note.content));
-      expect(back).toBe(note.pageLayout?.overlay?.overlaySnapshot ? note : back);
+      expect(back).toBe(note);
       // Something else was changed meanwhile: only the sheet goes.
       expect(putBack(typed(left, "a", "直した"), below, note).content.find(block => block.id === "a")).toEqual(text("a", "直した"));
     }
+  });
+
+  it("puts the same note back though the overlay was saved in between, and keeps a stroke which was written meanwhile", () => {
+    const [sheet] = sheets(1), bare = convertToSections(old()), [first] = ids(bare), note = addStroke(bare, stroke(first));
+    const boxed = edit(note, [sheet], shown => withBox(shown, box("t", "", sheet.paragraph)));
+    const timed = (doc: SigmaDocument): SigmaDocument => ({ ...doc, updatedAt: "2026-12-24T07:38:29.753Z", pageLayout: { ...doc.pageLayout!, overlay: { ...doc.pageLayout!.overlay!, updatedAt: "2026-12-24T07:38:29.753Z" } } });
+    const left = timed(withBodyShapes(boxed, boxed.pageLayout!.overlay!.overlaySnapshot!.shapes.filter(shape => shape.id !== "t")));
+    expect(putBack(left, [sheet], note)).toBe(note);
+
+    const more = addStroke(left, stroke(first, 300));
+    expect(more.ink!.chunks).toHaveLength(1);
+    const back = putBack(more, [sheet], note);
+    expect(back.ink!.chunks[0].strokes).toHaveLength(2);
+    expect(ids(back)).toEqual(ids(note));
   });
 });

@@ -101,7 +101,15 @@ export function putBack(note: SigmaDocument, sheets: readonly BlankSheet[], befo
   if (!before) return next;
   const derived = hasPageSections(before.content) ? new Set<string>() : startsIn(convertToSections(before).content);
   const bare = derived.size ? withoutStarts(next, derived, namedIn(next, before, derived), before) : next;
-  return areSigmaDocumentsEquivalent(bare, before) ? before : bare;
+  return isSameNote(bare, before) ? before : bare;
+}
+
+/** The times at which it was saved do not count, nor an overlay on which nothing lies. The strokes do. */
+const isSameNote = (a: SigmaDocument, b: SigmaDocument) => areStructurallyEqual(a.ink, b.ink) && areSigmaDocumentsEquivalent(untimed(a), untimed(b));
+function untimed(note: SigmaDocument): SigmaDocument {
+  if (!note.pageLayout?.overlay) return note;
+  const { overlay, ...layout } = note.pageLayout;
+  return { ...note, pageLayout: overlay.overlaySnapshot?.shapes.length ? { ...layout, overlay: { ...overlay, updatedAt: undefined } } : layout };
 }
 
 /**

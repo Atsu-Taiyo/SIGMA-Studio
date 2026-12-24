@@ -981,8 +981,9 @@ const {
       }
     };
     publish();
+    // The padding alone can change as well: that of a note goes with the zoom (`tablet.css`).
     const observer = new ResizeObserver(publish);
-    observer.observe(stack);
+    observer.observe(stack, { box: "border-box" });
     return () => observer.disconnect();
   }, [stackElement]);
   const {
@@ -1039,8 +1040,8 @@ const {
   // (毎レイアウトで呼ばない)。
   const ownPages = useMemo(() => ownPageCount(layoutViewState), [layoutViewState]);
   useEffect(() => {
-    onPageCountChange?.(ownPages);
-  }, [onPageCountChange, ownPages]);
+    onPageCountChange?.(ownPages, pageCount);
+  }, [onPageCountChange, ownPages, pageCount]);
   useLayoutEffect(() => {
     onMeasuredBlockRectsChange?.(loadingBody ? new Map() : blockRects);
   }, [blockRects, loadingBody, onMeasuredBlockRectsChange]);

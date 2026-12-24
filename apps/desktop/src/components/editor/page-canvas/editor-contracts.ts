@@ -79,12 +79,13 @@ export interface PageCanvasEditorProps {
   overlaySelection: OverlaySelectionSummary;
   overlayCommentAnchor?: SigmaCommentAnchor | null;
   /**
-   * 教材のページ総数が変わったときの通知 (`ownPageCount`)。
+   * 教材のページ総数 (`ownPageCount`) か、組んである枚数が変わったときの通知。`laidOut` は、最後のページの下に
+   * 見せているだけの白紙も数える。
    *
    * 真値は `layoutViewState.pageCount` だけで、EditorShell はこれを持っていない。
    * DOM の `data-page-count` から読み戻すのは派生の逆流なので prop で上げる。
    */
-  onPageCountChange?: (pageCount: number) => void;
+  onPageCountChange?: (pageCount: number, laidOut: number) => void;
   /** 最後のページの下に見せるもの。上から下へ 1 枚ずつ並べる編集面にだけ出し、出力や見開きには出さない。 */
   renderBelowPages?: (paper: PaperBelow) => React.ReactNode;
   /** Reports the current DOM-measured body geometry for destructive paper conversion. */
