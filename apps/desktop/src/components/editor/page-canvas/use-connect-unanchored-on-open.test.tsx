@@ -30,6 +30,7 @@ beforeEach(() => {
     flowRef: { current: document.createElement("div") },
     blocks: [{ id: "body", top: 100, left: 40, width: 600, height: 100,
       lines: [{ index: 0, top: 100, left: 40, width: 600, height: 100 }] }],
+    linesAreSettled: () => true,
     band: { pageStridePx: 1159, contentTopPx: 76, contentHeightPx: 971 },
     overlayRef: { current: overlay([shape("original")]) },
     onReanchorOverlayRef: { current: commit }, untouchableShapeIdsRef: { current: new Set() },
@@ -45,6 +46,20 @@ it("connects an original figure once after settling and keeps its coordinates", 
   const result = inputs.overlayRef.current!.overlaySnapshot!.shapes[0];
   expect(result).toMatchObject({ x: 400, y: 125, anchor: { type: "block", blockId: "body" } });
   await render(); await settle(); expect(commit).toHaveBeenCalledOnce();
+});
+
+it("waits until the measured lines are the drawn ones, however long that takes, and connects to those", async () => {
+  const [before] = inputs.blocks;
+  inputs.linesAreSettled = () => false;
+  await render();
+  for (let wait = 0; wait < 40; wait += 1) await settle();
+  expect(commit).not.toHaveBeenCalled();
+  expect(isPending()).toBe(true);
+  inputs.linesAreSettled = () => true;
+  inputs.blocks = [{ ...before, top: 97, lines: [{ ...before.lines![0], top: 97 }] }];
+  await render(); await settle();
+  expect(commit).toHaveBeenCalledOnce();
+  expect(inputs.overlayRef.current!.overlaySnapshot!.shapes[0]).toMatchObject({ y: 125, anchor: { blockId: "body", dy: 28 } });
 });
 
 it("does not reanchor a figure inserted during the opening settle delay", async () => {
