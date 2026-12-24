@@ -77,8 +77,25 @@ export function inputMode(tool: NotebookTool): InputMode {
  * has its tool (`previous`), which comes back by itself afterwards.
  *
  * `fromText`: the eraser in hand was taken up from the text, which it goes back to when it was only borrowed (`erased`).
+ *
+ * `placing`: a part of the list "挿入" is on its way to the paper, and nothing of the bar is in hand meanwhile.
  */
-export interface ToolState { hand: Hand; tool: NotebookTool; kind: WriteKind; previous: PencilHand; visit?: true; fromText?: true }
+export interface ToolState { hand: Hand; tool: NotebookTool; kind: WriteKind; previous: PencilHand; visit?: true; fromText?: true; placing?: Placing }
+
+/** The parts which the editor of the material puts where an area is pulled for them. */
+export type PlacedPart = "graph" | "graph3d" | "table" | "variation";
+/**
+ * The steps of the editor of the material: an area is pulled over the paper, and a graph is asked for its origin after
+ * that. `before` is what was in hand, and comes back afterwards.
+ */
+export interface Placing {
+  part: PlacedPart;
+  /** The graph which lies on the paper and waits for its origin. */
+  origin?: string;
+  /** It came from the list "挿入". The axes among the figures are drawn with their own tool, and only wait for the origin here. */
+  listed?: true;
+  before: ToolState;
+}
 
 /**
  * What the side of an Apple Pencil asked for, after the settings of the app and of the iPad. `palette` opens the
@@ -99,6 +116,14 @@ export type ToolEvent =
   | { type: "edited" }
   /** The eraser has taken something, and was only borrowed: the tool before it comes back, the text as well. */
   | { type: "erased" }
+  /** A part was chosen from the list "挿入": its area comes next. */
+  | { type: "place"; part: PlacedPart }
+  /** A graph was put on the paper, from that list or with the figures: its origin comes next. */
+  | { type: "origin"; id: string }
+  /** The graph waits for its origin no more: an undo took it away, or it keeps the middle. The next area comes. */
+  | { type: "again" }
+  /** The part is where it belongs, or was called off. */
+  | { type: "placed" }
   /** A note was opened, or the tools came back from the editor of the material. The pencil writes again. */
   | { type: "resume" };
 
@@ -115,9 +140,28 @@ const take = (state: ToolState, hand: Hand): ToolState => hand === state.hand ? 
   : { ...settle(hand, isPencilHand(state.hand) ? state.hand : state.previous, state.kind), ...(hand === "eraser" && state.hand === "text" && !state.visit && { fromText: true as const }) };
 /** Back to the pencil tool before. From the text it is the last pencil tool, and the text is left behind. */
 const back = (state: ToolState): ToolState => isPencilHand(state.hand) ? take(state, state.previous) : settle(state.previous, state.previous, state.kind);
+/** A part is drawn over the paper like a figure. After an editing which a tap began the pencil has its own tool again. */
+const place = (state: ToolState, step: Omit<Placing, "before">): ToolState => {
+  const before = state.placing?.before ?? (state.visit ? back(state) : state);
+  return { ...take(before, "shape"), placing: { ...step, before } };
+};
+/** What leaves a part on its way: another tool was asked for, or the note is opened anew. */
+const leaves = (event: ToolEvent) => event.type === "pencil" ? event.action === "eraser" || event.action === "previous" : event.type !== "edited" && event.type !== "erased";
 
 /** The transitions of the tool in hand, the whole of them. `tool-state.test.ts` goes through every pair. */
 export function nextToolState(state: ToolState, event: ToolEvent): { state: ToolState; effect?: ToolEffect } {
+  const { placing } = state;
+  switch (event.type) {
+    case "place": return { state: place(state, { part: event.part, listed: true }) };
+    case "origin": return { state: place(state, { part: "graph", origin: event.id, ...(placing?.listed && { listed: true }) }) };
+    case "placed": return { state: placing?.before ?? state };
+    case "again": return { state: !placing?.origin ? state : placing.listed ? place(state, { part: placing.part, listed: true }) : placing.before };
+  }
+  if (placing) {
+    // The tool before is the one which is changed.
+    const next = nextToolState(placing.before, event);
+    return leaves(event) ? next : { ...next, state };
+  }
   switch (event.type) {
     case "choose":
       if (event.tool === "write") return { state: isWriteKind(state.hand) ? state : take(state, state.kind) };
@@ -173,7 +217,8 @@ export class ToolStore {
     const { state, effect } = nextToolState(this.state, event);
     if (state !== this.state) {
       this.state = state;
-      try { this.storage?.setItem(STORAGE_KEY, JSON.stringify({ hand: state.hand, kind: state.kind, previous: state.previous })); } catch { /* It still applies now. */ }
+      const { hand, kind, previous } = state.placing?.before ?? state;
+      try { this.storage?.setItem(STORAGE_KEY, JSON.stringify({ hand, kind, previous })); } catch { /* It still applies now. */ }
       for (const listener of this.listeners) listener();
     }
     return effect;

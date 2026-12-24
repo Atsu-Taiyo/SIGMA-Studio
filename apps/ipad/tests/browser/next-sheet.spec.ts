@@ -4,6 +4,7 @@ import { openInApp, savedInApp } from "./fixtures";
 import { library } from "./material";
 import { addPage, atRest, button, geo, line, LONG, nothingComes, open, pencil, pick, reopen, sample, saved, settled, shapesOf, sheetsOf, strokes, stylus, text, writeAt, type At } from "./notebook";
 import { everything } from "./one-finger";
+import { asked, ORIGIN, take } from "./placing";
 
 /*
  * Past the end of the last page the next sheet comes up from below. It is pale as long as it would go back again, and paper
@@ -507,6 +508,33 @@ test.describe("次の紙に書くと、ふつうのページになる", () => {
     expect(sheets).toHaveLength(3);
     expect(third.props.ink.pin).toMatchObject({ type: "sheet", sectionId: sheets[2].id });
     await rested(page, 3);
+  });
+
+  test("グラフを範囲と原点の順に置くと、その紙がページになる。取り消し1回で白紙に戻り、やり直すと原点も戻る", async ({ page }) => {
+    await open(page, note());
+    const before = JSON.parse(await file(page));
+    await toEnd(page);
+    await pullUp(page, 2, 700);
+    await take(page, "グラフ");
+    await pull(page, [250, 650], [300, 200], { rest: 0 });
+    await expect(asked(page, ORIGIN)).toBeVisible();
+    await page.touchscreen.tap(320, 800);
+    await expect(asked(page, ORIGIN)).toHaveCount(0);
+    const doc = await saved(page), [graph] = shapesOf(doc);
+    expect(sheetsOf(doc)).toHaveLength(2);
+    expect(graph).toMatchObject({ type: "graph2dShape" });
+    expect(graph.y).toBeGreaterThan(1123);
+    // The origin was picked to the left of the middle and below it.
+    const { xMin, xMax, yMin, yMax } = graph.props.spec.viewBox;
+    expect(Number(xMax)).toBeGreaterThan(-Number(xMin));
+    expect(Number(yMax)).toBeGreaterThan(-Number(yMin));
+    await button(page, "取り消す").click();
+    await expect.poll(async () => shapesOf(await saved(page)).length).toBe(0);
+    expect((await saved(page)).content).toEqual(before.content);
+    await rested(page, 2);
+    await button(page, "やり直す").click();
+    await expect.poll(async () => shapesOf(await saved(page))).toEqual([graph]);
+    expect(sheetsOf(await saved(page))).toHaveLength(2);
   });
 
   test("書いた線を取り消すと白紙に戻って見えたままで、やり直すと同じ所に戻る", async ({ page }) => {

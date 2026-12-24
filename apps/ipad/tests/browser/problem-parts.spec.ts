@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { action, around, item, kept, library, note, touch } from "./material";
+import { action, around, kept, library, note, touch } from "./material";
 import { bodyOf, button, glyph, line, LONG, shape, stylus, text } from "./notebook";
+import { press, take } from "./placing";
 
 /** The parts of the problems which a note shows, as under 「設定 > 表示」 of the editor of the material: what was written and drawn there goes with them. */
 const figure = (id: string, blockId: string, x: number, y: number, dy: number) => ({ id, type: "geo", x, y, anchor: { type: "block", blockId, dy },
@@ -77,8 +78,8 @@ test("解答を隠している間に動かした図形・入れた部品・書�
   await stylus(page, line(from.x + 30, from.y + 20, to.x + 330, to.y + 30));
   await expect.poll(async () => Math.abs((await shape(page, "mine")).y - to.y)).toBeLessThan(40);
   await expect.poll(async () => (await kept(page)).find(s => s.id === "mine")).toMatchObject({ anchor: { type: "block" } });
-  await button(page, "挿入").tap();
-  await page.locator(".notebook-pop[data-menu=insert]").getByRole("button", { name: "表", exact: true }).tap();
+  await take(page, "表");
+  await press(page, [300, 500]);
   await expect.poll(async () => (await kept(page)).filter(s => s.type === "tableShape")).toHaveLength(1);
   const table = (await kept(page)).find(s => s.type === "tableShape")! as unknown as { id: string; anchor?: { type: string; blockId: string } };
   expect(table.anchor?.type).toBe("block");

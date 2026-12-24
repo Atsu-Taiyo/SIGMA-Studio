@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { addPage, atRest, button, givePen, line, listPlaces, LONG, open, pencil, reopen, sample, saved, stylus, text, writeAt } from "./notebook";
+import { asked, idle, ORIGIN } from "./placing";
 
 /** Whatever is done with the pages of a note, a figure stays on the page it is seen on: with its text, or on a page without any. */
 const WORD = "memo";
@@ -40,6 +41,9 @@ async function fill(page: Page) {
   await stylus(page, line(200, 420, 320, 500));
   await button(page, "グラフ").click();
   await stylus(page, line(380, 420, 560, 560));
+  await expect(asked(page, ORIGIN)).toBeVisible();
+  await stylus(page, [[470, 490]]);
+  await idle(page);
   await photo(page);
   const image = page.locator(".page-overlay-background-layer .overlay-shape-image").last();
   await expect(image).toBeVisible();

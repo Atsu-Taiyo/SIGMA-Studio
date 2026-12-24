@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BAR_TOOLS, barOf, DEFAULT_TOOL_STATE, inputMode, isWriteKind, NOTEBOOK_TOOLS, nextToolState, readToolState, toolOf, ToolStore,
-  WRITE_KINDS, type Hand, type PencilAction, type PencilHand, type ToolEvent, type ToolState, type WriteKind,
+  WRITE_KINDS, type Hand, type PencilAction, type PencilHand, type PlacedPart, type ToolEvent, type ToolState, type WriteKind,
 } from "./tool-state";
 
 const hands: Hand[] = [...WRITE_KINDS, "shape", "eraser", "lasso", "text"];
@@ -10,6 +10,7 @@ const make = (hand: Hand, previous: PencilHand, kind: WriteKind): ToolState => (
 const states: ToolState[] = hands.flatMap(hand => pencilHands.filter(p => p !== hand).flatMap(previous =>
   (isWriteKind(hand) ? [hand] : WRITE_KINDS).map(kind => make(hand, previous, kind))));
 const actions: PencilAction[] = ["eraser", "previous", "options", "palette", "nothing"];
+const parts: PlacedPart[] = ["graph", "graph3d", "table", "variation"];
 const events: ToolEvent[] = [
   ...BAR_TOOLS.map(tool => ({ type: "choose", tool }) as const),
   ...hands.map(hand => ({ type: "hand", hand }) as const),
@@ -18,9 +19,13 @@ const events: ToolEvent[] = [
   { type: "edited" },
   { type: "erased" },
   { type: "resume" },
+  ...parts.map(part => ({ type: "place", part }) as const),
+  { type: "origin", id: "graph_a" },
+  { type: "again" },
+  { type: "placed" },
 ];
 const name = ({ hand, previous, kind }: ToolState) => `${hand}(${previous},${kind})`;
-const said = (e: ToolEvent) => e.type === "choose" ? "choose " + e.tool : e.type === "hand" ? "hand " + e.hand : e.type === "pencil" ? "pencil " + e.action : e.type;
+const said = (e: ToolEvent) => e.type === "choose" ? "choose " + e.tool : e.type === "hand" ? "hand " + e.hand : e.type === "pencil" ? "pencil " + e.action : e.type === "place" ? "place " + e.part : e.type;
 
 /** The table: for each state and event, what is in hand next and whether the arc opens. */
 function expected(state: ToolState, event: ToolEvent): { hand: Hand; palette?: boolean } {
@@ -35,6 +40,9 @@ function expected(state: ToolState, event: ToolEvent): { hand: Hand; palette?: b
     // Only the eraser is borrowed.
     case "erased": return { hand: hand === "eraser" ? previous : hand };
     case "resume": return { hand: text ? previous : hand };
+    // A part is drawn over the paper like a figure.
+    case "place": case "origin": return { hand: "shape" };
+    case "again": case "placed": return { hand };
     case "pencil":
       if (event.action === "nothing") return { hand };
       if (event.action === "palette" || event.action === "options") return { hand, palette: true };
@@ -59,7 +67,8 @@ describe("the tool in hand", () => {
       // Leaving a pencil tool remembers it.
       if (next.hand !== state.hand && state.hand !== "text") expect(next.previous).toBe(state.hand);
       // An unchanged state is the same object, so that nothing is drawn again.
-      if (next.hand === state.hand) expect(next).toBe(state);
+      if (next.hand === state.hand && !next.placing) expect(next).toBe(state);
+      expect(!!next.placing).toBe(event.type === "place" || event.type === "origin");
     });
   }
 
@@ -119,6 +128,74 @@ describe("the tool in hand", () => {
         const other = nextToolState(nextToolState(state, takes[0]).state, { type: "hand", hand }).state;
         expect(other.fromText).toBeUndefined();
         expect(nextToolState(other, { type: "erased" }).state).toBe(other);
+      }
+    });
+  });
+
+  describe("a part on its way to the paper", () => {
+    const next = (state: ToolState, event: ToolEvent) => nextToolState(state, event).state;
+    const steps = states.flatMap(before => parts.flatMap(part => {
+      const area = next(before, { type: "place", part });
+      return [{ before, step: area }, { before, step: next(area, { type: "origin", id: "graph_a" }) }];
+    }));
+    it("asks for the area, then for the origin of the graph, and gives back the tool before as it was", () => {
+      for (const before of states) for (const part of parts) {
+        const area = next(before, { type: "place", part });
+        expect(area.placing).toEqual({ part, listed: true, before });
+        const origin = next(area, { type: "origin", id: "graph_a" });
+        expect(origin.placing).toEqual({ part: "graph", origin: "graph_a", listed: true, before });
+        expect(next(area, { type: "placed" })).toBe(before);
+        expect(next(origin, { type: "placed" })).toBe(before);
+      }
+    });
+    it("asks for the origin of a graph which was drawn with the figures, and gives them back", () => {
+      for (const before of states.filter(s => s.hand === "shape")) {
+        const origin = next(before, { type: "origin", id: "graph_a" });
+        expect(origin.placing).toEqual({ part: "graph", origin: "graph_a", before });
+        expect(next(origin, { type: "placed" })).toBe(before);
+        // An undo takes the graph away: the figures are in hand again, to draw another one.
+        expect(next(origin, { type: "again" })).toBe(before);
+      }
+    });
+    it("asks for the area anew when an undo has taken the graph away, and for the origin of a graph pulled beside it", () => {
+      for (const before of states) {
+        const area = next(before, { type: "place", part: "graph" }), origin = next(area, { type: "origin", id: "graph_a" });
+        expect(next(origin, { type: "again" })).toEqual(area);
+        expect(next(origin, { type: "origin", id: "graph_b" }).placing).toEqual({ part: "graph", origin: "graph_b", listed: true, before });
+        // Before there is a graph, the area is asked for already.
+        expect(next(area, { type: "again" })).toBe(area);
+      }
+    });
+    it("another part takes its place, and the tool before is still the same one", () => {
+      for (const { before, step } of steps) for (const part of parts) {
+        const other = next(step, { type: "place", part });
+        expect(other.placing).toEqual({ part, listed: true, before });
+      }
+    });
+    it("ends when a tool is taken up, which then comes after the tool before", () => {
+      const takes: ToolEvent[] = [...BAR_TOOLS.map(tool => ({ type: "choose", tool }) as const), ...hands.map(hand => ({ type: "hand", hand }) as const),
+        { type: "pencil", action: "eraser" }, { type: "pencil", action: "previous" }, { type: "edit" }, { type: "resume" }];
+      for (const { before, step } of steps) for (const event of takes) {
+        expect(next(step, event)).toEqual(next(before, event));
+        expect(next(step, event).placing).toBeUndefined();
+      }
+    });
+    it("goes on under the arc, and while nothing else is asked for", () => {
+      for (const { step } of steps) {
+        for (const event of [{ type: "pencil", action: "nothing" }, { type: "edited" }, { type: "erased" }] as const) expect(nextToolState(step, event)).toEqual({ state: step });
+        for (const action of ["palette", "options"] as const) {
+          const { state, effect } = nextToolState(step, { type: "pencil", action });
+          expect(state).toBe(step);
+          expect(effect).toBe("palette");
+        }
+      }
+    });
+    it("gives back the tool of the pencil where a finger was only editing the body", () => {
+      for (const before of states.filter(s => s.hand !== "text")) for (const part of parts) {
+        const area = next(next(before, { type: "edit" }), { type: "place", part });
+        const after = next(area, { type: "placed" });
+        expect(after).toMatchObject({ hand: before.hand, tool: before.tool, kind: before.kind });
+        expect(after.visit).toBeUndefined();
       }
     });
   });
@@ -188,6 +265,16 @@ describe("the tool as it was left", () => {
     // The arc keeps the hand which holds the pencil under another key.
     storage.setItem("sigma-notebook-hand", "left");
     expect(new ToolStore(storage).get().hand).toBe("eraser");
+  });
+  it("is the tool before a part which was on its way to the paper", () => {
+    const storage = memory(), store = new ToolStore(storage);
+    store.dispatch({ type: "hand", hand: "highlighter" });
+    const before = store.get();
+    for (const event of [{ type: "place", part: "graph" }, { type: "origin", id: "graph_a" }] as const) {
+      store.dispatch(event);
+      expect(store.get().placing).toBeDefined();
+      expect(new ToolStore(storage).get()).toEqual(before);
+    }
   });
   it("tells the ones who listen only when it changes", () => {
     const store = new ToolStore(memory());

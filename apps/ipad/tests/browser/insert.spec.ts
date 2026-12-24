@@ -1,27 +1,29 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openInApp } from "./fixtures";
-import { bodyOf, button, formula, givePen, LONG, named, open, reopen, sample, saved, shape, strokes, stylus, text } from "./notebook";
+import { bodyOf, button, formula, givePen, LONG, named, onScreen, open, reopen, sample, saved, shape, strokes, stylus, text, type At } from "./notebook";
+import { press, put } from "./placing";
 
 /**
  * "挿入" at the right of the bar: the parts of the editor of the material, put on the paper as things of their own and
- * edited with the same panel as on the Mac.
+ * edited with the same panel as on the Mac. The steps by which they go there are in `placing.spec.ts`.
  */
 const note = () => sample([text("p_a", LONG), text("p_b", LONG)], [], "2.1");
 type Kept = { id: string; type: string; x: number; y: number; props: { w: number; h: number; spec: { curves: { expr: string }[]; viewBox: Record<string, string> } } };
 const graphs = async (page: Page) => (await strokes(page) as Kept[]).filter(s => s.type === "graph2dShape");
 const panel = (page: Page) => page.getByRole("dialog", { name: "グラフの設定" });
+/** The area which is pulled for a part, on the paper, and its middle. */
+const FROM: At = [240, 340], TO: At = [560, 580], MIDDLE: At = [400, 460];
+/** A graph with its origin in the middle. Its settings open from the bar of what is chosen, as in the editor of the material. */
 async function insertGraph(page: Page) {
-  await button(page, "挿入").click();
-  await page.getByRole("button", { name: "グラフ", exact: true }).click();
+  await put(page, "グラフ", FROM, TO, MIDDLE);
+  await page.locator(".notebook-actions").getByRole("button", { name: "グラフの設定", exact: true }).click();
   await expect(panel(page)).toBeVisible();
 }
-/** The middle of the paper below the bar, on the screen. */
-const seen = (page: Page) => page.evaluate(() => {
-  const paper = document.querySelector(".editor-canvas .page-canvas")!.getBoundingClientRect();
-  const bar = document.querySelector(".notebook-tools")!.getBoundingClientRect().bottom;
-  const top = Math.max(paper.top, bar), bottom = Math.min(paper.bottom, innerHeight);
-  return { x: (Math.max(paper.left, 0) + Math.min(paper.right, innerWidth)) / 2, y: (top + bottom) / 2 };
-});
+/** It lies on the screen where the area was pulled. */
+async function lies(page: Page, id: string) {
+  const box = await shape(page, id), [a, b] = await onScreen(page, [FROM, TO]);
+  for (const [at, to] of [[box.x, a[0]], [box.y, a[1]], [box.x + box.width, b[0]], [box.y + box.height, b[1]]]) expect(Math.abs(at - to)).toBeLessThan(2);
+}
 
 test("「挿入」の一覧に、写真、パソコンの挿入メニューと同じ名前と順の部品、動画がこの順にある", async ({ page }) => {
   await open(page, note());
@@ -30,17 +32,14 @@ test("「挿入」の一覧に、写真、パソコンの挿入メニューと�
   await page.keyboard.press("Escape");
 });
 
-test("グラフは見えている紙の中央に、本文に入れずに置かれ、選んだままパソコンと同じ設定が開く", async ({ page }) => {
+test("グラフは引いた範囲に、本文に入れずに置かれ、選んだままパソコンと同じ設定を開ける", async ({ page }) => {
   await open(page, note());
-  const middle = await seen(page);
   await insertGraph(page);
   const [graph] = await graphs(page);
   // A thing of its own on the paper: the text has the same two paragraphs as before.
   expect(bodyOf(await saved(page)).map((block: { id: string }) => block.id)).toEqual(["p_a", "p_b"]);
   expect(graph.props.spec.curves).toEqual([]);
-  const box = await shape(page, graph.id);
-  expect(Math.abs(box.x + box.width / 2 - middle.x)).toBeLessThan(40);
-  expect(Math.abs(box.y + box.height / 2 - middle.y)).toBeLessThan(40);
+  await lies(page, graph.id);
   await expect(page.locator(".notebook-selection")).toBeVisible();
   // The parts of the panel of the Mac, each as large as a finger needs.
   const small = await page.locator("[data-graph-settings-panel] button:visible:not([role=switch])").evaluateAll(list =>
@@ -116,8 +115,7 @@ type Figure = { id: string; type: string; props: { w: number; h: number; preview
 const figures = async (page: Page) => (await strokes(page) as Figure[]).filter(s => s.type === "graph3dShape");
 const panel3D = (page: Page) => page.getByRole("dialog", { name: "3D教材の設定" });
 async function insertGraph3D(page: Page) {
-  await button(page, "挿入").click();
-  await page.getByRole("button", { name: "3D教材", exact: true }).click();
+  await put(page, "3D教材", FROM, TO);
   await expect(panel3D(page)).toBeVisible();
 }
 /** One finger on the glass, along a path, as the iPad sends it. */
@@ -134,17 +132,13 @@ async function finger(page: Page, path: [number, number][]) {
   await page.waitForTimeout(200);
 }
 
-test("3D教材はパソコンと同じ形と大きさで紙の中央に置かれ、同じ設定が開き、絵が残る", async ({ page }) => {
+test("3D教材は引いた範囲にパソコンと同じ形で置かれ、同じ設定が開き、絵が残る", async ({ page }) => {
   await open(page, note());
-  const middle = await seen(page);
   await insertGraph3D(page);
   const [figure] = await figures(page);
   expect(bodyOf(await saved(page)).map((block: { id: string }) => block.id)).toEqual(["p_a", "p_b"]);
-  expect([figure.props.w, figure.props.h]).toEqual([360, 280]);
   expect(figure.props.spec.objects.length).toBeGreaterThan(0);
-  const box = await shape(page, figure.id);
-  expect(Math.abs(box.x + box.width / 2 - middle.x)).toBeLessThan(40);
-  expect(Math.abs(box.y + box.height / 2 - middle.y)).toBeLessThan(40);
+  await lies(page, figure.id);
   await expect(page.locator(".notebook-selection")).toBeVisible();
   // The live view of the Mac is over the figure while the settings are open.
   await expect(page.getByTestId("notebook-graph3d-live").locator("canvas")).toBeVisible();
@@ -206,15 +200,14 @@ async function cellMenu(page: Page, name: string) {
   await page.getByRole("menuitem", { name, exact: true }).tap();
 }
 
-test("表を中央に置き、セルに書き、行と列を増減し、開き直しても残る", async ({ page }) => {
+test("表を押した所に置き、セルに書き、行と列を増減し、開き直しても残る", async ({ page }) => {
   await open(page, note());
-  const middle = await seen(page);
   await insertPart(page, "表");
+  await press(page, FROM);
   const cells = live(page).locator("td");
   await expect(cells).toHaveCount(4);
-  const box = (await live(page).boundingBox())!;
-  expect(box.x + box.width / 2).toBeCloseTo(middle.x, 0);
-  expect(box.y + box.height / 2).toBeCloseTo(middle.y, 0);
+  const box = (await live(page).boundingBox())!, [corner] = await onScreen(page, [FROM]);
+  expect(Math.hypot(box.x - corner[0], box.y - corner[1])).toBeLessThan(2);
   await cells.last().tap();
   await expect(cells.last().locator("[contenteditable=true]")).toBeFocused();
   await page.keyboard.insertText("極大");
@@ -250,6 +243,7 @@ test("表を中央に置き、セルに書き、行と列を増減し、開き�
 test("増減表の数式と空欄は編集でき、ペンで触っても線にならない", async ({ page }) => {
   await open(page, note());
   await insertPart(page, "増減表");
+  await press(page, FROM);
   const cells = live(page).locator("td");
   await expect(cells).toHaveCount(12);
   const label = cells.nth(4);
@@ -386,6 +380,7 @@ test("横向きでキーボードが出ても、グラフの式の欄は縮ん�
 test("拡大した紙でセルがずれず、キーボードの上で変換を続けられる", async ({ page }) => {
   await open(page, note());
   await insertPart(page, "表");
+  await press(page, FROM);
   const cell = live(page).locator("td").last();
   await cell.tap();
   const editor = cell.locator("[contenteditable=true]");

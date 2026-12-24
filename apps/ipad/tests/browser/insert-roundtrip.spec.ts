@@ -7,6 +7,7 @@ import { overlayTextBlocksToTiptapDoc, tiptapDocToOverlayTextBlocks } from "../.
 import { createBlankDocument } from "../../../desktop/src/lib/blank-document";
 import { openAgain, openInApp, savedInApp } from "./fixtures";
 import { button, formula, shape } from "./notebook";
+import { press, take } from "./placing";
 
 test("PCの表をノートで直し、ノートで作った増減表をPCで直して両方を読み直せる", async ({ page }, info) => {
   const dir = info.outputPath("library");
@@ -27,8 +28,8 @@ test("PCの表をノートで直し、ノートで作った増減表をPCで直�
   await expect(cells.last().locator("[contenteditable=true]")).toBeFocused();
   await page.keyboard.insertText("最大値");
   await page.locator(".overlay-table-floating-toolbar").getByRole("button", { name: "閉じる" }).tap();
-  await button(page, "挿入").tap();
-  await button(page, "増減表").tap();
+  await take(page, "増減表");
+  await press(page, [200, 420]);
   await cells.nth(1).tap();
   await expect(cells.nth(1).locator("[contenteditable=true]")).toBeFocused();
   await page.keyboard.insertText("負");

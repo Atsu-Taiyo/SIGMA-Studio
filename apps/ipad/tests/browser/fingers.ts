@@ -22,3 +22,15 @@ export async function pull(page: Page, [x, y]: At, [byX, byY]: At, { steps = 12,
   await page.waitForTimeout(rest);
   await touch(page, "touchEnd", [x + byX, y + byY]);
 }
+/** Two fingers of the app zoom the page around the middle of the window. */
+export const zoomed = (page: Page, scale: number) => page.evaluate(async scale => {
+  const [x, y] = [innerWidth / 2, innerHeight / 2];
+  for (const detail of [{ phase: "began", scale: 1, x, y }, { phase: "changed", scale, x, y }, { phase: "ended" }]) {
+    window.dispatchEvent(new CustomEvent("sigma-pinch", { detail }));
+    await new Promise(requestAnimationFrame);
+  }
+}, scale);
+/** The tip of the pencil above the paper, which it does not touch. */
+export const hover = (page: Page, [x, y]: At) => page.evaluate(([clientX, clientY]) => {
+  document.elementFromPoint(clientX, clientY)!.dispatchEvent(new PointerEvent("pointermove", { pointerId: 21, pointerType: "pen", clientX, clientY, bubbles: true, cancelable: true, composed: true, buttons: 0, button: -1 }));
+}, [x, y] as const);
