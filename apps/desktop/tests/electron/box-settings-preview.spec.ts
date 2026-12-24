@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type Page } from "@playwright/test";
 import { BUILTIN_BOX_STYLES, createBoxBlock } from "@/lib/box-blocks";
-import type { BoxBlockNode, SigmaDocument } from "@/features/document";
+import { getDefaultPageLayout, type BoxBlockNode, type SigmaDocument } from "@/features/document";
 import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
@@ -43,6 +43,8 @@ test("box settings preview shows the box as it is drawn on the page", async ({},
     content.push(numbered);
     const document: SigmaDocument = {
       version: "2.0", docId: "box-settings-preview", metadata: { title: "箱の設定のプレビュー" }, content,
+      // One long page: a box cut in two at a page break has no height to compare with its preview.
+      pageLayout: { ...getDefaultPageLayout("custom"), pageSize: { widthMm: 210, heightMm: 1400 } },
       outputProfiles: { student: {}, teacher: {}, answerBook: {} },
     };
     const fileId = await page.evaluate(async (document) => {
@@ -63,7 +65,9 @@ test("box settings preview shows the box as it is drawn on the page", async ({},
     for (const box of content.filter((box) => box.id !== "numbered")) {
       const paperBox = await openSettings(page, box.id);
       await expect(previewBox).toBeVisible();
-      await expect(previewBox.locator(".print-box-title:not(.print-box-subtitle)")).toHaveText(box.id === "styled" ? "色と角を変えた箱" : `${box.id} の見出し`);
+      const title = previewBox.locator(".print-box-title:not(.print-box-subtitle)");
+      if (box.frame?.titleVisible === false) await expect(title).toHaveCount(0);
+      else await expect(title).toHaveText(box.id === "styled" ? "色と角を変えた箱" : `${box.id} の見出し`);
       await expect(previewBox.locator(".print-box-body")).toContainText(box.id === "styled" ? "赤い本文" : "本文の1行目です。");
       await dialog.getByTestId("box-live-preview").screenshot({ path: testInfo.outputPath(`${box.id}-preview.png`) });
       const preview = (await previewBox.boundingBox())!;

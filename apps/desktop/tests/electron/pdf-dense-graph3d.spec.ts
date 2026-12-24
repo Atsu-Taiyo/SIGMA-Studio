@@ -6,7 +6,7 @@ import { crowdedGraph3DMaterial, denseGraph3DSpec, graph3DMaterial, speckGraph3D
 import { readInk } from "./pdf-dense-graph3d.ink";
 import { inspectPdf } from "./pdf-parity-metrics";
 import { openForParity, openPdfPreview, openPreviewAndExportTwice, savePdfFromPreview } from "./pdf-parity-session";
-import { pressOutput } from "../e2e/paged-surface";
+import { pressOutput, showPaperAtFullSize } from "../e2e/paged-surface";
 
 /**
  * Paper is drawn without a GPU, so one picture of a 3D figure has a budget. A figure authored past it
@@ -33,6 +33,7 @@ async function exportFigure(spec: Graph3DSpec, picture: "older" | "none", output
     const timings = await openPreviewAndExportTwice(app, page, output, outputPath("figure-again.pdf"));
     // Opened once more, to read the paper and its notice, and saved, to read the dialog that reports the file.
     await openPdfPreview(page);
+    await showPaperAtFullSize(page);
     const preview = await page.locator(SHEET).first().screenshot({ path: outputPath("preview.png") });
     const sheetText = await page.locator(SHEET).first().innerText();
     const notice = await page.locator(NOTICE).allInnerTexts();
@@ -195,6 +196,7 @@ test("selecting a figure on the canvas stores its picture at the figure's size",
 
     const output = testInfo.outputPath("figure.pdf");
     await openPdfPreview(page);
+    await showPaperAtFullSize(page);
     const preview = await readInk(page, await page.locator(SHEET).first().screenshot({ path: testInfo.outputPath("preview.png") }));
     await expect(page.locator(NOTICE)).toHaveCount(0);
     await savePdfFromPreview(app, page, output);

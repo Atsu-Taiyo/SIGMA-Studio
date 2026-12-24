@@ -47,6 +47,12 @@ for (const input of ["raw", "text", "typed"] as const) {
       await page.keyboard.press("ArrowLeft");
       if (input === "typed") {
         await page.keyboard.press("Shift+ArrowLeft");
+        // 開いた直後のキーは、入力欄が焦点を取るまで預かって1フレームに1つずつ流す。`insertText` はキーを
+        // 伴わず預かりに並ばないので、矢印を追い越さないよう、x が選ばれてから入れる。
+        await expect.poll(() => field.evaluate(el => {
+          const math = el as MathfieldElement;
+          return math.getValue(math.selection, "latex");
+        })).toBe("x");
         await page.keyboard.insertText("あ");
         await expect.poll(() => field.evaluate(el => (el as MathfieldElement).value)).toBe(String.raw`\sqrt{\boxed{\text{あ}}}`);
       }
@@ -67,7 +73,7 @@ for (const input of ["raw", "text", "typed"] as const) {
       await page.keyboard.press("Enter");
       await expect(field).toHaveCount(0);
       await expect.poll(() => boxWidth(node)).toBeGreaterThan(staticBefore + 4);
-      await page.keyboard.press("Meta+s");
+      await page.keyboard.press("ControlOrMeta+s");
       await expect.poll(async () => {
         const saved = await page.evaluate(id => window.desktopAPI!.storage.loadDocument(id), fileId);
         const paragraph = saved?.content[0];
