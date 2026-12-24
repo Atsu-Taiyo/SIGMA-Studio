@@ -1,9 +1,8 @@
 import { memo, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
 import { getPageMetrics, type OverlayShape, type PageBackground } from "@/features/document";
 import { getShapeRotation, isPlainInk, type InkLine } from "@/features/drawing";
-import { inkMarkup, PageColumnRules } from "@/features/rendering/adapters/react";
-import { overlayStrokeWidth } from "@/features/rendering/core";
-import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
+import { PageColumnRules } from "@/features/rendering/adapters/react";
+import { InkStroke, OverlayShapeReadOnlyView } from "../overlay-canvas/shape-renderer";
 import { RunningRegionPageView } from "../page-canvas/running-region-view";
 import { getWhiteboardBackgroundStyle } from "../page-canvas/whiteboard-background";
 import { PageText, unname } from "./page-parts";
@@ -24,9 +23,8 @@ function isLine(shape: OverlayShape): shape is InkLine {
   const { dash, dashPattern, label } = shape.props;
   return dash === "solid" && !dashPattern?.length && !label && !getShapeRotation(shape) && !shape.flipX && !shape.flipY && (shape.opacity ?? 1) === 1;
 }
-const Line = memo(function Line({ shape: { id, x, y, props: { ink, size, strokeScale, points, color, strokeOpacity } } }: { shape: InkLine }) {
-  const markup = inkMarkup({ ...ink, width: overlayStrokeWidth(size, strokeScale) }, points, { id: ownName(id), color, opacity: strokeOpacity, x, y });
-  return <g data-ink-brush={ink.brush} dangerouslySetInnerHTML={{ __html: markup }}/>;
+const Line = memo(function Line({ shape }: { shape: InkLine }) {
+  return <InkStroke shape={shape} name={ownName(shape.id)} brush={shape.props.ink.brush}/>;
 });
 /** Strokes with no figure between them are one drawing. A page of handwriting has hundreds, and a box for each keeps an old iPad busy. */
 function joined(marks: readonly PageMark[]) {

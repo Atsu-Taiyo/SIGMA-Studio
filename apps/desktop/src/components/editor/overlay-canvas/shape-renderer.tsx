@@ -27,6 +27,7 @@ import {
 } from "@/features/rendering/core";
 import type {
   Graph2DSpec,
+  InkStyle,
   OverlayChartShape,
   SigmaTableSpec,
 } from "@/features/document";
@@ -667,7 +668,7 @@ export function ShapeBody({
     const plan = getShapeArrowheadPlan(shape);
     const drawnPoints = trimPolylinePoints(points, plan.start.trimPx, plan.end.trimPx);
     const sketch = sketchLine(shape, closed ? points : drawnPoints, closed);
-    const ink = isPlainInk(shape) && { ...shape.props.ink, width: strokeWidth };
+    const ink = isPlainInk(shape);
     const markerStart = markerUrl(shape.id, "start", plan.start.spec?.kind);
     const markerEnd = markerUrl(shape.id, "end", plan.end.spec?.kind);
     const patternId = `fill-${shape.id}`;
@@ -712,8 +713,7 @@ export function ShapeBody({
             </pattern>
           )}
         </defs>
-        {ink ? <g data-ink="" dangerouslySetInnerHTML={{ __html: inkMarkup(ink, shape.props.points,
-          { id: shape.id, color: shape.props.color, opacity: shape.props.strokeOpacity, x: shape.x, y: shape.y }) }} /> : sketch ? <path d={sketch} fill={fill} fillOpacity={shape.props.fillOpacity} strokeOpacity={shape.props.strokeOpacity}
+        {ink ? <InkStroke shape={shape} /> : sketch ? <path d={sketch} fill={fill} fillOpacity={shape.props.fillOpacity} strokeOpacity={shape.props.strokeOpacity}
           markerStart={markerStart} markerEnd={markerEnd} /> : closed ? (
           <polygon
             points={getLinePolylinePoints(points)}
@@ -984,6 +984,16 @@ function OverlayChartShapeBody({
       />
     </div>
   );
+}
+
+/**
+ * The line of a stroke, the same on the paper and on the small picture of its page. The grain of a pencil is looked up by `name`,
+ * which has to be the only one on the screen. `brush` is told where the line has no box of its own to tell it.
+ */
+export function InkStroke({ shape: { id, x, y, props }, name = id, brush }: { shape: InkLine; name?: string; brush?: InkStyle["brush"] }) {
+  const ink = { ...props.ink, width: overlayStrokeWidth(props.size, props.strokeScale) };
+  return <g data-ink="" data-ink-brush={brush} dangerouslySetInnerHTML={{ __html: inkMarkup(ink, props.points,
+    { id: name, color: props.color, opacity: props.strokeOpacity, x, y }) }} />;
 }
 
 export function GeoSvgBody({ shape }: { shape: Extract<OverlayShape, { type: "geo" }> }) {
