@@ -1,6 +1,6 @@
 /**
  * PDF を読む処理 (pdf.js と @napi-rs/canvas) を走らせる子プロセス (Electron を Node として起動)。
- * 教材への取り込みと、AI に添付した PDF のページを文字と画像にする処理の 2 つを受け持つ。
+ * 教材への取り込み、取り込む前に見せる1ページ目の絵、AI に添付した PDF のページを文字と画像にする処理を受け持つ。
  *
  * どちらもネイティブの描画と大きなメモリを使う。メインプロセスの中で走らせると、ネイティブの
  * 異常終了やメモリ不足がアプリごと (ウィンドウごと) 落とす (generated-image-decoder.ts と同じ理由)。
@@ -27,6 +27,15 @@ async function handle(request: PdfReaderRequest): Promise<void> {
     send({ type: "result", result });
     return;
   }
+  if (request.type === "first-page") {
+    await renderAttachedPdfPages(request.bytes, {
+      pageStart: 1,
+      pageLimit: 1,
+      writePage: async () => "",
+      onPageImage: (_pageNumber, { bytes, mimeType }) => send({ type: "first-page-result", picture: { bytes, mimeType } }),
+    });
+    return;
+  }
   await fs.mkdir(request.outputDir, { recursive: true });
   const result = await renderAttachedPdfPages(await fs.readFile(request.filePath), {
     pageStart: request.pageStart,
@@ -42,7 +51,7 @@ async function handle(request: PdfReaderRequest): Promise<void> {
 
 function isRequest(value: unknown): value is PdfReaderRequest {
   const request = value as PdfReaderRequest | null;
-  return request?.type === "extract"
+  return request?.type === "extract" || request?.type === "first-page"
     ? request.bytes instanceof Uint8Array
     : request?.type === "attachment-pages" && typeof request.filePath === "string" && typeof request.outputDir === "string";
 }

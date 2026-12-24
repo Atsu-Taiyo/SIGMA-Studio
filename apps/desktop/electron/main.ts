@@ -1428,7 +1428,7 @@ function buildMenu() {
   // 無視されれば修正が効かず、効けば cut / copy / paste から macOS のキー等価
   // (AppKit のメニューキー等価 → NSResponder の copy: / paste:) が消えてクリップボードが
   // アプリ全体で壊れる。二択のどちらも受け入れられないので、この不確実性に依存しない形にする。
-  // (File > PDF Preview… の registerAccelerator: false は Windows / Linux 向けの既存指定で、
+  // (File > Export… の registerAccelerator: false は Windows / Linux 向けの既存指定で、
   //  こちらはメニュー click が同じコマンドへ配られるため本 WI では触らない。)
   //
   // cut / copy / paste 等は **素の role のまま**。キー等価も OS ローカライズされたラベルも
@@ -1498,25 +1498,31 @@ function buildMenu() {
       label: "File",
       submenu: [
         { label: "New Document", accelerator: "CmdOrCtrl+N", click: sendMenuAction("new-document") },
-        { label: "Open…", accelerator: "CmdOrCtrl+O", click: sendMenuAction("open-document") },
         { type: "separator" },
-        { label: "Save As…", accelerator: "CmdOrCtrl+Shift+S", click: sendMenuAction("save-document") },
-        { type: "separator" },
+        // 取り込みと出力は1行ずつ。行を選ぶと前に使った形式で、キーで呼ぶとそのキーの形式で、同じダイアログが開く
+        // (⌘O と ⌘⇧S は sigmaファイル、⌘⇧P は PDF)。
+        {
+          label: "Import…",
+          accelerator: "CmdOrCtrl+O",
+          click: (_item, _window, event) => (event.triggeredByAccelerator ? sendMenuAction("open-document") : sendMenuAction("import-document"))(),
+        },
         // ⌘P はコマンドパレットへ譲った (src/lib/editor-command-bindings.ts)。
         // ネイティブメニューの accelerator は **レンダラの keydown より先に発火する**ので、
         // ここが古いままだとレンダラのパレットには永久に届かない。
         // ずれは electron/menu-accelerator-parity.test.ts が落とす。
         //
         // `registerAccelerator: false` はメニューに**表記だけ残してキー処理をしない**指定。
-        // これが無いと、ユーザーがショートカット設定で PDF プレビューを付け替えても
+        // これが無いと、ユーザーがショートカット設定で「出力する」を付け替えても
         // メニューが ⌘⇧P を握り続け、逆に ⌘⇧P を別のコマンドに割り当てると
         // メニューが先に発火してユーザーの割り当てが黙って負ける。
         {
-          label: "PDF Preview…",
+          label: "Export…",
           accelerator: "CmdOrCtrl+Shift+P",
           registerAccelerator: false,
-          click: sendMenuAction("print-document"),
+          click: (_item, _window, event) => (event.triggeredByAccelerator ? sendMenuAction("print-document") : sendMenuAction("export-document"))(),
         },
+        // 行は増やさず、キーだけを残す。隠した項目のキーは、どの OS でも効く。
+        { label: "Export Sigma File…", visible: false, accelerator: "CmdOrCtrl+Shift+S", click: sendMenuAction("save-document") },
         ...(isMac ? [] : [
           { type: "separator" as const },
           { label: "Settings…", accelerator: "Ctrl+,", click: sendMenuAction("open-settings") },

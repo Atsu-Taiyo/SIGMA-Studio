@@ -642,7 +642,7 @@ export const editor = {
     browserPrintOpened: "Opened the browser print dialog",
     printOpenFailed: "Could not open the print dialog",
     pdfDesktopOnly: "PDF export is available in the desktop app",
-    pdfPreviewNotReady: "Wait until the PDF preview is ready, then try again",
+    pdfPreviewNotReady: "Wait until the pages are ready, then try again",
     texExporting: "Exporting TeX",
     texExportCancelled: "TeX export cancelled",
     texExportFailed: "Could not export TeX",
@@ -776,8 +776,6 @@ export const editor = {
     closePagePreview: "Close the page preview",
     openPagePreview: "Open the page preview",
     resizeLeftSidebar: "Resize the left sidebar",
-    texPreview: "TeX preview",
-    pdfPreview: "PDF preview",
   },
   textTransfer: {
     copyTitle: "Copy the material as text",

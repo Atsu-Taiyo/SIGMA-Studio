@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -28,8 +28,8 @@ interface ImportDialogProps {
   kinds: readonly ImportKind[];
   /** ショートカットが決めたもの。無いところは、前に使ったものと、その行の既定になる。 */
   wanted?: { kind?: string; place?: ImportPlace };
-  /** 「新しい教材」の代わりに見せる言葉 (できるフォルダの名前を添えるときなど)。 */
-  freshLabel?: string;
+  /** 取り込み先の呼び方。省いた方は「この教材」「新しい教材」。 */
+  placeLabels?: Partial<Record<ImportPlace, string>>;
   /** ファイルを選ぶ OS の画面。null を返す種類では、ブラウザの選び方を使う。 */
   pickFile?(kind: string): Promise<File | null> | null;
   /** 1件を取り込む。`report` は、時間のかかる変換の様子を1行で受け取る。 */
@@ -46,25 +46,35 @@ function chooseKind(kinds: readonly ImportKind[], ...wanted: readonly (string | 
 /**
  * 「取り込む」。取り込むものを選び、入る先を確かめて、1つのボタンで取り込む。
  *
- * ファイルは、ダイアログのどこに落としてもよい。落とすか「ファイルを選ぶ」で選んだものは名前を見せて待ち、「取り込む」で入る。
- * まだ選んでいないときの「取り込む」は、選ぶ画面を開き、選んだらそのまま取り込む。
+ * ファイルは「ファイルを選ぶ」で選ぶか、ダイアログのどこかに落とす。選んだだけでは取り込まず、名前と中身の絵を見せて待つ。
+ * 「取り込む」を押せるのは、取り込むものが決まってから。拡張機能の行は、押した後に拡張機能の側がファイルを選ばせる。
  */
-export function ImportDialog({ kinds, wanted, freshLabel, pickFile, onImport, onClose }: ImportDialogProps) {
+export function ImportDialog({ kinds, wanted, placeLabels, pickFile, onImport, onClose }: ImportDialogProps) {
   const t = useT("chrome");
   const tEditor = useT("editor");
   const [kindId, setKindId] = useState(() => chooseKind(kinds, wanted?.kind, readLastTransfer("import")).value);
   // 拡張機能の行は、ログインなどで開いている間にも増減する。
   const kind = kinds.find((candidate) => candidate.value === kindId && !candidate.disabled) ?? chooseKind(kinds);
   const [wantedPlace, setWantedPlace] = useState(wanted?.place);
-  const placeOf = ({ places }: ImportKind) => wantedPlace && places.includes(wantedPlace) ? wantedPlace : places[0];
+  const place = wantedPlace && kind.places.includes(wantedPlace) ? wantedPlace : kind.places[0];
   const [files, setFiles] = useState<readonly File[]>([]);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const importOnPick = useRef(false);
+  const pressRef = useRef<HTMLButtonElement | null>(null);
+  const paneRef = useRef<HTMLDivElement | null>(null);
   const busy = progress !== null;
+  const pastes = !kind.file && !kind.run;
+  const ready = kind.run ? true : pastes ? text.trim() !== "" : files.length > 0;
+
+  // ファイルが決まったら、次に押すのは「取り込む」。そのまま Enter で進める。縦に積む狭い窓では、選んだものを見える所へ送る。
+  useEffect(() => {
+    if (files.length === 0) return;
+    pressRef.current?.focus({ preventScroll: true });
+    paneRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [files]);
 
   const choose = (value: string) => {
     setKindId(value);
@@ -73,36 +83,43 @@ export function ImportDialog({ kinds, wanted, freshLabel, pickFile, onImport, on
   };
 
   /** 選んだファイルを持つ。種類が違えば、そのファイルの行へ移る。 */
-  const hold = (picked: readonly File[]): { kind: ImportKind; files: readonly File[] } | null => {
+  const hold = (picked: readonly File[]) => {
     const [first] = picked;
-    if (!first) return null;
+    if (!first) return;
     const able = kinds.filter((candidate) => !candidate.disabled && candidate.file?.takes(first));
     const found = able.find((candidate) => candidate.value === kind.value) ?? able[0];
     if (!found?.file) {
       setFiles([]);
       setError(t("transfer.import.unknownFile", { name: first.name }));
-      return null;
-    }
-    const held = found.file.multiple ? picked.filter(found.file.takes) : [first];
-    setKindId(found.value);
-    setFiles(held);
-    setError(null);
-    return { kind: found, files: held };
-  };
-
-  const run = async (chosen: ImportKind, chosenFiles: readonly File[]) => {
-    if (chosen.run) {
-      rememberTransfer("import", chosen.value);
-      onClose();
-      chosen.run();
       return;
     }
+    setKindId(found.value);
+    setFiles(found.file.multiple ? picked.filter(found.file.takes) : [first]);
+    setError(null);
+  };
+
+  const pick = async () => {
+    if (!kind.file) return;
+    const picking = pickFile?.(kind.value);
+    if (!picking) {
+      inputRef.current?.click();
+      return;
+    }
+    try {
+      const file = await picking;
+      if (file) hold([file]);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : tEditor("status.fileReadFailed"));
+    }
+  };
+
+  const run = async (chosen: readonly File[]) => {
     setError(null);
     setProgress("");
-    const outcome = await onImport({ kind: chosen.value, place: placeOf(chosen), files: chosenFiles }, setProgress);
+    const outcome = await onImport({ kind: kind.value, place, files: chosen }, setProgress);
     setProgress(null);
     if (outcome === "imported") {
-      rememberTransfer("import", chosen.value);
+      rememberTransfer("import", kind.value);
       onClose();
     } else if (outcome !== "cancelled") {
       setError(outcome.error);
@@ -110,42 +127,32 @@ export function ImportDialog({ kinds, wanted, freshLabel, pickFile, onImport, on
     }
   };
 
-  const pick = async (importAtOnce: boolean) => {
-    const picking = pickFile?.(kind.value);
-    if (!picking) {
-      importOnPick.current = importAtOnce;
-      inputRef.current?.click();
-      return;
-    }
-    try {
-      const file = await picking;
-      const held = file && hold([file]);
-      if (held && importAtOnce) await run(held.kind, held.files);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : tEditor("status.fileReadFailed"));
-    }
-  };
-
-  const importText = () => {
+  /** 貼った文字を、ファイルと同じ入口へ渡せる形にする。読めない中身なら、ここで理由を出す。 */
+  const readText = (): File | null => {
     const pasted = classifyPastedDocumentText(text);
-    if (pasted.kind === "empty") return;
+    if (pasted.kind === "empty") return null;
     if (pasted.kind === "invalidJson") {
       setError(tEditor("textTransfer.invalidJsonError"));
-      return;
+      return null;
     }
     const recovered = pasted.kind === "sigmadoc" ? recoverSigmaDocument(pasted.value) : null;
     if (recovered && !recovered.ok) {
       setError(recovered.error);
-      return;
+      return null;
     }
-    void run(kind, [pastedDocumentFile(pasted, tEditor("textTransfer.pastedTitle"))]);
+    return pastedDocumentFile(pasted, tEditor("textTransfer.pastedTitle"));
   };
 
-  const pastes = !kind.file && !kind.run;
   const press = () => {
-    if (pastes) importText();
-    else if (kind.run || files.length > 0) void run(kind, files);
-    else void pick(true);
+    if (kind.run) {
+      rememberTransfer("import", kind.value);
+      onClose();
+      kind.run();
+      return;
+    }
+    const pasted = pastes ? readText() : null;
+    if (pasted) void run([pasted]);
+    else if (files.length > 0) void run(files);
   };
 
   const drop = (event: DragEvent) => {
@@ -155,7 +162,12 @@ export function ImportDialog({ kinds, wanted, freshLabel, pickFile, onImport, on
     if (!busy) hold(Array.from(event.dataTransfer.files));
   };
 
-  const placeLabel = (place: ImportPlace) => place === "here" ? t("transfer.import.here") : freshLabel ?? t("transfer.import.fresh");
+  const placeLabel = (candidate: ImportPlace) => placeLabels?.[candidate] ?? t(`transfer.import.${candidate}`);
+  const chooseFile = kind.file ? (
+    <Button disabled={busy} onClick={() => void pick()}>
+      {t(files.length > 0 ? "transfer.import.chooseOther" : "transfer.import.choose")}
+    </Button>
+  ) : undefined;
   return (
     <TransferDialog
       size="lg"
@@ -168,13 +180,13 @@ export function ImportDialog({ kinds, wanted, freshLabel, pickFile, onImport, on
         <TransferSetting label={t("transfer.import.place")}>
           {kind.places.length > 1 ? (
             <Segmented fill>
-              {kind.places.map((place) => (
-                <button key={place} type="button" aria-pressed={place === placeOf(kind)} disabled={busy} onClick={() => { setWantedPlace(place); setError(null); }}>
-                  {placeLabel(place)}
+              {kind.places.map((candidate) => (
+                <button key={candidate} type="button" aria-pressed={candidate === place} disabled={busy} onClick={() => { setWantedPlace(candidate); setError(null); }}>
+                  {placeLabel(candidate)}
                 </button>
               ))}
             </Segmented>
-          ) : <span className={styles.place}>{placeLabel(kind.places[0])}</span>}
+          ) : <span className={styles.place}>{placeLabel(place)}</span>}
         </TransferSetting>
       )}
       status={error ? <span className={styles.error} role="alert">{error}</span> : progress || undefined}
@@ -182,9 +194,12 @@ export function ImportDialog({ kinds, wanted, freshLabel, pickFile, onImport, on
         label: t("transfer.import.title"),
         busyLabel: t("transfer.import.busy"),
         busy,
-        disabled: pastes && text.trim() === "",
+        disabled: !ready,
         onPress: press,
       }}
+      pressRef={pressRef}
+      // まだ決まっていなければ、Enter は選ぶ画面を開く。
+      onEnter={() => ready ? press() : void pick()}
       onClose={onClose}
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return;
@@ -196,7 +211,7 @@ export function ImportDialog({ kinds, wanted, freshLabel, pickFile, onImport, on
       }}
       onDrop={drop}
     >
-      <div className={styles.pane} data-over={over || undefined}>
+      <div ref={paneRef} className={styles.pane} data-over={over || undefined}>
         {pastes ? (
           <TextArea
             className={styles.text}
@@ -207,17 +222,20 @@ export function ImportDialog({ kinds, wanted, freshLabel, pickFile, onImport, on
             value={text}
             onChange={(event) => { setText(event.target.value); setError(null); }}
           />
+        ) : files.length > 0 && kind.file?.picture ? (
+          <div className={styles.chosen}>
+            <div className={styles.files} data-many={files.length > 1 || undefined}>
+              {files.map((file, index) => <ChosenFile key={index} file={file} kind={kind} />)}
+            </div>
+            {chooseFile}
+          </div>
         ) : (
           <EmptyState
-            className={styles.file}
+            className={styles.empty}
             icon={kind.icon}
-            message={files.length > 0 ? files.map((file) => file.name).join("、") : kind.about?.[0] ?? t("transfer.import.drop")}
+            message={files[0]?.name ?? kind.about?.[0] ?? t("transfer.import.drop")}
             detail={kind.about?.slice(1).join(" ") || undefined}
-            action={kind.run ? undefined : (
-              <Button disabled={busy} onClick={() => void pick(false)}>
-                {t(files.length > 0 ? "transfer.import.chooseOther" : "transfer.import.choose")}
-              </Button>
-            )}
+            action={chooseFile}
           />
         )}
       </div>
@@ -228,11 +246,41 @@ export function ImportDialog({ kinds, wanted, freshLabel, pickFile, onImport, on
         accept={kind.file?.accept}
         multiple={kind.file?.multiple}
         onChange={(event) => {
-          const held = hold(Array.from(event.currentTarget.files ?? []));
+          hold(Array.from(event.currentTarget.files ?? []));
           event.currentTarget.value = "";
-          if (held && importOnPick.current) void run(held.kind, held.files);
         }}
       />
     </TransferDialog>
+  );
+}
+
+/** 選んだファイルの中身の絵 (画像と、PDF の1ページ目) と名前。描けるまでと描けないときは、種類の絵を出す。 */
+function ChosenFile({ file, kind }: { file: File; kind: ImportKind }) {
+  const Icon = kind.icon;
+  const picture = kind.file?.picture;
+  const [shown, setShown] = useState<{ file: File; url: string } | null>(null);
+  useEffect(() => {
+    let left = false;
+    let url: string | null = null;
+    void picture?.(file).then((blob) => {
+      if (left || !blob) return;
+      url = URL.createObjectURL(blob);
+      setShown({ file, url });
+    }, () => undefined);
+    return () => {
+      left = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [file, picture]);
+  return (
+    <figure className={styles.chosenFile}>
+      <span className={styles.picture}>
+        {shown?.file === file ? (
+          // eslint-disable-next-line @next/next/no-img-element -- object URL of the chosen file; Next Image cannot load it.
+          <img src={shown.url} alt="" onError={() => setShown(null)} />
+        ) : <Icon size={24} aria-hidden="true" />}
+      </span>
+      <figcaption>{file.name}</figcaption>
+    </figure>
   );
 }

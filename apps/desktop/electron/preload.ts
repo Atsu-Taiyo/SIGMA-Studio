@@ -556,6 +556,9 @@ const desktopAPI = {
         ipcRenderer.removeListener("file:import-pdf-progress", receive);
       });
     },
+    pdfFirstPage(bytes: Uint8Array): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
+      return ipcRenderer.invoke("file:pdf-first-page", bytes);
+    },
     saveSigmaDoc(payload: { suggestedName?: string; data: string }): Promise<{ filePath: string } | null> {
       return ipcRenderer.invoke("file:save-sigma-doc", payload);
     },

@@ -1,6 +1,7 @@
 "use client";
 
 import type { ImportOutcome } from "@/components/transfer/ImportDialog";
+import { convertImportFile } from "@/components/transfer/import-files";
 import type { ImportPlace } from "@/components/transfer/import-kinds";
 import { normalizeNewFileName } from "@/lib/file-name";
 
@@ -17,7 +18,7 @@ import type { Translate } from "@/lib/i18n";
 import { createId } from "@/lib/id";
 import type { SigmaDocumentRecoveryIssue } from "@/lib/sigma-doc-schema";
 import { createDocumentFromSigmaDocument, type DocumentFileRecord } from "@/lib/storage";
-import { fileFromDesktopImport, planDocumentFileImport, prepareDocumentFileImport, prepareExtensionDocumentImport, type PreparedDocumentImport } from "./document-file-import";
+import { prepareExtensionDocumentImport, type PreparedDocumentImport } from "./document-file-import";
 import type { EmbeddedEditorHost } from "./document-lifecycle-types";
 import type { RunDocumentReplacement } from "./document-replacement-gate";
 import type { DesktopExternalDocument, DesktopMaterialLinkSource } from "@/types/desktop";
@@ -135,20 +136,6 @@ export function useDocumentFileCommands({
     }
   };
 
-  /**
-   * ファイルを選ぶ OS の画面。無い種類とブラウザでは null (`<input type="file">` で選ぶ)。
-   * 主プロセスが読むと、開いた教材の元のファイルを外部の道具にも伝えられる (`electron/ipc/file.ts` の `readSource`)。
-   */
-  const pickImportFile = (kind: string): Promise<File | null> | null => {
-    const file = getDesktopBridge()?.file;
-    if (!file) return null;
-    if (kind === "sigma") {
-      return file.openSigmaDoc().then((picked) => picked && new File([picked.data], picked.filePath.split(/[\\/]/).pop()!, { type: "application/json" }));
-    }
-    const open = kind === "tex" ? file.openImportDocument : kind === "pdf" || kind === "powerPoint" ? file.openImportOtherDocument : undefined;
-    return open?.().then((picked) => picked && fileFromDesktopImport(picked)) ?? null;
-  };
-
   /** 変換済みの教材を、別の教材として開く。保存の確認で止まったとき・入口が差し替えをやめたときは取り込まず "cancelled"。 */
   const completeImport = async (prepared: PreparedDocumentImport): Promise<"imported" | "cancelled"> => {
     const { document: importedDocument, recoveryIssues, successMessageKey, importIssues } = prepared;
@@ -180,24 +167,10 @@ export function useDocumentFileCommands({
     return "imported";
   };
 
-  /** ファイルを教材へ変換する。開いている教材と保存先はまだ変えない。 */
-  const convertFile = (file: File, report: (progress: string) => void = setStatusMessage): Promise<PreparedDocumentImport> => {
-    const importPdf = getDesktopBridge()?.file.importPdf;
-    return prepareDocumentFileImport(planDocumentFileImport(file), {
-      ...DOCUMENT_BLOCK_OPERATION_PORTS,
-      createDocumentId: () => createId("doc"),
-      defaultTitle: () => tEditor("status.importedDocumentTitle"),
-      ...(importPdf ? {
-        pdfImporter: { importPdf: (bytes, onProgress) => importPdf(bytes, onProgress) },
-        onPdfProgress: (progress) => report(tEditor("status.pdfConverting", { page: progress.page, pageCount: progress.pageCount })),
-      } : {}),
-    });
-  };
-
   /** 「取り込む」の1件。入れられなかった理由は、押したダイアログへ返す。 */
   const importFile = async (file: File, place: ImportPlace, report: (progress: string) => void): Promise<ImportOutcome> => {
     try {
-      const prepared = await convertFile(file, report);
+      const prepared = await convertImportFile(file, DOCUMENT_BLOCK_OPERATION_PORTS, tEditor, report);
       if (place === "fresh") return await completeImport(prepared);
       // 読み取り専用で開く教材と、紙面の座標が正本の教材は、本文へ混ぜると元の形が壊れる。
       if (prepared.unsupportedSource || !canInsertProblemsInto(prepared.document)) {
@@ -216,7 +189,7 @@ export function useDocumentFileCommands({
 
   const importDocumentFileWithResult = async (file: File): Promise<"imported" | "cancelled" | "error"> => {
     try {
-      return await completeImport(await convertFile(file));
+      return await completeImport(await convertImportFile(file, DOCUMENT_BLOCK_OPERATION_PORTS, tEditor, setStatusMessage));
     } catch (error) {
       setSaveState("error");
       setStatusMessage(error instanceof Error ? error.message : tEditor("status.fileReadFailed"));
@@ -328,6 +301,6 @@ export function useDocumentFileCommands({
 
   return {
     importNotice, setImportNotice, runExtensionItem, extensionImportBusy, folderProgress, folderResult, setFolderResult,
-    documentTextCopyFallback, setDocumentTextCopyFallback, exportJson, copyDocumentText, pickImportFile, importFile, openExternalDocument, importDocumentFileWithResult,
+    documentTextCopyFallback, setDocumentTextCopyFallback, exportJson, copyDocumentText, importFile, openExternalDocument, importDocumentFileWithResult,
   };
 }

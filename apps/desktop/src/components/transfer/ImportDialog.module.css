@@ -12,8 +12,74 @@
   outline-offset: -8px;
 }
 
-.file {
+.empty {
   flex: 1 1 0;
+}
+
+/* 選んだもの。絵が残りの高さを使い、名前と選び直すボタンはいつも見えている。 */
+.chosen {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-lg);
+}
+
+.files {
+  display: grid;
+  width: 100%;
+  flex: 1 1 0;
+  min-height: 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.files[data-many] {
+  align-content: safe center;
+  overflow: auto;
+  grid-template: none / repeat(auto-fill, minmax(120px, 1fr));
+  grid-auto-rows: 144px;
+  gap: var(--space-lg);
+}
+
+.chosenFile {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+/* 名前が長くても、絵の大きさはそろえる。 */
+.files[data-many] figcaption {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picture {
+  position: relative;
+  display: grid;
+  flex: 1 1 0;
+  min-height: 64px;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.picture img {
+  position: absolute;
+  inset: 0;
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+  border: 1px solid var(--border-subtle);
 }
 
 .text {

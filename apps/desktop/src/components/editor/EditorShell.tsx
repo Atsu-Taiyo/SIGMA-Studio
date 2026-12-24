@@ -208,6 +208,7 @@ import type { WebMcpHistoryEntry } from "@/components/editor/webmcp/webmcp-histo
 import { LedgerSchemaFailurePanel } from "@/components/ledger/LedgerSchemaFailurePanel";
 import { PdfExportSuccessDialog } from "@/components/print/PdfExportSuccessDialog";
 import { ImportDialog, type ImportOutcome, type ImportRequest } from "@/components/transfer/ImportDialog";
+import { drawPdfFirstPage, pickImportFile } from "@/components/transfer/import-files";
 import { listImportKinds, type ImportPlace } from "@/components/transfer/import-kinds";
 import { OutputDialog } from "@/components/transfer/OutputDialog";
 import { listOutputFormats } from "@/components/transfer/output-formats";
@@ -4044,7 +4045,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setDocumentTextCopyFallback,
     exportJson,
     copyDocumentText,
-    pickImportFile,
     importFile,
     openExternalDocument,
     importDocumentFileWithResult,
@@ -4523,7 +4523,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       },
       application: {
         undoDocumentChange, redoDocumentChange, createDocumentTab, openDocumentListDialog,
-        duplicateActiveDocument, addBlock, setSearchOpen, setOutlineOpen, applyZoom,
+        duplicateActiveDocument, openImport: () => openImport(), addBlock, setSearchOpen, setOutlineOpen, applyZoom,
         resetZoom, setSettingsFocusEntryId, setCommandPaletteOpen, openPrintPreview,
         toggleCommentsPanel, openOutlineDock, promoteAiToSidebar, setAiSettingsOpen,
         setPageSettingsOpen, openCommandSettings, setMaterialLibraryOpen, setStatusMessage,
@@ -5903,6 +5903,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         <ImportDialog
           kinds={listImportKinds({
             readsPdf: Boolean(getDesktopBridge()?.file.importPdf),
+            drawPdf: drawPdfFirstPage,
             isEmbedded,
             here: { content: Boolean(problemLibraryInsert.destination), image: sessionWritable },
             extensions: extensionMenu,
@@ -5910,7 +5911,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           }, t)}
           wanted={importWanted}
           // 埋め込み先に教材の一覧は無い。取り込むと、いまの教材と入れ替わる。
-          freshLabel={isEmbedded ? t("transfer.import.replace") : undefined}
+          placeLabels={isEmbedded ? { fresh: t("transfer.import.replace") } : undefined}
           pickFile={pickImportFile}
           onImport={importFiles}
           onClose={() => setImportWanted(null)}

@@ -26,6 +26,8 @@ export interface ImportKind extends ChoiceGroupOption<string> {
     takes(file: File): boolean;
     /** いくつもまとめて取り込める。 */
     multiple?: true;
+    /** 選んだ後に見せる中身の絵。同じ関数を渡し続ける (替わると描き直す)。絵にできなければ null。 */
+    picture?(file: File): Promise<Blob | null>;
   };
   /** 選ぶ所から相手が行うもの (拡張機能)。 */
   run?(): void;
@@ -37,7 +39,7 @@ const FILES = {
   pdf: { accept: PDF_IMPORT_ACCEPT, takes: (file) => isPdfFilename(file.name) },
   powerPoint: { accept: POWERPOINT_IMPORT_ACCEPT, takes: (file) => isPowerPointPptxFilename(file.name) },
   tex: { accept: ".tex,.latex,text/x-tex,application/x-tex", takes: (file) => isTexFilename(file.name) },
-  image: { accept: OVERLAY_IMAGE_FILE_ACCEPT, takes: isSupportedOverlayImageFile, multiple: true },
+  image: { accept: OVERLAY_IMAGE_FILE_ACCEPT, takes: isSupportedOverlayImageFile, multiple: true, picture: async (file) => file },
   sigma: { accept: ".sigma,.json,application/json", takes: (file) => /\.(?:sigma|json)$/i.test(file.name) },
 } as const satisfies Record<string, NonNullable<ImportKind["file"]>>;
 
@@ -53,6 +55,8 @@ const PICTURES = {
 export interface ImportScope {
   /** PDF を読めるか。読むのはデスクトップ版の主プロセスか、iPad の器。 */
   readsPdf: boolean;
+  /** PDF の1ページ目を描く。描く所は `readsPdf` と同じ。 */
+  drawPdf?(file: File): Promise<Blob | null>;
   /** ほかのアプリに埋め込まれている。デスクトップ版の案内を出さない。 */
   isEmbedded?: boolean;
   /** 開いている教材に入れられるもの。ホームでは無し。 */
@@ -67,7 +71,7 @@ export interface ImportScope {
 
 /** 「取り込む」に並べるもの。拡張機能が足したものは、その名前の見出しの下に続ける。 */
 export function listImportKinds(
-  { readsPdf, isEmbedded, here, extensions = [], runExtension }: ImportScope,
+  { readsPdf, drawPdf, isEmbedded, here, extensions = [], runExtension }: ImportScope,
   t: Translate<"chrome">,
 ): readonly ImportKind[] {
   const row = (value: keyof typeof PICTURES, places: readonly ImportPlace[]): ImportKind => ({
@@ -78,7 +82,7 @@ export function listImportKinds(
     ...(value !== "text" && { file: FILES[value] }),
   });
   const content: readonly ImportPlace[] = here?.content ? ["here", "fresh"] : ["fresh"];
-  const pdf = row("pdf", ["fresh"]);
+  const pdf: ImportKind = { ...row("pdf", ["fresh"]), file: { ...FILES.pdf, picture: drawPdf } };
   return [
     ...(readsPdf ? [pdf] : []),
     row("powerPoint", ["fresh"]),

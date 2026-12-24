@@ -807,8 +807,8 @@ export const chrome = {
       parts: "Include",
       withoutTape: "Leave out tape",
       waitForPaper: "You can export when the pages are ready",
-      sigmaNote: "Opens in Sigma Studio, ready to edit",
-      textNote: "Paste it straight into a chat or an email",
+      sigmaNote: "Opens in Sigma Studio, ready to edit.",
+      textNote: "Paste it straight into a chat or an email.",
     },
     import: {
       title: "Import",

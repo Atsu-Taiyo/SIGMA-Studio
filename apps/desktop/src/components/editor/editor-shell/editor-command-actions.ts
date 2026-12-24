@@ -79,6 +79,7 @@ export interface EditorCommandApplicationPorts {
   createDocumentTab(): void;
   openDocumentListDialog(): void;
   duplicateActiveDocument(): void;
+  openImport(): void;
   addBlock(type: "paragraph" | "heading" | "problem"): void;
   setSearchOpen(open: boolean): void;
   setOutlineOpen(update: boolean | ((current: boolean) => boolean)): void;
@@ -125,7 +126,7 @@ export function createEditorCommandRunner(
   } = menus;
   const {
     undoDocumentChange, redoDocumentChange, createDocumentTab, openDocumentListDialog,
-    duplicateActiveDocument, addBlock, setSearchOpen, setOutlineOpen, applyZoom, resetZoom,
+    duplicateActiveDocument, openImport, addBlock, setSearchOpen, setOutlineOpen, applyZoom, resetZoom,
     setSettingsFocusEntryId, setCommandPaletteOpen, openPrintPreview, toggleCommentsPanel,
     openOutlineDock, promoteAiToSidebar, setAiSettingsOpen, setPageSettingsOpen,
     openCommandSettings, setMaterialLibraryOpen, setStatusMessage, tEditor,
@@ -326,6 +327,10 @@ export function createEditorCommandRunner(
     }
     if (commandId === "document.library") {
       void openDocumentListDialog();
+      return;
+    }
+    if (commandId === "document.import") {
+      openImport();
       return;
     }
     if (commandId === "document.duplicate") {

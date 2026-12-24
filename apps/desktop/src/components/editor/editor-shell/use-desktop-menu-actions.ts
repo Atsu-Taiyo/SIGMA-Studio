@@ -12,9 +12,9 @@ export interface DesktopMenuActionOptions {
   isImeCompositionActive(): boolean;
   runShortcutCommandRef: RefObject<(commandId: "edit.undo" | "edit.redo") => void>;
   createDocumentTab(): unknown;
-  /** 「取り込む」「出力する」のダイアログ。メニューの項目は、その形式を選んだ状態で開く。 */
-  openImport(wanted: { kind: string; place: ImportPlace }): unknown;
-  openOutput(format: OutputFormat): unknown;
+  /** 「取り込む」「出力する」のダイアログ。キーで呼んだときは、そのキーの形式を選んだ状態で開く。 */
+  openImport(wanted?: { kind: string; place: ImportPlace }): unknown;
+  openOutput(format?: OutputFormat): unknown;
   setDesktopSettingsUpdateCheckRequest: Dispatch<SetStateAction<number>>;
   setDesktopSettingsOpen: Dispatch<SetStateAction<boolean>>;
 }
@@ -54,6 +54,8 @@ export function useDesktopMenuActions({
 
   const desktopMenuHandlersRef = useRef({
     newDocument: () => undefined as unknown,
+    importDocument: () => undefined as unknown,
+    exportDocument: () => undefined as unknown,
     openDocument: () => undefined as unknown,
     saveDocument: () => undefined as unknown,
     printDocument: () => undefined as unknown,
@@ -66,6 +68,8 @@ export function useDesktopMenuActions({
   useEffect(() => {
     desktopMenuHandlersRef.current = {
       newDocument: createDocumentTab,
+      importDocument: () => openImport(),
+      exportDocument: () => openOutput(),
       openDocument: () => openImport({ kind: "sigma", place: "fresh" }),
       saveDocument: () => openOutput("sigma"),
       printDocument: () => openOutput("pdf"),
@@ -101,6 +105,10 @@ export function useDesktopMenuActions({
       const h = desktopMenuHandlersRef.current;
       if (action === "new-document") {
         void h.newDocument();
+      } else if (action === "import-document") {
+        h.importDocument();
+      } else if (action === "export-document") {
+        h.exportDocument();
       } else if (action === "open-document") {
         void h.openDocument();
       } else if (action === "save-document") {

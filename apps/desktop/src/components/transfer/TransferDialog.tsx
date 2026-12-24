@@ -1,7 +1,7 @@
 "use client";
 
 import { Loader2 } from "lucide-react";
-import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
+import type { ComponentProps, KeyboardEvent, ReactNode, Ref } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { ChoiceGroup, type ChoiceGroupOption } from "@/components/ui/ChoiceGroup";
@@ -29,6 +29,10 @@ interface TransferDialogProps<T extends string> extends Pick<ComponentProps<type
     reason?: string;
     onPress(): void;
   };
+  /** ボタンへ焦点を移すとき (取り込むものが決まったとき) のための入口。 */
+  pressRef?: Ref<HTMLButtonElement>;
+  /** 一覧で Enter を押したとき。省くと、ボタンを押したのと同じ。 */
+  onEnter?(): void;
   onClose(): void;
   /** 右側に見せる、これから出る物・入る物。 */
   children: ReactNode;
@@ -39,12 +43,14 @@ interface TransferDialogProps<T extends string> extends Pick<ComponentProps<type
  * PC・Web・iPad で同じ部品を使い、違うのは並ぶ形式だけ (指で押す画面では1行が高くなる)。
  */
 export function TransferDialog<T extends string>({
-  title, choicesLabel, choices, value, onChange, settings, status, action, onClose, children, ...frame
+  title, choicesLabel, choices, value, onChange, settings, status, action, pressRef, onEnter, onClose, children, ...frame
 }: TransferDialogProps<T>) {
   const stopped = action.disabled || action.busy;
-  // 開くと、選んである形式に焦点がある。そのまま Enter で出力・取り込みまで進める。
+  // 開くと、選んである形式に焦点がある。そのまま Enter で次へ進める。
   const pressWithEnter = (event: KeyboardEvent) => {
-    if (event.key === "Enter" && !event.repeat && !stopped) action.onPress();
+    if (event.key !== "Enter" || event.repeat || action.busy) return;
+    if (onEnter) onEnter();
+    else if (!stopped) action.onPress();
   };
   return (
     <ModalFrame open onDismiss={onClose} {...frame}>
@@ -59,6 +65,7 @@ export function TransferDialog<T extends string>({
             <div className={styles.action}>
               {status ? <div className={styles.status} aria-live="polite">{status}</div> : null}
               <Button
+                ref={pressRef}
                 className={styles.press}
                 tone="primary"
                 size="lg"

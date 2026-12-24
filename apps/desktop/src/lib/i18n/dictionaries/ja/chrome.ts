@@ -13,7 +13,7 @@ export const chrome = {
     noticeLaunch: "エラーがなくても、起動ごとに、起動の日時、使っていた時間、正常に終わったか、エラーの件数、アプリの版を送ります。",
     noticeSettings: "送らないようにするには、設定の「エラーの記録を送る」をオフにしてください。",
     noticeOk: "OK",
-    exportFailedTitle: "ログを書き出せませんでした",
+    exportFailedTitle: "ログを出力できませんでした",
     close: "閉じる",
   },
   linkConfirmation: {
@@ -173,7 +173,7 @@ export const chrome = {
       },
       shared: {
         heading: "ほかの人がいる共有教材",
-        description: "次の共有教材には、ほかのメンバーがいます。削除すると、メンバーも開けなくなります。先にメンバーに知らせるか、書き出してもらってください。",
+        description: "次の共有教材には、ほかのメンバーがいます。削除すると、メンバーも開けなくなります。先にメンバーに知らせるか、教材を出力してもらってください。",
         members: "メンバー {{count}}人",
         untitled: "名前のない項目",
         kind: { workspace: "ワークスペース", folder: "フォルダ", document: "教材" },
@@ -415,7 +415,7 @@ export const chrome = {
       insert: "挿入",
       shapeStyle: "図形スタイル",
       search: "検索置換",
-      view: "表示と書き出し",
+      view: "表示と出力",
     },
     undo: "元に戻す",
     undoTooltip: "直前の操作を戻す",
@@ -817,8 +817,8 @@ export const chrome = {
       parts: "載せるもの",
       withoutTape: "テープを外す",
       waitForPaper: "紙面の準備が終わると出力できます",
-      sigmaNote: "Sigma Studio で開いて、そのまま編集できます",
-      textNote: "チャットやメールにそのまま貼れます",
+      sigmaNote: "Sigma Studio で開いて、そのまま編集できます。",
+      textNote: "チャットやメールにそのまま貼れます。",
     },
     import: {
       title: "取り込む",
