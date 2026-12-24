@@ -738,6 +738,7 @@ export class RendererDocumentSession implements DocumentSession {
       event.identity.actorId === this.info.actorId &&
       event.identity.kind === "ai" && Boolean(event.approvalIds?.length);
     const version = this.projectionVersion;
+    const { length } = this.undo.undoStack;
     const applied = this.tryUpdate("receive", () => {
       if (ownApproval) this.undo.stopCapturing();
       this.activeApprovalIds = ownApproval ? event.approvalIds : undefined;
@@ -758,6 +759,8 @@ export class RendererDocumentSession implements DocumentSession {
       return true;
     });
     if (!applied) return;
+    // An approval is a step like those written here: what was undone before it cannot be redone, the ink neither.
+    if (this.undo.undoStack.length > length) this.inkHistory.record(this.undo.undoStack.length, true);
     // Main persistence and the server both echo local updates. Yjs already
     // deduplicates them; do not re-project or synchronously render that echo.
     if (version === this.projectionVersion) {
@@ -797,6 +800,7 @@ export class RendererDocumentSession implements DocumentSession {
     const selected = original.filter((item) => (item.meta.get("approvalIds") as string[] | undefined)?.some((id) => requested.has(id)));
     const covered = new Set(selected.flatMap((item) => item.meta.get("approvalIds") as string[]));
     if (operationIds.some((id) => !covered.has(id))) return false;
+    const redoable = this.undo.redoStack.length;
     // The whole selection must succeed before any proposal is marked reverted.
     this.announceUpdate();
     const applied = this.tryUpdate("undo", () => {
@@ -806,6 +810,7 @@ export class RendererDocumentSession implements DocumentSession {
       return true;
     });
     if (!applied) return false;
+    this.inkHistory.leaveOut(selected.map(item => original.indexOf(item)), this.undo.redoStack.length - redoable);
     this.offerRepair();
     this.notifyDocument();
     await this.pending;
