@@ -4,21 +4,25 @@ import { join } from "node:path";
 import { act, type ComponentProps, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OverlayShape } from "@/features/document";
+import type { OverlayPoint, OverlayShape } from "@/features/document";
 import { getSolidStrokes, isSolidShape } from "@/features/drawing";
 import { CHOICES, FIGURE_ASSETS, FIGURES, type Choice } from "../../../../tests/helpers/chosen-figures";
 import { DEFAULT_FONT_FAMILY_VALUE } from "../editor-shell/constants";
 import { ShapeSelectionTools } from "../editor-shell/selection-toolbar/ShapeSelectionTools";
-import { groupOverlayShapes } from "../overlay-canvas/grouping";
+import { groupOverlayShapes, normalizeOverlayGroups } from "../overlay-canvas/grouping";
 import OverlayCanvasEditorClient from "../OverlayCanvasEditorClient";
 import type { OverlaySelectionSummary } from "../page-overlay-types";
-import { figureArea, scaleFigure } from "./figures";
+import { actOnFigures } from "./figure-actions";
+import { figureArea, scaleFigure, shapesArea } from "./figures";
 import { isGraph } from "./graph-crop";
+import { afterReshaping, laidGrips } from "./grips";
 import { NotebookGraphCrop } from "./NotebookGraphCrop";
+import { cropped } from "./photos";
 import { SelectionActions } from "./SelectionActions";
 import { SelectionFrame } from "./SelectionFrame";
+import { snapping } from "./snap";
 import type { TextFormat } from "./text-format";
-import { shapesArea, type Selection } from "./use-selection";
+import type { Selection } from "./use-selection";
 
 /**
  * What is chosen in a note on the iPad has the frame, the handles and the size which the editor of the material shows of
@@ -26,6 +30,8 @@ import { shapesArea, type Selection } from "./use-selection";
  * of its own for the iPad, or a rule which only one of them follows, fails here. How the browser draws it is compared in
  * `apps/ipad/tests/browser/same-selection.spec.ts`.
  */
+// Both editors are opened many times, with charts and solids in them.
+vi.setConfig({ testTimeout: 60_000 });
 const unmount: (() => void)[] = [];
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -113,6 +119,52 @@ describe("what is chosen in a note", () => {
   });
 });
 
+/** The handle of the editor of the material which is the grip of this name in a note. */
+const handleOf = (host: HTMLElement, grip: string) => {
+  const [kind, i] = grip.split("-"), among = (selector: string, at = 0) => host.querySelectorAll(selector)[at];
+  return kind === "turn" ? among(".overlay-rotate-handle") : kind === "point" ? among(".overlay-point-handle", +i) : kind === "insert" ? among(".overlay-line-insert-handle", +i - 1)
+    : among(`:is(.overlay-resize-handle, .overlay-crop-handle).${grip}`);
+};
+/** The figures as they lie, by their names, the numbers without the last of their digits. The text which they hang on is not here. */
+const lying = (shapes: readonly OverlayShape[]) => JSON.parse(JSON.stringify(Object.fromEntries(shapes.map(s => [s.id, { ...s, anchor: undefined }])), (_, value) => typeof value === "number" ? Math.round(value * 1e6) / 1e6 + 0 : value)) as unknown;
+
+describe("a pull at a handle", () => {
+  const { shapes: grouped } = groupOverlayShapes(FIGURES, ["one", "two"], () => "group"), page = { width: 794, height: 1123, columns: [] };
+  // Three pixels beside the lower right corner of the rectangle.
+  const NEAR = { x: 243, y: 217 };
+  const choices: [string, Choice, OverlayShape[]?][] = [...Object.entries(CHOICES).filter(([name]) => !["locked", "an edge of a solid", "a graph being cut"].includes(name)), ["group", { ids: ["group"] }, grouped],
+    ...([["rectangle", { flipX: true, rotation: .5 }], ["callout", { flipX: true, rotation: .5 }], ["arc", { flipY: true }]] as const).map(([id, more]) =>
+      [id + ", mirrored", CHOICES[id], FIGURES.map(s => s.id === id ? { ...s, ...more } as OverlayShape : s)] as [string, Choice, OverlayShape[]])];
+  it.each(choices)("comes to the same as in the editor of the material: %s", async (_, choice, all = FIGURES) => {
+    const taken = (s: OverlayShape) => choice.ids.includes(s.id) || (!!s.parentId && choice.ids.includes(s.parentId)), own = all.filter(taken), ids = new Set(own.map(s => s.id));
+    const shapes = [...all.filter(s => !taken(s)).slice(0, 2), ...own], { grips } = laidGrips(own, shapesArea(own)!, 1, { free: choice.crop });
+    let there: readonly OverlayShape[] = [];
+    const open = () => inMaterial(choice, { shapes, told: ({ selectedShapes }) => { there = selectedShapes; } });
+    let host = await open();
+    expect(grips.length).toBeGreaterThan(0);
+    // Every handle, by itself and near to a corner of another figure, on which it comes to lie. One of each kind with the keys as well.
+    const KEYED = ["se", "e", "turn", "point-0", "point-1", "insert-1"], pulls = (id: string) => [[{}], ...(choice.crop ? [] : [[{}, NEAR]]), ...(KEYED.includes(id) ? [[{ shiftKey: true }], [{ ctrlKey: true }]] : [])] as [{ shiftKey?: true; ctrlKey?: true }, OverlayPoint?][];
+    for (const grip of grips) for (const [keys, near] of pulls(grip.id)) {
+      // The hand is a little beside the middle of the handle. A point comes under a mouse there. It keeps its distance from a finger, which is much wider.
+      const beside = grip.kind === "point" || grip.kind === "insert" ? 0 : 2, from = { x: grip.at.x + beside, y: grip.at.y - beside }, what = [grip.id, ...Object.keys(keys), near ? "near" : ""].join(" ");
+      // A picture is cut inwards.
+      const to = near ?? { x: from.x + (choice.crop && grip.id.includes("e") ? -37 : 37), y: from.y + (choice.crop && grip.id.includes("s") ? -23 : 23) };
+      const send = (type: string, at: OverlayPoint) => act(() => { handleOf(host, grip.id).dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, buttons: 1, clientX: at.x, clientY: at.y, ...keys })); });
+      send("pointerdown", from); send("pointermove", to);
+      const pulled = lying(there);
+      if (!near) expect(pulled, what).not.toEqual(lying(own));
+      send("pointercancel", to);
+      // Called off, a line keeps the point it was given, and a picture is no more being cut.
+      if (grip.kind === "insert" || choice.crop) { unmount.pop()!(); host = await open(); }
+      expect(lying(there), what + ", called off").toEqual(lying(own));
+      const change = grip.drag({ from, to, shift: keys.shiftKey, ctrl: keys.ctrlKey, snap: snapping(shapes, own, ids, { scale: 1, page }) });
+      const here = "turn" in change ? actOnFigures(shapes, ids, { type: "turn", by: change.turn, middle: change.middle }).shapes : normalizeOverlayGroups(shapes.map(afterReshaping(own, change)));
+      const after = here.filter(taken).map(s => choice.crop && s.type === "image" ? cropped(own[0] as typeof s, FIGURE_ASSETS.picture, s) : s);
+      expect(lying(after), what).toEqual(pulled);
+    }
+  });
+});
+
 /** The toolbar of the editor, where it knows the letters of the box as they are: 12 px high, in the font of the note. */
 const LETTERS = { lineHeight: "1.75", setLineHeight: ignore, fontUsed: ignore, written: { fontSize: 9, fontSizeMixed: false }, text: {
   enabled: true, canAlign: true, canBlockStyle: false, canBlockStructure: false, fontSize: 9, fontSizeMixed: false, bold: false, italic: false, underline: false,
@@ -172,7 +224,7 @@ describe("the bar of what is chosen in a note", () => {
   it.each(["rectangle", "callout", "text", "image", "locked", "several"])("opens what they open there: %s", async name => {
     const { there, here } = await bars(CHOICES[name]);
     expect(await opened(here)).toEqual(await opened(there));
-  }, 20_000);
+  });
 });
 /** The numbers of a frame which was made larger, without the last of their digits. */
 const round = (html: string) => html.replace(/-?\d+\.\d{4,}/g, n => String(Math.round(+n * 1e3) / 1e3));

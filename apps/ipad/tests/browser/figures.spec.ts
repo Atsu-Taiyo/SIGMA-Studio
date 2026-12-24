@@ -161,6 +161,32 @@ test("ペンで書いた線と図形を、なげなわで一緒に選んで動�
   await expect.poll(async () => (await shape(page, ids[1])).y).toBeCloseTo(before[1].y, 0);
 });
 
+test("囲んだ手書きも、上のつまみで回せる。書いた線は回した向きで残り、取り消し1回で戻る", async ({ page }) => {
+  await open(page, note());
+  await pencil(page, line(300, 500, 460, 500)); await pencil(page, line(460, 500, 460, 540));
+  const lines = async () => (await kept(page)).map(({ x, y, props }) => (props.points as { x: number; y: number }[]).map(p => [x + p.x, y + p.y]));
+  const before = await lines(), flat = async () => { const { width, height } = (await frame(page).boundingBox())!; return width - height; };
+  await lasso(page, [270, 470, 490, 570]);
+  await expect.poll(flat).toBeGreaterThan(80);
+  const around = (await frame(page).boundingBox())!, middle = [around.x + around.width / 2, around.y + around.height / 2];
+  const knob = (await page.locator('[data-grip="turn"]').boundingBox())!, from = [knob.x + knob.width / 2, knob.y + knob.height / 2] as const, far = middle[1] - from[1];
+  await page.mouse.move(...from); await page.mouse.down();
+  await page.keyboard.down("Shift"); await page.mouse.move(middle[0] + far, middle[1], { steps: 8 });
+  // The frame goes around what is seen, which is turned already. The note has it when it is let go.
+  await expect(page.locator(".notebook-angle")).toHaveText("90°");
+  await expect.poll(flat).toBeLessThan(-80);
+  expect(await lines()).toEqual(before);
+  await page.mouse.up(); await page.keyboard.up("Shift");
+  await expect.poll(lines).not.toEqual(before);
+  const after = await lines(), turned = ([[x, y]]: number[][], last: number[]) => [last[0] - x, last[1] - y];
+  before.forEach((own, i) => { const [dx, dy] = turned(own, own.at(-1)!), [ex, ey] = turned(after[i], after[i].at(-1)!); expect(ex).toBeCloseTo(-dy, 0); expect(ey).toBeCloseTo(dx, 0); });
+  await expect.poll(flat).toBeLessThan(-80);
+  await button(page, "取り消す").click(); await expect.poll(lines).toEqual(before);
+  await button(page, "やり直す").click(); await expect.poll(lines).toEqual(after);
+  await reopen(page);
+  expect(await lines()).toEqual(after.map(own => own.map(p => p.map(n => expect.closeTo(n, 1)))));
+});
+
 test("上で改行して動いた図形も、見えている所から動く", async ({ page }) => {
   await open(page, note());
   await tool(page, "四角形"); await stylus(page, line(300, 420, 420, 500));
@@ -237,9 +263,9 @@ test("メニューは囲んだものに重ならず、囲んだ所のすぐ近�
   await pencil(page, line(100, 230, 160, 260)); await pencil(page, line(600, 800, 760, 830)); await pencil(page, line(300, 420, 640, 960));
   for (const area of [[80, 215, 180, 275], [580, 780, 780, 850], [280, 400, 660, 980]] as [number, number, number, number][]) {
     await lasso(page, area);
-    const bar = (await actions(page).boundingBox())!, box = (await frame(page).boundingBox())!;
-    const apart = Math.max(box.x - bar.x - bar.width, bar.x - box.x - box.width, box.y - bar.y - bar.height, bar.y - box.y - box.height);
-    // The grips of a small one reach further out, and the menu leaves them free.
+    const bar = (await actions(page).boundingBox())!, box = (await frame(page).boundingBox())!, top = (await page.locator('[data-room="turn"]').boundingBox())!.y;
+    const apart = Math.max(box.x - bar.x - bar.width, bar.x - box.x - box.width, top - bar.y - bar.height, bar.y - box.y - box.height);
+    // Above the frame is the grip which turns it. Those of a small one reach further out, and the menu leaves them all free.
     expect(apart, String(area)).toBeGreaterThan(0); expect(apart, String(area)).toBeLessThan(area[3] - area[1] < 88 ? 44 : 24);
     for (const one of await page.locator(".notebook-island").all()) { const p = (await one.boundingBox())!; expect(bar.y >= p.y + p.height || bar.y + bar.height <= p.y || bar.x >= p.x + p.width || bar.x + bar.width <= p.x).toBe(true); }
     const seen = page.viewportSize()!;

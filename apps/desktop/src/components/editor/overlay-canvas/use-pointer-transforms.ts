@@ -18,8 +18,8 @@ import {
   resizeRotatedShapeToVisualBounds,
   resizeShapesToVisualBounds,
   resolveResizePointer,
-  shapePointTransform,
   snapBoundsToGeometry,
+  snapConnectorEndpointAngle,
   snapMovedPointsToGeometry,
   snapPointToGeometry,
   snapResizeBoundsToGeometry,
@@ -215,11 +215,7 @@ export function useOverlayPointerTransforms({
     const endpoint = connectorEndpoint(interaction.shape, interaction.handle);
     if (endpoint && isConnector(interaction.shape)) {
       const shape = interaction.shape;
-      const points = shape.type === "arrow" ? [shape.props.start, shape.props.end] : shape.props.points;
-      const reference = points[endpoint === "start" ? 1 : points.length - 2];
-      const constrained = modifiers.shiftKey
-        ? snapPointAround(shapePointTransform(shape)({ x: shape.x + reference.x, y: shape.y + reference.y }), point)
-        : point;
+      const constrained = modifiers.shiftKey ? snapConnectorEndpointAngle(shape, endpoint, point) : point;
       replaceShape(dragConnectorEndpoint(shape, endpoint, snapConnectorPoint(constrained, shape.id)));
       return;
     }

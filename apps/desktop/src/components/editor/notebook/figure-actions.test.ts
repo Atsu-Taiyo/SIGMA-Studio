@@ -6,7 +6,8 @@ import { reorderShapes } from "../overlay-canvas/reorder-shapes";
 import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
 import { actOnFigures, chosenUnits, lockedFigures, type FigureRequest } from "./figure-actions";
 import { drawFigure, type FigureStyle } from "./figure-tools";
-import { withGroups } from "./figures";
+import { shapesArea, withGroups } from "./figures";
+import { turnedPoint, turnGrip } from "./grips";
 
 const PEN: FigureStyle = { color: "#1e263b", size: "m", dash: "solid" };
 const box = (id: string, x: number, y = 0, w = 40, h = 30): OverlayShape => ({ ...drawFigure("rectangle", { x, y }, { x: x + w, y: y + h }, PEN)!, id });
@@ -17,6 +18,13 @@ const letters = (id: string, children: object[]): OverlayShape => ({ ...drawText
 const order = (shapes: OverlayShape[]) => shapes.map(s => s.id).join(" ");
 const act = (shapes: OverlayShape[], ids: string[], request: FigureRequest) => actOnFigures(shapes, new Set(withGroups(shapes, ids)), request);
 const at = (shapes: OverlayShape[], id: string) => { const { x, y } = shapes.find(s => s.id === id)!; return [x, y].map(v => Math.round(v * 100) / 100); };
+/** What the frame around them asks for when its handle is turned by this much. */
+const turnedBy = (shapes: OverlayShape[], ids: string[], by: number): FigureRequest => {
+  const chosen = shapes.filter(s => ids.includes(s.id)), { at: from, drag } = turnGrip(chosen, shapesArea(chosen)!, 1)!, { middle } = drag({ from, to: from });
+  const { turn } = drag({ from, to: turnedPoint(from, middle, by) });
+  expect(turn).toBeCloseTo(by, 9);
+  return { type: "turn", by: turn, middle };
+};
 /** Two boxes in a group, as the editor makes it, and the name of the group. */
 const grouped = (...shapes: OverlayShape[]) => { const done = act(shapes, shapes.map(s => s.id), { type: "group" }); return { shapes: done.shapes, id: done.ids![0] }; };
 
@@ -79,12 +87,24 @@ describe("the settings of the editor of the material, on figures chosen with the
     expect(act(locked, ["a"], { type: "place", shapes: [box("a", 50)] }).shapes).toEqual(locked);
   });
   it("turns by hand as the quarter turn does, the handwriting on the figures with them", () => {
-    const shapes = [box("a", 0), box("b", 100, 40), stroke("i", 10)], quarter = act(shapes, ["a", "b", "i"], { type: "transform", action: "rotateClockwise" }).shapes;
-    expect(act(shapes, ["a", "b", "i"], { type: "turn", by: Math.PI / 2 }).shapes).toEqual(quarter);
-    const some = act(shapes, ["a", "i"], { type: "turn", by: .5 }).shapes;
+    const shapes = [box("a", 0), box("b", 100, 40), stroke("i", 10)];
+    for (const ids of [["a", "b", "i"], ["a", "i"], ["a", "b"], ["b"]])
+      expect(act(shapes, ids, turnedBy(shapes, ids, Math.PI / 2)).shapes, ids.join(" ")).toEqual(act(shapes, ids, { type: "transform", action: "rotateClockwise" }).shapes);
+    const some = act(shapes, ["a", "i"], turnedBy(shapes, ["a", "i"], .5)).shapes;
     expect(some[0].rotation).toBeCloseTo(.5, 9); expect(some[1]).toEqual(shapes[1]); expect(some[2]).not.toEqual(shapes[2]);
     const locked = act(shapes, ["a"], { type: "toggleLock" }).shapes;
-    expect(act(locked, ["a"], { type: "turn", by: .5 }).shapes).toEqual(locked);
+    expect(act(locked, ["a"], turnedBy(shapes, ["a"], .5)).shapes).toEqual(locked);
+  });
+  it("turns handwriting which is chosen without a figure, about its own middle, and back", () => {
+    const shapes = [box("a", 0), stroke("1", 100), stroke("2", 140, 30)], ids = ["1", "2"], area = (all: OverlayShape[]) => shapesArea(all.filter(isInk))!;
+    const middle = ({ left, top, width, height }: ReturnType<typeof area>) => [left + width / 2, top + height / 2];
+    const half = act(shapes, ids, turnedBy(shapes, ids, Math.PI)).shapes;
+    expect(half[0]).toBe(shapes[0]);
+    middle(area(half)).forEach((at, i) => expect(at).toBeCloseTo(middle(area(shapes))[i], 6));
+    const [first] = half.filter(isInk), [was] = shapes.filter(isInk), end = was.props.points.at(-1)!;
+    expect(first.props.points.at(-1)!.x).toBeCloseTo(-end.x, 6); expect(first.props.points.at(-1)!.y).toBeCloseTo(-end.y, 6); expect(first.props.ink).toEqual(was.props.ink);
+    // Nothing else which is asked for changes a stroke.
+    expect(act(shapes, ids, { type: "transform", action: "rotateClockwise" }).shapes).toBe(shapes);
   });
   it("leaves a locked figure as it is, until it is unlocked", () => {
     const locked = act([box("a", 0), box("b", 60)], ["a"], { type: "toggleLock" }).shapes;
@@ -142,18 +162,21 @@ describe("the settings of the editor of the material, on figures chosen with the
   });
 
   it("turns and mirrors handwriting together with the figure it was chosen with", () => {
-    // The middle of the box is (20, 15).
-    const shapes = [box("a", 0), stroke("1", 40, 15)], ids = ["a", "1"];
+    const shapes = [box("a", 0), stroke("1", 40, 15)], ids = ["a", "1"], { left, top, width, height } = shapesArea(shapes)!, x = left + width / 2, y = top + height / 2;
     const line = (all: OverlayShape[]) => { const s = all.find(isInk)!; return s.props.points.map(p => [Math.round(s.x + p.x), Math.round(s.y + p.y)]); };
-    expect(line(act(shapes, ids, { type: "transform", action: "rotateClockwise" }).shapes)).toEqual([[20, 35], [10, 55]]);
-    expect(line(act(shapes, ids, { type: "transform", action: "rotateCounterclockwise" }).shapes)).toEqual([[20, -5], [30, -25]]);
-    expect(line(act(shapes, ids, { type: "transform", action: "horizontal" }).shapes)).toEqual([[0, 15], [-20, 25]]);
-    expect(line(act(shapes, ids, { type: "transform", action: "vertical" }).shapes)).toEqual([[40, 15], [60, 5]]);
+    const about = (put: (dx: number, dy: number) => [number, number]) => [[40, 15], [60, 25]].map(p => put(p[0] - x, p[1] - y)).map(([dx, dy]) => [Math.round(x + dx), Math.round(y + dy)]);
+    // They turn about the middle of the frame around both, as two figures do. The box goes along, whose own middle is another one.
+    expect(line(act(shapes, ids, { type: "transform", action: "rotateClockwise" }).shapes)).toEqual(about((dx, dy) => [-dy, dx]));
+    expect(line(act(shapes, ids, { type: "transform", action: "rotateCounterclockwise" }).shapes)).toEqual(about((dx, dy) => [dy, -dx]));
+    expect(line(act(shapes, ids, { type: "transform", action: "horizontal" }).shapes)).toEqual(about((dx, dy) => [-dx, dy]));
+    expect(line(act(shapes, ids, { type: "transform", action: "vertical" }).shapes)).toEqual(about((dx, dy) => [dx, -dy]));
+    const [mirrored] = act(shapes, ids, { type: "transform", action: "horizontal" }).shapes;
+    expect(getShapeSelectionBounds(mirrored).x).toBeCloseTo(2 * x - 40, 6);
     // Four quarter turns bring everything back.
     let turned = shapes;
     for (let i = 0; i < 4; i++) turned = act(turned, ids, { type: "transform", action: "rotateClockwise" }).shapes;
     expect(line(turned)).toEqual(line(shapes));
-    expect(getShapeSelectionBounds(turned[0])).toEqual(getShapeSelectionBounds(shapes[0]));
+    expect(Object.values(getShapeSelectionBounds(turned[0])).map(v => Math.round(v * 1e6) / 1e6 + 0)).toEqual(Object.values(getShapeSelectionBounds(shapes[0])));
   });
 });
 

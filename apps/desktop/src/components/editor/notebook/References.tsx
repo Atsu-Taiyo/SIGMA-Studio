@@ -12,8 +12,7 @@ import { findPlace, referencedOwners, safeWebUrl, type Reference, type Reference
 import { notebookSections } from "@/lib/notebook";
 import { findBlockElement } from "../page-canvas/comment-geometry";
 import { canvasSpace, resolveCanvasFigures, resolveCanvasInk } from "./ink-geometry";
-import { shapesArea } from "./use-selection";
-import type { Area } from "./figures";
+import { shapesArea, type Area } from "./figures";
 import type { CopiedPlace } from "./reference-places";
 
 /** The mark sits this far outside the top right corner, in screen pixels at any zoom. */

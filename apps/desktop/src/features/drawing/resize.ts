@@ -100,8 +100,9 @@ export interface OverlayResizePointerResolution {
   targetAspect: number | null;
 }
 
+/** The canvas passes its interaction mode; the frame of a note (`notebook/grips.ts`) passes the same facts of its own drag. */
 export function resolveResizePointer(
-  mode: Extract<OverlayInteractionMode, { id: "overlay.resize" }>,
+  mode: Pick<Extract<OverlayInteractionMode, { id: "overlay.resize" }>, "shapes" | "handle" | "start" | "bounds" | "rotation">,
   point: OverlayPoint,
   modifiers: { ctrlKey: boolean; shiftKey: boolean },
 ): OverlayResizePointerResolution {

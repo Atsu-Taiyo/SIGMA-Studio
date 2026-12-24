@@ -3,10 +3,9 @@ import { inkShapes } from "@/lib/notebook-ink";
 import { inkMembers, safeWebUrl, type ReferencePlace, type ReferenceInput } from "@/lib/object-references";
 import { notebookSections } from "@/lib/notebook";
 import { findBlockElement } from "../page-canvas/comment-geometry";
-import type { Area } from "./figures";
+import { shapesArea, type Area } from "./figures";
 import { notebookHost, sendToTablet } from "./host";
 import { canvasSpace, findSectionElement, resolveCanvasFigures, resolveCanvasInk } from "./ink-geometry";
-import { shapesArea } from "./use-selection";
 
 /** A place copied with “Copy this place”. It stays for the next note as well, as copied figures do. */
 export interface CopiedPlace { docId: string; title?: string; place: ReferencePlace; label?: string; row: ReferenceInput }
