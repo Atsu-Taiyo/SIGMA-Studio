@@ -1,4 +1,3 @@
-import { useT } from "@/lib/i18n/react";
 import { useContext, useLayoutEffect, useRef, useState, type ComponentProps, type ComponentPropsWithRef, type ReactElement, type ReactNode, type Ref } from "react";
 import { Button, type ButtonProps } from "@/components/ui/Button";
 import { Icon, useIconName } from "@/components/ui/Icon";
@@ -6,9 +5,7 @@ import type { NamedIcon } from "@/components/ui/icons";
 import { TouchTools } from "../editor-shell/selection-toolbar/controls";
 import { EditorToolbarIconButton } from "../EditorToolbar";
 import type { Area } from "./figures";
-import { INK_COLORS, INK_WIDTHS, type DrawingTool } from "./ink-preferences";
 import { placeBar } from "./bar-place";
-import { ColorButton, WidthButton } from "./InkButtons";
 
 /** After the page was moved under the actions, they are put right this much later. */
 export const SETTLED_MS = 120;
@@ -78,15 +75,4 @@ export function BarButton({ icon, label, act, pressed, round, ref, ...rest }: Om
   if (touch) return <EditorToolbarIconButton {...rest} buttonRef={ref} className="selection-toolbar-button" title={label} aria-label={label}
     active={pressed} aria-pressed={pressed} data-round={round || undefined} onClick={act}>{icon}</EditorToolbarIconButton>;
   return <Button {...rest} ref={ref} tone="ghost" className="notebook-action" aria-pressed={pressed} onClick={act}>{icon}<span>{label}</span></Button>;
-}
-
-/** The colors and the widths for what is chosen, the same ones as for the tool it was made with. The iPad has `ChosenInks`. */
-export function SelectionStyle({ palette, color, width, widths, setColor, setWidth }: {
-  palette: DrawingTool; color?: string; width?: number; widths: boolean; setColor(value: string): void; setWidth(width: number): void;
-}) {
-  const t = useT("editor");
-  return <div className="notebook-action-style">
-    <div>{INK_COLORS[palette].map((value, i) => <ColorButton key={value} value={value} label={t("notebook.color", { value: i + 1 })} selected={value === color} choose={() => setColor(value)}/>)}</div>
-    {widths && <div>{INK_WIDTHS[palette].map(value => <WidthButton key={value} palette={palette} value={value} selected={value === width} choose={() => setWidth(value)}/>)}</div>}
-  </div>;
 }
