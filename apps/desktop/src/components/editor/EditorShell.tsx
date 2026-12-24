@@ -4523,7 +4523,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       },
       application: {
         undoDocumentChange, redoDocumentChange, createDocumentTab, openDocumentListDialog,
-        duplicateActiveDocument, openImport: () => openImport(), addBlock, setSearchOpen, setOutlineOpen, applyZoom,
+        duplicateActiveDocument, openImport, addBlock, setSearchOpen, setOutlineOpen, applyZoom,
         resetZoom, setSettingsFocusEntryId, setCommandPaletteOpen, openPrintPreview,
         toggleCommentsPanel, openOutlineDock, promoteAiToSidebar, setAiSettingsOpen,
         setPageSettingsOpen, openCommandSettings, setMaterialLibraryOpen, setStatusMessage,
