@@ -4,7 +4,9 @@ import { createId } from "@/lib/id";
 import { inlineNodesToPlainText, removeShapes, type OverlayShape, type PageLayout, type SigmaDocument } from "@/features/document";
 import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
 import { isOverlayRichTextShape } from "@/features/drawing";
-import { getTextShapeLineHeightPx } from "@/features/drawing/text-shape-font";
+import { beginBoxesWith, noteOpened } from "@/components/tiptap/remembered-typing-style";
+import { readRenderedTextFontSize } from "@/components/tiptap/text-format-font-size";
+import { CSS_PX_PER_PT, getTextShapeFontSizePx, getTextShapeLineHeightPx } from "@/features/drawing/text-shape-font";
 import { isGraph } from "./graph-crop";
 import { canvasSpace, seenPaper } from "./ink-geometry";
 import { inMovingFrame } from "./use-ink-gestures";
@@ -25,6 +27,8 @@ type TextShape = Extract<OverlayShape, { type: "text" }>;
 const TAP_PX = 8;
 /** A new box is two lines wide before anything is written, so that the caret is seen. */
 const START_WIDTH = getTextShapeLineHeightPx("m") * 2;
+/** What a new box writes with where nothing names a size. */
+const BOX_SIZE_PT = getTextShapeFontSizePx("m") / CSS_PX_PER_PT;
 /** Without a margin on the right the text stops this far before the edge of the paper. */
 const EDGE_PX = 16;
 /** A box being written in is kept this far above the keyboard. */
@@ -72,6 +76,21 @@ export function bodyTextAt(target: Element, x: number, y: number, reach = REACH)
   const range = document.createRange();
   range.selectNodeContents(block);
   return Array.from(range.getClientRects()).some(r => x >= r.left - reach.x && x <= r.right + reach.x && y >= r.top - reach.y && y <= r.bottom + reach.y);
+}
+/**
+ * The size of the body right above `y`, or of its first text where nothing is above. Headings do not count. `null`: there
+ * is no text, or it has the size of the document, which a new box has anyway.
+ */
+export function bodySizeAbove(canvas: HTMLElement, y: number): number | null {
+  let above: HTMLElement | undefined, bottom = -Infinity, first: HTMLElement | undefined;
+  for (const block of canvas.querySelectorAll<HTMLElement>(".page-flow .ProseMirror :is(p, li, td, th)")) {
+    if (block.closest("[data-overlay-shape-id]") || block.querySelector("p") || !block.textContent?.trim()) continue;
+    first ??= block;
+    const rect = block.getBoundingClientRect();
+    if (rect.bottom <= y && rect.bottom > bottom) { above = block; bottom = rect.bottom; }
+  }
+  const block = above ?? first, size = block ? readRenderedTextFontSize(block).fontSize : null;
+  return size === null || Math.abs(size - BOX_SIZE_PT) < 0.01 ? null : size;
 }
 /** A header or a footer is at the point. */
 export function runningRegionAt(canvas: HTMLElement, at: { clientX: number; clientY: number }, doc: SigmaDocument) {
@@ -319,7 +338,10 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
         else boxes.write(point);
       });
       tapWithText({ target: from.target, point: canvasSpace(canvas).point(e.clientX, e.clientY), shapes, byFinger: e.pointerType === "touch", through: from.through, boxes: { ...boxes, write }, chosen,
-        begins: () => { known.current = new Set(shapes.filter(isText).map(s => s.id)); } });
+        begins: () => {
+          known.current = new Set(shapes.filter(isText).map(s => s.id));
+          beginBoxesWith(document, () => bodySizeAbove(canvas, e.clientY));
+        } });
     };
     // A moment after the tap the iPad presses there as a mouse does. The layer of the figures still lies over the body then: it
     // would take the focus, and the keyboard would go away.
@@ -384,6 +406,14 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
       setWriting(undefined);
     };
   }, [active, canvas, boxes]);
+
+  // Nothing is typed in a note before the text is first in hand there.
+  const opened = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    if (!active || opened.current === doc.docId) return;
+    opened.current = doc.docId;
+    noteOpened(document);
+  }, [active, doc.docId]);
 
   // The box a tap began, once it is in the note.
   useLayoutEffect(() => {
