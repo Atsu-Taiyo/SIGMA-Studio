@@ -37,7 +37,8 @@ function createNodeView(tex: string, id = "m1") {
   const doc = schema.nodes.doc.create(null, [
     schema.nodes.paragraph.create({ sigmaDocId: "p1" }, [node]),
   ]);
-  const editor = { isDestroyed: false, state: { doc } } as never;
+  const surface = { dom: document.createElement("div"), focus: () => undefined };
+  const editor = { isDestroyed: false, state: { doc }, view: surface } as never;
   const view = new InlineMathNodeView(
     { decorations: [], editor, getPos: () => 1, node },
     { mathEnvironment: TEST_MATH_ENVIRONMENT },
