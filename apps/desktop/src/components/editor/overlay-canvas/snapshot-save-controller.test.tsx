@@ -321,6 +321,37 @@ describe("overlay derived session and single save boundary", () => {
     });
   });
 
+  it("saves nothing on the way of a change that is only shown until it ends, however long the hand rests", async () => {
+    const h = harness(); await h.render(overlay([shape]));
+    // The box follows the space below a paragraph while that is dragged.
+    for (const height of [20, 28, 40]) {
+      await act(async () => h.current().updateShape({ id: shape.id, type: "text", props: { h: height } }, { preview: true }));
+      expect(h.current().shapes[0].props).toMatchObject({ h: height });
+      await act(async () => vi.advanceTimersByTime(1000));
+    }
+    expect(h.changed).not.toHaveBeenCalled();
+
+    const blocks = [{ id: "paragraph", type: "paragraph" as const, spaceAfterPx: 24, children: [{ type: "text" as const, text: "A" }] }];
+    await act(async () => h.current().updateShape({ id: shape.id, type: "text", props: { blocks } }, { commit: true }));
+    await act(async () => vi.advanceTimersByTime(500));
+    expect(h.changed).toHaveBeenCalledOnce();
+    expect(historyOptions(h.changed.mock.calls[0][1])).toEqual({ history: "record" });
+    expect(h.changed.mock.calls[0][0].overlaySnapshot!.shapes[0].props).toMatchObject({ h: 40, blocks });
+    await act(async () => h.root.unmount());
+  });
+
+  it("saves an edit that is drawn together with a change that is only shown", async () => {
+    const h = harness(); await h.render(overlay([shape]));
+    await act(async () => {
+      h.current().updateShape({ id: shape.id, type: "text", x: 40 });
+      h.current().updateShape({ id: shape.id, type: "text", props: { h: 28 } }, { preview: true });
+    });
+    await act(async () => vi.advanceTimersByTime(250));
+    expect(h.changed).toHaveBeenCalledOnce();
+    expect(h.changed.mock.calls[0][0].overlaySnapshot!.shapes[0].x).toBe(40);
+    await act(async () => h.root.unmount());
+  });
+
   it("commits each text edit once, preserves undo granularity and reloads the saved snapshot", async () => {
     const h = harness(); await h.render(overlay([shape]));
     for (const text of ["AB", "ABC"]) {

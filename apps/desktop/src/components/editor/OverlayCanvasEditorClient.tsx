@@ -886,6 +886,7 @@ export default function OverlayCanvasEditorClient({
     modeRef,
     activeTextEditorRef,
     explicitlySavedShapeStatesRef,
+    hasUnqueuedEdit,
     setShapes,
     commitOverlayChangeNow,
     queueOverlaySave,

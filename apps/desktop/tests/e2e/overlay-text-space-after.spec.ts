@@ -270,6 +270,33 @@ test("dragging moves the next paragraph live, grows the shape, commits once and 
   await expect.poll(async () => (await screenTops(page, shape))[1]).toBeCloseTo(topsBefore[1] + DRAG_SCREEN_PX, 0);
 });
 
+test("a drag that rests on its way is one step of undo", async ({ page }) => {
+  const shape = await openAndEnterEditing(page, createDocument());
+  const editor = shape.locator(".ProseMirror");
+  await expect(editor).toBeFocused();
+  await page.keyboard.type("Q");
+  await expect(editor).toContainText("Q");
+  const lowerOffset = async () => (await readGeometry(page, shape)).paragraphOffsets[1];
+  const before = await lowerOffset();
+  const handle = await hoverUpperParagraph(page, shape);
+
+  await grabAndDrag(page, handle, DRAG_SCREEN_PX / 2, 0);
+  // 途中で手を止める。図形の変更は 250ms 静かなら保存されるので、それより長く。
+  await page.waitForTimeout(400);
+  const halfway = (await handle.boundingBox())!;
+  await page.mouse.move(halfway.x + halfway.width / 2, halfway.y + halfway.height / 2 + DRAG_SCREEN_PX / 2);
+  await expect.poll(lowerOffset).toBeGreaterThan(before + DRAG_SCREEN_PX / 2 + 5);
+  await page.waitForTimeout(400);
+  await page.mouse.up();
+
+  await page.keyboard.press("ControlOrMeta+Z");
+  await expect.poll(lowerOffset).toBe(before);
+  await expect(editor).toContainText("Q");
+  // 次の 1 回は、引く前の入力を戻す。途中の高さが保存されていると、ここで何も戻らない。
+  await page.keyboard.press("ControlOrMeta+Z");
+  await expect(editor).not.toContainText("Q");
+});
+
 test("the static view, and a reloaded document, put the paragraphs where the editor did", async ({ page }) => {
   test.setTimeout(90_000);
   const shape = await openAndEnterEditing(page, createDocument());
