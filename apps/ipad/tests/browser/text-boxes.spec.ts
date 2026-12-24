@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { atRest, bodyOf, button, formula, line as across, LONG, open, pencil, reopen, sample, saved, strokes, text, writeAt } from "./notebook";
+import { make, type Kept } from "./material";
+import { atRest, bodyOf, button, formula, glyph, line as across, LONG, open, pencil, reopen, sample, saved, strokes, text, writeAt } from "./notebook";
 
 const note = () => sample([text("p_a", LONG), text("p_b", "")], [], "2.1");
 const boxes = async (page: Page) => ((await saved(page)).pageLayout?.overlay?.overlaySnapshot?.shapes ?? [])
@@ -86,6 +87,47 @@ test("本文の文字を押すと、今までどおり本文を直せる", async
   await writeAt(page, line.x + 40, line.y + 8, "X");
   await expect.poll(async () => (await body(page))[0]).toContain("X");
   expect(await boxes(page)).toHaveLength(0);
+});
+
+// As long as a box has been written in, its layer takes the taps. In a note which was just opened, and once the body is written in, it does not.
+test("本文の字に重なる箱は、箱の字を押すと箱が、その横に見えている本文の字を押すと本文が直せる。本文を直した後も同じ", async ({ page }) => {
+  const over = make("text", "over", 100, 76, 300, 32) as unknown as Kept, last = "last line";
+  await open(page, sample([text("p_a", LONG), ...["b", "c", "d", "e", "f"].map(id => text("p_" + id, "")), text("p_z", last)],
+    [{ ...over, props: { ...over.props, blocks: [text("over_1", "箱")] } }], "2.1"));
+  await button(page, "テキスト・数式").click();
+  const place = async (value: string) => { const { x, y, width, height } = await glyph(page, value); return [x + width * .8, y + height / 2] as const; };
+  const inBox = async (typed: string) => {
+    await page.touchscreen.tap(...await place("箱"));
+    // The caret of the body may be on the same line until then.
+    await expect(page.locator(".page-canvas .overlay-shape-text [contenteditable=true]")).toBeFocused();
+    await page.keyboard.type(typed);
+  };
+  const written = async () => [...(await boxes(page)).map(words), ...(await body(page)).filter(Boolean)];
+  await inBox("1");
+  await expect.poll(written).toEqual(["箱1", LONG, last]);
+  await writeAt(page, ...await place(last), "2");
+  await writeAt(page, ...await place(LONG.slice(8, 14)), "3");
+  await inBox("4");
+  await expect.poll(written).toEqual(["箱14", LONG.slice(0, 9) + "3" + LONG.slice(9), "l2ast line"]);
+});
+
+// A tap beside it in the header opens that. In a note which was just opened, and after the body was written in, the box once needed a second tap.
+test("ページの上の端の、ヘッダーの所にある箱も、1回押すと直せる。開いてすぐも、本文を直した後も", async ({ page }) => {
+  const over = make("text", "over", 300, 30, 200, 32) as unknown as Kept, last = "last line";
+  await open(page, sample([text("p_a", LONG), ...["b", "c", "d", "e", "f"].map(id => text("p_" + id, "")), text("p_z", last)], [{ ...over, props: { ...over.props, blocks: [text("over_1", "箱")] } }], "2.1"));
+  await page.locator(".editor-canvas").first().evaluate(surface => surface.scrollTo(0, 0));
+  await button(page, "テキスト・数式").click();
+  const inBox = async (typed: string) => {
+    const { x, y, width, height } = await glyph(page, "箱");
+    await page.touchscreen.tap(x + width * .8, y + height / 2);
+    await expect(page.locator(".page-canvas .overlay-shape-text [contenteditable=true]")).toBeFocused();
+    await page.keyboard.type(typed);
+  };
+  await inBox("1");
+  const { x, y, width, height } = await glyph(page, last);
+  await writeAt(page, x + width * .8, y + height / 2, "2");
+  await inBox("3");
+  await expect.poll(async () => [...(await boxes(page)).map(words), ...(await body(page)).filter(Boolean)]).toEqual(["箱13", LONG, "l2ast line"]);
 });
 
 test("打つと右へ伸び、紙の端の手前で折り返し、開き直しても同じ形で残る", async ({ page }) => {

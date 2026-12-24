@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { bodyOf, button, formula, glyph, line, LONG, open, pencil, pick, sample, saved, strokes, stylus, text } from "./notebook";
 import { openInApp } from "./fixtures";
+import { island } from "./writing-aids";
 
 /**
  * One tap of a finger on the text of the body edits it there, whatever tool is in hand. The tool in hand waits, and
@@ -76,11 +77,11 @@ test("キーボードを閉じると、前の道具に戻る", async ({ page }) 
   await expect.poll(() => bar(page)).toBe("消しゴム");
 });
 
-test("直している間は文字の段が出て、書式を変えても編集が続く。「テキスト」を押すとその道具のままになる", async ({ page }) => {
+test("直している間は文字の島がそばに出て、書式を変えても編集が続く。「テキスト」を押すとその道具のままになる", async ({ page }) => {
   await open(page, note());
   await tapText(page, "単調性");
   await expect.poll(() => writing(page)).toBe(true);
-  await button(page, "太字").click();
+  await island(page).getByRole("button", { name: "選択範囲を太字に" }).click();
   await page.keyboard.type("X");
   expect(await writing(page)).toBe(true);
   await expect.poll(async () => JSON.stringify(bodyOf(await saved(page))[0])).toContain("bold");

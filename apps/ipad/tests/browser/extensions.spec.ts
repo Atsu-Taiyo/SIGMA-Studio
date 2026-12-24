@@ -67,8 +67,7 @@ test("追加・更新・有効無効・削除と、PCで選んだ書体の復元
   await reopen(page);
   await expect.poll(() => page.locator("#sigma-custom-font-faces").textContent()).toContain(family);
   await button(page, "テキスト・数式").click();
-  await button(page, "書式").click();
-  await page.getByRole("button", { name: "書式・数式ツール" }).click();
+  await button(page, "書式・数式ツール").click();
   await page.locator(".editor-canvas").getByText("ABC 123", { exact: true }).first().click();
   await button(page, "フォント: 等幅書体").click();
   await expect(page.locator(".font-family-menu").getByText("等幅書体", { exact: true }).first()).toBeVisible();

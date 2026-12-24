@@ -140,10 +140,7 @@ final class PencilControlTests: UXMeasure {
         start()
         XCTAssertNotNil(shown("新しく作る", within: 30))
         note()
-        press("テキスト・数式"); press("書式"); sleep(1)
-        // The end of the panel is below its edge: a finger brings it up.
-        for _ in 0..<4 where shown("書式・数式ツール", within: 1) == nil { drag(400, 900, 400, 700) }
-        press("書式・数式ツール"); sleep(2); shot("k-tools")
+        press("テキスト・数式"); press("書式・数式ツール"); sleep(2); shot("k-tools")
         press("挿入"); shot("k-insert"); press("画像")
         XCTAssertNotNil(shown("写真ライブラリ"), "画像"); shot("k-picture")
         press(at: CGPoint(x: 400, y: 1000)); sleep(1)
