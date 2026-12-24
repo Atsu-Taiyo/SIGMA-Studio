@@ -425,8 +425,8 @@ describe("the ink of a shared 2.1 material in the sessions", () => {
       .mockReturnValue({ status: "refused", error: "READ_ONLY" });
     try {
       await app.sessions.queueInk("file", inkIntentOf(read, addInkStrokes(read, [at("mine", "s0", 0)])));
-      await expect(app.sessions.flush("file", true, true)).rejects.toThrow("READ_ONLY");
-      const posted = [...new Set(app.log.filter(line => line.startsWith("commit ")).map(line => line.slice("commit ".length)))];
+      await expect(app.sessions.flush("file", true)).rejects.toThrow("READ_ONLY");
+      const posted = app.log.filter(line => line.startsWith("commit ")).map(line => line.slice("commit ".length));
       expect(posted).toHaveLength(2);
       expect(posted[1]).not.toBe(posted[0]);
       const refusal = JSON.parse(await fs.readFile(path.join(app.journal().directory, "refused.json"), "utf8"));
