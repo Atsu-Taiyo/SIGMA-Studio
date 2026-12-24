@@ -1,21 +1,22 @@
 import { describe, expect, it } from "vitest";
 import type { OverlayShape } from "@/features/document";
 import {
-  flipShapesAround, getSelectionResizeFrame, getSelectionRotationPivot, getShapeBounds, getShapeRotationPivot, resizeShapesToVisualBounds, rotateShapesAround, shapePointTransform,
+  flipShapesAround, getSelectionResizeFrame, getSelectionRotationPivot, getShapeBounds, getShapeRotationPivot, resizeShapesToVisualBounds, rotateShapesAround, shapePointTransform, strokeBounds,
 } from "@/features/drawing";
 import { createInkLine } from "@/lib/notebook-ink";
 import { figureArea, joinAreas } from "./figures";
 import { drawFigure } from "./figure-tools";
-import { applyReshaping, canTurn, FINGER_PX, gripRoom, gripsOf, inFrame, laidGrips, nearestGrip, turnGrip } from "./grips";
+import { applyReshaping, canTurn, FINGER_PX, gripRoom, gripsOf, inFrame, laidGrips, nearestGrip, turnedPoint, turnGrip, type Pull } from "./grips";
 
 const style = { color: "#1e263b", size: "m", dash: "solid" } as const;
 const draw = (command: Parameters<typeof drawFigure>[0]) => drawFigure(command, { x: 100, y: 100 }, { x: 300, y: 260 }, style)!;
 const areaOf = (shapes: OverlayShape[]) => joinAreas(shapes.map(figureArea))!;
 const grips = (shapes: OverlayShape[], scale = 1) => gripsOf(shapes, areaOf(shapes), scale);
 const sized = (command: Parameters<typeof drawFigure>[0], w: number, h: number) => drawFigure(command, { x: 100, y: 100 }, { x: 100 + w, y: 100 + h }, style)!;
-const pull = (shape: OverlayShape, id: string, x: number, y: number) => {
-  const grip = grips([shape]).find(g => g.id === id)!;
-  return applyReshaping(shape, grip.drag({ x: grip.at.x + x, y: grip.at.y + y }), new Set([shape.id]));
+const pull = (shape: OverlayShape, id: string, x: number, y: number, keys: Pick<Pull, "shift" | "ctrl"> = {}) => pullAll([shape], id, x, y, keys)[0];
+const pullAll = (shapes: OverlayShape[], id: string, x: number, y: number, keys: Pick<Pull, "shift" | "ctrl"> = {}) => {
+  const grip = grips(shapes).find(g => g.id === id)!, change = grip.drag({ from: grip.at, to: { x: grip.at.x + x, y: grip.at.y + y }, ...keys });
+  return shapes.map(s => applyReshaping(s, change, new Set(shapes.map(one => one.id))));
 };
 
 describe("the grips of what is chosen", () => {
@@ -34,13 +35,29 @@ describe("the grips of what is chosen", () => {
     expect(pull(draw("triangle"), "point-0", -100, 0).props).toMatchObject({ apexX: 0, w: 200, h: getShapeBounds(draw("triangle")).h });
   });
   it("makes writing and figures larger together from a corner, in proportion", () => {
-    const pen = createInkLine([{ x: 120, y: 120 }, { x: 220, y: 180 }], "pen", "#000000", 2), all = [pen, draw("rectangle")];
-    const grip = grips(all).find(g => g.id === "se")!, area = joinAreas(all.map(figureArea))!;
-    const change = grip.drag({ x: area.left + area.width * 2, y: area.top + area.height * 2 });
-    const [ink, box] = all.map(s => applyReshaping(s, change, new Set(all.map(one => one.id))));
+    const pen = createInkLine([{ x: 120, y: 120 }, { x: 220, y: 180 }], "pen", "#000000", 2), all = [pen, draw("rectangle")], area = areaOf(all);
+    const [ink, box] = pullAll(all, "se", area.width, area.height);
     expect(getShapeBounds(box).w).toBeCloseTo(400, 0);
     expect(ink.props).toMatchObject({ ink: { width: 4 } });
     expect(ink.x - area.left).toBeCloseTo((120 - area.left) * 2, 5);
+    // Shift lets them be stretched. The pen stays as wide as it was.
+    const [wide, higher] = pullAll(all, "se", area.width, 0, { shift: true });
+    expect(getShapeBounds(higher)).toMatchObject({ h: 160 }); expect(getShapeBounds(higher).w).toBeCloseTo(400, 0);
+    expect(wide.props).toMatchObject({ ink: { width: 2 } });
+  });
+  it("pulls figures alone as wide and as high as the hand goes, and with Shift in proportion", () => {
+    const all = [draw("rectangle"), { ...draw("ellipse"), id: "e", x: 400, y: 200 }], frame = (shapes: OverlayShape[]) => getSelectionResizeFrame(shapes, shapes)!.visual, { w, h } = frame(all);
+    expect(frame(pullAll(all, "se", 100, 40))).toMatchObject({ w: w + 100, h: h + 40 });
+    const even = frame(pullAll(all, "se", 100, 40, { shift: true }));
+    expect(even.w / even.h).toBeCloseTo(w / h, 6); expect(even.w).toBeGreaterThan(w + 40);
+  });
+  it("leaves what is locked in a group, and changes its other members", () => {
+    const [first, second] = [draw("rectangle"), { ...draw("ellipse"), id: "e", x: 400 }].map(s => ({ ...s, parentId: "g" })), locked = { ...second, locked: true };
+    const group = { id: "g", type: "group", x: 100, y: 100, props: { w: 500, h: 160 } } as OverlayShape;
+    for (const id of ["se", "e"]) {
+      const [, box, still] = pullAll([group, first, locked], id, 60, 0);
+      expect(still, id).toEqual(locked); expect(getShapeBounds(box).w, id).toBe(260);
+    }
   });
   it("has as many of them as the editor of the material shows at this size", () => {
     expect(grips([draw("rectangle")], 1)).toHaveLength(8);
@@ -51,9 +68,8 @@ describe("the grips of what is chosen", () => {
   });
   it("makes several wider or higher from a side, as the editor of the material does", () => {
     const all = [draw("rectangle"), { ...draw("ellipse"), id: "e", x: 400, y: 200 }], from = getSelectionResizeFrame(all, all)!;
-    const change = grips(all).find(g => g.id === "e")!.drag({ x: from.visual.x + from.visual.w + 100, y: 999 });
     const there = resizeShapesToVisualBounds(all, from, { ...from.visual, w: from.visual.w + 100 }, "e");
-    expect(all.map(s => getShapeBounds(applyReshaping(s, change, new Set(all.map(one => one.id)))))).toEqual(there.map(getShapeBounds));
+    expect(pullAll(all, "e", 100, 999).map(getShapeBounds)).toEqual(there.map(getShapeBounds));
     expect(getShapeBounds(there[1]).w).toBeGreaterThan(getShapeBounds(all[1]).w);
   });
   it("pulls a turned figure in its own direction, and what lies opposite stays", () => {
@@ -73,6 +89,13 @@ describe("the grips of what is chosen", () => {
       expect(to[0].x).toBeCloseTo(from[0].x, 6); expect(to[0].y).toBeCloseTo(from[0].y, 6);
     }
   });
+  it("goes as far as the hand does, wherever it took hold of the handle", () => {
+    for (const [command, id] of [["line", "point-1"], ["callout", "point-1"], ["rectangle", "se"], ["rectangle", "e"]] as const) {
+      const shape = draw(command), grip = grips([shape]).find(g => g.id === id)!, from = { x: grip.at.x + 15, y: grip.at.y - 9 };
+      const beside = applyReshaping(shape, grip.drag({ from, to: { x: from.x + 40, y: from.y + 25 } }), new Set([shape.id]));
+      expect(beside, command + " " + id).toEqual(pull(shape, id, 40, 25));
+    }
+  });
   it("lets the end of a line go from the figure it was joined to", () => {
     const arrow = draw("arrow"), joined = { ...arrow, props: { ...arrow.props, startConnection: { shapeId: "a", rx: 1, ry: .5 }, endConnection: { shapeId: "b", rx: 0, ry: 0 } } } as OverlayShape;
     expect(pull(joined, "point-1", 40, 0).props).toEqual({ ...joined.props, end: { x: 240, y: 160 }, endConnection: undefined });
@@ -88,15 +111,20 @@ describe("the grips of what is chosen", () => {
 });
 
 describe("the grip which turns", () => {
-  const around = (shapes: OverlayShape[], degrees: number, scale = 1) => {
-    const grip = turnGrip(shapes, areaOf(shapes), scale)!, { middle } = grip.drag(grip.at);
-    const by = degrees * Math.PI / 180, dx = grip.at.x - middle.x, dy = grip.at.y - middle.y;
-    return grip.drag({ x: middle.x + dx * Math.cos(by) - dy * Math.sin(by), y: middle.y + dx * Math.sin(by) + dy * Math.cos(by) });
+  const DEGREE = Math.PI / 180, pen = createInkLine([{ x: 120, y: 120 }, { x: 220, y: 180 }], "pen", "#000000", 2);
+  const around = (shapes: OverlayShape[], degrees: number, shift = false, scale = 1) => {
+    const grip = turnGrip(shapes, areaOf(shapes), scale)!, from = grip.at, { middle } = grip.drag({ from, to: from });
+    return grip.drag({ from, to: turnedPoint(from, middle, degrees * DEGREE), shift });
   };
   it("is there for what the editor of the material turns by hand", () => {
-    const ink = createInkLine([{ x: 120, y: 120 }, { x: 220, y: 180 }], "pen", "#000000", 2);
-    expect([[draw("rectangle")], [draw("rectangle"), ink], [draw("line"), draw("arrow")], [draw("callout")]].map(canTurn)).toEqual([true, true, true, true]);
-    expect([[draw("line")], [ink], [draw("table")], [draw("rectangle"), draw("table")], []].map(canTurn)).toEqual([false, false, false, false, false]);
+    expect([[draw("rectangle")], [draw("line"), draw("arrow")], [draw("callout")]].map(canTurn)).toEqual([true, true, true]);
+    expect([[draw("line")], [draw("table")], [draw("rectangle"), draw("table")], []].map(canTurn)).toEqual([false, false, false, false]);
+  });
+  it("is there for handwriting, alone and on a figure, and lies above all of it", () => {
+    expect([[pen], [draw("rectangle"), pen], [draw("line"), pen], [draw("table"), pen]].map(canTurn)).toEqual([true, true, true, false]);
+    const area = strokeBounds([pen]), middle = { x: area.left + area.width / 2, y: area.top + area.height / 2 };
+    expect(turnGrip([pen], area, 1)!.at).toEqual({ x: middle.x, y: area.top - 23.5 });
+    expect(around([pen], 40).middle.x).toBeCloseTo(middle.x, 9); expect(around([pen], 40).middle.y).toBeCloseTo(middle.y, 0);
   });
   it("lies above the figure, as far on the screen at every zoom, and turns with it", () => {
     const box = draw("rectangle");
@@ -107,13 +135,17 @@ describe("the grip which turns", () => {
       expect(at.x).toBeCloseTo(middle.x + 103.5 * Math.sin(by), 6); expect(at.y).toBeCloseTo(middle.y - 103.5 * Math.cos(by), 6);
     }
   });
-  it("turns by whole degrees, and rests at every 15 of them", () => {
-    const box = draw("rectangle");
-    expect([10.4, 20.2, 43, 47.6, 88, -31].map(by => around([box], by).degrees)).toEqual([10, 20, 45, 45, 90, -30]);
-    expect(around([box], 43).turn).toBeCloseTo(Math.PI / 4, 9);
-    // A figure which lies turned already comes to the same steps, and shows how it lies.
-    const [turned] = rotateShapesAround([box], getShapeRotationPivot(box), 20 * Math.PI / 180), more = around([turned], 24);
-    expect(more.degrees).toBe(45); expect(more.turn).toBeCloseTo(25 * Math.PI / 180, 9);
+  it("turns as far as the hand goes, and shows how a single figure lies then", () => {
+    const box = draw("rectangle"), [turned] = rotateShapesAround([box], getShapeRotationPivot(box), 20 * DEGREE);
+    for (const by of [10.4, 43, 47.6, -31]) expect(around([box], by).turn / DEGREE, String(by)).toBeCloseTo(by, 9);
+    expect([around([box], 43.4), around([turned], 24)].map(turning => turning.degrees)).toEqual([43, 44]);
+  });
+  it("keeps to every 15 degrees with Shift, a single figure to those of the page", () => {
+    const box = draw("rectangle"), [turned] = rotateShapesAround([box], getShapeRotationPivot(box), 20 * DEGREE), both = [box, { ...draw("ellipse"), id: "e", x: 400 }];
+    expect([10.4, 43, 88, -31].map(by => around([box], by, true).degrees)).toEqual([15, 45, 90, -30]);
+    expect(around([turned], 24, true).turn / DEGREE).toBeCloseTo(25, 9); expect(around([turned, pen], 24, true).degrees).toBe(45);
+    // Several of them have no angle of their own. Handwriting has none either.
+    expect(around(both, 24, true).turn / DEGREE).toBeCloseTo(30, 9); expect(around([pen], 24, true).turn / DEGREE).toBeCloseTo(30, 9);
   });
   it("turns several about the middle of all", () => {
     const both = [draw("rectangle"), { ...draw("ellipse"), id: "e", x: 400 }], { middle, degrees } = around(both, 30);
@@ -200,6 +232,6 @@ describe("the grip which turns, around a small figure", () => {
   it("turns by as much as the finger goes around the middle", () => {
     const shape = sized("rectangle", 20, 20), area = areaOf([shape]), middle = { x: area.left + area.width / 2, y: area.top + area.height / 2 };
     const grip = laidGrips([shape], area, 1).grips.find(g => g.kind === "turn")!;
-    expect(grip.drag({ x: middle.x - (grip.at.y - middle.y), y: middle.y + (grip.at.x - middle.x) })).toMatchObject({ degrees: 90 });
+    expect(grip.drag({ from: grip.at, to: turnedPoint(grip.at, middle, Math.PI / 2) })).toMatchObject({ degrees: 90 });
   });
 });

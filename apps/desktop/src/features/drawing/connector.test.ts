@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { OverlayArrowShape, OverlayGeoShape, OverlayLineShape, OverlayShape } from "@/features/document";
 import { resolveShapeAnchorPositions } from "./anchor-position";
-import { connectorEndpoint, dragConnectorEndpoint, resolveConnectorEndpoints } from "./connector";
+import { connectorEndpoint, dragConnectorEndpoint, resolveConnectorEndpoints, snapConnectorEndpointAngle } from "./connector";
 import { findConnectionGuide } from "./connector-snap";
 import { getShapeSnapPoints } from "./shape-snap-points";
 
@@ -46,6 +46,19 @@ describe("connector geometry", () => {
     expect(detached.props.endConnection).toBeUndefined();
     expect(linked.props.endConnection).toBeDefined();
     expect(resolveConnectorEndpoints([linked])[0]).toBe(linked);
+  });
+
+  it("keeps an end which is held with Shift to every 15 degrees, seen on the page from the point beside it", () => {
+    const line = { id: "line", type: "line", x: 10, y: 20, props: { kind: "polyline", points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 80 }], fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" } } as OverlayLineShape;
+    const angle = (from: { x: number; y: number }, to: { x: number; y: number }) => Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI;
+    // The last one is seen from the corner at (110, 20), and the first one from there as well.
+    const end = { x: 170, y: 58 }, held = snapConnectorEndpointAngle(line, "end", end);
+    expect(angle({ x: 110, y: 20 }, held)).toBeCloseTo(30, 9);
+    expect(Math.hypot(held.x - 110, held.y - 20)).toBeCloseTo(Math.hypot(end.x - 110, end.y - 20), 9);
+    expect(angle({ x: 110, y: 20 }, snapConnectorEndpointAngle(line, "start", { x: 10, y: 24 }))).toBeCloseTo(180, 9);
+    // One which is turned keeps to the angles of the page as well.
+    const turned = { ...line, rotation: .3 }, [, corner] = getShapeSnapPoints(turned)!, there = snapConnectorEndpointAngle(turned, "end", { x: corner.x + 60, y: corner.y + 38 });
+    expect(angle(corner, there)).toBeCloseTo(30, 9);
   });
 
   it("snaps to actual polygon edges and ellipse outlines and ignores hidden shapes and connectors", () => {

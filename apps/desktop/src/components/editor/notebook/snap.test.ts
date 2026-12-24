@@ -43,21 +43,24 @@ describe("what is dragged comes to lie on the other figures", () => {
   it("with a side or a corner which is pulled", () => {
     const pull = (id: string, x: number, y: number, chosen = ["b"]) => {
       const own = all.filter(s => chosen.includes(s.id)), grip = gripsOf(own, joinAreas(own.map(figureArea))!, 1).find(g => g.id === id)!;
-      const change = grip.drag({ x: grip.at.x + x, y: grip.at.y + y }, drag(all, chosen));
+      const change = grip.drag({ from: grip.at, to: { x: grip.at.x + x, y: grip.at.y + y }, snap: drag(all, chosen) });
       return { box: getShapeBounds(afterReshaping(own, change)(own[0])), guides: change.guides };
     };
     expect(pull("w", -203, 0)).toMatchObject({ box: { x: 100, w: 300 }, guides: [{ axis: "x", value: 100 }] });
     expect(pull("nw", -204, -117)).toMatchObject({ box: { x: 100, y: 80, w: 300, h: 200 } });
     expect(pull("e", 60, 0)).toMatchObject({ box: { x: 300, w: 160 }, guides: [] });
   });
-  it("and several together stay in proportion", () => {
+  it("with a corner of several, which stay in proportion where Shift asks for it", () => {
     const three = [box("a", 0, 0), box("b", 300, 200), box("c", 400, 280)], own = three.slice(1), snap = drag(three, ["b", "c"]);
     const area = joinAreas(own.map(figureArea))!, corner = gripsOf(own, area, 1).find(g => g.id === "nw")!;
-    const change = corner.drag({ x: area.left - 197, y: area.top - 197 * area.height / area.width }, snap);
-    if (!("factor" in change)) throw new Error("not in proportion");
-    expect(change.guides).toHaveLength(1);
+    const pulled = (x: number, y: number, shift: boolean) => {
+      const change = corner.drag({ from: corner.at, to: { x: corner.at.x + x, y: corner.at.y + y }, snap, shift });
+      return { ...joinAreas(own.map(afterReshaping(own, change)).map(figureArea))!, guides: change.guides };
+    };
     // Its left side lies on the right side of the other figure.
-    expect(area.left + area.width - area.width * change.factor).toBeCloseTo(100, 5);
+    expect(pulled(-197, -50, false)).toMatchObject({ left: 100, top: 150, guides: [{ axis: "x", value: 100 }] });
+    const even = pulled(-197, -50, true);
+    expect(even.left).toBeCloseTo(100, 5); expect(even.width / even.height).toBeCloseTo(area.width / area.height, 5); expect(even.guides).toHaveLength(1);
   });
   it("and what hangs on it is nothing to lie on", () => {
     const label = { ...box("label", 306, 100, 40, 20), anchor: { type: "shape" as const, shapeId: "b", dx: 6, dy: -100 } };
@@ -82,7 +85,7 @@ describe("the end of a line", () => {
   it("is joined when it is pulled there, and let go when it is pulled away", () => {
     const line = drawFigure("line", { x: 160, y: 60 }, { x: 260, y: 120 }, style, { id: "line" })!, with_ = [...all, line];
     const pull = (shape: OverlayShape, x: number, y: number) => {
-      const grip = gripsOf([shape], figureArea(shape), 1).find(g => g.id === "point-0")!, change = grip.drag({ x, y }, snapping(with_, [shape], new Set(["line"]), { scale: 1 }));
+      const grip = gripsOf([shape], figureArea(shape), 1).find(g => g.id === "point-0")!, change = grip.drag({ from: grip.at, to: { x, y }, snap: snapping(with_, [shape], new Set(["line"]), { scale: 1 }) });
       return afterReshaping([shape], change)(shape);
     };
     const there = pull(line, 103, 41);

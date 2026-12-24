@@ -1,19 +1,20 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { OverlayPoint, OverlayShape } from "@/features/document";
-import { canBoxResize, isInk } from "@/features/drawing";
+import { canBoxResize, isInk, strokeBounds, turnedStrokeBounds } from "@/features/drawing";
 import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
 import { SelectionBox } from "../overlay-canvas/selection-chrome";
 import { OverlayShapeDimensionLabels } from "../overlay-canvas/shape-renderer";
 import { findOverlayShapeElement } from "../page-canvas/comment-geometry";
 import type { OverlayAsset } from "../overlay-canvas/types";
 import { DragLines } from "./DragLines";
+import { normalizeOverlayGroups } from "../overlay-canvas/grouping";
 import { actOnFigures, chosenUnits } from "./figure-actions";
-import { joinAreas, type Area } from "./figures";
-import { afterReshaping, applyReshaping, canTurn, frameOf, inFrame, laidGrips, nearestGrip, turnedBox, type LaidGrip, type Reshaping } from "./grips";
+import { joinAreas, shapesArea, type Area } from "./figures";
+import { afterReshaping, applyReshaping, canTurn, frameOf, inFrame, laidGrips, nearestGrip, turnedBox, type LaidGrip, type Pull, type Reshaping } from "./grips";
 import { canvasSpace } from "./ink-geometry";
+import { holdsHandle, isShiftFinger, SecondFinger } from "./second-finger";
 import type { Snapping } from "./snap";
 import { landsOn } from "./use-ink-gestures";
-import { shapesArea } from "./use-selection";
 import type { ScreenPoint } from "./views";
 
 /** The angle stands this far above what is turned, past the handle it is turned by, or this far below the edge of the page on the screen. */
@@ -69,75 +70,110 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
   const [change, setChange] = useState<Reshaping>(), [held, setHeld] = useState(false);
   /** The lines which are joined to what is chosen, as they run now. */
   const [lines, setLines] = useState<readonly OverlayShape[]>(NONE);
-  const drag = useRef<{ id: number; grip: LaidGrip; from: OverlayPoint; snap?: Snapping; change?: Reshaping }>(undefined);
+  const drag = useRef<{ id: number; grip: LaidGrip; pull: Pull; change?: Reshaping; second?: SecondFinger }>(undefined);
   /** The grips lie where what is chosen was when one of them was taken hold of, also while it is pulled. */
   const { lies, frame, grips } = useMemo(() => {
     const laid = laidGrips(chosen, area, scale, { free });
     return locked ? { ...laid, grips: [] } : laid;
   }, [chosen, area, scale, free, locked]);
-  /** The room handwriting takes. It becomes larger as a whole, without going through all of its points on each move. */
-  const written = useMemo(() => shapesArea(chosen.filter(isInk)), [chosen]);
+  const turning = change && "turn" in change ? change : undefined, turns = !!turning;
+  /** The room handwriting takes. It is turned and becomes larger as a whole, without going through all of its strokes on each move. */
+  const written = useMemo(() => {
+    const strokes = chosen.filter(isInk);
+    if (!strokes.length) return;
+    const { left, top, width, height } = strokeBounds(strokes), turned = turns ? turnedStrokeBounds(strokes) : undefined;
+    return { strokes, after: (change: Exclude<Reshaping, { shapes: unknown }>): Area => "turn" in change ? turned!(change.middle, change.turn)
+      : { left: change.origin.x + (left - change.origin.x) * change.factor, top: change.origin.y + (top - change.origin.y) * change.factor, width: width * change.factor, height: height * change.factor } };
+  }, [chosen, turns]);
   const now = useMemo((): { chosen: readonly OverlayShape[]; area: Area } => {
     if (!change) return { chosen, area };
-    const ids = new Set(chosen.map(s => s.id)), joined = new Map(lines.map(line => [line.id, line]));
-    if ("factor" in change) {
-      const { factor, origin } = change, sized = chosen.map(s => joined.get(s.id) ?? (isInk(s) ? s : applyReshaping(s, change, ids))), figures = shapesArea(sized.filter(s => !isInk(s)));
-      const ink = written && { left: origin.x + (written.left - origin.x) * factor, top: origin.y + (written.top - origin.y) * factor, width: written.width * factor, height: written.height * factor };
-      return { chosen: sized, area: joinAreas([figures, ink].filter(part => !!part)) ?? area };
+    const joined = new Map(lines.map(line => [line.id, line]));
+    if ("shapes" in change) {
+      const after = new Map([...change.shapes, ...lines].map(s => [s.id, s])), shapes = normalizeOverlayGroups(chosen.map(s => after.get(s.id) ?? s));
+      return { chosen: shapes, area: shapesArea(shapes) ?? area };
     }
-    const shapes = ("shapes" in change ? change.shapes : actOnFigures(chosen.slice(), ids, { type: "turn", by: change.turn }).shapes).map(s => joined.get(s.id) ?? s);
-    return { chosen: shapes, area: shapesArea(shapes) ?? area };
+    const ids = new Set(chosen.map(s => s.id)), figures = chosen.filter(s => !isInk(s));
+    const after = "turn" in change ? actOnFigures(figures, ids, { type: "turn", by: change.turn, middle: change.middle }).shapes : normalizeOverlayGroups(figures.map(s => applyReshaping(s, change, ids)));
+    const seen = after.map(s => joined.get(s.id) ?? s);
+    return { chosen: [...seen, ...written?.strokes ?? NONE], area: joinAreas([shapesArea(seen), written?.after(change)].filter(part => !!part)) ?? area };
   }, [chosen, area, change, written, lines]);
-  const turning = change && "turn" in change ? change : undefined;
   const drawn = !change || !("shapes" in change) ? [] : show ? change.shapes.map(show) : change.shapes.filter(s => s.type !== "group" && !lines.some(line => line.id === s.id));
 
   // The page keeps drawing what the note holds. Until the grip is let go that is hidden, or drawn in the new size.
   useLayoutEffect(() => {
     if (!change) return;
-    const elements = chosen.flatMap(s => findOverlayShapeElement(canvas, s.id) ?? []);
-    for (const el of elements) {
-      if ("shapes" in change) { el.style.visibility = "hidden"; continue; }
-      if ("turn" in change) {
-        const { turn, middle } = change, [ox, oy] = getComputedStyle(el).transformOrigin.split(" ").map(parseFloat);
-        const dx = el.offsetLeft + ox - middle.x, dy = el.offsetTop + oy - middle.y, cos = Math.cos(turn), sin = Math.sin(turn);
-        el.style.translate = `${dx * cos - dy * sin - dx}px ${dx * sin + dy * cos - dy}px`;
-        el.style.rotate = turn + "rad";
-        continue;
-      }
-      const k = change.factor - 1, x = el.offsetLeft + el.offsetWidth / 2, y = el.offsetTop + el.offsetHeight / 2;
-      el.style.translate = `${(x - change.origin.x) * k}px ${(y - change.origin.y) * k}px`;
-      el.style.scale = String(change.factor);
+    // What is locked in a group stays as it is.
+    const elements = chosen.flatMap(s => !s.locked && findOverlayShapeElement(canvas, s.id) || []);
+    if ("shapes" in change) for (const el of elements) el.style.visibility = "hidden";
+    // All of them are measured before the first is moved, or the page would be laid out again for each stroke.
+    else if ("turn" in change) {
+      const { turn, middle } = change, cos = Math.cos(turn), sin = Math.sin(turn);
+      const ways = elements.map(el => {
+        const [ox, oy] = getComputedStyle(el).transformOrigin.split(" ").map(parseFloat), dx = el.offsetLeft + ox - middle.x, dy = el.offsetTop + oy - middle.y;
+        return `${dx * cos - dy * sin - dx}px ${dx * sin + dy * cos - dy}px`;
+      });
+      elements.forEach(({ style }, i) => { style.translate = ways[i]; style.rotate = turn + "rad"; });
+    } else {
+      const { factor, origin } = change;
+      const ways = elements.map(el => `${(el.offsetLeft + el.offsetWidth / 2 - origin.x) * (factor - 1)}px ${(el.offsetTop + el.offsetHeight / 2 - origin.y) * (factor - 1)}px`);
+      elements.forEach(({ style }, i) => { style.translate = ways[i]; style.scale = String(factor); });
     }
     return () => { for (const el of elements) for (const name of ["visibility", "translate", "scale", "rotate"]) el.style.removeProperty(name); };
   }, [canvas, change, chosen]);
 
   const callOff = () => { drag.current = undefined; setChange(undefined); setLines(NONE); setHeld(false); };
-  // Two fingers zoom the page, also when the first of them landed on a grip. The tools keep the second one to themselves,
-  // but not its `touchstart`.
+  /** The grip is pulled to where the hand is now, with the keys which are down. */
+  const pull = (to: Partial<Pull>) => {
+    const d = drag.current;
+    if (!d) return;
+    Object.assign(d.pull, to);
+    d.change = d.grip.drag({ ...d.pull, shift: d.pull.shift || d.second?.shift });
+    setChange(d.change);
+    setLines(d.pull.snap?.follow(afterReshaping(chosen, d.change)) ?? NONE);
+  };
+  const latest = useRef({ callOff, pull });
+  useLayoutEffect(() => { latest.current = { callOff, pull }; });
   useEffect(() => {
     if (!held) return;
-    const joined = (e: TouchEvent) => { if (e.touches.length > 1) callOff(); };
-    window.addEventListener("touchstart", joined, { capture: true, passive: true });
-    return () => window.removeEventListener("touchstart", joined, true);
-  }, [held]);
+    const second = drag.current?.second;
+    // The tools keep another finger to themselves, but not its `touchstart`. Beside a pencil it is the palm, and nothing.
+    const joined = (e: TouchEvent) => {
+      if (!second || e.touches.length < 2) return;
+      if (!isShiftFinger()) { latest.current.callOff(); return; }
+      e.preventDefault();
+      second.comes();
+      latest.current.pull({});
+    };
+    const left = (e: TouchEvent) => { if (e.touches.length < 2) second?.goes(); };
+    const key = (e: KeyboardEvent) => { if (["Shift", "Control"].includes(e.key) && drag.current?.change) latest.current.pull({ shift: e.shiftKey, ctrl: e.ctrlKey }); };
+    // No key changes how a picture is cut. There two fingers always zoom.
+    holdsHandle(free ? undefined : second);
+    window.addEventListener("touchstart", joined, { capture: true, passive: false });
+    for (const type of ["touchend", "touchcancel"] as const) window.addEventListener(type, left, true);
+    for (const type of ["keydown", "keyup"] as const) window.addEventListener(type, key);
+    return () => {
+      holdsHandle(undefined);
+      window.removeEventListener("touchstart", joined, true);
+      for (const type of ["touchend", "touchcancel"] as const) window.removeEventListener(type, left, true);
+      for (const type of ["keydown", "keyup"] as const) window.removeEventListener(type, key);
+    };
+  }, [held, free]);
 
   const at = (e: ReactPointerEvent) => canvasSpace(canvas).point(e.clientX, e.clientY);
   const start = (e: ReactPointerEvent<HTMLElement>) => {
     if (e.button !== 0 || drag.current || landsOn(canvas, e.nativeEvent) !== "grip") return;
     e.preventDefault(); e.stopPropagation();
     if (e.isTrusted) e.currentTarget.setPointerCapture(e.pointerId);
-    const from = at(e);
-    drag.current = { id: e.pointerId, grip: nearestGrip(grips, inFrame(from, frame, scale, lies), e.pointerType === "touch"), from, snap: snap?.() };
+    const from = at(e), finger = e.pointerType === "touch";
+    drag.current = { id: e.pointerId, grip: nearestGrip(grips, inFrame(from, frame, scale, lies), finger), pull: { from, to: from, snap: snap?.() },
+      ...(finger && { second: new SecondFinger({ x: e.clientX, y: e.clientY }) }) };
     setHeld(true);
   };
   const move = (e: ReactPointerEvent) => {
     const d = drag.current;
     if (!d || e.pointerId !== d.id) return;
-    // The grip stays where it was taken hold of, and does not jump under the tip.
-    const p = at(e), next = d.grip.drag({ x: d.grip.at.x + p.x - d.from.x, y: d.grip.at.y + p.y - d.from.y }, d.snap);
-    d.change = next;
-    setChange(next);
-    setLines(d.snap?.follow(afterReshaping(chosen, next)) ?? NONE);
+    d.second?.pulls({ x: e.clientX, y: e.clientY });
+    pull({ to: at(e), shift: e.shiftKey, ctrl: e.ctrlKey });
   };
   const end = (e: ReactPointerEvent) => {
     const d = drag.current;

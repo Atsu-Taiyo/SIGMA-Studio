@@ -10,8 +10,8 @@ export interface Held<T> { at: T; guides: Guides }
 export interface Snapping {
   /** All that is chosen, dragged this far. */
   slide(by: OverlayPoint): Held<OverlayPoint>;
-  /** Its box, pulled at a corner or a side. `even`: the sides keep their proportion. */
-  size(box: OverlayBounds, handle: ResizeHandle, even?: boolean): Held<OverlayBounds>;
+  /** Its box, pulled at a corner or a side. `keep`: the proportion its sides have to keep. */
+  size(box: OverlayBounds, handle: ResizeHandle, keep?: { preserveAspect: boolean; targetAspect: number | null }): Held<OverlayBounds>;
   /** An end of a line, which is joined to the figure it comes to lie on. */
   end(at: OverlayPoint): Held<DrawingPoint>;
   /** Any other point which is moved by itself. */
@@ -66,8 +66,8 @@ export function snapping(all: OverlayShape[], chosen: OverlayShape[], moving: Re
       const { nudge, guides } = met.guides.length ? met : snapBoundsToGeometry({ ...box, x: box.x + by.x, y: box.y + by.y }, geometry, options);
       return { at: { x: by.x + nudge.x, y: by.y + nudge.y }, guides };
     },
-    size(box, handle, even) {
-      const { bounds, guides } = snapResizeBoundsToGeometry(box, handle, geometry, { ...options, preserveAspect: even });
+    size(box, handle, keep) {
+      const { bounds, guides } = snapResizeBoundsToGeometry(box, handle, geometry, { ...options, ...keep });
       return { at: bounds, guides };
     },
     follow: change => lines.size ? resolveConnectorEndpoints(own.map(shape => moving.has(shape.id) ? change(shape) : shape)).filter(shape => lines.has(shape.id)) : [],

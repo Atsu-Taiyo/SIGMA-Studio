@@ -1,6 +1,6 @@
 import type { OverlayPoint, OverlayShape } from "@/features/document";
 import {
-  alignShapes, distributeShapes, flipShapesAround, getSelectionRotationPivot, getShapeSelectionBounds, isInk, isOverlayRichTextShape, mergeShapesById, rotateShapesAround, strokeBounds, type InkLine,
+  alignShapes, distributeShapes, flipShapesAround, getShapeSelectionBounds, isInk, isOverlayRichTextShape, mergeShapesById, rotateShapesAround, strokeBounds, type InkLine,
 } from "@/features/drawing";
 import { applySelectionUnitTransforms, getStyleTargetIds, unlockVisibleShape } from "../overlay-canvas/selection-command-model";
 import { createOverlayGroupId } from "../overlay-canvas/ids";
@@ -10,7 +10,7 @@ import { changeOverlayShapeType, type ShapeTypeChangeCommand } from "../overlay-
 import { applyStylePatchToSelected } from "../overlay-canvas/style-patch";
 import { formatTextShape, type TextShapeCommand } from "../overlay-canvas/text-format";
 import type { OverlayActionRequestInput, OverlaySolidEdgeSelection } from "../page-overlay-types";
-import { colored } from "./figures";
+import { colored, shapesArea, turningMiddle } from "./figures";
 import { cropGraph, type GraphCrop } from "./graph-crop";
 import { turnedInk } from "./photos";
 
@@ -20,8 +20,8 @@ interface TextRequest { type: "text"; command: TextShapeCommand; value?: string 
 interface KindRequest { type: "kind"; command: ShapeTypeChangeCommand }
 /** The figures where and as numbers put them. `more`: one more digit of the number before, which is one step of undo. */
 interface PlaceRequest { type: "place"; shapes: OverlayShape[]; more?: boolean }
-/** Turned by hand about the middle of all, in radians. */
-interface TurnRequest { type: "turn"; by: number }
+/** Turned by hand, in radians, about the middle which the frame had then. */
+interface TurnRequest { type: "turn"; by: number; middle: OverlayPoint }
 /** Another part of a graph is seen. All with the same `group` are one step of undo. */
 interface GraphCropRequest extends GraphCrop { type: "graphCrop"; group: string }
 /** What the editor of the material does with figures, asked for in its own words (`shape-action-menu.ts`). */
@@ -55,12 +55,13 @@ export const chosenUnits = (shapes: readonly OverlayShape[], ids: Ids): OverlayS
 /**
  * One operation on the figures among `ids`, with the functions the editor of the material uses, so that both do the
  * same. `shapes` are all shapes of the note where they are drawn. Handwriting is not styled, lined up or grouped: one
- * stroke alone means nothing. It only turns together with the figures it was chosen with. Of the one solid with a
- * chosen `edge` only that edge gets another line. `ids` in the answer is set when other shapes are chosen afterwards.
+ * stroke alone means nothing. It is only turned by hand, and turns and is mirrored together with the figures it was
+ * chosen with. Of the one solid with a chosen `edge` only that edge gets another line. `ids` in the answer is set when
+ * other shapes are chosen afterwards.
  */
 export function actOnFigures(shapes: OverlayShape[], ids: Ids, request: FigureRequest, edge?: OverlaySolidEdgeSelection): { shapes: OverlayShape[]; ids?: string[] } {
   const units = chosenUnits(shapes, ids), unitIds = units.map(s => s.id);
-  if (!units.length) return { shapes };
+  if (!units.length && request.type !== "turn") return { shapes };
   const free = units.filter(s => !isShapeLockedInTree(shapes, s));
   switch (request.type) {
     case "style": {
@@ -96,10 +97,9 @@ export function actOnFigures(shapes: OverlayShape[], ids: Ids, request: FigureRe
       return { shapes: units.length === 1 && free[0]?.id === request.id ? cropGraph(shapes, request) : shapes };
     case "turn":
     case "transform": {
-      const turning = getUnlockedTransformShapes(shapes, unitIds).filter(s => !isInk(s));
-      const middle = getSelectionRotationPivot(turning, shapes);
+      const turning = getUnlockedTransformShapes(shapes, unitIds).filter(s => !isInk(s)), ink = shapes.filter(isInk).filter(s => ids.has(s.id));
+      const middle = request.type === "turn" ? request.middle : turningMiddle(turning, shapes, ink.length ? shapesArea([...turning, ...ink]) : undefined);
       if (!middle) return { shapes };
-      const ink = shapes.filter(isInk).filter(s => ids.has(s.id));
       const done = (next: OverlayShape[]) => ({ shapes: normalizeOverlayGroups(mergeShapesById(shapes, next)) });
       const turned = (by: number) => done([...rotateShapesAround(turning, middle, by), ...ink.map(s => turnedInk(s, middle, by))]);
       if (request.type === "turn") return turned(request.by);

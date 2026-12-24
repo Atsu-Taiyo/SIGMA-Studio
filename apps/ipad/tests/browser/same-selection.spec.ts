@@ -5,8 +5,8 @@ import { promisify } from "node:util";
 import "../../../desktop/tests/electron/node-mathlive";
 import { CHOICES, FIGURE_ASSETS, FIGURES, type Choice } from "../../../desktop/tests/helpers/chosen-figures";
 import { openInApp } from "./fixtures";
-import { material } from "./material";
-import { button, stylus } from "./notebook";
+import { kept, material, type Kept } from "./material";
+import { button, shapesOf, stylus } from "./notebook";
 
 /**
  * What is chosen in a note looks as in the editor of the material. The same page of figures is open in both, the same
@@ -144,6 +144,36 @@ test("the end of a line shows where it can be joined to a figure, as in the edit
     const canvas = (await paper(page).boundingBox())!, on = (x: number, y: number): [number, number] => [canvas.x + x, canvas.y + y];
     return [on(740, 150), on(484, 353)];
   }, ".overlay-connection-guide .active");
+});
+
+/** The figures as both have them, and what of them a pull at a handle may change. The note tells what it has saved, which is nothing before the first change. */
+const lying = async (page: Page, ids: string[]) => {
+  const own: Kept[] = page === note ? await kept(note) : shapesOf(await editor.evaluate(() => (window as unknown as { material: object }).material)), all = own.length ? own : FIGURES as unknown as Kept[];
+  return ids.map(id => { const { x, y, rotation = 0, props } = all.find(s => s.id === id)!; return { id, x, y, rotation, props }; });
+};
+/** Numbers which lie as near to each other as the two papers do. */
+const alike = (value: unknown): unknown => typeof value === "number" ? expect.closeTo(value, 1) : Array.isArray(value) ? value.map(alike)
+  : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, alike(inner)])) : value;
+const PULLS: [choice: string, handle: string, by: [number, number], shift?: boolean][] = [
+  ["rectangle", ".overlay-resize-handle.se", [41, 13]], ["rectangle", ".overlay-resize-handle.se", [41, 13], true], ["turned", ".overlay-resize-handle.e", [30, 34]],
+  ["image", ".overlay-resize-handle.se", [41, 13]], ["image", ".overlay-resize-handle.se", [41, 13], true],
+  ["rectangle", ".overlay-rotate-handle", [57, 21]], ["rectangle", ".overlay-rotate-handle", [57, 21], true], ["several", ".overlay-resize-handle.ne", [33, -9]], ["several", ".overlay-rotate-handle", [57, 21]],
+];
+for (const [name, handle, by, shift] of PULLS) test(`${name}: pulled by ${handle}${shift ? " with Shift" : ""} it becomes what it becomes in the editor of the material`, async () => {
+  const choice = CHOICES[name], after: unknown[] = [];
+  await Promise.all([chooseInEditor(choice), chooseInNote(choice)]);
+  for (const page of [editor, note]) {
+    const before = await lying(page, choice.ids), { x, y, width, height } = (await page.locator(".page-canvas " + handle).last().boundingBox())!, from = [x + width / 2, y + height / 2] as const;
+    if (shift) await page.keyboard.down("Shift");
+    await page.mouse.move(...from); await page.mouse.down();
+    await page.mouse.move(from[0] + by[0], from[1] + by[1], { steps: 8 }); await page.mouse.up();
+    if (shift) await page.keyboard.up("Shift");
+    await expect.poll(() => lying(page, choice.ids)).not.toEqual(before);
+    after.push(await lying(page, choice.ids));
+    if (page === note) await button(note, "取り消す").tap(); else await editor.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => lying(page, choice.ids)).toEqual(before);
+  }
+  expect(after[1]).toEqual(alike(after[0]));
 });
 
 test("several: the frame around all of them has the dashes which the desktop app draws, 3 px long and 1.5 px apart", { tag: "@picture" }, async () => {
