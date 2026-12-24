@@ -28,7 +28,11 @@
   width: 100%;
 }
 
+/* 選べる行 (`Segmented`) と同じ高さにする。種類を選び直しても、ダイアログの大きさが変わらない。 */
 .place {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
   color: var(--text-primary);
   font-size: 13px;
   line-height: 18px;
