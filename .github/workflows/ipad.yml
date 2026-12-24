@@ -2,6 +2,7 @@ name: iPad
 
 on:
   pull_request:
+    branches: [Atsu-Taiyo/ipad]
   # What was merged one after another is tried together.
   push:
     branches: [Atsu-Taiyo/ipad]
@@ -10,8 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ipad-${{ github.ref }}
-  cancel-in-progress: true
+  group: ipad-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The iPad app shows its pages with most of apps/desktop/src, so a change there counts as well.
@@ -60,14 +61,15 @@ jobs:
 
   webkit:
     name: iPad WebKit (${{ matrix.shard }}/4)
-    needs: scope
+    # Gate the 4 WebKit shards behind the ~45s unit + tsc job to avoid wasting ~38 runner-min on type/unit failures.
+    needs: [scope, unit]
     if: ${{ needs.scope.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     # WebKit needs 140 MB of packages which are not on the runner, and their mirror is at times so slow that a job ran out of time.
     container:
       image: mcr.microsoft.com/playwright:v1.66.0-resolute
       options: --ipc=host
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -85,8 +87,10 @@ jobs:
       # Nothing to do, unless Playwright is newer than the image.
       - run: pnpm --filter @sigma-studio/desktop exec playwright install webkit
       # A test tagged @picture looks at single points of a picture, as measured on a Mac. Linux draws lines and their edges another way.
+      # Shards 1 and 4 are heavier than 2 and 3; weight them to keep wall-clock balanced under 25 minutes even on slower runners.
       - env:
           SIGMA_NOTE_TESTS_CHANGED: ${{ needs.scope.outputs.tests }}
+          PWTEST_SHARD_WEIGHTS: "22:28:28:22"
         run: |
           export PLAYWRIGHT_JSON_OUTPUT_FILE="$PWD/test-results/ipad-report.json"
           pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --grep-invert @picture --shard=${{ matrix.shard }}/4 --workers=3 --reporter=list,json
@@ -112,16 +116,16 @@ jobs:
     timeout-minutes: 2
     steps:
       - uses: actions/checkout@v7
-        if: ${{ needs.scope.outputs.run == 'true' }}
+        if: ${{ needs.scope.outputs.run == 'true' && needs.unit.result == 'success' }}
         with:
           sparse-checkout: apps/ipad/tests/browser
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: ${{ needs.scope.outputs.run == 'true' }}
+        if: ${{ needs.scope.outputs.run == 'true' && needs.unit.result == 'success' }}
         with:
           pattern: ipad-report-*
           path: reports
       # Names what fell at the first try, also when it passed at the second. Many of them make the run red.
-      - if: ${{ needs.scope.outputs.run == 'true' }}
+      - if: ${{ needs.scope.outputs.run == 'true' && needs.unit.result == 'success' }}
         run: node apps/ipad/tests/browser/falls.mjs reports
       - if: ${{ always() }}
         env:
