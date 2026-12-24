@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldedGroups, inkSight, inTheWay, islandRoom, textSight } from "./island-room";
+import { foldedGroups, inkSight, inTheWay, islandRoom, menuTextSight, textSight } from "./island-room";
 
 /** What is left for the settings in a window: beside undo and redo, with the space around them. */
 const roomIn = (window: number) => islandRoom(window - 116).room;
@@ -72,6 +72,15 @@ describe("the room of an island", () => {
     expect(textSight(roomIn(744), 10)).toEqual({ arrows: true, colors: 6, marks: false, math: true });
     expect(textSight(roomIn(375), 10)).toEqual({ arrows: false, colors: 0, marks: false, math: true });
     expect(textSight(roomIn(320), 10)).toEqual({ arrows: false, colors: 0, marks: false, math: false });
+  });
+
+  it("shows as many colors of a text as the bar of the PC has room for, and never less than the one in hand", () => {
+    for (const room of [900, 700, 500, 320, 282]) {
+      const width = (5 + menuTextSight(room)) * 44 + 18;
+      expect(width).toBeLessThanOrEqual(room);
+      expect(width + 44).toBeGreaterThan(room);
+    }
+    expect(menuTextSight(100)).toBe(1);
   });
 
   it("has a grip only where there is room for it", () => {

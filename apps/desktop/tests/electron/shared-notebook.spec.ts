@@ -5,7 +5,7 @@ import { addInkStrokes, allInkStrokes, createInkStroke } from "@/lib/notebook-in
 import { notebookSections } from "@/lib/notebook";
 import type { SigmaDocument } from "@/features/document";
 import { NotebookPeer, NotebookRoom } from "../helpers/ink-electron";
-import { turnToPage } from "./notebook-page-list";
+import { onPage, turnToPage } from "./notebook-page-list";
 
 const empty = (): SigmaDocument => ({
   ...createBlankDocument("共有ノート"), version: "2.1",
@@ -62,8 +62,7 @@ async function draw(p: NotebookPeer, y: number, erase = false) {
 }
 async function removePage(p: NotebookPeer) {
   await tools(p);
-  await count(p).click();
-  await p.page.locator('.notebook-pop[data-menu="pages"]').getByRole("button", { name: "削除", exact: true }).click();
+  await onPage(p.page, "削除");
   await expect(p.page.getByText("ページを削除しました。「取り消す」で、削除したページが戻ります。")).toBeVisible();
 }
 

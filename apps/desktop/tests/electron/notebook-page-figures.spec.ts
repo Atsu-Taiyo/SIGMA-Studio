@@ -6,11 +6,11 @@ import { addInkStrokes, allInkStrokes, createInkStroke } from "@/lib/notebook-in
 import { notebookSections } from "@/lib/notebook";
 import { getDefaultPageLayout, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { launchEnv, seedProfile } from "./ai-proposal-fixtures";
-import { turnToPage } from "./notebook-page-list";
+import { onPage, pullBehindNext, turnToPage } from "./notebook-page-list";
 import { openMaterial } from "./open-material";
 
 /**
- * 手書きツールのページのメニュー (削除・後ろへ・複製) で、ページに置いた箱・図形・手書きの線が、そのページと
+ * 手書きツールのページの一覧 (メニューの削除・複製と、引いて動かす) で、ページに置いた箱・図形・手書きの線が、そのページと
  * 一緒に動く。見えている場所とファイルの両方で確かめる (MISS.md R33 の「消したほうが勝つ」も)。
  *
  * 以前は、前のページを消すと足したページの箱と図形も消え、ページを動かすと図形が元の場所に残り、図形を1つでも
@@ -140,8 +140,7 @@ async function closeTools(page: Page) {
 async function act(page: Page, number: number, action: "削除" | "後ろへ" | "複製") {
   await openTools(page);
   await turnToPage(page, number);
-  await count(page).click();
-  await page.locator('.notebook-pop[data-menu="pages"]').getByRole("button", { name: action, exact: true }).click();
+  await (action === "後ろへ" ? pullBehindNext(page, number) : onPage(page, action, number));
 }
 
 /** 紙の上の場所を、窓の中へ動かしてから、画面の場所にする。2列のときは、そのページが見えている所。 */

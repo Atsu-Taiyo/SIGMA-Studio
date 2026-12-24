@@ -191,8 +191,6 @@ export const editor = {
     pdf: "Create PDF",
     page: "Page {{value}}",
     split: "Split",
-    earlier: "Earlier",
-    later: "Later",
     merge: "Join previous",
     smaller: "Make smaller",
     larger: "Make larger",

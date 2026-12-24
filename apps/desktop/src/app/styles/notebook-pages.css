@@ -34,6 +34,9 @@
   touch-action:manipulation; -webkit-touch-callout:none;
 }
 .notebook-side .notebook-thumbs > button[aria-current=page] { color:var(--text-primary); font-weight:700; }
+/* The picture fills the button: under a mouse its frame tells, and not a face behind it. */
+.notebook-side .notebook-thumbs > button:hover:not(:disabled) { background:transparent; }
+.notebook-thumbs > button:hover:not([aria-current=page],[aria-pressed]) > .notebook-thumb { outline-color:var(--border-strong); }
 .notebook-side .notebook-thumbs > button:active:not([data-lifted]) > .notebook-thumb { opacity:.72; }
 /* While pages are chosen their frames tell which ones, and the page seen now has a line under its number. */
 .notebook-side .notebook-thumbs > [aria-pressed] > .notebook-thumb { outline:1px solid var(--border); }
