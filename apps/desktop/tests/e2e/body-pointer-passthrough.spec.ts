@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { sampleDocument } from "../../src/lib/sample-document";
 import type { SigmaDocument } from "../../src/types/sigma-doc";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { nextFrame, withFramesHeld } from "./frames";
 import { waitForPointOnPage } from "./hit-testing";
 
 /**
@@ -267,6 +268,26 @@ test("keeps the shape grabbable inside overlay editing and passes through again 
     window.document.activeElement?.classList.contains("ProseMirror") ?? false
   ))).toBe(true);
   await expect(page.locator(".page-mode").first()).toHaveAttribute("data-overlay-editing", "false");
+});
+
+test("a double click from a selected shape into the text keeps the word it selected", async ({ page }) => {
+  await openEditor(page);
+  await enterShapeEditing(page);
+  const word = await page.locator('[data-sigma-doc-id="p_passthrough_filler_3"]').first().evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    return { x: rect.left + 20, y: rect.top + rect.height / 2 };
+  });
+  const selectedText = () => page.evaluate(() => window.getSelection()?.toString() ?? "");
+
+  // 図形の層で離した 1 回目の押下は、2 コマ後に本文へ流し直される。遅い機械では、2 回目の押下が先に来る。
+  let selected = "";
+  await withFramesHeld(page, async () => {
+    await page.mouse.dblclick(word.x, word.y);
+    selected = await selectedText();
+  });
+  expect(selected).not.toBe("");
+  await nextFrame(page, 3);
+  expect(await selectedText()).toBe(selected);
 });
 
 /**

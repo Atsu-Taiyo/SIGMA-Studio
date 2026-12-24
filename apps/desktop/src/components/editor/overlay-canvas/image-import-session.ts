@@ -1,5 +1,5 @@
 import { normalizeOverlayGroups, type OverlayAsset, type OverlayPoint, type OverlayShape } from "@/features/document";
-import { placeOverlayImageEntries, type ImageInsertionSize, type OverlayImageEntry } from "@/features/drawing";
+import { placeOverlayImageEntries, type ImageInsertionPlace, type ImageInsertionSize, type OverlayImageEntry } from "@/features/drawing";
 
 interface OverlayImageImportRequest {
   id: number;
@@ -11,7 +11,7 @@ interface OverlayImageImportPorts {
   areaSize: ImageInsertionSize;
   gap: number;
   decodeFile(file: File, areaSize: ImageInsertionSize): Promise<OverlayImageEntry>;
-  getPlacement(): { canvasWidth: number; canvasHeight: number; parentId?: string };
+  getPlacement(): { canvasWidth: number; canvasHeight: number; parentId?: string; place?: ImageInsertionPlace };
   insert(shapes: OverlayShape[], assets: Record<string, OverlayAsset>): void;
   onHandled(requestId: number): void;
 }

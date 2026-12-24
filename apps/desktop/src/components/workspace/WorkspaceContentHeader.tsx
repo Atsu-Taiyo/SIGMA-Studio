@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Pencil, Trash2 } from "lucide-react";
+import { ChevronRight, Trash2 } from "lucide-react";
 import { Fragment } from "react";
 import type { DragEvent as ReactDragEvent } from "react";
 
@@ -8,6 +8,7 @@ import type { WorkspaceFolderSummary } from "@/lib/workspace-repository";
 
 import type { WorkspaceDropTarget } from "./workspace-drag";
 import { resolveFolderDisplayName } from "./workspace-format";
+import { Icon } from "@/components/ui/Icon";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { useT } from "@/lib/i18n/react";
 
@@ -114,7 +115,7 @@ export function WorkspaceContentHeader({
             disabled={!canEditFolder}
             onClick={onEditFolder}
           >
-            <Pencil size={14} />
+            <Icon name="moveTo" size={14} />
           </button>
           <button
             type="button"

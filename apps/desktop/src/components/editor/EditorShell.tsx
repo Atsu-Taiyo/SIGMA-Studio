@@ -4606,6 +4606,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     flushSync(() => setWriting(open));
     if (pageArrangementPreference === "spread") scrollToPage(activePageNumber, "instant");
   };
+  const releaseFigures = useCallback(() => requestOverlayAction({ type: "selectShapesForBlocks", blockIds: [] }), [requestOverlayAction]);
   useRequestedDocumentLocation({
     ready: pageEditorMounted, fileId: activeFileId, document, root: editorCanvasElement,
     selectBlock: id => { setSelectedInlineMath(null); setSelectedId(id); },
@@ -5336,6 +5337,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           search={{query:searchQuery, change:setSearchQuery, next:findNext, previous:findPrevious, matches:searchMatchCount}}
           tablet={!!embeddedHost?.notebook} undo={undoDocumentChange} redo={redoDocumentChange}
           currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
+          figureSelected={overlaySelection.selectedCount > 0} releaseFigures={releaseFigures}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
           print={(mode) => { setTapeExport(mode); openPrintPreview(); }} ask={requestAiEditWithScreenshot}
           close={() => openInkTools(false)} />

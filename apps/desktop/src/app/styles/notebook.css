@@ -139,6 +139,8 @@
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
+/* A tool that works on the paper writes there, also where the window of the selected text was. */
+.editor-canvas[data-notebook]:not([data-notebook-tool=text],[data-notebook-tool=hand]) .selection-action-popover { visibility: hidden; }
 [data-ink-brush=highlighter] { mix-blend-mode: multiply; }
 [data-ink-brush=tape] { z-index: 10; }
 .editor-canvas[data-notebook] [data-ink-brush=tape][data-revealed] { opacity: .14 !important; }

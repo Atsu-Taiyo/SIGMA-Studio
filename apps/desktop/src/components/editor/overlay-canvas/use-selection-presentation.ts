@@ -288,7 +288,7 @@ export function useOverlaySelectionPresentation({
         bounds: boundsFromPoints(curveDrawingPreviewPoints),
       }
       : null;
-  // 調整ハンドル、または arc/sector 挿入のドラッグ中にポインタ近傍へライブ数値を出す。
+  // 調整ハンドル・回すつまみ、または arc/sector 挿入のドラッグ中にポインタ近傍へライブ数値を出す。
   const adjustmentDragReadout = getAdjustmentDragReadout(
     mode,
     shapes,
@@ -425,6 +425,7 @@ export function useOverlaySelectionPresentation({
   return {
     movingShapeIds,
     selectedShapes,
+    selectedContextShapes,
     currentTool,
     selectionChromeHidden,
     selectionImageCropShape,

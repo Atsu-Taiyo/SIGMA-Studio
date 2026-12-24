@@ -1,8 +1,9 @@
 "use client";
 
-import { Copy, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Inline, Inset, Stack } from "@/components/ui/layout";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { SearchField } from "@/components/ui/SearchField";
@@ -278,7 +279,7 @@ function IssueAgentTokenDialog({ targets, retryTargets, create, onCreated, onClo
               <Button ref={copyButton} tone="primary" onClick={() => {
                 void navigator.clipboard.writeText(secret).then(() => setCopy("copied"), () => setCopy("error"));
               }}>
-                <Copy size={14} aria-hidden="true" />
+                <Icon name="copy" size={14} />
                 {t("collaboration.agentTokens.copy")}
               </Button>
             </Inline>

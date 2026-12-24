@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
-import { act, type ComponentProps } from "react";
+import { act, type ComponentProps, type ContextType } from "react";
+import { createPortal } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,6 +15,7 @@ import { setAppLocale } from "@/lib/i18n/react";
 import { DocumentWritableContext } from "../document-session-context";
 import OverlayCanvasEditorClient from "../OverlayCanvasEditorClient";
 import type { OverlayActionRequest } from "../page-overlay-types";
+import { OverlayFormatControls } from "./menu-slots";
 import { createTableShapeProps } from "./shapes/table";
 
 /**
@@ -45,7 +47,10 @@ const group = (id: string, x: number): OverlayShape[] => [
 ];
 let host: HTMLDivElement;
 let root: Root;
+/** The row of formats at the top of the menu, which the editor's shell draws. Without it the menu has none. */
+let formats: ContextType<typeof OverlayFormatControls> = null;
 beforeEach(() => {
+  formats = null;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1200, 1000));
   host = document.body.appendChild(document.createElement("div"));
@@ -85,7 +90,9 @@ function render(shapes: OverlayShape[], actionRequest: OverlayActionRequest | nu
   };
   act(() => root.render(
     <DocumentWritableContext.Provider value={writable}>
-      <OverlayCanvasEditorClient {...props} />
+      <OverlayFormatControls.Provider value={formats}>
+        <OverlayCanvasEditorClient {...props} />
+      </OverlayFormatControls.Provider>
     </DocumentWritableContext.Provider>,
   ));
 }
@@ -157,6 +164,34 @@ describe("the shape menu opened by right click and by the card's 「…」", () 
     const { byRightClick, byButton } = await openBothWays(shapes, options);
     expect(byButton.markup).toBe(byRightClick.markup);
     expect(byButton.items).toEqual(byRightClick.items);
+  });
+
+  it("offers a group the line and the fill of its members", async () => {
+    formats = (entry) => <i data-formats={entry.controls.join(" ")} />;
+    const offered = async (shapes: OverlayShape[]) => {
+      const { byRightClick, byButton } = await openBothWays(shapes);
+      expect(byButton.markup).toBe(byRightClick.markup);
+      return /data-formats="([^"]*)"/.exec(byRightClick.markup)?.[1];
+    };
+    expect(await offered([rect("a", 100)])).toBe("stroke fill lineStyle");
+    expect(await offered(group("a", 100))).toBe("stroke fill lineStyle");
+  });
+
+  it("stays open while something is chosen from a panel it has opened, and closes for a press elsewhere", async () => {
+    // 色の一覧・書体・線の種類は、メニューの中ではなく body に描かれる。
+    formats = () => createPortal(<div data-toolbar-popover=""><button type="button" id="swatch" /></div>, document.body);
+    const shapes = [rect("a", 100)];
+    render(shapes, { id: 1, type: "selectShapesForBlocks", blockIds: [], allShapes: true }, true);
+    await settle();
+    render(shapes, { id: 2, type: "openShapeMenu", point: { x: 600, y: 40 } }, true);
+    await settle();
+    const press = (target: Element) => act(() => {
+      target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 }));
+    });
+    press(document.querySelector("#swatch")!);
+    expect(openMenu()).not.toBeNull();
+    press(host.querySelector(".overlay-canvas-bleed-surface")!);
+    expect(openMenu()).toBeNull();
   });
 
   it("shows the items a user expects, in Japanese and English", async () => {

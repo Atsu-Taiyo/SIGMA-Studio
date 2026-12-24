@@ -74,6 +74,7 @@ import {
   getShapeBounds,
   mergeShapesById,
   pickStyleDefaultsForInsert,
+  type ImageInsertionPlace,
   type OverlayShapeStyleDefaults,
   type OverlaySnapGuide
 } from "@/features/drawing";
@@ -219,6 +220,8 @@ interface OverlayCanvasEditorClientProps {
   imageInsertAreaWidth: number;
   /** Height of the page content area used to fit newly inserted images. */
   imageInsertAreaHeight: number;
+  /** Where an image put in without a point goes. Read when the image is ready; without it, near the top of the canvas. */
+  getImagePlace?: () => ImageInsertionPlace | undefined;
   /** DOM scope used to measure text-flow blocks for body overlay anchors. */
   blockAnchorScopeElement?: HTMLElement | null;
   /**
@@ -324,6 +327,7 @@ export default function OverlayCanvasEditorClient({
   bleedValues,
   imageInsertAreaWidth,
   imageInsertAreaHeight,
+  getImagePlace,
   blockAnchorScopeElement,
   bodyBlockRects = null,
   bodyAnchorableBlocks = null,
@@ -1018,6 +1022,7 @@ export default function OverlayCanvasEditorClient({
     documentId,
     imageInsertAreaWidth,
     imageInsertAreaHeight,
+    getImagePlace,
     canvasWidthRef,
     canvasHeightRef,
     focusedGroupIdRef,
@@ -1476,7 +1481,9 @@ export default function OverlayCanvasEditorClient({
 
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest(".overlay-shape-context-menu, .overlay-shape-context-submenu-panel")) {
+      // メニューから開く面 (下位メニュー・色の一覧・書体・線の種類) は body に描かれ、同じ印を持つ。外側と見なして
+      // 閉じると、選んだものが効く前に消える。
+      if (target?.closest("[data-toolbar-popover]")) {
         return;
       }
       // 「…」から開いたメニューで「…」を押し直したときは、ボタンが閉じる (`closeShapeMenu`)。ここで先に
@@ -1597,6 +1604,7 @@ export default function OverlayCanvasEditorClient({
   const {
     movingShapeIds,
     selectedShapes,
+    selectedContextShapes,
     currentTool,
     selectionChromeHidden,
     selectionImageCropShape,
@@ -1682,7 +1690,8 @@ export default function OverlayCanvasEditorClient({
     : null;
   const contextMenuEntries = contextMenuSelectionCount > 0
     ? buildShapeActionMenu({
-      shapes: selectedShapes,
+      // グループの線・塗りは中身のもの。中身を渡さないと、帯にはある「枠線」「塗り」がメニューから消える。
+      shapes: selectedContextShapes,
       locked: selectedShapes.every((shape) => isShapeLockedInTree(shapes, shape)),
       policyLocked: selectedShapes.some((shape) => isShapeEditPolicyLockedInTree(shapes, shape, editPolicyLockedShapeIds)),
       writable: documentWritable,

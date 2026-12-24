@@ -37,6 +37,7 @@ import {
 import { clearBoxFragmentSelection, clearBoxFragmentSelectionForCanvas } from "./text-flow/box-fragment-selection";
 import { TextRunSelectionOverlay } from "@/components/editor/text-flow/TextRunSelectionOverlay";
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
+import { Icon } from "@/components/ui/Icon";
 import {
   REQUEST_BOX_SETTINGS_EVENT,
   REQUEST_TEXT_PAGE_BREAK_EVENT,
@@ -111,7 +112,7 @@ import { getSupportedOverlayImageFilesFromDataTransfer,hasSupportedOverlayImageD
 import { countPerformanceEvent,measurePerformance } from "@/lib/performance";
 import { getProblemNumberMap } from "@/lib/problem-numbering";
 import { isInsertTextShapeAtCursorShortcut } from "@/shortcuts/editor-shortcuts";
-import { ClipboardPaste,Copy,GripVertical,Maximize,Minus,PackagePlus,Plus,Settings2,Trash2 } from "lucide-react";
+import { ClipboardPaste,GripVertical,Maximize,PackagePlus,Plus,Settings2,Trash2 } from "lucide-react";
 import type {
   CSSProperties,
   DragEvent as ReactDragEvent,
@@ -191,6 +192,7 @@ import {
   mergeFlowUnitStyle,
 } from "./page-canvas/flow-presentation";
 import { getCanvasArrangementAttributes, pageShiftAtCanvasPoint } from "./page-canvas/page-arrangement-dom";
+import { boardImagePlace, pageImagePlace } from "./page-canvas/image-place";
 import { getFlowExtensionNodeId,getProblemAfterContentUnitIds,getProblemAfterInlineContent } from "./page-canvas/inline-content-composition";
 import { calculateReserveSpaceGaps } from "./page-canvas/layout-measure";
 import { LayoutSectionFlowUnit,layoutSectionSideLabel } from "./page-canvas/layout-section-view";
@@ -1320,6 +1322,15 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     });
   }, []);
 
+  /** 写真のボタンのように、場所を指定せずに入れる画像の置き場所。 */
+  const getImagePlace = useStableCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return undefined;
+    return isWhiteboard
+      ? boardImagePlace(canvas, getOverlayPointFromClient)
+      : pageImagePlace(canvas, arrangement, metrics, pageCount);
+  });
+
   const getOverflowOverlayPointFromClient = useCallback((clientX: number, clientY: number): OverlayPoint | null => (
     getClientOverlayPointOnCanvas({
       canvas: canvasRef.current,
@@ -2273,6 +2284,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     context?: TextFlowChangeContext,
   ) => {
     markUnitMeasureDirty(sectionId);
+    if (editTouchesPageSplitBlock(previousIds, nextBlocks, activeBlockId)) {
+      paginateBeforePaintRef.current = true;
+    }
     const transition = resolveBodyTextFlowTransition(pageContentRef.current, {
       scope: "layoutSection",
       targetId: sectionId,
@@ -3187,6 +3201,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 bleedValues={{ x: 0, top: 0 }}
                 imageInsertAreaWidth={20000}
                 imageInsertAreaHeight={20000}
+                getImagePlace={getImagePlace}
                 blockAnchorScopeElement={null}
                 bodyBlockRects={null}
                 bodyAnchorableBlocks={null}
@@ -3257,7 +3272,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 title={tEditorText("pageCanvas.zoomOut")}
                 onClick={() => onWhiteboardZoomRequest?.((current) => current - KEYBOARD_ZOOM_STEP)}
               >
-                <Minus size={14} />
+                <Icon name="zoomOut" size={14} />
               </button>
               <output>{Math.round(zoom)}%</output>
               <button
@@ -3266,7 +3281,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 title={tEditorText("pageCanvas.zoomIn")}
                 onClick={() => onWhiteboardZoomRequest?.((current) => current + KEYBOARD_ZOOM_STEP)}
               >
-                <Plus size={14} />
+                <Icon name="zoomIn" size={14} />
               </button>
               <button
                 type="button"
@@ -3971,6 +3986,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   bleedValues={bleed}
                   imageInsertAreaWidth={contentWidthPx}
                   imageInsertAreaHeight={contentHeightPx}
+                  getImagePlace={getImagePlace}
                   blockAnchorScopeElement={flowElement}
                   bodyBlockRects={blockRects}
                   bodyAnchorableBlocks={layoutViewState.blockAnchorable}
@@ -4092,7 +4108,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
             </ContextMenuItem>
           )}
           <ContextMenuItem
-            icon={<Copy size={16} />}
+            icon={<Icon name="copy" />}
             onSelect={() => {
               onCopyBlock(problemContextMenu.problemId);
               setProblemContextMenu(null);
