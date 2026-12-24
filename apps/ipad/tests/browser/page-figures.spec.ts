@@ -40,6 +40,7 @@ async function fill(page: Page) {
   await stylus(page, line(200, 420, 320, 500));
   await button(page, "座標軸").click();
   await stylus(page, line(380, 420, 560, 560));
+  await stylus(page, [[470, 490]]);
   await photo(page);
   const image = page.locator(".page-overlay-background-layer .overlay-shape-image").last();
   await expect(image).toBeVisible();

@@ -1,12 +1,12 @@
-import { devices, expect, test, type Locator, type Page } from "@playwright/test";
-import { execFile } from "node:child_process";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import "../../../desktop/tests/electron/node-mathlive";
 import { CHOICES, FIGURE_ASSETS, FIGURES, type Choice } from "../../../desktop/tests/helpers/chosen-figures";
 import { openInApp } from "./fixtures";
+import { hover } from "./fingers";
 import { kept, material, type Kept } from "./material";
 import { button, settled, shapesOf, stylus } from "./notebook";
+import { alike, alikeParts, drawn, look as looked, materialOf, onPaper, openEditor, paper, zoom, type Look } from "./pc-page/page";
 
 /**
  * What is chosen in a note looks as in the editor of the material. The same page of figures is open in both, the same
@@ -18,14 +18,8 @@ test.describe.configure({ mode: "default" });
 let editor: Page, note: Page;
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(120_000);
-  const { project } = test.info(), dir = join(project.outputDir, "pc-page"), doc = material(FIGURES, FIGURE_ASSETS);
-  await promisify(execFile)(process.execPath, [join(__dirname, "pc-page/build.mjs"), dir]);
-  editor = await browser.newPage({ ...devices["Desktop Safari"], viewport: { width: 1500, height: 1400 }, locale: "ja-JP" });
-  await editor.route("http://editor.test/**", route => route.fulfill({ path: join(dir, new URL(route.request().url()).pathname) }));
-  await editor.goto("http://editor.test/index.html");
-  await editor.waitForFunction(() => "openMaterial" in window);
-  await editor.evaluate(doc => (window as unknown as { openMaterial(doc: object): void }).openMaterial(doc), JSON.parse(JSON.stringify(doc)));
-  await expect(editor.locator(".sigma-studio-editor-loading-cover")).toHaveCount(0, { timeout: 20_000 });
+  const { project } = test.info(), doc = material(FIGURES, FIGURE_ASSETS);
+  editor = await openEditor(browser, join(project.outputDir, "pc-page"), doc);
   // The bar of what is chosen would lie over the next figure.
   await editor.addStyleTag({ content: ".selection-action-popover { visibility: hidden !important; pointer-events: none !important }" });
   // A window in which the paper is as large as in the editor.
@@ -35,8 +29,6 @@ test.beforeAll(async ({ browser }) => {
 });
 test.afterAll(async () => { await editor?.close(); await note?.close(); });
 
-const paper = (page: Page) => page.locator(".page-canvas").first();
-const zoom = (page: Page) => paper(page).evaluate((el: HTMLElement) => el.getBoundingClientRect().width / el.offsetWidth);
 /** Where a figure is pressed to be chosen: on its line, or in the middle of one which is a whole. `edge`: on that line of a solid. */
 const placeOf = (page: Page, id: string, edge?: number) => page.locator(`.page-canvas [data-overlay-shape-id="${id}"]`).first().evaluate((el, [id, of]): [number, number] => {
   const box = el.getBoundingClientRect(), line = ["image", "table", "graph", "scene", "text", "structure", "chart"].includes(id) ? undefined : el.querySelector<SVGGeometryElement>(of);
@@ -78,23 +70,9 @@ async function chooseInNote({ ids, crop, edge }: Choice) {
   if (edge !== undefined) await tap(edge);
   await note.waitForTimeout(250);
 }
-/** What a style says beside how it looks: who takes the pointer, and values which are only named. */
-const UNSEEN = "^(--|pointer-events|accent-color|-webkit-tap-highlight-color)";
 const AROUND = `.overlay-selection-box, .overlay-selection-box *, .overlay-shape-dimension-label, .overlay-snap-guides > *, .overlay-snap-guides g > *, .cropping :is(rect[stroke-dasharray], circle:not([fill="transparent"]))`;
 /** What the browser draws around the choice, and to cut a graph: each frame, handle and number with its place on the paper, and all that its style comes to. */
-const look = (page: Page, of = AROUND) => page.evaluate(([unseen, of]) => {
-  const canvas = document.querySelector(".page-canvas")!, paper = canvas.getBoundingClientRect(), skip = new RegExp(unseen), place = /^(top|right|bottom|left|inset)/;
-  const style = (el: Element, part?: string) => {
-    const all = getComputedStyle(el, part);
-    // Where an element lies is measured. What is drawn before and after it has no place but this.
-    return Object.fromEntries(Array.from(all).filter(name => !skip.test(name) && (part || !place.test(name))).map(name => [name, all.getPropertyValue(name)]));
-  };
-  return Array.from(canvas.querySelectorAll(of), el => {
-    const { left, top, width, height } = el.getBoundingClientRect(), label = el.classList.contains("overlay-shape-dimension-label");
-    return { is: `${el.tagName} ${(el.getAttribute("class") ?? "").replace(/\s+/g, " ").trim()} ${label ? el.textContent : ""}`.trim(), text: el.textContent!, at: [left - paper.left, top - paper.top, width, height],
-      style: style(el), before: style(el, "::before"), after: style(el, "::after") };
-  }).sort((a, b) => a.is < b.is ? -1 : a.is > b.is ? 1 : a.at[0] - b.at[0] || a.at[1] - b.at[1]);
-}, [UNSEEN, of] as const);
+const look = (page: Page, of = AROUND) => looked(page, of);
 
 /** The handles which are seen, but have no grip of the note where they lie. */
 const withoutGrip = () => paper(note).evaluate(canvas => {
@@ -150,24 +128,6 @@ test("the end of a line shows where it can be joined to a figure, as in the edit
     return [on(740, 150), on(484, 353)];
   }, ".overlay-connection-guide .active");
 });
-
-/** How a part lies on the page is not how it looks: it is as large at every zoom in the note, and over all else there. Its size is measured, and the cursor is the one of what lies below. */
-const LAID = ["transform", "transform-origin", "perspective-origin", "z-index", "width", "height", "inline-size", "block-size", "cursor"];
-const drawn = ({ style }: Awaited<ReturnType<typeof look>>[number]) => Object.fromEntries(Object.entries(style).filter(([name]) => !LAID.includes(name)));
-/** The same parts at the same places, with the same look. */
-function alikeParts(here: Awaited<ReturnType<typeof look>>, there: typeof here) {
-  expect(there.length).toBeGreaterThan(0);
-  expect(here.map(({ is }) => is)).toEqual(there.map(({ is }) => is));
-  for (const [i, part] of here.entries()) {
-    expect(part.at, part.is).toEqual(there[i].at.map(n => expect.closeTo(n, 0)));
-    expect(drawn(part), part.is).toEqual(drawn(there[i]));
-  }
-}
-/** The pencil above the paper, which it does not touch. */
-const hovering = (page: Page, [x, y]: [number, number]) => page.evaluate(([clientX, clientY]) => {
-  document.elementFromPoint(clientX, clientY)!.dispatchEvent(new PointerEvent("pointermove", { pointerId: 9, pointerType: "pen", clientX, clientY, bubbles: true, cancelable: true, composed: true, buttons: 0, button: -1 }));
-}, [x, y] as const);
-const onPaper = async (page: Page, points: [number, number][]) => { const { x, y } = (await paper(page).boundingBox())!; return points.map(([dx, dy]): [number, number] => [x + dx, y + dy]); };
 
 test("a rectangle which is pulled around figures looks as in the editor of the material", async () => {
   const PULLED: [number, number][] = [[270, 226], [130, 282]], box = ".overlay-marquee-box";
@@ -237,7 +197,7 @@ test("where the tip hovers over a line of the chosen solid, that edge shines as 
   await stylus(note, [[x, y]]);
   await expect(frames(note)).toHaveCount(1);
   await expect(note.locator(shines)).toHaveCount(0);
-  await hovering(note, [x, y]);
+  await hover(note, [x, y]);
   await expect(note.locator(shines)).toHaveCount(1);
   alikeParts(await look(note, all), there);
   // A pencil which goes away does not say so.
@@ -245,14 +205,14 @@ test("where the tip hovers over a line of the chosen solid, that edge shines as 
   // The tap takes the edge which has shone.
   await stylus(note, [[x, y]]);
   await expect(note.locator(".overlay-solid-edge-highlight:not(.hover)")).toHaveCount(1);
-  await hovering(note, [x, y]);
+  await hover(note, [x, y]);
   await note.waitForTimeout(100);
   await expect(note.locator(shines)).toHaveCount(0);
 });
 
 for (const id of ["callout", "arc"]) test(`${id}: what is said of its points while they are pulled is said and looks as in the editor of the material`, async () => {
   await Promise.all([chooseInEditor({ ids: [id] }), chooseInNote({ ids: [id] })]);
-  const points = ".page-canvas .overlay-adjust-handle", said = ".overlay-drag-readout", seen: Awaited<ReturnType<typeof look>>[] = [];
+  const points = ".page-canvas .overlay-adjust-handle", said = ".overlay-drag-readout", seen: Look[] = [];
   const count = await editor.locator(points).count();
   expect(count).toBeGreaterThan(1);
   let texts = 0;
@@ -286,12 +246,9 @@ for (const id of ["callout", "arc"]) test(`${id}: what is said of its points whi
 
 /** The figures as both have them, and what of them a pull at a handle may change. The note tells what it has saved, which is nothing before the first change. */
 const lying = async (page: Page, ids: string[]) => {
-  const own: Kept[] = page === note ? await kept(note) : shapesOf(await editor.evaluate(() => (window as unknown as { material: object }).material)), all = own.length ? own : FIGURES as unknown as Kept[];
+  const own: Kept[] = page === note ? await kept(note) : shapesOf(await materialOf(editor)), all = own.length ? own : FIGURES as unknown as Kept[];
   return ids.map(id => { const { x, y, rotation = 0, props } = all.find(s => s.id === id)!; return { id, x, y, rotation, props }; });
 };
-/** Numbers which lie as near to each other as the two papers do. */
-const alike = (value: unknown): unknown => typeof value === "number" ? expect.closeTo(value, 1) : Array.isArray(value) ? value.map(alike)
-  : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, alike(inner)])) : value;
 const PULLS: [choice: string, handle: string, by: [number, number], shift?: boolean][] = [
   ["rectangle", ".overlay-resize-handle.se", [41, 13]], ["rectangle", ".overlay-resize-handle.se", [41, 13], true], ["turned", ".overlay-resize-handle.e", [30, 34]],
   ["image", ".overlay-resize-handle.se", [41, 13]], ["image", ".overlay-resize-handle.se", [41, 13], true],
