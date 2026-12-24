@@ -234,6 +234,26 @@ describe("InlineMathNodeView", () => {
     view.destroy();
   });
 
+  it("puts a word joiner at the head of the root while the formula follows an opening bracket", () => {
+    // 前の字が始めの括弧の数式に装飾が付く (`createInlineMathJoinerPlugin`)。包みの先頭の U+2060 が括弧と数式を
+    // つなぐ。装飾の属性は外枠へは写さない (静的レンダラの外枠と同じ形に保つ)。
+    const { view } = createNodeView("x^2");
+    const decoration = (attrs: Record<string, string>) => ({ type: { attrs } }) as never;
+
+    view.update(mathNode("x^2"), [decoration({ "data-inline-math-joins-preceding": "" })]);
+    expect(view.dom.firstChild?.textContent).toBe("\u2060");
+    expect(view.dom.childNodes).toHaveLength(2);
+    expect(frameOf(view).hasAttribute("data-inline-math-joins-preceding")).toBe(false);
+
+    view.update(mathNode("x^2"), [decoration({ "data-inline-math-joins-preceding": "" }), decoration({ class: "text-selected" })]);
+    expect(view.dom.childNodes).toHaveLength(2);
+
+    view.update(mathNode("x^2"), []);
+    expect(view.dom.childNodes).toHaveLength(1);
+    expect(view.dom.firstChild).toBe(frameOf(view));
+    view.destroy();
+  });
+
   it("stops answering edit requests once destroyed", async () => {
     // 破棄後に編集へ入ると、IME の入力ソースを取ったまま返さないビューができる
     // (`restoreDesktopInputSource` を呼ぶ主が居ない)。
