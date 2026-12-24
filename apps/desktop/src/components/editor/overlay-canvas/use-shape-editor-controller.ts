@@ -50,11 +50,23 @@ export interface Dependencies {
 
 export function useOverlayShapeEditorController({ activeTextEditorRef, selectShape, transitionMode, shapesRef, updateShape, updateGraphShapeSpec, insertedTableFocusRef }: Dependencies) {
 
-  const handleTextEditorFocus = useCallback((editor: TiptapEditor, shapeId: OverlayShapeId) => {
+  /**
+   * Keeps the editor which has the caret, until it is closed: a closed one throws at every command, and what blurs it first
+   * (a press with Shift, ⌘A, a text placed at the pointer) would end there.
+   */
+  const keepActiveTextEditor = useCallback((editor: TiptapEditor) => {
+    if (activeTextEditorRef.current === editor) return;
     activeTextEditorRef.current = editor;
+    editor.on("destroy", () => {
+      if (activeTextEditorRef.current === editor) activeTextEditorRef.current = null;
+    });
+  }, [activeTextEditorRef]);
+
+  const handleTextEditorFocus = useCallback((editor: TiptapEditor, shapeId: OverlayShapeId) => {
+    keepActiveTextEditor(editor);
     selectShape(shapeId);
     transitionMode({ type: "editText", shapeId });
-  }, [activeTextEditorRef, selectShape, transitionMode]);
+  }, [keepActiveTextEditor, selectShape, transitionMode]);
 
   const handleTextEditorCancel = useCallback((shapeId: OverlayShapeId) => {
     activeTextEditorRef.current?.commands.blur();
@@ -151,10 +163,10 @@ export function useOverlayShapeEditorController({ activeTextEditorRef, selectSha
   }, [insertedTableFocusRef]);
 
   const handleTableEditorFocus = useCallback((editor: TiptapEditor, shapeId: OverlayShapeId) => {
-    activeTextEditorRef.current = editor;
+    keepActiveTextEditor(editor);
     selectShape(shapeId);
     transitionMode({ type: "editTable", shapeId });
-  }, [activeTextEditorRef, selectShape, transitionMode]);
+  }, [keepActiveTextEditor, selectShape, transitionMode]);
 
   const handleTableChange = useCallback((shapeId: OverlayShapeId, table: SigmaTableSpec) => {
     updateShape({
