@@ -106,6 +106,10 @@ HTTPSまたはlocalhostが必要です。起動・フォーカス復帰時には
 共有相手に同じ書体が入っていなければ代替書体になるため、OSフォントへのアクセスだけで端末間の紙面一致は保証されません。
 実OSフォントでの描画・IndexedDB保存・再読込と、権限取り消しは `tests/e2e/browser-local-fonts.spec.ts` で確認します。
 
+### ブラウザの試験を動かす
+
+画面をブラウザで動かす `tests/e2e` の流し方です。いつ全件が走り、手元で何を流すかは [テスト・検証戦略](docs/testing-strategy.md) にあります。
+
 ```sh
 pnpm --filter @sigma-studio/desktop exec playwright install chromium
 pnpm --filter @sigma-studio/desktop run test:e2e tests/e2e/body-block-paste.spec.ts
@@ -114,6 +118,15 @@ pnpm --filter @sigma-studio/desktop run test:e2e tests/e2e/body-block-paste.spec
 通常はテスト設定が開発サーバーを起動します。別のサーバーを検査する場合は
 `SIGMA_STUDIO_E2E_BASE_URL` にURLを指定します。永続化や印刷を変えた場合は、
 表示だけでなく保存されたSigmaDoc、再読込、印刷結果まで確認します。
+
+CIの [Browser](.github/workflows/browser.yml) は、全件を4つに分けて実行します (1つ8〜13分)。枝を選んですぐ流すには
+`gh workflow run browser.yml --ref <枝>` を使います。
+手元で同じ条件にするには、`pnpm --filter @sigma-studio/desktop run perf:build` の後に
+`pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --workers=4` を実行します (ファイル名や `ファイル名:行番号` を足すと絞れます)。
+計測つきのビルドを使うのは、描き直しや測り直しの回数を見るテストがあり、配布と同じビルドでは数が出ないからです。
+一部のファイルは、配布と同じビルドでも実行します (一覧は [Checks](.github/workflows/checks.yml) の「Editable TeX compiled with LuaLaTeX」ジョブの最後)。
+CIでは、落ちた試験を1回だけ流し直し、1回目に落ちたものの名前を「Browser tests」の要約に出します。扱い方と、流し直しをやめる条件は
+[まれに落ちる試験](apps/desktop/tests/e2e/unsteady.md) にあります。
 
 ## 共有教材専用のWeb版
 
@@ -183,15 +196,6 @@ mainへのpush、統合・配布のPR (headブランチが `Atsu-Taiyo/integrate
 配布に使うElectronでもネイティブ依存を読み込みます。手元では
 `pnpm --filter @sigma-studio/desktop run test file-lock`で対象テストを実行できます。
 ブラウザの確認範囲と結果はPRに記載してください。
-画面をブラウザで動かす `tests/e2e` は [Browser](.github/workflows/browser.yml) が全件を4つに分けて実行します (1つ約10分)。
-走るのは上の「全部の検査」と同じときです。通常のPRでは、直した所の試験だけを手元で実行してください。枝を選んですぐ全件を流すには
-`gh workflow run browser.yml --ref <枝>` を使います。
-落ちた試験は1回だけ流し直し、1回目に落ちたものの名前を「Browser tests」の要約に出します。扱い方と、流し直しをやめる条件は
-[まれに落ちる試験](apps/desktop/tests/e2e/unsteady.md) にあります。
-手元で同じ条件にするには、`pnpm --filter @sigma-studio/desktop run perf:build` の後に
-`pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --workers=4` を実行します (ファイル名や `ファイル名:行番号` を足すと絞れます)。
-計測つきのビルドを使うのは、描き直しや測り直しの回数を見るテストがあり、配布と同じビルドでは数が出ないからです。
-一部のファイルは、配布と同じビルドでも実行します (一覧は [Checks](.github/workflows/checks.yml) の「Editable TeX compiled with LuaLaTeX」ジョブの最後)。
 CI定義の検査、GitHub上の実行、同梱Electronでのネイティブ機能確認、公開版・インストール済みアプリの確認は
 それぞれ分けて報告します。保存ロックを変更した場合の配布物検査と対応OSの確認も下記の配布手順に従います。
 リリース手順は [配布手順](docs/distribution.md) にあります。

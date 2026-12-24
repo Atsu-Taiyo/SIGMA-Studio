@@ -25,6 +25,8 @@ pnpm run test:changed
 pnpm run test:scripts
 ```
 
+E2E の試験ファイル（`apps/desktop/tests/e2e`・`apps/desktop/tests/electron`）を足した・変えたときは、そのファイルだけを手元で流す。通常 PR の CI は E2E を流さないので、手元で流さないと統合 PR まで誰も流さない。ブラウザの試験の流し方は [CONTRIBUTING.md](../CONTRIBUTING.md#ブラウザの試験を動かす) に置く。
+
 - 特定のファイルを狙い撃ちしたいときは `pnpm --filter @sigma-studio/desktop run test <path>` を使う。
 - 比較基準ブランチを変えたいときは `pnpm run test:changed -- --base origin/main` のように指定する（`--dry-run` で実行計画だけ確認できる）。
 - 全単体テストを明示的に回すときは `pnpm run test` または `pnpm run test:changed -- --all` を使う。
@@ -61,14 +63,16 @@ pnpm run test:scripts
   - 実行するのは **`ci-scope`・`fast-checks`（`electron:prepare` と bundle upload はスキップ）・`desktop`（影響範囲単体テスト）・`dependency-security`・対象パス変更時のみの契約／証明ジョブ（`selection-proof`・`shared-sync-model`・`public-packages`・`sigma-ai-package`）・`Required CI`**。
   - GitHub Ruleset（`main: required CI, no bypass`）の必須チェックは高速組（`Required CI`, `Desktop build and checks`, `Dependency security`）。
   - 重いクロスプラットフォーム・E2E ジョブ（`electron-smoke`・`electron-smoke-required`・`file-lock`・`file-lock-macos`・`pdf-parity`・`cli-pdf`・`windows-pocket-tex`・`user-journeys`・`tex-export-lualatex`・`windows-font-check`）は通常 PR ではスキップする。
+  - `browser.yml` は、ラベルを読む `Browser scope`（数秒）だけを実行し、ブラウザ E2E と集約 `Browser tests` をスキップする。スキップしただけでも Run は成功と表示されるので、ブラウザ E2E が通ったかは `Browser tests` の結果で見る。
 - **フル実行モード（`full-ci` ラベル・`Atsu-Taiyo/integrate-*`・`Atsu-Taiyo/release-*`・`push` to `main`・`workflow_call`・`workflow_dispatch`）**：
   - 全ジョブを実行し、`desktop` も全単体テストを実行する。`Required CI` は全ジョブの成功を必須とする（1 つでも `skipped` があれば失敗）。
+  - `browser.yml` はブラウザ E2E の全件を 4 組に分けて実行し、`Browser tests` に結果をまとめる。
 - **まれに落ちる試験（1 回だけの流し直し）**：
   - `checks.yml` の Electron 煙テストと `browser.yml` のブラウザ E2E は、落ちた試験だけを同じ Run の中で 1 回だけ流し直し、1 回目に落ちた試験の名前と理由を要約へ毎回出す（`scripts/ci-summarize-playwright.mjs`）。
   - 流し直しで通っても赤にするのは、その PR で足した・変えた試験ファイルが 1 回目に落ちたときと、1 回目に 4 件以上落ちたとき。
   - ブラウザ E2E の一覧（まだ直していない試験・直した試験）と、流し直しをやめる条件は [`apps/desktop/tests/e2e/unsteady.md`](../apps/desktop/tests/e2e/unsteady.md) に置く。
 - **連続 `push` の最新優先（`concurrency`）**：
-  - `checks.yml`・`windows-font-check.yml`・`ipad.yml` は、`pull_request` に加えて `push` でも古い Run をキャンセルして最新の `push` Run だけ完走させる。
+  - `checks.yml`・`browser.yml`・`windows-font-check.yml`・`ipad.yml` は、`pull_request` に加えて `push` でも古い Run をキャンセルして最新の `push` Run だけ完走させる。
   - `workflow_call` および `workflow_dispatch` は別の `concurrency.group` と `cancel-in-progress: false` を使い、リリース検証や手動フル実行が途中で打ち切られないようにする。
 - **`Atsu-Taiyo/ipad` 向け通常 `pull_request`**（`full-ci` ラベルなし、かつ統合・配信ブランチでない場合）：
   - `ipad.yml` は `scope` と `unit`（約 1 分）のみを実行し、`ipad-tests` は `scope`・`unit` 成功で緑を返す。
@@ -106,8 +110,11 @@ pnpm run test:scripts
 通常 PR の CI を高速化しても、全体検証を通過していないコミットが配布タグで素通りしないよう、`.github/workflows/release.yml` に機械ゲート `full-ci-gate`（`scripts/check-release-full-ci.mjs`）を設けている。
 
 - `release.yml` の `prepare-release` と `release` は、共有サーバー互換検査（`sharing-server`）と **`full-ci-gate`** の両方が成功するまで開始しない。
-- `full-ci-gate` は GitHub Actions API を照会し、タグ対象コミット（`GITHUB_SHA`）に対して `checks.yml` の**フル実行**（`push`・`workflow_dispatch`・`workflow_call` のいずれか）が完了し、かつ `Required CI` ジョブが `success` であることを検証する。
-- 未通過（実行中・失敗・未実行・通常 PR の部分実行のみ）の場合はビルド・ドラフト作成の前に即座に停止する。
+- `full-ci-gate` は GitHub Actions API を照会し、タグ対象コミット（`GITHUB_SHA`）に対して次の両方の**フル実行**が完了し、ジョブが `success` であることを検証する。
+  - `checks.yml`（`push`・`workflow_dispatch`・`workflow_call` のいずれか）の `Required CI` など
+  - `browser.yml`（`push`・`workflow_dispatch` のいずれか）の `Browser tests`
+- 未通過（実行中・失敗・取り消し・未実行・スキップ・PR の実行のみ・別のコミットの結果）の場合はビルド・ドラフト作成の前に即座に停止する。
+- 続けてマージすると、前のコミットの `push` の Run は新しい `push` に取り消される。そのコミットを配布するときは、取り消された Run を `gh run rerun <Run の番号>` で流し直す。通ったら、止まった `full-ci-gate` を再実行する。
 - タグを打つ前の手元確認は次のコマンドで行える（`gh auth` または `GH_TOKEN` を使用）：
 
 ```sh
@@ -138,7 +145,7 @@ PC リリース統合（`Atsu-Taiyo/integrate-*` / `Atsu-Taiyo/release-*` / `ful
 - [ ] **公開 npm パッケージ（React 18 / 19）**：`Public package build and contracts`（React 19 / React 18 ブラウザ検証・tarball 監査・Next.js consumer チェック）が緑
 - [ ] **形式検証（Lean 4）**：`Figure selection proof`・`Shared sync model` が緑
 - [ ] **依存セキュリティ**：`Dependency security` が緑
-- [ ] **配布前機械ゲート確認**：`pnpm run release:check-ci` で対象コミットのフル CI 通過を確認し、共有サーバー同期（[`docs/distribution.md`](distribution.md)）とバージョン整合（`pnpm run version:verify`）を確認
+- [ ] **配布前機械ゲート確認**：`pnpm run release:check-ci` で対象コミットのフル CI（`Checks`・`Browser`）通過を確認し、共有サーバー同期（[`docs/distribution.md`](distribution.md)）とバージョン整合（`pnpm run version:verify`）を確認
 - [ ] **統合ブランチでの微調整**：上記で検出された差分・フレークを統合ブランチ上で修正し、再実行で全緑を確認してから `v*` タグを作成
 
 ### iPad（Σigma Note）TestFlight 配信前

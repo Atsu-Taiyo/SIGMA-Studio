@@ -33,7 +33,7 @@
    - E2E・実アプリ検証は機能マップ（[`.agents/skills/verify-sigma-studio/features/`](.agents/skills/verify-sigma-studio/features/README.md)・Issue #733）の代表導線に絞る。
 4. **配布直前の全体検証（TODO チェックリスト＆機械保証）**:
    - PC リリース統合（`Atsu-Taiyo/integrate-*`・`Atsu-Taiyo/release-*`・`full-ci` ラベル・`push` to `main`・`workflow_dispatch`）と iPad TestFlight 配信直前の全体回帰 E2E・実機／シミュレータ確認は [`docs/testing-strategy.md`](docs/testing-strategy.md#配布直前の-todo-チェックリスト) に集約して一括 1 回で通し、出た差分は統合ブランチ上で微調整する。
-   - 配布タグ作成時は `release.yml` の `full-ci-gate`（`scripts/check-release-full-ci.mjs`・手元確認は `pnpm run release:check-ci`）が対象コミットのフル CI（`Required CI`）通過を機械検証する。
+   - 配布タグ作成時は `release.yml` の `full-ci-gate`（`scripts/check-release-full-ci.mjs`・手元確認は `pnpm run release:check-ci`）が対象コミットのフル CI（`Required CI`・`Browser tests`）通過を機械検証する。
 
 ## AIスキルと図・イラストの方針
 
