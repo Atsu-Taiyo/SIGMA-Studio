@@ -657,6 +657,17 @@ export function shortcutMatchesEvent(
   return getEventKeyCandidates(event).includes(normalizedBinding.key);
 }
 
+/** Windows・Linux の「やり直す」のもう1つのキー。`edit.redo` の割り当て (Ctrl+Shift+Z) に加えて受ける。 */
+export const REDO_ALIAS_BINDING: EditorShortcutBinding = { ctrl: true, key: "y" };
+
+/** Mac の ⌃Y は「やり直す」ではなく、数式の連立の型。 */
+export function isRedoAliasShortcut(
+  event: Pick<KeyboardEvent, "altKey" | "code" | "ctrlKey" | "key" | "metaKey" | "shiftKey">,
+  platform: EditorShortcutPlatform = detectEditorShortcutPlatform(),
+): boolean {
+  return platform !== "mac" && shortcutMatchesEvent(REDO_ALIAS_BINDING, event, platform);
+}
+
 export function areShortcutBindingsEqual(
   first: EditorShortcutBinding | null | undefined,
   second: EditorShortcutBinding | null | undefined,
