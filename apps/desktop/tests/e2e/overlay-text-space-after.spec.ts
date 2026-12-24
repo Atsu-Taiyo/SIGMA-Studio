@@ -5,7 +5,8 @@ import type { SigmaDocument } from "@/types/sigma-doc";
 
 import { grabShapeFromBody } from "./body-overlay-entry";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
-import { openEditor } from "./open-editor";
+import { nextFrame } from "./frames";
+import { openEditor, waitForSteadyLayout } from "./open-editor";
 import { selectUiOptionInPage } from "./ui-select";
 
 /**
@@ -118,7 +119,8 @@ async function openAndEnterEditing(page: Page, doc: SigmaDocument): Promise<Loca
   // 選んだだけの段階ではつまみを出さない (編集に入ってから)。
   await expect(page.getByTestId("overlay-text-space-handle")).toHaveCount(0);
   await page.mouse.click(point.x, point.y);
-  await expect(shape.locator(".ProseMirror")).toBeVisible();
+  // 編集の欄へフォーカスが入るのは次のコマ。先につまみへ移すと、後から取り返される。
+  await expect(shape.locator(".ProseMirror")).toBeFocused();
   return shape;
 }
 
@@ -187,8 +189,8 @@ async function grabAndDrag(page: Page, handle: Locator, distance: number, rotati
   for (let step = 1; step <= steps; step += 1) {
     const travelled = (distance * step) / steps;
     await page.mouse.move(x - Math.sin(rotation) * travelled, y + Math.cos(rotation) * travelled);
-    // 1 フレーム以上空ける (まとめて投げるとブラウザが畳み、追従を観測できない)。
-    await page.waitForTimeout(24);
+    // 描かれるのを待ってから次へ動かす (まとめて投げるとブラウザが畳み、追従を観測できない)。
+    await nextFrame(page, 2);
   }
 }
 
@@ -393,7 +395,7 @@ test("keeps the same drag distance at 150% zoom", async ({ page }) => {
   await installDesktopRuntimeMock(page, createDocument());
   await openEditor(page);
   await selectUiOptionInPage(page, "ズーム", "150");
-  await page.waitForTimeout(800);
+  await waitForSteadyLayout(page);
   const shapeLocator = page.locator(`.overlay-shape-text[data-overlay-shape-id="${SHAPE_ID}"]`);
   await expect(shapeLocator).toBeVisible();
   await shapeLocator.scrollIntoViewIfNeeded();
@@ -401,7 +403,7 @@ test("keeps the same drag distance at 150% zoom", async ({ page }) => {
   const point = { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
   await grabShapeFromBody(page, point);
   await page.mouse.click(point.x, point.y);
-  await expect(shapeLocator.locator(".ProseMirror")).toBeVisible();
+  await expect(shapeLocator.locator(".ProseMirror")).toBeFocused();
 
   const before = await readGeometry(page, shapeLocator);
   expect(before.scale).toBeGreaterThan(1.4);

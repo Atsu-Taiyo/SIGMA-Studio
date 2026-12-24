@@ -35,6 +35,28 @@ export const INLINE_MATH_FRAME_CLASS_NAME = "inline-math-node";
  * 折り返す位置が揃う。
  */
 export const INLINE_MATH_GLUE_CLASS_NAME = "inline-math-glue";
+
+/**
+ * 数式の前の改行の決まり。数式を描くどの面 (編集面・紙面 (PDF)・viewer・CLI の画像) もここだけを読む。
+ *
+ * Chromium は inline-block の前も、前の字が「（」「「」「[」のような行末禁則の字 (始めの括弧) でも折り返して
+ * よい場所として扱う (CSS Text の「atomic inline の前後はいつでも折り返せる」)。数式だけが次の行へ行き、
+ * 括弧が行末に残っていた。包み (`INLINE_MATH_GLUE_CLASS_NAME`) の先頭に U+2060 WORD JOINER を置くと、
+ * 括弧と U+2060 の間は字どうしの規則 (始めの括弧の後では折り返さない) で決まり、U+2060 と外枠の間は
+ * nowrap の中なので、括弧と数式がいっしょに次の行へ移る。
+ *
+ * U+2060 は前の字との間の折り返しも止めるので、前の字が始めの括弧のときだけ置く (いつも置くと、漢字の後の
+ * 数式の前でも折り返さなくなり、既存の教材の改行が変わる)。
+ */
+export const INLINE_MATH_JOINER = "\u2060";
+
+/** 行末に置かない字 (JIS X 4051 の始め括弧類と、ASCII・半角の始めの括弧)。 */
+const LINE_END_PROHIBITED = new Set([..."（［｛〔〈《「『【〘〖〝‘“｟«([{｢"]);
+
+/** 直前の本文がこの字で終わる数式は、その字といっしょに折り返す (`INLINE_MATH_JOINER`)。 */
+export function inlineMathJoinsPrecedingText(precedingText: string | null | undefined): boolean {
+  return Boolean(precedingText) && LINE_END_PROHIBITED.has(precedingText!.slice(-1));
+}
 /**
  * 編集面のノードビューだけが持つ印。静的レンダラの数式には付かない。
  *

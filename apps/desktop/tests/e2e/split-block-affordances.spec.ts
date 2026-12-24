@@ -4,6 +4,7 @@ import type { SigmaBlock, SigmaDocument } from "@/features/document";
 import { createBoxBlock } from "@/lib/box-blocks";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { nextFrame } from "./frames";
 import { selectUiOptionInPage } from "./ui-select";
 
 /**
@@ -226,7 +227,7 @@ for (const columnCount of [1, 2]) {
     const after = (await page.locator('.page-flow [data-sigma-doc-id="after"]').boundingBox())!;
     for (let y = after.y + after.height + 24; y < limit - 40; y += 6) {
       await page.mouse.move(after.x + 60, y);
-      await page.waitForTimeout(20);
+      await nextFrame(page, 2);
       expect(await page.locator(LINE).count(), `empty paper at ${Math.round(y)}`).toBe(0);
     }
   });

@@ -2,6 +2,7 @@ name: Browser
 
 on:
   pull_request:
+    branches: [main]
   # What was merged one after another is tried together.
   push:
     branches: [main]
@@ -10,8 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: browser-${{ github.ref }}
-  cancel-in-progress: true
+  group: browser-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The tests drive the renderer's static export. Unit tests, Electron tests and documents do not reach it.
@@ -66,7 +67,7 @@ jobs:
       # give each part about the same time. Playwright's documentation does not list the variable; its own CI uses it.
       - run: pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --fully-parallel --shard=${{ matrix.shard }}/4 --workers=4
         env:
-          PWTEST_SHARD_WEIGHTS: "28:29:19:24"
+          PWTEST_SHARD_WEIGHTS: "29:25:23:23"
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

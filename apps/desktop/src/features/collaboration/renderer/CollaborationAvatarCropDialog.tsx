@@ -1,9 +1,9 @@
 "use client";
 
-import { ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { Button, IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline, Stack } from "@/components/ui/layout";
 import { Slider } from "@/components/ui/Slider";
@@ -170,7 +170,7 @@ export function CollaborationAvatarCropDialog({ source, initialCrop, onCancel, o
               disabled={applying || zoom <= range.min + ZOOM_EPSILON}
               onClick={() => zoomBy(1 / ZOOM_STEP)}
             >
-              <ZoomOut size={16} aria-hidden="true" />
+              <Icon name="zoomOut" />
             </IconButton>
             <Slider
               min={0}
@@ -193,7 +193,7 @@ export function CollaborationAvatarCropDialog({ source, initialCrop, onCancel, o
               disabled={applying || zoom >= range.max - ZOOM_EPSILON}
               onClick={() => zoomBy(ZOOM_STEP)}
             >
-              <ZoomIn size={16} aria-hidden="true" />
+              <Icon name="zoomIn" />
             </IconButton>
           </Inline>
           <Inline gap="lg" align="center" justify="between">
