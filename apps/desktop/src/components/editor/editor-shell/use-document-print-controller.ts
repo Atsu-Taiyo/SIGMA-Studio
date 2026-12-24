@@ -10,6 +10,7 @@ import { ipcFailureReason } from "@/lib/ipc-failure-reason";
 import { resolveDocumentTitle } from "@/lib/document-title";
 import { useState } from "react";
 import { tEditor } from "./editor-translations";
+import type { EmbeddedEditorHost } from "./document-lifecycle-types";
 import type { SaveState } from "./types";
 
 import { useEditorOwnerLifetime } from "./use-editor-owner-lifetime";
@@ -18,6 +19,8 @@ interface PrintPorts {
   figureWarning?: string | null;
   isDesktopApp: boolean;
   isEmbedded: boolean;
+  /** The app around the editor: the name it has for the document, and its way to write a TeX project. */
+  host?: Pick<EmbeddedEditorHost, "name" | "exportTex">;
   getDocument: () => SigmaDocument;
   getActiveFileId: () => string;
   hasDocumentOpenFailed: () => boolean;
@@ -28,7 +31,7 @@ interface PrintPorts {
   setStatusMessage: (message: string) => void;
 }
 export function useDocumentPrintController({
-  figureWarning, isDesktopApp, isEmbedded, getDocument, getActiveFileId, hasDocumentOpenFailed,
+  figureWarning, isDesktopApp, isEmbedded, host, getDocument, getActiveFileId, hasDocumentOpenFailed,
   flushOverlayChanges, inFlightSavePromiseRef, saveCurrentDocumentRecord, setSaveState, setStatusMessage,
 }: PrintPorts) {
   const captureLifetime = useEditorOwnerLifetime();
@@ -108,15 +111,16 @@ export function useDocumentPrintController({
       return;
     }
     setPdfExporting(true);
-    if (isEmbedded) {
+    const hostExportTex = format === "tex" ? host?.exportTex : undefined;
+    if (isEmbedded && !hostExportTex) {
       await printEmbeddedPreview();
       if (alive()) setPdfExporting(false);
       return;
     }
 
     const bridge = getDesktopBridge();
-    const exportFile = format === "tex" ? bridge?.file.exportTex : bridge?.file.exportPdf;
-    if (!isDesktopApp || !exportFile) {
+    const exportFile = hostExportTex ?? (format === "tex" ? bridge?.file.exportTex : bridge?.file.exportPdf);
+    if (!exportFile || !isDesktopApp && !hostExportTex) {
       openPrintPreview();
       setStatusMessage(tEditor("status.pdfDesktopOnly"));
       setPdfExporting(false);
@@ -148,7 +152,7 @@ export function useDocumentPrintController({
       }
 
       const result = await exportFile({
-        suggestedName: suggestedPdfFileName(resolveDocumentTitle(getDocument()), format === "tex" ? "zip" : "pdf"),
+        suggestedName: suggestedPdfFileName(host?.name ?? resolveDocumentTitle(getDocument()), format === "tex" ? "zip" : "pdf"),
         // プレビューに出していない内容があるなら、そこだけが使うマクロの定義も TeX に書かない。
         ...(format === "tex" ? { texPreamble: getDocument().metadata.texPreamble, texExpandMacros: printPreviewRenderState.hidesContent } : {}),
         surfaceId: printPreviewRenderState.surfaceId,
@@ -158,7 +162,11 @@ export function useDocumentPrintController({
         pageHeightMm: printPreviewRenderState.pageHeightMm,
       });
       if (!isCurrent()) return;
-      if (result) {
+      // The app around the editor asks where the file goes, and tells the rest.
+      if (hostExportTex) {
+        setSaveState("saved");
+        setStatusMessage("");
+      } else if (result) {
         setSaveState("saved");
         setStatusMessage(tEditor(format === "tex" ? "status.texExported" : "status.pdfExported", { path: result.filePath }));
         setExportedFile({ filePath: result.filePath, problems: printPreviewRenderState.problems });
