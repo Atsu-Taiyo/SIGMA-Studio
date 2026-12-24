@@ -32,8 +32,11 @@ interface ImportDialogProps {
   placeLabels?: Partial<Record<ImportPlace, string>>;
   /** ファイルを選ぶ OS の画面。null を返す種類では、ブラウザの選び方を使う。 */
   pickFile?(kind: string): Promise<File | null> | null;
-  /** 1件を取り込む。`report` は、時間のかかる変換の様子を1行で受け取る。 */
-  onImport(request: ImportRequest, report: (progress: string) => void): Promise<ImportOutcome>;
+  /**
+   * 1件を取り込む。`report` は、時間のかかる変換の様子を1行で受け取る。
+   * `signal` は、終わる前にダイアログを閉じたことを伝える。教材を作る前に見て、やめる。
+   */
+  onImport(request: ImportRequest, report: (progress: string) => void, signal: AbortSignal): Promise<ImportOutcome>;
   onClose(): void;
 }
 
@@ -65,6 +68,8 @@ export function ImportDialog({ kinds, wanted, placeLabels, pickFile, onImport, o
   const inputRef = useRef<HTMLInputElement | null>(null);
   const pressRef = useRef<HTMLButtonElement | null>(null);
   const paneRef = useRef<HTMLDivElement | null>(null);
+  const runningRef = useRef<AbortController | null>(null);
+  useEffect(() => () => runningRef.current?.abort(), []);
   const busy = progress !== null;
   const pastes = !kind.file && !kind.run;
   const ready = kind.run ? true : pastes ? text.trim() !== "" : files.length > 0;
@@ -116,7 +121,9 @@ export function ImportDialog({ kinds, wanted, placeLabels, pickFile, onImport, o
   const run = async (chosen: readonly File[]) => {
     setError(null);
     setProgress("");
-    const outcome = await onImport({ kind: kind.value, place, files: chosen }, setProgress);
+    const { signal } = runningRef.current = new AbortController();
+    const outcome = await onImport({ kind: kind.value, place, files: chosen }, setProgress, signal);
+    if (signal.aborted) return;
     setProgress(null);
     if (outcome === "imported") {
       rememberTransfer("import", kind.value);

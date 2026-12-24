@@ -5,7 +5,7 @@ import { convertImportFile } from "@/components/transfer/import-files";
 import type { ImportPlace } from "@/components/transfer/import-kinds";
 import { normalizeNewFileName } from "@/lib/file-name";
 
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { ensurePageLayout, type DocumentBlockClock, type DocumentBlockIdFactory, type SigmaDocument } from "@/features/document";
 import type { EditorSaveState } from "@/features/editor-state/types";
 import { writeTextToClipboard } from "@/lib/clipboard-text";
@@ -15,14 +15,15 @@ import { serializeDocumentText } from "@/lib/document-text-transfer";
 import { downloadBlobInBrowser } from "@/lib/download-file";
 import { resolveDocumentTitle } from "@/lib/document-title";
 import type { Translate } from "@/lib/i18n";
-import { createId } from "@/lib/id";
+import { takeImportNotes } from "@/lib/import-notes";
 import type { SigmaDocumentRecoveryIssue } from "@/lib/sigma-doc-schema";
 import { createDocumentFromSigmaDocument, type DocumentFileRecord } from "@/lib/storage";
-import { prepareExtensionDocumentImport, type PreparedDocumentImport } from "./document-file-import";
+import { useExtensionImport } from "../extensions/use-extension-import";
+import type { PreparedDocumentImport } from "./document-file-import";
 import type { EmbeddedEditorHost } from "./document-lifecycle-types";
 import type { RunDocumentReplacement } from "./document-replacement-gate";
 import type { DesktopExternalDocument, DesktopMaterialLinkSource } from "@/types/desktop";
-import { getExtensionBridge, type ExtensionImportIssue, type FolderImportProgress, type FolderImportResult } from "@/lib/extension-contracts";
+import type { ExtensionImportIssue } from "@/lib/extension-contracts";
 import { isMaterialLinkFailure, type MaterialLinkFailure } from "@/lib/material-link";
 import { canInsertProblemsInto } from "@/lib/problem-library-insert";
 import type { ProblemInsertResult } from "../ProblemLibraryDialog";
@@ -50,6 +51,7 @@ export interface DocumentFileCommandOptions {
   exportDocument?: () => Promise<SigmaDocument>;
   embeddedHostRef: RefObject<EmbeddedEditorHost | undefined>;
   workspaceReady: boolean;
+  activeFileId: string;
   flushOverlayChanges(): void;
   /** 今の教材を保存し、作った教材を開く。保存から開き終わるまで入力を断る (MISS.md R36)。保存できなければ null。 */
   openCreatedDocument(params: {
@@ -77,20 +79,26 @@ export interface DocumentFileCommandOptions {
 
 /** 教材の取り込みと、ファイル・テキストへの出力。SigmaDoc の保存・切替は既存境界へ渡す。 */
 export function useDocumentFileCommands({
-  confirmIncompleteCopy, recordUnsupportedFile, documentRef, exportDocument, embeddedHostRef, workspaceReady, flushOverlayChanges,
+  confirmIncompleteCopy, recordUnsupportedFile, documentRef, exportDocument, embeddedHostRef, workspaceReady, activeFileId, flushOverlayChanges,
   openCreatedDocument, runDocumentReplacement,
   setOpenFileIds, setActiveFileId, setActiveMenu, setSaveState, setStatusMessage,
   announceRecovery, insertIntoDocument, showCreatedMaterialLocation, showMaterialLinkFailure, DOCUMENT_BLOCK_OPERATION_PORTS, tEditor, tChrome,
 }: DocumentFileCommandOptions) {
 
   // 拡張機能の取り込みが添えた所見。ある間だけ結果の通知を出す。
-  const extensionImportBusyRef = useRef(false);
-  const progressSubscription = useRef<(() => void) | undefined>(undefined);
-  useEffect(() => () => { progressSubscription.current?.(); progressSubscription.current = undefined; }, []);
-  const [extensionImportBusy, setExtensionImportBusy] = useState(false);
-  const [folderProgress, setFolderProgress] = useState<FolderImportProgress | null>(null);
-  const [folderResult, setFolderResult] = useState<FolderImportResult | null>(null);
   const [importNotice, setImportNotice] = useState<ExtensionImportIssue[] | null>(null);
+
+  // 教材一覧で取り込んだ教材は、ここで開く。取り込んだときに分かったことも、ここで取り込んだときと同じ所に見せる。
+  useEffect(() => {
+    if (!workspaceReady) return;
+    const timer = window.setTimeout(() => {
+      const notes = takeImportNotes(activeFileId);
+      if (!notes) return;
+      announceRecovery(notes.recoveryIssues);
+      if (notes.importIssues) setImportNotice(notes.importIssues);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [workspaceReady, activeFileId, announceRecovery]);
 
   // テキストはクリップボードへ直接入れ、拒否されたときだけ手で選ぶ面 (テキストを保持) を出す。
   const [documentTextCopyFallback, setDocumentTextCopyFallback] = useState<string | null>(null);
@@ -168,9 +176,10 @@ export function useDocumentFileCommands({
   };
 
   /** 「取り込む」の1件。入れられなかった理由は、押したダイアログへ返す。 */
-  const importFile = async (file: File, place: ImportPlace, report: (progress: string) => void): Promise<ImportOutcome> => {
+  const importFile = async (file: File, place: ImportPlace, report: (progress: string) => void, signal: AbortSignal): Promise<ImportOutcome> => {
     try {
       const prepared = await convertImportFile(file, DOCUMENT_BLOCK_OPERATION_PORTS, tEditor, report);
+      if (signal.aborted) return "cancelled";
       if (place === "fresh") return await completeImport(prepared);
       // 読み取り専用で開く教材と、紙面の座標が正本の教材は、本文へ混ぜると元の形が壊れる。
       if (prepared.unsupportedSource || !canInsertProblemsInto(prepared.document)) {
@@ -197,51 +206,18 @@ export function useDocumentFileCommands({
     }
   };
 
-  /**
-   * 拡張機能の項目を実行する。ファイルの選択・変換はホストが行い、ここは結果を教材として開くだけ。
-   * ファイル選択中も状態表示を出し、選ばなかったときは消す。
-   */
+  const { runExtension, ...extensionImport } = useExtensionImport({ open: completeImport, ports: DOCUMENT_BLOCK_OPERATION_PORTS, tEditor });
+  /** 拡張機能の項目を実行する。ファイル選択中も状態表示を出し、選ばなかったときは消す。 */
   const runExtensionItem = (extensionId: string, itemId: string) => {
-    const bridge = getExtensionBridge();
-    if (!bridge || extensionImportBusyRef.current) return;
-    extensionImportBusyRef.current = true;
-    setExtensionImportBusy(true);
-    setFolderProgress(null);
-    setFolderResult(null);
+    const running = runExtension(extensionId, itemId);
+    if (!running) return;
     setActiveMenu(null);
     setStatusMessage(tEditor("extensions.run.running"));
-    const unsubscribe = bridge.onFolderProgress?.(setFolderProgress);
-    progressSubscription.current = unsubscribe;
-    void (async () => {
-      try {
-        const result = await bridge.run(extensionId, itemId);
-        if (!result.ok) {
-          setStatusMessage(result.error === "canceled" ? "" : tEditor(`extensions.run.error.${result.error}`));
-          return;
-        }
-        if ("kind" in result && result.kind === "folder") {
-          setFolderResult(result);
-          setStatusMessage(tEditor("extensions.folder.summary", result.counts));
-          return;
-        }
-        if (!("document" in result)) return;
-        const prepared = prepareExtensionDocumentImport(result, {
-          ...DOCUMENT_BLOCK_OPERATION_PORTS,
-          createDocumentId: () => createId("doc"),
-          defaultTitle: () => tEditor("status.importedDocumentTitle"),
-        });
-        if ((await completeImport(prepared)) === "cancelled") setStatusMessage("");
-      } catch (error) {
-        setSaveState("error");
-        setStatusMessage(error instanceof Error ? error.message : tEditor("extensions.run.error.import-failed"));
-      } finally {
-        unsubscribe?.();
-        if (progressSubscription.current === unsubscribe) progressSubscription.current = undefined;
-        setFolderProgress(null);
-        extensionImportBusyRef.current = false;
-        setExtensionImportBusy(false);
-      }
-    })();
+    void running.then((outcome) => {
+      if (outcome.result === "imported") return;
+      if (outcome.result === "failed") setSaveState("error");
+      setStatusMessage(outcome.result === "cancelled" ? "" : outcome.message);
+    });
   };
 
   /**
@@ -300,7 +276,7 @@ export function useDocumentFileCommands({
   };
 
   return {
-    importNotice, setImportNotice, runExtensionItem, extensionImportBusy, folderProgress, folderResult, setFolderResult,
+    importNotice, setImportNotice, runExtensionItem, ...extensionImport,
     documentTextCopyFallback, setDocumentTextCopyFallback, exportJson, copyDocumentText, importFile, openExternalDocument, importDocumentFileWithResult,
   };
 }

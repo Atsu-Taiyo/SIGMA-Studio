@@ -2762,7 +2762,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     applyDocumentOpenFailure(failure);
     return enterDocumentOpenFailureState(failure, fileIds);
   }, [applyDocumentOpenFailure, enterDocumentOpenFailureState]);
-  const openStartupScreen = useCallback(() => openStartupScreenGate({ activateDocument: activateWorkspaceDocument, installLayout: installWorkspaceLayout, enterDocumentOpenFailureState: enterStartupOpenFailure, saveWorkspaceState, setSaveState, setStatusMessage }, getScreenChanges), [activateWorkspaceDocument, installWorkspaceLayout, enterStartupOpenFailure, saveWorkspaceState, setSaveState, setStatusMessage, getScreenChanges]);
+  // 読み込みや取り込みで除いた所があると、起動の処理が終わる前に警告が出る。その文を「準備完了」で消さない。
+  const setStartupStatus = useCallback((message: string) => {
+    if (editorStore.getState().saveState !== "warning") setStatusMessage(message);
+  }, [editorStore, setStatusMessage]);
+  const openStartupScreen = useCallback(() => openStartupScreenGate({ activateDocument: activateWorkspaceDocument, installLayout: installWorkspaceLayout, enterDocumentOpenFailureState: enterStartupOpenFailure, saveWorkspaceState, setSaveState, setStatusMessage: setStartupStatus }, getScreenChanges), [activateWorkspaceDocument, installWorkspaceLayout, enterStartupOpenFailure, saveWorkspaceState, setSaveState, setStartupStatus, getScreenChanges]);
   const recordShownWorkspace = useCallback(() => persistWorkspaceState(workspacePersistenceState(getWorkspaceLayout())), [getWorkspaceLayout]);
   useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, loadWorkspaceDocument, takeRecordedDocumentOpenFailure, openStartupScreen, recordShownWorkspace, refreshDocumentMetadatas, setLedgerFailure, setWorkspaceReady });
 
@@ -4055,6 +4059,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     exportDocument: async () => documentSessionRef.current?.exportDocument?.() ?? documentRef.current,
     embeddedHostRef,
     workspaceReady,
+    activeFileId,
     flushOverlayChanges,
     openCreatedDocument,
     runDocumentReplacement,
@@ -4071,8 +4076,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     tEditor,
     tChrome: t,
   });
-  const importFiles = async ({ kind, place, files }: ImportRequest, report: (progress: string) => void): Promise<ImportOutcome> => {
-    if (kind !== "image") return importFile(files[0], place, report);
+  const importFiles = async ({ kind, place, files }: ImportRequest, report: (progress: string) => void, signal: AbortSignal): Promise<ImportOutcome> => {
+    if (kind !== "image") return importFile(files[0], place, report, signal);
     requestOverlayImages(files);
     return "imported";
   };
