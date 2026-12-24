@@ -3298,7 +3298,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const reanchorOverlay = (overlay: PageOverlay, base: OverlaySnapshot) => writeOverlay(overlay, { history: "coalesce", base });
 
   const outputFormats = useMemo(() => listOutputFormats({ isDesktopApp, isEmbedded, isNotebook: Boolean(embeddedHost?.notebook) }, t), [embeddedHost, isDesktopApp, isEmbedded, t]);
-  const { format: outputFormat, setFormat: setOutputFormat, previewOpen, setPreviewOpen, pdfExporting, exportedFile, setExportedFile, pdfExportError, dismissPdfExportError, printPreviewRenderState, setPrintPreviewRenderState, openPrintPreview, output } = useDocumentPrintController({
+  const { format: outputFormat, setFormat: setOutputFormat, previewOpen, setPreviewOpen, pdfExporting, exportedFile, setExportedFile, pdfExportError, dismissPdfExportError, printPreviewRenderState, setPrintPreviewRenderState, withoutTape, setWithoutTape, openPrintPreview, output } = useDocumentPrintController({
     formats: outputFormats,
     hostPdf: notebookHost() ? () => sendToTablet({ action: "pdf" }) : undefined,
     figureWarning: figureWarning ? tEditor("figureCopy.exportWarning") : null,
@@ -5946,6 +5946,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           format={outputFormat}
           onFormatChange={setOutputFormat}
           problemDisplay={problemDisplayActive ? problemDisplay : undefined}
+          withoutTape={withoutTape}
+          onWithoutTapeChange={setWithoutTape}
           renderState={printPreviewRenderState}
           onRenderStateChange={setPrintPreviewRenderState}
           busy={pdfExporting}

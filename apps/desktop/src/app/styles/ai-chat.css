@@ -2973,6 +2973,21 @@
     display: none !important;
   }
 
+  /* 出力の紙面を開いている間は、アプリのほかの部分を紙へ載せない。編集中の紙面は画面に固定されているので、
+     残すとどのページにも重なる。紙の幅では狭い画面の並びが当たり、高さを画面1枚分で切るので、それも外す。 */
+  .app-shell:has(.preview-drawer) {
+    display: block;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    background: none;
+  }
+
+  .app-shell:has(.preview-drawer) > :not(:has(.preview-drawer)),
+  .app-shell:has(.preview-drawer) ~ .workspace-panes-frame .workspace-persistent-grid {
+    display: none !important;
+  }
+
   .preview-drawer,
   .preview-scroll,
   .print-page {

@@ -44,6 +44,9 @@ interface OutputDialogProps {
   onFormatChange(format: OutputFormat): void;
   /** 画面で絞っている表示。開いたときの「載せるもの」になり、ここで変えても画面は変わらない。 */
   problemDisplay?: ProblemDisplayFilter;
+  /** テープを外して載せるか。教材は変えない。 */
+  withoutTape: boolean;
+  onWithoutTapeChange(withoutTape: boolean): void;
   renderState: Pick<PagedRenderStateSnapshot, "state" | "pageCount" | "problems">;
   onRenderStateChange: ComponentProps<typeof PaperPreview>["onRenderStateChange"];
   busy: boolean;
@@ -62,7 +65,7 @@ interface OutputDialogProps {
  * `preview-drawer` は印刷の CSS と、文書のコマンドを止める面の判定 (`command-shortcut-targets`) が使う目印。
  */
 export function OutputDialog({
-  document, fileName, formats, format, onFormatChange, problemDisplay = FULL_PROBLEM_DISPLAY,
+  document, fileName, formats, format, onFormatChange, problemDisplay = FULL_PROBLEM_DISPLAY, withoutTape, onWithoutTapeChange,
   renderState, onRenderStateChange, busy, error, onDismissError, onOutput, onClose,
 }: OutputDialogProps) {
   const t = useT("chrome");
@@ -74,7 +77,6 @@ export function OutputDialog({
 
   const [display, setDisplay] = useState(problemDisplay);
   const parts = useMemo(() => collectProblemDisplayParts(document.content), [document.content]);
-  const [withoutTape, setWithoutTape] = useState(false);
   const hasTape = useMemo(() => allInkStrokes(document).some((stroke) => stroke.brush === "tape"), [document]);
   const paper = useMemo(() => forTapeExport(document, withoutTape ? "omit" : "cover"), [document, withoutTape]);
   const paperWidthMm = useMemo(() => getPageMetrics(ensurePageLayout(document).pageLayout!).page.widthMm, [document]);
@@ -96,7 +98,7 @@ export function OutputDialog({
           ))}
         </TransferSetting>
       )}
-      {hasTape && <SwitchField label={t("transfer.output.withoutTape")} checked={withoutTape} onCheckedChange={setWithoutTape} />}
+      {hasTape && <SwitchField label={t("transfer.output.withoutTape")} checked={withoutTape} onCheckedChange={onWithoutTapeChange} />}
     </>
   ) : null;
 

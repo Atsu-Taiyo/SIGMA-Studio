@@ -181,6 +181,7 @@
     position: static;
     display: block;
     padding: 0;
+    place-items: normal;
     background: none;
     animation: none;
   }

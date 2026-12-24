@@ -55,6 +55,8 @@ export function useDocumentPrintController({
     problems: [],
     hidesContent: false,
   });
+  /** 紙面からテープを外す。教材は変えない。 */
+  const [withoutTape, setWithoutTape] = useState(false);
   const printPreviewRenderState = figureWarning
     ? { ...renderState, problems: [figureWarning, ...renderState.problems] }
     : renderState;
@@ -76,6 +78,7 @@ export function useDocumentPrintController({
     if (reportUnavailableDocument()) return;
     flushOverlayChanges();
     setPdfExportError(null);
+    setWithoutTape(false);
     setFormat(chooseOutputFormat(formats, wanted, readLastTransfer("output")));
     setPreviewOpen(true);
   };
@@ -200,5 +203,5 @@ export function useDocumentPrintController({
     else if (error) setPdfExportError(error);
   };
 
-  return { format, setFormat, previewOpen, setPreviewOpen, pdfExporting, exportedFile, setExportedFile, pdfExportError, dismissPdfExportError: () => setPdfExportError(null), printPreviewRenderState, setPrintPreviewRenderState, openPrintPreview, output };
+  return { format, setFormat, previewOpen, setPreviewOpen, pdfExporting, exportedFile, setExportedFile, pdfExportError, dismissPdfExportError: () => setPdfExportError(null), printPreviewRenderState, setPrintPreviewRenderState, withoutTape, setWithoutTape, openPrintPreview, output };
 }
