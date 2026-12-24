@@ -15,6 +15,9 @@ import { openMaterial } from "./open-material";
  *
  * 以前は、前のページを消すと足したページの箱と図形も消え、ページを動かすと図形が元の場所に残り、図形を1つでも
  * 描いた後は手書きの線も前の場所に描かれたままだった。書いている箱がページごと消えると、箱と線が画面に残った。
+ *
+ * ほかに、見ている所に写真が入ることと、選んだ箱が、書く道具を持つと離れることも確かめる。以前、写真はいつも1ページ目に
+ * 入った。箱は選ばれたままで、小窓の上から書き始められず、⌫ で箱が消えた。
  */
 const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, id, children: [{ type: "text" as const, text }] });
 const section = (id: string) => ({ type: "pageSection" as const, id });
@@ -297,4 +300,74 @@ test("with two pages side by side, ink goes on the page it was written on", asyn
       return sheets.findIndex((sheet) => left > sheet.left && left < sheet.right && top > sheet.top && top < sheet.bottom) + 1;
     }).sort();
   })).toEqual([2, 3]);
+});
+
+test("the photo button puts a photo on the page one looks at, in the middle of what is seen of it", async ({ material }) => {
+  const { page } = material;
+  await material.open(notebook(["first", "second", "third", "fourth"].flatMap((id, i) => [section(id), paragraph(`p_${id}`, `${i + 1}ページ目の本文`)])));
+  const canvas = page.locator(".page-canvas").first();
+  const photos = page.locator(".page-canvas .overlay-shape-image");
+  const addPhoto = async (number: number, y: number) => {
+    await spot(page, number, 300, y);
+    await page.locator(".editor-canvas").first().evaluate((element, right) => { element.scrollLeft = right ? element.scrollWidth : 0; }, number % 2 === 0);
+    const before = await photos.count();
+    await page.getByTestId("overlay-image-input").setInputFiles({ name: "photo.svg", mimeType: "image/svg+xml",
+      buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160"><rect width="240" height="160" fill="#2563eb"/></svg>') });
+    await expect(photos).toHaveCount(before + 1);
+    // そのページの見えている所の真ん中と、写真の真ん中のずれ。
+    const off = await photos.last().evaluate((photo, index) => {
+      const view = document.querySelector(".editor-canvas")!.getBoundingClientRect();
+      const sheet = document.querySelectorAll(".a4-page-sheet")[index]!.getBoundingClientRect();
+      const { left, top, width, height } = photo.getBoundingClientRect();
+      const middle = (from: number, to: number, start: number, end: number) => (Math.max(from, start) + Math.min(to, end)) / 2;
+      return [left + width / 2 - middle(view.left, view.right, sheet.left, sheet.right), top + height / 2 - middle(view.top, view.bottom, sheet.top, sheet.bottom)];
+    }, number - 1);
+    expect(Math.max(...off.map(Math.abs)), `${number}ページ目の見えている所の真ん中 (${off})`).toBeLessThanOrEqual(1);
+  };
+  await addPhoto(3, 700);
+  await page.getByRole("button", { name: /^ページの並び/ }).first().click();
+  await expect(canvas).toHaveAttribute("data-page-arrangement", "spread");
+  // 2列のページは窓に収まる大きさになり、2つとも見える。左のページに入る。
+  await addPhoto(1, 500);
+  for (let i = 0; i < 4; i += 1) await page.getByRole("button", { name: "拡大", exact: true }).last().click();
+  await addPhoto(4, 700);
+  const stride = Number(await canvas.getAttribute("data-page-stride"));
+  await expect.poll(async () => shapesOf(await material.saved()).map((shape) => `${Math.floor(shape.y / stride) + 1} ${shape.type}`)).toEqual(["3 image", "1 image", "4 image"]);
+});
+
+test("a tool that writes lets go of what was selected, and writes where its window was", async ({ material }) => {
+  const { page } = material;
+  await material.open(notebook([section("first"), paragraph("p_first", "本文の文字")]));
+  const selected = page.locator(".overlay-shape.selected, .overlay-selection-box");
+  const card = page.locator(".selection-action-popover");
+  // 道具は前に使った物になる。ここではペン。
+  await openTools(page);
+  await expect(button(page, "ペン")).toHaveAttribute("aria-pressed", "true");
+  const takePen = async () => {
+    await expect(card).toBeVisible();
+    const { x, y, width, height } = (await card.boundingBox())!;
+    await openTools(page);
+    await expect(selected).toHaveCount(0);
+    await expect(card).toBeHidden();
+    const strokes = allInkStrokes(await material.saved()).length;
+    await page.mouse.move(x + width / 2, y + height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + width / 2 + 50, y + height / 2 + 10, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(async () => allInkStrokes(await material.saved()).length, { message: "小窓のあった所から書いた線" }).toBe(strokes + 1);
+  };
+
+  await closeTools(page);
+  await page.locator(".page-flow .ProseMirror p").first().dblclick();
+  await takePen();
+
+  await writeBox(page, 1, 200, 320, "箱");
+  await page.keyboard.press("Escape");
+  await expect(selected).not.toHaveCount(0);
+  await takePen();
+  // 選んだままだと、箱を消す・箱に書く操作になる。
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("字");
+  await settled(material);
+  expect(shapesOf(await material.saved()).filter((shape) => shape.type === "text").map((shape) => JSON.stringify(shape.props))).toEqual([expect.stringMatching(/"text":"箱"/)]);
 });

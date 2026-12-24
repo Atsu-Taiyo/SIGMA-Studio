@@ -618,6 +618,48 @@ test("local check --paper accepts automatic column breaks within one B5 text run
   expect(server.approveRequests).toBe(0);
 });
 
+test("blocks that go on in the next column or page are not cut off, but what runs off the paper there still is", async ({}, testInfo) => {
+  const file = path.join(directory, "continued.sigma");
+  const doc = b5FullWidthProblemMaterial();
+  doc.pageLayout!.flow = { type: "columns", columnCount: 2, columnGapMm: 8 };
+  const long = (id: string, times: number, ...end: InlineNode[]) =>
+    paragraph(id, [text("増減と極値を調べ、グラフの概形をかけ。".repeat(times)), ...end]);
+  const lines = (name: string, count: number) => Array.from({ length: count }, (_, i) => paragraph(`${name}_${i}`, [text(`${name} ${i + 1}`)]));
+  const run = async (name: string, ...end: InlineNode[]) => {
+    writeFileSync(file, JSON.stringify({ ...doc, content: [
+      // The space puts hidden lines of the next paragraph across the edge of the sheet.
+      { ...long("before", 22), spaceAfterPx: 12 },
+      // Its first lines end the first column, and the others begin the second one.
+      long("next_column", 12, ...end),
+      // Whole in the second column, unlike the run it belongs to.
+      { type: "quote", id: "quote", blocks: lines("quote", 12) },
+      long("next_page", 20),
+      // The left column of this section goes on in the page's second column.
+      { type: "layoutSection", id: "section", layout: { columnCount: 2, columnGapMm: 6, columnStartIds: ["left_0", "right_0"] },
+        children: [...lines("left", 20), ...lines("right", 3)] },
+    ] }));
+    return {
+      check: await runCli(["local", "check", file, "--paper"], env),
+      preview: await runCli(["local", "preview", file, "--png-dir", testInfo.outputPath(name)], env),
+    };
+  };
+
+  const correct = await run("correct");
+  for (const result of [correct.check, correct.preview]) {
+    expect(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true, data: { pageCount: 2, issues: [] } } });
+  }
+
+  // The same paragraph now ends, in the second column, with a formula that runs off the sheet.
+  const wide = await run("wide", math("sum", Array.from({ length: 16 }, (_, i) => `a_{${i + 1}}`).join("+")));
+  const clip = { code: "clip", id: "next_column", page: 1 };
+  expect(wide.check, JSON.stringify(wide.check.output)).toMatchObject({
+    exitCode: 1, output: { ok: false, data: { pageCount: 2, issues: [{ ...clip, code: "overflow" }, clip] } },
+  });
+  expect(wide.preview, JSON.stringify(wide.preview.output)).toMatchObject({
+    exitCode: 1, output: { ok: false, data: { pageCount: 2, issues: [clip] } },
+  });
+});
+
 test("update_page_layout prints the common header and numbers after the cover on three B5 pages", async () => {
   const file = path.join(directory, "numbered.sigma");
   const doc = worksheet(3);
