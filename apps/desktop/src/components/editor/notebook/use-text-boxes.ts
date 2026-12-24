@@ -27,8 +27,6 @@ const START_WIDTH = getTextShapeLineHeightPx("m") * 2;
 const EDGE_PX = 16;
 /** A box being written in is kept this far above the keyboard. */
 const KEYBOARD_GAP_PX = 24;
-/** The keyboard ends a conversion within this time after the caret has left it. */
-const CONVERSION_MS = 1000;
 /** On the canvas while the text tool writes into boxes (`tablet.css`): the body is read only. */
 const TEXT_BOXES = "data-text-boxes";
 /** On the canvas while the text of the body is written in, after it was tapped. */
@@ -101,10 +99,9 @@ function afterConversion(put: () => void) {
   const on = (type: string, heard: () => void) => window.addEventListener(type, heard, { capture: true, signal: watch.signal });
   const again = () => { watch.abort(); window.setTimeout(put); };
   on("compositionend", again);
-  on("selectionchange", () => { if (!window.getSelection()?.rangeCount) again(); });
+  on("selectionchange", () => { if (focusedEditor(".page-canvas .ProseMirror") && !window.getSelection()?.rangeCount) again(); });
   // From then on the caret is the user's.
   for (const type of ["pointerdown", "keydown", "compositionstart"]) on(type, () => watch.abort());
-  window.setTimeout(() => watch.abort(), CONVERSION_MS);
 }
 
 /** The line being written in the body stays above the keyboard. */
@@ -195,17 +192,18 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit, leave }: {
 
   useEffect(() => {
     if (!active || !canvas || !boxes) return;
-    let start: { id: number; x: number; y: number; target: Element; body: boolean; through?: boolean } | undefined;
+    let start: { id: number; x: number; y: number; target: Element; body: boolean; converting?: boolean; through?: boolean } | undefined;
     const down = (e: PointerEvent) => {
       const target = e.target instanceof Element ? e.target : undefined;
       const { leave, doc } = latest.current;
       start = undefined;
       if (!target || !canvas.contains(target) || target.closest("[data-notebook-control], button, input, textarea")) return;
+      const converting = focusedEditor(".page-canvas .ProseMirror")?.view.composing;
       // The caret moves in the box being written in, and the body is edited where its text is.
       if (target.closest("[data-overlay-shape-id] [contenteditable=true]")) return;
       // A figure or a box is moved and sized as before; only a tap on a box writes in it (`up`).
       if (!leave && target.closest("[data-overlay-shape-id], .overlay-selection-box, [class*='overlay-'][class*='-handle']")) {
-        start = { id: e.pointerId, x: e.clientX, y: e.clientY, target, body: false, through: true };
+        start = { id: e.pointerId, x: e.clientX, y: e.clientY, target, body: false, converting, through: true };
         return;
       }
       // The first tap away from a running region ends editing without starting a box.
@@ -217,7 +215,7 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit, leave }: {
       if (body && target.closest(".page-canvas .ProseMirror")) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      start = { id: e.pointerId, x: e.clientX, y: e.clientY, target, body };
+      start = { id: e.pointerId, x: e.clientX, y: e.clientY, target, body, converting };
     };
     const up = (e: PointerEvent) => {
       const from = start;
@@ -231,11 +229,10 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit, leave }: {
         // The figure or the box lets go, and the caret goes into the body under the tap. At once, within the tap: only then
         // the keyboard of the iPad comes up, and nothing typed is lost. The focus which was let go ends the writing (`left`)
         // unless the body has it by then.
-        const converting = focusedEditor(".page-canvas .ProseMirror")?.view.composing;
         boxes.release();
         canvas.setAttribute(BODY_WRITING, "");
         const put = caretInBody(e.clientX, e.clientY);
-        if (converting && put) afterConversion(() => { canvas.setAttribute(BODY_WRITING, ""); put(); });
+        if (from.converting && put) afterConversion(() => { canvas.setAttribute(BODY_WRITING, ""); put(); });
         return;
       }
       if (latest.current.leave) { latest.current.leave(); return; }
@@ -246,6 +243,7 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit, leave }: {
       if (!inBox && boxes.busy()) { boxes.release(); return; }
       if (!inBox) known.current = new Set(shapesOf(doc).filter(isText).map(s => s.id));
       boxes.write(point);
+      if (from.converting) afterConversion(() => canvas.querySelector<HTMLElement & { editor?: Editor }>("[data-overlay-shape-id] .ProseMirror[contenteditable=true]")?.editor?.view.focus());
     };
     // The keyboard takes the lower part of the screen: the box being written in is kept above it.
     let frame = 0;

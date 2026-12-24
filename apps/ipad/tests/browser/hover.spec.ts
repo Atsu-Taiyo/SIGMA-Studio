@@ -216,6 +216,8 @@ test.describe("紙の上の印", () => {
   test("なげなわと図形の道具では、押すと選ばれる図形に印が付き、押すとそれが選ばれる", async ({ page }) => {
     await open(page, note([box("under", 200, 420), box("front", 300, 480, "solid")]));
     const marked = () => page.locator(".editor-canvas [data-notebook-takes]").evaluateAll(els => els.map(el => el.getAttribute("data-overlay-shape-id")));
+    // A pen over the glass goes on telling where it is, also while the tool is changed.
+    const marksAt = (x: number, y: number) => expect.poll(async () => { await hover(page, x, y); return marked(); });
     const under = await shape(page, "under"), front = await shape(page, "front");
     const at = [front.x + 20, front.y + 20] as const;
     // A pen writes over a figure and takes none, so that nothing marks it.
@@ -225,13 +227,10 @@ test.describe("紙の上の印", () => {
     await expect(page.locator('.editor-canvas [data-overlay-shape-id="front"]')).toHaveCSS("outline-style", "none");
     for (const name of ["なげなわ", "図形"]) {
       await pick(page, name);
-      await hover(page, ...at);
-      await expect.poll(marked).toEqual(["front"]);
-      await hover(page, under.x + 1, under.y + 30);
-      await expect.poll(marked).toEqual(["under"]);
+      await marksAt(...at).toEqual(["front"]);
+      await marksAt(under.x + 1, under.y + 30).toEqual(["under"]);
       await expect(page.locator('.editor-canvas [data-overlay-shape-id="under"]')).toHaveCSS("outline-style", "solid");
-      await hover(page, 100, 900);
-      await expect.poll(marked).toEqual([]);
+      await marksAt(100, 900).toEqual([]);
     }
     await hover(page, under.x + 1, under.y + 30);
     await stylus(page, [[under.x + 1, under.y + 30]]);

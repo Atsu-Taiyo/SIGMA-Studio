@@ -409,10 +409,12 @@ test("拡大した紙でセルがずれず、キーボードの上で変換を�
   await expect.poll(async () => (await cell.evaluate(el => el.getBoundingClientRect().bottom))).toBeLessThan(380);
   await expect(editor).toBeFocused();
   await expect(editor).toHaveText("へんかん");
-  const paper = await shape(page, id), edit = (await live(page).boundingBox())!;
-  expect(edit.x).toBeCloseTo(paper.x, 0);
-  expect(edit.y).toBeCloseTo(paper.y, 0);
-  expect(edit.width).toBeCloseTo(paper.width, 0);
+  // The paper still grows for a moment: both are looked at in the same one.
+  const apart = await live(page).evaluate((layer, id) => {
+    const paper = document.querySelector(`.editor-canvas .page-canvas [data-overlay-shape-id="${id}"]`)!.getBoundingClientRect(), edit = layer.getBoundingClientRect();
+    return [edit.x - paper.x, edit.y - paper.y, edit.width - paper.width].map(Math.abs);
+  }, id);
+  expect(Math.max(...apart)).toBeLessThan(.5);
   await editor.selectText();
   await page.keyboard.insertText("変換");
   await editor.dispatchEvent("compositionend", { data: "変換" });
