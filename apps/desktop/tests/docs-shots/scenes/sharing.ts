@@ -158,8 +158,9 @@ export const sharingScenes: Scenes = {
     await expect(account).toBeVisible();
     await session.shot("share-titlebar.jpg", {
       marks: [
-        { target: shareButton(page), label: "① 共有", side: "bottom", badge: true },
-        { target: account, label: "② アカウント", side: "bottom", badge: true },
+        { target: page.getByRole("banner").getByRole("status", { name: "クラウド保存済み" }), label: "①", side: "left", badge: true },
+        { target: shareButton(page), label: "② 共有", side: "bottom", badge: true },
+        { target: account, label: "③ アカウント", side: "bottom", badge: true },
       ],
     });
     await selectText(page, "頂点と端点");

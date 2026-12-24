@@ -4,7 +4,7 @@ import { expect, type Page } from "@playwright/test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { openMaterial } from "../../electron/open-material";
-import { addDocument, APP_ROOT, body, hoverSlowly, openDocument, resetClock, scrollToTop, selectText, stubAgents, type Session } from "../harness";
+import { addDocument, APP_ROOT, body, clickAfterText, hoverSlowly, openDocument, resetClock, scrollToTop, selectText, stubAgents, type Session } from "../harness";
 import { finishedSample } from "../fixtures";
 import { openMenu } from "./editor";
 import type { Scenes } from "./types";
@@ -133,10 +133,10 @@ export const aiScenes: Scenes = {
     await session.shot("ai-composer.jpg", {
       clip: box ?? undefined,
       marks: [
-        { target: panel.getByRole("button", { name: /^履歴を表示/ }), label: "過去の会話", side: "bottom" },
-        { target: panel.getByRole("button", { name: "新しいチャット" }), label: "新しい会話", side: "left" },
+        { target: panel.getByRole("button", { name: /^履歴を表示/ }), label: "過去の会話", side: "left" },
+        { target: panel.getByRole("button", { name: "新しいチャット" }), label: "新しい会話", side: "bottom" },
         { target: panel.getByRole("button", { name: "参照を解除" }), label: "対象の教材（@で追加）", side: "top" },
-        { target: panel.getByRole("button", { name: "コンテキストを追加" }), label: "＋ 画像・PDFを添付", side: "top" },
+        { target: panel.getByRole("button", { name: "コンテキストを追加" }), label: "＋ 添付", side: "top" },
         { target: picker, label: "AIとモデルを選ぶ", side: "top" },
         { target: panel.getByRole("button", { name: "送信" }), label: "送信", side: "top" },
       ],
@@ -164,9 +164,10 @@ export const aiScenes: Scenes = {
     await session.shot("ai-sel-2.jpg", { marks: [{ target: request, label: "選んだ部分について頼む", side: "bottom" }] });
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
+    // Closing it puts the selection back; click only after that.
+    await expect(request).toBeHidden();
 
-    await body(page).locator('[data-sigma-doc-id="p_intro"]').click();
-    await page.keyboard.press("End");
+    await clickAfterText(page, "最大値・最小値を求めましょう。");
     await page.keyboard.press("ControlOrMeta+k");
     const inline = page.getByRole("textbox", { name: "AIへの指示" }).filter({ visible: true }).last();
     await expect(inline).toBeVisible();
