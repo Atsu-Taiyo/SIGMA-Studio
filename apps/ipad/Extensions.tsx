@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { Icon, useIconName } from "@/components/ui/Icon";
 import { Inline, Stack } from "@/components/ui/layout";
 import type { LocalFontBridge } from "@/lib/local-font-contracts";
+import { LoadingPart } from "./Loading";
 import { callNative, sharedChannel } from "./shared/native";
 
 interface Row {
@@ -136,7 +137,7 @@ export function ExtensionsPanel() {
       <Button tone="secondary" disabled={busy} onClick={() => choose()}><Icon name="addFont" size={14}/>{nameOf("addFont")}</Button>
       <Button tone="ghost" disabled={busy} aria-label="一覧を読み直す" onClick={() => perform("check")} iconOnly><Icon name="refresh"/></Button>
     </Inline>
-    {busy ? <span role="status">処理中…</span> : (retry || failed) && <Inline justify="between">
+    {busy ? <LoadingPart>処理中…</LoadingPart> : (retry || failed) && <Inline justify="between">
       <span role="alert">{retry ? "操作に失敗しました" : "配布書体を確認できません"}</span>
       <Button tone="ghost" onClick={() => retry ? void run(retry) : perform("check")}>やり直す</Button>
     </Inline>}

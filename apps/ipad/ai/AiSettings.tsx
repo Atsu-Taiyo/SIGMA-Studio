@@ -8,6 +8,7 @@ import { AI_PROVIDER_LABELS } from "@/lib/ai/ai-providers";
 import type { AiAccountUsage } from "@/lib/ai/ai-usage";
 import { useAppLocale, useT } from "@/lib/i18n/react";
 import type { AccountState } from "../shared/native";
+import { LoadingPart } from "../Loading";
 import { readAccess, type Access } from "./ask";
 import { instructionLimit, useAiPreferences, type AiPreferences } from "./preferences";
 
@@ -33,7 +34,7 @@ function AccountSettings({ account }: { account: AccountState }) {
   }, [account]);
   const { access, usage } = state;
   const week = usage?.windows[0];
-  if (access.state === "checking") return <section role="status">確認中…</section>;
+  if (access.state === "checking") return <LoadingPart>確認中…</LoadingPart>;
   if (access.state === "blocked" && access.problem !== "limit") return <section role="status">{t(`ipadAi.${access.problem}`)}</section>;
   return <section className="note-ai">
     <SettingsSection title="今週の使用量">

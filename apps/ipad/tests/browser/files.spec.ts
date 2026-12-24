@@ -117,7 +117,7 @@ test("読めないファイルは、ノートを作らずに理由を言う", as
   await tablet.take("空.tex", "% 何もない");
   await expect.poll(() => tablet.report).toBe("TeXファイル内に取り込める本文が見つかりませんでした。");
   expect(tablet.notes.size).toBe(0);
-  await expect(page.getByText("読み込んでいます")).toHaveCount(0);
+  await expect(page.locator(".note-loading")).toHaveCount(0);
 });
 
 test("貼り付けたテキストが、今のフォルダのノートになる。読めないときは、欄をそのままにして理由を言う", async ({ page }) => {

@@ -144,7 +144,7 @@ final class LibraryCoverRenderer: NSObject, WKScriptMessageHandler {
             web.accessibilityElementsHidden = true
             stage.insertSubview(web, at: 0)
             view = web
-            web.load(URLRequest(url: WebResources.entry))
+            web.load(URLRequest(url: WebResources.cover))
         }
         guard let web = view else { return }
         for _ in 0..<80 where !ready && view === web { try? await Task.sleep(for: .milliseconds(50)) }

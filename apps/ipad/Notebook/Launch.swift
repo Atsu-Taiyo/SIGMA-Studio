@@ -1,16 +1,20 @@
 import UIKit
 import WebKit
 
-/// Remains usable when the web process has not drawn its first screen yet.
+/// Remains usable when the web process has not drawn its first screen yet. The page shows the logo by itself, on the ground
+/// of the launch screen: words come only when it takes long, or when the page does not come.
 @MainActor
 final class NotebookLaunch {
+    /// The first page of a cold start is the only one with ∀.
+    private static var started = false
     private var usingFile = false
     private var navigation: WKNavigation?
     private var timer: Task<Void, Never>?
-    private let spinner = UIActivityIndicatorView(style: .medium)
+    private let screen = UIView()
     private let label = UILabel()
     private let retry = UIButton(type: .system)
-    private let stack = UIStackView()
+    /// The words stand where the page has its own, under the logo. Without a page they stand in the middle.
+    private var low: NSLayoutConstraint?
     private var complete = false
 
     func isEntry(_ url: URL?) -> Bool {
@@ -18,7 +22,7 @@ final class NotebookLaunch {
     }
 
     func start(in owner: NotebookController) {
-        let view = owner.view!
+        let view = owner.view!, stack = UIStackView(arrangedSubviews: [label, retry])
         view.backgroundColor = .systemBackground
         label.textAlignment = .center
         label.numberOfLines = 0
@@ -29,7 +33,7 @@ final class NotebookLaunch {
         retry.addAction(UIAction { [weak self, weak owner] _ in
             guard let self, let owner else { return }
             if owner.ready {
-                self.showProgress()
+                self.answered()
                 owner.library.handle(["operation":"local"], in: owner)
                 self.scheduleTimeout(in: owner)
             } else {
@@ -39,23 +43,31 @@ final class NotebookLaunch {
         stack.axis = .vertical
         stack.spacing = 12
         stack.alignment = .center
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        [spinner, label, retry].forEach(stack.addArrangedSubview)
-        view.addSubview(stack)
+        [screen, stack].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
+        screen.addSubview(stack)
+        view.addSubview(screen)
+        let middle = stack.centerYAnchor.constraint(equalTo: screen.centerYAnchor)
+        middle.priority = .defaultHigh
+        low = stack.topAnchor.constraint(equalTo: screen.centerYAnchor, constant: 182)
         NSLayoutConstraint.activate([
-            stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            stack.widthAnchor.constraint(lessThanOrEqualTo: view.layoutMarginsGuide.widthAnchor),
+            screen.topAnchor.constraint(equalTo: owner.stage.topAnchor),
+            screen.bottomAnchor.constraint(equalTo: owner.stage.bottomAnchor),
+            screen.leadingAnchor.constraint(equalTo: owner.stage.leadingAnchor),
+            screen.trailingAnchor.constraint(equalTo: owner.stage.trailingAnchor),
+            stack.centerXAnchor.constraint(equalTo: screen.centerXAnchor),
+            stack.widthAnchor.constraint(lessThanOrEqualTo: screen.layoutMarginsGuide.widthAnchor),
+            middle,
             retry.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
         ])
         load(in: owner, file: false)
     }
 
-    private func showProgress() {
-        stack.isHidden = false
-        retry.isHidden = true
-        spinner.startAnimating()
-        label.text = "sigma note を開いています"
+    private func say(_ words: String, failed: Bool) {
+        label.text = words
+        retry.isHidden = !failed
+        low?.isActive = !failed
+        screen.backgroundColor = failed ? .systemBackground : .clear
+        screen.isHidden = false
     }
 
     private func load(in owner: NotebookController, file: Bool) {
@@ -63,15 +75,16 @@ final class NotebookLaunch {
         complete = false
         owner.ready = false
         usingFile = file
-        showProgress()
+        screen.isHidden = true
         navigation = nil
         owner.web.stopLoading()
-        let assets = WebResources.bundled
+        let assets = WebResources.bundled, page = Self.started ? WebResources.again : WebResources.entry
+        Self.started = true
         if file {
-            guard let url = assets.file(for: WebResources.entry) else { showFailure("L1"); return }
+            guard let url = assets.file(for: page) else { showFailure("L1"); return }
             navigation = owner.web.loadFileURL(url, allowingReadAccessTo: assets.directory)
         } else {
-            navigation = owner.web.load(URLRequest(url: WebResources.entry, cachePolicy: .reloadIgnoringLocalCacheData))
+            navigation = owner.web.load(URLRequest(url: page, cachePolicy: .reloadIgnoringLocalCacheData))
         }
         scheduleTimeout(in: owner)
     }
@@ -79,7 +92,11 @@ final class NotebookLaunch {
     private func scheduleTimeout(in owner: NotebookController) {
         timer?.cancel()
         timer = Task { [weak self, weak owner] in
-            try? await Task.sleep(for: .seconds(15))
+            // As long as the splash of the page may take by itself (`SPLASH_MAX_VISIBLE_MS`).
+            try? await Task.sleep(for: .seconds(3.5))
+            guard !Task.isCancelled else { return }
+            if let self, let owner, !self.complete, !owner.ready { self.say("sigma note を開いています", failed: false) }
+            try? await Task.sleep(for: .seconds(11.5))
             guard !Task.isCancelled, let self, let owner, !self.complete else { return }
             if owner.ready {
                 self.showFailure("L3")
@@ -103,17 +120,16 @@ final class NotebookLaunch {
 
     private func showFailure(_ stage: String) {
         timer?.cancel()
-        spinner.stopAnimating()
-        label.text = "画面を開けませんでした（\(stage)）"
-        retry.isHidden = false
-        stack.isHidden = false
+        say("画面を開けませんでした（\(stage)）", failed: true)
     }
+
+    /// The page runs. It says by itself what it waits for.
+    func answered() { screen.isHidden = true }
 
     func finish() {
         complete = true
         navigation = nil
         timer?.cancel()
-        spinner.stopAnimating()
-        stack.isHidden = true
+        screen.isHidden = true
     }
 }

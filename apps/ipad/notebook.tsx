@@ -9,7 +9,10 @@ import { NotebookPreferences } from "@/components/editor/notebook/NotebookPrefer
 import { AiAccount } from "./ai/AiSettings";
 import { Settings } from "./Settings";
 import { NotebookDialogs } from "./NotebookDialogs";
-import { createRoot } from "react-dom/client";
+import { createRoot, hydrateRoot } from "react-dom/client";
+import { StartupSplash } from "@/components/StartupSplash";
+import { AppLoading, setOpening } from "./Loading";
+import { NoteLogo } from "./NoteMark";
 import "../../packages/editor/src/styles.css";
 import "./tablet.css";
 import { CreateDialog } from "./CreateDialog";
@@ -35,6 +38,9 @@ async function openArchive(event: Event) {
   const converter = await import("./import");
   return converter.openArchive(event);
 }
+
+/** `build-web.mjs` drew it into the page, so that it moves before this script has run. */
+const splash = document.getElementById("splash");
 
 /** The note in front gets another name, by the way of its own page. */
 const renameFront = (name: string) => window.dispatchEvent(new CustomEvent("sigma-rename-note", { detail: name }));
@@ -99,7 +105,7 @@ function App() {
     status: setStatus,
     warn: message => setNotice({ kind: "warning", message }),
     apart: setApart,
-    error: setError,
+    error: message => { setError(message); setOpening(false); },
     changed: setDoc,
   }), []);
   useEffect(() => {
@@ -137,7 +143,7 @@ function App() {
       setLibrary(detail.path[0]?.id === detail.root ? { ...detail, path: detail.path.slice(1) } : detail);
     };
     // The note asked for is the one in front.
-    const back = ()=>setLibrary(undefined);
+    const back = ()=>{ setLibrary(undefined); setOpening(false); };
     const message = (e:Event)=>setStatus((e as CustomEvent<string>).detail);
     const saved = ()=>setStatus("");
     const start = ()=>create({});
@@ -295,12 +301,14 @@ function App() {
     {sharing && <SharingDialog item={sharing} shared={sigma} place={placeOf} close={() => setSharing(undefined)}
       moved={() => { showShared(true); sendToTablet({ action: "workspace" }); }}/>}
     <NotebookDialogs account={sigma.account}/>
+    <AppLoading visible={visible} shown={!!(library || error)} giveUp={sigma.giveUp}/>
   </BarTabs.Provider></AiAccount.Provider>;
 }
 
 // Keep the original Japanese default on devices without a choice.
 try { setAppLocale(localStorage.getItem(UI_LOCALE_STORAGE_KEY) === "en" ? "en" : "ja"); }
 catch { setAppLocale("ja"); }
+if (splash) hydrateRoot(splash, <StartupSplash logo={NoteLogo} turnA={!!splash.querySelector(".startup-splash-mark")}/>);
 createRoot(document.getElementById("root")!).render(
   <CommentAgentMentionsEnabled.Provider value={false}><NotebookPreferences.Provider value={props => <Settings {...props}/>}><App/></NotebookPreferences.Provider></CommentAgentMentionsEnabled.Provider>
 );

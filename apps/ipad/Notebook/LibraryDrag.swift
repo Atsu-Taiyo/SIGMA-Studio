@@ -273,6 +273,8 @@ final class LibraryDrag: NSObject, UIDragInteractionDelegate, UIDropInteractionD
     private func bringIn(_ providers: [NSItemProvider], into place: URL) async {
         guard let owner else { return }
         var made: [URL] = [], skipped = 0
+        owner.dispatch("sigma-loading", true)
+        defer { owner.dispatch("sigma-loading", false) }
         let sigma = UTType("com.atsutaiyo.sigmastudio.document")
         for provider in providers {
             guard let type = Self.accepted.first(where: { provider.hasItemConformingToTypeIdentifier($0.identifier) }),

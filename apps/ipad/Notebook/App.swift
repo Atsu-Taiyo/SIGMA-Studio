@@ -85,6 +85,9 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     var choosingDirectory = false
     var notebookDirectory: URL?
     var switching = false
+    /// The note whose file is being read, to come to the front; and the file which is on its way to the page to be imported.
+    var opening: NotebookDocument?
+    var arriving: UUID?
     var scoped: URL?
     var session = UUID().uuidString
     /// The note each recent session of the page was opened with. A screen read again may still send a stroke.
@@ -196,6 +199,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         case "ready":
             guard !ready else { return }
             ready = true
+            launch.answered()
             shared.reset()
             // A page which started again has no screen for the note behind: it is put away, and read again when shown.
             if let parked { self.parked = nil; putAway(parked) }
@@ -214,11 +218,11 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
             if let from = body["session"] as? String, let json = body["json"] as? String { save(json, separate: body["separate"] as? Bool == true, session: from) }
         case "tabs": tabAction(body)
         case "workspace":
-            if body["operation"] == nil { Task { await takeCover(); library.handle(body, in:self) } }
+            if body["operation"] == nil { stopOpening(); Task { await takeCover(); library.handle(body, in:self) } }
             else { library.handle(body, in:self) }
         case "dragmap": drag.update(body)
         case "folder": chooseDirectory()
-        case "open": pick()
+        case "open": if body["operation"] as? String == "stop" { stopImport() } else { pick() }
         case "pick": pick(pdf: body["room"] as? String ?? "none")
         case "export","share":
             if let json = body["json"] as? String { export(json, share:action == "share") }
