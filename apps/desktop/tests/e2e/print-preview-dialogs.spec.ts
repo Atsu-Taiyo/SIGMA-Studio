@@ -25,6 +25,9 @@ type ProbeWindow = Window & {
   __menuAction?: (action: string) => void;
 };
 
+/** 保存できなかったときの文。`__failSave` が投げる生の文は、記録にだけ残し、利用者には見せない (MISS.md R30)。 */
+const SAVE_FAILED = "教材を保存できませんでした。もう一度お試しください。続くときは、sigmaファイルを出力して控えを残してください。";
+
 async function openEditor(page: Page, document: SigmaDocument = sampleDocument): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 900 });
   await installDesktopRuntimeMock(page, document);
@@ -258,7 +261,7 @@ test.describe("pdf export success dialog", () => {
     const save = await waitForPreviewReady(preview);
     await page.evaluate(() => { (window as ProbeWindow).__failSave = true; });
     await save.click();
-    const reason = preview.getByRole("alert").filter({ hasText: "e2e: 保存に失敗しました" });
+    const reason = preview.getByRole("alert").filter({ hasText: SAVE_FAILED });
     await expect(reason).toBeVisible();
     expect(await isTopmostAt(page, reason, reason)).toBe(true);
     await expect(save).toBeEnabled();
@@ -292,7 +295,7 @@ test.describe("window close save dialog", () => {
     await expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(await dialog.evaluate((element) => document.getElementById(element.getAttribute("aria-describedby")!)?.textContent))
       .toBe("終了する前に、もう一度保存を試すか、保存せずに閉じるかを選んでください。");
-    await expect(dialog.getByRole("alert")).toHaveText("e2e: 保存に失敗しました");
+    await expect(dialog.getByRole("alert")).toHaveText(SAVE_FAILED);
     await expect(dialog.getByRole("button", { name: "閉じる", exact: true })).toHaveCount(0);
     expect(await backdropZIndex(dialog)).toBe(5100);
     expect(await isTopmostAt(page, dialog, dialog)).toBe(true);
