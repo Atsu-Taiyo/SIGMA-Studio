@@ -7,9 +7,9 @@ import { getExtensionBridge, normalizeExtensionMenu, type ExtensionMenuGroup } f
 const NO_GROUPS: ExtensionMenuGroup[] = [];
 
 /**
- * メニューバーの「拡張機能」に出す内容を、ホストから受け取る。
+ * 拡張機能が足した項目 (「取り込む」の一覧に並ぶ) を、ホストから受け取る。
  * ホストが返すのは、インストール済み・有効・今この本人に権限がある拡張機能だけ。
- * 何も無ければ空で、メニュー自体を出さない。ログイン状態や権限が変わるとホストが知らせてくる。
+ * 何も無ければ空で、一覧にも何も出さない。ログイン状態や権限が変わるとホストが知らせてくる。
  */
 export function useExtensionMenu(enabled: boolean): ExtensionMenuGroup[] {
   const [groups, setGroups] = useState<ExtensionMenuGroup[]>(NO_GROUPS);

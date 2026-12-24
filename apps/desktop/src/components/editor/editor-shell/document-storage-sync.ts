@@ -7,7 +7,6 @@ import { areWholeDocumentsEquivalent, wholeDocumentFingerprint } from "@/lib/who
 import { findBlock } from "@/lib/document-tree";
 import type { Translate } from "@/lib/i18n";
 import { getAppRuntime } from "@/lib/runtime/app-runtime";
-import { saveWorkspaceState } from "@/lib/storage";
 
 import { getDefaultDocumentSelectionId } from "./document-helpers";
 import type { RunDocumentReplacement } from "./document-replacement-gate";
@@ -60,8 +59,11 @@ export interface DocumentStorageSynchronizationOptions {
   applyMergedExternalDocument(document: SigmaDocument, syncedDocument: SigmaDocument, syncedRevision: number): void;
   setOpenFileIds(fileIds: string[]): void;
   setActiveFileId(fileId: string): void;
+  /** タブの並びにも入れる、編集画面の保存 (`EditorShell`)。保存先へ直接書くと、退避した教材がタブに出ない。 */
+  saveWorkspaceState(state: { openFileIds: string[]; activeFileId: string }): Promise<unknown>;
   setSaveState(update: EditorStateUpdate<EditorSaveState>): void;
   setStatusMessage(update: EditorStateUpdate<string>): void;
+  addUnopenedBackup(fileId: string): void;
   setDegradedWatcherScopes(update: EditorStateUpdate<DegradedWatcherScope[]>): void;
   dispatchDocumentStorageChange(event: DocumentStorageChangeEvent): void;
   tEditor: Translate<"editor">;
@@ -92,8 +94,10 @@ export function registerDocumentStorageSynchronization({
   applyMergedExternalDocument,
   setOpenFileIds,
   setActiveFileId,
+  saveWorkspaceState,
   setSaveState,
   setStatusMessage,
+  addUnopenedBackup,
   setDegradedWatcherScopes,
   dispatchDocumentStorageChange,
   tEditor,
@@ -289,6 +293,7 @@ export function registerDocumentStorageSynchronization({
 
           // ここから先は、どの採り方でも読んだ版を採用する。読み込みの前に届いていた承認を使い切る。
           consumeApprovalsWrittenBeforeRead();
+          if (backup) addUnopenedBackup(backup.fileId);
 
           if (outcome.kind === "adoptAsHistoryStep") {
             // 自分たちの自動適用 (AI 承認)。ユーザーから見れば自分の操作なので、現在の文書を

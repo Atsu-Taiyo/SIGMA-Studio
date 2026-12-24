@@ -7,6 +7,7 @@ import path from "node:path";
 import { _electron as electron, expect, test, type Locator } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
 import { openMaterial } from "./open-material";
+import { openOutput, pressOutput } from "../e2e/paged-surface";
 
 const ROOT = path.resolve(__dirname, "../..");
 const PREAMBLE = String.raw`\newcommand{\maru}[1]{\textcircled{\scriptsize#1}}`;
@@ -150,10 +151,7 @@ test("preamble circled numbers and built-in quantities agree in desktop settings
     await expect(page.locator('.page-flow [data-id="quantity_math"] .ML__frac-line').first()).toBeVisible();
     expect((await saved())!.content).toEqual(savedContent);
 
-    await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "書き出す" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
-    const pdfPreview = page.getByRole("dialog", { name: "PDFプレビュー", exact: true });
+    const pdfPreview = await openOutput(page, "PDF");
     await expect(pdfPreview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible();
     const pdfCircle = pdfPreview.locator('[data-id="fallback_math"]').first();
     await expect.poll(() => circleCenters(pdfCircle)).not.toBeNull();
@@ -161,7 +159,7 @@ test("preamble circled numbers and built-in quantities agree in desktop settings
     expect(Math.abs(printed.digit - printed.circle)).toBeLessThan(0.75);
     const output = testInfo.outputPath("preamble-packages.pdf");
     await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, output);
-    await pdfPreview.getByRole("button", { name: "PDF保存", exact: true }).click();
+    await pressOutput(pdfPreview);
     await expect(page.getByRole("dialog", { name: "PDFを保存しました" })).toBeVisible({ timeout: 60_000 });
     const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
     const loading = getDocument({ data: Uint8Array.from(readFileSync(output)), verbosity: 0 });

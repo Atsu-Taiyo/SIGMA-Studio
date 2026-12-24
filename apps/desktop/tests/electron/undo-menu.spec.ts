@@ -53,7 +53,12 @@ const UNDO_ACCELERATOR_PATTERN = /^(?:cmdorctrl|commandorcontrol|command|cmd|ctr
  * このアプリのクリップボード経路は DOM の clipboard イベント駆動で keydown のフォールバックが
  * 無いため、ここのキー等価を落とすとアプリ全体でコピー & ペーストが死ぬ。
  */
-const CLIPBOARD_ROLES = ["cut", "copy", "paste", "pasteandmatchstyle", "delete", "selectall"];
+const CLIPBOARD_ROLES = [
+  "cut", "copy", "paste",
+  // Electron の既定の editMenu でも、これがあるのは macOS だけ。
+  ...(process.platform === "darwin" ? ["pasteandmatchstyle"] : []),
+  "delete", "selectall",
+];
 
 /** 比較用に Electron 自身の `{ role: "editMenu" }` から読む 1 項目。 */
 interface MenuRoleReference {

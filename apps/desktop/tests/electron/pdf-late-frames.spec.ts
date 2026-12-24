@@ -39,8 +39,8 @@ test("描画が来ない間は、組み終わっていない紙面を PDF にさ
     const pages = Number(await page.locator(".editor-canvas .page-canvas").first().getAttribute("data-page-count"));
     expect(pages).toBeGreaterThan(3);
     await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "書き出す" }).hover();
-    await expect(page.getByRole("menuitem", { name: "PDFを書き出す" })).toBeVisible();
+    const openOutput = page.getByRole("menuitem", { name: "出力する…", exact: true });
+    await expect(openOutput).toBeVisible();
     // ここから描画を止める。「できた」になった紙面のページ数を、全部控える。
     const frames = await page.evaluateHandle(() => {
       const request = window.requestAnimationFrame.bind(window), cancel = window.cancelAnimationFrame.bind(window);
@@ -65,7 +65,8 @@ test("描画が来ない間は、組み終わっていない紙面を PDF にさ
       };
       return { ready, release };
     });
-    await page.getByRole("menuitem", { name: "PDFを書き出す" }).evaluate((item) => (item as HTMLElement).click());
+    // 初めて開くダイアログは PDF を選んでいる。
+    await openOutput.evaluate((item) => (item as HTMLElement).click());
     const surface = page.locator(".preview-drawer .paged-surface");
     await expect(surface.locator(".paged-surface-stage .page-canvas")).toBeAttached({ timeout: 30_000 });
     // 落ち着いたと決めるのにかかるのは 0.6 秒。

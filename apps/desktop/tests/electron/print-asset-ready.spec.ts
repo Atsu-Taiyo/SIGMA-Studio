@@ -95,12 +95,12 @@ test("large vector measurement and normal PDF preview recover after delayed Font
     })).toEqual(["pending/assets"]);
     await previewFonts.evaluate(({ release }) => release());
     await previewFonts.dispose();
-    const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
+    const preview = page.getByRole("dialog", { name: "出力する", exact: true });
     const surface = preview.locator(".paged-surface");
     await expect(surface).toHaveAttribute("data-paged-surface-state", "ready", { timeout: 65_000 });
     await expect(surface).toHaveAttribute("data-paged-surface-page-count", "51");
     await expect(preview.locator(".paged-surface-page")).toHaveCount(51);
-    await expect(preview.getByRole("button", { name: "PDF保存", exact: true })).toBeEnabled();
+    await expect(preview.getByRole("button", { name: "出力する", exact: true })).toBeEnabled();
     await testInfo.attach("large-vector-ready", { body: await page.screenshot(), contentType: "image/png" });
   } finally {
     await app.close();

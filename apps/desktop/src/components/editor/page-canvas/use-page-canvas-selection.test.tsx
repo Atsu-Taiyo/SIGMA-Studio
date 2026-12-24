@@ -102,6 +102,24 @@ it("gives floating content the shape popover's area only while the popover is sh
   expect(owner.selectionControlsRects).toEqual([]);
 });
 
+// 図形を選んだまま道具を持つ・切り抜きを始めると、押したい所にカードが重なる。選択は残るので、終えたら戻す。
+it.each<OverlayModeStatus>([
+  { id: "overlay.graphEditing", labelId: "graphEditing" },
+  { id: "overlay.originPicking", labelId: "originPicking" },
+  { id: "overlay.graphFillPicking", labelId: "fillPicking" },
+  { id: "overlay.curveDrawing", labelId: "polyline" },
+  { id: "overlay.insertDrag", labelId: "placeShape" },
+  { id: "overlay.select", labelId: "insert" },
+])("puts the shape card away while the next press works on the paper ($id, $labelId)", async (status) => {
+  await render({ suppressed: false, status: { id: "overlay.select", labelId: "select" } });
+  expect(owner.selectionActionPopover).not.toBeNull();
+  await render({ suppressed: false, status });
+  expect(owner.selectionActionPopover).toBeNull();
+  expect(owner.selectionControlsRects).toEqual([]);
+  await render({ suppressed: false, status: { id: "overlay.select", labelId: "select" } });
+  expect(owner.selectionActionPopover).not.toBeNull();
+});
+
 /** 図形のカードを置いたマウスの位置 (公開の型は left/top だけなので、中身を読む)。 */
 const pointerOf = () => (owner.selectionActionPopover?.position as { pointer?: { x: number; y: number } } | undefined)?.pointer;
 
@@ -359,6 +377,10 @@ const caretAt = (position: number) => {
   const state = bodyState();
   return state.apply(state.tr.setSelection(TextSelection.create(state.doc, position)));
 };
+const textSelected = (from: number, to: number) => {
+  const state = bodyState();
+  return state.apply(state.tr.setSelection(TextSelection.create(state.doc, from, to)));
+};
 const nodeSelected = () => {
   const state = bodyState();
   return state.apply(state.tr.setSelection(NodeSelection.create(state.doc, state.doc.child(0).nodeSize)));
@@ -443,6 +465,25 @@ it("re-reads the editor selection when it moves without the selected block chang
     });
     expect(owner.selectionActionPopover).toBeNull();
   }, caretAt(3));
+});
+
+// 書式のカードは選び終えてから出す。それまでの間 (ドラッグの間ずっと)、ブロックのチップを代わりに見せない。
+it("floats no whole-block chip while text of the block is being selected", async () => {
+  await withBodyBlocks(async (editor) => {
+    const props = { suppressed: false, sigmaDocument: bodyDocument, selectedId: "p1", overlayEditing: false, comments: true };
+    await render(props);
+    for (const to of [4, 6, 9]) {
+      editor.state = textSelected(2, to);
+      await act(async () => {
+        document.dispatchEvent(new Event("selectionchange"));
+        await new Promise((resolve) => setTimeout(resolve, 80));
+      });
+      expect(owner.selectionActionPopover).toBeNull();
+    }
+    // つまみでブロックごと選べば、文の選択が残っていてもチップを出す。
+    await render({ ...props, blockHandleSelected: true });
+    expect(trailingAnchor()).toBeDefined();
+  }, caretAt(2));
 });
 
 // 開いた直後の `selectedId` はアプリが入れた最初の本文で、触っていない編集面の選択はそれと同じ所とは限らない

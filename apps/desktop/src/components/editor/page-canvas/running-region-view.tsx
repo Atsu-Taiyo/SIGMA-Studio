@@ -24,7 +24,7 @@ import { createShapeHover, pickOnSurface } from "../overlay-canvas/pick-shape-at
 import { type TextFlowBlock } from "@/features/text-editing";
 import { useT } from "@/lib/i18n/react";
 import type { CSSProperties,MouseEvent as ReactMouseEvent,PointerEvent as ReactPointerEvent } from "react";
-import { useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState } from "react";
+import { useCallback,useEffect,useImperativeHandle,useLayoutEffect,useMemo,useRef,useState,type Ref } from "react";
 import type { OverlayBounds, OverlayTool } from "../overlay-canvas/types";
 import type {
   OverlayActionRequest,
@@ -41,6 +41,7 @@ import { PageRunningRegionOverlay } from "../PageRunningRegionOverlay";
 import { type ClientPoint } from "./caret-focus";
 import { OverlayCanvasEditor } from "./overlay-editor-surface";
 import { PageMarginRuler } from "./page-chrome";
+import { PAGE_CONTROL_SELECTOR } from "./page-controls-layer";
 import { formatMm } from "./page-layout-format";
 import { RunningRegionOptions } from "./running-region-options";
 import { pageRunningRegionToTextFlowBlocks } from "./running-region-text-model";
@@ -48,6 +49,23 @@ import type { PageMarginEdge,RunningRegionEdge,RunningRegionKind } from "./types
 import { useOverlayPreviewHandoff, type OverlayPreviewProgress } from "./use-overlay-preview-handoff";
 
 const NOOP = () => {};
+
+/**
+ * 帯からはみ出した図を操作する口。帯の要素はその外の押下を受けないので、帯の文字を編集している間だけ
+ * 用紙側から渡してもらう。図に当たらなければ `false` を返し、押下はそのまま本文へ通す。
+ */
+export interface RunningFigureSurface {
+  press: (event: ReactPointerEvent<HTMLElement>) => boolean;
+  openMenu: (event: ReactMouseEvent<HTMLElement>) => boolean;
+  hover: (event?: ReactPointerEvent<HTMLElement>) => void;
+}
+
+/** 図より上にある操作。下に図があっても、押下はその操作のもの。 */
+const FIGURE_PICK_BLOCKERS = `${PAGE_CONTROL_SELECTOR}, button, .page-margin-ruler, .page-running-options, .page-running-edge`;
+
+function isInRunningBand(event: ReactMouseEvent<HTMLElement>): boolean {
+  return event.target instanceof Element && !!event.target.closest(".page-running-editor-band");
+}
 
 /**
  * 編集していないページのヘッダー/フッター。本文と**同じエディタ** (`TextFlowEditor`) を
@@ -159,6 +177,7 @@ export function RunningRegionControls({
   onOverlayModeStatusChange,
   onOverlaySelectionSummaryChange,
   onOverlayActiveToolChange,
+  figureSurfaceRef,
 }: {
   marginEditing: boolean;
   layout: PageLayout;
@@ -214,6 +233,8 @@ export function RunningRegionControls({
   onOverlayModeStatusChange?: (status: OverlayModeStatus) => void;
   onOverlaySelectionSummaryChange?: (summary: OverlaySelectionSummary) => void;
   onOverlayActiveToolChange?: (tool: OverlayTool) => void;
+  /** 編集中の帯だけが入れる。 */
+  figureSurfaceRef?: Ref<RunningFigureSurface>;
 }) {
   const tEditorText = useT("editor");
   return (
@@ -247,6 +268,7 @@ export function RunningRegionControls({
         totalPages={totalPages}
         mathFractionSizing={mathFractionSizing}
         editing={editingKind === "header" && pageNumber === editingPageNumber}
+        figureSurfaceRef={editingKind === "header" && pageNumber === editingPageNumber ? figureSurfaceRef : undefined}
         resizingEdge={resizing?.kind === "header" ? resizing.edge : null}
         focusRequest={focusRequest}
         historyRevision={historyRevision}
@@ -283,6 +305,7 @@ export function RunningRegionControls({
         totalPages={totalPages}
         mathFractionSizing={mathFractionSizing}
         editing={editingKind === "footer" && pageNumber === editingPageNumber}
+        figureSurfaceRef={editingKind === "footer" && pageNumber === editingPageNumber ? figureSurfaceRef : undefined}
         resizingEdge={resizing?.kind === "footer" ? resizing.edge : null}
         focusRequest={focusRequest}
         historyRevision={historyRevision}
@@ -323,6 +346,7 @@ export function RunningRegionBand({
   totalPages,
   mathFractionSizing,
   editing,
+  figureSurfaceRef,
   resizingEdge = null,
   focusRequest,
   historyRevision,
@@ -358,6 +382,7 @@ export function RunningRegionBand({
   totalPages: number;
   mathFractionSizing?: MathFractionSizing | null;
   editing: boolean;
+  figureSurfaceRef?: Ref<RunningFigureSurface>;
   /** この帯のドラッグ中の辺。辺の上に寸法を出す。 */
   resizingEdge?: RunningRegionEdge | null;
   focusRequest: number;
@@ -422,15 +447,7 @@ export function RunningRegionBand({
     completeBandHandoff(bounds, start, start, id);
   });
   const startMarqueeHandoff = useOverlayPreviewHandoff(completeBandHandoff, activateBandEditing, setMarqueeProgress);
-  if (!region?.enabled) {
-    return null;
-  }
-
   const shownOnPage = isRunningRegionShownOnPage(region, pageNumber);
-  // `{page}` `{total}` に出す番号。表示するページの指定・ページ専用の中身は組版上のページ (`pageNumber`) のまま。
-  const fieldValues = createRunningRegionFieldValues(title, pageNumber, totalPages, layout.pageNumberStart);
-  const bounds = getRunningRegionBoundsMm(layout, kind);
-  const top = mmToPx(bounds.topMm);
   // Shared with `PageRunningRegionView`: the band used to subtract the page sheet's 2px border
   // while the displayed region did not. An SVG `viewBox` hid the difference; React places shapes at
   // absolute px, so the two surfaces have to agree on the overlay's coordinate space.
@@ -438,21 +455,62 @@ export function RunningRegionBand({
     metrics.content.widthPx,
     region,
   );
-  function pickRunningShape(event: ReactMouseEvent<HTMLDivElement>) {
-    if (overlayEditing || !candidates.length || (!editing && !shownOnPage) ||
-      (event.target instanceof Element && event.target.closest("button, .page-running-options, .page-running-edge"))) return;
-    const rect = event.currentTarget.getBoundingClientRect();
+  function pickRunningShape(event: ReactMouseEvent<HTMLElement>) {
+    const band = bandRef.current;
+    if (!band || overlayEditing || !candidates.length || (!editing && !shownOnPage) ||
+      (event.target instanceof Element && event.target.closest(FIGURE_PICK_BLOCKERS))) return;
+    const rect = band.getBoundingClientRect();
     if (rect.width <= 0 || width <= 0) return;
     const scale = rect.width / width;
     const client = { x: event.clientX, y: event.clientY };
     const point = { x: (client.x - rect.left) / scale, y: (client.y - rect.top) / scale };
-    const shape = pickOnSurface(event.currentTarget, candidates, point, client, {
+    const shape = pickOnSurface(band, candidates, point, client, {
       eligible: item => !auxiliarySurfaceExtensions?.overlayEditPolicy?.unselectableShapeIds?.has(item.id),
       scale, pointerType: event.nativeEvent instanceof PointerEvent ? event.nativeEvent.pointerType : "mouse",
     });
     if (!shape) return;
     return { shape, point, client, rect };
   }
+  function pressFigure(event: ReactPointerEvent<HTMLElement>) {
+    const hit = event.button === 0 && !event.ctrlKey && !event.metaKey ? pickRunningShape(event) : undefined;
+    if (hit) startShapeHandoff(event, hit.rect, hit.shape.id);
+    return !!hit;
+  }
+  function openFigureMenu(event: ReactMouseEvent<HTMLElement>) {
+    const hit = pickRunningShape(event);
+    if (!hit) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    activateBandEditing();
+    setInitialSelectPointRequest({
+      id: Date.now(), point: hit.point, screenPoint: hit.client, targetShapeId: hit.shape.id, openContextMenu: true,
+    });
+    return true;
+  }
+  function hoverFigure(event?: ReactPointerEvent<HTMLElement>) {
+    const hit = event && !event.buttons && !event.ctrlKey && !event.metaKey ? pickRunningShape(event) : undefined;
+    hover(bandRef.current ?? undefined, hit?.shape, event?.target);
+  }
+  useImperativeHandle(figureSurfaceRef, () => ({
+    // 帯の中の操作は、帯が自分で受けている。
+    press: event => {
+      if (isInRunningBand(event)) return false;
+      hover();
+      return pressFigure(event);
+    },
+    openMenu: event => !isInRunningBand(event) && openFigureMenu(event),
+    hover: event => { if (!event || !isInRunningBand(event)) hoverFigure(event); },
+  }));
+  // 帯の外に付けた目印は、キーで編集を終えると `onPointerLeave` では消えない。
+  useEffect(() => () => hover(), [editing, hover]);
+  if (!region?.enabled) {
+    return null;
+  }
+
+  // `{page}` `{total}` に出す番号。表示するページの指定・ページ専用の中身は組版上のページ (`pageNumber`) のまま。
+  const fieldValues = createRunningRegionFieldValues(title, pageNumber, totalPages, layout.pageNumberStart);
+  const bounds = getRunningRegionBoundsMm(layout, kind);
+  const top = mmToPx(bounds.topMm);
   // 上の辺と下の辺がそれぞれ何を動かすか。ヘッダーは上の辺が用紙の端からの位置、下の辺が高さ。
   // フッターは逆に、上の辺が高さ、下の辺が用紙の下端からの位置。
   const heightText = tEditor("running.heightValue", { replace: { value: formatMm(region.heightMm) } });
@@ -474,26 +532,13 @@ export function RunningRegionBand({
         width: `${width}px`,
         height: `${height}px`,
       }}
-      onPointerMove={event => {
-        const hit = !event.buttons && !event.ctrlKey && !event.metaKey ? pickRunningShape(event) : undefined;
-        hover(event.currentTarget, hit?.shape, event.target);
-      }}
+      onPointerMove={hoverFigure}
       onPointerLeave={() => hover()}
-      onContextMenu={event => {
-        const hit = pickRunningShape(event);
-        if (!hit) return;
-        event.preventDefault();
-        event.stopPropagation();
-        activateBandEditing();
-        setInitialSelectPointRequest({
-          id: Date.now(), point: hit.point, screenPoint: hit.client, targetShapeId: hit.shape.id, openContextMenu: true,
-        });
-      }}
+      onContextMenu={openFigureMenu}
       onPointerDownCapture={(event) => {
         hover();
         if (event.button === 0 && !event.ctrlKey && !event.metaKey) {
-          const hit = pickRunningShape(event);
-          if (hit) startShapeHandoff(event, hit.rect, hit.shape.id);
+          pressFigure(event);
           return;
         }
         const target = event.target instanceof Element ? event.target : null;

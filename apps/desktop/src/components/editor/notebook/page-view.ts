@@ -18,3 +18,5 @@ export function usePublishPageView(ref: RefObject<HTMLElement | null>, view: Res
 export function pageFigureBounds(canvas: HTMLElement, id: string) {
   return views.get(canvas)?.boundsById.get(id);
 }
+
+export const pageViewOf = (canvas: HTMLElement) => views.get(canvas);

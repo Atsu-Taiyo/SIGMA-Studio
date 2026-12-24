@@ -6,7 +6,7 @@ import { useT } from "@/lib/i18n/react";
 
 /**
  * 共有で、ページごと消えていて教材に入れられなかった自分の線 (控え) があることを知らせる。作業は止めず、画面の左下に出す
- * (DESIGN.md > Status And Toasts)。「新しいページに入れる」か「捨てる」を選ぶまで残る。
+ * (DESIGN.md > Status And Toasts)。「新しいページに入れる」か「捨てる」を選ぶか、そのページが戻るまで残る。
  */
 export function InkStashNotice({ count, onPlace, onDiscard }: { count: number; onPlace: () => void; onDiscard: () => void }) {
   const t = useT("editor");

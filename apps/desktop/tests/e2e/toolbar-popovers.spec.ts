@@ -30,6 +30,11 @@ test("search dialog opens fully inside the viewport (not clipped)", async ({ pag
   // Closes when clicking outside.
   await page.mouse.click(viewport.width / 2, viewport.height - 40);
   await expect(findWidget).toHaveCount(0);
+
+  // 右上の「手書きツール」の丸いボタンに隠れず、右端の × まで押せる。
+  await page.getByRole("button", { name: "検索置換" }).first().click();
+  await findWidget.getByRole("button", { name: "閉じる" }).click();
+  await expect(findWidget).toHaveCount(0);
 });
 
 test("text color button is not stuck in the selected state", async ({ page }) => {

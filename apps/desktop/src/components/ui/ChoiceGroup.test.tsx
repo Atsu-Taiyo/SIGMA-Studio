@@ -299,3 +299,48 @@ describe("ChoiceGroup naming and layout contract", () => {
       .toBe("false");
   });
 });
+
+describe("ChoiceGroup rows", () => {
+  const ROWS = [
+    { value: "bar", label: "棒グラフ", icon: ChartColumn, disabled: true, note: "デスクトップ版で使えます" },
+    { value: "line", label: "折れ線グラフ", icon: ChartLine },
+    { value: "pie", label: "円グラフ", icon: ChartPie, disabled: true },
+    { value: "scatter", label: "散布図", icon: ChartScatter, heading: "拡張機能" },
+  ];
+  const renderRows = (value: string) => act(() => {
+    root.render(<ChoiceGroup layout="rows" modalInitialFocus aria-label="種類" onChange={(next) => changes.push(next)} options={ROWS} value={value} />);
+  });
+
+  it("reads downwards, and tells why a choice cannot be taken without putting it in the name", () => {
+    renderRows("line");
+    const [bar] = radios();
+
+    expect(container.querySelector('[role="radiogroup"]')?.getAttribute("aria-orientation")).toBe("vertical");
+    expect(bar.getAttribute("aria-label")).toBe("棒グラフ");
+    expect(document.getElementById(bar.getAttribute("aria-describedby")!)?.textContent).toBe("デスクトップ版で使えます");
+    expect((bar as HTMLButtonElement).disabled).toBe(true);
+    // The heading sorts the list for the eye. The group stays one list of radios.
+    expect(container.querySelector('[role="radiogroup"]')?.textContent).toContain("拡張機能散布図");
+    expect(radios()[3].textContent).toBe("散布図");
+  });
+
+  it("passes over the choices that cannot be taken, from either end", () => {
+    renderRows("line");
+    act(() => radios()[1].focus());
+    press("ArrowDown");
+    press("ArrowUp");
+    press("Home", radios()[3]);
+    press("End", radios()[1]);
+    // The value stays "line" here, so every move is measured from the focused row.
+    expect(changes).toEqual(["scatter", "scatter"]);
+    expect(document.activeElement).toBe(radios()[3]);
+  });
+
+  it("takes the first focus of its dialog on the chosen row, or on the first one that can be taken", () => {
+    const first = () => radios().findIndex((radio) => radio.hasAttribute("data-modal-initial-focus"));
+    renderRows("scatter");
+    expect([first(), radios()[3].getAttribute("tabindex")]).toEqual([3, "0"]);
+    renderRows("unknown");
+    expect([first(), radios()[1].getAttribute("tabindex")]).toEqual([1, "0"]);
+  });
+});

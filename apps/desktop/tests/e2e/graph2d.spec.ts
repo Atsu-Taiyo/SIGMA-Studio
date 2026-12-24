@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/types/sigma-doc";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 import { openSpotOnShape, visibleSpotOf, waitForPointOnPage } from "./hit-testing";
+import { openOutput } from "./paged-surface";
 import { exerciseFormulaLabels, expectFormulaOnCanvas, savedFormula } from "../helpers/graph-formula-labels";
 
 const GRAPH_E2E_DOCUMENT: SigmaDocument = {
@@ -433,6 +434,9 @@ test("runs editor shortcuts while the settings panel is open", async ({ page }) 
   await chooseInsert(page, "グラフ");
   const graph = page.locator(".graph-shape").first();
   await expect(graph).toBeVisible();
+  // 図形の変更は 250ms まとめて教材に入り、その間に続けた変更は同じ1手になる。試験は人より速いので、
+  // 置いたグラフが教材に入るのを待ってから先へ進む。
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("sigma-studio:e2e-document") ?? "")).toContain("graph2dShape");
   const insertBox = await graph.boundingBox();
   expect(insertBox).not.toBeNull();
   await page.mouse.click(insertBox!.x + insertBox!.width * 0.42, insertBox!.y + insertBox!.height * 0.48);
@@ -870,11 +874,7 @@ test("inserts movable graph shapes, edits one, and prints them", async ({ page }
   await previewPage.locator(".overlay-shape-context-menu").getByRole("menuitem", { name: "表示領域をトリミング" }).click();
   await expect(previewPage.locator(".graph2d-container.cropping")).toHaveCount(1);
 
-  // PDFプレビューは ファイル → 書き出す → PDFを書き出す で開く。
-  await previewPage.getByRole("button", { name: "ファイル", exact: true }).click();
-  await previewPage.getByRole("menuitem", { name: "書き出す" }).hover();
-  await previewPage.getByRole("menuitem", { name: "PDFを書き出す" }).click();
-  await expect(previewPage.getByRole("dialog", { name: "PDFプレビュー" })).toBeVisible();
+  await openOutput(previewPage, "PDF");
   expect(await previewPage.evaluate(() => window.localStorage.getItem("sigma-studio:e2e-export-pdf-calls"))).toBeNull();
   await expect(previewPage.locator(".paged-surface-page .graph2d-svg")).toHaveCount(2);
   await expect(previewPage.locator(".paged-surface-page [data-testid='graph2d-fill-region']")).toHaveCount(1);

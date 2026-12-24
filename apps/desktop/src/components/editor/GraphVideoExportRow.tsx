@@ -1,14 +1,14 @@
 "use client";
 
-import { Video } from "lucide-react";
 import type { GraphParameter } from "@/features/document";
 import { graphVideoDurationMs } from "@/features/drawing";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { revealDownloadedFile } from "@/lib/download-file";
 import { useT } from "@/lib/i18n/react";
 import styles from "./GraphSettingsControls.module.css";
 
-/** What the 動画書き出し button is doing right now, as the panel shows it. */
+/** What the 「動画を出力する」 button is doing right now, as the panel shows it. */
 export type GraphVideoExportState =
   | { status: "idle" }
   | { status: "preparing" }
@@ -18,10 +18,10 @@ export type GraphVideoExportState =
   | { status: "error"; message: string };
 
 /**
- * 「動画で書き出す」の一行。
+ * 「動画を出力する」の一行。
  *
  * 押す前に何秒の動画になるかを書いておく: 長さはパラメータの秒数から決まるので、ここで
- * 初めて知る値ではないが、書き出しは数秒かかるので待つ心づもりができる方がいい。
+ * 初めて知る値ではないが、出力は数秒かかるので待つ心づもりができる方がいい。
  */
 export function GraphVideoExportRow({
   parameters,
@@ -39,7 +39,7 @@ export function GraphVideoExportRow({
   return (
     <div className={styles.videoExport}>
       <Button size="sm" onClick={onExport} disabled={busy || parameters.length === 0}>
-        <Video size={14} /> {tShape("graph3dUi.exportVideo")}
+        <Icon name="export" size={14} /> {tShape("graph3dUi.exportVideo")}
       </Button>
       <span className={styles.videoExportNote} role="status">
         {videoExportNote(state, parameters.length, durationMs, tShape)}

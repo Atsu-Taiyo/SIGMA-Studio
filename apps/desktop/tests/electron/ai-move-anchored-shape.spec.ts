@@ -8,6 +8,7 @@ import { _electron as electron, expect, test } from "@playwright/test";
 import { getDefaultPageLayout, inlineNodesToPlainText, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { openMaterial } from "./open-material";
 import { handleSessionPrompts } from "./session-prompts";
+import { openOutput, pressOutput } from "../e2e/paged-surface";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const PX_PER_PT = 96 / 72;
@@ -117,12 +118,9 @@ test("a shape the AI hung from a paragraph goes where update_shape says, and esc
 
     const output = testInfo.outputPath("moved.pdf");
     await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, output);
-    await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "書き出す" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出す", exact: true }).click();
-    const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
+    const preview = await openOutput(page, "PDF");
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
-    await preview.getByRole("button", { name: "PDF保存", exact: true }).click();
+    await pressOutput(preview);
     await expect(page.getByRole("dialog", { name: "PDFを保存しました" })).toBeVisible({ timeout: 60_000 });
     const pdf = await readPdf(output);
     expect(Math.max(Math.abs(pdf.x - 320), Math.abs(pdf.y - 760)), JSON.stringify(pdf)).toBeLessThanOrEqual(2);

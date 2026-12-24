@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
+import { openOutput, pressOutput } from "../e2e/paged-surface";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const FONT_FIXTURE = path.join(
@@ -55,10 +56,7 @@ async function openPreview(run: (app: ElectronApplication, page: Page, preview: 
     await expect(page.locator('.page-flow [data-sigma-doc-id="paragraph_body"]').first()).toBeVisible();
     await expect.poll(() => page.evaluate(() => Array.from(document.fonts).filter(face => face.family.includes("Sigma Custom Font")).map(face => face.status))).toEqual(["loaded"]);
 
-    await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "書き出す" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
-    const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
+    const preview = await openOutput(page, "PDF");
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
     await run(app, page, preview);
   } finally {
@@ -79,7 +77,12 @@ test("an added font does not stop the PDF export when the save dialog hands the 
   test.skip(!existsSync(FONT_FIXTURE), "The KaTeX font fixture is unavailable.");
   const output = testInfo.outputPath("added-font.pdf");
   await openPreview(async (app, page, preview) => {
-    const revision = await preview.locator(".paged-surface").getAttribute("data-paged-surface-revision");
+    const cuts = await preview.locator(".paged-surface").evaluateHandle((surface) => {
+      const seen = new Set([surface.getAttribute("data-paged-surface-revision")]);
+      new MutationObserver(() => seen.add(surface.getAttribute("data-paged-surface-revision")))
+        .observe(surface, { attributeFilter: ["data-paged-surface-revision"] });
+      return seen;
+    });
     await app.evaluate(({ dialog, BrowserWindow }, filePath) => {
       dialog.showSaveDialog = (async (...args: unknown[]) => {
         const owner = args[0] instanceof BrowserWindow ? args[0] : BrowserWindow.getAllWindows()[0];
@@ -87,21 +90,19 @@ test("an added font does not stop the PDF export when the save dialog hands the 
         return { canceled: false, filePath };
       }) as typeof dialog.showSaveDialog;
     }, output);
-    await preview.getByRole("button", { name: "PDF保存", exact: true }).click();
+    await pressOutput(preview);
     const saved = page.getByRole("dialog", { name: "PDFを保存しました" });
     await expect(saved).toBeVisible({ timeout: 60_000 });
     expect(readFileSync(output).subarray(0, 5).toString("latin1")).toBe("%PDF-");
-    // The done dialog is a modal on top of the preview and hides it from the accessibility tree;
-    // closing it brings the preview back.
+    // The paper the user approved is the one that was saved: it was never cut again.
+    expect(await cuts.evaluate((seen) => seen.size)).toBe(1);
+    // Saving closed the output dialog.
     await saved.getByRole("button", { name: "閉じる", exact: true }).click();
-    await expect(preview).toBeVisible();
-    await expect(preview.getByRole("alert")).toHaveCount(0);
-    // The preview the user approved is the one that was saved: it was never cut again.
-    await expect(preview.locator(".paged-surface")).toHaveAttribute("data-paged-surface-revision", revision ?? "");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 });
 
-test("a preview that changes while the save dialog is open says so, and its retry saves the file", async ({}, testInfo) => {
+test("a preview that changes while the save dialog is open says so, and pressing again saves the file", async ({}, testInfo) => {
   test.setTimeout(180_000);
   test.skip(!existsSync(FONT_FIXTURE), "The KaTeX font fixture is unavailable.");
   const output = testInfo.outputPath("retried.pdf");
@@ -122,16 +123,16 @@ test("a preview that changes while the save dialog is open says so, and its retr
         return { canceled: false, filePath };
       }) as typeof dialog.showSaveDialog;
     }, output);
-    await preview.getByRole("button", { name: "PDF保存", exact: true }).click();
+    await pressOutput(preview);
     const notice = preview.getByRole("alert");
     await expect(notice).toBeVisible({ timeout: 60_000 });
     // Either answer is the truth, depending on whether the preview had finished preparing again.
-    await expect(notice).toContainText(/PDFプレビューのレイアウトが確定していません|PDFプレビューが更新されたため、書き出しを中止しました。/);
+    await expect(notice).toContainText(/紙面の準備が終わっていないため、出力を中止しました。|紙面が更新されたため、出力を中止しました。/);
     await expect(notice).not.toContainText("Script failed to execute");
     expect(existsSync(output)).toBe(false);
 
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
-    await notice.getByRole("button", { name: "もう一度書き出す" }).click();
+    await pressOutput(preview);
     await expect(page.getByRole("dialog", { name: "PDFを保存しました" })).toBeVisible({ timeout: 60_000 });
     expect(readFileSync(output).subarray(0, 5).toString("latin1")).toBe("%PDF-");
   });

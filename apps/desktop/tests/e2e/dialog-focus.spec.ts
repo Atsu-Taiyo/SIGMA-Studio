@@ -6,10 +6,10 @@ import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 
 /**
  * メニューから開くダイアログ: メニュー・項目・ダイアログの名前。
- * AI設定は `design-system-dialogs.spec.ts`、PDFプレビューは `print-preview-dialogs.spec.ts` で見る。
+ * AI設定は `design-system-dialogs.spec.ts`、「出力する」は `print-preview-dialogs.spec.ts` で見る。
  */
 const MENU_DIALOGS = [
-  ["ファイル", "テキストから取り込む", "テキストから取り込む"],
+  ["ファイル", "取り込む…", "取り込む"],
   ["挿入", "実験装置", "素材"],
   ["挿入", "構造式", "化学構造式を挿入"],
   ["設定", "ショートカット設定", "ショートカット設定"],
