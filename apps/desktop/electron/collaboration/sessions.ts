@@ -1454,7 +1454,7 @@ export class CollaborationSessions {
       const pending = session.ink.list()[0];
       if (pending) {
         const error = new CollaborationHttpError("READ_ONLY", 403, 0, { action: "ink", operationId: pending.request.operationId });
-        if (session.refusal?.operationId !== pending.request.operationId || session.refusal?.code !== "READ_ONLY") {
+        if (session.refusal?.operationId !== pending.request.operationId || session.refusal.code !== "READ_ONLY" || session.refusal.status !== error.status) {
           await this.holdRefusal(fileId, error, [error], false);
         }
         throw error;
@@ -3039,6 +3039,10 @@ export class CollaborationSessions {
       session.retryRefused = false;
       return true;
     }
+    // A viewer-only ink refusal was recorded from /sync, not from the ink commit itself.
+    // Once /sync confirms write access again, let the server decide the pending write.
+    if (session.role !== "viewer" && held.code === "READ_ONLY" && held.status === 403 && held.operationId &&
+      session.ink?.list()[0]?.request.operationId === held.operationId) return true;
     if (held.key !== this.outboxKey(session) || held.appVersion !== this.appVersion) return true;
     if (held.document && held.document !== documentVersion(session.journal.document)) return true;
     const revision = await this.serverRevisionHash();
