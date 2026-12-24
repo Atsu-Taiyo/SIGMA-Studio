@@ -23,8 +23,7 @@ import { applyReshaping, type Reshaping } from "./grips";
 import { anchorInk, canvasSpace, isMarker, resolveCanvasFigures, resolveCanvasInk, strokesAround } from "./ink-geometry";
 import { onePhoto } from "./photos";
 import { withLines } from "./snap";
-import { fittedBox, followsItsText } from "./text-format";
-import { textBoxRoom } from "./use-text-boxes";
+import { useBoxSizes } from "./use-box-sizes";
 
 type Commit = (change: (doc: SigmaDocument) => SigmaDocument, options?: { coalesce: true } | { historyGroup: string }) => boolean;
 type Asset = Parameters<typeof createOverlayClipboardPayload>[1][string];
@@ -210,16 +209,13 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     set(now => ({ ids: placed.map(s => s.id), places: placesOf(placed), byFinger: now.byFinger }));
   };
   const payload = () => createOverlayClipboardPayload(locked ? chosen.map(unlockVisibleShape) : chosen, assets, doc.docId);
-  /** Asked before one box with text is changed. Afterwards it becomes as high as its lines are then, in the same step of undo. */
-  const following = (asText = false) => {
-    const [box] = chosen, follow = canvas && (asText || chosen.length === 1) && isOverlayRichTextShape(box) ? followsItsText(canvas, box, asText) : undefined;
-    return () => follow?.(size => commit(d => fittedBox(d, new Map([[box.id, size]]), x => board ? Infinity : textBoxRoom(x, d.pageLayout)), { coalesce: true }));
-  };
+  const sizes = useBoxSizes(canvas, commit), boxes = chosen.filter(isOverlayRichTextShape);
+  /** A box which was chosen by itself has another width: it becomes as high as its lines are then. */
+  const fitHeight = () => { if (chosen.length === 1 && boxes.length) sizes.fitHeight(boxes); };
   /** What the editor of the material does with figures, done to those which are chosen (`figure-actions.ts`). */
   const act = (request: FigureRequest) => {
-    const follow = request.type === "text" || request.type === "place" ? following(request.type === "text") : undefined;
     let result: ReturnType<typeof actOnFigures> = { shapes: [] };
-    const done = commit(d => {
+    const change = (d: SigmaDocument) => {
       const all = drawn(d, inkShapes(d), withLines(inkShapes(d), chosenIds));
       result = actOnFigures(all, chosenIds, request, edge);
       if (!movesFigures(request)) return withInkShapes(d, result.shapes);
@@ -227,9 +223,11 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
       // A line which only follows the figure it is joined to goes on hanging where it does.
       const settled = new Map(settle(result.shapes.filter(s => !before.has(s) && chosenIds.has(s.id)), result.shapes.filter(s => before.has(s))).map(s => [s.id, s]));
       return withInkShapes(d, result.shapes.map(s => settled.get(s.id) ?? s));
-    }, request.type === "graphCrop" ? { historyGroup: request.group } : request.type === "place" && request.more ? { coalesce: true } : undefined);
+    };
+    const done = request.type === "text" ? sizes.changeText(boxes, change)
+      : commit(change, request.type === "graphCrop" ? { historyGroup: request.group } : request.type === "place" && request.more ? { coalesce: true } : undefined);
     if (!done) return;
-    follow?.();
+    if (request.type === "place") fitHeight();
     const { shapes, ids: units } = result, stays = ["text", "style", "arrange", "kind"].includes(request.type);
     const next = units && [...withGroups(shapes, units), ...shapes.filter(s => isInk(s) && chosenIds.has(s.id)).map(s => s.id)];
     set(now => ({ ids: next ?? now.ids, places: placesOf(shapes), region: stays ? now.region : undefined, byFinger: now.byFinger, edge: request.type === "kind" ? undefined : now.edge }));
@@ -295,9 +293,8 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     move: (dx: number, dy: number) => change(s => isInk(s) ? { ...s, x: s.x + dx, y: s.y + dy } : shiftFigure(s, dx, dy, chosenIds), { move: true }),
     reshape(by: Reshaping) {
       if ("turn" in by) { act({ type: "turn", by: by.turn, middle: by.middle }); return; }
-      const follow = following();
       change(s => applyReshaping(s, by, chosenIds), { move: true });
-      follow();
+      fitHeight();
     },
     /** Before a step back or forward: figures stay chosen, with their settings open. Handwriting is let go. */
     stay: () => again.current = chosen.length > 0 && !chosen.some(isInk),

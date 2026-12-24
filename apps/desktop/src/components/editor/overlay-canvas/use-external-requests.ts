@@ -246,7 +246,8 @@ export function useOverlayExternalRequests({
         selectShape(there.id);
         transitionMode({ type: "editText", shapeId: there.id });
       } else if (!there) {
-        createShapeFromInsertDrag({ kind: "insert", command: "text" }, request.point, request.point);
+        const { x, y } = request.point;
+        createShapeFromInsertDrag({ kind: "insert", command: "text" }, { x, y }, { x: x + (request.width ?? 0), y });
       }
     } else if (request.type === "insertTextAtPoint") {
       activeTextEditorRef.current?.commands.blur();

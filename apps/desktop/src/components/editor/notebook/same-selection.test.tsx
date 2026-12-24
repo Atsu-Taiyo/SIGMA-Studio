@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { act, type ComponentProps, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OverlayPoint, OverlayShape } from "@/features/document";
+import { getPageMetrics, type OverlayPoint, type OverlayShape } from "@/features/document";
 import { getSolidStrokes, isSolidShape } from "@/features/drawing";
 import { CHOICES, FIGURE_ASSETS, FIGURES, type Choice } from "../../../../tests/helpers/chosen-figures";
 import { DEFAULT_FONT_FAMILY_VALUE } from "../editor-shell/constants";
@@ -67,7 +67,7 @@ async function inMaterial({ ids, crop, edge }: Choice, { shapes = FIGURES, told 
     imageInsertAreaWidth: 600, imageInsertAreaHeight: 800, commandRequest: null, imageRequest: null, selectPointRequest: null, actionRequest: null,
     onCommandHandled: ignore, onImageHandled: ignore, onActionHandled: ignore, onSelectPointHandled: ignore, onRequestTextMode: ignore, onChange: ignore, onSelectionSummaryChange: told,
     // What gives its menu the rows of the desktop app. Nothing is read of the page before one of them is chosen.
-    onMaterialSaveRequest: ignore, onSelectionPdfExport: ignore, placementMetrics: {} as ComponentProps<typeof OverlayCanvasEditorClient>["placementMetrics"],
+    onMaterialSaveRequest: ignore, onSelectionPdfExport: ignore, placementMetrics: getPageMetrics(),
   };
   const asked = (actionRequest: OverlayActionRequest) => { const canvas = <OverlayCanvasEditorClient {...props} actionRequest={actionRequest}/>; return menu?.within(canvas) ?? canvas; };
   const host = render(asked({ id: 1, type: "selectShapes", ids }));
