@@ -216,8 +216,10 @@ export function addInkStrokes(document: SigmaDocument, strokes: readonly InkStro
   let index = targetId ? chunks.findIndex((chunk) => chunk.id === targetId) : -1;
   const shapeList = shapes.slice();
   const nextId = chunkIds(options.choice, () => new Set(chunks.map((chunk) => chunk.id)));
-  const openChunk = (after?: string) => {
-    const chunk: InkChunk = { id: nextId(), strokes: [] };
+  // 最初の線は、開くときに入れる。開いてから `chunks[index]` へ入れると、縮めたコードでは 1 文にまとめられ、開く前の
+  // 配列に書き込まれて線が消えた (MISS.md R42)。
+  const openChunk = (strokes: InkStroke[], after?: string) => {
+    const chunk: InkChunk = { id: nextId(), strokes };
     const layer = {
       ...(after ? copyLayerAttributes(shapeList.find((s) => s.type === "inkLayer" && s.props.chunkId === after)) : {}),
       ...options.layer,
@@ -228,14 +230,13 @@ export function addInkStrokes(document: SigmaDocument, strokes: readonly InkStro
     chunks = [...chunks, chunk];
     return chunks.length - 1;
   };
-  if (index < 0) index = openChunk();
+  if (index < 0) index = openChunk([]);
   for (const stroke of strokes) {
     const current = chunks[index];
     const grown = { ...current, strokes: [...current.strokes, stroke] };
     if (options.choice?.full?.has(current.id)
       || (current.strokes.length > 0 && (grown.strokes.length > INK_CHUNK_MAX_STROKES || inkChunkBytes(grown) > INK_CHUNK_MAX_BYTES))) {
-      index = openChunk(current.id);
-      chunks[index] = { ...chunks[index], strokes: [stroke] };
+      index = openChunk([stroke], current.id);
     } else {
       chunks[index] = grown;
     }
