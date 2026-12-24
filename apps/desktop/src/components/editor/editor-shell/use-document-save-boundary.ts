@@ -96,8 +96,8 @@ export function useDocumentSaveBoundary({
   refuseSave,
 }: Dependencies) {
   /** Every save of this hook checks `refuseSave` first, so that a pane kept behind another tab never writes its file. */
-  const writeDocumentRecord = (write: Parameters<typeof saveDocumentRecord>[0], options?: Parameters<typeof saveDocumentRecord>[1]): Promise<StorageResult> =>
-    refuseSave?.() ? Promise.resolve({ ok: false, error: "parked" }) : saveDocumentRecord(write, options);
+  const writeDocumentRecord = useCallback((write: Parameters<typeof saveDocumentRecord>[0], options?: Parameters<typeof saveDocumentRecord>[1]): Promise<StorageResult> =>
+    refuseSave?.() ? Promise.resolve({ ok: false, error: "parked" }) : saveDocumentRecord(write, options), [refuseSave]);
 
 
 
@@ -220,7 +220,7 @@ export function useDocumentSaveBoundary({
       }
       return result;
     })());
-  }, [isUnsupportedFile, activeFileIdRef, documentDirtyRevisionRef, documentObservedRevisionRef, documentOpenFailureRef, documentRef, documentSessionRef, embeddedHostRef, inFlightSavePromiseRef, lastSavedDirtyRevisionRef, lastSavedDocumentRef, lastSyncedDocumentRef, successfulDocumentSavesRef, tEditor, updateVersionHistoryCaptureStatus]);
+  }, [isUnsupportedFile, activeFileIdRef, documentDirtyRevisionRef, documentObservedRevisionRef, documentOpenFailureRef, documentRef, documentSessionRef, embeddedHostRef, inFlightSavePromiseRef, lastSavedDirtyRevisionRef, lastSavedDocumentRef, lastSyncedDocumentRef, successfulDocumentSavesRef, tEditor, updateVersionHistoryCaptureStatus, writeDocumentRecord]);
 
 
   const saveCurrentDocumentBoundary = useCallback(async (
@@ -277,7 +277,7 @@ export function useDocumentSaveBoundary({
       }));
     }
     return { ok: true };
-  }, [isUnsupportedFile, activeFileIdRef, documentObservedRevisionRef, documentOpenFailureRef, documentRef, documentSessionRef, externalChangeFileIdsRef, flushPendingEdits, inFlightSavePromiseRef, isCurrentDocumentDirty, isEmbedded, mcpPreviewBusyRef, saveCurrentDocumentRecord, setVersionHistoryWarnings, t, workspaceReadyRef]);
+  }, [isUnsupportedFile, activeFileIdRef, documentObservedRevisionRef, documentOpenFailureRef, documentRef, documentSessionRef, externalChangeFileIdsRef, flushPendingEdits, inFlightSavePromiseRef, isCurrentDocumentDirty, isEmbedded, mcpPreviewBusyRef, refuseSave, saveCurrentDocumentRecord, setVersionHistoryWarnings, t, workspaceReadyRef]);
 
 
   const saveCurrentDocumentBeforeReplacement = useCallback(async (): Promise<boolean> => {
@@ -555,7 +555,7 @@ export function useDocumentSaveBoundary({
         cancelPendingAutosaveRef.current = () => undefined;
       }
     };
-  }, [isUnsupportedFile, activeFileId, documentSession, autosaveRetry, dispatchDocumentStorageChange, document, isDesktopApp, isEmbedded, ledgerFailure, openFileIds, refreshDocumentMetadatas, scheduleAutosaveRetry, saveWorkspaceState, setSaveState, setStatusMessage, t, updateVersionHistoryCaptureStatus, workspaceReady, documentOpenFailureRef, documentDirtyRevisionRef, lastSavedDirtyRevisionRef, activeFileIdRef, lastSavedDocumentRef, embeddedHostRef, lastSyncedDocumentRef, tEditor, externalChangeFileIdsRef, mcpPreviewBusyRef, inFlightSavePromiseRef, documentRef, documentObservedRevisionRef, successfulDocumentSavesRef, setOpenFileIds]);
+  }, [isUnsupportedFile, activeFileId, documentSession, autosaveRetry, dispatchDocumentStorageChange, document, isDesktopApp, isEmbedded, ledgerFailure, openFileIds, refreshDocumentMetadatas, scheduleAutosaveRetry, saveWorkspaceState, setSaveState, setStatusMessage, t, updateVersionHistoryCaptureStatus, workspaceReady, documentOpenFailureRef, documentDirtyRevisionRef, lastSavedDirtyRevisionRef, activeFileIdRef, lastSavedDocumentRef, embeddedHostRef, lastSyncedDocumentRef, tEditor, externalChangeFileIdsRef, mcpPreviewBusyRef, inFlightSavePromiseRef, documentRef, documentObservedRevisionRef, successfulDocumentSavesRef, setOpenFileIds, writeDocumentRecord]);
 
   return { cancelPendingAutosaveRef, scheduleAutosaveRetry, updateVersionHistoryCaptureStatus, saveCurrentDocumentRecord, saveCurrentDocumentBeforeReplacement, attemptBoundarySave };
 }

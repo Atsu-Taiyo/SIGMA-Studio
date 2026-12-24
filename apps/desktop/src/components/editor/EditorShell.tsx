@@ -737,6 +737,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     if (persistent?.workspace.refuseParkedWrite(persistent.pane, "document-write")) return;
     setDocumentState(next);
   }, [persistent]);
+  const refuseParkedSave = useCallback(() => Boolean(persistent?.workspace.refuseParkedWrite(persistent.pane, "save")), [persistent]);
   const documentRef = useRef(document);
   const getCurrentSessionDocument = useCallback(() => documentRef.current, []);
   const isWhiteboardDocument = isWhiteboardPageLayout(normalizePageLayout(document.pageLayout));
@@ -1529,7 +1530,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     clearAiEditPinnedReferences();
     setVersionHistoryPreviewState(null);
     setVersionHistoryRestoreError(null);
-  }, [documentHistory, setFontSizeInput, setTextFontSize, setTextFontSizeMixed, setSelectedId, setSelectedInlineMath, closeGraphSettings, setSelectedOverlayGraph, closeChartSettings, setSelectedOverlayChart, closeGraph3DSettings, setCommentAnchorCandidate, setPendingCommentAnchor, clearCommentReplyDrafts, setActiveCommentThreadId, setHighlightedCommentThreadId, clearAiEditPinnedReferences, commentsInRail, setCommentsPanelOpen, setPendingCommentDraft, setVersionHistoryRestoreError, noteScreenChange]);
+  }, [documentHistory, setFontSizeInput, setTextFontSize, setTextFontSizeMixed, setSelectedId, setSelectedInlineMath, closeGraphSettings, setSelectedOverlayGraph, closeChartSettings, setSelectedOverlayChart, closeGraph3DSettings, setCommentAnchorCandidate, setPendingCommentAnchor, clearCommentReplyDrafts, setActiveCommentThreadId, setHighlightedCommentThreadId, clearAiEditPinnedReferences, commentsInRail, setCommentsPanelOpen, setPendingCommentDraft, setVersionHistoryRestoreError, noteScreenChange, setDocument]);
 
   const rememberLeavingEditorTabViewState = useCallback((leavingFileId: string | null, nextFileId: string) => {
     if (!leavingFileId || leavingFileId === nextFileId) {
@@ -1697,7 +1698,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setSelectedId(nextSelectedId);
     setSelectedInlineMath(null);
     setHistoryRevision((current) => current + 1);
-  }, [documentHistory, setSelectedId, setSelectedInlineMath]);
+  }, [documentHistory, setSelectedId, setSelectedInlineMath, setDocument]);
 
   // AI承認待ち中の打鍵があれば、承認開始時点をbaseにAI結果と3-way mergeする。diskDocumentは
   // repair前の「実際にmainが保存した正本」で、保存済み判定と次回外部mergeのbaseは必ずこちらを
@@ -1762,7 +1763,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setSelectedInlineMath(null);
     setHistoryRevision((current) => current + 1);
     return decision;
-  }, [documentHistory, setSelectedId, setSelectedInlineMath]);
+  }, [documentHistory, setSelectedId, setSelectedInlineMath, setDocument]);
 
   const refreshDocumentMetadatas = useCallback(async (saved?: DocumentMetadata) => {
     if (saved) {
@@ -1831,7 +1832,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     saveCurrentDocumentBeforeReplacement,
     attemptBoundarySave,
   } = useDocumentSaveBoundary({
-    refuseSave: () => Boolean(persistent?.workspace.refuseParkedWrite(persistent.pane, "save")),
+    refuseSave: refuseParkedSave,
     isUnsupportedFile,
     documentSessionRef,
     setVersionHistoryWarnings,
@@ -2314,7 +2315,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     };
     apply();
     return documentSession.subscribe(apply);
-  }, [documentSession]);
+  }, [documentSession, setDocument]);
 
   useLayoutEffect(() => documentSession?.subscribeUpdateFailure?.((operation) => {
     setSaveState("warning");
@@ -2451,7 +2452,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       publish();
     }
     return true;
-  }), [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, replacementInputRefusedMessage, setSaveState, setStatusMessage, t]);
+  }), [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, replacementInputRefusedMessage, setSaveState, setStatusMessage, t, setDocument]);
 
   const materialLibrary = useMaterialLibraryController({
     documentRef,
@@ -2715,7 +2716,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       return;
     }
     setStatusMessage(direction === "undo" ? tEditor("status.undone") : tEditor("status.redone"));
-  }, [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, refreshMcpEditProposals, replacementInProgressMessage, setActiveCommentThreadId, setCommentAnchorCandidate, setPendingCommentAnchor, setSelectedId, setSelectedInlineMath, setStatusMessage, t]);
+  }, [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, refreshMcpEditProposals, replacementInProgressMessage, setActiveCommentThreadId, setCommentAnchorCandidate, setPendingCommentAnchor, setSelectedId, setSelectedInlineMath, setStatusMessage, t, setDocument]);
 
   const undoDocumentChange = useCallback(() => {
     restoreDocumentHistory("undo");
