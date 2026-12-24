@@ -2,8 +2,13 @@ import {
   getCroppedImageLayout,
   getCroppedImageLayoutForSize,
   getImageCoverCrop,
+  getLocalResizeDelta,
+  getShapeBounds,
+  getShapeRotation,
   MIN_IMAGE_CROP_RATIO,
+  mirrorImageCrop,
   normalizeImageCrop,
+  resizeRotatedShapeToBounds,
 } from "@/features/drawing";
 import type { OverlayImageShape } from "@/features/drawing";
 
@@ -96,6 +101,30 @@ export function resizeImageCropFrame(
       },
     },
   };
+}
+
+/**
+ * 切り抜きの枠のつまみを、紙の上で `pageDelta` だけ引いた後の画像。引いた辺が手に付いてきて、向かいの辺と後ろの絵は動かない。
+ *
+ * 枠は画面に見えている向きのまま (`selection-chrome.tsx`)。反転した画像では、枠の右の外に元の画像の左側が隠れているので、
+ * 見えている向きの切り抜きで枠を決めてから、元の画像の向きに戻す。
+ */
+export function cropImageByHandle(
+  shape: OverlayImageShape,
+  asset: OverlayAsset | undefined,
+  handle: ResizeHandle,
+  pageDelta: OverlayPoint,
+): OverlayImageShape {
+  const startBounds = getShapeBounds(shape);
+  const { bounds, crop } = resizeImageCropFrame(
+    startBounds,
+    mirrorImageCrop(getImageCoverCrop(shape, asset), shape),
+    { w: asset?.props.w || shape.props.w, h: asset?.props.h || shape.props.h },
+    handle,
+    getLocalResizeDelta(pageDelta.x, pageDelta.y, getShapeRotation(shape)),
+  );
+  const resized = resizeRotatedShapeToBounds(shape, startBounds, bounds, handle) as OverlayImageShape;
+  return withImageCrop(resized, mirrorImageCrop(crop, shape));
 }
 
 export function panImageCrop(
