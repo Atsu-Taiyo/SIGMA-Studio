@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { colorsInSight, DEFAULT_INK_PREFERENCES, dropColor, ERASABLE, erasesOf, figureSize, fineWidth, INK_COLORS, ownColors, readInkPreferences, takeColor, widthOf, withWidth, type InkPreferences } from "./ink-preferences";
+import { colorsInSight, DEFAULT_INK_PREFERENCES, dropColor, ERASABLE, ERASER_RANGE, erasesOf, figureSize, fineWidth, INK_COLORS, ownColors, readInkPreferences, takeColor, widthOf, withWidth, type InkPreferences } from "./ink-preferences";
 import type { InkStyle } from "@/features/document";
 import type { InkPoint } from "@/features/drawing";
 import { recognizeShape, shapePoints } from "./held-shape";
@@ -25,14 +25,29 @@ describe("tools as they were left", () => {
     expect(old.added.pen).toEqual([INK_COLORS.pen[4]]);
     expect([old.shape.color, figureSize(old.shape)]).toEqual([INK_COLORS.pen[1], "xs"]);
   });
-  it("the eraser keeps its size and what it takes; “only the highlighter” becomes that choice", () => {
-    expect(DEFAULT_INK_PREFERENCES).toMatchObject({ eraser: "stroke", eraserSize: 8,
-      erases: { pen: true, pencil: true, highlighter: true, tape: true, shape: true } });
-    const left = { ...DEFAULT_INK_PREFERENCES, eraser: "partial", eraserSize: 16, erases: { ...DEFAULT_INK_PREFERENCES.erases, tape: false } };
-    expect(readInkPreferences(JSON.stringify(left))).toMatchObject({ eraser: "partial", eraserSize: 16, erases: { pen: true, tape: false } });
+  it("the eraser keeps what it takes; “only the highlighter” becomes that choice", () => {
+    expect(DEFAULT_INK_PREFERENCES).toMatchObject({ eraser: "stroke", erases: { pen: true, pencil: true, highlighter: true, tape: true, shape: true } });
+    const left = { ...DEFAULT_INK_PREFERENCES, eraser: "partial", erases: { ...DEFAULT_INK_PREFERENCES.erases, tape: false } };
+    expect(readInkPreferences(JSON.stringify(left))).toEqual(left);
     expect(readInkPreferences(JSON.stringify({ eraser: "highlight" }))).toMatchObject({ eraser: "stroke",
       erases: { pen: false, pencil: false, highlighter: true, tape: false, shape: false } });
-    expect(readInkPreferences(JSON.stringify({ eraserSize: 5, erases: "all" }))).toMatchObject({ eraserSize: 8, erases: DEFAULT_INK_PREFERENCES.erases });
+    expect(readInkPreferences(JSON.stringify({ erases: "all" })).erases).toEqual(DEFAULT_INK_PREFERENCES.erases);
+  });
+  it("the eraser has three sizes, each set finely and kept on its own", () => {
+    const { eraserSize: own } = DEFAULT_INK_PREFERENCES;
+    expect([own, widthOf(own)]).toEqual([{ widths: [4, 8, 16], at: 1 }, 8]);
+    const { min, max } = ERASER_RANGE, eraserSize = fineWidth({ ...fineWidth({ ...own, at: 2 }, max), at: 0 }, min);
+    expect(eraserSize).toEqual({ widths: [min, 8, max], at: 0 });
+    expect(readInkPreferences(JSON.stringify({ ...DEFAULT_INK_PREFERENCES, eraserSize })).eraserSize).toEqual(eraserSize);
+    expect(own).toEqual({ widths: [4, 8, 16], at: 1 });
+  });
+  it("has the size in hand again from before the three could be set, and falls back for a damaged one", () => {
+    const read = (eraserSize: unknown) => readInkPreferences(JSON.stringify({ eraserSize })).eraserSize, widths = [4, 8, 16];
+    expect(widths.map(read)).toEqual(widths.map((_, at) => ({ widths, at })));
+    for (const damaged of [undefined, null, "8", 0, -4, 49, {}, { widths: 8 }, { widths: [4, 8] }, { widths: [4, 8, 16, 32] }, { widths: [4, null, 16], at: 0 }, { widths: [0, 8, 16], at: 0 }, { widths: [4, 8, 64], at: 2 }]) {
+      expect(read(damaged), JSON.stringify(damaged)).toEqual({ widths, at: 1 });
+    }
+    for (const at of [undefined, 3, -1, "x"]) expect(read({ widths: [2, 9, 40], at })).toEqual({ widths: [2, 9, 40], at: 1 });
   });
   it("the eraser stays in hand until somebody wants it to go back", () => {
     expect(DEFAULT_INK_PREFERENCES.eraserReturns).toBe(false);

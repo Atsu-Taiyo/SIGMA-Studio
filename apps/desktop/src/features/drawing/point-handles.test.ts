@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { OverlayPoint, OverlayShape } from "@/features/document";
-import { alwaysShowsPointHandles, getArcEndpoint, getMirroredShapePoint, getShapeInsertHandles, getShapePointHandles, hasPointOnlySelection } from "./point-handles";
+import { alwaysShowsPointHandles, getArcEndpoint, getShapeInsertHandles, getShapePointHandles, hasPointOnlySelection } from "./point-handles";
 
 const PEN = { color: "#1f2937", labelColor: "#1f2937", fill: "none", dash: "solid", size: "m" };
 const geo = (kind: string, w = 120, h = 80, more: object = {}) => ({ id: "g", type: "geo", x: 10, y: 20, rotation: 0, props: { geo: kind, w, h, ...PEN, ...more } }) as OverlayShape;
 const line = (points: OverlayPoint[], kind = "polyline", closed = false) => ({ id: "l", type: "line", x: 0, y: 0, rotation: 0, props: { kind, points, closed, arrowheadStart: "none", arrowheadEnd: "none", ...PEN } }) as OverlayShape;
 const arc = (size: number) => ({ id: "a", type: "arc", x: 0, y: 0, rotation: 0, props: { r: size / 2, startAngle: 0, endAngle: Math.PI / 2, closed: false, arrowheadStart: "none", arrowheadEnd: "none", ...PEN } }) as OverlayShape;
-const callout = (w = 160, h = 72, more: object = {}) => ({ id: "c", type: "callout", x: 10, y: 20, rotation: 0, ...more,
+const callout = (w = 160, h = 72) => ({ id: "c", type: "callout", x: 10, y: 20, rotation: 0,
   props: { w, h, radius: 6, tail: { baseStart: { x: w * .2, y: h }, baseEnd: { x: w * .4, y: h }, tip: { x: w * .1, y: h * 1.4 } }, blocks: [], ...PEN, strokeWidth: "m" } }) as OverlayShape;
 const kinds = (shape: OverlayShape, scale?: number) => getShapePointHandles(shape, scale).map(({ handle }) => handle.type);
 
@@ -37,12 +37,5 @@ describe("the points of a figure which are moved by hand", () => {
     expect(getShapeInsertHandles(shape)).toEqual([{ index: 1, point: { x: 50, y: 0 } }]);
     expect(getShapeInsertHandles(shape, 3)).toEqual([{ index: 1, point: { x: 50, y: 0 } }, { index: 2, point: { x: 100, y: 10 } }]);
     expect(getShapeInsertHandles(callout())).toEqual([]);
-  });
-  it("finds a point on the other side of a figure which is mirrored", () => {
-    const point = { x: 30, y: 10 }, seen = (more: object, of = point) => getMirroredShapePoint(callout(160, 72, more), of);
-    expect(seen({})).toEqual(point);
-    expect([seen({ flipX: true }).x > 80, seen({ flipX: true }).y, seen({ flipY: true }).x]).toEqual([true, 10, 30]);
-    const both = { flipX: true, flipY: true };
-    expect(seen(both, seen(both))).toEqual(point);
   });
 });

@@ -192,7 +192,26 @@ export async function setEraser(page: Page, { mode, size, takes }: { mode?: "部
   }
   await eraserButton(page).click();
   await expect(settings).toBeHidden();
-  if (size) { await button(page, `消しゴムの大きさ ${size}`).click(); await expect(button(page, `消しゴムの大きさ ${size}`)).toHaveAttribute("aria-pressed", "true"); }
+  if (!size) return;
+  const own = page.locator("[data-island=tool]").getByRole("button", { name: `消しゴムの大きさ ${size}`, exact: true });
+  // Pressed again, the size in hand opens its slider.
+  if (!await own.count()) await slideEraser(page, size);
+  else if (await own.getAttribute("aria-pressed") !== "true") await own.click();
+  await expect(own).toHaveAttribute("aria-pressed", "true");
+}
+/** What opens from the size in hand in the island, and its slider. */
+export const fineEraser = (page: Page) => page.getByRole("dialog", { name: "消しゴムの大きさを細かく変える", exact: true });
+export async function openFineEraser(page: Page, press = (control: Locator) => control.click()) {
+  await pick(page, "消しゴム");
+  if (!await fineEraser(page).isVisible()) await press(page.locator("[data-island=tool] .notebook-eraser-size[aria-pressed=true]"));
+  await expect(fineEraser(page)).toBeVisible();
+  return fineEraser(page);
+}
+/** Sets the size in hand to one which is not among the three. */
+export async function slideEraser(page: Page, size: number) {
+  await (await openFineEraser(page)).getByRole("slider").fill(String(size));
+  await page.keyboard.press("Escape");
+  await expect(fineEraser(page)).toBeHidden();
 }
 
 type Tip = { altitude?: number; azimuth?: number; pressure?: number };

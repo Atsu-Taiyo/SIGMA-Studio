@@ -63,6 +63,7 @@ const STEP_FIGURES = "figures";
 /** The history group a step was written with (`DocumentSession.change`). */
 const STEP_GROUP = "historyGroup";
 type Step = Y.UndoManager["undoStack"][number];
+type ChangeOptions = NonNullable<Parameters<DocumentSession["change"]>[2]>;
 const readStepFigures = (step: Step | null | undefined) => (step?.meta.get(STEP_FIGURES) ?? []) as string[];
 /** Makes what `written` did a part of `step`. */
 function joinStep(step: Step, written: Step): void {
@@ -305,14 +306,15 @@ export class RendererDocumentSession implements DocumentSession {
     return whole ?? (this.inkShown ? this.projection! : this.ink.project(this.shared, true)!);
   }
   /** Writes all of the change, or throws and leaves the document, what is sent and the undo steps as they were (MISS.md R39). */
-  change(before: SigmaDocument, after: SigmaDocument, { derived = false, historyGroup, pages }: { derived?: boolean; historyGroup?: string; pages?: SigmaDocument } = {}): SigmaDocument {
+  change(before: SigmaDocument, after: SigmaDocument, options: ChangeOptions = {}): SigmaDocument {
     if (!this.writable) throw new Error("READ_ONLY");
     // 新しい版を要する操作は、本文と筆跡を分ける前に断る。
     if (after.version !== before.version || requiredSigmaDocVersion(after) !== before.version) throw new DocumentChangeRefused(createCurrentLocaleTranslator("chrome")("collaboration.newerFormatInSharedMaterial"));
     const { selection } = this;
     const addedAssetIds: string[] = [];
     try {
-      if (!this.ink) return this.writeChange(before, after, derived, addedAssetIds, historyGroup, pages && { document: pages });
+      const { pages } = options;
+      if (!this.ink) return this.writeChange(before, after, addedAssetIds, options, pages && { document: pages });
       const edit = this.ink.split(before, after);
       const intent = isEmptyInkIntent(edit.intent) ? undefined : edit.intent;
       if (intent) this.undo.stopCapturing();
@@ -320,10 +322,11 @@ export class RendererDocumentSession implements DocumentSession {
       let depth = this.undo.undoStack.length;
       this.pairing = intent?.unplace.length ? intent : undefined;
       try {
-        this.writeChange(edit.before, edit.after, derived, addedAssetIds, historyGroup,
+        this.writeChange(edit.before, edit.after, addedAssetIds, options,
           pages && { document: this.ink.split(before, pages).after, written: () => { depth = this.undo.undoStack.length; } });
       } finally { this.pairing = undefined; }
-      if (intent || this.sentBody) this.inkHistory.record(this.undo.undoStack.length, this.undo.undoStack.length > depth, structuredClone(intent));
+      // What follows by itself leaves what can be redone, of the ink too.
+      if (intent || (this.sentBody && !options.coalesce)) this.inkHistory.record(this.undo.undoStack.length, this.undo.undoStack.length > depth, structuredClone(intent));
       if (intent) {
         this.undo.stopCapturing();
         this.undo.redoStack.length = 0;
@@ -402,7 +405,7 @@ export class RendererDocumentSession implements DocumentSession {
     this.notifyDocument();
   }
 
-  private writeChange(before: SigmaDocument, after: SigmaDocument, derived: boolean, addedAssetIds: string[], historyGroup?: string,
+  private writeChange(before: SigmaDocument, after: SigmaDocument, addedAssetIds: string[], { derived, coalesce, historyGroup }: ChangeOptions,
     pages?: { document: SigmaDocument; written?: () => void }): SigmaDocument {
     const next = JSON.parse(JSON.stringify(after)) as ObjectValue;
     const assets: (() => Promise<unknown>)[] = [];
@@ -454,7 +457,7 @@ export class RendererDocumentSession implements DocumentSession {
     // must not vanish for reusing one (a derived id, a pasted block): give it a fresh id first.
     const names = { isDeleted: deletedEntityIds(this.shared), createId: replacementEntityId, remembered: this.reassignedEntityIds };
     // Not of a change which goes into a step that is there.
-    const paged = pages && !derived && !historyGroup ? JSON.parse(JSON.stringify(pages.document)) as ObjectValue : undefined;
+    const paged = pages && !derived && !coalesce && !historyGroup ? JSON.parse(JSON.stringify(pages.document)) as ObjectValue : undefined;
     if (paged && pages) reassignDeletedEntityIds(before as unknown as ObjectValue, pages.document as unknown as ObjectValue, paged, names);
     const deletedWrites = reassignDeletedEntityIds(before as unknown as ObjectValue, after as unknown as ObjectValue, next, names);
     deletedWrites.reassigned.forEach(() => countPerformanceEvent(DELETED_ENTITY_WRITE_COUNTERS.reassigned));
@@ -480,6 +483,7 @@ export class RendererDocumentSession implements DocumentSession {
     this.writeWhole(vector, () => {
       if (derived) this.writeInStepOf(figures, write);
       else if (historyGroup) this.writeInGroup(historyGroup, write);
+      else if (coalesce) this.writeInLastStep(write);
       else write();
       // Text put at the start of a formatted part of a reference stays a run of its own, with the same reference.
       this.separateMergedReferences((character) => !isWritten(character), this.keepInStep);
@@ -509,15 +513,19 @@ export class RendererDocumentSession implements DocumentSession {
    * saved on its way, however long it rested), else as a step that carries the group.
    */
   private writeInGroup(group: string, write: () => void): void {
-    const last = this.undo.undoStack.at(-1);
-    if (last?.meta.get(STEP_GROUP) === group) {
-      this.writeApart(write, (written) => joinStep(last, written));
+    if (this.undo.undoStack.at(-1)?.meta.get(STEP_GROUP) === group) {
+      this.writeInLastStep(write);
       return;
     }
     const { lastChange } = this.undo;
     write();
     // Nothing written leaves no step of the group: a step from before must not take in the group's next change.
     if (this.undo.lastChange !== lastChange) this.undo.undoStack.at(-1)?.meta.set(STEP_GROUP, group);
+  }
+  /** Writes a change into the last step, however long ago that was, and leaves what can be redone. Without a step it is nobody's to undo. */
+  private writeInLastStep(write: () => void): void {
+    const last = this.undo.undoStack.at(-1);
+    this.writeApart(write, (written) => { if (last) joinStep(last, written); });
   }
   private noteStepFigures(figures: string[]): void {
     const step = this.undo.undoStack.at(-1);
@@ -1136,6 +1144,8 @@ export class RendererDocumentSession implements DocumentSession {
         await this.pendingWrites[0]!();
         this.pendingWrites.shift();
       }
+      // In the same turn as the last look at the queue: a write that came between the two would wait for the next one.
+      this.drainingWrites = false;
       if (this.writeFailed) {
         this.writeFailed = false;
         if (this.status === "save-error") this.status = "local-saved";
@@ -1143,12 +1153,13 @@ export class RendererDocumentSession implements DocumentSession {
         this.notifyDocument();
       }
     })().catch((error: unknown) => {
+      this.drainingWrites = false;
       this.writeFailed = true;
       this.status = "save-error";
       this.notifyStatus();
       this.notifyDocument();
       throw error;
-    }).finally(() => { this.drainingWrites = false; });
+    });
     void this.pending.catch(() => {});
   }
   async exportDocument(): Promise<SigmaDocument> {

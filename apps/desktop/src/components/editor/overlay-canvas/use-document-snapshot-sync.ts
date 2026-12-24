@@ -28,6 +28,7 @@ interface Dependencies {
   clearQueuedOverlaySave: () => void;
   imageCropDirtyRef: RefObject<boolean>;
   explicitlySavedShapeStatesRef: RefObject<WeakSet<OverlayShape[]>>;
+  hasUnqueuedEdit: () => boolean;
   modeRef: RefObject<OverlayInteractionMode>;
   selectedIdsRef: RefObject<string[]>;
   shapesRef: RefObject<OverlayShape[]>;
@@ -59,6 +60,7 @@ export function useDocumentSnapshotSync({
   clearQueuedOverlaySave,
   imageCropDirtyRef,
   explicitlySavedShapeStatesRef,
+  hasUnqueuedEdit,
   modeRef,
   selectedIdsRef,
   shapesRef,
@@ -217,6 +219,8 @@ export function useDocumentSnapshotSync({
    * ので配列の同一性で分かる。(2) 中身が同じ — 再アンカー等の派生書き戻しで編集状態を壊さない。
    * (3) 自分が作業中 — ドラッグ中や保存待ちの 250ms に外部スナップショットを被せると、
    * その操作が途中で巻き戻る (グラフの移動直後にシェルがラベル位置を書き戻す、など)。
+   * 保存待ちに入る前の変更も同じ (`hasUnqueuedEdit`)。前の保存が画面へ戻るのと同じ描画に重なると、
+   * まだ保存待ちが無いので、続けて選んだ線の端や重なり順が戻っていた。
    * その場合は操作が終わって select に戻ったときに `mode` の effect からもう一度ここへ来る。
    * 図形1つの編集が続くあいだは、その図形以外だけを `takeInBesideEdit` で取り込む。
    *
@@ -236,7 +240,7 @@ export function useDocumentSnapshotSync({
       return;
     }
     const currentMode = modeRef.current;
-    if (saveTimeoutRef.current !== undefined || pendingOverlayHistoryRef.current) {
+    if (hasUnqueuedEdit() || saveTimeoutRef.current !== undefined || pendingOverlayHistoryRef.current) {
       return;
     }
     if (currentMode.id !== "overlay.select") {
@@ -255,7 +259,7 @@ export function useDocumentSnapshotSync({
       return;
     }
     applyExternalSnapshot(normalized);
-  }, [aheadOfDocumentRef, applyExternalSnapshot, assetsRef, extensionsRef, lastEmittedSnapshotRef, modeRef, overlay.overlaySnapshot, pendingOverlayHistoryRef, reconciledDocumentSnapshotRef, saveTimeoutRef, shapesRef, takeInBesideEdit]);
+  }, [aheadOfDocumentRef, applyExternalSnapshot, assetsRef, extensionsRef, hasUnqueuedEdit, lastEmittedSnapshotRef, modeRef, overlay.overlaySnapshot, pendingOverlayHistoryRef, reconciledDocumentSnapshotRef, saveTimeoutRef, shapesRef, takeInBesideEdit]);
 
 
   useLayoutEffect(() => {

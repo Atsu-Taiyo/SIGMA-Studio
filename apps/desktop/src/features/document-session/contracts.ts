@@ -72,10 +72,11 @@ export interface DocumentSession {
   /**
    * `derived`: the picture of a 3D figure. It belongs to the step that last changed the figure, whatever was done since, and a redo stays.
    * `historyGroup`: the change is one step of undo with the last step, when that step was written with the same group.
+   * `coalesce`: it follows by itself from the last step (a figure goes along with its text). It belongs to that step, however late it comes, and a redo stays.
    * `pages`: the document with nothing but the new pages of the change. They are a step of their own, before what is on them:
    * others may have written there by the time when that is undone.
    */
-  change(before: SigmaDocument, after: SigmaDocument, options?: { derived?: boolean; historyGroup?: string; pages?: SigmaDocument }): SigmaDocument;
+  change(before: SigmaDocument, after: SigmaDocument, options?: { derived?: boolean; coalesce?: boolean; historyGroup?: string; pages?: SigmaDocument }): SigmaDocument;
   restore(direction: "undo" | "redo"): SigmaDocument | null;
   /** The strokes which the last undone or not yet undone step changed, when it is known to have changed nothing else. */
   nextInk?(direction: "undo" | "redo"): {

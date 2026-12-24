@@ -107,11 +107,10 @@ export interface DesktopRuntimeMockOptions {
   /**
    * Initial UI layout preference, seeded right after storage is wiped.
    *
-   * The default is the Google-Docs-style chrome with onboarding already completed. Leaving
-   * `onboardingCompleted` at its stored default of `false` would put the first-run UI picker on
-   * top of every single spec, so a spec that wants the picker has to ask for it explicitly.
+   * The default is the Google-Docs-style chrome. `EditorShell` shows that chrome for a stored
+   * `word` as well, until the Word-style ribbon is reconsidered.
    */
-  uiLayout?: { mode?: "docs" | "word"; onboardingCompleted?: boolean };
+  uiLayout?: { mode?: "docs" | "word" };
   documentLoadFailure?: DesktopRuntimeMockDocumentLoadFailure;
   ledgerSchemaFailure?: LedgerSchemaFailure;
   /**
@@ -158,7 +157,7 @@ export async function installDesktopRuntimeMock(
     runtimePlatform: NodeJS.Platform;
     preserveAiModelPreferences: boolean;
     preserveStorageKeys: readonly string[];
-    initialUiLayout: { mode: "docs" | "word"; onboardingCompleted: boolean };
+    initialUiLayout: { mode: "docs" | "word" };
     initialDocumentLoadFailure: DesktopRuntimeMockDocumentLoadFailure | null;
     initialLedgerSchemaFailure: LedgerSchemaFailure | null;
     emitWatcherEventOnSave: boolean;
@@ -1081,10 +1080,9 @@ export async function installDesktopRuntimeMock(
     if (storedAiModelPreferences) {
       window.localStorage.setItem("sigma-studio:ai-edit-model-preferences", storedAiModelPreferences);
     }
-    // Seeded right after the wipe: the app's own default leaves onboarding incomplete, which
-    // would drop the first-run UI picker on top of every spec. This goes BEFORE the
-    // preserveStorageKeys restore so a spec that explicitly carries this key across a reload
-    // still wins — seeding afterwards would clobber it and look like an app persistence bug.
+    // Seeded right after the wipe and BEFORE the preserveStorageKeys restore, so a spec that
+    // explicitly carries this key across a reload still wins — seeding afterwards would clobber
+    // it and look like an app persistence bug.
     window.localStorage.setItem(
       "sigma-studio:ui-layout-preference",
       JSON.stringify(initialUiLayout),
@@ -1590,10 +1588,7 @@ export async function installDesktopRuntimeMock(
     runtimePlatform: options.platform ?? "darwin",
     preserveAiModelPreferences: options.preserveAiModelPreferences ?? false,
     preserveStorageKeys: options.preserveStorageKeys ?? [],
-    initialUiLayout: {
-      mode: options.uiLayout?.mode ?? "docs",
-      onboardingCompleted: options.uiLayout?.onboardingCompleted ?? true,
-    },
+    initialUiLayout: { mode: options.uiLayout?.mode ?? "docs" },
     initialDocumentLoadFailure: options.documentLoadFailure ?? null,
     initialLedgerSchemaFailure: options.ledgerSchemaFailure ?? null,
     emitWatcherEventOnSave: options.emitWatcherEventOnSave ?? false,

@@ -1,4 +1,5 @@
 "use client";
+import type { ImageInsertionPlace } from "@/features/drawing";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import {
   useCallback,
@@ -28,6 +29,8 @@ export interface Dependencies {
   documentId?: string;
   imageInsertAreaWidth: number;
   imageInsertAreaHeight: number;
+  /** 場所を指定せずに入れる画像の置き場所。置く瞬間に読む。 */
+  getImagePlace?: () => ImageInsertionPlace | undefined;
   canvasWidthRef: RefObject<number>;
   canvasHeightRef: RefObject<number>;
   focusedGroupIdRef: RefObject<string | null>;
@@ -46,6 +49,7 @@ export function useOverlayImageImport({
   documentId,
   imageInsertAreaWidth,
   imageInsertAreaHeight,
+  getImagePlace,
   canvasWidthRef,
   canvasHeightRef,
   focusedGroupIdRef,
@@ -79,6 +83,7 @@ export function useOverlayImageImport({
       getPlacement: () => ({
         canvasWidth: canvasWidthRef.current,
         canvasHeight: canvasHeightRef.current,
+        place: getImagePlace?.(),
         parentId: focusedGroupIdRef.current && getGroupShape(shapesRef.current, focusedGroupIdRef.current)
           ? focusedGroupIdRef.current
           : undefined,
@@ -100,7 +105,7 @@ export function useOverlayImageImport({
       },
       onHandled: onImageHandled,
     });
-  }, [assetsRef, canvasHeightRef, canvasWidthRef, focusedGroupIdRef, imageImportSessionRef, imageInsertAreaHeight, imageInsertAreaWidth, onImageHandled, queueOverlaySave, setAssets, setSelectedShapeIds, setShapes, shapesRef, transitionMode]);
+  }, [assetsRef, canvasHeightRef, canvasWidthRef, focusedGroupIdRef, getImagePlace, imageImportSessionRef, imageInsertAreaHeight, imageInsertAreaWidth, onImageHandled, queueOverlaySave, setAssets, setSelectedShapeIds, setShapes, shapesRef, transitionMode]);
 
   useEffect(() => {
     if (imageRequest) {

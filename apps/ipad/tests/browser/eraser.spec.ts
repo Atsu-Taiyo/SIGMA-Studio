@@ -29,7 +29,7 @@ const inRow = (all: Kept[], row: number) => all.filter(s => s.props.points && Ma
   .map(s => s.props.points!.map(p => s.x + p.x)).map(xs => [Math.min(...xs), Math.max(...xs)]).sort(([a], [b]) => a - b);
 const undo = (page: Page) => button(page, "取り消す").click();
 
-for (const mode of ["部分", "線ごと"] as const) for (const size of [4, 8, 16]) {
+for (const mode of ["部分", "線ごと"] as const) for (const size of [1, 4, 8, 16, 48]) {
   test(`${mode}、大きさ ${size}: 入れた種類だけが消え、切った種類は少しも変わらない`, async ({ page }) => {
     test.setTimeout(120_000);
     await open(page, note(figureAt(540)));
@@ -98,11 +98,13 @@ for (const mode of ["部分", "線ごと"] as const) {
   });
 }
 
-/** What is chosen, as the settings show it. */
+/** What is chosen, as the settings show it. The sizes are in the island as well. */
 const chosen = async (page: Page) => {
-  const settings = await openEraser(page), found = {
+  const settings = await openEraser(page), sizes = await page.locator(".notebook-eraser-size[aria-pressed=true]").evaluateAll(all => all.map(el => el.getAttribute("aria-label")));
+  expect(sizes).toEqual([sizes[0], sizes[0]]);
+  const found = {
     mode: await settings.getByRole("radio", { checked: true }).evaluate((el: HTMLInputElement) => el.labels![0].textContent), takes: await erased(settings),
-    returns: await settings.getByRole("switch", { name: "消したら前の道具に戻る" }).isChecked(), size: await page.locator(".notebook-eraser-size[aria-pressed=true]").getAttribute("aria-label"),
+    returns: await settings.getByRole("switch", { name: "消したら前の道具に戻る" }).isChecked(), size: sizes[0],
   };
   await eraserButton(page).click();
   await expect(settings).toBeHidden();

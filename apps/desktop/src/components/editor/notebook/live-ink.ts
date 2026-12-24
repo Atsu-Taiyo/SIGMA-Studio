@@ -49,10 +49,13 @@ export class LiveInk {
 /** What an eraser has left of the strokes, shown in place of them until the document says the same. */
 export class Rubbed {
   private readonly before = new Map<Element, ChildNode[]>();
+  /** Where the strokes are drawn. To look for each of them again at every move takes long on a full page. */
+  private readonly inks = new Map<string, Element>();
   constructor(private readonly canvas: HTMLElement) {}
   show(stroke: InkLine, rest: readonly InkLine[]) {
-    const ink = element(this.canvas, stroke.id)?.querySelector("[data-ink]");
+    const known = this.inks.get(stroke.id), ink = known?.isConnected ? known : element(this.canvas, stroke.id)?.querySelector("[data-ink]");
     if (!ink) return;
+    this.inks.set(stroke.id, ink);
     if (!this.before.has(ink)) this.before.set(ink, Array.from(ink.childNodes));
     ink.replaceChildren(...rest.map((piece, i) => draw(svgElement("g"), piece, `${stroke.id}-${i}`)));
   }

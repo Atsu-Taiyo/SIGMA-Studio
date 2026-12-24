@@ -192,6 +192,50 @@ test("文字の道具で書いている間、選んだ範囲とキャレット�
   await lib.roundTrip();
 });
 
+for (const place of ["本文", "文字の箱"]) test(`${place}を書いている間に、フォントを名前で探せる。探す字はノートに入らず、どう終えても、書いていた所に続けて書ける`, async ({ page }, info) => {
+  const lib = await library(page, info, [], undefined, [text("p1", "数列の極限"), text("p2", LONG)]);
+  await button(page, "テキスト・数式").tap();
+  const inBody = place === "本文", at = inBody ? await glyph(page, "極限") : { x: 200, y: 620 };
+  await writeAt(page, at.x, at.y, "ab");
+  /** What is written there, with the letters in the font in brackets. */
+  const written = async () => (inBody ? bodyOf(await note(page))[0].children : runs((await kept(page))[0]))
+    .map((run: Record<string, unknown>) => String(run.fontFamily).includes("Noto Serif JP") ? `[${run.text}]` : run.text).join("");
+  const own = (typed: string) => inBody ? `数列の${typed}極限` : typed;
+  const format = page.locator('.notebook-row[data-row="text"]').getByRole("button", { name: "書式", exact: true });
+  const find = async () => {
+    await panel(page).getByRole("button", { name: /^フォント: / }).tap();
+    const search = panel(page).getByRole("searchbox", { name: "フォントを検索" });
+    await search.tap();
+    await page.keyboard.type("Serif JP");
+    await expect(search).toHaveValue("Serif JP");
+  };
+  await format.tap();
+  await settled(page);
+  await find();
+  await panel(page).getByRole("menuitemradio", { name: "Noto Serif JP" }).first().tap();
+  // As from the list: at the caret the font is for what is written next.
+  await page.keyboard.type("c");
+  await expect.poll(written).toBe(own("ab[c]"));
+  await back(page);
+  await find();
+  await back(page);
+  await page.keyboard.type("d");
+  await find();
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toHaveCount(0);
+  await page.keyboard.type("e");
+  await format.tap();
+  await settled(page);
+  await find();
+  await format.tap();
+  await expect(panel(page)).toHaveCount(0);
+  await page.keyboard.type("f");
+  await expect.poll(written).toBe(own("ab[cdef]"));
+  if (!inBody) await touch(page, 300, 1050);
+  await button(page, "なげなわ").tap();
+  await lib.roundTrip();
+});
+
 test("本文では、見出し・揃え・引用・囲み枠まで変えられ、選んだ行はパネルに隠れない", async ({ page }, info) => {
   const lib = await library(page, info, [], undefined, [text("p1", "数列の極限"), text("p2", LONG), text("p3", "最後の行")]);
   await button(page, "テキスト・数式").tap();

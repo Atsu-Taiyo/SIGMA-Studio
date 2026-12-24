@@ -244,6 +244,29 @@ it("shows a shared change that brings the text back to what the editor opened wi
   } finally { session.destroy(); peer.destroy(); }
 });
 
+it("shows an outside change that brings the text back to what it last took from the document", async () => {
+  let setFromOutside: (text: string) => void = () => {};
+  function Host() {
+    // ほかのテストと違う段落 id にする。同じ id だと、前のテストで閉じた面のカーソルをこの面が引き継ぐ。
+    const [blocks, setBlocks] = useState([paragraph("p_outside", "はじめ")]);
+    useEffect(() => { setFromOutside = (text) => setBlocks([paragraph("p_outside", text)]); }, []);
+    return <TextFlowEditor blocks={blocks} selectedId={null} historyRevision={0} onSelect={() => {}}
+      onChange={(_ids, next) => setBlocks(next)} textRunGroupId="outside" textRunUnitId="unit" textRunScopeId="document" textRunOrder={0} />;
+  }
+  const editorNow = () => getTextRunEditors("outside")[0].editor;
+  await act(async () => root.render(<Host />));
+  await act(async () => setFromOutside("外から"));
+  await vi.waitFor(() => expect(editorNow().state.doc.textContent).toBe("外から"));
+
+  await act(async () => { editorNow().view.focus(); editorNow().commands.insertContent("と手元"); });
+  await act(async () => { editorNow().view.dom.blur(); });
+  expect(editorNow().state.doc.textContent).toContain("と手元");
+
+  // 段落の削除のように、本文の外の操作が前と同じ中身へ戻す。
+  await act(async () => setFromOutside("外から"));
+  await vi.waitFor(() => expect(editorNow().state.doc.textContent).toBe("外から"));
+});
+
 it("restores a comment after formatted math at the canonical text offset", async () => {
   const tex = String.raw`\boldsymbol{\mathit{x}}`;
   const from = 1 + tex.length + 2;

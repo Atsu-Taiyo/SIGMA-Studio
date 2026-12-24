@@ -24,3 +24,8 @@ export function isCaretOnlyInBlock(canvas: HTMLElement | null, blockId: string |
     return selection.empty && resolveTextSelectionBlockId(doc, selection.from) === blockId;
   });
 }
+
+/** `canvas` の本文の編集面のどれかに、いまフォーカスがあるか。 */
+export function isCanvasSurfaceFocused(canvas: HTMLElement | null): boolean {
+  return getCaretSurfaces().some(({ editor }) => editor.view.hasFocus() && canvas?.contains(editor.view.dom));
+}

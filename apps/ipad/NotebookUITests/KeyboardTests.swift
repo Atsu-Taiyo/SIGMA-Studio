@@ -89,4 +89,96 @@ final class KeyboardTests: UXMeasure {
         XCTAssertTrue(letters, "text has the keyboard which was taken for it, whatever the formula had")
         change(toLetters: false)
     }
+
+    /// Two lines of text in the body, far enough from each other to press one of them.
+    private let lines = #"""
+    {"version":"2.1","docId":"doc_ui_lines","metadata":{"title":"本文に打つ","styleUnits":{"fontSize":"pt"}},"outputProfiles":{"student":{},"teacher":{"showSolutions":true,"showHints":true},"answerBook":{"includeAnswers":true,"onlySolutions":true}},"content":[{"type":"paragraph","id":"p_1","children":[{"type":"text","text":"放物線","fontSize":24}]},{"type":"paragraph","id":"p_2","children":[{"type":"text","text":"","fontSize":24}]},{"type":"paragraph","id":"p_3","children":[{"type":"text","text":"直線","fontSize":24}]}]}
+    """#
+    private func openLines() {
+        app.launchEnvironment["SIGMA_UI_FIXTURE"] = lines.replacingOccurrences(of: "doc_ui_lines", with: "doc_ui_lines_\(Int(Date().timeIntervalSince1970))")
+        start()
+        XCTAssertTrue(control("テキスト・数式").waitForExistence(timeout: 20))
+        sleep(2)
+        tap("テキスト・数式")
+    }
+    /// Where these letters stand on the paper now. The keyboard shows the same letters among its words, and moves the paper.
+    private func place(_ part: String) -> CGRect? {
+        let found = app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", part, part)).firstMatch
+        return found.waitForExistence(timeout: 4) ? found.frame : nil
+    }
+    /// Puts the caret behind the text.
+    private func press(_ text: String, line: UInt = #line) {
+        guard let there = place(text) else { return XCTFail("\(text) is not on the paper", line: line) }
+        point(there.maxX - 3, there.midY).tap()
+    }
+    private func type(_ kana: String, line: UInt = #line) {
+        guard app.keyboards.keys["さ"].waitForExistence(timeout: 6) else { return XCTFail("the kana keyboard is not there for \(kana)", line: line) }
+        for key in kana { app.keyboards.keys[String(key)].tap() }
+        usleep(600_000)
+    }
+    /// The keyboard is there now, and does not go away a moment later.
+    private func keeps(_ what: String, line: UInt = #line) {
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 6), what, line: line)
+        sleep(1)
+        XCTAssertTrue(keyboard.exists, "\(what): it stays", line: line)
+    }
+    /// The text of a line or of a box, as a whole.
+    private func expect(_ text: String, line: UInt = #line) {
+        let found = app.webViews.staticTexts.matching(NSPredicate(format: "label == %@", text)).firstMatch
+        XCTAssertTrue(found.waitForExistence(timeout: 4), "\(text) is there", line: line)
+    }
+
+    /// From the tool to a line, and from a box which is being written to a line: the keyboard is there and the letters arrive.
+    func testTheBodyTakesTheKeyboardWhereItIsPressed() {
+        openLines()
+        press("放物線"); keeps("a line of the body")
+        change(toLetters: false)
+        type("さくら"); shot("body-1-line")
+        tap("書く"); expect("放物線さくら"); tap("テキスト・数式")
+        point(300, 700).tap(); keeps("a box")
+        type("かわ")
+        press("直線"); XCTAssertTrue(keyboard.exists, "the keyboard does not go away between them"); shot("body-2-pressed")
+        keeps("from the box to a line")
+        type("うみ"); shot("body-3-from-the-box")
+        tap("書く"); expect("直線うみ"); expect("かわ")
+    }
+
+    /// The letters are still being made into words when another place is pressed. They stay, and the next ones are where it was pressed.
+    /// One finger along the glass moves the page, from the free paper and from the text of the body, and the writing goes on.
+    func testAPullMovesThePageAndTheWritingGoesOn() {
+        openLines()
+        point(300, 700).tap(); keeps("a box")
+        change(toLetters: false)
+        type("さくら"); shot("pull-1-making")
+        let line = app.webViews.staticTexts.matching(NSPredicate(format: "label == %@", "直線")).firstMatch
+        let free = line.frame.minY
+        drag(600, 560, 600, 420); sleep(1); shot("pull-2-free-paper")
+        XCTAssertLessThan(line.frame.minY, free - 60, "the page went along from the free paper")
+        let body = line.frame
+        drag(body.midX, body.midY, body.midX, body.midY + 120); sleep(1); shot("pull-3-body")
+        XCTAssertGreaterThan(line.frame.minY, body.minY + 50, "the page went along from the body")
+        keeps("a pull")
+        type("もり"); tap("書く"); expect("さくらもり"); expect("直線")
+        shot("pull-4-written")
+    }
+    func testLettersInTheMakingStayWhenAnotherPlaceIsPressed() {
+        openLines()
+        point(300, 700).tap(); keeps("a box")
+        change(toLetters: false)
+        // From a box to a line, to another line, to free paper, and to a box from before.
+        type("さくら"); shot("making-1-box")
+        press("放物線"); type("うみ"); expect("さくら"); shot("making-2-line")
+        press("直線"); type("そら"); expect("放物線うみ"); shot("making-3-other-line")
+        point(600, 560).tap(); type("かわ"); expect("直線そら"); shot("making-4-free-paper")
+        press("さくら"); type("もり"); expect("かわ"); shot("making-5-other-box")
+        tap("書く"); expect("さくらもり"); sleep(3)
+        app.launchEnvironment["SIGMA_UI_FIXTURE"] = nil
+        app.terminate(); app.launch()
+        XCTAssertTrue(control("書く").waitForExistence(timeout: 30)); sleep(2)
+        shot("making-6-again")
+        for text in ["放物線うみ", "直線そら"] { expect(text) }
+        // Boxes which nobody writes in have no names for the test.
+        XCTAssertGreaterThan(ink(CGRect(x: 280, y: 660, width: 120, height: 200)), 100, "the first box")
+        XCTAssertGreaterThan(ink(CGRect(x: 560, y: 520, width: 160, height: 200)), 60, "the second box")
+    }
 }

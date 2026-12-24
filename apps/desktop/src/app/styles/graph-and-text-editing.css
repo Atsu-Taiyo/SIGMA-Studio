@@ -2424,6 +2424,13 @@ button.ai-source-ref-chip--document:focus-visible {
   background-color: var(--editor-selection-background);
 }
 
+/* 囲みの高さを測る間、包みは inline-flex になる (document-surface.css の .boxed-run-measuring)。ProseMirror が
+   行頭の数式の前に置く幅0の画像が最初の項目だと、包みの基準線がそこまで下がり、数式だけ低く測られて、
+   後ろに文字が続く囲みの枠が高くなる。測る間は外す。編集面にしか無い画像なので、ビューアの CSS には置かない。 */
+.boxed-run-measuring .boxed-text > .ProseMirror-separator {
+  display: none !important;
+}
+
 /* `color: inherit` (not `--text-primary`): the styledText mark that carries 文字色 renders as a
    wrapping `<span style="color: …">` around the math node view, so pinning a color here repainted
    every colored formula black for as long as it was being edited — the formula changed color when

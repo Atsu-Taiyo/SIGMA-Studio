@@ -57,6 +57,7 @@ import { anchorInk, canvasSpace, inkOnScreen, isMarker, justWritten, locateSheet
 import { PendingInk, type PendingStroke } from "./pending-ink";
 import { journalFor, receiveKept } from "./ink-journal";
 import type { LiveInk } from "./live-ink";
+import { EraserOnPaper } from "./EraserOnPaper";
 import { EraserOptions, useErasableNames, type PageEraser } from "./EraserSettings";
 import { SHAPE_DELAY, erasesOf, figureSize, pencilAction, useInkPreferences, widthOf, type InkKey, type InkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
 import { BAR_TOOLS, barOf, brushOf, inputMode, isDrawingTool, isWriteKind, toolStore, type BarTool, type Hand, type NotebookTool, type ToolEvent } from "./tool-state";
@@ -147,6 +148,9 @@ interface Props {
   currentPage: number;
   pageCount: number;
   selectedId: string | null;
+  /** A figure or a box of the page is selected. */
+  figureSelected: boolean;
+  releaseFigures(): void;
   tablet: boolean;
   /** The file the document is kept in, where the host has one. */
   file?: Pick<EmbeddedEditorHost, "name" | "rename" | "share" | "contents" | "copyText" | "exportTex" | "inkSession" | "mark">;
@@ -226,7 +230,7 @@ function canvasIn(surface: HTMLElement | null) {
   return surface?.querySelector<HTMLElement>(".whiteboard-canvas") ?? surface?.querySelector<HTMLElement>(".page-canvas") ?? null;
 }
 
-export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, addBlock, outline, parts, textTools, materials, nextStep, whole }: Props) {
+export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, figureSelected, releaseFigures, magnify, zoom, undo, redo, close, print, ask, addBlock, outline, parts, textTools, materials, nextStep, whole }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
   const renderSettings = useContext(NotebookPreferences);
@@ -247,6 +251,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   /** The settings of the eraser open below their button in the island, or beside the place `eraserAt` where the arc had them. */
   const eraserAnchor = useRef<HTMLButtonElement>(null), eraserSpot = useRef<HTMLSpanElement>(null);
   const [eraserAt, setEraserAt] = useState<ScreenPoint>();
+  /** Where the slider is which sets the size of the eraser, while that is seen on the paper. */
+  const [sizing, setSizing] = useState<DOMRect>();
   const erasable = useErasableNames();
   const searchAnchor = useRef<HTMLButtonElement>(null);
   const pagePanel = usePagePanel();
@@ -382,6 +388,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   // Opening the tools, or coming back to them from the editor of the material, starts with a tool of the pencil.
   useLayoutEffect(() => { toolStore().dispatch({ type: "resume" }); }, []);
   useInputMode(surface, mode, finger && !notebookHost());
+  // A tool that works on the paper lets go of the figures. Their handles would lie over the strokes, and ⌫ would delete them.
+  useEffect(() => { if (figureSelected && tool !== "text") releaseFigures(); }, [figureSelected, tool, releaseFigures]);
   const changeQuery = search.change;
   useEffect(()=>{
     if (menu === "search") return ()=>changeQuery("");
@@ -1069,10 +1077,10 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   });
   const figureWidth = tool === "shape" ? overlayStrokeWidth(figureSize(preferences.shape)) : undefined;
   const mark = useMemo(() => brush ? inkMark(brush, color, width) : figureWidth ? inkMark("pen", color, figureWidth) : undefined, [brush, color, width, figureWidth]);
-  useHoverMark({ canvas, enabled: tablet, ring, tool, ink: mark, eraser: tool === "eraser" ? preferences.eraserSize : undefined, figures: selection.takeable,
+  useHoverMark({ canvas, enabled: tablet, ring, tool, ink: mark, eraser: tool === "eraser" ? widthOf(preferences.eraserSize) : undefined, figures: selection.takeable,
     takes: takesFigures ? (point, figures) => figure.busy() ? [] : selection.under(point, "pen", figures).filter(id => !selection.chosenIds.has(id)) : undefined, loose });
   useInkGestures({
-    canvas, loop, ring, rubbed, tool, brush, eraser: preferences.eraser, eraserSize: preferences.eraserSize, erases: preferences.erases, rectangle: preferences.rectangle, finger, selection: selection.moving, loose,
+    canvas, loop, ring, rubbed, tool, brush, eraser: preferences.eraser, eraserSize: widthOf(preferences.eraserSize), erases: preferences.erases, rectangle: preferences.rectangle, finger, selection: selection.moving, loose,
     scratchOut: preferences.scratchOut, shapeDelay: SHAPE_DELAY[preferences.shapeDelay], record: preferences.recordInk,
     note: doc.docId,
     strokes: allInk,
@@ -1352,7 +1360,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const settings = (room?: number) => <ToolRow hand={hand} preferences={preferences} change={prefer} takeHand={takeHand} moreFigures={() => toggle("options")}
     room={room} text={tool === "text" && textNow ? { ...textNow, ribbon: close, ...(writing === "box" && { math: insertFormula }), ...(tablet && canvas && { panel: { page: textPage, open: setTextPage,
       view: textPage && <TextFormatPanel canvas={canvas} toolbar={textNow} page={textPage} open={setTextPage} close={() => setTextPage(undefined)} ribbon={close} paragraph={openBodyMenu}/> } }) } : undefined} tapes={tapeButton}
-    eraser={{ anchor: eraserAnchor, open: menu === "eraser" && !eraserAt, toggle: () => { setSpared(false); setEraserAt(undefined); toggle("eraser"); } }}/>;
+    eraser={{ anchor: eraserAnchor, open: menu === "eraser" && !eraserAt, toggle: () => { setSpared(false); setEraserAt(undefined); toggle("eraser"); }, show: setSizing }}/>;
   /** The buttons at the right end of the tools, in the order of `BAR_END` (`bar-items.ts`). */
   const inserts = INSERT_ITEMS.filter(entry => entry.shown?.(inserting) ?? true);
   const endButtons: Record<BarEnd, ReactNode> = {
@@ -1377,7 +1385,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
 
   const contents: Record<Exclude<Menu,"comments">, ()=>ReactNode> = {
     options: () => tool === "shape" && <FigureOptions preferences={preferences} change={prefer} all={tablet}/>,
-    eraser: () => <><h2>{menuTitle}</h2><EraserOptions preferences={preferences} change={prefer} page={onPage && pageEraser(onPage)}/></>,
+    eraser: () => <><h2>{menuTitle}</h2><EraserOptions preferences={preferences} change={prefer} show={setSizing} page={onPage && pageEraser(onPage)}/></>,
     insert: () => inserts.map(entry => <Button key={entry.id} tone="ghost" onClick={()=>{setMenu(null);entry.run(inserting);}}>
       <entry.icon size={18}/>{entry.label(chrome as (key: string) => string, t as (key: string) => string)}</Button>),
     pages: () => canvas && <PageList canvas={canvas} doc={doc} shapes={resolved()} pageCount={pageCount} currentPage={currentPage}
@@ -1460,7 +1468,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
         requestNotebookRegion(canvas, kind, currentPage);
       },
       exportRecord: () => void exportRecord(),
-      preferences, change: prefer, zoom, zoomTo, fit: () => view ? view.fit() : magnify(100),
+      preferences, change: prefer, showEraser: setSizing, zoom, zoomTo, fit: () => view ? view.fit() : magnify(100),
       paper, setPaper, firstPage: (settingsSheet?.page ?? 0) + 1, lastPage: lastPage ?? pageCount })}
     <div ref={bar} className="notebook-tools" data-tablet={tablet || undefined} data-notebook-control="">
       {tablet ? <>
@@ -1553,6 +1561,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     {canvas && createPortal(<>
       <LassoMark ref={loop} scale={scale}/>
       <div ref={ring} className="notebook-ring" hidden/>
+      {sizing && <EraserOnPaper canvas={canvas} size={widthOf(preferences.eraserSize)} scale={scale} top={barBottom() + ISLANDS_REACH} slider={sizing}/>}
       <FigureSketch ref={sketch} canvas={canvas} scale={scale} finish={() => figure.finish()}/>
       <MovingLines ref={movingLines} canvas={canvas}/>
       <RubbedFigures ref={rubbed} canvas={canvas}/>

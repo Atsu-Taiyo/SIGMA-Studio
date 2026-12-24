@@ -394,7 +394,7 @@ Viewerはhostから渡されたSigmaDocを検証し、新しいdocumentオブジ
 - `renderDocsComposition` / `renderRibbonComposition`（`chrome-composition.tsx`）は、**生成済みのelementを並べるだけ**です。ラッパ（`<header>` / `.menubar-row` / `EditorToolbar` / リボンのタブバーと本体）しか作らず、コントロールのJSXは一切作りません。
 - **クロームのJSXを複数の関数や子コンポーネントに分割してはいけません。** 分割するとoverlay（図形）のスタイル指定が描画へ届かなくなります。機序は未解明で、実測のみで確認されています（純関数への分割・単一の子コンポーネント化のいずれでも `arrowhead-kinds.spec.ts` が落ち、単一関数 + ローカル `const` 共有では落ちません）。共有したいものが増えたときは、関数を増やさずローカル `const` を細かく割ってください。
 - **状態の所有権は `EditorShell` から動きません。** クロームはpropsとして受け取った値バケットを読むだけで、SigmaDocの書き込みや選択状態を持ちません。リボン固有の状態（開いているタブ、Backstageの開閉とセクション、リボンの折りたたみ）も `EditorShell` が持ち、遷移規則だけが純関数 `ribbon-tabs.ts` / `ribbon-backstage.ts` にあります。どちらも「変化が無いときは同じオブジェクトを返す」ことでReactのbail-outを効かせます（`EditorShell` は毎キーストローク再レンダーされるため）。
-- レイアウトの選択は `src/lib/ui-layout-preference.ts`（localStorage、既定はGoogleドキュメント風）で、初回起動時のUI選択画面は `src/components/onboarding/` にあります。オンボーディングは `app/page.tsx` から描かれるため、`packages/editor` のバンドルには入りません。リボンの折りたたみ状態（`ribbonCollapsed`）も同じ設定に永続します（per-fieldガードなので、保存済みの値に無くても既定で読めます）。
+- レイアウトの選択は `src/lib/ui-layout-preference.ts`（localStorage、既定はGoogleドキュメント風）にあります。Word風リボンは再検討まで画面に出しません。切り替える入口は無く、保存済みの値が `word` でも、`EditorShell` が値を消さずに表示だけGoogleドキュメント風にします。リボンの折りたたみ状態（`ribbonCollapsed`）も同じ設定に永続します（per-fieldガードなので、保存済みの値に無くても既定で読めます）。
 
 Word風クロームは Word 365 の画面構成に倣って5つの面を持ちます。いずれも `renderEditorChrome` 内のローカル `const` として作り、`renderRibbonComposition` は並べるだけです。
 
@@ -496,7 +496,7 @@ MathLiveを使います。
 
 表示はKaTeXを使います。MathLiveは入力とTeX検証に使い、KaTeXは表示に使います。
 
-左に添字の付く記号 (`={}_{2n}\mathrm{C}_n`、アプリのnCrボタンが書く `=_n\mathrm{C}_r`、同位体の `{}^{14}_6\mathrm{C}`) では、等号・演算・分数の後の空きを左の添字の前に入れ、左下の添字の右の余白 (0.05em) を付けません。MathLiveは基底の無い添字を字間の計算で飛ばし、その空きを添字と記号の間に入れるためです。直しは入れ時の差し替え `scripts/patch-mathlive.mjs` の1か所にあり、編集中の式・確定した式・PDF・Web版が同じMathLiveを通ります。公開ビューアは、利用者の環境の直していないMathLiveを読まないよう、直したものを同梱します (`packages/viewer/scripts/build-options.mjs`)。どの添字を次の記号のものとみなすかの規則は `sigmaIsPrescript` のコメントにあります。
+左に添字の付く記号 (`={}_{2n}\mathrm{C}_n`、アプリのnCrボタンが書く `=_n\mathrm{C}_r`、同位体の `{}^{14}_6\mathrm{C}`) では、等号・演算・分数の後の空きを左の添字の前に入れ、左下の添字の右の余白 (0.05em) を付けません。MathLiveは基底の無い添字を字間の計算で飛ばし、その空きを添字と記号の間に入れるためです。直しは入れ時の差し替え `scripts/patch-mathlive.mjs` の1か所にあり、編集中の式・確定した式・PDF・Web版が同じMathLiveを通ります。公開ビューアは、利用者の環境の直していないMathLiveを読まないよう、直したものを同梱します (`packages/viewer/scripts/build-options.mjs`)。どの添字を次の記号のものとみなすかの規則は `sigmaIsPrescript` のコメントにあります。 MathLiveが描けずKaTeXに回る式 (`\dots` など) では、描画用のTeXの `+_n\mathrm{C}_r` に `{}` を補って同じ位置に組みます (`lib/left-scripts.ts`)。
 
 数式の見えない字 (`opacity:0` の中の字と、透明な色の字) は、MathLiveでもKaTeXでも、同じ幅の空き (`display:inline-block;width:…em` の空の要素) に置き換えて出します。`\phantom` (MathLiveは中身を `opacity:0` の字で、KaTeXは透明な色の字で出す) や `\textcolor{transparent}` で隠した解答は、紙面に見えなくても、字のままだと公開ビューアのHTMLのソースやコピー、PDFの選択や検索から取り出せるためです (`features/rendering/adapters/math-hidden-text.ts`)。空きの幅は、その字を組むKaTeXの書体の字幅 (`katex/src/fontMetricsData.js`) の和で、MathLiveも同じ書体で組むので、式の幅と位置は変わりません。字の書体を決めるクラスの表は、KaTeXとMathLiveのCSSと同じであることを検査が確かめます。数式の書体に無い字 (本文の書体で組む `\text` の中の英数字、著者が選んだ書体) は、全角を1em、ほかをKaTeX_Mainの幅で空けるので、幅がわずかに変わることがあります。著者の指定と `\phantom` は区別せず、要素とその指定 (寸法・枠・背景) は変えません。白など、ほかの色の字は変えません。式に直接書いた値 (`\phantom{42}`) は、元のTeX (`data-tex` と流す形の読み上げ用の文字) に残ります。
 
@@ -514,7 +514,7 @@ MathLiveを使います。
 AI生成SVGもSigmaDocの`OverlayAsset`と`image` shapeとして保存します。`insert_svg_image` / `update_svg_image`はローカルMCPとWebMCPから同じdraft実装を呼び、静的SVGの要素・属性・外部参照・サイズを検証して承認待ち提案を作ります。SVG原文はアセットのdata URLに保持し、本文構造やキャンバス全体の正本にはしません。本文とは独立した画像なので、配置はページプレビューで確認します。ローカルMCPは既存のPNG検証結果、WebMCPは画面上の提案プレビューを返します。承認前の挿入→画像差し替えも操作順に描画し、更新後のアセットを使います。
 
 
-ドキュメント全体で**1つの連続したオーバーレイ**（`pageLayout.overlay`）を持ち、シェイプは全ページにまたがる連続キャンバス座標で配置します。各シェイプは本文ブロックへ `anchor` でき、`dy` とブロック左端基準の `dx` によってテキストのリフローや段移動に追従します。AIやimportからanchorなしのシェイプが入った場合も、本文が画面上で測定可能になった時点で近傍の本文ブロックへ自動でanchorし、SigmaDocへ確定します。教材を開いたときには、本文と繋がっていない図形 (anchorなし・`page` anchor) を、紙面が落ち着いてから1回だけ、その図形がある高さの本文 (同じページ・同じ段。段は図形の高さにある本文の左右の範囲で決め、ページ内の段組の上下にある全幅の段落も候補に残します) へ繋ぎます (`page-canvas/use-connect-unanchored-on-open.ts`、決め方は `overlay-canvas/connect-unanchored-shapes.ts`)。図形は動かさず、重なり合う図形は1つの図として同じブロック・同じ行へ繋ぎ、すでに本文や別の図形へ繋がっている図形は変えません。ロックした図形、本文域のほぼ全高を占める図形、上下の余白だけにある図形、本文の無いページの図形はページの飾りとして `page` のままにし、ホワイトボードと固定オーバーレイの取り込み (`metadata.source.layoutMode: "fixedOverlay"`) は対象外です。紙面が落ち着いたかは `page-canvas/use-page-canvas-measurement.ts` の `linesAreSettled` が1か所で決めます: 字体が載っていて、いま描いている配置で測り終えていること。描き直しがいつ済むかは決まっていないので、時間では待ちません。落ち着くまでは、開いたときの1回・計測のたびの補修・図形の編集・保存のどれも、図形を新しく本文へ繋ぎません。図形の編集面の保存がanchorを計算し直すのは、前に書いた後で変えた図形 (それを含むグループと、その部品) だけで、ほかの図形のanchorは、繋いだ先の本文がある限り書かれているまま残します。必要に応じてブロック内の表示行にも `line` 補助アンカーを持たせ、アンカー行そのものの移動にも追従します。アンカーUIとoverlay座標は本文flowの外にあり、図形の位置やアンカー操作によって本文の高さ・改ページは変えません。用紙サイズが変わっても、オーバーレイはその時点のページmetricsを使って表示・SVG切り出しを行います。
+ドキュメント全体で**1つの連続したオーバーレイ**（`pageLayout.overlay`）を持ち、シェイプは全ページにまたがる連続キャンバス座標で配置します。各シェイプは本文ブロックへ `anchor` でき、`dy` とブロック左端基準の `dx` によってテキストのリフローや段移動に追従します。AIやimportからanchorなしのシェイプが入った場合も、本文が画面上で測定可能になった時点で近傍の本文ブロックへ自動でanchorし、SigmaDocへ確定します。教材を開いたときには、本文と繋がっていない図形 (anchorなし・`page` anchor) を、紙面が落ち着いてから1回だけ、その図形がある高さの本文 (同じページ・同じ段。段は図形の高さにある本文の左右の範囲で決め、ページ内の段組の上下にある全幅の段落も候補に残します) へ繋ぎます (`page-canvas/use-connect-unanchored-on-open.ts`、決め方は `overlay-canvas/connect-unanchored-shapes.ts`)。図形は動かさず、重なり合う図形は1つの図として同じブロック・同じ行へ繋ぎ、すでに本文や別の図形へ繋がっている図形は変えません。ロックした図形、本文域のほぼ全高を占める図形、上下の余白だけにある図形、本文の無いページの図形はページの飾りとして `page` のままにし、ホワイトボードと固定オーバーレイの取り込み (`metadata.source.layoutMode: "fixedOverlay"`) は対象外です。紙面が落ち着いたかは `page-canvas/use-page-canvas-measurement.ts` の `linesAreSettled` が1か所で決めます: 字体が載っていて、いま描いている配置で測り終えていること。描き直しがいつ済むかは決まっていないので、時間では待ちません。落ち着くまでは、開いたときの1回・計測のたびの補修・図形の編集・保存のどれも、図形を新しく本文へ繋ぎません。図形の編集面の保存がanchorを計算し直すのは、前に書いた後で変えた図形 (それを含むグループと、その部品) だけで、ほかの図形のanchorは、繋いだ先の本文がある限り書かれているまま残します。必要に応じてブロック内の表示行にも `line` 補助アンカーを持たせ、アンカー行そのものの移動にも追従します。行は番号で持つので、本文を編集すると、同じ文字の載っている行の番号へ付け直します (`page-canvas/use-figures-follow-text.ts`)。付け直しも、字体が載って、編集した後の本文を測り終えるまで待ちます。編集そのものは待たず、その間に保存・共有されるのは元の結び付きです (結び付いた段落ごと無くなった図形だけは、残った段落へすぐに移します)。図形は横には動かないので、付いていった後は、横に別の文字が来ても、元の文字がその行にある限りその文字に付いていきます。付け直しは直前の編集の続きとして扱い、取り消しの手を増やさず、やり直しも消しません (共有教材では `DocumentSession.change` の `coalesce`)。アンカーUIとoverlay座標は本文flowの外にあり、図形の位置やアンカー操作によって本文の高さ・改ページは変えません。用紙サイズが変わっても、オーバーレイはその時点のページmetricsを使って表示・SVG切り出しを行います。
 
 本文の範囲選択と図形選択が同時に立っているコピーは、本文のProseMirror sliceと図形を `textAndShapes` payloadにまとめます。
 貼り付けで生成した本文ブロックはidを再採番し、コピー範囲内のブロックへ向いていた図形のanchorを対応する貼り付け先ブロックへ付け替えます。
@@ -832,6 +832,7 @@ border を引く、running region のリストは region スコープ、静的�
 - 画像のFileReader・Imageによるdecodeは`overlay-canvas/image-file.ts`、寸法と横並び配置は
   `features/drawing/image-insertion.ts`が扱う。canvasごとの`image-import-session.ts`が重複requestと完了通知を管理し、
   取り込み中は空canvasを維持する。完了時の配置情報、選択・履歴・保存への反映はcontrollerが供給する。
+  場所を指定せずに入れる画像の置き場所（見えている所）は、置く時点の紙面から`page-canvas/image-place.ts`が読む。
   TIFFはこのbrowser adapterで先頭ページだけをPNGへ変換し、SigmaDocへTIFFを保存しない。
   UTIFへ渡す前に先頭IFDと値の範囲・ディレクトリ全体の値数を検証し、次ページ・再帰的なカメラmetadataへの参照を除く。
 - 公開Editor/Viewerのバンドル設定は各`packages/*/scripts/build-options.mjs`を唯一の入口にする。

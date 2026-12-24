@@ -128,6 +128,7 @@ export const chrome = {
     linkedMaterialsNotShareable: "The workspace for materials opened from public site links and its folders cannot be shared. You can share materials individually. Open the material you want to share and select Share.",
     newerFormatNotShareable: "This server does not yet support this material format.",
     tooLargeToShare: "This material is too large to share",
+    containsTooLargeToShare: "This contains a material that is too large to share",
     syncConflictNotShareable: "This material has a sync conflict and can’t be shared",
     /** The limits of the Free plan in an app which shows neither prices nor a purchase (the iPad app). */
     limits: {

@@ -1,13 +1,12 @@
 "use client";
 
 import  {
-  getMirroredShapePoint,
   getShapeBounds,
   getShapeInsertHandles,
   getShapePointHandles,
   getSolidStrokes,
   isEditableLineKind,
-  isSolidShape,
+  shapePointToSelectionLocal,
   type ShapePointHandle,
 } from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
@@ -20,7 +19,7 @@ import  {
   type MeasuredBlock,
 } from "./anchor";
 import { type PointHandle } from "./interaction-mode";
-import { clamp, shapePointToSelectionLocal } from "./math";
+import { clamp } from "./math";
 import { getAnchorProbeBounds } from "./reanchor-model";
 import type { OverlayAnchor, OverlayBounds, OverlayPoint, OverlayShape } from "./types";
 
@@ -130,7 +129,6 @@ export function PointHandles({
   shape,
   bounds,
   scale = 1,
-  mirrored = false,
   onPointPointerDown,
   onLineInsertPointerDown,
 }: {
@@ -138,7 +136,6 @@ export function PointHandles({
   bounds: OverlayBounds;
   /** As in `SelectionBox`. */
   scale?: number;
-  mirrored?: boolean;
   onPointPointerDown: (event: ReactPointerEvent<HTMLDivElement>, shape: OverlayShape, handle: PointHandle) => void;
   onLineInsertPointerDown: (
     event: ReactPointerEvent<HTMLDivElement>,
@@ -148,11 +145,10 @@ export function PointHandles({
   ) => void;
 }) {
   const tShape = useT("shape");
+  // 枠の左上ではなく真ん中から測る。左上は枠の線の内側にあり、線の太さ (1.5px) は画面の密度で丸められる。
   const place = (point: OverlayPoint): CSSProperties => {
-    const position = isSolidShape(shape)
-      ? solidPointToSelectionLocal(shape, bounds, point)
-      : shapePointToSelectionLocal(shape, bounds, mirrored ? getMirroredShapePoint(shape, point) : point);
-    return { left: position.x * scale, top: position.y * scale };
+    const { x, y } = shapePointToSelectionLocal(shape, bounds, point);
+    return { left: `calc(50% + ${(x - bounds.w / 2) * scale}px)`, top: `calc(50% + ${(y - bounds.h / 2) * scale}px)` };
   };
   const title = (handle: PointHandle): string | undefined => {
     if (handle.type === "solidVertex") return tShape("point.moveVertex");
@@ -188,21 +184,6 @@ export function PointHandles({
 }
 
 
-/**
- * 立体の点を選択枠の座標へ。反転した図形は、描かれる側 (枠の中心で鏡写し) に合わせる。
- * 他の点ハンドルは反転を見ていないが、立体は頂点をつまむ図形なので、掴む位置と絵がずれてはならない。
- */
-function solidPointToSelectionLocal(
-  shape: Extract<OverlayShape, { type: "geo" }>,
-  bounds: OverlayBounds,
-  point: OverlayPoint,
-): OverlayPoint {
-  return shapePointToSelectionLocal(shape, bounds, {
-    x: shape.flipX ? shape.props.w - point.x : point.x,
-    y: shape.flipY ? shape.props.h - point.y : point.y,
-  });
-}
-
 /** 選択中の辺の強調。頂点ハンドルと同じ選択枠の座標で、辺をなぞる。 */
 export function SolidEdgeHighlight({
   shape,
@@ -224,7 +205,7 @@ export function SolidEdgeHighlight({
     return null;
   }
   const points = stroke.points
-    .map((point) => solidPointToSelectionLocal(shape, bounds, point))
+    .map((point) => shapePointToSelectionLocal(shape, bounds, point))
     .map((point) => `${point.x * scale},${point.y * scale}`)
     .join(" ");
   return (
