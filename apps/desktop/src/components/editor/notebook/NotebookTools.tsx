@@ -82,6 +82,7 @@ import { PageList, type PageAction } from "./PageList";
 import { PaperChoice } from "./PaperPicture";
 import { MovingLines, type MovingView } from "./DragLines";
 import { FigureSketch } from "./FigureSketch";
+import { LassoMark, type LassoView } from "./LassoMark";
 import { coversText, figureArea, surrounds } from "./figures";
 import { fingerTap } from "./finger-tap";
 import { mainPiece, withPieces, type FigureRest } from "./cut-figure";
@@ -297,7 +298,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   /** The address of a video is being asked for. */
   const [askVideo, setAskVideo] = useState(false);
   const [video, setVideo] = useState<VideoPlaying>();
-  const loop = useRef<SVGPathElement>(null), ring = useRef<HTMLDivElement>(null), rubbed = useRef<RubbedFiguresView>(null);
+  const loop = useRef<LassoView>(null), ring = useRef<HTMLDivElement>(null), rubbed = useRef<RubbedFiguresView>(null);
   const bar = useRef<HTMLDivElement>(null);
   /** Where the bar over the page ends. */
   const barBottom = () => bar.current?.getBoundingClientRect().bottom ?? 0;
@@ -1471,11 +1472,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       </section> : <div className="notebook-pop" data-menu={menu} data-notebook-control="">{contents[menu]()}</div>}
     </ToolbarPopover>}
     {canvas && createPortal(<>
-      <svg className="notebook-loop" data-rectangle={tool === "lasso" && preferences.rectangle ? "" : undefined}>
-        <defs><marker id="notebook-loop-corner" viewBox="-4 -4 8 8" markerWidth="7" markerHeight="7">
-          <circle className="notebook-loop-corner" r="3"/></marker></defs>
-        <path ref={loop} {...(tool === "lasso" && preferences.rectangle && { markerStart:"url(#notebook-loop-corner)", markerMid:"url(#notebook-loop-corner)" })}/>
-      </svg>
+      <LassoMark ref={loop} scale={scale}/>
       <div ref={ring} className="notebook-ring" hidden/>
       <FigureSketch ref={sketch} canvas={canvas} scale={scale} finish={() => figure.finish()}/>
       <MovingLines ref={movingLines} canvas={canvas}/>
@@ -1496,7 +1493,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
         crop={change => selection.act({ type: "graphCrop", ...change })} close={() => setCropping(undefined)}/>}
       {area && !photo && !plot && !inline && <SelectionFrame canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
         polygon={region?.polygon} scale={scale} reshape={selection.reshape} snap={snaps.grip} tap={at => tapChosen(canvasSpace(canvas).point(at.x, at.y), canvas, at, true)}
-        locked={selection.locked} edge={selection.edge?.index}/>}
+        locked={selection.locked} edge={selection.edge?.index} edgeUnder={loose ? undefined : selection.edgeUnder}/>}
       <VideoFrames canvas={canvas} doc={seen} scale={scale} writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}
         playing={video} play={playVideo} stop={stopVideo} open={openVideo}
         follow={rect => { if (rect) sendToTablet({ action: "video", operation: "move", rect }); else stopVideo(); }}/>

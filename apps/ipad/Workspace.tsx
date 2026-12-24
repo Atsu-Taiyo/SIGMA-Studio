@@ -38,7 +38,7 @@ export interface Listing {
   items: Entry[];
 }
 type Asked = { kind:"folder" | "text" } | { kind:"rename" | "remove"; item:Entry };
-const send = (operation:"enter"|"default"|"local"|"bookmark"|"duplicate"|"remove"|"move"|"rename"|"naming", more:{id?:string; ids?:string[]; to?:string; name?:string} = {}) =>
+const send = (operation:"enter"|"refresh"|"default"|"local"|"bookmark"|"duplicate"|"remove"|"move"|"rename"|"naming", more:{id?:string; ids?:string[]; to?:string; name?:string} = {}) =>
   sendToTablet({action:"workspace",operation,...more});
 
 const box = (rect:DOMRect) => ({x:rect.x,y:rect.y,width:rect.width,height:rect.height});
@@ -196,6 +196,19 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
     {selected.has(item.id) ? <CircleCheck size={18} fill="currentColor" color="var(--surface)"/> : <Circle size={18}/>}</span>;
   const anchor = useRef<HTMLButtonElement>(null);
   const [actionItem, setActionItem] = useState<Entry>();
+  // Files can be changed in another app meanwhile. A new list has new handles, so it waits for the end of what is done with one.
+  const [returned, setReturned] = useState(false);
+  useEffect(()=>{
+    const seen = ()=>{ if (!document.hidden) setReturned(true); };
+    document.addEventListener("visibilitychange",seen);
+    return ()=>document.removeEventListener("visibilitychange",seen);
+  },[]);
+  const busy = !!(asked || actionItem || lifted.length);
+  useEffect(()=>{
+    if (!returned || busy) return;
+    setReturned(false);
+    send("refresh");
+  },[returned,busy]);
   const actions = (item:Entry) => <IconButton className="tablet-item-more" tone="ghost" label={item.name+"の操作"} aria-haspopup="menu"
     onClick={event=>{ anchor.current = event.currentTarget; setActionItem(item); }}><MoreHorizontal size={18}/></IconButton>;
   // A single, anchored menu avoids constructing hundreds of identical trees before a note can open.

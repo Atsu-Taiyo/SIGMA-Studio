@@ -8,11 +8,15 @@ import type { OverlayPoint, OverlayShape } from "@/features/document";
 import { getSolidStrokes, isSolidShape } from "@/features/drawing";
 import { CHOICES, FIGURE_ASSETS, FIGURES, type Choice } from "../../../../tests/helpers/chosen-figures";
 import { DEFAULT_FONT_FAMILY_VALUE } from "../editor-shell/constants";
+import { SelectionToolbarProvider, type SelectionToolbarShapeBinding } from "../editor-shell/selection-toolbar/binding";
 import { ShapeSelectionTools } from "../editor-shell/selection-toolbar/ShapeSelectionTools";
+import { useShapeMenuLabels } from "../overlay-canvas/context-menu";
 import { groupOverlayShapes, normalizeOverlayGroups } from "../overlay-canvas/grouping";
+import type { ShapeMenuItemId } from "../overlay-canvas/shape-action-menu";
 import OverlayCanvasEditorClient from "../OverlayCanvasEditorClient";
-import type { OverlaySelectionSummary } from "../page-overlay-types";
+import type { OverlayActionRequest, OverlaySelectionSummary } from "../page-overlay-types";
 import { actOnFigures } from "./figure-actions";
+import { TABLET_MENU } from "./figure-format";
 import { figureArea, scaleFigure, shapesArea } from "./figures";
 import { isGraph } from "./graph-crop";
 import { afterReshaping, laidGrips } from "./grips";
@@ -48,21 +52,24 @@ function render(view: ReactElement) {
   const host = document.body.appendChild(document.createElement("div")), root = createRoot(host);
   unmount.push(() => act(() => root.unmount()));
   act(() => root.render(view));
-  return host;
+  return Object.assign(host, { show: (view: ReactElement) => act(() => root.render(view)) });
 }
 const ignore = () => {};
 const settle = () => act(() => new Promise(resolve => { setTimeout(resolve, 30); }));
 /** What is drawn around the choice: the frames with their handles, the sizes, and the frame which cuts a graph. */
 const chrome = (host: HTMLElement) => Array.from(host.querySelectorAll(`.overlay-selection-box, .overlay-shape-dimension-label, .cropping :is(rect[stroke-dasharray], circle:not([fill="transparent"]))`), el => el.outerHTML).toSorted();
 
-/** Chosen in the editor of the material. */
-async function inMaterial({ ids, crop, edge }: Choice, { shapes = FIGURES, told = ignore }: { shapes?: OverlayShape[]; told?(chosen: OverlaySelectionSummary): void } = {}) {
+/** Chosen in the editor of the material. `menu`: with its menu open, whose first row the toolbar around the canvas makes (`within`). */
+async function inMaterial({ ids, crop, edge }: Choice, { shapes = FIGURES, told = ignore, menu }: { shapes?: OverlayShape[]; told?(chosen: OverlaySelectionSummary): void; menu?: { at: OverlayPoint; within(canvas: ReactElement): ReactElement } } = {}) {
   const props: ComponentProps<typeof OverlayCanvasEditorClient> = {
     externalRevision: 0, documentId: "doc", overlay: { overlaySnapshot: { version: 1, shapes, assets: FIGURE_ASSETS } }, canvasWidth: 794, canvasHeight: 1123, bleedValues: { x: 0, top: 0 },
-    imageInsertAreaWidth: 600, imageInsertAreaHeight: 800, commandRequest: null, imageRequest: null, selectPointRequest: null, actionRequest: { id: 1, type: "selectShapes", ids },
+    imageInsertAreaWidth: 600, imageInsertAreaHeight: 800, commandRequest: null, imageRequest: null, selectPointRequest: null, actionRequest: null,
     onCommandHandled: ignore, onImageHandled: ignore, onActionHandled: ignore, onSelectPointHandled: ignore, onRequestTextMode: ignore, onChange: ignore, onSelectionSummaryChange: told,
+    // What gives its menu the rows of the desktop app. Nothing is read of the page before one of them is chosen.
+    onMaterialSaveRequest: ignore, onSelectionPdfExport: ignore, placementMetrics: {} as ComponentProps<typeof OverlayCanvasEditorClient>["placementMetrics"],
   };
-  const host = render(<OverlayCanvasEditorClient {...props}/>);
+  const asked = (actionRequest: OverlayActionRequest) => { const canvas = <OverlayCanvasEditorClient {...props} actionRequest={actionRequest}/>; return menu?.within(canvas) ?? canvas; };
+  const host = render(asked({ id: 1, type: "selectShapes", ids }));
   await settle();
   const figure = host.querySelector(`[data-overlay-shape-id="${ids[0]}"]`)!, one = shapes.find(s => s.id === ids[0])!;
   if (crop) {
@@ -74,6 +81,7 @@ async function inMaterial({ ids, crop, edge }: Choice, { shapes = FIGURES, told 
     const [a, b] = getSolidStrokes(one).find(line => line.index === edge)!.points, along = (from: number, to: number) => from + (to - from) * .3;
     act(() => { figure.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: one.x + along(a.x, b.x), clientY: one.y + along(a.y, b.y) })); });
   }
+  if (menu) { host.show(asked({ id: 2, type: "openShapeMenu", point: menu.at })); await settle(); }
   return host;
 }
 /** Chosen in a note, on paper which is seen `scale` times as large. */
@@ -84,6 +92,7 @@ const inNote = ({ ids, crop, edge }: Choice, { scale = 1, shapes = FIGURES }: { 
     : <SelectionFrame canvas={document.body} chosen={chosen} assets={FIGURE_ASSETS} area={shapesArea(chosen)!} scale={scale} free={crop} locked={chosen.every(s => s.locked)} edge={edge} reshape={ignore}/>);
 };
 
+const { shapes: grouped } = groupOverlayShapes(FIGURES, ["one", "two"], () => "group");
 describe("what is chosen in a note", () => {
   it.each(Object.entries(CHOICES))("has the frame of the editor of the material around %s", async (_, choice) => {
     const material = chrome(await inMaterial(choice)), note = chrome(inNote(choice));
@@ -91,9 +100,9 @@ describe("what is chosen in a note", () => {
     expect(note).toEqual(material);
   });
   it("has it around a group", async () => {
-    const { shapes } = groupOverlayShapes(FIGURES, ["one", "two"], () => "group"), group = { ids: ["group"] }, material = chrome(await inMaterial(group, { shapes }));
+    const group = { ids: ["group"] }, material = chrome(await inMaterial(group, { shapes: grouped }));
     expect(material.length).toBeGreaterThan(0);
-    expect(chrome(inNote(group, { shapes }))).toEqual(material);
+    expect(chrome(inNote(group, { shapes: grouped }))).toEqual(material);
   });
   it.each(["rectangle", "turned", "image", "graph", "small", "tiny", "an edge of a solid"])("has the frame of one which is as large on the screen, at every zoom: %s", async name => {
     const choice = CHOICES[name];
@@ -129,7 +138,7 @@ const handleOf = (host: HTMLElement, grip: string) => {
 const lying = (shapes: readonly OverlayShape[]) => JSON.parse(JSON.stringify(Object.fromEntries(shapes.map(s => [s.id, { ...s, anchor: undefined }])), (_, value) => typeof value === "number" ? Math.round(value * 1e6) / 1e6 + 0 : value)) as unknown;
 
 describe("a pull at a handle", () => {
-  const { shapes: grouped } = groupOverlayShapes(FIGURES, ["one", "two"], () => "group"), page = { width: 794, height: 1123, columns: [] };
+  const page = { width: 794, height: 1123, columns: [] };
   // Three pixels beside the lower right corner of the rectangle.
   const NEAR = { x: 243, y: 217 };
   const choices: [string, Choice, OverlayShape[]?][] = [...Object.entries(CHOICES).filter(([name]) => !["locked", "an edge of a solid", "a graph being cut"].includes(name)), ["group", { ids: ["group"] }, grouped],
@@ -180,28 +189,50 @@ const nameOf = (el: HTMLElement) => (el.getAttribute("aria-label") ?? el.title) 
 const offered = (host: Element) => Array.from(host.querySelectorAll<HTMLElement>("button, input, [role^=menuitem], [role=option]"), el => ({
   name: nameOf(el), kind: el.getAttribute("role") ?? el.tagName, opens: el.getAttribute("aria-haspopup"),
   off: el.matches(":disabled, [aria-disabled=true]"), picture: Array.from(el.querySelectorAll("svg"), svg => svg.outerHTML) }));
+/** What the toolbar of the editor of the material knows of the choice. */
+const known = (selection: OverlaySelectionSummary): SelectionToolbarShapeBinding => ({ enabled: true, selection, strokeColor: null, applyStyle: ignore, request: ignore,
+  fillColor: selection.fill.kind === "solid" ? selection.fill.fillColor : null, fillOpacity: 1, fillColorPatch: fillColor => ({ fillColor }) });
+const chosenOf = ({ ids }: Choice, all: OverlayShape[]) => all.filter(s => ids.includes(s.id) || (s.parentId && ids.includes(s.parentId)));
+/** What is done with the choice in a note, on the paper of `canvas`. `menuAt`: with its menu open there. */
+const actionsFor = (choice: Choice, all: OverlayShape[], canvas: HTMLElement, menuAt?: OverlayPoint) => {
+  const { ids, edge } = choice, chosen = chosenOf(choice, all);
+  const own = { chosen, chosenIds: new Set(chosen.map(s => s.id)), area: shapesArea(chosen), locked: chosen.every(s => s.locked), assets: FIGURE_ASSETS, edge: edge === undefined ? undefined : { shapeId: ids[0], index: edge }, act: ignore } as unknown as Selection;
+  return render(<SelectionActions tablet board={false} selection={own} canvas={canvas} scale={1} toolbar={LETTERS} photos={{ crop: ignore, whole: ignore }} files={{} as ComponentProps<typeof SelectionActions>["files"]}
+    ask={ignore} insert={ignore} copied={ignore} edit={ignore} comment={ignore} picture={ignore} keep={ignore} menuAt={menuAt} openMenu={ignore}/>);
+};
 /** The tools of the editor of the material for the choice, and the bar of a note on the same paper. Nothing else lies on it. */
 async function bars(choice: Choice, all = FIGURES) {
   let last: OverlaySelectionSummary | undefined;
-  const { ids, edge } = choice, chosen = all.filter(s => ids.includes(s.id) || (s.parentId && ids.includes(s.parentId)));
-  const canvas = await inMaterial(choice, { shapes: chosen, told: now => { last = now; } }), selection = last!;
+  const canvas = await inMaterial(choice, { shapes: chosenOf(choice, all), told: now => { last = now; } }), selection = last!;
   expect(selection.selectedCount).toBeGreaterThan(0);
-  const own = { chosen, chosenIds: new Set(chosen.map(s => s.id)), area: shapesArea(chosen), locked: chosen.every(s => s.locked), assets: FIGURE_ASSETS, edge: edge === undefined ? undefined : { shapeId: ids[0], index: edge }, act: ignore } as unknown as Selection;
-  const there = render(<ShapeSelectionTools more={false} text={LETTERS.text} shape={{ enabled: true, selection, strokeColor: null, applyStyle: ignore, request: ignore,
-    fillColor: selection.fill.kind === "solid" ? selection.fill.fillColor : null, fillOpacity: 1, fillColorPatch: fillColor => ({ fillColor }) }}/>);
-  const here = render(<SelectionActions tablet board={false} selection={own} canvas={canvas} scale={1} toolbar={LETTERS} photos={{ crop: ignore, whole: ignore }} files={{} as ComponentProps<typeof SelectionActions>["files"]}
-    ask={ignore} insert={ignore} copied={ignore} edit={ignore} comment={ignore} openMenu={ignore}/>);
+  const there = render(<ShapeSelectionTools more={false} text={LETTERS.text} shape={known(selection)}/>), here = actionsFor(choice, all, canvas);
   await settle();
   return { there, here };
 }
-/** What opens from each button which opens something: what is offered there. */
+/** The menu of the editor of the material for the choice, and that of a note. One is open at a time. */
+async function menus<Seen>(choice: Choice, all: OverlayShape[], look: (menu: HTMLElement) => Promise<Seen>): Promise<{ there: Seen; here: Seen }> {
+  let last: OverlaySelectionSummary | undefined;
+  const seen = async () => {
+    await settle();
+    const open = document.querySelectorAll<HTMLElement>("[role=menu]");
+    expect(open).toHaveLength(1);
+    return look(open[0]);
+  };
+  const at = { x: 300, y: 300 }, shapes = chosenOf(choice, all), toolbar = { text: LETTERS.text, get shape() { return known(last!); } };
+  await inMaterial(choice, { shapes, told: now => { last = now; }, menu: { at, within: canvas => <SelectionToolbarProvider value={toolbar}>{canvas}</SelectionToolbarProvider> } });
+  const there = await seen();
+  unmount.pop()!();
+  actionsFor(choice, all, await inMaterial(choice, { shapes }), at);
+  return { there, here: await seen() };
+}
+/** What opens from each button of a bar, or of a row in a menu, which opens something: what is offered there. */
 async function opened(bar: HTMLElement) {
   const all: Record<string, ReturnType<typeof offered>> = {};
   for (const button of bar.querySelectorAll<HTMLElement>("button[aria-haspopup]")) {
     const name = nameOf(button), press = async () => { act(() => button.click()); await settle(); };
     if (OWN.includes(name)) continue;
     await press();
-    const open = document.querySelectorAll("[data-toolbar-popover], [role=menu]");
+    const open = Array.from(document.querySelectorAll("[data-toolbar-popover], [role=menu]")).filter(el => !el.contains(bar));
     expect(open, name).toHaveLength(1);
     all[name] = offered(open[0]);
     expect(all[name].length, name).toBeGreaterThan(0);
@@ -210,9 +241,8 @@ async function opened(bar: HTMLElement) {
   return all;
 }
 
+const choices: [string, Choice, OverlayShape[]?][] = [...Object.entries(CHOICES).filter(([, { crop }]) => !crop), ["group", { ids: ["group"] }, grouped]];
 describe("the bar of what is chosen in a note", () => {
-  const { shapes: grouped } = groupOverlayShapes(FIGURES, ["one", "two"], () => "group");
-  const choices: [string, Choice, OverlayShape[]?][] = [...Object.entries(CHOICES).filter(([, { crop }]) => !crop), ["group", { ids: ["group"] }, grouped]];
   it.each(choices)("has the tools of the editor of the material, in its order: %s", async (_, choice, all) => {
     const bar = await bars(choice, all), there = offered(bar.there), here = offered(bar.here), names = here.map(({ name }) => name);
     expect(there.length).toBeGreaterThan(0);
@@ -224,6 +254,22 @@ describe("the bar of what is chosen in a note", () => {
   it.each(["rectangle", "callout", "text", "image", "locked", "several"])("opens what they open there: %s", async name => {
     const { there, here } = await bars(CHOICES[name]);
     expect(await opened(here)).toEqual(await opened(there));
+  });
+});
+describe("the menu of what is chosen in a note", () => {
+  // What only a note has, and what is not on the iPad.
+  const own = ["SIGMA AI に質問", "編集", "書式", "コピー", "小さくする", "大きくする", "画像にする", "コメントを追加"], left = new Set<string>();
+  function Left() { const labels = useShapeMenuLabels(); for (const id of Object.keys(TABLET_MENU) as ShapeMenuItemId[]) if (!TABLET_MENU[id]) left.add(labels[id]); return null; }
+  it.each(choices)("is that of the editor of the material, from its first row of pictures on: %s", async (_, choice, all = FIGURES) => {
+    render(<Left/>);
+    const { there, here } = await menus(choice, all, async menu => offered(menu));
+    expect(there.length).toBeGreaterThan(5);
+    expect(here.filter(({ name }) => !own.includes(name))).toEqual(there.filter(({ name }) => !left.has(name)));
+  });
+  it.each(["rectangle", "line", "text", "several"])("opens from its first row what opens there: %s", async name => {
+    const { there, here } = await menus(CHOICES[name], FIGURES, menu => opened(menu.querySelector<HTMLElement>(".overlay-menu-format:first-child")!));
+    expect(Object.keys(there).length).toBeGreaterThan(1);
+    expect(here).toEqual(there);
   });
 });
 /** The numbers of a frame which was made larger, without the last of their digits. */

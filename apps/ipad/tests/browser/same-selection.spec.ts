@@ -80,20 +80,21 @@ async function chooseInNote({ ids, crop, edge }: Choice) {
 }
 /** What a style says beside how it looks: who takes the pointer, and values which are only named. */
 const UNSEEN = "^(--|pointer-events|accent-color|-webkit-tap-highlight-color)";
+const AROUND = `.overlay-selection-box, .overlay-selection-box *, .overlay-shape-dimension-label, .overlay-snap-guides > *, .overlay-snap-guides g > *, .cropping :is(rect[stroke-dasharray], circle:not([fill="transparent"]))`;
 /** What the browser draws around the choice, and to cut a graph: each frame, handle and number with its place on the paper, and all that its style comes to. */
-const look = (page: Page) => page.evaluate(unseen => {
+const look = (page: Page, of = AROUND) => page.evaluate(([unseen, of]) => {
   const canvas = document.querySelector(".page-canvas")!, paper = canvas.getBoundingClientRect(), skip = new RegExp(unseen), place = /^(top|right|bottom|left|inset)/;
   const style = (el: Element, part?: string) => {
     const all = getComputedStyle(el, part);
     // Where an element lies is measured. What is drawn before and after it has no place but this.
     return Object.fromEntries(Array.from(all).filter(name => !skip.test(name) && (part || !place.test(name))).map(name => [name, all.getPropertyValue(name)]));
   };
-  return Array.from(canvas.querySelectorAll(`.overlay-selection-box, .overlay-selection-box *, .overlay-shape-dimension-label, .overlay-snap-guides > *, .overlay-snap-guides g > *, .cropping :is(rect[stroke-dasharray], circle:not([fill="transparent"]))`), el => {
+  return Array.from(canvas.querySelectorAll(of), el => {
     const { left, top, width, height } = el.getBoundingClientRect(), label = el.classList.contains("overlay-shape-dimension-label");
-    return { is: `${el.tagName} ${(el.getAttribute("class") ?? "").replace(/\s+/g, " ").trim()} ${label ? el.textContent : ""}`.trim(), at: [left - paper.left, top - paper.top, width, height],
+    return { is: `${el.tagName} ${(el.getAttribute("class") ?? "").replace(/\s+/g, " ").trim()} ${label ? el.textContent : ""}`.trim(), text: el.textContent!, at: [left - paper.left, top - paper.top, width, height],
       style: style(el), before: style(el, "::before"), after: style(el, "::after") };
   }).sort((a, b) => a.is < b.is ? -1 : a.is > b.is ? 1 : a.at[0] - b.at[0] || a.at[1] - b.at[1]);
-}, UNSEEN);
+}, [UNSEEN, of] as const);
 
 /** The handles which are seen, but have no grip of the note where they lie. */
 const withoutGrip = () => paper(note).evaluate(canvas => {
@@ -146,6 +147,136 @@ test("the end of a line shows where it can be joined to a figure, as in the edit
     const canvas = (await paper(page).boundingBox())!, on = (x: number, y: number): [number, number] => [canvas.x + x, canvas.y + y];
     return [on(740, 150), on(484, 353)];
   }, ".overlay-connection-guide .active");
+});
+
+/** How a part lies on the page is not how it looks: it is as large at every zoom in the note, and over all else there. Its size is measured, and the cursor is the one of what lies below. */
+const LAID = ["transform", "transform-origin", "perspective-origin", "z-index", "width", "height", "inline-size", "block-size", "cursor"];
+const drawn = ({ style }: Awaited<ReturnType<typeof look>>[number]) => Object.fromEntries(Object.entries(style).filter(([name]) => !LAID.includes(name)));
+/** The same parts at the same places, with the same look. */
+function alikeParts(here: Awaited<ReturnType<typeof look>>, there: typeof here) {
+  expect(there.length).toBeGreaterThan(0);
+  expect(here.map(({ is }) => is)).toEqual(there.map(({ is }) => is));
+  for (const [i, part] of here.entries()) {
+    expect(part.at, part.is).toEqual(there[i].at.map(n => expect.closeTo(n, 0)));
+    expect(drawn(part), part.is).toEqual(drawn(there[i]));
+  }
+}
+/** The pencil above the paper, which it does not touch. */
+const hovering = (page: Page, [x, y]: [number, number]) => page.evaluate(([clientX, clientY]) => {
+  document.elementFromPoint(clientX, clientY)!.dispatchEvent(new PointerEvent("pointermove", { pointerId: 9, pointerType: "pen", clientX, clientY, bubbles: true, cancelable: true, composed: true, buttons: 0, button: -1 }));
+}, [x, y] as const);
+const onPaper = async (page: Page, points: [number, number][]) => { const { x, y } = (await paper(page).boundingBox())!; return points.map(([dx, dy]): [number, number] => [x + dx, y + dy]); };
+
+test("a rectangle which is pulled around figures looks as in the editor of the material", async () => {
+  const PULLED: [number, number][] = [[270, 226], [130, 282]], box = ".overlay-marquee-box";
+  await chooseInEditor({ ids: ["one"] });
+  await editor.keyboard.press("Escape"); await editor.mouse.click(...await margin(editor));
+  const [from, to] = await onPaper(editor, PULLED);
+  await editor.keyboard.down("ControlOrMeta");
+  await editor.mouse.move(...from); await editor.mouse.down(); await editor.mouse.move(...to, { steps: 6 });
+  await expect(editor.locator(box)).toBeVisible();
+  const there = await look(editor, box);
+  await editor.mouse.up(); await editor.keyboard.up("ControlOrMeta");
+  await button(note, "なげなわ").tap();
+  await button(note, "四角で囲む").tap();
+  const [a, b] = await onPaper(note, PULLED);
+  await stylus(note, [a, [(a[0] + b[0]) / 2, a[1]], b], { lift: false });
+  const here = await look(note, box);
+  await stylus(note, [b], { down: false });
+  await expect(note.locator(box)).toHaveCount(0);
+  await button(note, "自由に囲む").tap();
+  alikeParts(here, there);
+});
+
+test("the points of a line which is placed point by point look as in the editor of the material, also the one which closes it", async () => {
+  // The next part is not nearly flat: the note would lay it straight.
+  const POINTS: [number, number][] = [[90, 242], [200, 242], [200, 282]], NEXT: [number, number] = [140, 262], marks = ".overlay-drawing-vertex-marker";
+  await editor.keyboard.press("Escape"); await editor.mouse.click(...await margin(editor));
+  await editor.getByRole("button", { name: "線", exact: true }).click();
+  await editor.getByRole("menuitem", { name: "折れ線", exact: true }).click();
+  for (const at of await onPaper(editor, POINTS)) await editor.mouse.click(...at);
+  const [next, first] = await onPaper(editor, [NEXT, POINTS[0]]);
+  await editor.mouse.move(...next, { steps: 4 });
+  const going = await look(editor, marks);
+  await editor.mouse.move(...first, { steps: 4 });
+  await expect(editor.locator(marks + ".close-target")).toHaveCount(1);
+  const closing = await look(editor, marks);
+  await editor.keyboard.press("Escape");
+  await expect(editor.locator(marks)).toHaveCount(0);
+
+  await button(note, "図形").tap(); await button(note, "ほかの図形").tap(); await button(note, "折れ線").tap();
+  for (const at of await onPaper(note, POINTS)) await stylus(note, [at]);
+  // Between two taps nothing hovers. The point which closes the figure shows all the same.
+  alikeParts(await look(note, marks), closing);
+  const [on, start] = await onPaper(note, [NEXT, POINTS[0]]);
+  await stylus(note, [[on[0] + 20, on[1]], on], { lift: false });
+  alikeParts(await look(note, marks), going);
+  await stylus(note, [on, start], { down: false, lift: false });
+  alikeParts(await look(note, marks), closing);
+  await stylus(note, [start], { down: false });
+  await expect(note.locator(marks)).toHaveCount(0);
+  await button(note, "取り消す").tap();
+});
+
+test("where the tip hovers over a line of the chosen solid, that edge shines as in the editor of the material", async () => {
+  const shines = ".overlay-solid-edge-highlight.hover", all = `${shines}, ${shines} *`;
+  await chooseInEditor({ ids: ["solid"] });
+  await expect(editor.locator(shines)).toHaveCount(0);
+  await editor.mouse.move(...await placeOf(editor, "solid", 9), { steps: 3 });
+  await expect(editor.locator(shines)).toHaveCount(1);
+  const there = await look(editor, all);
+  await editor.mouse.move(2, 2);
+
+  await button(note, "なげなわ").tap();
+  const [x, y] = await placeOf(note, "solid", 9);
+  await stylus(note, [[x, y]]);
+  await expect(frames(note)).toHaveCount(1);
+  await expect(note.locator(shines)).toHaveCount(0);
+  await hovering(note, [x, y]);
+  await expect(note.locator(shines)).toHaveCount(1);
+  alikeParts(await look(note, all), there);
+  // A pencil which goes away does not say so.
+  await expect(note.locator(shines)).toHaveCount(0);
+  // The tap takes the edge which has shone.
+  await stylus(note, [[x, y]]);
+  await expect(note.locator(".overlay-solid-edge-highlight:not(.hover)")).toHaveCount(1);
+  await hovering(note, [x, y]);
+  await note.waitForTimeout(100);
+  await expect(note.locator(shines)).toHaveCount(0);
+});
+
+for (const id of ["callout", "arc"]) test(`${id}: what is said of its points while they are pulled is said and looks as in the editor of the material`, async () => {
+  await Promise.all([chooseInEditor({ ids: [id] }), chooseInNote({ ids: [id] })]);
+  const points = ".page-canvas .overlay-adjust-handle", said = ".overlay-drag-readout", seen: Awaited<ReturnType<typeof look>>[] = [];
+  const count = await editor.locator(points).count();
+  expect(count).toBeGreaterThan(1);
+  let texts = 0;
+  for (let i = 0; i < count; i++) {
+    for (const page of [editor, note]) {
+      const { x, y, width, height } = (await page.locator(points).nth(i).boundingBox())!, from: [number, number] = [x + width / 2, y + height / 2], to: [number, number] = [from[0] + 14, from[1] + 11];
+      await page.mouse.move(...from); await page.mouse.down(); await page.mouse.move(...to, { steps: 6 });
+      await page.waitForTimeout(80);
+      seen[page === note ? 1 : 0] = await look(page, said);
+      if (page === note) for (const label of await page.locator(said).all()) {
+        // The hand does not lie over it.
+        const { y: top, height } = (await label.boundingBox())!;
+        expect(top + height).toBeLessThan(to[1] - 40);
+      }
+      await page.mouse.move(...from, { steps: 6 }); await page.mouse.up();
+    }
+    const [there, here] = seen;
+    expect(here.length).toBe(there.length);
+    if (there.length) {
+      texts++;
+      // Where it stands is not compared: a point goes as far as the hand here, and there under the pointer.
+      expect(here[0].text.replace(/\d+/g, "#")).toBe(there[0].text.replace(/\d+/g, "#"));
+      const numbers = (text: string) => Array.from(text.matchAll(/\d+/g), n => +n[0]);
+      expect(numbers(here[0].text)).toEqual(numbers(there[0].text).map(n => expect.closeTo(n, -.7)));
+      expect(drawn(here[0])).toEqual(drawn(there[0]));
+      expect(here[0].at[3]).toBeCloseTo(there[0].at[3], 0);
+    }
+  }
+  expect(texts).toBeGreaterThan(0);
 });
 
 /** The figures as both have them, and what of them a pull at a handle may change. The note tells what it has saved, which is nothing before the first change. */
@@ -210,11 +341,12 @@ const offered = (at: Locator) => at.evaluate(host => {
   }));
 });
 const card = (page: Page) => page.locator(".selection-action-popover").first();
+const compared = (all: Awaited<ReturnType<typeof offered>>) => all.map(tool => LETTERS.test(tool.name) ? { name: tool.name.replace(/: .*/, ""), opens: tool.opens } : tool);
 /** Its tools without the menu of everything, which stands first there and last in a note. */
 const toolsOf = async (page: Page) => {
   const all = await offered(card(page));
   expect(all.map(({ name }) => name)).toContain(MORE);
-  return all.filter(({ name }) => ![...OWN, SHELF, MORE].includes(name)).map(tool => LETTERS.test(tool.name) ? { name: tool.name.replace(/: .*/, ""), opens: tool.opens } : tool);
+  return compared(all.filter(({ name }) => ![...OWN, SHELF, MORE].includes(name)));
 };
 /** On the iPad the editor is grey where it is blue on the desktop (`:root` in `tablet.css`). Without that nothing else may differ. */
 const inBlue = (page: Page) => page.evaluate(() => {
@@ -250,6 +382,22 @@ for (const name of ["rectangle", "text", "image", "several"]) test(`${name}: fro
     expect(there.length, tool).toBeGreaterThan(0);
     expect(here, tool).toEqual(there);
   }
+});
+
+for (const [name, choice] of TOOLS) test(`${name}: the looks are set in the menu with what sets them in the menu of the editor of the material, each as large as a finger needs`, async () => {
+  await inBlue(note);
+  await Promise.all([chooseInEditor(choice), chooseInNote(choice)]);
+  const [there, here] = await Promise.all([editor, note].map(async page => {
+    await card(page).locator("button").and(page.getByLabel(MORE, { exact: true })).evaluate((el: HTMLElement) => el.click());
+    // The pictures of the first row, or how much is seen of a picture.
+    const row = page.locator(".overlay-shape-context-menu :is(.overlay-menu-format, .overlay-shape-context-menu-opacity)");
+    await expect(row).toHaveCount(1);
+    return { tools: compared(await offered(row)), sizes: await row.locator("button, input").evaluateAll(all => all.map(el => { const { width, height } = el.getBoundingClientRect(); return Math.min(width, height); })) };
+  }));
+  expect(there.tools.length).toBeGreaterThan(0);
+  expect(here.tools).toEqual(there.tools);
+  for (const size of here.sizes) expect(size).toBeGreaterThanOrEqual(43.5);
+  for (const page of [editor, note]) { await page.keyboard.press("Escape"); await expect(page.locator(".overlay-shape-context-menu")).toHaveCount(0); }
 });
 
 for (const id of ["text", "table", "callout"]) test(`${id}: the frame stays while it is written in, without the handles which do not move it then`, async () => {

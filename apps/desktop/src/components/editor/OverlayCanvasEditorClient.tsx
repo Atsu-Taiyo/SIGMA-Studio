@@ -14,6 +14,7 @@ import { buildShapeActionMenu, shapeMenuItemAction, type ShapeMenuItemId } from 
 import { useSvgConversion } from "./overlay-canvas/use-svg-conversion";
 import { isSvgImageAsset } from "@/lib/svg-to-sigma";
 import { CurveDrawingMarkers, InsertDragPreview, OverlayDragReadout, TablePlacementPreview } from "./overlay-canvas/insertion-preview";
+import { MarqueeBox } from "./overlay-canvas/marquee-box";
 import { getModeStatus } from "./overlay-canvas/mode-status";
 import { readRememberedCalloutCornerRadius } from "./overlay-canvas/remembered-callout-radius";
 import { OverlayPageShift } from "./overlay-canvas/page-shift";
@@ -1991,16 +1992,7 @@ export default function OverlayCanvasEditorClient({
 
         {marqueeBounds && (
           <OverlayPageShift arrangement={activePageArrangement} y={marqueeBounds.y}>
-          <div
-            className="overlay-marquee-box"
-            data-retained-region={selectedRegion ? "true" : undefined}
-            style={{
-              left: marqueeBounds.x,
-              top: marqueeBounds.y,
-              width: marqueeBounds.w,
-              height: marqueeBounds.h,
-            }}
-          />
+          <MarqueeBox bounds={marqueeBounds} data-retained-region={selectedRegion ? "true" : undefined} />
           </OverlayPageShift>
         )}
 

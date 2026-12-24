@@ -5,8 +5,18 @@ import { isPointSnappedClickDrawingTool, isPointSnappedInsertDragTool } from "..
 import { drawFigure, isPlaced, tidyEnd, type FigureStyle } from "./figure-tools";
 import type { Guides, Held, Snapping } from "./snap";
 
-/** What is shown while a figure is drawn: the figure so far, its points when they are placed one by one, and what its end lies on. */
-export interface SketchView { show(shape?: OverlayShape, points?: readonly OverlayPoint[], guides?: Guides): void }
+/** What is shown while a figure is drawn. */
+export interface Sketch {
+  /** The figure so far, and where the pencil is which pulls it. */
+  shape?: OverlayShape; tip?: OverlayPoint;
+  /** Its points when they are placed one by one, and the one under the pencil, which is not placed yet. */
+  points?: readonly OverlayPoint[]; next?: OverlayPoint;
+  /** A tap on the first point closes it. */
+  closes?: boolean;
+  /** What its end lies on. */
+  guides?: Guides;
+}
+export interface SketchView { show(sketch?: Sketch): void }
 /** A tap this close to the first or the last point on the screen ends a line which is placed point by point. */
 const END_PX = 16;
 /** The figure on its way is not in the note, and has no name anyone could find. */
@@ -38,7 +48,12 @@ export function useFigureTool({ view, command, style, scale, add, tap, snap }: {
     const line = command === "threePointArc" && points.length < 3;
     return drawFigure(line ? "line" : command, points[0], points[points.length - 1], style, { ...(!line && { points: points.slice() }), closed, id });
   };
-  const preview = (points: readonly DrawingPoint[], closed = false, guides?: Guides) => view.current?.show(through(points, closed, SKETCH_ID), points, guides);
+  const canClose = (points: readonly DrawingPoint[]) => command !== "threePointArc" && points.length > 2;
+  /** `next` is under the pencil and not placed yet. `closing`: the pencil is on the first point. */
+  const preview = (points: readonly DrawingPoint[], { next, closing = false, guides }: { next?: DrawingPoint; closing?: boolean; guides?: Guides } = {}) =>
+    view.current?.show({ shape: through(next ? [...points, next] : points, closing, SKETCH_ID), points, next, guides,
+      // A finger does not hover, so that the first point says beforehand that a tap there closes the figure.
+      closes: closing || (!next && canClose(points)) });
   const near = (a: OverlayPoint | undefined, b: OverlayPoint) => !!a && Math.hypot(a.x - b.x, a.y - b.y) * scale < END_PX;
   /** Take what was placed so far. One point alone is nothing. */
   const finish = (closed = false): boolean => {
@@ -55,8 +70,8 @@ export function useFigureTool({ view, command, style, scale, add, tap, snap }: {
     if (state === "off") { preview(before); return; }
     const start = before.length ? before : tapped ? [] : [held(points[0]).at], last = start[start.length - 1];
     const { at, guides } = held(tip), next = last && !tapped && at === tip ? tidyEnd("line", last, tip) : at;
-    const closes = command !== "threePointArc" && start.length > 2 && near(start[0], tip);
-    if (state === "drawn") { preview(closes ? start : [...start, next], closes, closes ? undefined : guides); return; }
+    const closes = canClose(start) && near(start[0], tip);
+    if (state === "drawn") { preview(start, closes ? { closing: true } : { next, guides }); return; }
     if (!before.length && tapped && tap(tip)) return;
     if (closes || (before.length > 1 && near(last, tip))) { finish(closes); return; }
     if (before.length === 1 && near(last, tip)) return;
@@ -71,7 +86,7 @@ export function useFigureTool({ view, command, style, scale, add, tap, snap }: {
     sketch(points: readonly OverlayPoint[], state: "drawn" | "lifted" | "off", tapped: boolean) {
       if (byPoints) { place(points, state, tapped); if (state !== "drawn") others.current = undefined; return; }
       const tip = points[points.length - 1], start = held(points[0]).at, { at: end, guides } = held(tip), as = { held: end !== tip };
-      if (state === "drawn") { if (tapped) view.current?.show(); else view.current?.show(drawFigure(command, start, end, style, { ...as, id: SKETCH_ID }), [], guides); return; }
+      if (state === "drawn") { if (tapped) view.current?.show(); else view.current?.show({ shape: drawFigure(command, start, end, style, { ...as, id: SKETCH_ID }), tip, guides }); return; }
       view.current?.show();
       others.current = undefined;
       if (state === "off") return;

@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { OverlayPoint, OverlayShape } from "@/features/document";
 import { canBoxResize, isInk, strokeBounds, turnedStrokeBounds } from "@/features/drawing";
+import { useT } from "@/lib/i18n/react";
 import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
+import { adjustmentReadoutText } from "../overlay-canvas/insertion-preview";
 import { SelectionBox } from "../overlay-canvas/selection-chrome";
 import { OverlayShapeDimensionLabels } from "../overlay-canvas/shape-renderer";
 import { findOverlayShapeElement } from "../page-canvas/comment-geometry";
@@ -11,14 +13,13 @@ import { normalizeOverlayGroups } from "../overlay-canvas/grouping";
 import { actOnFigures, chosenUnits } from "./figure-actions";
 import { joinAreas, shapesArea, type Area } from "./figures";
 import { afterReshaping, applyReshaping, canTurn, frameOf, inFrame, laidGrips, nearestGrip, turnedBox, type LaidGrip, type Pull, type Reshaping } from "./grips";
+import { HandReadout } from "./HandReadout";
 import { canvasSpace } from "./ink-geometry";
 import { holdsHandle, isShiftFinger, SecondFinger } from "./second-finger";
 import type { Snapping } from "./snap";
+import { useHoverEdge } from "./use-hover-edge";
 import { landsOn } from "./use-ink-gestures";
 import type { ScreenPoint } from "./views";
-
-/** The angle stands this far above what is turned, past the handle it is turned by, or this far below the edge of the page on the screen. */
-const ANGLE_PX = 64, EDGE_PX = 24;
 
 const NONE: never[] = [];
 const nothing = () => {};
@@ -29,10 +30,10 @@ const DRAWN_ONLY = { onResizePointerDown: nothing, onImageCropResizePointerDown:
  * The frame of what is chosen with its handles and its size, as the editor of the material draws them (`SelectionBox`):
  * nothing of how they look is decided here. On the screen they are as large at every zoom as there at 100 %.
  */
-export function SelectionChrome({ chosen, area, scale, crop, locked, edge }: {
+export function SelectionChrome({ chosen, area, scale, crop, locked, edge, hoverEdge }: {
   chosen: readonly OverlayShape[]; area: Area; scale: number; crop?: boolean; locked?: boolean;
-  /** The edge of the one solid whose line is changed by itself. */
-  edge?: number;
+  /** The edge of the one solid whose line is changed by itself, and the one which a tap would take. */
+  edge?: number; hoverEdge?: number;
 }) {
   const units = chosenUnits(chosen, new Set(chosen.map(s => s.id))), handwriting = chosen.some(isInk), only = units.length === 1 && !handwriting ? units[0] : undefined;
   const { left: x, top: y, width: w, height: h } = turnedBox(chosen)?.area ?? area;
@@ -40,7 +41,7 @@ export function SelectionChrome({ chosen, area, scale, crop, locked, edge }: {
     {!crop && <OverlayShapeDimensionLabels shapes={units} scale={scale} dragTranslate={null} movingShapeIds={null}/>}
     <SelectionBox shapes={units} allShapes={chosen.slice()} bounds={{ x, y, w, h }} scale={scale} handwriting={handwriting}
       resizable={!locked && (!only || canBoxResize(only))} rotatable={!locked && canTurn(chosen)} cropShape={crop && only?.type === "image" ? only : null}
-      dragTranslate={null} movingShapeIds={null} solidEdge={edge ?? null} solidHoverEdge={null} {...DRAWN_ONLY}/>
+      dragTranslate={null} movingShapeIds={null} solidEdge={edge ?? null} solidHoverEdge={hoverEdge ?? null} {...DRAWN_ONLY}/>
   </div>;
 }
 
@@ -48,7 +49,7 @@ export function SelectionChrome({ chosen, area, scale, crop, locked, edge }: {
  * What is chosen, with the grips to make it larger or smaller. While a grip is dragged the page shows the result;
  * the note changes once, when the grip is let go.
  */
-export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, reshape, snap, tap, free, locked, edge, shown: show }: {
+export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, reshape, snap, tap, free, locked, edge, edgeUnder, shown: show }: {
   canvas: HTMLElement; chosen: readonly OverlayShape[]; assets: Record<string, OverlayAsset>; area: Area;
   /** What the lasso went around, where it took nothing. */
   polygon?: readonly OverlayPoint[];
@@ -62,12 +63,13 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
   free?: boolean;
   /** It is only shown what is chosen. Nothing takes hold of it. */
   locked?: boolean;
-  /** As in `SelectionChrome`. */
-  edge?: number;
+  /** As in `SelectionChrome`, and the edge which a tap at a place would take. */
+  edge?: number; edgeUnder?(point: OverlayPoint, pointerType: string): number | undefined;
   /** What the dragged frame becomes on the page, when that is not the frame itself (the part of a photo it crops). */
   shown?(frame: OverlayShape): OverlayShape;
 }) {
-  const [change, setChange] = useState<Reshaping>(), [held, setHeld] = useState(false);
+  const t = useT("shape"), [pulled, setPulled] = useState<{ change: Reshaping; grip: LaidGrip; to: OverlayPoint }>(), change = pulled?.change, [held, setHeld] = useState(false);
+  const hoverEdge = useHoverEdge(canvas, held ? undefined : edgeUnder);
   /** The lines which are joined to what is chosen, as they run now. */
   const [lines, setLines] = useState<readonly OverlayShape[]>(NONE);
   const drag = useRef<{ id: number; grip: LaidGrip; pull: Pull; change?: Reshaping; second?: SecondFinger }>(undefined);
@@ -121,14 +123,14 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
     return () => { for (const el of elements) for (const name of ["visibility", "translate", "scale", "rotate"]) el.style.removeProperty(name); };
   }, [canvas, change, chosen]);
 
-  const callOff = () => { drag.current = undefined; setChange(undefined); setLines(NONE); setHeld(false); };
+  const callOff = () => { drag.current = undefined; setPulled(undefined); setLines(NONE); setHeld(false); };
   /** The grip is pulled to where the hand is now, with the keys which are down. */
   const pull = (to: Partial<Pull>) => {
     const d = drag.current;
     if (!d) return;
     Object.assign(d.pull, to);
     d.change = d.grip.drag({ ...d.pull, shift: d.pull.shift || d.second?.shift });
-    setChange(d.change);
+    setPulled({ change: d.change, grip: d.grip, to: d.pull.to });
     setLines(d.pull.snap?.follow(afterReshaping(chosen, d.change)) ?? NONE);
   };
   const latest = useRef({ callOff, pull });
@@ -183,18 +185,16 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
     if (d.change) reshape(d.change); else if (e.pointerType === "touch") tap?.({ x: e.clientX, y: e.clientY });
   };
 
-  /** Where the angle stands: above what is turned in every position, and on the page as far as it is seen. */
-  const angleAt = ({ middle }: { middle: OverlayPoint }) => {
-    const high = Math.hypot(frame.width, frame.height) / 2, view = canvas.closest(".editor-canvas")?.getBoundingClientRect().top ?? 0;
-    return { left: middle.x, top: Math.max(middle.y - high - ANGLE_PX / scale, canvasSpace(canvas).point(0, view).y + EDGE_PX / scale), transform: `translate(-50%,-50%) scale(${1 / scale})` };
-  };
+  /** What is said of what is pulled: how it lies while it is turned, above it in every position, and how round or how large a part of it is, above the hand. */
+  const number = turning ? { text: turning.degrees + "°", at: { x: turning.middle.x, y: turning.middle.y - Math.hypot(frame.width, frame.height) / 2 } }
+    : pulled && "point" in pulled.grip && pulled.grip.point && { text: adjustmentReadoutText(now.chosen[0], pulled.grip.point, t), at: pulled.to };
   const box = frameOf(frame, scale);
   return <>
     {drawn.length > 0 && <div className="notebook-reshaped" data-under-ink={show ? "" : undefined}>
       {drawn.map(s => <OverlayShapeReadOnlyView key={s.id} shape={{ ...s, id: "reshaped-" + s.id }} assets={assets}/>)}</div>}
     <DragLines canvas={canvas} guides={change && !("turn" in change) && change.guides || NONE} lines={lines}/>
-    {turning && <output className="notebook-angle" style={angleAt(turning)}>{turning.degrees}°</output>}
-    {chosen.length > 0 && <SelectionChrome {...now} scale={scale} crop={free} locked={locked} edge={edge}/>}
+    {number && number.text !== null && <HandReadout canvas={canvas} scale={scale} text={number.text} at={number.at}/>}
+    {chosen.length > 0 && <SelectionChrome {...now} scale={scale} crop={free} locked={locked} edge={edge} hoverEdge={hoverEdge}/>}
     <div className="notebook-selection" style={lies ? { ...box, rotate: lies.angle + "rad", transformOrigin: `${lies.middle.x - box.left}px ${lies.middle.y - box.top}px` } : box}
       data-changing={change ? "" : undefined} data-locked={locked ? "" : undefined}>
       {!chosen.length && <svg className="notebook-outline">{polygon

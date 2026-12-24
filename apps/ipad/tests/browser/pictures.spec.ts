@@ -55,6 +55,27 @@ test("画像を別のものに置き換えても枠はそのままで、元の�
   expect(back).toMatchObject({ x: 220, y: 420, props: { w: 320, h: 200, assetId: replaced.props.assetId } });
 });
 
+test("メニューの透明度は、引いている間は紙の上で見え、離すと1回で入る", async ({ page }, info) => {
+  await page.goto("/");
+  await library(page, info, [image("photo", 220, 420, 240, 180)], asset("photo", 400, 300, "image/jpeg", await paint(page, 400, 300, "#88aacc", "image/jpeg")));
+  await tap(page, "photo");
+  await action(page, "その他").tap();
+  const slider = page.locator(".overlay-shape-context-menu").getByRole("slider", { name: "画像の透明度" }), track = (await slider.boundingBox())!;
+  await page.mouse.move(track.x + track.width - 8, track.y + track.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(track.x + track.width / 2, track.y + track.height / 2, { steps: 8 });
+  await expect(page.locator(".notebook-reshaped > *")).toHaveCount(1);
+  expect((await one(page, "photo")).opacity ?? 1).toBe(1);
+  await page.mouse.up();
+  await expect(page.locator(".notebook-reshaped")).toHaveCount(0);
+  const { opacity } = await one(page, "photo");
+  expect(opacity).toBeGreaterThan(.35); expect(opacity).toBeLessThan(.65);
+  await expect(slider).toHaveValue(String(Math.round(opacity! * 100)));
+  await page.keyboard.press("Escape");
+  await button(page, "取り消す").tap();
+  expect((await one(page, "photo")).opacity ?? 1).toBe(1);
+});
+
 test("読み込めないファイルを選んでも、元の画像が残る", async ({ page }, info) => {
   await page.goto("/");
   await library(page, info, [image("photo", 220, 420, 240, 180)], asset("photo", 400, 300, "image/jpeg", await paint(page, 400, 300, "#88aacc", "image/jpeg")));
