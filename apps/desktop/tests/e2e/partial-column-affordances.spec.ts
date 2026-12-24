@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { LayoutSectionNode, ParagraphNode, SigmaDocument } from "@/types/sigma-doc";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { nextFrame } from "./frames";
 import { selectUiOptionInPage } from "./ui-select";
 
 /**
@@ -222,7 +223,7 @@ test("dropping into the empty part of a column appends to that column", async ({
       from.x + ((to.x - from.x) * step) / 12,
       from.y + ((to.y - from.y) * step) / 12,
     );
-    await page.waitForTimeout(16);
+    await nextFrame(page, 2);
   }
   // 落とし先の線は右段の最後の行の下に、右段の幅で出る (段組全体の前後ではない)。
   const line = await rect(page, ".page-block-drop-line");

@@ -133,6 +133,12 @@ export async function visibleSpotOnText(block: Locator): Promise<PagePoint> {
   return spot!;
 }
 
+/** 表のセルを押す。編集の欄は押した後で作られるので、フォーカスが入るまで待つ。その前に打った字は失われる。 */
+export async function clickCell(cell: Locator): Promise<void> {
+  await cell.click();
+  await expect(cell.locator('.ProseMirror[contenteditable="true"]')).toBeFocused();
+}
+
 /** 段落の最後の文字のすぐ後ろを押す。行の右端は、選んだ図形の操作の札が覆っていることがある。 */
 export async function clickAfterLastLetter(page: Page, block: Locator): Promise<void> {
   await block.scrollIntoViewIfNeeded();

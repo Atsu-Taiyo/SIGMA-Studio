@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { sampleDocument } from "../../src/lib/sample-document";
 import type { SigmaDocument } from "../../src/types/sigma-doc";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { waitForPointOnPage } from "./hit-testing";
 
 /**
  * 未選択の図形は本文を透過する。透過を止めていたのは 2 つあり、どちらか片方だけ直しても本文は
@@ -243,8 +244,9 @@ test("keeps the shape grabbable inside overlay editing and passes through again 
   // (本文モードでは選択が常に空に戻るので、「選択済みなら図形が受け取る」規約が実際に効くのは
   //  この状態。規約そのものは `body-pointer-routing.test.ts` が固定している)。
   const selected = await shapeGeometry(page);
+  const grip = await waitForPointOnPage(page, { x: selected.centerX, y: selected.centerY });
   const held = await savedShapePosition(page);
-  await dragShape(page, selected.centerX, selected.centerY, 0, 24);
+  await dragShape(page, grip.x, grip.y, 0, 24);
   await expect.poll(() => savedShapePosition(page)).not.toEqual(held);
   await expect(page.locator(".page-mode").first()).toHaveAttribute("data-overlay-editing", "true");
 

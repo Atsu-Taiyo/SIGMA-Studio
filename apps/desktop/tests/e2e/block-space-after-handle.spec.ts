@@ -1228,7 +1228,7 @@ test("a block above a problem can still be grabbed from the text side", async ({
   // そのまま左のガターへ滑らせて、つまみを掴む。
   for (let x = before.left + 20; x >= before.left - 15; x -= 4) {
     await page.mouse.move(x, before.bottom - 1);
-    await page.waitForTimeout(24);
+    await nextFrame(page);
   }
   await page.mouse.move(before.left - 15, before.bottom);
   await page.waitForTimeout(120);
@@ -1236,7 +1236,7 @@ test("a block above a problem can still be grabbed from the text side", async ({
   await page.mouse.down();
   for (let step = 1; step <= 8; step += 1) {
     await page.mouse.move(before.left - 15, before.bottom + (DRAG_PX * scale * step) / 8);
-    await page.waitForTimeout(20);
+    await nextFrame(page);
   }
   await page.mouse.up();
 
@@ -1251,7 +1251,7 @@ test("a block above a problem can still be grabbed from the text side", async ({
   await page.waitForTimeout(150);
   for (let x = grown.left + 20; x >= grown.left - 15; x -= 4) {
     await page.mouse.move(x, grown.bottom - 1);
-    await page.waitForTimeout(24);
+    await nextFrame(page);
   }
   await page.mouse.move(grown.left - 15, grown.bottom);
   await page.waitForTimeout(120);
@@ -1259,7 +1259,7 @@ test("a block above a problem can still be grabbed from the text side", async ({
   await page.mouse.down();
   for (let step = 1; step <= 8; step += 1) {
     await page.mouse.move(grown.left - 15, grown.bottom - (20 * scale * step) / 8);
-    await page.waitForTimeout(20);
+    await nextFrame(page);
   }
   await page.mouse.up();
 

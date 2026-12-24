@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { sampleDocument } from "../../src/lib/sample-document";
 import type { SigmaDocument } from "../../src/types/sigma-doc";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { nextFrame } from "./frames";
 
 /**
  * 表示 > ページの並び = 2列。2 ページずつ横に並べるのは表示だけで、文書 (座標・ページ割り) は
@@ -243,7 +244,7 @@ test.describe("ページの並び: 2列", () => {
     await page.mouse.down();
     for (let step = 1; step <= 12; step += 1) {
       await page.mouse.move(from.x + ((to.x - from.x) * step) / 12, from.y + ((to.y - from.y) * step) / 12);
-      await page.waitForTimeout(16);
+      await nextFrame(page);
     }
     await expect(page.locator('.page-block-drop-line[data-orientation="horizontal"]')).toBeVisible();
     await page.mouse.up();
@@ -271,7 +272,7 @@ test.describe("ページの並び: 2列", () => {
     await page.mouse.down();
     for (let step = 1; step <= 10; step += 1) {
       await page.mouse.move(x, y + 4 * step);
-      await page.waitForTimeout(24);
+      await nextFrame(page);
     }
     await page.mouse.up();
     await expect.poll(async () => (await follower.boundingBox())!.y - before).toBeGreaterThan(25);

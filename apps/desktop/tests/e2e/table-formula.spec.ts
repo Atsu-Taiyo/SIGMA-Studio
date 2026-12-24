@@ -1,7 +1,8 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import type { SigmaDocument } from "@/types/sigma-doc";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { clickCell } from "./hit-testing";
 
 /**
  * Formula cells, end to end: the value is what the document shows, the source is what the cell
@@ -92,12 +93,6 @@ async function cellTexts(page: Page): Promise<string[]> {
   return page.locator(`${TABLE_SELECTOR} td`).evaluateAll((nodes) => (
     nodes.map((node) => (node.textContent ?? "").trim())
   ));
-}
-
-/** セルを押す。編集の欄は押した後で作られるので、フォーカスが入るまで待つ。その前に打った字は失われる。 */
-async function clickCell(cell: Locator): Promise<void> {
-  await cell.click();
-  await expect(cell.locator('.ProseMirror[contenteditable="true"]')).toBeFocused();
 }
 
 test.beforeEach(async ({ page }) => {

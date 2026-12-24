@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import type { SigmaDocument } from "@/types/sigma-doc";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
-import { openSpotOnShape } from "./hit-testing";
+import { clickCell, openSpotOnShape } from "./hit-testing";
 
 /**
  * The chart authoring flow end to end: create one from a table, watch it follow an edit to that
@@ -139,7 +139,7 @@ test("creates a chart from a table, follows its edits, and survives losing it", 
   // セルを編集するとグラフが即時追従する。
   await pressShape(page, table, { clickCount: 2 });
   const editedCell = page.locator('[data-overlay-shape-id="chart_source_table"] td').nth(3);
-  await editedCell.click();
+  await clickCell(editedCell);
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("50");
   await page.keyboard.press("Escape");
