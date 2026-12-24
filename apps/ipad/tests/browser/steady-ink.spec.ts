@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, glyph, line, LONG, pencil, sample, shape, stylus, stylusTap, text, writeAt } from "./notebook";
+import { button, glyph, line, LONG, pencil, sample, shape, slowPage, stylus, stylusTap, text, writeAt } from "./notebook";
 import { inkInApp, openInApp } from "./fixtures";
 
 /**
@@ -27,6 +27,7 @@ const places = async (page: Page) => {
 };
 
 test("動かした手書きは、離した時も、色を変えた時も、次の線を書いた時も、書いた場所へ一瞬も戻らず、枠と複製もそこにある", async ({ page }) => {
+  test.skip(slowPage, "It looks at every frame.");
   await openInApp(page, note());
   await pencil(page, line(260, 470, 380, 490));
   await expect.poll(async () => (await inkInApp(page)).length).toBe(1);
