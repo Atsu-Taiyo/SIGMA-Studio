@@ -42,14 +42,14 @@ export const PARKED_MIN_AVAILABLE_MB = 1_024;
 /** Where the system's memory cannot be read, only machines with more than this keep a pane behind. */
 export const PARKED_MIN_TOTAL_MB = 8_192;
 /** A material that would take more than this kept behind is not kept. */
-export const PARKED_MAX_COST_MB = 450;
+export const PARKED_MAX_COST_MB = 600;
 
 /**
- * About how much memory a material kept behind takes, in MB. Measured on the renderer of a material with figures spread
- * over its pages: about 420 MB at 40 pages and 2,200 figures, about 290 MB at 20 pages and 1,100.
+ * How much memory a material kept behind may take, in MB: the most measured on the renderer of a material with figures
+ * spread over its pages, 600 MB at 40 pages and 2,200 figures, 330 MB at 20 pages and 1,100 (it varies by 200 MB).
  */
 export function estimateParkedMemoryMB({ pages, figures }: { pages: number; figures: number }): number {
-  return 160 + 3.25 * pages + 0.059 * figures;
+  return 60 + 6.75 * pages + 0.1227 * figures;
 }
 
 export interface SystemMemory { availableMB: number | null; totalMB: number | null }

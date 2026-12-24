@@ -180,10 +180,10 @@ describe("limits on a material kept behind", () => {
     expect(memoryAllowsParking({ availableMB: 1_300, totalMB: 16_384 }, 400)).toBe(false);
   });
   it("estimates the measured materials and leaves larger ones out", () => {
-    expect(estimateParkedMemoryMB({ pages: 40, figures: 2_200 })).toBeCloseTo(420, 0);
-    expect(estimateParkedMemoryMB({ pages: 20, figures: 1_100 })).toBeCloseTo(290, 0);
+    expect(estimateParkedMemoryMB({ pages: 40, figures: 2_200 })).toBeCloseTo(600, 0);
+    expect(estimateParkedMemoryMB({ pages: 20, figures: 1_100 })).toBeCloseTo(330, 0);
     expect(estimateParkedMemoryMB({ pages: 40, figures: 2_200 })).toBeLessThanOrEqual(PARKED_MAX_COST_MB);
-    expect(estimateParkedMemoryMB({ pages: 50, figures: 2_500 })).toBeGreaterThan(PARKED_MAX_COST_MB);
+    expect(estimateParkedMemoryMB({ pages: 44, figures: 2_400 })).toBeGreaterThan(PARKED_MAX_COST_MB);
   });
 });
 describe("body-level grid placement", () => {
