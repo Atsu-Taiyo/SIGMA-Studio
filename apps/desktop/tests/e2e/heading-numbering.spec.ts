@@ -146,12 +146,10 @@ test("アウトラインと印刷プレビューにも同じ番号が出る", as
   await page.locator(".startup-splash").waitFor({ state: "hidden", timeout: 10_000 });
   await expect(editorPrefixes(page)).toHaveCount(5);
 
-  // アウトラインにも同じ番号を表示する。
-  await page.getByRole("button", { name: "設定", exact: true }).click();
-  await page.getByRole("menuitem", { name: "アウトラインを表示" }).click();
-  const outline = page.getByRole("complementary", { name: "アウトライン" })
-    .or(page.locator('[class*="outline"]').filter({ hasText: "行列式" }).first());
-  await expect(outline.getByText(/1\.1\s*余因子展開|1\.1 余因子展開/).first()).toBeVisible();
+  // アウトラインにも同じ番号を表示する。キャンバス左上のアイコンに乗ると、カードで開く。
+  await page.getByRole("button", { name: /^アウトライン \(\d+件\)$/ }).hover();
+  const outline = page.getByRole("region", { name: "アウトライン", exact: true });
+  await expect(outline.getByRole("button", { name: /1\.1\s*余因子展開/ })).toBeVisible();
 
   // 印刷プレビューにも同じ番号を表示する。
   await page.goto("/print?fileId=file_e2e_document&profile=teacher", { waitUntil: "domcontentloaded" });

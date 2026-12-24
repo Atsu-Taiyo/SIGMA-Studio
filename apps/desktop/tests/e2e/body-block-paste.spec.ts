@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import type { SigmaDocument } from "@/features/document";
 
+import { LINE_END_KEY } from "./caret-surface";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 
 /**
@@ -85,7 +86,7 @@ test("箱のタイトルへ複数行を貼ってもタイトルの中に収ま�
 
   const title = page.locator(".sigma-doc-box-title").first();
   await title.click();
-  await page.keyboard.press("ControlOrMeta+ArrowRight");
+  await page.keyboard.press(LINE_END_KEY);
   await dispatchPlainTextPaste(page, ["足す 1 行目", "足す 2 行目"].join("\n"));
 
   await expect.poll(async () => {

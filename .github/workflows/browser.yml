@@ -1,0 +1,93 @@
+name: Browser
+
+on:
+  pull_request:
+    branches: [main]
+  # What was merged one after another is tried together.
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The tests drive the renderer's static export. Unit tests, Electron tests and documents do not reach it.
+  scope:
+    name: Browser scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      run: ${{ steps.files.outputs.run }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          run=true
+          if [ -n "$PR_NUMBER" ]; then
+            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)' > files.txt
+            grep -E '^(apps/desktop/|packages/|patches/|scripts/patch-|package\.json$|pnpm-(lock|workspace)\.yaml$|\.github/workflows/browser\.yml$)' files.txt \
+              | grep -vE '^apps/desktop/tests/electron/|\.test\.(ts|tsx|mjs)$|\.md$' || run=false
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+
+  e2e:
+    name: Browser e2e (${{ matrix.shard }}/4)
+    needs: scope
+    if: ${{ needs.scope.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    # The packages and fonts Chromium needs are not on the runner, and their mirror is at times so slow that they took five minutes.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.0-resolute
+      options: --ipc=host
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+      - run: pnpm install --frozen-lockfile
+      # The production renderer with its counters on: some tests count how often the page is measured and drawn again.
+      - run: pnpm --filter @sigma-studio/desktop run perf:build
+      # Nothing to do, unless Playwright is newer than the image.
+      - run: pnpm --filter @sigma-studio/desktop exec playwright install chromium
+      # The long tests stand close together in the list: parts with the same number of tests took 7 to 10 minutes. The weights
+      # give each part about the same time. Playwright's documentation does not list the variable; its own CI uses it.
+      - run: pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --fully-parallel --shard=${{ matrix.shard }}/4 --workers=4
+        env:
+          PWTEST_SHARD_WEIGHTS: "29:25:23:23"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-e2e-${{ matrix.shard }}
+          path: apps/desktop/test-results/
+          retention-days: 7
+
+  # One result for all of it, also when nothing the tests reach has changed. This is the check to make required.
+  browser-tests:
+    name: Browser tests
+    if: ${{ always() }}
+    needs: [scope, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          SCOPE: ${{ needs.scope.result }}
+          RUN: ${{ needs.scope.outputs.run }}
+          E2E: ${{ needs.e2e.result }}
+        run: |
+          echo "scope: $SCOPE, needed: $RUN, e2e: $E2E"
+          test "$SCOPE" = success
+          test "$RUN" = false || test "$E2E" = success

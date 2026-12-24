@@ -96,7 +96,8 @@ jobs:
   desktop:
     name: Desktop build and checks
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # It takes 12 to 20 minutes, two thirds of them for the unit tests: the long steps take half as long again on a slow runner.
+    timeout-minutes: 30
     env:
       NODE_OPTIONS: --max-old-space-size=4096
     steps:

@@ -1,9 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { waitForPagedSurfaceSettled } from "./paged-surface";
 import { createBoxBlock } from "@/lib/box-blocks";
 import type { SigmaBlock, SigmaDocument, ParagraphNode } from "@/types/sigma-doc";
 import type { MaterialItem } from "@/types/material";
+
+/** 大きさの計算値は 1/64px の刻みに丸まる。 */
+const LAYOUT_UNIT_PX = 1 / 64;
 
 test("inserts a saved text material from a paragraph-start slash trigger", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
@@ -205,7 +209,8 @@ test("shows material previews while hovering slash candidates", async ({ page })
   const targetParagraph = page.locator('[data-sigma-doc-id="target_p"]').first();
   await expect(targetParagraph).toBeVisible();
   await targetParagraph.click();
-  await page.keyboard.type("/");
+  // 候補は12件までで、「/」だけだと組み込みのコマンドで埋まる。
+  await page.keyboard.type("/素材");
 
   const popover = page.locator(".slash-command-popover");
   await expect(popover).toBeVisible();
@@ -446,7 +451,7 @@ test("inserts the notebook tcolorbox as a native box block", async ({ page }) =>
   expect(metrics.afterBorderLeftColor).toBe("rgba(156, 163, 175, 0.85)");
   expect(metrics.beforeLeftPx).toBeCloseTo(6, 0);
   expect(metrics.beforeWidthPx).toBeCloseTo(38, 0);
-  expect(metrics.beforeHeightPx).toBeGreaterThanOrEqual(metrics.minHeightPx);
+  expect(metrics.beforeHeightPx).toBeGreaterThan(metrics.minHeightPx - LAYOUT_UNIT_PX);
   expect(metrics.beforeHeightPx).toBeLessThan(70);
   expect(metrics.beforeBackgroundRepeat).toContain("round");
   expect(metrics.beforeBackgroundImage).toContain("data:image/svg+xml");
@@ -487,18 +492,20 @@ test("renders the notebook tcolorbox in print preview with the same frame geomet
   ]));
 
   await page.goto("/print?fileId=file_e2e_document");
-  const box = page.locator('.print-box-block[data-box-style="tcolorbox-note"]').first();
+  await waitForPagedSurfaceSettled(page);
+  const printedBox = '.paged-surface-page [data-sigma-doc-id="print_note_box"][data-box-style="tcolorbox-note"]';
+  const box = page.locator(printedBox);
   await expect(box).toBeVisible();
   await expect(box).toHaveAttribute("data-box-notebook-rules", "true");
 
-  const metrics = await notebookBoxRenderMetrics(page, '.print-box-block[data-box-style="tcolorbox-note"]');
+  const metrics = await notebookBoxRenderMetrics(page, printedBox);
   expect(metrics.minHeightPx).toBeCloseTo(57.35, 1);
   expect(metrics.borderTopWidthPx).toBe(0);
   expect(metrics.afterLeftPx).toBeCloseTo(20, 0);
   expect(metrics.afterBorderLeftColor).toBe("rgba(156, 163, 175, 0.85)");
   expect(metrics.beforeLeftPx).toBeCloseTo(6, 0);
   expect(metrics.beforeWidthPx).toBeCloseTo(38, 0);
-  expect(metrics.beforeHeightPx).toBeGreaterThanOrEqual(metrics.minHeightPx);
+  expect(metrics.beforeHeightPx).toBeGreaterThan(metrics.minHeightPx - LAYOUT_UNIT_PX);
   expect(metrics.beforeHeightPx).toBeLessThan(70);
   expect(metrics.beforeBackgroundRepeat).toContain("round");
   expect(metrics.beforeBackgroundImage).toContain("data:image/svg+xml");
@@ -544,31 +551,14 @@ test("splits notebook tcolorbox fragments across print pages", async ({ page }) 
   await installDesktopRuntimeMock(page, splitDocument);
 
   await page.goto("/print?fileId=file_e2e_document");
-  await expect(page.locator('.print-box-block[data-box-source-id="split_note_box"]').first()).toBeVisible();
+  await waitForPagedSurfaceSettled(page);
 
-  await expect.poll(async () => page.evaluate(() => {
-    const pages = Array.from(document.querySelectorAll<HTMLElement>(".paged-surface-page"));
-    const fragments = Array.from(document.querySelectorAll<HTMLElement>('.print-box-block[data-box-source-id="split_note_box"]'));
-    const roles = fragments.map((fragment) => fragment.getAttribute("data-box-fragment"));
-    const bodyIds = pages.map((printPage) => (
-      Array.from(printPage.querySelectorAll<HTMLElement>('[data-sigma-doc-id^="split_note_body_"]'))
-        .map((element) => element.getAttribute("data-sigma-doc-id"))
-    ));
-    return {
-      hasMultiplePages: pages.length > 1,
-      hasMultipleFragments: fragments.length > 1,
-      roles,
-      bodyIds,
-    };
-  })).toMatchObject({
-    hasMultiplePages: true,
-    hasMultipleFragments: true,
-    roles: expect.arrayContaining(["first", "last"]),
-    bodyIds: expect.arrayContaining([
-      expect.arrayContaining(["split_note_body_1"]),
-      expect.arrayContaining(["split_note_body_20"]),
-    ]),
-  });
+  const pages = await printedIdsByPage(page);
+  expect(pages.length).toBeGreaterThan(1);
+  // 枠は続きのあるページすべてに描かれ、中の行はどれか1ページにだけ、順に載る。
+  expect(pages.map((ids) => ids.filter((id) => id === "split_note_box"))).toEqual(pages.map(() => ["split_note_box"]));
+  expect(pages.flat().filter((id) => id !== "split_note_box"))
+    .toEqual(Array.from({ length: 20 }, (_, index) => `split_note_body_${index + 1}`));
 });
 
 test("splits notebook tcolorbox fragments across editor pages", async ({ page }) => {
@@ -656,32 +646,18 @@ test("starts a tall box on the page where it is inserted in print instead of pus
   await installDesktopRuntimeMock(page, fillDocument);
 
   await page.goto("/print?fileId=file_e2e_document");
-  await expect(page.locator('.print-box-block[data-box-source-id="fill_note_box"]').first()).toBeVisible();
+  await waitForPagedSurfaceSettled(page);
 
-  const layout = await page.evaluate(() => {
-    const pages = Array.from(document.querySelectorAll<HTMLElement>(".paged-surface-page"));
-    const pageIndexOf = (id: string) => pages.findIndex((printPage) => printPage.querySelector(`[data-sigma-doc-id="${id}"]`));
-    const bodyIds = Array.from({ length: 24 }, (_, index) => `fill_note_body_${index + 1}`);
-    const seen = new Set(pages.flatMap((printPage) => (
-      Array.from(printPage.querySelectorAll<HTMLElement>('[data-sigma-doc-id^="fill_note_body_"]'))
-        .map((element) => element.getAttribute("data-sigma-doc-id"))
-    )));
-    return {
-      pageCount: pages.length,
-      introPage: pageIndexOf("fill_intro"),
-      firstBodyPage: pageIndexOf("fill_note_body_1"),
-      lastBodyPage: pageIndexOf("fill_note_body_24"),
-      missing: bodyIds.filter((id) => !seen.has(id)),
-    };
-  });
-
-  expect(layout.introPage).toBe(0);
+  const pages = await printedIdsByPage(page);
+  const pageOf = (id: string) => pages.findIndex((ids) => ids.includes(id));
+  expect(pageOf("fill_intro")).toBe(0);
   // The box flows like body text: its first line is on the very page it was inserted
   // on (with the intro), not pushed wholesale to a fresh page.
-  expect(layout.firstBodyPage).toBe(layout.introPage);
+  expect(pageOf("fill_note_body_1")).toBe(0);
   // ...and it still continues onto a later page, losing no content.
-  expect(layout.lastBodyPage).toBeGreaterThan(layout.firstBodyPage);
-  expect(layout.missing).toEqual([]);
+  expect(pageOf("fill_note_body_24")).toBeGreaterThan(0);
+  expect(pages.flat().filter((id) => id.startsWith("fill_note_body_")))
+    .toEqual(Array.from({ length: 24 }, (_, index) => `fill_note_body_${index + 1}`));
 });
 
 test("starts a tall box on the page where it is inserted in the editor instead of pushing it", async ({ page }) => {
@@ -912,6 +888,13 @@ function createMixedMaterial(): MaterialItem {
     createdAt: "2026-06-20T00:00:00.000Z",
     updatedAt: "2026-06-20T00:00:00.000Z",
   };
+}
+
+/** ページごとの、そのページに載っているブロックの id。印刷の面は、id をそのブロックが載るページにだけ残す。 */
+async function printedIdsByPage(page: Page): Promise<string[][]> {
+  return page.locator(".paged-surface-page").evaluateAll((pages) => pages.map((printPage) => (
+    Array.from(printPage.querySelectorAll("[data-sigma-doc-id]"), (element) => element.getAttribute("data-sigma-doc-id") ?? "")
+  )));
 }
 
 async function notebookBoxRenderMetrics(page: Page, selector: string): Promise<{

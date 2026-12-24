@@ -66,20 +66,19 @@ test("大量 plain text の最終行が整定完了まで可視域に留まる",
   const startedAt = Date.now();
   let sawCaretLine = false;
   let settled = false;
-  const samples: Array<{ bottom: number; top: number; viewportBottom: number; viewportTop: number }> = [];
   while (Date.now() - startedAt < 20_000) {
     const sample = await sampleLargePasteCaretLine(page, expectedLine);
     settled = sample.deferredCount === 0;
-    if (sample.rect) {
-      sawCaretLine = true;
-      samples.push(sample.rect);
-      expect(sample.rect.bottom).toBeGreaterThanOrEqual(sample.rect.viewportTop - 160);
-      expect(sample.rect.top).toBeLessThanOrEqual(sample.rect.viewportBottom + 160);
-    } else if (sawCaretLine) {
-      throw new Error("整定中に最終ペースト行が DOM から外れました");
+    // 紙面は、行が描かれた後のコマで付いて来る。一度見える所へ来てからは、離れてはいけない。
+    const inView = sample.rect !== null
+      && sample.rect.bottom >= sample.rect.viewportTop - 160
+      && sample.rect.top <= sample.rect.viewportBottom + 160;
+    if (sawCaretLine) {
+      expect(inView, `整定中に最終ペースト行が見える所から外れました: ${JSON.stringify(sample.rect)}`).toBe(true);
     }
+    sawCaretLine ||= inView;
     if (!sawCaretLine && Date.now() - startedAt > 2_500) {
-      throw new Error("最終ペースト行が 2.5 秒以内に hydrate されませんでした");
+      throw new Error("最終ペースト行が 2.5 秒以内に見える所へ来ませんでした");
     }
     if (settled && sawCaretLine) {
       break;
@@ -88,7 +87,7 @@ test("大量 plain text の最終行が整定完了まで可視域に留まる",
   }
 
   expect(settled).toBe(true);
-  expect(samples.length).toBeGreaterThan(0);
+  expect(sawCaretLine).toBe(true);
 });
 
 async function dispatchPlainTextPaste(page: Page, text: string): Promise<number> {

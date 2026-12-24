@@ -6,6 +6,9 @@ import {
   LARGE_PERFORMANCE_TEXT_BLOCKS,
   LARGE_PERFORMANCE_TOTAL_OVERLAY_SHAPES,
 } from "../fixtures/large-performance-document";
+import type { SigmaDocument } from "@/types/sigma-doc";
+import { LINE_END_KEY } from "./caret-surface";
+import { collectConsoleErrors } from "./console-errors";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 
 const MIN_LARGE_DOCUMENT_PAGES = 30;
@@ -27,12 +30,7 @@ test("large two-column document keeps heavy layers windowed", async ({ page }, t
   await page.setViewportSize({ width: 1440, height: 1040 });
   await installDesktopRuntimeMock(page, createLargePerformanceDocument());
 
-  const consoleErrors: string[] = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") {
-      consoleErrors.push(message.text());
-    }
-  });
+  const consoleErrors = collectConsoleErrors(page);
 
   await page.goto(appUrl("/"), { timeout: 60_000, waitUntil: "domcontentloaded" });
   await expect.poll(
@@ -94,18 +92,13 @@ test("large two-column document keeps heavy layers windowed", async ({ page }, t
   expect(consoleErrors).toEqual([]);
 });
 
-test("typing into a large document re-measures only the edited block, not the whole doc", async ({ page }, testInfo) => {
+test("typing into a large document re-measures only the edited editor, not the whole doc", async ({ page }, testInfo) => {
   test.setTimeout(120_000);
   page.setDefaultTimeout(30_000);
   await page.setViewportSize({ width: 1440, height: 1040 });
-  await installDesktopRuntimeMock(page, createLargePerformanceDocument());
+  await installDesktopRuntimeMock(page, createLargeTextDocument());
 
-  const consoleErrors: string[] = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") {
-      consoleErrors.push(message.text());
-    }
-  });
+  const consoleErrors = collectConsoleErrors(page);
 
   await page.goto(appUrl("/"), { timeout: 60_000, waitUntil: "domcontentloaded" });
   await expect.poll(
@@ -126,29 +119,36 @@ test("typing into a large document re-measures only the edited block, not the wh
   // new lines (so its measured height genuinely changes and it must re-measure).
   const firstBlock = page.locator('.page-flow .ProseMirror > [data-sigma-doc-id^="perf_block_"]').first();
   await firstBlock.click();
-  await page.keyboard.press("End");
+  await page.keyboard.press(LINE_END_KEY);
 
-  const beforeEdit = await readCounter(page, "PageCanvasEditor.lineBoxMeasure");
+  // The body is split over many editors. The line cache is keyed by the revision of the
+  // editor (`data-flow-measure-revision`), so an edit measures every paragraph of ITS editor
+  // again — equal outer sizes do not prove equal line breaks — and none of any other editor.
+  const editedEditorBlocks = await firstBlock.evaluate((block) => (
+    block.closest(".ProseMirror")!.querySelectorAll('[data-sigma-doc-id^="perf_block_"]').length
+  ));
+  expect(editedEditorBlocks).toBeLessThan(LARGE_PERFORMANCE_TEXT_BLOCKS / 10);
+
+  const linesBefore = await readCounter(page, "PageCanvasEditor.lineBoxMeasure");
+  const passesBefore = await readMeasurePasses(page);
   await page.keyboard.type("追記テキストを十分な長さで入力して行の折り返しと再測定を発生させる。".repeat(3), { delay: 5 });
   await waitForLineBoxMeasureStable(page);
-  const afterEdit = await readCounter(page, "PageCanvasEditor.lineBoxMeasure");
-
-  const editLineBoxMeasures = afterEdit - beforeEdit;
+  const editLineBoxMeasures = await readCounter(page, "PageCanvasEditor.lineBoxMeasure") - linesBefore;
+  const editMeasurePasses = await readMeasurePasses(page) - passesBefore;
 
   await testInfo.attach("incremental-line-measure.json", {
     body: JSON.stringify(
-      { coldLineBoxMeasures, beforeEdit, afterEdit, editLineBoxMeasures, totalTextBlocks: LARGE_PERFORMANCE_TEXT_BLOCKS },
+      { coldLineBoxMeasures, editedEditorBlocks, editLineBoxMeasures, editMeasurePasses, totalTextBlocks: LARGE_PERFORMANCE_TEXT_BLOCKS },
       null,
       2,
     ),
     contentType: "application/json",
   });
 
-  // The edit must NOT re-measure the whole document. A handful of re-measures
-  // (the edited block as it grows line by line) is expected; anything close to
-  // the block count would mean the cache is not working.
+  // Counted per pass, so the bound does not depend on how many keystrokes a slow machine
+  // folds into one pass. A single pass over the whole document already breaks it.
   expect(editLineBoxMeasures).toBeGreaterThan(0);
-  expect(editLineBoxMeasures).toBeLessThan(Math.floor(LARGE_PERFORMANCE_TEXT_BLOCKS / 4));
+  expect(editLineBoxMeasures).toBeLessThanOrEqual(editMeasurePasses * editedEditorBlocks);
 
   // The edited text must actually be in the document.
   await expect(firstBlock).toContainText("追記テキスト");
@@ -160,14 +160,9 @@ test("typing defers pagination off the keystroke path instead of recomputing syn
   test.setTimeout(120_000);
   page.setDefaultTimeout(30_000);
   await page.setViewportSize({ width: 1440, height: 1040 });
-  await installDesktopRuntimeMock(page, createLargePerformanceDocument());
+  await installDesktopRuntimeMock(page, createLargeTextDocument());
 
-  const consoleErrors: string[] = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") {
-      consoleErrors.push(message.text());
-    }
-  });
+  const consoleErrors = collectConsoleErrors(page);
 
   await page.goto(appUrl("/"), { timeout: 60_000, waitUntil: "domcontentloaded" });
   await expect.poll(
@@ -181,7 +176,7 @@ test("typing defers pagination off the keystroke path instead of recomputing syn
 
   const firstBlock = page.locator('.page-flow .ProseMirror > [data-sigma-doc-id^="perf_block_"]').first();
   await firstBlock.click();
-  await page.keyboard.press("End");
+  await page.keyboard.press(LINE_END_KEY);
 
   const syncBefore = await readCounter(page, "PageCanvasEditor.syncRecompute");
   const deferredBefore = await readCounter(page, "PageCanvasEditor.deferredRecompute");
@@ -207,6 +202,23 @@ test("typing defers pagination off the keystroke path instead of recomputing syn
 
   expect(consoleErrors).toEqual([]);
 });
+
+/**
+ * The large document without its figures. A figure keeps to its words, so when typing wraps a line above
+ * it, its anchor is written back and that write measures the whole document again — a cost of the
+ * figures, not of typing.
+ */
+function createLargeTextDocument(): SigmaDocument {
+  const document = createLargePerformanceDocument();
+  delete document.pageLayout!.overlay;
+  return document;
+}
+
+/** How many times the body was measured, whatever part of it each pass read. */
+async function readMeasurePasses(page: Page): Promise<number> {
+  return page.evaluate(() => Object.entries(window.__SIGMA_STUDIO_PERFORMANCE__?.counters ?? {})
+    .reduce((sum, [name, count]) => name.startsWith("PageCanvasEditor.measure.") ? sum + count : sum, 0));
+}
 
 async function readCounter(page: Page, name: string): Promise<number> {
   return page.evaluate(

@@ -143,7 +143,7 @@ console.log(`[perf-probe] レポート出力先: ${outputDir}`);
 console.log(`[perf-probe] 予算 assert: ${reportOnly ? "報告のみ (無効)" : "有効"}`);
 
 const playwrightCode = await run(
-  path.join(desktopDir, "node_modules", ".bin", "playwright"),
+  path.join(desktopDir, "..", "..", "node_modules", ".bin", "playwright"),
   scale ? ["test", specPath, "tests/e2e/problem-opening.spec.ts"] : ["test", specPath],
   {
     SIGMA_STUDIO_E2E_BASE_URL: baseURL,

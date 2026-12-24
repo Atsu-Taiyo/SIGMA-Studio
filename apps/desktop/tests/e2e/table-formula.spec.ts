@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import type { SigmaDocument } from "@/types/sigma-doc";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { clickCell } from "./hit-testing";
 
 /**
  * Formula cells, end to end: the value is what the document shows, the source is what the cell
@@ -129,7 +130,7 @@ test("recomputes when a cell the formula reads is edited", async ({ page }) => {
   await table.dblclick();
 
   const sourceCell = page.locator(`${TABLE_SELECTOR} td`).nth(5);
-  await sourceCell.click();
+  await clickCell(sourceCell);
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("40");
   await page.keyboard.press("Escape");
@@ -144,7 +145,7 @@ test("lets the arrow keys walk into a formula cell instead of skipping it", asyn
   // Start in the cell above the formula and walk down into it. A formula cell showing its value has
   // no editor to find, so navigation used to step straight past it.
   const above = page.locator(`${TABLE_SELECTOR} td`).nth(5);
-  await above.click();
+  await clickCell(above);
   await page.keyboard.press("ArrowDown");
 
   const formulaCell = page.locator(`${TABLE_SELECTOR} td`).nth(7);

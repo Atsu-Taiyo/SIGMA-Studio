@@ -215,7 +215,9 @@ test("leaves the document untouched when the panel is cancelled", async ({ page 
 
 test("drops an unconfirmed preview when the palette is closed from the toolbar", async ({ page }) => {
   // Closing this way never runs the popover's own close handler, so the preview has to be tied to
-  // the palette being on screen rather than to one code path.
+  // the palette being on screen rather than to one code path. The palette needs room below the card:
+  // in a short window it opens over the card and covers the very button that closes it.
+  await page.setViewportSize({ width: 1280, height: 1000 });
   await open(page, documentWithShapes([rectangle("shape_rect", { fillOpacity: 1 })]));
   const shape = await selectShape(page, "shape_rect");
 

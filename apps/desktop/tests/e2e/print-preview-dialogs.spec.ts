@@ -180,8 +180,7 @@ test.describe("print preview", () => {
     const shape = page.locator('[data-overlay-shape-id="preview_table"]').first();
     await expect(shape).toBeVisible();
     const box = (await shape.boundingBox())!;
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2, { delay: 60 });
     await expect(shape.locator(".overlay-table-shape.editing")).toBeVisible();
     await shape.getByTestId("overlay-table-column-boundary").first().click();
     const toolbar = page.locator(".overlay-table-floating-toolbar");
