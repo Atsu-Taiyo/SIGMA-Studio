@@ -843,6 +843,19 @@
   box-shadow: var(--shadow-floating);
 }
 
+/* 入力欄だけを1つの箱に見せる置き方 (選んだ所の横に浮かべる欄と、iPad のコメントの欄)。入力欄の枠の外に
+   カードの枠を重ねない。 */
+.comment-compose-card.bare {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.comment-compose-card.bare .comment-composer {
+  box-shadow: var(--shadow-floating);
+}
+
 .comment-thread-card.active {
   z-index: 3;
   border-color: var(--border-strong);
@@ -1477,8 +1490,8 @@
 }
 
 .comment-composer:focus-within {
-  border-color: var(--accent);
-  box-shadow: var(--shadow-focus-ring);
+  border-color: var(--border-field-focus);
+  box-shadow: var(--shadow-field-focus);
 }
 
 .comment-rich-text-shell {

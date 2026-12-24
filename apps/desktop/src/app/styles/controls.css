@@ -65,6 +65,10 @@
   --shadow-floating: 0 24px 64px -32px rgb(17 17 17 / 45%), 0 4px 16px rgb(17 17 17 / 8%);
   /* 入力欄など、枠を primary にした要素へ足す薄いフォーカスの輪 (DESIGN.md > Inputs)。 */
   --shadow-focus-ring: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+  /* 書き込んでいる欄の枠の色と、その外の輪。欄はこの2つから取り、`--accent` や `--shadow-focus-ring` を
+     直接読まない。iPad の画面は、ここだけを替えて枠を静かにする (`apps/ipad/tablet.css`)。 */
+  --border-field-focus: var(--accent);
+  --shadow-field-focus: var(--shadow-focus-ring);
   /* ボタンや行など、入力欄のほかの焦点の輪。枠の色が変わらない部品では輪だけが手がかりなので、
      灰色の選択中の面の上でも見えるよう薄めない。 */
   --outline-focus: 2px solid var(--accent);

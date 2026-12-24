@@ -1430,8 +1430,8 @@
 }
 
 .ai-chat-input-shell:focus-within {
-  border-color: var(--accent);
-  box-shadow: var(--shadow-focus-ring);
+  border-color: var(--border-field-focus);
+  box-shadow: var(--shadow-field-focus);
 }
 
 /* ファイルをAIの欄の上へドラッグしている間 (use-file-drop-target.ts)。 */

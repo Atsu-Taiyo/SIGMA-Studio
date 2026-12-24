@@ -232,10 +232,11 @@
   .notebook-pens { gap: 0; padding: 0 var(--space-xs); }
   .notebook-pens button[data-icon-only=true] { width: 36px; }
 }
-.editor-canvas[data-notebook] .text-formatting-mark { display: none; }
+/* Neither the paper nor its small pictures have the marks of the editor. */
+:is(.editor-canvas[data-notebook], .notebook-thumb) .text-formatting-mark { display: none; }
 
-.editor-canvas[data-notebook] .page-break-marker, .editor-canvas[data-notebook] .page-flow-page-break-marker { visibility: hidden; }
-.editor-canvas[data-notebook] .is-editor-empty::before { display: none; }
+:is(.editor-canvas[data-notebook], .notebook-thumb) :is(.page-break-marker, .page-flow-page-break-marker) { visibility: hidden; }
+:is(.editor-canvas[data-notebook], .notebook-thumb) .is-editor-empty::before { display: none; }
 /* The actions for what is chosen. A press shows at once; the row never covers what it is about (`bar-place.ts`). */
 .notebook-actions {
   position: absolute; z-index: var(--z-page-floating); transform-origin: 0 0; white-space: nowrap; user-select: none;

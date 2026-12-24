@@ -5,9 +5,9 @@ import type { NamedIcon } from "@/components/ui/icons";
 import type { OverlayAsset } from "../overlay-canvas/types";
 import type { OverlayShape, PageBackground, SigmaDocument } from "@/features/document";
 import { getShapeBounds } from "@/features/drawing";
-import { sanitizePagedClone } from "@/components/print/paged-render/page-windows";
 import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
 import { canvasSpace } from "./ink-geometry";
+import { copyBlock } from "./page-block";
 import { paperPictureStyle } from "./PaperPicture";
 import { useT } from "@/lib/i18n/react";
 
@@ -48,10 +48,7 @@ export function PagePicture({ canvas, page, width: shownWidth = THUMB_WIDTH, bac
       if (block.parentElement?.closest("[data-sigma-doc-id]")) continue;
       const box = space.box(block.getBoundingClientRect());
       if (box.y + box.h < top || box.y > top + height) continue;
-      const copy = block.cloneNode(true) as HTMLElement;
-      sanitizePagedClone(copy);
-      Object.assign(copy.style, { position: "absolute", left: box.x + "px", top: box.y - top + "px", width: box.w + "px", margin: "0" });
-      target.append(copy);
+      target.append(copyBlock(block, { ...box, y: box.y - top }));
     }
     return () => target.replaceChildren();
   }, [canvas, page, height, shown]);

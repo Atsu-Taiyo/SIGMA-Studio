@@ -371,7 +371,7 @@ const toolsOf = async (page: Page) => {
 /** On the iPad the editor is grey where it is blue on the desktop (`:root` in `tablet.css`). Without that nothing else may differ. */
 const inBlue = (page: Page) => page.evaluate(() => {
   for (const { cssRules } of document.styleSheets) for (const rule of cssRules) if (rule instanceof CSSStyleRule && rule.selectorText === ":root" && rule.style.getPropertyValue("--note-bar"))
-    for (const name of Array.from(rule.style)) if (/^(--primary|--accent|--outline-focus|--shadow-focus-ring|--editor-selection|accent-color)/.test(name)) rule.style.removeProperty(name);
+    for (const name of Array.from(rule.style)) if (/^(--primary|--accent|--outline-focus|--shadow-focus-ring|--(border|shadow)-field-focus|--editor-selection|accent-color)/.test(name)) rule.style.removeProperty(name);
 });
 const TOOLS = Object.entries(CHOICES).filter(([, { crop }]) => !crop);
 

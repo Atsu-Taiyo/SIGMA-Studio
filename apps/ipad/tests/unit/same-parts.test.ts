@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { having, rules } from "./screens";
+import { having, rules, sources } from "./screens";
 
 /**
  * Parts of the editor of the material which the iPad shows as they are. Its screens draw them with that part and make
@@ -20,5 +20,31 @@ describe.each(Object.entries(PARTS))("%s は、PC の編集画面の部品をそ
     const own = rules.filter(({ selector }) => css.test(selector));
     expect(own.length).toBeGreaterThan(0);
     expect(own.flatMap(({ path, selector, sets }) => sets.filter(name => !ROOM.test(name)).map(name => `${path}: ${selector} { ${name} }`))).toEqual([]);
+  });
+});
+
+/**
+ * A field which is typed into is the one of the editor of the material. While the caret is in it the iPad draws no frame of
+ * its own: the line of the field gets a little darker, and nothing comes around it. Both are said once, in two tokens
+ * (`design-tokens.test.ts` of the desktop app holds the fields to them).
+ */
+describe("書き込む欄は、書いている間も、iPad だけの枠や輪を出さない", () => {
+  it("枠の色と輪は、2つのトークンだけで静かにする", () => {
+    const set = rules.flatMap(({ path, selector, body }) => [...body.matchAll(/(--(?:border|shadow)-field-focus)\s*:\s*([^;]+)/g)].map(([, name, value]) => `${path} ${selector} ${name}:${value.trim()}`));
+    expect(set).toEqual([
+      "apps/ipad/tablet.css :root --border-field-focus:var(--border-strong)",
+      "apps/ipad/tablet.css :root --shadow-field-focus:none",
+    ]);
+  });
+
+  it("iPad の CSS は、焦点のある欄に自分の枠・輪・影を付けない", () => {
+    const own = rules.filter(({ selector }) => /:focus(?:-within)?(?![\w-])/.test(selector))
+      .flatMap(({ path, selector, body }) => [...body.matchAll(/(border(?:-color)?|outline|box-shadow)\s*:\s*([^;]+)/g)]
+        .filter(([, , value]) => !/^(none|0|var\(--(border|shadow)-field-focus\))$/.test(value.trim())).map(([, name, value]) => `${path}: ${selector} { ${name}:${value.trim()} }`));
+    expect(own).toEqual([]);
+  });
+
+  it("新しいコメントの欄は、PC で浮かぶ欄と同じく、カードで囲まない", () => {
+    expect(sources.find(({ path }) => path.endsWith("/NotebookTools.tsx"))!.text).toMatch(/<CommentDockPanel\b[^]*?bareComposer: tablet\b/);
   });
 });

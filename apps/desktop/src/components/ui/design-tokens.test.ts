@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync as readSource } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { readStylesheet as readFileSync } from "../../../tests/helpers/read-stylesheet";
 
@@ -210,9 +212,26 @@ describe("design tokens", () => {
     const blocks = [...css.matchAll(/\.field:focus[\w-]*\s*\{([^}]*)\}/g)];
 
     expect(blocks).toHaveLength(1);
-    expect(blocks[0][1]).toContain("border-color: var(--accent);");
+    expect(blocks[0][1]).toContain("border-color: var(--border-field-focus);");
     expect(blocks[0][1]).toContain("outline: none;");
-    expect(blocks[0][1]).toContain("box-shadow: var(--shadow-focus-ring);");
+    expect(blocks[0][1]).toContain("box-shadow: var(--shadow-field-focus);");
+    expect(rootCustomProperties().get("--border-field-focus")).toBe("var(--accent)");
+    expect(rootCustomProperties().get("--shadow-field-focus")).toBe("var(--shadow-focus-ring)");
+  });
+
+  it("takes the frame of every field being written in from those two tokens, which the iPad quiets in one place", () => {
+    // 書き込む欄は `:focus`・`:focus-within` で書き、押すだけの部品は `:focus-visible` で書いている。
+    const src = new URL("../../", import.meta.url);
+    const sheets = readdirSync(fileURLToPath(src), { recursive: true, encoding: "utf8" }).filter((path) => path.endsWith(".css"));
+    const framed = sheets.flatMap((path) => {
+      const css = readSource(new URL(path, src), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      return [...css.matchAll(/([^{};]+)\{([^{}]*)\}/g)]
+        .filter(([, selector, body]) => /:focus(?:-within)?(?![\w-])/.test(selector) && /(?:border(?:-color)?|box-shadow|outline):[^;]*var\(--/.test(body))
+        .map(([, selector, body]) => ({ rule: `${path}: ${selector.trim().replace(/\s+/g, " ")}`, body }));
+    });
+
+    expect(framed.filter(({ body }) => /var\(--(?:border|shadow)-field-focus\)/.test(body)).length).toBeGreaterThanOrEqual(9);
+    expect(framed.filter(({ body }) => /var\(--(?:accent|primary-\d+|shadow-focus-ring|outline-focus)\)/.test(body)).map(({ rule }) => rule)).toEqual([]);
   });
 
   it("keeps modal stacking on shared tokens instead of feature-level overrides", () => {

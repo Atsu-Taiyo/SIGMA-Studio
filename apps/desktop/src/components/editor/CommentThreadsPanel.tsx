@@ -80,6 +80,8 @@ export interface CommentThreadsPanelProps {
   threadPositions?: Record<string, number>;
   /** 見出しに、そのスレッドで発言した人の重ねアバターを出す (2人以上のとき)。 */
   showParticipants?: boolean;
+  /** 新しいコメントの入力欄を、カードで囲まずに、それだけで出す。 */
+  bareComposer?: boolean;
   threads: SigmaCommentThread[];
   onAddThread: () => void;
   onCancelPending: () => void;
@@ -115,6 +117,7 @@ export function CommentThreadsPanel({
   pendingTop = null,
   threadPositions,
   showParticipants = false,
+  bareComposer = false,
   threads,
   onAddThread,
   onCancelPending,
@@ -265,7 +268,7 @@ export function CommentThreadsPanel({
     >
       <div className="comment-thread-panel-body" ref={panelBodyRef}>
         {pendingAnchor && (
-          <section className="comment-compose-card pending" data-comment-card-key="pending" style={positionedItems.pendingStyle}>
+          <section className={`comment-compose-card pending ${bareComposer ? "bare" : ""}`} data-comment-card-key="pending" style={positionedItems.pendingStyle}>
             <PendingCommentComposer
               anchor={pendingAnchor}
               document={document}
@@ -712,8 +715,9 @@ function CommentMessageToolbar({
             <Icon name="more" />
           </IconButton>
           <Menu open={menuOpen} anchorRef={menuButtonRef} onOpenChange={onMenuClose}>
-            {/* 面は body に描かれるが、操作は React の親 (コメントのカード) へ伝わる。カードを選ぶ操作にしない。 */}
-            <MenuContent align="end" aria-label={t("comment.menu")} onClick={(event) => event.stopPropagation()}>
+            {/* 面は body に描かれるが、操作は React の親 (コメントのカード) へ伝わる。カードを選ぶ操作にも、
+                コメントの欄の外を押した操作 (欄を閉じる) にもしない。 */}
+            <MenuContent align="end" aria-label={t("comment.menu")} data-comment-popover="true" onClick={(event) => event.stopPropagation()}>
               <MenuItem icon={<Icon name="edit" />} onSelect={onEdit}>{t("comment.edit")}</MenuItem>
               <MenuItem danger icon={<Icon name="delete" />} onSelect={onDelete}>{t("comment.delete")}</MenuItem>
             </MenuContent>

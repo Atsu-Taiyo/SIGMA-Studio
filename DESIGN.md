@@ -649,6 +649,8 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 - 数値の単位・最小値・最大値・刻みを揃え、空欄や小数の入力途中を妨げない。確定したときに範囲内の値へ整え、上限と下限では増減ボタンを無効にする
 - 1行の欄は `TextField`、複数行は `TextArea` (`components/ui/TextField.tsx`) を使う。ダイアログと設定は `md` (34px・13px)、道具列と狭いパネルは `sm` (30px・12px)。面は `background`、枠は `border`、角丸は `control`。画面の CSS には幅と配置だけを書く
 - フォーカスしたら、枠を `primary` にして薄いリング (`--shadow-focus-ring`) を足す。別のアウトラインを重ねない。増減ボタンや単位と一緒に枠で囲む欄は、囲みのほうに同じ見た目を付ける
+- この枠の色と輪は、`--border-field-focus` と `--shadow-field-focus` から取る。iPad では書いている場所がカーソルとキーボードで分かるので、`apps/ipad/tablet.css` がこの2つだけを替え、枠を `border-strong` にして輪を出さない。欄ごとに iPad 用の枠を書かない
+- 選んだ所の横に浮かべるコメントの欄と、iPad で書き足すコメントの欄は、欄の枠だけを出し、まわりをカードで囲まない (`.comment-compose-card.bare`)
 
 ### Checks And Sliders
 
@@ -848,7 +850,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | 対象 | 見た目 |
 | --- | --- |
 | ボタン、行、カード、チェックなど | `outline: var(--outline-focus)` (2px の `primary`)。2px 離して出し、はみ出すと切れる所では `-2px` で内側に出す。輪だけが手がかりで、選択中の灰色の面にも載るので薄めない |
-| 入力欄と選択欄 | 枠を `primary` にし、`--shadow-focus-ring` (`primary` の22%、2px) を足す |
+| 入力欄と選択欄 | 枠を `primary` にし、`--shadow-focus-ring` (`primary` の22%、2px) を足す。書き込む欄は `--border-field-focus`・`--shadow-field-focus` から取る ([Inputs](#inputs)) |
 | 検索欄 | 白い面と `border-subtle` の枠に変わる ([Search Fields](#search-fields)) |
 
 画面の CSS が何も書いていないボタンや入力欄にも、`controls.css` が `--outline-focus` を付ける。ブラウザ任せの枠 (Mac の強調色) にはならない。

@@ -29,18 +29,10 @@
   font-size: 10px;
 }
 
-/* カードの見た目はコメントの欄の `.comment-compose-card.pending` のまま、欄の中の
+/* 見た目はコメントの欄の `.comment-compose-card.bare` のまま、欄の中の
    `position: absolute; width: 100%` を外して並びに置く。 */
 .card:global(.comment-compose-card) {
   position: relative;
   min-width: 0;
   flex: 1 1 auto;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.card :global(.comment-composer) {
-  box-shadow: var(--shadow-floating);
 }
