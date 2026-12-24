@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addPage, button, givePen, line, LONG, open, pencil, reopen, sample, saved, stylus, text } from "./notebook";
+import { addPage, button, givePen, line, listPlaces, LONG, open, pencil, reopen, sample, saved, stylus, text } from "./notebook";
 
 /** Whatever is done with the pages of a note, a figure stays on the page it is seen on: with its text, or on a page without any. */
 const WORD = "memo";
@@ -91,7 +91,7 @@ async function fromMenu(page: Page, number: number, name: string) {
 }
 /** Holds a page of the list, and lets it go before or after another one. */
 async function carry(page: Page, from: number, to: number, at: number) {
-  const a = (await cell(page, from).boundingBox())!, b = (await cell(page, to).boundingBox())!;
+  const [a, b] = await listPlaces(page, from, to);
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
   await page.mouse.down();
   await expect(page.locator(".notebook-lift")).toBeVisible();
@@ -216,21 +216,23 @@ test("足したページの空の段落は、ページの数も、本文・手�
   const box = { id: "box", type: "geo", x: 120, y: 2700, anchor: { type: "block", blockId: "p_c", dx: 40, dy: 200 }, props: { geo: "rectangle", w: 90, h: 60, fill: "none", color: "#111111", labelColor: "#111111", dash: "solid", size: "m" } };
   const note = (...added: object[]) => sample([S("s1"), text("p_a", LONG), S("s2"), ...added, S("s3"), text("p_c", LONG)], [stroke("on-1", "s1"), stroke("on-2", "s2"), stroke("on-3", "s3"), box], "2.1");
   await page.setViewportSize({ width: 1194, height: 834 });
-  /** The pages, and all that is on them with its place. */
+  /** The pages, and all that is on them with its place, once the list is at rest: it is drawn at once, and again when nothing changed on the paper for half a second. */
   const paper = async () => {
     await show(page);
     await expect.poll(async () => (await looks(page)).map(look => look.length)).toEqual([1, 1, 2]);
-    return { count: await count(page).textContent(), looks: await looks(page), text: await side(page).locator(".notebook-page-text").evaluateAll(all => all.map(el => {
+    const read = async () => ({ count: await count(page).textContent(), looks: await looks(page), text: await side(page).locator(".notebook-page-text").evaluateAll(all => all.map(el => {
       const of = el.closest(".notebook-thumb-page")!.getBoundingClientRect();
-      return Array.from(el.children).filter(p => p.textContent!.trim()).map(p => { const b = p.getBoundingClientRect(); return [b.x - of.x, b.y - of.y, b.width, b.height].map(v => Math.round(v * 10) / 10); });
-    })) };
+      return Array.from(el.children).filter(p => p.textContent!.trim()).map(p => { const b = p.getBoundingClientRect(); return [b.x - of.x, b.y - of.y, b.width, b.height]; });
+    })) });
+    let seen: Awaited<ReturnType<typeof read>> | undefined;
+    await expect.poll(async () => { const before = JSON.stringify(seen); seen = await read(); return JSON.stringify(seen) === before; }, { intervals: [700] }).toBe(true);
+    return seen!;
   };
   await open(page, note());
   const without = await paper();
   expect(without.text.map(all => all.length)).toEqual([1, 0, 1]);
   await store(page, note(blank));
   expect((await saved(page)).content.map((block: { id: string }) => block.id)).toEqual(["s1", "p_a", "s2", "p_blank", "s3", "p_c"]);
-  // The browser rounds the place of a line in the small pages another way from time to time.
   const lines = without.text.map(all => all.map(line => line.map(v => expect.closeTo(v, 0))));
   expect(await paper()).toEqual({ ...without, looks: without.looks.map(like), text: lines });
 });

@@ -54,6 +54,8 @@ export function useNotebookView({ canvas, docId, zoom, magnify, enabled, inset }
     /** Draw the page once at its new size, with the held point where it is now, and glide there. */
     const settle = (next: number, held: Required<ZoomAnchor> | null, duration: number) => {
       const before = canvas.getBoundingClientRect();
+      // Changed again in the middle of a glide: the page goes on from where it is seen, but is measured where it rests.
+      for (const running of stack.getAnimations()) running.cancel();
       stack.style.removeProperty("transform");
       stack.style.removeProperty("will-change");
       if (next !== latest.current.zoom) flushSync(() => latest.current.magnify(next, held ?? undefined));

@@ -96,6 +96,16 @@ export async function shape(page: Page, id: string) {
 /** The arrows say what comes back ("書いた線を戻す"), so undo and redo are found by what they do. */
 const ARROWS: Record<string, string> = { "取り消す": "undo", "やり直す": "redo" };
 export const button = (page: Page, name: string) => ARROWS[name] ? page.locator(`button[data-hint=${ARROWS[name]}]`).first() : page.getByRole("button", { name, exact: true }).first();
+/** Where these pages of the list lie. After a change the list is drawn again more than once: it is asked until it stays as it is. */
+export async function listPlaces(page: Page, ...numbers: number[]) {
+  let seen: ({ x: number; y: number; width: number; height: number } | null)[] = [];
+  await expect.poll(async () => {
+    const before = JSON.stringify(seen);
+    seen = await Promise.all(numbers.map(number => button(page, number + " ページ").boundingBox()));
+    return seen.every(Boolean) && JSON.stringify(seen) === before;
+  }).toBe(true);
+  return seen.map(place => place!);
+}
 /** What the buttons in `at` are called, and "!" before one which shows a word as well. */
 export const named = (at: Locator) => at.getByRole("button").evaluateAll(all => all.map(el => ((el as HTMLElement).innerText.trim() ? "!" : "") + (el.getAttribute("aria-label") ?? el.title)));
 /** Types into the formula which has the focus. It takes the keys in a moment after they are pressed: `tex` is what it holds then. */

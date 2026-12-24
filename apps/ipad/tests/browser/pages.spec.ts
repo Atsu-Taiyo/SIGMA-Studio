@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { compare, drawn, handwriting, play, quantiles } from "./handwriting";
 import { filledNote, inkInApp, openInApp } from "./fixtures";
-import { bodyOf, button, givePen, glyph, line, LONG, open, pencil, reopen, sample, saved, shapesOf, sheetsOf, stylus, text } from "./notebook";
+import { bodyOf, button, givePen, glyph, line, listPlaces, LONG, open, pencil, reopen, sample, saved, shapesOf, sheetsOf, stylus, text } from "./notebook";
 
 const LANDSCAPE = { width: 1194, height: 834 }, PORTRAIT = { width: 834, height: 1194 };
 
@@ -51,7 +51,7 @@ const undo = (page: Page) => button(page, "取り消す").click();
 async function carry(page: Page, from: number, to: number, at: number) {
   // The list may have gone on under the page pulled before.
   await cell(page, from).scrollIntoViewIfNeeded();
-  const a = (await cell(page, from).boundingBox())!, b = (await cell(page, to).boundingBox())!;
+  const [a, b] = await listPlaces(page, from, to);
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
   await page.mouse.down();
   await expect(page.locator(".notebook-lift")).toBeVisible();
