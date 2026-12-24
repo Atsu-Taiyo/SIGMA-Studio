@@ -1176,8 +1176,7 @@ u:has(.math-preview) {
    only stroke is the run's bottom border (no baseline-height second line).
    Not `.sigma-underline-run:has(.math-preview) *`: see has-selector-invalidation.test.ts. */
 
-/* Two selectors instead of `:is(.sigma-underline-run, u) *`: an ancestor inside `:is(a, b)` cannot be rejected
-   early, so every element of the page walked all of its ancestors. `:where(u) :is(*, …)` keeps the same specificity. */
+/* Not `:is(.sigma-underline-run, u) *`: it walks the ancestors of every element. `:where(u)` keeps the specificity. */
 @container style(--sigma-underline-math-run: 1) {
   .sigma-underline-run *,
   :where(u) :is(*, .sigma-underline-run) {
