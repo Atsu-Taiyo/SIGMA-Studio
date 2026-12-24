@@ -315,7 +315,9 @@ test("a footer change and its undo keep another editor's move", async () => {
       const area = page.locator(".page-running-editor-band.footer");
       await area.dblclick({ position: { x: 80, y: 14 } });
       const figure = area.locator(`[data-overlay-shape-id="${id}"]`);
-      await figure.click({ position: { x: 40, y: 1 } });
+      // The canvas around it takes the press and picks the figure whose line lies under the pointer.
+      const { x, y } = (await figure.boundingBox())!;
+      await page.mouse.click(x + 40, y + 1);
       await expect(figure).toHaveClass(/selected/);
       return figure;
     };
