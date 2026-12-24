@@ -2304,6 +2304,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       const current = documentRef.current;
       if (areSigmaDocumentsEquivalent(current, next)
         && (next.version === "2.0" || areStructurallyEqual(current.ink, next.ink))) return;
+      nextSheets.left(current, next);
       documentRef.current = next;
       lastSavedDocumentRef.current = next;
       lastSyncedDocumentRef.current = next;
@@ -2316,7 +2317,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     };
     apply();
     return documentSession.subscribe(apply);
-  }, [documentSession]);
+  }, [documentSession, nextSheets]);
 
   useLayoutEffect(() => documentSession?.subscribeUpdateFailure?.((operation) => {
     setSaveState("warning");
@@ -2396,7 +2397,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     if (session) {
       const written = writeToSession(session, current, next, {
         derived: followPictures !== null,
-        ...(isOverlayDragHistoryGroup(options?.historyGroup) ? { historyGroup: options.historyGroup } : {}),
+        ...(isOverlayDragHistoryGroup(options?.historyGroup) ? { historyGroup: options.historyGroup } : { pages: taken.pages() }),
         report: documentWriteReport,
         // What follows from an edit by itself (`coalesce`) is nothing that the user entered.
         announce: options?.coalesce ? undefined : (message) => {

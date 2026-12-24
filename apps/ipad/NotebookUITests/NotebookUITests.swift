@@ -30,7 +30,7 @@ final class NotebookUITests: UXMeasure {
         reopen()
         // The hand moves the paper with the same tool. The writing is where it was.
         shot("s-3-reopened")
-        // Quick pushes glide to the end of the last page and bounce there.
+        // Quick pushes glide past the end of the last page, where the next sheet comes up.
         app.swipeUp(velocity: .fast)
         app.swipeUp(velocity: .fast)
         sleep(1)
@@ -40,7 +40,7 @@ final class NotebookUITests: UXMeasure {
         shot("s-5-zoomed")
         try Fingers.slide([(CGPoint(x: 140, y: 720), CGPoint(x: 260, y: 720)), (CGPoint(x: 640, y: 720), CGPoint(x: 460, y: 720))])
         sleep(2)
-        // Pushing and zooming at the end of the last page leaves no blank page behind.
+        // Nothing was written on what pushing and zooming at the end of the last page has brought.
         tap("ページ一覧")
         XCTAssertTrue(control("1 ページ").waitForExistence(timeout: 5))
         XCTAssertFalse(control("2 ページ").exists)

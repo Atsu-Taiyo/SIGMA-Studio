@@ -17,6 +17,8 @@ const SLIDE_MS = 240;
 const WHEEL_MS = 150;
 /** A stroke which begins in this time belongs to the same writing. */
 const WRITING_MS = 300;
+/** What the app tells of a hand can come after the page has heard that it left. No other hand has moved the paper so soon. */
+const LATE_MS = 80;
 
 /**
  * How many pages there are once the paper has come to rest at `top`. `own`: pages of the note, which stay. `all`: with the
@@ -52,7 +54,7 @@ export function followScroll({ canvas, below, coming }: SheetParts, sheets: Next
   const fingers = new Set<number>();
   /** The app says that its scroll view has a hand on it. A touch which stops the paper is not always told to the page. */
   let byApp = false;
-  let pinching = false, wheeled = -Infinity;
+  let pinching = false, wheeled = -Infinity, lifted = -Infinity;
   /** From when a hand takes hold of the paper, or the paper moves by itself, until it rests. */
   let scroll: Scroll | undefined;
   let slide: { from: number; to: number; at: number; then(): void } | undefined;
@@ -176,7 +178,7 @@ export function followScroll({ canvas, below, coming }: SheetParts, sheets: Next
   };
   const lift = (event: TouchEvent) => {
     const there = new Set(Array.from(event.touches, ({ identifier }) => identifier));
-    for (const id of fingers) if (!there.has(id)) fingers.delete(id);
+    for (const id of fingers) if (!there.has(id)) { fingers.delete(id); lifted = performance.now(); }
   };
   const wheel = (event: WheelEvent) => {
     if (event.ctrlKey || event.metaKey) return;
@@ -188,7 +190,7 @@ export function followScroll({ canvas, below, coming }: SheetParts, sheets: Next
     const now = (event as CustomEvent<boolean>).detail, before = held();
     if (now && besidePencil()) return;
     byApp = now;
-    if (!before && now) hold(true);
+    if (!before && now) hold(performance.now() - lifted > LATE_MS);
   };
   const pinch = (event: Event) => {
     const { phase } = (event as CustomEvent<{ phase: string }>).detail;

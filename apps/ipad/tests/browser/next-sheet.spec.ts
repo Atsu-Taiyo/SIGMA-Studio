@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { pull, touch } from "./fingers";
 import { openInApp, savedInApp } from "./fixtures";
+import { library } from "./material";
 import { addPage, atRest, button, geo, line, LONG, open, pencil, pick, reopen, sample, saved, settled, shapesOf, sheetsOf, strokes, stylus, text, writeAt, type At } from "./notebook";
 import { everything } from "./one-finger";
 
@@ -201,6 +202,25 @@ test.describe("最後のページを過ぎてスクロールする", () => {
     await toTop(page);
     await byApp(page, 500, 6000);
     expect(await rested(page)).toMatchObject({ pages: 3, next: "none" });
+  });
+
+  test("はじいた指の合図がアプリから遅れて届いても、1回のスクロールで足すのは1枚", async ({ page }) => {
+    await open(page, note());
+    await toEnd(page);
+    await page.evaluate(surface => {
+      const scroller = document.querySelector<HTMLElement>(surface)!, frame = () => new Promise(done => requestAnimationFrame(done));
+      const hold = (holds: boolean) => window.dispatchEvent(new CustomEvent("sigma-hold", { detail: holds }));
+      window.addEventListener("touchend", async () => {
+        await new Promise(done => setTimeout(done, 20));
+        hold(true);
+        await frame();
+        hold(false);
+        // So strong that the paper would go past the end of a second sheet as well.
+        for (let i = 0; i < 30; i++) { scroller.scrollTop += 80; await frame(); }
+      }, { once: true });
+    }, surface);
+    await pull(page, [400, 1000], [0, -300], { steps: 5, rest: 60 });
+    expect(await rested(page)).toMatchObject({ pages: 2, next: "none" });
   });
 
   test("ページの一覧や検索が紙を終わりへ動かしても、次の紙は出ない", async ({ page }) => {
@@ -551,11 +571,30 @@ test.describe("次の紙に書くと、ふつうのページになる", () => {
 });
 
 test.describe("次の紙を出さない所", () => {
-  test("ホワイトボードと、一部だけを見せている教材では、終わりを過ぎても何も出ない", async ({ page }) => {
+  test("ホワイトボードでは、終わりを過ぎても何も出ない", async ({ page }) => {
     await openInApp(page, everything({ board: true }));
     await pull(page, MIDDLE, [0, -500]);
     await settled(page);
     await expect(page.locator(".notebook-next")).toHaveCount(0);
+  });
+
+  test("問題の解答を隠している間は何も出ず、すべて表示に戻すと出る", async ({ page }, info) => {
+    await library(page, info, [], undefined, [text("top", LONG), { type: "problem", id: "q", tags: [], lead: [], prompt: [text("ask", LONG)], hints: [], solution: [text("answer", LONG)] }]);
+    await button(page, "その他").tap();
+    await button(page, "問題と解答の表示").tap();
+    await page.getByRole("switch", { name: "解答", exact: true }).tap();
+    await page.keyboard.press("Escape");
+    const chip = page.locator("[data-problem-display-chip]");
+    await expect(chip).toBeVisible();
+    const part = await toEnd(page);
+    await pull(page, MIDDLE, [0, -500]);
+    same(await rested(page), part);
+    await expect(page.locator(".notebook-next")).toHaveCount(0);
+    await chip.getByRole("button", { name: "すべて表示に戻す" }).tap();
+    await expect(chip).toHaveCount(0);
+    const { pages } = await toEnd(page);
+    await pull(page, MIDDLE, [0, -500]);
+    expect(await rested(page)).toMatchObject({ pages: pages + 1, next: "none" });
   });
 });
 

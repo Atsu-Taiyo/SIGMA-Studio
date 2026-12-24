@@ -16,7 +16,7 @@ const stroke = (y: number, sheet: string, dy = y) => createInkLine([{ x: 100, y 
 
 /** The editor around the sheets: a note, its changes, and a layout with one page for each section. `figures`: pages made by them. */
 function editor(start: SigmaDocument, figures = 1) {
-  let note = start;
+  let note = start, pages: SigmaDocument | undefined;
   const sheets = new NextSheets(() => note), undo: SigmaDocument[] = [];
   const lay = () => {
     const sections = notebookSections(sheets.shown(note));
@@ -27,11 +27,14 @@ function editor(start: SigmaDocument, figures = 1) {
     sheets, lay, undo,
     get note() { return note; },
     get shown() { return sheets.shown(note); },
+    /** What a shared note gets of the last change before the rest. */
+    get pages() { return pages; },
     /** Pulls up one page more. */
     pull() { sheets.resize(sheets.pages().all + 1); lay(); },
     change(change: (doc: SigmaDocument) => SigmaDocument, { stored = false, layout = true, received = (d: SigmaDocument) => d, ...options }: { stored?: boolean; layout?: boolean; received?: (d: SigmaDocument) => SigmaDocument; pages?: number; derived?: boolean } = {}) {
       const from = stored ? note : sheets.shown(note);
       const taken = sheets.take(settleNotebookEdit(change(from), from), from, { ...options, derived: options.derived || stored });
+      pages = taken.pages();
       if (taken.note === note) return false;
       if (!options.derived) undo.push(note);
       note = received(taken.note);
@@ -237,6 +240,75 @@ describe("sheets pulled up below a note", () => {
     expect(e.sheets.get()).toHaveLength(1);
     expect(e.shown.content.at(-2)?.id).toBe(e.sheets.get()[0].section);
     expect([e.sheets.pages().own, e.sheets.pages().all]).toEqual([2, 3]);
+  });
+
+  it("come into a shared note before what is on them, when that is something", () => {
+    const e = editor(old());
+    e.pull(); e.pull();
+    const [first, second] = e.sheets.get();
+    e.change(shown => ({ ...shown, content: shown.content.map(block => block.id === "a" ? text("a", "直した") as SigmaBlock : block) }));
+    expect(e.pages).toBeUndefined();
+    e.change(shown => withBox(shown, box(STRIDE + 60, "", { anchor: { type: "block", blockId: first.paragraph, dx: 0, dy: 20 } })));
+    // Nothing is written in the box, and it can still go again with its sheet.
+    expect([starts(e.note).length, e.pages]).toEqual([2, undefined]);
+    e.back();
+    const { pageLayout } = e.note;
+    e.change(shown => addStroke(shown, stroke(2 * STRIDE + 40, second.section, 40)));
+    expect(starts(e.note).slice(1)).toEqual([first.section, second.section]);
+    expect([e.pages!.content, e.pages!.ink, e.pages!.pageLayout]).toEqual([e.note.content, undefined, pageLayout]);
+    e.change(shown => addStroke(shown, stroke(2 * STRIDE + 80, second.section, 80)));
+    expect(e.pages).toBeUndefined();
+    // Pages which were asked for are the whole change.
+    e.pull();
+    e.change(note => note, { stored: true, pages: 4 });
+    expect([starts(e.note).length, e.pages]).toEqual([4, undefined]);
+  });
+
+  it("stay the same pages in a shared note of version 2.0, which has them as page breaks", () => {
+    // What `for20` of the iPad app makes of a change: no starts of pages.
+    const received = (note: SigmaDocument): SigmaDocument => ({ ...note, version: "2.0", content: note.content.flatMap((block, i) =>
+      block.type === "pageSection" ? [] : [i > 1 && note.content[i - 1].type === "pageSection" ? { ...block, pagination: { break: true } } as SigmaBlock : block]) });
+    const e = editor(old());
+    e.pull(); e.pull();
+    const [first, second] = e.sheets.get(), seen = starts(e.shown), before = e.note;
+    e.change(shown => withBox(shown, box(STRIDE + 60, "", { anchor: { type: "block", blockId: first.paragraph, dx: 0, dy: 20 } })), { received });
+    expect(e.note.content.map(({ id }) => id)).toEqual(["a", "b", first.paragraph]);
+    // Nothing on the paper has another name now, and there is no page more.
+    expect([starts(e.shown), e.sheets.get(), onlyShown(e.shown)]).toEqual([seen, [first, second], 1]);
+    expect([e.sheets.pages().own, e.sheets.pages().all]).toEqual([2, 3]);
+    // A page of the paper is not written on twice.
+    expect(e.sheets.at(1)).toBe(first);
+    // Left without a letter.
+    e.change(noBox, { derived: true, received });
+    expect([e.note.content, onlyShown(e.shown), starts(e.shown)]).toEqual([before.content, 2, seen]);
+
+    // Written in the text of the page, and then in the note above it.
+    const write = (id: string, value: string) => (shown: SigmaDocument): SigmaDocument => ({ ...shown, content: shown.content.map(block => block.id === id ? { ...text(id, value), ..."pagination" in block && { pagination: block.pagination } } as SigmaBlock : block) });
+    e.change(write(first.paragraph, "次"), { received });
+    expect(e.pages!.content.map(({ id }) => id)).toEqual(seen.flatMap((start, i) => [[start, "a", "b"], [start, first.paragraph]][i] ?? []));
+    e.change(write("a", "直した"), { received });
+    expect(e.note.content).toEqual([text("a", "直した"), text("b", "続き"), { ...text(first.paragraph, "次"), pagination: { break: true } }]);
+    expect(e.note.version).toBe("2.0");
+    e.sheets.resize(2);
+    expect([starts(e.shown), onlyShown(e.shown)]).toEqual([seen.slice(0, 2), 0]);
+    // Gone again, with the undo or by the page list.
+    e.back(); e.back();
+    expect(starts(e.shown)).toEqual(seen.slice(0, 2));
+    expect(onlyShown(e.shown)).toBe(1);
+  });
+
+  it("does not come back when somebody else removed it from a shared note", () => {
+    const e = editor(old());
+    e.pull(); e.pull();
+    const [first, second] = e.sheets.get();
+    e.change(shown => addStroke(shown, stroke(STRIDE + 40, first.section, 40)));
+    const before = e.note, told = vi.fn();
+    e.sheets.subscribe(told);
+    e.sheets.left(before, before);
+    expect(told).not.toHaveBeenCalled();
+    e.sheets.left(before, removeSheet(before, first.section));
+    expect(e.sheets.get()).toEqual([second]);
+    expect(told).toHaveBeenCalledTimes(1);
   });
 
   it("does not come back when it was removed, or when a shared note gave it another name", () => {

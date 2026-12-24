@@ -173,3 +173,35 @@ describe(":nth-child(… of …) is only tried where it can match", () => {
     expect(countsSiblingsEverywhere('.title > :where(.title > *):is([style*="Marks"], :nth-last-child(1 of :not(br)))')).toBe(false);
   });
 });
+
+/**
+ * A `:has()` which stands before a combinator within `:not()` makes WebKit style the whole document again each time an
+ * element comes or goes where the `:has()` looks: about 0.3 s where a page has 5000 strokes, whenever a page was added.
+ * Without the `:not()`, or without the combinator, the same `:has()` costs nothing there.
+ */
+function negatesHasBeforeCombinator(selector: string): boolean {
+  for (let at = selector.indexOf(":not("); at >= 0; at = selector.indexOf(":not(", at + 1)) {
+    let depth = 0;
+    let end = at + 4;
+    for (; end < selector.length; end += 1) {
+      if (selector[end] === "(") depth += 1;
+      else if (selector[end] === ")" && --depth === 0) break;
+    }
+    const tails = splitTopLevel(selector.slice(at + 5, end)).map(tailAfterHas);
+    if (tails.some((tail) => tail !== null && splitCombinators(`x${tail}`).length > 1)) return true;
+  }
+  return false;
+}
+
+describe(":not() holds no :has() before a combinator", () => {
+  it("in any stylesheet", () => {
+    expect(cssFiles(SRC).flatMap((file) => selectorsOf(readFileSync(file, "utf8")).filter(negatesHasBeforeCombinator))).toEqual([]);
+  });
+
+  it("recognises the rule which was slow", () => {
+    expect(negatesHasBeforeCombinator(".frame .shell:not([data-group]:has(+ [data-group]) > .shell)")).toBe(true);
+    expect(negatesHasBeforeCombinator("[data-group]:has(+ [data-group]) > .shell")).toBe(false);
+    expect(negatesHasBeforeCombinator(".shell:not([data-group]:has(+ [data-group]))")).toBe(false);
+    expect(negatesHasBeforeCombinator("li > :not(ul, ol):not(:has(~ :not(ul, ol)))")).toBe(false);
+  });
+});

@@ -42,11 +42,16 @@ export function withSheets(note: SigmaDocument, sheets: readonly BlankSheet[]): 
   if (!sheets.length) return note;
   const known = shownNotes.get(note);
   if (known && known.sheets.length === sheets.length && known.sheets.every((sheet, i) => sheet === sheets[i])) return known.shown;
-  const own = startsIn(note.content), blank = sheets.filter(sheet => !own.has(sheet.section));
+  const own = pagesIn(note), blank = sheets.filter(sheet => !own.has(sheet)), broken = sheets.filter(({ paragraph }) => own.starts.has(paragraph));
   let shown = note;
-  if (blank.length) {
+  if (blank.length || broken.length) {
     const base = convertToSections(note), background = sectionsOf(base.content).at(-1)?.section.background;
-    if (hasPageSections(base.content)) shown = { ...base, content: [...base.content, ...blank.flatMap(sheet => blocksOf(sheet, background))] };
+    // The pages which it got from sheets keep the names they were shown with, and stay the same pages on the paper.
+    const content = !broken.length ? base.content : base.content.map((block, i) => {
+      const sheet = isPageSection(block) && broken.find(({ paragraph }) => base.content[i + 1]?.id === paragraph);
+      return sheet ? { ...block, id: sheet.section } : block;
+    });
+    if (hasPageSections(base.content)) shown = { ...base, content: [...content, ...blank.flatMap(sheet => blocksOf(sheet, background))] };
   }
   shownNotes.set(note, { sheets, shown });
   if (shown !== note) notes.set(shown, note);
@@ -57,6 +62,16 @@ export function withSheets(note: SigmaDocument, sheets: readonly BlankSheet[]): 
 export const storedNote = (shown: SigmaDocument): SigmaDocument => notes.get(shown) ?? shown;
 
 const startsIn = (content: readonly SigmaBlock[]) => new Set(content.filter(isPageSection).map(({ id }) => id));
+
+/**
+ * The pages of a note, to look up sheets in. A shared one of version 2.0 has no starts of pages, and gets a sheet as its
+ * paragraph with a page break before it.
+ */
+export function pagesIn({ content }: SigmaDocument): { starts: ReadonlySet<string>; has(sheet: BlankSheet): boolean } {
+  const starts = startsIn(content);
+  if (!starts.size) for (const block of content) if (!isPageSection(block) && block.pagination?.break) starts.add(block.id);
+  return { starts, has: ({ section, paragraph }) => starts.has(section) || starts.has(paragraph) };
+}
 
 export interface SheetChange {
   /** What was changed: the note as it is shown, or the note itself. */
@@ -73,11 +88,11 @@ export interface SheetChange {
  * out again, wherever they are by now. When nothing is left of the change, it is the same note.
  */
 export function takeSheets(proposed: SigmaDocument, { from, note, sheets, reached = 0 }: SheetChange): SigmaDocument {
-  const own = startsIn(note.content), blank = sheets.filter(sheet => !own.has(sheet.section));
+  const own = pagesIn(note), blank = sheets.filter(sheet => !own.has(sheet));
   if (proposed === from && !(reached && blank.length)) return note;
-  if (!blank.length) return proposed;
   /** The starts which the note got only to be shown with sheets (`convertToSections`). */
-  const derived = from === note || own.size ? new Set<string>() : new Set([...startsIn(from.content)].filter(id => !blank.some(({ section }) => section === id)));
+  const derived = from === note || hasPageSections(note.content) ? new Set<string>() : new Set([...startsIn(from.content)].filter(id => !blank.some(({ section }) => section === id)));
+  if (!blank.length && !derived.size) return proposed;
   const named = namedIn(proposed, from, new Set([...blank.flatMap(sheet => [sheet.section, sheet.paragraph]), ...derived]));
   const runs = runsOf(proposed), before = runsOf(from);
   const used = blank.findLastIndex((sheet, i) => i < reached || named.has(sheet.section) || named.has(sheet.paragraph)
@@ -117,7 +132,7 @@ function untimed(note: SigmaDocument): SigmaDocument {
  * comes (`use-text-boxes.ts`). `lies` tells whether a figure lies there which hangs on nothing of the sheet.
  */
 export function whatIsOn(note: SigmaDocument, sheet: BlankSheet, lies: (shape: OverlayShape) => boolean = () => false): "nothing" | "box" | "something" {
-  if (isWrittenOn(runsOf(note).get(sheet.section), sheet)) return "something";
+  if (isWrittenOn(runsOf(note).get(sheet.section) ?? sectionsOf(convertToSections(note).content).find(({ blocks }) => blocks[0]?.id === sheet.paragraph), sheet)) return "something";
   const ids = new Set([sheet.section, sheet.paragraph]), names = (value: unknown) => namedBy(value, undefined, ids).size > 0;
   if (names(note.comments) || names(note.ink)) return "something";
   const there = (note.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).filter(shape => shape.type !== "inkLayer" && (names(shape) || lies(shape)));
@@ -137,9 +152,11 @@ function isWrittenOn(run: SectionRun | undefined, sheet: BlankSheet, start?: Pag
 
 function isBlank(block: SigmaBlock, sheet: BlankSheet): boolean {
   if (block.id !== sheet.paragraph || block.type !== "paragraph") return false;
-  const { type, id, children, ...look } = block;
+  const { type, id, children, pagination, ...look } = block;
   void type; void id;
-  return children.every(child => child.type === "text" && !child.text) && Object.values(look).every(value => value === undefined);
+  // The break is the start of the page (`pagesIn`).
+  return children.every(child => child.type === "text" && !child.text) && Object.entries(pagination ?? {}).every(([key, value]) => key === "break" || value === undefined)
+    && Object.values(look).every(value => value === undefined);
 }
 
 function leaveOut(content: SigmaBlock[], sheets: readonly BlankSheet[]): SigmaBlock[] {

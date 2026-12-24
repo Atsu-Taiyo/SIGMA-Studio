@@ -305,22 +305,23 @@ export class RendererDocumentSession implements DocumentSession {
     return whole ?? (this.inkShown ? this.projection! : this.ink.project(this.shared, true)!);
   }
   /** Writes all of the change, or throws and leaves the document, what is sent and the undo steps as they were (MISS.md R39). */
-  change(before: SigmaDocument, after: SigmaDocument, { derived = false, historyGroup }: { derived?: boolean; historyGroup?: string } = {}): SigmaDocument {
+  change(before: SigmaDocument, after: SigmaDocument, { derived = false, historyGroup, pages }: { derived?: boolean; historyGroup?: string; pages?: SigmaDocument } = {}): SigmaDocument {
     if (!this.writable) throw new Error("READ_ONLY");
     // 新しい版を要する操作は、本文と筆跡を分ける前に断る。
     if (after.version !== before.version || requiredSigmaDocVersion(after) !== before.version) throw new DocumentChangeRefused(createCurrentLocaleTranslator("chrome")("collaboration.newerFormatInSharedMaterial"));
     const { selection } = this;
     const addedAssetIds: string[] = [];
     try {
-      if (!this.ink) return this.writeChange(before, after, derived, addedAssetIds, historyGroup);
+      if (!this.ink) return this.writeChange(before, after, derived, addedAssetIds, historyGroup, pages && { document: pages });
       const edit = this.ink.split(before, after);
       const intent = isEmptyInkIntent(edit.intent) ? undefined : edit.intent;
       if (intent) this.undo.stopCapturing();
       this.sentBody = undefined;
-      const depth = this.undo.undoStack.length;
+      let depth = this.undo.undoStack.length;
       this.pairing = intent?.unplace.length ? intent : undefined;
       try {
-        this.writeChange(edit.before, edit.after, derived, addedAssetIds, historyGroup);
+        this.writeChange(edit.before, edit.after, derived, addedAssetIds, historyGroup,
+          pages && { document: this.ink.split(before, pages).after, written: () => { depth = this.undo.undoStack.length; } });
       } finally { this.pairing = undefined; }
       if (intent || this.sentBody) this.inkHistory.record(this.undo.undoStack.length, this.undo.undoStack.length > depth, structuredClone(intent));
       if (intent) {
@@ -401,7 +402,8 @@ export class RendererDocumentSession implements DocumentSession {
     this.notifyDocument();
   }
 
-  private writeChange(before: SigmaDocument, after: SigmaDocument, derived: boolean, addedAssetIds: string[], historyGroup?: string): SigmaDocument {
+  private writeChange(before: SigmaDocument, after: SigmaDocument, derived: boolean, addedAssetIds: string[], historyGroup?: string,
+    pages?: { document: SigmaDocument; written?: () => void }): SigmaDocument {
     const next = JSON.parse(JSON.stringify(after)) as ObjectValue;
     const assets: (() => Promise<unknown>)[] = [];
     const visit = (value: unknown): void => {
@@ -450,11 +452,11 @@ export class RendererDocumentSession implements DocumentSession {
     visit(next);
     // The shared document drops whatever is written under a deleted id. An entity this change adds
     // must not vanish for reusing one (a derived id, a pasted block): give it a fresh id first.
-    const deletedWrites = reassignDeletedEntityIds(before as unknown as ObjectValue, after as unknown as ObjectValue, next, {
-      isDeleted: deletedEntityIds(this.shared),
-      createId: replacementEntityId,
-      remembered: this.reassignedEntityIds,
-    });
+    const names = { isDeleted: deletedEntityIds(this.shared), createId: replacementEntityId, remembered: this.reassignedEntityIds };
+    // Not of a change which goes into a step that is there.
+    const paged = pages && !derived && !historyGroup ? JSON.parse(JSON.stringify(pages.document)) as ObjectValue : undefined;
+    if (paged && pages) reassignDeletedEntityIds(before as unknown as ObjectValue, pages.document as unknown as ObjectValue, paged, names);
+    const deletedWrites = reassignDeletedEntityIds(before as unknown as ObjectValue, after as unknown as ObjectValue, next, names);
     deletedWrites.reassigned.forEach(() => countPerformanceEvent(DELETED_ENTITY_WRITE_COUNTERS.reassigned));
     deletedWrites.ignored.forEach(() => countPerformanceEvent(DELETED_ENTITY_WRITE_COUNTERS.ignored));
     if (this.selection && deletedWrites.reassigned.size > 0) {
@@ -463,7 +465,16 @@ export class RendererDocumentSession implements DocumentSession {
     }
     separateReferences(before as unknown as ObjectValue, next);
     const figures = listChangedFigures(before, after);
-    const write = () => this.shared.change(JSON.parse(JSON.stringify(before)) as ObjectValue, next);
+    const write = () => {
+      const start = JSON.parse(JSON.stringify(before)) as ObjectValue;
+      if (paged) {
+        this.undo.stopCapturing();
+        this.shared.change(start, paged);
+        this.undo.stopCapturing();
+        pages?.written?.();
+      }
+      this.shared.change(paged ?? start, next);
+    };
     const vector = this.shared.vector();
     const isWritten = isWrittenAfter(vector);
     this.writeWhole(vector, () => {

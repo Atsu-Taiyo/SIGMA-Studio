@@ -42,7 +42,8 @@ export function materialSession(session: DocumentSession, newer: (change: Change
     }
     if (before.version !== "2.0") return show(session.change(material, after, options));
     // A sheet added here is a page break in the material.
-    return session.change(before, after.version === "2.0" ? after : plain, options);
+    const pages = options?.pages && (for20(options.pages) ?? undefined);
+    return session.change(before, after.version === "2.0" ? after : plain, options && { ...options, pages });
   };
   const own: Partial<DocumentSession> = {
     change,

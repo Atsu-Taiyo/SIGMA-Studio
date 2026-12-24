@@ -23,7 +23,7 @@
 }
 /* The page takes the whole width below the bar, and goes on under what floats over it. Above the first page there is
    room to pull it out from there, and for a figure which goes beyond its edge: the scroller moves on by that much, so
-   that the page stays where it is. Under the last page the end of the note shows; pulling it up adds a page. Only here:
+   that the page stays where it is. Under the last page the end of the note shows, and the next sheet comes up from there. Only here:
    the pages of a PDF are copied out of their preview (`Output.swift`) and must not depend on where they are. */
 .tablet-editor .app-shell[data-notebook] { --editor-chrome-height:var(--note-bar); }
 .tablet-editor .app-shell[data-notebook] .editor-canvas { padding:0; }

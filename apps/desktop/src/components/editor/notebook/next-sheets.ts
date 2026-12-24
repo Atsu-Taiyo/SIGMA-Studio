@@ -1,8 +1,7 @@
 import type { OverlayShape, SigmaDocument } from "@/features/document";
-import { isPageSection } from "@/features/document/model/page-section";
 import { getRotatedShapeVisualBounds, inkPoint, isInk } from "@/features/drawing";
 import { allInkStrokes, inkShapes } from "@/lib/notebook-ink";
-import { blankSheet, putBack, takeSheets, whatIsOn, withSheets, type BlankSheet } from "@/lib/notebook-next-sheets";
+import { blankSheet, pagesIn, putBack, takeSheets, whatIsOn, withSheets, type BlankSheet } from "@/lib/notebook-next-sheets";
 import { pagesDownTo } from "@/lib/notebook-pages";
 import { areStructurallyEqual } from "@/lib/structural-equality";
 
@@ -20,6 +19,8 @@ export interface LaidOut {
 
 export interface Taken {
   note: SigmaDocument;
+  /** The note with nothing but the sheets which come into it for good, when something was put on them. */
+  pages(): SigmaDocument | undefined;
   /** `after`: the note as it is now. A shared one can have given other names to what is new. */
   done(after: SigmaDocument): void;
 }
@@ -27,8 +28,6 @@ export interface Taken {
 const NONE: readonly BlankSheet[] = [];
 /** A stroke kept through a crash comes back where it was written. Farther down than this its place is not known. */
 const FAR_PAGES = 20;
-
-const startsIn = (note: SigmaDocument) => new Set(note.content.filter(isPageSection).map(({ id }) => id));
 
 /**
  * The sheets which the user has pulled up below the last page (`NextSheet.tsx`). The note does not have them as long as
@@ -41,7 +40,7 @@ export class NextSheets {
   private docId?: string;
   private list = NONE;
   /** Every one there was. The paper can still show one which has gone a moment ago. */
-  private readonly made = new Set<string>();
+  private readonly made = new Set<BlankSheet>();
   /** Sheets which came into the note for an empty text box, and the note before that. */
   private boxed?: { sheets: readonly BlankSheet[]; before: SigmaDocument };
   private readonly listeners = new Set<() => void>();
@@ -62,8 +61,8 @@ export class NextSheets {
 
   /** Those which the note does not have. */
   private blank(): readonly BlankSheet[] {
-    const sheets = this.get(), own = sheets.length ? startsIn(this.note()) : undefined;
-    return own ? sheets.filter(({ section }) => !own.has(section)) : sheets;
+    const sheets = this.get(), own = sheets.length ? pagesIn(this.note()) : undefined;
+    return own ? sheets.filter(sheet => !own.has(sheet)) : sheets;
   }
   /**
    * How many pages there are: of the text of the note alone, of the note, and with the sheets below it. Figures can make
@@ -71,11 +70,11 @@ export class NextSheets {
    */
   pages(laid = this.laid): { text: number; own: number; all: number } {
     if (!laid) return { text: 1, own: 1, all: 1 };
-    const starts = this.made.size ? startsIn(this.note()) : undefined, blank = this.blank().length;
+    const has = this.made.size ? pagesIn(this.note()) : undefined, blank = this.blank().length;
     let { text } = laid;
-    for (const section of this.made) if (!starts!.has(section)) text = Math.min(text, laid.starts[section] ?? text);
+    for (const sheet of this.made) if (!has!.has(sheet)) text = Math.min(text, laid.starts[sheet.section] ?? text);
     // Those which were written on a moment ago are not laid out yet.
-    for (const { section } of this.get()) if (starts!.has(section) && laid.starts[section] === undefined) text++;
+    for (const sheet of this.get()) if (has!.has(sheet) && laid.starts[sheet.section] === undefined) text++;
     const own = Math.max(text, laid.figures);
     return { text, own, all: blank ? Math.max(own, text + blank) : own };
   }
@@ -94,7 +93,7 @@ export class NextSheets {
       this.set(this.get().filter(sheet => !gone.has(sheet)));
     } else if (wanted > blank.length) {
       const more = Array.from({ length: wanted - blank.length }, blankSheet);
-      for (const { section } of more) this.made.add(section);
+      for (const sheet of more) this.made.add(sheet);
       this.set([...this.get(), ...more]);
     }
   }
@@ -107,6 +106,13 @@ export class NextSheets {
     return this.get().find(sheet => this.pageOf(sheet) === page);
   }
 
+  /** Somebody else took pages out of a shared note. Those are no sheets below it again. */
+  left(before: SigmaDocument, after: SigmaDocument) {
+    if (!this.get().length) return;
+    const had = pagesIn(before), has = pagesIn(after), kept = this.get().filter(sheet => !had.has(sheet) || has.has(sheet));
+    if (kept.length !== this.get().length) this.set(kept);
+  }
+
   /** The note as it is shown. */
   shown(note: SigmaDocument): SigmaDocument { return withSheets(note, this.get()); }
 
@@ -116,20 +122,23 @@ export class NextSheets {
    */
   take(proposed: SigmaDocument, from: SigmaDocument, { pages = 0, derived }: { pages?: number; derived?: boolean } = {}): Taken {
     const note = this.note(), sheets = this.get();
-    if (!sheets.length) return { note: proposed, done: () => {} };
-    const { text, own: count } = this.pages(), blank = this.blank(), own = startsIn(note), { boxed } = this;
+    if (!sheets.length) return { note: proposed, pages: () => undefined, done: () => {} };
+    const { text, own: count } = this.pages(), blank = this.blank(), own = pagesIn(note), { boxed } = this;
     const down = Math.max(pages, blank.length && !derived ? this.reaches(proposed, from, count) : 0);
     let next = takeSheets(proposed, { from, note, sheets, reached: down > count ? down - text : 0 });
     // Where they lie now, before the note has changed.
     const places = new Map(sheets.map(sheet => [sheet.section, this.pageOf(sheet)])), pageOf = ({ section }: BlankSheet) => places.get(section);
-    const left = boxed?.sheets.some(({ section }) => own.has(section)) ? this.whatIsOn(next, boxed.sheets, pageOf) : undefined;
+    const left = boxed?.sheets.some(own.has) ? this.whatIsOn(next, boxed.sheets, pageOf) : undefined;
     // The box was left without a letter.
     if (left === "nothing") next = putBack(next, boxed!.sheets, boxed!.before);
 
-    return { note: next, done: after => {
-      const has = startsIn(after), taken = startsIn(next), before = startsIn(from), proposedStarts = startsIn(proposed);
-      const kept = sheets.filter(({ section }) => !(before.has(section) && !proposedStarts.has(section)) && !(taken.has(section) && !has.has(section)));
-      const fresh = kept.filter(({ section }) => has.has(section) && !own.has(section));
+    return { note: next, pages: () => {
+      const fresh = pages ? [] : blank.filter(pagesIn(next).has);
+      return fresh.length && this.whatIsOn(next, fresh, pageOf) === "something" ? takeSheets(from, { from, note, sheets, reached: fresh.length }) : undefined;
+    }, done: after => {
+      const has = pagesIn(after), taken = pagesIn(next), before = pagesIn(from), wanted = pagesIn(proposed);
+      const kept = sheets.filter(sheet => !(before.has(sheet) && !wanted.has(sheet)) && !(taken.has(sheet) && !has.has(sheet)));
+      const fresh = kept.filter(sheet => has.has(sheet) && !own.has(sheet));
       if (fresh.length) this.boxed = !pages && this.whatIsOn(after, fresh, pageOf) === "box" ? { sheets: fresh, before: note } : undefined;
       else if (left !== "box") this.boxed = undefined;
       if (kept.length !== sheets.length) this.set(kept);
