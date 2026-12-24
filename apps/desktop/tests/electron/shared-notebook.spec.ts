@@ -5,6 +5,7 @@ import { addInkStrokes, allInkStrokes, createInkStroke } from "@/lib/notebook-in
 import { notebookSections } from "@/lib/notebook";
 import type { SigmaDocument } from "@/features/document";
 import { NotebookPeer, NotebookRoom } from "../helpers/ink-electron";
+import { turnToPage } from "./notebook-page-list";
 
 const empty = (): SigmaDocument => ({
   ...createBlankDocument("共有ノート"), version: "2.1",
@@ -267,10 +268,9 @@ test("a box being written in: only the removal of its page closes it", async ({ 
 
   // The other person removes the page the box is on: a word being converted is finished first, then the box closes.
   await convert("けす");
-  await count(b).click();
-  await b.page.locator('.notebook-pop[data-menu="pages"]').getByRole("button", { name: "2 ページ", exact: true }).click();
-  await expect(count(b)).toHaveText("2 / 2");
+  await turnToPage(b.page, 2);
   await removePage(b);
+  await expect.poll(() => notebookSections(room.document()).map(({ id }) => id)).toEqual(["first"]);
   await expect.poll(async () => boxes((await a.saved())!)).toEqual([]);
   expect(await box()).toEqual({ open: true, left: 0, ended: 3 });
   await settle("消す");
