@@ -37,14 +37,19 @@ export function useBoxSizes(canvas: HTMLElement | null, commit: Commit) {
   /** Gives the boxes of the last change their width at once, before the next one. */
   const early = useRef<() => void>(undefined);
 
-  /** Looks at the boxes until the paper no longer draws them in another way. `texts`: their width may follow this change of them. */
+  /** Looks at the boxes until the paper no longer draws them in another way. `texts`: what a change has made of them, for their width may follow it. */
   const look = (boxes: readonly TextBox[], texts?: ReadonlyMap<string, OverlayTextBlock[]>) => {
     const drawn = new Map<string, { width?: number; height: number }>(), known = followed.current;
+    /** The change may be undone, or somebody else may have changed the text. The paper can still draw what was there before. */
+    const isAnother = ({ id, props }: TextBox) => {
+      const text = texts?.get(id);
+      return !!text && !areOverlayTextBlocksEqual(props.blocks, text);
+    };
     const fit = (by: (box: TextBox, now: { width?: number; height: number }, paper?: TextBoxPaper) => TextBox) => commit(d => {
       const paper = linesEndAt(d), all = inkShapes(d);
       const next = all.map(shape => {
         const now = isOverlayRichTextShape(shape) ? drawn.get(shape.id) : undefined;
-        return now && isOverlayRichTextShape(shape) ? by(shape, now, paper) : shape;
+        return now && isOverlayRichTextShape(shape) && !isAnother(shape) ? by(shape, now, paper) : shape;
       });
       return next.some((shape, i) => shape !== all[i]) ? withInkShapes(d, next) : d;
     }, { coalesce: true });
@@ -60,9 +65,8 @@ export function useBoxSizes(canvas: HTMLElement | null, commit: Commit) {
         drawn.set(box.id, { width, height });
       }
       if (other && texts) fit((box, { width }, paper) => {
-        const span = textBoxSpan(box, paper), blocks = texts.get(box.id);
-        // It may be undone, or somebody else may have changed the text.
-        if (!span || width === undefined || !blocks || !areOverlayTextBlocksEqual(box.props.blocks, blocks)) return box;
+        const span = textBoxSpan(box, paper);
+        if (!span || width === undefined || !texts.has(box.id)) return box;
         return sizedBox(box, { w: known.get(box.id)?.follower.follow(span, () => width) });
       });
       return other;
