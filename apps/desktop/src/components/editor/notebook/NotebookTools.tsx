@@ -1360,7 +1360,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   // "Write" is always called so, and tells the kind in hand in its tip and by the face of the kind in the row below.
   const toolButtons = BAR_TOOLS.map(id => <ToolButton key={id} label={barLooks[id][0]} icon={barLooks[id][1]}
     title={id === "write" ? barLooks.write[0] + " (" + nameOf(kind) + ")" : undefined} action={() => choose(id)}
-    active={id === shownTool} expanded={id === "shape" && menu === "options"} ref={id === "shape" ? shapeAnchor : undefined}
+    active={id === shownTool} ref={id === "shape" ? shapeAnchor : undefined}
     ink={id === "write" ? writeInk : undefined} switched={id === shownTool ? switched : undefined}/>);
   const pagesOpen = tablet ? pagePanel.open : menu === "pages", pageSeen = Math.min(currentPage,pageCount);
   const pagesButton = <Button className="notebook-count" tone="ghost" ref={pagesAnchor} aria-label={nameOf("pages")} title={nameOf("pages")}
