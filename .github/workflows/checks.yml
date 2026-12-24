@@ -747,6 +747,7 @@ jobs:
               tests/electron/overlay-mode-switch-position.spec.ts tests/electron/figure-selection-frames.spec.ts \
               tests/electron/ai-svg-figure.spec.ts tests/electron/extensions-dialog.spec.ts \
               tests/electron/close-right-after-shape-edit.spec.ts tests/electron/figures-tie-after-fonts.spec.ts \
+              tests/electron/ai-answer-ends-with-app.spec.ts \
               tests/electron/shared-sync-rejected.spec.ts tests/electron/shared-refused-edits.spec.ts \
               tests/electron/shared-same-spot-typing.spec.ts \
               tests/electron/shared-document-references.spec.ts \
