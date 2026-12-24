@@ -4,6 +4,7 @@ import { createBoxBlock } from "@/lib/box-blocks";
 import type { SigmaDocument } from "@/types/sigma-doc";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { waitForSteadyLayout } from "./open-editor";
 import { waitForPagedSurfaceSettled } from "./paged-surface";
 
 /**
@@ -119,8 +120,7 @@ async function openEditor(page: Page, document: SigmaDocument) {
   await installDesktopRuntimeMock(page, document);
   await page.goto("/");
   await expect(page.locator(".startup-splash")).toBeHidden();
-  await expect(page.locator(".page-flow")).toHaveCount(1);
-  await page.waitForTimeout(1200);
+  await waitForSteadyLayout(page);
 }
 
 async function openPrint(page: Page, document: SigmaDocument) {

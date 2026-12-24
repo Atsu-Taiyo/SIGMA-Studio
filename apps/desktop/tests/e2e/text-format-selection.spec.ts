@@ -162,13 +162,20 @@ test("shows inherited and mixed effective sizes and steps by 1pt", async ({ page
 
     await selectTextRange(page, "mixed_size", 0, 4);
     await expect(sizeButton).toHaveValue("7.5");
+    // While sizes are mixed the control says so instead of naming one size; each run steps by itself.
+    await expect(toolbar.locator(".toolbar-font-size-control")).toHaveAttribute("title", /サイズが混在しています/);
+    const savedSizes = () => page.evaluate(() => {
+      const saved = JSON.parse(localStorage.getItem("sigma-studio:e2e-document") ?? "null") as SigmaDocument | null;
+      const mixed = saved?.content.find((item) => item.id === "mixed_size");
+      return mixed?.type === "paragraph" ? mixed.children.map((node) => node.type === "text" ? [node.text, node.fontSize] : node.type) : null;
+    });
     await up.click();
     await expect(sizeButton).toHaveValue("8.5");
-    await expect(toolbar.locator(".toolbar-font-size-control")).toHaveAttribute("title", "8.54pt");
+    await expect.poll(savedSizes).toEqual([["注記", 8.54], ["本文", 13]]);
     await expect.poll(() => selectedText(page)).toBe("注記本文");
     await down.click();
     await expect(sizeButton).toHaveValue("7.5");
-    await expect(toolbar.locator(".toolbar-font-size-control")).toHaveAttribute("title", "7.54pt");
+    await expect.poll(savedSizes).toEqual([["注記", 7.54], ["本文", 12]]);
 
     // Text selection including math uses the outer inline size, not KaTeX's scaled glyph size.
     await selectTextAcrossBlocks(page, "math_size", "math_size");
@@ -204,7 +211,7 @@ test("shows inherited and mixed effective sizes and steps by 1pt", async ({ page
       const saved = JSON.parse(localStorage.getItem("sigma-studio:e2e-document")!) as SigmaDocument;
       return saved.content;
     })).toEqual(source.content.map((node) => {
-      if (node.id === "mixed_size" && node.type === "paragraph") return { ...node, children: [{ type: "text", text: "注記本文", fontSize: 7.54 }] };
+      if (node.id === "mixed_size" && node.type === "paragraph") return { ...node, children: [{ type: "text", text: "注記", fontSize: 7.54 }, { type: "text", text: "本文", fontSize: 12 }] };
       if (node.id === "math_size" && node.type === "paragraph") return { ...node, children: node.children.map((child) => ({ ...child, fontSize: 143.5 })) };
       return node;
     }));
@@ -365,7 +372,7 @@ test("keeps the selected text range while applying font size and font family", a
     suffixStyled: false,
   });
 
-  await page.getByRole("button", { name: /^フォント:/ }).click();
+  await page.locator(QUICK_TOOLBAR).getByRole("button", { name: /^フォント:/ }).click();
   await page.getByRole("searchbox", { name: "フォントを検索" }).fill("Hiragino Mincho");
   await page.getByRole("menuitemradio", { name: "Hiragino Mincho ProN", exact: true }).click();
   await expect.poll(() => selectedText(page)).toBe("Beta Gamma");
@@ -639,9 +646,10 @@ test("wraps both selected paragraphs in a three-column layout section", async ({
     const document = raw ? JSON.parse(raw) as SigmaDocument : null;
     const section = document?.content.find((block) => block.type === "layoutSection");
     return section?.type === "layoutSection"
-      ? { columnCount: section.layout.columnCount, childIds: section.children.map((child) => child.id) }
+      ? { columnCount: section.layout.columnCount, children: section.children.map((child) => [child.id, child.type === "paragraph" && child.children.map((node) => node.type === "text" ? node.text : "").join("")]) }
       : null;
-  })).toEqual({ columnCount: 3, childIds: ["wrap_first", "wrap_second"] });
+    // 段ごとに、始まりの段落が1つ要る。段より段落が少ないときは、空の段落が足される。
+  })).toEqual({ columnCount: 3, children: [["wrap_first", "段組の先頭です。"], ["wrap_second", "段組の末尾です。"], [expect.any(String), ""]] });
 });
 
 test("deletes both paragraphs in the selected range", async ({ page }) => {
@@ -1147,7 +1155,9 @@ for (const releaseAt of ["right margin", "below last line", "problem margin"] as
     await page.mouse.move(points.end.x, points.end.y, { steps: 12 });
     await page.mouse.up();
 
-    expect(await selectedText(page), "Drag precondition: releasing in the margin must select nonempty body text").not.toBe("");
+    // 右の余白で離したら、押した所から行の終わりまで。枠の余白でも、上の行へは伸びない。
+    expect(await selectedText(page), "Drag precondition: releasing in the margin must select body text")
+      .toMatch(releaseAt === "below last line" ? /./ : /^か?らドラッグして、編集面の外で離しても書式を変更できます。$/);
     const sizeInput = page.getByRole("textbox", { name: "フォントサイズ", exact: true });
     await expect(sizeInput).toBeEnabled();
     await expect(sizeInput).toHaveValue(/^[0-9]+(?:\.[0-9]+)?$/);

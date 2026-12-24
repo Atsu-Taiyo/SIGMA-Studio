@@ -21,6 +21,27 @@ export function findBlockElement(root: HTMLElement, blockId: string): HTMLElemen
   return root.querySelector<HTMLElement>(blockSelector(blockId));
 }
 
+/**
+ * `findBlockElement` for many blocks of a flow that does not change in between. A selector list has no fast path in
+ * Chromium, so each `querySelector` walks the whole flow: once per figure, that was the largest part of opening a
+ * material with 2,200 figures. This walks it once, on the first lookup, and keeps the first element in document order
+ * for each id, as `querySelector` returns.
+ */
+export function blockElementFinder(root: HTMLElement): (blockId: string) => HTMLElement | null {
+  let blocks: Map<string, HTMLElement> | undefined;
+  return (blockId) => {
+    if (!blocks) {
+      blocks = new Map();
+      for (const element of root.querySelectorAll<HTMLElement>("[id], [data-sigma-doc-id]")) {
+        for (const id of [element.id, element.getAttribute("data-sigma-doc-id")]) {
+          if (id && !blocks.has(id)) blocks.set(id, element);
+        }
+      }
+    }
+    return blocks.get(blockId) ?? null;
+  };
+}
+
 export function measureCommentThreadTop(canvas: HTMLElement, thread: SigmaCommentThread, zoom: number): number | null {
   const threadElement = findCommentThreadElement(canvas, thread.id);
   if (threadElement) {

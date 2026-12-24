@@ -118,7 +118,16 @@ test.beforeEach(async ({ page }) => {
   await page.waitForSelector(".text-flow-editor", { timeout: 20_000 });
 });
 
+// リボンの仕様は `ui-layout-ribbon.spec.ts` と下のテストに残してあるが、切り替える入口が無いので走らせていない。
+// リボンを出すと決めたらこのテストが落ちる。そのとき 2 か所の `test.skip` を外す。
+test("Word風リボンはまだ設定から選べない", async ({ page }) => {
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await expect(page.getByRole("menu", { name: "設定", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitemcheckbox", { name: "Word風のリボン表示", exact: true })).toHaveCount(0);
+});
+
 test("both chromes reach the same set of commands, in both directions", async ({ page }) => {
+  test.skip(true, "Word風リボンは再検討まで画面に出していない (EditorShell.tsx の uiLayoutPreference)");
   // 両レイアウトを «全部の面» 巡るので、既定の1テスト枠では足りない。
   test.slow();
 

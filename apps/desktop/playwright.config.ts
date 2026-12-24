@@ -1,7 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
+import { testPort } from "./tests/helpers/test-port";
 
 const externalBaseURL = process.env.SIGMA_STUDIO_E2E_BASE_URL;
-const baseURL = externalBaseURL ?? "http://127.0.0.1:3000";
+const port = Number(process.env.SIGMA_STUDIO_E2E_PORT ?? testPort("desktop-e2e"));
+const baseURL = externalBaseURL ?? `http://127.0.0.1:${port}`;
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -28,9 +30,9 @@ export default defineConfig({
     },
   ],
   webServer: externalBaseURL ? undefined : {
-    command: "pnpm run dev --hostname 127.0.0.1",
-    url: "http://127.0.0.1:3000",
-    reuseExistingServer: !process.env.CI,
+    command: `pnpm run dev --hostname 127.0.0.1 --port ${port}`,
+    url: baseURL,
+    reuseExistingServer: false,
     timeout: 120_000,
   },
 });

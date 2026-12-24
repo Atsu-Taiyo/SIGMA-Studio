@@ -90,11 +90,10 @@ test("follows a font family and size chosen from the toolbar", async ({ page }) 
   await page.keyboard.press("Home");
   await page.keyboard.press("Shift+End");
 
-  const fontSizeButton = page.getByLabel("フォントサイズ", { exact: true });
-  await expect(fontSizeButton).toBeEnabled();
-  await fontSizeButton.click();
-  await page.getByRole("spinbutton", { name: "サイズ (pt)" }).fill("18");
-  await page.getByRole("spinbutton", { name: "サイズ (pt)" }).press("Enter");
+  const fontSize = page.locator(".editor-menubar").getByRole("textbox", { name: "フォントサイズ", exact: true });
+  await expect(fontSize).toBeEnabled();
+  await fontSize.fill("18");
+  await fontSize.press("Enter");
 
   const fontFamilyButton = page.getByRole("button", { name: /^フォント:/ });
   await expect(fontFamilyButton).toBeEnabled();

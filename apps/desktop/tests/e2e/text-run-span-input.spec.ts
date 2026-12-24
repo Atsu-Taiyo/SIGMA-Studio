@@ -1,9 +1,10 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type CDPSession, type Page } from "@playwright/test";
 
 import { sampleDocument } from "@/lib/sample-document";
 import type { SigmaDocument } from "@/types/sigma-doc";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { nextFrame } from "./frames";
 
 function createChunkedDocument(): SigmaDocument {
   const document = structuredClone(sampleDocument) as SigmaDocument;
@@ -27,6 +28,22 @@ async function openEditor(page: Page): Promise<void> {
   await page.goto("/");
   await page.locator(".startup-splash").waitFor({ state: "hidden", timeout: 15_000 });
   await expect(page.locator(".text-flow-editor")).toHaveCount(2);
+}
+
+/**
+ * 日本語の変換を1段進める・確定する。
+ *
+ * 面をまたぐ選択を文字に置き換えるとき、アプリは残りの面の片付けと端の段落の結合を、次のコマへ送る。人の変換は
+ * 1段に 0.1 秒はかかるので、片付けは次の段より前に済む。試験も同じように、片付けのコマを待ってから次へ進む。
+ */
+async function compose(page: Page, client: CDPSession, text: string): Promise<void> {
+  await client.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+  await nextFrame(page, 2);
+}
+
+async function commitComposition(page: Page, client: CDPSession, text: string): Promise<void> {
+  await client.send("Input.insertText", { text });
+  await nextFrame(page, 2);
 }
 
 /**
@@ -214,11 +231,11 @@ test("IME composition over a cross-editor selection inserts the composed text", 
   // 焦点エディタ以外の担当分が消え、合成テキストは焦点エディタのネイティブ選択を置換する
   // (合成セッションは切れない = 確定文字が落ちない)。
   const client = await page.context().newCDPSession(page);
-  await client.send("Input.imeSetComposition", { text: "あ", selectionStart: 1, selectionEnd: 1 });
+  await compose(page, client, "あ");
   // 合成開始で span は即解除される (置換は合成テキスト側が担う)。
   await expect(page.locator(".text-flow-editor[data-text-run-span]")).toHaveCount(0);
-  await client.send("Input.imeSetComposition", { text: "あい", selectionStart: 2, selectionEnd: 2 });
-  await client.send("Input.insertText", { text: "あい" });
+  await compose(page, client, "あい");
+  await commitComposition(page, client, "あい");
 
   await expect.poll(async () => (
     (await page.locator(".text-flow-editor").allTextContents()).join("")
@@ -241,10 +258,10 @@ test("IME composition over a drag-made cross-editor selection replaces the whole
   await dragCrossEditorSelection(page, "text_run_input_40");
 
   const client = await page.context().newCDPSession(page);
-  await client.send("Input.imeSetComposition", { text: "あ", selectionStart: 1, selectionEnd: 1 });
+  await compose(page, client, "あ");
   await expect(page.locator(".text-flow-editor[data-text-run-span]")).toHaveCount(0);
-  await client.send("Input.imeSetComposition", { text: "あい", selectionStart: 2, selectionEnd: 2 });
-  await client.send("Input.insertText", { text: "あい" });
+  await compose(page, client, "あい");
+  await commitComposition(page, client, "あい");
 
   // 選択範囲全体 (段落 40〜41 のテキスト) が消え、合成テキストだけが入る。
   await expect.poll(async () => (
@@ -267,8 +284,8 @@ test("one undo restores the document after IME replaces a drag-made cross-editor
   await dragCrossEditorSelection(page, "text_run_input_40");
 
   const client = await page.context().newCDPSession(page);
-  await client.send("Input.imeSetComposition", { text: "あ", selectionStart: 1, selectionEnd: 1 });
-  await client.send("Input.insertText", { text: "あ" });
+  await compose(page, client, "あ");
+  await commitComposition(page, client, "あ");
   await expect.poll(async () => (
     await page.locator('[data-sigma-doc-id="text_run_input_39"]').textContent()
   )).toBe("あ");

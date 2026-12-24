@@ -4,6 +4,7 @@ import { sampleDocument } from "../../src/lib/sample-document";
 import type { SigmaDocument } from "../../src/types/sigma-doc";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 import { nextFrame, withFramesHeld } from "./frames";
+import { waitForPointOnPage } from "./hit-testing";
 
 /**
  * 未選択の図形は本文を透過する。透過を止めていたのは 2 つあり、どちらか片方だけ直しても本文は
@@ -244,8 +245,9 @@ test("keeps the shape grabbable inside overlay editing and passes through again 
   // (本文モードでは選択が常に空に戻るので、「選択済みなら図形が受け取る」規約が実際に効くのは
   //  この状態。規約そのものは `body-pointer-routing.test.ts` が固定している)。
   const selected = await shapeGeometry(page);
+  const grip = await waitForPointOnPage(page, { x: selected.centerX, y: selected.centerY });
   const held = await savedShapePosition(page);
-  await dragShape(page, selected.centerX, selected.centerY, 0, 24);
+  await dragShape(page, grip.x, grip.y, 0, 24);
   await expect.poll(() => savedShapePosition(page)).not.toEqual(held);
   await expect(page.locator(".page-mode").first()).toHaveAttribute("data-overlay-editing", "true");
 
@@ -256,6 +258,8 @@ test("keeps the shape grabbable inside overlay editing and passes through again 
   });
   await page.mouse.click(filler.x, filler.y);
   await expect(page.locator(".page-mode").first()).toHaveAttribute("data-overlay-editing", "false");
+  // 編集の面が残っているうちは、図形が押下を受け取る。
+  await expect(page.locator(".overlay-canvas-editor")).toHaveCount(0);
 
   // 透過に戻ったので、図形の真上を押しても本文にキャレットが立つ。
   const dropped = await shapeGeometry(page);

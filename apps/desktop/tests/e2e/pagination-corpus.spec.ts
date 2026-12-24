@@ -53,13 +53,14 @@ function breakIdsOf(content: readonly SigmaBlock[]): string[] {
   return ids;
 }
 
+/** 同じ教材を、すべての用紙の高さで調べる。 */
 async function auditScenario(
   page: Page,
   content: SigmaBlock[],
-  heightMm: number,
   columnCount: number,
   mockOptions: DesktopRuntimeMockOptions = {},
   afterOpen: (page: Page) => Promise<void> = async () => {},
+  afterAudit: (page: Page) => Promise<void> = async () => {},
 ): Promise<string[]> {
   const columnGeometry = {
     marginLeftMm: MARGIN_MM,
@@ -71,32 +72,31 @@ async function auditScenario(
   await openDoc(page, corpusDocument(withoutBreaks, 3000, columnCount), mockOptions);
   await afterOpen(page);
   const natural = await auditPagination(page, { marginTopMm: MARGIN_MM, marginBottomMm: MARGIN_MM, pageHeightMm: 3000, ...columnGeometry });
-  await openDoc(page, corpusDocument(content, heightMm, columnCount), mockOptions);
-  await afterOpen(page);
-  const paged = await auditPagination(page, {
-    marginTopMm: MARGIN_MM, marginBottomMm: MARGIN_MM, pageHeightMm: heightMm, ...columnGeometry,
-    manualBreakBlockIds: breakIdsOf(content),
-  });
-  const counters = await page.evaluate(() => window.__SIGMA_STUDIO_PERFORMANCE__?.counters ?? {});
-  const violations = [...paged.violations, ...findUnderfilledBreaks(paged, natural)];
-  // 閉ループの名残 (振動ガード) が発火していないこと。
-  if (counters["PageCanvasEditor.paginationOscillation"]) violations.push("pagination oscillation guard fired");
-  return violations;
+  const failures: string[] = [];
+  for (const heightMm of PAGE_HEIGHTS_MM) {
+    await openDoc(page, corpusDocument(content, heightMm, columnCount), mockOptions);
+    await afterOpen(page);
+    const paged = await auditPagination(page, {
+      marginTopMm: MARGIN_MM, marginBottomMm: MARGIN_MM, pageHeightMm: heightMm, ...columnGeometry,
+      manualBreakBlockIds: breakIdsOf(content),
+    });
+    const counters = await page.evaluate(() => window.__SIGMA_STUDIO_PERFORMANCE__?.counters ?? {});
+    const violations = [...paged.violations, ...findUnderfilledBreaks(paged, natural)];
+    // 閉ループの名残 (振動ガード) が発火していないこと。
+    if (counters["PageCanvasEditor.paginationOscillation"]) violations.push("pagination oscillation guard fired");
+    failures.push(...violations.map((violation) => `h=${heightMm}: ${violation}`));
+    await afterAudit(page);
+  }
+  return failures;
 }
 
 for (const columnCount of [1, 2]) {
   for (const [name, build] of Object.entries(SCENARIOS)) {
-    test(`moves only overflowing lines: ${name}, ${columnCount} column(s)`, async ({ page }) => {
-      test.setTimeout(300_000);
-      const failures: string[] = [];
-      for (const heightMm of PAGE_HEIGHTS_MM) {
-        for (const filler of FILLERS) {
-          const violations = await auditScenario(page, build(filler), heightMm, columnCount);
-          failures.push(...violations.map((violation) => `h=${heightMm} filler=${filler}: ${violation}`));
-        }
-      }
-      expect(failures).toEqual([]);
-    });
+    for (const filler of FILLERS) {
+      test(`moves only overflowing lines: ${name}, ${columnCount} column(s), ${filler} lines above`, async ({ page }) => {
+        expect(await auditScenario(page, build(filler), columnCount)).toEqual([]);
+      });
+    }
   }
 }
 
@@ -165,12 +165,12 @@ for (const columnCount of [1, 2]) {
     };
     const failures: string[] = [];
     let splitCards = 0;
-    for (const heightMm of PAGE_HEIGHTS_MM) {
-      for (const filler of FILLERS) {
-        const violations = await auditScenario(page, proposalCardScenario(filler), heightMm, columnCount, mockOptions, waitForCard);
-        failures.push(...violations.map((violation) => `h=${heightMm} filler=${filler}: ${violation}`));
-        splitCards += await page.locator("[data-flow-extension-replica]").count();
-      }
+    const countSplitCards = async (current: Page) => {
+      splitCards += await current.locator("[data-flow-extension-replica]").count();
+    };
+    for (const filler of FILLERS) {
+      const violations = await auditScenario(page, proposalCardScenario(filler), columnCount, mockOptions, waitForCard, countSplitCards);
+      failures.push(...violations.map((violation) => `filler=${filler} ${violation}`));
     }
     expect(failures).toEqual([]);
     // 少なくとも 1 つの配置でカードがページ (段) の境目をまたぎ、続きが描かれている。

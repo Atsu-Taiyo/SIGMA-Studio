@@ -21,7 +21,7 @@ test("groups adjacent body typing and starts a new undo unit after a pause", asy
   await openEditor(page);
 
   const paragraph = page.locator(".page-flow .text-flow-editor p").filter({ hasText: /\S/ }).first();
-  const initialText = await paragraph.innerText();
+  const initialText = (await paragraph.innerText()).trim();
   await paragraph.evaluate((element) => {
     element.closest<HTMLElement>(".text-flow-editor")?.focus();
     const selection = window.getSelection();

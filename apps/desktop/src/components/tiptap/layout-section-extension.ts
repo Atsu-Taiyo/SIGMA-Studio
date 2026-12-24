@@ -9,6 +9,7 @@ import { normalizeLayoutSectionColumnCount, normalizeNonnegativeNumber, getLayou
 import { createTranslator, getAppLocale } from "@/lib/i18n";
 import { createIndependentColumnLayout } from "@/features/rendering/core";
 import { attachLayoutColumnResizeHandle } from "@/components/editor/layout-column-resize";
+import { keepCreatedNodeViews } from "./keep-created-node-views";
 import { textFlowBlockToTiptapNode, tiptapToTextFlow } from "@/components/editor/text-flow/tiptap-document-adapter";
 
 const childContent = "(paragraph | heading | bulletList | orderedList | quote | codeBlock | divider | boxBlock)+";
@@ -50,6 +51,7 @@ export const LayoutSectionExtension = TiptapNodeExtension.create({
   defining: true,
   isolating: true,
   addExtensions() { return [LayoutColumnExtension]; },
+  onBeforeCreate() { keepCreatedNodeViews(this.editor); },
   onCreate() {
     this.editor.view.dispatch(this.editor.state.tr.setMeta(initializeColumns, true));
   },

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import JSZip from "jszip";
 import { applyMathTypesetStyle, resolveMathTypesetStyle } from "@/features/rendering/core/math-typeset-style";
@@ -47,11 +47,20 @@ function textLiteral(value: string, characters: ReadonlySet<string>): string {
  * The characters each family can typeset: those of its fallback fonts, which LuaLaTeX uses whatever the
  * family's own font is (an added font, or Latin Modern). The font build lists each font's code point ranges.
  */
+const texCharactersCache = new Map<string, { key: string; value: TexCharacters }>();
+
 export async function readTexCharacters(fontDirectory: string): Promise<TexCharacters> {
-  const fonts = JSON.parse(await readFile(path.join(fontDirectory, "characters.json"), "utf8")) as Record<string, [number, number][]>;
+  const filePath = path.join(fontDirectory, "characters.json");
+  const info = await stat(filePath);
+  const key = `${info.size}:${info.mtimeMs}`;
+  const cached = texCharactersCache.get(filePath);
+  if (cached && cached.key === key) return cached.value;
+  const fonts = JSON.parse(await readFile(filePath, "utf8")) as Record<string, [number, number][]>;
   const family = (files: readonly string[]) => new Set(files.flatMap(file => fonts[file].flatMap(([first, last]) =>
     Array.from({ length: last - first + 1 }, (_, offset) => String.fromCodePoint(first + offset)))));
-  return { text: family(fallbackFonts.text), sans: family(fallbackFonts.sans), mono: family(fallbackFonts.mono) };
+  const value: TexCharacters = { text: family(fallbackFonts.text), sans: family(fallbackFonts.sans), mono: family(fallbackFonts.mono) };
+  texCharactersCache.set(filePath, { key, value });
+  return value;
 }
 
 function fontCommand(run: TexPageRun): string {
@@ -158,7 +167,7 @@ export async function createTexProject(
   output: Awaited<ReturnType<typeof renderTexOutputSession>>,
   size: Pick<PdfOutputSessionExpectation, "pageWidthMm" | "pageHeightMm">,
   preamble: string,
-  { expandMacros = false, fontDirectory = path.join(__dirname, "tex-fonts") }: { expandMacros?: boolean; fontDirectory?: string } = {},
+  { expandMacros = false, fontDirectory = path.join(__dirname, "tex-fonts"), includeFonts = true }: { expandMacros?: boolean; fontDirectory?: string; includeFonts?: boolean } = {},
 ): Promise<Buffer> {
   const zip = new JSZip();
   const characters = await readTexCharacters(fontDirectory);
@@ -199,13 +208,15 @@ export async function createTexProject(
   zip.file("page-list.tex", list.join("\n") + "\n");
   zip.file("reference.pdf", output.reference);
   zip.file("artwork.pdf", output.artwork);
-  const fontFiles = [
-    ...textFaces.flatMap(({ family }) => weights.map(({ weight }) => `${family}-${weight}.ttf`)),
-    "noto-sans-symbols-400.ttf", "stix-two-math-400.ttf",
-    ...[...textFaces.map(face => face.family), "noto-sans-symbols", "stix-two-math"].map(family => family + "-LICENSE.txt"),
-  ];
-  for (const name of fontFiles) {
-    zip.file("fonts/" + name, await readFile(path.join(fontDirectory, name)));
+  if (includeFonts) {
+    const fontFiles = [
+      ...textFaces.flatMap(({ family }) => weights.map(({ weight }) => `${family}-${weight}.ttf`)),
+      "noto-sans-symbols-400.ttf", "stix-two-math-400.ttf",
+      ...[...textFaces.map(face => face.family), "noto-sans-symbols", "stix-two-math"].map(family => family + "-LICENSE.txt"),
+    ];
+    for (const name of fontFiles) {
+      zip.file("fonts/" + name, await readFile(path.join(fontDirectory, name)));
+    }
   }
   zip.file("README.txt", t("texProject.instructions") + "\n");
   return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE", compressionOptions: { level: 3 } });
