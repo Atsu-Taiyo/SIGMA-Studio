@@ -2273,6 +2273,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     context?: TextFlowChangeContext,
   ) => {
     markUnitMeasureDirty(sectionId);
+    if (editTouchesPageSplitBlock(previousIds, nextBlocks, activeBlockId)) {
+      paginateBeforePaintRef.current = true;
+    }
     const transition = resolveBodyTextFlowTransition(pageContentRef.current, {
       scope: "layoutSection",
       targetId: sectionId,
