@@ -1,5 +1,6 @@
 "use client";
 
+import { keepCreatedNodeViews } from "./keep-created-node-views";
 import { mergeAttributes, Node, nodeInputRule, nodePasteRule, type Editor, type JSONContent } from "@tiptap/core";
 import { chainCommands, deleteSelection, joinBackward, selectNodeBackward } from "@tiptap/pm/commands";
 import { Fragment, Slice, type Node as ProseMirrorNode, type NodeType } from "@tiptap/pm/model";
@@ -2451,6 +2452,10 @@ export const InlineMathExtension = Node.create<MathNodeOptions>({
         }),
       }),
     ];
+  },
+
+  onBeforeCreate() {
+    keepCreatedNodeViews(this.editor);
   },
 
   addNodeView() {

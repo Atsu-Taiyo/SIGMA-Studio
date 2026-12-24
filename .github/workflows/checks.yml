@@ -753,6 +753,7 @@ jobs:
               tests/electron/extensions-menu.spec.ts tests/electron/folder-import.spec.ts tests/electron/official-templates.spec.ts \
               tests/electron/thumbnail-tight-line-pagination.spec.ts tests/electron/template-thumbnail-responsiveness.spec.ts \
               tests/electron/large-material-responsiveness.spec.ts \
+              tests/electron/large-material-open-speed.spec.ts \
               tests/electron/local-fonts-menu.spec.ts tests/electron/math-ime-composition-scroll.spec.ts \
               tests/electron/control-fit.spec.ts \
               tests/electron/graph-expression-backspace.spec.ts tests/electron/math-unclosed-paren.spec.ts \
