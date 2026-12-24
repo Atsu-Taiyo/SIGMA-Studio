@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
-import { Editor } from "@tiptap/core";
+import { Editor, Extension } from "@tiptap/core";
+import { Plugin } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createRichTextEngineExtensions } from "@/components/tiptap/rich-text-engine";
@@ -11,12 +13,12 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function mathEditor() {
+function mathEditor(extraExtensions: Extension[] = []) {
   const element = document.createElement("div");
   document.body.append(element);
   const editor = new Editor({
     element,
-    extensions: createRichTextEngineExtensions({ enableMathDelimiters: true }),
+    extensions: [...createRichTextEngineExtensions({ enableMathDelimiters: true }), ...extraExtensions],
     content: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "式 " }, { type: "mathInline", attrs: { id: "m1", tex: "x^2" } }] }] },
   });
   editors.push(editor);
@@ -36,6 +38,25 @@ describe("keepCreatedNodeViews", () => {
 
     expect(editor.view.dom.querySelector("p")).toBe(paragraph);
     expect(editor.view.dom.querySelector(".inline-math-glue")).toBe(math);
+  });
+
+  // The edit guards' decorations read guards decided after the editor was made; coming on the screen reads them again.
+  it("reads the decorations again, without drawing the text again", () => {
+    let locked = false;
+    const lock = Extension.create({
+      name: "testLock",
+      addProseMirrorPlugins: () => [new Plugin({
+        props: { decorations: (state) => locked ? DecorationSet.create(state.doc, [Decoration.node(0, state.doc.firstChild!.nodeSize, { class: "test-locked" })]) : null },
+      })],
+    });
+    const editor = mathEditor([lock]);
+    const paragraph = editor.view.dom.querySelector("p");
+    locked = true;
+
+    editor.createNodeViews();
+
+    expect(editor.view.dom.querySelector("p")).toBe(paragraph);
+    expect(paragraph?.classList.contains("test-locked")).toBe(true);
   });
 
   // `EditorContent` sets the node views to `{}` when it is taken off the screen, and the editor may be shown again.
