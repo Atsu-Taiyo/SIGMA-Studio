@@ -8,6 +8,8 @@ _electron.launch = (options) => {
   return launch({
     ...options,
     args: [
+      // First, because a test may start a small program of its own that reads its arguments by their place.
+      ...args,
       // The tests read Japanese. With a new profile the app takes the language of the machine, so a test written on a
       // Japanese Mac passes there and finds no button on the CI machines, which are English. A test about the language
       // passes `--lang` itself.
@@ -15,7 +17,6 @@ _electron.launch = (options) => {
       // 3D figures need WebGL, and the Linux machines of CI have no graphics card. Playwright passes this switch itself,
       // but not when a test names the program to start, as those that need the real key storage of Linux do.
       ...(process.platform === "linux" ? ["--enable-unsafe-swiftshader"] : []),
-      ...args,
     ],
   });
 };
