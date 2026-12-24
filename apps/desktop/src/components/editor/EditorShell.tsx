@@ -2404,7 +2404,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     if (session) {
       const written = writeToSession(session, current, next, {
         derived: followPictures !== null, coalesce: options?.coalesce,
-        ...(isOverlayDragHistoryGroup(options?.historyGroup) ? { historyGroup: options.historyGroup } : { pages: taken.pages() }),
+        ...(isOverlayDragHistoryGroup(options?.historyGroup) ? { historyGroup: options.historyGroup } : {}), pages: taken.pages(),
         report: documentWriteReport,
         // What follows from an edit by itself (`coalesce`) is nothing that the user entered.
         announce: options?.coalesce ? undefined : (message) => {

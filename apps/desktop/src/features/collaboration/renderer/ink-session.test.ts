@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBlankDocument } from "@/lib/blank-document";
-import { addInkStrokes, allInkStrokes, createInkStroke } from "@/lib/notebook-ink";
+import { addInkStrokes, allInkStrokes, createInkStroke, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { removeSheet, settleNotebookEdit } from "@/lib/notebook";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
-import type { InkStroke, SigmaDocument } from "@/features/document";
+import type { InkStroke, OverlayShape, SigmaDocument } from "@/features/document";
 import type { CollaborationBridge, SharedInkState } from "../model/bridge";
 import { inkIntentOf, prepareInkCommit, readSharedNotebook, type InkIntent } from "../model/ink-commit";
 import { fromBase64, toBase64 } from "../model/protocol";
@@ -218,6 +218,21 @@ describe("shared notebook in the editor", () => {
     session.change(session.project(), { ...session.project(), content: [...session.project().content, { type: "pageSection", id: "s3" }] });
     session.restore("undo");
     expect(steps()).toEqual([3, 1]);
+  });
+
+  it("keeps a new page apart from a figure which goes there in the steps of one group", async () => {
+    const { session } = await open(), group = { historyGroup: "overlay_drag_history_1" };
+    const figure = (w: number): OverlayShape => ({ id: "figure", type: "geo", x: 90, y: 2400, rotation: 0,
+      props: { w, h: 20, geo: "rectangle", fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" } });
+    const steps = () => [starts(session.project()).length, inkShapes(session.project()).map(shape => (shape.props as { w: number }).w)];
+    const read = session.project(), pages = paged(read);
+    const put = session.change(read, withInkShapes(pages, [figure(20)]), { ...group, pages });
+    // The next step of the group belongs to the one before, wherever it is.
+    session.change(put, withInkShapes(put, [figure(40)]), { ...group, pages: put });
+    const seen = [steps()];
+    for (const direction of ["undo", "undo", "redo", "redo"] as const) { session.restore(direction); seen.push(steps()); }
+    expect(seen).toEqual([[3, [40]], [3, []], [2, []], [3, []], [3, [40]]]);
+    expect(session.restore("redo")).toBeNull();
   });
 
   it("keeps a new page apart from the text on it, however soon more is typed there or was before", async () => {
