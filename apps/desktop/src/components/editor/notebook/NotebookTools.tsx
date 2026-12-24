@@ -1,6 +1,7 @@
 "use client";
 
 import { useT } from "@/lib/i18n/react";
+import { useQuietState } from "@/lib/react/use-quiet-state";
 import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { ISLANDS_REACH } from "./island-room";
@@ -295,19 +296,19 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const [canvas, setCanvas] = useState<HTMLElement | null>(null);
   const [status, setStatus] = useState("");
   /** A page was just removed, or words were replaced all over the note. Until something else is changed, one press brings it back: an undo takes back the last change. */
-  const [removed, setRemoved] = useState<{ said: string; back: string }>();
+  const [removed, setRemoved] = useQuietState<{ said: string; back: string } | undefined>(undefined);
   const removedAt = useRef(0);
   const canComeBack = (said: string, back: string) => {
     removedAt.current = performance.now();
     setRemoved({ said, back });
   };
   const pageRemoved = () => tablet ? canComeBack(t("notebook.pageGone"), t("notebook.bringPageBack")) : setStatus(t("notebook.pageRemoved"));
-  useEffect(() => { if (performance.now() - removedAt.current > REMOVED_SETTLES_MS) setRemoved(undefined); }, [doc]);
+  useEffect(() => { if (performance.now() - removedAt.current > REMOVED_SETTLES_MS) setRemoved(undefined); }, [doc, setRemoved]);
   useEffect(() => {
     if (!removed) return;
     const timer = window.setTimeout(() => setRemoved(undefined), REMOVED_MS);
     return () => window.clearTimeout(timer);
-  }, [removed]);
+  }, [removed, setRemoved]);
   const [hint, setHint] = useState(false);
   const [omitTape, setOmitTape] = useState(false);
   const [sheet, setSheet] = useState(false);

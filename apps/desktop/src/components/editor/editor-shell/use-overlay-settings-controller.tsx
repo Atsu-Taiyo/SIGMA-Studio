@@ -7,11 +7,13 @@ import { OPEN_OVERLAY_CHART_SETTINGS_EVENT,OPEN_OVERLAY_GRAPH_SETTINGS_EVENT,SEL
 import { OPEN_OVERLAY_GRAPH3D_SETTINGS_EVENT } from "@/components/editor/Graph3DSettingsPanel";
 import { GraphSettingsPanel } from "@/components/editor/GraphSettingsPanel";
 import { type SigmaDocument } from "@/features/document";
+import { useQuietState } from "@/lib/react/use-quiet-state";
 import { useCallback,useEffect,useMemo,useRef,useState } from "react";
 
 export function useOverlaySettingsController(document: SigmaDocument, getDocument: () => SigmaDocument) {
-  const [selectedOverlayGraph, setSelectedOverlayGraph] = useState<SelectedOverlayGraph | null>(null);
-  const [selectedOverlayChart, setSelectedOverlayChart] = useState<SelectedOverlayChart | null>(null);
+  // The canvas tells again what is chosen, mostly nothing, with each change of its shapes: only news is an update.
+  const [selectedOverlayGraph, setSelectedOverlayGraph] = useQuietState<SelectedOverlayGraph | null>(null);
+  const [selectedOverlayChart, setSelectedOverlayChart] = useQuietState<SelectedOverlayChart | null>(null);
   const pendingOverlayGraphEditsRef = useRef<PendingOverlayGraphEdits | null>(null);
   const recordPendingAxisLabelEdit = useCallback((
     shapeId: string,
@@ -99,7 +101,7 @@ export function useOverlaySettingsController(document: SigmaDocument, getDocumen
     setSelectedOverlayGraph((current) => (
       current?.shapeId === graphSettingsShapeId ? null : current
     ));
-  }, [closeGraphSettings, document.pageLayout?.overlay?.overlaySnapshot?.shapes, graphSettingsShapeId]);
+  }, [closeGraphSettings, document.pageLayout?.overlay?.overlaySnapshot?.shapes, graphSettingsShapeId, setSelectedOverlayGraph]);
 
   useEffect(() => {
     const shapes = document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
@@ -114,7 +116,7 @@ export function useOverlaySettingsController(document: SigmaDocument, getDocumen
       if (shapes.some((shape) => shape.id === graph3DSettingsShapeId && shape.type === "graph3dShape")) graph3DSettingsShapeWasInDocumentRef.current = true;
       else if (graph3DSettingsShapeWasInDocumentRef.current) closeGraph3DSettings();
     }
-  }, [chartSettingsShapeId, closeChartSettings, closeGraph3DSettings, document.pageLayout?.overlay?.overlaySnapshot?.shapes, graph3DSettingsShapeId]);
+  }, [chartSettingsShapeId, closeChartSettings, closeGraph3DSettings, document.pageLayout?.overlay?.overlaySnapshot?.shapes, graph3DSettingsShapeId, setSelectedOverlayChart]);
 
   useEffect(() => {
     const handleOverlayGraphSelect = (event: Event) => {
@@ -144,7 +146,7 @@ export function useOverlaySettingsController(document: SigmaDocument, getDocumen
 
     window.addEventListener(SELECT_OVERLAY_GRAPH_EVENT, handleOverlayGraphSelect);
     return () => window.removeEventListener(SELECT_OVERLAY_GRAPH_EVENT, handleOverlayGraphSelect);
-  }, [closeGraphSettings]);
+  }, [closeGraphSettings, setSelectedOverlayGraph]);
 
   useEffect(() => {
     const handleOverlayChartSelect = (event: Event) => {
@@ -163,7 +165,7 @@ export function useOverlaySettingsController(document: SigmaDocument, getDocumen
 
     window.addEventListener(SELECT_OVERLAY_CHART_EVENT, handleOverlayChartSelect);
     return () => window.removeEventListener(SELECT_OVERLAY_CHART_EVENT, handleOverlayChartSelect);
-  }, [closeChartSettings]);
+  }, [closeChartSettings, setSelectedOverlayChart]);
 
   useEffect(() => {
     const handleOpenOverlayChartSettings = (event: Event) => {
@@ -256,7 +258,7 @@ export function useOverlaySettingsController(document: SigmaDocument, getDocumen
         selectedOverlayGraph.onSpecChange(nextSpec);
       },
     };
-  }, [recordPendingAxisLabelEdit, recordPendingSpecEdit, selectedOverlayGraph]);
+  }, [recordPendingAxisLabelEdit, recordPendingSpecEdit, selectedOverlayGraph, setSelectedOverlayGraph]);
   // The ref-backed callbacks on this value run only from panel events, never while rendering.
   const overlayGraphSettingsDialog = graphSettingsShapeId
     // eslint-disable-next-line react-hooks/refs

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { OpenNote, type NoteEvents, type Opened } from "./OpenNote";
+import { OpenNote, type NoteEvents, type NoteFacts, type Opened } from "./OpenNote";
 import { NoteTabs, type Tab } from "./NoteTabs";
 import { Button } from "@/components/ui/Button";
 import { Toast } from "@/components/ui/Toast";
@@ -23,7 +23,6 @@ import { notebookHost, sendToTablet } from "@/components/editor/notebook/host";
 import { BarTabs } from "@/components/editor/notebook/bar-tabs";
 import { LIBRARY_BUTTONS, ToolHints } from "@/components/editor/notebook/ToolHints";
 import { openJournal } from "@/components/editor/notebook/ink-journal";
-import type { SigmaDocument } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
 import { sharedScreen, useShared } from "./shared/useShared";
 import type { Notice } from "./shared/material";
@@ -54,8 +53,8 @@ function App() {
   const frontRef = useRef(front);
   frontRef.current = front;
   const [tabs, setTabs] = useState<Tab[]>([]);
-  /** The note in front, as it is now. */
-  const [doc, setDoc] = useState<SigmaDocument>();
+  /** What is shown here of the note in front, as it is now. */
+  const [facts, setFacts] = useState<NoteFacts>();
   const [error, setError] = useState("");
   const [apart, setApart] = useState<{ from: string; to: string }>();
   const [renaming, setRenaming] = useState<{ name: string; typed?: string }>();
@@ -106,7 +105,7 @@ function App() {
     warn: message => setNotice({ kind: "warning", message }),
     apart: setApart,
     error: message => { setError(message); setOpening(false); },
-    changed: setDoc,
+    changed: setFacts,
   }), []);
   useEffect(() => {
     const load = (event: Event) => {
@@ -228,9 +227,9 @@ function App() {
   },[status]);
   const shown = notes.find(note => note.opened.session === front);
   // A note which is not open any more is not counted in the library.
-  useEffect(() => { if (!shown) setDoc(undefined); }, [shown]);
+  useEffect(() => { if (!shown) setFacts(undefined); }, [shown]);
   const editing = !!shown && !error && !sharedFront;
-  const frontNote = openedShared ? sharedDocument : doc, frontDoc = frontNote?.docId;
+  const frontNote = openedShared ? sharedDocument : facts, frontDoc = frontNote?.docId;
   useEffect(() => {
     const done = (event: Event) => setUndoable((event as CustomEvent<{ message: string; undo: string; token: string }>).detail);
     // The note in front got another name, from the dialog or on the bar.
@@ -247,7 +246,7 @@ function App() {
   // The note in front gets another name, from the menu of its tab or from "…". Another note in front ends the dialog without
   // a word of it going there. The app or this page went away while a name was typed: the dialog comes back with it when the
   // note is in front again.
-  const frontName = openedShared ? sharedDocument?.metadata.title : shown?.opened.name || doc?.metadata.title;
+  const frontName = openedShared ? sharedDocument?.metadata.title : shown?.opened.name || facts?.metadata.title;
   const nameNow = useRef(frontName);
   nameNow.current = frontName;
   useEffect(() => {
@@ -261,9 +260,9 @@ function App() {
   const barTabs = useMemo(() => {
     const listed = tabs.filter(tab => !tab.actor || tab.actor === actor);
     // Without a word of the app about its tabs, the note on the screen is the one there is.
-    const open = listed.length || !shown ? listed : [{ id: shown.key, name: shown.opened.name ?? doc?.metadata.title ?? "", session: front }];
+    const open = listed.length || !shown ? listed : [{ id: shown.key, name: shown.opened.name ?? facts?.metadata.title ?? "", session: front }];
     return <NoteTabs tabs={open} front={front} materials={sigma.materials}/>;
-  }, [tabs, front, actor, shown, doc?.metadata.title, sigma.materials]);
+  }, [tabs, front, actor, shown, facts?.metadata.title, sigma.materials]);
   return <AiAccount.Provider value={sigma.account}><BarTabs.Provider value={barTabs}>
     {error && !library && <div className="tablet-empty" role="alert">{error}
       <Button onClick={()=>sendToTablet({action:"workspace"})}>ノートの一覧へ</Button>
@@ -275,7 +274,7 @@ function App() {
     {/* Behind a shared material or a message, the notes keep their screens: coming back shows them as they were left. */}
     {notes.map(note => <OpenNote key={note.key} opened={note.opened} front={!error && !sharedFront && note.opened.session === front}
       covered={!!library} events={events} share={sigma.account.configured ? name => setSharing({ name, screen: note.key }) : undefined}/>)}
-    {library && <Workspace data={library} create={kind=>create({kind})} note={openedShared ? sharedDocument : error ? undefined : doc}
+    {library && <Workspace data={library} create={kind=>create({kind})} note={openedShared ? sharedDocument : error ? undefined : facts}
       back={openedShared || editing ? ()=>{setLibrary(undefined);setStatus("");} : undefined}
       shared={sigma} sharedView={sharedView} showShared={showShared} share={setSharing}/>}
     {library && <ToolHints on={LIBRARY_BUTTONS}/>}

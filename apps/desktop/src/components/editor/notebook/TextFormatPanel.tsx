@@ -8,7 +8,7 @@ import styles from "./FormatPanel.module.css";
 import { TextFormatRows, type TextPage } from "./TextFormatRows";
 import type { SendFormat, TextFormat } from "./text-format";
 import type { ScreenPoint } from "./views";
-import { useWrittenFormat, writtenText } from "./written-text";
+import { useWrittenFormat, useWrittenPlace, writtenText } from "./written-text";
 
 /** The tools of a table or a text which is open to be written. They stay in reach beside the panel. */
 const toolsRect = () => document.querySelector(".overlay-table-floating-toolbar")?.getBoundingClientRect() ?? null;
@@ -25,7 +25,7 @@ export function TextFormatPanel({ canvas, toolbar, send, cell, page, open, close
   send?: SendFormat; cell?: boolean;
 }) {
   const t = useT("editor");
-  const { format, recent, at, body } = useWrittenFormat({ canvas, toolbar, send, cell });
+  const { format, recent, body } = useWrittenFormat({ canvas, toolbar, send, cell }), at = useWrittenPlace(canvas);
   const content = useRef<HTMLDivElement>(null);
   const held = useRef<GraphSettingsPanelRect | undefined>(undefined), seen = useRef(0);
   const place = useCallback(() => {

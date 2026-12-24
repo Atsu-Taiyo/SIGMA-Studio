@@ -33,6 +33,15 @@ test("置いた箱は、間に画面が描き直されても、そのまま打�
   await expect.poll(async () => (await boxes(page)).map(words)).toEqual(["memo"]);
 });
 
+// Each letter left something to draw for later. With no turn for it in between, React gave up after some letters, and the whole screen went white.
+test("画面が描き終わるより速く字が続いても、画面は消えず、字は全部残る", async ({ page }) => {
+  await open(page, note());
+  await button(page, "テキスト・数式").click();
+  await writeAt(page, 200, 700, "memo");
+  await Promise.all(Array.from({ length: 60 }, () => page.keyboard.insertText("あ")));
+  await expect.poll(async () => (await boxes(page)).map(words)).toEqual([`memo${"あ".repeat(60)}`]);
+});
+
 const shown = (page: Page, value: string) => page.locator(".editor-canvas .page-canvas [data-overlay-shape-id]").filter({ hasText: value }).first();
 
 test("何も打たずに離れると箱は残らず、箱を押すとその文字を直せる", async ({ page }) => {

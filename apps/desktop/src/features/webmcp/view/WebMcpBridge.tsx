@@ -10,6 +10,7 @@ import { countProposalMergeFallbacks } from "@/lib/ai/proposal-merge-metrics";
 import { collectOverlayShapeOutline, findBlock } from "@/lib/document-tree";
 import type { Translate } from "@/lib/i18n";
 import { useT } from "@/lib/i18n/react";
+import { useQuietState } from "@/lib/react/use-quiet-state";
 import { SigmaDocumentSchema } from "@/lib/sigma-doc-schema";
 import { WEBMCP_HISTORY_LIMIT, type WebMcpHistoryEntry } from "../model/history";
 import { WEBMCP_STATUS_EVENT, type WebMcpRegistrationState, type WebMcpUiStatus } from "../model/ui-status";
@@ -119,7 +120,8 @@ function publishStatus(status: WebMcpUiStatus): void {
 export const WebMcpBridge = forwardRef<WebMcpBridgeHandle, WebMcpBridgeProps>(function WebMcpBridge(props, ref) {
   const t = useT("editor");
   const tShape = useT("shape");
-  const [proposal, setProposal] = useState<PendingDraft | null>(null);
+  // 提案が無い間も、文書が変わるたびに「無い」を入れ直す。そのたびに更新を残さない。
+  const [proposal, setProposal] = useQuietState<PendingDraft | null>(null);
   const [registration, setRegistration] = useState<{ state: WebMcpRegistrationState; toolCount: number; failedToolNames: string[] }>({ state: "loading", toolCount: 0, failedToolNames: [] });
   const [history, setHistory] = useState<WebMcpHistoryEntry[]>([]);
   const historyEntrySequenceRef = useRef(0);
@@ -142,7 +144,7 @@ export const WebMcpBridge = forwardRef<WebMcpBridgeHandle, WebMcpBridgeProps>(fu
   useEffect(() => { onPreviewGroupsChange(previewGroups); return () => onPreviewGroupsChange([]); }, [onPreviewGroupsChange, previewGroups]);
   useEffect(() => { onHistoryChange(history); return () => onHistoryChange([]); }, [history, onHistoryChange]);
   useEffect(() => { publishStatus({ state: registration.state, registeredToolCount: registration.toolCount, failedToolNames: registration.failedToolNames, operationCount: proposal?.operationCount ?? 0, changedIds: [...(proposal?.targetIds ?? [])], conflictTargetIds: [...(proposal?.conflictTargetIds ?? [])], conflictTargets }); }, [conflictTargets, proposal, registration]);
-  useEffect(() => { setProposal(null); }, [instructionScopeId, figureWarning]);
+  useEffect(() => { setProposal(null); }, [instructionScopeId, figureWarning, setProposal]);
   useEffect(() => {
     setProposal((current) => {
       if (!current) return null;
@@ -155,7 +157,7 @@ export const WebMcpBridge = forwardRef<WebMcpBridgeHandle, WebMcpBridgeProps>(fu
         return { ...current, conflictTargetIds: staleDraftTargetIds(error) };
       }
     });
-  }, [getDocument, liveRevision]);
+  }, [getDocument, liveRevision, setProposal]);
 
   // コメントは本文を書き換えないので提案ドラフトへ積まず、その場で文書へ入れる。
   // `commitDocumentChange` は EditorShell 側で作り直されうるので ref 越しに呼ぶ
@@ -172,8 +174,8 @@ export const WebMcpBridge = forwardRef<WebMcpBridgeHandle, WebMcpBridgeProps>(fu
     const shapeId = next.shapeIds[0];
     if (blockId) window.requestAnimationFrame(() => navigateToTarget({ kind: "block", id: blockId }));
     else if (shapeId) window.requestAnimationFrame(() => navigateToTarget({ kind: "shape", id: shapeId }));
-  }, [navigateToTarget]);
-  const withdrawDocumentChange = useCallback(() => setProposal(null), []);
+  }, [navigateToTarget, setProposal]);
+  const withdrawDocumentChange = useCallback(() => setProposal(null), [setProposal]);
   const recordHistory = useCallback((resolved: PendingDraft, status: WebMcpHistoryEntry["status"]) => {
     historyEntrySequenceRef.current += 1;
     setHistory((current) => [
@@ -254,14 +256,14 @@ export const WebMcpBridge = forwardRef<WebMcpBridgeHandle, WebMcpBridgeProps>(fu
           : t("webMcpProposal.applyFailed");
       return { ok: false, reason: message };
     }
-  }, [commitDocumentChange, conflictTargets, getDocument, proposal, recordHistory, t, tShape]);
+  }, [commitDocumentChange, conflictTargets, getDocument, proposal, recordHistory, setProposal, t, tShape]);
   const dismissProposalIds = useCallback((ids: string[]): boolean => {
     if (!proposal || !ids.includes(proposal.id)) return false;
     proposal.dismiss();
     recordHistory(proposal, "rejected");
     setProposal(null);
     return true;
-  }, [proposal, recordHistory]);
+  }, [proposal, recordHistory, setProposal]);
   useImperativeHandle(ref, () => ({ applyProposalIds, dismissProposalIds }), [applyProposalIds, dismissProposalIds]);
 
   if (!enabled) return null;
