@@ -1448,6 +1448,9 @@ export class CollaborationSessions {
         session.startingNotebook = undefined;
         await fs.rm(path.join(session.journal.directory, "starting-notebook.json"), { force: true });
       }
+      // What fails here is tried again at the next exchange. It must not keep the user's edits from being sent.
+      if (session.role !== "viewer")
+        await session.ink!.settlePages().catch((error) => this.logSaveFailure("shared-document-sync-failed", fileId, error, { step: "ink-pages" }));
       this.emitInk(fileId);
     }
     if (session.role === "viewer" && session.ink) {
@@ -1589,6 +1592,10 @@ export class CollaborationSessions {
       },
       latest,
       choice: inkChoiceOf,
+      // An exchange that is under way then may have begun too early.
+      wake: (after) => void setTimeout(() => void Promise.resolve(session.syncing).catch(() => {}).then(() => {
+        if (!this.lifetime.signal.aborted) return this.backgroundFlush(fileId);
+      }), after).unref(),
     });
     session.ink = ink;
     await this.finishInkPair(session);
