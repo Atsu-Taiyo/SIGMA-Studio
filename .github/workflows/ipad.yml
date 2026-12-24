@@ -21,6 +21,8 @@ jobs:
     timeout-minutes: 2
     outputs:
       run: ${{ steps.files.outputs.run }}
+      # The files of tests which the pull request adds or changes.
+      tests: ${{ steps.files.outputs.tests }}
     steps:
       - id: files
         env:
@@ -32,8 +34,9 @@ jobs:
             gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)' > files.txt
             grep -E '^(apps/ipad/|apps/desktop/(src/|electron/local-|mcp/sigma-doc-mcp-insert-schemas|tests/(helpers|fixtures)/|(tsconfig|vitest\.config)[^/]*$)|packages/editor/|pnpm-lock\.yaml$|\.github/workflows/ipad\.yml$)' files.txt \
               | grep -vE '^apps/desktop/src/.*\.test\.tsx?$|\.(swift|md)$' || run=false
+            tests=$(sed -nE 's|^apps/ipad/tests/browser/([A-Za-z0-9._-]+\.spec\.ts)$|\1|p' files.txt | sort -u | paste -sd ' ' -)
           fi
-          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+          { echo "run=$run"; echo "tests=${tests-}"; } | tee -a "$GITHUB_OUTPUT"
 
   unit:
     name: iPad unit tests
@@ -89,8 +92,18 @@ jobs:
       # Nothing to do, unless Playwright is newer than the image.
       - run: pnpm --filter @sigma-studio/desktop exec playwright install webkit
       - id: tests
-        run: pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts ${{ matrix.tests }} --workers=3
+        env:
+          SIGMA_NOTE_TESTS_CHANGED: ${{ needs.scope.outputs.tests }}
+        run: |
+          export PLAYWRIGHT_JSON_OUTPUT_FILE="$PWD/test-results/ipad-report.json"
+          pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts ${{ matrix.tests }} --workers=3 --reporter=list,json
         continue-on-error: ${{ matrix.part == 'not required' }}
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && matrix.part != 'not required' }}
+        with:
+          name: ipad-report-${{ strategy.job-index }}
+          path: test-results/ipad-report.json
+          retention-days: 14
       - uses: actions/upload-artifact@v7
         if: ${{ failure() || steps.tests.outcome == 'failure' }}
         with:
@@ -106,7 +119,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - env:
+      - uses: actions/checkout@v7
+        if: ${{ needs.scope.outputs.run == 'true' }}
+        with:
+          sparse-checkout: apps/ipad/tests/browser
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ needs.scope.outputs.run == 'true' }}
+        with:
+          pattern: ipad-report-*
+          path: reports
+      # Names what fell at the first try, also when it passed at the second. Many of them make the run red.
+      - if: ${{ needs.scope.outputs.run == 'true' }}
+        run: node apps/ipad/tests/browser/falls.mjs reports
+      - if: ${{ always() }}
+        env:
           SCOPE: ${{ needs.scope.result }}
           RUN: ${{ needs.scope.outputs.run }}
           UNIT: ${{ needs.unit.result }}

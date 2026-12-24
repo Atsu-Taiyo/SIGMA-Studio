@@ -6,6 +6,7 @@ import { MAX_ZOOM, MIN_ZOOM } from "../editor-shell/constants";
 import { getWhiteboardPanForZoom } from "../page-canvas/pointer-model";
 import { getWhiteboardBackgroundStyle } from "../page-canvas/whiteboard-background";
 import type { NotebookTool } from "./ink-preferences";
+import { isShiftFinger } from "./second-finger";
 import { still, storedView, storeView, ZOOM_MS, type NotebookView, type ScreenPoint } from "./views";
 
 /** Zoom in percent. The pan is where the origin of the board lies in the visible part, in screen pixels. */
@@ -172,7 +173,7 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
       if (writing && !fingers.size && target.closest("[data-overlay-shape-id],button,input,textarea,[contenteditable=true]")) return;
       if (writing && target.closest(".overlay-canvas-editor") && !target.closest(".overlay-canvas-bleed-surface")) return;
       if (e.pointerType !== "touch" && !writing) { release(); return; }
-      if (e.button !== 0 || (e.pointerType === "touch" && (penDown || performance.now() - penAt < PALM_MS))) return;
+      if (e.button !== 0 || (e.pointerType === "touch" && (penDown || performance.now() - penAt < PALM_MS)) || isShiftFinger()) return;
       if (!fingers.size) stopped.current = !!camera;
       release();
       if (writing) e.stopImmediatePropagation();

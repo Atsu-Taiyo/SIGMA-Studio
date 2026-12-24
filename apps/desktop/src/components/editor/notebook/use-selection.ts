@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OverlayPoint, OverlayShape, SigmaDocument } from "@/features/document";
 import { getPageMetrics } from "@/features/document/application/page-layout";
-import { hitTestSolidEdgeAtPagePoint, inkPoint, isInk, isOverlayRichTextShape, isSolidShape, resolveConnectorEndpoints, strokeBounds, type InkLine } from "@/features/drawing";
+import { hitTestSolidEdgeAtPagePoint, inkPoint, isInk, isOverlayRichTextShape, isSolidShape, resolveConnectorEndpoints, type InkLine } from "@/features/drawing";
 import { getRenderableShapesInVisualStackOrder } from "@/features/rendering/core";
 import { cloneOverlayShapesForPaste, createOverlayClipboardPayload } from "@/lib/editor-clipboard";
 import { createId } from "@/lib/id";
@@ -11,14 +11,14 @@ import { copyReferences, referencesToCopy, type CopiedReferences } from "@/lib/o
 import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { copyVideos, videosToCopy, type VideoRow } from "@/lib/notebook-video";
 import { chartInsertForTable } from "../overlay-canvas/chart-shape-edits";
-import { isShapeLockedInTree } from "../overlay-canvas/grouping";
+import { isShapeLockedInTree, normalizeOverlayGroups } from "../overlay-canvas/grouping";
 import { pickOnSurface } from "../overlay-canvas/pick-shape-at-point";
 import { placementArea, selectionBox } from "../overlay-canvas/figure-placement";
 import type { PreparedOverlayPaste } from "../overlay-canvas/paste-shapes";
 import { unlockVisibleShape } from "../overlay-canvas/selection-command-model";
 import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
 import { actOnFigures, chosenUnits, lockedFigures, movesFigures, type FigureRequest } from "./figure-actions";
-import { figureArea, isFigure, joinAreas, lassoTakes, shiftFigure, withGroups, withoutShapes, type Area, type Figure } from "./figures";
+import { isFigure, lassoTakes, shapesArea, shiftFigure, withGroups, withoutShapes, type Area, type Figure } from "./figures";
 import { applyReshaping, type Reshaping } from "./grips";
 import { anchorInk, canvasSpace, isMarker, resolveCanvasFigures, resolveCanvasInk, strokesAround } from "./ink-geometry";
 import { onePhoto } from "./photos";
@@ -50,10 +50,6 @@ const DUPLICATE_PX = 24;
 const EDGE_PX = { touch: 12, pen: 6 };
 const placesOf = (shapes: readonly OverlayShape[]) => new Map(shapes.map(s => [s.id, { x: s.x, y: s.y }]));
 
-export const shapesArea = (shapes: readonly OverlayShape[]) => {
-  const ink = shapes.filter(isInk);
-  return joinAreas([...(ink.length ? [strokeBounds(ink)] : []), ...shapes.filter(s => !isInk(s) && s.type !== "group").map(figureArea)]);
-};
 /** The editor hangs a figure without an anchor on the text next to it, as when it is dragged there. */
 function free<T extends OverlayShape>(shape: T): T {
   if (!shape.anchor || shape.anchor.type === "shape" || isInk(shape)) return shape;
@@ -192,8 +188,9 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
       let next = all.filter(s => chosenIds.has(s.id)).map(by);
       if (move || fixed !== undefined) next = settle(next, all.filter(s => !chosenIds.has(s.id)), fixed);
       const changed = new Map(next.map(s => [s.id, s]));
-      // Lines which are joined to a figure go along with it.
-      const shapes = resolveConnectorEndpoints(all.map(s => changed.get(s.id) ?? s));
+      const together = all.map(s => changed.get(s.id) ?? s);
+      // Lines which are joined to a figure go along with it, and a group lies around its members.
+      const shapes = next.some(s => s.type === "group") ? normalizeOverlayGroups(together) : resolveConnectorEndpoints(together);
       after = shapes.filter(s => near.has(s.id));
       return withInkShapes(d, shapes);
     });
@@ -291,7 +288,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     },
     move: (dx: number, dy: number) => change(s => isInk(s) ? { ...s, x: s.x + dx, y: s.y + dy } : shiftFigure(s, dx, dy, chosenIds), { move: true }),
     reshape(by: Reshaping) {
-      if ("turn" in by) { act({ type: "turn", by: by.turn }); return; }
+      if ("turn" in by) { act({ type: "turn", by: by.turn, middle: by.middle }); return; }
       const follow = following();
       change(s => applyReshaping(s, by, chosenIds), { move: true });
       follow();

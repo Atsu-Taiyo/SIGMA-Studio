@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OverlayAsset } from "@/features/document";
-import { getCroppedImageLayout, strokeBounds, type OverlayImageShape } from "@/features/drawing";
+import { getCroppedImageLayout, strokeBounds, turnedStrokeBounds, type OverlayImageShape } from "@/features/drawing";
 import { createInkLine } from "@/lib/notebook-ink";
 import { figureArea } from "./figures";
 import { gripsOf } from "./grips";
@@ -65,10 +65,18 @@ describe("a photo once it is in", () => {
     expect(there.x).not.toBeCloseTo(line.x, 0);
     expect([back.x, back.y, ...back.props.points.flatMap(p => [p.x, p.y])].map(v => Math.round(v * 1e6) / 1e6)).toEqual([line.x, line.y, ...line.props.points.flatMap(p => [p.x, p.y])]);
   });
+  it("knows the room of lines at every angle without turning them", () => {
+    const wide = createInkLine([{ x: 200, y: 400 }, { x: 300, y: 420 }, { x: 260, y: 520 }], "highlighter", "#000000", 20), thin = createInkLine([{ x: 90, y: 380, pressure: .2 }, { x: 180, y: 300, pressure: .9 }], "pen", "#000000", 6);
+    const middle = { x: 210, y: 410 }, room = turnedStrokeBounds([wide, thin]);
+    for (const angle of [0, .3, Math.PI / 2, 2, -1.2, Math.PI]) {
+      const there = strokeBounds([wide, thin].map(line => turnedInk(line, middle, angle))), here = room(middle, angle);
+      for (const side of ["left", "top", "width", "height"] as const) expect(here[side], `${side} at ${angle}`).toBeCloseTo(there[side], 6);
+    }
+  });
   it("crops what the frame was made, and keeps the whole picture to crop again", () => {
     const shape = photo();
     const grip = gripsOf([shape], figureArea(shape), 1, { free: true }).find(g => g.id === "nw")!;
-    const change = grip.drag({ x: grip.at.x + 160, y: grip.at.y + 120 });
+    const change = grip.drag({ from: grip.at, to: { x: grip.at.x + 160, y: grip.at.y + 120 } });
     if (!("shapes" in change)) throw new Error("a frame");
     const cut = cropped(shape, asset, change.shapes[0]);
     expect(cut).toMatchObject({ x: 260, y: 420, props: { w: 480, h: 360 } });
@@ -90,7 +98,7 @@ describe("a photo once it is in", () => {
   it("crops a turned photo in its own direction, about the same place", () => {
     const shape = photo({ rotation: Math.PI / 2 });
     const grip = gripsOf([shape], figureArea(shape), 1, { free: true }).find(g => g.id === "e")!;
-    const change = grip.drag({ x: grip.at.x - 160 * Math.cos(Math.PI / 2), y: grip.at.y - 160 });
+    const change = grip.drag({ from: grip.at, to: { x: grip.at.x - 160 * Math.cos(Math.PI / 2), y: grip.at.y - 160 } });
     if (!("shapes" in change)) throw new Error("a frame");
     const cut = cropped(shape, asset, change.shapes[0]);
     expect(cut.rotation).toBeCloseTo(Math.PI / 2, 9);
