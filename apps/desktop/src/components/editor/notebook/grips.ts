@@ -37,9 +37,11 @@ export interface Grip {
   kind: "corner" | "side" | "point" | "insert";
   /** So small a figure has no handle which is seen. A corner is still there, beside it. */
   hidden?: boolean;
+  /** The point of the figure which it moves. */
+  point?: PointHandle;
   drag(pull: Pull): Resizing;
 }
-export interface TurnGrip extends Omit<Grip, "kind" | "drag" | "hidden"> { kind: "turn"; drag(pull: Pull): Turning }
+export interface TurnGrip extends Omit<Grip, "kind" | "drag" | "hidden" | "point"> { kind: "turn"; drag(pull: Pull): Turning }
 /** A grip beside what is chosen. All of this is measured on the screen, from the middle of the frame and before its turn. */
 export type LaidGrip = (Grip | TurnGrip) & {
   /** The middle of its handle. */
@@ -96,7 +98,7 @@ function pointsOf(shape: OverlayShape, scale: number): Grip[] {
   const seen = shapePointTransform(shape), on = (p: OverlayPoint) => seen({ x: shape.x + p.x, y: shape.y + p.y });
   const grip = (kind: "point" | "insert", i: number, point: OverlayPoint, of: OverlayShape, handle: PointHandle): Grip => {
     const at = on(point);
-    return { id: kind + "-" + i, at, kind, drag: ({ from, to, snap, shift }) => {
+    return { id: kind + "-" + i, at, kind, point: handle, drag: ({ from, to, snap, shift }) => {
       // A finger lands beside the point rather than on it. The point goes as far as the finger does, and does not jump under it.
       const { moved, guides } = movePoint(of, handle, { x: at.x + to.x - from.x, y: at.y + to.y - from.y }, snap, shift);
       return { shapes: [reshaped(shape, moved)], guides };

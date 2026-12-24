@@ -313,3 +313,34 @@ test("画面に入る端末の表紙だけを一つずつ作る",async({page})=>
   expect(peak).toBe(1);
   expect(requested.length).toBeLessThan(30);
 });
+
+test("ほかのアプリから戻ると一覧を読み直し、メニューや名前の入力の途中では終わるまで待つ",async({page})=>{
+  const asked = async () => (await sent(page,"workspace")).filter(message=>message.operation==="refresh").length;
+  const seen = (hidden:boolean) => page.evaluate(hidden=>{
+    Object.defineProperty(document,"hidden",{configurable:true,get:()=>hidden});
+    document.dispatchEvent(new Event("visibilitychange"));
+  },hidden);
+  const away = async () => { await seen(true); await seen(false); };
+  await library(page,[note("力学")]);
+  await seen(true);
+  expect(await asked()).toBe(0);
+  await seen(false);
+  await expect.poll(asked).toBe(1);
+  // What came back from the bin is in the list.
+  await list(page,[note("力学"),note("戻したノート")]);
+  await expect(page.locator(".tablet-notes strong")).toHaveText(["戻したノート","力学"]);
+
+  await button(page,"力学の操作").click();
+  await away();
+  await page.waitForTimeout(200);
+  expect(await asked()).toBe(1);
+  await page.getByRole("menuitem",{name:"名前を変える"}).click();
+  const name = page.getByRole("textbox",{name:"名前"}).or(page.getByRole("dialog").getByRole("textbox")).first();
+  await name.fill("力学の復習");
+  await away();
+  await page.waitForTimeout(200);
+  expect(await asked()).toBe(1);
+  await expect(name).toHaveValue("力学の復習");
+  await page.keyboard.press("Escape");
+  await expect.poll(asked).toBe(2);
+});

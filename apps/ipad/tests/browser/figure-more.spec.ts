@@ -38,14 +38,14 @@ test("上のつまみで好きな角度に回せ、回した図形は自分の�
   const middle = await middleOf(page, "box");
   await drag(page, "turn", about(middle, 29), false);
   // It lies as the hand has turned it, and the page shows it before the note has it. With Shift it keeps to every 15°, as in the editor of the material.
-  await expect(page.locator(".notebook-angle")).toHaveText("29°");
+  await expect(page.locator(".overlay-drag-readout")).toHaveText("29°");
   await page.keyboard.down("Shift");
-  await expect(page.locator(".notebook-angle")).toHaveText("30°");
+  await expect(page.locator(".overlay-drag-readout")).toHaveText("30°");
   expect(degrees(await one(page, "box"))).toBe(0);
-  const label = (await page.locator(".notebook-angle").boundingBox())!;
+  const label = (await page.locator(".overlay-drag-readout").boundingBox())!;
   expect(apart(label, await shape(page, "box"))).toBe(true);
   await page.mouse.up(); await page.keyboard.up("Shift");
-  await expect(page.locator(".notebook-angle")).toHaveCount(0);
+  await expect(page.locator(".overlay-drag-readout")).toHaveCount(0);
   const turned = await one(page, "box");
   expect(degrees(turned)).toBe(30);
   expect(turned.props).toMatchObject({ w: 200, h: 100 });

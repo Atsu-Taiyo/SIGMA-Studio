@@ -64,9 +64,8 @@ export function useOpacitySlider({ opacity, disabled = false, apply, axis, selec
     slider: {
       min: 0, max: 100, value: percent, disabled,
       onPointerDown: event => {
-        if (event.button !== 0) return;
-        dragging.current = true;
-        event.currentTarget.setPointerCapture(event.pointerId);
+        // つまみはブラウザーが掴んでいて、外で離しても pointerup はここに届く。ここでも `setPointerCapture` すると、WebKit ではつまみが動かなくなる。
+        if (event.button === 0) dragging.current = true;
       },
       onPointerUp: () => finish(true),
       onPointerCancel: () => finish(false),

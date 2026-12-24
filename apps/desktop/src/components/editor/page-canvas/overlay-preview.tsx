@@ -5,14 +5,17 @@ import { getVisibleOverlayShapes,type OverlayPreviewStackLayer,type PageArrangem
 import { getCommentThreadsForOverlayShape } from "@/lib/comments";
 import { countPerformanceEvent } from "@/lib/performance";
 import type { MouseEvent as ReactMouseEvent,PointerEvent as ReactPointerEvent } from "react";
-import { memo, useMemo } from "react";
+import { memo, useMemo, useSyncExternalStore } from "react";
 import type { OverlayShapeDecoration } from "../overlay-canvas/editor-extension";
 import { OverlayPageShift } from "../overlay-canvas/page-shift";
 import type { OverlayAsset,OverlayShape } from "../overlay-canvas/types";
 import { type ResolvedOverlayView } from "../overlay-canvas/view-cache";
 import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
+import type { InkAfterPaper } from "./ink-after-paper";
 import { useOverlayReferenceScope } from "./overlay-reference-scope-context";
 import { type VisiblePageRange } from "./virtualization";
+
+const nothingHeld = { current: (): ReadonlySet<string> | null => null, subscribe: () => () => {} };
 
 export function OverlayPreview({
   resolvedView,
@@ -28,6 +31,7 @@ export function OverlayPreview({
   onPointerDown,
   onDoubleClick,
   arrangement,
+  inkAfterPaper,
 }: {
   resolvedView: ResolvedOverlayView;
   visiblePageRange: VisiblePageRange;
@@ -46,14 +50,20 @@ export function OverlayPreview({
   onDoubleClick?: (event: ReactMouseEvent<HTMLDivElement>) => void;
   /** ページの並び。図形はモデル座標のまま持ち、載るページのずらしで描く。 */
   arrangement?: PageArrangement | null;
+  /** Strokes which come after the paper while a full note opens. */
+  inkAfterPaper?: InkAfterPaper;
 }) {
   countPerformanceEvent("OverlayPreview.render");
   const pinnedKey = pinnedShapeIds.join("\u0000");
+  const heldInk = useSyncExternalStore(inkAfterPaper?.subscribe ?? nothingHeld.subscribe, inkAfterPaper?.current ?? nothingHeld.current, nothingHeld.current);
   const visibleShapes = useMemo(
-    () => getVisibleOverlayShapes(resolvedView, stackLayer, visiblePageRange, pinnedShapeIds),
+    () => {
+      const shapes = getVisibleOverlayShapes(resolvedView, stackLayer, visiblePageRange, pinnedShapeIds);
+      return heldInk ? shapes.filter((shape) => !heldInk.has(shape.id) || pinnedShapeIds.includes(shape.id)) : shapes;
+    },
     // `pinnedKey` intentionally collapses the selection array to primitive deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pinnedKey, resolvedView, stackLayer, visiblePageRange],
+    [heldInk, pinnedKey, resolvedView, stackLayer, visiblePageRange],
   );
   /**
    * The table each chart reads. Looked up in the reference scope — every shape of the document before

@@ -10,7 +10,7 @@ import { landsOn, placeRing, shapeElement } from "./use-ink-gestures";
 /** Nothing comes up under the tip between the strokes of a word. */
 const AFTER_MS = 400;
 /** A pencil which goes away from the glass does not always say so. The hand never keeps one this still in the air. */
-const GONE_MS = 600;
+export const GONE_MS = 600;
 /** On the figures which a tap takes. The editor of the material has a mark of its own for the one a click takes. */
 const MARKED = "data-notebook-takes";
 

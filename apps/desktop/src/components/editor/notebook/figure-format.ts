@@ -90,10 +90,10 @@ export const TABLET_MENU: Record<ShapeMenuItemId, boolean> = {
   saveAsMaterial: true,
 };
 
-/** The menu without what the tablet does not have, and without the settings which are in the panel. */
+/** What stands in the menu below its first row (`FigureMenu`), without what the tablet does not have. */
 export function tabletMenu(entries: readonly ShapeMenuEntry[]): ShapeMenuEntry[] {
-  const kept = entries.filter(entry => entry.kind === "separator" || (entry.kind === "item" ? TABLET_MENU[entry.id]
-    : (entry.kind === "submenu" || entry.kind === "grid") && entry.items.some(item => TABLET_MENU[item.id])));
+  const kept = entries.filter(entry => entry.kind === "separator" || entry.kind === "opacity" || (entry.kind === "item" ? TABLET_MENU[entry.id]
+    : entry.kind !== "format" && entry.items.some(item => TABLET_MENU[item.id])));
   // A line stands between two groups, and not before the first or after the last.
   return kept.filter((entry, i) => entry.kind !== "separator" || (i > 0 && kept[i - 1].kind !== "separator" && kept.slice(i).some(e => e.kind !== "separator")));
 }
