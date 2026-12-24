@@ -23,7 +23,7 @@
     "design:prune": "node scripts/design-baseline.mjs prune-document-values && pnpm --filter @sigma-studio/desktop exec eslint . --prune-suppressions",
     "test": "pnpm --filter @sigma-studio/desktop run test",
     "test:changed": "node scripts/run-affected-unit-tests.mjs",
-    "test:scripts": "node --test scripts/*.test.mjs",
+    "test:scripts": "node --test scripts/*.test.mjs .agents/skills/*/feature-map/*.test.mjs",
     "release:check-ci": "node scripts/check-release-full-ci.mjs",
     "verify:pstack": "node scripts/verify-pstack-save.mjs",
     "skills:upstream:check": "node scripts/sync-upstream-skills.mjs check",

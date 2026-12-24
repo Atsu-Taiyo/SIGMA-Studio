@@ -75,9 +75,10 @@ test("the default font from settings is used until another font is chosen, in ev
 
     // 空の行にカーソルがあるまま既定を2回変えても、最後に決めた書体で書き始める。
     const first = await createBlank(page, "既定のフォント", "TeX");
-    await chooseDefaultFont(page, "Menlo");
+    // メニューには、そのマシンに入っている書体だけが並ぶ。この項目は、どの OS でも並ぶ。
+    await chooseDefaultFont(page, "SF Mono / Menlo");
     await body(page).click();
-    await expect(fontButton(page)).toHaveAttribute("aria-label", "フォント: Menlo");
+    await expect(fontButton(page)).toHaveAttribute("aria-label", "フォント: SF Mono / Menlo");
     await chooseDefaultFont(page, "Noto Serif JP", testInfo.outputPath("default-font-setting.png"));
     await body(page).click();
     await expect(fontButton(page)).toHaveAttribute("aria-label", "フォント: Noto Serif JP");

@@ -57,7 +57,7 @@ test("pure docs or workflow-only edits skip vitest completely", () => {
     "README.md",
     "docs/testing-strategy.md",
     "AGENTS.md",
-    ".github/workflows/windows-font-check.yml",
+    ".github/workflows/browser.yml",
   ]);
   assert.equal(plan.mode, "skip");
 });
