@@ -127,6 +127,9 @@ function expectFixed(measured: Record<string, number>, prefix: string, indices: 
   }
 }
 
+const LINE_START = process.platform === "darwin" ? "Meta+ArrowLeft" : "Home";
+const LINE_END = process.platform === "darwin" ? "Meta+ArrowRight" : "End";
+
 /** 行 (`q1_r3` など) の行頭の文字を押して、行頭か行末へ。 */
 async function caretIn(page: Page, row: string, where: "start" | "end") {
   const [prefix, index] = row.split("_r");
@@ -139,7 +142,7 @@ async function caretIn(page: Page, row: string, where: "start" | "end") {
     return hit;
   }, { timeout: 10_000 }).toBe(true);
   await page.mouse.click(point.x, point.y);
-  await page.keyboard.press(where === "start" ? "Meta+ArrowLeft" : "Meta+ArrowRight");
+  await page.keyboard.press(where === "start" ? LINE_START : LINE_END);
 }
 
 async function undo(page: Page) {
@@ -236,7 +239,7 @@ test("editing a fixed line reflows only that problem from the edited row", async
 
     // 削除 (2 つ目の段落の 1 行目の中身を消す): その行から下が流れる。
     await caretIn(page, "q1_r3", "start");
-    await page.keyboard.press("Shift+Meta+ArrowRight");
+    await page.keyboard.press(`Shift+${LINE_END}`);
     await page.keyboard.press("Backspace");
     const deleted = await baselines(page);
     log.deleted = deleted;

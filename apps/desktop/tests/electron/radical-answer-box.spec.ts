@@ -74,7 +74,7 @@ for (const fontSize of [12, 24]) {
       await page.keyboard.type("7");
       await expect.poll(() => boxGap(rootField, true)).toBeGreaterThan(1);
       await page.keyboard.press("Enter");
-      await page.keyboard.press("Meta+s");
+      await page.keyboard.press("ControlOrMeta+s");
       await expect.poll(async () => {
         const saved = await page.evaluate((id) => window.desktopAPI!.storage.loadDocument(id), fileId);
         const paragraph = saved?.content.find((block) => block.id === "p_root");

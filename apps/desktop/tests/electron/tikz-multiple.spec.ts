@@ -91,6 +91,7 @@ ${last}
     await page.keyboard.press(process.platform === "darwin" ? "Meta+Shift+z" : "Control+Shift+z");
     await expect.poll(async () => (await figures()).length).toBe(2);
     await page.reload();
+    await expect(page.locator(".startup-splash")).toBeHidden();
     await expect(images).toHaveCount(2);
     await expect(page.locator(`.page-flow [data-sigma-doc-id="${failedBlockId}"]`).first()).toBeVisible();
     // Fonts and anchor placement can still move the preview after reload.

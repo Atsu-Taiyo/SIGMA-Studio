@@ -52,6 +52,8 @@ test("AI typography reaches Electron, saved documents, and restart through the r
       const result = await client.callTool({ name, arguments: { fileId, expectedRevision, ...args } });
       expect(result.isError, JSON.stringify(result)).not.toBe(true);
       expect(result.structuredContent).toMatchObject({ ok: true });
+      // The app names new blocks itself and returns the names.
+      const { changedIds } = (result.structuredContent as { data: { toolResult: { changedIds: string[] } } }).data.toolResult;
       const proposals = await page.evaluate(() => window.desktopAPI!.storage.listMcpEditProposals({ status: "pending" }));
       const proposal = proposals.find((item) => item.fileId === fileId)!;
       expect(proposal).toBeDefined();
@@ -60,15 +62,16 @@ test("AI typography reaches Electron, saved documents, and restart through the r
       await page.getByRole("button", { name: "適用", exact: true }).first().click();
       await expect.poll(async () => page.evaluate(() => window.desktopAPI!.storage.listMcpEditProposals({ status: "pending" })))
         .toEqual([]);
+      return changedIds;
     };
-    await apply("insert_content", { targetId: "END_OF_DOCUMENT", content: { format: "blocks", blocks: [{
-      type: "paragraph", id: "ai_styled", fontFamily: "Noto Serif JP", fontSize: 18,
+    const [styledId] = await apply("insert_content", { targetId: "END_OF_DOCUMENT", content: { format: "blocks", blocks: [{
+      type: "paragraph", fontFamily: "Noto Serif JP", fontSize: 18,
       runs: ["AI生成本文 ", { type: "math", tex: "x+1" }, { text: " 注記", fontSize: 9 }],
     }] } });
     await apply("update_shape", { shapeId: "ai_shape", fontSize: 18 });
     const verify = async () => {
       await expect(page.locator(".startup-splash")).toBeHidden();
-      const body = page.locator('[data-sigma-doc-id="ai_styled"]').first();
+      const body = page.locator(`[data-sigma-doc-id="${styledId}"]`).first();
       await expect(body).toBeVisible();
       await expect(body.getByText("AI生成本文", { exact: false }).first()).toHaveCSS("font-size", "24px");
       await expect(body.getByText("AI生成本文", { exact: false }).first()).toHaveCSS("font-family", /Noto Serif JP/);

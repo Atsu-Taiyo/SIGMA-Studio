@@ -59,10 +59,7 @@ test("page number start of 0 numbers the footers 0..N-1 in the editor and the pr
     const footers = (surface: string) => page.locator(surface).evaluateAll((sheets, selector) => sheets.map((sheet) => (
       Array.from(sheet.querySelectorAll(selector), (node) => node.textContent).join("/")
     )), footerSelector);
-    // PDF の面は、ページごとの窓が積み重ねた紙を丸ごと複製して切り出す。N 番目の窓で見えているのは N 番目の紙。
-    const printFooters = () => page.locator(".paged-surface-page").evaluateAll((windows, selector) => windows.map((window, index) => (
-      Array.from(window.querySelectorAll(".a4-page-sheet")[index]?.querySelectorAll(selector) ?? [], (node) => node.textContent).join("/")
-    )), footerSelector);
+    const printFooters = () => footers(".paged-surface-page");
     const savedStart = () => page.evaluate(async (id) => {
       const document = await window.desktopAPI!.storage.loadDocument(id);
       return document?.pageLayout && "pageNumberStart" in document.pageLayout ? document.pageLayout.pageNumberStart : null;
