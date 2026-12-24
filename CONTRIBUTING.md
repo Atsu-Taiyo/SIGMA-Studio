@@ -183,7 +183,9 @@ macOSのB4 three-column PDF、SIGMA AI packaged runtime、User journeysは、mai
 配布に使うElectronでもネイティブ依存を読み込みます。手元では
 `pnpm --filter @sigma-studio/desktop run test file-lock`で対象テストを実行できます。
 ブラウザの確認範囲と結果はPRに記載してください。
-画面をブラウザで動かす `tests/e2e` は [Browser](.github/workflows/browser.yml) が全件を4つに分けて実行します。画面に届く変更の無いPRでは走りません。
+画面をブラウザで動かす `tests/e2e` は [Browser](.github/workflows/browser.yml) が全件を4つに分けて実行します (1つ10〜13分)。
+普段のPRでは走らせず、mainへのpush・統合PR・`full-ci` を付けたPR・手動実行で走ります。後から付けたラベルの扱いは上のmacOSのjobと同じです。
+枝を選んですぐ流すには `gh workflow run browser.yml --ref <枝>` を使います。普段のPRでは、直した所の試験だけを手元で実行してください。
 手元で同じ条件にするには、`pnpm --filter @sigma-studio/desktop run perf:build` の後に
 `pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --workers=4` を実行します (ファイル名や `ファイル名:行番号` を足すと絞れます)。
 計測つきのビルドを使うのは、描き直しや測り直しの回数を見るテストがあり、配布と同じビルドでは数が出ないからです。

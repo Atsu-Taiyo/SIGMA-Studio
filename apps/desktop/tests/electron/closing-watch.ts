@@ -29,7 +29,11 @@ _electron.launch = async (options) => {
     const { appendFileSync } = process.getBuiltinModule("node:fs");
     // `before-quit` comes once for each closing step in main.ts, so their number tells the step it stands at.
     const say = (step: string) => appendFileSync(file, `${new Date().toISOString()} ${step}\n`);
+    // On Linux a window that is just being made is both in the list and announced afterwards.
+    const watched = new WeakSet<InstanceType<typeof BrowserWindow>>();
     const watch = (window: InstanceType<typeof BrowserWindow>) => {
+      if (watched.has(window)) return;
+      watched.add(window);
       window.prependListener("close", () => say("window close"));
       window.once("closed", () => say("window closed"));
     };
