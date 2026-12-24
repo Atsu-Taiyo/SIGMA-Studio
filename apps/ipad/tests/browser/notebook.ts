@@ -96,6 +96,49 @@ export async function shape(page: Page, id: string) {
 /** The arrows say what comes back ("書いた線を戻す"), so undo and redo are found by what they do. */
 const ARROWS: Record<string, string> = { "取り消す": "undo", "やり直す": "redo" };
 export const button = (page: Page, name: string) => ARROWS[name] ? page.locator(`button[data-hint=${ARROWS[name]}]`).first() : page.getByRole("button", { name, exact: true }).first();
+/** What `read` tells once it stays the same for `gap` ms and a frame: for what comes to rest on its own and does not say when, as the list of the pages, which is drawn more than once after a change. */
+export async function atRest<T>(page: Page, read: () => Promise<T>, gap = 250): Promise<T> {
+  let now = await read();
+  await expect.poll(async () => {
+    const before = JSON.stringify(now);
+    await page.waitForTimeout(gap);
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(done)));
+    now = await read();
+    return JSON.stringify(now) === before;
+  }).toBe(true);
+  return now;
+}
+/** Where these pages of the list lie. */
+export const listPlaces = (page: Page, ...numbers: number[]) => atRest(page, () => Promise.all(numbers.map(async number => {
+  const at = button(page, number + " ページ");
+  let place = await at.boundingBox();
+  await expect.poll(async () => place ??= await at.boundingBox()).toBeTruthy();
+  return place!;
+})));
+/**
+ * Writes where a finger taps with the text tool, in a new box or in the text which is there. The keys are pressed once the
+ * caret is there: a box opens in its own time, longer on a busy machine, and what is typed before that goes nowhere.
+ */
+export async function writeAt(page: Page, x: number, y: number, typed = "") {
+  await page.touchscreen.tap(x, y);
+  await expect.poll(() => page.evaluate(([x, y]) => {
+    const editor = document.activeElement?.closest("[contenteditable=true]"), caret = window.getSelection();
+    if (!editor || !caret?.rangeCount || !editor.contains(caret.anchorNode)) return "nowhere";
+    // An empty line has no letters to measure: the line itself is the place.
+    const node = caret.anchorNode!, line = caret.getRangeAt(0).getClientRects()[0] ?? (node instanceof Element ? node : node.parentElement!).getBoundingClientRect();
+    const { left, right } = editor.getBoundingClientRect();
+    return x > left - 24 && x < right + 24 && y > line.top - 12 && y < line.bottom + 12 ? "there" : "elsewhere";
+  }, [x, y] as const), { message: `the caret where ${Math.round(x)}, ${Math.round(y)} was tapped` }).toBe("there");
+  if (!typed) return;
+  await page.keyboard.type(typed);
+  // A space at the end of a line is kept as one which does not break.
+  await expect.poll(() => page.evaluate(() => (document.activeElement?.textContent ?? "").replace(/\s/g, " "))).toContain(typed);
+}
+/** A dialog which has just opened, to type in. It takes the focus in its first frame: what is typed in a field before that goes nowhere. */
+export async function opened(dialog: Locator) {
+  await expect(dialog.locator(":focus")).toHaveCount(1);
+  return dialog;
+}
 /** What the buttons in `at` are called, and "!" before one which shows a word as well. */
 export const named = (at: Locator) => at.getByRole("button").evaluateAll(all => all.map(el => ((el as HTMLElement).innerText.trim() ? "!" : "") + (el.getAttribute("aria-label") ?? el.title)));
 /** Types into the formula which has the focus. It takes the keys in a moment after they are pressed: `tex` is what it holds then. */
@@ -122,6 +165,34 @@ export async function pick(page: Page, name: string) {
     }
   }
   if (await button(page, name).getAttribute("aria-pressed") !== "true") await button(page, name).click();
+}
+
+/** What the eraser can take, in the order of its settings. */
+export const ERASED = ["ペン", "鉛筆", "蛍光ペン", "マスキングテープ", "図形"];
+/** The settings of the eraser, which open from their button beside its sizes, or from the arc beside the tip. */
+export const eraserSettings = (page: Page) => page.locator(".notebook-pop[data-menu=eraser]");
+export const eraserButton = (page: Page) => page.locator("[data-island=tool] [data-row=eraser] > [aria-haspopup=dialog]");
+export async function openEraser(page: Page, press = (control: Locator) => control.click()) {
+  await pick(page, "消しゴム");
+  if (!await eraserSettings(page).isVisible()) await press(eraserButton(page));
+  await expect(eraserSettings(page)).toBeVisible();
+  return eraserSettings(page);
+}
+/** Which kinds are on, in their order, in the settings of the eraser or in those of the app. */
+export const erased = (at: Locator) => at.getByRole("group", { name: "何を消すか" }).getByRole("switch").evaluateAll(all =>
+  all.filter(el => el.getAttribute("aria-checked") === "true").map(el => el.getAttribute("aria-label")));
+/** Takes the eraser and sets it as someone does: how it erases, its size, and what it takes. */
+export async function setEraser(page: Page, { mode, size, takes }: { mode?: "部分" | "線ごと"; size?: number; takes?: readonly string[] }) {
+  const settings = await openEraser(page);
+  if (mode) { await settings.getByText(mode, { exact: true }).click(); await expect(settings.getByRole("radio", { name: mode })).toBeChecked(); }
+  if (takes) {
+    const now = await erased(settings);
+    for (const kind of ERASED) if (now.includes(kind) !== takes.includes(kind)) await settings.getByText(kind, { exact: true }).click();
+    await expect.poll(() => erased(settings)).toEqual(ERASED.filter(kind => takes.includes(kind)));
+  }
+  await eraserButton(page).click();
+  await expect(settings).toBeHidden();
+  if (size) { await button(page, `消しゴムの大きさ ${size}`).click(); await expect(button(page, `消しゴムの大きさ ${size}`)).toHaveAttribute("aria-pressed", "true"); }
 }
 
 type Tip = { altitude?: number; azimuth?: number; pressure?: number };
@@ -182,6 +253,37 @@ export async function stylusTap(page: Page, control: string | Locator) {
   await page.touchscreen.tap(x + width / 2, y + height / 2);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-writing", { detail: false })));
   await page.waitForTimeout(60);
+}
+
+export type At = [x: number, y: number];
+/** Figures as the editor of the material keeps them, at places of the paper. */
+export const PEN = { color: "#1f2937", labelColor: "#1f2937", dash: "solid", size: "m" };
+export const HEADS = { arrowheadStart: "none", arrowheadEnd: "none" };
+export const geo = (id: string, geo: string, [x, y]: At, [w, h]: At, props: object = {}, more: object = {}) =>
+  ({ id, type: "geo", x, y, rotation: 0, ...more, props: { geo, w, h, fill: "none", fillColor: "#ffffff", ...PEN, ...props } });
+export const lined = (id: string, kind: string, [x, y]: At, points: At[], props: object = {}) =>
+  ({ id, type: "line", x, y, rotation: 0, props: { kind, points: points.map(([x, y]) => ({ x, y })), closed: false, fill: "none", ...HEADS, ...PEN, ...props } });
+/** Where a place of the paper is on the screen. */
+export async function onScreen(page: Page, points: readonly At[]): Promise<At[]> {
+  const { left, top, scale } = await page.locator(".editor-canvas .page-canvas").first().evaluate(canvas => {
+    const box = canvas.getBoundingClientRect();
+    return { left: box.left, top: box.top, scale: box.width / (canvas as HTMLElement).offsetWidth };
+  });
+  return points.map(([x, y]) => [left + x * scale, top + y * scale]);
+}
+/** A finger from one place of the paper to another, as WebKit sends it. */
+export async function finger(page: Page, from: At, to: At) {
+  const [a, b] = await onScreen(page, [from, to]);
+  await givePen(page);
+  await page.evaluate(async list => {
+    const target = document.elementFromPoint(...list[0])!;
+    const send = (name: string, [clientX, clientY]: [number, number]) => target.dispatchEvent(new PointerEvent(name,
+      { pointerId: 11, pointerType: "touch", clientX, clientY, bubbles: true, cancelable: true, composed: true, isPrimary: true, button: 0, buttons: 1 }));
+    send("pointerdown", list[0]);
+    for (const p of list.slice(1)) { send("pointermove", p); await new Promise(r => setTimeout(r, 8)); }
+    send("pointerup", list[list.length - 1]);
+  }, line(...a, ...b));
+  await page.waitForTimeout(200);
 }
 
 export async function writingSettings(page: Page) {

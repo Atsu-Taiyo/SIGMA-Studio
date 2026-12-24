@@ -75,8 +75,10 @@ export function inputMode(tool: NotebookTool): InputMode {
  *
  * `visit`: a finger tapped the text of the body, and the text is in hand only while that is edited. The pencil still
  * has its tool (`previous`), which comes back by itself afterwards.
+ *
+ * `fromText`: the eraser in hand was taken up from the text, which it goes back to when it was only borrowed (`erased`).
  */
-export interface ToolState { hand: Hand; tool: NotebookTool; kind: WriteKind; previous: PencilHand; visit?: true }
+export interface ToolState { hand: Hand; tool: NotebookTool; kind: WriteKind; previous: PencilHand; visit?: true; fromText?: true }
 
 /**
  * What the side of an Apple Pencil asked for, after the settings of the app and of the iPad. `palette` opens the
@@ -95,6 +97,8 @@ export type ToolEvent =
   | { type: "edit" }
   /** That editing has ended. */
   | { type: "edited" }
+  /** The eraser has taken something, and was only borrowed: the tool before it comes back, the text as well. */
+  | { type: "erased" }
   /** A note was opened, or the tools came back from the editor of the material. The pencil writes again. */
   | { type: "resume" };
 
@@ -108,7 +112,7 @@ function settle(hand: Hand, previous: PencilHand, kind: WriteKind): ToolState {
   return { hand, tool: toolOf(hand), kind: isWriteKind(hand) ? hand : kind, previous: back };
 }
 const take = (state: ToolState, hand: Hand): ToolState => hand === state.hand ? (state.visit ? settle(hand, state.previous, state.kind) : state)
-  : settle(hand, isPencilHand(state.hand) ? state.hand : state.previous, state.kind);
+  : { ...settle(hand, isPencilHand(state.hand) ? state.hand : state.previous, state.kind), ...(hand === "eraser" && state.hand === "text" && !state.visit && { fromText: true as const }) };
 /** Back to the pencil tool before. From the text it is the last pencil tool, and the text is left behind. */
 const back = (state: ToolState): ToolState => isPencilHand(state.hand) ? take(state, state.previous) : settle(state.previous, state.previous, state.kind);
 
@@ -124,6 +128,8 @@ export function nextToolState(state: ToolState, event: ToolEvent): { state: Tool
       return { state: isPencilHand(state.hand) ? { ...take(state, "text"), visit: true } : state };
     case "edited":
       return { state: state.visit ? back(state) : state };
+    case "erased":
+      return { state: state.hand !== "eraser" ? state : state.fromText ? settle("text", state.previous, state.kind) : back(state) };
     case "resume":
       return { state: isPencilHand(state.hand) ? state : back(state) };
     case "pencil":

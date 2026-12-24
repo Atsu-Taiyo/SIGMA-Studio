@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openAgain, openInApp, savedInApp } from "./fixtures";
-import { button, LONG, pencil, sample, shape, shapesOf, stylus, text } from "./notebook";
+import { atRest, button, LONG, opened, pencil, sample, shape, shapesOf, stylus, text } from "./notebook";
 
 /**
  * Videos: an address pasted on the paper, or typed in from the menu, becomes a grey frame. Nothing is loaded before
@@ -16,15 +16,14 @@ type Row = { url: string; start?: number };
 async function file(page: Page) {
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-flush", { detail: true })));
   await expect.poll(() => page.evaluate(() => window.tablet.saves)).toBeGreaterThan(0);
-  await page.waitForTimeout(400);
-  const doc = await savedInApp(page);
+  const doc = await atRest(page, () => savedInApp(page));
   const snapshot = doc.pageLayout.overlay.overlaySnapshot;
   return { doc, shapes: shapesOf(doc) as { id: string; type: string; props: { label?: string; w: number; h: number } }[], rows: (snapshot.extensions?.["sigma.video"] ?? {}) as Record<string, Row> };
 }
 async function askFor(page: Page, url: string) {
   await button(page, "挿入").click();
   await button(page, "動画").click();
-  const dialog = page.getByRole("dialog");
+  const dialog = await opened(page.getByRole("dialog"));
   await dialog.getByRole("textbox", { name: "動画やページの URL" }).fill(url);
   await dialog.getByRole("button", { name: "入れる", exact: true }).click();
   return dialog;

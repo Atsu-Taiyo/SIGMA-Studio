@@ -12,7 +12,7 @@ import { addInkStrokes, allInkStrokes, createInkLine, createInkStroke, inkShapes
 import { moveSheets } from "../../../desktop/src/lib/notebook-pages";
 import { parseSigmaDocument } from "../../../desktop/src/lib/sigma-doc-schema";
 import { NativeSide } from "../native-side";
-import { addPage, button, line, LONG, pencil, ready, stylus, text } from "./notebook";
+import { addPage, button, line, LONG, pencil, ready, stylus, text, writeAt } from "./notebook";
 
 /** What the hand writes on a shared material of the iPad, all the way to the shared service of the desktop app's tests. */
 const id = "00000000-0000-4000-8000-000000000021";
@@ -334,9 +334,7 @@ test("足したばかりの何も無いページの文字の箱と線は、相�
   await expect(count).toHaveText("2 / 3");
   await page.waitForTimeout(800);
   await button(page, "テキスト・数式").click();
-  await page.touchscreen.tap(300, 600);
-  await page.waitForTimeout(500);
-  await page.keyboard.type("memo");
+  await writeAt(page, 300, 600, "memo");
   const boxes = () => inkShapes(pc.session.project()).flatMap(shape => shape.type === "text" ? [shape] : []);
   const words = () => boxes().map(({ props }) => props.blocks.flatMap(block => "children" in block ? block.children.map(node => "text" in node ? node.text : "") : []).join(""));
   await expect.poll(words).toEqual(["memo"]);
@@ -359,8 +357,7 @@ test("足したばかりの何も無いページの文字の箱と線は、相�
   await pc.close();
 });
 
-// Unsteady: 8 times in 101 on the machines of the CI, the layer of the figures goes away before the new box has the keyboard.
-test("箱を書いている間は、変換の途中に相手の線が届いても、つなぎ直しても、相手が取り消しても、そのまま書き続けられる", { tag: "@unsteady" }, async ({ page }) => {
+test("箱を書いている間は、変換の途中に相手の線が届いても、つなぎ直しても、相手が取り消しても、そのまま書き続けられる", async ({ page }) => {
   const server = room(material("2.1")), { launch } = await app(page, server), pc = await other(server);
   await launch();
   await expect.poll(() => server.sockets.size).toBe(2);

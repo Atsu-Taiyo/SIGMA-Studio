@@ -113,11 +113,12 @@ test("書いた直後に途中へページを足しても、次のページの�
   await expect(page.locator(".notebook-live")).toHaveCount(3, { timeout: 100 });
   await addPage(page);
   await expect.poll(async () => (await pages(page)).split("/")[1]).toBe("3");
-  await page.waitForTimeout(600);
-  expect(await strokes(page)).toHaveLength(4);
-  await page.evaluate(() => { document.querySelector(".editor-canvas")!.scrollTop = 0; });
-  await page.waitForTimeout(300);
-  expect(Math.abs((await shape(page, "figure")).y - before - sheet)).toBeLessThan(2);
+  await expect.poll(async () => (await strokes(page)).length).toBe(4);
+  // The view glides to the new page: it is put back until it stays there.
+  await expect.poll(async () => {
+    await page.evaluate(() => { document.querySelector(".editor-canvas")!.scrollTop = 0; });
+    return Math.abs((await shape(page, "figure")).y - before - sheet);
+  }).toBeLessThan(2);
 });
 
 test("書いた直後にPDFの画面を開いても、書いたばかりの線がある", async ({ page }) => {

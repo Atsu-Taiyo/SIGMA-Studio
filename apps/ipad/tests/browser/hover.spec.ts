@@ -216,6 +216,8 @@ test.describe("紙の上の印", () => {
   test("なげなわと図形の道具では、押すと選ばれる図形に印が付き、押すとそれが選ばれる", async ({ page }) => {
     await open(page, note([box("under", 200, 420), box("front", 300, 480, "solid")]));
     const marked = () => page.locator(".editor-canvas [data-notebook-takes]").evaluateAll(els => els.map(el => el.getAttribute("data-overlay-shape-id")));
+    // A pen over the glass goes on telling where it is, also while the tool is changed.
+    const marksAt = (x: number, y: number) => expect.poll(async () => { await hover(page, x, y); return marked(); });
     const under = await shape(page, "under"), front = await shape(page, "front");
     const at = [front.x + 20, front.y + 20] as const;
     // A pen writes over a figure and takes none, so that nothing marks it.
@@ -225,13 +227,10 @@ test.describe("紙の上の印", () => {
     await expect(page.locator('.editor-canvas [data-overlay-shape-id="front"]')).toHaveCSS("outline-style", "none");
     for (const name of ["なげなわ", "図形"]) {
       await pick(page, name);
-      await hover(page, ...at);
-      await expect.poll(marked).toEqual(["front"]);
-      await hover(page, under.x + 1, under.y + 30);
-      await expect.poll(marked).toEqual(["under"]);
+      await marksAt(...at).toEqual(["front"]);
+      await marksAt(under.x + 1, under.y + 30).toEqual(["under"]);
       await expect(page.locator('.editor-canvas [data-overlay-shape-id="under"]')).toHaveCSS("outline-style", "solid");
-      await hover(page, 100, 900);
-      await expect.poll(marked).toEqual([]);
+      await marksAt(100, 900).toEqual([]);
     }
     await hover(page, under.x + 1, under.y + 30);
     await stylus(page, [[under.x + 1, under.y + 30]]);
@@ -289,7 +288,7 @@ test.describe("握って出る弧", () => {
     await expect(hint(page)).toHaveText("色");
     expect(await opened(page, "太さ")).toEqual(["太さ 2", "太さ 3.5", "太さ 6"]);
     expect(await opened(page, "なげなわ")).toEqual(["自由に囲む", "四角で囲む"]);
-    expect(await opened(page, "消しゴム")).toEqual(["線ごと消す", "なぞった所だけ消す", "消しゴムの大きさ 4", "消しゴムの大きさ 8", "消しゴムの大きさ 16"]);
+    expect(await opened(page, "消しゴム")).toEqual(["消しゴムの大きさ 4", "消しゴムの大きさ 8", "消しゴムの大きさ 16", "消しゴムの設定"]);
     expect(await opened(page, "書く")).toEqual(["ボールペン", "万年筆", "鉛筆", "蛍光ペン", "マスキングテープ"]);
     expect(await opened(page, "直前の操作を戻す")).toEqual([]);
     await expect(hint(page)).toHaveText("直前の操作を戻す");
@@ -314,7 +313,7 @@ test.describe("握って出る弧", () => {
     await expect(button(page, "書く").locator("[data-tool-ink]")).toHaveAttribute("data-tool-ink", "#22836c 6");
   });
 
-  test("開いた中身から、書く種類・消しゴムの消し方・囲み方・図形をそのまま選べる", async ({ page }) => {
+  test("開いた中身から、書く種類・消しゴムの大きさ・囲み方・図形をそのまま選べる", async ({ page }) => {
     await open(page, note());
     const choose = async (name: string, choice: string) => {
       if (!await arc(page).isVisible()) await squeeze(page);
@@ -325,8 +324,8 @@ test.describe("握って出る弧", () => {
     await choose("書く", "鉛筆");
     await expect(arc(page)).toBeHidden();
     await expect(button(page, "鉛筆")).toHaveAttribute("aria-pressed", "true");
-    // How the eraser works is set in more than one step.
-    await choose("消しゴム", "なぞった所だけ消す");
+    // After a size the arc stays: another one, or the settings, can follow.
+    await choose("消しゴム", "消しゴムの大きさ 4");
     await expect(arc(page)).toBeVisible();
     expect(await tool(page)).toBe("消しゴム");
     await stylusTap(page, item(page, "消しゴムの大きさ 16"));

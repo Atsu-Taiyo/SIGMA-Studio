@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, glyph, line, LONG, named, open, pencil, reopen, sample, saved, settled, shape, strokes, stylus, stylusTap, text } from "./notebook";
+import { atRest, button, glyph, line, LONG, named, open, pencil, reopen, sample, saved, setEraser, settled, shape, strokes, stylus, stylusTap, text } from "./notebook";
 import { openInApp } from "./fixtures";
 
 /**
@@ -216,10 +216,10 @@ test("上で改行して動いた図形も、見えている所から動く", as
   await button(page, "テキスト・数式").click();
   const first = await glyph(page, "数列");
   await page.mouse.click(first.x + 1, first.y + 8);
-  await page.keyboard.press("Home"); await page.keyboard.press("Enter"); await page.keyboard.press("Enter");
-  await page.waitForTimeout(700);
-  const [{ id }] = await kept(page), pushed = await shape(page, id);
-  expect(pushed.y).toBeGreaterThan(440);
+  await page.keyboard.press("Enter"); await page.keyboard.press("Enter");
+  const [{ id }] = await kept(page);
+  await expect.poll(async () => (await shape(page, id)).y).toBeGreaterThan(440);
+  const pushed = await atRest(page, () => shape(page, id));
   await tool(page);
   await stylus(page, [[pushed.x + 1, pushed.y + 40]]);
   const frame = (await page.locator(".notebook-selection").boundingBox())!;
@@ -232,11 +232,11 @@ test("上で改行して動いた図形も、見えている所から動く", as
   expect((await shape(page, id)).y).toBeCloseTo(moved.y, 0);
 });
 
-test("線ごと消す消しゴムは図形も消し、広い面のある図は消さない", async ({ page }) => {
+test("線ごとの消しゴムは図形も消し、広い面のある図は消さない", async ({ page }) => {
   await open(page, note());
   await tool(page, "四角形"); await stylus(page, line(300, 420, 420, 500));
   await tool(page, "座標軸"); await stylus(page, line(500, 420, 700, 600));
-  await button(page, "消しゴム").click(); await button(page, "線ごと消す").click();
+  await setEraser(page, { mode: "線ごと" });
   // Inside, where nothing is drawn, there is nothing to take.
   await stylus(page, line(340, 460, 380, 460));
   expect(await kept(page)).toHaveLength(2);

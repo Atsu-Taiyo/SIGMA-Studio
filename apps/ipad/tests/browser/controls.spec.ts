@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, line, LONG, open, sample, strokes, stylus, stylusTap, text, writingSettings } from "./notebook";
+import { button, line, LONG, open, openEraser, sample, strokes, stylus, stylusTap, text, writingSettings } from "./notebook";
 
 /**
  * Only the paper is a place to write. Everything which lies over it is pressed with the pencil like with a finger.
@@ -30,13 +30,12 @@ test("「…」の設定は、ペンシルで押しても効く", async ({ page 
     await tapAt(page, page.getByRole("switch", { name, exact: true }));
     expect(await isOn(page, name), name).toBe(after);
   }
-  await tapAt(page, page.getByRole("combobox", { name: "消し方" }));
-  await tapAt(page, page.getByRole("option", { name: "なぞった所だけ消す" }));
-  await expect(page.getByRole("combobox", { name: "消し方" })).toHaveText("なぞった所だけ消す");
+  await tapAt(page, dialog.getByText("部分", { exact: true }));
+  await expect(dialog.getByRole("radio", { name: "部分" })).toBeChecked();
   await tapAt(page, dialog.getByRole("button", { name: "閉じる" }));
   await expect(page.getByRole("switch", { name: "指で書く" })).toHaveCount(0);
   await stylusTap(page, "消しゴム");
-  await expect(button(page, "なぞった所だけ消す")).toHaveAttribute("aria-pressed", "true");
+  await expect((await openEraser(page, control => stylusTap(page, control))).getByRole("radio", { name: "部分" })).toBeChecked();
   expect(await strokes(page)).toEqual([]);
 });
 

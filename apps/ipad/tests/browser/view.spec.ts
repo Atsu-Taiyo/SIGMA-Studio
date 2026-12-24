@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, open, pencil, pick, ready, reopen, sample, saved, strokes, text } from "./notebook";
+import { button, open, pencil, pick, ready, reopen, sample, saved, strokes, text, writeAt } from "./notebook";
 
 /** Fingers on the glass, each given by its path. The browser has no pinch of its own to offer. */
 async function fingers(page: Page, paths: [number, number][][], { steps = 12, rest = true } = {}) {
@@ -99,13 +99,16 @@ test.describe("a page grows where the fingers are", () => {
     expect((await paperAt(page, at.x, at.y)).scale).toBeCloseTo(before.scale, 2);
     expect(await strokes(page)).toHaveLength(0);
   });
-  test("the buttons keep the middle of the screen", async ({ page }) => {
+  for (const [name, apart] of [["", 260], [", also when they are pressed again before the page has come to rest", 40]] as const) test("the buttons keep the middle of the screen" + name, async ({ page }) => {
     await open(page, long);
     await page.evaluate(() => { document.querySelector(".editor-canvas")!.scrollTop = 900; });
     const middle = await page.evaluate(() => { const r = document.querySelector(".editor-canvas")!.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
     const before = await paperAt(page, middle.x, middle.y);
     await button(page, "その他").click();
-    for (let i = 0; i < 3; i++) { await button(page, "拡大").click(); await page.waitForTimeout(260); }
+    await button(page, "拡大").evaluate(async (plus: HTMLElement, apart) => {
+      for (let i = 0; i < 3; i++) { plus.click(); await new Promise(resolve => setTimeout(resolve, apart)); }
+    }, apart);
+    await settled(page);
     const after = await paperAt(page, middle.x, middle.y);
     expect(after.scale - before.scale).toBeCloseTo(.3, 2);
     near(after, before);
@@ -191,10 +194,7 @@ test.describe("a whiteboard", () => {
   test("takes text where it is tapped with the text tool", async ({ page }) => {
     await open(page, board);
     await button(page, "テキスト・数式").click();
-    await page.touchscreen.tap(300, 420);
-    await page.waitForTimeout(400);
-    await page.keyboard.type("memo");
-    await page.waitForTimeout(300);
+    await writeAt(page, 300, 420, "memo");
     const text = page.locator(".editor-canvas .whiteboard-canvas").getByText("memo").first();
     await expect(text).toBeVisible();
     const box = (await text.boundingBox())!;
