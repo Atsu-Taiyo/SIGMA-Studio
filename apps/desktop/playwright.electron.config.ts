@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
 import "./tests/electron/closing-watch";
 import { selectElectronTests } from "./tests/electron/groups";
+import "./tests/electron/launch-defaults";
 
 /**
  * Electron 実機スモーク専用の設定。**`playwright.config.ts` とは共有しない。**
