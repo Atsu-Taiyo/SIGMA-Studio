@@ -1,0 +1,131 @@
+name: Browser
+
+# Every browser test takes four runners about 10 minutes, so ordinary PRs leave them out. They run with the full set of
+# checks.yml: on pushes to main, integration and release PRs, PRs labelled full-ci, and by hand (docs/testing-strategy.md).
+on:
+  # No `labeled` trigger, for the reason given in checks.yml: the scope job reads the PR's current labels.
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-${{ github.event_name == 'pull_request' && github.event.pull_request.number || format('{0}-{1}', github.event_name, github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+
+jobs:
+  # The same rule as `full` in ci-scope of checks.yml.
+  scope:
+    name: Browser scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+      # The files of tests which the pull request adds or changes.
+      tests: ${{ steps.tests.outputs.tests }}
+    steps:
+      - id: scope
+        env:
+          FULL: ${{ github.event_name != 'pull_request' || startsWith(github.head_ref, 'Atsu-Taiyo/integrate-') || startsWith(github.head_ref, 'Atsu-Taiyo/release-') || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$FULL" != true ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" --jq '.[].name' > labels.txt
+            if grep -qx full-ci labels.txt; then FULL=true; fi
+          fi
+          echo "full=$FULL" | tee -a "$GITHUB_OUTPUT"
+      - id: tests
+        if: ${{ github.event_name == 'pull_request' && steps.scope.outputs.full == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" --jq '.[].filename' > files.txt
+          tests=$(sed -nE 's|^apps/desktop/tests/e2e/([A-Za-z0-9._-]+\.spec\.ts)$|\1|p' files.txt | sort -u | paste -sd ' ' -)
+          echo "tests=$tests" | tee -a "$GITHUB_OUTPUT"
+
+  e2e:
+    name: Browser e2e (${{ matrix.shard }}/4)
+    needs: scope
+    if: ${{ needs.scope.outputs.full == 'true' }}
+    runs-on: ubuntu-latest
+    # The packages and fonts Chromium needs are not on the runner, and their mirror is at times so slow that they took five minutes.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.0-resolute
+      options: --ipc=host
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+      - run: pnpm install --frozen-lockfile
+      # The production renderer with its counters on: some tests count how often the page is measured and drawn again.
+      - run: pnpm --filter @sigma-studio/desktop run perf:build
+      # Nothing to do, unless Playwright is newer than the image.
+      - run: pnpm --filter @sigma-studio/desktop exec playwright install chromium
+      # The long tests stand close together in the list: parts with the same number of tests took 7 to 10 minutes. The weights
+      # give each part about the same time. Playwright's documentation does not list the variable; its own CI uses it.
+      # A test which falls is run once more, and is named in the summary of "Browser tests" (tests/e2e/unsteady.md).
+      - run: |
+          export PLAYWRIGHT_JSON_OUTPUT_FILE="$PWD/test-results/browser-report.json"
+          pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --fully-parallel --shard=${{ matrix.shard }}/4 --workers=4 --retries=1 --reporter=list,json
+        env:
+          PWTEST_SHARD_WEIGHTS: "27:27:23:23"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: browser-report-${{ matrix.shard }}
+          path: test-results/browser-report.json
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-e2e-${{ matrix.shard }}
+          path: apps/desktop/test-results/
+          retention-days: 7
+
+  # One result for all of it. This is the check to make required: skipped, as on an ordinary PR, counts as passed.
+  browser-tests:
+    name: Browser tests
+    if: ${{ always() && needs.scope.outputs.full != 'false' }}
+    needs: [scope, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            scripts/ci-summarize-playwright.mjs
+            apps/desktop/tests/e2e/unsteady.md
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: browser-report-*
+          path: reports
+      # Names what fell at the first try, also when it passed at the second. A changed test which did so, or many of them,
+      # make the run red.
+      - env:
+          CHANGED_SPECS: ${{ needs.scope.outputs.tests }}
+        run: |
+          node scripts/ci-summarize-playwright.mjs --label "Browser e2e" --changed-specs "$CHANGED_SPECS" \
+            --unsteady apps/desktop/tests/e2e/unsteady.md reports/*/browser-report.json
+      - if: ${{ always() }}
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          E2E: ${{ needs.e2e.result }}
+        run: |
+          echo "scope: $SCOPE, e2e: $E2E"
+          test "$E2E" = success

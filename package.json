@@ -1,6 +1,6 @@
 {
   "name": "sigma-studio-workspace",
-  "version": "0.2026.1142",
+  "version": "0.2026.1186",
   "private": true,
   "scripts": {
     "postinstall": "node scripts/patch-http-cache-semantics.mjs && node scripts/patch-mathlive.mjs",
@@ -22,7 +22,9 @@
     "layout:audit": "node .agents/skills/audit-sigma-layout/scripts/run.mjs",
     "design:prune": "node scripts/design-baseline.mjs prune-document-values && pnpm --filter @sigma-studio/desktop exec eslint . --prune-suppressions",
     "test": "pnpm --filter @sigma-studio/desktop run test",
+    "test:changed": "node scripts/run-affected-unit-tests.mjs",
     "test:scripts": "node --test scripts/*.test.mjs",
+    "release:check-ci": "node scripts/check-release-full-ci.mjs",
     "verify:pstack": "node scripts/verify-pstack-save.mjs",
     "skills:upstream:check": "node scripts/sync-upstream-skills.mjs check",
     "skills:upstream:update": "node scripts/sync-upstream-skills.mjs update",

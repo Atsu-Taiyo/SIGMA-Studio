@@ -124,6 +124,7 @@ import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
 import type { EmbeddedEditorHost } from "../editor-shell/document-lifecycle-types";
 import { DOCUMENT_BLOCK_OPERATION_PORTS } from "../editor-shell/document-operation-ports";
 import type { MaterialLibraryController } from "../editor-shell/use-material-library-controller";
+import { SaveStatusBadge } from "../editor-shell/SaveStatusIndicators";
 
 const NotebookChemistry = lazy(() => import("./NotebookChemistry"));
 
@@ -1488,6 +1489,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
           {title}
           {status && <span role="status">{status}</span>}
           <div className="notebook-spacer"/>
+          <div className="save-state-wrap" aria-live="polite"><SaveStatusBadge errorsOnly/></div>
           {endButtons.sheet}{addButton}{moreButton}
           {toolButton(t("notebook.exit"),"close",close)}
         </div>

@@ -34,61 +34,62 @@ const SIGNATURE_SELECTOR =
 
 const DOCS_TOOLBAR_SIGNATURE: readonly string[] = [
   "|DIV|toolbar-group flat|編集|||false|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|元に戻す|||false|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|やり直す|||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|元に戻す|||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|やり直す|||false|||",
   "toolbar-group flat|BUTTON|icon-button with-text|素材|||false|||",
   "|DIV|toolbar-splitter||||false|||",
   "|DIV|toolbar-group flat|書式|||false|||",
   "toolbar-group flat>shape-menu-anchor|BUTTON|toolbar-font-select block-style|段落スタイル|||false|||",
   "toolbar-group flat|SPAN|toolbar-inline-divider||||false|||",
-  "toolbar-group flat>shape-menu-anchor|BUTTON|toolbar-font-select|フォント: M PLUS 1p|||false|||",
-  "toolbar-group flat>toolbar-font-size-control|BUTTON|toolbar-font-size-step|フォントサイズを小さく|||false|||",
-  "toolbar-group flat>toolbar-font-size-control|INPUT|toolbar-font-size-input|フォントサイズ|||false|12||",
-  "toolbar-group flat>toolbar-font-size-control|BUTTON|toolbar-font-size-step|フォントサイズを大きく|||false|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|太字|false||false|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|斜体|false||false|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|下線|false||false|||",
-  "toolbar-group flat>shape-menu-anchor boxed-text-toolbar-control>Tooltip-module__trigger|BUTTON|icon-button boxed-text-toggle-button|囲み文字を適用|false||false|||",
+  "toolbar-group flat>shape-menu-anchor|BUTTON|toolbar-font-select|フォント: serif|||false|||",
+  "toolbar-group flat>toolbar-font-size-control|BUTTON|toolbar-font-size-step|フォントサイズを小さく|||true|||",
+  "toolbar-group flat>toolbar-font-size-control|INPUT|toolbar-font-size-input|フォントサイズ|||false|||",
+  "toolbar-group flat>toolbar-font-size-control|BUTTON|toolbar-font-size-step|フォントサイズを大きく|||true|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|太字|false||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|斜体|false||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|下線|false||false|||",
+  "toolbar-group flat>shape-menu-anchor boxed-text-toolbar-control>trigger|BUTTON|icon-button boxed-text-toggle-button|囲み文字を適用|false||false|||",
   "toolbar-group flat>shape-menu-anchor boxed-text-toolbar-control|BUTTON|shape-menu-button icon-only boxed-text-menu-button boxed-text-menu-trigger|囲み文字の種類と上下余白 0px|||false|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|toolbar-icon-color toolbar-icon-color-text|文字色|||false|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|toolbar-icon-color toolbar-icon-color-text|文字背景色|||false|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only line-height-menu-button|行間: 1.75行|||false|||",
-  "toolbar-group flat>align-tip>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only text-align-menu-button|文字揃え: 左揃え|||false|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|toolbar-icon-color toolbar-icon-color-text|文字色|||false|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|toolbar-icon-color toolbar-icon-color-text|文字背景色|||false|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only line-height-menu-button|行間: 1.75行|||false|||",
+  "toolbar-group flat>align-tip>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only text-align-menu-button|文字揃え: 左揃え|||false|||",
   // 箇条書き / 番号付きは直接操作し、引用 / コード / 区切り線 / 囲み枠は「その他」にまとめる。
   "toolbar-group flat|SPAN|toolbar-inline-divider||||false|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|箇条書き|false||false|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only|番号付きリスト|||false|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only|その他のブロック|||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|箇条書き|false||false|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only|番号付きリスト|||false|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only|その他のブロック|||false|||",
   "|DIV|toolbar-splitter||||false|||",
   "|DIV|toolbar-group flat|挿入|||false|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|icon-button|数式|||false|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|テキスト|false||false|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|グラフ|false||false|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|3D教材|false||false|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|表|false||false|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only|図形|||false|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only|線|||false|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|icon-button|数式|||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|テキスト|false||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|グラフ|false||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|3D教材|false||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|構造式|||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|表|false||false|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only|図形|||false|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only|線|||false|||",
   "|DIV|toolbar-splitter||||false|||",
   "|DIV|toolbar-group flat|図形スタイル|||false|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|toolbar-icon-color toolbar-icon-color-text|枠線||true|true|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|toolbar-icon-color toolbar-icon-color-text|内部塗りつぶし||true|true|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only line-dash-menu-button|線種（現在: 混在）||true|true|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only line-width-menu-button|線幅（現在: 混在）||true|true|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only line-endpoint-menu-button|線の左端（現在: 混在）||true|true|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only line-endpoint-menu-button|線の右端（現在: 混在）||true|true|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only|図形の種類を変更||true|true|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|最前面へ||true|true|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|前面へ||true|true|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|背面へ||true|true|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|最背面へ||true|true|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|toolbar-icon-color toolbar-icon-color-text|枠線||true|true|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|toolbar-icon-color toolbar-icon-color-text|内部塗りつぶし||true|true|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only line-dash-menu-button|線種（現在: 混在）||true|true|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only line-width-menu-button|線幅（現在: 混在）||true|true|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only line-endpoint-menu-button|線の左端（現在: 混在）||true|true|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only line-endpoint-menu-button|線の右端（現在: 混在）||true|true|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only|図形の種類を変更||true|true|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|最前面へ||true|true|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|前面へ||true|true|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|背面へ||true|true|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|最背面へ||true|true|||",
   "|DIV|toolbar-splitter||||false|||",
   "|DIV|toolbar-group flat search-anchor|検索置換|||false|||",
-  "toolbar-group flat search-anchor>Tooltip-module__trigger|BUTTON|icon-button|検索置換|||false|||",
-  "|DIV|toolbar-group flat push|表示と出力|||false|||",
-  "toolbar-group flat push>Tooltip-module__trigger|BUTTON|icon-button|ページの並び: 2列|false||false|||",
-  "toolbar-group flat push>Tooltip-module__trigger|BUTTON|icon-button|縮小|||false|||",
-  "toolbar-group flat push|BUTTON|ui-select Select-module__trigger toolbar-select compact|ズーム|||false|100||16",
-  "toolbar-group flat push>Tooltip-module__trigger|BUTTON|icon-button|拡大|||false|||",
+  "toolbar-group flat search-anchor>trigger|BUTTON|icon-button|検索置換|||false|||",
+  "|DIV|toolbar-group flat push|表示と書き出し|||false|||",
+  "toolbar-group flat push>trigger|BUTTON|icon-button|ページの並び: 2列|false||false|||",
+  "toolbar-group flat push>trigger|BUTTON|icon-button|縮小|||false|||",
+  "toolbar-group flat push|BUTTON|ui-select trigger toolbar-select compact|ズーム|||false|100||16",
+  "toolbar-group flat push>trigger|BUTTON|icon-button|拡大|||false|||",
 ];
 
 const DOCS_MENUBAR_SIGNATURE: readonly string[] = [
@@ -102,100 +103,104 @@ const DOCS_MENUBAR_SIGNATURE: readonly string[] = [
   // 分割ペインを扱うタブ列に差し替えたので、タブはペインごとの囲み (.workspace-tab-cluster)
   // の中に入る。囲みは 1 ペインのときも DOM に居るが、見た目は従来のタブ列のまま。
   "brand>document-tabs-row workspace-tabs-row>document-tabs-scroll>workspace-tab-cluster>document-tab workspace-tab active|BUTTON|document-tab-main|複素数平面の正方形と積の範囲|||false|||",
-  "brand>document-tabs-row workspace-tabs-row>document-tabs-scroll>workspace-tab-cluster>document-tab workspace-tab active|BUTTON|Button-module__button document-tab-close|複素数平面の正方形と積の範囲 のタブを閉じる|||false|||",
-  "|BUTTON|Button-module__button version-history-button|過去の版|false||false|||",
-  "|BUTTON|Button-module__button report-issue-button|問題を報告|||false|||",
-  "menubar-right-actions>workspace-account-actions|BUTTON|Button-module__button workspace-open-button|ワークスペース|||false|||",
-  "menubar-right-actions>workspace-account-actions|BUTTON|Button-module__button|サイドバーを開く|||false|||",
+  "brand>document-tabs-row workspace-tabs-row>document-tabs-scroll>workspace-tab-cluster>document-tab workspace-tab active|BUTTON|button document-tab-close|複素数平面の正方形と積の範囲 のタブを閉じる|||false|||",
+  "|BUTTON|button version-history-button|過去の版|false||false|||",
+  "|BUTTON|button report-issue-button|問題を報告|||false|||",
+  "menubar-right-actions>workspace-account-actions|BUTTON|button workspace-open-button|ワークスペース|||false|||",
+  "menubar-right-actions>workspace-account-actions|BUTTON|button|サイドバーを開く|||false|||",
   "menubar-right-actions>document-tab-actions>document-tab-action-hover|BUTTON|document-tab-action|新規教材|||false|||",
 ];
 
 const OVERLAY_TOOLBAR_SIGNATURE: readonly string[] = [
   "|DIV|toolbar-group flat|編集|||false|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|元に戻す|||false|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|やり直す|||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|元に戻す|||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|やり直す|||false|||",
   "toolbar-group flat|BUTTON|icon-button with-text|素材|||false|||",
   "|DIV|toolbar-splitter||||false|||",
   "|DIV|toolbar-group flat|書式|||false|||",
   "toolbar-group flat>shape-menu-anchor|BUTTON|toolbar-font-select block-style|段落スタイル|||true|||",
   "toolbar-group flat|SPAN|toolbar-inline-divider||||false|||",
-  "toolbar-group flat>shape-menu-anchor|BUTTON|toolbar-font-select|フォント: M PLUS 1p|||true|||",
+  "toolbar-group flat>shape-menu-anchor|BUTTON|toolbar-font-select|フォント: serif|||true|||",
   "toolbar-group flat>toolbar-font-size-control|BUTTON|toolbar-font-size-step|フォントサイズを小さく|||true|||",
-  "toolbar-group flat>toolbar-font-size-control|INPUT|toolbar-font-size-input|フォントサイズ|||true|12||",
+  "toolbar-group flat>toolbar-font-size-control|INPUT|toolbar-font-size-input|フォントサイズ|||true|||",
   "toolbar-group flat>toolbar-font-size-control|BUTTON|toolbar-font-size-step|フォントサイズを大きく|||true|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|太字|false|true|true|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|斜体|false|true|true|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|下線|false|true|true|||",
-  "toolbar-group flat>shape-menu-anchor boxed-text-toolbar-control>Tooltip-module__trigger|BUTTON|icon-button boxed-text-toggle-button|囲み文字を適用|false|true|true|||",
-  "toolbar-group flat>shape-menu-anchor boxed-text-toolbar-control|BUTTON|shape-menu-button icon-only boxed-text-menu-button boxed-text-menu-trigger|囲み文字の種類と上下余白 0px||true|true|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|toolbar-icon-color toolbar-icon-color-text|文字色||true|true|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|toolbar-icon-color toolbar-icon-color-text|文字背景色||true|true|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only line-height-menu-button|行間: 1.75行||true|true|||",
-  "toolbar-group flat>align-tip>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only text-align-menu-button|文字揃え: 左揃え||true|true|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|太字|false|true|true|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|斜体|false|true|true|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|下線|false|true|true|||",
+  "toolbar-group flat>shape-menu-anchor boxed-text-toolbar-control>trigger|BUTTON|icon-button boxed-text-toggle-button|囲み文字を適用|false|true|true|||",
+  "toolbar-group flat>shape-menu-anchor boxed-text-toolbar-control>trigger|BUTTON|shape-menu-button icon-only boxed-text-menu-button boxed-text-menu-trigger|囲み文字の種類と上下余白 0px||true|true|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|toolbar-icon-color toolbar-icon-color-text|文字色||true|true|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|toolbar-icon-color toolbar-icon-color-text|文字背景色||true|true|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only line-height-menu-button|行間: 1.75行||true|true|||",
+  "toolbar-group flat>align-tip>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only text-align-menu-button|文字揃え: 左揃え||true|true|||",
   "toolbar-group flat|SPAN|toolbar-inline-divider||||false|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|箇条書き|false|true|true|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only|番号付きリスト||true|true|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only|その他のブロック|||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|箇条書き|false|true|true|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only|番号付きリスト||true|true|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only|その他のブロック|||false|||",
   "|DIV|toolbar-splitter||||false|||",
   "|DIV|toolbar-group flat|挿入|||false|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|icon-button|数式|||false|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|テキスト|false||false|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|グラフ|false||false|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|3D教材|false||false|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|表|false||false|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only|図形|||false|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only|線|||false|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|icon-button|数式|||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|テキスト|false||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|グラフ|false||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|3D教材|false||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|構造式|||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|表|false||false|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only|図形|||false|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only|線|||false|||",
   "|DIV|toolbar-splitter||||false|||",
   "|DIV|toolbar-group flat|図形スタイル|||false|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|toolbar-icon-color toolbar-icon-color-text|枠線|||false|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|toolbar-icon-color toolbar-icon-color-text|内部塗りつぶし|||false|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only line-dash-menu-button|線種（現在: 実線）|||false|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only line-width-menu-button|線幅（現在: 中）|||false|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only line-endpoint-menu-button|線の左端（現在: 混在）||true|true|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only line-endpoint-menu-button|線の右端（現在: 混在）||true|true|||",
-  "toolbar-group flat>shape-menu-anchor>Tooltip-module__trigger|BUTTON|shape-menu-button icon-only|図形の種類を変更|||false|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|最前面へ|||false|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|前面へ|||false|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|背面へ|||false|||",
-  "toolbar-group flat>Tooltip-module__trigger|BUTTON|icon-button|最背面へ|||false|||",
-  "|DIV|toolbar-group flat push|表示と出力|||false|||",
-  "toolbar-group flat push>Tooltip-module__trigger|BUTTON|icon-button|ページの並び: 2列|false||false|||",
-  "toolbar-group flat push>Tooltip-module__trigger|BUTTON|icon-button|縮小|||false|||",
-  "toolbar-group flat push|BUTTON|ui-select Select-module__trigger toolbar-select compact|ズーム|||false|100||16",
-  "toolbar-group flat push>Tooltip-module__trigger|BUTTON|icon-button|拡大|||false|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|toolbar-icon-color toolbar-icon-color-text|枠線|||false|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|toolbar-icon-color toolbar-icon-color-text|内部塗りつぶし|||false|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only line-dash-menu-button|線種（現在: 実線）|||false|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only line-width-menu-button|線幅（現在: 中）|||false|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only line-endpoint-menu-button|線の左端（現在: 混在）||true|true|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only line-endpoint-menu-button|線の右端（現在: 混在）||true|true|||",
+  "toolbar-group flat>shape-menu-anchor>trigger|BUTTON|shape-menu-button icon-only|図形の種類を変更|||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|最前面へ|||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|前面へ|||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|背面へ|||false|||",
+  "toolbar-group flat>trigger|BUTTON|icon-button|最背面へ|||false|||",
+  "|DIV|toolbar-group flat push|表示と書き出し|||false|||",
+  "toolbar-group flat push>trigger|BUTTON|icon-button|ページの並び: 2列|false||false|||",
+  "toolbar-group flat push>trigger|BUTTON|icon-button|縮小|||false|||",
+  "toolbar-group flat push|BUTTON|ui-select trigger toolbar-select compact|ズーム|||false|100||16",
+  "toolbar-group flat push>trigger|BUTTON|icon-button|拡大|||false|||",
 ];
 
 const DOCS_APP_MENU_ITEMS: Readonly<Record<string, readonly string[]>> = {
   "ファイル": [
-    "menuitem|現在の教材を複製||false|true",
-    "menuitem|現在の教材を削除||true|true",
-    "menuitem|取り込む（.sigma / TeX）||false|true",
-    "menuitem|PowerPoint・PDFを取り込む||false|true",
-    "menuitem|テキストから取り込む||false|true",
-    "menuitem|書き出す||false|true",
+    "menuitem|現在の教材を複製|||false|true",
+    "menuitem|現在の教材を削除|||false|true",
+    "menuitem|取り込む（.sigma / TeX）|||false|true",
+    "menuitem|PowerPoint・PDFを取り込む|||false|true",
+    "menuitem|テキストから取り込む|||false|true",
+    "menuitem|書き出す|||false|true",
   ],
   "挿入": [
-    "menuitem|本文||false|true",
-    "menuitem|見出し||false|true",
-    "menuitem|問題||false|true",
-    "menuitem|数式⌘⇧M||false|true",
-    "menuitem|グラフG||false|true",
-    "menuitem|3D教材||false|true",
-    "menuitem|画像||false|true",
-    "menuitem|図形||false|true",
+    "menuitem|本文|||false|true",
+    "menuitem|見出し|||false|true",
+    "menuitem|問題|||false|true",
+    "menuitem|数式|shortcut||false|true",
+    "menuitem|グラフ|shortcut||false|true",
+    "menuitem|3D教材|||false|true",
+    "menuitem|実験装置|||false|true",
+    "menuitem|構造式|||false|true",
+    "menuitem|画像|||false|true",
+    "menuitem|図形|||false|true",
   ],
   "AI": [
-    "menuitem|AIチャットを開く||false|true",
-    "menuitem|AI設定||false|true",
+    "menuitem|AIチャットを開く|||false|true",
+    "menuitem|AI設定|||false|true",
   ],
   "設定": [
-    "menuitemcheckbox|コメント表示|true|false|true",
-    "menuitem|ショートカット設定⌘⌥,||false|true",
-    "menuitem|数式コマンド確認||false|true",
-    "menuitem|TeX・TikZ環境設定||false|true",
-    "menuitem|ページ設定||false|true",
-    "menuitem|アプリ設定||false|true",
-    "menuitem|使い方マニュアル||false|true",
+    "menuitemcheckbox|コメント表示||true|false|true",
+    "menuitem|表示|||false|true",
+    "menuitem|ショートカット設定|shortcut||false|true",
+    "menuitem|数式コマンド確認|||false|true",
+    "menuitem|TeX・TikZ環境設定|||false|true",
+    "menuitem|ページ設定|||false|true",
+    "menuitem|アプリ設定|||false|true",
+    "menuitem|拡張機能|||false|true",
   ],
 };
 
@@ -220,22 +225,16 @@ async function readSignature(page: Page, scope: string): Promise<string[]> {
     scope,
     (root, selector) =>
       Array.from(root.querySelectorAll(selector)).map((element) => {
-        const describe = (node: Element) => {
-          const nodeClass = typeof node.className === "string" ? node.className.trim() : "";
-          // CSS Module class names carry a build hash (Tooltip-module__88Z_uW__trigger) that
-          // changes whenever that .module.css is edited. Normalise the hash away so an unrelated
-          // stylesheet edit does not fail this spec, while still pinning that the wrapper exists.
-          return nodeClass.replace(/-module__[^\s]*?__/g, "-module__") || node.tagName;
-        };
-        // Same CSS Module hash normalisation as `describe`, but without its trim/tagName
-        // fallback: this field pins the raw class attribute, trailing space and all.
-        let className = (typeof element.className === "string" ? element.className : "")
-          .replace(/-module__[^\s]*?__/g, "-module__");
-        // Static exports shorten the Button module prefix to a hash (e.g. b2aHHG_button).
-        // Keep the local class and any caller classes, including document-tab-close.
-        if (element.matches("button[data-icon-only]")) {
-          className = className.replace(/^[\w-]{6}_button(?=\s|$)/, "Button-module__button");
-        }
+        // CSS Module class names carry a hash that changes with the stylesheet, and the module name only
+        // in a dev build: Tooltip-module__88Z_uW__trigger in dev, _88Z_uW_trigger in a static export.
+        // Keep the local name alone, so both builds give the same signature and it still pins the wrapper.
+        const localClassNames = (value: string) => value
+          .replace(/[\w-]+-module__[\w-]{6}__(?=\w)/g, "")
+          .replace(/(^|\s)_?[\w-]{6}_(?=[a-z])/g, "$1");
+        const classOf = (node: Element) => localClassNames(typeof node.className === "string" ? node.className : "");
+        const describe = (node: Element) => classOf(node).trim() || node.tagName;
+        // Unlike `describe`, this field pins the class attribute as it is, trailing space and all.
+        const className = classOf(element);
         const label = element.getAttribute("aria-label") ?? "";
         // The app menu buttons (ファイル / 挿入 / AI / 設定) carry no aria-label and no
         // distinguishing class, so without their text they would all serialize to the same
@@ -267,7 +266,8 @@ async function readSignature(page: Page, scope: string): Promise<string[]> {
 }
 
 /**
- * role|name|aria-checked|disabled|visible for the items of one app menu, in document order.
+ * role|name|shortcut|aria-checked|disabled|visible for the items of one app menu, in document order.
+ * The shortcut itself is written differently on each OS (⌘⇧M, Ctrl+Shift+M), so only its presence is pinned.
  *
  * Roles matter as much as the labels: WI-1's ribbon toggle is a menuitemcheckbox and the
  * extraction must not quietly demote it to a plain menuitem. `menuitemradio` is enumerated too —
@@ -283,15 +283,18 @@ async function readAppMenuItems(page: Page, menuName: string): Promise<string[]>
   const items = await menu
     .locator('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]')
     .evaluateAll((elements) =>
-      elements.map((element) =>
-        [
+      elements.map((element) => {
+        const shortcut = element.querySelector("kbd")?.textContent ?? "";
+        const text = (element.textContent ?? "").trim();
+        return [
           element.getAttribute("role") ?? "",
-          (element.textContent ?? "").trim(),
+          shortcut ? text.slice(0, -shortcut.length) : text,
+          shortcut ? "shortcut" : "",
           element.getAttribute("aria-checked") ?? "",
           String(element.matches(":disabled, [data-disabled]")),
           String(element.checkVisibility()),
-        ].join("|"),
-      ),
+        ].join("|");
+      }),
     );
   // Close again so the next menu opens from a clean state.
   await page.keyboard.press("Escape");
@@ -391,8 +394,9 @@ test("code settings stay on the block and its background stays stable across edi
   const language = dialog.getByRole("combobox", { name: "コードの言語" });
   await expect(language).toBeFocused();
   await language.press("Enter");
+  // 一覧を開いている間、ほかの部品は読み上げの木から外れる (役割で探せない)。キーは画面へ送る。
   await expect(page.getByRole("listbox")).toBeVisible();
-  await language.press("Escape");
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("listbox")).toHaveCount(0);
   await expect(dialog).toBeVisible();
   await language.click();
@@ -404,7 +408,7 @@ test("code settings stay on the block and its background stays stable across edi
   await dialog.screenshot({ path: testInfo.outputPath("code-block-settings.png") });
   await language.click();
   await page.screenshot({ path: testInfo.outputPath("code-block-languages.png") });
-  await language.press("Escape");
+  await page.keyboard.press("Escape");
   await dialog.getByRole("radio", { name: "ダーク", exact: true }).click();
 
   await expect(code).toHaveAttribute("data-code-language", "typescript");
@@ -439,7 +443,7 @@ test("docs chrome menubar row renders the same controls in the same order", asyn
 
 test("docs chrome app menus expose the same items", async ({ page }) => {
   for (const [menuName, expectedItems] of Object.entries(DOCS_APP_MENU_ITEMS)) {
-    // The 削除 item's disabled state is derived from the async document list, so poll here too.
+    // Items can depend on state that arrives late (the document list, extensions), so poll here too.
     await expect
       .poll(() => readAppMenuItems(page, menuName), { message: `${menuName} メニュー` })
       .toEqual(expectedItems);

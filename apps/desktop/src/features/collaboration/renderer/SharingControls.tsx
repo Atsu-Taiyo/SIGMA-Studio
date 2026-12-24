@@ -3,7 +3,6 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
 import {
   Cloud,
   CloudOff,
-  Copy,
   UserRound,
   History,
 } from "lucide-react";
@@ -418,7 +417,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                               })
                             }
                           >
-                            {copied ? <Icon name="check" /> : <Copy size={16} />}
+                            {copied ? <Icon name="check" /> : <Icon name="copy" />}
                           </IconButton>
                         </Inline>
                         <Inline gap="sm">

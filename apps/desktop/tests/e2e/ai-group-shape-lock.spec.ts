@@ -102,8 +102,9 @@ async function dragBy(page: Page, shape: Locator, dx: number, dy: number): Promi
 test("an AI run on a group shows the working veil on the members it owns", async ({ page }) => {
   await setup(page);
 
-  const first = await insertRectangle(page, 120, 130);
-  const second = await insertRectangle(page, 320, 130);
+  // Below the text: inside an empty frame, a press on a letter goes to the text.
+  const first = await insertRectangle(page, 120, 330);
+  const second = await insertRectangle(page, 320, 330);
   const firstBox = await first.boundingBox();
   expect(firstBox).not.toBeNull();
   await page.keyboard.down("Shift");

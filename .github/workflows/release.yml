@@ -30,8 +30,27 @@ jobs:
         env:
           SIGMA_COLLABORATION_URL: ${{ secrets.SIGMA_COLLABORATION_URL }}
 
+  # Ordinary PRs run a fast subset of Checks; require a completed full Checks run
+  # (push to main, workflow_dispatch, or workflow_call) on this exact commit before releasing.
+  full-ci-gate:
+    name: Require full CI on release commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/check-release-full-ci.mjs
+          sparse-checkout-cone-mode: false
+      - name: Verify full Checks (Required CI) succeeded for this commit
+        run: node scripts/check-release-full-ci.mjs --sha "$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   prepare-release:
-    needs: sharing-server
+    needs: [sharing-server, full-ci-gate]
     runs-on: ubuntu-latest
     steps:
       - name: Create or reuse the tag's draft release
@@ -47,7 +66,7 @@ jobs:
           fi
 
   release:
-    needs: [sharing-server, prepare-release]
+    needs: [sharing-server, full-ci-gate, prepare-release]
     strategy:
       fail-fast: false
       matrix:

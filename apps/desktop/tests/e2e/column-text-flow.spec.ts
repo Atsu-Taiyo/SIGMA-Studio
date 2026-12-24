@@ -5,6 +5,8 @@ import type { SigmaDocument } from "@/types/sigma-doc";
 
 import { readCaretSurface } from "./caret-surface";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { readLocalColumns } from "./local-columns";
+import { openEditor } from "./open-editor";
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => window.localStorage.clear());
@@ -14,8 +16,7 @@ test("deletes an emptied text row in two-column flow", async ({ page }) => {
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createTwoColumnSeedDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   await expect.poll(async () => page.locator(".page-column-guides span").count()).toBeGreaterThan(0);
 
@@ -33,8 +34,7 @@ test("typed paragraphs continue from the first column into the next column", asy
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createActiveTwoColumnSeedDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   await expect.poll(async () => page.locator(".page-column-guides span").count()).toBeGreaterThan(0);
 
@@ -81,8 +81,7 @@ test("column paragraphs keep the single-column spacing and are placed without la
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createMultilineTwoColumnDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   await expect.poll(async () => page.locator(".page-column-guides span").count()).toBeGreaterThan(0);
   await expect.poll(async () => page.locator(".page-flow [data-flow-dx]").count()).toBeGreaterThan(0);
@@ -117,8 +116,7 @@ test("selects adjacent page-wide column paragraphs in one text flow", async ({ p
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createSelectionTwoColumnDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   await expect.poll(async () => page.locator(".page-column-guides span").count()).toBeGreaterThan(0);
 
@@ -136,14 +134,11 @@ test("selects adjacent paragraphs inside a solution layout section", async ({ pa
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createProblemAreaSelectionDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   const solutionArea = page.locator('[data-problem-area="solution"][data-sigma-doc-id="solution_select_section"]').first();
   await expect(solutionArea).toBeVisible();
-  await expect.poll(async () => (
-    solutionArea.locator(".layout-section-paper-body.with-layout-columns .text-flow-shell").first().evaluate((element) => getComputedStyle(element).columnCount)
-  )).toBe("2");
+  expect((await readLocalColumns(solutionArea))[0]).toEqual(["solution_select_first", "solution_select_second"]);
 
   await dragSelectBetween(
     page,
@@ -186,8 +181,9 @@ test("段組みを跨ぐ下移動が次の段の先頭へ行く", async ({ page 
     last.element.scrollIntoView({ block: "center", inline: "nearest" });
     // 1 段目の最後のブロックの末尾へキャレットを置く (クリックは段組みの絶対配置と重なる
     // レイヤに拾われることがあるので、DOM 選択で直接置く)。
-    const text = last.element.lastChild;
-    if (!(text instanceof Text)) {
+    // 段落の末尾には改行の印 (`.ProseMirror-widget`) が付くので、本文の文字のうち最後のものを取る。
+    const text = Array.from(last.element.childNodes).filter((node) => node instanceof Text).at(-1);
+    if (!text) {
       return null;
     }
     last.element.closest<HTMLElement>('[contenteditable="true"]')?.focus({ preventScroll: true });
@@ -288,7 +284,7 @@ function createProblemAreaSelectionDocument(): SigmaDocument {
       solution: [{
         type: "layoutSection",
         id: "solution_select_section",
-        layout: { columnCount: 2, columnGapMm: 8 },
+        layout: { columnCount: 2, columnGapMm: 8, columnStartIds: ["solution_select_first", "solution_select_tail_0"] },
         children: [
         {
           type: "paragraph",

@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Copy } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
@@ -247,7 +246,7 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
         <h3 className={styles.sectionTitle}>{t("collaboration.itemLink")}</h3>
         <div className={styles.codeRow}>
           {services ? <span className={styles.itemLink}>{details.name}</span> : <a className={styles.itemLink} href={createShareLink(details.target)}>{details.name}</a>}
-          <IconButton size="sm" tone="ghost" label={t(linkCopied ? "collaboration.copied" : "collaboration.copyLink")} onClick={() => void run(async () => { await copy(createShareLink(details.target)); setLinkCopied(true); })}>{linkCopied ? <Icon name="check" size={14} /> : <Copy size={14} />}</IconButton>
+          <IconButton size="sm" tone="ghost" label={t(linkCopied ? "collaboration.copied" : "collaboration.copyLink")} onClick={() => void run(async () => { await copy(createShareLink(details.target)); setLinkCopied(true); })}>{linkCopied ? <Icon name="check" size={14} /> : <Icon name="copy" size={14} />}</IconButton>
         </div>
         <span className={styles.caption}>{t("collaboration.itemLinkDescription")}</span>
       </section>
@@ -262,7 +261,7 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
         {invite && <Stack gap="xs">
           <div className={styles.codeRow}>
             <TextField className={styles.code} aria-label={t("collaboration.invitationLinkOrCode")} readOnly value={createShareLink(details.target, invite.token)} onFocus={(event) => event.currentTarget.select()} />
-            <IconButton size="sm" tone="ghost" label={t(copied ? "collaboration.copied" : "collaboration.copyInvitationLink")} onClick={() => void run(async () => { await copy(createShareLink(details.target, invite.token)); setCopied(true); })}>{copied ? <Icon name="check" size={14} /> : <Copy size={14} />}</IconButton>
+            <IconButton size="sm" tone="ghost" label={t(copied ? "collaboration.copied" : "collaboration.copyInvitationLink")} onClick={() => void run(async () => { await copy(createShareLink(details.target, invite.token)); setCopied(true); })}>{copied ? <Icon name="check" size={14} /> : <Icon name="copy" size={14} />}</IconButton>
             <IconButton size="sm" tone="ghost" label={t("collaboration.revokeInvitation")} disabled={busy || !online} onClick={() => void run(async () => { await catalog.revokeInvitation(details.target, invite.tokenHash); setInvite(null); })}><Icon name="close" size={14} /></IconButton>
           </div>
           <span className={styles.caption}>{t("collaboration.expires")}</span>

@@ -4,7 +4,6 @@ import { Icon } from "@/components/ui/Icon";
 import { MenuCheckboxItem, MenuItem, MenuRadioGroup, MenuRadioItem } from "@/components/ui/Menu";
 import { textActions } from "./text-actions";
 
-import { PlusCircle } from "lucide-react";
 import { useContext, useRef, type ReactNode } from "react";
 
 import { EditorToolbarIconButton, EditorToolbarMenuButton } from "@/components/editor/EditorToolbar";
@@ -172,7 +171,7 @@ export function TextSelectionTools({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => text.setBoxedPaddingY(text.boxedPaddingY + 1)}
               >
-                <PlusCircle size={14} />
+                <Icon name="plus" size={14} />
               </button>
             </div>
             {/* 丸め具合は角丸だけが読む。他の種類の角は尖っている。並びは上下余白と同じ。 */}
@@ -198,7 +197,7 @@ export function TextSelectionTools({
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => text.setBoxedRoundness(text.boxedRoundness + BOXED_TEXT_ROUNDNESS_STEP)}
                 >
-                  <PlusCircle size={14} />
+                  <Icon name="plus" size={14} />
                 </button>
               </div>
             ) : null}

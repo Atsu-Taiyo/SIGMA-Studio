@@ -98,8 +98,8 @@ test("inserted body paragraph is focused and supports font controls", async ({ p
     };
   })).toEqual({ placeholder: null, hasMark: true, text: "" });
   await page.keyboard.type("本文追加テスト");
-  await expect(page.getByRole("main").getByText("本文を入力", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("main").getByText("本文追加テスト", { exact: true })).toBeVisible();
+  await expect(page.locator(".page-flow").getByText("本文を入力", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".page-flow").getByText("本文追加テスト", { exact: true })).toBeVisible();
   await page.evaluate(() => {
     const block = Array.from(document.querySelectorAll<HTMLElement>("[data-sigma-doc-id]"))
       .find((element) => element.textContent?.includes("本文追加テスト"));
@@ -115,12 +115,12 @@ test("inserted body paragraph is focused and supports font controls", async ({ p
   await page.locator('input[aria-label="フォントサイズ"]').click();
   await page.getByRole("textbox", { name: "フォントサイズ", exact: true }).fill("15");
   await page.getByRole("textbox", { name: "フォントサイズ", exact: true }).press("Enter");
-  await page.getByRole("button", { name: /^フォント:/ }).click();
+  await page.locator(".editor-menubar").getByRole("button", { name: /^フォント:/ }).click();
   const fontMenu = page.getByRole("menu", { name: "フォント", exact: true });
   await expect(fontMenu).toBeVisible();
   await expect(fontMenu).toHaveCSS("overflow-y", /^(auto|scroll)$/);
   await page.getByRole("searchbox", { name: "フォントを検索" }).fill("BIZ");
-  await expect(page.getByRole("menuitemradio")).toHaveCount(2);
+  await expect(page.getByRole("menuitemradio", { name: /^BIZ/ })).toHaveText(["BIZ UDPゴシック", "BIZ UDP明朝"]);
   await page.getByRole("menuitemradio", { name: "BIZ UDP明朝", exact: true }).click();
 
   await expect.poll(async () => {

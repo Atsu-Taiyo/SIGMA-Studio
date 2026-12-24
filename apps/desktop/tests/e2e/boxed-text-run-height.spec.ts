@@ -1164,7 +1164,7 @@ test("stretches a short boxed fraction to the tall sum coalesced beside it", asy
   expect(proof.maxMathOverflow).toBeLessThanOrEqual(1);
 });
 
-test("compact source-style boxes keep 1px inline padding and enclose mixed math on preview, focus, and PDF", async ({ page }) => {
+test("compact source-style boxes pad only the ends of the run and enclose mixed math on preview, focus, and PDF", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 950 });
   await installDesktopRuntimeMock(page, createCompactBoxedOverlayDocument());
   await page.goto("/");
@@ -1213,14 +1213,15 @@ type CompactBoxProof = {
   frameCount: number;
   frameHeight: number;
   maxMathOverflow: number;
-  targetPaddings: number[];
+  /** Left and right padding of each segment. Joined segments share one frame, so only its two ends are padded. */
+  targetPaddings: [number, number][];
   boxedWhitespaceCount: number;
   unboxedBoundarySpaces: number;
 };
 
 function expectCompactBox(proof: CompactBoxProof): void {
   expect(proof.frameCount).toBe(1);
-  expect(proof.targetPaddings).toEqual([1, 1, 1, 1]);
+  expect(proof.targetPaddings).toEqual([[1, 0], [0, 0], [0, 0], [0, 1]]);
   expect(proof.boxedWhitespaceCount).toBe(0);
   expect(proof.unboxedBoundarySpaces).toBe(2);
   expect(proof.maxMathOverflow).toBeLessThanOrEqual(1);
@@ -1241,7 +1242,10 @@ async function compactBoxProof(page: Page, selector: string): Promise<CompactBox
         const rect = element.getBoundingClientRect();
         return Math.max(frameRect.top - rect.top, rect.bottom - frameRect.bottom);
       })) : Number.POSITIVE_INFINITY,
-      targetPaddings: targets.map((target) => Number.parseFloat(getComputedStyle(target).paddingLeft)),
+      targetPaddings: targets.map((target) => {
+        const style = getComputedStyle(target);
+        return [Number.parseFloat(style.paddingLeft), Number.parseFloat(style.paddingRight)];
+      }),
       boxedWhitespaceCount: Array.from(root.querySelectorAll<HTMLElement>(".boxed-text"))
         .filter((box) => box.textContent?.trim() === "").length,
       unboxedBoundarySpaces: (() => {

@@ -1,9 +1,10 @@
 "use client";
 
-import { Check, Copy } from "lucide-react";
+import { Check } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Stack } from "@/components/ui/layout";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { TextArea } from "@/components/ui/TextField";
@@ -83,7 +84,7 @@ export function DocumentTextCopyDialog({ text, onClose }: DocumentTextCopyDialog
               {copied ? t("textTransfer.copied") : ""}
             </span>
             <Button tone="primary" onClick={() => void copy()}>
-              {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+              {copied ? <Check size={14} aria-hidden="true" /> : <Icon name="copy" size={14} />}
               {t("textTransfer.copyButton")}
             </Button>
           </div>

@@ -145,7 +145,7 @@ export const ICONS = {
   aiChat: { picture: Sparkles, word: ["chrome", "actions.aiChatShort"] },
   aiSettings: { picture: SlidersHorizontal, word: ["chrome", "appMenu.ai.settings"] },
   send: { picture: ArrowUp, word: ["ai", "composer.send"] },
-  stop: { picture: Square, filled: true, word: ["ai", "dock.stop"] },
+  stop: { picture: Square, filled: true, word: ["ai", "composer.stop"] },
   aiReadOnly: { picture: Eye, word: ["ai", "permission.readOnly"] },
   aiAsks: { picture: ShieldCheck, word: ["ai", "permission.ask"] },
   aiAlone: { picture: Zap, word: ["ai", "permission.auto"] },

@@ -60,11 +60,11 @@ test("keeps an empty range through zoom/pan, then clears on Escape, outside clic
 test("saves a coordinate comment without creating a shape and restores its marker", async ({ page }) => {
   const bounds = await selectRegion(page);
   await page.locator('.selection-action-popover button[aria-label="コメントを追加"]').click();
-  const dock = page.locator(".comment-dock");
-  await expect(dock.locator(".comment-compose-card.pending")).toBeVisible();
-  await dock.locator(".comment-rich-text-editor").fill("この領域に図を入れる");
-  await dock.getByRole("button", { name: "追加", exact: true }).click();
-  await expect(dock.locator(".comment-thread-card")).toContainText("この領域に図を入れる");
+  const rail = page.locator("[data-comment-rail]");
+  await expect(rail.locator(".comment-compose-card.pending")).toBeVisible();
+  await rail.locator(".comment-rich-text-editor").fill("この領域に図を入れる");
+  await rail.getByRole("button", { name: "追加", exact: true }).click();
+  await expect(rail.locator(".comment-thread-card")).toContainText("この領域に図を入れる");
   await expect.poll(async () => (await saved(page))?.comments?.length).toBe(1);
   const stored = (await saved(page))!;
   expect(stored.comments![0].anchor).toEqual({ type: "canvasRegion", bounds, quote: "選択した領域" });
@@ -75,14 +75,13 @@ test("saves a coordinate comment without creating a shape and restores its marke
     await installDesktopRuntimeMock(restored, stored);
     await restored.goto("/");
     await expect(restored.locator(".startup-splash")).toBeHidden();
-    await restored.locator(".comment-dock-toggle").click();
-    const card = restored.locator(".comment-thread-card");
+    const card = restored.locator("[data-comment-rail] .comment-thread-card");
     await expect(card).toContainText("この領域に図を入れる");
     await card.locator(".comment-message.root > p").click();
     await expect(restored.locator(`[data-comment-thread-id="${stored.comments![0].id}"].overlay-comment-marker`)).toBeVisible();
     await expect(restored.locator(retained)).toHaveCount(0);
     await card.locator(".comment-thread-menu-button").click();
-    await card.getByRole("menuitem", { name: "削除", exact: true }).click();
+    await restored.getByRole("menuitem", { name: "削除", exact: true }).click();
     await expect(card).toHaveCount(0);
     await expect(restored.locator(".overlay-comment-marker")).toHaveCount(0);
     await expect.poll(async () => (await saved(restored))?.comments ?? []).toEqual([]);
@@ -126,15 +125,14 @@ test("keeps comment menus usable after scrolling a list of region comments", asy
   await installDesktopRuntimeMock(page, { ...document, comments });
   await page.reload();
   await expect(page.locator(".startup-splash")).toBeHidden();
-  await page.locator(".comment-dock-toggle").click();
-  const scroller = page.locator(".comment-dock .comment-thread-panel-body");
+  const scroller = page.getByRole("region", { name: "コメントのカード" });
   expect(await scroller.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
   for (const index of [9, 0]) {
     const card = page.locator(`[data-comment-card-key="scroll_comment_${index}"]`);
     await card.scrollIntoViewIfNeeded();
     await card.hover();
     await card.locator(".comment-thread-menu-button").click();
-    await card.getByRole("menuitem", { name: "削除", exact: true }).click();
+    await page.getByRole("menuitem", { name: "削除", exact: true }).click();
     await expect(card).toHaveCount(0);
   }
   await expect.poll(async () => (await saved(page))?.comments?.length).toBe(8);
