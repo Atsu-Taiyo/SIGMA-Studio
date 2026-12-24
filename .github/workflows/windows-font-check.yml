@@ -6,19 +6,30 @@ on:
     paths:
       - '.github/workflows/windows-font-check.yml'
       - 'apps/desktop/**'
+      - '!apps/desktop/**/*.md'
+      - '!apps/desktop/docs/**'
+      - '!apps/desktop/tests/e2e/**'
+      - '!apps/desktop/**/*.test.ts'
+      - '!apps/desktop/**/*.test.tsx'
       - 'pnpm-lock.yaml'
   pull_request:
+    branches: [main]
     paths:
       - '.github/workflows/windows-font-check.yml'
       - 'apps/desktop/**'
+      - '!apps/desktop/**/*.md'
+      - '!apps/desktop/docs/**'
+      - '!apps/desktop/tests/e2e/**'
+      - '!apps/desktop/**/*.test.ts'
+      - '!apps/desktop/**/*.test.tsx'
       - 'pnpm-lock.yaml'
 
 permissions:
   contents: read
 
 concurrency:
-  group: windows-font-check-${{ github.ref }}
-  cancel-in-progress: true
+  group: windows-font-check-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   font-and-clipboard:
