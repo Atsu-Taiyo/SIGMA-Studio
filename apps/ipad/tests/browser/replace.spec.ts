@@ -96,8 +96,8 @@ test("すべて置き換えると、箱は文字に合った大きさになり�
   // In the boxes all of them are marked, as in the body.
   await expect.poll(async () => (await marked(page, false)).map(m => [m.box, m.words])).toEqual(["tight", "wide", "wide", "wide", "locked"].map(id => [id, "関数"]));
   const replaceAll = async (words: string) => { await press(page, "置換を開く"); await other(page).fill(words); await press(page, "すべて置換"); };
-  // How high a box is, the app measures and writes a moment after its words have changed.
-  const own = (all: Kept[]) => all.map(({ id, props: { h, ...props } }) => ({ id, props }));
+  /** The words of the boxes, and the size each of them has. */
+  const own = (all: Kept[]) => all.map(({ id, props }) => ({ id, props }));
   const original = async () => {
     await expect.poll(async () => own(await kept(page))).toEqual(own(before));
     expect(await body(page)).toEqual(text);
@@ -121,9 +121,11 @@ test("すべて置き換えると、箱は文字に合った大きさになり�
   await search(page, "関数");
   await replaceAll("とても長い名前の関数");
   await page.getByRole("button", { name: "置き換える前に戻す" }).tap({ force: true });
-  await expect.poll(() => words(page, "wide")).toEqual(["関数", "と関数と関数"]);
-  expect(await body(page)).toEqual(text);
+  await original();
   await expect(page.getByText("8件を置き換えました")).toHaveCount(0);
+  // The paper has been looked at for the last time by then, and the size it had for the other words is not written.
+  await page.waitForTimeout(1000);
+  await original();
 
   // The same again, kept and opened with the code of the desktop app.
   await search(page, "関数");

@@ -82,7 +82,7 @@ function open(first: OverlayTextShape, { opened = false, board = false } = {}) {
     </div>;
   }
   const draw = () => root.render(<Note doc={doc}/>);
-  const show = (next?: SigmaDocument) => { if (next) doc = next; act(draw); pass(); };
+  const show = () => { act(draw); pass(); };
   act(draw);
   pass();
   writes.length = 0;
@@ -98,7 +98,12 @@ function open(first: OverlayTextShape, { opened = false, board = false } = {}) {
     type: (text: string) => act(() => { editor().chain().focus("end").insertContent(text).run(); }),
     write: (by: (editor: Editor) => void) => act(() => by(editor())),
     leave: () => { takes = false; show(); },
-    undo: () => show(history.undo({ document: doc, selection: null })?.document),
+    /** `late`: the paper still draws what was there before as long as the box is looked at. */
+    undo({ late = false } = {}) {
+      doc = history.undo({ document: doc, selection: null })?.document ?? doc;
+      if (late) pass();
+      show();
+    },
     width: () => document.querySelector<HTMLElement>(opened ? ".notebook-shape-editor" : ".overlay-text-shape")!.style.width,
   };
 }
@@ -175,6 +180,13 @@ describe("a box which is changed as a whole", () => {
     expect(note.state().w).toBe(66);
     note.format("fontSize", "18"); note.commit(d => replaceInNote(d, "abcdefgh", "abcdefghij")); pass();
     expect(note.state()).toEqual({ text: "abcdefghij", w: 66 });
+  });
+  it("comes back with the height of its words when the replacement is undone and the paper draws that late", () => {
+    const note = open(box("abcdefgh", 66));
+    line = 48;
+    note.change(d => replaceInNote(d, "cd", "123456")); note.undo({ late: true });
+    expect(note.state()).toEqual({ text: "abcdefgh", w: 66 });
+    expect(note.box().props.h).toBe(16);
   });
   it("is as wide as its text in a font which comes later", async () => {
     let come = () => {};
