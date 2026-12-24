@@ -1,10 +1,15 @@
 import { expect, type Page } from "@playwright/test";
+import { createHash } from "node:crypto";
 import type { ShareService } from "../../../desktop/tests/helpers/share-service";
 import type { SigmaDocument } from "../../../desktop/src/features/document";
 import { NativeSide } from "../native-side";
 
 interface Tab { id: string; name: string; session?: string; shared?: string; actor?: string }
 type Message = Record<string, string> & { action: string; operation?: string; ids?: string[] };
+/** What was seen when a sheet was printed: the words on it, and those beside it or under it. */
+interface Sheet { sheets: "reference" | "artwork"; width: number; height: number; scale: number; words: string[]; others: string[] }
+/** A TeX project of the page (`TexProject.swift`): its paper, its sheets, and what was saved of it. */
+export interface TexProject { width: number; height: number; sheets: Sheet[]; name?: string; sources?: Record<string, string>; ended?: boolean }
 type Host = Window & { nativeSide(message: object): Promise<{ value?: unknown; refused?: string }>; notebookSide(message: object): Promise<void>; convertSide(message: object): Promise<void>; sent: Message[] };
 export interface Account { actorId: string; email: string; displayName: string }
 
@@ -19,6 +24,7 @@ export class TabletApp {
   readonly clipboard: string[] = [];
   /** Pictures which the person signed in has chosen, as they were sent. */
   readonly pictures: { type: string; data: string }[] = [];
+  readonly tex: TexProject[] = [];
   /** What the page said of the file it read last (`take`). */
   report?: string;
   /** The notes which were made of that file. */
@@ -155,8 +161,24 @@ export class TabletApp {
     if (tab) await this.emit("sigma-flush", true);
     return { json: this.notes.get(name)!, strokes: [...this.waiting.get(tab?.session ?? "")?.values() ?? []] };
   }
+  private async print(sheet: Record<string, unknown>) {
+    const seen = await this.page.evaluate(() => {
+      const table = document.querySelector("#sigma-output-page"), walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), words: string[] = [], others: string[] = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const value = node.textContent!.trim(), owner = node.parentElement!;
+        if (value && owner.checkVisibility({ opacityProperty: true, visibilityProperty: true })) (table?.contains(owner) ? words : others).push(value);
+      }
+      return { words, others };
+    });
+    this.tex.at(-1)!.sheets.push({ ...sheet, ...seen } as Sheet);
+  }
   private async answer(method: string, message: Record<string, unknown>): Promise<unknown> {
     switch (method) {
+      case "texBegin": this.tex.push({ width: message.width as number, height: message.height as number, sheets: [] }); return null;
+      case "texSheet": await this.print(message); return null;
+      case "texSave": Object.assign(this.tex.at(-1)!, { name: message.name, sources: message.sources }); return null;
+      case "texEnd": this.tex.at(-1)!.ended = true; return null;
+      case "md5": return createHash("md5").update(message.text as string).digest("hex").toUpperCase();
       case "account": return this.account;
       case "signIn": this.user = this.signsInAs; await this.tellAccount(); return this.account;
       case "signOut": this.user = null; await this.tellAccount(); return this.account;

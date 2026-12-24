@@ -4,7 +4,7 @@ import "katex/contrib/mhchem";
 import { SIGMA_KATEX_MACROS, SIGMA_MATHLIVE_MACROS, toKatexMacro, trustSigmaKatexMacro } from "@/lib/math-macros";
 import { normalizePhysicsTex } from "@/lib/physics-tex";
 import { parseTexPreamble, type TexMacroDefinition } from "@/lib/tex-preamble";
-import { MATH_TYPESET_COMMANDS } from "@/features/rendering/core/math-typeset-style";
+import { MATH_TYPESET_COMMANDS } from "@/features/rendering/core";
 
 /**
  * The commands a formula may use to become editable TeX. KaTeX accepts more than LuaLaTeX does with
@@ -586,7 +586,7 @@ function nativeMath(source: string, custom: ReadonlySet<string>, characters: Tex
 }
 
 /**
- * `characters` are the ones each family's fonts have (see `readTexCharacters`). A formula is checked
+ * `characters` are the ones each family's fonts have (see `texCharacters`). A formula is checked
  * with its document macros expanded, as LaTeX typesets it.
  */
 export function createNativeTexMath(preamble: string, characters: TexCharacters) {
