@@ -294,10 +294,11 @@ for (const [width, height] of WINDOWS) test(`${width}×${height}: 設定が窓�
   expect(await faults(page)).toEqual([]);
   await eraserSettings(page).getByRole("button", { name: "このページの選んだ種類を消す" }).click();
   await expect.poll(() => left(page)).toEqual([]);
-  // The notice stays inside as well.
+  // The notice stays inside as well, and is read to its end down to half of a window.
   const said = await box(notice(page));
   expect(said.x).toBeGreaterThanOrEqual(0);
   expect(said.x + said.width).toBeLessThanOrEqual(width);
+  if (width >= 507) expect(await notice(page).locator("[data-toast-message]").evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
 });
 
 for (const [width, height] of [[834, 1194], [320, 834]] as const) test(`英語でも ${width}×${height} の窓に収まる`, async ({ page }) => {
