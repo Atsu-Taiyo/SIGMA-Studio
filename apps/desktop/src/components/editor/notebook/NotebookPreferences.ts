@@ -1,4 +1,5 @@
 import { createContext, type ReactNode } from "react";
+import type { ShowEraser } from "./EraserSettings";
 import type { InkPreferences } from "./ink-preferences";
 import type { PageBackground, SigmaDocument } from "@/features/document";
 
@@ -11,6 +12,7 @@ export interface NotebookPreferencesProps {
   exportRecord(): void;
   preferences: InkPreferences;
   change(next: Partial<InkPreferences>): void;
+  showEraser: ShowEraser;
   zoom: number;
   zoomTo(zoom: number): void;
   fit(): void;

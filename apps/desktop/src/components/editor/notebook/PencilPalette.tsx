@@ -6,7 +6,7 @@ import { keepTooltipOnScreen, TooltipSurface } from "@/components/ui/Tooltip";
 import { useT } from "@/lib/i18n/react";
 import { EraserSettingsFace, EraserSize, useEraserSettingsName } from "./EraserSettings";
 import { firstFigures } from "./figure-tools";
-import { colorsInSight, ERASER_SIZES, INK_COLORS, ownColors, paletteOf, widthOf, type InkChoices, type InkKey, type InkPreferences } from "./ink-preferences";
+import { colorsInSight, INK_COLORS, ownColors, paletteOf, widthOf, type InkChoices, type InkKey, type InkPreferences } from "./ink-preferences";
 import { barOf, isWriteKind, WRITE_KINDS, type BarTool, type Hand } from "./tool-state";
 import { KIND_ICONS, useKindLabels } from "./ToolRow";
 import {
@@ -177,13 +177,13 @@ export function PencilPalette({ control, hand, preferences, change, choose, take
   const icon = (Icon: LucideIcon) => <Icon size={18} strokeWidth={1.8}/>;
   const set = (next: Partial<InkChoices>) => { if (ink) change({ [ink]: { ...preferences[ink], ...next } }); };
   /** Choosing a size of the eraser takes the eraser as well. */
-  const erase = (next: Partial<InkPreferences>) => { change(next); if (hand !== "eraser") choose("eraser"); };
+  const sizes = preferences.eraserSize, erase = (next: Partial<InkPreferences>) => { change(next); if (hand !== "eraser") choose("eraser"); };
   const around = (rectangle: boolean) => { change({ rectangle }); if (hand !== "lasso") choose("lasso"); close(); };
   const contents: Record<OuterArc, () => Entry[]> = {
     write: () => WRITE_KINDS.map(kind => ({ name: kinds[kind], face: icon(KIND_ICONS[kind]), selected: kind === hand, press: () => { takeHand(kind); close(); } })),
     eraser: () => [
-      ...ERASER_SIZES.map(eraserSize => ({ name: t("notebook.eraserSize", { value: eraserSize }), selected: preferences.eraserSize === eraserSize, press: () => erase({ eraserSize }),
-        face: <EraserSize size={eraserSize} erases={preferences.erases}/> })),
+      ...sizes.widths.map((size, at) => ({ name: t("notebook.eraserSize", { value: size }), selected: at === sizes.at, press: () => erase({ eraserSize: { ...sizes, at } }),
+        face: <EraserSize size={size} erases={preferences.erases}/> })),
       { name: eraserSettings, face: <EraserSettingsFace erases={preferences.erases}/>, press: at => { close(); setEraser(at); } },
     ],
     lasso: () => ([[false, "freehand", Lasso], [true, "rectangle", SquareDashed]] as const).map(([rectangle, key, Icon]) =>
@@ -236,7 +236,7 @@ export function PencilPalette({ control, hand, preferences, change, choose, take
     {items.map((item, i) => useful(item) && <ArcButton key={item} name={nameOf(item)} at={points[i]} near={near === i}
       data-arc-item={item} aria-pressed={item === tool || undefined} aria-expanded={opens(item) ? item === outer : undefined}
       press={() => press(item)} hold={() => { setHover(points[i]); put(item, true); }}>{face(item)}</ArcButton>)}
-    {entries.map((entry, i) => <ArcButton key={outer + entry.name} name={entry.name} at={outerSpots[i]} near={near === points.length + i}
+    {entries.map((entry, i) => <ArcButton key={outer! + i} name={entry.name} at={outerSpots[i]} near={near === points.length + i}
       className="notebook-arc-choice" aria-pressed={entry.selected} aria-haspopup={entry.selected === undefined ? "dialog" : undefined}
       press={() => entry.press(outerSpots[i])} hold={() => setHover(outerSpots[i])}>{entry.face}</ArcButton>)}
   </div>

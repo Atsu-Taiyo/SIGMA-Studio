@@ -77,12 +77,12 @@ export function useHoverMark(options: {
     };
     const show = () => {
       if (!at) return;
-      const { ink, eraser, ring, figures, takes } = latest.current, point = canvasSpace(canvas).point(at.x, at.y);
+      const { ink, eraser, ring, figures, takes } = latest.current, space = canvasSpace(canvas), point = space.point(at.x, at.y);
       if (previews.current && ink) {
         if (drawn !== ink) { mark.show(ink); drawn = ink; }
         mark.moveTo(point);
       }
-      if (previews.current && eraser) { placeRing(ring.current, point, eraser); ringed = true; }
+      if (previews.current && eraser) { placeRing(ring.current, point, eraser, space.scale); ringed = true; }
       outline(takes ? takes(point, known.current ??= figures()) : []);
     };
     const move = (e: PointerEvent) => {
