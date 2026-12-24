@@ -5,7 +5,7 @@ import { openInApp } from "./fixtures";
 import { hover } from "./fingers";
 import { kept, material, tab, type Kept } from "./material";
 import { button, settled, shapesOf, stylus } from "./notebook";
-import { alike, alikeParts, drawn, look as looked, materialOf, onPaper, paper, zoom, type Look } from "./pc-page/page";
+import { alike, alikeParts, drawn, look as looked, materialOf, onPaper, paper, UNSEEN, zoom, type Look } from "./pc-page/page";
 import { openEditor, placeOf } from "./pc-page/open";
 
 /**

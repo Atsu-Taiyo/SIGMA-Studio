@@ -10,7 +10,7 @@ export const zoom = (page: Page) => paper(page).evaluate((el: HTMLElement) => el
 export const onPaper = async (page: Page, points: At[]) => { const { x, y } = (await paper(page).boundingBox())!; return points.map(([dx, dy]): At => [x + dx, y + dy]); };
 
 /** What a style says beside how it looks: who takes the pointer, what can be selected, and values which are only named. */
-const UNSEEN = "^(--|pointer-events|accent-color|-webkit-tap-highlight-color|-webkit-user-select)";
+export const UNSEEN = "^(--|pointer-events|accent-color|-webkit-tap-highlight-color|-webkit-user-select)";
 /** What the browser draws for these parts of the paper, or of all that is in `within`: each with its place on the paper, and all that its style comes to. */
 export const look = async (page: Page, of: string, within = ".page-canvas") => (await looks(page, of, within)).sort((a, b) => a.is < b.is ? -1 : a.is > b.is ? 1 : a.at[0] - b.at[0] || a.at[1] - b.at[1]);
 /** The same in the order of the page, for what one part of the editor draws in both. */
