@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { CALLOUT_TEXT_PADDING } from "@/features/drawing";
 
-import { overlayTextBoxHeightForContent } from "./text-shape-measure";
+import { measureOverlayTextContentHeight, overlayTextBoxHeightForContent } from "./text-shape-measure";
 import type { OverlayShape } from "./types";
 
 function textShape(fontSize?: number): Extract<OverlayShape, { type: "text" }> {
@@ -41,6 +41,24 @@ function calloutShape(): Extract<OverlayShape, { type: "callout" }> {
     },
   };
 }
+
+describe("the height read from the screen", () => {
+  /** A text of `height`, and in it a line which reaches down to `line`. */
+  const read = (height: number, line = height) => measureOverlayTextContentHeight({
+    scrollHeight: Math.round(height),
+    getBoundingClientRect: () => ({ top: 0, bottom: height, height }),
+    querySelectorAll: () => [{ getBoundingClientRect: () => ({ width: 60, height: line, bottom: line }) }],
+  } as unknown as HTMLElement);
+
+  it("does not depend on where the text is", () => {
+    // One line of 16px on a page shown at 103%, as WebKit gave it at three places of the screen.
+    expect([15.999981, 16.000011, 16.00004].map((height) => read(height))).toEqual([16, 16, 16]);
+  });
+
+  it("is a pixel more for the least that the layout can add", () => {
+    expect([read(16 + 1 / 64), read(16, 16 + 1 / 64), read(16.5)]).toEqual([17, 17, 17]);
+  });
+});
 
 /**
  * Both surfaces that draw a shape's text — the Tiptap editor while it is focused, and the static
