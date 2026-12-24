@@ -143,14 +143,15 @@ test("solids are inserted from the shape gallery, their vertices dragged and the
     await testInfo.attach("edge-restyled", { body: await page.screenshot({ path: testInfo.outputPath("edge-restyled.png"), caret: "initial" }), contentType: "image/png" });
 
     // 図形の外をクリックして選択を外し、もう一度選ぶと辺の選択は残らず、線種は全体の値 (ばらばら) に戻る。
-    await page.mouse.click(canvas.x + 600, canvas.y + 700);
-    await expect(page.locator(".overlay-solid-vertex-handle")).toHaveCount(0);
-    // 掴めるのは描かれた線の上だけ。線の間の空白は本文の空白として扱われ、押しても選ばれない。
-    await page.mouse.click((handles[0].x + handles[1].x) / 2 + 40, (handles[0].y + handles[1].y) / 2 - 60);
-    await expect(page.locator(".overlay-solid-vertex-handle")).toHaveCount(0);
-    await page.mouse.click((handles[0].x + handles[1].x) / 2, (handles[0].y + handles[1].y) / 2);
-    await expect(page.locator(".overlay-solid-vertex-handle")).toHaveCount(4);
-    await expect(page.locator("[data-solid-edge-highlight]")).toHaveCount(0);
+    // 塗っていない立体も、線の上だけでなく、線で囲まれた内側を押しても選べる。
+    const edge = { x: (handles[0].x + handles[1].x) / 2, y: (handles[0].y + handles[1].y) / 2 };
+    for (const point of [{ x: edge.x + 40, y: edge.y - 60 }, edge]) {
+      await page.mouse.click(canvas.x + 600, canvas.y + 700);
+      await expect(page.locator(".overlay-solid-vertex-handle")).toHaveCount(0);
+      await page.mouse.click(point.x, point.y);
+      await expect(page.locator(".overlay-solid-vertex-handle")).toHaveCount(4);
+      await expect(page.locator("[data-solid-edge-highlight]")).toHaveCount(0);
+    }
 
     // 球と五角柱も挿入できる。
     await insertSolid(page, "球", { x: 500, y: 150 }, { w: 160, h: 160 });
