@@ -275,7 +275,7 @@ import {
   type DocumentChunkBoundaryState,
 } from "./page-canvas/text-run-chunking";
 import { assignTextRunGroupIds } from "./page-canvas/text-run-groups";
-import type { RenderUnit } from "./page-canvas/types";
+import type { RenderUnit, RunningRegionKind } from "./page-canvas/types";
 import { useBlockDrag } from "./page-canvas/use-block-drag";
 import { createShapeHover, overBodyText, pickOnSurface, toolTakesPress } from "./overlay-canvas/pick-shape-at-point";
 import { useOverlayPreviewHandoff } from "./page-canvas/use-overlay-preview-handoff";
@@ -2837,12 +2837,15 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     onOverlayChange(materialized.overlay, options);
   }, [editorExtensions?.overlayEditPolicy?.preservedShapeIds, flowElement, onAddProblemBlock, onOverlayChange, overlayBackgroundLayerElement, pageDocument, pageWidthPx, totalHeight]);
 
+  // 図形の編集面は、箱を閉じた後も紙面に残っている。
+  const editNotebookRegion = useCallback((kind: RunningRegionKind | null, page?: number) => {
+    if (kind) setOverlayEditing(false);
+    editRunningRegion(kind, page);
+  }, [editRunningRegion]);
   const { draft: notebookRegionDraft, tapNotebookRegion } = useNotebookRegions({
     canvasRef, writable: documentWritable && !isPagedRender && !isWhiteboard && !activeRunningRegionOverlayEditing,
     metrics, pageCount, layout: visibleLayout, editing: runningRegionEditKind,
-    // 図形の編集面は、箱を閉じた後も紙面に残っている。
-    edit: (kind, page) => { if (kind) setOverlayEditing(false); editRunningRegion(kind, page); },
-    enable: (kind, page) => { setOverlayEditing(false); enableRunningRegion(kind, page); },
+    edit: editNotebookRegion, enable: (kind, page) => { setOverlayEditing(false); enableRunningRegion(kind, page); },
   });
   const handlePagePointerDownCapture = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) {

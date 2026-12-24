@@ -171,15 +171,17 @@ test.describe("最後のページを過ぎてスクロールする", () => {
 
   test("前のページから勢いよく送って、惰性で終わりに着いたときも1枚出る。手前で止まれば出ない", async ({ page }) => {
     await open(page, note(3));
+    const { top: end } = await toEnd(page);
     await toTop(page);
     await pull(page, [400, 700], [0, -120], { steps: 4, rest: 0 });
-    const short = await rested(page);
-    expect(short).toMatchObject({ pages: 3, next: "none" });
-    await toTop(page);
+    expect(await rested(page)).toMatchObject({ pages: 3, next: "none" });
+    // The finger leaves on the page before, some way from the end: a slow machine sends the paper less far.
+    await page.locator(surface).evaluate((el, top) => { el.scrollTop = top; }, end - 1400);
+    expect(await rested(page)).toMatchObject({ pages: 3, next: "none" });
     await pull(page, [400, 1100], [0, -1000], { steps: 6, rest: 0 });
     const far = await rested(page);
     expect(far).toMatchObject({ pages: 4, next: "none" });
-    expect(far.top).toBeGreaterThan(short.top + 1200);
+    expect(far.top).toBeGreaterThan(end);
   });
 
   test("動いている紙を指で止めると、出ていた紙はそこで残る", async ({ page }) => {
