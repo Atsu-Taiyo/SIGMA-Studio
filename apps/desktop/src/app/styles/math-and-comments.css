@@ -1167,13 +1167,24 @@
 }
 
 .comment-message:hover .comment-message-hover-toolbar,
-.comment-thread-card:hover .comment-message.root .comment-message-hover-toolbar,
 .comment-message:focus-within .comment-message-hover-toolbar,
 .comment-message-hover-toolbar:focus-within,
 .comment-message-hover-toolbar:has([aria-expanded="true"]) {
   opacity: 1;
   pointer-events: auto;
   transform: translateY(0) scale(1);
+}
+
+/*
+ * マウスなら、カードのどこに載せても最初のコメントの道具を出す。指では、押して初めて現れる物が
+ * その1回を取り、「返信する」に click が届かない (WebKit)。指ではコメントの本文を押したときだけ出す。
+ */
+@media (hover: hover) {
+  .comment-thread-card:hover .comment-message.root .comment-message-hover-toolbar {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .comment-toolbar-emoji-button {

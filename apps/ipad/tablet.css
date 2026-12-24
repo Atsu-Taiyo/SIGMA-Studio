@@ -68,10 +68,6 @@
 .notebook-comments .comment-message-hover-toolbar { top:-48px; }
 .notebook-comments .comment-message-hover-toolbar button { width:44px; min-width:44px; height:44px; }
 .notebook-comments .comment-message-hover-toolbar .comment-reaction-picker { top:49px; }
-/* What a press uncovers takes the press: WebKit gives the page no click for it. A finger uncovers these tools at the message, not at 「返信する」. */
-@media (hover:none) {
-  .notebook-comments .comment-message.root:not(:hover, :focus-within) .comment-message-hover-toolbar:not(:has([aria-expanded=true])) { opacity:0; pointer-events:none; }
-}
 .notebook-comments .comment-reaction-picker-grid { grid-template-columns:repeat(6,1fr); gap:0; }
 .comment-mention-menu .comment-mention-option { min-height:44px; touch-action:manipulation; }
 .notebook-tools[data-tablet] .notebook-file button.notebook-discussions[aria-pressed=true] { color:var(--text-primary); }
