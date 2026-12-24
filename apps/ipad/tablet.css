@@ -396,3 +396,9 @@
 }
 .tablet-font > div:first-child { display:grid; gap:var(--space-xs); min-width:0; overflow-wrap:anywhere; }
 .tablet-font span { color:var(--text-secondary); }
+
+/* Beside a sheet of a TeX project (`tex-output.ts`) nothing is seen: what lies under it would be in its PDF as well, letter by letter.
+   Clipped, it is also not searched for each text of the sheet, all of which are to be found under a point (`extractTexPageRuns`).
+   The rules stay here, as WebKit loads every font again when a style sheet comes or goes. */
+body:has(> [data-tex-sheet]) > :not([data-tex-sheet]) { opacity:0 !important; clip-path:inset(100%) !important; }
+[data-tex-sheet] * { pointer-events:auto !important; }

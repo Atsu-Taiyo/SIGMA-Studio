@@ -515,12 +515,16 @@ extension NotebookController: UIDocumentPickerDelegate {
             present(picker, animated: true)
         } catch { status("書き出せませんでした") }
     }
+    /// Where a file lies on its way out, in a folder of its own.
+    func temporaryFile(_ name: String) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent((name as NSString).lastPathComponent)
+    }
     /// A file made on the page goes to the share sheet under a name of its own, never the name of the note.
     func shareFile(_ data: Data, name: String) {
         do {
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let url = folder.appendingPathComponent((name as NSString).lastPathComponent)
+            let url = try temporaryFile(name)
             try data.write(to: url, options: .atomic)
             let sheet=UIActivityViewController(activityItems:[url],applicationActivities:nil)
             sheet.popoverPresentationController?.sourceView=web

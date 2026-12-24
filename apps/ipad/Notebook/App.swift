@@ -93,6 +93,9 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     var reloadWaiting: NotebookDocument?
     /// Where the chosen PDF leaves room to write.
     var room: String?
+    /// The TeX project which the page writes, and a picture of the page over the page while that shows its sheets (`beginTex`).
+    var texProject: TexProject?
+    var heldScreen: UIView?
     let coverRenderer = LibraryCoverRenderer()
 
     override func viewDidLoad() {

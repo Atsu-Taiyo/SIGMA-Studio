@@ -1,7 +1,7 @@
 import { rm } from "node:fs/promises";
 import JSZip from "jszip";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { TexPageRun } from "./tex-page-runs";
+import type { TexPageRun } from "@/lib/tex-project/page-runs";
 import { createTexProject } from "./tex-project";
 import { createEmptyEditorDocument } from "@/lib/blank-document";
 import { getPrintableDocument, hidesContent } from "@/lib/print-renderer";

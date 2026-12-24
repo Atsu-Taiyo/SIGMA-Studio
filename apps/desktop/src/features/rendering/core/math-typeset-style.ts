@@ -33,7 +33,7 @@ export const DEFAULT_MATH_TYPESET_STYLE: MathTypesetStyle = "displaystyle";
 /**
  * 組版が式に足す命令。**足す命令はすべてここに書き、`typesetCommand` で作る。**
  * 教材のマクロが定義し直していると、作者の書いていない所にその中身が入る。隠した TeX の書き出しは
- * この一覧で見分けて、式を図のままにする (`electron/tex-project-math.ts`)。
+ * この一覧で見分けて、式を図のままにする (`lib/tex-project/math.ts`)。
  */
 export const MATH_TYPESET_COMMANDS = ["displaystyle", "textstyle", "vphantom", "int", "left", "right"] as const;
 

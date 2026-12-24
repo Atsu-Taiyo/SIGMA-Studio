@@ -60,14 +60,14 @@ describe("MCP proposal display owner", () => {
 
 describe("print/export owner", () => {
   let current: ReturnType<typeof useDocumentPrintController>;
-  function fixture(save: Parameters<typeof useDocumentPrintController>[0]["saveCurrentDocumentRecord"]) {
+  function fixture(save: Parameters<typeof useDocumentPrintController>[0]["saveCurrentDocumentRecord"], host?: Parameters<typeof useDocumentPrintController>[0]["host"]) {
     let fileId = "one";
     const inFlightSavePromiseRef: { current: Promise<unknown> | null } = { current: null };
     const exportFile = (filePath: string) => vi.fn<(payload: DesktopPageExportPayload) => Promise<{ filePath: string }>>(async () => ({ filePath }));
     const exportPdf = exportFile("/output.pdf"); const exportTex = exportFile("/output.zip");
     vi.spyOn(bridge, "getDesktopBridge").mockReturnValue({ file: { exportPdf, exportTex } } as unknown as DesktopAPI);
     const getDocument = () => createEmptyEditorDocument(); const getActiveFileId = () => fileId;
-    function Probe() { current = useDocumentPrintController({ isDesktopApp: true, isEmbedded: false, getDocument, getActiveFileId, hasDocumentOpenFailed: () => false, flushOverlayChanges: vi.fn(), inFlightSavePromiseRef, saveCurrentDocumentRecord: save, setSaveState: vi.fn(), setStatusMessage: vi.fn() }); return null; }
+    function Probe() { current = useDocumentPrintController({ isDesktopApp: !host, isEmbedded: !!host, host, getDocument, getActiveFileId, hasDocumentOpenFailed: () => false, flushOverlayChanges: vi.fn(), inFlightSavePromiseRef, saveCurrentDocumentRecord: save, setSaveState: vi.fn(), setStatusMessage: vi.fn() }); return null; }
     act(() => root.render(<Probe />));
     act(() => current.setPrintPreviewRenderState({ state: "ready", surfaceId: "surface", revision: 2, pageCount: 1, pageWidthMm: 210, pageHeightMm: 297, problems: ["1ページ: 図"], hidesContent: false }));
     return { exportPdf, exportTex, inFlightSavePromiseRef, switchFile: () => { fileId = "two"; } };
@@ -140,6 +140,24 @@ describe("print/export owner", () => {
       await act(async () => current.exportPdf());
       expect(f.exportTex.mock.lastCall![0].texExpandMacros).toBe(hidesContent);
     }
+  });
+  it("has the app around the editor write the TeX project, under its name for the document, once that is saved", async () => {
+    const order: string[] = [];
+    const exportTex = vi.fn<(payload: DesktopPageExportPayload) => Promise<void>>(async () => { order.push("export"); });
+    const f = fixture(async () => { order.push("save"); return { ok: true }; }, { name: "ノート 2", exportTex });
+    act(() => current.openPrintPreview("tex"));
+    expect(current.previewOpen).toBe(true);
+    await act(async () => current.exportPdf());
+    expect(order).toEqual(["save", "export"]);
+    expect(exportTex).toHaveBeenCalledWith({ suggestedName: "ノート 2.zip", texPreamble: undefined, texExpandMacros: false, surfaceId: "surface", revision: 2, pageCount: 1, pageWidthMm: 210, pageHeightMm: 297 });
+    // The app asked where the file goes. There is nothing more to say.
+    expect([current.exportedFile, current.pdfExportError, current.pdfExporting]).toEqual([null, null, false]);
+    expect(f.exportTex).not.toHaveBeenCalled();
+
+    exportTex.mockRejectedValueOnce(new Error(""));
+    await act(async () => current.exportPdf());
+    expect(current.pdfExportError).toBe("TeXを書き出せませんでした");
+    expect(current.pdfExporting).toBe(false);
   });
   it("does not export when saving the document was skipped", async () => {
     const f = fixture(async () => ({ ok: true, skippedReason: "document-open-failed" }));

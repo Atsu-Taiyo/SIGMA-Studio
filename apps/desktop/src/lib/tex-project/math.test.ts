@@ -3,11 +3,11 @@ import { rm } from "node:fs/promises";
 import { namedColors } from "@csstools/color-helpers";
 import katex from "katex";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { readTexCharacters } from "./tex-project";
+import { readTexCharacters } from "../../../electron/tex-project";
 import { DRAWN_COMMANDS, FONT_SWITCHES, MATH_CHARACTERS, createNativeTexMath as createMath, TEX_MATH_COMMANDS, texColor,
-  type TexCharacters } from "./tex-project-math";
-import { CHARACTER_KINDS, TEX_MATH_PREAMBLE, TEX_MATH_SAMPLES } from "../tests/helpers/tex-math-samples";
-import { prepareTexProjectFonts } from "../tests/helpers/tex-project-fonts";
+  type TexCharacters } from "./math";
+import { CHARACTER_KINDS, TEX_MATH_PREAMBLE, TEX_MATH_SAMPLES } from "../../../tests/helpers/tex-math-samples";
+import { prepareTexProjectFonts } from "../../../tests/helpers/tex-project-fonts";
 import { applyMathTypesetStyle, resolveMathTypesetStyle } from "@/features/rendering/core/math-typeset-style";
 import { createMathRenderEnvironment } from "@/lib/math-environment";
 import { convertLatexToMarkupCached } from "@/lib/math-tex";

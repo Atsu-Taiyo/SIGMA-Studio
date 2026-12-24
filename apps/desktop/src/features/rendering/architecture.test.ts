@@ -1015,7 +1015,7 @@ describe("rendering feature dependency boundary", () => {
       ]);
     });
 
-    it("keeps the KaTeX runtime behind the same three files", () => {
+    it("keeps the KaTeX runtime behind the same four files", () => {
       const katexConsumers = productionSourceFiles(desktopSourceRoot)
         .filter((file) => resolvedSpecifiers(readFileSync(file, "utf8"), file)
           // スタイルシート (`katex/dist/katex.min.css`) と字幅の表 (`katex/src/fontMetricsData.js`) は
@@ -1029,6 +1029,8 @@ describe("rendering feature dependency boundary", () => {
         "features/rendering/adapters/math-metrics.ts",
         "features/rendering/adapters/react/Graph2DPreview.tsx",
         "lib/math-tex.ts",
+        // TeX の書き出しは、式を読めるかと、展開しても同じ式かを KaTeX で確かめるだけ。markup は DOM に入れない。
+        "lib/tex-project/math.ts",
       ]);
     });
 
