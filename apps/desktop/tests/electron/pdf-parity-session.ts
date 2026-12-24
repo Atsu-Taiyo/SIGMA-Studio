@@ -6,7 +6,7 @@ import { _electron as electron, expect, type ElectronApplication, type Page } fr
 import type { SigmaDocument } from "@/features/document";
 import { ADDED_FONT_FAMILY, ADDED_FONT_ID } from "./pdf-output-regression.fixture";
 import type { PdfProfileRecord } from "./pdf-parity-metrics";
-import { openOutput, pressOutput } from "../e2e/paged-surface";
+import { openOutput, pressOutput, showPaperAtFullSize } from "../e2e/paged-surface";
 
 /**
  * Opens a material in the real desktop app the way the PDF parity checks need it (96 DPI, 100% zoom,
@@ -108,10 +108,11 @@ export async function openForParity(material: SigmaDocument, readyBlockId: strin
 }
 
 /**
- * Opens the output dialog on PDF from the File menu and waits until its pages stop changing. `previewMs`
- * is the time until the preview is ready, without the wait for late passes.
+ * Opens the output dialog on PDF from the File menu and waits until its pages stop changing. They are shown at 100%,
+ * as the editor's are. `previewMs` is the time until the preview is ready, without the wait for late passes.
  */
 export async function openPdfPreview(page: Page): Promise<{ previewPages: number; previewMs: number }> {
+  await showPaperAtFullSize(page);
   const previewStart = performance.now();
   const preview = await openOutput(page, "PDF");
   await page.waitForFunction(() => document.querySelector('.paged-surface[data-paged-surface-state="ready"]'), null, { timeout: 120_000 });

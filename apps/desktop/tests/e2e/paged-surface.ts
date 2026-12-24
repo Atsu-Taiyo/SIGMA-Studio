@@ -41,8 +41,9 @@ export async function openOutput(page: Page, format: OutputFormatName): Promise<
 }
 
 /**
- * Shows the papers at their own size. One wider than the dialog's pane (B4, a landscape sheet) is shown smaller, which
- * scales every rect and picture a test takes of it; what is printed and saved never is.
+ * Shows the papers at their own size. One wider than the dialog's pane is shown smaller, which scales every rect and
+ * picture a test takes of it; what is printed and saved never is. B4 and a landscape sheet are wider in most windows,
+ * and A4 is in a small one: the CI's Windows and macOS have small screens.
  */
 export async function showPaperAtFullSize(page: Page): Promise<void> {
   await page.addStyleTag({ content: ".preview-scroll .paged-surface-pages { margin-bottom: 0 !important; transform: none !important; }" });

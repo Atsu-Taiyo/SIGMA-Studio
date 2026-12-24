@@ -5,7 +5,7 @@ import { _electron as electron, expect, test } from "@playwright/test";
 import type { Editor } from "@tiptap/core";
 import type { SigmaDocument } from "@/features/document";
 import { openMaterial } from "./open-material";
-import { openOutput } from "../e2e/paged-surface";
+import { openOutput, showPaperAtFullSize } from "../e2e/paged-surface";
 
 for (const fontSize of [10, 18]) {
   test(`Enter draws the empty caret line at ${fontSize}pt before typing`, async () => {
@@ -102,6 +102,7 @@ for (const fontSize of [10, 18]) {
       expect((await read())!.content).toEqual(saved.content);
       expect(await blankGeometry()).toEqual(geometry);
       const preview = await openOutput(page, "PDF");
+      await showPaperAtFullSize(page);
       await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible();
       const outputBlank = preview.locator(`[data-sigma-doc-id="${blankId}"]`).first();
       await expect(outputBlank).toBeVisible();
