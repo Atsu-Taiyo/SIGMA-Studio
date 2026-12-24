@@ -32,12 +32,17 @@ export async function press(page: Page, at: At, by: Hand = "finger") {
   const [place] = await onScreen(page, [at]);
   if (by === "finger") await page.touchscreen.tap(...place); else await stylus(page, [place]);
 }
+/** The graph waits for its origin, and has it at that place of the paper then. */
+export async function pickOrigin(page: Page, at: At, by: Hand = "finger") {
+  await expect(asked(page, ORIGIN)).toBeVisible();
+  await press(page, at, by);
+  await idle(page);
+}
 /** All steps by hand. Without an origin the graph waits for it. */
 export async function put(page: Page, part: Part, from: At, to: At, origin?: At, by: Hand = "finger") {
   await take(page, part);
   await area(page, from, to, by);
-  if (part === "グラフ") await expect(asked(page, ORIGIN)).toBeVisible(); else await idle(page);
-  if (!origin) return;
-  await press(page, origin, by);
-  await idle(page);
+  if (origin) await pickOrigin(page, origin, by);
+  else if (part === "グラフ") await expect(asked(page, ORIGIN)).toBeVisible();
+  else await idle(page);
 }

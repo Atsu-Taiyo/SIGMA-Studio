@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { openAgain, openInApp } from "./fixtures";
 import { pull, touch, zoomed } from "./fingers";
 import { action, kept, looks, material, note as noteIn, type Kept } from "./material";
-import { button, line, LONG, onScreen, pick, settled, stylus, text, writeAt, type At } from "./notebook";
+import { button, line, LONG, onScreen, pick, settled, stored, stylus, text, writeAt, type At } from "./notebook";
 import { area, asked, idle, ORIGIN, PARTS, press, put, take, type Hand, type Part } from "./placing";
 
 /**
@@ -258,6 +258,29 @@ test.describe("途中でやめる", () => {
     await button(page, "取り消す").tap();
     await nothing(page);
   });
+});
+
+test("ほかのノートを前に出すと終わる。戻っても続かず、グラフは原点が中央のまま残る", async ({ page }) => {
+  await openInApp(page, note());
+  const front = async (session: string) => {
+    await page.evaluate(front => window.dispatchEvent(new CustomEvent("sigma-tabs", { detail: { front, live: ["app", "other"],
+      tabs: [{ id: "A", name: "速さ", session: "app" }, { id: "B", name: "英語", session: "other" }] } })), session);
+    await expect(page.locator(".tablet-editor:not([hidden])")).toHaveAttribute("data-note-session", session);
+    await expect.poll(() => held(page)).toEqual(["書く"]);
+    await idle(page);
+    expect(await draws(page)).toBe(false);
+  };
+  await page.evaluate(json => window.dispatchEvent(new CustomEvent("sigma-open", { detail: { json, session: "other", name: "英語", keep: "app" } })),
+    JSON.stringify(stored({ ...note(), docId: "doc_other" })));
+  for (const [left, step] of [[0, () => take(page, "グラフ")], [1, () => asks(page)]] as [number, () => Promise<void>][]) {
+    await front("app");
+    await settled(page);
+    await step();
+    await front("other");
+    await front("app");
+    expect(await graphs(page)).toHaveLength(left);
+  }
+  await originAt(page, MIDDLE);
 });
 
 test("紙の外から引いても何も置かれず、続けて紙の上に引ける", async ({ page }) => {

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { atRest, button, glyph, line, LONG, named, open, pencil, reopen, sample, saved, setEraser, settled, shape, strokes, stylus, stylusTap, text } from "./notebook";
 import { openInApp } from "./fixtures";
+import { asked, idle, ORIGIN } from "./placing";
 
 /**
  * The figures of the bar, and what is done with a selection. A figure is drawn with one line of the pencil, taken by
@@ -21,6 +22,8 @@ const tool = async (page: Page, figure?: string) => {
   if (await button(page, "図形").getAttribute("aria-pressed") !== "true") await button(page, "図形").click();
   if (figure) await button(page, figure).click();
 };
+/** A graph which was just pulled asks for its origin. The pencil picks it at that place of the screen. */
+const pickAt = async (page: Page, at: [number, number]) => { await expect(asked(page, ORIGIN)).toBeVisible(); await stylus(page, [at]); await idle(page); };
 const lasso = async (page: Page, [l, t, r, b]: [number, number, number, number]) => {
   if (await button(page, "なげなわ").getAttribute("aria-pressed") !== "true") await button(page, "なげなわ").click();
   await stylus(page, [[l, t], [r, t], [r, b], [l, b], [l, t + 2]]);
@@ -38,7 +41,7 @@ test("図形を1本の線で引ける。取り消し1回で消え、開き直し
   await tool(page);
   await stylus(page, line(200, 420, 420, 560));
   await tool(page, "四角形"); await stylus(page, line(480, 420, 640, 520));
-  await tool(page, "座標軸"); await stylus(page, line(200, 640, 460, 860)); await stylus(page, [[330, 750]]);
+  await tool(page, "座標軸"); await stylus(page, line(200, 640, 460, 860)); await pickAt(page, [330, 750]);
   expect((await kept(page)).map(s => s.type)).toEqual(["line", "geo", "graph2dShape"]);
   await button(page, "取り消す").click();
   await expect.poll(async () => (await kept(page)).length).toBe(2);
@@ -235,7 +238,7 @@ test("上で改行して動いた図形も、見えている所から動く", as
 test("線ごとの消しゴムは図形も消し、広い面のある図は消さない", async ({ page }) => {
   await open(page, note());
   await tool(page, "四角形"); await stylus(page, line(300, 420, 420, 500));
-  await tool(page, "座標軸"); await stylus(page, line(500, 420, 700, 600)); await stylus(page, [[600, 510]]);
+  await tool(page, "座標軸"); await stylus(page, line(500, 420, 700, 600)); await pickAt(page, [600, 510]);
   await setEraser(page, { mode: "線ごと" });
   // Inside, where nothing is drawn, there is nothing to take.
   await stylus(page, line(340, 460, 380, 460));
