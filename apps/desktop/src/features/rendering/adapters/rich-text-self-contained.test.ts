@@ -406,7 +406,7 @@ describe("the self-contained underline mirrors document-surface.css", () => {
     const style = underlineRunStyle(true);
 
     expect(style["text-decoration"]).toBe("none");
-    expect(ruleDeclarations(documentSurfaceCss, ":is(.sigma-underline-run, u) *"))
+    expect(ruleDeclarations(documentSurfaceCss, ":where(u) :is(*, .sigma-underline-run)"))
       .toEqual({ "text-decoration": "none" });
   });
 });

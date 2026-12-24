@@ -35,6 +35,15 @@ code {
   --comment-dock-right-inset: var(--space-lg);
 }
 
+/* Only `.page-mode` reads the measured height. Registered as not inherited, a new value
+ * restyles `.page-mode` alone; as a plain custom property it was inherited, and each write
+ * (twice per opening) restyled every element of the material under it. */
+@property --page-stack-natural-height {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 /* The stack is scaled with a transform, which leaves no footprint of its own, so this
  * reserves the scaled space for it. `--page-stack-natural-*` are published by the page
  * canvas from the stack's untransformed `offsetWidth`/`offsetHeight`. */
