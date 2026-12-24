@@ -11,7 +11,8 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger,
 } from "@/components/ui/ContextMenu";
-import { Columns3,CornerDownRight,PackagePlus,Settings2 } from "lucide-react";
+import { Icon } from "@/components/ui/Icon";
+import { CornerDownRight } from "lucide-react";
 import { getLayoutSectionColumnCount } from "./render-units";
 
 /**
@@ -103,7 +104,7 @@ export function BlockContextMenuItems({
     <>
       {canWrapInColumns && (
         <ContextMenuSub>
-          <ContextMenuSubTrigger icon={<Columns3 size={16} />}>
+          <ContextMenuSubTrigger icon={<Icon name="columns" />}>
             {tEditor(selectionBlockIds.length > 1 ? "pageMenu.wrapSelectionInColumns" : "pageMenu.wrapInColumns")}
           </ContextMenuSubTrigger>
           <ContextMenuSubContent className="page-context-menu-submenu-panel" aria-labelledby={undefined} aria-label={tEditor("pageMenu.columns")}>
@@ -126,11 +127,11 @@ export function BlockContextMenuItems({
       )}
       {canEditColumns && layoutSection && (
         <>
-          <ContextMenuItem icon={<Settings2 size={16} />} onSelect={() => { onColumnRuleSettings(layoutSection.id, targetBlockId); onClose(); }}>
+          <ContextMenuItem icon={<Icon name="partSettings" />} onSelect={() => { onColumnRuleSettings(layoutSection.id, targetBlockId); onClose(); }}>
             {tSettings("columnRule.title")}
           </ContextMenuItem>
           <ContextMenuSub>
-            <ContextMenuSubTrigger icon={<Columns3 size={16} />}>{tEditor("pageMenu.changeColumns")}</ContextMenuSubTrigger>
+            <ContextMenuSubTrigger icon={<Icon name="columns" />}>{tEditor("pageMenu.changeColumns")}</ContextMenuSubTrigger>
             <ContextMenuSubContent className="page-context-menu-submenu-panel" aria-labelledby={undefined} aria-label={tEditor("pageMenu.changeColumns")}>
               <ContextMenuRadioGroup
                 value={String(layoutSectionColumnCount)}
@@ -149,7 +150,7 @@ export function BlockContextMenuItems({
           </ContextMenuSub>
           {onUnwrapColumns && (
             <ContextMenuItem
-              icon={<Columns3 size={16} />}
+              icon={<Icon name="columns" />}
               onSelect={() => {
                 onUnwrapColumns(layoutSection.id);
                 onClose();
@@ -164,7 +165,7 @@ export function BlockContextMenuItems({
         handlers={{ editTitle: onBoxTitleEditRequest, settings: onBoxSettingsRequest, copy: onBoxCopy, unwrap: onBoxUnwrap, delete: onBoxDelete }} />}
       {(selectionBlockIds.length > 1 && onSelectionMaterialSaveRequest) || onMaterialSaveRequest ? (
         <ContextMenuItem
-          icon={<PackagePlus size={16} />}
+          icon={<Icon name="addToMaterials" />}
           onSelect={() => {
             if (selectionBlockIds.length > 1 && onSelectionMaterialSaveRequest) {
               onSelectionMaterialSaveRequest(selectionBlockIds);

@@ -38,7 +38,7 @@ test("図形を1本の線で引ける。取り消し1回で消え、開き直し
   await tool(page);
   await stylus(page, line(200, 420, 420, 560));
   await tool(page, "四角形"); await stylus(page, line(480, 420, 640, 520));
-  await tool(page, "座標軸"); await stylus(page, line(200, 640, 460, 860));
+  await tool(page, "グラフ"); await stylus(page, line(200, 640, 460, 860));
   expect((await kept(page)).map(s => s.type)).toEqual(["line", "geo", "graph2dShape"]);
   await button(page, "取り消す").click();
   await expect.poll(async () => (await kept(page)).length).toBe(2);
@@ -235,7 +235,7 @@ test("上で改行して動いた図形も、見えている所から動く", as
 test("線ごとの消しゴムは図形も消し、広い面のある図は消さない", async ({ page }) => {
   await open(page, note());
   await tool(page, "四角形"); await stylus(page, line(300, 420, 420, 500));
-  await tool(page, "座標軸"); await stylus(page, line(500, 420, 700, 600));
+  await tool(page, "グラフ"); await stylus(page, line(500, 420, 700, 600));
   await setEraser(page, { mode: "線ごと" });
   // Inside, where nothing is drawn, there is nothing to take.
   await stylus(page, line(340, 460, 380, 460));

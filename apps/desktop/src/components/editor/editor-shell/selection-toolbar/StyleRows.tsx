@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fillOpacityToPercent, percentToFillOpacity } from "@/lib/fill-opacity";
 import { useT } from "@/lib/i18n/react";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Segmented } from "@/components/ui/Segmented";
 import { Slider, type SliderProps } from "@/components/ui/Slider";
 import { SHAPE_MENU_ICONS, useShapeMenuLabels } from "../../overlay-canvas/context-menu";
@@ -211,9 +212,8 @@ export function ArrangeRows({ entries, ids, shape }: {
         if (id === "changeShapeType") return null;
         const action = shapeMenuItemAction(id);
         if (action.type !== "arrange" && action.type !== "align" && action.type !== "transform") return null;
-        const Icon = SHAPE_MENU_ICONS[id];
         return <ToolIconButton key={id} label={labels[id]} disabled={disabled} onClick={() => shape.request(action)}>
-          <Icon size={16} aria-hidden="true" />
+          <Icon name={SHAPE_MENU_ICONS[id]} />
         </ToolIconButton>;
       })}
     </StyleRow>;

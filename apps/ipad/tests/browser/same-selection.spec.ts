@@ -1,12 +1,10 @@
-import { devices, expect, test, type Locator, type Page } from "@playwright/test";
-import { execFile } from "node:child_process";
-import { join } from "node:path";
-import { promisify } from "node:util";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import "../../../desktop/tests/electron/node-mathlive";
 import { CHOICES, FIGURE_ASSETS, FIGURES, type Choice } from "../../../desktop/tests/helpers/chosen-figures";
 import { openInApp } from "./fixtures";
 import { kept, material, type Kept } from "./material";
 import { button, settled, shapesOf, stylus } from "./notebook";
+import { openEditor, placeOf } from "./pc-page/open";
 
 /**
  * What is chosen in a note looks as in the editor of the material. The same page of figures is open in both, the same
@@ -18,18 +16,12 @@ test.describe.configure({ mode: "default" });
 let editor: Page, note: Page;
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(120_000);
-  const { project } = test.info(), dir = join(project.outputDir, "pc-page"), doc = material(FIGURES, FIGURE_ASSETS);
-  await promisify(execFile)(process.execPath, [join(__dirname, "pc-page/build.mjs"), dir]);
-  editor = await browser.newPage({ ...devices["Desktop Safari"], viewport: { width: 1500, height: 1400 }, locale: "ja-JP" });
-  await editor.route("http://editor.test/**", route => route.fulfill({ path: join(dir, new URL(route.request().url()).pathname) }));
-  await editor.goto("http://editor.test/index.html");
-  await editor.waitForFunction(() => "openMaterial" in window);
-  await editor.evaluate(doc => (window as unknown as { openMaterial(doc: object): void }).openMaterial(doc), JSON.parse(JSON.stringify(doc)));
-  await expect(editor.locator(".sigma-studio-editor-loading-cover")).toHaveCount(0, { timeout: 20_000 });
+  const doc = material(FIGURES, FIGURE_ASSETS);
+  editor = await openEditor(browser, test.info(), doc);
   // The bar of what is chosen would lie over the next figure.
   await editor.addStyleTag({ content: ".selection-action-popover { visibility: hidden !important; pointer-events: none !important }" });
   // A window in which the paper is as large as in the editor.
-  note = await browser.newPage({ ...project.use, viewport: { width: 812, height: 1194 } });
+  note = await browser.newPage({ ...test.info().project.use, viewport: { width: 812, height: 1194 } });
   await openInApp(note, doc);
   for (const page of [editor, note]) expect(await zoom(page)).toBeCloseTo(1, 2);
 });
@@ -37,13 +29,6 @@ test.afterAll(async () => { await editor?.close(); await note?.close(); });
 
 const paper = (page: Page) => page.locator(".page-canvas").first();
 const zoom = (page: Page) => paper(page).evaluate((el: HTMLElement) => el.getBoundingClientRect().width / el.offsetWidth);
-/** Where a figure is pressed to be chosen: on its line, or in the middle of one which is a whole. `edge`: on that line of a solid. */
-const placeOf = (page: Page, id: string, edge?: number) => page.locator(`.page-canvas [data-overlay-shape-id="${id}"]`).first().evaluate((el, [id, of]): [number, number] => {
-  const box = el.getBoundingClientRect(), line = ["image", "table", "graph", "scene", "text", "structure", "chart"].includes(id) ? undefined : el.querySelector<SVGGeometryElement>(of);
-  if (!line) return [box.left + box.width / 2, box.top + box.height / 2];
-  const at = line.getPointAtLength(line.getTotalLength() * .3).matrixTransform(line.getScreenCTM()!);
-  return [at.x, at.y];
-}, [id, edge === undefined ? "svg :is(path, polygon, polyline, line, rect, ellipse)" : `[data-solid-edge="${edge}"]`]);
 /** A place of the paper where nothing lies. */
 const margin = (page: Page) => paper(page).evaluate((el): [number, number] => { const { left, top } = el.getBoundingClientRect(); return [left + 620, top + 1060]; });
 const frames = (page: Page) => page.locator(".page-canvas .overlay-selection-box");

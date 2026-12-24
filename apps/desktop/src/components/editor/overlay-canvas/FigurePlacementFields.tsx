@@ -1,9 +1,9 @@
 "use client";
 import { useId, useState } from "react";
-import { AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalJustifyStart,
-  AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, File, Frame, Group } from "lucide-react";
+import { File, Frame, Group } from "lucide-react";
 import { IconButton } from "@/components/ui/Button";
 import { ChoiceGroup } from "@/components/ui/ChoiceGroup";
+import { Icon } from "@/components/ui/Icon";
 import { Inline } from "@/components/ui/layout";
 import { Select } from "@/components/ui/Select";
 import { SettingsField, Switch } from "@/components/ui/settings";
@@ -17,12 +17,12 @@ import styles from "./FigurePlacement.module.css";
 
 type Target = "page" | "margins" | "selection";
 const alignments = [
-  ["left", "menu.alignLeft", AlignHorizontalJustifyStart],
-  ["center", "placement.center", AlignHorizontalJustifyCenter],
-  ["right", "menu.alignRight", AlignHorizontalJustifyEnd],
-  ["top", "menu.alignTop", AlignVerticalJustifyStart],
-  ["middle", "placement.middle", AlignVerticalJustifyCenter],
-  ["bottom", "menu.alignBottom", AlignVerticalJustifyEnd],
+  ["left", "menu.alignLeft", "alignShapesLeft"],
+  ["center", "placement.center", "alignShapesCenter"],
+  ["right", "menu.alignRight", "alignShapesRight"],
+  ["top", "menu.alignTop", "alignShapesTop"],
+  ["middle", "placement.middle", "alignShapesMiddle"],
+  ["bottom", "menu.alignBottom", "alignShapesBottom"],
 ] as const;
 
 /**
@@ -115,10 +115,10 @@ export function FigurePlacementFields({ shapes, area, footer = false, tablet = f
         ]} />
     </SettingsField>
     <Inline justify="between" gap={tablet ? "none" : undefined} wrap>
-      {alignments.map(([action, label, Icon]) => (
+      {alignments.map(([action, label, icon]) => (
         <IconButton key={action} size="sm" tone={tablet ? "ghost" : undefined} label={t(label)}
           onClick={() => onChange(alignPlacement(shapes, target === "selection" ? bounds : area[target], action))}>
-          <Icon size={16} aria-hidden />
+          <Icon name={icon} />
         </IconButton>
       ))}
     </Inline>

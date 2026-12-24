@@ -1,12 +1,12 @@
 "use client";
 
-import { ArrowUp, Check } from "lucide-react";
 
 import { CommentRichTextEditor } from "@/components/editor/CommentRichTextEditor";
 import type { InlineNode, MathFractionSizing } from "@/features/document";
 import { isInlineBodyEmpty } from "@/lib/comments";
 
 import type { LoadCommentMentionCandidates } from "./comment-mentions";
+import { Icon } from "@/components/ui/Icon";
 
 export interface CommentComposerProps {
   value: InlineNode[];
@@ -83,8 +83,8 @@ export function CommentComposer({
                 onClick={submit}
               >
                 {submitIcon === "save"
-                  ? <Check size={14} aria-hidden="true" />
-                  : <ArrowUp size={14} aria-hidden="true" />}
+                  ? <Icon name="check" size={14} />
+                  : <Icon name="send" size={14} />}
               </button>
             </div>
           </div>

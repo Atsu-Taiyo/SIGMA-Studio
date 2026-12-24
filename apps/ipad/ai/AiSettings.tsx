@@ -1,6 +1,6 @@
-import { ArrowDownToLine, MessageCircle, MessagesSquare, Scan, ScanEye } from "lucide-react";
 import { createContext, useContext, useEffect, useState } from "react";
 import { ChoiceGroup } from "@/components/ui/ChoiceGroup";
+import { ICONS } from "@/components/ui/icons";
 import { SettingsRow, SettingsSection } from "@/components/ui/settings";
 import { TextArea } from "@/components/ui/TextField";
 import { formatUsageResetTime } from "@/features/ai-edit/view/ai-usage-format";
@@ -45,12 +45,12 @@ function AccountSettings({ account }: { account: AccountState }) {
     </SettingsSection>
     <SettingsSection title="図・表・数式の挿入">
       <ChoiceGroup<AiPreferences["insert"]> aria-label="挿入方法" columns={3} value={value.insert} onChange={insert => change({ insert })}
-        options={[{ value: "never", icon: MessageCircle, label: "回答のみ" }, { value: "confirm", icon: ScanEye, label: "確認して挿入" }, { value: "auto", icon: ArrowDownToLine, label: "自動で挿入" }]}/>
+        options={[{ value: "never", icon: ICONS.aiReadOnly.picture, label: "回答のみ" }, { value: "confirm", icon: ICONS.aiAsks.picture, label: "確認して挿入" }, { value: "auto", icon: ICONS.aiAlone.picture, label: "自動で挿入" }]}/>
     </SettingsSection>
     <SettingsSection title="読ませる範囲">
       <ChoiceGroup aria-label="読ませる範囲" columns={2} value={value.history ? "history" : "selection"}
         onChange={mode => change({ history: mode === "history" })}
-        options={[{ value: "selection", icon: Scan, label: "選択範囲と今回の質問" }, { value: "history", icon: MessagesSquare, label: "この会話も含める" }]}/>
+        options={[{ value: "selection", icon: ICONS.aiSeesSelection.picture, label: "選択範囲と今回の質問" }, { value: "history", icon: ICONS.aiSeesTalk.picture, label: "この会話も含める" }]}/>
     </SettingsSection>
     <SettingsSection title="答えの書き方">
       <TextArea aria-label="答えの書き方" rows={5} maxLength={instructionLimit} value={value.instructions}

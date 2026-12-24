@@ -14,12 +14,13 @@ import { AiModelMenuContents } from "./ai-model-menu-contents";
 // standalone helpers/popovers AiEditPanel exports, and dispatches straight
 // through the run controller — so the primary composer is untouched.
 
-import { ArrowUp, ChevronDown, Paperclip, Plus } from "lucide-react";
+import { Paperclip } from "lucide-react";
 import type { ChangeEvent, ClipboardEvent, FocusEvent, KeyboardEvent } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { renderModelMark } from "@/components/branding/provider-logos";
 import { IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/Menu";
 import type { SigmaDocument } from "@/features/document";
 import { createBlockAiEditReference } from "@/lib/ai/ai-edit-reference";
@@ -639,7 +640,7 @@ export function AiRunCardComposer({
             <Menu>
               <MenuTrigger asChild>
                 <IconButton tone="secondary" size="sm" label={t("composer.addContext")}>
-                  <Plus size={16} />
+                  <Icon name="add" />
                 </IconButton>
               </MenuTrigger>
               <MenuContent className="ai-chat-add-menu" side="top" align="start" sideOffset={8} aria-label={t("composer.addContext")}>
@@ -682,7 +683,7 @@ export function AiRunCardComposer({
                     modelId={selectedModel} modelLabel={selectedModelLabel}
                     effortLabel={!builtIn && reasoningEffortSupported ? selectedReasoningEffortLabel : null} t={t}
                   />
-                  {!builtIn && <ChevronDown size={14} />}
+                  {!builtIn && <Icon name="openDown" size={14} />}
                 </button>
               </MenuTrigger>
               <MenuContent
@@ -720,7 +721,7 @@ export function AiRunCardComposer({
             label={t("composer.send")}
             onClick={submit}
           >
-            <ArrowUp size={16} aria-hidden="true" />
+            <Icon name="send" />
           </IconButton>
         </div>
       </div>

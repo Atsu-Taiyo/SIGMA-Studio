@@ -1,6 +1,7 @@
-import { ArrowLeft, ArrowRight, Copy, Merge, Plus, Split, Trash2, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button, type ButtonProps } from "@/components/ui/Button";
+import { Icon, useIconName } from "@/components/ui/Icon";
+import type { NamedIcon } from "@/components/ui/icons";
 import type { OverlayAsset } from "../overlay-canvas/types";
 import type { OverlayShape, PageBackground, SigmaDocument } from "@/features/document";
 import { getShapeBounds } from "@/features/drawing";
@@ -93,13 +94,13 @@ export function PageList({ canvas, doc, shapes, pageCount, currentPage, backgrou
   </>;
 }
 
+const PAGE_ACTIONS: readonly [PageAction, NamedIcon][] = [["add", "addPage"], ["earlier", "earlier"], ["later", "later"], ["duplicate", "duplicate"],
+  ["split", "split"], ["merge", "merge"], ["remove", "delete"]];
+
 function PageActions({ act, disabled }: { act(action: PageAction): void; disabled: Partial<Record<PageAction, boolean>> }) {
-  const t = useT("editor");
-  const actions: [PageAction, string, LucideIcon][] = [["add", t("notebook.add"), Plus], ["earlier", t("notebook.earlier"), ArrowLeft], ["later", t("notebook.later"), ArrowRight],
-    ["duplicate", t("notebook.duplicate"), Copy], ["split", t("notebook.split"), Split], ["merge", t("notebook.merge"), Merge],
-    ["remove", t("notebook.removePage"), Trash2]];
+  const nameOf = useIconName();
   return <div className="notebook-page-actions">
-      {actions.map(([id, label, Icon]) => <Button key={id} tone="ghost" disabled={disabled[id]} onClick={() => act(id)}>
-        <Icon size={18} strokeWidth={1.8}/><span>{label}</span></Button>)}
+      {PAGE_ACTIONS.map(([id, name]) => <Button key={id} tone="ghost" disabled={disabled[id]} onClick={() => act(id)}>
+        <Icon name={name} size={18}/><span>{nameOf(name)}</span></Button>)}
     </div>;
 }

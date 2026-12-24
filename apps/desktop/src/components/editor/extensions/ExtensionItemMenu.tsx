@@ -1,10 +1,10 @@
 "use client";
 
-import { MoreHorizontal } from "lucide-react";
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Menu, MenuContent, MenuItem } from "@/components/ui/Menu";
 
 import styles from "./ExtensionsDialog.module.css";
@@ -55,7 +55,7 @@ export function ExtensionItemMenu({ label, details = [], actions, disabled = fal
         disabled={disabled}
         onClick={() => setOpen(!open)}
       >
-        <MoreHorizontal size={14} aria-hidden="true" />
+        <Icon name="more" size={14} />
       </IconButton>
       <Menu open={open} anchorRef={triggerRef} onOpenChange={setOpen}>
         <MenuContent align="end" aria-label={label} className={styles.menu} sideOffset={4}>

@@ -1,14 +1,6 @@
 "use client";
 
-import {
-  Building2,
-  LayoutTemplate,
-  PanelLeftClose,
-  PanelLeftOpen,
-  PenLine,
-  RefreshCw,
-  UserRoundPlus,
-} from "lucide-react";
+import { Building2, UserRoundPlus } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { FormEvent, MouseEvent as ReactMouseEvent } from "react";
 
@@ -34,6 +26,7 @@ import {
 import { toggleWorkspaceBookmark, useWorkspaceBookmarks, workspaceBookmarkKey, type WorkspaceBookmarkKind } from "@/lib/workspace-bookmarks";
 import type { CommentUserIdentity } from "@/features/document";
 import { useCollaborationProfile } from "@/features/collaboration/renderer/use-collaboration-profile";
+import { Icon } from "@/components/ui/Icon";
 import { SearchField } from "@/components/ui/SearchField";
 import { Select } from "@/components/ui/Select";
 import { TextField } from "@/components/ui/TextField";
@@ -1395,7 +1388,7 @@ export function WorkspaceManager() {
             aria-label={t("action.openTemplateGallery")}
             onClick={() => setTemplateGalleryOpen(true)}
           >
-            <LayoutTemplate size={14} />
+            <Icon name="template" size={14} />
             <span>{t("action.templatesShort")}</span>
           </Button>
           {editorOpenFileIds.size > 0 && (
@@ -1405,7 +1398,7 @@ export function WorkspaceManager() {
               className="workspace-open-button"
               onClick={() => navigateToAppRoute("/")}
             >
-              <PenLine size={14} />
+              <Icon name="backToEditor" size={14} />
               <span>{t("action.backToEditor")}</span>
             </Button>
           )}
@@ -1417,7 +1410,7 @@ export function WorkspaceManager() {
               disabled={retryingOverview}
               onClick={() => void retryOverview()}
             >
-              <RefreshCw size={14} className={retryingOverview ? "workspace-spin" : undefined} />
+              <Icon name="refresh" size={14} className={retryingOverview ? "workspace-spin" : undefined} />
               <span>{t("action.retry")}</span>
             </Button>
           )}
@@ -1468,7 +1461,7 @@ export function WorkspaceManager() {
                   aria-expanded={!sidebarCollapsed}
                   aria-controls="workspace-sidebar"
                   onClick={() => setViewPreference({ sidebarCollapsed: !sidebarCollapsed })}
-                >{sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</IconButton>
+                >{sidebarCollapsed ? <Icon name="openSidebar" size={18} /> : <Icon name="closeSidebar" size={18} />}</IconButton>
             }
             collapsed={sidebarCollapsed}
             panel={panel}

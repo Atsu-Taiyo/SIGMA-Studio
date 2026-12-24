@@ -1,5 +1,4 @@
 import { useImperativeHandle, useState, type Ref } from "react";
-import { Check } from "lucide-react";
 import { useT } from "@/lib/i18n/react";
 import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
 import { CurveDrawingMarkers } from "../overlay-canvas/insertion-preview";
@@ -26,7 +25,7 @@ export function FigureSketch({ ref, canvas, scale, finish }: { ref: Ref<SketchVi
       {shape?.type === "arc" && tip && <HandReadout canvas={canvas} scale={scale} text={getArcDragReadoutText(shape, "both")} at={tip}/>}
     </div>
     {area && <SelectionBar canvas={canvas} area={area} scale={scale} label={t("notebook.shape")}>
-      <BarButton label={t("notebook.finish")} icon={<Check size={18}/>} act={finish}/>
+      <BarButton icon="done" act={finish}/>
     </SelectionBar>}
   </>;
 }

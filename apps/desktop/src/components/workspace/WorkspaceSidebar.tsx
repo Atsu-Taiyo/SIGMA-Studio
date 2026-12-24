@@ -1,10 +1,10 @@
 "use client";
 
-import { Bookmark, Building2, ChevronRight, FileText, Folder, MessageSquare, Plus, Share2 } from "lucide-react";
 import type { CSSProperties, ReactNode, Dispatch, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, SetStateAction } from "react";
 import { useMemo } from "react";
 
 import { IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Inline } from "@/components/ui/layout";
 import { SHARED_ITEMS_WORKSPACE_ID } from "@/lib/runtime/shared-catalog";
 import { WorkspaceItemMenuButton } from "./WorkspaceItemMenuButton";
@@ -133,7 +133,7 @@ export function WorkspaceSidebar({
         aria-label={resolveFileDisplayName(file, t)}
         onContextMenu={(event) => onFileContextMenu(event, file)}
         onClick={() => onOpenFile(file.fileId)}>
-        <FileText size={14} />
+        <Icon name="document" size={14} />
         <span><DocumentTitleText title={resolveFileDisplayName(file, t)} /></span>
       </button>
       <WorkspaceItemMenuButton expanded={menuKey === `file:${file.fileId}`} name={resolveFileDisplayName(file, t)} onClick={(event) => onFileContextMenu(event, file)} />
@@ -160,7 +160,7 @@ export function WorkspaceSidebar({
             disabled={!hasChildren}
             onClick={() => toggleSidebarFolder(folder.id)}
           >
-            <ChevronRight size={14} />
+            <Icon name="next" size={14} />
           </IconButton>
           <button
             type="button"
@@ -175,7 +175,7 @@ export function WorkspaceSidebar({
               }
             }}
           >
-            <Folder size={14} />
+            <Icon name="folder" size={14} />
             <span>{folder.name}</span>
           </button>
           <WorkspaceItemMenuButton expanded={menuKey === `folder:${folder.id}`} name={folder.name} onClick={(event) => onFolderContextMenu(event, folder.id)} />
@@ -201,7 +201,7 @@ export function WorkspaceSidebar({
           title={collapsed ? t("action.new") : undefined}
           onClick={onNewButtonClick}
         >
-          <Plus size={18} />
+          <Icon name="add" size={18} />
           <span>{t("action.new")}</span>
         </button>
       </Inline>
@@ -215,7 +215,7 @@ export function WorkspaceSidebar({
             title={collapsed ? t("nav.comments") : undefined}
             onClick={() => onSelectPanel("comments")}
           >
-            <MessageSquare size={16} aria-hidden="true" />
+            <Icon name="comments" />
             <span className="workspace-nav-name">{t("nav.comments")}</span>
             {mentionCount > 0 && <span className="workspace-nav-count" aria-hidden="true">@{mentionCount}</span>}
           </button>
@@ -228,7 +228,7 @@ export function WorkspaceSidebar({
           title={collapsed ? t("nav.bookmarks") : undefined}
           onClick={() => onSelectPanel("bookmarks")}
         >
-          <Bookmark size={16} aria-hidden="true" />
+          <Icon name="bookmark" />
           <span className="workspace-nav-name">{t("nav.bookmarks")}</span>
         </button>
       </nav>
@@ -246,8 +246,8 @@ export function WorkspaceSidebar({
                   className={`workspace-nav-item editing ${dropTarget === target ? "drop-active" : ""}`}
                   {...dropProps(target)}
                 >
-                  <ChevronRight className="workspace-nav-chevron" size={14} />
-                  <Building2 size={16} />
+                  <Icon name="next" className="workspace-nav-chevron" size={14} />
+                  <Icon name="workspace" />
                   <WorkspaceInlineRenameInput
                     key={renameKey}
                     original={workspace.name}
@@ -284,10 +284,10 @@ export function WorkspaceSidebar({
                   aria-expanded={active ? workspaceTreeExpanded : undefined}
                   {...dropProps(target)}
                 >
-                  <ChevronRight className="workspace-nav-chevron" size={14} />
-                  <Building2 size={16} />
+                  <Icon name="next" className="workspace-nav-chevron" size={14} />
+                  <Icon name="workspace" />
                   <span className="workspace-nav-name">{workspace.id === SHARED_ITEMS_WORKSPACE_ID ? tc("collaboration.sharedItems") : workspace.name}</span>
-                  {workspace.sharing && <Share2 size={14} aria-label={tc("collaboration.sharedBadge")} />}
+                  {workspace.sharing && <Icon name="share" size={14} aria-label={tc("collaboration.sharedBadge")} />}
                 </button>
                 {workspace.id !== SHARED_ITEMS_WORKSPACE_ID && <WorkspaceItemMenuButton expanded={menuKey === `workspace:${workspace.id}`} name={workspace.name} onClick={(event) => onWorkspaceContextMenu(event, workspace.id)} />}
                 </div>

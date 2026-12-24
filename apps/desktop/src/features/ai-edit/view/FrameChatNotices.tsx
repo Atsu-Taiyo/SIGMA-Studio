@@ -1,9 +1,9 @@
 "use client";
 
-import { Square } from "lucide-react";
 
 import type { PageCanvasEditorProps } from "@/components/editor/PageCanvasEditor";
 import { Button, IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Inline, Stack } from "@/components/ui/layout";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
@@ -71,7 +71,7 @@ function FrameChatBusy({ documentIdentityKey }: Pick<NoticesProps, "documentIden
         size="sm"
         onClick={() => working.forEach((session) => frameChatStore.cancel(session.key))}
       >
-        <Square size={14} fill="currentColor" aria-hidden="true" />
+        <Icon name="stop" size={14} />
       </IconButton>
     </div>
   );

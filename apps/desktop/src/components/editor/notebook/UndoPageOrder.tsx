@@ -1,6 +1,6 @@
-import { Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import type { SigmaDocument } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
 import { onReceived } from "./received";
@@ -20,5 +20,5 @@ export function UndoPageOrder({ doc, undo }: { /** The note, with the new order 
     const timer = window.setTimeout(() => end(true), OFFERED_MS);
     return () => window.clearTimeout(timer);
   }, []);
-  return !over && <Button className="notebook-undo-order" tone="secondary" onClick={undo}><Undo2 size={16}/>{t("notebook.undoPageOrder")}</Button>;
+  return !over && <Button className="notebook-undo-order" tone="secondary" onClick={undo}><Icon name="undo" size={14}/>{t("notebook.undoPageOrder")}</Button>;
 }

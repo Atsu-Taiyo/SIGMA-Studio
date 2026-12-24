@@ -1,6 +1,5 @@
 "use client";
 
-import { MessageSquare, MessageSquarePlus, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import {
@@ -9,6 +8,7 @@ import {
 } from "@/components/editor/CommentThreadsPanel";
 import type { SigmaDocument } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
+import { Icon } from "@/components/ui/Icon";
 
 type CommentDockPanelProps = Omit<
   CommentThreadsPanelProps,
@@ -82,7 +82,7 @@ export function CommentDock({ document, open, panel, onOpenChange }: CommentDock
         title={toggleLabel}
         onClick={() => onOpenChange(!open)}
       >
-        <MessageSquare size={16} aria-hidden="true" />
+        <Icon name="comments" />
         {unresolvedCount > 0 && (
           <span className="comment-dock-badge" aria-hidden="true">
             {unresolvedCount}
@@ -104,7 +104,7 @@ export function CommentDock({ document, open, panel, onOpenChange }: CommentDock
                 className="comment-dock-add"
                 onClick={() => panel.onStartThread(panel.candidateAnchor)}
               >
-                <MessageSquarePlus size={14} aria-hidden="true" />
+                <Icon name="addComment" size={14} />
                 <span>{t("comment.addComment")}</span>
               </button>
               <button
@@ -114,7 +114,7 @@ export function CommentDock({ document, open, panel, onOpenChange }: CommentDock
                 title={t("comment.close")}
                 onClick={() => onOpenChange(false)}
               >
-                <X size={14} />
+                <Icon name="close" size={14} />
               </button>
             </header>
             {!panel.candidateAnchor && !panel.pendingAnchor && (

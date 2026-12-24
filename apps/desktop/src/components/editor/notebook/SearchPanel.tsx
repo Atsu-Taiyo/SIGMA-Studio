@@ -1,7 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { ChevronLeft, ChevronRight, Replace } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { SearchField } from "@/components/ui/SearchField";
 import { TextField } from "@/components/ui/TextField";
 import { useT } from "@/lib/i18n/react";
@@ -37,9 +37,9 @@ export function SearchPanel({ search: { query, change }, found: { matches, next,
     <div className="notebook-file">
       <span role="status">{at ? t("notebook.searchAt", { at, matches }) : chrome("search.matchCount", { matches })}</span>
       <div className="notebook-spacer"/>
-      {replacing && <IconButton tone="ghost" label={chrome(open ? "search.closeReplace" : "search.openReplace")} aria-expanded={open} onClick={toggle}><Replace size={18}/></IconButton>}
-      <IconButton tone="ghost" label={chrome("search.previous")} disabled={!matches} onClick={previous}><ChevronLeft size={18}/></IconButton>
-      <IconButton tone="ghost" label={chrome("search.next")} disabled={!matches} onClick={next}><ChevronRight size={18}/></IconButton>
+      {replacing && <IconButton tone="ghost" label={chrome(open ? "search.closeReplace" : "search.openReplace")} aria-expanded={open} onClick={toggle}><Icon name="replace" size={18}/></IconButton>}
+      <IconButton tone="ghost" label={chrome("search.previous")} disabled={!matches} onClick={previous}><Icon name="previous" size={18}/></IconButton>
+      <IconButton tone="ghost" label={chrome("search.next")} disabled={!matches} onClick={next}><Icon name="next" size={18}/></IconButton>
     </div>
     {replacing && open && <>
       <TextField ref={field} aria-label={chrome("search.replace")} placeholder={chrome("search.replace")} value={by}

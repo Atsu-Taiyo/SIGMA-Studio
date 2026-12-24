@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
-import { ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Segmented } from "@/components/ui/Segmented";
 import { useT } from "@/lib/i18n/react";
 import { readSharedOpacity, readSharedStrokeColor, readSharedStrokeOpacity, strokeColorPatch } from "../editor-shell/selection-toolbar/model";
@@ -102,12 +102,12 @@ export function FormatPanel({ format, canvas, area, scale, tab, page, show, shee
         <ArrangeRows entries={entries} ids={["order", "align", "rotate"]} shape={shape}/>
         <div className={styles.actions}>{items.map(({ id, disabled }) => {
           if (id === "changeShapeType") return null;
-          const Icon = SHAPE_MENU_ICONS[id], action = shapeMenuItemAction(id);
+          const action = shapeMenuItemAction(id);
           return <Button key={id} disabled={disabled} onClick={() => {
             if (action.type === "distribute" || action.type === "group" || action.type === "ungroup" || action.type === "toggleLock") shape.request(action);
-          }}><Icon size={16} aria-hidden="true"/>{labels[id]}</Button>;
+          }}><Icon name={SHAPE_MENU_ICONS[id]}/>{labels[id]}</Button>;
         })}</div>
-        {format.place && <Button className={styles.font} onClick={() => show("arrange", "numbers")}><span>{labels.placement}</span><ChevronRight size={16}/></Button>}
+        {format.place && <Button className={styles.font} onClick={() => show("arrange", "numbers")}><span>{labels.placement}</span><Icon name="next" size={14}/></Button>}
         {controls.has("opacity") && <OpacityRow label={labels.opacity} opacity={readSharedOpacity(selection.selectedShapes)} disabled={locked} selected apply={applyStyle} axis="opacity"/>}
       </>}
     </div>

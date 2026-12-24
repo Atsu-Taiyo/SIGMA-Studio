@@ -3,11 +3,6 @@
 import { useT } from "@/lib/i18n/react";
 import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
-import {
-  ArrowLeft, ClipboardCopy, Download, Eraser, Eye, EyeOff, FilePlus2, FileText, FolderOpen, Highlighter, Lasso,
-  MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, PanelLeft, Pencil, PenLine, Plus, Pointer, Redo2, Save, ScanEye, ScanLine, Search, Shapes, Share, Share2, SquarePlus,
-  Settings, Type, Undo2, Video, X, type LucideIcon,
-} from "lucide-react";
 import { ISLANDS_REACH } from "./island-room";
 import { Islands, type IslandsControl } from "./Islands";
 import { ProblemParts } from "./ProblemParts";
@@ -30,6 +25,8 @@ import { ToolbarPopover } from "../ToolbarPopover";
 import { SwitchField } from "@/components/ui/settings";
 import { Toast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
+import { Icon, useIconName } from "@/components/ui/Icon";
+import type { IconName, NamedIcon } from "@/components/ui/icons";
 import { insertTopLevelDocumentBlocks, pruneUnusedDocumentOverlayAssets, type OverlayPoint, type OverlayShape, type PageBackground, type SigmaDocument } from "@/features/document";
 import { pageTopInset } from "../editor-shell/page-navigation";
 import type { ZoomAnchor } from "../editor-shell/paper-zoom";
@@ -57,12 +54,12 @@ import { PendingInk, type PendingStroke } from "./pending-ink";
 import { journalFor, receiveKept } from "./ink-journal";
 import type { LiveInk } from "./live-ink";
 import { EraserOnPaper } from "./EraserOnPaper";
-import { EraserOptions, useErasableNames, type PageEraser } from "./EraserSettings";
+import { EraserOptions, type PageEraser } from "./EraserSettings";
 import { SHAPE_DELAY, erasesOf, figureSize, pencilAction, useInkPreferences, widthOf, type InkKey, type InkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
-import { BAR_TOOLS, barOf, brushOf, inputMode, isDrawingTool, isWriteKind, toolStore, type BarTool, type Hand, type NotebookTool, type ToolEvent } from "./tool-state";
+import { BAR_TOOLS, barOf, brushOf, inputMode, isDrawingTool, isWriteKind, toolStore, type BarTool, type Hand, type ToolEvent } from "./tool-state";
 import { BAR_END, isNarrow, type BarEnd } from "./bar-items";
 import { BarTabs } from "./bar-tabs";
-import { KIND_ICONS, sightOf, ToolRow, useBarWidth, useKindLabels, type NotebookText } from "./ToolRow";
+import { sightOf, ToolRow, useBarWidth, type NotebookText } from "./ToolRow";
 import { useBodyMenu, type BodyBlock } from "./use-body-menu";
 import { useFigureFiles } from "./use-figure-files";
 import { useFingerScroll } from "./use-finger-scroll";
@@ -197,17 +194,17 @@ const ANSWER_MIN_WIDTH = 240;
 interface ToolButtonOptions { active?: boolean; disabled?: boolean; expanded?: boolean; /** What the tip says of it (`notebook.hints`), where its name does not stay the same. */ hint?: string }
 /** The color and width "write" leaves, as a dot at its corner. `switched` is set when the tool was not chosen on the bar. */
 interface ToolInk { color: string; width: number }
-function ToolButton({ label, title = label, icon: Icon, action, active, disabled, expanded, hint, ref, ink, switched }: ToolButtonOptions & {
-  label: string; title?: string; icon: LucideIcon; action(): void; ref?: RefObject<HTMLButtonElement | null>; ink?: ToolInk; switched?: number;
+function ToolButton({ label, title = label, icon, action, active, disabled, expanded, hint, ref, ink, switched }: ToolButtonOptions & {
+  label: string; title?: string; icon: IconName; action(): void; ref?: RefObject<HTMLButtonElement | null>; ink?: ToolInk; switched?: number;
 }) {
   return <Button tone="ghost" iconOnly aria-label={label} title={title} disabled={disabled} ref={ref} key={switched}
     aria-pressed={active} aria-expanded={expanded} onClick={action} data-hint={hint} data-switched={switched ? "" : undefined}>
-    <Icon size={21} strokeWidth={1.8}/>
+    <Icon name={icon} size={18}/>
     {ink && <span className="notebook-tool-ink" data-tool-ink={ink.color + " " + ink.width} style={{ background: ink.color }}/>}
   </Button>;
 }
 /** One whose name changes keeps its place by `hint`: made anew between the touch and the click, it would lose the press. */
-const toolButton = (label: string, icon: LucideIcon, action: () => void, options: ToolButtonOptions = {}) =>
+const toolButton = (label: string, icon: IconName, action: () => void, options: ToolButtonOptions = {}) =>
   <ToolButton key={options.hint ?? label} label={label} icon={icon} action={action} {...options}/>;
 
 const PLACE_FIELDS = ["note", "shapeId", "blockId", "sectionId", "ink"] as const;
@@ -240,7 +237,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   /** A button of the bar which has no room there. It is in "…" instead. */
   const folded = (name: BarEnd) => tablet && !BAR_END[barWidth].includes(name);
   const tabs = useContext(BarTabs);
-  const kindLabels = useKindLabels();
+  const nameOf = useIconName();
   const mode = inputMode(tool);
   /** Set when the tool changed without the bar, from the pencil or after erasing, so that the bar shows it. */
   const [switched, setSwitched] = useState(0);
@@ -250,7 +247,6 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const [eraserAt, setEraserAt] = useState<ScreenPoint>();
   /** Where the slider is which sets the size of the eraser, while that is seen on the paper. */
   const [sizing, setSizing] = useState<DOMRect>();
-  const erasable = useErasableNames();
   const searchAnchor = useRef<HTMLButtonElement>(null);
   const pagePanel = usePagePanel();
   const pagesAnchor = useRef<HTMLButtonElement>(null);
@@ -270,14 +266,10 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const placed = useRef<readonly string[]>(undefined);
   /** The templates of structural formulas are open. */
   const [structures, setStructures] = useState(false);
-  const looks: Record<NotebookTool, [string, LucideIcon]> = {
-    pen: [t("notebook.pen"), PenLine], highlighter: [t("notebook.highlighter"), Highlighter], tape: [t("notebook.tape"), ScanLine],
-    shape: [t("notebook.shape"), Shapes], eraser: [t("notebook.eraser"), Eraser], lasso: [t("notebook.lasso"), Lasso], text: [t("notebook.text"), Type],
-  };
   /** The five tools of the bar. "write" shows the kind written with, and its color. */
-  const barLooks: Record<BarTool, [string, LucideIcon]> = {
-    write: [t("notebook.write"), KIND_ICONS[kind]],
-    eraser: looks.eraser, lasso: looks.lasso, shape: looks.shape, text: looks.text,
+  const barLooks: Record<BarTool, [string, IconName]> = {
+    write: [t("notebook.write"), kind],
+    eraser: [nameOf("eraser"), "eraser"], lasso: [nameOf("lasso"), "lasso"], shape: [nameOf("shape"), "shape"], text: [t("notebook.text"), "text"],
   };
   const [menu, setMenu] = useState<Menu | null>(null);
   /** The eraser went over the paper while it takes nothing. On the PC the bar shows that all is off. */
@@ -466,7 +458,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   }, [menu, canvas, seen, currentPage, pageCount]);
   /** Everything of the page at once. What it says and what it does come from the same kinds. */
   const pageEraser = ({ kinds, locked }: NonNullable<typeof onPage>): PageEraser => {
-    const { on, takes } = erasesOf(preferences.erases), all = takes === "all", names = on.map(kind => erasable[kind]).join(t("notebook.listComma"));
+    const { on, takes } = erasesOf(preferences.erases), all = takes === "all", names = on.map(nameOf).join(t("notebook.listComma"));
     const where = board ? t("notebook.clearing.board") : t("notebook.clearing.page", { page: Math.min(currentPage, pageCount) }), nothing = !on.some(kind => kinds.has(kind));
     return {
       name: t(board ? all ? "notebook.clearing.clearBoard" : "notebook.clearing.clearBoardSome" : all ? "notebook.clearing.clearPage" : "notebook.clearing.clearPageSome"),
@@ -1319,23 +1311,23 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     redo: stepName(t, "redo", lastSteps.redo),
   };
   const historyButtons = <>
-    {toolButton(steps.undo,Undo2,undoNow,{ hint: "undo" })}
-    {toolButton(steps.redo,Redo2,redoNow,{ hint: "redo" })}
-    {tablet && finger && toolButton(t("notebook.finger"),Pointer,()=>{ prefer({ finger: false }); setHint(true); },{ active: true })}
+    {toolButton(steps.undo,"undo",undoNow,{ hint: "undo" })}
+    {toolButton(steps.redo,"redo",redoNow,{ hint: "redo" })}
+    {tablet && finger && toolButton(nameOf("finger"),"finger",()=>{ prefer({ finger: false }); setHint(true); },{ active: true })}
   </>;
   // "Write" is always called so, and tells the kind in hand in its tip and by the face of the kind in the row below.
   const toolButtons = BAR_TOOLS.map(id => <ToolButton key={id} label={barLooks[id][0]} icon={barLooks[id][1]}
-    title={id === "write" ? barLooks.write[0] + " (" + kindLabels[kind] + ")" : undefined} action={() => choose(id)}
+    title={id === "write" ? barLooks.write[0] + " (" + nameOf(kind) + ")" : undefined} action={() => choose(id)}
     active={id === barOf(hand)} expanded={id === "shape" && menu === "options"} ref={id === "shape" ? optionsAnchor : undefined}
     ink={id === "write" ? writeInk : undefined} switched={id === barOf(hand) ? switched : undefined}/>);
   const pagesOpen = tablet ? pagePanel.open : menu === "pages", pageSeen = Math.min(currentPage,pageCount);
-  const pagesButton = <Button className="notebook-count" tone="ghost" ref={pagesAnchor} aria-label={t("notebook.panel")} title={t("notebook.panel")}
+  const pagesButton = <Button className="notebook-count" tone="ghost" ref={pagesAnchor} aria-label={nameOf("pages")} title={nameOf("pages")}
     aria-expanded={pagesOpen} aria-pressed={pagesOpen} onClick={()=>tablet ? togglePages() : toggle("pages")}>
-    {tablet && !narrow && <PanelLeft size={18} aria-hidden="true"/>}
+    {tablet && !narrow && <Icon name="pages" size={18}/>}
     <span>{!tablet || !narrow ? `${pageSeen} / ${pageCount}` : pageCount < 100 ? `${pageSeen}/${pageCount}` : pageSeen}</span></Button>;
   const tapeLabel = tapeSwitch?.open ? t("notebook.cover") : t("notebook.reveal");
   const tapeButton = tapeSwitch && (tablet
-    ? <Button tone="ghost" iconOnly className="notebook-kind-icon" aria-label={tapeLabel} title={tapeLabel} aria-pressed={tapeSwitch.open} onClick={tapeSwitch.toggle}><ScanEye size={18}/></Button>
+    ? <Button tone="ghost" iconOnly className="notebook-kind-icon" aria-label={tapeLabel} title={tapeLabel} aria-pressed={tapeSwitch.open} onClick={tapeSwitch.toggle}><Icon name="openTapes" size={18}/></Button>
     : <Button tone="ghost" className="notebook-kind" onClick={tapeSwitch.toggle}>{tapeLabel}</Button>);
   // With nothing written on a page there is nothing to set, though the toolbar would go on with the first paragraph.
   const textNow = textTools && tablet && !board && !writing
@@ -1348,20 +1340,20 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   /** The buttons at the right end of the tools, in the order of `BAR_END` (`bar-items.ts`). */
   const inserts = INSERT_ITEMS.filter(entry => entry.shown?.(inserting) ?? true);
   const endButtons: Record<BarEnd, ReactNode> = {
-    insert: inserts.length > 0 && <ToolButton key="insert" label={chrome("appMenu.insert.label")} icon={Plus} action={()=>toggle("insert")}
+    insert: inserts.length > 0 && <ToolButton key="insert" label={nameOf("insert")} icon="insert" action={()=>toggle("insert")}
       active={menu==="insert"} expanded={menu==="insert"} ref={insertAnchor}/>,
-    sheet: <ToolButton key="sheet" label={t("notebook.sheet")} icon={EyeOff} action={()=>setSheet(on=>!on)} active={sheet}/>,
+    sheet: <ToolButton key="sheet" label={nameOf("colorSheet")} icon="colorSheet" action={()=>setSheet(on=>!on)} active={sheet}/>,
     comments: counts.all>0 && <Button key="comments" className="notebook-discussions" tone="ghost" iconOnly aria-label={t("comment.toggle")}
       aria-expanded={menu==="comments"} aria-pressed={menu==="comments"} onClick={()=>{setFilter("all");toggle("comments");}}>
-      <MessageSquare size={18}/><span>{counts.mentions ? "@"+counts.mentions : counts.all}</span>
+      <Icon name="comments" size={18}/><span>{counts.mentions ? "@"+counts.mentions : counts.all}</span>
     </Button>,
   };
-  const item = (label:string, Icon:LucideIcon, action:()=>void) =>
-    <Button tone="ghost" onClick={()=>{setMenu(null);action();}}><Icon size={18}/>{label}</Button>;
+  /** A row of "…": its picture and its name, or another word for it. */
+  const item = (name:NamedIcon, action:()=>void, label = nameOf(name)) =>
+    <Button key={label} tone="ghost" onClick={()=>{setMenu(null);action();}}><Icon name={name}/>{label}</Button>;
   const paper = (board ? undefined : activeSection()?.background) ?? doc.pageLayout?.background ?? "none";
-  const menuTitle = menu==="options" ? t("notebook.moreFigures") : menu==="eraser" ? t("notebook.eraserSettings") : menu==="pages" ? t("notebook.pages")
-    : menu==="comments" ? t("comment.dockPanel") : menu==="search" ? chrome("search.find")
-    : menu==="insert" ? chrome("appMenu.insert.label") : menu==="parts" ? t("notebook.problemParts") : t("notebook.more");
+  const menuTitle = menu==="options" ? t("notebook.moreFigures") : menu==="pages" ? nameOf("pagePictures") : menu==="eraser" ? nameOf("eraserSettings")
+    : menu==="comments" ? t("comment.dockPanel") : nameOf(menu==="parts" ? "problemParts" : menu ?? "more");
 
   const zoomTo = view?.zoomTo ?? magnify;
   const problemParts = () => collectProblemDisplayParts(doc.content);
@@ -1370,8 +1362,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const contents: Record<Exclude<Menu,"comments">, ()=>ReactNode> = {
     options: () => tool === "shape" && <FigureOptions preferences={preferences} change={prefer} all={tablet}/>,
     eraser: () => <><h2>{menuTitle}</h2><EraserOptions preferences={preferences} change={prefer} show={setSizing} page={onPage && pageEraser(onPage)}/></>,
-    insert: () => inserts.map(entry => <Button key={entry.id} tone="ghost" onClick={()=>{setMenu(null);entry.run(inserting);}}>
-      <entry.icon size={18}/>{entry.label(chrome as (key: string) => string, t as (key: string) => string)}</Button>),
+    insert: () => inserts.map(({ icon, run }) => item(icon, () => run(inserting))),
     pages: () => canvas && <PageList canvas={canvas} doc={doc} shapes={resolved()} pageCount={pageCount} currentPage={currentPage}
       backgrounds={pageBackgrounds(canvas)} go={page=>{go(page);setMenu(null);}} act={actOnPage}
       disabled={{ split:!selectedId, merge:sheets.length<2 || activeSection()?.id===sheets[0]?.id,
@@ -1382,35 +1373,35 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       : <SearchPanel search={search} found={search}/>,
     parts: () => parts && <ProblemParts filter={parts.filter} parts={problemParts()} toggle={part => { pending().flush(); clear(); parts.toggle(part); }}/>,
     more: () => <>
-      {renderSettings && item(t("notebook.settings"), Settings, () => showSettings(true))}
+      {renderSettings && item("settings", () => showSettings(true))}
       {renderSettings
         ? <SwitchField label={t("notebook.finger")} checked={preferences.finger} onCheckedChange={finger => prefer({ finger })}/>
         : <NotebookSettings preferences={preferences} change={prefer} board={!!board} pencil={tablet} exportRecord={() => void exportRecord()}/>}
       <hr/>
-      <PaperChoice label={t("notebook.paper")} value={paper} change={setPaper} board={!!board}/>
+      <PaperChoice label={nameOf("background")} value={paper} change={setPaper} board={!!board}/>
       <hr/>
-      {folded("insert") && inserts.length > 0 && item(chrome("appMenu.insert.label"),SquarePlus,()=>setMenu("insert"))}
-      {folded("sheet") && item(t("notebook.sheet"),EyeOff,()=>setSheet(on=>!on))}
-      {tablet && !board && !partial && item(t("notebook.add"),Plus,()=>addPage())}
-      {tablet && item(t("notebook.rename"),Pencil,()=>window.dispatchEvent(new CustomEvent("sigma-rename",{detail:name})))}
-      {file?.share && item(chrome("collaboration.shareAction"),Share2,()=>file.share!(name))}
-      {tablet && item(t("notebook.create"),FilePlus2,()=>window.dispatchEvent(new Event("sigma-create")))}
-      {!tablet && item(t("notebook.video"),Video,()=>setAskVideo(true))}
-      {!tablet && item(chrome("search.find"),Search,()=>setMenu("search"))}
-      {tablet && item(t("comment.toggle"),MessageSquare,()=>{setFilter("all");setMenu("comments");})}
-      {tablet && parts && problemParts().size > 1 && item(t("notebook.problemParts"),Eye,()=>setMenu("parts"))}
+      {folded("insert") && inserts.length > 0 && item("insert",()=>setMenu("insert"))}
+      {folded("sheet") && item("colorSheet",()=>setSheet(on=>!on))}
+      {tablet && !board && !partial && item("addPage",()=>addPage())}
+      {tablet && item("rename",()=>window.dispatchEvent(new CustomEvent("sigma-rename",{detail:name})),t("notebook.rename"))}
+      {file?.share && item("share",()=>file.share!(name))}
+      {tablet && item("newDocument",()=>window.dispatchEvent(new Event("sigma-create")),t("notebook.create"))}
+      {!tablet && item("video",()=>setAskVideo(true))}
+      {!tablet && item("search",()=>setMenu("search"))}
+      {tablet && item("comments",()=>{setFilter("all");setMenu("comments");})}
+      {tablet && parts && problemParts().size > 1 && item("problemParts",()=>setMenu("parts"))}
       <hr/>
-      {tablet && item(t("notebook.share"),Share,()=>void exportDocument("share"))}
-      {item(t("notebook.pdf"),FileText,()=>print(omitTape?"omit":"cover"))}
-      {file?.exportTex && item(chrome("appMenu.file.exportTex"),Download,()=>print(omitTape?"omit":"cover","tex"))}
+      {tablet && item("shareSheet",()=>void exportDocument("share"))}
+      {item("export",()=>print(omitTape?"omit":"cover"),t("notebook.pdf"))}
+      {file?.exportTex && item("export",()=>print(omitTape?"omit":"cover","tex"),chrome("appMenu.file.exportTex"))}
       {tapes.length>0 && <SwitchField label={t("notebook.noTape")} checked={omitTape} onCheckedChange={setOmitTape}/>}
-      {item(t("notebook.save"),Save,()=>void exportDocument("export"))}
-      {tablet && item(chrome("appMenu.file.copyText"),ClipboardCopy,()=>void exportDocument("copy"))}
-      {tablet && item(t("notebook.open"),FolderOpen,()=>sendToTablet({action:"open"}))}
-      {tablet && item(t("notebook.location"),FolderOpen,()=>sendToTablet({action:"folder"}))}
-      <div className="notebook-file">{toolButton(t("notebook.zoomOut"),Minus,()=>zoomTo(zoom-10))}
+      {item("export",()=>void exportDocument("export"),t("notebook.save"))}
+      {tablet && item("copy",()=>void exportDocument("copy"),chrome("appMenu.file.copyText"))}
+      {tablet && item("import",()=>sendToTablet({action:"open"}),t("notebook.open"))}
+      {tablet && item("location",()=>sendToTablet({action:"folder"}))}
+      <div className="notebook-file">{toolButton(nameOf("zoomOut"),"zoomOut",()=>zoomTo(zoom-10))}
         <Button tone="ghost" aria-label={fitLabel} title={fitLabel} onClick={()=>view ? view.fit() : magnify(100)}>{Math.round(zoom)}%</Button>
-        {toolButton(t("notebook.zoomIn"),Plus,()=>zoomTo(zoom+10))}</div>
+        {toolButton(nameOf("zoomIn"),"zoomIn",()=>zoomTo(zoom+10))}</div>
     </>,
   };
   function pageBackgrounds(on: HTMLElement) {
@@ -1434,8 +1425,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       renameTo(e.currentTarget.value.trim());
       setRename(false);
     }}/> : <Button tone="ghost" onClick={() => setRename(true)} className="notebook-title"><span>{name}</span></Button>;
-  const addButton = toolButton(t("notebook.add"),Plus,()=>addPage());
-  const moreButton = <ToolButton label={t("notebook.more")} icon={MoreHorizontal} action={()=>toggle("more")}
+  const addButton = toolButton(nameOf("addPage"),"addPage",()=>addPage());
+  const moreButton = <ToolButton label={nameOf("more")} icon="more" action={()=>toggle("more")}
     active={menu==="more"} expanded={menu==="more"} ref={moreAnchor}/>;
   const cropped$ = cropping ? selection.chosen.find(s => s.id === cropping) : undefined;
   const photo = cropped$ && isPhoto(cropped$) ? cropped$ : undefined, plot = isGraph(cropped$) ? cropped$ : undefined;
@@ -1460,7 +1451,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
           <Button tone="ghost" iconOnly className="notebook-home" aria-label={t("notebook.home")} title={t("notebook.home")}
             onClick={()=>{setMenu(null); sendToTablet({action:"workspace"});}}>{file?.mark}</Button>
           {tabs}
-          <ToolButton label={chrome("search.find")} icon={Search} action={()=>toggle("search")} active={menu==="search"} expanded={menu==="search"} ref={searchAnchor}/>
+          <ToolButton label={nameOf("search")} icon="search" action={()=>toggle("search")} active={menu==="search"} expanded={menu==="search"} ref={searchAnchor}/>
         </div>
         <div className="notebook-file" data-width={barWidth}>
           <div className="notebook-start">{!board && pagesButton}</div>
@@ -1471,7 +1462,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
           </div>
         </div>
         <Islands control={islands} history={historyButtons}
-          back={back && <Button tone="ghost" onClick={goBack}><ArrowLeft size={18}/>{t("notebook.goBack")}</Button>} open={!preferences.folded} setOpen={open => setPreferences({ folded: !open })}
+          back={back && <Button tone="ghost" onClick={goBack}><Icon name="back" size={14}/>{t("notebook.goBack")}</Button>} open={!preferences.folded} setOpen={open => setPreferences({ folded: !open })}
           settings={tool === "text" && !textTools ? undefined : settings}
           spare={isWriteKind(hand) ? room => { const sight = sightOf(hand, preferences, room, tapeButton ? 1 : 0); return sight.widest - sight.width; } : undefined}/>
       </> : <>
@@ -1480,7 +1471,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
           {status && <span role="status">{status}</span>}
           <div className="notebook-spacer"/>
           {endButtons.sheet}{pagesButton}{addButton}{moreButton}
-          {toolButton(t("notebook.exit"),X,close)}
+          {toolButton(t("notebook.exit"),"close",close)}
         </div>
         <div className="notebook-pens">
           {historyButtons}<i/>{toolButtons}<i/>{settings()}
@@ -1502,7 +1493,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     {tablet && status && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
     {removed && !status && <Toast kind="success" onClose={()=>setRemoved(undefined)}
       action={<Button size="sm" onClick={()=>{ setRemoved(undefined); undoNow(); }}>{removed.back}</Button>}>{removed.said}</Toast>}
-    {back && !tablet && <Button className="notebook-back" tone="secondary" data-notebook-control="" onClick={goBack}><ArrowLeft size={16}/>{t("notebook.goBack")}</Button>}
+    {back && !tablet && <Button className="notebook-back" tone="secondary" data-notebook-control="" onClick={goBack}><Icon name="back" size={14}/>{t("notebook.goBack")}</Button>}
     {linking && <ReferencesDialog doc={doc} references={referencesOf(doc, linking.owner)}
       copied={copiedPlace && !pointsHere(linking.owner) ? copiedPlace : undefined}
       add={row => { commit(d => addReference(withOwner(d, linking), linking.owner, row)); setLinking({ owner: linking.owner }); }}
@@ -1531,10 +1522,10 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
           <Button tone="ghost" aria-pressed={filter==="all"} onClick={()=>setFilter("all")}>{t("comment.toggle")} {counts.all}</Button>
           <Button tone="ghost" aria-pressed={filter==="mentions"} onClick={()=>setFilter("mentions")}>{t("notebook.mentions")} {counts.mentions}</Button>
           <div className="notebook-spacer"/>
-          {toolButton(t("comment.addComment"),MessageSquarePlus,()=>{
+          {toolButton(nameOf("addComment"),"addComment",()=>{
             setFilter("all"); discussion.onStartThread(discussion.candidateAnchor);
           },{disabled:!!discussion.pendingAnchor})}
-          {toolButton(t("comment.closeDock"),X,()=>setMenu(null))}
+          {toolButton(t("comment.closeDock"),"close",()=>setMenu(null))}
         </header>
         {!discussion.currentUserId && <p className="comment-dock-target-hint">{t("notebook.fileDiscussion")}</p>}
         {filter==="mentions" && !filteredThreads.length && !discussion.pendingAnchor &&

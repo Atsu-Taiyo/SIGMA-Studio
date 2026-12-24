@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { Switch } from "@/components/ui/settings";
 import { Button } from "@/components/ui/Button";
+import { Icon, useIconName } from "@/components/ui/Icon";
 import { Inline, Stack } from "@/components/ui/layout";
 import type { LocalFontBridge } from "@/lib/local-font-contracts";
 import { callNative, sharedChannel } from "./shared/native";
@@ -109,6 +109,7 @@ function referencedFonts() {
 
 export function ExtensionsPanel() {
   const { rows, failed, fonts } = useSyncExternalStore(subscribe, snapshot, snapshot);
+  const nameOf = useIconName();
   const [missing] = useState(referencedFonts);
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState<() => Promise<void>>();
@@ -132,8 +133,8 @@ export function ExtensionsPanel() {
       if (file) void run(() => localFile(file, id));
     }}/>
     <Inline justify="between">
-      <Button tone="secondary" disabled={busy} onClick={() => choose()}><Plus size={18}/>フォントを追加</Button>
-      <Button tone="ghost" disabled={busy} aria-label="一覧を読み直す" onClick={() => perform("check")} iconOnly><RefreshCw size={18}/></Button>
+      <Button tone="secondary" disabled={busy} onClick={() => choose()}><Icon name="addFont" size={14}/>{nameOf("addFont")}</Button>
+      <Button tone="ghost" disabled={busy} aria-label="一覧を読み直す" onClick={() => perform("check")} iconOnly><Icon name="refresh"/></Button>
     </Inline>
     {busy ? <span role="status">処理中…</span> : (retry || failed) && <Inline justify="between">
       <span role="alert">{retry ? "操作に失敗しました" : "配布書体を確認できません"}</span>
@@ -164,7 +165,7 @@ export function ExtensionsPanel() {
                 <Switch label={row.name} checked={row.enabled} disabled={busy}
                   onCheckedChange={enabled => perform(enabled ? "enable" : "disable", row.id)}/>
               </label>
-              <Button tone="ghost" iconOnly disabled={busy} aria-label={row.name + "を削除"} onClick={() => setRemoving(row.id)}><Trash2 size={18}/></Button>
+              <Button tone="ghost" iconOnly disabled={busy} aria-label={row.name + "を削除"} onClick={() => setRemoving(row.id)}><Icon name="delete" size={14}/></Button>
             </>}
           </>}
         </Inline>
