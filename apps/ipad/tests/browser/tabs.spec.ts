@@ -153,7 +153,7 @@ test("tabs close by their ×, move along the row, and a note without a screen is
   await page.mouse.move(from.x + 80, from.y + from.height / 2, { steps: 4 });
   await page.mouse.move(to.x + to.width - 10, to.y + to.height / 2, { steps: 8 });
   await page.mouse.up();
-  expect(await tabMessages(page)).toEqual([
+  await expect.poll(() => tabMessages(page)).toEqual([
     { action: "tabs", operation: "close", id: "B" },
     { action: "tabs", operation: "order", ids: ["B", "A"] },
   ]);
@@ -186,6 +186,7 @@ test("tabs narrow before the row scrolls, and a long name is cut short", async (
   await open(page, A, "a1", "数学");
   const many = Array.from({ length: 12 }, (_, i) => ({ id: "T" + i, name: i === 3 ? "とても長い名前のノート、二学期の期末試験の復習" : "ノート" + i }));
   await tabs(page, [{ id: "A", name: "数学", session: "a1" }, ...many], "a1");
+  await expect(page.locator(".note-tab")).toHaveCount(13);
   const widths = await page.locator(".note-tab").evaluateAll(tabs => tabs.map(tab => tab.getBoundingClientRect().width));
   expect(Math.min(...widths)).toBeGreaterThanOrEqual(104);
   expect(Math.max(...widths)).toBeLessThan(150);

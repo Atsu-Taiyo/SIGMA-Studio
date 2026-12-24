@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { bodyOf, button, line as across, LONG, open, pencil, reopen, sample, saved, strokes, text } from "./notebook";
+import { bodyOf, button, formula, line as across, LONG, open, pencil, reopen, sample, saved, strokes, text } from "./notebook";
 
 const note = () => sample([text("p_a", LONG), text("p_b", "")], [], "2.1");
 const boxes = async (page: Page) => ((await saved(page)).pageLayout?.overlay?.overlaySnapshot?.shapes ?? [])
@@ -79,7 +79,7 @@ test("本文の文字を押すと、今までどおり本文を直せる", async
   await page.waitForTimeout(400);
   await page.keyboard.type("X");
   await page.waitForTimeout(400);
-  expect((await body(page))[0]).toContain("X");
+  await expect.poll(async () => (await body(page))[0]).toContain("X");
   expect(await boxes(page)).toHaveLength(0);
 });
 
@@ -131,11 +131,10 @@ test("数式のボタンで、打っている箱に数式を入れる", async ({
   await page.waitForTimeout(400);
   await page.keyboard.type("a ");
   await button(page, "数式").click();
-  await page.waitForTimeout(400);
-  await page.keyboard.type("x^2");
-  await page.waitForTimeout(300);
+  await expect(page.locator(".editor-canvas math-field")).toBeFocused();
+  await formula(page, "x^2");
   await page.touchscreen.tap(300, 1050);
-  await expect.poll(async () => JSON.stringify((await boxes(page))[0]?.props.blocks ?? [])).toContain("mathInline");
+  await expect.poll(async () => JSON.stringify((await boxes(page))[0]?.props.blocks ?? [])).toContain('"tex":"x^2"');
   expect(await body(page)).toEqual([LONG, ""]);
 });
 
@@ -158,8 +157,7 @@ test("貼った文章は、本文ではなく文字の箱になる", async ({ pa
     data.setData("text/plain", "Y");
     document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
   });
-  await page.waitForTimeout(400);
-  expect((await body(page))[0]).toContain("Y");
+  await expect.poll(async () => (await body(page))[0]).toContain("Y");
   expect(await boxes(page)).toHaveLength(1);
 });
 
@@ -190,6 +188,7 @@ test("テキストの道具の間、本文は押した所の文字のほかは�
   await expect.poll(modify).toBe("read-only");
   const line = (await page.locator(".editor-canvas .page-canvas .ProseMirror p").first().boundingBox())!;
   await page.touchscreen.tap(line.x + 40, line.y + 8);
+  await expect(page.locator(".page-flow .ProseMirror").first()).toBeFocused();
   await expect.poll(modify).not.toBe("read-only");
   await page.touchscreen.tap(300, 1050);
   await expect.poll(modify).toBe("read-only");

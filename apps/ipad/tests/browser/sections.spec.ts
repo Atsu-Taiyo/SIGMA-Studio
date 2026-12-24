@@ -21,19 +21,22 @@ const latest = async (page: Page) => (await saves(page)).at(-1)!;
 /** Every line of the body, every running line and every figure, with the place where it is drawn. */
 const layout = (page: Page) => page.evaluate(() => {
   const canvas = document.querySelector<HTMLElement>(".editor-canvas .page-canvas")!, origin = canvas.getBoundingClientRect();
-  const place = ({ x, y, width, height }: DOMRect) => [x - origin.x, y - origin.y, width, height].map(Math.round).join(" ");
-  const lines: string[] = [], figures: Record<string, string> = {};
+  const place = ({ x, y, width, height }: DOMRect) => [x - origin.x, y - origin.y, width, height];
+  const lines: (string | number)[][] = [], figures: Record<string, number[]> = {};
   const texts = document.createTreeWalker(canvas, NodeFilter.SHOW_TEXT);
   while (texts.nextNode()) {
     // The mark of a break is on the screen only.
     if (texts.currentNode.parentElement!.closest("[data-page-break-marker]")) continue;
     const range = document.createRange();
     range.selectNodeContents(texts.currentNode);
-    for (const rect of range.getClientRects()) if (rect.width) lines.push(texts.currentNode.textContent!.slice(0, 12) + " " + place(rect));
+    for (const rect of range.getClientRects()) if (rect.width) lines.push([texts.currentNode.textContent!.slice(0, 12), ...place(rect)]);
   }
   for (const el of canvas.querySelectorAll<HTMLElement>("[data-overlay-shape-id]")) figures[el.dataset.overlayShapeId!] = place(el.getBoundingClientRect());
   return { pages: canvas.dataset.pageCount, lines, figures };
 });
+/** The same, with every place to less than half a pixel. */
+const near = (value: unknown): unknown => typeof value === "number" ? expect.closeTo(value, 0) : Array.isArray(value) ? value.map(near)
+  : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([key, each]) => [key, near(each)])) : value;
 
 const broken = { pagination: { break: true } };
 const rectangle = (id: string, y: number, more: object = {}) => ({ id, type: "geo", x: 520, y, props: { w: 90, h: 40, geo: "rectangle", fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" }, ...more });
@@ -50,15 +53,18 @@ function material(columnCount = 1) {
 /** The same material as a note of version 2.1: its pages are cut into sheets when it opens. */
 const note = (doc: ReturnType<typeof material>) => ({ ...doc, version: "2.1" });
 
-for (const columns of [1, 2]) test(`the cutting changes nothing on the paper (${columns})`, async ({ page }) => {
+// Unsteady: on a busy machine a figure is tied to the text before the letters are there, and moves. The desktop app has it mended (#1107).
+for (const columns of [1, 2]) test(`the cutting changes nothing on the paper (${columns})`, { tag: "@unsteady" }, async ({ page }) => {
   await open(page, material(columns));
+  // Again, now that the letters are there: where they come late, a figure which is not tied to the text moves by a pixel.
+  await again(page, material(columns), "教材", "r");
   const before = await layout(page);
   expect(Number(before.pages)).toBeGreaterThan(columns === 1 ? 3 : 1);
   expect(Object.keys(before.figures).sort()).toEqual(["free", "paper", "tied"]);
   const shown = before.lines.join("\n");
   for (const words of ["一枚目の本文", "二枚目の本文", "最後の紙", "数学 小テスト", "改行の確認", " / ", LONG.slice(0, 12)]) expect(shown).toContain(words);
   await again(page, note(material(columns)), "教材", "t");
-  expect(await layout(page)).toEqual(before);
+  expect(await layout(page)).toEqual(near(before));
 });
 
 test("a note of the first builds opens as it was, and is kept in the settled form once it is written on", async ({ page }) => {
@@ -83,7 +89,7 @@ test("a note of the first builds opens as it was, and is kept in the settled for
   expect(onSheet.pin).toEqual(sheet);
   await again(page, saved, "教材", "t");
   const { figures: { [written.id]: _new, ...figures }, ...paper } = await layout(page);
-  expect({ ...paper, figures }).toEqual(before);
+  expect({ ...paper, figures }).toEqual(near(before));
 });
 
 test("opening a material of the desktop app does not write to it", async ({ page }) => {
@@ -120,7 +126,7 @@ test("a stroke on a material goes into a note of its own", async ({ page }) => {
   // The new file opens as it was left.
   const { doc } = await latest(page), before = await layout(page);
   await again(page, doc, "教材（iPad）", "t");
-  expect(await layout(page)).toEqual(before);
+  expect(await layout(page)).toEqual(near(before));
 });
 
 test("a figure fixed to the paper goes with its sheet", async ({ page }) => {

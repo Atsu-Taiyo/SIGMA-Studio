@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, glyph, line, LONG, named, open, pencil, reopen, sample, saved, shape, strokes, stylus, stylusTap, text } from "./notebook";
+import { button, glyph, line, LONG, named, open, pencil, reopen, sample, saved, settled, shape, strokes, stylus, stylusTap, text } from "./notebook";
 import { openInApp } from "./fixtures";
 
 /**
@@ -30,7 +30,7 @@ const drag = async (page: Page, grip: string, by: [number, number]) => {
   const { x, y, width, height } = (await page.locator(`[data-grip="${grip}"]`).boundingBox())!, from = [x + width / 2, y + height / 2] as const;
   await page.mouse.move(...from); await page.mouse.down();
   await page.mouse.move(from[0] + by[0], from[1] + by[1], { steps: 6 }); await page.mouse.up();
-  await page.waitForTimeout(150);
+  await settled(page);
 };
 
 test("図形を1本の線で引ける。取り消し1回で消え、開き直しても残る", async ({ page }) => {
@@ -253,7 +253,7 @@ test("なげなわの後は1列だけで、残りは「…」に入っている"
   await open(page, note());
   await pencil(page, line(260, 325, 360, 340));
   await lasso(page, [220, 312, 440, 380]);
-  expect(await named(actions(page))).toEqual(["SIGMA AI に質問", "色", "コピー", "複製", "削除", "その他"]);
+  await expect.poll(() => named(actions(page))).toEqual(["SIGMA AI に質問", "色", "コピー", "複製", "削除", "その他"]);
   await action(page, "その他").click();
   expect(await page.getByRole("menuitem").evaluateAll(all => all.map(b => b.textContent))).toEqual(["SIGMA AI に質問", "色", "コピー", "小さくする", "大きくする", "紙面に固定", "本文に挿入", "参照先", "場所をコピー", "コメントを追加", "素材に追加", "複製", "削除"]);
   await page.getByRole("menuitem", { name: "大きくする" }).click();
@@ -275,7 +275,7 @@ test("「その他」は、囲んだものに重ならずに開く", async ({ pa
 test("本文だけを囲むと、質問とコメントだけが出る", async ({ page }) => {
   await open(page, note());
   await lasso(page, [150, 180, 560, 240]);
-  expect(await named(actions(page))).toEqual(["SIGMA AI に質問", "その他"]);
+  await expect.poll(() => named(actions(page))).toEqual(["SIGMA AI に質問", "その他"]);
 });
 
 test("ホワイトボードでも、図形を引いて動かせる", async ({ page }) => {

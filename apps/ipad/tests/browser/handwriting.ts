@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { givePen } from "./notebook";
 
 /**
  * Handwriting at the speed of a hand: 5 to 8 strokes a second, 40 to 80 ms between them, with dots and sweeps.
@@ -59,7 +60,7 @@ export interface Played {
  * events wait in order and come together. `shown` is the first frame after the event.
  */
 export async function play(page: Page, steps: Step[]): Promise<Played> {
-  await page.evaluate(() => { Element.prototype.setPointerCapture = () => {}; });
+  await givePen(page);
   return page.evaluate(async (list) => {
     const app = (writes: boolean) => window.dispatchEvent(new CustomEvent("sigma-writing", { detail: writes }));
     const events: Played["events"] = [], frames: number[] = [], live: number[] = [];

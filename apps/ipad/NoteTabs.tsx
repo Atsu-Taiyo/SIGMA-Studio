@@ -32,7 +32,7 @@ export function NoteTabs({ tabs, front, materials }: { tabs: Tab[]; front: strin
   const row = useRef<HTMLDivElement>(null);
   /** The tab being pulled, how far, and where it would go. */
   const [pulled, setPulled] = useState<{ id: string; dx: number; to: number }>();
-  const press = useRef<{ id: string; x: number; pointer: number; moved: boolean; held?: boolean; timer?: number }>(undefined);
+  const press = useRef<{ id: string; x: number; pointer: number; moved: boolean; held?: boolean; timer?: number; to?: number }>(undefined);
   /** The menu of a held tab, where it was held. */
   const [menu, setMenu] = useState<{ id: string; x: number; y: number }>();
   const frontTab = tabs.find(tab => tab.session && tab.session === front)?.id;
@@ -66,6 +66,7 @@ export function NoteTabs({ tabs, front, materials }: { tabs: Tab[]; front: strin
     const from = tabs.findIndex(tab => tab.id === held.id), box = boxes[from];
     const middle = box.left + box.width / 2 + dx;
     const to = boxes.filter((other, i) => i !== from && other.left + other.width / 2 < middle).length;
+    held.to = to;
     setPulled({ id: held.id, dx, to });
   };
   const up = (tab: Tab, event: ReactPointerEvent) => {
@@ -79,7 +80,8 @@ export function NoteTabs({ tabs, front, materials }: { tabs: Tab[]; front: strin
       return;
     }
     const order = tabs.map(tab => tab.id).filter(id => id !== held.id);
-    order.splice(pulled?.to ?? tabs.findIndex(tab => tab.id === held.id), 0, held.id);
+    // The last move may not have been drawn yet: `pulled` can still be the place before it.
+    order.splice(held.to ?? tabs.findIndex(tab => tab.id === held.id), 0, held.id);
     setPulled(undefined);
     if (order.some((id, i) => id !== tabs[i].id)) send("order", { ids: order });
   };
