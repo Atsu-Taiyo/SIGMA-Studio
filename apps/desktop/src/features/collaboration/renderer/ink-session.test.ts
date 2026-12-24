@@ -56,6 +56,24 @@ async function open(ink = false) {
   return { session, update, queueInk, takeInkStash, calls, state, refresh, server };
 }
 
+/** What the steps of an order have left: each its own mark, as the color of a line or as a word. */
+const mark = (step: number) => `#00000${step}`;
+const marksIn = (value: SigmaDocument) => [...allInkStrokes(value).map(stroke => stroke.color), ...JSON.stringify(value.content).match(/#00000\d/g) ?? []].sort();
+/** The document with this word at the end of a paragraph, or with none of those words there. */
+function withWord<Body extends { content: unknown }>(value: Body, block: number, word?: string): Body {
+  const next = structuredClone(value), { children } = (next.content as { children: object[] }[])[block];
+  if (word) children.push({ type: "text", text: word, marks: ["bold"] });
+  else children.splice(1);
+  return next;
+}
+/** A word of the AI, approved here, comes from the server. */
+function approve({ session, server }: Awaited<ReturnType<typeof open>>, word: string) {
+  const body = server.body.project(), vector = server.body.vector();
+  server.body.change(body, withWord(body as { content: unknown }, 3, word) as typeof body);
+  session.receive({ type: "update", fileId: "f", epoch: 1, update: toBase64(server.body.difference(vector)),
+    identity: { actorId: "self", operationId: word, kind: "ai" }, approvalIds: [word] });
+}
+
 describe("shared notebook in the editor", () => {
   it("shows accepted, pending and still-saving lines without writing strokes to the body", async () => {
     const { session, state, refresh, queueInk, update } = await open(true);
@@ -172,6 +190,62 @@ describe("shared notebook in the editor", () => {
     expect(ids(session.restore("undo")!)).toEqual([]);
     await session.writesSaved();
     expect(queueInk.mock.calls.map(call => call[2].kind)).toEqual(["manual", "undo", "redo", "undo"]);
+  });
+
+  const kinds = ["type", "draw", "approve"] as const;
+  const orders = kinds.flatMap(one => kinds.flatMap(two => kinds.map(three => [one, two, three])));
+  it.each(orders.filter(order => order.includes("draw") && order.includes("approve")))("keeps lines in their order when a proposal is taken back: %s, %s, %s", async (...order) => {
+    const proposals = [...order.keys()].filter(step => order[step] === "approve");
+    for (const proposal of proposals) for (let undone = 0; undone < order.length - proposal; undone++) {
+      const note = await open(), { session } = note;
+      for (const [step, kind] of order.entries()) {
+        const read = session.project();
+        if (kind === "type") session.change(read, withWord(read, 1, mark(step)), { historyGroup: mark(step) });
+        if (kind === "draw") session.change(read, addInkStrokes(read, [{ ...line(`line${step}`), color: mark(step) }]));
+        await session.writesSaved();
+        if (kind === "approve") approve(note, mark(step));
+      }
+      // What is there, and what can be redone. The last of each is the next.
+      const there = [...order.keys()], gone: number[] = [];
+      const seen = () => expect(marksIn(session.project()), `${undone} undone, then ${mark(proposal)} taken back`).toEqual(there.map(mark).sort());
+      const undo = () => { gone.push(there.pop()!); session.restore("undo"); seen(); };
+      const redo = () => { there.push(gone.pop()!); session.restore("redo"); seen(); };
+      for (let i = 0; i < undone; i++) undo();
+      expect(await session.restoreOperations([mark(proposal)])).toBe(true);
+      gone.push(...there.splice(there.indexOf(proposal), 1));
+      seen();
+      for (let round = 0; round < 2; round++) {
+        while (there.length) undo();
+        expect(session.restore("undo")).toBeNull();
+        while (gone.length) redo();
+        expect(session.restore("redo")).toBeNull();
+      }
+    }
+  });
+
+  it("redoes a line after a proposal was taken back of which nothing was left", async () => {
+    const note = await open(), { session } = note;
+    approve(note, mark(0));
+    const read = session.project();
+    const erased = session.change(read, withWord(read, 3));
+    expect(marksIn(erased)).toEqual([]);
+    session.change(erased, addInkStrokes(erased, [{ ...line("line"), color: mark(1) }]));
+    session.restore("undo");
+    expect(await session.restoreOperations([mark(0)])).toBe(true);
+    expect(marksIn(session.restore("redo")!)).toEqual([mark(1)]);
+  });
+
+  it("does not redo a line which was undone before a proposal was approved", async () => {
+    const note = await open(), { session } = note;
+    const read = session.project();
+    session.change(read, addInkStrokes(read, [{ ...line("line"), color: mark(0) }]));
+    session.restore("undo");
+    await session.writesSaved();
+    approve(note, mark(1));
+    expect(session.restore("redo")).toBeNull();
+    expect(marksIn(session.restore("undo")!)).toEqual([]);
+    expect(marksIn(session.restore("redo")!)).toEqual([mark(1)]);
+    expect(session.restore("redo")).toBeNull();
   });
 
   it.each([true, false])("takes the stash once, place = %s", async place => {

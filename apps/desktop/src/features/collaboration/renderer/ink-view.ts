@@ -76,6 +76,15 @@ export class InkHistory {
     if (intent) this.undo.push({ depth, body, intent });
   }
 
+  /**
+   * Steps of the body were taken back from among the others: `gone` are their places in its undo stack, and `again` of them can
+   * be redone. What was done after them, and what was undone before, comes that much earlier.
+   */
+  leaveOut(gone: readonly number[], again: number) {
+    for (const step of this.undo) step.depth -= gone.filter(place => place < step.depth).length;
+    for (const step of this.redo) step.depth -= gone.length - again;
+  }
+
   next(direction: "undo" | "redo", depth: number) {
     const step = this[direction].at(-1);
     return step?.depth === depth ? step : undefined;
