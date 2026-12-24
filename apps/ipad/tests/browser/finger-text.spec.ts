@@ -135,15 +135,16 @@ test("指を動かしたときと、動いている紙を止めたときは、�
   await finger(page, line(at.x + 4, at.y + 8, at.x + 10, at.y - 160), "pointercancel");
   await page.waitForTimeout(150);
   expect(await writing(page)).toBe(false);
-  // The page still glides when the finger lands: the tap stops it.
-  await page.evaluate(() => {
-    const view = document.querySelector(".editor-canvas")!;
-    const until = performance.now() + 900;
-    const glide = () => { view.scrollTop += 2; if (performance.now() < until) requestAnimationFrame(glide); };
+  // The page still glides when the finger lands, however long that takes here: the tap stops it.
+  const paper = await page.evaluateHandle(() => {
+    const view = document.querySelector(".editor-canvas")!, paper = { glides: true };
+    const glide = () => { if (!paper.glides) return; view.scrollTop += 2; requestAnimationFrame(glide); };
     glide();
+    return paper;
   });
   await page.waitForTimeout(200);
   await page.touchscreen.tap(400, 600);
+  await paper.evaluate(paper => { paper.glides = false; });
   await page.waitForTimeout(150);
   expect(await writing(page)).toBe(false);
   // Once it is still, the same place is edited. It went under the islands, and is brought back from there first.
