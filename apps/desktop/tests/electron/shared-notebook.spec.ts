@@ -279,7 +279,7 @@ test("a box being written in: only the removal of its page closes it", async ({ 
   await expect(a.page.locator('.page-canvas [data-page-section-id="second"]')).toHaveCount(0);
   await expect.poll(() => observed(a.page)).toEqual(ids(room.document()));
   await button(b.page, "取り消す").click();
-  for (const p of [a, b]) await expect(p.page.locator(".overlay-shape-text")).toHaveText(/^はこ日本語接続差し替え/);
+  for (const p of [a, b]) await expect(p.page.locator(".page-canvas .overlay-shape-text")).toHaveText(/^はこ日本語接続差し替え/);
   expect(boxes(room.document())).toEqual(boxes((await a.saved())!));
 });
 

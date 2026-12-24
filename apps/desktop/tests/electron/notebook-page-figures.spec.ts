@@ -231,14 +231,14 @@ test("a page takes its boxes, figures and ink with it, and undo and redo give ba
 
   // 書いている箱も、ページが消えると一緒に消える。線も残らない。
   await closeTools(page);
-  await page.locator(".overlay-shape-text").first().dblclick();
+  await page.locator(".page-canvas .overlay-shape-text").first().dblclick();
   await expect(page.locator(".overlay-text-shape-content:focus")).toHaveCount(1);
   await page.keyboard.type("の続き");
   await act(page, 2, "削除");
   await expect(page.locator(".overlay-shape-text, .overlay-text-shape-content")).toHaveCount(0);
   await expectShown(material, things.filter((thing) => thing.page === 1), "書いている箱のページを削除");
   await button(page, "取り消す").click();
-  await expect(page.locator(".overlay-shape-text")).toHaveText(/の続き/);
+  await expect(page.locator(".page-canvas .overlay-shape-text")).toHaveText(/の続き/);
   await expect.poll(async () => (await material.shown()).map(({ kind, page }) => `${page} ${kind}`)).toEqual(["1 stroke", "2 geo", "2 stroke", "2 text"]);
 });
 

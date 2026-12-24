@@ -32,7 +32,7 @@ test("choosing a notebook paper in Page setup saves a 2.2 material", async ({ pa
   await papers(page).getByRole("radio", { name: "左右2分割" }).click();
   await page.evaluate(() => { window.desktopAPI!.file.saveToDownloads = undefined; });
   const download = page.waitForEvent("download", { timeout: 10_000 });
-  await page.getByRole("button", { name: "SigmaDocのファイルに保存" }).click();
+  await page.getByRole("button", { name: "ファイルに保存", exact: true }).click();
   // The menu is about the page in front: its paper goes on that page, and the material keeps the one of Page setup.
   const saved = JSON.parse(await readFile(await (await download).path(), "utf8")) as SigmaDocument;
   expect(saved).toMatchObject({ version: "2.2", pageLayout: { background: "staff" } });
