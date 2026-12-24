@@ -167,7 +167,7 @@ export function ImportDialog({ kinds, wanted, freshLabel, pickFile, onImport, on
       settings={(
         <TransferSetting label={t("transfer.import.place")}>
           {kind.places.length > 1 ? (
-            <Segmented fill className={styles.places}>
+            <Segmented fill>
               {kind.places.map((place) => (
                 <button key={place} type="button" aria-pressed={place === placeOf(kind)} disabled={busy} onClick={() => { setWantedPlace(place); setError(null); }}>
                   {placeLabel(place)}

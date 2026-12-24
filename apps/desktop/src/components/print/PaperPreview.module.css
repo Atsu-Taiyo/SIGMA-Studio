@@ -2,9 +2,10 @@
   scrollbar-gutter: stable;
 }
 
+/* 置いた場所より幅のある紙は、左端から並ぶ。その角を動かさずに縮めると、場所の幅にちょうど収まる。 */
 .pane[data-fitted] :global(:is(.paged-surface-pages, .print-paper-shimmer)) {
   transform: scale(var(--paper-scale));
-  transform-origin: top center;
+  transform-origin: top left;
 }
 
 .pane[data-fitted] :global(.paged-surface-pages) {
