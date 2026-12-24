@@ -70,18 +70,19 @@ export function createTextBoxFollower(): TextBoxFollower {
   /** As wide as the box would be around the text in the note. Not known for a box which keeps its width. */
   let around: number | undefined;
   let follows: boolean | undefined;
-  /** The widths for which `follows` holds: the one in the note, and the one while something is only shown. */
+  /** The widths for which `follows` holds: the one in the note, and the last two from here, as the drawing may be one behind. */
   let own: number | undefined;
-  let shown: number | undefined;
+  let given: (number | undefined)[] = [];
 
   return {
     saw(textWidth) {
       around = widthAround(textWidth);
     },
     follow({ w, room }, textWidth, options) {
-      if (w !== own && w !== shown) {
+      if (w !== own && !given.includes(w)) {
         follows = undefined;
         own = w;
+        given = [];
       }
       const next = follows === false ? undefined : widthAround(textWidth());
       if (next !== undefined) {
@@ -94,13 +95,13 @@ export function createTextBoxFollower(): TextBoxFollower {
       }
       // Another colour or alignment leaves the text as wide as it was.
       const width = next === around ? own : Math.max(START_TEXT_BOX_WIDTH, Math.min(next, room));
-      if (options?.shown) {
-        shown = width;
-        return width;
+      if (width !== given[0]) {
+        given = [width, given[0]];
       }
-      around = next;
-      own = width;
-      shown = undefined;
+      if (!options?.shown) {
+        around = next;
+        own = width;
+      }
       return width;
     },
   };

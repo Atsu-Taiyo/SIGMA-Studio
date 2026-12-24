@@ -227,9 +227,12 @@ describe("a box which is chosen, and not opened", () => {
 describe("a formula which is being written", () => {
   const begun = { type: "mathInline", id: "formula", tex: "", display: "inline" } as const;
   /** It is drawn in the text, and the note does not know it yet. */
-  const write = async (width: number) => {
+  const draw = (width: number) => {
     formula = width;
-    await act(async () => { document.querySelector<HTMLElement>(".inline-math-node > *")!.dataset.drawn = `${width}`; await Promise.resolve(); });
+    document.querySelector(".inline-math-node > *")!.classList.toggle("drawn");
+  };
+  const write = async (width: number) => {
+    await act(async () => { draw(width); await Promise.resolve(); });
     pass(400);
   };
 
@@ -252,6 +255,22 @@ describe("a formula which is being written", () => {
     page.undo();
     expect(page.box().w).toBe(50);
     expect(page.history.undoDepth).toBe(0);
+  });
+
+  it("has room also when more of it is written before the box is drawn again", async () => {
+    const page = open(textBox("abcdef", 50, begun));
+    pass(400);
+    registerInlineMathDraftCommit(page.editor(), ignore);
+    await act(async () => {
+      draw(20);
+      await Promise.resolve();
+      vi.advanceTimersByTime(20);
+      draw(40);
+    });
+    pass(400);
+    expect(page.width()).toBe("90px");
+    await write(60);
+    expect(page.width()).toBe("110px");
   });
 
   it("gives the width back when nothing comes of it", async () => {

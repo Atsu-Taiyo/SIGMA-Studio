@@ -145,6 +145,17 @@ describe("a formula which is being written", () => {
     expect(write(190)).toBe(192);
     expect(write(198)).toBe(200);
   });
+
+  it("knows the box again when it is drawn as it was a moment ago, behind a quick writer", () => {
+    const { write, resize } = writing(162, 160);
+    write(180, true);
+    write(200, true);
+    resize(182);
+    expect(write(200, true)).toBe(202);
+    resize(182);
+    expect(write(200)).toBe(202);
+    expect(write(208)).toBe(210);
+  });
 });
 
 it("leaves alone what is no plain text box", () => {
