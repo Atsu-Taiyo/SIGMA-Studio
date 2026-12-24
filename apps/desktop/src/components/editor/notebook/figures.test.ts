@@ -4,7 +4,7 @@ import { getShapeBounds, isInk } from "@/features/drawing";
 import { createBlankDocument } from "@/lib/blank-document";
 import { createInkLine, inkShapes, withBodyShapes, withInkShapes } from "@/lib/notebook-ink";
 import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
-import { colored, coversText, figureArea, figureLines, foldFigureLayer, isFigure, lassoTakes, lined, reshaped, scaleFigure, shiftFigure, withGroups, withoutShapes } from "./figures";
+import { colored, coversText, figureArea, figureLines, foldFigureLayer, isDrawn, isFigure, lassoTakes, lined, reshaped, scaleFigure, shiftFigure, withGroups, withoutShapes } from "./figures";
 
 const make = (command: Parameters<typeof buildInsertShape>[0]["command"], from = [100, 100], to = [300, 220], id: string = command) =>
   buildInsertShape({ kind: "insert", command } as Parameters<typeof buildInsertShape>[0], { x: from[0], y: from[1] }, { x: to[0], y: to[1] }, id)!;
@@ -30,6 +30,11 @@ describe("the figures which the pencil takes", () => {
     const page = { ...make("rectangle"), locked: true } as OverlayShape;
     expect(isFigure(page)).toBe(false);
     expect(lassoTakes(box(0, 0, 900, 900), page)).toBe(false);
+  });
+  it("is a figure of lines for the eraser, or it stays: a graph, a table and a text are taken by choosing them", () => {
+    expect((["line", "arrow", "rectangle", "circle", "arc", "sphere", "blockArrow"] as const).filter(command => !isDrawn(make(command)))).toEqual([]);
+    expect((["graph", "graph3d", "table", "text"] as const).filter(command => isDrawn(make(command)))).toEqual([]);
+    expect(isDrawn({ ...make("rectangle"), locked: true } as OverlayShape)).toBe(false);
   });
   it("covers the letters under it only with a surface in front of them", () => {
     const over = (more: object, props: object = {}) => {

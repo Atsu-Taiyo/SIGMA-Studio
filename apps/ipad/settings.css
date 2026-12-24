@@ -10,7 +10,7 @@
 .note-settings-detail > section { padding:var(--space-xl); }
 .note-settings-title { display:flex; align-items:center; gap:var(--space-md); min-height:56px; padding:0 var(--space-xl); font-size:17px; }
 .note-settings-title > span { color:var(--text-secondary); font-size:13px; }
-.note-settings-layout button:not([role=switch]), .note-settings-layout input { min-height:44px; min-width:44px; font-size:15px; touch-action:manipulation; }
+.note-settings-layout button:not([role=switch]), .note-settings-layout input:not([type=radio]) { min-height:44px; min-width:44px; font-size:15px; touch-action:manipulation; }
 .note-settings [role=switch]::after { content:""; position:absolute; inset:-13px -6px; }
 .note-settings section > header { align-items:center; flex-wrap:wrap; gap:var(--space-sm); }
 .note-settings section > header h3 { font-size:16px; }
@@ -40,16 +40,15 @@
 .note-writing .ui-select > span { white-space:normal; overflow-wrap:anywhere; }
 .note-writing [data-fill] > button { flex:1; }
 .note-writing [data-has-control=true] { gap:var(--space-sm); }
-.note-writing [data-has-control=true]:has(.notebook-erases) { grid-template-columns:minmax(5em,1fr) minmax(0,auto); }
-.note-writing [data-has-control=true] > div:last-child, .note-writing .notebook-erases { justify-content:flex-end; }
-.note-writing :is(.notebook-erases button, .notebook-eraser-size) { border-radius:var(--radius-control); border-color:transparent; }
-.note-writing .notebook-erases button[aria-pressed=true] { background:transparent; color:var(--text-primary); }
+.note-writing [data-has-control=true] > div:last-child { justify-content:flex-end; }
+.note-writing .notebook-eraser-size { border-radius:var(--radius-control); border-color:transparent; }
 .note-writing .notebook-eraser-size[aria-pressed=true] { background:var(--surface-muted); color:var(--text-primary); }
+/* What the settings of the eraser have headings for is below the heading of the eraser. */
+.note-writing .notebook-eraser { margin-top:var(--space-sm); }
+.note-writing .notebook-eraser header h3 { font-size:14px; }
+.note-writing .notebook-eraser header button { min-height:30px; font-size:12px; }
 .note-writing :has(> #note-zoom) { grid-template-columns:44px minmax(0,1fr) auto 44px; max-width:260px; }
-.note-writing .notebook-erases { gap:var(--space-xs); }
 @media(max-width:365px) {
-  .note-writing [data-has-control=true]:has(.notebook-erases) { grid-template-columns:1fr; }
-  .note-writing .notebook-erases { width:100%; justify-content:space-between; gap:0; }
   .tablet-font > div:last-child { margin-left:auto; }
 }
 [data-modal-backdrop]:has(.note-settings) [role=option] { min-height:44px; }

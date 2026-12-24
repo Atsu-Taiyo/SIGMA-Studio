@@ -9,9 +9,9 @@ export type Figure = Exclude<OverlayShape, InkLine>;
 /** Whether the pencil can take it. The page of a PDF under the notes is locked, and a group is its members. */
 export const isFigure = (shape: OverlayShape): shape is Figure =>
   !isInk(shape) && !shape.locked && !shape.hidden && shape.type !== "group";
-/** A figure of lines. The eraser takes these as a whole; a table, a text or a picture is only taken by choosing it. */
-export const isDrawn = (shape: OverlayShape): shape is Extract<Figure, { type: "geo" | "arc" | "arrow" | "line" | "graph2dShape" }> =>
-  isFigure(shape) && ["geo", "arc", "arrow", "line", "graph2dShape"].includes(shape.type);
+/** A figure of lines, which the eraser takes; a table, a text, a picture or a graph is only taken by choosing it. */
+export const isDrawn = (shape: OverlayShape): shape is Extract<Figure, { type: "geo" | "arc" | "arrow" | "line" }> =>
+  isFigure(shape) && ["geo", "arc", "arrow", "line"].includes(shape.type);
 
 export interface Area { left: number; top: number; width: number; height: number }
 export const figureArea = (shape: OverlayShape): Area => {
