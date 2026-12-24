@@ -118,6 +118,11 @@
   align-items: flex-end;
 }
 
+/* 小さなアイコンの中心を、上の「手書きツール」の丸いボタンの中心にそろえる。 */
+:global(.notebook-activate) ~ .rail[data-compact="true"] {
+  right: calc(var(--right-dock-column, 0px) + var(--space-xl) - 1px);
+}
+
 .rail[data-compact="true"] .peekSlot {
   padding-inline: 0;
 }

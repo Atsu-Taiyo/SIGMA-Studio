@@ -73,6 +73,7 @@ test("full-height sidebar and compact comment cards keep document and browser st
 
     await page.setViewportSize({ width: 900, height: 800 });
     await expect(rail).toHaveAttribute("data-compact", "true");
+    await expectRoomForPen();
     await rail.getByRole("button", { name: /^コメントを開く:/ }).click();
     await expect(rail.locator(".comment-thread-card")).toBeVisible();
     await page.screenshot({ animations: "disabled", path: testInfo.outputPath("compact-expanded-comments.png") });

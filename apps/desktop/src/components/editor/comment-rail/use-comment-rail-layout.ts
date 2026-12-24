@@ -35,8 +35,8 @@ function readRect(rect: DOMRect): Rect {
 interface Inputs {
   /** 並べ方を測るスレッド。 */
   threadIds: readonly string[];
-  /** 本文のキャンバス (スクロールする窓)。 */
-  canvasRef: RefObject<HTMLElement | null>;
+  /** 本文のキャンバス (スクロールする窓)。現れるまでは null で、現れたら測り始める。 */
+  canvas: HTMLElement | null;
   /** カードの一覧 (スクロールする窓)。一覧を出していないときは null。 */
   listRef: RefObject<HTMLElement | null>;
   /** スクロールしない無限キャンバスでは、見えている位置が並び順にならず、用紙も無い。 */
@@ -50,12 +50,11 @@ interface Inputs {
  * 位置が動く出来事 (スクロール・大きさの変化・本文の変更) ごとに次のフレームで測り直し、
  * 値が変わったときだけ状態を更新する。
  */
-export function useCommentRailLayout({ threadIds, canvasRef, listRef, whiteboard }: Inputs): CommentRailLayout {
+export function useCommentRailLayout({ threadIds, canvas, listRef, whiteboard }: Inputs): CommentRailLayout {
   const [layout, setLayout] = useState<CommentRailLayout>(INITIAL);
   const idsKey = useMemo(() => threadIds.join("\n"), [threadIds]);
 
   useLayoutEffect(() => {
-    const canvas = canvasRef.current;
     if (!canvas) return;
 
     let frame = 0;
@@ -73,8 +72,10 @@ export function useCommentRailLayout({ threadIds, canvasRef, listRef, whiteboard
 
       const placements: Record<string, CommentAnchorPlacement> = {};
       const ordered: Array<{ id: string; top: number }> = [];
-      for (const threadId of idsKey ? idsKey.split("\n") : []) {
-        const anchorRect = unionRect(commentMarkRects(canvas, threadId));
+      const measured = idsKey ? idsKey.split("\n") : [];
+      const marks = measured.length > 0 ? commentMarkRects(canvas) : undefined;
+      for (const threadId of measured) {
+        const anchorRect = unionRect(marks?.get(threadId) ?? []);
         placements[threadId] = classifyAnchorPlacement(anchorRect, canvasRect);
         if (anchorRect) ordered.push({ id: threadId, top: anchorRect.top - canvasRect.top + canvas.scrollTop });
       }
@@ -112,7 +113,7 @@ export function useCommentRailLayout({ threadIds, canvasRef, listRef, whiteboard
       window.removeEventListener("resize", schedule);
       window.clearInterval(poll);
     };
-  }, [canvasRef, idsKey, listRef, whiteboard]);
+  }, [canvas, idsKey, listRef, whiteboard]);
 
   return layout;
 }

@@ -33,7 +33,10 @@ function props(threads: SigmaCommentThread[], overrides: Partial<CommentRailProp
   return {
     document,
     open: true,
+    canvas: null,
     whiteboard: false,
+    expanded: false,
+    onExpandedChange: noop,
     onPeekHostChange: noop,
     onCompactChange: noop,
     panel: {
@@ -137,26 +140,36 @@ describe("CommentRail", () => {
     expect(container.querySelector("[data-comment-rail]")).not.toBeNull();
   });
 
+  it("forgets that a comment was opened once the text is pressed, so that a narrower window starts with the small buttons", () => {
+    const onExpandedChange = vi.fn();
+    render(props([thread("t1", ["田中"])], { expanded: true, onExpandedChange }));
+    expect(cards()).toHaveLength(1);
+    act(() => container.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+    expect(onExpandedChange).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
   describe("when there is no room right of the paper", () => {
     // 用紙の右端を 1097、窓の右端を 1000 として、置く余白が足りない状況を作る。
     const rect = (left: number, right: number) => ({ left, right, top: 0, bottom: 800, width: right - left, height: 800, x: left, y: 0, toJSON() {} }) as DOMRect;
     function mountApp(threads: SigmaCommentThread[], overrides: Partial<CommentRailProps> = {}) {
-      const shell = window.document.createElement("div");
-      shell.className = "app-shell";
       const canvas = window.document.createElement("section");
-      canvas.className = "editor-canvas";
       canvas.getBoundingClientRect = () => rect(0, 1000);
       const paper = window.document.createElement("div");
       paper.className = "page-canvas";
       paper.getBoundingClientRect = () => rect(303, 1097);
       canvas.append(paper);
       const host = window.document.createElement("div");
-      shell.append(canvas, host);
-      container.append(shell);
+      container.append(canvas, host);
       const hostRoot = createRoot(host);
       const onCompactChange = vi.fn();
-      act(() => hostRoot.render(<CommentRail {...props(threads, { onCompactChange, ...overrides })} />));
-      return { host, hostRoot, onCompactChange };
+      // 広げているかは画面の側が持つ。
+      let shown: Partial<CommentRailProps> = { canvas, onCompactChange, onExpandedChange: (expanded) => show({ expanded }), ...overrides };
+      const show = (more: Partial<CommentRailProps> = {}) => {
+        shown = { ...shown, ...more };
+        act(() => hostRoot.render(<CommentRail {...props(threads, shown)} />));
+      };
+      show();
+      return { host, hostRoot, onCompactChange, show };
     }
     const flush = () => act(async () => { await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null))); });
 
@@ -173,6 +186,17 @@ describe("CommentRail", () => {
       act(() => hostRoot.unmount());
     });
 
+    it("measures the page once it appears, even when the comments were there first", async () => {
+      const { host, hostRoot, onCompactChange, show } = mountApp([thread("t1", ["田中"])], { canvas: null });
+      await flush();
+      expect(host.querySelectorAll(".comment-thread-card")).toHaveLength(1);
+      show({ canvas: container.querySelector("section") });
+      await flush();
+      expect(onCompactChange).toHaveBeenLastCalledWith(true);
+      expect(host.querySelectorAll(".comment-thread-card")).toHaveLength(0);
+      act(() => hostRoot.unmount());
+    });
+
     it("opens the cards when a button is pressed, selecting that thread, and folds back on Escape", async () => {
       const onSelectThread = vi.fn();
       const base = props([thread("t1", ["田中"])]);
@@ -185,6 +209,22 @@ describe("CommentRail", () => {
       act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
       expect(host.querySelectorAll(".comment-thread-card")).toHaveLength(0);
       expect(onCompactChange).toHaveBeenLastCalledWith(true);
+      act(() => hostRoot.unmount());
+    });
+
+    it("shows the card of a comment chosen in the text, and folds back only when something else is pressed", async () => {
+      const { host, hostRoot, show } = mountApp([thread("t1", ["田中"])]);
+      const page = container.querySelector("section")!;
+      const mark = page.appendChild(window.document.createElement("span"));
+      mark.dataset.commentThreadId = "t1";
+      const press = (element: Element) => act(() => element.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+      await flush();
+      show({ expanded: true });
+      expect(host.querySelectorAll(".comment-thread-card")).toHaveLength(1);
+      press(mark);
+      expect(host.querySelectorAll(".comment-thread-card")).toHaveLength(1);
+      press(page);
+      expect(host.querySelectorAll(".comment-thread-card")).toHaveLength(0);
       act(() => hostRoot.unmount());
     });
 
