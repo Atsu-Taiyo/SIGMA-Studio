@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  commentViewsFor,
+  countCommentThreads,
   createTextCommentAnchor,
   getCommentAnchorLabel,
   getCommentAnchorQuote,
   getCommentThreadsForBlock,
   getCommentThreadsForOverlayShape,
   isCommentAnchorOrphan,
+  visibleCommentThreads,
 } from "@/lib/comments";
 import { sampleDocument } from "@/lib/sample-document";
 import type { SigmaCommentThread, SigmaDocument } from "@/types/sigma-doc";
@@ -113,5 +116,48 @@ describe("comments", () => {
       "thread_shape",
       "thread_overlay_math",
     ]);
+  });
+});
+
+describe("what the list of comments shows", () => {
+  const at = "2026-12-20T00:00:00.000Z";
+  const thread = (id: string, bodies: object[][], resolved = false) => ({
+    id, anchor: { type: "document" }, resolved, createdAt: at,
+    messages: bodies.map((body, index) => ({ id: `${id}_${index}`, authorName: "A", createdAt: at, body })),
+  }) as SigmaCommentThread;
+  const plain = { type: "text", text: "@B" }, to = (mentionUserId: string) => ({ type: "text", text: "@" + mentionUserId, mentionUserId });
+  const threads = [thread("plain", [[plain]]), thread("called", [[plain], [to("a"), to("c"), to("a")]]), thread("done", [[to("b")]], true)];
+  const shown = (options: Parameters<typeof visibleCommentThreads>[1], of = threads) => visibleCommentThreads(of, options).map(({ id }) => id);
+
+  it("counts a thread once, also when somebody is called in a reply, and never by a name alone", () => {
+    expect(countCommentThreads(threads)).toEqual({ open: 2, mentions: 1, all: 3 });
+    expect(countCommentThreads(threads, "c")).toEqual({ open: 2, mentions: 1, all: 3 });
+    // Who that is, is known: what is to somebody else is not counted, nor what is done.
+    expect(countCommentThreads(threads, "b")).toEqual({ open: 2, mentions: 0, all: 3 });
+    expect(countCommentThreads()).toEqual({ open: 0, mentions: 0, all: 0 });
+  });
+
+  it("offers only what makes a difference", () => {
+    expect(commentViewsFor(countCommentThreads(threads))).toEqual(["open", "mentions", "all"]);
+    expect(commentViewsFor(countCommentThreads(threads, "b"))).toEqual(["open", "all"]);
+    expect(commentViewsFor(countCommentThreads(threads.slice(0, 2)))).toEqual(["open", "mentions"]);
+    expect(commentViewsFor(countCommentThreads(threads.slice(0, 1)))).toEqual(["open"]);
+  });
+
+  it("shows the open ones, those with a mention, or all of them", () => {
+    expect(shown({})).toEqual(["plain", "called"]);
+    expect(shown({ view: "mentions" })).toEqual(["called"]);
+    expect(shown({ view: "all" })).toEqual(["plain", "called", "done"]);
+    expect(visibleCommentThreads(undefined)).toEqual([]);
+  });
+
+  it("goes back to the open ones when nobody is called any more", () => {
+    expect(shown({ view: "mentions", userId: "b" })).toEqual(["plain", "called"]);
+    expect(shown({ view: "mentions" }, [threads[0]])).toEqual(["plain"]);
+  });
+
+  it("keeps the chosen one in sight", () => {
+    expect(shown({ activeThreadId: "done" })).toEqual(["plain", "called", "done"]);
+    expect(shown({ view: "mentions", activeThreadId: "plain" })).toEqual(["plain", "called"]);
   });
 });

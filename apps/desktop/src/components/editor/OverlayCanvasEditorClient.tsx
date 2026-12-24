@@ -1300,6 +1300,7 @@ export default function OverlayCanvasEditorClient({
     activeTextEditorRef,
     createShapeFromInsertDrag,
     onActionHandled,
+    onRequestTextMode,
     actionRequest,
     handledSelectPointRequestIdRef,
     focusOverlayCanvas,

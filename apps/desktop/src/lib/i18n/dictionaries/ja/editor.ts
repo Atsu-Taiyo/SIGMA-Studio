@@ -65,9 +65,7 @@ export const editor = {
     insertAfter: "次に追加",
     pageImage: "画像",
     pageOutputFailed: "ページを書き出せませんでした",
-    mentions: "メンション",
-    noMentions: "このノートにメンションはありません",
-    fileDiscussion: "コメントはノートに保存されます。相手への通知は送られません。",
+    fileMentionsHint: "通知は送られません。",
     ballpoint: "ボールペン",
     home: "ホーム",
     history: "取り消しとやり直し",
@@ -211,6 +209,7 @@ export const editor = {
     addBelow: "下に追加",
     paragraphActions: "段落の操作",
     format: "書式",
+    textFormat: "文字の書式",
     letters: "文字",
     arrangement: "配置",
     recentColors: "最近使った色",
@@ -1496,6 +1495,7 @@ export const editor = {
     agentAvatarAria: "{{name}}（{{vendor}}のAI）のアイコン",
     filterAria: "コメントの絞り込み",
     filterOpen: "未解決",
+    filterMentions: "メンション",
     filterAll: "すべて",
     /** コメントが何に付いているか。 */
     anchor: {

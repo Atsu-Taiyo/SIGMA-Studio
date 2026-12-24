@@ -51,10 +51,15 @@ async function printPages({ pages, width, height }: ReturnType<typeof pagesOf>) 
 
 /** Writes the preview as a TeX project, the same as the desktop app does (`electron/tex-project.ts`). The person chooses where it goes. */
 export async function exportTex({ surfaceId, revision, pageWidthMm, pageHeightMm, texPreamble = "", texExpandMacros, suggestedName }: DesktopPageExportPayload) {
-  const surface = Array.from(document.querySelectorAll<HTMLElement>(".preview-drawer [data-paged-surface-id]")).find(({ dataset }) =>
+  const surfaces = Array.from(document.querySelectorAll<HTMLElement>(".preview-drawer [data-paged-surface-id]"));
+  const surface = surfaces.find(({ dataset }) =>
     dataset.pagedSurfaceId === surfaceId && dataset.pagedSurfaceState === "ready" && Number(dataset.pagedSurfaceRevision) === revision);
   const preview = surface && pagesOf(surface);
-  if (!preview?.width) throw new Error();
+  if (!preview?.width) {
+    console.warn("The pages to be written are not those of the preview", { surfaceId, revision,
+      shown: surfaces.map(({ dataset: { pagedSurfaceId, pagedSurfaceState, pagedSurfaceRevision } }) => [pagedSurfaceId, pagedSurfaceState, pagedSurfaceRevision]) });
+    throw new Error();
+  }
   try {
     const characters = texCharacters(await (await fetch("tex-fonts/characters.json")).json() as TexFontRanges);
     await callNative("texBegin", { width: pageWidthMm / 25.4 * 72, height: pageHeightMm / 25.4 * 72 });

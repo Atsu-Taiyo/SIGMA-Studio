@@ -453,6 +453,7 @@ test.describe("格子模様", () => {
     expect(mean(through) - mean(dots.filter(dot => Math.abs(dot.y - y) < 1.5 && Math.abs(dot.x - onLine[0]) > r + 2))).toBeGreaterThan(30);
     for (const ground of grounds) {
       await hover(page, ground);
+      await expect.poll(async () => { const { x, y } = await circle(page); return Math.hypot(x - ground[0], y - ground[1]); }).toBeLessThan(1);
       const at = await circle(page), dots = await seen(page, ground, at.r + 6), inside = dots.filter(dot => far(dot, at) < at.r - 2).map(dot => dot.bright).sort((a, b) => a - b), outside = mean(dots.filter(dot => far(dot, at) > at.r + 2));
       const dark = inside[Math.floor(inside.length * .2)], bright = inside[Math.floor(inside.length * .8)];
       expect(bright - dark, ground.join()).toBeGreaterThan(30);

@@ -10,14 +10,44 @@ import { createTranslator, DEFAULT_LOCALE, type Translate } from "@/lib/i18n";
 
 export const DEFAULT_COMMENT_COLOR = "#f2b705";
 
+/** コメントの一覧に出すもの。`mentions` は、宛先のある未解決のものだけ。 */
+export type CommentView = "open" | "mentions" | "all";
+
+/**
+ * 宛先のあるスレッドか。自分が誰か分かれば自分宛てだけを、分からないとき (サインインしていないファイル) は宛先を問わず数える。
+ */
+export function commentThreadMentions(thread: SigmaCommentThread, userId?: string): boolean {
+  return thread.messages.some((message) => message.body.some((node) => (
+    node.type === "text" && Boolean(node.mentionUserId) && (!userId || node.mentionUserId === userId)
+  )));
+}
+
+/** それぞれの見せ方で出るスレッドの数。 */
+export function countCommentThreads(threads: readonly SigmaCommentThread[] = [], userId?: string): Record<CommentView, number> {
+  const open = threads.filter((thread) => !thread.resolved);
+  return { open: open.length, mentions: open.filter((thread) => commentThreadMentions(thread, userId)).length, all: threads.length };
+}
+
+/** 選べる見せ方。`open` しか無いときは、切り替えを出さなくてよい。 */
+export function commentViewsFor(counts: Record<CommentView, number>): CommentView[] {
+  return (["open", "mentions", "all"] as const).filter((view) => view === "open" || counts[view] > (view === "all" ? counts.open : 0));
+}
+
+/** 選んであった見せ方が、もう選べなければ (宛先のあるコメントが無くなったなど) 未解決に戻る。 */
+export function shownCommentView(view: CommentView, counts: Record<CommentView, number>): CommentView {
+  return commentViewsFor(counts).includes(view) ? view : "open";
+}
+
+/** その見せ方で一覧に出るスレッド。選んでいるものは、どの見せ方でも出したままにする。 */
 export function visibleCommentThreads(
-  threads: readonly SigmaCommentThread[] | undefined,
-  options: { activeThreadId?: string | null; showResolved?: boolean } = {},
+  threads: readonly SigmaCommentThread[] = [],
+  { activeThreadId, view = "open", userId }: { activeThreadId?: string | null; view?: CommentView; userId?: string } = {},
 ): SigmaCommentThread[] {
-  return (threads ?? []).filter((thread) => (
-    !thread.resolved ||
-    options.showResolved === true ||
-    thread.id === options.activeThreadId
+  const shown = shownCommentView(view, countCommentThreads(threads, userId));
+  return threads.filter((thread) => (
+    thread.id === activeThreadId ||
+    shown === "all" ||
+    (!thread.resolved && (shown === "open" || commentThreadMentions(thread, userId)))
   ));
 }
 

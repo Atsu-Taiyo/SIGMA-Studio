@@ -5,6 +5,7 @@ import { openInApp } from "./fixtures";
 import { material } from "./material";
 import { button } from "./notebook";
 import { openEditor, placeOf } from "./pc-page/open";
+import { island } from "./writing-aids";
 
 /**
  * What a button does has one picture, in a note as in the editor of the material: `components/ui/icons.ts` names the
@@ -63,13 +64,23 @@ test("what is inserted, written, looked for and saved has the pictures of the to
     await expect(editor.getByRole("menuitem")).toHaveCount(0);
   }
   await see(note, here);
-  for (const tool of ["消しゴム", "なげなわ", "テキスト・数式", "図形", "ほかの図形"]) { await button(note, tool).tap(); await see(note, here); }
+  for (const tool of ["消しゴム", "なげなわ", "テキスト・数式"]) { await button(note, tool).tap(); await see(note, here); }
+  // While text is written, its format is beside it: what is used most, and all of it.
+  const { x, y, width, height } = (await note.locator('.page-canvas [data-overlay-shape-id="text"]').first().boundingBox())!;
+  await note.touchscreen.tap(x + width / 3, y + height / 2);
+  await expect(island(note)).toBeVisible();
+  await see(note, here);
+  await button(note, "ほかの書式").tap();
+  await see(note, here);
+  await button(note, "閉じる").tap();
+  for (const tool of ["図形", "ほかの図形"]) { await button(note, tool).tap(); await see(note, here); }
   await note.keyboard.press("Escape");
   for (const menu of ["挿入", "その他"]) { await button(note, menu).tap(); await see(note, here); await note.keyboard.press("Escape"); await note.waitForTimeout(250); }
   await button(note, "書く").tap();
-  compare(there, here, ["数式", "グラフ", "3D教材", "実験装置", "表", "図形", "素材", "四角形", "三角柱", "矢印", "折れ線", "縮小", "拡大", "テキストでコピー", "太字", "斜体", "下線"], {
+  compare(there, here, ["数式", "グラフ", "3D教材", "実験装置", "表", "図形", "素材", "四角形", "三角柱", "矢印", "折れ線", "縮小", "拡大", "テキストでコピー", "太字", "斜体", "下線", "フォントサイズを小さく", "フォントサイズを大きく", "文字背景色", "左揃え", "中央揃え", "右揃え"], {
     "元に戻す": "直前の操作を戻す", "やり直す": "戻した操作をやり直す", "検索置換": "検索", "テキスト": "テキスト・数式", "画像": "写真から選ぶ", "新規教材": "新しく作る", "コメント表示": "コメント",
-    "取り込む（.sigma / TeX）": "ファイルを読み込む", "sigmaファイルを書き出す": "ファイルに保存", "PDFを書き出す": "PDFにする", "フォントサイズを小さく": "文字を小さく", "フォントサイズを大きく": "文字を大きく",
+    "取り込む（.sigma / TeX）": "ファイルを読み込む", "sigmaファイルを書き出す": "ファイルに保存", "PDFを書き出す": "PDFにする",
+    "太字": "選択範囲を太字に", "斜体": "選択範囲を斜体に", "下線": "選択範囲に下線",
   });
 });
 
