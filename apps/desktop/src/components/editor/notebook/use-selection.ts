@@ -69,7 +69,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   /** The ink on the page, that written a moment ago included. */
   allInk(): InkLine[];
 }) {
-  const [{ ids, region, places, byFinger = false, edge: edgeAt }, set] = useState<Chosen>(NOTHING);
+  const [{ ids, region, places, byFinger = false, edge: taken }, set] = useState<Chosen>(NOTHING);
   const chosenIds = useMemo(() => new Set(ids), [ids]);
   const assets = (doc.pageLayout?.overlay?.overlaySnapshot?.assets ?? {}) as Record<string, Asset>;
   const chosen = useMemo(() => {
@@ -89,7 +89,7 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
   }, [chosen, chosenIds]);
   const solid = !locked && chosen.length === 1 && isSolidShape(chosen[0]) ? chosen[0] : undefined;
   /** The edge which is styled by itself, in the words of the editor of the material. */
-  const edge = solid && edgeAt !== undefined ? { shapeId: solid.id, index: edgeAt } : undefined;
+  const edge = solid && taken !== undefined ? { shapeId: solid.id, index: taken } : undefined;
   /** What goes along on the page while it is dragged: labels and ink which hang on a figure. */
   const moving = useMemo(() => {
     if (!ids.length || locked) return [];
@@ -139,14 +139,15 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
     }
   };
   const clear = () => set(now => now === NOTHING ? now : NOTHING);
+  const edgeAt = (point: OverlayPoint, pointerType: string): number | undefined => solid && canvas
+    ? hitTestSolidEdgeAtPagePoint(solid, point, EDGE_PX[pointerType === "touch" ? "touch" : "pen"] / canvasSpace(canvas).scale) ?? undefined : undefined;
   /**
    * A tap on a line of the solid which is chosen takes that edge, as in the editor of the material: the kind and the
    * width of a line are then given to it alone. Beside the lines the whole solid is taken again.
    */
   const takeEdge = (point: OverlayPoint, pointerType: string): boolean => {
-    if (!solid || !canvas) return false;
-    const index = hitTestSolidEdgeAtPagePoint(solid, point, EDGE_PX[pointerType === "touch" ? "touch" : "pen"] / canvasSpace(canvas).scale) ?? undefined;
-    if (index === undefined && !edge) return false;
+    const index = edgeAt(point, pointerType);
+    if (!solid || (index === undefined && !edge)) return false;
     set(now => ({ ...now, edge: index }));
     return true;
   };
@@ -258,6 +259,11 @@ export function useSelection({ canvas, doc, board, paperOnly, commit, allInk, ph
       const made = buildInsertShape(tool, start, end, createId("overlay_shape"));
       if (made && commit(d => addShapes(d, [made], {}))) set({ ids: [made.id], places: placesOf([made]) });
     },
+    /** The edge which a tap there would take, where no other figure lies over it. Left out when no solid is chosen by itself. */
+    edgeUnder: solid && ((point: OverlayPoint, pointerType: string) => {
+      const index = edgeAt(point, pointerType), over = index === undefined ? undefined : at(point, pointerType);
+      return over && over.id !== solid.id ? undefined : index;
+    }),
     /** Everything on the page, where it is drawn now. */
     onPage: () => drawn(doc, inkShapes(doc), new Set(inkShapes(doc).map(s => s.id))),
     /** The sheet these figures lie on, from whose edges numbers are measured. A board has none. */

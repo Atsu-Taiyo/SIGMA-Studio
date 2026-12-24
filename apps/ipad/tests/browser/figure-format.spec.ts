@@ -126,11 +126,10 @@ test("長押しのメニューにすべての操作が並び、順序・整列�
   // A finger on a figure which is not chosen: it is chosen, and the menu opens beside it.
   await hold(page, await edge(page, "b"), "touch");
   await expect(page.getByRole("menu")).toBeVisible();
-  const bar = await named(actions(page).locator(".notebook-action-row")), all = await page.getByRole("menuitem").allTextContents();
-  // What the bar has for the line and the inside is under one row each: that of the panel with all of it.
-  const rows: Record<string, string> = { 枠線: "線", 線種: "線", 線幅: "線", 内部塗りつぶし: "塗り" };
-  expect(all).toEqual(expect.arrayContaining(bar.map(name => rows[name.split("（")[0]] ?? name).filter(name => name !== "その他")));
-  expect(all).toEqual(["SIGMA AI に質問", "塗り", "線", "書式", "コピー", "位置とサイズ", "図形の種類を変更", "順序", "回転", "ロック", "素材に追加", "PDFを書き出す", "SVGで保存", "複製", "削除", "小さくする", "大きくする", "画像にする", "参照先", "場所をコピー", "コメントを追加"]);
+  const bar = await named(actions(page).locator(".notebook-action-row")), first = page.locator(".overlay-menu-format"), all = await page.getByRole("menuitem").allTextContents();
+  // What the bar has for the line and the inside stands in the first row, as in the menu of PC.
+  expect([...await named(first), ...all]).toEqual(expect.arrayContaining(bar.filter(name => name !== "その他")));
+  expect(all).toEqual(["SIGMA AI に質問", "書式", "コピー", "位置とサイズ", "図形の種類を変更", "順序", "回転", "ロック", "素材に追加", "PDFを書き出す", "SVGで保存", "複製", "削除", "小さくする", "大きくする", "画像にする", "参照先", "場所をコピー", "コメントを追加"]);
   const menu = (await page.getByRole("menu").boundingBox())!, chosen = await shape(page, "b");
   expect(apart(menu, chosen)).toBe(true);
   for (const { height } of await page.getByRole("menuitem").evaluateAll(items => items.map(i => i.getBoundingClientRect().toJSON()))) expect(height).toBeGreaterThanOrEqual(44);
@@ -165,6 +164,30 @@ test("長押しのメニューにすべての操作が並び、順序・整列�
   await item(page, "グループ解除").tap();
   expect((await kept(page)).filter(s => s.type === "group").map(s => s.id)).toEqual([group.id]);
   await lib.roundTrip();
+});
+
+test("メニューの1行目で色と線幅を変えられ、変えてもメニューは同じ場所に残り、図形は隠れない", async ({ page }) => {
+  await start(page, material([make("rectangle", "a", 90, 420, 160, 120)]));
+  await tap(page, "a");
+  await action(page, "その他").tap();
+  const menu = page.locator(".overlay-shape-context-menu"), first = (name: RegExp) => menu.locator(".overlay-menu-format").getByRole("button", { name });
+  await expect(menu).toBeVisible();
+  const place = await menu.boundingBox(), free = async (open: Locator) => expect(apart((await open.boundingBox())!, await shape(page, "a"))).toBe(true);
+  await first(/^枠線/).tap();
+  await free(colors(page));
+  await colors(page).getByRole("option", { name: "#3b6ef7" }).tap();
+  await expect(colors(page)).toHaveCount(0);
+  await first(/^線幅/).tap();
+  await free(page.getByRole("menu", { name: "線幅" }));
+  await page.getByRole("menuitemradio", { name: "極太", exact: true }).tap();
+  await expect(page.getByRole("menuitemradio")).toHaveCount(0);
+  expect((await one(page, "a")).props).toMatchObject({ color: "#3b6ef7", size: "xl" });
+  expect(await menu.boundingBox()).toEqual(place);
+  // Each choice is taken back alone.
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await button(page, "取り消す").tap();
+  expect((await one(page, "a")).props).toMatchObject({ color: "#3b6ef7", size: "m" });
 });
 
 test("ペンシルの長押しはなげなわのときだけメニューを開き、図形のときは今までどおり引ける", async ({ page }) => {

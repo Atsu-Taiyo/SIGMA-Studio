@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowDownToLine, ClipboardPaste, Copy, CopyPlus, Expand, ImageDown, Link2, LockOpen, MapPin, MapPinned, MessageSquarePlus, Minus, MoreHorizontal, Move, PackagePlus, PaintBucket, Palette, Pencil, PenLine, Pin, Plus, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowDownToLine, ClipboardPaste, Copy, CopyPlus, Expand, ImageDown, Link2, LockOpen, MapPin, MapPinned, MessageSquarePlus, Minus, MoreHorizontal, Move, PackagePlus, Palette, Pencil, Pin, Plus, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
 import { SigmaAiMark } from "@/components/branding/provider-logos";
 import { MenuItem, MenuSeparator } from "@/components/ui/Menu";
 import type { OverlayPoint, OverlayShape } from "@/features/document";
@@ -7,18 +7,18 @@ import { figureArea, joinAreas, type Area } from "./figures";
 import { FRAME_ROOM, frameOf, gripRoom, laidGrips, type LaidGrips } from "./grips";
 import { isInk } from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
-import { ToolDivider } from "../editor-shell/selection-toolbar/controls";
+import { ToolDivider, TouchTools } from "../editor-shell/selection-toolbar/controls";
 import { ShapeMenuButton, ShapeSelectionTools } from "../editor-shell/selection-toolbar/ShapeSelectionTools";
-import { listShapeMenuItems, quickShapeActions, shapeMenuItemAction, type ShapeMenuItemId } from "../overlay-canvas/shape-action-menu";
+import { listShapeMenuItems, quickShapeActions, shapeMenuItemAction, type ShapeMenuEntry, type ShapeMenuItemId } from "../overlay-canvas/shape-action-menu";
 import type { OverlayShapeCommand } from "../page-overlay-types";
 import { isFigureRequest } from "./figure-actions";
-import { figureFormat, tabletMenu, type FigureFormat } from "./figure-format";
+import { figureFormat, type FigureFormat } from "./figure-format";
 import { FigureMenu, menuPlace } from "./FigureMenu";
 import { FormatPanel, formatTabs, type FormatPage, type FormatTab } from "./FormatPanel";
 import { useRecentColors } from "./recent-colors";
 import { hasStyle, hasWidths, keyOf, paletteOf, sharedStyle, withColor, withWidth } from "./selection-style";
 import { ChosenInks, type OwnInks } from "./ChosenInks";
-import { BarButton, SelectionBar, SelectionStyle } from "./SelectionBar";
+import { BarButton, onScreen, SelectionBar, SelectionStyle } from "./SelectionBar";
 import { useBoxSize, type TextFormat } from "./text-format";
 import type { Selection } from "./use-selection";
 import type { DrawingTool } from "./ink-preferences";
@@ -41,14 +41,18 @@ const kept = ({ grips, frame, lies }: LaidGrips, area: Area, scale: number) =>
 /** What opens the settings of a part there. Here it is what pressing the part again opens. */
 const SETTINGS = new Set<string>(["graphSettings", "graph3dSettings", "chartSettings", "editChemistry"] satisfies ShapeMenuItemId[]);
 
-/** The tools of the editor of the material for the figures which are chosen: what it offers, in its order, with its pictures and names. */
-function FigureTools({ format, chosen, canvas, toolbar, command }: {
+/**
+ * The tools of the editor of the material for the figures which are chosen: what it offers, in its order, with its
+ * pictures and names. `row`: those in the first row of its menu (`SelectionToolbarProvider`), and not those of its bar.
+ */
+function FigureTools({ format, chosen, canvas, toolbar, command, row }: {
   format: FigureFormat; chosen: readonly OverlayShape[]; canvas: HTMLElement; toolbar?: TextFormat; command(name: OverlayShapeCommand): void;
+  row?: Extract<ShapeMenuEntry, { kind: "format" }>;
 }) {
-  const { shape } = format, size = useBoxSize(canvas, format.box);
-  return <ShapeSelectionTools more={false} text={toolbar && (format.text?.(toolbar, size) ?? toolbar).text} shape={{
+  const { shape } = format, size = useBoxSize(canvas, format.box), text = toolbar && (format.text?.(toolbar, size) ?? toolbar).text;
+  return <ShapeSelectionTools more={false} format={row?.controls} text={text && { ...text, enabled: text.enabled && !row?.disabled }} shape={{
     // A group counts as well there: it can be taken apart.
-    ...shape, selection: { ...shape.selection, selectedShapes: chosen.filter(s => !isInk(s)) },
+    ...shape, enabled: shape.enabled && !row?.disabled, selection: { ...shape.selection, selectedShapes: chosen.filter(s => !isInk(s)) },
     request: request => { if (request.type === "shapeCommand") command(request.command); else shape.request(request); },
   }}/>;
 }
@@ -91,7 +95,6 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
   const ink = chosen.filter(isInk), some = chosen.length > 0, free = some && !locked;
   const pictures = photos ? chosen.filter(isPhoto) : [];
   const figures = tablet ? figureFormat(selection, colorUsed, { board, app: !!picture, shelf: !!keep }) : undefined;
-  const has = (control: "fill" | "stroke" | "lineStyle") => free && !!figures?.controls.has(control);
   /** Figures alone, or one photo with lines on it, have the tools of the editor of the material. Handwriting has its own colors. */
   const tools = figures && (!ink.length || (photos && onePhoto(chosen))) ? figures : undefined;
   const palette = free && !tools && hasStyle(chosen) ? paletteOf(chosen) : undefined;
@@ -111,8 +114,6 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
     <MenuItem icon={tablet ? <SigmaAiMark size={16}/> : <Sparkles size={16}/>} onSelect={ask}>{askLabel}</MenuItem>
     {writeRow && <MenuItem icon={<Pencil size={16}/>} onSelect={writeRow}>{t("notebook.edit")}</MenuItem>}
     {palette && <MenuItem icon={<Palette size={16}/>} onSelect={() => { setTab(undefined); setColoring(true); }}>{t("notebook.style")}</MenuItem>}
-    {has("fill") && <MenuItem icon={<PaintBucket size={16}/>} onSelect={() => format!("fill")}>{t("notebook.fill")}</MenuItem>}
-    {(has("stroke") || has("lineStyle")) && <MenuItem icon={<PenLine size={16}/>} onSelect={() => format!("stroke")}>{t("notebook.line")}</MenuItem>}
     {free && format && <MenuItem icon={<SlidersHorizontal size={16}/>} onSelect={() => format()}>{t("notebook.format")}</MenuItem>}
     {some && <MenuItem icon={<Copy size={16}/>} onSelect={copy}>{t("notebook.copy")}</MenuItem>}
   </>;
@@ -175,7 +176,8 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
           : <BarButton ref={dots} label={t("notebook.more")} aria-label={t("notebook.moreActions")} icon={<MoreHorizontal size={18}/>} aria-haspopup="menu" aria-expanded={!!menuAt}
             act={() => { setColoring(false); const { left, bottom } = dots.current!.getBoundingClientRect(); openMenu({ x: left, y: bottom }); }}/>}
       </SelectionBar>}
-    {menuAt && <FigureMenu at={menuPlace(edges, window.innerWidth, menuAt)} entries={figures ? tabletMenu(figures.entries) : []} before={before}
+    {menuAt && <FigureMenu key={`${menuAt.x} ${menuAt.y}`} at={() => menuPlace(edges, window.innerWidth, menuAt)} entries={figures?.entries ?? []}
+      looks={row => <TouchTools value={{ side: "top", clearOf: () => onScreen(canvas, area, scale) }}><FigureTools format={figures!} chosen={chosen} canvas={canvas} toolbar={toolbar} command={select} row={row}/></TouchTools>} style={patch => figures!.shape.applyStyle(patch)} before={before}
       after={after.length > 0 && <><MenuSeparator/>{after}</>} select={select} changeKind={command => selection.act({ type: "kind", command })} close={() => openMenu()}/>}
   </>;
 }

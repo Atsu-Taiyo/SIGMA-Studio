@@ -158,8 +158,8 @@
   position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform;
   z-index: calc(var(--z-page-floating) - 1);
 }
-.notebook-loop {
-  width: 1px; height: 1px; overflow: visible;
+.notebook-loop > svg {
+  position: absolute; width: 1px; height: 1px; overflow: visible;
   fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-dasharray: 6 4; stroke-linecap: round; stroke-linejoin: round;
 }
 /* The eraser at the tip, as large as it is chosen: what lies under it goes. */
@@ -177,9 +177,6 @@
 [data-rubbed=whole] { visibility: hidden; }
 [data-rubbed=line] > svg > :not(defs, text) { stroke-opacity: 0; marker: none; }
 .notebook-rubbed { display: contents; }
-/* A rectangle is drawn whole as it is pulled: its edges solid and its corners marked, the paper inside it tinted. */
-.notebook-loop[data-rectangle] { stroke-dasharray: none; fill: var(--primary-surface); fill-opacity: .2; }
-.notebook-loop-corner { fill: var(--background); fill-opacity: 1; stroke: var(--accent); stroke-width: 1; stroke-dasharray: none; }
 /* While the app takes a picture of what the lasso went around, only the page is seen: the colored sheet is not part of
    the note, and each of its layers has `data-color-sheet`. */
 [data-notebook-picture] :is([data-notebook-control], [data-color-sheet], .notebook-selection, .notebook-chrome, .notebook-loop, .notebook-ring, .notebook-live[data-hover], .notebook-menu, .overlay-shape-context-menu, [data-graph-settings-panel], .notebook-video, .notebook-reference-mark) {
@@ -199,10 +196,8 @@
 /* Where the lasso took nothing, what it went around is shown. */
 .notebook-outline { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .notebook-outline > * { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 3; }
-.notebook-angle {
-  position: absolute; padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-round); pointer-events: none; z-index: calc(var(--z-page-floating) - 1);
-  background: var(--text-primary); color: var(--background); font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums;
-}
+/* The number of what is pulled (`HandReadout`) lies over the frame and over the figure in its new shape. */
+.editor-canvas[data-notebook] .overlay-drag-readout { z-index: calc(var(--z-page-floating) - 1); }
 .notebook-selection[data-locked] { cursor: default; }
 .notebook-reshaped { position: absolute; left: 0; top: 0; pointer-events: none; z-index: calc(var(--z-page-floating) - 3); }
 /* While a photo is cropped, the rest of the picture is seen faintly around its frame. Both lie over the photos and
@@ -250,8 +245,8 @@
 .notebook-actions button.notebook-action:not(:disabled):active { background: var(--surface-muted); }
 .notebook-actions button.notebook-action:is([aria-pressed=true],[aria-expanded=true]) { color: var(--accent); background: var(--primary-surface-selected); }
 /* On the iPad this is the card of the editor of the material (`.selection-action-popover--card`), and its buttons are the
-   ones of that card. Set here is only what a finger needs: places of 44pt, pictures without words, and rows which wrap,
-   the letters of a text above the others and the menu at the end. */
+   ones of that card. Set here is only how they stand: pictures without words, and rows which wrap, the letters of a text
+   above the others and the menu at the end. How large a finger needs them is said in `tablet.css`, for its menu as well. */
 .notebook-actions.selection-action-popover[data-bare] { position: absolute; z-index: var(--z-page-floating); display: block; width: max-content; padding: var(--space-xs); }
 .notebook-actions[data-bare] .notebook-action-row { flex-wrap: wrap; align-items: center; max-width: min(600px, calc(100vw - 34px)); overflow: visible; }
 .notebook-actions[data-bare] .selection-toolbar-row { display: flex; flex-wrap: wrap; order: -1; }
@@ -259,19 +254,7 @@
 .notebook-actions[data-bare] .selection-toolbar-row + .selection-action-divider { display: none; }
 .notebook-actions[data-bare] .selection-toolbar-row ~ .selection-toolbar-row + .selection-action-divider { display: block; flex: 0 0 100%; height: 0; order: -1; }
 .notebook-actions[data-bare] .selection-toolbar-more-anchor { margin-left: auto; }
-.notebook-actions.selection-action-popover[data-bare] .notebook-action-row button {
-  width: 44px; min-width: 44px; height: 44px; margin: 0; padding: 2px; border-radius: var(--radius-control); background-clip: content-box;
-}
-.notebook-actions.selection-action-popover[data-bare] .notebook-action-row .selection-toolbar-font { width: auto; max-width: 160px; padding: 2px var(--space-sm); font-size: 14px; }
-.notebook-actions.selection-action-popover[data-bare] .notebook-action-row .selection-toolbar-size-value { border: 0; font-size: 14px; }
 .notebook-actions[data-bare] .selection-toolbar-labeled > span { display: none; }
-.notebook-actions[data-bare] svg[width="16"] { width: 18px; height: 18px; }
-.notebook-actions[data-bare] .toolbar-icon-color-glyph { font-size: 16px; }
-.notebook-actions[data-bare] .toolbar-icon-color-stripe { right: 13px; bottom: 9px; left: 13px; }
-/* A finger leaves no pointer above what it has pressed. */
-@media (hover: none) {
-  .notebook-actions.selection-action-popover[data-bare] .notebook-action-row button:not(:active, .active, [data-round]) { background-color: transparent; }
-}
 /* The question to SIGMA AI: a circle. */
 .notebook-actions.selection-action-popover[data-bare] .notebook-action-row button[data-round] { border-radius: var(--radius-round); background-color: var(--text-primary); color: var(--background); }
 .notebook-action-style { margin-top: var(--space-xs); padding-top: var(--space-xs); border-top: 1px solid var(--border-subtle); }
@@ -281,8 +264,6 @@
 .notebook-action-style button[data-icon-only=true] { position: relative; width: 44px; height: 44px; }
 .notebook-action-style button[aria-pressed=true] { background: transparent; border-color: transparent; }
 [data-notebook-moving] .notebook-actions, :is(.notebook-selection, .notebook-graph-crop)[data-changing] ~ .notebook-actions { visibility: hidden; }
-/* What only a note has is listed in the menu of the figures as its other items are. */
-.overlay-menu-format:has(> [role=menuitem]) { display: grid; gap: 0; }
 .notebook-menu { min-width: 210px; }
 .notebook-menu [role^=menuitem] { min-height: 44px; font-size: 14px; }
 /* The tools above the board already choose its pattern and its zoom. */

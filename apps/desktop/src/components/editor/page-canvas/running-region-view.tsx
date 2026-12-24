@@ -20,6 +20,7 @@ import {
 } from "@/features/document";
 import { resolveShapeAnchorPositions } from "@/features/drawing";
 import { getRenderableShapesInReverseVisualStackOrder } from "@/features/rendering/core";
+import { MarqueeBox } from "../overlay-canvas/marquee-box";
 import { createShapeHover, pickOnSurface, toolTakesPress } from "../overlay-canvas/pick-shape-at-point";
 import { type TextFlowBlock } from "@/features/text-editing";
 import { useT } from "@/lib/i18n/react";
@@ -552,15 +553,14 @@ export function RunningRegionBand({
         />
       )}
       {marqueeProgress && (
-        <div
-          className="overlay-marquee-box"
+        <MarqueeBox
           aria-hidden="true"
-          style={{
-            zIndex: 8,
-            left: (Math.min(marqueeProgress.start.x, marqueeProgress.current.x) - marqueeProgress.bounds.left) * width / marqueeProgress.bounds.width,
-            top: (Math.min(marqueeProgress.start.y, marqueeProgress.current.y) - marqueeProgress.bounds.top) * width / marqueeProgress.bounds.width,
-            width: Math.abs(marqueeProgress.current.x - marqueeProgress.start.x) * width / marqueeProgress.bounds.width,
-            height: Math.abs(marqueeProgress.current.y - marqueeProgress.start.y) * width / marqueeProgress.bounds.width,
+          style={{ zIndex: 8 }}
+          bounds={{
+            x: (Math.min(marqueeProgress.start.x, marqueeProgress.current.x) - marqueeProgress.bounds.left) * width / marqueeProgress.bounds.width,
+            y: (Math.min(marqueeProgress.start.y, marqueeProgress.current.y) - marqueeProgress.bounds.top) * width / marqueeProgress.bounds.width,
+            w: Math.abs(marqueeProgress.current.x - marqueeProgress.start.x) * width / marqueeProgress.bounds.width,
+            h: Math.abs(marqueeProgress.current.y - marqueeProgress.start.y) * width / marqueeProgress.bounds.width,
           }}
         />
       )}
