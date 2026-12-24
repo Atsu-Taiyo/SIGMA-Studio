@@ -144,19 +144,21 @@ final class KeyboardTests: UXMeasure {
     }
 
     /// The letters are still being made into words when another place is pressed. They stay, and the next ones are where it was pressed.
-    /// One finger along the glass moves the page, from the free paper and from the text of the body, and the writing goes on.
+    /// One finger along the glass moves the page, from the text of the body and from the free paper, and the writing goes on.
     func testAPullMovesThePageAndTheWritingGoesOn() {
         openLines()
         point(300, 700).tap(); keeps("a box")
         change(toLetters: false)
         type("さくら"); shot("pull-1-making")
         let line = app.webViews.staticTexts.matching(NSPredicate(format: "label == %@", "直線")).firstMatch
-        let free = line.frame.minY
-        drag(600, 560, 600, 420); sleep(1); shot("pull-2-free-paper")
-        XCTAssertLessThan(line.frame.minY, free - 60, "the page went along from the free paper")
-        let body = line.frame
-        drag(body.midX, body.midY, body.midX, body.midY + 120); sleep(1); shot("pull-3-body")
-        XCTAssertGreaterThan(line.frame.minY, body.minY + 50, "the page went along from the body")
+        // The finger rests before it lifts, so that the page does not glide on. The line is in sight, below the island.
+        let there = line.frame
+        XCTAssertGreaterThan(there.minY, 180)
+        drag(there.midX, there.midY, there.midX, there.midY + 90, hold: 0.4); sleep(1); shot("pull-2-body")
+        let down = line.frame.minY
+        XCTAssertGreaterThan(down, there.minY + 40, "the page went along from the body")
+        drag(600, 560, 600, 480, hold: 0.4); sleep(1); shot("pull-3-free-paper")
+        XCTAssertLessThan(line.frame.minY, down - 40, "the page went along from the free paper")
         keeps("a pull")
         type("もり"); tap("書く"); expect("さくらもり"); expect("直線")
         shot("pull-4-written")
