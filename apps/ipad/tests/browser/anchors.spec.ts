@@ -70,6 +70,7 @@ const edits: Record<string, (page: Page) => Promise<unknown>> = {
   "前の段落に改行を足す": async p => { await caret(p, "め"); await press(p, "Enter", 2); },
   "前の段落とつなげる": async p => { await caret(p, "数"); await press(p, "Backspace"); },
   "前の行に文字を足して折り返す": async p => { await caret(p, "極"); await p.keyboard.type("ここに長い文を足して行を折り返させる。ここに長い文を足して行を折り返させる。"); },
+  "前の行に珍しい字を足し、その字体が載ってからも打ち続ける": async p => { await caret(p, "極"); await p.keyboard.type("麒麟と鳳凰と獅子が並ぶ絵を"); await p.waitForTimeout(700); await p.keyboard.type("描いてから、長い文を足して行を折り返させる。"); },
   "前の文を消す": async p => { await caret(p, "極"); await press(p, "Delete", 9); },
   "図形より前の本文が次のページへ送られる": async p => { await caret(p, "め"); await press(p, "Enter", 40); await p.waitForTimeout(1200); },
 };

@@ -726,6 +726,7 @@ jobs:
           pnpm --filter @sigma-studio/desktop run test:e2e:export
           --workers=2 --output=test-results/shape-draft-position
           tests/e2e/shape-draft-position.spec.ts
+          tests/e2e/figures-stay-on-open.spec.ts
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
