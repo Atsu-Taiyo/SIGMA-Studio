@@ -36,7 +36,7 @@ test("gives a box a title with math from the ⋯ menu, then hands the caret back
 
   // 数式は本文と同じインライン数式ノードとして入る。
   await dialog.getByRole("button", { name: "タイトルに数式を挿入" }).click();
-  await expect(dialog.locator("math-field")).toHaveCount(1);
+  await expect(dialog.locator("math-field")).toBeFocused();
   await page.keyboard.type("x^2+1");
   await page.keyboard.press("Enter");
   // 確定すると数式の入力欄が消え、キャレットがタイトルへ戻る。

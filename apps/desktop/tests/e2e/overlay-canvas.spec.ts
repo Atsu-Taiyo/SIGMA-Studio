@@ -1812,7 +1812,10 @@ test("moves through the shape menu and its submenu with the keyboard without mov
   // 矢印キーはメニューの中を動き、選んでいる図形へは届かない。
   const orderItem = contextMenu.getByRole("menuitem", { name: "順序", exact: true });
   for (let step = 0; step < 8 && !(await orderItem.evaluate((element) => element === document.activeElement)); step += 1) {
+    const previous = await page.evaluateHandle(() => document.activeElement);
     await page.keyboard.press("ArrowDown");
+    // フォーカスは少し後で移る。移る前に次を押すと、目当ての項目を通り過ぎる。
+    await expect.poll(() => previous.evaluate((element) => element === document.activeElement)).toBe(false);
   }
   await expect(orderItem).toBeFocused();
   await page.keyboard.press("ArrowRight");

@@ -255,6 +255,8 @@ test("keeps the shape grabbable inside overlay editing and passes through again 
   });
   await page.mouse.click(filler.x, filler.y);
   await expect(page.locator(".page-mode").first()).toHaveAttribute("data-overlay-editing", "false");
+  // 編集の面が残っているうちは、図形が押下を受け取る。
+  await expect(page.locator(".overlay-canvas-editor")).toHaveCount(0);
 
   // 透過に戻ったので、図形の真上を押しても本文にキャレットが立つ。
   const dropped = await shapeGeometry(page);

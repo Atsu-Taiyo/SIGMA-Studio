@@ -51,7 +51,10 @@ for (const type of ["tableShape", "text", "callout"] as const) {
     const bounds = await shape.boundingBox();
     await page.mouse.dblclick(bounds!.x + 20, bounds!.y + Math.min(10, bounds!.height / 2));
     const editor = shape.locator(type === "tableShape" ? ".overlay-table-shape-content" : ".overlay-text-shape-content").first();
+    // 図形の文字は、ダブルクリックの少し後でフォーカスが入り、キャレットが末尾に置かれる。表は、押したセルに入る。
+    if (type !== "tableShape") await expect(editor).toBeFocused();
     await editor.click();
+    await expect(editor).toBeFocused();
     await page.keyboard.press("Home");
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowRight");

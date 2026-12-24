@@ -1,9 +1,14 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
+import { nextFrame } from "./frames";
+
 export interface PagePoint {
   x: number;
   y: number;
 }
+
+/** 選んだものの操作の札は、押したり離したりした次のコマでポインタの近くへ動く。動く前に空いて見えた点は、押す時には覆われている。 */
+const CARD_MOVE_FRAMES = 2;
 
 /** 要素の中心が画面の上で実際に押せる (ほかの要素に覆われていない)。 */
 export async function expectHittable(target: Locator): Promise<void> {
@@ -27,6 +32,7 @@ export async function waitForPointOnPage(page: Page, target: Locator | PagePoint
   await locator?.scrollIntoViewIfNeeded();
   let readyPoint: PagePoint | undefined;
   await expect.poll(async () => {
+    await nextFrame(page, CARD_MOVE_FRAMES);
     const box = await locator?.boundingBox();
     const point = "x" in target ? target : box && { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     if (!point) return "座標が未確定";
@@ -51,6 +57,7 @@ export async function waitForPointOnPage(page: Page, target: Locator | PagePoint
 export async function openSpotOnShape(page: Page, shape: Locator, near: PagePoint = { x: 0.5, y: 0.5 }): Promise<PagePoint> {
   let spot: PagePoint | null = null;
   await expect.poll(async () => {
+    await nextFrame(page, CARD_MOVE_FRAMES);
     const box = await shape.boundingBox();
     if (!box) return false;
     spot = await page.evaluate(({ box, near }) => {
@@ -110,6 +117,7 @@ export async function visibleSpotOnText(block: Locator): Promise<PagePoint> {
   await block.scrollIntoViewIfNeeded();
   let spot: PagePoint | null = null;
   await expect.poll(async () => {
+    await nextFrame(block.page(), CARD_MOVE_FRAMES);
     spot = await block.evaluate((element) => {
       const range = document.createRange();
       range.selectNodeContents(element);
