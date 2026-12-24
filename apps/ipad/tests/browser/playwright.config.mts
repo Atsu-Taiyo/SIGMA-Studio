@@ -1,7 +1,25 @@
+import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 import { testPort } from "../../../desktop/tests/helpers/test-port.js";
 import { web } from "./own-build.mjs";
+
+function resolvePlaywrightWorkers(): number {
+  const rawOverride = process.env.SIGMA_NOTE_PLAYWRIGHT_WORKERS ?? process.env.SIGMA_PLAYWRIGHT_WORKERS;
+  if (rawOverride !== undefined && rawOverride.trim() !== "") {
+    const parsed = Number.parseInt(rawOverride, 10);
+    if (Number.isInteger(parsed) && parsed >= 1) return parsed;
+  }
+  if (process.env.CI && process.env.CI !== "0" && process.env.CI !== "false") {
+    return 6;
+  }
+  const cores = Math.max(1, typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length);
+  const load1m = os.loadavg()[0] ?? 0;
+  if (Number.isFinite(load1m) && load1m >= Math.max(4, cores * 0.75)) {
+    return 1;
+  }
+  return 2;
+}
 
 const port = Number(process.env.SIGMA_NOTE_TEST_PORT ?? testPort(web));
 /** The files of tests which the pull request adds or changes (`ipad.yml`). */
@@ -13,7 +31,7 @@ export default defineConfig({
   timeout: 40_000,
   expect: { timeout: 8_000 },
   fullyParallel: true,
-  workers: 6,
+  workers: resolvePlaywrightWorkers(),
   reporter: "list",
   // In the CI a test which falls is run once more, and is named in the summary (`unsteady.md` tells until when). A new or
   // changed one is not: it has to be steady before it comes in.

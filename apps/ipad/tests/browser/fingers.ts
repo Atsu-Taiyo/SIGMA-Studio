@@ -12,6 +12,19 @@ export async function touch(page: Page, type: "touchStart" | "touchMove" | "touc
   const session = (page as unknown as Inner)._connection.toImpl(page).touchscreen._raw._pageProxySession;
   await session.send("Input.dispatchTouchEvent", { type, touchPoints: at.map(([x, y], i) => ({ x: Math.round(x), y: Math.round(y), id: i + FIRST })) });
 }
+/** The hand beside the pencil touches the glass the moment after the pencil has left it, however long that touch takes to get here. */
+export async function palm(page: Page, at: At) {
+  await page.evaluate(() => {
+    // The first event of a touch. The page has not judged it yet.
+    const lands = (event: PointerEvent) => {
+      if (event.pointerType !== "touch") return;
+      window.removeEventListener("pointerover", lands, true);
+      window.dispatchEvent(new CustomEvent("sigma-writing", { detail: false }));
+    };
+    window.addEventListener("pointerover", lands, true);
+  });
+  await page.touchscreen.tap(...at);
+}
 /** One finger, at the speed of a hand. It rests before it leaves, so that nothing goes on without it. */
 export async function pull(page: Page, [x, y]: At, [byX, byY]: At, { steps = 12, rest = 100 } = {}) {
   await touch(page, "touchStart", [x, y]);
@@ -22,3 +35,15 @@ export async function pull(page: Page, [x, y]: At, [byX, byY]: At, { steps = 12,
   await page.waitForTimeout(rest);
   await touch(page, "touchEnd", [x + byX, y + byY]);
 }
+/** Two fingers of the app zoom the page around the middle of the window. */
+export const zoomed = (page: Page, scale: number) => page.evaluate(async scale => {
+  const [x, y] = [innerWidth / 2, innerHeight / 2];
+  for (const detail of [{ phase: "began", scale: 1, x, y }, { phase: "changed", scale, x, y }, { phase: "ended" }]) {
+    window.dispatchEvent(new CustomEvent("sigma-pinch", { detail }));
+    await new Promise(requestAnimationFrame);
+  }
+}, scale);
+/** The tip of the pencil above the paper, which it does not touch. */
+export const hover = (page: Page, [x, y]: At) => page.evaluate(([clientX, clientY]) => {
+  document.elementFromPoint(clientX, clientY)!.dispatchEvent(new PointerEvent("pointermove", { pointerId: 21, pointerType: "pen", clientX, clientY, bubbles: true, cancelable: true, composed: true, buttons: 0, button: -1 }));
+}, [x, y] as const);

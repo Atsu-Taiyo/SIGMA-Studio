@@ -4,7 +4,6 @@ import {
 } from "@/features/document";
 import {
   type DrawingPoint,
-  isConnector,
   isOverlayRichTextShape,
   pickStyleDefaultsForInsert,
   removeNearDuplicateDrawingPoints
@@ -21,27 +20,13 @@ import {
   getGroupShape,
   normalizeOverlayGroups
 } from "./grouping";
-import { createOverlayShapeId } from "./ids";
+import { shapesFromInsertDrag } from "./insert-from-drag";
 import {
   type InsertTool,
   type OverlayInteractionAction
 } from "./interaction-mode";
 import { rememberCalloutCornerRadius } from "./remembered-callout-radius";
 import { readRememberedShapeStyle } from "./remembered-shape-style";
-import {
-  buildInsertShape
-} from "./shapes/create-shape";
-import {
-  createGraphAnnotationLabelShapeEntries,
-  createGraphFormulaLabelShapeEntries,
-  createGraphPointLabelShapeEntries
-} from "./shapes/graph";
-import {
-  clearMaterializedGraphLabelTexts,
-  withGraphAnnotationLabelTextShapeIds,
-  withGraphLabelTextShapeIds,
-  withGraphPointLabelTextShapeIds
-} from "./shapes/graph-labels";
 import {
   TABLE_SHAPE_TYPE
 } from "./shapes/table";
@@ -95,77 +80,31 @@ export function useOverlayInsertionController({
     const resolvedTool = tool.command === "callout" && tool.calloutRadius === undefined
       ? { ...tool, calloutRadius: lastCalloutCornerRadiusRef.current }
       : tool;
-    const baseShape = buildInsertShape(
-      resolvedTool,
-      start,
-      end,
-      resolvedTool.draftShapeId ?? createOverlayShapeId(),
+    const activeGroupId = focusedGroupIdRef.current && getGroupShape(shapesRef.current, focusedGroupIdRef.current)
+      ? focusedGroupIdRef.current
+      : undefined;
+    const inserted = shapesFromInsertDrag(resolvedTool, start, end, {
       points,
       closed,
-      pickStyleDefaultsForInsert(resolvedTool.command, readRememberedShapeStyle()),
-    );
-    if (!baseShape) {
+      styleDefaults: pickStyleDefaultsForInsert(resolvedTool.command, readRememberedShapeStyle()),
+      canvas: { width: canvasWidthRef.current, height: canvasHeightRef.current },
+      parentId: activeGroupId,
+    });
+    if (!inserted) {
       return null;
     }
-    if (isConnector(baseShape)) {
-      if (start.connection) baseShape.props.startConnection = start.connection;
-      if (end.connection) baseShape.props.endConnection = end.connection;
-    }
+    const [insertedShape] = inserted;
     // Nothing is learned here on purpose. The shape that comes back also carries the builder's own
     // fallbacks (a sector's shading, an arrow's head), and storing those would turn one shape's
     // design into every later shape's default. Only a toolbar change is a choice.
-    if (baseShape.type === "callout") {
-      lastCalloutCornerRadiusRef.current = baseShape.props.radius;
-      rememberCalloutCornerRadius(baseShape.props.radius);
-    }
-    const activeGroupId = focusedGroupIdRef.current && getGroupShape(shapesRef.current, focusedGroupIdRef.current)
-      ? focusedGroupIdRef.current
-      : null;
-    const withActiveParent = <T extends OverlayShape>(nextShape: T): T => (
-      activeGroupId ? { ...nextShape, parentId: activeGroupId } as T : nextShape
-    );
-    const shape = withActiveParent(baseShape);
-
-    const labelShapeEntries = shape.type === "graph2dShape"
-      ? createGraphFormulaLabelShapeEntries(shape, createOverlayShapeId, {
-        width: canvasWidthRef.current,
-        height: canvasHeightRef.current,
-      })
-      : [];
-    const pointLabelShapeEntries = shape.type === "graph2dShape"
-      ? createGraphPointLabelShapeEntries(shape, createOverlayShapeId)
-      : [];
-    const annotationLabelShapeEntries = shape.type === "graph2dShape"
-      ? createGraphAnnotationLabelShapeEntries(shape, createOverlayShapeId)
-      : [];
-    const labelShapes = [
-      ...labelShapeEntries,
-      ...pointLabelShapeEntries,
-      ...annotationLabelShapeEntries,
-    ].map((entry) => withActiveParent(entry.shape));
-    let insertedShape = shape;
-    if (insertedShape.type === "graph2dShape" && labelShapeEntries.length > 0) {
-      insertedShape = withGraphLabelTextShapeIds(insertedShape, Object.fromEntries(
-        labelShapeEntries.map((entry) => [entry.curveId, entry.shape.id]),
-      ));
-    }
-    if (insertedShape.type === "graph2dShape" && pointLabelShapeEntries.length > 0) {
-      insertedShape = withGraphPointLabelTextShapeIds(insertedShape, Object.fromEntries(
-        pointLabelShapeEntries.map((entry) => [entry.pointId, entry.shape.id]),
-      ));
-    }
-    if (insertedShape.type === "graph2dShape" && annotationLabelShapeEntries.length > 0) {
-      insertedShape = withGraphAnnotationLabelTextShapeIds(insertedShape, Object.fromEntries(
-        annotationLabelShapeEntries.map((entry) => [entry.annotationId, entry.shape.id]),
-      ));
-    }
-    if (insertedShape.type === "graph2dShape") {
-      insertedShape = clearMaterializedGraphLabelTexts(insertedShape);
+    if (insertedShape.type === "callout") {
+      lastCalloutCornerRadiusRef.current = insertedShape.props.radius;
+      rememberCalloutCornerRadius(insertedShape.props.radius);
     }
 
-    let nextShapes = upsertShape(shapesRef.current, insertedShape);
-    for (const labelShape of labelShapes) {
-      nextShapes = upsertShape(nextShapes, labelShape);
+    let nextShapes = shapesRef.current;
+    for (const shape of inserted) {
+      nextShapes = upsertShape(nextShapes, shape);
     }
     nextShapes = normalizeOverlayGroups(nextShapes);
     shapesRef.current = nextShapes;

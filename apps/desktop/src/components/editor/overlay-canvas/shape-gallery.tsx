@@ -331,21 +331,21 @@ export function buildShapeGallerySections(t: Translate<"shape">): ShapeGallerySe
   ];
 }
 
+/**
+ * 図形と線を1つにまとめた一覧。図形の区分に、線の区分が最後に続く。`keep` に残ったものだけを出す。
+ * 種類の変更 (下) と、ノートの図形の道具 (`notebook/figure-tools.ts`) が、同じ並びから作る。
+ */
+export function buildShapeAndLineSections(t: Translate<"shape">, keep: (command: OverlayCommand) => boolean): ShapeGallerySection[] {
+  const lines: ShapeGallerySection = {
+    id: "lines",
+    label: t("gallery.lines"),
+    items: buildLineToolItems(t).map((item) => ({ action: "command", ...item })),
+  };
+  return [...buildShapeGallerySections(t), lines]
+    .map((section) => ({ ...section, items: section.items.filter((item) => item.command !== undefined && keep(item.command)) }))
+    .filter((section) => section.items.length > 0);
+}
+
 export function buildShapeTypeChangeSections(t: Translate<"shape">): ShapeGallerySection[] {
-  return [
-    ...buildShapeGallerySections(t).map((section) => ({
-      ...section,
-      items: section.items.filter((item) => (
-        item.action === "command"
-        && item.command !== "text"
-        && item.command !== "table"
-        && item.command !== "threePointArc"
-      )),
-    })).filter((section) => section.items.length > 0),
-    {
-      id: "lines",
-      label: t("gallery.lines"),
-      items: buildLineToolItems(t).map((item) => ({ action: "command" as const, ...item })),
-    },
-  ];
+  return buildShapeAndLineSections(t, (command) => command !== "text" && command !== "table" && command !== "threePointArc");
 }

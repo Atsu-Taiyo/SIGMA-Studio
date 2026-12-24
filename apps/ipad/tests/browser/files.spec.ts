@@ -58,7 +58,7 @@ async function onPc(page: Page, info: TestInfo, tablet: TabletApp, name: string)
 /** The figures of each page, in the pixels of its paper. */
 const places = (page: Page) => page.locator(".tablet-editor:not([hidden]) .editor-canvas .page-canvas").evaluate(root => {
   const scale = root.getBoundingClientRect().width / (root as HTMLElement).offsetWidth;
-  return Array.from(root.querySelectorAll(".a4-page-sheet"), sheet => {
+  return Array.from(root.querySelectorAll(".page-backdrop .a4-page-sheet"), sheet => {
     const paper = sheet.getBoundingClientRect();
     return Array.from(root.querySelectorAll("[data-overlay-shape-id]"), el => el.getBoundingClientRect()).filter(at => at.top < paper.bottom && at.bottom > paper.top)
       .map(at => [at.left - paper.left, at.top - paper.top, at.width, at.height].map(px => Math.round(px / scale)));

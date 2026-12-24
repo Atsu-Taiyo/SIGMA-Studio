@@ -19,12 +19,14 @@ export function writeToSession(
   session: DocumentSession,
   current: SigmaDocument,
   next: SigmaDocument,
-  { derived, coalesce, historyGroup, report, announce }: { derived: boolean; coalesce?: boolean; historyGroup?: string; report: DocumentWriteReport; announce?: (message: string) => void },
+  { derived, coalesce, historyGroup, pages, report, announce }: {
+    derived: boolean; coalesce?: boolean; historyGroup?: string; pages?: SigmaDocument; report: DocumentWriteReport; announce?: (message: string) => void;
+  },
 ): SigmaDocument | undefined {
   // The session decides what the document becomes; it may not be what the surface wrote.
   report.markUnsettled();
   try {
-    return session.change(current, next, { derived, ...(coalesce ? { coalesce } : {}), ...(historyGroup ? { historyGroup } : {}) });
+    return session.change(current, next, { derived, ...(coalesce ? { coalesce } : {}), ...(historyGroup ? { historyGroup } : {}), ...(pages ? { pages } : {}) });
   } catch (error) {
     report.markFailed();
     countPerformanceEvent(SESSION_WRITE_FAILED_COUNTER);

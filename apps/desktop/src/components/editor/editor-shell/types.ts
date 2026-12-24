@@ -16,4 +16,8 @@ export type DocumentChangeOptions = {
   origin?: DocumentChangeOrigin;
   /** The change keeps the settled form of a notebook by itself (`addStroke`). All its handwriting is not gone through again. */
   settled?: boolean;
+  /** The function is given the note itself, without the blank sheets which are only shown below it (`NextSheets`). For what is done to whole pages. */
+  stored?: boolean;
+  /** So many pages belong to the note after this, those of the blank sheets included. */
+  pages?: number;
 };

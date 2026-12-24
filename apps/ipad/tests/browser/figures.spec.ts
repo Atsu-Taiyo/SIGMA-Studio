@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { atRest, button, glyph, line, LONG, named, open, pencil, reopen, sample, saved, setEraser, settled, shape, strokes, stylus, stylusTap, text } from "./notebook";
 import { openInApp } from "./fixtures";
+import { asked, idle, ORIGIN } from "./placing";
 
 /**
  * The figures of the bar, and what is done with a selection. A figure is drawn with one line of the pencil, taken by
@@ -21,6 +22,8 @@ const tool = async (page: Page, figure?: string) => {
   if (await button(page, "図形").getAttribute("aria-pressed") !== "true") await button(page, "図形").click();
   if (figure) await button(page, figure).click();
 };
+/** A graph which was just pulled asks for its origin. The pencil picks it at that place of the screen. */
+const pickAt = async (page: Page, at: [number, number]) => { await expect(asked(page, ORIGIN)).toBeVisible(); await stylus(page, [at]); await idle(page); };
 const lasso = async (page: Page, [l, t, r, b]: [number, number, number, number]) => {
   if (await button(page, "なげなわ").getAttribute("aria-pressed") !== "true") await button(page, "なげなわ").click();
   await stylus(page, [[l, t], [r, t], [r, b], [l, b], [l, t + 2]]);
@@ -38,7 +41,7 @@ test("図形を1本の線で引ける。取り消し1回で消え、開き直し
   await tool(page);
   await stylus(page, line(200, 420, 420, 560));
   await tool(page, "四角形"); await stylus(page, line(480, 420, 640, 520));
-  await tool(page, "グラフ"); await stylus(page, line(200, 640, 460, 860));
+  await tool(page, "グラフ"); await stylus(page, line(200, 640, 460, 860)); await pickAt(page, [330, 750]);
   expect((await kept(page)).map(s => s.type)).toEqual(["line", "geo", "graph2dShape"]);
   await button(page, "取り消す").click();
   await expect.poll(async () => (await kept(page)).length).toBe(2);
@@ -48,6 +51,29 @@ test("図形を1本の線で引ける。取り消し1回で消え、開き直し
   await reopen(page);
   const after = await Promise.all((await kept(page)).map(s => shape(page, s.id)));
   after.forEach((box, i) => { expect(box.x).toBeCloseTo(before[i].x, 0); expect(box.y).toBeCloseTo(before[i].y, 0); expect(box.width).toBeCloseTo(before[i].width, 0); });
+});
+
+test("線の種類は、選んである太さをもう一度押すと選べる。点線で引け、開き直しても残る", async ({ page }) => {
+  await open(page, note());
+  await tool(page, "四角形");
+  await button(page, "太さ 3.5").click();
+  const DOTS = /^1(px)?, 6(px)?$/, box = page.locator(".notebook-pop"), kinds = () => box.locator(".whiteboard-segments button").evaluateAll(all => all.map(el => (el as HTMLElement).title + (el.getAttribute("aria-pressed") === "true" ? "*" : "")));
+  expect(await kinds()).toEqual(["実線*", "破線", "点線"]);
+  for (const kind of await box.locator(".whiteboard-segments button").all()) { const { width, height } = (await kind.boundingBox())!; expect(Math.min(width, height)).toBeGreaterThanOrEqual(44); }
+  await box.getByRole("button", { name: "点線", exact: true }).click();
+  expect(await kinds()).toEqual(["実線", "破線", "点線*"]);
+  await page.keyboard.press("Escape");
+  await stylus(page, line(300, 420, 500, 560), { lift: false });
+  await expect(page.locator(".notebook-preview [data-overlay-shape-id] > svg")).toHaveCSS("stroke-dasharray", DOTS);
+  await stylus(page, [[500, 560]], { down: false });
+  await reopen(page);
+  await expect(page.locator(".editor-canvas .page-canvas [data-overlay-shape-id] > svg")).toHaveCSS("stroke-dasharray", DOTS);
+  // The tool keeps it for the next figures, and the other tools have no such thing.
+  await tool(page, "円"); await stylus(page, line(400, 760, 460, 800));
+  expect((await kept(page)).map(s => s.props.dash)).toEqual(["dotted", "dotted"]);
+  await button(page, "書く").click(); await button(page, "太さ 3.5").click();
+  await expect(box.getByRole("slider")).toBeVisible();
+  expect(await kinds()).toEqual([]);
 });
 
 test("引いている間も、離した後と同じ所に見える", async ({ page }) => {
@@ -125,7 +151,7 @@ test("線の端のつまみで、片方の端だけが動く", async ({ page }) 
 
 test("円弧を引いている間は、半径と角度がペンの上に出て、離すと消える", async ({ page }) => {
   await open(page, note());
-  await tool(page, "ほかの図形"); await page.getByRole("button", { name: "円弧", exact: true }).click();
+  await tool(page, "ほかの図形"); await page.getByRole("menuitem", { name: "円弧", exact: true }).click();
   const said = page.locator(".overlay-drag-readout");
   await stylus(page, line(300, 560, 420, 470), { lift: false });
   // As wide and as high as it was drawn, and a quarter of a turn.
@@ -140,7 +166,7 @@ test("円弧を引いている間は、半径と角度がペンの上に出て�
 
 test("折れ線は点を打って引き、最後の点か「完了」で終わり、始めの点で閉じる", async ({ page }) => {
   await open(page, note());
-  await tool(page, "ほかの図形"); await page.getByRole("button", { name: "折れ線" }).click();
+  await tool(page, "ほかの図形"); await page.getByRole("menuitem", { name: "折れ線", exact: true }).click();
   await stylus(page, line(200, 500, 300, 430)); await stylus(page, [[400, 520]]); await stylus(page, [[480, 440]]);
   // Undo takes the last point away, and not the note's last change.
   await button(page, "取り消す").click();
@@ -235,7 +261,7 @@ test("上で改行して動いた図形も、見えている所から動く", as
 test("線ごとの消しゴムは図形も消し、広い面のある図は消さない", async ({ page }) => {
   await open(page, note());
   await tool(page, "四角形"); await stylus(page, line(300, 420, 420, 500));
-  await tool(page, "グラフ"); await stylus(page, line(500, 420, 700, 600));
+  await tool(page, "グラフ"); await stylus(page, line(500, 420, 700, 600)); await pickAt(page, [600, 510]);
   await setEraser(page, { mode: "線ごと" });
   // Inside, where nothing is drawn, there is nothing to take.
   await stylus(page, line(340, 460, 380, 460));

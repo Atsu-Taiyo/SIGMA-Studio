@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { pull } from "./fingers";
 import { bodyOf, button, line, LONG, open, pencil, pick, sample, saved, shapesOf, stylus, text } from "./notebook";
+import { convert, end } from "./writing-aids";
 
 /**
  * A tap on the text of the body writes there, whatever was in hand: a box being written, other text of the body, a figure or
@@ -60,6 +61,8 @@ test("箱と本文を行き来しても、押した所にすぐ打てる", async
   await expect(box(page)).toBeFocused();
   await page.keyboard.press("End");
   await page.keyboard.type("!");
+  // The box above the keyboard may have moved the page, and the line would lie under the island.
+  await page.evaluate(() => document.querySelector(".editor-canvas")!.scrollTo(0, 0));
   await hold(page, async () => { await tapLine(page, 0, 120); await page.keyboard.type("D"); });
   await expect.poll(() => added(page)).toEqual(["AD", "B", "C"]);
   await expect.poll(() => boxes(page)).toEqual(["one!", "two"]);
@@ -153,28 +156,6 @@ test("「取り消す」をトラックパッドで押しても、本文に続�
   await expect.poll(() => added(page)).toEqual(["", "B", ""]);
 });
 
-/** The input method begins to convert at the caret. */
-const convert = (page: Page) => page.evaluate(() => {
-  const field = document.activeElement!, say = (type: string, data: string) => field.dispatchEvent(new CompositionEvent(type, { data, bubbles: true }));
-  say("compositionstart", "");
-  document.execCommand("insertText", false, "へん");
-  say("compositionupdate", "へん");
-  const { startContainer, startOffset } = window.getSelection()!.getRangeAt(0);
-  Object.assign(window, { converted: { field, text: startContainer, from: startOffset - 2 } });
-});
-/** The conversion ends: where it was, at the caret, or as the iPad does it by the source of WebKit (`Editor::setComposition`). */
-const end = (page: Page, how: "there" | "at the caret" | "selected again") => page.evaluate(how => {
-  const { field, text, from } = (window as any).converted as { field: Element; text: Text; from: number }, selection = window.getSelection()!;
-  if (how === "selected again") {
-    // The text which was converted is selected and written once more. When it has left the page, nothing is selected.
-    if (!text.isConnected) { selection.removeAllRanges(); return; }
-    // On the iPad the selection is there when the text gets the focus back.
-    (field as HTMLElement).focus();
-    selection.setBaseAndExtent(text, from, text, from + 2);
-    document.execCommand("insertText", false, "へん");
-  }
-  (how === "there" ? field : document.activeElement!).dispatchEvent(new CompositionEvent("compositionend", { data: "へん", bubbles: true }));
-}, how);
 for (const [when, how] of [["押す前に変換が終わる", "there"], ["カーソルが移ってから変換が終わる", "at the caret"], ["変換が終わるときに元の字が選び直される", "selected again"]] as const) {
   test(`日本語の変換の途中で本文を押すと、変換中の字は残り、次の字は押した所に入る（${when}とき）`, async ({ page }) => {
     const leave = async (line: number) => {
@@ -202,7 +183,9 @@ for (const [when, how] of [["押す前に変換が終わる", "there"], ["カー
 // A box takes the focus only some time after the tap. The conversion may end after that as well.
 test("日本語の変換の途中で別の箱を押すと、変換中の字は残り、次の字は押した箱に入る", async ({ page }) => {
   const into = async (typed: string) => {
-    const at = (await page.locator(".page-canvas [data-overlay-shape-id]").filter({ hasText: typed }).first().boundingBox())!;
+    // Another layer draws the boxes once the caret is in the body. At that moment this one has no place.
+    let at = { x: 0, y: 0, width: 0, height: 0 };
+    await expect(async () => { at = (await page.locator(".page-canvas [data-overlay-shape-id]").filter({ hasText: typed }).first().boundingBox())!; expect(at).not.toBeNull(); }).toPass();
     await convert(page);
     await page.touchscreen.tap(at.x + at.width - 2, at.y + at.height / 2);
     await expect(box(page)).toContainText(typed);
@@ -243,4 +226,47 @@ test("日本語の変換の途中で紙を引いても、箱も本文も変わ�
   await page.keyboard.type("A");
   await expect.poll(() => boxes(page)).toEqual(["oneへんA"]);
   expect(await added(page)).toEqual(["", "", ""]);
+});
+
+// The caret waits for the end of the conversion in a field which is not seen. A pull took that away, and the keyboard with it.
+for (const [when, wait] of [["カーソルが移る前", 0], ["カーソルが移った後", 600]] as const) {
+  test(`日本語の変換の途中で別の所を押し、変換が終わる前に紙を引いても、押した所に続けて打てる（${when}）`, async ({ page }) => {
+    const pullAndEnd = async () => {
+      await page.waitForTimeout(wait);
+      const going = pull(page, [600, 900], [4, -60], { rest: 200 });
+      await page.waitForTimeout(150);
+      await end(page, "selected again");
+      await going;
+      await page.waitForTimeout(700);
+      expect(await page.evaluate(() => !!document.activeElement?.closest(".page-canvas [contenteditable=true]"))).toBe(true);
+    };
+    await open(page, note());
+    await button(page, "テキスト・数式").click();
+    await writeBox(page, 200, 700, "one");
+    await convert(page);
+    await tapLine(page, 1);
+    await pullAndEnd();
+    expect(await caretLine(page)).toBe(1);
+    await page.keyboard.type("A");
+    await expect.poll(async () => (await added(page))[1]).toBe("A");
+    await convert(page);
+    await page.touchscreen.tap(200, 500);
+    await pullAndEnd();
+    await page.keyboard.type("B");
+    await expect.poll(() => boxes(page)).toEqual(["oneへん", "B"]);
+    expect((await added(page))[1]).toBe("Aへん");
+  });
+}
+
+test("日本語の変換の途中で何もない紙を押し、箱が出た後に変換が終わっても、その箱に続けて打てる", async ({ page }) => {
+  await open(page, note());
+  await button(page, "テキスト・数式").click();
+  await tapLine(page, 1);
+  await convert(page);
+  await page.touchscreen.tap(200, 500);
+  await page.waitForTimeout(700);
+  await end(page, "selected again");
+  await page.waitForTimeout(700);
+  await page.keyboard.type("B");
+  await expect.poll(() => boxes(page)).toEqual(["B"]);
 });

@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { bodyOf, button, formula, glyph, line, LONG, open, pencil, pick, sample, saved, strokes, stylus, text } from "./notebook";
+import { palm } from "./fingers";
 import { openInApp } from "./fixtures";
+import { island } from "./writing-aids";
 
 /**
  * One tap of a finger on the text of the body edits it there, whatever tool is in hand. The tool in hand waits, and
@@ -76,11 +78,11 @@ test("キーボードを閉じると、前の道具に戻る", async ({ page }) 
   await expect.poll(() => bar(page)).toBe("消しゴム");
 });
 
-test("直している間は文字の段が出て、書式を変えても編集が続く。「テキスト」を押すとその道具のままになる", async ({ page }) => {
+test("直している間は文字の島がそばに出て、書式を変えても編集が続く。「テキスト」を押すとその道具のままになる", async ({ page }) => {
   await open(page, note());
   await tapText(page, "単調性");
   await expect.poll(() => writing(page)).toBe(true);
-  await button(page, "太字").click();
+  await island(page).getByRole("button", { name: "選択範囲を太字に" }).click();
   await page.keyboard.type("X");
   expect(await writing(page)).toBe(true);
   await expect.poll(async () => JSON.stringify(bodyOf(await saved(page))[0])).toContain("bold");
@@ -135,15 +137,16 @@ test("指を動かしたときと、動いている紙を止めたときは、�
   await finger(page, line(at.x + 4, at.y + 8, at.x + 10, at.y - 160), "pointercancel");
   await page.waitForTimeout(150);
   expect(await writing(page)).toBe(false);
-  // The page still glides when the finger lands: the tap stops it.
-  await page.evaluate(() => {
-    const view = document.querySelector(".editor-canvas")!;
-    const until = performance.now() + 900;
-    const glide = () => { view.scrollTop += 2; if (performance.now() < until) requestAnimationFrame(glide); };
+  // The page still glides when the finger lands, however long that takes here: the tap stops it.
+  const paper = await page.evaluateHandle(() => {
+    const view = document.querySelector(".editor-canvas")!, paper = { glides: true };
+    const glide = () => { if (!paper.glides) return; view.scrollTop += 2; requestAnimationFrame(glide); };
     glide();
+    return paper;
   });
   await page.waitForTimeout(200);
   await page.touchscreen.tap(400, 600);
+  await paper.evaluate(paper => { paper.glides = false; });
   await page.waitForTimeout(150);
   expect(await writing(page)).toBe(false);
   // Once it is still, the same place is edited. It went under the islands, and is brought back from there first.
@@ -159,8 +162,7 @@ test("ペンで書いている間と直後に手のひらが触れても、長�
   const at = await glyph(page, "有界性");
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-writing", { detail: true })));
   await page.touchscreen.tap(at.x + 4, at.y + 8);
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-writing", { detail: false })));
-  await page.touchscreen.tap(at.x + 4, at.y + 8);
+  await palm(page, [at.x + 4, at.y + 8]);
   await page.waitForTimeout(150);
   expect(await writing(page)).toBe(false);
   await page.waitForTimeout(600);

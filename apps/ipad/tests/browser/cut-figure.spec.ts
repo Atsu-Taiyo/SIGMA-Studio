@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { button, ERASED, finger, geo, glyph, HEADS, line, lined, LONG, onScreen, open, PEN, reopen, sample, setEraser, strokes, stylus, text, type At } from "./notebook";
+import { area, pickOrigin, press, take } from "./placing";
 
 /**
  * The eraser which takes only what it goes over, on figures. What is left of a figure is kept as lines, arrows and
@@ -184,9 +185,10 @@ test("立体・グラフ・表・文字の箱・動画の枠は、縁をなぞ�
   Object.assign(doc.pageLayout!.overlay.overlaySnapshot, { extensions: { "sigma.video": { video: { url: "https://www.youtube.com/watch?v=abcdefghijk" } } } });
   await open(page, doc);
   await button(page, "図形").click(); await button(page, "グラフ").click();
-  await stylus(page, line(...(await onScreen(page, [[60, 420]]))[0], ...(await onScreen(page, [[300, 620]]))[0]));
-  await button(page, "挿入").click();
-  await page.locator(".notebook-pop[data-menu=insert]").getByRole("button", { name: "表", exact: true }).click();
+  await area(page, [60, 420], [300, 620], "pencil");
+  await pickOrigin(page, [180, 520], "pencil");
+  await take(page, "表");
+  await press(page, [400, 460], "pencil");
   await expect.poll(async () => (await types(page)).sort()).toEqual(["geo", "geo", "geo", "geo", "graph2dShape", "tableShape", "text"]);
   await eraser(page);
   const before = await kept(page);

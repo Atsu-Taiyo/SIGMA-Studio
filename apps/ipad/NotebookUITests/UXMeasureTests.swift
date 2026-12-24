@@ -69,8 +69,7 @@ class UXMeasure: XCTestCase {
     func drag(_ x: CGFloat, _ y: CGFloat, _ ex: CGFloat, _ ey: CGFloat, hold: TimeInterval = 0.02) {
         point(x, y).press(forDuration: 0.08, thenDragTo: point(ex, ey), withVelocity: 500, thenHoldForDuration: hold)
     }
-    /// Quick pushes bring the end of the last page into view and add nothing. A finger which then holds the end, pulls it
-    /// up past the mark and lets go adds the next page.
+    /// Quick pushes go on past the end of the last page. A finger which pulls the end up and lets go leaves the next sheet there.
     func pullNextPage() {
         app.swipeUp(velocity: .fast)
         app.swipeUp(velocity: .fast)
@@ -251,8 +250,8 @@ final class UXTaskTests: UXMeasure {
         for row in rows { print(row) }
     }
 
-    /// Pulled past its end and let go, the last page is followed by a new one. Only going to the end adds nothing.
-    func testPullingPastTheLastPageAddsOne() {
+    /// Past the end of the last page the next sheet comes up. It is a page of the note once something is on it.
+    func testScrollingPastTheLastPageBringsTheNextOne() {
         start()
         makeNote()
         XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
@@ -262,17 +261,26 @@ final class UXTaskTests: UXMeasure {
             defer { self.tap("ページ一覧"); sleep(1) }
             return self.control("\(page) ページ").waitForExistence(timeout: 3)
         }
-        for _ in 0..<4 { app.swipeUp(velocity: .fast); app.swipeUp() }
+        for _ in 0..<3 { app.swipeUp(velocity: .fast); sleep(2) }
+        shot("n-flicked")
+        XCTAssertFalse(has(2), "nothing is on the sheets which flicks have brought")
+        for _ in 0..<6 { app.swipeDown(velocity: .fast) }
         sleep(2)
-        XCTAssertFalse(has(2), "a flick to the end adds nothing")
+        shot("n-back")
+        // Both ways together go on by one page, and pass the end of the last one once.
         for (page, speed) in [(2, 500), (3, 150), (4, 1200)] as [(Int, CGFloat)] {
-            app.swipeUp(velocity: .fast); app.swipeUp(velocity: .fast)
+            point(420, 1000).press(forDuration: 0.08, thenDragTo: point(420, 320), withVelocity: XCUIGestureVelocity(speed), thenHoldForDuration: 0.4)
             sleep(2)
-            point(420, 1000).press(forDuration: 0.08, thenDragTo: point(420, 560), withVelocity: XCUIGestureVelocity(speed), thenHoldForDuration: 0.4)
+            drag(420, 1000, 420, 560, hold: 0.4)
+            sleep(2)
+            shot("n-\(page)-blank")
+            XCTAssertFalse(has(page), "a pull at \(speed) brings a sheet, and nothing is on it")
+            pencil([(0...20).map { CGPoint(x: 240+CGFloat($0)*10, y: 900+3*sin(CGFloat($0)/3)) }])
             sleep(2)
             shot("n-\(page)")
-            XCTAssertTrue(has(page), "a pull at \(speed) adds a page")
-            XCTAssertFalse(has(page + 1), "and only one")
+            XCTAssertTrue(has(page), "it is a page once it is written on")
+            // The quick one glides on, so that the second pull can pass the end of its sheet as well.
+            if speed < 1000 { XCTAssertFalse(has(page + 1), "and only one") }
         }
     }
 

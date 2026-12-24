@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBlankDocument } from "@/lib/blank-document";
-import { addInkStrokes, allInkStrokes, createInkStroke } from "@/lib/notebook-ink";
+import { addInkStrokes, allInkStrokes, createInkStroke, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { removeSheet, settleNotebookEdit } from "@/lib/notebook";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
-import type { InkStroke, SigmaDocument } from "@/features/document";
+import type { InkStroke, OverlayShape, SigmaDocument } from "@/features/document";
 import type { CollaborationBridge, SharedInkState } from "../model/bridge";
-import { inkIntentOf, prepareInkCommit, type InkIntent } from "../model/ink-commit";
+import { inkIntentOf, prepareInkCommit, readSharedNotebook, type InkIntent } from "../model/ink-commit";
 import { fromBase64, toBase64 } from "../model/protocol";
 import { InkServer } from "../../../../tests/helpers/ink-server-role";
 import { RendererDocumentSession } from "./session";
@@ -172,6 +172,97 @@ describe("shared notebook in the editor", () => {
     expect(ids(session.restore("undo")!)).toEqual([]);
     await session.writesSaved();
     expect(queueInk.mock.calls.map(call => call[2].kind)).toEqual(["manual", "undo", "redo", "undo"]);
+  });
+
+  /** The material with a page more, and the same with something on it. */
+  const paged = (read: SigmaDocument): SigmaDocument => ({ ...read, content: [...read.content, { type: "pageSection", id: "s2" }, { type: "paragraph", id: "c", children: [] }] });
+  const typed = (doc: SigmaDocument, text: string): SigmaDocument => ({ ...doc, content: doc.content.map(block => block.id === "c" ? { type: "paragraph", id: "c", children: [{ type: "text", text }] } : block) });
+  const onNew = (id: string): InkStroke => ({ ...line(id), pin: { type: "sheet", sectionId: "s2", leaf: 0, dx: 20, dy: 40 } });
+  const starts = (doc: SigmaDocument) => doc.content.flatMap(block => block.type === "pageSection" ? [block.id] : []);
+
+  it.each([false, true])("takes a stroke back and leaves its new page with what others wrote there (handwriting before: %s)", async before => {
+    const { session, state, refresh, server, calls } = await open(before);
+    const read = session.project(), pages = paged(read);
+    session.change(read, addInkStrokes(pages, [onNew("mine")]), { pages });
+    await session.writesSaved();
+    expect(calls).toEqual(["body", "manual"]);
+    expect([starts(session.project()), ids(session.project())]).toEqual([["s0", "s1", "s2"], [...before ? ["a1"] : [], "mine"]]);
+    // The server has it by now, and somebody else wrote on the page.
+    for (const name of ["mine", "theirs"]) {
+      const seen = readSharedNotebook(server.fetch());
+      expect(server.commit(prepareInkCommit(server.fetch(), seen, addInkStrokes(seen, [onNew(name)])).request).status).toBe("ok");
+    }
+    state.chunks = [...server.units].map(([id, unit]) => ({ id, state: toBase64(unit.doc.snapshot()), revision: unit.seq }));
+    state.pending = [];
+    session.receive({ type: "update", fileId: "f", epoch: 1, update: toBase64(server.body.snapshot()), identity: { operationId: "peer", actorId: "peer", kind: "manual" } });
+    await refresh();
+    expect(ids(session.project()).sort()).toEqual([...before ? ["a1"] : [], "mine", "theirs"]);
+
+    const undone = session.restore("undo")!;
+    expect([starts(undone), ids(undone)]).toEqual([["s0", "s1", "s2"], [...before ? ["a1"] : [], "theirs"]]);
+    await session.writesSaved();
+    // Nothing takes the layer away under the others.
+    expect(state.pending.flatMap(intent => (intent as InkIntent).unplace)).toEqual([]);
+    expect(ids(session.restore("redo")!)).toHaveLength(before ? 3 : 2);
+  });
+
+  it("takes a new page back after what is on it, and does both again, once each", async () => {
+    const { session } = await open();
+    const read = session.project(), pages = paged(read), steps = () => [starts(session.project()).length, ids(session.project()).length];
+    session.change(read, addInkStrokes(pages, [onNew("mine")]), { pages });
+    const seen = [steps()];
+    for (const direction of ["undo", "undo", "redo", "redo"] as const) { session.restore(direction); seen.push(steps()); }
+    expect(seen).toEqual([[3, 1], [3, 0], [2, 0], [3, 0], [3, 1]]);
+    expect(session.restore("redo")).toBeNull();
+    // As one step with the stroke, without `pages`.
+    session.change(session.project(), { ...session.project(), content: [...session.project().content, { type: "pageSection", id: "s3" }] });
+    session.restore("undo");
+    expect(steps()).toEqual([3, 1]);
+  });
+
+  it("keeps a new page apart from a figure which goes there in the steps of one group", async () => {
+    const { session } = await open(), group = { historyGroup: "overlay_drag_history_1" };
+    const figure = (w: number): OverlayShape => ({ id: "figure", type: "geo", x: 90, y: 2400, rotation: 0,
+      props: { w, h: 20, geo: "rectangle", fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" } });
+    const steps = () => [starts(session.project()).length, inkShapes(session.project()).map(shape => (shape.props as { w: number }).w)];
+    const read = session.project(), pages = paged(read);
+    const put = session.change(read, withInkShapes(pages, [figure(20)]), { ...group, pages });
+    // The next step of the group belongs to the one before, wherever it is.
+    session.change(put, withInkShapes(put, [figure(40)]), { ...group, pages: put });
+    const seen = [steps()];
+    for (const direction of ["undo", "undo", "redo", "redo"] as const) { session.restore(direction); seen.push(steps()); }
+    expect(seen).toEqual([[3, [40]], [3, []], [2, []], [3, []], [3, [40]]]);
+    expect(session.restore("redo")).toBeNull();
+  });
+
+  it("keeps a new page apart from the text on it, however soon more is typed there or was before", async () => {
+    const { session } = await open(), first = session.project();
+    const read = session.change(first, { ...first, content: first.content.map(block => block.id === "a" ? { type: "paragraph", id: "a", children: [{ type: "text", text: "前" }] } : block) });
+    const pages = paged(read), one = session.change(read, typed(pages, "一"), { pages });
+    session.change(one, typed(one, "一二"));
+    const text = () => JSON.stringify(session.project().content.map(block => "children" in block ? block.children : block.id));
+    const seen = [];
+    for (let i = 0; i < 3; i++) { session.restore("undo"); seen.push([starts(session.project()).length, text().includes("一"), text().includes("前")]); }
+    expect(seen).toEqual([[3, false, true], [2, false, true], [2, false, false]]);
+  });
+
+  it("writes neither the page nor what is on it when one of them cannot be written", async () => {
+    const { session, update, queueInk, server } = await open(), read = session.project();
+    session.change(read, { ...read, content: read.content.map(block => block.id === "a" ? { type: "paragraph", id: "a", children: [{ type: "text", text: "前" }] } : block) });
+    await session.writesSaved();
+    const before = session.project(), sent = update.mock.calls.length;
+    // The same id twice.
+    const broken = { ...paged(before), content: [...paged(before).content, { type: "paragraph", id: "a", children: [] }] } as SigmaDocument;
+    expect(() => session.change(before, addInkStrokes(broken, [onNew("mine")]), { pages: paged(before) })).toThrow();
+    await session.writesSaved();
+    expect(session.project()).toEqual(before);
+    expect(queueInk).not.toHaveBeenCalled();
+    // Nor do the others get a part of it.
+    expect(update.mock.calls.length - sent).toBeLessThanOrEqual(1);
+    expect(starts(server.body.project() as unknown as SigmaDocument)).toEqual(["s0", "s1"]);
+    // The step before is still the last one.
+    expect(session.restore("undo")!.content[1]).toMatchObject({ children: [{ text: "初" }] });
+    expect(session.restore("undo")).toBeNull();
   });
 
   it.each([true, false])("takes the stash once, place = %s", async place => {

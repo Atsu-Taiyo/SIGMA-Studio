@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { bodyOf, button, line, LONG, open, pick, reopen, sample, saved, strokes, stylus, text } from "./notebook";
 import { openInApp } from "./fixtures";
+import { island } from "./writing-aids";
 
 /**
  * The tool in the bar is the tool of the pencil. While a tool which draws is in hand, nothing on the page takes
@@ -41,7 +42,6 @@ async function writesInk(page: Page) {
 test("書式・数式ツールからペンのボタンで戻ると、ペンで書ける", async ({ page }) => {
   await open(page, note());
   await button(page, "テキスト・数式").click();
-  await button(page, "書式").click();
   await button(page, "書式・数式ツール").click();
   await page.locator(".notebook-activate").click();
   expect(await pressed(page)).toEqual(["書く"]);
@@ -193,11 +193,10 @@ test("帯と下の段の見本（SIGMA_BAR_SHOTS を付けたときだけ）", a
   }
 });
 
-test("テキストの下の段で、選んだ文字の色・大きさ・太字を変えられる", async ({ page }) => {
+test("選んだ文字の色・大きさ・太字を、そのそばの島で変えられる", async ({ page }) => {
   await open(page, note());
   await button(page, "テキスト・数式").click();
-  const row = page.locator('.notebook-row[data-row="text"]');
-  await expect(row).toBeVisible();
+  await expect(island(page)).toHaveCount(0);
   // The first words of the first paragraph.
   await page.evaluate(() => {
     const node = document.querySelector('.editor-canvas [data-sigma-doc-id="p_a"]')!;
@@ -207,12 +206,13 @@ test("テキストの下の段で、選んだ文字の色・大きさ・太字�
     const range = document.createRange(); range.setStart(text, 0); range.setEnd(text, 4);
     getSelection()!.removeAllRanges(); getSelection()!.addRange(range);
   });
-  await row.getByRole("button", { name: "色 3", exact: true }).click();
-  await row.getByRole("button", { name: "文字を大きく" }).click();
-  await row.getByRole("button", { name: "太字", exact: true }).click();
-  await expect.poll(async () => JSON.stringify(bodyOf(await saved(page))[0])).toContain("#ce4751");
+  await island(page).getByRole("button", { name: "文字色", exact: true }).click();
+  await page.locator(".color-popover").getByRole("option", { name: "#3b6ef7" }).first().click();
+  await island(page).getByRole("button", { name: "フォントサイズを大きく" }).click();
+  await island(page).getByRole("button", { name: "選択範囲を太字に" }).click();
+  await expect.poll(async () => JSON.stringify(bodyOf(await saved(page))[0])).toContain("#3b6ef7");
   const first = JSON.stringify(bodyOf(await saved(page))[0]);
   expect(first).toMatch(/bold/);
   expect(first).toMatch(/fontSize/);
-  expect(JSON.stringify(bodyOf(await saved(page))[1])).not.toContain("#ce4751");
+  expect(JSON.stringify(bodyOf(await saved(page))[1])).not.toContain("#3b6ef7");
 });

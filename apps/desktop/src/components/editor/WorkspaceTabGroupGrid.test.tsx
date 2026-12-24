@@ -27,7 +27,7 @@ vi.mock("@/components/editor/PageCanvasEditor", () => ({ PageCanvasEditor: ({ do
   const writable = useDocumentWritable();
   return <div className="page-canvas" data-preview="true" data-writable={String(writable)} data-zoom={zoom} data-presence={String(publishesSessionPresence)} data-asset={session?.resolveAssetSource?.("asset")}>{document.metadata.title}</div>;
 } }));
-const paneView = { zoom: 125, showComments: false, showResolvedComments: false, commentAuthor: { name: "guest", avatarUrl: null } };
+const paneView = { zoom: 125, showComments: false, commentView: "open" as const, commentAuthor: { name: "guest", avatarUrl: null } };
 
 function signal() {
   const listeners = new Set<() => void>();

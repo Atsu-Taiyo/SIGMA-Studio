@@ -60,13 +60,13 @@ describe("MCP proposal display owner", () => {
 
 describe("print/export owner", () => {
   let current: ReturnType<typeof useDocumentPrintController>;
-  function fixture(save: Parameters<typeof useDocumentPrintController>[0]["saveCurrentDocumentRecord"], host?: Parameters<typeof useDocumentPrintController>[0]["host"]) {
+  function fixture(save: Parameters<typeof useDocumentPrintController>[0]["saveCurrentDocumentRecord"], host?: Parameters<typeof useDocumentPrintController>[0]["host"], getDocument = () => createEmptyEditorDocument()) {
     let fileId = "one";
     const inFlightSavePromiseRef: { current: Promise<unknown> | null } = { current: null };
     const exportFile = (filePath: string) => vi.fn<(payload: DesktopPageExportPayload) => Promise<{ filePath: string }>>(async () => ({ filePath }));
     const exportPdf = exportFile("/output.pdf"); const exportTex = exportFile("/output.zip");
     vi.spyOn(bridge, "getDesktopBridge").mockReturnValue({ file: { exportPdf, exportTex } } as unknown as DesktopAPI);
-    const getDocument = () => createEmptyEditorDocument(); const getActiveFileId = () => fileId;
+    const getActiveFileId = () => fileId;
     function Probe() { current = useDocumentPrintController({ isDesktopApp: !host, isEmbedded: !!host, host, getDocument, getActiveFileId, hasDocumentOpenFailed: () => false, flushOverlayChanges: vi.fn(), inFlightSavePromiseRef, saveCurrentDocumentRecord: save, setSaveState: vi.fn(), setStatusMessage: vi.fn() }); return null; }
     act(() => root.render(<Probe />));
     act(() => current.setPrintPreviewRenderState({ state: "ready", surfaceId: "surface", revision: 2, pageCount: 1, pageWidthMm: 210, pageHeightMm: 297, problems: ["1ページ: 図"], hidesContent: false }));
@@ -158,6 +158,56 @@ describe("print/export owner", () => {
     await act(async () => current.exportPdf());
     expect(current.pdfExportError).toBe("TeXを書き出せませんでした");
     expect(current.pdfExporting).toBe(false);
+  });
+  describe("a TeX project of the app around the editor", () => {
+    const doc = (title: string) => ({ ...createEmptyEditorDocument(), docId: "doc", metadata: { title } });
+    const shown = (of: ReturnType<typeof doc>, revision: number, state: "ready" | "pending" = "ready") =>
+      act(() => current.setPrintPreviewRenderState(now => ({ ...now, state, revision, pageCount: revision, document: state === "ready" ? of : undefined })));
+    function texFixture(first: ReturnType<typeof doc>) {
+      const now = { document: first }, saved: string[] = [], pending: ReturnType<typeof deferred<void>>[] = [];
+      const exportTex = vi.fn<(payload: DesktopPageExportPayload) => Promise<void>>(async () => {});
+      fixture(async () => {
+        const wait = deferred<void>(); pending.push(wait); saved.push(now.document.metadata.title);
+        await wait.promise;
+        return { ok: true };
+      }, { name: "ノート", exportTex }, () => now.document);
+      act(() => current.openPrintPreview("tex"));
+      shown(first, 2);
+      let exporting!: Promise<void>;
+      act(() => { exporting = current.exportPdf(); });
+      return { now, saved, exportTex, exporting, savedNow: () => act(async () => { pending.at(-1)!.resolve(); await vi.advanceTimersByTimeAsync(0); }), later: (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); }) };
+    }
+    it("waits for pages which are broken again while the note is saved", async () => {
+      const f = texFixture(doc("A"));
+      shown(f.now.document, 2, "pending");
+      await f.savedNow(); await f.later(1_000);
+      expect(f.exportTex).not.toHaveBeenCalled();
+      shown(f.now.document, 3); await f.later(200); await f.exporting;
+      expect(f.exportTex).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ revision: 3, pageCount: 3 }));
+      expect([current.pdfExportError, f.saved]).toEqual([null, ["A"]]);
+    });
+    it("writes only the pages of the document which was saved last", async () => {
+      const f = texFixture(doc("A")), old = f.now.document;
+      f.now.document = doc("B");
+      // The pages of A are ready, and A was saved: B is saved as well, and its pages are waited for.
+      shown(old, 3, "pending");
+      await f.savedNow(); await f.later(200);
+      expect(f.saved).toEqual(["A", "B"]);
+      shown(old, 4); await f.savedNow(); await f.later(1_000);
+      expect(f.exportTex).not.toHaveBeenCalled();
+      shown(f.now.document, 5); await f.later(200); await f.exporting;
+      expect(f.exportTex).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ revision: 5 }));
+    });
+    it("gives up after a while, offers another try, and tells the numbers without the material", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const f = texFixture(doc("秘密の題"));
+      shown(f.now.document, 2, "pending");
+      await f.savedNow(); await f.later(21_000); await f.exporting;
+      expect(f.exportTex).not.toHaveBeenCalled();
+      expect([current.pdfExportError, current.pdfExporting]).toEqual(["TeXを書き出せませんでした", false]);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), { pressed: 2, revision: 2, state: "pending", otherDocument: false });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("秘密の題");
+    });
   });
   it("does not export when saving the document was skipped", async () => {
     const f = fixture(async () => ({ ok: true, skippedReason: "document-open-failed" }));

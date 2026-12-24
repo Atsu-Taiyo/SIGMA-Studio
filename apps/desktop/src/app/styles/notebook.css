@@ -50,9 +50,6 @@
   overflow-x: auto;
   scrollbar-width: none;
 }
-.notebook-figures > span { display: block; padding: var(--space-xs) 0; font-size: 12px; color: var(--text-secondary); }
-.notebook-figures > div { display: grid; grid-template-columns: repeat(7, 40px); }
-.notebook-pop[data-menu=options] hr { margin: 0; }
 .notebook-pens > i { flex: 0 0 1px; height: 22px; background: var(--border); margin: 0 var(--space-xs); }
 .notebook-tools button, .notebook-pop button {
   touch-action: manipulation;
@@ -60,7 +57,8 @@
   flex-shrink: 0;
 }
 .notebook-tools button[data-icon-only=true], .notebook-pop button[data-icon-only=true] { width: 40px; height: 40px; }
-.notebook-tools button[aria-pressed=true], .notebook-pop button[aria-pressed=true] {
+/* A choice out of two or three (`Segmented`) keeps the face it has everywhere else. */
+.notebook-tools button[aria-pressed=true], .notebook-pop button[aria-pressed=true]:where(:not([data-fill] > *)) {
   color: var(--accent);
   background: var(--primary-surface-selected);
 }
@@ -119,8 +117,6 @@
 .notebook-settings label { flex:1; padding:0; display:flex; align-items:center; }
 .notebook-settings [role=switch]::after { content:""; position:absolute; inset:-11px -12px; }
 .notebook-settings .ui-select { width:auto; max-width:180px; }
-.notebook-kinds { display:flex; gap:var(--space-xs); }
-.notebook-kinds button { min-height:40px; }
 .notebook-swatches { display:grid; grid-template-columns:repeat(5,44px); }
 .notebook-pop .notebook-swatches button[data-icon-only=true] { width:44px; height:44px; }
 .notebook-paper { display:block; flex:none; border:1px solid var(--border); border-radius:var(--radius-inner); background-color:var(--background); }
@@ -135,12 +131,17 @@
 .notebook-thumb-page { position:absolute; left:0; top:0; display:block; transform-origin:top left; pointer-events:none; text-align:left; font-family:var(--editor-body-font-family); }
 .notebook-page-actions { display:grid; grid-template-columns:repeat(7,1fr); border-top:1px solid var(--border-subtle); padding-top:var(--space-sm); }
 .notebook-page-actions button { flex-direction:column; height:auto; min-height:48px; padding:var(--space-xs) 0; gap:2px; font-size:11px; }
-.notebook-pull {
-  position:fixed; display:grid; place-items:center; width:36px; height:36px; margin-top:calc(-1 * var(--space-lg));
-  border:1.5px solid var(--text-muted); border-radius:var(--radius-round); color:var(--text-secondary);
-  background:var(--background); pointer-events:none; z-index:calc(var(--z-page-floating) - 1);
+/* The next sheet comes up from below while the note is scrolled past its end: pale as long as it would go back again, and as paper once it stays. */
+.notebook-next { position:absolute; left:0; top:100%; width:100%; pointer-events:none; }
+.notebook-next > .a4-page-sheet { pointer-events:auto; }
+/* A layer of its own. Else WebKit would lay out and paint the page above in every frame of the pull. */
+.notebook-coming { opacity:calc(var(--seen,0) * .55); transform:translateY(var(--early,0)); will-change:transform, opacity; box-shadow:none; }
+.notebook-coming > span { position:absolute; inset:0; opacity:0; }
+.notebook-coming[data-ready] { opacity:1; box-shadow:var(--shadow-floating); }
+@media (prefers-reduced-motion:no-preference) {
+  .notebook-coming[data-ready], .notebook-coming[data-ready] > span { transition:opacity 140ms, box-shadow 140ms; }
 }
-.notebook-pull[data-armed] { border-color:var(--text-primary); background:var(--text-primary); color:var(--background); }
+.notebook-coming[data-ready] > span { opacity:1; }
 .notebook-pop > button { justify-content: flex-start; }
 .notebook-pop > .notebook-file { padding: 0 var(--space-sm); }
 .notebook-preview {
@@ -261,6 +262,10 @@
 .notebook-actions[data-bare] .selection-toolbar-row ~ .selection-toolbar-row + .selection-action-divider { display: block; flex: 0 0 100%; height: 0; order: -1; }
 .notebook-actions[data-bare] .selection-toolbar-more-anchor { margin-left: auto; }
 .notebook-actions[data-bare] .selection-toolbar-labeled > span { display: none; }
+/* Beside the text being written (`TextIsland.tsx`): the two rows of the card, on one line where the screen is wide enough. */
+.notebook-actions[data-text] .notebook-action-row { max-width: calc(100vw - 26px); }
+.notebook-actions[data-text] .selection-toolbar-row { flex-wrap: nowrap; min-width: 0; }
+@media (max-width: 730px) { .notebook-actions[data-text] .notebook-action-row { flex-direction: column; align-items: stretch; } }
 /* The question to SIGMA AI: a circle. */
 .notebook-actions.selection-action-popover[data-bare] .notebook-action-row button[data-round] { border-radius: var(--radius-round); background-color: var(--text-primary); color: var(--background); }
 .notebook-action-style { margin-top: var(--space-xs); padding-top: var(--space-xs); border-top: 1px solid var(--border-subtle); }
@@ -340,8 +345,8 @@
 .notebook-tools .notebook-row button:is(.notebook-color,.notebook-size) { color:var(--text-primary); }
 .notebook-tools .notebook-row .notebook-color > span { width:22px; height:22px; }
 /* In an island, and in what opens from it, the chosen one has the round face of the bar: it follows the end of the island.
-   So has the button whose settings are open. */
-:is(.notebook-island,.notebook-pop:is([data-menu=folded],[data-menu=inks]),.notebook-eraser) button:is(.notebook-kind-icon,.notebook-eraser-size,.notebook-figure)[data-icon-only=true]:is([aria-pressed=true],[aria-haspopup=dialog][aria-expanded=true]) {
+   So has the button whose settings or list are open. */
+:is(.notebook-island,.notebook-pop:is([data-menu=folded],[data-menu=inks]),.notebook-eraser) button:is(.notebook-kind-icon,.notebook-eraser-size,.notebook-figure)[data-icon-only=true]:is([aria-pressed=true],[aria-haspopup][aria-expanded=true]) {
   padding:2px; color:var(--text-primary); background-color:var(--surface-muted); background-clip:content-box; border-color:transparent; border-radius:var(--radius-round); box-shadow:none;
 }
 /* The three sizes of the eraser. Their faces and the eraser on the paper have the checkerboard which stands for "transparent" on the PC. */
@@ -412,6 +417,9 @@ button.notebook-eraser-size[data-icon-only=true][data-size] { width:44px; height
 .notebook-width-fine { display:grid; grid-template-columns:1fr 32px; align-items:center; gap:var(--space-sm); min-height:44px; padding:0 var(--space-xs); }
 .notebook-width-fine > input { height:44px; }
 .notebook-width-fine > span { text-align:right; font-size:14px; font-variant-numeric:tabular-nums; }
+/* The kind of the line of a figure below it: the row of the card, as in the panel of the format. */
+.notebook-pop .whiteboard-style-row { padding:0 var(--space-xs); }
+.notebook-pop .whiteboard-style-row > span { font-size:12px; }
 /* While the size of the eraser is slid, the settings it is in give way to the paper, all but the slider (`EraserSlider`).
    A short press does not make them blink. */
 [data-aside] { visibility:hidden; transition:visibility 0s 150ms; }
@@ -514,7 +522,7 @@ button.notebook-eraser-size[data-icon-only=true][data-size] { width:44px; height
 [data-notebook-editing=callout] .overlay-callout-text-frame { visibility:hidden; }
 .notebook-shape-editor[data-shape=callout] { display:flex; align-items:center; justify-content:center; }
 /* The temporary selection of a formula belongs to the shape, not to a comment on the body. */
-.app-shell[data-notebook]:has(.notebook-shape-editor) .selection-action-popover { display:none; }
+.app-shell[data-notebook]:has(.notebook-shape-editor) .selection-action-popover:not(.notebook-actions) { display:none; }
 .notebook-shape-editor {
   position:absolute; z-index:var(--z-page-floating);
   user-select:text; -webkit-user-select:text;
