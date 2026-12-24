@@ -10,6 +10,10 @@ import { TabletApp, type Account } from "./tablet-app";
 import { BESIDE, CHOSEN, everything, find, PLACES, stops, TOOLS, type At, type Place } from "./one-finger";
 
 const surface = ".tablet-editor:not([hidden]) .editor-canvas";
+declare global { interface Window { scrolledAt?: number } }
+test.beforeEach(({ page }) => page.addInitScript(() => addEventListener("scroll", () => { window.scrolledAt = performance.now(); }, true)));
+/** The page has answered what was done to it. */
+const drawn = (page: Page) => page.evaluate(async () => { for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame); });
 /** Where the paper is, where each figure is on it, and what is chosen or written in. */
 const look = (page: Page) => page.evaluate(surface => {
   const paper = document.querySelector(surface)!, canvas = paper.querySelector<HTMLElement>(".whiteboard-canvas") ?? paper.querySelector<HTMLElement>(".page-canvas")!;
@@ -24,33 +28,32 @@ const look = (page: Page) => page.evaluate(surface => {
 /** Pulls by one finger from there, and says what went along. A pull changes nothing else: what is chosen, what is written in, the tool. */
 async function pulled(page: Page, at: At, by: At = [6, -240]) {
   const before = await look(page);
-  await pull(page, at, by);
-  await settled(page);
+  await pull(page, at, by, { steps: 6 });
+  await drawn(page);
   const after = await look(page), far = Math.hypot(after.x - before.x, after.y - before.y);
   return [far > 150 && "紙", far > 4 && far <= 150 && "紙が少し", Object.entries(after.figures).some(([id, box]) => box.some((way, i) => Math.abs(way - before.figures[id]?.[i]) > 2)) && "物", after.chosen !== before.chosen && "選択",
     after.writes !== before.writes && "文字の入力", after.tool !== before.tool && "道具"].filter(Boolean).join("と") || "動かない";
 }
-/** Where that place is, brought to the middle of the window as far as the paper goes. */
+/** Where that place is, brought to the middle of the window as far as the paper goes, unless it lies well inside of it. */
 async function at(page: Page, place: Place) {
-  await page.evaluate(([surface, [x, y]]) => {
-    const scroller = document.querySelector(surface)!;
-    if (!scroller.querySelector(".whiteboard-canvas")) scroller.scrollBy({ left: x - innerWidth / 2, top: y - 560, behavior: "instant" });
-  }, [surface, await page.evaluate(find, place)] as const);
-  await settled(page);
+  const there = await page.evaluate(find, place);
+  const moved = await page.evaluate(([surface, [x, y]]) => {
+    const scroller = document.querySelector(surface)!, from = [scroller.scrollLeft, scroller.scrollTop];
+    if (scroller.querySelector(".whiteboard-canvas") || (x > 40 && x < innerWidth - 40 && y > 420 && y < innerHeight - 220)) return false;
+    scroller.scrollBy({ left: x - innerWidth / 2, top: y - 560, behavior: "instant" });
+    return from[0] !== scroller.scrollLeft || from[1] !== scroller.scrollTop;
+  }, [surface, there] as const);
+  if (!moved) return there;
+  await drawn(page);
   return page.evaluate(find, place);
 }
 /** Until the page rests. A finger on one which has just moved stops it, and means nothing else. */
-const rests = (page: Page) => page.evaluate(async surface => {
-  let last = performance.now();
-  const heard = () => { last = performance.now(); }, scroller = document.querySelector(surface)!;
-  scroller.addEventListener("scroll", heard);
-  while (performance.now() - last < 250) await new Promise(requestAnimationFrame);
-  scroller.removeEventListener("scroll", heard);
-}, surface);
+const rests = (page: Page) => page.evaluate(async () => { while (performance.now() - (window.scrolledAt ?? 0) < 250) await new Promise(requestAnimationFrame); });
 /** What goes with a finger from each of these places. */
 async function from(page: Page, places: readonly Place[], by: (i: number) => At = () => [6, -240]) {
   const went: Partial<Record<Place, string>> = {};
   for (const [i, place] of places.entries()) went[place] = await pulled(page, await at(page, place), by(i));
+  await settled(page);
   return went;
 }
 const all = (places: readonly Place[], what = "紙") => Object.fromEntries(places.map(place => [place, what]));
@@ -338,21 +341,23 @@ test.describe("「指で書く」", () => {
   });
 });
 
-/** What a finger does which lands there and lifts without having moved. A tap beside it ends that again, and begins nothing. */
-async function tapped(page: Page, place: Place, typing: boolean) {
+/** A finger lands there, lifts without having moved, and `does` that. A tap beside it ends that again, and begins nothing. */
+async function taps(page: Page, place: Place, does: string, typing: boolean) {
   const [x, y] = await at(page, place);
   await rests(page);
   const before = await look(page);
   await page.touchscreen.tap(x, y);
-  await rests(page);
-  const after = await look(page), added = Object.keys(after.figures).length - Object.keys(before.figures).length;
-  const did = [Math.hypot(after.x - before.x, after.y - before.y) > 2 && "紙が動く", after.chosen && "選ぶ", after.writes && (added ? "箱を作る" : "文字を直す")].filter(Boolean).join("と") || "何もしない";
-  if (did === "何もしない") return did;
+  // A box opens in its own time. Where nothing is to come of it, the page has that time as well.
+  if (does === "何もしない") await settled(page);
+  await expect.poll(async () => {
+    const after = await look(page), added = Object.keys(after.figures).length - Object.keys(before.figures).length;
+    return [Math.hypot(after.x - before.x, after.y - before.y) > 2 && "紙が動く", after.chosen && "選ぶ", after.writes && (added ? "箱を作る" : "文字を直す")].filter(Boolean).join("と") || "何もしない";
+  }, place).toBe(does);
+  if (does === "何もしない") return;
   // Only from the text of the body the text tool goes on into a box at once.
   if (place === "空いた紙" || (typing && place === "本文の文字")) await tap(page, BESIDE);
   if (place !== "空いた紙") await tap(page, "空いた紙");
-  await expect.poll(async () => { const { chosen, writes } = await look(page); return [chosen, writes]; }, `beside ${place}, ${did}`).toEqual([0, false]);
-  return did;
+  await expect.poll(async () => { const { chosen, writes } = await look(page); return [chosen, writes]; }, `beside ${place}, ${does}`).toEqual([0, false]);
 }
 /** Handwriting is chosen by the lasso only. */
 const TAPPED: Record<(typeof PLACES)[number], [tools: string, text: string]> = {
@@ -364,14 +369,14 @@ test.describe("動かさずに離すと、押したことになる", () => {
   for (const board of [false, true]) for (const tool of TOOLS) test(`${board ? "ホワイトボードの" : ""}${tool}で`, async ({ page }) => {
     await openInApp(page, everything({ board }));
     await pick(page, tool);
-    const typing = tool === "テキスト・数式", places = board ? BOARD : PLACES, figures = Object.keys((await look(page)).figures), did: Partial<Record<Place, string>> = {};
-    for (const place of places) {
-      did[place] = await tapped(page, place, typing);
+    const typing = tool === "テキスト・数式", figures = Object.keys((await look(page)).figures);
+    for (const place of board ? BOARD : PLACES) {
+      const does = TAPPED[place as keyof typeof TAPPED][+typing];
+      await taps(page, place, does, typing);
       // A board keeps a box which was left empty, as the editor of the material does.
-      if (board && did[place] === "箱を作る") await button(page, "取り消す").click();
+      if (board && does === "箱を作る") await button(page, "取り消す").click();
       await expect.poll(async () => Object.keys((await look(page)).figures), `after ${place}`).toEqual(figures);
     }
-    expect(did).toEqual(Object.fromEntries(places.map(place => [place, TAPPED[place as keyof typeof TAPPED][+typing]])));
   });
 });
 
