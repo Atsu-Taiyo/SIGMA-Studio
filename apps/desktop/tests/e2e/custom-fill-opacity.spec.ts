@@ -603,10 +603,13 @@ test("one drag of the palette slider is one undo step", async ({ page }) => {
   await page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2, { steps: 6 });
   await page.mouse.up();
 
-  const painted = await paintedFillOpacity(shape);
-  expect(painted).toBeLessThan(0.3);
+  // 離したときのつまみの値に、図形の見た目と保存した値がそろうまで待つ。離した直後の見た目を1回だけ
+  // 読むと、値が確定する前の濃さを拾うことがある。
+  const released = Number(await slider.inputValue()) / 100;
+  expect(released).toBeLessThan(0.3);
+  await expect.poll(async () => paintedFillOpacity(shape)).toBeCloseTo(released, 2);
   await expect.poll(async () => (await readSavedShapes(page))[0], { timeout: 15_000 })
-    .toMatchObject({ props: { fillOpacity: painted } });
+    .toMatchObject({ props: { fillOpacity: released } });
 
   await page.keyboard.press("Escape");
   await page.keyboard.press("ControlOrMeta+KeyZ");
