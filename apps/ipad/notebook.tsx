@@ -10,12 +10,9 @@ import { AiAccount } from "./ai/AiSettings";
 import { Settings } from "./Settings";
 import { NotebookDialogs } from "./NotebookDialogs";
 import { createRoot, hydrateRoot } from "react-dom/client";
-import { flushSync } from "react-dom";
-import { APP_READY_EVENT, StartupSplash } from "@/components/StartupSplash";
-import { Shimmer } from "@/components/ui/Shimmer";
-import { Importing, Loading } from "./Loading";
+import { StartupSplash } from "@/components/StartupSplash";
+import { AppLoading, setOpening } from "./Loading";
 import { NoteLogo } from "./NoteMark";
-import type { ImportProgress } from "./import";
 import "../../packages/editor/src/styles.css";
 import "./tablet.css";
 import "./pages.css";
@@ -61,11 +58,6 @@ function App() {
   /** The note in front, as it is now. */
   const [doc, setDoc] = useState<SigmaDocument>();
   const [error, setError] = useState("");
-  /** A note or a shared material is on its way to the front. Its editor says when it is there, as when SIGMA Studio starts. */
-  const [opening, setOpening] = useState(false);
-  const [importing, setImporting] = useState<ImportProgress>();
-  /** Nothing has been shown since the page was loaded. */
-  const [empty, setEmpty] = useState(!!splash);
   const [apart, setApart] = useState<{ from: string; to: string }>();
   const [renaming, setRenaming] = useState<{ name: string; typed?: string }>();
   const [creating, create] = useState<{ kind?: NewKind }>();
@@ -76,7 +68,6 @@ function App() {
   const sigma = useShared({ notice: setNotice,
     // A shared material which was opened is shown at once, in front of the notes.
     shown: (id: string) => { setFront(sharedScreen(id)); setLibrary(undefined); },
-    opening: setOpening,
     ended(id, note) {
       const tab = tabs.find(tab => tab.shared === id);
       if (library) { showShared(sharedView && !note); sendToTablet({ action: "workspace" }); }
@@ -109,26 +100,8 @@ function App() {
   const t = useT("workspace");
   const visible = !!(library || notes.length || error);
   useEffect(() => {
-    if (!visible) return;
-    sendToTablet({ action: "visible" });
-    setEmpty(false);
+    if (visible) sendToTablet({ action: "visible" });
   }, [visible]);
-  const over = !!(library || error || importing) && !opening;
-  useEffect(() => { if (over) window.dispatchEvent(new Event(APP_READY_EVENT)); }, [over]);
-  useEffect(() => {
-    // At once, before the work of opening keeps the page busy.
-    const loading = (event: Event) => flushSync(() => setOpening((event as CustomEvent<boolean>).detail));
-    const there = () => setOpening(false);
-    const progress = (event: Event) => { const { detail } = event as CustomEvent<ImportProgress>; setImporting(detail.name ? detail : undefined); };
-    window.addEventListener("sigma-loading", loading);
-    window.addEventListener(APP_READY_EVENT, there);
-    window.addEventListener("sigma-import-progress", progress);
-    return () => {
-      window.removeEventListener("sigma-loading", loading);
-      window.removeEventListener(APP_READY_EVENT, there);
-      window.removeEventListener("sigma-import-progress", progress);
-    };
-  }, []);
   const events = useMemo<NoteEvents>(() => ({
     status: setStatus,
     warn: message => setNotice({ kind: "warning", message }),
@@ -329,10 +302,7 @@ function App() {
     {sharing && <SharingDialog item={sharing} shared={sigma} place={placeOf} close={() => setSharing(undefined)}
       moved={() => { showShared(true); sendToTablet({ action: "workspace" }); }}/>}
     <NotebookDialogs account={sigma.account}/>
-    <Loading on={opening || empty || !!importing} late={<>
-      <Shimmer>{opening ? "ノートを開いています" : "読み込んでいます"}</Shimmer>
-      <Button tone="secondary" onClick={() => { sigma.giveUp(); setOpening(false); sendToTablet({ action: "workspace" }); }}>ノートの一覧へ</Button>
-    </>}>{importing && <Importing {...importing}/>}</Loading>
+    <AppLoading visible={visible} shown={!!(library || error)} giveUp={sigma.giveUp}/>
   </BarTabs.Provider></AiAccount.Provider>;
 }
 

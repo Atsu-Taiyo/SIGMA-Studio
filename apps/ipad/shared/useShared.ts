@@ -4,6 +4,7 @@ import { BrowserSharedClient } from "@/features/collaboration/browser/client";
 import type { CatalogNode, SharedTargetRef } from "@/features/collaboration/model/catalog";
 import type { SigmaDocument } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
+import { setOpening } from "../Loading";
 import { callNative, nativeLinks, nativeRequest, nativeStore, sharedChannel, type AccountState } from "./native";
 import { ownNote } from "./draft";
 import { codeOf, SharedMaterial, type Notice } from "./material";
@@ -21,9 +22,7 @@ const unsettled = (error: unknown) => console.warn("The share which was begun wa
  * The one behind is not connected: what was written there is sent when it goes behind, and it catches up with
  * the others' changes when it comes to the front again.
  */
-export function useShared({ notice, shown, opening: loading, ended }: { notice(notice: Notice): void; shown?(id: string): void;
-  /** A material is on its way to a new screen, or it does not come. */
-  opening?(on: boolean): void; ended?(id: string, note?: string): void }) {
+export function useShared({ notice, shown, ended }: { notice(notice: Notice): void; shown?(id: string): void; ended?(id: string, note?: string): void }) {
   const t = useT("workspace");
   const [account, setAccount] = useState<AccountState>({ configured: false, user: null });
   const [connection, setClient] = useState<BrowserSharedClient | null>(null);
@@ -39,8 +38,8 @@ export function useShared({ notice, shown, opening: loading, ended }: { notice(n
   materialsRef.current = materials;
   // Never one of the account which was signed in before.
   const opened = client ? materials.find(material => material.id === front && material.actorId === client.user.actorId) : undefined;
-  const app = useRef({ shown, loading, ended });
-  app.current = { shown, loading, ended };
+  const app = useRef({ shown, ended });
+  app.current = { shown, ended };
   const currentClient = useRef(client);
   useLayoutEffect(() => { currentClient.current = client; }, [client]);
   /** Sending what earlier visits left unsent. Opening a material waits for it, so that one journal has one writer. */
@@ -175,17 +174,17 @@ export function useShared({ notice, shown, opening: loading, ended }: { notice(n
       setMaterials(materialsRef.current);
     };
     if (!materialsRef.current.some(material => material.id === id)) {
-      app.current.loading?.(true);
+      setOpening(true);
       if (!opening.current.has(id)) opening.current.set(id, load().finally(() => { opening.current.delete(id); }));
       try { await opening.current.get(id); }
       catch (error) {
         if (wanted.current !== id) return;
-        app.current.loading?.(false);
+        setOpening(false);
         throw error;
       }
       // The person did not wait for it, or chose another one meanwhile.
       if (wanted.current !== id) return;
-      if (client !== currentClient.current) { app.current.loading?.(false); return; }
+      if (client !== currentClient.current) { setOpening(false); return; }
     }
     setFront(id);
     app.current.shown?.(id);
@@ -250,13 +249,13 @@ export function useShared({ notice, shown, opening: loading, ended }: { notice(n
       // A tab of another account is never opened for this one.
       if (actor && detail.actor !== actor) return;
       if (client) void openShared(detail.shared, detail.name, notice);
-      else { asked.current = detail; app.current.loading?.(true); }
+      else { asked.current = detail; setOpening(true); }
     };
     window.addEventListener("sigma-shared-open", ask);
     const waiting = asked.current;
     if (client && waiting) {
       asked.current = undefined;
-      if (waiting.actor === actor) void openShared(waiting.shared, waiting.name, notice); else app.current.loading?.(false);
+      if (waiting.actor === actor) void openShared(waiting.shared, waiting.name, notice); else setOpening(false);
     }
     return () => window.removeEventListener("sigma-shared-open", ask);
   }, [actor, client, notice, openShared]);

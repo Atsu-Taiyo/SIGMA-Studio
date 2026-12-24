@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ComponentType, type CSSProperties, type Ref } from "react";
+import { flushSync } from "react-dom";
 
 export const APP_READY_EVENT = "sigma-studio:app-ready";
 
@@ -65,8 +66,9 @@ function StudioLogo({ className, ref }: { className?: string; ref?: Ref<HTMLElem
  */
 function revealMotion(beginMs: number, turnA: boolean) {
   const rules: string[] = [];
+  const kind = `${beginMs}${turnA ? "-turn-a" : ""}`;
   const animation = (part: string, endMs: number, ...frames: [css: string, ...atMs: number[]][]) => {
-    const name = `startup-${part}-${beginMs}${turnA ? "-turn-a" : ""}`;
+    const name = `startup-${part}-${kind}`;
     const at = (ms: number) => `${(ms / endMs) * 100}%`;
     rules.push(`@keyframes ${name} { ${frames.map(([css, ...times]) => `${times.map(at).join(", ")} { ${css} }`).join(" ")} }`);
     return `${name} ${endMs}ms linear`;
@@ -88,7 +90,7 @@ function revealMotion(beginMs: number, turnA: boolean) {
     ["opacity: 0; transform: scale(0.9); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1)", 0],
     ["opacity: 1; transform: scale(1)", MARK_IN_MS, goesAt],
     ["opacity: 0; transform: scale(1)", goesAt + STROKES[1].durationMs]) : undefined;
-  return { css: rules.join("\n"), mark, logo, strokes };
+  return { id: `startup-splash-${kind}`, css: rules.join("\n"), mark, logo, strokes };
 }
 
 /**
@@ -104,7 +106,8 @@ export function LogoReveal({ logo: Logo = StudioLogo, logoRef, turnA = false, af
   const motion = revealMotion(turnA ? MARK_IN_MS + MARK_HOLD_MS : afterMs, turnA);
   return (
     <div className="startup-splash-stage" style={{ "--logo-in": motion.logo, "--mark-in-out": motion.mark } as CSSProperties}>
-      <style>{motion.css}</style>
+      {/* `precedence` があると React は <head> に 1 つだけ置き、消さない。出し入れするたびに画面全体のスタイルを計算し直さずに済む。 */}
+      <style href={motion.id} precedence="startup-splash">{motion.css}</style>
       {/* Turn A (∀)。Boost の起動画面と同じ字形を、フォントに依らないよう輪郭で持つ。 */}
       {turnA && <svg className="startup-splash-mark" viewBox="0 0 771 840" focusable="false">
         <path
@@ -128,20 +131,22 @@ export function LogoReveal({ logo: Logo = StudioLogo, logoRef, turnA = false, af
 }
 
 /**
- * 描き終わってからロゴを残す時間 (ms)。
+ * 描き終わったロゴを残し終える時刻 (`performance.now()` の時計)。
  *
  * タイマーは hydration 後に数え始めるが、CSS の時間軸は静的 HTML の初回描画から進んでいる。
- * 両者はずれるので、時間ではなくロゴ自身のアニメーション (描き終わりに全面ロゴが現れる) の終了を待つ。
+ * 両者はずれるので、ロゴ自身のアニメーション (描き終わりに全面ロゴが現れる) の終わりから数える。
+ * `finished` を待ってから数えない。教材を開く処理で main thread が詰まっている間に描き終わると、
+ * 詰まりが解けてから、もう読み取れているロゴをさらに待たせる。
  */
-async function holdAfterIntro(logo: HTMLElement | null): Promise<number> {
+async function introEndsAt(logo: HTMLElement | null): Promise<number> {
   const animations = logo?.getAnimations?.();
-  if (!animations) return STATIC_VISIBLE_MS;
+  if (!animations) return performance.now() + STATIC_VISIBLE_MS;
   if (animations.length > 0) {
-    await Promise.allSettled(animations.map((animation) => animation.finished));
-    return LOGO_HOLD_MS;
+    await Promise.allSettled(animations.map((animation) => animation.ready));
+    return LOGO_HOLD_MS + Math.max(...animations.map(({ startTime, effect }) => Number(startTime) + Number(effect?.getComputedTiming().endTime)));
   }
   // アニメーションが無いのは「動きを減らす」設定か、hydration より前に描き終わっているとき。
-  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? STATIC_VISIBLE_MS : 0;
+  return performance.now() + (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? STATIC_VISIBLE_MS : 0);
 }
 
 /** `logo` はほかのアプリが自分のロゴにするため。`turnA={false}` は、同じ起動の中で画面だけを読み直したとき。 */
@@ -151,45 +156,40 @@ export function StartupSplash({ logo, turnA = true }: { logo?: SplashLogo; turnA
 
   useEffect(() => {
     let appReady = false;
-    let introDone = false;
-    let leaving = false;
-    let disposed = false;
-    let holdTimeoutId = 0;
+    let introEnd = Infinity;
+    let frameId = 0;
     let leaveTimeoutId = 0;
 
-    const leaveIfReady = () => {
-      if (leaving || !appReady || !introDone) return;
-      leaving = true;
-      setPhase("leaving");
+    const stopWaiting = () => {
+      window.removeEventListener(APP_READY_EVENT, handleAppReady);
+      window.cancelAnimationFrame(frameId);
+      window.clearTimeout(maxTimeoutId);
+    };
+    const leave = () => {
+      stopWaiting();
+      flushSync(() => setPhase("leaving"));
       leaveTimeoutId = window.setTimeout(() => setPhase("hidden"), SPLASH_FADE_OUT_MS);
     };
-
+    // 退くかはこまの初めに確かめ、そのこまの描画に間に合わせる。タイマーで待つと、重い教材の最初の描画に先を越され、
+    // もう書ける紙の上にロゴが 1 こま (0.3 秒ほど) 残る。
+    const leaveIfReady = () => {
+      if (appReady && performance.now() >= introEnd) leave();
+      else frameId = window.requestAnimationFrame(leaveIfReady);
+    };
     const handleAppReady = () => {
       appReady = true;
-      leaveIfReady();
     };
 
     // 入れ替わりの途中でロゴを描き直すと一瞬欠けるので、先にデコードしておく。
     if (logoRef.current instanceof HTMLImageElement) logoRef.current.decode().catch(() => undefined);
-    void holdAfterIntro(logoRef.current).then((holdMs) => {
-      if (disposed) return;
-      holdTimeoutId = window.setTimeout(() => {
-        introDone = true;
-        leaveIfReady();
-      }, holdMs);
+    void introEndsAt(logoRef.current).then((at) => {
+      introEnd = at;
     });
-    const maxTimeoutId = window.setTimeout(() => {
-      appReady = true;
-      introDone = true;
-      leaveIfReady();
-    }, SPLASH_MAX_VISIBLE_MS);
-
     window.addEventListener(APP_READY_EVENT, handleAppReady);
+    const maxTimeoutId = window.setTimeout(leave, SPLASH_MAX_VISIBLE_MS);
+    leaveIfReady();
     return () => {
-      disposed = true;
-      window.removeEventListener(APP_READY_EVENT, handleAppReady);
-      window.clearTimeout(holdTimeoutId);
-      window.clearTimeout(maxTimeoutId);
+      stopWaiting();
       window.clearTimeout(leaveTimeoutId);
     };
   }, []);

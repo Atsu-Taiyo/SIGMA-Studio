@@ -15,8 +15,6 @@ import {
 
 let root: Root;
 let container: HTMLDivElement;
-/** ロゴを描き終える (CSS アニメーションの終了) のを、テストが好きな時点で起こす。 */
-let finishIntro: () => void;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -33,6 +31,9 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
+/** 退くかどうかはこまの初めに決まる。 */
+const FRAME_MS = 17;
+
 const splash = () => document.querySelector<HTMLElement>(`[${SPLASH_MARKER_ATTRIBUTE}]`);
 const isLeaving = () => splash()?.classList.contains("is-leaving") === true;
 
@@ -48,12 +49,12 @@ function ready() {
   });
 }
 
-/** ロゴに「まだ描き終わっていないアニメーション」が 1 本ある状態にする。 */
-function introRunning() {
-  const finished = new Promise<void>((resolve) => {
-    finishIntro = resolve;
-  });
-  vi.spyOn(HTMLElement.prototype, "getAnimations").mockReturnValue([{ finished } as unknown as Animation]);
+/** ロゴに「あと `ms` で描き終わるアニメーション」が 1 本ある状態にする。 */
+function introRunning(ms: number) {
+  const effect = { getComputedTiming: () => ({ endTime: ms }) };
+  vi.spyOn(HTMLElement.prototype, "getAnimations").mockReturnValue([
+    { ready: Promise.resolve(), startTime: performance.now(), effect } as unknown as Animation,
+  ]);
 }
 
 function motionPreference(reduce: boolean) {
@@ -74,7 +75,8 @@ function times(selector: string, variable: string) {
   // 時間は長さの 1 つだけ。遅れ (animation-delay) で待つと、WebKit では main thread が空くまで動き始めない。
   expect(value).toMatch(/^\S+ \d+ms linear$/);
   const [name, duration] = value.split(" ");
-  const rule = document.querySelector("style")?.textContent?.split("\n").find((line) => line.startsWith(`@keyframes ${name} `)) ?? "";
+  const rules = [...document.querySelectorAll("style")].flatMap((style) => style.textContent.split("\n"));
+  const rule = rules.find((line) => line.startsWith(`@keyframes ${name} `)) ?? "";
   return [...rule.matchAll(/([\d.]+)%/g)].map(([, percent]) => Math.round((Number(percent) / 100) * Number.parseInt(duration, 10)));
 }
 const strokeTimes = () => ["first", "second", "third"].map((name) => times(`.startup-splash-stroke.is-${name}`, "--stroke"));
@@ -142,17 +144,16 @@ describe("StartupSplash", () => {
 
   it("stays until the strokes are done even when the app is already ready, then leaves once the logo has settled", async () => {
     motionPreference(false);
-    introRunning();
+    introRunning(1480);
     await mount();
     ready();
 
-    await advance(SPLASH_MAX_VISIBLE_MS - 500);
-    expect(isLeaving()).toBe(false);
-
-    await act(async () => finishIntro());
+    await advance(1480);
     // 描き終わった直後はロゴを少し残す。
     expect(isLeaving()).toBe(false);
-    await advance(400);
+    await advance(210);
+    expect(isLeaving()).toBe(false);
+    await advance(10 + FRAME_MS);
     expect(isLeaving()).toBe(true);
 
     await advance(SPLASH_FADE_OUT_MS);
@@ -161,20 +162,33 @@ describe("StartupSplash", () => {
 
   it("waits for the app after the strokes have finished", async () => {
     motionPreference(false);
-    introRunning();
+    introRunning(1480);
     await mount();
 
-    await act(async () => finishIntro());
-    await advance(1000);
+    await advance(2500);
     expect(isLeaving()).toBe(false);
 
     ready();
+    await advance(FRAME_MS);
+    expect(isLeaving()).toBe(true);
+  });
+
+  it("leaves in the first frame after opening kept the page busy, without holding the logo once more", async () => {
+    motionPreference(false);
+    introRunning(1480);
+    await mount();
+    await advance(1000);
+    ready();
+
+    // 描き終わりも残す時間も、こまもタイマーも来ないうちに過ぎた。
+    vi.spyOn(performance, "now").mockReturnValue(2600);
+    await advance(FRAME_MS);
     expect(isLeaving()).toBe(true);
   });
 
   it("gives up waiting at the maximum even if neither the strokes nor the app ever finish", async () => {
     motionPreference(false);
-    introRunning();
+    introRunning(Infinity);
     await mount();
 
     await advance(SPLASH_MAX_VISIBLE_MS - 1);
@@ -205,6 +219,7 @@ describe("StartupSplash", () => {
 
     expect(isLeaving()).toBe(false);
     ready();
+    await advance(FRAME_MS);
     expect(isLeaving()).toBe(true);
   });
 });

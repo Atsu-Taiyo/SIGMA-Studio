@@ -2,8 +2,8 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { SPLASH_FADE_OUT_MS, SPLASH_MARKER_ATTRIBUTE, SPLASH_MAX_VISIBLE_MS } from "../../../desktop/src/components/StartupSplash";
-import { Importing, Loading } from "../../Loading";
+import { APP_READY_EVENT, SPLASH_FADE_OUT_MS, SPLASH_MARKER_ATTRIBUTE, SPLASH_MAX_VISIBLE_MS } from "../../../desktop/src/components/StartupSplash";
+import { AppLoading, Loading, setOpening } from "../../Loading";
 
 let root: Root;
 const sent: object[] = [];
@@ -23,6 +23,7 @@ afterEach(async () => {
 });
 
 const show = (on: boolean, children?: ReactNode) => act(async () => root.render(<Loading on={on} late="長い">{children}</Loading>));
+const tell = (name: string, detail?: unknown) => act(async () => { window.dispatchEvent(new CustomEvent(name, { detail })); });
 const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const cover = () => document.querySelector<HTMLElement>(".note-loading");
 const strokes = () => cover()!.querySelectorAll(".startup-splash-stroke").length;
@@ -80,16 +81,43 @@ it("a wait which has become long is told in words, and what is known of it is to
   expect(cover()!.textContent).not.toContain("長い");
   await wait(1);
   expect(cover()!.textContent).toContain("長い");
-  await show(true, <Importing name="教科書" done={3} total={40}/>);
-  expect(cover()!.textContent).toContain("教科書");
+  await show(true, "3 / 40 ページ");
   expect(cover()!.textContent).toContain("3 / 40 ページ");
   expect(cover()!.textContent).not.toContain("長い");
+});
+
+it("a note on its way covers the app until its editor is there, and what is around is not drawn again for it", async () => {
+  const drawn = vi.fn(), giveUp = vi.fn();
+  function Around() { drawn(); return <AppLoading visible shown giveUp={giveUp}/>; }
+  await act(async () => root.render(<Around/>));
+  expect(cover()).toBeNull();
+  await act(async () => setOpening(true));
+  await wait(1500);
+  expect(cover()).not.toBeNull();
+  await tell(APP_READY_EVENT);
+  expect(cover()!.classList).toContain("is-leaving");
+  await wait(SPLASH_FADE_OUT_MS);
+  expect(cover()).toBeNull();
+  expect(drawn).toHaveBeenCalledOnce();
+
+  // It takes long: the person goes back instead.
+  await act(async () => setOpening(true));
+  await wait(SPLASH_MAX_VISIBLE_MS);
+  expect(cover()!.textContent).toContain("ノートを開いています");
+  await act(async () => cover()!.querySelector("button")!.click());
+  expect(giveUp).toHaveBeenCalledOnce();
+  expect(sent).toEqual([{ action: "workspace" }]);
+  await wait(SPLASH_FADE_OUT_MS);
+  expect(cover()).toBeNull();
 });
 
 it("an import is cancelled in the page and in the app, which has the file until it has arrived", async () => {
   const cancelled = vi.fn();
   window.addEventListener("sigma-import-cancel", cancelled, { once: true });
-  await show(true, <Importing name="教科書"/>);
+  await act(async () => root.render(<AppLoading visible shown giveUp={() => {}}/>));
+  await tell("sigma-import-progress", { name: "教科書", done: 3, total: 40 });
+  expect(cover()!.textContent).toContain("教科書");
+  expect(cover()!.textContent).toContain("3 / 40 ページ");
   await act(async () => cover()!.querySelector("button")!.click());
   expect(cancelled).toHaveBeenCalledOnce();
   expect(sent).toEqual([{ action: "open", operation: "stop" }]);
