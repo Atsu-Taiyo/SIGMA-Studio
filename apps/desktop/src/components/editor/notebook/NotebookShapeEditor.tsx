@@ -3,8 +3,8 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { commitInlineMathDrafts } from "@/components/tiptap/inline-math-draft-commit";
 import { requestInlineMathEdit } from "@/components/tiptap/inline-math-edit-request";
-import { X } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { syncChartDataSnapshots, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { getCalloutTextRect, getShapeBounds, getShapeRotation, getShapeRotationPivot } from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
@@ -177,7 +177,7 @@ export function NotebookShapeEditor({ shape, canvas, scale, commit, toolbar, clo
           }}/>
         <FloatingEditorToolbar className="overlay-table-floating-toolbar" anchorRef={layer} aboveAnchor position={{ x: 0, y: 0 }}>
           {!formula && <Button tone="ghost" onMouseDown={e => e.preventDefault()} onClick={() => setPage("all")}>{t("notebook.format")}</Button>}
-          <IconButton tone="ghost" label={common("actions.close")} onClick={finish}><X size={18}/></IconButton>
+          <IconButton tone="ghost" label={common("actions.close")} onClick={finish}><Icon name="close"/></IconButton>
         </FloatingEditorToolbar>
       </>}
     </div>

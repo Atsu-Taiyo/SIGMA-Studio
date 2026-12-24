@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { Bold, ChevronDown, ChevronLeft, ChevronRight, Highlighter, Italic, Minus, PanelTop, Pilcrow, Plus, Underline } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Icon, useIconName } from "@/components/ui/Icon";
 import { Segmented } from "@/components/ui/Segmented";
 import { normalizeLineHeight, stepLineHeight } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
@@ -21,7 +21,7 @@ export type TextPage = "all" | "font" | "size" | "lineHeight" | "color" | "backg
 /** Above a setting which stands in the place of the rows: its name, and the way back to them. */
 export function FormatPageHeader({ title, back }: { title: string; back(): void }) {
   const common = useT("common");
-  return <header><Button tone="ghost" onClick={back}><ChevronLeft size={18}/>{common("actions.back")}</Button><strong>{title}</strong></header>;
+  return <header><Button tone="ghost" onClick={back}><Icon name="previous" size={14}/>{common("actions.back")}</Button><strong>{title}</strong></header>;
 }
 
 /** − and + around what a setting is now. At the least and at the most one of them rests. */
@@ -29,9 +29,9 @@ function Stepper({ label, less, more, least = false, most = false, step, childre
   label: string; less: string; more: string; least?: boolean; most?: boolean; step(by: 1 | -1): void; children: ReactNode;
 }) {
   return <div className={styles.stepper} role="group" aria-label={label}>
-    <Button tone="ghost" iconOnly disabled={least} aria-label={less} onClick={() => step(-1)}><Minus size={18}/></Button>
+    <Button tone="ghost" iconOnly disabled={least} aria-label={less} onClick={() => step(-1)}><Icon name="less" size={14}/></Button>
     {children}
-    <Button tone="ghost" iconOnly disabled={most} aria-label={more} onClick={() => step(1)}><Plus size={18}/></Button>
+    <Button tone="ghost" iconOnly disabled={most} aria-label={more} onClick={() => step(1)}><Icon name="plus" size={14}/></Button>
   </div>;
 }
 
@@ -46,10 +46,10 @@ export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, pa
   /** What else can be done with the part of the body which is written in: columns, a new page, its frame, to delete it. */
   paragraph?: () => void;
 }) {
-  const t = useT("editor"), chrome = useT("chrome");
+  const nameOf = useIconName(), chrome = useT("chrome");
   const { fontFamily: font } = text, off = !text.enabled, size = text.fontSize === null || text.fontSizeMixed ? "–" : formatFontSize(text.fontSize);
   const names: Record<TextPage, string> = {
-    all: t("notebook.format"), font: chrome("format.font.aria"), size: chrome("format.fontSize.aria"), lineHeight: chrome("format.lineHeight.label"),
+    all: nameOf("format"), font: chrome("format.font.aria"), size: chrome("format.fontSize.aria"), lineHeight: chrome("format.lineHeight.label"),
     color: chrome("format.textColor.label"), background: chrome("format.backgroundColor.label"), boxed: chrome("format.boxedText.menu"),
   };
 
@@ -89,29 +89,30 @@ export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, pa
     {picture}<i style={color ? { background: color } : undefined}/></Button>;
   return <>
     <Button className={styles.font} disabled={off} aria-label={font.mixed ? chrome("format.font.mixed") : chrome("format.font.current", { name: font.label })}
-      onClick={() => { font.setQuery(""); open("font"); }}><span style={{ fontFamily: font.value }}>{font.mixed ? "–" : font.label}</span><ChevronRight size={16}/></Button>
+      onClick={() => { font.setQuery(""); open("font"); }}><span style={{ fontFamily: font.value }}>{font.mixed ? "–" : font.label}</span><Icon name="next" size={14}/></Button>
     <div className={styles.row}>
       <Stepper label={names.size} less={chrome("format.fontSize.decrease")} more={chrome("format.fontSize.increase")} least={sizeless} most={sizeless}
         step={text.stepFontSize}>{list("size", size)}</Stepper>
       {well("color", text.textColor || null, <span aria-hidden="true">A</span>)}
-      {well("background", text.textBackgroundColor, <Highlighter size={18}/>)}
+      {well("background", text.textBackgroundColor, <Icon name="textBackground"/>)}
     </div>
     <div className={styles.row}>
-      {([["bold", Bold], ["italic", Italic], ["underline", Underline]] as const).map(([mark, Icon]) =>
-        <Button key={mark} disabled={off} aria-label={t(`notebook.${mark}`)} title={t(`notebook.${mark}`)} aria-pressed={text[mark]} onClick={() => text.toggleInline(mark)}><Icon size={18}/></Button>)}
+      {(["bold", "italic", "underline"] as const).map(mark =>
+        <Button key={mark} disabled={off} aria-label={nameOf(mark)} title={nameOf(mark)} aria-pressed={text[mark]} onClick={() => text.toggleInline(mark)}><Icon name={mark}/></Button>)}
       <Button disabled={off} aria-label={names.boxed} title={names.boxed} aria-pressed={text.boxed} onClick={text.toggleBoxed}><BoxedTextIcon/></Button>
-      <Button tone="ghost" iconOnly disabled={off} aria-label={chrome("format.boxedText.styles")} title={chrome("format.boxedText.styles")} onClick={() => open("boxed")}><ChevronDown size={18}/></Button>
+      <Button tone="ghost" iconOnly disabled={off} aria-label={chrome("format.boxedText.styles")} title={chrome("format.boxedText.styles")} onClick={() => open("boxed")}><Icon name="openDown" size={14}/></Button>
     </div>
-    <Segmented fill role="group" aria-label={chrome("format.align.label")}>{TEXT_ALIGN_OPTIONS.map(({ value, icon: Icon }) => { const label = chrome(`format.align.${value}`);
-      return <button key={value} type="button" disabled={!text.canAlign} aria-label={label} title={label} aria-pressed={text.canAlign && value === text.textAlign} onClick={() => text.applyTextAlign(value)}><Icon size={18}/></button>; })}</Segmented>
+    <Segmented fill role="group" aria-label={chrome("format.align.label")}>{TEXT_ALIGN_OPTIONS.map(({ value, icon }) => { const label = chrome(`format.align.${value}`);
+      // eslint-disable-next-line design-system/use-icon-button -- 形は Segmented が持ち、中の選択肢は素の button で書く
+      return <button key={value} type="button" disabled={!text.canAlign} aria-label={label} title={label} aria-pressed={text.canAlign && value === text.textAlign} onClick={() => text.applyTextAlign(value)}><Icon name={icon} size={18}/></button>; })}</Segmented>
     {setLineHeight && <div className={styles.row}><span>{names.lineHeight}</span>
       <Stepper label={names.lineHeight} less={chrome("format.lineHeight.decrease")} more={chrome("format.lineHeight.increase")} least={off} most={off}
         step={by => setLineHeight(stepLineHeight(normalizeLineHeight(lineHeight) ?? "1", by > 0 ? "increase" : "decrease"))}>{list("lineHeight", lineHeight)}</Stepper></div>}
-    {text.canBlockStructure && <div className={styles.row}>{textBlockItems(text, chrome).filter(({ id }) => id !== "fancybox" || text.canBlockStyle).map(({ id, icon: Icon, label, on, run }) =>
-      <Button key={id} tone="ghost" iconOnly aria-label={label} title={label} aria-pressed={on} onClick={run}><Icon size={18}/></Button>)}</div>}
+    {text.canBlockStructure && <div className={styles.row}>{textBlockItems(text, chrome).filter(({ id }) => id !== "fancybox" || text.canBlockStyle).map(({ id, label, on, run }) =>
+      <Button key={id} tone="ghost" iconOnly aria-label={label} title={label} aria-pressed={on} onClick={run}><Icon name={id} size={18}/></Button>)}</div>}
     {text.canBlockStyle && <Segmented fill role="group" aria-label={chrome("format.blockStyle.aria")}>{BLOCK_STYLE_OPTIONS.map(value =>
       <button key={value} type="button" aria-pressed={value === text.blockStyle} onClick={() => text.applyBlockStyle(value)}>{chrome(`format.blockStyle.${value}`)}</button>)}</Segmented>}
-    {paragraph && <Button tone="ghost" className={styles.other} onClick={paragraph}><Pilcrow size={18}/>{t("notebook.paragraphActions")}</Button>}
-    {ribbon && <Button tone="ghost" className={styles.other} onClick={ribbon}><PanelTop size={18}/>{t("notebook.ribbon")}</Button>}
+    {paragraph && <Button tone="ghost" className={styles.other} onClick={paragraph}><Icon name="paragraphActions" size={14}/>{nameOf("paragraphActions")}</Button>}
+    {ribbon && <Button tone="ghost" className={styles.other} onClick={ribbon}><Icon name="ribbon" size={14}/>{nameOf("ribbon")}</Button>}
   </>;
 }

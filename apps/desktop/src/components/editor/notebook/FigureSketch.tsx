@@ -1,5 +1,4 @@
 import { useImperativeHandle, useMemo, useState, type Ref } from "react";
-import { Check } from "lucide-react";
 import { boundsFromPoints } from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
 import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
@@ -43,7 +42,7 @@ export function FigureSketch({ ref, canvas, scale, finish, table }: {
         : table && <HoveredTable tool={table} canvas={canvas}/>}
     </div>
     {area && <SelectionBar canvas={canvas} area={area} scale={scale} label={t("notebook.shape")}>
-      <BarButton label={t("notebook.finish")} icon={<Check size={18}/>} act={finish}/>
+      <BarButton icon="done" act={finish}/>
     </SelectionBar>}
   </>;
 }

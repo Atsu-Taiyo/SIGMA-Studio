@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { iconName } from "@/components/ui/icons";
 import type { OverlayShape } from "@/features/document";
 import { inkShapes } from "@/lib/notebook-ink";
-import { createTranslator } from "@/lib/i18n";
 import { createBlankDocument } from "@/lib/blank-document";
 import { addShapes } from "@/lib/notebook-pages";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
@@ -22,14 +22,13 @@ const pulled = (part: PlacedPart, id: string, w: number, h: number) => ({ ...sha
 
 describe("the list of 挿入 on the iPad", () => {
   it("names its entries with the words of the menu 挿入 of the editor of the material", () => {
-    const t = createTranslator("ja", "chrome"), own = createTranslator("ja", "editor");
-    expect(INSERT_ITEMS.map(item => item.label(t as (key: string) => string, own as (key: string) => string)))
+    expect(INSERT_ITEMS.map(({ icon }) => iconName(icon, "ja")))
       .toEqual(["写真から選ぶ", "写真を撮る", "書類をスキャン", "数式", "グラフ", "3D教材", "実験装置", "構造式", "表", "増減表", "図形", "素材", "動画"]);
   });
   it("asks for the area of a graph, a 3D figure and the tables, as the tools of the editor of the material do", () => {
     const asked: PlacedPart[] = [], put: OverlayShape[][] = [];
     const context = { pull: part => { asked.push(part); }, place: shapes => { put.push(shapes); } } as Partial<InsertContext> as InsertContext;
-    for (const id of ["graph", "graph3d", "table", "variation"]) INSERT_ITEMS.find(item => item.id === id)!.run(context);
+    for (const icon of ["graph", "graph3d", "table", "variationTable"]) INSERT_ITEMS.find(item => item.icon === icon)!.run(context);
     expect(asked).toEqual(["graph", "graph3d", "table", "variation"]);
     // Nothing lies on the paper before its place is known.
     expect(put).toEqual([]);

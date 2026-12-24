@@ -1,26 +1,10 @@
 "use client";
 
+import { Icon } from "@/components/ui/Icon";
 import { MenuCheckboxItem, MenuItem, MenuRadioGroup, MenuRadioItem } from "@/components/ui/Menu";
 import { textActions } from "./text-actions";
 
-import {
-  ChevronDown,
-  Code,
-  Highlighter,
-  Italic,
-  List,
-  ListOrdered,
-  Minus,
-  MoreHorizontal,
-  Plus,
-  PlusCircle,
-  Quote,
-  SeparatorHorizontal,
-  Square,
-  Bold,
-  Underline,
-  type LucideIcon,
-} from "lucide-react";
+import { PlusCircle } from "lucide-react";
 import { useContext, useRef } from "react";
 
 import { EditorToolbarIconButton, EditorToolbarMenuButton } from "@/components/editor/EditorToolbar";
@@ -94,7 +78,6 @@ export function TextSelectionTools({
   const displayFontSize = text.fontSize === null ? null : formatFontSize(text.fontSize);
   const sizeLabel = text.fontSizeMixed ? "–" : displayFontSize ?? "";
   const activeAlign = TEXT_ALIGN_OPTIONS.find((option) => option.value === text.textAlign) ?? TEXT_ALIGN_OPTIONS[0];
-  const ActiveAlignIcon = activeAlign.icon;
   const actions = textActions(scope);
   const visible = compact ? actions.quick : actions.full;
   const openId = menus.openId;
@@ -112,7 +95,7 @@ export function TextSelectionTools({
           disabled={!text.enabled}
           onClick={() => text.toggleInline("bold")}
         >
-          <Bold size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
+          <Icon name="bold" size={TOOLBAR_ICON_SIZE} />
         </ToolIconButton>}
         {visible.includes("italic") && <ToolIconButton
           label={text.italic ? t("format.italic.remove") : t("format.italic.apply")}
@@ -121,7 +104,7 @@ export function TextSelectionTools({
           disabled={!text.enabled}
           onClick={() => text.toggleInline("italic")}
         >
-          <Italic size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
+          <Icon name="italic" size={TOOLBAR_ICON_SIZE} />
         </ToolIconButton>}
         {visible.includes("underline") && <ToolIconButton
           label={text.underline ? t("format.underline.remove") : t("format.underline.apply")}
@@ -130,7 +113,7 @@ export function TextSelectionTools({
           disabled={!text.enabled}
           onClick={() => text.toggleInline("underline")}
         >
-          <Underline size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
+          <Icon name="underline" size={TOOLBAR_ICON_SIZE} />
         </ToolIconButton>}
 
         {/* 囲み文字: 押すと囲む/外す、▾ で種類と上下の余白。 */}
@@ -161,7 +144,7 @@ export function TextSelectionTools({
               menus.toggle("boxed");
             }}
           >
-            <ChevronDown size={14} />
+            <Icon name="openDown" size={14} />
           </EditorToolbarMenuButton>
           <ToolPopover id="boxed" openId={openId} onClose={onClose} buttonRef={boxedRef} className="shape-menu boxed-text-menu" ariaLabel={t("format.boxedText.menu")}>
             <BoxedTextStyles text={text} />
@@ -175,7 +158,7 @@ export function TextSelectionTools({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => text.setBoxedPaddingY(text.boxedPaddingY - 1)}
               >
-                <Minus size={14} />
+                <Icon name="less" size={14} />
               </button>
               <output aria-live="polite">{text.boxedPaddingY}px</output>
               <button
@@ -201,7 +184,7 @@ export function TextSelectionTools({
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => text.setBoxedRoundness(text.boxedRoundness - BOXED_TEXT_ROUNDNESS_STEP)}
                 >
-                  <Minus size={14} />
+                  <Icon name="less" size={14} />
                 </button>
                 <output aria-live="polite">{text.boxedRoundness}%</output>
                 <button
@@ -248,7 +231,7 @@ export function TextSelectionTools({
           onClose={onClose}
           buttonRef={highlightRef}
           label={t("format.backgroundColor.label")}
-          icon={<Highlighter size={TOOLBAR_ICON_SIZE} aria-hidden="true" />}
+          icon={<Icon name="textBackground" size={TOOLBAR_ICON_SIZE} />}
           swatch={text.textBackgroundColor}
           disabledReason={disabledReason}
           disabled={!text.enabled}
@@ -290,7 +273,7 @@ export function TextSelectionTools({
             }}
           >
             <span className="selection-toolbar-font-label">{font.mixed ? "–" : font.label}</span>
-            <ChevronDown size={14} aria-hidden="true" />
+            <Icon name="openDown" size={14} />
           </button>
           {/* eslint-disable-next-line design-system/use-menu -- 中に検索欄がある。共通の Menu は打った文字で項目へ焦点を移すので、検索欄に打てない */}
           <ToolPopover
@@ -318,7 +301,7 @@ export function TextSelectionTools({
               text.stepFontSize(-1);
             }}
           >
-            <Minus size={14} aria-hidden="true" />
+            <Icon name="less" size={14} />
           </EditorToolbarIconButton>
           <button
             ref={sizeRef}
@@ -347,7 +330,7 @@ export function TextSelectionTools({
               text.stepFontSize(1);
             }}
           >
-            <Plus size={14} aria-hidden="true" />
+            <Icon name="plus" size={14} />
           </EditorToolbarIconButton>
           <ToolMenu id="size" openId={openId} onClose={onClose} buttonRef={sizeRef} className="selection-toolbar-size-menu" ariaLabel={t("format.fontSize.aria")}>
             <MenuRadioGroup value={text.fontSizeMixed ? "" : displayFontSize ?? ""}>
@@ -375,13 +358,13 @@ export function TextSelectionTools({
               menus.toggle("align");
             }}
           >
-            <ActiveAlignIcon size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
-            <ChevronDown size={14} aria-hidden="true" />
+            <Icon name={activeAlign.icon} />
+            <Icon name="openDown" size={14} />
           </EditorToolbarMenuButton>
           <ToolMenu id="align" openId={openId} onClose={onClose} buttonRef={alignRef} ariaLabel={t("format.align.label")}>
             <MenuRadioGroup value={text.textAlign ?? ""}>
-              {TEXT_ALIGN_OPTIONS.map(({ value, icon: Icon }) => (
-                <MenuRadioItem key={value} value={value} icon={<Icon size={16} />} onSelect={() => text.applyTextAlign(value)}>
+              {TEXT_ALIGN_OPTIONS.map(({ value, icon }) => (
+                <MenuRadioItem key={value} value={value} icon={<Icon name={icon} />} onSelect={() => text.applyTextAlign(value)}>
                   {t(`format.align.${value}`)}
                 </MenuRadioItem>
               ))}
@@ -406,12 +389,12 @@ export function TextSelectionTools({
               menus.toggle("more");
             }}
           >
-            <MoreHorizontal size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
+            <Icon name="more" size={TOOLBAR_ICON_SIZE} />
           </EditorToolbarMenuButton>
           <ToolMenu id="more" openId={openId} onClose={onClose} buttonRef={moreRef} ariaLabel={t("format.blockStructure.more")}>
-            {textBlockItems(text, t).map(({ id, icon: Icon, label, on, run }) => id === "bulletList" || id === "orderedList"
-              ? <MenuCheckboxItem key={id} icon={<Icon size={16} />} checked={on} onSelect={run}>{label}</MenuCheckboxItem>
-              : <MenuItem key={id} icon={<Icon size={16} />} onSelect={run}>{label}</MenuItem>)}
+            {textBlockItems(text, t).map(({ id, label, on, run }) => id === "bulletList" || id === "orderedList"
+              ? <MenuCheckboxItem key={id} icon={<Icon name={id} />} checked={on} onSelect={run}>{label}</MenuCheckboxItem>
+              : <MenuItem key={id} icon={<Icon name={id} />} onSelect={run}>{label}</MenuItem>)}
           </ToolMenu>
         </div>}
       </div>
@@ -448,8 +431,8 @@ export function BoxedTextStyles({ text }: { text: SelectionToolbarTextBinding })
 }
 
 export interface TextBlockItem {
+  /** 絵の名前にもなる (`ui/icons.ts`)。 */
   id: BlockStructureOptionValue | "divider" | "fancybox";
-  icon: LucideIcon;
   label: string;
   /** キャレットがその中にある。もう一度選ぶと解除になる。 */
   on: boolean;
@@ -460,11 +443,11 @@ export interface TextBlockItem {
 export function textBlockItems(text: SelectionToolbarTextBinding, t: Translate<"chrome">): TextBlockItem[] {
   const { blockStructure: at, applyBlockStructure: apply } = text;
   return [
-    { id: "bulletList", icon: List, label: t("format.blockStructure.bulletList"), on: at.listType === "bullet", run: () => apply("bulletList") },
-    { id: "orderedList", icon: ListOrdered, label: t("format.blockStructure.orderedList"), on: at.listType === "ordered", run: () => apply("orderedList") },
-    { id: "quote", icon: Quote, label: at.inQuoteBlock ? t("format.blockStructure.removeQuote") : t("format.blockStructure.quote"), on: at.inQuoteBlock, run: () => apply("quote") },
-    { id: "code", icon: Code, label: at.inCodeBlock ? t("format.blockStructure.removeCode") : t("format.blockStructure.code"), on: at.inCodeBlock, run: () => apply("code") },
-    { id: "divider", icon: SeparatorHorizontal, label: at.onDivider ? t("format.blockStructure.removeDivider") : t("format.blockStructure.divider"), on: at.onDivider, run: () => apply("divider") },
-    { id: "fancybox", icon: Square, label: t("format.blockStructure.fancybox"), on: false, run: () => text.insertBoxBlock() },
+    { id: "bulletList", label: t("format.blockStructure.bulletList"), on: at.listType === "bullet", run: () => apply("bulletList") },
+    { id: "orderedList", label: t("format.blockStructure.orderedList"), on: at.listType === "ordered", run: () => apply("orderedList") },
+    { id: "quote", label: at.inQuoteBlock ? t("format.blockStructure.removeQuote") : t("format.blockStructure.quote"), on: at.inQuoteBlock, run: () => apply("quote") },
+    { id: "code", label: at.inCodeBlock ? t("format.blockStructure.removeCode") : t("format.blockStructure.code"), on: at.inCodeBlock, run: () => apply("code") },
+    { id: "divider", label: at.onDivider ? t("format.blockStructure.removeDivider") : t("format.blockStructure.divider"), on: at.onDivider, run: () => apply("divider") },
+    { id: "fancybox", label: t("format.blockStructure.fancybox"), on: false, run: () => text.insertBoxBlock() },
   ];
 }

@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { Icon } from "@/components/ui/Icon";
 
 /**
  * The small mark under the last page while it is pulled up: it grows with the pull, and is filled once letting go
@@ -10,6 +10,6 @@ export function PullMark({ canvas, progress }: { canvas: HTMLElement; progress: 
   const armed = progress >= 1, share = Math.min(1, progress);
   return <div className="notebook-pull" aria-hidden data-armed={armed ? "" : undefined}
     style={{ left: view.left + view.width / 2, top: view.bottom, opacity: .3 + .7 * share, transform: `translate(-50%, -100%) scale(${.6 + .4 * share})` }}>
-    <Plus size={18} strokeWidth={2}/>
+    <Icon name="plus" size={18}/>
   </div>;
 }

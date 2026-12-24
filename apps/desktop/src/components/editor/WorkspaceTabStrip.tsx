@@ -1,10 +1,11 @@
 "use client";
 
-import { Bot, Columns2, FileText, Loader2, Rows2, X } from "lucide-react";
+import { Bot, Columns2, Rows2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 
 import { DocumentTabSaveDot } from "@/components/editor/editor-shell/SaveStatusIndicators";
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
+import { Icon } from "@/components/ui/Icon";
 import { TabCloseButton } from "@/components/ui/TabCloseButton";
 import { DocumentTitleText } from "@/features/rendering/adapters/react";
 import type { InlineNode } from "@/features/document";
@@ -198,8 +199,8 @@ export function WorkspaceTabStrip(props: WorkspaceTabStripProps) {
                     }}
                   >
                     {props.loadingFileId && tab.kind === "document" && tab.fileId === props.loadingFileId
-                      ? <Loader2 className="document-tab-loading" size={14} />
-                      : tab.kind === "document" ? <FileText size={14} /> : <Bot size={14} />}
+                      ? <Icon name="loading" className="document-tab-loading" size={14} />
+                      : tab.kind === "document" ? <Icon name="document" size={14} /> : <Bot size={14} />}
                     {/* 開いていない教材のタイトルは台帳の文字列しか無いので文字列パスで描く。
                         編集中の教材だけ、導出したノード列を渡す。 */}
                     <span className="document-tab-title">
@@ -248,7 +249,7 @@ export function WorkspaceTabStrip(props: WorkspaceTabStripProps) {
           >
             {t("tabGroups.splitDown")}
           </ContextMenuItem>
-          <ContextMenuItem icon={<X size={16} />} onSelect={() => props.onCloseTab(contextMenu.groupId, contextMenu.tab)}>
+          <ContextMenuItem icon={<Icon name="close" />} onSelect={() => props.onCloseTab(contextMenu.groupId, contextMenu.tab)}>
             {tChrome("tabs.close")}
           </ContextMenuItem>
         </ContextMenu>

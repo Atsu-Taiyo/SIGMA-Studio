@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Pencil, Trash2 } from "lucide-react";
+import { Pencil } from "lucide-react";
 import { Fragment } from "react";
 import type { DragEvent as ReactDragEvent } from "react";
 
@@ -8,6 +8,7 @@ import type { WorkspaceFolderSummary } from "@/lib/workspace-repository";
 
 import type { WorkspaceDropTarget } from "./workspace-drag";
 import { resolveFolderDisplayName } from "./workspace-format";
+import { Icon } from "@/components/ui/Icon";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { useT } from "@/lib/i18n/react";
 
@@ -69,7 +70,7 @@ export function WorkspaceContentHeader({
         )}
         {searchActive ? (
           <Fragment>
-            <ChevronRight size={14} aria-hidden="true" />
+            <Icon name="next" size={14} />
             <span className="workspace-breadcrumb-item" data-current="true">{t("search.results")}</span>
           </Fragment>
         ) : (
@@ -78,7 +79,7 @@ export function WorkspaceContentHeader({
             const target = `folder:${folder.id}` as const;
             return (
               <Fragment key={folder.id}>
-                <ChevronRight size={14} aria-hidden="true" />
+                <Icon name="next" size={14} />
                 {isLast ? (
                   <span className="workspace-breadcrumb-item" data-current="true">
                     {resolveFolderDisplayName(folder)}
@@ -124,7 +125,7 @@ export function WorkspaceContentHeader({
             disabled={!canDeleteFolder}
             onClick={onDeleteFolder}
           >
-            <Trash2 size={14} />
+            <Icon name="delete" size={14} />
           </button>
         </div>
       )}

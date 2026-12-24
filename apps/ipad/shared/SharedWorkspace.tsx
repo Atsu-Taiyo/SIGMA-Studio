@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { LogIn, LogOut, Trash2, UserPen, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Icon, useIconName } from "@/components/ui/Icon";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/Menu";
 import { AccountDeletionDialog } from "@/features/collaboration/renderer/AccountDeletionDialog";
 import { CollaborationProfileAvatar } from "@/features/collaboration/renderer/CollaborationProfileAvatar";
@@ -13,7 +13,7 @@ import type { Shared } from "./useShared";
  * and the editor's bar stays as it was. A build without the shared service shows nothing at all.
  */
 export function AccountMenu({ shared }: { shared: Shared }) {
-  const t = useT("workspace"), tc = useT("chrome");
+  const t = useT("workspace"), chrome = useT("chrome"), nameOf = useIconName();
   const [deleting, setDeleting] = useState(false);
   /** Whose name and picture are being changed. Another account which signs in meanwhile is not that one. */
   const [editing, setEditing] = useState<string>();
@@ -22,15 +22,15 @@ export function AccountMenu({ shared }: { shared: Shared }) {
   const user = account.user, name = user?.displayName || user?.email || "";
   return <>
     {!user
-      ? <Button className="tablet-profile" tone="ghost" onClick={() => void shared.signIn()} disabled={shared.busy}><LogIn size={18}/><span>{t(shared.busy ? "ipadShared.signingIn" : "ipadShared.signIn")}</span></Button>
+      ? <Button className="tablet-profile" tone="ghost" onClick={() => void shared.signIn()} disabled={shared.busy}><Icon name="signIn"/><span>{t(shared.busy ? "ipadShared.signingIn" : "ipadShared.signIn")}</span></Button>
       : <>
         <Menu>
-          <MenuTrigger asChild><Button className="tablet-profile" tone="ghost" aria-label={t("ipadShared.account", { name })}><CollaborationProfileAvatar profile={user} initials/><span>{name}</span><ChevronDown size={16}/></Button></MenuTrigger>
+          <MenuTrigger asChild><Button className="tablet-profile" tone="ghost" aria-label={t("ipadShared.account", { name })}><CollaborationProfileAvatar profile={user} initials/><span>{name}</span><Icon name="openDown" size={14}/></Button></MenuTrigger>
           <MenuContent align="start" className="tablet-menu">
-            <MenuItem icon={<UserPen size={16}/>} onSelect={() => setEditing(user.actorId)}>{tc("collaboration.editProfile")}</MenuItem>
+            <MenuItem icon={<Icon name="profile"/>} onSelect={() => setEditing(user.actorId)}>{nameOf("profile")}</MenuItem>
             <MenuSeparator/>
-            <MenuItem icon={<LogOut size={16}/>} onSelect={() => void shared.signOut()}>{t("ipadShared.signOut")}</MenuItem>
-            <MenuItem danger icon={<Trash2 size={16}/>} onSelect={() => setDeleting(true)}>{tc("collaboration.accountDeletion.menu")}</MenuItem>
+            <MenuItem icon={<Icon name="signOut"/>} onSelect={() => void shared.signOut()}>{t("ipadShared.signOut")}</MenuItem>
+            <MenuItem danger icon={<Icon name="delete"/>} onSelect={() => setDeleting(true)}>{chrome("collaboration.accountDeletion.menu")}</MenuItem>
           </MenuContent>
         </Menu>
       </>}

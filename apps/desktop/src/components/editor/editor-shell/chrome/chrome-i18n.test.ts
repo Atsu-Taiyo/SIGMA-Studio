@@ -88,6 +88,10 @@ const rightDockSource = productionSources(path.join(desktopRoot, "src/features/r
 for (const match of rightDockSource.matchAll(/["'](rightDock\.[a-zA-Z0-9_.]+)["']/g)) staticKeys.add(match[1]);
 for (const match of rightDockSource.matchAll(/`(rightDock\.[a-zA-Z0-9_.]*?)\$\{/g)) dynamicPrefixes.push(match[1]);
 
+// 絵と名前の表は、`chrome` の語を `["chrome", キー]` で持ち、`useIconName` で出す。
+const iconTable = readFileSync(path.join(desktopRoot, "src/components/ui/icons.ts"), "utf8");
+for (const match of iconTable.matchAll(/\["chrome", "([a-zA-Z0-9_.]+)"\]/g)) staticKeys.add(match[1]);
+
 const dictionaryKeys = flattenKeys(jaChrome as unknown as DictionaryValue);
 
 function isUsed(key: string): boolean {

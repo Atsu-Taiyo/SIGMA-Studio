@@ -1,9 +1,9 @@
 "use client";
 
-import { Shapes } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { EditorToolbarMenuButton } from "@/components/editor/EditorToolbar";
+import { Icon, type IconSize } from "@/components/ui/Icon";
 import { Menu, MenuContent, MenuGroup, MenuItem, MenuLabel } from "@/components/ui/Menu";
 import { buildShapeTypeChangeSections } from "@/components/editor/overlay-canvas/shape-gallery";
 import { isShapeTypeChangeCommand, type ShapeTypeChangeCommand } from "@/components/editor/overlay-canvas/shape-type-change";
@@ -30,7 +30,7 @@ export function ShapeTypeMenuButton({
   onToggle?: () => void;
   onSelect: (command: ShapeTypeChangeCommand) => void;
   placement?: "bottom" | "top";
-  iconSize?: number;
+  iconSize?: IconSize;
   className?: string;
 }) {
   const t = useT("shape");
@@ -67,7 +67,7 @@ export function ShapeTypeMenuButton({
           }
         }}
       >
-        <Shapes size={iconSize} aria-hidden="true" />
+        <Icon name="shape" size={iconSize} />
       </EditorToolbarMenuButton>
       <Menu open={open} anchorRef={buttonRef} onOpenChange={close}>
         <MenuContent aria-label={label} className="shape-gallery" side={placement}>
@@ -80,10 +80,9 @@ export function ShapeTypeMenuButton({
                     return null;
                   }
                   const command = item.command;
-                  const Icon = item.icon;
                   return (
                     <MenuItem key={command} title={item.label} aria-label={item.label} onSelect={() => onSelect(command)}>
-                      <Icon size={16} aria-hidden="true" />
+                      <Icon picture={item.icon} />
                     </MenuItem>
                   );
                 })}

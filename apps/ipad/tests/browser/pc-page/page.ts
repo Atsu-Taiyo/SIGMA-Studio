@@ -1,20 +1,6 @@
-import { devices, expect, type Browser, type Page } from "@playwright/test";
-import { execFile } from "node:child_process";
-import { join } from "node:path";
-import { promisify } from "node:util";
+import { expect, type Page } from "@playwright/test";
 import type { At } from "../notebook";
 
-/** The editor of the material in a window of its own, with the material open, to do there what is done in a note. It is built into `dir`. */
-export async function openEditor(browser: Browser, dir: string, doc: object): Promise<Page> {
-  await promisify(execFile)(process.execPath, [join(__dirname, "build.mjs"), dir]);
-  const editor = await browser.newPage({ ...devices["Desktop Safari"], viewport: { width: 1500, height: 1400 }, locale: "ja-JP" });
-  await editor.route("http://editor.test/**", route => route.fulfill({ path: join(dir, new URL(route.request().url()).pathname) }));
-  await editor.goto("http://editor.test/index.html");
-  await editor.waitForFunction(() => "openMaterial" in window);
-  await editor.evaluate(doc => (window as unknown as { openMaterial(doc: object): void }).openMaterial(doc), JSON.parse(JSON.stringify(doc)));
-  await expect(editor.locator(".sigma-studio-editor-loading-cover")).toHaveCount(0, { timeout: 20_000 });
-  return editor;
-}
 /** What has become of the material. */
 export const materialOf = (editor: Page) => editor.evaluate(() => (window as unknown as { material: object }).material);
 

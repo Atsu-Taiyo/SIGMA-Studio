@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
-import { Palette, Plus } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { useT } from "@/lib/i18n/react";
 import { addColor, INK_COLORS, ownColors, paletteOf, withWidth, type InkKey, type InkPreferences } from "./ink-preferences";
-import { ColorButton, WidthButton } from "./InkButtons";
+import { AddColorButton, ColorButton, WidthButton } from "./InkButtons";
 import { FineWidth, InkPopover, MoreColors } from "./InkChoices";
 
 export interface OwnInks { preferences: InkPreferences; change(next: Partial<InkPreferences>): void }
@@ -31,9 +31,8 @@ export function ChosenInks({ inkKey, preferences, change, color, width: exact, w
   return <div className="notebook-action-style">
     <div>
       {colors.map(value => swatch(value, () => setColor(value)))}
-      {more ? <Button tone="ghost" iconOnly aria-label={t("notebook.moreColors")} title={t("notebook.moreColors")} onClick={more}><Palette size={18}/></Button>
-        : <Button tone="ghost" iconOnly ref={colorAnchor} className="notebook-add-color" aria-label={t("notebook.addColor")} title={t("notebook.addColor")}
-          aria-expanded={open === "color"} onClick={() => setOpen(open === "color" ? undefined : "color")}><span><Plus size={14}/></span></Button>}
+      {more ? <Button tone="ghost" iconOnly aria-label={t("notebook.moreColors")} title={t("notebook.moreColors")} onClick={more}><Icon name="color"/></Button>
+        : <AddColorButton ref={colorAnchor} label={t("notebook.addColor")} aria-expanded={open === "color"} onClick={() => setOpen(open === "color" ? undefined : "color")}/>}
     </div>
     {widths && <div>{three.map((value, i) => <WidthButton key={i} palette={palette} value={value} selected={value === width}
       {...(value === width && { ref: widthAnchor, expanded: open === "width" })} choose={() => { if (value !== width) setWidth(value); else if (open === "width") close(); else setOpen("width"); }}/>)}</div>}

@@ -1,26 +1,22 @@
 import type { OverlayDash, OverlayPoint, OverlayShape } from "@/features/document";
 import { constrainPointToAspectFromStart, isConnector, type DrawingPoint, type OverlayInsertCommand } from "@/features/drawing";
+import { ICONS } from "@/components/ui/icons";
 import type { Translate } from "@/lib/i18n";
 import { createId } from "@/lib/id";
-import { createLucideIcon } from "lucide-react";
 import { buildLineToolItems, buildShapeGallerySections, type ShapeGalleryItem } from "../overlay-canvas/shape-gallery";
 import { buildInsertShape, getRegularInsertAspect } from "../overlay-canvas/shapes/create-shape";
 import type { FigureSize } from "./figures";
 
-/** The figures a notebook of mathematics needs most. They stay in sight while the tool is in hand. `graph` is a pair of axes. */
+/** The figures a notebook of mathematics needs most. They stay in sight while the tool is in hand. `graph` is drawn as a pair of axes. */
 export const FIRST_FIGURES = ["line", "arrow", "rectangle", "circle", "triangle", "graph"] as const satisfies readonly OverlayInsertCommand[];
-const AxesIcon = createLucideIcon("axes", [
-  ["path", { d: "M3 15h18M8 21V3", key: "axes-lines" }],
-  ["path", { d: "m18 12 3 3-3 3M5 6l3-3 3 3", key: "axes-heads" }],
-]);
 /** Drawn by the pen itself, or edited with a keyboard. */
 const ELSEWHERE = new Set<OverlayInsertCommand>(["freehand", "text", "table"]);
 
 export interface FigureChoice { command: OverlayInsertCommand; label: string; icon: ShapeGalleryItem["icon"] }
-export function firstFigures(t: Translate<"shape">, axes: string): FigureChoice[] {
+export function firstFigures(t: Translate<"shape">, graph: string): FigureChoice[] {
   const all = [...buildLineToolItems(t), ...buildShapeGallerySections(t).flatMap(group => group.items)];
   return FIRST_FIGURES.flatMap((command): FigureChoice[] => {
-    if (command === "graph") return [{ command, label: axes, icon: AxesIcon }];
+    if (command === "graph") return [{ command, label: graph, icon: ICONS.graph.picture }];
     const found = all.find(item => item.command === command);
     return found ? [{ command, label: found.label, icon: found.icon }] : [];
   });

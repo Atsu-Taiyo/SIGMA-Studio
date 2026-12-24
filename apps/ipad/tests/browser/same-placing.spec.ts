@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import { join } from "node:path";
 import { openInApp } from "./fixtures";
 import { hover, touch, zoomed } from "./fingers";
 import { kept, material, type Kept } from "./material";
 import { button, LONG, onScreen, settled, shapesOf, stylus, text, type At } from "./notebook";
-import { alikeParts, looks, materialOf, onPaper, openEditor, within, zoom } from "./pc-page/page";
+import { openEditor } from "./pc-page/open";
+import { alikeParts, looks, materialOf, onPaper, within, zoom } from "./pc-page/page";
 import { area, asked, idle, ORIGIN, press, take, type Hand, type Part } from "./placing";
 
 /**
@@ -18,12 +18,11 @@ const PAGE = material([], {}, ["p_a", "p_b", "p_c", "p_d"].map(id => text(id, LO
 let editor: Page, note: Page;
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(120_000);
-  const { project } = test.info();
-  editor = await openEditor(browser, join(project.outputDir, "pc-page-placing"), PAGE);
+  editor = await openEditor(browser, test.info(), PAGE);
   // The bar and the settings of what is chosen would lie over the next area.
   await editor.addStyleTag({ content: ".selection-action-popover, .graph-inspector { visibility: hidden !important; pointer-events: none !important }" });
   // A window in which the whole page is seen, as large as in the editor.
-  note = await browser.newPage({ ...project.use, viewport: { width: 812, height: 1400 } });
+  note = await browser.newPage({ ...test.info().project.use, viewport: { width: 812, height: 1400 } });
   await openInApp(note, PAGE);
   for (const page of [editor, note]) expect(await zoom(page)).toBeCloseTo(1, 2);
 });

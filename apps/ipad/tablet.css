@@ -334,7 +334,6 @@
 :is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) button:where(:not(.sketch-options *)) { width:44px; min-width:44px; height:44px; margin:0; padding:2px; border-radius:var(--radius-control); background-clip:content-box; }
 :is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) .selection-toolbar-font { width:auto; max-width:160px; padding:2px var(--space-sm); font-size:14px; }
 :is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) .selection-toolbar-size-value { border:0; font-size:14px; }
-:is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) svg[width="16"]:where(:not(.sketch-options *)) { width:18px; height:18px; }
 :is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) .toolbar-icon-color-glyph { font-size:16px; }
 :is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) .toolbar-icon-color-stripe { right:13px; bottom:9px; left:13px; }
 /* A finger leaves no pointer above what it has pressed. */

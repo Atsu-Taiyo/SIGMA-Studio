@@ -403,11 +403,11 @@ test.describe("書いている途中から入れる", () => {
   });
 });
 
-test.describe("図形の「座標軸」も、引いた後に原点を決める", () => {
+test.describe("図形の「グラフ」も、引いた後に原点を決める", () => {
   test("図形の道具は持ったままで、続けて次を引ける", async ({ page }) => {
     await openInApp(page, note());
     await pick(page, "図形");
-    await button(page, "座標軸").tap();
+    await button(page, "グラフ").tap();
     for (const [n, down] of [0, 260].entries()) {
       await area(page, FROM.map((v, i) => v + i * down) as unknown as At, TO.map((v, i) => v + i * down) as unknown as At, "pencil");
       await expect(asked(page, ORIGIN)).toBeVisible();

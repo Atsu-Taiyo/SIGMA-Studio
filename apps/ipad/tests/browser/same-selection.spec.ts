@@ -1,12 +1,12 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { join } from "node:path";
 import "../../../desktop/tests/electron/node-mathlive";
 import { CHOICES, FIGURE_ASSETS, FIGURES, type Choice } from "../../../desktop/tests/helpers/chosen-figures";
 import { openInApp } from "./fixtures";
 import { hover } from "./fingers";
 import { kept, material, type Kept } from "./material";
 import { button, settled, shapesOf, stylus } from "./notebook";
-import { alike, alikeParts, drawn, look as looked, materialOf, onPaper, openEditor, paper, zoom, type Look } from "./pc-page/page";
+import { alike, alikeParts, drawn, look as looked, materialOf, onPaper, paper, zoom, type Look } from "./pc-page/page";
+import { openEditor, placeOf } from "./pc-page/open";
 
 /**
  * What is chosen in a note looks as in the editor of the material. The same page of figures is open in both, the same
@@ -18,24 +18,17 @@ test.describe.configure({ mode: "default" });
 let editor: Page, note: Page;
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(120_000);
-  const { project } = test.info(), doc = material(FIGURES, FIGURE_ASSETS);
-  editor = await openEditor(browser, join(project.outputDir, "pc-page"), doc);
+  const doc = material(FIGURES, FIGURE_ASSETS);
+  editor = await openEditor(browser, test.info(), doc);
   // The bar of what is chosen would lie over the next figure.
   await editor.addStyleTag({ content: ".selection-action-popover { visibility: hidden !important; pointer-events: none !important }" });
   // A window in which the paper is as large as in the editor.
-  note = await browser.newPage({ ...project.use, viewport: { width: 812, height: 1194 } });
+  note = await browser.newPage({ ...test.info().project.use, viewport: { width: 812, height: 1194 } });
   await openInApp(note, doc);
   for (const page of [editor, note]) expect(await zoom(page)).toBeCloseTo(1, 2);
 });
 test.afterAll(async () => { await editor?.close(); await note?.close(); });
 
-/** Where a figure is pressed to be chosen: on its line, or in the middle of one which is a whole. `edge`: on that line of a solid. */
-const placeOf = (page: Page, id: string, edge?: number) => page.locator(`.page-canvas [data-overlay-shape-id="${id}"]`).first().evaluate((el, [id, of]): [number, number] => {
-  const box = el.getBoundingClientRect(), line = ["image", "table", "graph", "scene", "text", "structure", "chart"].includes(id) ? undefined : el.querySelector<SVGGeometryElement>(of);
-  if (!line) return [box.left + box.width / 2, box.top + box.height / 2];
-  const at = line.getPointAtLength(line.getTotalLength() * .3).matrixTransform(line.getScreenCTM()!);
-  return [at.x, at.y];
-}, [id, edge === undefined ? "svg :is(path, polygon, polyline, line, rect, ellipse)" : `[data-solid-edge="${edge}"]`]);
 /** A place of the paper where nothing lies. */
 const margin = (page: Page) => paper(page).evaluate((el): [number, number] => { const { left, top } = el.getBoundingClientRect(); return [left + 620, top + 1060]; });
 const frames = (page: Page) => page.locator(".page-canvas .overlay-selection-box");

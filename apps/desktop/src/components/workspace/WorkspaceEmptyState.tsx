@@ -1,8 +1,9 @@
 "use client";
 
-import { FilePlus, FileText, SearchX, X } from "lucide-react";
+import { FileText, SearchX } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { Icon } from "@/components/ui/Icon";
 import { useT } from "@/lib/i18n/react";
 
 export type WorkspaceEmptyVariant = "root" | "folder" | "search";
@@ -49,7 +50,7 @@ export function WorkspaceEmptyState({
           disabled={!isSearch && !canCreate}
           onClick={isSearch ? onClearSearch : onCreateDocument}
         >
-          {isSearch ? <X size={14} /> : <FilePlus size={14} />}
+          {isSearch ? <Icon name="close" size={14} /> : <Icon name="newDocument" size={14} />}
           {t(copy.action)}
         </Button>
       }

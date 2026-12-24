@@ -1,10 +1,10 @@
 "use client";
 
-import { Building2, FilePlus, FolderPlus, Loader2 } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { FormEvent } from "react";
 
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline } from "@/components/ui/layout";
 import { TextField } from "@/components/ui/TextField";
@@ -97,12 +97,12 @@ export function WorkspaceCreateDialog({
             )}
             <Button type="submit" tone="primary" disabled={saving}>
               {saving
-                ? <Loader2 className="workspace-spin" size={14} aria-hidden="true" />
+                ? <Icon name="loading" className="workspace-spin" size={14} />
                 : dialog.kind === "folder"
-                  ? <FolderPlus size={14} aria-hidden="true" />
+                  ? <Icon name="newFolder" size={14} />
                   : dialog.kind === "workspace"
-                    ? <Building2 size={14} aria-hidden="true" />
-                    : <FilePlus size={14} aria-hidden="true" />}
+                    ? <Icon name="workspace" size={14} />
+                    : <Icon name="newDocument" size={14} />}
               {t(dialog.kind === "document" ? "action.createAndOpen" : "action.create")}
             </Button>
           </Inline>

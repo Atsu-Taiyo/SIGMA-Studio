@@ -1,7 +1,7 @@
 "use client";
 
-import { Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline, Stack } from "@/components/ui/layout";
 import { useT } from "@/lib/i18n/react";
@@ -42,8 +42,8 @@ export function WorkspaceConfirmDialog({
             </Button>
             <Button tone="danger-solid" disabled={saving} onClick={onConfirm}>
               {saving
-                ? <Loader2 className="workspace-spin" size={14} aria-hidden="true" />
-                : <Trash2 size={14} aria-hidden="true" />}
+                ? <Icon name="loading" className="workspace-spin" size={14} />
+                : <Icon name="delete" size={14} />}
               {confirmLabel}
             </Button>
           </Inline>

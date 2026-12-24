@@ -1,7 +1,8 @@
 "use client";
 
 import { Button } from "@/components/ui/Button";
-import { ArrowDown, ArrowUp, Folder, FileText } from "lucide-react";
+import { Icon } from "@/components/ui/Icon";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
 
 import { WorkspaceSharedBadge } from "./WorkspaceSharedBadge";
@@ -250,7 +251,7 @@ export function WorkspaceItemList({
                           必ず内側の span でレイアウトすること。 */}
                       <span className="workspace-list-name-inner">
                         <span className="workspace-list-icon">
-                          {row.kind === "folder" ? <Folder size={16} /> : <FileText size={16} />}
+                          {row.kind === "folder" ? <Icon name="folder" /> : <Icon name="document" />}
                         </span>
                         {editing ? (
                           <WorkspaceInlineRenameInput

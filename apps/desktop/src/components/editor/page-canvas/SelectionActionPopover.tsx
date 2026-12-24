@@ -1,7 +1,7 @@
 "use client";
 
 import { ContextMenuGroup, ContextMenuItem, ContextMenuSeparator } from "@/components/ui/ContextMenu";
-import { MessageSquarePlus } from "lucide-react";
+import { Icon } from "@/components/ui/Icon";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 
 import type { SigmaCommentAnchor } from "@/features/document";
@@ -341,7 +341,7 @@ function CommentActions({
     <>
       {renderSelectionActions?.(anchor)}
       {onCommentAnchorRequest && (menu ? (
-        <ContextMenuItem icon={<MessageSquarePlus size={16} />} onSelect={() => onCommentAnchorRequest(anchor, placement)}>
+        <ContextMenuItem icon={<Icon name="addComment" />} onSelect={() => onCommentAnchorRequest(anchor, placement)}>
           {commentLabel}
         </ContextMenuItem>
       ) : (
@@ -355,7 +355,7 @@ function CommentActions({
             onCommentAnchorRequest(anchor, placement);
           }}
         >
-          <MessageSquarePlus size={16} aria-hidden="true" />
+          <Icon name="addComment" />
         </button>
       ))}
     </>

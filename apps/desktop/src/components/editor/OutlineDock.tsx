@@ -1,6 +1,5 @@
 "use client";
 
-import { X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useT } from "@/lib/i18n/react";
@@ -8,6 +7,7 @@ import type { OutlineNavigationItem } from "@/lib/outline-navigation";
 
 import styles from "./OutlineDock.module.css";
 import { OutlineList, useReadingItemId } from "./OutlineList";
+import { Icon } from "@/components/ui/Icon";
 
 /** ポインタが外れてから畳むまでの猶予。ボタンとカードの隙間を渡る間に閉じないため。 */
 const CLOSE_DELAY_MS = 100;
@@ -226,7 +226,7 @@ export function OutlineDock({ items, selectedId, onSelectItem, openRequest = 0 }
                 title={tCommon("actions.close")}
                 aria-label={tCommon("actions.close")}
               >
-                <X size={14} aria-hidden="true" />
+                <Icon name="close" size={14} />
               </button>
             </header>
             <OutlineList

@@ -36,8 +36,8 @@ describe("block style and font size toolbar controls", () => {
     expect(source).toContain('className="toolbar-font-size-control"');
     expect(source).toContain('className="toolbar-font-size-input"');
     expect(source).toContain('type="text"');
-    expect(source).toContain("<Minus");
-    expect(source).toContain("<Plus");
+    expect(source).toContain('<Icon name="less"');
+    expect(source).toContain('<Icon name="plus"');
     expect(source).not.toContain("ToolbarPopover");
     expect(source).not.toContain("format.fontSize.apply");
     expect(source).not.toContain("font-size-custom-help");

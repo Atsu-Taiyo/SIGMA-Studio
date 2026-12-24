@@ -39,7 +39,7 @@ async function fill(page: Page) {
   await button(page, "図形").click();
   await button(page, "四角形").click();
   await stylus(page, line(200, 420, 320, 500));
-  await button(page, "座標軸").click();
+  await button(page, "グラフ").click();
   await stylus(page, line(380, 420, 560, 560));
   await expect(asked(page, ORIGIN)).toBeVisible();
   await stylus(page, [[470, 490]]);

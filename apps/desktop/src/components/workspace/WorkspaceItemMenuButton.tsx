@@ -1,8 +1,8 @@
 "use client";
 
-import { MoreHorizontal } from "lucide-react";
 import type { MouseEvent } from "react";
 import { IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { useT } from "@/lib/i18n/react";
 
 /** Menu actions never select, open, drag, or toggle the containing item. */
@@ -23,5 +23,5 @@ export function WorkspaceItemMenuButton({ name, expanded = false, disabled, onCl
     onDoubleClick={(event) => event.stopPropagation()}
     onKeyDown={(event) => event.stopPropagation()}
     onClick={(event) => { event.stopPropagation(); onClick(event); }}
-  ><MoreHorizontal size={14} /></IconButton>;
+  ><Icon name="more" size={14} /></IconButton>;
 }
