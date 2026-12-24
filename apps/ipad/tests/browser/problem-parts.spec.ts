@@ -151,9 +151,10 @@ test("隠している間は、ページを足したり消したりする入り�
     await page.getByRole("searchbox").fill(word);
     await expect(page.locator(".notebook-pop [role=status]")).toHaveText(count);
   }
-  // One press puts the list and the search away and shows all.
+  // One press puts the list and the search away, and another one shows all.
   await button(page, "ページ一覧").tap();
-  await expect(side.getByRole("button", { name: "1 ページ" })).toBeVisible();
+  await expect(side.getByRole("button", { name: "1 ページ" })).toHaveCount(0);
+  await expect(page.locator(".notebook-pop")).toHaveCount(0);
   await chip(page).getByRole("button", { name: "すべて表示に戻す" }).tap();
   await expect(chip(page)).toHaveCount(0);
   await button(page, "検索").tap();
