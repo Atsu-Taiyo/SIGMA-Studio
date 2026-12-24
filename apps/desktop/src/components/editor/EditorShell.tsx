@@ -140,7 +140,7 @@ import { isOverlayDragHistoryGroup } from "./overlay-canvas/drag-history-group";
 import { OverlayImagePreviewContext } from "./overlay-canvas/image-preview-context";
 import { useTikzEditor } from "./tikz/use-tikz-editor";
 import { isApparatusMaterial } from "@/features/apparatus/catalog";
-import { createOverlayClipboardPayload } from "@/lib/editor-clipboard";
+import { createOverlayClipboardPayload, isProblemPasteAvailable, setProblemPasteAvailable, subscribeProblemPasteAvailable } from "@/lib/editor-clipboard";
 import { chemicalPayload } from "./chemistry/insertion";
 
 import { HeldBodySelectionOverlay } from "@/components/editor/editor-shell/HeldBodySelectionOverlay";
@@ -869,7 +869,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // 開いているテンプレートギャラリーの用途 (閉じているときは null)。"use" は新規作成、"insert" は開いている教材へ挿入。
   const [templateGalleryMode, setTemplateGalleryMode] = useState<TemplateGalleryMode | null>(null);
   const closeTemplateGallery = useCallback(() => setTemplateGalleryMode(null), []);
-  const [canPasteProblem, setCanPasteProblem] = useState(false);
+  const canPasteProblem = useSyncExternalStore(subscribeProblemPasteAvailable, isProblemPasteAvailable, () => false);
   const preferredFont = useMemo(() => ({ fontFamily: preferredFontFamily, getFontFamily: getPreferredFontFamily, rememberFontFamily: saveEditorFontFamilyPreference }), [preferredFontFamily, getPreferredFontFamily, saveEditorFontFamilyPreference]);
   const [fontFamilyQuery, setFontFamilyQuery] = useState("");
   const outlineOpen = useStore(editorStore, (state) => state.outlineOpen);
@@ -2891,7 +2891,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     getPointerPastePoint: getPointerPasteClientPoint,
     bodyless: isWhiteboardDocument,
     getBodylessPasteCenter: getWhiteboardViewportCenter,
-    setCanPasteProblem,
+    setCanPasteProblem: setProblemPasteAvailable,
     setStatusMessage,
     translate: tEditor,
   }), [ownsWorkspaceInput, tikzEditor.pasteTikz, copyDocumentBlock, materialEditingOpenRef, commitDocumentChange, overlayEditing, selectedInlineMath, setSelectedId, setSelectedInlineMath, setStatusMessage, isWhiteboardDocument, getWhiteboardViewportCenter]);
@@ -3367,7 +3367,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     selectedIdRef.current = next;
     setSelectedId(next);
   }, [setSelectedId]);
-  const { addBlock, insertProblemFromTextFlowCommand, wrapBlockInColumns, unwrapColumns, unwrapBox, resizeLayoutColumns, updateBlock, updateBlockSpaceAfter, removeBlock, removeBlocks, moveBlocksByDragRequest, moveBlocksByStepRequest, insertBodyBlockAt, copyBlockToClipboard, pasteBlockFromClipboard } = useDocumentBodyCommands({ getDocument: getCurrentSessionDocument, copyDocumentBlock, selectedId, getSelectedId: getSelectedBlockId, setSelectedId: selectBodyBlock, setSelectedInlineMath, getSelectionBookmark: getBodySelectionBookmark, commitDocumentChange, setCanPasteProblem, setStatusMessage });
+  const { addBlock, insertProblemFromTextFlowCommand, wrapBlockInColumns, unwrapColumns, unwrapBox, resizeLayoutColumns, updateBlock, updateBlockSpaceAfter, removeBlock, removeBlocks, moveBlocksByDragRequest, moveBlocksByStepRequest, insertBodyBlockAt, copyBlockToClipboard, pasteBlockFromClipboard } = useDocumentBodyCommands({ getDocument: getCurrentSessionDocument, copyDocumentBlock, selectedId, getSelectedId: getSelectedBlockId, setSelectedId: selectBodyBlock, setSelectedInlineMath, getSelectionBookmark: getBodySelectionBookmark, commitDocumentChange, setCanPasteProblem: setProblemPasteAvailable, setStatusMessage });
 
   const insertTemplate = useCallback((template: TemplateItem) => {
     insertContentAt(templateInsertContent(template), null, { x: 24, y: 24 }, tEditor("status.templateInserted"));
