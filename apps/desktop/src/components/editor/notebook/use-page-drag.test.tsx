@@ -37,13 +37,14 @@ afterEach(() => {
   for (const told of [menu, drop, pressed]) told.mockClear();
 });
 
-/** Down in the middle of the first page, `rest` ms later over to `x`, and up there. */
-function press(pointerType: "mouse" | "touch", { rest = 0, x }: { rest?: number; x?: number }) {
+/** Down in the middle of the first page, `rest` ms later over to `x`, and up there. `before`: what happens before that. */
+function press(pointerType: "mouse" | "touch", { rest = 0, x, before }: { rest?: number; x?: number; before?(): void }) {
   const page = document.querySelector<HTMLElement>('[data-sheet="a"]')!, start = { x: WIDTH / 2, y: HEIGHT / 2 };
   const send = (type: string, at: number) => page.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, pointerType, clientX: at, clientY: start.y }));
   send("pointerdown", start.x);
   vi.advanceTimersByTime(rest);
   if (x !== undefined) for (const at of [start.x + 20, x]) send("pointermove", at);
+  before?.();
   send("pointerup", x ?? start.x);
   page.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
 }
@@ -57,6 +58,21 @@ it("pulls a page at once with a mouse", () => {
   // Letting go of it is not a press on a page.
   expect(pressed).not.toHaveBeenCalled();
   expect(document.querySelector(".notebook-lift, [data-lifted], [data-destination]")).toBeNull();
+});
+
+it("gives a pulled page back with Escape, which does nothing else then", () => {
+  const others = vi.fn(), key = () => new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  document.addEventListener("keydown", others, true);
+  press("mouse", { x: BEHIND, before: () => {
+    expect(document.querySelector(".notebook-lift")).not.toBeNull();
+    document.body.dispatchEvent(key());
+    expect(document.querySelector(".notebook-lift, [data-lifted], [data-destination]")).toBeNull();
+  } });
+  expect([drop, pressed, menu, others].flatMap(told => told.mock.calls)).toEqual([]);
+  // With nothing in hand, it is for the others: it ends the choice of pages, or closes the list.
+  document.body.dispatchEvent(key());
+  expect(others).toHaveBeenCalledTimes(1);
+  document.removeEventListener("keydown", others, true);
 });
 
 it("takes the button of a mouse held down for a press, and opens no menu", () => {

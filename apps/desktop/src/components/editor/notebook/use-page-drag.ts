@@ -145,6 +145,13 @@ export function usePageDrag(list: RefObject<HTMLElement | null>, press: PagePres
       if (resting) menu(id, x, y); else if (end) drop(ids, end.before);
     }
     function cancel(event: Event) { if (!(event instanceof PointerEvent) || event.pointerId === start?.pointerId) reset(); }
+    /** Escape gives a pulled page back, as it does a block of the text. The button is let go of later, which is no press on a page. */
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || !moved) return;
+      event.preventDefault();
+      event.stopPropagation();
+      reset();
+    }
     function click(event: MouseEvent) {
       if (swallow && event.detail) { event.preventDefault(); event.stopPropagation(); }
       swallow = !!ghost;
@@ -165,6 +172,7 @@ export function usePageDrag(list: RefObject<HTMLElement | null>, press: PagePres
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", cancel);
     window.addEventListener("blur", cancel);
+    window.addEventListener("keydown", escape, true);
     return () => {
       reset();
       root.removeEventListener("pointerdown", down);
@@ -175,6 +183,7 @@ export function usePageDrag(list: RefObject<HTMLElement | null>, press: PagePres
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
       window.removeEventListener("blur", cancel);
+      window.removeEventListener("keydown", escape, true);
     };
   }, [list, enabled, menu, carried, drop]);
 }
