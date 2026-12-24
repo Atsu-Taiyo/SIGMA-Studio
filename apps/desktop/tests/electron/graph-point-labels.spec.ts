@@ -103,7 +103,7 @@ test("point names synchronize in both directions and survive reload", async ({},
     await page.mouse.dblclick(labelBox.x + labelBox.width / 2, labelBox.y + labelBox.height / 2);
     const editor = page.locator(`[data-overlay-shape-id="${labelId}"] .overlay-text-shape-content`);
     await expect(editor).toBeFocused();
-    await page.keyboard.press("Meta+A");
+    await page.keyboard.press("ControlOrMeta+A");
     await page.keyboard.type("R");
     await page.keyboard.press("Escape");
     await expect.poll(readLabels).toContain('"R"');

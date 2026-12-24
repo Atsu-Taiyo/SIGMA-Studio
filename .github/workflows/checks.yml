@@ -24,7 +24,7 @@ jobs:
   required-ci:
     name: Required CI
     if: ${{ always() }}
-    needs: [ci-scope, fast-checks, selection-proof, desktop, dependency-security, electron-smoke, electron-smoke-required, public-packages, file-lock, file-lock-macos, pdf-parity, cli-pdf, windows-pocket-tex, user-journeys, sigma-ai-package, tex-export-lualatex, shared-sync-model]
+    needs: [ci-scope, fast-checks, selection-proof, desktop, dependency-security, electron-smoke, electron-smoke-required, public-packages, file-lock, file-lock-macos, pdf-parity, cli-pdf, windows-native, user-journeys, sigma-ai-package, tex-export-lualatex, electron-tests-ran, shared-sync-model]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -53,10 +53,11 @@ jobs:
             "electron-smoke": "desktop_e2e",
             "pdf-parity": "desktop_e2e",
             "cli-pdf": "desktop_e2e",
-            "windows-pocket-tex": "desktop_e2e",
+            "windows-native": "desktop_e2e",
             "user-journeys": "desktop_e2e",
             "sigma-ai-package": "sigma_ai_package",
             "tex-export-lualatex": "desktop_e2e",
+            "electron-tests-ran": "desktop_e2e",
           };
           const incomplete = [];
           for (const name of required) {
@@ -340,8 +341,18 @@ jobs:
         run: |
           tar -xf .ci-desktop-bundle/desktop-bundle.tar -C apps/desktop
           rm -rf .ci-desktop-bundle
-      - name: Compare B4 display scales, print assets, a layout whose frames come late and problem number frames in editor, preview and saved PDF, save a PDF after the save dialog returns the focus, and check saved PDFs of sample materials against their baseline pages, live editor screen and the reference the CLI's PDF is held to, keep the editor's input guides off paper, print or report 3D figures past the drawing budget, and keep the stored pictures of 3D figures that are only selected
-        run: pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/pdf-b4-columns.spec.ts tests/electron/print-asset-ready.spec.ts tests/electron/pdf-late-frames.spec.ts tests/electron/problem-number-page-break.spec.ts tests/electron/pdf-export-save-dialog-focus.spec.ts tests/electron/pdf-output-regression.spec.ts tests/electron/pdf-editor-parity.spec.ts tests/electron/pdf-editing-guides.spec.ts tests/electron/pdf-dense-graph3d.spec.ts tests/electron/graph3d-keep-picture.spec.ts tests/electron/graph3d-card-name-fit.spec.ts tests/electron/cli-pdf-reference.spec.ts tests/electron/pdf-split-lines.spec.ts
+      - name: Compare the editor, the preview and saved PDFs with each other and with their baseline pages
+        env:
+          SIGMA_ELECTRON_GROUP: pdf-parity
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/real-app-report.json
+        run: pnpm --filter @sigma-studio/desktop run test:e2e:electron
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: real-app-report-pdf-parity-${{ matrix.os }}
+          path: ${{ runner.temp }}/real-app-report.json
+          overwrite: true
+          retention-days: 1
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -423,8 +434,8 @@ jobs:
           path: apps/desktop/test-results/
           retention-days: 7
 
-  windows-pocket-tex:
-    name: Windows pocket tables and TeX
+  windows-native:
+    name: Windows fonts, clipboard, pocket tables and TeX
     needs: [ci-scope, fast-checks]
     if: ${{ needs.ci-scope.outputs.desktop_e2e == 'true' }}
     runs-on: windows-latest
@@ -451,14 +462,26 @@ jobs:
         run: |
           tar -xf .ci-desktop-bundle/desktop-bundle.tar -C apps/desktop
           rm -rf .ci-desktop-bundle
-      - name: Save and reopen pocket tables with custom borders and check TeX input, preview and saved PDF
-        run: pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/pocket.spec.ts tests/electron/pocket-shared-table.spec.ts tests/electron/math-preamble-packages.spec.ts --grep "table pocket copies|customised inner borders|online shared material|preamble circled"
+      - name: Check what Windows does differently, up to the saved material and the restarted app
+        env:
+          SIGMA_ELECTRON_GROUP: windows-native
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/real-app-report.json
+        run: pnpm --filter @sigma-studio/desktop run test:e2e:electron
       - name: Repeat the forced session invitation against Windows focus and hydration
-        run: pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/math-preamble-packages.spec.ts --grep "preamble circled settings remain reachable" --repeat-each=3
+        env:
+          SIGMA_ELECTRON_GROUP: windows-native
+        run: pnpm --filter @sigma-studio/desktop run test:e2e:electron --grep "preamble circled settings remain reachable" --repeat-each=3
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: real-app-report-windows-native
+          path: ${{ runner.temp }}/real-app-report.json
+          overwrite: true
+          retention-days: 1
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: windows-pocket-tex
+          name: windows-native
           path: apps/desktop/test-results/
           retention-days: 7
 
@@ -501,53 +524,23 @@ jobs:
         run: |
           pnpm --filter @sigma-studio/desktop run sigma:build --require-pdf
           pnpm --filter @sigma-studio/desktop exec playwright install --only-shell chromium
-      - name: Create, save, restart, reopen and export a material; edit and paste; save PDFs; keep a shared material; list when a shared material was edited; add a library problem; undo a drag at once
-        run: >-
-          pnpm --filter @sigma-studio/desktop run test:e2e:electron
-          --output=test-results/user-journeys
-          tests/electron/main-user-journey.spec.ts
-          tests/electron/text-after-figure-click.spec.ts
-          tests/electron/new-material-destination.spec.ts
-          tests/electron/unanchored-figure-beside-solution.spec.ts
-          tests/electron/clipboard-routing.spec.ts
-          tests/electron/pdf-missing-application-font.spec.ts
-          tests/electron/pdf-export-failure-notice.spec.ts
-          tests/electron/shared-stop-keeps-material.spec.ts
-          tests/electron/shared-updated-time.spec.ts
-          tests/electron/problem-library-insert.spec.ts
-          tests/electron/shape-drag-undo.spec.ts
-      - name: Read PDFs with pdf.js (AI chat attachment through Codex and its MCP server, PDF import); keep crash records on the machine or send them through Sentry
+      - name: Take the journeys, from a new material to its PDF, a restart and a crash
+        env:
+          SIGMA_ELECTRON_GROUP: user-journeys
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/real-app-report.json
+        run: pnpm --filter @sigma-studio/desktop run test:e2e:electron
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
-        run: >-
-          pnpm --filter @sigma-studio/desktop run test:e2e:electron
-          --output=test-results/ai-attachments
-          tests/electron/ai-pdf-attachment.spec.ts
-          tests/electron/pdf-import.spec.ts
-          tests/electron/local-crash-records.spec.ts
-          tests/electron/renderer-crash-recovery.spec.ts
-          tests/electron/crash-reporting.spec.ts
-          tests/electron/crash-reporting-opt-out.spec.ts
-      # Playwright clears its output directory on each run. Keep the first suite's failure traces.
-      - name: Specs that ran nowhere and fell behind the app (kept running here so they do not again)
-        if: ${{ !cancelled() }}
-        run: >-
-          pnpm --filter @sigma-studio/desktop run test:e2e:electron
-          --output=test-results/additional-journeys
-          tests/electron/box-design.spec.ts
-          tests/electron/selection-direction.spec.ts
-          tests/electron/split-box-arrow-keys.spec.ts
-          tests/electron/shape-selection-pdf.spec.ts
-          tests/electron/chemical-insertion.spec.ts
-          tests/electron/apparatus.spec.ts
-          tests/electron/menu-roles.spec.ts
-          tests/electron/tikz.spec.ts
-          tests/electron/whiteboard-region.spec.ts
-          tests/electron/workspace-search-links.spec.ts
+        with:
+          name: real-app-report-user-journeys-${{ matrix.os }}
+          path: ${{ runner.temp }}/real-app-report.json
+          overwrite: true
+          retention-days: 1
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: chemical-structures-${{ matrix.os }}
-          path: apps/desktop/test-results/additional-journeys/**/chemistry-*.png
+          path: apps/desktop/test-results/**/chemistry-*.png
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v7
@@ -618,23 +611,33 @@ jobs:
         run: pnpm exec electron-builder --config electron-builder.config.cjs --${{ matrix.target }} --${{ matrix.arch }} --dir --publish never
       - name: Exercise attachments and approval with that exact runtime
         shell: bash
+        env:
+          SIGMA_ELECTRON_GROUP: sigma-ai-package
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/real-app-report.json
         run: |
           runtime="$(find apps/desktop/release -type d -name dsh-runtime -print -quit)"
           test -n "$runtime"
           SIGMA_STUDIO_DSH_RUNTIME_DIR="$(node -p 'require("node:path").resolve(process.argv[1])' "$runtime")"
           export SIGMA_STUDIO_DSH_RUNTIME_DIR
-          pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/sigma-ai.spec.ts --grep 'built-in AI edits through|concurrent edit'
+          pnpm --filter @sigma-studio/desktop run test:e2e:electron
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: real-app-report-sigma-ai-package-${{ matrix.target }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/real-app-report.json
+          overwrite: true
+          retention-days: 1
 
   electron-smoke:
-    name: Electron persistence and IPC smoke (${{ matrix.shard }}/3)
+    name: Electron persistence and IPC smoke (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: [ci-scope, fast-checks]
     if: ${{ needs.ci-scope.outputs.desktop_e2e == 'true' }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-latest
-    # Split across 3 shards (~16-20 min each) and reusing the pre-built desktop bundle.
+    # Every real-app test that no other job takes (apps/desktop/tests/electron/groups.ts), reusing the pre-built desktop bundle.
     timeout-minutes: 35
     env:
       NODE_OPTIONS: --max-old-space-size=4096
@@ -648,6 +651,8 @@ jobs:
           node-version: "24.22.1"
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Install the runtime of the built-in AI, which the packaged app carries
+        run: pnpm run sigma-ai:runtime
       # Electron tests launch the bundled Electron binary, not Playwright's Chromium; only OS libs are needed.
       - run: pnpm --filter @sigma-studio/desktop exec playwright install-deps chromium
       - name: Download prepared desktop bundle
@@ -680,94 +685,21 @@ jobs:
           }
           EOF
           sudo apparmor_parser --replace "$profile"
-      - name: Exercise native IPC, approval, graph crop, overlay editing, page-column side notes, and persistence
+      - name: Run this part of the real-app tests
         # The shared-document fixture encrypts its fake login through safeStorage.
         # Give headless Linux a real Secret Service instead of a plaintext backend.
         # Unmodified specs get 1 retry against transient runner flakes; modified specs are enforced
         # strictly on first attempt in the summary step below.
+        env:
+          SIGMA_ELECTRON_GROUP: electron-smoke
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/real-app-report.json
         run: |
           sudo apt-get update -o Acquire::Retries=3
           sudo apt-get install --yes --no-install-recommends -o Acquire::Retries=3 gnome-keyring
           xvfb-run --auto-servernum dbus-run-session -- bash -euo pipefail -c '
             printf "%s" "sigma-ci-fixture" | gnome-keyring-daemon --daemonize --components=secrets --unlock >/dev/null
             export XDG_CURRENT_DESKTOP=GNOME
-            export PLAYWRIGHT_JSON_OUTPUT_FILE="'"$RUNNER_TEMP"'/electron-smoke-report.json"
-            pnpm --filter @sigma-studio/desktop run test:e2e:electron --shard=${{ matrix.shard }}/3 --retries=1 --reporter=list,json \
-              tests/electron/shared-notebook.spec.ts \
-              tests/electron/ai-svg-conversion.spec.ts tests/electron/ai-move-anchored-shape.spec.ts \
-              tests/electron/svg-to-sigma-double-arrows.spec.ts \
-              tests/electron/svg-small-circles.spec.ts tests/electron/svg-to-sigma-crop-arrows.spec.ts \
-              tests/electron/open-document.spec.ts tests/electron/material-link.spec.ts tests/electron/ipc-sender-security.spec.ts \
-              tests/electron/file-names.spec.ts tests/electron/ai-inline-approval.spec.ts tests/electron/ai-proposal-controls-above-shapes.spec.ts \
-              tests/electron/ai-proposal-without-watch.spec.ts \
-              tests/electron/ai-approval-keeps-edits.spec.ts \
-              tests/electron/replacement-keeps-typing.spec.ts \
-              tests/electron/typing-after-enter.spec.ts \
-              tests/electron/notebook-page-figures.spec.ts \
-              tests/electron/authoring-style.spec.ts \
-              tests/electron/math-ime-placeholder.spec.ts \
-              tests/electron/math-selection-format.spec.ts \
-              tests/electron/math-vv-vectors.spec.ts \
-              tests/electron/font-format-roundtrip.spec.ts tests/electron/clipboard-routing.spec.ts \
-              tests/electron/pocket.spec.ts tests/electron/pocket-shared-table.spec.ts \
-              tests/electron/editor-state-regressions.spec.ts \
-              tests/electron/group-selection-position.spec.ts tests/electron/unanchored-shape-position.spec.ts \
-              tests/electron/connect-unanchored-on-open.spec.ts \
-              tests/electron/math-shortcut-type-ahead.spec.ts \
-              tests/electron/shared-missing-asset-repair.spec.ts \
-              tests/electron/whiteboard-focus.spec.ts tests/electron/graph-crop.spec.ts \
-              tests/electron/overlay-text-input-latency.spec.ts tests/electron/browser-sidebar.spec.ts \
-              tests/electron/overlay-math-box-toggle.spec.ts tests/electron/boxed-text-corners.spec.ts \
-              tests/electron/boxed-text-run-joins.spec.ts tests/electron/boxed-text-underline.spec.ts \
-              tests/electron/overlay-boxed-text-typing.spec.ts \
-              tests/electron/large-library-editing.spec.ts \
-              tests/electron/shared-lazy-open.spec.ts \
-              tests/electron/profile-avatar-crop.spec.ts \
-              tests/electron/problem-library-progressive.spec.ts \
-              tests/electron/problem-display.spec.ts tests/electron/problem-lead-line.spec.ts tests/electron/caret-input-ownership.spec.ts \
-              tests/electron/problem-layout.spec.ts \
-              tests/electron/problem-style-inheritance.spec.ts \
-              tests/electron/empty-line-font-size.spec.ts \
-              tests/electron/math-line-height-split.spec.ts \
-              tests/electron/evaluation-brackets.spec.ts \
-              tests/electron/workspace-return-location.spec.ts tests/electron/workspace-startup-record.spec.ts \
-              tests/electron/whiteboard-image-save.spec.ts \
-              tests/electron/small-shape-handles.spec.ts \
-              tests/electron/ai-chat-merge-recovery.spec.ts tests/electron/shared-ai-read-merge.spec.ts \
-              tests/electron/page-column-side-notes.spec.ts \
-              tests/electron/page-separators-text-box.spec.ts \
-              tests/electron/shared-split-pane-save.spec.ts \
-              tests/electron/shared-version-history.spec.ts \
-              tests/electron/svg-to-sigma.spec.ts tests/electron/box-custom-frame.spec.ts \
-              tests/electron/problem-custom-frame.spec.ts tests/electron/problem-frame-ai-chat.spec.ts \
-              tests/electron/problem-tags-ime.spec.ts \
-              tests/electron/shared-duplicate.spec.ts \
-              tests/electron/graph-axis-end.spec.ts tests/electron/pdf-math-fonts.spec.ts tests/electron/math-preamble-packages.spec.ts \
-              tests/electron/ai-image-annotation.spec.ts tests/electron/ai-proposal-merge.spec.ts \
-              tests/electron/overlay-mode-switch-position.spec.ts tests/electron/figure-selection-frames.spec.ts \
-              tests/electron/ai-svg-figure.spec.ts tests/electron/extensions-dialog.spec.ts \
-              tests/electron/close-right-after-shape-edit.spec.ts tests/electron/figures-tie-after-fonts.spec.ts \
-              tests/electron/ai-answer-ends-with-app.spec.ts \
-              tests/electron/shared-sync-rejected.spec.ts tests/electron/shared-refused-edits.spec.ts \
-              tests/electron/shared-same-spot-typing.spec.ts \
-              tests/electron/shared-document-references.spec.ts \
-              tests/electron/extensions-menu.spec.ts tests/electron/folder-import.spec.ts tests/electron/official-templates.spec.ts \
-              tests/electron/thumbnail-tight-line-pagination.spec.ts tests/electron/template-thumbnail-responsiveness.spec.ts \
-              tests/electron/large-material-responsiveness.spec.ts \
-              tests/electron/large-material-open-speed.spec.ts \
-              tests/electron/local-fonts-menu.spec.ts tests/electron/math-ime-composition-scroll.spec.ts \
-              tests/electron/control-fit.spec.ts \
-              tests/electron/graph-expression-backspace.spec.ts tests/electron/math-unclosed-paren.spec.ts \
-              tests/electron/quote-empty-paragraph-delete.spec.ts \
-              tests/electron/selection-links.spec.ts tests/electron/workspace-body-search.spec.ts \
-              tests/electron/comment-composer.spec.ts tests/electron/comment-profiles.spec.ts \
-              tests/electron/list-items.spec.ts tests/electron/list-indent.spec.ts tests/electron/preferred-font.spec.ts \
-              tests/electron/split-list-markers.spec.ts tests/electron/list-text-after-nested.spec.ts \
-              tests/electron/running-region-resize.spec.ts tests/electron/new-document-page-setup.spec.ts \
-              tests/electron/running-region-insertion-layout.spec.ts \
-              tests/electron/usage-guide.spec.ts tests/electron/tiff-image-import.spec.ts \
-              tests/electron/ui-locale-restart.spec.ts \
-              tests/electron/tex-export.spec.ts
+            pnpm --filter @sigma-studio/desktop run test:e2e:electron --shard=${{ matrix.shard }}/${{ strategy.job-total }} --retries=1
           '
       - name: Summarize retries and enforce strict first-try pass on changed specs
         if: ${{ !cancelled() }}
@@ -775,9 +707,16 @@ jobs:
           CHANGED_SPECS: ${{ needs.ci-scope.outputs.changed_electron_specs }}
         run: |
           node scripts/ci-summarize-playwright.mjs \
-            --label "Electron smoke (${{ matrix.shard }}/3)" \
+            --label "Electron smoke (${{ matrix.shard }}/${{ strategy.job-total }})" \
             --changed-specs "$CHANGED_SPECS" \
-            "$RUNNER_TEMP/electron-smoke-report.json"
+            "$RUNNER_TEMP/real-app-report.json"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: real-app-report-electron-smoke-${{ matrix.shard }}
+          path: ${{ runner.temp }}/real-app-report.json
+          overwrite: true
+          retention-days: 1
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -900,13 +839,22 @@ jobs:
           sudo apparmor_parser --replace "$profile"
       - name: Export materials as TeX, compile them with LuaLaTeX as exported, re-typeset and edited
         env:
+          SIGMA_ELECTRON_GROUP: tex-export-lualatex
           SIGMA_STUDIO_TEST_LUALATEX: lualatex
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/real-app-report.json
         run: |
           xvfb-run --auto-servernum dbus-run-session -- bash -euo pipefail -c '
             printf "%s" "sigma-ci-fixture" | gnome-keyring-daemon --daemonize --components=secrets --unlock >/dev/null
             export XDG_CURRENT_DESKTOP=GNOME
-            pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/tex-export.spec.ts --grep LuaLaTeX
+            pnpm --filter @sigma-studio/desktop run test:e2e:electron
           '
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: real-app-report-tex-export-lualatex
+          path: ${{ runner.temp }}/real-app-report.json
+          overwrite: true
+          retention-days: 1
       # Not about TeX. This job is the shortest one that already has the static build and Chromium, so the
       # browser specs add their own 3-4 minutes here and no build, and the whole run does not end later.
       - name: Ask the AI for several edits at once in the browser, with a stand-in AI (ran nowhere and fell behind the app)
@@ -951,6 +899,24 @@ jobs:
             exit 0
           fi
           test "$ELECTRON_SMOKE_RESULT" = success
+
+  # A test that skips itself is green in its own job. Every real-app test has to run in at least one of them before a release.
+  electron-tests-ran:
+    name: Every real-app test ran
+    needs: [ci-scope, electron-smoke, pdf-parity, windows-native, user-journeys, sigma-ai-package, tex-export-lualatex]
+    if: ${{ needs.ci-scope.outputs.desktop_e2e == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: real-app-report-*
+          path: real-app-reports
+      - run: node scripts/check-electron-tests-ran.mjs real-app-reports
 
   public-packages:
     name: Public package build and contracts

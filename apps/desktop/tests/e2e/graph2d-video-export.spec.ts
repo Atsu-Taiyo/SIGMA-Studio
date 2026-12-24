@@ -55,7 +55,7 @@ test("saves a playable moving 2D video and keeps the source values through reloa
     };
   });
   await expect(panel.getByText("約3.0秒・ダウンロードフォルダへ保存します")).toBeVisible();
-  await panel.getByRole("button", { name: "動画で書き出す" }).click();
+  await panel.getByRole("button", { name: "動画を出力する" }).click();
   await expect(panel.getByText(/^保存しました: /)).toBeVisible({ timeout: 60_000 });
   await expect(panel.getByRole("button", { name: "フォルダを開く" })).toBeVisible();
   await expect(page.locator("[data-graph-video-stage]")).toHaveCount(0);
@@ -131,7 +131,7 @@ test("downloads a video when the browser owns file saving", async ({ page }, tes
   const panel = await openGraph(page);
   await page.evaluate(() => { window.desktopAPI!.file.saveToDownloads = undefined; });
   const downloadReady = page.waitForEvent("download");
-  await panel.getByRole("button", { name: "動画で書き出す" }).click();
+  await panel.getByRole("button", { name: "動画を出力する" }).click();
   const download = await downloadReady;
   expect(download.suggestedFilename()).toMatch(/^2Dアニメーション\.(mp4|webm)$/u);
   await download.saveAs(testInfo.outputPath(download.suggestedFilename()));
@@ -140,9 +140,9 @@ test("downloads a video when the browser owns file saving", async ({ page }, tes
 
 test("cancels without saving when the settings close during recording", async ({ page }) => {
   const panel = await openGraph(page, 3000);
-  await panel.getByRole("button", { name: "動画で書き出す" }).click();
+  await panel.getByRole("button", { name: "動画を出力する" }).click();
   await expect(panel.getByText(/録画しています/)).toBeVisible();
-  await expect(panel.getByRole("button", { name: "動画で書き出す" })).toBeDisabled();
+  await expect(panel.getByRole("button", { name: "動画を出力する" })).toBeDisabled();
   await panel.getByRole("button", { name: "閉じる", exact: true }).click();
   await expect(page.locator("[data-graph-video-stage]")).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem("sigma-studio:e2e-saved-download"))).toBeNull();
@@ -155,12 +155,12 @@ test("cleans up after an unsupported recorder and allows another export", async 
     (window as Window & { restoreVideoSupport?: () => void }).restoreVideoSupport = () => { MediaRecorder.isTypeSupported = supported; };
     MediaRecorder.isTypeSupported = () => false;
   });
-  await panel.getByRole("button", { name: "動画で書き出す" }).click();
-  await expect(panel.getByText("この環境では動画を書き出せません")).toBeVisible();
+  await panel.getByRole("button", { name: "動画を出力する" }).click();
+  await expect(panel.getByText("この環境では動画を出力できません")).toBeVisible();
   await expect(page.locator("[data-graph-video-stage]")).toHaveCount(0);
-  await expect(panel.getByRole("button", { name: "動画で書き出す" })).toBeEnabled();
+  await expect(panel.getByRole("button", { name: "動画を出力する" })).toBeEnabled();
   expect(await page.evaluate(() => localStorage.getItem("sigma-studio:e2e-saved-download"))).toBeNull();
   await page.evaluate(() => { (window as Window & { restoreVideoSupport?: () => void }).restoreVideoSupport!(); });
-  await panel.getByRole("button", { name: "動画で書き出す" }).click();
+  await panel.getByRole("button", { name: "動画を出力する" }).click();
   await expect(panel.getByText(/^保存しました: /)).toBeVisible();
 });

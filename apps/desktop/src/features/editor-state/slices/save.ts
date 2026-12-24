@@ -10,6 +10,7 @@ export function createSaveSlice(
   return (set, get) => ({
     saveState: "idle",
     statusMessage: initializer.statusMessage ?? "",
+    unopenedBackups: [],
     setSaveState: (update) => {
       const saveState = resolveEditorStateUpdate(update, get().saveState);
       if (get().saveState === saveState) {
@@ -23,6 +24,11 @@ export function createSaveSlice(
         return;
       }
       set({ statusMessage });
+    },
+    addUnopenedBackup: (fileId) => set({ unopenedBackups: [...get().unopenedBackups, fileId] }),
+    forgetUnopenedBackups: (fileIds) => {
+      const unopenedBackups = get().unopenedBackups.filter((id) => !fileIds.includes(id));
+      if (unopenedBackups.length < get().unopenedBackups.length) set({ unopenedBackups });
     },
   });
 }

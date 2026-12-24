@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  GRAPH_CARD_DETAILS_GAP_PX,
   GRAPH_SETTINGS_PANEL_GAP_PX,
   GRAPH_SETTINGS_PANEL_MARGIN_PX,
   GRAPH_SETTINGS_PANEL_WIDTH_PX,
+  getGraphCardDetailsPlacement,
   getGraphSettingsPanelPlacement,
 } from "./graph-settings-panel-placement";
 
@@ -155,5 +157,43 @@ describe("縮められる幅を持つパネル", () => {
 
     expect(placement.side).not.toBe("right");
     expect(placement.width).toBe(620);
+  });
+});
+
+describe("getGraphCardDetailsPlacement", () => {
+  const margin = GRAPH_SETTINGS_PANEL_MARGIN_PX;
+  const gap = GRAPH_CARD_DETAILS_GAP_PX;
+  const DETAILS_HEIGHT = 543;
+
+  it("opens beside a card in either column, clear of the card itself and of the graph", () => {
+    // 図は 763 まで、パネルは 776〜1395 の画面 (1440×960) で、カードが2列に並んだときの実寸。
+    const viewport = { width: 1440, height: 960 };
+    const leftCard = { left: 788, top: 350, width: 293, height: 221 };
+    const fromLeft = getGraphCardDetailsPlacement(leftCard, 776, DETAILS_HEIGHT, viewport);
+    expect(fromLeft).toMatchObject({ left: 1081 + gap, top: 350 });
+    expect(fromLeft.left + fromLeft.width).toBe(viewport.width - margin);
+
+    const fromRight = getGraphCardDetailsPlacement({ ...leftCard, left: 1089 }, 776, DETAILS_HEIGHT, viewport);
+    expect(fromRight).toMatchObject({ left: 776 + margin, top: 350 });
+    expect(fromRight.left + fromRight.width).toBe(1089 - gap);
+  });
+
+  it("moves up rather than running past the bottom of the window", () => {
+    const placement = getGraphCardDetailsPlacement(
+      { left: 788, top: 350, width: 293, height: 221 }, 776, DETAILS_HEIGHT, { width: 1440, height: 800 },
+    );
+    expect(placement.top + DETAILS_HEIGHT).toBe(800 - margin);
+  });
+
+  it("opens below or above a card that fills a narrow panel, on the side with more room", () => {
+    const viewport = { width: 1200, height: 960 };
+    const high = getGraphCardDetailsPlacement({ left: 668, top: 250, width: 511, height: 221 }, 655, DETAILS_HEIGHT, viewport);
+    expect(high).toMatchObject({ left: 668, top: 471 + gap });
+    // 入りきらない分は中で送る。
+    expect(high.top + high.maxHeight).toBe(viewport.height - margin);
+
+    const low = getGraphCardDetailsPlacement({ left: 668, top: 638, width: 511, height: 221 }, 655, DETAILS_HEIGHT, viewport);
+    expect(low.top + DETAILS_HEIGHT).toBe(638 - gap);
+    expect(low.top).toBeGreaterThanOrEqual(margin);
   });
 });

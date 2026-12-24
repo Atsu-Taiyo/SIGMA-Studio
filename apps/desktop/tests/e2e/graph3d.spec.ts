@@ -160,6 +160,9 @@ test("keeps formulas on the first surface and moves compact colors into whole-ca
   await objectCard.hover();
   const details = page.getByRole("dialog", { name: "回転体 の詳細設定" });
   await expect(details).toBeVisible();
+  // 詳細はカードの横に出る。主式を覆っていれば、この hover は通らない。
+  await objectCard.getByLabel("断面の方程式").hover({ timeout: 3_000 });
+  await expect(details).toBeVisible();
   await details.hover();
   await page.waitForTimeout(400);
   await expect(details).toBeVisible();
@@ -924,8 +927,8 @@ async function addGraph3DObject(page: Page, panel: Locator, label: string): Prom
 }
 
 /**
- * An object's details open from its whole card, and may open by themselves when the card is drawn under the pointer;
- * they then cover the button. A parameter's open from the button only.
+ * An object's details open from its whole card, and may open by themselves when the card is drawn under the pointer.
+ * A parameter's open from the button only.
  */
 async function openGraph3DItemDetails(page: Page, panel: Locator, label: string): Promise<Locator> {
   const details = page.getByRole("dialog", { name: label });

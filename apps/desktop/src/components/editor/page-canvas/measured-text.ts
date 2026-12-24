@@ -1,4 +1,5 @@
 import type { ProbeNode, ProbeTree } from "@/features/rendering/core";
+import type { TextFlowStaticBlockNode } from "../text-flow/TextFlowStaticBlock";
 import type { FlowMeasurement, MeasuredBlockEntry } from "./incremental-layout";
 import type { RenderUnit } from "./types";
 
@@ -12,6 +13,14 @@ export interface MeasuredText {
 }
 
 export const measuredText = new WeakMap<Element, MeasuredText>();
+
+/** The text which an empty shell stands for. A small picture of its page still shows it. */
+export interface ShellText {
+  blocks: readonly TextFlowStaticBlockNode[];
+  mathFractionSizing: "uniform" | "texDefault";
+  headingNumbers?: Readonly<Record<string, string>>;
+}
+export const shellText = new WeakMap<Element, ShellText>();
 export type TextMeasurements = Map<RenderUnit, Map<string, MeasuredText>>;
 
 export function captureTextMeasurements(

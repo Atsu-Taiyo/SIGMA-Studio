@@ -41,7 +41,7 @@ test("writes the parameter animation to a video file", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect(panel.getByText("約1.0秒・ダウンロードフォルダへ保存します")).toBeVisible();
 
-  await panel.getByRole("button", { name: "動画で書き出す" }).click();
+  await panel.getByRole("button", { name: "動画を出力する" }).click();
   await expect(panel.getByText(/^保存しました: /)).toBeVisible({ timeout: 60_000 });
 
   const saved = await page.evaluate(() => {

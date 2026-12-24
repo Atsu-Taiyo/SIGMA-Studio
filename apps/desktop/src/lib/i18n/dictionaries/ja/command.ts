@@ -113,7 +113,7 @@ export const command = {
     "view.zoomOut": "縮小",
     "view.zoomReset": "100%に戻す",
     "view.commandPalette": "コマンドパレット",
-    "view.printPreview": "PDFプレビュー",
+    "view.printPreview": "出力する",
     "view.comments": "コメント表示を切り替え",
     "view.outlineDialog": "アウトラインを表示",
     "view.regionCapture": "範囲をスクリーンショット",
@@ -121,6 +121,7 @@ export const command = {
     "document.new": "新規教材",
     "document.library": "教材一覧を開く",
     "document.duplicate": "教材を複製",
+    "document.import": "取り込む",
     "ai.chat": "AIチャットを開く",
     "ai.resources": "AI設定を開く",
     "settings.aiAccount": "AI設定を開く",
@@ -273,10 +274,10 @@ export const command = {
   /**
    * 検索用のシノニム (任意)。**表示には一切使わない。**
    * 辞書のラベルにも説明にも出てこない語で探されるコマンドにだけ足す
-   * (例: 「印刷」で PDF プレビューを出す)。全 136 件に付ける必要は無い。
+   * (例: 「印刷」で「出力する」を出す)。全 136 件に付ける必要は無い。
    */
   keywords: {
-    "view.printPreview": "印刷 プリント 出力 書き出す 書き出し エクスポート pdf export",
+    "view.printPreview": "印刷 プリント 出力 書き出す 書き出し エクスポート pdfプレビュー tex export",
     "view.commandPalette": "コマンド 検索 パレット",
     "view.zoomIn": "拡大 ズーム",
     "view.zoomOut": "縮小 ズーム",
@@ -288,6 +289,7 @@ export const command = {
     "document.new": "新規 作成 新しい",
     "document.library": "文書 一覧 教材 開く",
     "document.duplicate": "複製 コピー",
+    "document.import": "インポート 読み込み 開く ファイル pdf powerpoint tex 画像 import",
     "edit.search": "検索 置換 探す",
     "edit.bold": "太字 ボールド 強調",
     "edit.italic": "斜体 イタリック",
@@ -311,6 +313,7 @@ export const command = {
     "edit.underline": "本文または図中テキストの選択範囲に下線を付けます。",
     "edit.boxedText": "本文または図中テキストの選択範囲に囲みを付けます。",
     "view.commandPalette": "すべてのコマンドと設定を名前で探して実行します。",
+    "view.printPreview": "PDFを選んだ状態で「出力する」を開きます。TeX や sigmaファイルなどにも切り替えられます。",
     "view.comments": "コメントパネルの表示/非表示を切り替えます。",
     "view.outlineDialog": "見出しと問題のアウトラインを、キャンバス左上のカードで開きます。",
     "view.regionCapture": "紙面をドラッグして範囲を選び、コピー・保存・AIへの質問ができます (⌥⇧ を押しながらドラッグでも始められます)",
@@ -318,6 +321,7 @@ export const command = {
     "document.new": "空の教材を新しいタブで作成します。",
     "document.library": "保存済み教材の一覧を開きます。",
     "document.duplicate": "現在の教材を複製して開きます。",
+    "document.import": "PDF・PowerPoint・TeX・画像などを、この教材か新しい教材に取り込みます。",
     "ai.chat": "AI編集サイドバーを開きます。",
     "ai.resources": "AIへの指示とスキルを管理する設定画面を開きます。",
     "insert.material": "よく使う図版や教材素材のライブラリを開きます。",

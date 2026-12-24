@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { OverlayShape, SigmaBlock } from "@/features/document";
 
 import { FULL_PROBLEM_DISPLAY, type ProblemDisplayFilter } from "./problem-display-filter";
-import { collectProblemDisplayHiddenBlockIds, collectProblemDisplayHiddenShapeIds } from "./problem-display-targets";
+import { collectProblemDisplayHiddenBlockIds, collectProblemDisplayHiddenShapeIds, collectProblemDisplayParts } from "./problem-display-targets";
 
 function paragraph(id: string) {
   return { type: "paragraph" as const, id, children: [{ type: "text" as const, text: id }] };
@@ -142,5 +142,14 @@ describe("collectProblemDisplayHiddenShapeIds", () => {
 
   it("hides nothing while every part is shown", () => {
     expect(collectProblemDisplayHiddenShapeIds(content, shapes, FULL_PROBLEM_DISPLAY).size).toBe(0);
+  });
+});
+
+describe("collectProblemDisplayParts", () => {
+  it("lists the parts which the problems have, those in a box included", () => {
+    expect([...collectProblemDisplayParts(content)].sort()).toEqual(["hints", "problem", "solution"]);
+    expect([...collectProblemDisplayParts(content.slice(2, 3))]).toEqual(["problem"]);
+    expect([...collectProblemDisplayParts(content.slice(3))].sort()).toEqual(["problem", "solution"]);
+    expect(collectProblemDisplayParts([content[0]]).size).toBe(0);
   });
 });

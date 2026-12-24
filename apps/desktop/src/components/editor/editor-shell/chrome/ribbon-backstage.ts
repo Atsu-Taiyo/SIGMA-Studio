@@ -10,16 +10,16 @@ export type BackstageSectionId =
   | "new"
   | "open"
   | "info"
-  | "export"
   | "options"
   | "help";
 
-/** 左ナビの並び。Word 365 の Backstage（ホーム → 新規 → 開く → 情報 → …）に合わせる。 */
-export const BACKSTAGE_SECTIONS: readonly BackstageSectionId[] = [
+/** 左ナビの並び。`import` と `export` は右側の面を持たず、押すと「取り込む」「出力する」のダイアログが開く。 */
+export const BACKSTAGE_NAV: readonly (BackstageSectionId | "import" | "export")[] = [
   "home",
   "new",
   "open",
   "info",
+  "import",
   "export",
   "options",
   "help",

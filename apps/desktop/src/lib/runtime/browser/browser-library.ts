@@ -83,7 +83,7 @@ export function describeStorageError(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
-function isQuotaExceeded(error: unknown): boolean {
+export function isQuotaExceeded(error: unknown): boolean {
   return error instanceof DOMException
     && (error.name === "QuotaExceededError" || error.code === 22);
 }

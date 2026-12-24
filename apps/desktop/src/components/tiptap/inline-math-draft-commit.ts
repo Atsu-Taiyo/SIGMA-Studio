@@ -16,6 +16,11 @@ export function registerInlineMathDraftCommit(editor: Editor, commit: () => void
   };
 }
 
+/** A formula is being written: what is drawn is not in the document yet. */
+export function hasInlineMathDraft(editor: Editor): boolean {
+  return pendingCommits.has(editor);
+}
+
 /** Commit before building a mark transaction, which can replace its NodeView. */
 export function commitInlineMathDrafts(editor: Editor): void {
   for (const commit of [...(pendingCommits.get(editor) ?? [])]) commit();

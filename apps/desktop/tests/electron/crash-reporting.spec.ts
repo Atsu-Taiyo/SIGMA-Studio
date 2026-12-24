@@ -184,13 +184,13 @@ test("sends scrubbed error and crash reports, stops when turned off, and keeps a
     await expect(toggle).not.toBeChecked();
     await expect.poll(() => JSON.parse(readFileSync(path.join(profile, "data", "settings.json"), "utf8")).crashReportsEnabled).toBe(false);
 
-    // ログを書き出す (保存先の選択は OS の窓なので、選んだことにする)。
+    // ログを出力する (保存先の選択は OS の窓なので、選んだことにする)。
     const archive = path.join(root, "logs.zip");
     await app.evaluate(({ dialog }, filePath) => {
       dialog.showSaveDialog = (async () => ({ canceled: false, filePath })) as typeof dialog.showSaveDialog;
     }, archive);
-    await section.getByRole("button", { name: "ログを書き出す" }).click();
-    await expect(section.getByText("ログを書き出しました")).toBeVisible();
+    await section.getByRole("button", { name: "ログを出力する" }).click();
+    await expect(section.getByText("ログを出力しました")).toBeVisible();
     const zip = await JSZip.loadAsync(readFileSync(archive));
     const names = Object.keys(zip.files);
     expect(names).toContain("about.json");
