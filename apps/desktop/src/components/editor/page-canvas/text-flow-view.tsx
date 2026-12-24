@@ -34,7 +34,7 @@ import type { MaterialItem } from "@/types/material";
 import type { CSSProperties,ReactElement } from "react";
 import { TextFlowStaticBlock, type TextFlowStaticBlockNode } from "../text-flow/TextFlowStaticBlock";
 import { createContext,memo,useContext,useEffect,useMemo,useRef,useState } from "react";
-import { measuredText, type MeasuredText } from "./measured-text";
+import { measuredText, shellText, type MeasuredText, type ShellText } from "./measured-text";
 import { hasBreakBefore } from "./block-ops";
 import type { PageCanvasInlineContent } from "./editor-extension";
 import { FlowExtensionReplicaContext } from "./flow-extension-replica";
@@ -144,15 +144,19 @@ const MeasureTextFlow = memo(function MeasureTextFlow({ blocks, mathFractionSizi
   return (
     <div data-measure-text={blocks[0].id} className="text-flow-shell" aria-hidden="true" style={{ visibility: "hidden" }}>
       <div><div className="tiptap ProseMirror text-flow-editor">
-        {blocks.map(block => <TextFlowStaticBlock editorTrailingBreak key={block.id} block={block} mathFractionSizing={mathFractionSizing} />)}
+        {blocks.map(block => <TextFlowStaticBlock editorTrailingBreak measureMath key={block.id} block={block} mathFractionSizing={mathFractionSizing} />)}
       </div></div>
     </div>
   );
 });
 
-const MeasuredTextShell = memo(function MeasuredTextShell({ saved }: { saved: MeasuredText }) {
+const MeasuredTextShell = memo(function MeasuredTextShell({ saved, blocks, mathFractionSizing, headingNumbers }: { saved: MeasuredText } & ShellText) {
   return <div className="text-flow-shell" data-measured-text="" aria-hidden="true"
-    ref={el => { if (el) measuredText.set(el, saved); }}
+    ref={el => {
+      if (!el) return;
+      measuredText.set(el, saved);
+      shellText.set(el, { blocks, mathFractionSizing, headingNumbers });
+    }}
     style={{ height: saved.height, boxSizing: "border-box", visibility: "hidden" }} />;
 });
 
@@ -163,7 +167,8 @@ export function TextFlowWithInlineContent(props: Parameters<typeof EditableTextF
   const measureOnly = useContext(MeasureOnlyContext);
   if (measureOnly && blocks.length > 0) {
     const saved = typeof measureOnly !== "string" && measureOnly.get(blocks[0].id);
-    if (saved) return <MeasuredTextShell saved={saved} />;
+    // Only text which passed the test below was ever measured like this.
+    if (saved) return <MeasuredTextShell saved={saved} blocks={blocks as TextFlowStaticBlockNode[]} mathFractionSizing={mathFractionSizing} headingNumbers={props.headingNumbers} />;
     if (blocks.every((block): block is TextFlowStaticBlockNode =>
       ((block.type === "paragraph" || block.type === "heading") && !block.children.some(child => child.marks?.includes("boxed")))
         || (block.type === "list" && block.items.every(item => !item.nested?.length && !item.continuations?.length
