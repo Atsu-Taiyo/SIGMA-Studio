@@ -7,12 +7,14 @@ import type { ObjectValue } from "../../../desktop/src/features/collaboration/mo
 import { RendererDocumentSession } from "../../../desktop/src/features/collaboration/renderer/session";
 import type { SigmaDocument } from "../../../desktop/src/features/document";
 import { createBlankDocument } from "../../../desktop/src/lib/blank-document";
-import { appendSheet, notebookSections, removeSheet } from "../../../desktop/src/lib/notebook";
+import { appendSheet, notebookSections, removeSheet, settleNotebookEdit } from "../../../desktop/src/lib/notebook";
 import { addInkStrokes, allInkStrokes, createInkLine, createInkStroke, inkShapes, withInkShapes } from "../../../desktop/src/lib/notebook-ink";
 import { moveSheets } from "../../../desktop/src/lib/notebook-pages";
 import { parseSigmaDocument } from "../../../desktop/src/lib/sigma-doc-schema";
 import { NativeSide } from "../native-side";
-import { addPage, button, line, LONG, pencil, ready, stylus, text, writeAt } from "./notebook";
+import { pull } from "./fingers";
+import { addPage, atRest, button, line, LONG, nothingComes, pencil, ready, stylus, text, writeAt } from "./notebook";
+import { asked, ORIGIN, take } from "./placing";
 
 /** What the hand writes on a shared material of the iPad, all the way to the shared service of the desktop app's tests. */
 const id = "00000000-0000-4000-8000-000000000021";
@@ -56,7 +58,8 @@ async function app(page: Page, server: InkRoom) {
   const open = async () => {
     await emit("sigma-shared-open", { shared: id, actor: alice, name: "極限" });
     await page.locator("[data-shared-screen]").waitFor();
-    await ready(page);
+    if (server.viewers.has(0)) await expect(page.locator("[data-shared-screen] .page-canvas")).toBeVisible();
+    else await ready(page);
   };
   const launch = async () => {
     side.restart();
@@ -523,4 +526,146 @@ test("サーバーがまだ受け取らない用紙は、選んでも変わら�
   await expect(paper(page)).toHaveCount(0);
   await expect(toast(page)).toHaveCount(0);
   expect(side.draft).toBeUndefined();
+});
+
+/** How many pages there are on the paper, and whether a next one can come up below the last. */
+const pagesNow = (page: Page) => page.evaluate(() => {
+  const canvas = document.querySelector<HTMLElement>("[data-shared-screen] .page-canvas")!;
+  return { pages: Number(canvas.dataset.pageCount), next: !!canvas.querySelector(".notebook-next") };
+});
+/** A finger pulls the end of the last page up. Then there are so many pages. */
+async function pastTheEnd(page: Page, pages: number, next = true) {
+  await page.locator("[data-shared-screen] .editor-canvas").evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await atRest(page, () => pagesNow(page));
+  await pull(page, [400, 1000], [0, -500]);
+  await nothingComes(page);
+  await expect.poll(() => pagesNow(page)).toEqual({ pages, next });
+  expect(await atRest(page, () => pagesNow(page))).toEqual({ pages, next });
+}
+const starts = (document: SigmaDocument) => document.content.flatMap(block => block.type === "pageSection" ? [block.id] : []);
+/** Says that strokes have lost their page. */
+const lost = (page: Page) => toast(page).filter({ hasText: "入れられなかった線" });
+
+test("共有の教材でも最後のページの先に次の紙が出る。書くまで何も送らず、書くと紙ごと相手に届き、取り消しても相手が書いた紙は残る", async ({ page }) => {
+  const server = room(material("2.1")), { launch } = await app(page, server), pc = await other(server);
+  await launch();
+  await write(page);
+  await atRest(page, () => pagesNow(page));
+  const writes = () => server.asked.filter(what => /updates|commit|upgrade/.test(what)).length, before = writes();
+  await pastTheEnd(page, 3);
+  await page.waitForTimeout(1500);
+  expect(writes()).toBe(before);
+  expect(starts(server.document())).toEqual(["s0", "s1"]);
+
+  await pencil(page, line(200, 900, 360, 910));
+  await expect.poll(() => names(server.document())).toHaveLength(1);
+  const sections = starts(server.document()), [stroke] = allInkStrokes(server.document());
+  expect(sections).toHaveLength(3);
+  expect(stroke.pin).toMatchObject({ type: "sheet", sectionId: sections[2] });
+  await expect.poll(() => names(pc.session.project())).toEqual([stroke.id]);
+  expect(starts(pc.session.project())).toEqual(sections);
+  // The other one writes there as well.
+  await pc.draw("from_pc", sections[2], 500);
+  await expect(drawn(page)).toHaveCount(2);
+
+  await button(page, "取り消す").click();
+  await expect.poll(() => names(server.document())).toEqual(["from_pc"]);
+  await expect(drawn(page)).toHaveCount(1);
+  await expect.poll(() => names(pc.session.project())).toEqual(["from_pc"]);
+  expect(starts(server.document())).toEqual(sections);
+  await button(page, "やり直す").click();
+  await expect.poll(() => names(server.document())).toHaveLength(2);
+  expect(starts(server.document())).toEqual(sections);
+  await expect(lost(page)).toHaveCount(0);
+  await pc.close();
+});
+
+test("共有の教材の次の紙に、範囲と原点の順でグラフを置いて取り消すと、グラフだけが消え、相手が書いた紙は残る", async ({ page }) => {
+  const server = room(material("2.1")), { launch } = await app(page, server), pc = await other(server);
+  await launch();
+  await write(page);
+  await pastTheEnd(page, 3);
+  const sheet = (await page.locator("[data-shared-screen] .page-backdrop .a4-page-sheet").nth(2).boundingBox())!;
+  await take(page, "グラフ");
+  await pull(page, [250, sheet.y + 60], [300, 200], { rest: 0 });
+  await expect(asked(page, ORIGIN)).toBeVisible();
+  await page.touchscreen.tap(320, sheet.y + 210);
+  await expect(asked(page, ORIGIN)).toHaveCount(0);
+  const graphs = (document: SigmaDocument) => inkShapes(document).flatMap(shape => shape.type === "graph2dShape" ? [shape.props.spec.viewBox] : []);
+  await expect.poll(() => graphs(pc.session.project()).map(({ xMin, xMax }) => Number(xMax) > -Number(xMin))).toEqual([true]);
+  const sections = starts(server.document()), [view] = graphs(server.document());
+  expect(sections).toHaveLength(3);
+  await pc.draw("from_pc", sections[2], 500);
+  await expect(drawn(page)).toHaveCount(1);
+
+  await button(page, "取り消す").click();
+  await expect.poll(() => graphs(pc.session.project())).toEqual([]);
+  expect(starts(pc.session.project())).toEqual(sections);
+  await expect(drawn(page)).toHaveCount(1);
+  await button(page, "やり直す").click();
+  await expect.poll(() => graphs(pc.session.project())).toEqual([view]);
+  expect(starts(server.document())).toEqual(sections);
+  expect(names(server.document())).toEqual(["from_pc"]);
+  await expect(lost(page)).toHaveCount(0);
+  await pc.close();
+});
+
+test("次の紙から出来たページを相手が消すと、こちらでも消える。その後に出した紙に書いた線も、失われない", async ({ page }) => {
+  const server = room(material("2.1")), { launch } = await app(page, server), pc = await other(server);
+  await launch();
+  await write(page);
+  await pastTheEnd(page, 3);
+  await pencil(page, line(200, 900, 360, 910));
+  await expect.poll(() => starts(server.document())).toHaveLength(3);
+  const added = starts(server.document())[2];
+  await expect.poll(() => starts(pc.session.project())).toHaveLength(3);
+  await pc.edit(document => settleNotebookEdit(removeSheet(document, added), document));
+  await expect.poll(() => names(server.document())).toEqual([]);
+  await expect.poll(() => pagesNow(page)).toEqual({ pages: 2, next: true });
+
+  await pastTheEnd(page, 3);
+  await pencil(page, line(200, 900, 360, 910));
+  await expect.poll(() => names(server.document())).toHaveLength(1);
+  const sections = starts(server.document());
+  expect(sections).toEqual(["s0", "s1", expect.not.stringMatching(added)]);
+  expect(allInkStrokes(server.document())[0].pin).toMatchObject({ type: "sheet", sectionId: sections[2] });
+  await expect(drawn(page)).toHaveCount(1);
+  await expect(lost(page)).toHaveCount(0);
+  await pc.close();
+});
+
+test("2.0 の共有の教材でも、次の紙に打つと改ページになって相手に届き、ペンで書くと形式を聞いてから紙ごと入る", async ({ page }) => {
+  const server = room(material("2.0")), { launch } = await app(page, server);
+  await launch();
+  await button(page, "テキスト・数式").click();
+  await pastTheEnd(page, 2);
+  await page.waitForTimeout(700);
+  expect(server.document().content).toHaveLength(1);
+  await writeAt(page, 300, 900, "memo");
+  await expect.poll(() => JSON.stringify(server.document().pageLayout?.overlay ?? "")).toContain("memo");
+  expect(server.document().version).toBe("2.0");
+  expect(server.document().content.map(block => !!("pagination" in block && block.pagination?.break))).toEqual([false, true]);
+  // The paper is as it was, with the box on its second page.
+  expect(await atRest(page, () => pagesNow(page))).toEqual({ pages: 2, next: true });
+  await writeAt(page, 312, 900);
+
+  await write(page);
+  await pastTheEnd(page, 3);
+  await pencil(page, line(200, 900, 360, 910));
+  await dialog(page).getByRole("button", { name: "手書きを入れる" }).click();
+  await expect.poll(() => names(server.document())).toHaveLength(1);
+  const sections = starts(server.document());
+  expect([server.document().version, sections.length]).toEqual(["2.1", 3]);
+  expect(allInkStrokes(server.document())[0].pin).toMatchObject({ type: "sheet", sectionId: sections[2] });
+  await expect(drawn(page)).toHaveCount(1);
+  expect(await atRest(page, () => pagesNow(page))).toEqual({ pages: 3, next: true });
+  await expect(lost(page)).toHaveCount(0);
+});
+
+test("見るだけの共有の教材では、最後のページの先に何も出ない", async ({ page }) => {
+  const server = room(material("2.1"));
+  server.viewers.add(0);
+  const { launch } = await app(page, server);
+  await launch();
+  await pastTheEnd(page, 2, false);
 });

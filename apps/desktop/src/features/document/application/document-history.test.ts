@@ -164,6 +164,21 @@ describe("DocumentHistoryController", () => {
     expect(history.undo({ document: replacement, selection: null })?.document).toBe(before);
   });
 
+  it("forgets the last step only when it leads to the document there is now", () => {
+    const history = new DocumentHistoryController<TestDocument, null>(10);
+    const [first, second] = [{ id: "first" }, { id: "second" }];
+    history.record({ document: first, selection: null });
+    history.record({ document: second, selection: null }, { coalescingKey: "typing" });
+
+    history.forget(first);
+    expect(history.undoDepth).toBe(2);
+    history.forget(second);
+    expect(history.peek("undo")?.document).toBe(first);
+    // What comes next is a step of its own again.
+    history.record({ document: second, selection: null }, { coalescingKey: "typing" });
+    expect(history.undoDepth).toBe(2);
+  });
+
   it("keeps only the newest entries within its configured bound", () => {
     const history = new DocumentHistoryController<TestDocument, null>(2);
     const first = { id: "first" };

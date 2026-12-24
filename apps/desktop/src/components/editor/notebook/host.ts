@@ -48,11 +48,11 @@ export type NotebookMessage = {
   /** Scribble may turn the pencil into text. Only the text tool allows it. */
   scribble?: boolean;
   /**
-   * `tool`: the view goes from page to page, and the end of the last one can be pulled to add a page.
+   * `tool`: the view goes from page to page, and past the end of the last one, where the next sheet comes up.
    * `picture`: the pages it is of ("3", or "3-4").
    */
   pages?: boolean | string;
-  /** A pull past the end has gone far enough that letting go adds a page. */
+  /** `pull`: the next sheet has come up far enough to stay, or is going back again. */
   armed?: boolean;
   polygon?: { x: number; y: number }[];
   rect?: { x: number; y: number; width: number; height: number };

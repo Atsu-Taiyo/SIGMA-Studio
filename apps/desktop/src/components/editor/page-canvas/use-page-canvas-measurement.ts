@@ -28,7 +28,7 @@ import {
   resolveShapesPosition,
   type BlockExtent,
 } from "../overlay-canvas/anchor";
-import { TEXT_INSET_PX } from "@/lib/notebook-pages";
+import { pagesDownTo, TEXT_INSET_PX } from "@/lib/notebook-pages";
 import { attachUnanchoredShapesToMeasuredBlocks } from "../overlay-canvas/reanchor-model";
 import { endBlockSpaceAfterPreview } from "../text-flow/block-space-after-preview";
 import { isTextFlowMeasurementReady,TEXT_FLOW_MEASUREMENT_READY } from "../text-flow/measurement-revision";
@@ -788,10 +788,8 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
         : nextBleed
     ));
 
-    // A picture as large as the paper can end a little below it, as it hangs on the text. That takes no page of its own.
-    const over = maxShapeBottom - pageHeightPx - (isNotebookVersion(pageDocument.version) ? TEXT_INSET_PX : 0);
-    const shapePageCount = over > 0 ? Math.ceil(over / pageStride) + 1 : 1;
-    const nextPageCount = Math.max(textPageCount, shapePageCount);
+    const figurePageCount = pagesDownTo(maxShapeBottom, { stride: pageStride, height: pageHeightPx }, isNotebookVersion(pageDocument.version) ? TEXT_INSET_PX : 0);
+    const nextPageCount = Math.max(textPageCount, figurePageCount);
 
     const nextTotalHeight = (nextPageCount - 1) * pageStride + pageHeightPx;
     // 描画を待たずに控える (`linesAreSettled` が、いちばん新しい計測を描いたかを見る)。
@@ -805,6 +803,8 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       current.fonts.ready === fonts.ready && current.fonts.loaded === fonts.loaded &&
       current.drawnOffsets === appliedSpacerSignature &&
       current.pageCount === nextPageCount &&
+      current.textPageCount === textPageCount &&
+      current.figurePageCount === figurePageCount &&
       sameNumberMap(current.sectionPages, sectionPages) &&
       current.totalHeight === nextTotalHeight &&
       sameUnitLayouts(current.boxLayoutSectionSideNoteLayouts, nextBoxLayoutSectionSideNoteLayouts) &&
@@ -848,6 +848,8 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       paginationMarkerLayouts: nextMarkerLayouts,
       sectionPages,
       pageCount: nextPageCount,
+      textPageCount,
+      figurePageCount,
       problemAreaColumnLayouts: nextAreaLayouts,
       revision: current.revision + 1,
       textFlowBlockLayouts: nextBlockLayouts,
