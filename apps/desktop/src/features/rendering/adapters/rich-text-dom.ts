@@ -1,6 +1,8 @@
 import type { InlineNode, UnderlineStyle } from "@/features/document";
 import {
   INLINE_MATH_GLUE_CLASS_NAME,
+  INLINE_MATH_JOINER,
+  inlineMathJoinsPrecedingText,
   inlineMathNodeClassName,
   inlineMathNodeDataAttributes,
 } from "./inline-math-frame";
@@ -109,6 +111,8 @@ type InlinePiece =
       entry: RichTextInlineRenderNode;
       /** The piece's own share of the entry's boxed run, when the entry carries one. */
       boxedRun?: BoxedInlineRunSegment;
+      /** 数式の前の字が始めの括弧で、その字といっしょに折り返す (`inlineMathJoinsPrecedingText`)。 */
+      joinsPreceding?: boolean;
       key: string;
       kind: "piece";
       text?: string;
@@ -173,7 +177,7 @@ export function buildInlineRenderModelDom(
       nodes.push({ kind: "lineBreak", key: piece.key });
       continue;
     }
-    if (followsContent && piece.entry.kind === "math" && !findDecoration(piece.entry.decorations, "box")) {
+    if (followsContent && piece.entry.kind === "math" && !findDecoration(piece.entry.decorations, "box") && !piece.joinsPreceding) {
       nodes.push(mathBreakOpportunity(`${options.keyPrefix}-${piece.key}-wbr`));
     }
     nodes.push(buildInlinePieceDom(piece, options));
@@ -191,6 +195,8 @@ export function buildInlineRenderModelDom(
  * 収まらない式の箱が枠・段の外へはみ出す)。Chromium と WebKit はその境目で折り返すので、`<wbr>` があっても
  * 折り返す場所は変わらない。Firefox もここで折り返し、Chromium と同じ所で折り返すようになる。
  *
+ * 前の字が始めの括弧の数式の前にも置かない (括弧といっしょに折り返す。`INLINE_MATH_JOINER`)。
+ *
  * 行の先頭 (ブロックの先頭・改行の直後) の数式の前には置かない。そこで折り返せると、どのエンジンも、1 行に
  * 収まらない式 (や式と続く「、」) の前に空の行を作る。囲みの数式は flex の箱の中で組まれることがあり、
  * `<wbr>` が flex の項目になってしまうので置かない (下線の数式は下線の run の中で組むので、ここを通らない)。
@@ -205,10 +211,15 @@ function flattenInlinePieces(
 ): InlinePiece[] {
   const resolveText = options.resolveText ?? IDENTITY_TEXT;
   const pieces: InlinePiece[] = [];
+  // 数式の直前の字。改行と数式以外の部品の後は無い。
+  let precedingText: string | null = null;
   entries.forEach((entry, entryIndex) => {
     const index = entry.sourceIndex ?? entryIndex;
     if (entry.kind !== "text") {
-      pieces.push({ entry, key: `${index}-${entry.id}`, kind: "piece" });
+      const joinsPreceding = entry.kind === "math" && !findDecoration(entry.decorations, "box")
+        && inlineMathJoinsPrecedingText(precedingText);
+      pieces.push({ entry, key: `${index}-${entry.id}`, kind: "piece", ...(joinsPreceding ? { joinsPreceding } : {}) });
+      precedingText = null;
       return;
     }
 
@@ -217,8 +228,10 @@ function flattenInlinePieces(
     segments.forEach((segment, segmentIndex) => {
       if (segmentIndex > 0) {
         pieces.push({ key: `${options.keyPrefix}-${index}-br-${segmentIndex}`, kind: "break" });
+        precedingText = null;
       }
       if (segment.length > 0) {
+        precedingText = segment;
         pieces.push({
           entry,
           ...(boxedRun ? { boxedRun: splitBoxedRunSegment(boxedRun, segmentIndex, segments.length) } : {}),
@@ -247,7 +260,7 @@ function buildInlinePieceDom(
   // innermost. Underline is not in this list: it wraps whole runs, above.
   let children: RichTextDomNode[] = child.kind === "text"
     ? (piece.text ?? "").length > 0 ? [{ kind: "text", key: `${key}-text`, text: piece.text ?? "" }] : []
-    : [mathFrame(child, options, boxed?.variant === "compact" || hasDecoration(child.decorations, "underline"))];
+    : [mathFrame(child, options, boxed?.variant === "compact" || hasDecoration(child.decorations, "underline"), piece.joinsPreceding === true)];
   // Whitespace-only anonymous flex items are discarded, even with pre-wrap on
   // the flex container. Keep saved spaces as an explicit item inside boxed runs.
   if (boxed && child.kind === "text" && /^[ \t]+$/.test(piece.text ?? "")) {
@@ -324,6 +337,7 @@ function mathFrame(
   child: Extract<RichTextInlineRenderNode, { kind: "math" }>,
   options: InlineRichTextDomOptions,
   compact: boolean,
+  joinsPreceding: boolean,
 ): RichTextDomElement {
   const frame: RichTextDomElement = {
     kind: "element",
@@ -338,14 +352,17 @@ function mathFrame(
     children: [{ kind: "mathBody", key: `${options.keyPrefix}-${child.id}-body`, tex: child.tex,
       ...(compact ? { compact: true } : {}) }],
   };
-  // 直後の「、」「。」を行頭へ送らないための外側 (`INLINE_MATH_GLUE_CLASS_NAME`)。
+  // 直後の「、」「。」を行頭へ送らないための外側 (`INLINE_MATH_GLUE_CLASS_NAME`)。前の字が始めの括弧なら、
+  // 先頭の U+2060 で括弧ともつなぐ (`INLINE_MATH_JOINER`)。
   return {
     kind: "element",
     tag: "span",
     className: INLINE_MATH_GLUE_CLASS_NAME,
     key: `${options.keyPrefix}-${child.id}-glue`,
     selfContainedStyle: MATH_GLUE_SELF_CONTAINED_STYLE,
-    children: [frame],
+    children: joinsPreceding
+      ? [{ kind: "text", key: `${options.keyPrefix}-${child.id}-joiner`, text: INLINE_MATH_JOINER }, frame]
+      : [frame],
   };
 }
 
