@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5]
+        part: [1]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -50,28 +50,22 @@ jobs:
           }
           EOF
           sudo apparmor_parser --replace "$profile"
-      - name: Close right after a revert, again and again
-        env:
-          PROBE_ROUNDS: "600"
-          PROBE_RUN: part${{ matrix.part }}
-          PROBE_WAIT: "500"
-          PROBE_LIMIT: "60000"
+      - name: Name every process at closing, then keep the app from closing in each way
         run: |
           sudo apt-get update
-          sudo apt-get install --yes gnome-keyring gdb
+          sudo apt-get install --yes gnome-keyring
           xvfb-run --auto-servernum dbus-run-session -- bash -euo pipefail -c '
             printf "%s" "sigma-ci-fixture" | gnome-keyring-daemon --daemonize --components=secrets --unlock >/dev/null
             export XDG_CURRENT_DESKTOP=GNOME
-            timeout --signal=INT 40m pnpm --filter @sigma-studio/desktop exec playwright test --config playwright.electron.config.ts \
-              tests/electron/zz-closing.spec.ts --workers=${{ matrix.part <= 2 && 1 || matrix.part <= 4 && 2 || 3 }} --fully-parallel --trace off --max-failures=0 || true
+            PROBE_ROUNDS=4 timeout --signal=INT 8m pnpm --filter @sigma-studio/desktop exec playwright test --config playwright.electron.config.ts tests/electron/zz-who-is-last.spec.ts || true
+            sed -i "s/^const LONG = 30_000;/const LONG = 5_000;/" apps/desktop/tests/electron/closing-watch.ts
+            timeout --signal=INT 8m pnpm --filter @sigma-studio/desktop exec playwright test --config playwright.electron.config.ts tests/electron/zz-kinds.spec.ts || true
           ' 2>&1 | tee /tmp/closing.log
-          echo "closed: $(grep -c "✓" /tmp/closing.log)  failed: $(grep -c "✘" /tmp/closing.log)"
-          echo "hung: $(grep -c "^HUNG" /tmp/closing.log)  slow: $(grep -c "^SLOW" /tmp/closing.log)" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: closing-${{ matrix.part }}
           path: |
             /tmp/closing.log
-            /tmp/closing-*.png
+            apps/desktop/test-results/
           retention-days: 5
