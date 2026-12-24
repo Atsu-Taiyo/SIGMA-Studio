@@ -215,6 +215,8 @@
   -webkit-touch-callout: none;
 }
 /* The stroke under the pencil lies where the finished one will be, and is mixed with the page in the same way. */
+/* Needed by WebKit alone (`tablet.css`). */
+.ink-wipe { display: contents; pointer-events: none; }
 .notebook-live { position: absolute; left: 0; top: 0; width: 1px; height: 1px; pointer-events: none; }
 :is([data-ink-brush=highlighter],.notebook-live[data-brush=highlighter]) { mix-blend-mode: multiply; }
 :is([data-ink-brush=tape],.notebook-live[data-brush=tape]) { z-index: 10; }
