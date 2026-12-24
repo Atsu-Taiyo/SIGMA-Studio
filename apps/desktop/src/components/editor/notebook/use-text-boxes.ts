@@ -79,8 +79,8 @@ export function runningRegionAt(canvas: HTMLElement, at: { clientX: number; clie
   return canvas instanceof HTMLDivElement && !!notebookRegionAt(canvas, at, layout, getPageMetrics(layout), Number(canvas.dataset.pageCount) || 1);
 }
 
-/** The caret into the text of the body at the point. Tells whether there is a place for it. */
-export function caretInBody(x: number, y: number) {
+/** The place for the caret in the text of the body at the point. */
+function placeInBody(x: number, y: number) {
   // The layer of the figures stays over the body for a while: it is looked through.
   const over: [HTMLElement, string][] = [];
   for (const el of document.elementsFromPoint(x, y)) {
@@ -91,40 +91,62 @@ export function caretInBody(x: number, y: number) {
   for (const [el, before] of over) el.style.pointerEvents = before;
   const start = range?.startContainer;
   const editor = (start instanceof Element ? start : start?.parentElement)?.closest<HTMLElement>(".page-canvas .ProseMirror");
-  if (!range || !editor || editor.closest("[data-overlay-shape-id]")) return false;
-  editor.focus({ preventScroll: true });
+  if (!range || !start || !editor || editor.closest("[data-overlay-shape-id]")) return undefined;
+  return { editor, range, start };
+}
+type Place = ReturnType<typeof placeInBody>;
+const caretTo = (place: Place) => {
+  if (!place) return false;
+  place.editor.focus({ preventScroll: true });
   const selection = window.getSelection();
   selection?.removeAllRanges();
-  selection?.addRange(range);
+  selection?.addRange(place.range);
   return true;
-}
+};
+/** The caret into the text of the body at the point. Tells whether there is a place for it. */
+export const caretInBody = (x: number, y: number) => caretTo(placeInBody(x, y));
 
 /**
  * Ends a conversion (Japanese) before the caret goes to another place, which `go` does (`again`: it was there already).
  * By the source of WebKit the keyboard of the iPad ends it only after the caret has left (`Editor::confirmMarkedText`): the
  * converted text is selected once more, or written where the caret is by then. And as long as the body keeps the focus it
  * does not end at all: what is typed next would be added to it, and be seen nowhere. A field which is not seen takes the
- * focus in between, for less than a tenth of a second.
+ * focus in between, for less than a tenth of a second. `away`: the end has taken the caret, and `go` brings it back.
  */
-function endConversion(go: (again: boolean) => void) {
+function endConversion(go: (again: boolean) => void, away: () => void) {
   const field = document.createElement("input"), watch = new AbortController();
   field.setAttribute("aria-hidden", "true");
   field.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
   document.body.append(field);
   field.focus({ preventScroll: true });
-  const on = (type: string, heard: () => void) => window.addEventListener(type, heard, { capture: true, signal: watch.signal });
-  let gone = false;
-  const leave = () => { go(gone); gone = true; field.remove(); };
-  const ended = () => { watch.abort(); window.setTimeout(leave); };
+  const on = <T extends Event>(type: string, heard: (e: T) => void) => window.addEventListener(type, heard as EventListener, { capture: true, signal: watch.signal });
+  /** `gone`: the caret was sent there already. `over`: nothing more of the conversion comes. `waits`: for the finger to leave. */
+  let gone = false, over = false, waits = false, finger: PointerEvent | undefined, timer = 0;
+  const leave = () => {
+    // Once the caret was there it goes back at once.
+    waits = !!finger && !gone;
+    if (waits) return;
+    go(gone);
+    gone = true;
+    field.remove();
+    if (over) watch.abort();
+  };
+  const ended = () => { over = true; away(); window.clearTimeout(timer); timer = window.setTimeout(leave); };
   on("compositionend", ended);
-  // The hand is already somewhere else.
-  on("pointerdown", () => { watch.abort(); field.remove(); });
-  window.setTimeout(() => {
-    if (watch.signal.aborted) return;
+  // A finger which comes meanwhile may tap somewhere else: then the caret is there. Where it moves the page, the caret still goes on.
+  on<PointerEvent>("pointerdown", e => { finger = e; });
+  for (const type of ["pointerup", "pointercancel"]) on<PointerEvent>(type, e => {
+    if (finger?.pointerId !== e.pointerId) return;
+    const tapped = type === "pointerup" && Math.hypot(e.clientX - finger.clientX, e.clientY - finger.clientY) <= TAP_PX;
+    finger = undefined;
+    if (tapped) { watch.abort(); window.clearTimeout(timer); field.remove(); }
+    else if (waits) leave();
+  });
+  timer = window.setTimeout(() => {
     leave();
     // An end which comes later still takes the caret away once more, unless something is typed by then. Where the converted text
     // has left the page, nothing is selected after it, and nothing else tells of it.
-    on("selectionchange", () => { if (focusedEditor(".page-canvas .ProseMirror") && !window.getSelection()?.rangeCount) ended(); });
+    on("selectionchange", () => { if (gone && focusedEditor(".page-canvas .ProseMirror") && !window.getSelection()?.rangeCount) ended(); });
     for (const type of ["keydown", "compositionstart"]) on(type, () => watch.abort());
   }, CONVERSION_MS);
 }
@@ -249,6 +271,8 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
   /** Boxes which had the keyboard once. A box which has not had it yet is still being opened. */
   const seen = useRef(new Set<string>());
   const known = useRef<Set<string> | undefined>(undefined);
+  /** The end of a conversion has taken the caret away for a moment: a new box waits for it. */
+  const returns = useRef(false);
   /** Looks at the boxes again: the keyboard went somewhere else. */
   const [, look] = useReducer((n: number) => n + 1, 0);
   const [writing, setWriting] = useState<Writing>();
@@ -268,12 +292,12 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
     const go = (there: (again?: boolean) => void) => {
       if (!converts) { there(); return; }
       moving = taken = true;
-      endConversion(again => { moving = false; there(again); });
+      endConversion(again => { moving = false; there(again); }, () => { returns.current = true; });
     };
     const down = (e: PointerEvent) => {
       const target = e.target instanceof Element ? e.target : undefined;
       const { leave, doc, finger } = latest.current;
-      start = undefined; taken = false; letGo = false; moving = false; converts = converting();
+      start = undefined; taken = false; letGo = false; moving = false; returns.current = false; converts = converting();
       if (!target || !canvas.contains(target) || target.closest("[data-notebook-control], button, input, textarea")) return;
       // The caret moves in the box being written in, and the body is edited where its text is.
       if (target.closest("[data-overlay-shape-id] [contenteditable=true]")) return;
@@ -319,19 +343,21 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
       if (from.body) {
         // The figure or the box lets go, and the caret goes into the body under the tap. At once, within the tap: only then
         // the keyboard of the iPad comes up, and nothing typed is lost. The focus which was let go ends the writing (`left`)
-        // unless the body has it by then.
+        // unless the body has it by then. The page may have moved until a conversion has ended: its place is taken now.
+        const place = converts ? placeInBody(e.clientX, e.clientY) : undefined;
         go(() => {
           boxes.release();
           canvas.setAttribute(BODY_WRITING, "");
-          taken = caretInBody(e.clientX, e.clientY);
+          taken = caretTo(place?.start.isConnected ? place : placeInBody(e.clientX, e.clientY));
         });
         return;
       }
       if (latest.current.leave) { latest.current.leave(); return; }
       const shapes = shapesOf(doc);
       const write = (point: { x: number; y: number }) => go(again => {
-        if (again) canvas.querySelector<HTMLElement & { editor?: Editor }>("[data-overlay-shape-id] .ProseMirror[contenteditable=true]")?.editor?.view.focus();
-        else boxes.write(point);
+        const editor = again && canvas.querySelector<HTMLElement & { editor?: Editor }>("[data-overlay-shape-id] .ProseMirror[contenteditable=true]")?.editor;
+        if (editor) { editor.view.focus(); return; }
+        boxes.write(point);
       });
       tapWithText({ target: from.target, point: canvasSpace(canvas).point(e.clientX, e.clientY), shapes, byFinger: e.pointerType === "touch", through: from.through, boxes: { ...boxes, write }, chosen,
         begins: () => { known.current = new Set(shapes.filter(isText).map(s => s.id)); } });
@@ -362,6 +388,7 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
       });
     };
     const focused = (e: FocusEvent) => {
+      returns.current = false;
       const id = (e.target as Element | null)?.closest?.("[data-overlay-shape-id]")?.getAttribute("data-overlay-shape-id");
       if (id && begun.current.has(id)) seen.current.add(id);
       // Where the caret is, letters are taken. It also comes back to the body without a tap on it: after undo, or from the search of the fonts.
@@ -421,7 +448,7 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
     if (!canvas) return;
     for (const shape of shapesOf(doc)) {
       if (!isText(shape) || !begun.current.has(shape.id) || writingIn(canvas, shape.id)) continue;
-      if (!seen.current.has(shape.id) && active) continue;
+      if ((!seen.current.has(shape.id) || returns.current) && active) continue;
       begun.current.delete(shape.id);
       seen.current.delete(shape.id);
       growing.delete(shape.id);

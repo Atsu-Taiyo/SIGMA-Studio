@@ -60,6 +60,8 @@ test("箱と本文を行き来しても、押した所にすぐ打てる", async
   await expect(box(page)).toBeFocused();
   await page.keyboard.press("End");
   await page.keyboard.type("!");
+  // The box above the keyboard may have moved the page, and the line would lie under the island.
+  await page.evaluate(() => document.querySelector(".editor-canvas")!.scrollTo(0, 0));
   await hold(page, async () => { await tapLine(page, 0, 120); await page.keyboard.type("D"); });
   await expect.poll(() => added(page)).toEqual(["AD", "B", "C"]);
   await expect.poll(() => boxes(page)).toEqual(["one!", "two"]);
@@ -243,4 +245,47 @@ test("日本語の変換の途中で紙を引いても、箱も本文も変わ�
   await page.keyboard.type("A");
   await expect.poll(() => boxes(page)).toEqual(["oneへんA"]);
   expect(await added(page)).toEqual(["", "", ""]);
+});
+
+// The caret waits for the end of the conversion in a field which is not seen. A pull took that away, and the keyboard with it.
+for (const [when, wait] of [["カーソルが移る前", 0], ["カーソルが移った後", 600]] as const) {
+  test(`日本語の変換の途中で別の所を押し、変換が終わる前に紙を引いても、押した所に続けて打てる（${when}）`, async ({ page }) => {
+    const pullAndEnd = async () => {
+      await page.waitForTimeout(wait);
+      const going = pull(page, [600, 900], [4, -60], { rest: 200 });
+      await page.waitForTimeout(150);
+      await end(page, "selected again");
+      await going;
+      await page.waitForTimeout(700);
+      expect(await page.evaluate(() => !!document.activeElement?.closest(".page-canvas [contenteditable=true]"))).toBe(true);
+    };
+    await open(page, note());
+    await button(page, "テキスト・数式").click();
+    await writeBox(page, 200, 700, "one");
+    await convert(page);
+    await tapLine(page, 1);
+    await pullAndEnd();
+    expect(await caretLine(page)).toBe(1);
+    await page.keyboard.type("A");
+    await expect.poll(async () => (await added(page))[1]).toBe("A");
+    await convert(page);
+    await page.touchscreen.tap(200, 500);
+    await pullAndEnd();
+    await page.keyboard.type("B");
+    await expect.poll(() => boxes(page)).toEqual(["oneへん", "B"]);
+    expect((await added(page))[1]).toBe("Aへん");
+  });
+}
+
+test("日本語の変換の途中で何もない紙を押し、箱が出た後に変換が終わっても、その箱に続けて打てる", async ({ page }) => {
+  await open(page, note());
+  await button(page, "テキスト・数式").click();
+  await tapLine(page, 1);
+  await convert(page);
+  await page.touchscreen.tap(200, 500);
+  await page.waitForTimeout(700);
+  await end(page, "selected again");
+  await page.waitForTimeout(700);
+  await page.keyboard.type("B");
+  await expect.poll(() => boxes(page)).toEqual(["B"]);
 });
