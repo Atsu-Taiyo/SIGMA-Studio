@@ -146,7 +146,7 @@ test("the end of a line shows where it can be joined to a figure, as in the edit
   }, ".overlay-connection-guide .active");
 });
 
-test("several: the frame around all of them has the dashes which the desktop app draws, 3 px long and 1.5 px apart", async () => {
+test("several: the frame around all of them has the dashes which the desktop app draws, 3 px long and 1.5 px apart", { tag: "@picture" }, async () => {
   // Both pages here are drawn by WebKit, whose own dashes are longer and thicker than those of the desktop app.
   await chooseInNote(CHOICES.several);
   const { x, y, height } = (await note.locator(".overlay-selection-box.multi").boundingBox())!, side = { x: Math.floor(x) - 2, y: Math.floor(y + height * .6), width: 6, height: 45 };

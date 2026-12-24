@@ -57,6 +57,7 @@ test("新規ノートの既定は今のノートに書き込まない", async ({
   await page.evaluate(() => localStorage.removeItem("sigma-ipad"));
   // The browser fixture seeds the original on reload. Open a new blank note through the host instead.
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-open", { detail: { session: "new" } })));
+  await expect(page.locator(".tablet-editor:not([hidden])")).toHaveAttribute("data-note-session", "new");
   await settings(page);
   await expect(dialog.locator("#margin-top")).toHaveValue("25");
   await expect(dialog.getByRole("radio", { name: "横" })).toHaveAttribute("aria-checked", "true");

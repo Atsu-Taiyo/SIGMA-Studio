@@ -359,7 +359,8 @@ test("足したばかりの何も無いページの文字の箱と線は、相�
   await pc.close();
 });
 
-test("箱を書いている間は、変換の途中に相手の線が届いても、つなぎ直しても、相手が取り消しても、そのまま書き続けられる", async ({ page }) => {
+// Unsteady: 8 times in 101 on the machines of the CI, the layer of the figures goes away before the new box has the keyboard.
+test("箱を書いている間は、変換の途中に相手の線が届いても、つなぎ直しても、相手が取り消しても、そのまま書き続けられる", { tag: "@unsteady" }, async ({ page }) => {
   const server = room(material("2.1")), { launch } = await app(page, server), pc = await other(server);
   await launch();
   await expect.poll(() => server.sockets.size).toBe(2);

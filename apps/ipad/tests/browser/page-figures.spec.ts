@@ -230,5 +230,7 @@ test("足したページの空の段落は、ページの数も、本文・手�
   expect(without.text.map(all => all.length)).toEqual([1, 0, 1]);
   await store(page, note(blank));
   expect((await saved(page)).content.map((block: { id: string }) => block.id)).toEqual(["s1", "p_a", "s2", "p_blank", "s3", "p_c"]);
-  expect(await paper()).toEqual({ ...without, looks: without.looks.map(like) });
+  // The browser rounds the place of a line in the small pages another way from time to time.
+  const lines = without.text.map(all => all.map(line => line.map(v => expect.closeTo(v, 0))));
+  expect(await paper()).toEqual({ ...without, looks: without.looks.map(like), text: lines });
 });

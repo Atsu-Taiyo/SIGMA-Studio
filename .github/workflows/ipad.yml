@@ -1,0 +1,117 @@
+name: iPad
+
+on:
+  pull_request:
+  # What was merged one after another is tried together.
+  push:
+    branches: [Atsu-Taiyo/ipad]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ipad-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The iPad app shows its pages with most of apps/desktop/src, so a change there counts as well.
+  scope:
+    name: iPad scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      run: ${{ steps.files.outputs.run }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          run=true
+          if [ -n "$PR_NUMBER" ]; then
+            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)' > files.txt
+            grep -E '^(apps/ipad/|apps/desktop/(src/|electron/local-|mcp/sigma-doc-mcp-insert-schemas|tests/(helpers|fixtures)/|(tsconfig|vitest\.config)[^/]*$)|packages/editor/|pnpm-lock\.yaml$|\.github/workflows/ipad\.yml$)' files.txt \
+              | grep -vE '^apps/desktop/src/.*\.test\.tsx?$|\.(swift|md)$' || run=false
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+
+  unit:
+    name: iPad unit tests
+    needs: scope
+    if: ${{ needs.scope.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @sigma-studio/desktop exec next typegen
+      - run: pnpm exec tsc --noEmit --project apps/ipad/tsconfig.json
+      - run: pnpm --filter @sigma-studio/desktop exec vitest run --root ../ipad --config "$PWD/apps/desktop/vitest.config.ts" tests/unit
+
+  webkit:
+    name: iPad WebKit (${{ matrix.part }})
+    needs: scope
+    if: ${{ needs.scope.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    # WebKit needs 140 MB of packages which are not on the runner, and their mirror is at times so slow that a job ran out of time.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.0-resolute
+      options: --ipc=host
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      # A test tagged @picture looks at single points of a picture, as measured on a Mac. Linux draws lines and their edges another way.
+      # A test tagged @unsteady is known to fall from time to time on these machines. Its result is shown, but does not count.
+      matrix:
+        include:
+          - { part: 1/4, tests: '--grep-invert "@picture|@unsteady" --shard=1/4' }
+          - { part: 2/4, tests: '--grep-invert "@picture|@unsteady" --shard=2/4' }
+          - { part: 3/4, tests: '--grep-invert "@picture|@unsteady" --shard=3/4' }
+          - { part: 4/4, tests: '--grep-invert "@picture|@unsteady" --shard=4/4' }
+          - { part: not required, tests: --grep @unsteady }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+      - run: pnpm install --frozen-lockfile
+      - run: node apps/ipad/build-web.mjs
+      # Nothing to do, unless Playwright is newer than the image.
+      - run: pnpm --filter @sigma-studio/desktop exec playwright install webkit
+      - id: tests
+        run: pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts ${{ matrix.tests }} --workers=3
+        continue-on-error: ${{ matrix.part == 'not required' }}
+      - uses: actions/upload-artifact@v7
+        if: ${{ failure() || steps.tests.outcome == 'failure' }}
+        with:
+          name: ipad-webkit-${{ strategy.job-index }}
+          path: test-results/ipad-browser/
+          retention-days: 7
+
+  # One result for all of it, also when nothing of the iPad app changed. This is the check to make required.
+  ipad-tests:
+    name: iPad tests
+    if: ${{ always() }}
+    needs: [scope, unit, webkit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          SCOPE: ${{ needs.scope.result }}
+          RUN: ${{ needs.scope.outputs.run }}
+          UNIT: ${{ needs.unit.result }}
+          WEBKIT: ${{ needs.webkit.result }}
+        run: |
+          echo "scope: $SCOPE, needed: $RUN, unit: $UNIT, webkit: $WEBKIT"
+          test "$SCOPE" = success
+          test "$RUN" = false || { test "$UNIT" = success && test "$WEBKIT" = success; }

@@ -186,12 +186,12 @@ test("a long import shows how far it is and can be stopped", async ({ page }) =>
 test("notes are found, sorted, renamed, copied, moved and deleted", async ({ page }) => {
   await library(page, [note("数学", { folder: true }), note("力学", { modified: 3 }), note("英語", { modified: 9 }), note("数列", { modified: 5, starred: true })]);
   const names = () => page.locator(".tablet-notes article > button:first-child").evaluateAll(all => all.map(el => el.getAttribute("aria-label")));
-  expect(await names()).toEqual(["英語", "数列", "力学"]);
+  await expect.poll(names).toEqual(["英語", "数列", "力学"]);
   await button(page, "新しい順").click();
   await page.getByRole("menuitemradio", { name: "名前順" }).click();
-  expect(await names()).toEqual([...["英語", "数列", "力学"]].sort((a, b) => a.localeCompare(b, "ja")));
+  await expect.poll(names).toEqual([...["英語", "数列", "力学"]].sort((a, b) => a.localeCompare(b, "ja")));
   await page.getByRole("searchbox", { name: "すべてを検索" }).fill("数");
-  expect(await names()).toEqual(["数列"]);
+  await expect.poll(names).toEqual(["数列"]);
   await page.getByRole("searchbox", { name: "すべてを検索" }).fill("");
   const pick = async (item: string) => { await button(page, "力学の操作").click(); await page.getByRole("menuitem", { name: item }).click(); };
   await pick("名前を変える");

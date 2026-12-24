@@ -17,10 +17,14 @@ const HANDLES = ["tl", "tr", "bl", "br", "t", "b", "l", "r"] as const;
 const frame = (page: Page) => page.locator(".notebook-graph-crop");
 const paper = (page: Page) => page.locator(".editor-canvas .page-canvas [data-overlay-shape-id=graph]");
 /** Where a finger takes hold of each handle: the middle of its room. */
-const handles = (page: Page) => frame(page).locator("circle[fill=transparent]").evaluateAll(all => all.map(el => {
-  const { x, y, width, height } = el.getBoundingClientRect();
-  return { x: x + width / 2, y: y + height / 2, width, height };
-}));
+const handles = async (page: Page) => {
+  const rooms = frame(page).locator("circle[fill=transparent]");
+  await expect(rooms).toHaveCount(HANDLES.length);
+  return rooms.evaluateAll(all => all.map(el => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return { x: x + width / 2, y: y + height / 2, width, height };
+  }));
+};
 /** A finger pulls a handle that far over the glass. */
 async function pull(page: Page, handle: typeof HANDLES[number], dx: number, dy: number, { lift = true } = {}) {
   const { x, y } = (await handles(page))[HANDLES.indexOf(handle)];
