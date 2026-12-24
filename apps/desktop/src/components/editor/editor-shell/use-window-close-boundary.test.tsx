@@ -5,7 +5,7 @@ import type { DesktopAPI } from "@/types/desktop";
 import { act } from "react";
 import { createRoot,type Root } from "react-dom/client";
 import { afterEach,beforeEach,describe,expect,it,vi } from "vitest";
-import { useWindowCloseBoundary } from "./use-window-close-boundary";
+import { CLOSE_CLEANUP_TIMEOUT_MS,useWindowCloseBoundary } from "./use-window-close-boundary";
 
 type Ports = Parameters<typeof useWindowCloseBoundary>[0];
 let root: Root;
@@ -72,6 +72,49 @@ function setup(overrides: Partial<Ports> = {}) {
     act(() => root.render(null));
     await act(async () => { pending.resolve({ ok: true }); await attempt; });
     expect(fixture.notifyCloseReady).not.toHaveBeenCalled();
+  });
+  it("closes a saved window even when the draft cleanup never answers", async () => {
+    let isCurrent!: () => boolean;
+    const fixture = setup({ cleanupUntouchedDraftsBeforeClose: (current) => { isCurrent = current; return new Promise(() => undefined); } });
+    act(() => { void current.attemptWindowCloseSave(); });
+    await act(async () => vi.advanceTimersByTimeAsync(CLOSE_CLEANUP_TIMEOUT_MS - 1));
+    expect(fixture.notifyCloseReady).not.toHaveBeenCalled();
+    expect(isCurrent()).toBe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(fixture.notifyCloseReady).toHaveBeenCalledOnce();
+    // A late cleanup must not delete anything once the window has moved on.
+    expect(isCurrent()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("saves again when something was written while the cleanup was not answering", async () => {
+    let dirty = false;
+    const attemptBoundarySave = vi.fn(async () => { dirty = false; return { ok: true }; });
+    const fixture = setup({
+      attemptBoundarySave,
+      isCurrentDocumentDirty: () => dirty,
+      cleanupUntouchedDraftsBeforeClose: vi.fn().mockImplementationOnce(() => new Promise(() => undefined)).mockResolvedValue({ ok: true }),
+    });
+    fixture.notifyCloseReady.mockImplementation(async () => { expect(dirty).toBe(false); return true; });
+    await act(async () => { void current.attemptWindowCloseSave(); });
+    dirty = true;
+    await act(async () => vi.advanceTimersByTimeAsync(CLOSE_CLEANUP_TIMEOUT_MS));
+    expect(attemptBoundarySave).toHaveBeenCalledTimes(2);
+    expect(fixture.notifyCloseReady).toHaveBeenCalledOnce();
+  });
+  it("keeps the window open with the choices when the edits could not be saved", async () => {
+    const cleanup = vi.fn(async () => ({ ok: true }));
+    const fixture = setup({ attemptBoundarySave: async () => ({ ok: false, error: "disk full" }), isCurrentDocumentDirty: () => true, cleanupUntouchedDraftsBeforeClose: cleanup });
+    await act(async () => current.attemptWindowCloseSave());
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(cleanup).not.toHaveBeenCalled();
+    expect(fixture.notifyCloseReady).not.toHaveBeenCalled();
+    expect(current.windowCloseSaveDialog).toEqual({ error: "disk full", saving: false });
+  });
+  it("offers the choices when the draft cleanup throws", async () => {
+    const fixture = setup({ cleanupUntouchedDraftsBeforeClose: async () => { throw new Error("cannot read"); } });
+    await act(async () => current.attemptWindowCloseSave());
+    expect(fixture.notifyCloseReady).not.toHaveBeenCalled();
+    expect(current.windowCloseSaveDialog).toEqual({ error: "cannot read", saving: false });
   });
   it("saves and cleans before reporting ready on a legitimate close", async () => {
     const order: string[] = [];

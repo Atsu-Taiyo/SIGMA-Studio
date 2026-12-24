@@ -21,14 +21,13 @@ import {
   cancelCaretKeeperWindow,
   finishCaretKeeperWindow,
   flushPendingCaret,
-  requestCaret,
+  keepCaretThroughChange,
   requestCaretKeeperReanchor,
   setFragmentTables,
   startCaretKeeperWindow,
   subscribeCaretKeeperTarget,
 } from "@/components/editor/text-flow/caret-router";
 import { mergeLargePasteDeferredBlockIds } from "@/components/editor/text-flow/large-text-paste";
-import { shouldRestoreTextFlowSelectionAfterChange } from "@/components/editor/text-flow/text-run-replacement";
 import {
   clearTextRunSpanOnOutsidePointerDown,
   clearTextRunSpanForCanvas,
@@ -122,7 +121,7 @@ import type {
   PointerEvent as ReactPointerEvent,
 } from "react";
 import { getLocalFontBridge } from "@/lib/local-font-contracts";
-import { memo,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState } from "react";
+import { memo,useCallback,useEffect,useImperativeHandle,useLayoutEffect,useMemo,useRef,useState } from "react";
 import { ColumnRuleDialog } from "./ColumnRuleDialog";
 import { createCameraDragAutoScrollPanBy } from "./drag-auto-scroll";
 import type { OverlayBounds,OverlayPoint } from "./overlay-canvas/types";
@@ -424,6 +423,7 @@ function PageCanvasEditorImpl({
   selectionTools,
   externalDrop,
   presentation = "edit",
+  layoutSettledRef,
   pageArrangement = "single",
   problemDisplay,
   problemNumbers: projectedProblemNumbers,
@@ -765,9 +765,14 @@ const {
   const selectPointRequestIdRef = useRef(0);
   const lastPagePointerPointRef = useRef<OverlayPoint | null>(null);
   const hasOverlayRequest = !!overlayCommandRequest || !!overlayImageRequest || !!overlayActionRequest;
+  // 図形の編集面は、届いた依頼を受け取ると依頼を消す。図形モードに入るのは、依頼が届いたのと同じ描画で決める。
+  // 後から (前はタイマーで) 入れると、その間に紙面を押されたとき、編集面が依頼を消したところで図形モードごと
+  // 閉じ、選んだばかりの道具が消えていた。
+  if (hasOverlayRequest && runningRegionEditKind && !runningRegionOverlayEditing) setRunningRegionOverlayEditing(true);
+  if (hasOverlayRequest && !runningRegionEditKind && !overlayEditing) setOverlayEditing(true);
   // ホワイトボードには本文面がない。preview から editor へ押下を引き継ぐのではなく、
   // 常設の編集面が図形と空白の pointer interaction を直接所有する。
-  const pageOverlayEditing = isWhiteboard || overlayEditing || (hasOverlayRequest && !runningRegionEditKind);
+  const pageOverlayEditing = isWhiteboard || overlayEditing;
   const activeRunningRegionOverlayEditing = runningRegionOverlayEditing && !!runningRegionEditKind;
   const isOverlayEditing = pageOverlayEditing || activeRunningRegionOverlayEditing;
   const [graph3DPictureRequests] = useState<Graph3DPictureRequests>(() => new Map());
@@ -984,6 +989,8 @@ const {
     textMeasurements,
     layoutViewState,
     layoutViewStateRef,
+    linesAreSettled,
+    isLayoutSettled,
     cancelBlockSpaceAfterDragRef,
     thawSpaceAfterRecompute,
     releaseSpaceAfterPreviewWhenPaintedRef,
@@ -998,6 +1005,7 @@ const {
     surface: { flowRef, canvasRef, flowElement },
     spaceAfter: { spaceAfterSessionRef, setSpaceAfterDrag, setBlockAffordance },
   });
+  useImperativeHandle(layoutSettledRef, () => isLayoutSettled, [isLayoutSettled]);
 
   const {
     blockRects,
@@ -1018,7 +1026,7 @@ const {
     markerDisplacements,
   } = layoutViewState;
   // 図形の選択ポップオーバーの描いた幅 (中身で変わる)。紙面に浮かべる部品が避ける矩形に使う。
-  const { overlaySelectionKey, selectionActionPopover, selectionControlsRect, onOverlayCardBoundsChange } = usePageCanvasSelectionActions({ overlaySelection, suppressSelectionActions, pageOverlayEditing, selectionExtension, selectedId, document, bodyOverlayModeStatus, overlayCommentAnchor, canvasRef, zoom, isWhiteboard, whiteboardPanX, whiteboardPanY, onCommentAnchorCandidateChange, isOverlayEditing, onCommentAnchorRequest, renderSelectionActions, selectedInlineMath, totalHeight, layoutRevision: layoutViewState.revision, blockHandleSelected: selectedId !== null && blockSelection.ids.includes(selectedId) });
+  const { overlaySelectionKey, selectionActionPopover, selectionControlsRects, onOverlayCardBoundsChange } = usePageCanvasSelectionActions({ overlaySelection, suppressSelectionActions, pageOverlayEditing, selectionExtension, selectedId, document, bodyOverlayModeStatus, overlayCommentAnchor, canvasRef, zoom, isWhiteboard, whiteboardPanX, whiteboardPanY, onCommentAnchorCandidateChange, isOverlayEditing, onCommentAnchorRequest, renderSelectionActions, selectedInlineMath, totalHeight, layoutRevision: layoutViewState.revision, blockHandleSelected: selectedId !== null && blockSelection.ids.includes(selectedId) });
   const showSelectionCard = !overlaySelection.shapeContextMenuOpen && !activeBodyContextMenu && !problemContextMenu;
   const selectionMenuExtras = selectionActionPopover && (
     <SelectionMenuExtras popover={selectionActionPopover} overlay={pageOverlayEditing}
@@ -1159,21 +1167,6 @@ const { visiblePageRange } = usePageCanvasViewport({ isPagedRender, pageCount, c
 
 const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePageCanvasCommentGeometry({ commentPanel, totalHeight, zoom, showComments, canvasRef });
 
-  useEffect(() => {
-    if (!hasOverlayRequest) {
-      return;
-    }
-
-    const timeoutId = window.setTimeout(() => {
-      if (runningRegionEditKind) {
-        setRunningRegionOverlayEditing(true);
-      } else {
-        setOverlayEditing(true);
-      }
-    }, 0);
-    return () => window.clearTimeout(timeoutId);
-  }, [hasOverlayRequest, runningRegionEditKind, setRunningRegionOverlayEditing]);
-
   const onOverlayEditingChangeRef = useRef(onOverlayEditingChange);
 
   useEffect(() => {
@@ -1250,10 +1243,10 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       contentWidthPx: metrics.content.widthPx,
       pageWidthPx,
       pageHeightPx: overlayPageHeightPx,
-      selectionControlsRect,
+      selectionControlsRects,
       pageArrangement: arrangement.columns > 1 ? arrangement : null,
     }),
-    [arrangement, blockRects, metrics.content.widthPx, overlay.overlaySnapshot?.assets, overlay.overlaySnapshot?.shapes, overlayPageHeightPx, pageWidthPx, reserveSpaceGaps, resolveOverlayPresentation, selectionControlsRect],
+    [arrangement, blockRects, metrics.content.widthPx, overlay.overlaySnapshot?.assets, overlay.overlaySnapshot?.shapes, overlayPageHeightPx, pageWidthPx, reserveSpaceGaps, resolveOverlayPresentation, selectionControlsRects],
   );
   const pinnedOverlayShapeIds = overlaySelection.selectedShapeIds;
   const visibleBodyHitShapes = useMemo(
@@ -2244,10 +2237,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     // 本文ユニットの id は先頭ブロックの id (`text-run-chunking.ts`)。打鍵で位置が動くのは
     // このユニット以降だけなので、次の計測はここから始めれば足りる。
     markUnitMeasureDirty(previousIds[0]);
-    const selection = context?.selection;
-    if (selection && shouldRestoreTextFlowSelectionAfterChange(previousIds, nextBlocks, selection, context)) {
-      requestCaret(selection);
-    }
+    keepCaretThroughChange(previousIds, nextBlocks, context);
     // 段組みでは新しいブロックの位置を decoration (次の計測の答え) が決める。遅延計測に
     // 載せると「配置の無いブロック」が 1〜2 フレーム描かれ、その間の打鍵でブラウザ自身の
     // キャレット追従が紙面を 1 ページ目の原点 (潰れた編集面 root) へ飛ばす。新しいブロック
@@ -2286,7 +2276,6 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     if (editTouchesPageSplitBlock(previousIds, nextBlocks, activeBlockId)) {
       paginateBeforePaintRef.current = true;
     }
-    const selection = context?.selection;
     const transition = resolveBodyTextFlowTransition(pageContentRef.current, {
       scope: "problemArea",
       targetId: problemId,
@@ -2294,9 +2283,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       previousIds,
       nextBlocks,
     });
-    if (selection && shouldRestoreTextFlowSelectionAfterChange(previousIds, nextBlocks, selection, context)) {
-      requestCaret(selection);
-    }
+    keepCaretThroughChange(previousIds, nextBlocks, context);
     onChange(transition.targetId, transition.reduce, context);
   });
 
@@ -2308,16 +2295,13 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     context?: TextFlowChangeContext,
   ) => {
     markUnitMeasureDirty(sectionId);
-    const selection = context?.selection;
     const transition = resolveBodyTextFlowTransition(pageContentRef.current, {
       scope: "layoutSection",
       targetId: sectionId,
       previousIds,
       nextBlocks,
     });
-    if (selection && shouldRestoreTextFlowSelectionAfterChange(previousIds, nextBlocks, selection, context)) {
-      requestCaret(selection);
-    }
+    keepCaretThroughChange(previousIds, nextBlocks, context);
     onChange(transition.targetId, transition.reduce, context);
   });
 
@@ -2498,14 +2482,16 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       selection: selection ?? null,
       canInsertAt: (point) => canInsertManualPageBreakAt(content, point),
     };
-    window.dispatchEvent(new CustomEvent(REQUEST_TEXT_PAGE_BREAK_EVENT, { detail }));
+    // 区切りの後ろの面が描かれ、そこへキャレットが移ってから戻る。描き直しを後に回すと、それより先に
+    // 来た文字が前のページの古い面に入る。その面はまだ区切りを知らないので、改ページも文字も消える。
+    flushSync(() => window.dispatchEvent(new CustomEvent(REQUEST_TEXT_PAGE_BREAK_EVENT, { detail })));
     if (detail.handled) {
       if (detail.rejected) {
         return false;
       }
       // キャレットは区切りの後ろ (次のページの先頭)。本文エディタが変更と一緒に予約した位置は
       // 新しいユニットの登録時に配られるが、開発時の StrictMode の付け外しで焦点が落ちることが
-      // あるので、描き直しが落ち着いた後にもう一度同じ住所へ配る。
+      // あるので、描き直しが落ち着いた後に、届いていなければ同じ住所へ配る。
       if (detail.focusBlockId) {
         onSelect(detail.focusBlockId);
       }
@@ -4020,6 +4006,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   blockAnchorScopeElement={flowElement}
                   bodyBlockRects={blockRects}
                   bodyAnchorableBlocks={layoutViewState.blockAnchorable}
+                  bodyLinesAreSettled={linesAreSettled}
                   visiblePageRange={visiblePageRange}
                   pageHeightPx={pageHeightPx}
                   pageGapPx={PAGE_GAP_PX}
@@ -4319,6 +4306,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                     ? activeBodyContextMenu.selectionBlockIds
                     : [activeBodyContextMenu.blockId],
                 );
+                // 最後の段落は、同じ id の空の段落に替わることがある。選択を残すと、その段落が選ばれたままになる。
+                setBlockSelection(EMPTY_BLOCK_SELECTION);
                 setBodyContextMenu(null);
               }}
             >

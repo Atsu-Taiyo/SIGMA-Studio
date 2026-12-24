@@ -38,7 +38,7 @@ export function SelectionChrome({ chosen, area, scale, crop, locked, edge }: {
   const { left: x, top: y, width: w, height: h } = turnedBox(chosen)?.area ?? area;
   return <div className="notebook-chrome" aria-hidden="true" style={{ transform: `scale(${1 / scale})` }}>
     {!crop && <OverlayShapeDimensionLabels shapes={units} scale={scale} dragTranslate={null} movingShapeIds={null}/>}
-    <SelectionBox shapes={units} allShapes={chosen.slice()} bounds={{ x, y, w, h }} scale={scale} mirrored handwriting={handwriting}
+    <SelectionBox shapes={units} allShapes={chosen.slice()} bounds={{ x, y, w, h }} scale={scale} handwriting={handwriting}
       resizable={!locked && (!only || canBoxResize(only))} rotatable={!locked && canTurn(chosen)} cropShape={crop && only?.type === "image" ? only : null}
       dragTranslate={null} movingShapeIds={null} solidEdge={edge ?? null} solidHoverEdge={null} {...DRAWN_ONLY}/>
   </div>;

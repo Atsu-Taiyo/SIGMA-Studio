@@ -55,6 +55,30 @@ test("an immediate preview buffers a drag completed before the canvas is ready",
   await expect(page.locator("[data-table-placement-feedback]")).toHaveCount(0);
 });
 
+test("the table tool is kept when other work runs while the drawing editor opens", async ({ page }) => {
+  // Chrome holds timers back right after a press, so a render can come between two timers set together.
+  // Leave a gap after each such timer, so that it always does.
+  await page.evaluate(() => {
+    const setTimer = window.setTimeout.bind(window);
+    let setBefore = 0;
+    window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) => {
+      const gap = setBefore * 20;
+      setBefore += 1;
+      queueMicrotask(() => { setBefore = 0; });
+      return setTimer(handler, delay || gap, ...args);
+    }) as typeof window.setTimeout;
+  });
+  await page.getByRole("button", { name: "表", exact: true }).first().click();
+  const sheet = (await page.locator(".page-canvas").first().boundingBox())!;
+  await page.mouse.move(sheet.x + 80, sheet.y + 180);
+  await page.mouse.down();
+  await page.mouse.move(sheet.x + 380, sheet.y + 360, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.locator(".overlay-table-shape td")).toHaveCount(25);
+  await expect(page.locator(".overlay-table-shape [contenteditable=true]")).toBeFocused();
+  await expect(page.locator("[data-table-placement-feedback]")).toHaveCount(0);
+});
+
 test("2 by 2 preview follows the pointer and a click places it with first-cell focus", async ({ page }) => {
   const start = await armTable(page);
   await page.mouse.move(start.x, start.y);

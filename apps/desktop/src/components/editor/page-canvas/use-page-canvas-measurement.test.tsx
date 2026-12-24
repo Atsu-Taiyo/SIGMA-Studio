@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
-import { ensurePageLayout,getPageMetrics,type OverlayShape,type PageOverlay } from "@/features/document";
+import { ensurePageLayout,getPageMetrics,PAGE_GAP_PX,type OverlayShape,type PageOverlay } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { act,StrictMode,useLayoutEffect } from "react";
 import { createRoot,type Root } from "react-dom/client";
-import { afterEach,beforeEach,expect,it,vi } from "vitest";
+import { afterEach,beforeEach,describe,expect,it,vi } from "vitest";
 import { acknowledgeTextFlowContent,expectTextFlowContent } from "../text-flow/measurement-revision";
 import { SpaceAfterDragSession } from "./space-after-drag-session";
 import { usePageCanvasMeasurement } from "./use-page-canvas-measurement";
@@ -170,46 +170,144 @@ it("measures the window at paper scale even at 67% and restores the zoom when me
   }
 });
 
-it("hangs no figure on the text of another page while the pages have changed places and are not measured yet", async () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  try {
-    fonts.status = "loaded";
-    const page = inputs.geometry.metrics.page.heightPx + 36, paragraph = document.createElement("p");
-    let top = 90;
-    paragraph.dataset.sigmaDocId = "body"; paragraph.textContent = "body";
-    paragraph.getBoundingClientRect = () => new DOMRect(0, top, 500, 20);
-    vi.spyOn(Range.prototype, "getClientRects").mockImplementation(() => [new DOMRect(0, top, 400, 20)] as unknown as DOMRectList);
+// PDF とプレビューは、これが真になってから用紙に切る。
+it("calls the layout settled only when the drawn one is the newest, of this document and with the fonts in use", async () => {
+  fonts.status = "loaded";
+  // 本文は、教材が替わっても、同期されるまで前の教材を映している。
+  expectTextFlowContent(editor, "first"); acknowledgeTextFlowContent(editor, "first");
+  expectTextFlowContent(editor, "paper");
+  inputs = { ...inputs, geometry: { ...inputs.geometry, isPagedRender: true }, content: { ...inputs.content, pageDocument: { ...inputs.content.pageDocument, docId: "paper" } } };
+  await act(async () => render()); await flushFrames();
+  expect(owner.isLayoutSettled()).toBe(false);
+  await act(async () => acknowledgeTextFlowContent(editor, "paper"));
+  expect(owner.isLayoutSettled()).toBe(false);
+  await flushFrames();
+  expect(owner.isLayoutSettled()).toBe(true);
+
+  const live = observers.find(observer => !observer.disconnected)!;
+  await act(async () => live.callback([], live as unknown as ResizeObserver));
+  expect(owner.isLayoutSettled()).toBe(false);
+  await flushFrames();
+  expect(owner.isLayoutSettled()).toBe(true);
+
+  // 字体が載った知らせが届かなくても、聞かれた時点で測り直しを頼む。
+  Object.assign(fonts, { status: "loading", ready: new Promise<void>(() => undefined) });
+  expect(owner.isLayoutSettled()).toBe(false);
+  fonts.status = "loaded";
+  expect(owner.isLayoutSettled()).toBe(false);
+  await flushFrames();
+  expect(owner.isLayoutSettled()).toBe(true);
+});
+
+// 図形の繋ぎ方は教材へ書かれる。計測した行が、いま描かれている行と同じ位置にないあいだは繋がない。
+describe("connecting figures to the lines of the body", () => {
+  let paragraph: HTMLElement;
+  /** 段落の外形は同じまま、中の行だけがこの高さにある。 */
+  let line: number;
+  /** 本文がページ割りで送られた量。 */
+  let sent: number;
+  const commit = vi.fn((overlay: PageOverlay) => { inputs = { ...inputs, content: { ...inputs.content, overlay } }; });
+  const figure = (id: string, anchor?: OverlayShape["anchor"]): OverlayShape => ({
+    id, type: "geo", x: 100, y: 105, anchor,
+    props: { w: 80, h: 30, geo: "rectangle", fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" },
+  });
+  /** 開いたばかりの教材。図形はまだどこにも繋がっていない。 */
+  const open = async () => {
+    inputs = { ...inputs, content: { ...inputs.content, onReanchorOverlay: commit,
+      pageDocument: { ...inputs.content.pageDocument, docId: "figures" },
+      overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [figure("fixed", { type: "page" })] } } } };
+    await act(async () => render()); await flushFrames();
+  };
+  const insert = async (id: string) => {
+    const snapshot = inputs.content.overlay.overlaySnapshot!;
+    inputs = { ...inputs, content: { ...inputs.content, overlay: { overlaySnapshot: { ...snapshot, shapes: [...snapshot.shapes, figure(id)] } } } };
+    await act(async () => render());
+  };
+  /** 本文の大きさの知らせ。測り直しは次の描画を待つ。 */
+  const resized = async () => {
+    const live = observers.find(observer => !observer.disconnected)!;
+    await act(async () => live.callback([], live as unknown as ResizeObserver));
+  };
+  const quiet = () => act(async () => { vi.advanceTimersByTime(300); });
+  const load = () => Object.assign(fonts, { status: "loading", ready: new Promise<void>(() => undefined) });
+  const lineOf = (id: string) => {
+    const anchor = inputs.content.overlay.overlaySnapshot!.shapes.find(shape => shape.id === id)?.anchor;
+    return anchor?.type === "block" ? anchor.line : anchor?.type;
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    commit.mockClear();
+    fonts.status = "loaded"; line = 100; sent = 0;
+    paragraph = document.createElement("p"); paragraph.dataset.sigmaDocId = "body"; paragraph.textContent = "body";
+    paragraph.getBoundingClientRect = () => new DOMRect(0, 90 + sent, 500, 40);
+    vi.spyOn(Range.prototype, "getClientRects").mockImplementation(() => [new DOMRect(0, line + sent, 400, 20)] as unknown as DOMRectList);
     editor.append(paragraph);
-    const commit = vi.fn((overlay: PageOverlay) => { inputs = { ...inputs, content: { ...inputs.content, overlay } }; });
-    const figure = (id: string, y: number): OverlayShape => ({ id, type: "geo", x: 100, y,
-      props: { w: 80, h: 30, geo: "rectangle", fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" } });
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("waits for the fonts, even when the page hears of them later than it measures", async () => {
+    load(); await open(); await quiet();
+    expect(commit).not.toHaveBeenCalled();
+    // 載ったことを知らされる前に、ほかの理由で測り直す。段落の外形は同じでも、控えた行は使えない。
+    fonts.status = "loaded"; line = 97;
+    await resized(); await flushFrames(); await quiet();
+    expect(commit).toHaveBeenCalledOnce();
+    expect(lineOf("fixed")).toEqual({ index: 0, dy: 8 });
+
+    // 開いた後に入った錨の無い図形も、同じ決まりで繋ぐ。
+    load(); await insert("loose"); await resized(); await flushFrames();
+    expect(lineOf("loose")).toBeUndefined();
+    fonts.status = "loaded"; line = 95;
+    await resized(); await flushFrames(); await flushFrames();
+    expect(lineOf("loose")).toEqual({ index: 0, dy: 10 });
+  });
+
+  it("waits for the text to be measured where pagination put it, however late the next frame is", async () => {
+    await open();
+    paragraph.dataset.flowDy = "60"; sent = 60;
+    for (let wait = 0; wait < 40; wait += 1) await quiet();
+    expect(commit).not.toHaveBeenCalled();
+    await resized(); await flushFrames(); await quiet();
+    expect(commit).toHaveBeenCalledOnce();
+    expect(lineOf("fixed")).toEqual({ index: 0, dy: 105 - 160 });
+  });
+
+  it("waits for a measurement that is booked, and connects after it even if nothing moved", async () => {
+    await open(); await resized(); await quiet();
+    expect(commit).not.toHaveBeenCalled();
+    await flushFrames(); await quiet();
+    expect(commit).toHaveBeenCalledOnce();
+
+    await resized(); await insert("loose");
+    expect(lineOf("loose")).toBeUndefined();
+    await flushFrames();
+    expect(lineOf("loose")).toEqual({ index: 0, dy: 5 });
+  });
+
+  it("hangs no figure on the text of another page while the pages have changed places and are not measured yet", async () => {
+    const page = inputs.geometry.metrics.page.heightPx + PAGE_GAP_PX;
+    /** 本文と図形が、同じ一度の描画で変わる。 */
     const show = async (content: typeof inputs.content.pageDocument.content, ...shapes: OverlayShape[]) => {
-      inputs = { ...inputs, content: { ...inputs.content, onReanchorOverlay: commit, units: [],
-        pageDocument: { ...inputs.content.pageDocument, docId: "pages", content }, overlay: { overlaySnapshot: { version: 1, assets: {}, shapes } } } };
+      inputs = { ...inputs, content: { ...inputs.content, units: [], pageDocument: { ...inputs.content.pageDocument, content }, overlay: { overlaySnapshot: { version: 1, assets: {}, shapes } } } };
       await act(async () => render());
     };
-    const anchors = () => inputs.content.overlay.overlaySnapshot!.shapes.map(shape => shape.anchor?.type);
-    const [text] = inputs.content.pageDocument.content;
-    // The text is on the first page, the figure on the second, which has no text.
-    await show([text], figure("alone", page + 200)); await flushFrames();
-    await act(async () => { vi.advanceTimersByTime(300); });
-    expect(anchors()).toEqual([undefined]);
-    // The pages change places: the figure is on the first one now, where the text was measured last.
-    await show([structuredClone(text)], figure("alone", 200));
-    expect(anchors()).toEqual([undefined]);
-    top += page; await flushFrames();
-    expect(owner.layoutViewState.blockRects.get("body")?.top).toBe(top);
+    await open(); await quiet(); commit.mockClear();
+    const { content } = inputs.content.pageDocument;
+    // 本文は1ページ目、図形は本文のない2ページ目にある。
+    await show(content, { ...figure("alone"), y: page + 105 }); await flushFrames();
+    // ページが入れ替わる。図形は、さっきまで本文があった1ページ目に来る。
+    await show(structuredClone(content), figure("alone"));
     expect(commit).not.toHaveBeenCalled();
-    // A figure which is put beside the text hangs on it at once, but not while the text is drawn elsewhere than it was measured.
-    const { content } = inputs.content.pageDocument, others = [figure("alone", 200), figure("beside", page + 120)];
-    await show(content, ...others);
-    expect(anchors()).toEqual([undefined, "block"]);
-    paragraph.dataset.flowDy = "60"; top += 60;
-    await show(content, ...others);
-    expect(anchors()).toEqual([undefined, undefined]);
+    sent = page; await flushFrames();
+    expect(owner.layoutViewState.blockRects.get("body")?.top).toBe(90 + page);
+    expect(commit).not.toHaveBeenCalled();
+
+    // 本文の隣に入った図形は、行が動かなくても、いまの本文を測ったところで繋ぐ。
+    await show(structuredClone(content), figure("alone"), { ...figure("beside"), y: page + 105 });
+    expect(lineOf("beside")).toBeUndefined();
     await flushFrames();
-    expect(anchors()).toEqual([undefined, "block"]);
-  } finally {
-    vi.useRealTimers();
-  }
+    expect(lineOf("beside")).toEqual({ index: 0, dy: 5 });
+    expect(lineOf("alone")).toBeUndefined();
+  });
 });

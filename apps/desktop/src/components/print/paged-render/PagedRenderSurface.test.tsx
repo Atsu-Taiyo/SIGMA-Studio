@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act } from "react";
+import { act, useImperativeHandle, type Ref } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,29 +8,32 @@ import { PRINT_PREPARATION_TIMEOUT_MS } from "@/lib/print-preparation";
 import type { SigmaDocument } from "@/features/document";
 import { buildPageWindows, readCanvasLayoutSignature, readPagedCanvasMetrics } from "./page-windows";
 
-const canvasMockState = vi.hoisted(() => ({ showPendingImage: false, problems: "" }));
+const canvasMockState = vi.hoisted(() => ({ showPendingImage: false, problems: "", settled: true }));
 
 vi.mock("@/components/editor/PageCanvasEditor", () => ({
-  PageCanvasEditor: () => (
-    <div className="page-mode">
-      <div className="page-canvas">
-        {canvasMockState.problems && (
-          <div className="overlay-shape overlay-shape-graph3dShape"><span hidden data-figure-problems={canvasMockState.problems} /></div>
-        )}
-        {canvasMockState.showPendingImage && (
-          // eslint-disable-next-line @next/next/no-img-element -- This test needs a native image that never settles.
-          <img
-            alt=""
-            ref={(image) => {
-              if (image) {
-                Object.defineProperty(image, "complete", { configurable: true, value: false });
-              }
-            }}
-          />
-        )}
+  PageCanvasEditor: function PageCanvasEditor({ layoutSettledRef }: { layoutSettledRef?: Ref<() => boolean> }) {
+    useImperativeHandle(layoutSettledRef, () => () => canvasMockState.settled, []);
+    return (
+      <div className="page-mode">
+        <div className="page-canvas">
+          {canvasMockState.problems && (
+            <div className="overlay-shape overlay-shape-graph3dShape"><span hidden data-figure-problems={canvasMockState.problems} /></div>
+          )}
+          {canvasMockState.showPendingImage && (
+            // eslint-disable-next-line @next/next/no-img-element -- This test needs a native image that never settles.
+            <img
+              alt=""
+              ref={(image) => {
+                if (image) {
+                  Object.defineProperty(image, "complete", { configurable: true, value: false });
+                }
+              }}
+            />
+          )}
+        </div>
       </div>
-    </div>
-  ),
+    );
+  },
 }));
 vi.mock("@/components/print/paged-render/page-windows", () => ({
   buildPageWindows: vi.fn(),
@@ -61,6 +64,7 @@ beforeEach(() => {
   vi.mocked(readPagedCanvasMetrics).mockReturnValue(null);
   canvasMockState.showPendingImage = false;
   canvasMockState.problems = "";
+  canvasMockState.settled = true;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -70,6 +74,8 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   Reflect.deleteProperty(document, "fonts");
+  Reflect.deleteProperty(document, "visibilityState");
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -210,6 +216,106 @@ describe("PagedRenderSurface", () => {
     await act(async () => { complete(); await vi.advanceTimersByTimeAsync(60_000); });
     expect(buildPageWindows).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  describe("while the canvas has not laid out what it will show", () => {
+    const value = { pageLayout: { paperSize: "a4", orientation: "portrait" }, outputProfiles: {} } as unknown as SigmaDocument;
+    const state = () => container.querySelector(".paged-surface")?.getAttribute("data-paged-surface-state");
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    beforeEach(() => {
+      vi.mocked(readCanvasLayoutSignature).mockReturnValue("unchanged");
+      vi.mocked(readPagedCanvasMetrics).mockReturnValue({ pageCount: 19, pageWidthPx: 700, pageHeightPx: 970, pageStridePx: 1006 });
+      vi.mocked(buildPageWindows).mockReturnValue(19);
+    });
+
+    it("cuts no page until the canvas says its layout is settled, however long it stays unchanged", async () => {
+      canvasMockState.settled = false;
+      await act(async () => root.render(<PagedRenderSurface document={value} profile="teacher" />));
+      await wait(5_000);
+      expect(state()).toBe("pending");
+      expect(buildPageWindows).not.toHaveBeenCalled();
+      canvasMockState.settled = true;
+      await wait(200);
+      expect(state()).toBe("ready");
+    });
+
+    it("counts no time without a drawn frame, and does not give up on a hidden window", async () => {
+      const frames: FrameRequestCallback[] = [];
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation((run) => frames.push(run));
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+      await act(async () => root.render(<PagedRenderSurface document={value} profile="teacher" />));
+      await wait(PRINT_PREPARATION_TIMEOUT_MS * 2);
+      expect(state()).toBe("pending");
+      expect(buildPageWindows).not.toHaveBeenCalled();
+
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+      vi.mocked(window.requestAnimationFrame).mockImplementation((run) => window.setTimeout(() => run(performance.now()), 16));
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); frames.splice(0).forEach((run) => run(performance.now())); });
+      await wait(1_000);
+      expect(state()).toBe("ready");
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("still gives up on a visible window that never draws", async () => {
+      vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
+      await act(async () => root.render(<PagedRenderSurface document={value} profile="teacher" />));
+      await wait(PRINT_PREPARATION_TIMEOUT_MS + 1);
+      expect(state()).toBe("stalled");
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
+  describe("in the desktop app, whose window draws nothing while it is hidden", () => {
+    const keepDrawing = vi.fn(async (keep: boolean) => { void keep; });
+    const asked = () => keepDrawing.mock.calls.map(([keep]) => keep);
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const render = () => act(async () => {
+      root.render(<PagedRenderSurface document={{ pageLayout: { paperSize: "a4", orientation: "portrait" }, outputProfiles: {} } as unknown as SigmaDocument} profile="teacher" />);
+      await Promise.resolve();
+    });
+    beforeEach(() => {
+      keepDrawing.mockClear();
+      Object.assign(window, { desktopAPI: { app: { keepDrawing } } });
+      vi.mocked(readCanvasLayoutSignature).mockReturnValue("same");
+      vi.mocked(readPagedCanvasMetrics).mockReturnValue({ pageCount: 1, pageWidthPx: 700, pageHeightPx: 970, pageStridePx: 1006 });
+      vi.mocked(buildPageWindows).mockReturnValue(1);
+    });
+    afterEach(async () => {
+      await wait(2_000);
+      Reflect.deleteProperty(window, "desktopAPI");
+    });
+
+    it("keeps the window drawing until the pages are ready, and again when they are made anew", async () => {
+      await render();
+      expect(asked()).toEqual([true]);
+      await wait(1_000);
+      expect(container.querySelector('[data-paged-surface-state="ready"]')).not.toBeNull();
+      await wait(2_000);
+      expect(asked()).toEqual([true, false]);
+
+      vi.mocked(readCanvasLayoutSignature).mockReturnValue("decorated later");
+      await act(async () => { container.querySelector(".page-canvas")!.setAttribute("data-late", "1"); await Promise.resolve(); });
+      expect(asked()).toEqual([true, false, true]);
+      await wait(1_000);
+      await wait(2_000);
+      expect(asked()).toEqual([true, false, true, false]);
+    });
+
+    it("lets the window rest when the pages cannot be made, or are no longer wanted", async () => {
+      canvasMockState.settled = false;
+      await render();
+      await wait(PRINT_PREPARATION_TIMEOUT_MS);
+      expect(container.querySelector('[data-paged-surface-state="stalled"]')).not.toBeNull();
+      await wait(2_000);
+      expect(asked()).toEqual([true, false]);
+
+      await act(async () => { container.querySelector<HTMLButtonElement>(".paged-surface-stalled button")!.click(); await Promise.resolve(); });
+      expect(asked()).toEqual([true, false, true]);
+      await act(async () => root.unmount());
+      await wait(2_000);
+      expect(asked()).toEqual([true, false, true, false]);
+      root = createRoot(container);
+    });
   });
 
   it("tells whoever exports the pages which figures do not print as authored", async () => {

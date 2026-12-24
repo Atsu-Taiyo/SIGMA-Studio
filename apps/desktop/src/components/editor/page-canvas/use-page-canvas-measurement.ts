@@ -72,6 +72,7 @@ import {
   type LineMeasureCache,
 } from "./layout-measure";
 import { type PageLayoutSnapshot } from "./layout-snapshot";
+import { measuredFontsHold, readMeasuredFonts, type MeasuredFonts } from "../text-flow/measured-fonts";
 import { useConnectUnanchoredOnOpen } from "./use-connect-unanchored-on-open";
 import { resolveOverlayBleed } from "./overlay-bleed";
 import { drawnLineTargets, placeBlockAnchors, placeSplitLines } from "./placed-anchors";
@@ -184,7 +185,11 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
   const { nodeDisplacements, unitDisplacements } = layoutViewState;
   const paginateBeforePaintRef = useRef(false);
 
+  /** いちばん新しい計測。まだ描いていないことがある。 */
   const layoutViewStateRef = useRef(layoutViewState);
+
+  /** いま描いている計測。 */
+  const drawnViewStateRef = useRef(layoutViewState);
 
   const overlayRef = useRef(overlay);
 
@@ -210,6 +215,26 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
   const lastRecomputeWasDisplacementRemeasureRef = useRef(false);
 
   const fontRevisionRef = useRef(0);
+  /** 次の計測へ持ち越す行を測ったときの字体。 */
+  const carriedFontsRef = useRef<MeasuredFonts | null>(null);
+  /** 全体を測り直す。字体が載ったあとに呼ぶ。 */
+  const remeasureFontsRef = useRef<() => void>(() => {});
+  /** 載るのを待っている字体 (`FontFaceSet.ready`)。同じものを 2 度待たない。 */
+  const awaitedFontsRef = useRef<unknown>(undefined);
+  /** 字体が載る前に測った行を、載ったら測り直す。 */
+  const remeasureWithFonts = useCallback((now: MeasuredFonts) => {
+    if (now.loaded) {
+      remeasureFontsRef.current();
+      return;
+    }
+    if (awaitedFontsRef.current === now.ready) return;
+    awaitedFontsRef.current = now.ready;
+    void Promise.resolve(now.ready).catch(() => undefined).then(() => {
+      if (awaitedFontsRef.current === now.ready) remeasureFontsRef.current();
+    });
+  }, []);
+  /** 次の計測を、寸法が同じでも新しい計測として届ける。測り直しを待つ側が、もう一度確かめられるように。 */
+  const publishNextMeasureRef = useRef(false);
 
   // 手動改ページは紙面の印ではなく文書から読む (PDF の出力面には印が描かれない)。
   const breakBeforeIds = useMemo(() => {
@@ -295,6 +320,14 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     fullMeasureDirtyRef.current = true;
   }, []);
 
+  /** 測って持ち越していた寸法をすべて捨てる。次の計測は紙面全体を測る。 */
+  const forgetMeasured = useCallback(() => {
+    fontRevisionRef.current += 1;
+    setSaved(null);
+    lineMeasureCacheRef.current.clear();
+    markFullMeasureDirty();
+  }, [markFullMeasureDirty]);
+
   const markUnitMeasureDirty = useCallback((unitId: string | null | undefined) => {
     if (!unitId) {
       countPerformanceEvent("PageCanvasEditor.fullDirty.noUnitId");
@@ -339,7 +372,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
   }, [flowRef]);
 
   useLayoutEffect(() => {
-    layoutViewStateRef.current = layoutViewState;
+    drawnViewStateRef.current = layoutViewState;
   }, [layoutViewState]);
 
   useLayoutEffect(() => {
@@ -355,6 +388,46 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     untouchableShapeIdsRef.current = untouchableShapeIds;
   }, [preservedShapeIds, untouchableShapeIds]);
 
+  /** 描いている紙面が、いちばん新しい計測で組まれ、その計測が、いまの字体で測ったものか。違えば、測り直しが届く。 */
+  const isDrawnAsMeasured = useCallback(() => {
+    const measured = layoutViewStateRef.current;
+    if (drawnViewStateRef.current !== measured) return false;
+    const fonts = readMeasuredFonts();
+    if (measuredFontsHold(measured.fonts, fonts)) return true;
+    remeasureWithFonts(fonts);
+    return false;
+  }, [remeasureWithFonts]);
+
+  /**
+   * いまの教材で紙面を組み終えたか。PDF とプレビューは、これが真になってから用紙に切る。測り直しは描画や知らせを
+   * 待って遅れて走り、どれだけ遅れるかは決まっていないので、紙面がしばらく変わらないことは、組み終えたことを意味しない。
+   */
+  const isLayoutSettled = useCallback(
+    () => layoutViewStateRef.current.input === layoutInput && recomputeFrameRef.current === null && isDrawnAsMeasured(),
+    [isDrawnAsMeasured, layoutInput],
+  );
+
+  /**
+   * 計測した行へ図形を繋いでよいか。繋ぎ方は教材へ書かれるので、計測した行が、いま描かれている位置にあるときだけ
+   * 繋ぐ。字体が載った・ページ割りが本文を次のページや隣の段へ動かしたことによる測り直しは、描画や知らせを待って
+   * 遅れて走る。どれだけ遅れるかは決まっていないので、時間では待たない。だめなら新しい計測が届き、もう一度聞かれる。
+   * 錨の無い図形を繋ぐ所 (開いたときの 1 回・計測のたびの補修・図形の編集面) は、どれもここで確かめる。
+   */
+  const linesAreSettled = useCallback(() => {
+    const flow = flowRef.current;
+    if (!flow || !isDrawnAsMeasured()) return false;
+    if (recomputeFrameRef.current === null && layoutViewStateRef.current.drawnOffsets === readFlowDisplacementSignature(flow)) return true;
+    publishNextMeasureRef.current = true;
+    return false;
+  }, [flowRef, isDrawnAsMeasured]);
+
+  /** いま描かれている字体で、行の折り返しが決まるか。まだなら、載ったところで新しい計測が届く。 */
+  const fontsAreLoaded = useCallback(() => {
+    const fonts = readMeasuredFonts();
+    if (!fonts.loaded) remeasureWithFonts(fonts);
+    return fonts.loaded;
+  }, [remeasureWithFonts]);
+
   // 開いたときに 1 回だけ、本文と繋がっていない図形 (ページに固定・錨なし) を、
   // その図形がある高さの本文へ繋ぐ。紙面が落ち着くまで待つ。
   const isOpenPassPending = useConnectUnanchoredOnOpen({
@@ -363,6 +436,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     paused: layoutFiltered,
     flowRef,
     blocks: layoutViewState.blockAnchorable,
+    linesAreSettled,
     band: { pageStridePx: pageHeightPx + PAGE_GAP_PX, contentTopPx: marginTopPx, contentHeightPx },
     overlayRef,
     onReanchorOverlayRef,
@@ -376,7 +450,9 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
   // pass above connects those shapes then, at the heights the text settles at.
   useLayoutEffect(() => {
     const snapshot = overlayRef.current.overlaySnapshot;
-    if (isWhiteboard || !snapshot || layoutViewState.blockRects.size === 0 || isOpenPassPending()) {
+    // 教材が変わった直後は、前の教材の本文を測ったものしかない。動かした・消した・戻したページの図形は先に新しい
+    // 場所へ来るので、前にそこにあった別のページの本文へ付いてしまう。いまの本文を測ったら、もう一度ここへ来る。
+    if (isWhiteboard || !snapshot || layoutViewState.input !== layoutInput || layoutViewState.blockRects.size === 0 || isOpenPassPending()) {
       return;
     }
 
@@ -387,14 +463,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       pageHeightPx + PAGE_GAP_PX,
       preservedShapeIdsRef.current,
     );
-    if (nextShapes === normalized.shapes) {
-      return;
-    }
-    // Only the lines of this text count, measured where pagination has put them. A page that is moved, taken away or
-    // brought back has its figures in their new place at once, and its text only with the measurements that follow:
-    // until then they would hang on the text of another page. The last measurement asks here again.
-    const flow = flowRef.current;
-    if (!flow || layoutViewState.input !== layoutInput || layoutViewState.drawnOffsets !== readFlowDisplacementSignature(flow)) {
+    if (nextShapes === normalized.shapes || !linesAreSettled()) {
       return;
     }
 
@@ -405,14 +474,14 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     };
     overlayRef.current = nextOverlay;
     onReanchorOverlayRef.current(nextOverlay, normalized);
-  }, [flowRef, isOpenPassPending, isWhiteboard, layoutInput, layoutViewState, overlay.overlaySnapshot, pageHeightPx]);
+  }, [isOpenPassPending, isWhiteboard, layoutInput, layoutViewState.blockRects, layoutViewState.input, linesAreSettled, overlay.overlaySnapshot, pageHeightPx]);
 
   // Before the repair for deleted blocks: joining two paragraphs removes one, but its words live on.
   useFiguresFollowText({
     enabled: !isWhiteboard && !isPagedRender && !layoutFiltered,
     docId: pageDocument.docId, content: pageDocument.content, zoomFactor: zoom / 100,
     fontRevision: layoutViewState.fontRevision, blockRects: layoutViewState.blockRects,
-    overlay, flowRef, overlayRef, commitRef: onReanchorOverlayRef, preservedShapeIdsRef,
+    overlay, flowRef, overlayRef, commitRef: onReanchorOverlayRef, preservedShapeIdsRef, fontsAreLoaded,
   });
 
   // When a content block is deleted, re-anchor figures glued to it and move them
@@ -531,6 +600,17 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     // Acknowledge the exact content revision, rather than adopting a stale
     // measurement after an arbitrary number of retries. Completion is event driven.
     if (!isTextFlowMeasurementReady(flow)) return "skipped";
+    // 字体が載った知らせは、この計測より後に届くことがある。載る前に測った行を持ち越さない。
+    const fonts = readMeasuredFonts();
+    const carriedFonts = carriedFontsRef.current;
+    carriedFontsRef.current = fonts;
+    if (!fonts.loaded) {
+      remeasureWithFonts(fonts);
+    } else if (carriedFonts && !measuredFontsHold(carriedFonts, fonts)) {
+      forgetMeasured();
+      // 控えた寸法で描いている本文は、描き直してから測る (`setSaved` が次の描画を起こす)。
+      if (textMeasurements) return "skipped";
+    }
     const scope = resolveMeasureScope({
       dirtyUnitIds: dirtyUnitIdsRef.current,
       fullDirty: fullMeasureDirtyRef.current,
@@ -714,71 +794,77 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     const nextPageCount = Math.max(textPageCount, shapePageCount);
 
     const nextTotalHeight = (nextPageCount - 1) * pageStride + pageHeightPx;
-    setLayoutViewState((current) => {
-      if (
-        current.input === layoutInput &&
-        current.fontRevision === fontRevisionRef.current &&
-        current.drawnOffsets === appliedSpacerSignature &&
-        current.pageCount === nextPageCount &&
-        sameNumberMap(current.sectionPages, sectionPages) &&
-        current.totalHeight === nextTotalHeight &&
-        sameUnitLayouts(current.boxLayoutSectionSideNoteLayouts, nextBoxLayoutSectionSideNoteLayouts) &&
-        sameEditorBoxBlockFragmentLayouts(current.boxBlockFragmentLayouts, nextBoxBlockFragmentLayouts) &&
-        sameTextFlowBoxFragmentSourceLayouts(current.boxFragmentSourceLayouts, nextBoxFragmentSourceLayouts) &&
-        sameProblemAreaFrameFragmentLayouts(current.frameFragmentLayouts, nextFrameFragmentLayouts) &&
-        sameUnitPieces(current.unitPieces, nextUnitPieces) &&
-        sameGapMap(current.gaps, nextGaps) &&
-        sameUnitLayouts(current.unitLayouts, nextLayouts) &&
-        sameTextFlowBlockLayouts(current.textFlowBlockLayouts, nextBlockLayouts) &&
-        sameUnitLayouts(current.paginationMarkerLayouts, nextMarkerLayouts) &&
-        sameProblemAreaColumnLayouts(current.problemAreaColumnLayouts, nextAreaLayouts) &&
-        sameMeasuredBlockMap(current.blockRects, blockCanvasRects) &&
-        sameBlockExtentMap(current.blockExtents, extents) &&
-        sameDisplacementMap(current.unitDisplacements, nextUnitDisplacements) &&
-        sameDisplacementMap(current.modelUnitDisplacements, nextModelUnitDisplacements) &&
-        sameDisplacementMap(current.nodeDisplacements, nextNodeDisplacements) &&
-        sameColumnRulePieces(current.columnRulePieces ?? {}, nextColumnRulePieces) &&
-        sameNumberMap(current.visualEnds, nextVisualEnds) &&
-        sameNumberMap(current.sideNoteLabelYs, nextSideNoteLabelYs) &&
-        sameDisplacementMap(current.markerDisplacements, nextMarkerDisplacements)
-      ) {
-        return current;
-      }
+    // 描画を待たずに控える (`linesAreSettled` が、いちばん新しい計測を描いたかを見る)。
+    const current = layoutViewStateRef.current;
+    const publish = publishNextMeasureRef.current;
+    publishNextMeasureRef.current = false;
+    if (
+      !publish &&
+      current.input === layoutInput &&
+      current.fontRevision === fontRevisionRef.current &&
+      current.fonts.ready === fonts.ready && current.fonts.loaded === fonts.loaded &&
+      current.drawnOffsets === appliedSpacerSignature &&
+      current.pageCount === nextPageCount &&
+      sameNumberMap(current.sectionPages, sectionPages) &&
+      current.totalHeight === nextTotalHeight &&
+      sameUnitLayouts(current.boxLayoutSectionSideNoteLayouts, nextBoxLayoutSectionSideNoteLayouts) &&
+      sameEditorBoxBlockFragmentLayouts(current.boxBlockFragmentLayouts, nextBoxBlockFragmentLayouts) &&
+      sameTextFlowBoxFragmentSourceLayouts(current.boxFragmentSourceLayouts, nextBoxFragmentSourceLayouts) &&
+      sameProblemAreaFrameFragmentLayouts(current.frameFragmentLayouts, nextFrameFragmentLayouts) &&
+      sameUnitPieces(current.unitPieces, nextUnitPieces) &&
+      sameGapMap(current.gaps, nextGaps) &&
+      sameUnitLayouts(current.unitLayouts, nextLayouts) &&
+      sameTextFlowBlockLayouts(current.textFlowBlockLayouts, nextBlockLayouts) &&
+      sameUnitLayouts(current.paginationMarkerLayouts, nextMarkerLayouts) &&
+      sameProblemAreaColumnLayouts(current.problemAreaColumnLayouts, nextAreaLayouts) &&
+      sameMeasuredBlockMap(current.blockRects, blockCanvasRects) &&
+      sameBlockExtentMap(current.blockExtents, extents) &&
+      sameDisplacementMap(current.unitDisplacements, nextUnitDisplacements) &&
+      sameDisplacementMap(current.modelUnitDisplacements, nextModelUnitDisplacements) &&
+      sameDisplacementMap(current.nodeDisplacements, nextNodeDisplacements) &&
+      sameColumnRulePieces(current.columnRulePieces ?? {}, nextColumnRulePieces) &&
+      sameNumberMap(current.visualEnds, nextVisualEnds) &&
+      sameNumberMap(current.sideNoteLabelYs, nextSideNoteLabelYs) &&
+      sameDisplacementMap(current.markerDisplacements, nextMarkerDisplacements)
+    ) {
+      return "measured";
+    }
 
-      const next: PageLayoutSnapshot = {
-        input: layoutInput,
-        fontRevision: fontRevisionRef.current,
-        drawnOffsets: appliedSpacerSignature,
-        blockAnchorable: anchorable,
-        blockExtents: extents,
-        blockRects: blockCanvasRects,
-        boxLayoutSectionSideNoteLayouts: nextBoxLayoutSectionSideNoteLayouts,
-        boxBlockFragmentLayouts: nextBoxBlockFragmentLayouts,
-        boxFragmentSourceLayouts: nextBoxFragmentSourceLayouts,
-        frameFragmentLayouts: nextFrameFragmentLayouts,
-        unitPieces: nextUnitPieces,
-        gaps: nextGaps,
-        paginationMarkerLayouts: nextMarkerLayouts,
-        sectionPages,
-        pageCount: nextPageCount,
-        problemAreaColumnLayouts: nextAreaLayouts,
-        revision: current.revision + 1,
-        textFlowBlockLayouts: nextBlockLayouts,
-        totalHeight: nextTotalHeight,
-        unitLayouts: nextLayouts,
-        columnRulePieces: nextColumnRulePieces,
-        unitDisplacements: nextUnitDisplacements,
-        modelUnitDisplacements: nextModelUnitDisplacements,
-        nodeDisplacements: nextNodeDisplacements,
-        visualEnds: nextVisualEnds,
-        sideNoteLabelYs: nextSideNoteLabelYs,
-        markerDisplacements: nextMarkerDisplacements,
-      };
-      layoutViewStateRef.current = next;
-      return next;
-    });
+    const next: PageLayoutSnapshot = {
+      input: layoutInput,
+      fontRevision: fontRevisionRef.current,
+      fonts,
+      drawnOffsets: appliedSpacerSignature,
+      // 寸法が同じ計測は前の入れ物のまま返る。入れ物が変わるのを待つ側へ届くよう、写して渡す。
+      blockAnchorable: publish ? [...anchorable] : anchorable,
+      blockExtents: extents,
+      blockRects: publish ? new Map(blockCanvasRects) : blockCanvasRects,
+      boxLayoutSectionSideNoteLayouts: nextBoxLayoutSectionSideNoteLayouts,
+      boxBlockFragmentLayouts: nextBoxBlockFragmentLayouts,
+      boxFragmentSourceLayouts: nextBoxFragmentSourceLayouts,
+      frameFragmentLayouts: nextFrameFragmentLayouts,
+      unitPieces: nextUnitPieces,
+      gaps: nextGaps,
+      paginationMarkerLayouts: nextMarkerLayouts,
+      sectionPages,
+      pageCount: nextPageCount,
+      problemAreaColumnLayouts: nextAreaLayouts,
+      revision: current.revision + 1,
+      textFlowBlockLayouts: nextBlockLayouts,
+      totalHeight: nextTotalHeight,
+      unitLayouts: nextLayouts,
+      columnRulePieces: nextColumnRulePieces,
+      unitDisplacements: nextUnitDisplacements,
+      modelUnitDisplacements: nextModelUnitDisplacements,
+      nodeDisplacements: nextNodeDisplacements,
+      visualEnds: nextVisualEnds,
+      sideNoteLabelYs: nextSideNoteLabelYs,
+      markerDisplacements: nextMarkerDisplacements,
+    };
+    layoutViewStateRef.current = next;
+    setLayoutViewState(next);
     return "measured";
-  }, [math, windowed, measurementKey, textMeasurements, flowRef, zoom, pageHeightPx, units, pageDocument.docId, pageDocument.version, marginTopPx, isColumnPage, contentHeightPx, metrics.margins.leftPx, metrics.content.widthPx, metrics.flow.columnCount, metrics.flow.columnWidthPx, metrics.flow.columnGapPx, isPagedRender, isWhiteboard, pageWidthPx, layoutInput, arrangement]);
+  }, [forgetMeasured, remeasureWithFonts, math, windowed, measurementKey, textMeasurements, flowRef, zoom, pageHeightPx, units, pageDocument.docId, pageDocument.version, marginTopPx, isColumnPage, contentHeightPx, metrics.margins.leftPx, metrics.content.widthPx, metrics.flow.columnCount, metrics.flow.columnWidthPx, metrics.flow.columnGapPx, isPagedRender, isWhiteboard, pageWidthPx, layoutInput, arrangement]);
 
   // 再ページ割り 1 回ぶんの実測。打鍵ごとに rAF で走るので、ここが 1 フレームを超えると
   // そのまま入力の詰まりになる (perf-probe の typing フェーズがこの measure を見る)。
@@ -1103,15 +1189,13 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       }
       // A previously registered font can finish loading without changing size.
       // Repeated notifications coalesce in scheduleRecompute, not by font count.
-      fontRevisionRef.current += 1;
-      setSaved(null);
-      lineMeasureCacheRef.current.clear();
-      markFullMeasureDirty();
+      forgetMeasured();
       // `scheduleRecompute` は打鍵のたびに identity が変わるので ref 越しに呼ぶ。deps に
       // 入れるとこの effect が毎打鍵で貼り直され、解決済みの `fonts.ready` が毎回 then を
       // 走らせて「全体を測り直せ」が立ちっぱなしになる (増分計測が一度も効かない)。
       scheduleRecomputeRef.current();
     };
+    remeasureFontsRef.current = remeasure;
     if (!windowed || fonts.status === "loading") void fonts.ready.then(remeasure).catch(() => undefined);
     // `fonts.ready` は読み込みが再開すると別の promise に差し替わる。後から要求される字体
     // (数式フォント等) を取りこぼさないよう、完了イベントも購読しておく。
@@ -1120,7 +1204,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       cancelled = true;
       fonts.removeEventListener?.("loadingdone", remeasure);
     };
-  }, [markFullMeasureDirty, windowed]);
+  }, [forgetMeasured, windowed]);
 
   // ResizeObserver は 1 個だけ作って使い回す。`units` を deps に入れていたときは打鍵の
   // たびに disconnect → 再生成 → 全ユニット再 observe が走っていた。
@@ -1186,6 +1270,8 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     textMeasurements,
     layoutViewState,
     layoutViewStateRef,
+    linesAreSettled,
+    isLayoutSettled,
     cancelBlockSpaceAfterDragRef,
     thawSpaceAfterRecompute,
     releaseSpaceAfterPreviewWhenPaintedRef,

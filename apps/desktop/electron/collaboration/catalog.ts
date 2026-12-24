@@ -2,6 +2,7 @@ import { normalizeNewFileName, splitFileName } from "@/lib/file-name";
 import { availableDocumentTitle } from "@/lib/library-ledger";
 import { retryDelay } from "./transport";
 import { notebookSharingEnabled } from "../../src/features/collaboration/client/notebook-start";
+import { assertShareable } from "./shareable";
 import { validateCatalogDelta } from "./response-validation";
 import { normalizeWorkspaceLayout } from "@/lib/workspace-tab-groups";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
@@ -627,7 +628,8 @@ export class DesktopSharedCatalog {
         // Fail before creating a pending operation or staging any siblings on the server.
         await forEachLimit(items, SHARE_CONCURRENCY, async ({ local }) => {
           if (local.kind === "document" && !this.sessions.has(local.fileId)) {
-            await preflight(local.fileId);
+            const document = await preflight(local.fileId);
+            if (document) await assertShareable(document);
           }
         });
         operation = { operationId: randomUUID(), source, name, items, complete: false };

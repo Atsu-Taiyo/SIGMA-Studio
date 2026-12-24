@@ -219,6 +219,14 @@ describe("ShapeSelectionTools", () => {
     expect(html).toContain('aria-label="グループ化"');
   });
 
+  it("offers only ungrouping for one group, whose members are part of the selection", () => {
+    const group = { id: "group", type: "group", x: 0, y: 0, props: { w: 10, h: 10 } } as OverlayShape;
+    const members = [rect, arrow].map((shape) => ({ ...shape, parentId: "group" }) as OverlayShape);
+    const html = render(<ShapeSelectionTools shape={shapeBinding([group, ...members])} text={text} />);
+    expect(html).toContain('aria-label="グループ解除"');
+    expect(html).not.toContain('aria-label="グループ化"');
+  });
+
   it("leaves PDF export in the full menu", () => {
     expect(render(<ShapeSelectionTools shape={shapeBinding([rect, arrow])} text={text} />)).not.toContain("PDFを書き出す");
     expect(render(<ShapeSelectionTools shape={shapeBinding([image])} text={text} />)).not.toContain("PDFを書き出す");

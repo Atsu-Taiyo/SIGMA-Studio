@@ -137,6 +137,25 @@ describe("shared notebook in the editor", () => {
     expect(calls).toEqual(["body", "manual", "body", "undo", "body", "redo"]);
   });
 
+  it("removes a page with its ink again after a change that followed the undo by itself", async () => {
+    const { session, update, queueInk } = await open(true);
+    const read = session.project();
+    session.change(read, settleNotebookEdit(removeSheet(read, "s1"), read));
+    const restored = session.restore("undo")!;
+    const followed = structuredClone(restored);
+    followed.pageLayout!.overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [
+      { id: "box", type: "geo", x: 10, y: 10, rotation: 0, props: { w: 40, h: 20, geo: "rectangle", fill: "none", color: "#111111", labelColor: "#111111", dash: "solid", size: "s" } },
+    ] } };
+    session.change(restored, followed, { coalesce: true });
+    const redone = session.restore("redo")!;
+    expect(redone.content.some(block => block.id === "s1")).toBe(false);
+    expect(ids(redone)).toEqual([]);
+    expect(redone.pageLayout?.overlay?.overlaySnapshot?.shapes).toMatchObject([{ id: "box" }]);
+    await session.writesSaved();
+    expect(queueInk.mock.calls.map(call => call[2].kind)).toEqual(["manual", "undo", "redo"]);
+    expect(queueInk.mock.calls[2][2].pairedBody).toBe(update.mock.calls[3][2]);
+  });
+
   it("undoes a line separately from the preceding text and uses a fresh id for redo", async () => {
     const { session, queueInk } = await open();
     const read = session.project();

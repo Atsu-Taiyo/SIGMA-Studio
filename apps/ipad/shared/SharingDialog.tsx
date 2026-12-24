@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { WorkspaceSharingDialog } from "@/components/workspace/WorkspaceSharingDialog";
 import type { CatalogNodeId, SharedDocumentId } from "@/features/collaboration/model/catalog";
 import type { LibrarySharingTarget } from "@/lib/runtime/shared-catalog";
-import { sharingServices, startError, type NotePlace, type SharingItem } from "./sharing";
+import { sharingServices, type NotePlace, type SharingItem } from "./sharing";
 import type { Shared } from "./useShared";
 
 /**
@@ -37,7 +37,7 @@ export function SharingDialog({ item, shared, place, moved, close }: { item: Sha
   return <WorkspaceSharingDialog name={item.name} target={target} services={sharing.services} onClose={close} onChanged={() => void shared.refresh()}
     startTarget={async () => {
       const { shared, place } = latest.current;
-      try { sharing.begin(await shared.start(place(item))); } catch (error) { throw startError(error); }
+      sharing.begin(await shared.start(place(item)));
       if ("note" in item) moved();
     }}/>;
 }
