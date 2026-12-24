@@ -1,0 +1,139 @@
+import { expect, test, type Page } from "@playwright/test";
+import { bodyOf, button, line, LONG, open, pencil, pick, sample, saved, shapesOf, stylus, text } from "./notebook";
+
+/**
+ * A tap on the text of the body writes there, whatever was in hand: a box being written, other text of the body, a figure or
+ * the pencil. The caret comes within the tap, and all that is typed from then on arrives where the caret is.
+ */
+const LINES = [LONG, "second line", "third line"];
+const note = () => sample([...LINES.map((line, i) => text("p_" + i, line)), text("p_end", "")], [], "2.1");
+const words = (blocks: any[]) => blocks.map(block => (block.children ?? []).map((c: any) => c.text ?? "").join(""));
+const body = async (page: Page) => words(bodyOf(await saved(page)));
+const boxes = async (page: Page) => shapesOf(await saved(page)).filter(shape => shape.type === "text").map(shape => words(shape.props.blocks).join("\n"));
+/** What was written in, and where: the letters which are not in the note as it began. */
+const added = async (page: Page) => (await body(page)).slice(0, 3).map((now, i) => {
+  let at = 0;
+  return Array.from(now).filter(letter => LINES[i][at] === letter ? (at++, false) : true).join("");
+});
+const lines = (page: Page) => page.locator(".editor-canvas .page-flow .ProseMirror p");
+const tapLine = async (page: Page, at: number, by = 40) => {
+  const { x, y } = (await lines(page).nth(at).boundingBox())!;
+  await page.touchscreen.tap(x + by, y + 10);
+};
+/** The line of the body which the caret is in. */
+const caretLine = (page: Page) => lines(page).evaluateAll(all => all.findIndex(line => line.contains(window.getSelection()?.anchorNode ?? null)));
+/** The box which is being written in. */
+const box = (page: Page) => page.locator(".page-canvas .overlay-shape-text [contenteditable=true]");
+async function writeBox(page: Page, x: number, y: number, typed: string) {
+  await page.touchscreen.tap(x, y);
+  await expect(box(page)).toBeFocused();
+  await page.keyboard.type(typed);
+}
+/** No frame comes meanwhile, as on a busy iPad: what the app needs for the caret it does within the tap. */
+async function hold(page: Page, during: () => Promise<void>) {
+  await page.evaluate(() => {
+    const frame = window.requestAnimationFrame.bind(window), held: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = run => held.push(run);
+    window.addEventListener("test-go", () => { window.requestAnimationFrame = frame; held.forEach(run => frame(run)); }, { once: true });
+  });
+  await during();
+  await page.evaluate(() => { window.dispatchEvent(new Event("test-go")); });
+}
+
+// The caret came two frames after the tap, and the writing of the body had ended by then, as the box had let the focus go:
+// the caret was seen, and what was typed went nowhere.
+test("箱と本文を行き来しても、押した所にすぐ打てる", async ({ page }) => {
+  await open(page, note());
+  await button(page, "テキスト・数式").click();
+  await writeBox(page, 200, 700, "one");
+  await hold(page, async () => { await tapLine(page, 0); await page.keyboard.type("A"); });
+  await writeBox(page, 200, 850, "two");
+  await hold(page, async () => {
+    await tapLine(page, 1); await page.keyboard.type("B");
+    // From one line of the body to another.
+    await tapLine(page, 2); await page.keyboard.type("C");
+  });
+  // Back into the first box, and out of it again.
+  const first = (await page.locator(".page-canvas [data-overlay-shape-id]").filter({ hasText: "one" }).first().boundingBox())!;
+  await page.touchscreen.tap(first.x + first.width - 2, first.y + first.height / 2);
+  await expect(box(page)).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.type("!");
+  await hold(page, async () => { await tapLine(page, 0, 120); await page.keyboard.type("D"); });
+  await expect.poll(() => added(page)).toEqual(["AD", "B", "C"]);
+  await expect.poll(() => boxes(page)).toEqual(["one!", "two"]);
+});
+
+const bar = (page: Page) => page.locator(".notebook-primary-tools [aria-pressed=true]").getAttribute("aria-label");
+/** What is in hand when the text is tapped, and the tool which has to be back afterwards. */
+const HANDS: Record<string, { tool: string; take(page: Page): Promise<void> }> = {
+  "線を書いたペン": { tool: "書く", take: async page => { await pick(page, "ボールペン"); await pencil(page, line(200, 620, 320, 640)); } },
+  "描いたばかりの図形": { tool: "図形", take: async page => { await button(page, "図形").click(); await button(page, "四角形").click(); await stylus(page, line(200, 600, 320, 680)); } },
+  "指で選んだ図形": { tool: "書く", take: async page => {
+    await button(page, "図形").click(); await button(page, "四角形").click(); await stylus(page, line(200, 600, 320, 680));
+    await button(page, "書く").click();
+    await page.waitForTimeout(700);
+    await page.touchscreen.tap(200, 640);
+    await expect(page.locator(".notebook-selection")).toBeVisible();
+  } },
+  "箱を書いた後のペン": { tool: "書く", take: async page => { await button(page, "テキスト・数式").click(); await writeBox(page, 200, 700, "one"); await button(page, "書く").click(); } },
+};
+for (const [hand, { tool, take }] of Object.entries(HANDS)) test(`${hand}から本文の文字を指で押すと、押した所にすぐ打てて、終えると元の道具に戻る`, async ({ page }) => {
+  await open(page, note());
+  await take(page);
+  // A finger which lands right after the pencil may be a hand.
+  await page.waitForTimeout(700);
+  await hold(page, async () => { await tapLine(page, 0); await page.keyboard.type("A"); });
+  await hold(page, async () => { await tapLine(page, 1); await page.keyboard.type("B"); });
+  await expect.poll(() => added(page)).toEqual(["A", "B", ""]);
+  // Free paper ends it.
+  await page.touchscreen.tap(400, 1000);
+  await expect.poll(() => bar(page)).toBe(tool);
+  await page.waitForTimeout(700);
+  await hold(page, async () => { await tapLine(page, 2); await page.keyboard.type("C"); });
+  await expect.poll(() => added(page)).toEqual(["A", "B", "C"]);
+});
+
+/** The input method begins to convert at the caret. */
+const convert = (page: Page) => page.evaluate(() => {
+  const field = document.activeElement!, say = (type: string, data: string) => field.dispatchEvent(new CompositionEvent(type, { data, bubbles: true }));
+  say("compositionstart", "");
+  document.execCommand("insertText", false, "へん");
+  say("compositionupdate", "へん");
+  const { startContainer, startOffset } = window.getSelection()!.getRangeAt(0);
+  Object.assign(window, { converted: { field, text: startContainer, from: startOffset - 2 } });
+});
+/** The conversion ends: where it was, at the caret, or as the iPad does it by the source of WebKit (`Editor::setComposition`). */
+const end = (page: Page, how: "there" | "at the caret" | "selected again") => page.evaluate(how => {
+  const { field, text, from } = (window as any).converted as { field: Element; text: Text; from: number }, selection = window.getSelection()!;
+  if (how === "selected again") {
+    // The text which was converted is selected and written once more. When it has left the page, nothing is selected.
+    if (!text.isConnected) { selection.removeAllRanges(); return; }
+    selection.setBaseAndExtent(text, from, text, from + 2);
+    document.execCommand("insertText", false, "へん");
+  }
+  (how === "there" ? field : document.activeElement!).dispatchEvent(new CompositionEvent("compositionend", { data: "へん", bubbles: true }));
+}, how);
+for (const [when, how] of [["押す前に変換が終わる", "there"], ["カーソルが移ってから変換が終わる", "at the caret"], ["変換が終わるときに元の字が選び直される", "selected again"]] as const) {
+  test(`日本語の変換の途中で本文を押すと、変換中の字は残り、次の字は押した所に入る（${when}とき）`, async ({ page }) => {
+    const leave = async (line: number) => {
+      await convert(page);
+      if (how === "there") await end(page, how);
+      await tapLine(page, line);
+      if (how !== "there") await end(page, how);
+      await expect.poll(() => caretLine(page)).toBe(line);
+    };
+    await open(page, note());
+    await button(page, "テキスト・数式").click();
+    await writeBox(page, 200, 700, "one");
+    // Out of a box, and from one line of the body to another.
+    await leave(0);
+    await page.keyboard.type("A");
+    await leave(1);
+    await page.keyboard.type("B");
+    await expect.poll(() => added(page)).toEqual(["Aへん", "B", ""]);
+    await expect.poll(() => boxes(page)).toEqual(["oneへん"]);
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await body(page)).length).toBe(LINES.length + 2);
+  });
+}

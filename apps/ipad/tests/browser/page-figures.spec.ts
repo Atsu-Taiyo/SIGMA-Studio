@@ -194,6 +194,7 @@ for (const [name, tool] of [["ペンに持ち替えてから", "書く"], ["文�
 test("前のページに行を足しても、足したページの物は動かない", async ({ page }) => {
   await filled(page);
   await show(page);
+  await expect.poll(async () => (await looks(page)).map(kinds)).toEqual(["line", "geo graph2dShape image line text"]);
   const [, second] = await looks(page);
   await cell(page, 1).click();
   await expect(count(page)).toHaveText("1 / 2");
@@ -201,8 +202,8 @@ test("前のページに行を足しても、足したページの物は動か�
   await button(page, "テキスト・数式").click();
   const at = (await page.locator(".page-flow .ProseMirror p", { hasText: LONG.slice(0, 8) }).first().boundingBox())!;
   await page.touchscreen.tap(at.x + 60, at.y + 10);
-  await expect(page.locator(".editor-canvas[data-body-writing], [data-body-writing]").first()).toBeAttached();
-  await page.waitForTimeout(400);
+  // The caret comes some frames after the tap. What is typed before that goes nowhere.
+  await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest(".page-flow .ProseMirror"))).toBe(true);
   for (let i = 0; i < 4; i++) await page.keyboard.press("Enter");
   await expect.poll(async () => (await saved(page)).content.length).toBe(8);
   await page.waitForTimeout(900);
@@ -220,6 +221,8 @@ test("足したページの空の段落は、ページの数も、本文・手�
   const paper = async () => {
     await show(page);
     await expect.poll(async () => (await looks(page)).map(look => look.length)).toEqual([1, 1, 2]);
+    // The paper still makes room for the list, and the pictures made meanwhile are some px off. They are made anew once it has come to rest.
+    await page.waitForTimeout(900);
     return { count: await count(page).textContent(), looks: await looks(page), text: await side(page).locator(".notebook-page-text").evaluateAll(all => all.map(el => {
       const of = el.closest(".notebook-thumb-page")!.getBoundingClientRect();
       return Array.from(el.children).filter(p => p.textContent!.trim()).map(p => { const b = p.getBoundingClientRect(); return [b.x - of.x, b.y - of.y, b.width, b.height].map(v => Math.round(v * 10) / 10); });
@@ -230,7 +233,7 @@ test("足したページの空の段落は、ページの数も、本文・手�
   expect(without.text.map(all => all.length)).toEqual([1, 0, 1]);
   await store(page, note(blank));
   expect((await saved(page)).content.map((block: { id: string }) => block.id)).toEqual(["s1", "p_a", "s2", "p_blank", "s3", "p_c"]);
-  // The browser rounds the place of a line in the small pages another way from time to time.
+  // The pictures are not made anew for less than half a px.
   const lines = without.text.map(all => all.map(line => line.map(v => expect.closeTo(v, 0))));
   expect(await paper()).toEqual({ ...without, looks: without.looks.map(like), text: lines });
 });

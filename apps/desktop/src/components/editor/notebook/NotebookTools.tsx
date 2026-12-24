@@ -140,7 +140,7 @@ interface Props {
   selectedId: string | null;
   tablet: boolean;
   /** The file the document is kept in, where the host has one. */
-  file?: Pick<EmbeddedEditorHost, "name" | "rename" | "share" | "contents" | "copyText" | "inkSession" | "mark">;
+  file?: Pick<EmbeddedEditorHost, "name" | "rename" | "share" | "contents" | "copyText" | "exportTex" | "inkSession" | "mark">;
   /** The document with its pictures in it. In a shared one they are only named (`exportDocument` of its session). */
   whole(): Promise<SigmaDocument>;
   /** A whiteboard: one surface without pages or edges, whose strokes stay where they are drawn. */
@@ -171,7 +171,7 @@ interface Props {
   textTools?: Omit<NotebookText, "ribbon" | "panel">;
   /** The shelf of materials, whose dialogs are shown here (`NotebookMaterials`). */
   materials?: MaterialLibraryController;
-  print(mode:"cover"|"omit"): void;
+  print(mode:"cover"|"omit", format?:"pdf"|"tex"): void;
   ask(attachment: AiEditAttachment, anchor: { left: number; top: number }): void;
 }
 
@@ -1326,6 +1326,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       <hr/>
       {tablet && item("shareSheet",()=>void exportDocument("share"))}
       {item("export",()=>print(omitTape?"omit":"cover"),t("notebook.pdf"))}
+      {file?.exportTex && item("export",()=>print(omitTape?"omit":"cover","tex"),chrome("appMenu.file.exportTex"))}
       {tapes.length>0 && <SwitchField label={t("notebook.noTape")} checked={omitTape} onCheckedChange={setOmitTape}/>}
       {item("export",()=>void exportDocument("export"),t("notebook.save"))}
       {tablet && item("copy",()=>void exportDocument("copy"),chrome("appMenu.file.copyText"))}

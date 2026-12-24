@@ -90,6 +90,7 @@ for (const [name, viewport] of [["縦", { width: 834, height: 1194 }], ["横", {
 test("すべて置き換えると、箱は文字に合った大きさになり、一度で元に戻せる", async ({ page }, info) => {
   const store = await library(page, info, [box("tight", 420, ["関数の箱"]), box("wide", 500, ["関数", "と関数と関数"], { x: 380 }), box("locked", 620, ["関数"], { locked: true })], undefined, content());
   const drawn = await shape(page, "tight"), before = await kept(page), text = await body(page);
+  const paragraph = () => page.locator('[data-overlay-shape-id="tight"] p').first().evaluate(el => el.getBoundingClientRect().height), line = await paragraph();
   await search(page, "関数");
   await expect(count(page)).toHaveText("10 件");
   // In the boxes all of them are marked, as in the body.
@@ -108,8 +109,9 @@ test("すべて置き換えると、箱は文字に合った大きさになり�
   expect(await words(page, "locked")).toEqual(["関数"]);
   // A box as wide as its text stays so: no letter goes to a new line.
   await expect.poll(async () => (await shape(page, "tight")).width).toBeGreaterThan(drawn.width + 100);
-  expect((await shape(page, "tight")).height).toBeCloseTo(drawn.height, 0);
-  // The note knows how high the box is now.
+  expect(await paragraph()).toBeCloseTo(line, 0);
+  // How high a box is, the app measures a moment later, and the note knows it.
+  await expect.poll(async () => (await shape(page, "tight")).height).toBeCloseTo(drawn.height, 0);
   await expect.poll(async () => { const { props } = await one(page, "wide"); return Math.abs((props.h as number) - (await page.locator('[data-overlay-shape-id="wide"]').first().evaluate(el => (el as HTMLElement).offsetHeight))); }).toBeLessThanOrEqual(2);
 
   await button(page, "取り消す").tap();

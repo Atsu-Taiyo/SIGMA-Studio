@@ -32,7 +32,7 @@ jobs:
           run=true
           if [ -n "$PR_NUMBER" ]; then
             gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)' > files.txt
-            grep -E '^(apps/ipad/|apps/desktop/(src/|electron/local-|mcp/sigma-doc-mcp-insert-schemas|tests/(helpers|fixtures)/|(tsconfig|vitest\.config)[^/]*$)|packages/editor/|pnpm-lock\.yaml$|\.github/workflows/ipad\.yml$)' files.txt \
+            grep -E '^(apps/ipad/|apps/desktop/(src/|scripts/tex-project-fonts|electron/local-|mcp/sigma-doc-mcp-insert-schemas|tests/(helpers|fixtures)/|(tsconfig|vitest\.config)[^/]*$)|packages/editor/|pnpm-lock\.yaml$|\.github/workflows/ipad\.yml$)' files.txt \
               | grep -vE '^apps/desktop/src/.*\.test\.tsx?$|\.(swift|md)$' || run=false
             tests=$(sed -nE 's|^apps/ipad/tests/browser/([A-Za-z0-9._-]+\.spec\.ts)$|\1|p' files.txt | sort -u | paste -sd ' ' -)
           fi

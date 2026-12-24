@@ -423,7 +423,8 @@
       "oracle": "ZIP内容、見本PDF、LuaLaTeXの再組版前後を照合",
       "negativeControl": "非表示解説が別ファイルに残る対照",
       "sourcePrefixes": [
-        "apps/desktop/electron/tex-"
+        "apps/desktop/electron/tex-",
+        "apps/desktop/src/lib/tex-project/"
       ],
       "relatedTests": [
         "apps/desktop/electron/tex-project.test.ts",

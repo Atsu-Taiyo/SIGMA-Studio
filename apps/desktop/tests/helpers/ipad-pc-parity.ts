@@ -128,7 +128,7 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
     { name: "置換", pc: ["find:replace", "find:replaceAll"], change: "yes", at: ["replaceInNote("], note: "テキストボックスの文字も置き換わる。ホワイトボードには無い" },
     { name: "取り消す・やり直す", pc: ["command:edit.undo", "command:edit.redo"], change: "yes", at: ["notebook.undo", "notebook.redo"] },
     { name: "PDF と .sigma に書き出す", pc: ["app:file.export", "app:file.exportPdf", "app:file.exportJson", "command:view.printPreview"], change: "yes", at: ["notebook.pdf", 'item("shareSheet"'] },
-    { name: "TeX に書き出す・テキストでコピー", pc: ["app:file.exportTex", "app:file.copyText"], change: "part", at: ["appMenu.file.copyText"], note: "テキストでコピーできる" },
+    { name: "TeX に書き出す・テキストでコピー", pc: ["app:file.exportTex", "app:file.copyText"], change: "yes", at: ["appMenu.file.exportTex", "appMenu.file.copyText"], note: "TeX の ZIP は PC と同じ" },
     { name: "ノートの新規作成・複製・削除・読み込み", pc: ["command:document.new", "command:document.duplicate", "command:document.library", "app:file.duplicate", "app:file.delete", "app:file.import"], change: "yes", at: ["notebook.create", "notebook.open"] },
     { name: "PowerPoint・テキストの取り込み", pc: ["app:file.importOther", "app:file.importText"], change: "yes", at: ["isDocumentFile(", "<DocumentTextImportDialog"], note: "PDF は文字と図に分けず、上から書ける紙になる" },
     { name: "拡大・縮小", pc: ["command:view.zoomIn", "command:view.zoomOut", "command:view.zoomReset"], change: "yes", at: ['nameOf("zoomIn")', 'nameOf("zoomOut")'] },

@@ -376,12 +376,13 @@
 .overlay-table-floating-toolbar { max-width:calc(100vw - 16px); overflow-x:auto; }
 
 /* What WebKit draws again when a figure goes ends at half a pixel, and a hair of its line stays on the paper.
-   An outline which is not seen makes that area larger. Handwriting is drawn from the corner of the page, so the outline
-   goes round the box of the stroke itself. Boxes which reached from the corner would all lie over each other, and on a full
-   page the next stroke would wait for them. A marker has none: it is mixed with the page over its whole box, and with
-   a larger one its edges would change when the pencil is lifted. */
+   An outline which is not seen makes that area larger. The finished strokes have none: on a full page they would all
+   reach over each other, and the next stroke would wait for them. One box over the place wipes it when a stroke goes
+   (`InkWipe.tsx`). Only where strokes are dragged themselves is it round each of them, but not round a marker, which is
+   mixed with the page over its whole box: its edges would change. */
 .page-canvas :is(.overlay-shape:not([data-ink-brush]) > .overlay-vector-svg, .notebook-live) { outline:2px solid transparent; }
-:where(.page-canvas [data-ink-brush]:not([data-ink-brush=highlighter])) { outline:2px solid transparent; outline-offset:var(--ink-spread, 0px); }
+:where(.overlay-canvas-editor [data-ink-brush]:not([data-ink-brush=highlighter])) { outline:2px solid transparent; outline-offset:var(--ink-spread, 0px); }
+.ink-wipe > div { position:absolute; pointer-events:none; outline:1px solid transparent; }
 
 .tablet-extensions p { margin:0; font-size:13px; line-height:1.6; color:var(--text-secondary); }
 .tablet-extensions button:not([role=switch]), .tablet-font-switch {
@@ -394,3 +395,9 @@
 }
 .tablet-font > div:first-child { display:grid; gap:var(--space-xs); min-width:0; overflow-wrap:anywhere; }
 .tablet-font span { color:var(--text-secondary); }
+
+/* Beside a sheet of a TeX project (`tex-output.ts`) nothing is seen: what lies under it would be in its PDF as well, letter by letter.
+   Clipped, it is also not searched for each text of the sheet, all of which are to be found under a point (`extractTexPageRuns`).
+   The rules stay here, as WebKit loads every font again when a style sheet comes or goes. */
+body:has(> [data-tex-sheet]) > :not([data-tex-sheet]) { opacity:0 !important; clip-path:inset(100%) !important; }
+[data-tex-sheet] * { pointer-events:auto !important; }

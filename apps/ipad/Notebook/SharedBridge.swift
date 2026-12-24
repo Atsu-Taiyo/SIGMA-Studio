@@ -144,6 +144,27 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
         case "copy":
             UIPasteboard.general.string = body["text"] as? String
             return NSNull()
+        // A TeX project (`tex-output.ts`).
+        case "texBegin":
+            guard let owner, let width = body["width"] as? Double, let height = body["height"] as? Double, width > 0, height > 0
+            else { throw SharedFailure("INVALID_REQUEST") }
+            do { try await owner.beginTex(paper: CGSize(width: width, height: height)) } catch { throw SharedFailure("WRITE_FAILED") }
+            return NSNull()
+        case "texSheet":
+            guard let owner, let project = owner.texProject, let sheets = (body["sheets"] as? String).flatMap(TexProject.Sheets.init),
+                  let width = body["width"] as? Double, let height = body["height"] as? Double, let scale = body["scale"] as? Double
+            else { throw SharedFailure("INVALID_REQUEST") }
+            do { try await project.print(owner.web, to: sheets, size: CGSize(width: width, height: height), scale: scale) }
+            catch { throw SharedFailure("PRINT_FAILED") }
+            return NSNull()
+        case "texSave":
+            guard let owner, let name = body["name"] as? String, let sources = body["sources"] as? [String: String] else { throw SharedFailure("INVALID_REQUEST") }
+            do { try await owner.saveTex(sources, name: name) } catch { throw SharedFailure("WRITE_FAILED") }
+            return NSNull()
+        case "texEnd": owner?.endTex(); return NSNull()
+        case "md5":
+            guard let text = body["text"] as? String else { throw SharedFailure("INVALID_REQUEST") }
+            return TexProject.md5(text)
         case "strokes":
             _ = try current(actor)
             guard let key = SharedRoutes.strokes("shared:\(actor)/\(body["id"] as? String ?? "")") else { throw SharedFailure("INVALID_REQUEST") }
@@ -196,6 +217,7 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
     func reset() {
         closeSockets()
         ai.reset()
+        owner?.endTex()
         let me = ObjectIdentifier(self)
         Self.held = Self.held.filter { $0.value != me }
     }

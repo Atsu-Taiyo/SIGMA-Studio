@@ -180,6 +180,7 @@ export { OverlayShapeReadOnlyView } from "./overlay-canvas/shape-renderer";
 
 const OVERLAY_SNAP_THRESHOLD_PX = 8;
 const IMAGE_INSERT_GAP = 16;
+const alwaysSettled = () => true;
 const EMPTY_ANCHOR_MEASUREMENTS: AnchorMeasurements = { rects: new Map(), ordered: [] };
 /** Pointer slop that keeps a click on the grip from rewriting the anchor. */
 // 8px は押下位置の微小な揺れと本物のドラッグを分ける値。本文選択の
@@ -236,6 +237,11 @@ interface OverlayCanvasEditorClientProps {
    * `bodyBlockRects` と揃って渡された時だけ、overlay は自前の全件計測をやめてこれを使う。
    */
   bodyAnchorableBlocks?: readonly MeasuredBlock[] | null;
+  /**
+   * 本文の行が、いま測っても動かないか (`usePageCanvasMeasurement` の `linesAreSettled`)。違う間は、錨の無い図形を
+   * 繋がない。落ち着いた後に本文側が繋ぐ。
+   */
+  bodyLinesAreSettled?: () => boolean;
   /**
    * 表示中のページ範囲 (overscan 込み)。渡された時だけ編集モードの図形も窓化する。
    * 読み取り専用プレビューと同じ範囲・同じページ判定を使う。
@@ -327,6 +333,7 @@ export default function OverlayCanvasEditorClient({
   blockAnchorScopeElement,
   bodyBlockRects = null,
   bodyAnchorableBlocks = null,
+  bodyLinesAreSettled = alwaysSettled,
   visiblePageRange = null,
   textRepaint = null,
   pageHeightPx = 0,
@@ -720,7 +727,7 @@ export default function OverlayCanvasEditorClient({
   useEffect(() => {
     onActiveToolChange?.(mode.tool);
   }, [mode.tool, onActiveToolChange]);
-  // 最後の固定先の計測 (本文側の実測か自前の計測)。畳んだブロックが最後に描かれていた場所の出どころ。
+  // 最後の固定先の計測 (本文側の実測か自前の計測)。図形の位置と、畳んだブロックが最後に描かれていた場所の出どころ。
   const getLastDrawnBlockRects = useCallback(() => anchorMeasurementsRef.current.rects, []);
   const getPreservedShapeIds = useCallback(() => editPolicyPreservedShapeIdsRef.current, []);
   const graph3DPictureRequests = useGraph3DPictureRequests();
@@ -732,6 +739,7 @@ export default function OverlayCanvasEditorClient({
     canvasWidthRef,
     getBlockAnchorScope,
     getLastDrawnBlockRects,
+    bodyLinesAreSettled,
     getPreservedShapeIds,
     explicitlySavedShapeStatesRef,
     setShapes,
@@ -760,12 +768,13 @@ export default function OverlayCanvasEditorClient({
     }
 
     const currentShapes = shapesRef.current;
-    const anchored = normalizeOverlayGroups(attachUnanchoredShapesToMeasuredBlocks(
+    const attached = attachUnanchoredShapesToMeasuredBlocks(
       currentShapes,
       orderedBlocks,
       undefined,
       editPolicyPreservedShapeIdsRef.current,
-    ));
+    );
+    const anchored = normalizeOverlayGroups(attached === currentShapes || bodyLinesAreSettled() ? attached : currentShapes);
     const currentShapeById = new Map(currentShapes.map((shape) => [shape.id, shape]));
     const anchorsChanged = anchored.some((shape) => (
       !areOverlayAnchorsEqual(currentShapeById.get(shape.id)?.anchor, shape.anchor)
@@ -796,7 +805,7 @@ export default function OverlayCanvasEditorClient({
     }
     setShapes(resolved);
     return true;
-  }, [explicitlySavedShapeStatesRef, queueOverlaySave, setShapes, shapesRef]);
+  }, [bodyLinesAreSettled, explicitlySavedShapeStatesRef, queueOverlaySave, setShapes, shapesRef]);
   useDocumentSnapshotSync({
     setPreview,
     clearQueuedOverlaySave,

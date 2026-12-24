@@ -8,6 +8,8 @@ final class NotebookLibrary {
     private var root: URL?
     private var handles = [String: URL]()
     private var generation = UUID()
+    /// What the page was last told about a folder.
+    private var listed: (folder: URL, rows: Set<String>)?
     // Search results can be opened but must never be accepted as handles for a move or a deletion.
     private var lookups = [String: URL]()
     private var localOnly = false
@@ -173,6 +175,8 @@ final class NotebookLibrary {
             } catch {
                 guard taskID == generation else { return }
                 current = nil
+                // The folder went away in the Files app. The library goes back to where it was in.
+                if operation == "refresh", folder != base, let owner { handle([:], in: owner); return }
                 if let owner, base != owner.local.standardizedFileURL {
                     handle(["operation":"local"],in:owner)
                 }
@@ -180,6 +184,10 @@ final class NotebookLibrary {
                 return
             }
             guard let owner, taskID == generation else { return }
+            // Back from another app, and nothing was changed there: the list stays as it is, where it was scrolled to.
+            let now = Set(rows.map { "\($0.url.path)\n\($0.modified)\n\($0.cloudOnly)" })
+            if operation == "refresh", let listed, listed.folder == folder, listed.rows == now { return }
+            listed = (folder, now)
             lookups.removeAll()
             handles.removeAll(keepingCapacity:true)
             let path = LibraryIndex.trail(to: folder, from: base).map { ["id": token($0), "name": $0.shownName(folder: true)] }

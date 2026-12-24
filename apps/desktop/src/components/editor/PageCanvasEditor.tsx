@@ -207,6 +207,8 @@ import {
 import { Graph3DPictureFinisher, OverlayCanvasEditor } from "./page-canvas/overlay-editor-surface";
 import type { Graph3DPictureRequests } from "./overlay-canvas/graph3d-picture";
 import { Graph3DPictureRequestsContext } from "./overlay-canvas/graph3d-picture-requests";
+import { InkWipe } from "./page-canvas/InkWipe";
+import { useInkAfterPaper } from "./page-canvas/ink-after-paper";
 import { BlockCommentBackground,OverlayPreview } from "./page-canvas/overlay-preview";
 import { ColumnGuides,getBodyVerticalSnapGuides,PageBreakMarker } from "./page-canvas/page-chrome";
 import {
@@ -985,6 +987,7 @@ const {
     textMeasurements,
     layoutViewState,
     layoutViewStateRef,
+    linesAreSettled,
     cancelBlockSpaceAfterDragRef,
     thawSpaceAfterRecompute,
     releaseSpaceAfterPreviewWhenPaintedRef,
@@ -1242,6 +1245,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     [blockRects, isWhiteboard, layoutViewState.revision, drawingOverlay, overlayIdentityCache, overlayPageHeightPx, pageWidthPx, reserveSpaceGaps, totalHeight],
   );
   usePublishPageView(canvasRef, overlayView);
+  const inkAfterPaper = useInkAfterPaper(overlayView, !isPagedRender && !isWhiteboard, canvasRef, pageHeightPx, arrangement.columns, zoom);
   const overlayPresentation = useMemo(
     () => resolveOverlayPresentation?.({
       overlayShapes: overlay.overlaySnapshot?.shapes ?? [],
@@ -3460,6 +3464,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 resolvedView={overlayView}
                 visiblePageRange={visiblePageRange}
                 renderShapes={showAnchoredShapes}
+                inkAfterPaper={inkAfterPaper}
                 stackLayer="background"
                 pinnedShapeIds={pinnedOverlayShapeIds}
                 commentThreads={displayedCommentThreads}
@@ -4021,6 +4026,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   blockAnchorScopeElement={flowElement}
                   bodyBlockRects={blockRects}
                   bodyAnchorableBlocks={layoutViewState.blockAnchorable}
+                  bodyLinesAreSettled={linesAreSettled}
                   visiblePageRange={visiblePageRange}
                   pageHeightPx={pageHeightPx}
                   pageGapPx={PAGE_GAP_PX}
@@ -4071,6 +4077,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 resolvedView={overlayView}
                 visiblePageRange={visiblePageRange}
                 renderShapes={showAnchoredShapes}
+                inkAfterPaper={inkAfterPaper}
                 stackLayer="foreground"
                 pinnedShapeIds={pinnedOverlayShapeIds}
                 commentThreads={displayedCommentThreads}
@@ -4082,6 +4089,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 onDoubleClick={handleOverlayPreviewDoubleClick}
               />
             )}
+            {!isPagedRender && <InkWipe shapes={overlayView.shapes} arrangement={arrangement} />}
             {!isPagedRender && <RemoteOverlayPresenceLayer shapes={overlayView.shapes} arrangement={arrangement} />}
             {overlayPresentation?.floatingContent}
           </div>
