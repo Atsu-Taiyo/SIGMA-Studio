@@ -124,11 +124,17 @@ export function CommentRail({ document, panel, open, canvas, whiteboard, expande
     list.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
   }, [activeThreadId, firstVisibleId, layout.placements, orderedThreads]);
 
-  // 選んだスレッドのカードが、一覧の窓の外にあれば寄せる (広げた直後にも効く)。
+  // 選んだスレッドのカードが、一覧の窓の外にあれば寄せる。広げた直後は動かして見せず、初めの位置で全部が
+  // 見えなければ一覧の先頭に置く。上の操作バーと下の縁の薄れの分は、一覧の scroll-padding が空ける。
+  const cardsShownRef = useRef(showCards);
   useEffect(() => {
-    if (!activeThreadId || !showCards) return;
-    listRef.current?.querySelector<HTMLElement>(`[data-comment-card-key="${CSS.escape(activeThreadId)}"]`)
-      ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const justOpened = showCards && !cardsShownRef.current;
+    cardsShownRef.current = showCards;
+    const list = listRef.current;
+    if (!list || !activeThreadId) return;
+    const card = list.querySelector<HTMLElement>(`[data-comment-card-key="${CSS.escape(activeThreadId)}"]`);
+    card?.scrollIntoView({ block: "nearest", behavior: justOpened ? "auto" : "smooth" });
+    if (justOpened && list.scrollTop > 0) card?.scrollIntoView({ block: "start" });
   }, [activeThreadId, showCards]);
 
   const compactThreads = orderedThreads.slice(0, COMPACT_THREAD_LIMIT);

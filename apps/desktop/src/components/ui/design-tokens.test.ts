@@ -285,6 +285,14 @@ describe("design tokens", () => {
     expect(below(rulesOf(railCss, ":global(.notebook-activate) ~ .rail")[0].body)).toBeGreaterThanOrEqual(below(button) + size);
   });
 
+  it("keeps a chosen comment clear of the faded edge of the list", () => {
+    const railCss = readFileSync(new URL("../editor/CommentRail.module.css", import.meta.url), "utf8");
+    const list = rulesOf(railCss, ".list")[0].body;
+    const faded = rulesOf(railCss, '.list[data-more-below="true"]')[0].body;
+    const room = rootCustomProperties().get(/scroll-padding-bottom:\s*var\((--[\w-]+)\);/.exec(list)![1])!;
+    expect(Number.parseInt(room, 10)).toBeGreaterThanOrEqual(Number(/#000 calc\(100% - (\d+)px\)/.exec(faded)![1]));
+  });
+
   it("keeps the yellow adjustment handle a diamond over the round point handle", () => {
     // 調整ハンドルの要素には .overlay-point-handle も付く。調整ハンドル側で角丸を決めないと、
     // 点ハンドルの丸 (radius-round) が効いて、45度回したひし形が丸に見える。

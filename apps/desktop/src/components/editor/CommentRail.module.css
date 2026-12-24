@@ -60,6 +60,8 @@
   /* 上に出る操作バー (34px) もスクロール領域に含め、先頭カードで切らない。 */
   padding: calc(var(--space-sm) + 34px) var(--space-sm) var(--space-lg);
   scroll-padding-top: calc(var(--space-sm) + 34px);
+  /* 選んだカードを、続きがあるときの下の縁の薄れ (32px) に掛けない。 */
+  scroll-padding-bottom: var(--space-2xl);
   scrollbar-width: thin;
   overscroll-behavior: contain;
   pointer-events: auto;

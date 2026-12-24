@@ -228,6 +228,30 @@ describe("CommentRail", () => {
       act(() => hostRoot.unmount());
     });
 
+    it("opens with the whole card of the chosen comment in view: in place when it fits, else at the top of the list", async () => {
+      const { host, hostRoot, show } = mountApp([thread("t1", ["田中"]), thread("t2", ["佐藤"])]);
+      const base = props([thread("t1", ["田中"]), thread("t2", ["佐藤"])]);
+      const moves: unknown[] = [];
+      let hiddenBelow = 0;
+      const move = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element, options) {
+        moves.push([this.getAttribute("data-comment-card-key"), options]);
+        host.querySelector("[role='region']")!.scrollTop = hiddenBelow;
+      });
+      const choose = (activeThreadId: string) => show({ expanded: true, panel: { ...base.panel, activeThreadId } });
+      await flush();
+      choose("t1");
+      expect(moves).toEqual([["t1", { block: "nearest", behavior: "auto" }]]);
+      // 開いたまま別のコメントを選んだら、外れている分だけ寄せる。
+      choose("t2");
+      expect(moves.splice(0)).toHaveLength(2);
+      show({ expanded: false });
+      hiddenBelow = 240;
+      choose("t2");
+      expect(moves).toEqual([["t2", { block: "nearest", behavior: "auto" }], ["t2", { block: "start" }]]);
+      move.mockRestore();
+      act(() => hostRoot.unmount());
+    });
+
     it("folds the extra comments into a count", async () => {
       const many = Array.from({ length: 8 }, (_, index) => thread(`t${index}`, [`人${index}`]));
       const { host, hostRoot } = mountApp(many);
