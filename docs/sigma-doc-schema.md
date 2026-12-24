@@ -1489,7 +1489,7 @@ type OverlayTextShape = OverlayBaseShape<"text", {
 
 `text` shapeは自由配置の注釈用です。通常の説明文、問題文、解答、見出しをoverlay textに逃がさないでください。それらは本文の `heading` / `paragraph` / `problem` に保存します。
 `fill` と枠線は省略時には透明です。枠線の `strokeColor` / `strokeWidth` は文字の `color` / `size` と独立し、折り返し幅・文字の実測高さを変えません。枠線は `dash` を指定すると表示し、`strokeOpacity: 0` で非表示にできます。
-`w` は著者が決める幅で、テキストはこの幅で折り返します。図形をリサイズしても変わるのは `w` だけで、フォントサイズは変わりません。`h` は折り返した内容の実測高さを保持する派生キャッシュで、直接編集しません。
+`w` は著者が決める幅で、テキストはこの幅で折り返します。図形をリサイズしても変わるのは `w` だけで、フォントサイズは変わりません。`w` が文字の幅にちょうど合っている箱 (iPad で作った箱) だけは、画面で文字を打つ・消す・大きさや書体を変えると、文字に合わせて `w` も変わります。見分ける印は保存せず、幅だけで判断します (`features/drawing/text-box-width.ts`)。`h` は折り返した内容の実測高さを保持する派生キャッシュで、直接編集しません。
 
 ```ts
 type OverlayTextBlock = RichBlock; // 本文と同じ heading | paragraph | list

@@ -28,8 +28,9 @@ pnpm run test:scripts
 E2E の試験ファイル（`apps/desktop/tests/e2e`・`apps/desktop/tests/electron`）を足した・変えたときは、そのファイルだけを手元で流す。通常 PR の CI は E2E を流さないので、手元で流さないと統合 PR まで誰も流さない。ブラウザの試験の流し方は [CONTRIBUTING.md](../CONTRIBUTING.md#ブラウザの試験を動かす) に置く。
 
 - 特定のファイルを狙い撃ちしたいときは `pnpm --filter @sigma-studio/desktop run test <path>` を使う。
-- 比較基準ブランチを変えたいときは `pnpm run test:changed -- --base origin/main` のように指定する（`--dry-run` で実行計画だけ確認できる）。
-- 全単体テストを明示的に回すときは `pnpm run test` または `pnpm run test:changed -- --all` を使う。
+- 比較基準ブランチを変えたいときは `pnpm run test:changed --base origin/main` のように指定する（`--dry-run` で実行計画だけ確認できる）。
+- 全単体テストを明示的に回すときは `pnpm run test` または `pnpm run test:changed --all` を使う。
+- `--` のあとに書いたものは Vitest へそのまま渡る（例: `pnpm run test:changed --base origin/main -- --maxWorkers=3`）。`--base`・`--all`・`--dry-run` は `--` の前に書く。
 
 ### 影響範囲単体テスト（`scripts/run-affected-unit-tests.mjs`）と非 import 結合の補完
 
