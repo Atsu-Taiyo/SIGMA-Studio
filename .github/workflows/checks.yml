@@ -546,7 +546,7 @@ jobs:
               tests/electron/overlay-math-box-toggle.spec.ts tests/electron/boxed-text-corners.spec.ts \
               tests/electron/boxed-text-run-joins.spec.ts tests/electron/boxed-text-underline.spec.ts \
               tests/electron/overlay-boxed-text-typing.spec.ts \
-              tests/electron/large-library-editing.spec.ts \
+              tests/electron/large-library-editing.spec.ts tests/electron/return-to-kept-material.spec.ts \
               tests/electron/shared-lazy-open.spec.ts \
               tests/electron/profile-avatar-crop.spec.ts \
               tests/electron/problem-library-progressive.spec.ts \
