@@ -71,7 +71,7 @@ E2E の試験ファイル（`apps/desktop/tests/e2e`・`apps/desktop/tests/elect
 - **実アプリの試験（`apps/desktop/tests/electron`）の組分け**：
   - 新しいファイルは、何も書かなくても Linux の `electron-smoke` で流れる。macOS や Windows で流すとき、CI では流さないときだけ、[`groups.ts`](../apps/desktop/tests/electron/groups.ts) に書く。流さないときは理由も書く。
   - 流れる組のどの OS でも飛ばされる試験は、`scripts/electron-test-groups.test.mjs`（`test:scripts`）が普段の PR で見つけて落ちる。
-  - フル実行の最後の `Every real-app test ran` が、各組の結果を集めて、どの試験も 1 回は本当に動いたことを確かめる。道具やビルドが無くて飛ばされただけの試験は、ここで落ちる。
+  - フル実行の最後の `Every real-app test ran` が、試験の一覧（`--list`）と各組の結果を 1 件ずつ照らし、どの試験も 1 回は本当に動いたことを確かめる。道具やビルドが無くて飛ばされただけの試験と、同じファイルのほかの試験だけが動いて記録に無い試験は、ここで落ちる。
 - **まれに落ちる試験（1 回だけの流し直し）**：
   - `checks.yml` の Electron 煙テストと `browser.yml` のブラウザ E2E は、落ちた試験だけを同じ Run の中で 1 回だけ流し直し、1 回目に落ちた試験の名前と理由を要約へ毎回出す（`scripts/ci-summarize-playwright.mjs`）。
   - 流し直しで通っても赤にするのは、その PR で足した・変えた試験ファイルが 1 回目に落ちたときと、1 回目に 4 件以上落ちたとき。
