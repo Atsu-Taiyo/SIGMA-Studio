@@ -48,6 +48,8 @@ test("two people typing at the same spot at the same time keep their own charact
   const remote = new SharedDocument();
   const epoch = 1;
   let sequence = 0;
+  /** これがある間、こちらの編集はサーバーに着いても受け付けられない (届くのが遅い回線)。 */
+  let held: Promise<void> | undefined;
   const server = createServer(async (request, response) => {
     const prefix = `/documents/${sharedId}`;
     const json = (value: unknown, status = 200) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
@@ -64,6 +66,7 @@ test("two people typing at the same spot at the same time keep their own charact
       if (body.epoch !== epoch) { json({ error: "EPOCH_CHANGED" }, 409); return; }
       json({ update: toBase64(remote.difference(fromBase64(body.vector))), role: "editor", epoch, protocol: 1 });
     } else if (action === "updates" && Array.isArray(body.operations)) {
+      await held;
       if (body.epoch !== undefined && body.epoch !== epoch) { json({ error: "EPOCH_CHANGED" }, 409); return; }
       json({ acks: body.operations.map((operation: { operationId: string; update: string }) => {
         remote.applyUpdate(fromBase64(operation.update));
@@ -228,16 +231,62 @@ test("two people typing at the same spot at the same time keep their own charact
     const next = page.locator('.text-flow-editor [data-sigma-doc-id="p_next"]').first();
     const rest = page.locator('.text-flow-editor [data-sigma-doc-id="p_rest_0"]').first();
     const line = "［オーナ編集者］同時12", start = line.length - 2;
-    /** 相手の編集が全部出て、画面が共有サーバーと同じになるまで待つ。 */
+    const savedHere = () => page.evaluate(async (id) => (await window.desktopAPI!.storage.loadDocument(id))!.content.slice(0, 3)
+      .map((block) => ((block as { children?: Array<{ text?: string }> }).children ?? []).map((child) => child.text ?? "").join("")), seeded.fileId);
+    /**
+     * 相手の編集が全部出て、画面・この PC の保存・共有サーバーの 3 つが同じになるまで待つ。サーバーの文は毎回読み直す。
+     * 1 度だけ読んで待つと、こちらの編集がまだ着いていないサーバーの文を、正解と取り違える。
+     */
     const showsAll = async () => {
-      for (const [block, shown] of [[body, 0], [next, 1], [rest, 2]] as const) await expect(block).toHaveText(remoteParagraphs()[shown]!.replace(/^\w+:/, ""), { timeout: 30_000 });
+      await expect.poll(async () => {
+        const server = remoteParagraphs().slice(0, 3).map((paragraph) => paragraph.replace(/^\w+:/, ""));
+        const shown = await Promise.all([body, next, rest].map((block) => block.textContent()));
+        const saved = await savedHere();
+        return { same: JSON.stringify(shown) === JSON.stringify(server) && JSON.stringify(saved) === JSON.stringify(server), server, shown, saved };
+      }, { timeout: 30_000 }).toMatchObject({ same: true });
     };
     // ここまでの自分の字を 1 手に区切る (取り消した後の字は、前の字とまとまらない)。
     await page.keyboard.press("ControlOrMeta+z");
     await expect(body).not.toHaveText(line);
+    // 取り消しが着く前のサーバーの文は、やり直した後と同じに見える。着いたのを見てから、やり直す。
+    await expect.poll(remoteText, { timeout: 30_000 }).not.toBe(line);
     await page.keyboard.press("ControlOrMeta+Shift+z");
     await expect(body).toHaveText(line);
     await expect.poll(remoteText, { timeout: 30_000 }).toBe(line);
+
+    // 取り消し・やり直しと、変換して確定した字がサーバーに着く前に、相手が同じ所に打つ。着くまではサーバーの
+    // 字の順が画面と違うが、着けば何もしなくても同じになり、どちらの字も消えない。
+    peer.applyUpdate(remote.difference(peer.vector()));
+    let arrive!: () => void;
+    held = new Promise((resolve) => { arrive = resolve; });
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(body).not.toHaveText(line);
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect(body).toHaveText(line);
+    expect(remoteText()).toBe(line);
+    peerEdits(() => peerText("p_body").insert(start - 1, "★"));
+    await expect(body).toHaveText("［オーナ編集者］同時★12");
+    expect(remoteText()).toBe("［オーナ編集者］同★時12");
+    await page.keyboard.press(lineEnd);
+    await ime.send("Input.imeSetComposition", { text: "へん", selectionStart: 2, selectionEnd: 2 });
+    peerEdits(() => peerText("p_body").insert(peerText("p_body").length, "☆"));
+    await ime.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 36 });
+    await ime.send("Input.insertText", { text: "変" });
+    await ime.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 36 });
+    await expect(body).toHaveText("［オーナ編集者］同時★12変☆");
+    expect(remoteText()).toBe("［オーナ編集者］同★時12☆");
+    held = undefined;
+    arrive();
+    await showsAll();
+    expect(remoteText()).toBe("［オーナ編集者］同時★12変☆");
+    // はじめの文に戻す。
+    peer.applyUpdate(remote.difference(peer.vector()));
+    peerEdits(() => {
+      peerText("p_body").delete(line.length + 1, 2);
+      peerText("p_body").delete(start, 1);
+    });
+    await showsAll();
+    await expect(body).toHaveText(line);
 
     for (let round = 0; round < SELECTION_ROUNDS; round += 1) {
       const move = PEER_MOVES[round % PEER_MOVES.length]!;

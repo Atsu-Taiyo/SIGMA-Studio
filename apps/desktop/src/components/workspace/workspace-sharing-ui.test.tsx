@@ -6,7 +6,7 @@ import { WorkspaceSidebar } from "./WorkspaceSidebar";
 import { WorkspaceItemList } from "./WorkspaceItemList";
 import { WorkspaceFileActionMenu } from "./WorkspaceContextMenus";
 import { WorkspaceSharingDialog, type SharingServices } from "./WorkspaceSharingDialog";
-import type { CatalogSharingDetails, SharedCatalogBridge, SharedCatalogStatus } from "@/lib/runtime/shared-catalog";
+import type { CatalogSharingDetails, LocalSharingTarget, SharedCatalogBridge, SharedCatalogStatus } from "@/lib/runtime/shared-catalog";
 import * as bridgeModule from "@/lib/desktop-bridge";
 import { createTranslator } from "@/lib/i18n";
 vi.mock("@/features/rendering/adapters/react", () => ({ DocumentTitleText: ({ title }: { title: string }) => <>{title}</> }));
@@ -345,16 +345,75 @@ describe("Pro paywall entry", () => {
     expect(dialogs()[0].querySelector("h2")?.textContent).toBe("この教材は共有できません");
     expect(dialogs()[0].textContent).toContain("同時に共有できる教材は1件です");
   });
-  it("turns a plan-limit failure from the server into the paywall instead of an error line", async () => {
+  const refusal = (code: string) => new Error(`Error invoking remote method 'shared-catalog:start': Error: ${code}`);
+  /** The person starts to share, and the app or the server refuses it with this code. */
+  const startRefused = async (code: string, local: LocalSharingTarget = { kind: "document", fileId: "d" }, before = free) => {
     const f = setupCatalog();
-    f.change({ state: "ready", actorId: "owner", revision: 1, capabilities: free });
-    vi.mocked(f.catalog.start).mockRejectedValue(new Error("Error invoking remote method 'shared-catalog:start': Error: DOCUMENT_LIMIT"));
-    act(() => root.render(<WorkspaceSharingDialog target={{ source: "local", local: { kind: "document", fileId: "d" } }} name="問題" onClose={vi.fn()} onChanged={vi.fn()} />));
-    await settle();
-    await click(button("共有を開始"));
+    f.change({ state: "ready", actorId: "owner", revision: 1, capabilities: before });
+    vi.mocked(f.catalog.start).mockRejectedValue(refusal(code));
+    return { ...f, start: async () => {
+      act(() => root.render(<WorkspaceSharingDialog target={{ source: "local", local }} name="問題" onClose={vi.fn()} onChanged={vi.fn()} />));
+      await settle(); await click(button("共有を開始")); await settle();
+      expect(f.catalog.start).toHaveBeenCalledWith(local);
+    } };
+  };
+  const heading = () => dialogs().at(-1)?.querySelector("h2")?.textContent;
+  const errorLine = () => document.querySelector('[role="alert"]')?.textContent;
+  it.each(["DOCUMENT_LIMIT", "PAYLOAD_LIMIT"])("size: says that a material is too large, and offers no plan (%s)", async (code) => {
+    const { start } = await startRefused(code);
+    await start();
+    expect(dialogs()).toHaveLength(1);
+    expect(heading()).toBe("「問題」を共有");
+    expect(document.querySelector('[role="status"]')?.textContent).toBe("この教材は大きすぎるため共有できません");
+    expect(errorLine()).toBeUndefined();
+  });
+  it("size: says it of a material inside a folder or workspace", async () => {
+    const { start } = await startRefused("DOCUMENT_LIMIT", { kind: "workspace", workspaceId: "w" }, { ...free, canStartHierarchyShare: true });
+    await start();
+    expect(dialogs()).toHaveLength(1);
+    expect(document.querySelector('[role="status"]')?.textContent).toBe("大きすぎて共有できない教材が入っています");
+  });
+  it("number of materials: opens the paywall instead of an error line", async () => {
+    const { start } = await startRefused("FREE_DOCUMENT_LIMIT");
+    await start();
     expect(dialogs()).toHaveLength(2);
-    expect(dialogs()[1].querySelector("h2")?.textContent).toBe("この教材は共有できません");
-    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(heading()).toBe("この教材は共有できません");
+    expect(dialogs()[1].textContent).toContain("同時に共有できる教材は1件です");
+    expect(errorLine()).toBeUndefined();
+  });
+  it("number of materials: opens the paywall when the server refuses without a reason and the plan read again does not allow it", async () => {
+    // Another device of the person has shared a material since this dialog opened.
+    const { start, catalog, change } = await startRefused("ACCESS_DENIED");
+    vi.mocked(catalog.refresh).mockImplementation(async () => { change({ state: "ready", actorId: "owner", revision: 1, capabilities: { ...free, canStartDocumentShare: false } }); return catalog.status(); });
+    await start();
+    expect(dialogs()).toHaveLength(1);
+    expect(heading()).toBe("この教材は共有できません");
+    expect(dialogs()[0].textContent).toContain("同時に共有できる教材は1件です");
+    expect(errorLine()).toBeUndefined();
+  });
+  it("number of people: opens the paywall when the server refuses the invitation for it", async () => {
+    const f = setupCatalog();
+    f.change({ state: "ready", actorId: "owner", revision: 1, capabilities: { ...free, participantLimit: undefined } });
+    const details = { target: { kind: "document", catalogNodeId: "node" }, name: "問題", sharing: { role: "owner", placement: "owned", capabilities: { invite: true } }, members: [] } as unknown as CatalogSharingDetails;
+    vi.mocked(f.catalog.details).mockResolvedValue(details);
+    vi.mocked(f.catalog.invite).mockRejectedValue(refusal("PARTICIPANT_LIMIT"));
+    act(() => root.render(<WorkspaceSharingDialog target={{ source: "shared", shared: details.target }} name="問題" onClose={vi.fn()} onChanged={vi.fn()} />));
+    await settle(); await click(button("招待リンクを作成")); await settle();
+    expect(f.catalog.invite).toHaveBeenCalled();
+    expect(dialogs()).toHaveLength(2);
+    expect(heading()).toBe("これ以上招待できません");
+    expect(errorLine()).toBeUndefined();
+  });
+  // Codes which have one of the others as a part, and a refusal without a reason while the plan allows the share.
+  it.each(["AUTH_PROVIDER_PAYLOAD_LIMIT", "PRESENCE_PAYLOAD_LIMIT", "RATE_LIMIT", "NETWORK_UNAVAILABLE", "ACCESS_DENIED"])("anything else: keeps the start and says that it failed (%s)", async (code) => {
+    const { start, catalog } = await startRefused(code);
+    await start();
+    expect(dialogs()).toHaveLength(1);
+    expect(errorLine()).toBe(createTranslator("ja", "chrome")("collaboration.error"));
+    // It can be tried again, and then works.
+    vi.mocked(catalog.start).mockResolvedValue({} as CatalogSharingDetails);
+    await click(button("共有を開始")); await settle();
+    expect(errorLine()).toBeUndefined();
   });
   it("opens the paywall when a free owner invites a second participant or picks the admin role", async () => {
     const f = setupCatalog();
@@ -429,7 +488,7 @@ describe("an app without plans (the iPad app)", () => {
     expect(shown()).toContain("無料プランで同時に共有できる教材は1件です。");
     expect(document.querySelector('[role="alert"]')).toBeNull();
     act(() => root.render(null));
-    startTarget.mockImplementation(async () => { throw new Error("TOO_LARGE_TO_SHARE"); });
+    startTarget.mockImplementation(async () => { throw new Error("DOCUMENT_LIMIT"); });
     await show(services, { startTarget });
     await click(button("共有を開始"));
     expect(shown()).toContain("この教材は大きすぎるため共有できません");
@@ -438,6 +497,18 @@ describe("an app without plans (the iPad app)", () => {
     await show(services, { startTarget });
     await click(button("共有を開始"));
     expect(shown()).toContain("この教材は同期に競合があるため共有できません");
+  });
+  it("says it as well when the server refuses without a reason, and the plan read again is what does not allow it", async () => {
+    const services = app();
+    services.catalog.refresh.mockImplementation(async () => {
+      services.catalog.status.mockResolvedValue({ state: "ready", actorId: "owner", revision: 2, capabilities: { ...free, canStartDocumentShare: false } });
+    });
+    const startTarget = vi.fn(async () => { throw new Error("ACCESS_DENIED"); });
+    await show(services, { startTarget });
+    await click(button("共有を開始")); await settle();
+    expect(document.querySelector('[role="status"]')?.textContent).toContain("無料プランで同時に共有できる教材は1件です。");
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(shown()).not.toMatch(sold);
   });
   it("offers the roles a free owner can give, and stops a second invitation with the same words", async () => {
     const services = app();

@@ -47,6 +47,7 @@ import { PersonalDataClient } from "./personal-data";
 import { CollaborationProfiles } from "./profiles";
 import { ASSET_RECOVERY_REQUIRED, CollaborationHttpError, HeldRefusal, isAssetRefusal, isServerRejection, isAssetUploadRefusal, isEditRefusal, readResponseBytes, readResponseJson, responseError, retryDelay, syncFailureStatus } from "./transport";
 import { documentImageReferences, documentVersion, mergedOperationId, mergeOperationUpdates, MISSING_IMAGE_PLACEHOLDER, updateAssetReferences } from "./asset-repair";
+import { assertShareable } from "./shareable";
 import { contentAssetId, parseSharedImage, prepareSharedAssets, sharedImageSource, STORAGE_SOURCE, storageAssetIds } from "./shared-assets";
 import { durableWrite, SharedDocumentJournal, type JournalSummary } from "./journal";
 import { logLedgerEvent } from "../ledger-log";
@@ -690,6 +691,7 @@ export class CollaborationSessions {
       return this.describe(fileId);
     }
     await this.checkNotebookStart(document);
+    await assertShareable(document);
     const local = await this.local.loadDocumentForSharing(fileId);
     if (!local || local.docId !== document.docId || local.version !== document.version)
       throw new Error("INVALID_DOCUMENT");
@@ -939,6 +941,7 @@ export class CollaborationSessions {
       return;
     }
     await this.checkNotebookStart(document);
+    await assertShareable(document);
     const directory = path.join(this.directory, "documents", sharedDocumentId);
     let journal: SharedDocumentJournal;
     try { journal = await SharedDocumentJournal.open(directory); }

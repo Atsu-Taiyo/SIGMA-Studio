@@ -101,7 +101,3 @@ export function sharingServices({ now, end }: SharingApp) {
     /** The account or the connection is another one: the dialog asks again. */
     heard() { revision++; listeners.forEach(listener => listener({ state: "loading", actorId: null, revision })); } };
 }
-
-/** What a note which cannot be shared as it is says in the dialog. */
-export const startError = (error: unknown) => error instanceof Error && ["DOCUMENT_LIMIT", "PAYLOAD_LIMIT"].includes(error.message)
-  ? new Error("TOO_LARGE_TO_SHARE") : error;

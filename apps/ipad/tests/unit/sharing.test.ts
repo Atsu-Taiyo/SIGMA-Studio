@@ -7,7 +7,7 @@ import { notebookSections, removeSheet } from "@/lib/notebook";
 import { allInkStrokes } from "@/lib/notebook-ink";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { InkRoom, memoryStore, roomLink } from "../../../desktop/tests/helpers/ink-room";
-import { ownNoteOf, readNote, sharingServices, startError } from "../../shared/sharing";
+import { ownNoteOf, readNote, sharingServices } from "../../shared/sharing";
 import type { NativeSide } from "../native-side";
 import { id, ipadActor, material, nativeSide, p, page, pcActor, S, stroke } from "./native-room";
 
@@ -128,10 +128,5 @@ describe("the services of the sharing dialog", () => {
     // Another person signed in: nothing is asked for the one before.
     now.account = { configured: true, user: { ...user, actorId: pcActor } };
     await expect(catalog.invite({ kind: "document", catalogNodeId: "n" as never }, "editor")).rejects.toThrow("AUTH_REQUIRED");
-  });
-  it("tells a note which is too large from the limit of the plan", () => {
-    expect((startError(new Error("DOCUMENT_LIMIT")) as Error).message).toBe("TOO_LARGE_TO_SHARE");
-    expect((startError(new Error("PAYLOAD_LIMIT")) as Error).message).toBe("TOO_LARGE_TO_SHARE");
-    expect((startError(new Error("FREE_DOCUMENT_LIMIT")) as Error).message).toBe("FREE_DOCUMENT_LIMIT");
   });
 });

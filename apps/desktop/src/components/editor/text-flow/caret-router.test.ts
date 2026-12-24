@@ -10,6 +10,7 @@ import { resolveEditorInputTarget } from "@/components/tiptap/editor-input-targe
 import {
   cancelCaretKeeperWindow,
   deliverCaret,
+  ensureCaretAddress,
   finishCaretKeeperWindow,
   moveCaretHorizontally,
   moveCaretVertically,
@@ -19,6 +20,7 @@ import {
   getCaretSurfacesForBox,
   getFocusedCaretSurfaceUnitIds,
   getTextRunSurfaces,
+  keepCaretThroughChange,
   registerCaretSurface,
   requestCaret,
   requestCaretKeeperReanchor,
@@ -475,7 +477,8 @@ describe("キャレットの配送", () => {
     expect(targets).toEqual(["not_mounted"]);
   });
 
-  it("整定中の再アンカーを frame ごとに 1 回へ畳む", () => {
+  // 次の frame へ送ると、段階的な hydrate の間ずっと 1 段前の位置が描かれる。
+  it("整定中の再アンカーは、同じ commit の分を 1 回に畳んで、描かれる前に済ませる", async () => {
     const runNextFrame = mockAnimationFrames();
     const editor = createEditor("本文");
     const ensureCaretVisible = vi.fn();
@@ -493,8 +496,10 @@ describe("キャレットの配送", () => {
 
     requestCaretKeeperReanchor();
     requestCaretKeeperReanchor();
-    runNextFrame();
+    await Promise.resolve();
 
+    expect(ensureCaretVisible).toHaveBeenCalledTimes(1);
+    runNextFrame();
     expect(ensureCaretVisible).toHaveBeenCalledTimes(1);
   });
 
@@ -503,8 +508,7 @@ describe("キャレットの配送", () => {
     ["touch", () => window.dispatchEvent(new Event("touchstart"))],
     ["click", () => window.dispatchEvent(new Event("pointerdown"))],
     ["navigation key", () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown" }))],
-  ])("手動 %s 後は再アンカーしない", (_label, navigate) => {
-    const runNextFrame = mockAnimationFrames();
+  ])("手動 %s 後は再アンカーしない", async (_label, navigate) => {
     const editor = createEditor("本文");
     const ensureCaretVisible = vi.fn();
     register(editor, {
@@ -521,7 +525,7 @@ describe("キャレットの配送", () => {
     requestCaretKeeperReanchor();
 
     navigate();
-    runNextFrame();
+    await Promise.resolve();
 
     expect(ensureCaretVisible).not.toHaveBeenCalled();
   });
@@ -922,6 +926,85 @@ describe("キャレットの配送", () => {
     expect(deliverCaret(caretInBox)).toBe(true);
     expect(dialogApply).toHaveBeenCalledTimes(1);
     expect(bodyApply).not.toHaveBeenCalled();
+  });
+});
+
+describe("届く前と届いた後の入力", () => {
+  const caretAt = (blockId: string, offset: number): TextFlowSelectionBookmark => {
+    const address = { affinity: "after" as const, blockId, kind: "text" as const, offset };
+    return { anchor: address, head: address, preferredX: null };
+  };
+  /** 本文の面での 1 回の変更。`previousIds` は面が直前に受け持っていたブロック。 */
+  const change = (previousIds: string[], nextIds: string[], selection: TextFlowSelectionBookmark) => {
+    keepCaretThroughChange(
+      previousIds,
+      nextIds.map((id) => ({ type: "paragraph", id, children: [] })),
+      { historyGroup: "typing", selection },
+    );
+  };
+  const registerBody = () => {
+    const editor = createEditor("本文");
+    const applyCaret = vi.fn(() => true);
+    const ensureCaretVisible = vi.fn();
+    register(editor, { unitId: "u1", ownsBlock: () => true, applyCaret, ensureCaretVisible });
+    return { applyCaret, editor, ensureCaretVisible };
+  };
+
+  it("Enter の直後に打つと、遅れて配る予約は打った文字の後ろを指す", () => {
+    const body = registerBody();
+    change(["p_1"], ["p_1", "p_new"], caretAt("p_new", 0));
+    // 描き直しで新しい段落が面の担当に入った後、予約が配られる前に 2 文字打つ。
+    change(["p_1", "p_new"], ["p_1", "p_new"], caretAt("p_new", 1));
+    change(["p_1", "p_new"], ["p_1", "p_new"], caretAt("p_new", 2));
+
+    expect(flushPendingCaret()).toBe(true);
+    expect(body.applyCaret.mock.calls).toEqual([[caretAt("p_new", 2)]]);
+  });
+
+  it("IME の変換が終わるまで待った予約は、確定した文字の後ろへ配る", () => {
+    const body = registerBody();
+    change(["p_1"], ["p_1", "p_new"], caretAt("p_new", 0));
+    const composing = vi.spyOn(body.editor.view, "composing", "get").mockReturnValue(true);
+    expect(flushPendingCaret()).toBe(false);
+    change(["p_1", "p_new"], ["p_1", "p_new"], caretAt("p_new", 3));
+
+    composing.mockReturnValue(false);
+    body.editor.view.dom.dispatchEvent(new Event("compositionend"));
+
+    expect(body.applyCaret.mock.calls).toEqual([[caretAt("p_new", 3)]]);
+  });
+
+  it("ほかのブロックに打っても、予約の位置は変わらない", () => {
+    const body = registerBody();
+    requestCaret(caretAt("p_2", 4));
+    change(["p_1", "p_2"], ["p_1", "p_2"], caretAt("p_1", 1));
+
+    flushPendingCaret();
+    expect(body.applyCaret.mock.calls).toEqual([[caretAt("p_2", 4)]]);
+  });
+
+  it("予約が無いときの打鍵は、何も予約しない", () => {
+    const body = registerBody();
+    change(["p_1"], ["p_1"], caretAt("p_1", 1));
+
+    expect(flushPendingCaret()).toBe(false);
+    expect(body.applyCaret).not.toHaveBeenCalled();
+  });
+
+  it("念押しは、もう届いている面のキャレットを動かさず、見える所へ入れるだけにする", () => {
+    const body = registerBody();
+    vi.spyOn(body.editor, "isFocused", "get").mockReturnValue(true);
+
+    expect(ensureCaretAddress(caretAt("p_new", 0).head)).toBe(true);
+    expect(body.applyCaret).not.toHaveBeenCalled();
+    expect(body.ensureCaretVisible).toHaveBeenCalledTimes(1);
+  });
+
+  it("念押しは、焦点が落ちていれば配る", () => {
+    const body = registerBody();
+
+    expect(ensureCaretAddress(caretAt("p_new", 0).head)).toBe(true);
+    expect(body.applyCaret.mock.calls).toEqual([[caretAt("p_new", 0)]]);
   });
 });
 

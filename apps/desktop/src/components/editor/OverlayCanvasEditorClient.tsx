@@ -76,6 +76,7 @@ import {
   getShapeBounds,
   mergeShapesById,
   pickStyleDefaultsForInsert,
+  type ImageInsertionPlace,
   type OverlayShapeStyleDefaults,
   type OverlaySnapGuide
 } from "@/features/drawing";
@@ -220,6 +221,8 @@ interface OverlayCanvasEditorClientProps {
   imageInsertAreaWidth: number;
   /** Height of the page content area used to fit newly inserted images. */
   imageInsertAreaHeight: number;
+  /** Where an image put in without a point goes. Read when the image is ready; without it, near the top of the canvas. */
+  getImagePlace?: () => ImageInsertionPlace | undefined;
   /** DOM scope used to measure text-flow blocks for body overlay anchors. */
   blockAnchorScopeElement?: HTMLElement | null;
   /**
@@ -330,6 +333,7 @@ export default function OverlayCanvasEditorClient({
   bleedValues,
   imageInsertAreaWidth,
   imageInsertAreaHeight,
+  getImagePlace,
   blockAnchorScopeElement,
   bodyBlockRects = null,
   bodyAnchorableBlocks = null,
@@ -390,6 +394,8 @@ export default function OverlayCanvasEditorClient({
     imageCropDirtyRef,
     mountedRef,
     explicitlySavedShapeStatesRef,
+    savedOrQueuedRef,
+    hasUnqueuedEdit,
     externalRevisionRef,
     lastEmittedSnapshotRef,
     seenDocumentSnapshotRef,
@@ -742,6 +748,7 @@ export default function OverlayCanvasEditorClient({
     bodyLinesAreSettled,
     getPreservedShapeIds,
     explicitlySavedShapeStatesRef,
+    savedOrQueuedRef,
     setShapes,
     assetsRef,
     extensionsRef,
@@ -794,9 +801,11 @@ export default function OverlayCanvasEditorClient({
       return false;
     }
 
+    // Moved along with the text, a shape is not edited: nothing of it is saved. An edit among them still is.
+    if (!hasUnqueuedEdit()) {
+      explicitlySavedShapeStatesRef.current.add(resolved);
+    }
     shapesRef.current = resolved;
-    // Moved along with the text, a shape is not edited: nothing of it is saved.
-    explicitlySavedShapeStatesRef.current.add(resolved);
     if (anchorsChanged) {
       // An AI/imported shape may arrive without an anchor. Once body blocks are
       // measurable, persist the inferred block anchor without adding a separate
@@ -805,12 +814,13 @@ export default function OverlayCanvasEditorClient({
     }
     setShapes(resolved);
     return true;
-  }, [bodyLinesAreSettled, explicitlySavedShapeStatesRef, queueOverlaySave, setShapes, shapesRef]);
+  }, [bodyLinesAreSettled, explicitlySavedShapeStatesRef, hasUnqueuedEdit, queueOverlaySave, setShapes, shapesRef]);
   useDocumentSnapshotSync({
     setPreview,
     clearQueuedOverlaySave,
     imageCropDirtyRef,
     explicitlySavedShapeStatesRef,
+    hasUnqueuedEdit,
     modeRef,
     selectedIdsRef,
     shapesRef,
@@ -836,7 +846,7 @@ export default function OverlayCanvasEditorClient({
     seenDocumentSnapshotRef,
     mode,
   });
-  useOverlaySaveEffects({ assets, shapes, assetsRef, shapesRef, mountedRef, pendingOverlaySaveHistoryGroupRef, explicitlySavedShapeStatesRef, commitOverlayChangeNow, queueOverlaySave, flushOverlayChange, saveTimeoutRef, imageCropDirtyRef });
+  useOverlaySaveEffects({ assets, shapes, assetsRef, shapesRef, mountedRef, pendingOverlaySaveHistoryGroupRef, explicitlySavedShapeStatesRef, savedOrQueuedRef, commitOverlayChangeNow, queueOverlaySave, flushOverlayChange, saveTimeoutRef, imageCropDirtyRef });
 
   // On entering overlay editing, re-derive anchored shapes' y from the current
   // block layout so figures sit where the text now flows (text may have reflowed
@@ -887,6 +897,7 @@ export default function OverlayCanvasEditorClient({
     modeRef,
     activeTextEditorRef,
     explicitlySavedShapeStatesRef,
+    hasUnqueuedEdit,
     setShapes,
     commitOverlayChangeNow,
     queueOverlaySave,
@@ -1018,6 +1029,7 @@ export default function OverlayCanvasEditorClient({
     documentId,
     imageInsertAreaWidth,
     imageInsertAreaHeight,
+    getImagePlace,
     canvasWidthRef,
     canvasHeightRef,
     focusedGroupIdRef,

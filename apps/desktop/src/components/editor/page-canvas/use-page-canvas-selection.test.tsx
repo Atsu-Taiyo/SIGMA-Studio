@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, useLayoutEffect, type RefObject } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Editor } from "@tiptap/core";
 import { Schema } from "@tiptap/pm/model";
 import { EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state";
@@ -17,6 +17,8 @@ import { usePageCanvasSelectionActions } from "./use-page-canvas-selection";
 
 const shape = { id: "shape-1", type: "geo", x: 300, y: 400, props: { w: 100, h: 50, geo: "rectangle" } } as unknown as OverlayShape;
 const selection = { selectedCount: 1, selectedShapeIds: ["shape-1"], selectedShapes: [shape] } as unknown as OverlaySelectionSummary;
+/** 図形の真上の回転ハンドル (ズーム 100%)。 */
+const ROTATE_HANDLE = { x: 329, y: 358, w: 42, h: 42 };
 const extension: PageCanvasSelectionExtension = { createAction: () => ({ key: "ai", render: () => null }) };
 const document_ = createBlankDocument();
 
@@ -88,16 +90,16 @@ afterEach(async () => { await act(async () => root.unmount()); });
 it("gives floating content the shape popover's area only while the popover is shown", async () => {
   await render({ suppressed: false });
   expect(owner.selectionActionPopover).not.toBeNull();
-  expect(owner.selectionControlsRect).toMatchObject({ y: 400 - 80, h: 80 });
+  expect(owner.selectionControlsRects).toMatchObject([{ y: 400 - 80, h: 80 }, ROTATE_HANDLE]);
 
   // ⌘K を開いている間 (ポップオーバーを出さない) は、見えない帯を避けない。
   await render({ suppressed: true });
   expect(owner.selectionActionPopover).toBeNull();
-  expect(owner.selectionControlsRect).toBeNull();
+  expect(owner.selectionControlsRects).toEqual([]);
 
   // 画像の切り抜き中もポップオーバーは出ない。
   await render({ suppressed: false, status: { id: "overlay.imageCropping" } as OverlayModeStatus });
-  expect(owner.selectionControlsRect).toBeNull();
+  expect(owner.selectionControlsRects).toEqual([]);
 });
 
 /** 図形のカードを置いたマウスの位置 (公開の型は left/top だけなので、中身を読む)。 */
@@ -116,10 +118,11 @@ it.each([true, false])("anchors the shape menu to the bounds on whiteboards and 
     await render({ isWhiteboard, suppressed: false, selected: { ...selection, selectedShapeIds: ["shape-1", "pointer"] } });
     if (isWhiteboard) {
       expect(pointerOf()).toBeUndefined();
-      expect(owner.selectionControlsRect).toMatchObject({ y: 320, h: 80 });
+      expect(owner.selectionControlsRects).toMatchObject([{ y: 320, h: 80 }, ROTATE_HANDLE]);
     } else {
       expect(owner.selectionActionPopover?.position).toMatchObject({ pointer: { x: 330, y: 420 }, left: 342, top: 436 });
-      expect(owner.selectionControlsRect).toMatchObject({ x: 342, y: 436 });
+      // カードはマウスのそばに出る。図形の上に残る回転ハンドルも、別に避ける。
+      expect(owner.selectionControlsRects).toMatchObject([{ x: 342, y: 436 }, ROTATE_HANDLE]);
     }
 
     // 用紙だけは、離した点へカードが移る。
@@ -146,7 +149,7 @@ it.each([true, false])("anchors the shape menu to the bounds on whiteboards and 
     await new Promise((resolve) => setTimeout(resolve, 600));
     await render({ isWhiteboard, suppressed: false });
     expect(pointerOf()).toBeUndefined();
-    expect(owner.selectionControlsRect).toMatchObject({ y: 400 - 80, h: 80 });
+    expect(owner.selectionControlsRects).toMatchObject([{ y: 400 - 80, h: 80 }, ROTATE_HANDLE]);
   } finally {
     target.remove();
     canvas.remove();
@@ -158,13 +161,13 @@ it("projects the placed card's full bounds through zoom and pan and keeps the sa
   await render(props);
   const bounds = { left: 300, top: 240, width: 360, height: 125 };
   await act(async () => owner.onOverlayCardBoundsChange?.(bounds));
-  const first = owner.selectionControlsRect;
-  expect(first).toEqual({ x: 144, y: 130, w: 180, h: 62.5 });
+  const first = owner.selectionControlsRects;
+  expect(first[0]).toEqual({ x: 144, y: 130, w: 180, h: 62.5 });
 
   // 選択の要約が作り直されても (同じ図形・同じ位置)、同じ矩形を渡す。
   await render({ ...props, selected: { ...selection } });
   await act(async () => owner.onOverlayCardBoundsChange?.(bounds));
-  expect(owner.selectionControlsRect).toBe(first);
+  expect(owner.selectionControlsRects).toBe(first);
 });
 
 it("reanchors selected math after a committed layout changes position without changing height", async () => {
@@ -196,6 +199,99 @@ it("reanchors selected math after a committed layout changes position without ch
   } finally {
     node.remove();
   }
+});
+
+/** 紙面を縦に動かせる形で、選んだものを 1 つ置く。`moveTo` のあとの測り直しは、呼ぶ側が起こす。 */
+async function withMovablePaper(kind: "figure" | "math" | "text", run: (paper: {
+  viewport: HTMLElement;
+  props: Parameters<typeof Probe>[0];
+  moveTo: (y: number) => void;
+  /** 本文の選択は、少し待ってから測る。 */
+  settle: (change?: () => void) => Promise<void>;
+}) => Promise<void>) {
+  let paperTop = 0;
+  const rect = () => new DOMRect(400, paperTop + 220, 40, 25);
+  const still = canvas.getBoundingClientRect;
+  canvas.getBoundingClientRect = () => new DOMRect(0, paperTop, 2000, 4000);
+  const viewport = document.createElement("section");
+  viewport.className = "editor-canvas";
+  const block = document.createElement("p");
+  block.dataset.sigmaDocId = "p1";
+  block.textContent = "hello world";
+  const math = document.createElement("span");
+  math.className = "inline-math-node";
+  math.dataset.id = "m1";
+  math.getBoundingClientRect = rect;
+  block.append(math);
+  canvas.append(block);
+  viewport.append(canvas);
+  document.body.append(viewport);
+  if (kind === "text") {
+    const range = document.createRange();
+    range.selectNodeContents(block);
+    range.getClientRects = () => [rect()] as unknown as DOMRectList;
+    range.getBoundingClientRect = rect;
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+  }
+  const props = {
+    figure: { suppressed: false },
+    math: { suppressed: false, math: { id: "m1", tex: "x", blockId: "p1" } },
+    text: { suppressed: false, overlayEditing: false },
+  }[kind];
+  try {
+    await run({
+      viewport,
+      props,
+      moveTo: (y) => { paperTop = y; },
+      settle: (change) => act(async () => {
+        change?.();
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }),
+    });
+  } finally {
+    window.getSelection()!.removeAllRanges();
+    canvas.getBoundingClientRect = still;
+    block.remove(); canvas.remove(); viewport.remove();
+  }
+}
+
+it.each(["figure", "math", "text"] as const)("follows the paper when a pocket or a sidebar resizes only its visible area: %s", async (kind) => {
+  // 窓の大きさもスクロールも変わらない。届くのは、紙面の見える範囲の大きさの知らせだけ。
+  const watched = new Map<Element, Set<() => void>>();
+  vi.stubGlobal("ResizeObserver", class {
+    readonly notify: () => void;
+    constructor(notify: () => void) { this.notify = notify; }
+    observe(target: Element) { watched.set(target, (watched.get(target) ?? new Set()).add(this.notify)); }
+    unobserve() {}
+    disconnect() { watched.forEach((listeners) => listeners.delete(this.notify)); }
+  });
+  try {
+    await withMovablePaper(kind, async ({ viewport, props, moveTo, settle }) => {
+      await render(props);
+      await settle();
+      const before = owner.selectionActionPopover!.position.top;
+      moveTo(88);
+      await settle(() => watched.get(viewport)?.forEach((notify) => notify()));
+      expect(owner.selectionActionPopover!.position.top).toBe(before + 88);
+      await act(async () => root.render(null));
+      expect(watched.get(viewport)?.size).toBe(0);
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each([["the zoom", { zoom: 125 }], ["the layout of the body", { layoutRevision: 2 }]])("follows the selected text when %s moves it without touching the selection", async (_, change) => {
+  await withMovablePaper("text", async ({ props, moveTo, settle }) => {
+    await render(props);
+    await settle();
+    const before = owner.selectionActionPopover!.position.top;
+    moveTo(60);
+    await render({ ...props, ...change });
+    await settle();
+    expect(owner.selectionActionPopover!.position.top).toBe(before + 60);
+  });
 });
 
 it("hands a retained range back to the editing math's current draft", async () => {
@@ -268,7 +364,9 @@ const nodeSelected = () => {
   return state.apply(state.tr.setSelection(NodeSelection.create(state.doc, state.doc.child(0).nodeSize)));
 };
 
-async function withBodyBlocks(run: (editor: { state: EditorState }) => Promise<void>, state: EditorState) {
+interface BodyEditor { state: EditorState; isFocused: boolean }
+
+async function withBodyBlocks(run: (editor: BodyEditor) => Promise<void>, state: EditorState, isFocused = true) {
   const paragraph = document.createElement("p");
   paragraph.dataset.sigmaDocId = "p1";
   paragraph.getBoundingClientRect = () => new DOMRect(100, 200, 400, 24);
@@ -279,7 +377,7 @@ async function withBodyBlocks(run: (editor: { state: EditorState }) => Promise<v
   view.append(paragraph, figure);
   canvas.append(view);
   document.body.append(canvas);
-  const editor = { isDestroyed: false, isFocused: true, state, view: { dom: view, hasFocus: () => true } };
+  const editor = { isDestroyed: false, isFocused, state, view: { dom: view, hasFocus: (): boolean => editor.isFocused } };
   const unregister = registerCaretSurface({ editor: editor as unknown as Editor, addressAt: () => null } as unknown as CaretSurfaceHandle);
   try {
     await run(editor);
@@ -345,4 +443,55 @@ it("re-reads the editor selection when it moves without the selected block chang
     });
     expect(owner.selectionActionPopover).toBeNull();
   }, caretAt(3));
+});
+
+// 開いた直後の `selectedId` はアプリが入れた最初の本文で、触っていない編集面の選択はそれと同じ所とは限らない
+// (教材が囲みで始まれば題の中、区切り線で始まれば区切り線そのもの)。食い違っても、まだ何も選んでいない。
+const freshPage = { suppressed: false, sigmaDocument: bodyDocument, selectedId: "p1", overlayEditing: false, comments: true };
+const focusMoved = () => act(async () => {
+  document.dispatchEvent(new Event("focusin"));
+  await new Promise((resolve) => setTimeout(resolve, 80));
+});
+
+it.each([
+  ["a caret in another block", () => caretAt(20)],
+  ["a whole block", nodeSelected],
+])("floats nothing on a freshly opened page whose untouched editor holds %s", async (_, state) => {
+  const candidates: Array<SigmaCommentAnchor | null> = [];
+  await withBodyBlocks(async () => {
+    await render({ ...freshPage, onCandidate: (anchor) => candidates.push(anchor) });
+    await focusMoved();
+    expect(owner.selectionActionPopover).toBeNull();
+    expect(candidates.at(-1)).toMatchObject({ type: "block", blockId: "p1" });
+    // つまみで選んだら出し、選び終えたら元へ戻る。
+    await render({ ...freshPage, blockHandleSelected: true });
+    expect(trailingAnchor()).toBeDefined();
+    await render({ ...freshPage, blockHandleSelected: false });
+    expect(owner.selectionActionPopover).toBeNull();
+  }, state(), false);
+});
+
+it("floats the chip once the untouched editor's whole block is really picked", async () => {
+  await withBodyBlocks(async (editor) => {
+    await render({ ...freshPage, selectedId: "fig1" });
+    expect(owner.selectionActionPopover).toBeNull();
+    // 押して選んでも編集面の選択は前と同じなので、フォーカスが来たことだけで見分ける。
+    editor.isFocused = true;
+    await focusMoved();
+    expect(trailingAnchor()).toBeDefined();
+    // AI の入力欄などへ移っても、選んだものは選んだまま。
+    editor.isFocused = false;
+    await focusMoved();
+    expect(trailingAnchor()).toBeDefined();
+  }, nodeSelected(), false);
+});
+
+it("floats the chip for a block picked by its frame on a freshly opened page", async () => {
+  await withBodyBlocks(async () => {
+    await render(freshPage);
+    expect(owner.selectionActionPopover).toBeNull();
+    // 問題や囲みの枠を押すと、本文にフォーカスは来ないまま、選んだブロックだけが変わる。
+    await render({ ...freshPage, selectedId: "fig1" });
+    expect(trailingAnchor()).toBeDefined();
+  }, caretAt(3), false);
 });

@@ -131,6 +131,7 @@ export const chrome = {
     linkedMaterialsNotShareable: "公開サイトのリンクから開いた教材が入るワークスペースと、その中のフォルダは共有できません。教材は1件ずつ共有できます。共有したい教材を開き、「共有」を選んでください。",
     newerFormatNotShareable: "接続先のサーバーは、この教材の形式にまだ対応していません",
     tooLargeToShare: "この教材は大きすぎるため共有できません",
+    containsTooLargeToShare: "大きすぎて共有できない教材が入っています",
     syncConflictNotShareable: "この教材は同期に競合があるため共有できません",
     /** 料金と購入を出さないアプリ (iPad) での、無料プランの上限の言い方。 */
     limits: {

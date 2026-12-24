@@ -43,7 +43,7 @@ export interface Dependencies {
   selectShape: (id: OverlayShapeId) => void;
   transitionMode: (action: OverlayInteractionAction) => void;
   shapesRef: RefObject<OverlayShape[]>;
-  updateShape: (patch: OverlayShapePatch, options?: { commit?: boolean; history?: OverlayChangeHistory; }) => void;
+  updateShape: (patch: OverlayShapePatch, options?: { commit?: boolean; history?: OverlayChangeHistory; preview?: boolean; }) => void;
   updateGraphShapeSpec: (shapeId: OverlayShapeId, spec: Graph2DSpec, patch?: Partial<Pick<OverlayGraphShape, "x" | "y">>, options?: { preserveGraphOwnedLabelPositions?: boolean; commit?: boolean; }) => void;
   insertedTableFocusRef: RefObject<string | null>;
   /**
@@ -91,14 +91,13 @@ export function useOverlayShapeEditorController({ activeTextEditorRef, selectSha
       return;
     }
 
-    // 仮の高さ (段落の下余白のドラッグ中) は画面の状態だけを動かす。保存も履歴も積まないので、
-    // 離した時の確定 (`handleTextChange`) が、この高さを含めて 1 手で書く。ドラッグ・リサイズ中の
-    // 図形が `updateShape` を options なしで呼ぶのと同じ扱い。
+    // 仮の高さ (段落の下余白のドラッグ中) は画面の状態だけを動かす。途中で手を止めても保存も履歴も
+    // 積まないので、離した時の確定 (`handleTextChange`) が、この高さを含めて 1 手で書く。
     updateShape({
       id: shapeId,
       type: shape.type,
       props: { h: nextHeight },
-    }, options?.preview ? undefined : { history: "coalesce" });
+    }, options?.preview ? { preview: true } : { history: "coalesce" });
   }, [shapesRef, updateShape]);
 
   /** The width of the text on one line, from the editor. Like the height it never costs an undo step. */

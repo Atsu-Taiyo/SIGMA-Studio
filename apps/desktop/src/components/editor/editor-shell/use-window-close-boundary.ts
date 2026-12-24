@@ -7,12 +7,16 @@ import { useCallback,useEffect,useRef,useState } from "react";
 
 import type { DocumentBoundarySkipReason } from "./workspace-request";
 
+/** 保存が済んだ後、手を付けていない教材の片付けを待つ上限。残りは次にその教材を開いて閉じるときに片付く。 */
+export const CLOSE_CLEANUP_TIMEOUT_MS = 3_000;
+
 interface WindowClosePorts {
   enabled?: boolean;
   shouldWarnBeforeUnload?: () => boolean;
   attemptBoundarySave: (reason: "tab-switch" | "app-close") => Promise<{ ok: boolean; error?: string; skipped?: boolean; skippedReason?: DocumentBoundarySkipReason }>;
   isCurrentDocumentDirty: () => boolean;
-  cleanupUntouchedDraftsBeforeClose: () => Promise<{ ok: boolean; error?: string }>;
+  /** `isCurrent` が偽になったら、残りの教材は消さずに終える。 */
+  cleanupUntouchedDraftsBeforeClose: (isCurrent: () => boolean) => Promise<{ ok: boolean; error?: string }>;
   tE: ReturnType<typeof createTranslator<"editor">>;
 }
 export function useWindowCloseBoundary({ enabled = true, shouldWarnBeforeUnload, attemptBoundarySave, isCurrentDocumentDirty, cleanupUntouchedDraftsBeforeClose, tE }: WindowClosePorts) {
@@ -24,6 +28,7 @@ export function useWindowCloseBoundary({ enabled = true, shouldWarnBeforeUnload,
   const closeTimeoutsRef = useRef(new Set<number>());
   const windowCloseAttemptGenerationRef = useRef(0);
   const windowCloseResolvedRef = useRef(false);
+  const attemptRef = useRef<() => Promise<void>>(async () => undefined);
 
   const finishWindowCloseSave = useCallback(async (action: "ready" | "cancel") => {
     if (disposedRef.current) return;
@@ -87,8 +92,33 @@ export function useWindowCloseBoundary({ enabled = true, shouldWarnBeforeUnload,
       skippedReason: saveResult.skippedReason,
     });
     if (outcome === "ready") {
-      const cleanup = await cleanupUntouchedDraftsBeforeClose();
-      if (disposedRef.current || attemptGeneration !== windowCloseAttemptGenerationRef.current) return;
+      // 保存は済んでいるので、片付けが返らなくても閉じる。
+      let cleanupTimeoutId: number | undefined;
+      let cleanupTimedOut = false;
+      const isCurrent = () => !disposedRef.current && attemptGeneration === windowCloseAttemptGenerationRef.current;
+      let cleanup: Awaited<ReturnType<typeof cleanupUntouchedDraftsBeforeClose>>;
+      try {
+        cleanup = await Promise.race([
+          cleanupUntouchedDraftsBeforeClose(() => isCurrent() && !cleanupTimedOut),
+          new Promise<{ ok: boolean }>((resolve) => {
+            cleanupTimeoutId = window.setTimeout(() => {
+              cleanupTimedOut = true;
+              resolve({ ok: true });
+            }, CLOSE_CLEANUP_TIMEOUT_MS);
+            closeTimeoutsRef.current.add(cleanupTimeoutId);
+          }),
+        ]);
+      } catch (error) {
+        cleanup = { ok: false, error: error instanceof Error ? error.message : undefined };
+      } finally {
+        if (cleanupTimeoutId !== undefined) { window.clearTimeout(cleanupTimeoutId); closeTimeoutsRef.current.delete(cleanupTimeoutId); }
+      }
+      if (!isCurrent()) return;
+      if (cleanupTimedOut) {
+        console.warn("Closing before the untouched drafts were cleaned up.");
+        // 待っている間に書かれた分は、まだ保存していない。
+        if (isCurrentDocumentDirty()) return attemptRef.current();
+      }
       if (!cleanup.ok) {
         setWindowCloseSaveDialog({ error: cleanup.error ?? tE("windowCloseSave.unknownError"), saving: false });
         return;
@@ -103,6 +133,8 @@ export function useWindowCloseBoundary({ enabled = true, shouldWarnBeforeUnload,
       saving: false,
     });
   }, [attemptBoundarySave, cleanupUntouchedDraftsBeforeClose, finishWindowCloseSave, isCurrentDocumentDirty, tE]);
+
+  useEffect(() => { attemptRef.current = attemptWindowCloseSave; }, [attemptWindowCloseSave]);
 
   const attemptWindowClose = useCallback(() => {
     const desktopApp = getDesktopBridge()?.app;

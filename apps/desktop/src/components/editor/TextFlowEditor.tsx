@@ -1381,7 +1381,9 @@ function TextFlowEditorImpl({
         // 紙面を動かすのではなく、見せている面へ配り直す。PM の更新中なので次のフレームで。
         // その間に次の打鍵で動いていることがあるので、位置は配るときに読む。
         window.requestAnimationFrame(() => {
-          if (view.isDestroyed) return;
+          // 続きの面で段落の末尾の Enter を押すと、カーソルは次のフレームまでに新しい段落の面へ移っている。
+          // この面に残る選択は元の段落の末尾なので、配り直すとカーソルを引き戻す。
+          if (view.isDestroyed || !view.hasFocus()) return;
           const { doc, selection } = view.state;
           const head = getTextFlowCaretAddress(doc, selection.head, DEFAULT_CARET_AFFINITY);
           if (!head) return;
@@ -1768,6 +1770,9 @@ function TextFlowEditorImpl({
     onUpdate: ({ editor: activeEditor, transaction }) => measurePerformance("TextFlowEditor.onUpdate", () => {
       // この入力が新しい書き込みになる。前の書き込みの結果に従う状態は、ここで終わる。
       followsDocumentRef.current = false;
+      // 最後に教材から入れた中身は、もう面に無い。印を残すと、教材が同じ中身へ戻ったときに「入れてある」とみなし、
+      // 打った文字が画面にだけ残る。
+      syncedContentKeyRef.current = null;
       // このエディタ自身の編集が始まった時点で、未消化の跨ぎ置換マークは古い (置換がこの
       // ユニットの内容を変えなかったときだけ残る)。放置すると、この編集の blocksSyncKey
       // 変化でタイピング途中の setContent + 古い選択復元が走り、キャレットが飛ぶ。

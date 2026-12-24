@@ -575,6 +575,8 @@ export interface DesktopAppAPI {
   cancelCloseRequest?(): Promise<boolean>;
   /** 描画済みの画面の一部をPNGで返す。撮れなかったときは null。 */
   captureRegion?(request: DesktopCaptureRegionRequest): Promise<DesktopCaptureRegionResult | null>;
+  /** ウィンドウが隠れていても描画を続けさせるか。呼ぶのは `lib/keep-window-drawing.ts` だけ。 */
+  keepDrawing?(keep: boolean): Promise<void>;
 }
 
 export type DesktopUpdatePhase =

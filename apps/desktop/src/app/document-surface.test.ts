@@ -50,6 +50,8 @@ const GLOBALS_EXCEPTIONS: Record<string, string> = {
   ".ProseMirror":
     "エディタ本体の基底クラス。共有ファイルは `.overlay-text-shape .ProseMirror` を持つので"
     + "所有クラス扱いになるが、単独の `.ProseMirror` は文書面ではなく編集面のもの",
+  ".boxed-run-measuring .boxed-text > .ProseMirror-separator":
+    "囲みの高さを測る間だけ、ProseMirror が編集面に置く幅0の画像を外す。ビューアの文書面にはこの画像が無い",
   ".print-a4-page .page-running-region":
     "エディタ側 .a4-page-sheet と同一ルールの双子指定。viewer は自前の既定色を持つ (styles-sync.test.ts の INTENTIONAL_OVERRIDES)",
   "[data-notebook-editing=callout] .overlay-callout-text-frame":

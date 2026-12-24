@@ -13,7 +13,8 @@ import type { Editor as TiptapEditor } from "@tiptap/core";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import {
   useCallback,
-  useEffect
+  useEffect,
+  useRef
 } from "react";
 import {
   type OverlayActionRequest,
@@ -257,11 +258,19 @@ export function useOverlayExternalRequests({
     onActionHandled(request.id);
   }, [handledActionRequestIdRef, onActionHandled, duplicateSelectedShapes, deleteSelectedShapes, arrangeSelectedShapes, alignSelectedShapes, distributeSelectedShapes, groupSelectedShapes, ungroupSelectedShapes, shapesRef, selectedIdsRef, setSelectedShapesLocked, setSelectedShapesHidden, setPreview, editPolicyLockedShapeIdsRef, applyStyleToSelectedShapes, solidEdgeRef, learnShapeStyleDefaults, applyPastedOverlayShapes, setFocusedGroupId, setSelectedShapeIds, refreshAnchorMeasurements, transitionMode, extendedActionRunnerRef, activeTextEditorRef, createShapeFromInsertDrag, openShapeContextMenu, closeButtonShapeContextMenu, getEditableTextShapeAtPoint, selectShape]);
 
+  const waitingActionRef = useRef<OverlayActionRequest | null>(null);
   useEffect(() => {
-    if (actionRequest) {
-      const timeoutId = window.setTimeout(() => handleActionRequest(actionRequest), 0);
-      return () => window.clearTimeout(timeoutId);
-    }
+    const earlier = waitingActionRef.current;
+    waitingActionRef.current = actionRequest;
+    if (!actionRequest) return;
+    // 依頼は1件ずつ届く。前の依頼をまだ実行していないうちに次が来たら、捨てずに先に実行する
+    // (線の太さを選んですぐ線種を選ぶと、太さが消えることがあった)。
+    if (earlier && earlier.id !== actionRequest.id) handleActionRequest(earlier);
+    const timeoutId = window.setTimeout(() => {
+      waitingActionRef.current = null;
+      handleActionRequest(actionRequest);
+    }, 0);
+    return () => window.clearTimeout(timeoutId);
   }, [actionRequest, handleActionRequest]);
 
   const handleSelectPointRequest = useCallback((request: OverlaySelectPointRequest) => {
