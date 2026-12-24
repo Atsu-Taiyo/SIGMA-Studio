@@ -5,6 +5,7 @@ import { FONT_FAMILY_GROUPS, LINE_HEIGHT_OPTIONS } from "@/components/editor/edi
 import { MaterialContentPreview } from "@/components/editor/MaterialPreview";
 import { Select } from "@/components/ui/Select";
 import { Segmented } from "@/components/ui/Segmented";
+import { Stepper } from "@/components/ui/Stepper";
 import  {
   MAX_LINE_HEIGHT,
   MIN_LINE_HEIGHT,
@@ -20,9 +21,7 @@ import { isOfficialMaterial } from "@/lib/official-materials";
 import type { MaterialItem } from "@/types/material";
 import  {
   ListChevronsUpDown,
-  Minus,
   Moon,
-  Plus,
   Sun,
   Type,
   X,
@@ -161,9 +160,6 @@ export function TextFormatContextMenu({
     return null;
   }
 
-  const step = (direction: "increase" | "decrease") => {
-    onLineHeightChange(stepLineHeight(state.lineHeight, direction));
-  };
   const fontFamilyIsListed = FONT_FAMILY_GROUPS.some((group) => (
     group.options.some((option) => option.value === state.fontFamily)
   ));
@@ -230,25 +226,15 @@ export function TextFormatContextMenu({
                 }
               }}
             />
-            <div className="line-height-stepper text-format-context-stepper" role="group" aria-label={t("textFormat.lineHeightFine")}>
-              <button
-                type="button"
-                aria-label={t("textFormat.lineHeightDecrease")}
-                disabled={state.lineHeight === String(MIN_LINE_HEIGHT)}
-                onClick={() => step("decrease")}
-              >
-                <Minus size={14} />
-              </button>
-              <output aria-live="polite">{t("textFormat.lineHeightValue", { lines: state.lineHeight })}</output>
-              <button
-                type="button"
-                aria-label={t("textFormat.lineHeightIncrease")}
-                disabled={state.lineHeight === String(MAX_LINE_HEIGHT)}
-                onClick={() => step("increase")}
-              >
-                <Plus size={14} />
-              </button>
-            </div>
+            <Stepper
+              label={t("textFormat.lineHeightFine")}
+              less={t("textFormat.lineHeightDecrease")}
+              more={t("textFormat.lineHeightIncrease")}
+              atLeast={state.lineHeight === String(MIN_LINE_HEIGHT)}
+              atMost={state.lineHeight === String(MAX_LINE_HEIGHT)}
+              value={t("textFormat.lineHeightValue", { lines: state.lineHeight })}
+              onStep={(by) => onLineHeightChange(stepLineHeight(state.lineHeight, by > 0 ? "increase" : "decrease"))}
+            />
           </div>
         </>
       )}

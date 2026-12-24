@@ -7,7 +7,8 @@ const files = (dir: string): string[] => readdirSync(join(REPO, dir), { withFile
   const path = `${dir}/${entry.name}`;
   return !entry.isDirectory() ? [path] : NOT_SCREENS.test(entry.name) ? [] : files(path);
 });
-const all = SCREENS.flatMap(files), read = (path: string) => ({ path, text: readFileSync(join(REPO, path), "utf8") });
+export const read = (path: string) => ({ path, text: readFileSync(join(REPO, path), "utf8") });
+const all = SCREENS.flatMap(files);
 
 export const sources = all.filter(path => /\.tsx?$/.test(path) && !/\.(test|d)\.tsx?$/.test(path)).map(read);
 export const having = (pattern: RegExp) => sources.filter(({ text }) => pattern.test(text)).map(({ path }) => path);

@@ -274,8 +274,6 @@ export const settings = {
   box: {
     preview: "Preview",
     notchedCorners: "This style uses notched corners",
-    increase: "Increase {{label}}",
-    decrease: "Decrease {{label}}",
     cornerRadiusSlider: "Adjust corner radius",
 
     title: "Box settings",

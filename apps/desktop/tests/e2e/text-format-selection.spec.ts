@@ -520,9 +520,10 @@ test("shows the body menu instead of format controls when right-clicking selecte
 
   await page.getByRole("button", { name: /^行間:/ }).click();
   const toolbarMenu = page.getByRole("dialog", { name: "行間" });
-  await expect(toolbarMenu.locator(".line-height-stepper")).toHaveCount(0);
+  const stepper = toolbarMenu.getByRole("group", { name: "行間を微調整" });
+  await expect(stepper).toHaveCount(0);
   await toolbarMenu.getByRole("button", { name: "数値で指定" }).click();
-  await expect(toolbarMenu.locator(".line-height-stepper")).toBeVisible();
+  await expect(stepper).toBeVisible();
   await page.keyboard.press("Escape");
 
   await selectTextRange(page, "format_target", 6, 16);

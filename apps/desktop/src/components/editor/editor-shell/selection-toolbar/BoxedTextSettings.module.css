@@ -1,0 +1,14 @@
+/* 名前と「− 値 ＋」。値は「100%」まで入る幅にする。 */
+.number {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(2 * var(--number-field-step, 26px) + 56px);
+  gap: var(--space-sm);
+  align-items: center;
+}
+
+.number > span {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}

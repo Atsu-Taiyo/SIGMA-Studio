@@ -1,4 +1,4 @@
-/* 設定ダイアログの数値欄: ラベル、−、値、単位、＋ を 1 つの箱に収める。ブラウザ標準のスピナーは出さない
+/* 設定ダイアログの数値欄: ラベルと、−、値、単位、＋ を収めた1つの箱 (`Stepper`)。ブラウザ標準のスピナーは出さない
    (DESIGN.md > Components > Inputs)。 */
 .field {
   display: grid;
@@ -14,29 +14,16 @@
   line-height: 1.4;
 }
 
-.control {
+/* 値と単位。箱と −/＋ は `Stepper` が持つ。 */
+.value {
   display: grid;
-  /* −/＋ の幅。iPad では指で押せる幅にする (`apps/ipad/tablet.css`)。 */
-  grid-template-columns: var(--number-field-step, 26px) minmax(0, 1fr) auto var(--number-field-step, 26px);
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  min-height: 34px;
-  padding: 0 3px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--background);
+  align-self: stretch;
 }
 
-/* 単位の無い欄 (ページ番号など)。 */
-.control[data-unitless] {
-  grid-template-columns: var(--number-field-step, 26px) minmax(0, 1fr) var(--number-field-step, 26px);
-}
-
-.control:focus-within {
-  border-color: var(--border-field-focus);
-  box-shadow: var(--shadow-field-focus);
-}
-
-.control input {
+.value input {
+  align-self: stretch;
   width: 100%;
   min-width: 0;
   min-height: 28px;
@@ -51,17 +38,17 @@
   appearance: textfield;
 }
 
-.control input::-webkit-inner-spin-button,
-.control input::-webkit-outer-spin-button {
+.value input::-webkit-inner-spin-button,
+.value input::-webkit-outer-spin-button {
   margin: 0;
   appearance: none;
 }
 
-.control input:focus-visible {
+.value input:focus-visible {
   outline: none;
 }
 
-.control input::placeholder {
+.value input::placeholder {
   color: var(--text-muted);
 }
 
@@ -69,32 +56,4 @@
   padding: 0 var(--space-xs) 0 2px;
   color: var(--text-muted);
   font-size: 12px;
-}
-
-.stepButton {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-round);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.stepButton:hover:not(:disabled) {
-  background: var(--surface-muted);
-  color: var(--text-primary);
-}
-
-.stepButton:disabled {
-  color: var(--text-disabled);
-  cursor: default;
-}
-
-.stepButton:focus-visible {
-  outline: var(--outline-focus);
-  outline-offset: 2px;
 }

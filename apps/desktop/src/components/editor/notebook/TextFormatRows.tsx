@@ -2,15 +2,16 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Icon, useIconName } from "@/components/ui/Icon";
 import { Segmented } from "@/components/ui/Segmented";
-import { normalizeLineHeight, stepLineHeight } from "@/features/document";
+import { Stepper } from "@/components/ui/Stepper";
+import { MAX_LINE_HEIGHT, MIN_LINE_HEIGHT, normalizeLineHeight, stepLineHeight } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
 import { ColorPalette } from "../ColorPalette";
-import { BLOCK_STYLE_OPTIONS, BOXED_TEXT_ROUNDNESS_STEP, LINE_HEIGHT_OPTIONS, MAX_BOXED_TEXT_PADDING_Y, MAX_BOXED_TEXT_ROUNDNESS, MIN_BOXED_TEXT_PADDING_Y,
-  MIN_BOXED_TEXT_ROUNDNESS, TEXT_ALIGN_OPTIONS } from "../editor-shell/constants";
+import { BLOCK_STYLE_OPTIONS, LINE_HEIGHT_OPTIONS, TEXT_ALIGN_OPTIONS } from "../editor-shell/constants";
 import { FontFamilyMenuContent } from "../editor-shell/FontFamilyMenuContent";
 import { BoxedTextIcon } from "../editor-shell/formatting-icons";
 import { FONT_SIZE_PRESETS, formatFontSize } from "../editor-shell/selection-toolbar/text-model";
-import { BoxedTextStyles, textBlockItems } from "../editor-shell/selection-toolbar/TextSelectionTools";
+import { BoxedTextSettings } from "../editor-shell/selection-toolbar/BoxedTextSettings";
+import { textBlockItems } from "../editor-shell/selection-toolbar/TextSelectionTools";
 import { Recent } from "./RecentColors";
 import styles from "./FormatPanel.module.css";
 import type { TextFormat } from "./text-format";
@@ -22,17 +23,6 @@ export type TextPage = "all" | "font" | "size" | "lineHeight" | "color" | "backg
 export function FormatPageHeader({ title, back }: { title: string; back(): void }) {
   const common = useT("common");
   return <header><Button tone="ghost" onClick={back}><Icon name="previous" size={14}/>{common("actions.back")}</Button><strong>{title}</strong></header>;
-}
-
-/** − and + around what a setting is now. At the least and at the most one of them rests. */
-function Stepper({ label, less, more, least = false, most = false, step, children }: {
-  label: string; less: string; more: string; least?: boolean; most?: boolean; step(by: 1 | -1): void; children: ReactNode;
-}) {
-  return <div className={styles.stepper} role="group" aria-label={label}>
-    <Button tone="ghost" iconOnly disabled={least} aria-label={less} onClick={() => step(-1)}><Icon name="less" size={14}/></Button>
-    {children}
-    <Button tone="ghost" iconOnly disabled={most} aria-label={more} onClick={() => step(1)}><Icon name="plus" size={14}/></Button>
-  </div>;
 }
 
 /**
@@ -57,19 +47,7 @@ export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, pa
     return <section className={styles.page} aria-label={names[page]}>
       <FormatPageHeader title={names[page]} back={() => open("all")}/>
       {page === "font" && <div className={"shape-menu font-family-menu " + styles.menu}><FontFamilyMenuContent font={font} onClose={() => {}} tablet/></div>}
-      {page === "boxed" && <>
-        <div className={"shape-menu boxed-text-menu " + styles.menu}><BoxedTextStyles text={text}/></div>
-        <div className={styles.row}><span>{chrome("format.boxedText.padding")}</span>
-          <Stepper label={chrome("format.boxedText.padding")} less={chrome("format.boxedText.paddingDecrease")} more={chrome("format.boxedText.paddingIncrease")}
-            least={text.boxedPaddingY <= MIN_BOXED_TEXT_PADDING_Y} most={text.boxedPaddingY >= MAX_BOXED_TEXT_PADDING_Y}
-            step={by => text.setBoxedPaddingY(text.boxedPaddingY + by)}><output aria-live="polite">{text.boxedPaddingY}px</output></Stepper></div>
-        {/* Only the rounded frame has a roundness. */}
-        {text.boxedVariant === "oval" && <div className={styles.row}><span>{chrome("format.boxedText.roundness")}</span>
-          <Stepper label={chrome("format.boxedText.roundness")} less={chrome("format.boxedText.roundnessDecrease", { step: BOXED_TEXT_ROUNDNESS_STEP })}
-            more={chrome("format.boxedText.roundnessIncrease", { step: BOXED_TEXT_ROUNDNESS_STEP })}
-            least={text.boxedRoundness <= MIN_BOXED_TEXT_ROUNDNESS} most={text.boxedRoundness >= MAX_BOXED_TEXT_ROUNDNESS}
-            step={by => text.setBoxedRoundness(text.boxedRoundness + by * BOXED_TEXT_ROUNDNESS_STEP)}><output aria-live="polite">{text.boxedRoundness}%</output></Stepper></div>}
-      </>}
+      {page === "boxed" && <div className={"shape-menu boxed-text-menu " + styles.menu}><BoxedTextSettings text={text}/></div>}
       {page === "size" && <div className={styles.values}>{FONT_SIZE_PRESETS.map(value =>
         <Button key={value} tone="ghost" aria-pressed={size === formatFontSize(value)} onClick={() => text.setFontSize(value)}>{value}</Button>)}</div>}
       {page === "lineHeight" && <div className={styles.values}>{LINE_HEIGHT_OPTIONS.map(({ value }) =>
@@ -81,7 +59,7 @@ export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, pa
     </section>;
   }
 
-  const list = (name: "size" | "lineHeight", value: string) => <Button tone="ghost" disabled={off} aria-label={`${names[name]}: ${value}`} onClick={() => open(name)}>{value}</Button>;
+  const list = (name: "size" | "lineHeight", value: string) => <Button tone="ghost" className={styles.value} disabled={off} aria-label={`${names[name]}: ${value}`} onClick={() => open(name)}>{value}</Button>;
   const sizeless = off || text.fontSize === null;
   const well = (name: "color" | "background", color: string | null, picture: ReactNode) => <Button className={styles.well} disabled={off} aria-label={names[name]} title={names[name]} onClick={() => open(name)}>
     {picture}<i style={color ? { background: color } : undefined}/></Button>;
@@ -89,8 +67,8 @@ export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, pa
     <Button className={styles.font} disabled={off} aria-label={font.mixed ? chrome("format.font.mixed") : chrome("format.font.current", { name: font.label })}
       onClick={() => { font.setQuery(""); open("font"); }}><span style={{ fontFamily: font.value }}>{font.mixed ? "–" : font.label}</span><Icon name="next" size={14}/></Button>
     <div className={styles.row}>
-      <Stepper label={names.size} less={chrome("format.fontSize.decrease")} more={chrome("format.fontSize.increase")} least={sizeless} most={sizeless}
-        step={text.stepFontSize}>{list("size", size)}</Stepper>
+      <Stepper label={names.size} less={chrome("format.fontSize.decrease")} more={chrome("format.fontSize.increase")} atLeast={sizeless} atMost={sizeless}
+        onStep={text.stepFontSize}>{list("size", size)}</Stepper>
       {well("color", text.textColor || null, <span aria-hidden="true">A</span>)}
       {well("background", text.textBackgroundColor, <Icon name="textBackground"/>)}
     </div>
@@ -104,8 +82,9 @@ export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, pa
       // eslint-disable-next-line design-system/use-icon-button -- 形は Segmented が持ち、中の選択肢は素の button で書く
       return <button key={value} type="button" disabled={!text.canAlign} aria-label={label} title={label} aria-pressed={text.canAlign && value === text.textAlign} onClick={() => text.applyTextAlign(value)}><Icon name={icon} size={18}/></button>; })}</Segmented>
     {setLineHeight && <div className={styles.row}><span>{names.lineHeight}</span>
-      <Stepper label={names.lineHeight} less={chrome("format.lineHeight.decrease")} more={chrome("format.lineHeight.increase")} least={off} most={off}
-        step={by => setLineHeight(stepLineHeight(normalizeLineHeight(lineHeight) ?? "1", by > 0 ? "increase" : "decrease"))}>{list("lineHeight", lineHeight)}</Stepper></div>}
+      <Stepper label={names.lineHeight} less={chrome("format.lineHeight.decrease")} more={chrome("format.lineHeight.increase")}
+        atLeast={off || lineHeight === String(MIN_LINE_HEIGHT)} atMost={off || lineHeight === String(MAX_LINE_HEIGHT)}
+        onStep={by => setLineHeight(stepLineHeight(normalizeLineHeight(lineHeight) ?? "1", by > 0 ? "increase" : "decrease"))}>{list("lineHeight", lineHeight)}</Stepper></div>}
     {text.canBlockStructure && <div className={styles.row}>{textBlockItems(text, chrome).filter(({ id }) => id !== "fancybox" || text.canBlockStyle).map(({ id, label, on, run }) =>
       <Button key={id} tone="ghost" iconOnly aria-label={label} title={label} aria-pressed={on} onClick={run}><Icon name={id} size={18}/></Button>)}</div>}
     {text.canBlockStyle && <Segmented fill role="group" aria-label={chrome("format.blockStyle.aria")}>{BLOCK_STYLE_OPTIONS.map(value =>

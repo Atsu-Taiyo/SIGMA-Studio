@@ -43,6 +43,11 @@ test("box settings preview shows the box as it is drawn on the page", async ({},
     content.push(numbered);
     const document: SigmaDocument = {
       version: "2.0", docId: "box-settings-preview", metadata: { title: "箱の設定のプレビュー" }, content,
+      // 箱が紙の境目で分かれると、縦横比を比べられない。スタイルが増えても1枚に収まる長い紙にする。
+      pageLayout: {
+        preset: "custom", orientation: "portrait", pageSize: { widthMm: 210, heightMm: 2000 },
+        marginsMm: { top: 18, right: 17, bottom: 18, left: 17 }, flow: { type: "columns", columnCount: 1, columnGapMm: 8 },
+      },
       outputProfiles: { student: {}, teacher: {}, answerBook: {} },
     };
     const fileId = await page.evaluate(async (document) => {
@@ -63,7 +68,9 @@ test("box settings preview shows the box as it is drawn on the page", async ({},
     for (const box of content.filter((box) => box.id !== "numbered")) {
       const paperBox = await openSettings(page, box.id);
       await expect(previewBox).toBeVisible();
-      await expect(previewBox.locator(".print-box-title:not(.print-box-subtitle)")).toHaveText(box.id === "styled" ? "色と角を変えた箱" : `${box.id} の見出し`);
+      const title = previewBox.locator(".print-box-title:not(.print-box-subtitle)");
+      if (box.frame?.titleVisible === false) await expect(title).toHaveCount(0);
+      else await expect(title).toHaveText(box.id === "styled" ? "色と角を変えた箱" : `${box.id} の見出し`);
       await expect(previewBox.locator(".print-box-body")).toContainText(box.id === "styled" ? "赤い本文" : "本文の1行目です。");
       await dialog.getByTestId("box-live-preview").screenshot({ path: testInfo.outputPath(`${box.id}-preview.png`) });
       const preview = (await previewBox.boundingBox())!;

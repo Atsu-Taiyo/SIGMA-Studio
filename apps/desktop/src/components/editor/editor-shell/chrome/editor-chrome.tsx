@@ -17,8 +17,9 @@ import { DocumentTabSaveDot, SaveStatusBadge, UnsharedTitleStatus } from "@/comp
 import { InlineMathDetails } from "@/components/editor/EditorSettings";
 import { EDITOR_TOOLBAR_CARET_SIZE, EDITOR_TOOLBAR_ICON_SIZE, EDITOR_TOOLBAR_TEXT_ICON_SIZE, EditorToolbarColorButton, EditorToolbarGroup, EditorToolbarIconButton, EditorToolbarMenuButton, EditorToolbarSelect, EditorToolbarSeparator } from "@/components/editor/EditorToolbar";
 import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
-import { BOXED_TEXT_ROUNDNESS_STEP, BOXED_TEXT_STYLE_OPTIONS, BLOCK_STRUCTURE_OPTIONS, BLOCK_STYLE_OPTIONS, KEYBOARD_ZOOM_STEP, LINE_HEIGHT_OPTIONS, MAX_BOXED_TEXT_PADDING_Y, MAX_BOXED_TEXT_ROUNDNESS, MIN_BOXED_TEXT_PADDING_Y, MIN_BOXED_TEXT_ROUNDNESS, TEXT_ALIGN_OPTIONS, type BlockStructureOptionValue } from "@/components/editor/editor-shell/constants";
-import { BoxedTextIcon, BoxedTextStylePreview, LineEndpointMenuButton } from "@/components/editor/editor-shell/formatting-icons";
+import { BLOCK_STRUCTURE_OPTIONS, BLOCK_STYLE_OPTIONS, KEYBOARD_ZOOM_STEP, LINE_HEIGHT_OPTIONS, TEXT_ALIGN_OPTIONS, type BlockStructureOptionValue } from "@/components/editor/editor-shell/constants";
+import { BoxedTextIcon, LineEndpointMenuButton } from "@/components/editor/editor-shell/formatting-icons";
+import { BoxedTextSettings } from "@/components/editor/editor-shell/selection-toolbar/BoxedTextSettings";
 import {
   fillPreviewPatch,
   readSharedStrokeColor,
@@ -43,8 +44,9 @@ import { Inline, Inset } from "@/components/ui/layout";
 // 矢印/Home/End の移動先計算は設定タブと同じ純関数を使う（実装を二重に持たない）。
 // Tabs コンポーネント自体は使わない（Settings.module.css をクロームへ漏らさないため）。
 import { resolveTabsKeyboardIndex } from "@/components/ui/settings/Tabs";
+import { Stepper } from "@/components/ui/Stepper";
 import { TextField } from "@/components/ui/TextField";
-import { LINE_HEIGHT_STEP, MAX_LINE_HEIGHT, MIN_LINE_HEIGHT, orderedListMarkerText, stepFontSize, type FontSizeStepDirection } from "@/features/document";
+import { LINE_HEIGHT_STEP, MAX_LINE_HEIGHT, MIN_LINE_HEIGHT, orderedListMarkerText, stepFontSize, stepLineHeight, type FontSizeStepDirection } from "@/features/document";
 import { DocumentTitleText } from "@/features/rendering/adapters/react";
 import { PROBLEM_DISPLAY_PARTS } from "@/features/rendering/core";
 import type { Translate } from "@/lib/i18n";
@@ -52,7 +54,7 @@ import { OVERLAY_IMAGE_FILE_ACCEPT } from "@/lib/overlay-image-files";
 import { POWERPOINT_IMPORT_ACCEPT } from "@/lib/powerpoint-import";
 import { PDF_IMPORT_ACCEPT } from "@/lib/pdf-import/build-document";
 import { EXTENSION_ICON_COMPONENTS } from "@/components/editor/extensions/extension-icons";
-import { AlertTriangle, ArrowDownRight, PlusCircle } from "lucide-react";
+import { AlertTriangle, ArrowDownRight } from "lucide-react";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
 import type { DesktopUpdateState } from "@/types/desktop";
@@ -90,7 +92,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
   const { activeDocumentOpenFailure, activeFileId, addBlock, aiMenuButtonRef, appUpdateState, closeDocumentTab, commentsPanelOpen, commitDocumentTitle, copyDocumentText, createDocumentTab, createDocumentTabInWorkspace, createWhiteboardDocumentTab, degradedWatcherScopes, deleteActiveDocument, documentTitle, duplicateActiveDocument, exportJson, fileMenuButtonRef, handleTitleUpdateAction, importDocumentFile, importInputRef, insertMenuButtonRef, loadingFileId, newDocButtonRef, newDocMenuOpen, newMaterialTargets, openCommandSettings, openDocumentInWorkspace, openDocumentListDialog, openDocumentTabs, openImportDialog, openNewDocMenu, openOtherImportDialog, extensionMenu = [], extensionsMenuButtonRef, runExtensionItem, openPrintPreview, openTextImportDialog, openVersionHistory, openWorkspaceScreen, otherImportInputRef, promoteAiToSidebar, reportIssue, requestOverlayImages, resolvedDocumentTitle, scheduleCloseNewDocMenu, setAiSettingsOpen, setDesktopSettingsOpen, setExtensionsOpen, setNewDocMenuOpen, setOverlayEditing, setPageSettingsOpen, setTemplateGalleryMode, setTexCommandReferenceOpen, setTexEnvironmentSettingsOpen, setTitleInputFocused, settingsMenuButtonRef, showRichTitle, showTitleUpdateButton, titleInputValue, titleRichNodes, titleUpdateButtonDisabled, toggleCommentsPanel, toggleProblemDisplayPart, problemDisplay, problemDisplayAvailable, uiLayoutPreference, updateDocumentTitle, versionHistoryOpen, workspaceTabsRow } = chrome.appMenu;
   const { commandTooltip, renderMenuShortcut } = chrome.commands;
   const { setMaterialLibraryOpen } = chrome.editing;
-  const { activeFontFamilyLabel, activeTextAlignOption, activeTextFontSize, activeTextFontSizeMixed, applyBlockStructure, applyBoxedTextPaddingY, applyBoxedTextRoundness, applyInlineFormat, applyLineHeight, applyTextAlign, applyTextStyle, blockStyleState, boldActive, boxedTextActive, boxedTextButtonRef, boxedTextMenuOpen, boxedTextPaddingY, boxedTextRoundness, boxedTextVariant, canUseBlockStructure, canUseLineHeight, canUseTextAlign, canUseTextBlockStyle, canUseTextToolbar, textToolbarDisabledReason, fontFamily, fontFamilyButtonRef, fontFamilyIsMixed, fontFamilyMenuOpen, handleLineHeightStepClick, italicActive, lineHeight, lineHeightButtonRef, lineHeightCustomOpen, lineHeightInput, lineHeightInputError, lineHeightMenuOpen, moreBlocksMenuButtonRef, moreBlocksMenuOpen, orderedListMenuButtonRef, orderedListMenuOpen, setMoreBlocksMenuOpen, setOrderedListMenuOpen, selectBoxedTextVariant, selectedTextAlign, selectedTextStyle, setFontFamilyQuery, setLineHeightCustomOpen, setLineHeightInput, setLineHeightInputError, setTextBackgroundColor, setTextColor, setTextFontSize, startLineHeightStepping, stopLineHeightStepping, textAlignButtonRef, textAlignMenuOpen, textBackgroundColor, textBackgroundColorButtonRef, textColor, textColorButtonRef, toggleBoxedText, underlineActive, blockStyleButtonRef, blockStyleMenuOpen, fontSizeInputRef, fontSizeSkipBlurRef, fontSizeInput, setFontSizeInput } = chrome.format;
+  const { activeFontFamilyLabel, activeTextAlignOption, activeTextFontSize, activeTextFontSizeMixed, applyBlockStructure, applyBoxedTextPaddingY, applyBoxedTextRoundness, applyInlineFormat, applyLineHeight, applyTextAlign, applyTextStyle, blockStyleState, boldActive, boxedTextActive, boxedTextButtonRef, boxedTextMenuOpen, boxedTextPaddingY, boxedTextRoundness, boxedTextVariant, canUseBlockStructure, canUseLineHeight, canUseTextAlign, canUseTextBlockStyle, canUseTextToolbar, textToolbarDisabledReason, fontFamily, fontFamilyButtonRef, fontFamilyIsMixed, fontFamilyMenuOpen, italicActive, lineHeight, lineHeightButtonRef, lineHeightCustomOpen, lineHeightInput, lineHeightInputError, lineHeightMenuOpen, moreBlocksMenuButtonRef, moreBlocksMenuOpen, orderedListMenuButtonRef, orderedListMenuOpen, setMoreBlocksMenuOpen, setOrderedListMenuOpen, selectBoxedTextVariant, selectedTextAlign, selectedTextStyle, setFontFamilyQuery, setLineHeightCustomOpen, setLineHeightInput, setLineHeightInputError, setTextBackgroundColor, setTextColor, setTextFontSize, textAlignButtonRef, textAlignMenuOpen, textBackgroundColor, textBackgroundColorButtonRef, textColor, textColorButtonRef, toggleBoxedText, underlineActive, blockStyleButtonRef, blockStyleMenuOpen, fontSizeInputRef, fontSizeSkipBlurRef, fontSizeInput, setFontSizeInput } = chrome.format;
   const { activeLineToolItem, activeOverlayTool, bodyToolbarLockedByAi, cancelInlineMathMenuClose, inlineMathButtonRef, inlineMathMenuOpen, lineToolMenuButtonRef, lineToolMenuOpen, openInlineMathMenu, scheduleInlineMathMenuClose, selectedInlineMath, selectedInlineMathDetails, setInlineMathMenuOpen, shapeMenuButtonRef, shapeMenuOpen, startInlineMathFromToolbar } = chrome.insert;
   const { findNext, findPrevious, overlayEditing, replaceAll, replaceNext, replaceOpen, replaceText, searchButtonRef, searchMatchCount, searchOpen, searchQuery, setReplaceOpen, setReplaceText, setSearchOpen, setSearchQuery } = chrome.search;
   const { applyOverlayStyle, arrangeOverlayShapes, canChangeOverlayShapeType, changeOverlayShapeType, canArrangeOverlayShapes, canUseFillStyleControls, canUseLineEndpointControls, canUseLineStyleControls, canUseStrokeStyleControls, effectiveLineDashMenuOpen, effectiveLineEndpointMenu, effectiveLineWidthMenuOpen, fillColorButtonRef, fillColorPatch, lineDashButtonRef, lineWidthButtonRef, overlaySelection, selectedOverlayLineDash, selectedOverlayLineSize, selectionFill, selectionFillColor, selectionFillOpacity, setStrokeColor, strokeColor, strokeColorButtonRef } = chrome.shapeStyle;
@@ -1095,91 +1097,10 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
               role="dialog"
               ariaLabel={t("format.boxedText.menu")}
             >
-              {(boxedTextMenuOpen && canUseTextToolbar) && <>
-              <div className="boxed-text-style-options" role="group" aria-label={t("format.boxedText.styles")}>
-                {BOXED_TEXT_STYLE_OPTIONS.map((option) => {
-                  const optionLabel = t(`format.boxedText.variant.${option.variant}`);
-                  const optionSelected = boxedTextVariant === option.variant;
-                  const optionApplied = boxedTextActive && optionSelected;
-                  return (
-                    <button
-                      key={option.variant}
-                      type="button"
-                      className={`boxed-text-style-option ${optionSelected ? "selected" : ""} ${optionApplied ? "applied" : ""}`}
-                      disabled={!canUseTextToolbar}
-                      aria-pressed={optionApplied}
-                      title={optionLabel}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => {
-                        selectBoxedTextVariant(option.variant);
-                      }}
-                    >
-                      <BoxedTextStylePreview variant={option.variant} />
-                      <span>{optionLabel}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="boxed-text-padding-stepper">
-                <span className="boxed-text-padding-label">{t("format.boxedText.padding")}</span>
-                <button
-                  type="button"
-                  title={t("format.boxedText.paddingDecrease")}
-                  aria-label={t("format.boxedText.paddingDecrease")}
-                  disabled={!canUseTextToolbar || boxedTextPaddingY <= MIN_BOXED_TEXT_PADDING_Y}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => {
-                    applyBoxedTextPaddingY(boxedTextPaddingY - 1);
-                  }}
-                >
-                  <Icon name="less" size={14} />
-                </button>
-                <output aria-live="polite">{boxedTextPaddingY}px</output>
-                <button
-                  type="button"
-                  title={t("format.boxedText.paddingIncrease")}
-                  aria-label={t("format.boxedText.paddingIncrease")}
-                  disabled={!canUseTextToolbar || boxedTextPaddingY >= MAX_BOXED_TEXT_PADDING_Y}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => {
-                    applyBoxedTextPaddingY(boxedTextPaddingY + 1);
-                  }}
-                >
-                  <PlusCircle size={14} />
-                </button>
-              </div>
-              {/* 丸め具合は角丸だけが読む。他の種類の角は尖っている。並びは上下余白と同じ。 */}
-              {boxedTextVariant === "oval" ? (
-                <div className="boxed-text-padding-stepper" data-boxed-text-stepper="roundness">
-                  <span className="boxed-text-padding-label">{t("format.boxedText.roundness")}</span>
-                  <button
-                    type="button"
-                    title={t("format.boxedText.roundnessDecrease", { step: BOXED_TEXT_ROUNDNESS_STEP })}
-                    aria-label={t("format.boxedText.roundnessDecrease", { step: BOXED_TEXT_ROUNDNESS_STEP })}
-                    disabled={!canUseTextToolbar || boxedTextRoundness <= MIN_BOXED_TEXT_ROUNDNESS}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      applyBoxedTextRoundness(boxedTextRoundness - BOXED_TEXT_ROUNDNESS_STEP);
-                    }}
-                  >
-                    <Icon name="less" size={14} />
-                  </button>
-                  <output aria-live="polite">{boxedTextRoundness}%</output>
-                  <button
-                    type="button"
-                    title={t("format.boxedText.roundnessIncrease", { step: BOXED_TEXT_ROUNDNESS_STEP })}
-                    aria-label={t("format.boxedText.roundnessIncrease", { step: BOXED_TEXT_ROUNDNESS_STEP })}
-                    disabled={!canUseTextToolbar || boxedTextRoundness >= MAX_BOXED_TEXT_ROUNDNESS}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      applyBoxedTextRoundness(boxedTextRoundness + BOXED_TEXT_ROUNDNESS_STEP);
-                    }}
-                  >
-                    <PlusCircle size={14} />
-                  </button>
-                </div>
-              ) : null}
-              </>}
+              {(boxedTextMenuOpen && canUseTextToolbar) && <BoxedTextSettings text={{
+                boxed: boxedTextActive, boxedVariant: boxedTextVariant, boxedPaddingY: boxedTextPaddingY, boxedRoundness: boxedTextRoundness,
+                selectBoxedVariant: selectBoxedTextVariant, setBoxedPaddingY: applyBoxedTextPaddingY, setBoxedRoundness: applyBoxedTextRoundness,
+              }} />}
             </ToolbarPopover>
           </div>
   );
@@ -1376,33 +1297,15 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
               </button>
               {lineHeightCustomOpen ? (
                 <div id="line-height-custom-panel" className="line-height-custom-form">
-                  <div className="line-height-stepper" role="group" aria-label={t("format.lineHeight.stepper")}>
-                    <button
-                      type="button"
-                      aria-label={t("format.lineHeight.decrease")}
-                      disabled={lineHeight === String(MIN_LINE_HEIGHT) || !canUseLineHeight}
-                      onPointerDown={(event) => startLineHeightStepping(event, "decrease")}
-                      onPointerUp={stopLineHeightStepping}
-                      onPointerLeave={stopLineHeightStepping}
-                      onPointerCancel={stopLineHeightStepping}
-                      onClick={(event) => handleLineHeightStepClick(event, "decrease")}
-                    >
-                      <Icon name="less" size={14} />
-                    </button>
-                    <output aria-live="polite">{t("format.lineHeight.value", { value: lineHeight })}</output>
-                    <button
-                      type="button"
-                      aria-label={t("format.lineHeight.increase")}
-                      disabled={lineHeight === String(MAX_LINE_HEIGHT) || !canUseLineHeight}
-                      onPointerDown={(event) => startLineHeightStepping(event, "increase")}
-                      onPointerUp={stopLineHeightStepping}
-                      onPointerLeave={stopLineHeightStepping}
-                      onPointerCancel={stopLineHeightStepping}
-                      onClick={(event) => handleLineHeightStepClick(event, "increase")}
-                    >
-                      <Icon name="plus" size={14} />
-                    </button>
-                  </div>
+                  <Stepper
+                    label={t("format.lineHeight.stepper")}
+                    less={t("format.lineHeight.decrease")}
+                    more={t("format.lineHeight.increase")}
+                    atLeast={lineHeight === String(MIN_LINE_HEIGHT)}
+                    atMost={lineHeight === String(MAX_LINE_HEIGHT)}
+                    value={t("format.lineHeight.value", { value: lineHeight })}
+                    onStep={(by) => applyLineHeight(stepLineHeight(lineHeight, by > 0 ? "increase" : "decrease"))}
+                  />
                   <div className="line-height-custom-row">
                     <TextField size="sm"
                       id="line-height-custom-input"

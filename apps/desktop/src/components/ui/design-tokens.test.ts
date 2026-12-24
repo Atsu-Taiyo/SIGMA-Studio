@@ -234,6 +234,23 @@ describe("design tokens", () => {
     expect(framed.filter(({ body }) => /var\(--(?:accent|primary-\d+|shadow-focus-ring|outline-focus)\)/.test(body)).map(({ rule }) => rule)).toEqual([]);
   });
 
+  it("lets no screen resize a shared part with a rule as strong as the part's own", () => {
+    // 共通部品の `[data-size]` と同じ強さの規則は、CSS をまとめる順番しだいで勝ったり負けたりする
+    // (囲み枠の設定は、同じ中身のまま 1040px と 1000px を行き来した)。大きさは部品の `size` で選ぶ。
+    const src = new URL("../../", import.meta.url);
+    const sheets = readdirSync(fileURLToPath(src), { recursive: true, encoding: "utf8" })
+      .filter((path) => path.endsWith(".module.css") && !path.startsWith("components/ui/"));
+    const resized = sheets.flatMap((path) => {
+      const css = readSource(new URL(path, src), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      return [...css.matchAll(/([^{};]+)\{/g)].flatMap(([, selectors]) => selectors.split(","))
+        .filter((selector) => /^\s*\.[\w-]+\[data-size[^\]]*\]\s*$/.test(selector))
+        .map((selector) => `${path}: ${selector.trim()}`);
+    });
+
+    expect(sheets.length).toBeGreaterThan(40);
+    expect(resized).toEqual([]);
+  });
+
   it("keeps modal stacking on shared tokens instead of feature-level overrides", () => {
     const globalCss = readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8");
     const modalCss = readFileSync(new URL("./Modal.module.css", import.meta.url), "utf8");

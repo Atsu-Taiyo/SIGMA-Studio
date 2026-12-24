@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { having, rules, sources } from "./screens";
+import { having, read, rules, sources } from "./screens";
 
 /**
  * Parts of the editor of the material which the iPad shows as they are. Its screens draw them with that part and make
@@ -20,6 +20,29 @@ describe.each(Object.entries(PARTS))("%s は、PC の編集画面の部品をそ
     const own = rules.filter(({ selector }) => css.test(selector));
     expect(own.length).toBeGreaterThan(0);
     expect(own.flatMap(({ path, selector, sets }) => sets.filter(name => !ROOM.test(name)).map(name => `${path}: ${selector} { ${name} }`))).toEqual([]);
+  });
+});
+
+/**
+ * A number which − and ＋ move is one part (`components/ui/Stepper.tsx`), in the ribbon, beside what is chosen, in the settings
+ * and on the iPad. The iPad makes it larger for a finger, in one place, and draws none of its own.
+ */
+describe("「− 数 ＋」は、PC と iPad のどの画面でも1つの部品", () => {
+  /** What moves one step up and one step down: the pictures of both, or the size of the letters with them. */
+  const both = /name="less"[^]*?name="plus"/;
+  it("iPad の画面は、− と ＋ を自分で並べない。文字の大きさを出す PC の「手書きツール」の行だけが残る", () => {
+    expect(having(both)).toEqual(["apps/desktop/src/components/editor/notebook/ToolRow.tsx"]);
+    expect(having(/<Stepper\b/)).toEqual(["apps/desktop/src/components/editor/notebook/TextFormatRows.tsx"]);
+  });
+
+  it("囲み文字の種類・余白・丸みは、上部ツールバー・選んだ所の帯・iPad の書式が、同じ1つの部品を出す", () => {
+    const places = ["editor-shell/chrome/editor-chrome.tsx", "editor-shell/selection-toolbar/TextSelectionTools.tsx", "notebook/TextFormatRows.tsx"].map(name => `apps/desktop/src/components/editor/${name}`);
+    for (const path of places) expect(read(path).text.match(/<BoxedTextSettings\b/g), path).toHaveLength(1);
+  });
+
+  it("iPad の CSS は、指で押せる大きさを1か所で決めるだけで、箱を描かない", () => {
+    expect(rules.filter(({ sets }) => sets.includes("--number-field-step")).map(({ path, selector }) => `${path} ${selector}`)).toEqual(["apps/ipad/tablet.css :root"]);
+    expect(rules.filter(({ selector }) => /stepper/i.test(selector)).map(({ path, selector }) => `${path} ${selector}`)).toEqual([]);
   });
 });
 

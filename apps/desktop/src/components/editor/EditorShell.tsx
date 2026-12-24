@@ -41,7 +41,6 @@ import { mergeEditorExtensionSets } from "./webmcp/webmcp-editor-extensions";
 import { useEditorChromeController } from "./editor-shell/use-editor-chrome-controller";
 import { useEditorDialogState } from "./editor-shell/use-editor-dialog-state";
 import { useEmbeddedDocumentSync } from "./editor-shell/use-embedded-document-sync";
-import { useLineHeightControl } from "./editor-shell/use-line-height-control";
 import { useMcpProposalController } from "./editor-shell/use-mcp-proposal-controller";
 import { useOverlaySettingsController } from "./editor-shell/use-overlay-settings-controller";
 import { PreferredFontContext } from "./text-flow/preferred-font-context";
@@ -228,9 +227,12 @@ getPageMetrics,
 inlineNodesToPlainText,
 insertTopLevelDocumentBlocks,
 isWhiteboardPageLayout,
+MAX_LINE_HEIGHT,
+MIN_LINE_HEIGHT,
 MIN_PAGE_BODY_HEIGHT_MM,
 MM_TO_PX,
 mergeOverlaySnapshot,
+normalizeLineHeight,
 normalizeOverlaySnapshot,
 normalizePageLayout,
 PAGE_GAP_PX,
@@ -3949,7 +3951,21 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     return textToolbar.target !== "document" || detail.focusBlockId !== null;
   };
 
-  const { applyLineHeight, startLineHeightStepping, handleLineHeightStepClick, stopLineHeightStepping } = useLineHeightControl({ enabled: canUseLineHeight, lineHeight, menuOpen: lineHeightMenuOpen, customOpen: lineHeightCustomOpen, setLineHeight, setLineHeightInput, setLineHeightInputError, applyFormat: applyInlineFormat, t });
+  const applyLineHeight = (value: string, { updateInput = true }: { updateInput?: boolean } = {}): boolean => {
+    if (!canUseLineHeight) {
+      return false;
+    }
+    const nextLineHeight = normalizeLineHeight(value);
+    if (!nextLineHeight) {
+      setLineHeightInputError(t("format.lineHeight.inputError", { min: MIN_LINE_HEIGHT, max: MAX_LINE_HEIGHT }));
+      return false;
+    }
+    setLineHeight(nextLineHeight);
+    if (updateInput) setLineHeightInput(nextLineHeight);
+    setLineHeightInputError(null);
+    applyInlineFormat("lineHeight", nextLineHeight);
+    return true;
+  };
 
   const applyBoxedTextPaddingY = (paddingY: number) => {
     const nextPaddingY = clampBoxedTextPaddingY(paddingY);
@@ -5186,12 +5202,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       fontFamilyIsKnownOption, fontFamilyIsMixed, fontFamilyMenuOpen, fontFamilyQuery,
       browserFontAccess, requestSystemFonts,
       fontSizeInputRef, fontSizeSkipBlurRef, fontSizeInput, setFontSizeInput,
-      handleLineHeightStepClick, italicActive, lineHeight, lineHeightButtonRef,
+      italicActive, lineHeight, lineHeightButtonRef,
       lineHeightCustomOpen, lineHeightInput, lineHeightInputError, lineHeightMenuOpen,
       selectBoxedTextVariant, selectedTextAlign, selectedTextStyle,
       setFontFamily, setFontFamilyQuery, setLineHeightCustomOpen, setLineHeightInput,
       setLineHeightInputError, setTextBackgroundColor, setTextColor, setTextFontSize,
-      startLineHeightStepping, stopLineHeightStepping, textAlignButtonRef, textAlignMenuOpen,
+      textAlignButtonRef, textAlignMenuOpen,
       textBackgroundColor, textBackgroundColorButtonRef, textColor, textColorButtonRef,
       toggleBoxedText, underlineActive, visibleRecentFontOptions, visibleCustomFontOptions, visibleFontFamilyGroups,
       fontFamilyMenu,

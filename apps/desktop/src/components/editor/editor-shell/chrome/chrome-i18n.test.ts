@@ -27,7 +27,6 @@ const CHROME_SOURCES = [
   // shell から移した処理も chrome の翻訳関数を受け取るため、使用・未定義の両検査に含める。
   "src/components/editor/editor-shell/use-workspace-document-commands.ts",
   "src/components/editor/editor-shell/use-document-save-boundary.ts",
-  "src/components/editor/editor-shell/use-line-height-control.ts",
   "src/features/ai-edit/application/use-ai-proposal-actions.ts",
   "src/components/editor/VersionHistoryPanel.tsx",
   "src/components/LinkConfirmationDialog.tsx",
@@ -41,6 +40,8 @@ const CHROME_SOURCES = [
   "src/components/editor/chemistry/StructureCanvas.tsx",
   // 書体メニューの中身。上部ツールバーと選択カードが共有する。
   "src/components/editor/editor-shell/FontFamilyMenuContent.tsx",
+  // 囲み文字の設定。上部ツールバーと選択の近くの帯が共有する。
+  "src/components/editor/editor-shell/selection-toolbar/BoxedTextSettings.tsx",
 ];
 
 type DictionaryValue = string | { readonly [key: string]: DictionaryValue };

@@ -1,7 +1,3 @@
-.dialog[data-size="xl"] {
-  width: min(100%, 1000px);
-}
-
 .styleGrid {
   align-items: stretch;
 }
@@ -177,11 +173,13 @@
   min-width: 0;
 }
 
+/* 数値欄 (`SettingsNumberField`) のラベルと同じ見た目にし、並べても欄の高さが揃うようにする。 */
 .field > span:first-child,
 .controlGroup > span:first-child {
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 650;
+  line-height: 1.4;
 }
 
 .colorField {
@@ -366,12 +364,6 @@
   display: none;
 }
 
-.field > label {
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 650;
-}
-
 .selectField {
   width: 100%;
   min-height: 34px;
@@ -392,64 +384,6 @@
   display: inline-block;
   width: 36px;
   border-top: 3px solid currentColor;
-}
-
-.numberControl {
-  display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) 30px;
-  align-items: center;
-  min-height: 34px;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--background);
-}
-
-.numberControl input[type="number"] {
-  width: 100%;
-  min-width: 0;
-  min-height: 28px;
-  padding: 0 4px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--text-primary);
-  text-align: center;
-  font: inherit;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  appearance: textfield;
-}
-
-.numberControl input::-webkit-inner-spin-button,
-.numberControl input::-webkit-outer-spin-button {
-  appearance: none;
-  margin: 0;
-}
-.numberControl:focus-within {
-  border-color: var(--border-field-focus);
-  box-shadow: var(--shadow-field-focus);
-}
-
-.stepButton {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-round);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-.stepButton:hover:not(:disabled) {
-  background: var(--surface-muted);
-  color: var(--text-primary);
-}
-.stepButton:disabled {
-  color: var(--text-disabled);
-  cursor: default;
 }
 
 .cornerIcon {
@@ -482,7 +416,6 @@
 .stylePicker:focus-visible,
 .selectField:focus-visible,
 .colorField:focus-visible,
-.stepButton:focus-visible,
 .resetButton:focus-visible {
   outline: var(--outline-focus);
   outline-offset: 2px;

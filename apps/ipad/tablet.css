@@ -16,6 +16,8 @@
   /* What is typed into has the caret, and the keyboard is there: its frame only gets a little darker, with nothing around it. */
   --border-field-focus:var(--border-strong);
   --shadow-field-focus:none;
+  /* − and ＋ beside a number (`ui/Stepper`), and with them the box around it: as large as a finger needs. */
+  --number-field-step:44px;
   --editor-selection-background:color-mix(in srgb,var(--text-secondary) 22%,transparent);
   accent-color:var(--text-primary);
 }
@@ -306,7 +308,6 @@
    A switch keeps its own size, and only the place it is pressed at grows around it (from inside its 1px border). */
 :is([data-graph-settings-panel], .body-settings-backdrop) :is(button:not([role=switch]), select, input:not([type=checkbox]), [role=combobox]) { min-height:44px; }
 :is([data-graph-settings-panel], .body-settings-backdrop) :is(button[data-icon-only=true], button[aria-label]:not(:has(span))):not([role=switch]) { min-width:44px; }
-:is([data-graph-settings-panel], .body-settings-backdrop) { --number-field-step:44px; }
 :is([data-graph-settings-panel], .body-settings-backdrop) [role=switch] { position:relative; z-index:1; }
 :is([data-graph-settings-panel], .body-settings-backdrop) [role=switch]::after { content:""; position:absolute; inset:-13px -6px; }
 :is([data-graph-settings-panel], .body-settings-backdrop) label:has(input[type=checkbox]) { min-height:44px; display:inline-flex; align-items:center; }
@@ -329,8 +330,6 @@
 .selection-toolbar-size-menu { max-height:min(280px, var(--radix-dropdown-menu-content-available-height)); }
 .selection-toolbar-align-menu { max-height:var(--radix-dropdown-menu-content-available-height); overflow-y:auto; }
 .shape-menu.boxed-text-menu { width:min(344px, calc(100vw - 24px)); }
-.shape-menu .boxed-text-padding-stepper { grid-template-columns:1fr 44px 52px 44px; }
-.shape-menu .boxed-text-padding-stepper output { min-height:44px; }
 .shape-menu.selection-toolbar-opacity { width:min(344px, calc(100vw - 24px)); white-space:nowrap; }
 .selection-toolbar-opacity input { height:44px; }
 /* The menu of what is chosen, under a long press and the dots: rows for a finger, as many as the screen has room for. */

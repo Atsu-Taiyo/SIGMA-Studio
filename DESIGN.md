@@ -594,6 +594,7 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 | 少数の排他の選択で、形が意味を持つもの | `ChoiceGroup` | |
 | 検索欄 | `SearchField` (`size`: `sm`・`md`・`lg`) | `use-search-field` (`<input type="search">`) |
 | 文字や数の入力欄 | `TextField`・`TextArea`。増減ボタン付きの数は `SettingsNumberField` | |
+| 「− 値 ＋」で1つずつ動かす値 | `Stepper` (`size`: `sm`・`md`)。打ち込める数は、これに入力欄を入れた `SettingsNumberField` | |
 | 複数選び・同意、言葉の排他の選択、連続した値 | `Checkbox`・`Radio`・`Slider` | `use-form-control` |
 | 2〜4択の切り替え | `Segmented` | |
 | 色の入力 | `ColorPalette`・色作成パネル | `no-os-picker` (`<input type="color">`) |
@@ -645,6 +646,7 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 - プレースホルダー、`aria-label`、Tooltip だけを、値の意味を示す唯一の手段にしない
 - インスペクタやツールバーでは、密度を保ったまま読み違いを防ぐ。広い余白や長い説明文で解決しない
 - 数値欄にOS標準のスピナーを見せない。増減が要るときは、直接入力と併用できる `−` / `＋` のボタンを持つ `SettingsNumberField` (`components/editor/SettingsNumberField.tsx`) を使う
+- `−` と `＋` で動かす値は、値とボタンを1つの箱に収めた `Stepper` (`components/ui/Stepper.tsx`) で出し、ボタンや値を別々の枠で囲まない。押すと1つ、押し続けると続けて動き、端では押せなくなる。道具列のポップオーバーと狭いパネルは `sm` (30px)、ダイアログと設定は `md` (34px)。iPad では `apps/ipad/tablet.css` の `--number-field-step` が、どこでもボタンと箱を指で押せる 44px にする
 - 角丸のように連続して見た目を調整する値には、数値欄と同期するスライダーを併用する
 - 数値の単位・最小値・最大値・刻みを揃え、空欄や小数の入力途中を妨げない。確定したときに範囲内の値へ整え、上限と下限では増減ボタンを無効にする
 - 1行の欄は `TextField`、複数行は `TextArea` (`components/ui/TextField.tsx`) を使う。ダイアログと設定は `md` (34px・13px)、道具列と狭いパネルは `sm` (30px・12px)。面は `background`、枠は `border`、角丸は `control`。画面の CSS には幅と配置だけを書く

@@ -939,10 +939,6 @@
   background: var(--danger-soft);
 }
 
-.text-format-context-stepper {
-  grid-template-columns: 32px minmax(0, 1fr) 32px;
-}
-
 .box-action-dialog-item {
   border: 0;
   background: transparent;

@@ -4,8 +4,6 @@ import type {
   ReactNode,
   RefObject,
   SetStateAction,
-  MouseEvent,
-  PointerEvent as ReactPointerEvent,
 } from "react";
 import type { SelectedInlineMath } from "@/components/editor/EditorSettings";
 import type { PageArrangementPreference } from "@/lib/page-arrangement-preference";
@@ -163,7 +161,6 @@ export interface EditorChromeFormat {
   fontSizeSkipBlurRef: RefObject<boolean>;
   fontSizeInput: string;
   setFontSizeInput: Dispatch<SetStateAction<string>>;
-  handleLineHeightStepClick: (event: MouseEvent<HTMLButtonElement>, direction: "increase" | "decrease") => void;
   italicActive: boolean;
   lineHeight: string;
   lineHeightButtonRef: RefObject<HTMLButtonElement | null>;
@@ -188,8 +185,6 @@ export interface EditorChromeFormat {
   setTextBackgroundColor: Dispatch<SetStateAction<string | null>>;
   setTextColor: Dispatch<SetStateAction<string>>;
   setTextFontSize: Dispatch<SetStateAction<number | null>>;
-  startLineHeightStepping: (event: ReactPointerEvent<HTMLButtonElement>, direction: "increase" | "decrease") => void;
-  stopLineHeightStepping: () => void;
   textAlignButtonRef: RefObject<HTMLButtonElement | null>;
   textAlignMenuOpen: boolean;
   textBackgroundColor: string | null;

@@ -1,11 +1,12 @@
 "use client";
 
 import { useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ChevronDown, Minus, Plus, RotateCcw } from "lucide-react";
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ChevronDown, Plus, RotateCcw } from "lucide-react";
 
 import { BoxSettingsPreview, type BoxPreviewPaper } from "@/components/editor/BoxSettingsPreview";
 import { BoxTitleEditor } from "@/components/editor/BoxTitleEditor";
 import { ColorPalette } from "@/components/editor/ColorPalette";
+import { SettingsNumberField } from "@/components/editor/SettingsNumberField";
 import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
 import { Grid, Inline, Stack } from "@/components/ui/layout";
 import { Select } from "@/components/ui/Select";
@@ -141,7 +142,7 @@ export function BoxSettingsDialog({
   const [paddingMode, setPaddingMode] = useState<PaddingMode>(() => (
     hasUniformPadding(padding) ? "all" : "sides"
   ));
-  const uniformPadding = hasUniformPadding(padding) ? padding.top : "";
+  const uniformPadding = hasUniformPadding(padding) ? padding.top : undefined;
   const hasSubtitle = boxFrameHasSubtitle(resolvedFrame);
   // 自作の枠では罫・地色・装飾は絵が決めるので、文字の色と太さだけを出す。
   const fields = boxFrameFields(resolvedFrame)
@@ -165,7 +166,6 @@ export function BoxSettingsDialog({
       layer="nested"
       ariaLabel={t("box.title")}
       className="body-settings-backdrop"
-      surfaceClassName={styles.dialog}
     >
       <ModalHeader
         title={t("box.title")}
@@ -320,7 +320,7 @@ export function BoxSettingsDialog({
                 ) : (
                   <>
                     <Grid columns={2} gap="md">
-                      <NumberField
+                      <LengthField
                         label={t("box.borderWidth")}
                         value={resolvedFrame.borderWidthPx ?? 1}
                         min={0}
@@ -356,15 +356,24 @@ export function BoxSettingsDialog({
                         </ControlGroup>
 
                         {resolvedFrame.cornerStyle === "round" ? (
-                          <NumberField
-                            label={t("box.cornerRadius")}
-                            slider
-                            value={resolvedFrame.radiusPx ?? 4}
-                            min={0}
-                            max={32}
-                            step={1}
-                            onChange={(radiusPx) => onFrameChange({ radiusPx })}
-                          />
+                          <Stack gap="sm">
+                            <LengthField
+                              label={t("box.cornerRadius")}
+                              value={resolvedFrame.radiusPx ?? 4}
+                              min={0}
+                              max={32}
+                              step={1}
+                              onChange={(radiusPx) => onFrameChange({ radiusPx })}
+                            />
+                            <Slider
+                              aria-label={t("box.cornerRadiusSlider")}
+                              min={0}
+                              max={32}
+                              step={1}
+                              value={resolvedFrame.radiusPx ?? 4}
+                              onChange={(event) => onFrameChange({ radiusPx: Number(event.target.value) })}
+                            />
+                          </Stack>
                         ) : null}
                       </>
                     )}
@@ -429,25 +438,24 @@ export function BoxSettingsDialog({
                   </Inline>
 
                   {paddingMode === "all" ? (
-                    <NumberField
+                    <SettingsNumberField
+                      id="box-settings-padding-all"
                       label={t("box.paddingAllValue")}
+                      optional
+                      decimals={4}
                       value={uniformPadding}
+                      emptyValue={0}
                       placeholder={t("box.paddingMixed")}
                       min={0}
                       max={200}
                       step={1}
-                      onChange={(value) => onFrameChange({
-                        paddingPx: {
-                          top: value,
-                          right: value,
-                          bottom: value,
-                          left: value,
-                        },
-                      })}
+                      onChange={(value) => {
+                        if (value !== undefined) onFrameChange({ paddingPx: { top: value, right: value, bottom: value, left: value } });
+                      }}
                     />
                   ) : (
                     <Grid columns={2} gap="md">
-                      <NumberField
+                      <LengthField
                         label={t("box.paddingTop")}
                         value={padding.top}
                         min={0}
@@ -455,7 +463,7 @@ export function BoxSettingsDialog({
                         step={1}
                         onChange={(value) => patchPadding("top", value)}
                       />
-                      <NumberField
+                      <LengthField
                         label={t("box.paddingRight")}
                         value={padding.right}
                         min={0}
@@ -463,7 +471,7 @@ export function BoxSettingsDialog({
                         step={1}
                         onChange={(value) => patchPadding("right", value)}
                       />
-                      <NumberField
+                      <LengthField
                         label={t("box.paddingBottom")}
                         value={padding.bottom}
                         min={0}
@@ -471,7 +479,7 @@ export function BoxSettingsDialog({
                         step={1}
                         onChange={(value) => patchPadding("bottom", value)}
                       />
-                      <NumberField
+                      <LengthField
                         label={t("box.paddingLeft")}
                         value={padding.left}
                         min={0}
@@ -526,7 +534,7 @@ function renderFields(
       }
       if (field.kind === "length") {
         return (
-          <NumberField
+          <LengthField
             key={field.id}
             label={label}
             testId={`box-field-${field.id}`}
@@ -644,99 +652,17 @@ function SectionHeading({ id, title }: { id: string; title: string }) {
   return <h3 className={styles.sectionHeading} id={id}>{title}</h3>;
 }
 
-function NumberField({
-  label, value, min, max, step, placeholder, testId, slider = false, onChange,
-}: {
+/** 長さの欄。罫の太さを細かく打てるよう、小数は4桁まで残す。 */
+function LengthField(props: {
   label: string;
-  value: number | "";
+  value: number;
   min: number;
   max: number;
   step: number;
-  placeholder?: string;
   testId?: string;
-  slider?: boolean;
   onChange: (value: number) => void;
 }) {
-  const t = useT("settings");
-  const inputId = useId();
-  // Keep an empty/partial decimal editable without saving an invalid frame.
-  const [draft, setDraft] = useState<string | null>(null);
-  const shown = draft ?? String(value);
-  const clamp = (next: number) => Math.min(max, Math.max(min, Number(next.toFixed(4))));
-  const commit = (next: number) => {
-    const valid = clamp(next);
-    setDraft(null);
-    onChange(valid);
-  };
-  const changeBy = (direction: number) => {
-    const current = shown !== "" && Number.isFinite(Number(shown)) ? Number(shown) : Number(value) || min;
-    commit(current + direction * step);
-  };
-  return (
-    <div className={styles.field}>
-      <label htmlFor={inputId}>{label}</label>
-      <div className={styles.numberControl}>
-        <button
-          type="button"
-          className={styles.stepButton}
-          aria-label={t("box.decrease", { label })}
-          disabled={value !== "" && value <= min}
-          onClick={() => changeBy(-1)}
-        >
-          <Minus size={14} aria-hidden="true" />
-        </button>
-        <input
-          id={inputId}
-          type="number"
-          inputMode="decimal"
-          data-testid={testId}
-          value={shown}
-          min={min}
-          max={max}
-          step={step}
-          placeholder={placeholder}
-          onChange={(event) => {
-            const raw = event.target.value;
-            setDraft(raw);
-            const next = Number(raw);
-            if (raw !== "" && Number.isFinite(next) && next >= min && next <= max) onChange(next);
-          }}
-          onBlur={() => {
-            if (shown !== "" && Number.isFinite(Number(shown))) commit(Number(shown));
-            else setDraft(null);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-              event.preventDefault();
-              changeBy(event.key === "ArrowUp" ? 1 : -1);
-            } else if (event.key === "Enter") {
-              event.preventDefault();
-              event.currentTarget.blur();
-            }
-          }}
-        />
-        <button
-          type="button"
-          className={styles.stepButton}
-          aria-label={t("box.increase", { label })}
-          disabled={value !== "" && value >= max}
-          onClick={() => changeBy(1)}
-        >
-          <Plus size={14} aria-hidden="true" />
-        </button>
-      </div>
-      {slider ? (
-        <Slider
-          aria-label={t("box.cornerRadiusSlider")}
-          min={min}
-          max={max}
-          step={step}
-          value={value === "" ? min : value}
-          onChange={(event) => commit(Number(event.target.value))}
-        />
-      ) : null}
-    </div>
-  );
+  return <SettingsNumberField id={useId()} decimals={4} {...props} />;
 }
 
 function ControlGroup({ label, children }: { label: string; children: ReactNode }) {
