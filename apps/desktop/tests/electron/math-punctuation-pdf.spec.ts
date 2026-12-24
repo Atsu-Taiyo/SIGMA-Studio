@@ -2,7 +2,8 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import type { InlineNode, SigmaDocument } from "@/features/document";
+import type { InlineNode } from "@/features/document";
+import { BRACKET_PAIRS, bracketParagraphs, KANJI, MATH_TOKEN, mathLineBreakMaterial, PREFIX_LENGTHS, readPdfLines, withBrackets } from "./math-line-break.fixture";
 import { inspectPdf } from "./pdf-parity-metrics";
 import { openForParity, openPreviewAndExportTwice } from "./pdf-parity-session";
 
@@ -13,42 +14,21 @@ import { openForParity, openPreviewAndExportTwice } from "./pdf-parity-session";
  * (nowrap の inline) で包んで直した。数式の前の字数を 1 字ずつ変えた段落を並べると、どれかの段落で数式が行末に
  * 収まり「、」が収まらない。viewer との突き合わせは `tests/public-browser/math-punctuation-line-break.spec.ts`。
  */
-const KANJI = "数式直後読点行頭禁則確認用本文漢字並列折返位置比較対象段落末尾".repeat(3);
-/** 1 行の字数 (39) の前後。数式が行末に来る段落が必ずこの中にある。 */
-const PREFIX_LENGTHS = Array.from({ length: 8 }, (_, index) => 35 + index);
-const MATH_TOKEN = "$";
 
-function material(): SigmaDocument {
-  return {
-    version: "2.0",
-    docId: "math_punctuation_pdf",
-    metadata: { title: "数式の後の読点" },
-    content: PREFIX_LENGTHS.map((length) => ({
-      type: "paragraph",
-      id: `prefix${length}`,
-      children: [
-        { type: "text", text: KANJI.slice(0, length) },
-        { type: "mathInline", id: `math${length}`, tex: "x^{2}+y", display: "inline" },
-        { type: "text", text: `、${KANJI.slice(0, 6)}。` },
-      ] satisfies InlineNode[],
-    })),
-    outputProfiles: {
-      student: { showSolutions: false },
-      teacher: { showSolutions: true },
-      answerBook: { showSolutions: true, onlySolutions: true },
-    },
-    pageLayout: {
-      preset: "A4",
-      orientation: "portrait",
-      pageSize: { widthMm: 210, heightMm: 297 },
-      marginsMm: { top: 20, right: 20, bottom: 20, left: 20 },
-      flow: { type: "columns", columnCount: 1, columnGapMm: 8 },
-    },
-  } as unknown as SigmaDocument;
+function commaParagraphs() {
+  return PREFIX_LENGTHS.map((length) => ({
+    type: "paragraph",
+    id: `prefix${length}`,
+    children: [
+      { type: "text", text: KANJI.slice(0, length) },
+      { type: "mathInline", id: `math${length}`, tex: "x^{2}+y", display: "inline" },
+      { type: "text", text: `、${KANJI.slice(0, 6)}。` },
+    ] satisfies InlineNode[],
+  }));
 }
 
 test("a comma after inline math never starts a line in the desktop editor or the saved PDF, which break at the same place", async () => {
-  const session = await openForParity(material(), `prefix${PREFIX_LENGTHS[0]}`);
+  const session = await openForParity(mathLineBreakMaterial(commaParagraphs()), `prefix${PREFIX_LENGTHS[0]}`);
   const outputDir = mkdtempSync(path.join(tmpdir(), "sigma-math-punctuation-"));
   try {
     const { page, app } = session;
@@ -69,26 +49,42 @@ test("a comma after inline math never starts a line in the desktop editor or the
   }
 });
 
+/**
+ * 始めの括弧のすぐ後の数式で、括弧だけが行末に残らないこと。数式の直後の閉じ括弧・句点も行頭に来ないこと。
+ *
+ * Chromium は数式の外枠 (inline-block) の前を、前の字が「（」でも折り返してよい場所として扱う。数式の前の字数を
+ * 1 字ずつ変えると、どれかの段落で「（」までが行末に収まり数式が収まらない。そこで「（」が数式といっしょに
+ * 次の行へ移ること、編集画面と保存した PDF が同じ場所で折り返すことを見る。
+ */
+test("an opening bracket right before inline math never ends a line in the desktop editor or the saved PDF, which break at the same place", async () => {
+  const paragraphs = bracketParagraphs();
+  const session = await openForParity(mathLineBreakMaterial(paragraphs), paragraphs[0].id);
+  const outputDir = mkdtempSync(path.join(tmpdir(), "sigma-math-bracket-"));
+  try {
+    const { page, app } = session;
+    const editor = await readEditorLines(page);
+    const saved = path.join(outputDir, "saved.pdf");
+    await openPreviewAndExportTwice(app, page, saved, path.join(outputDir, "again.pdf"));
+    const pdf = readPdfLines((await inspectPdf(readFileSync(saved), { renderPageIndices: [] })).pages);
+
+    expect(editor.lines.length).toBeGreaterThan(paragraphs.length);
+    expect(editor.lines.filter((line) => /[（「[]$/.test(line))).toEqual([]);
+    expect(pdf.filter((line) => /[（「[]\u2060?$/.test(line))).toEqual([]);
+    expect(editor.lines.filter((line) => /^[）」\]、。]/.test(line))).toEqual([]);
+    // 括弧ごと次の行へ移った段落が、括弧の組ごとにある (「（」の前で折り返した行が「（$」で始まる)。
+    for (const [open] of BRACKET_PAIRS.filter(([open]) => open)) {
+      expect(editor.lines.filter((line) => line.startsWith(`${open}${MATH_TOKEN}`)).length).toBeGreaterThan(0);
+    }
+    // PDF の行は数式の字を読まないので、括弧と字が編集画面と同じ行に並ぶことで見る。
+    expect(pdf.map(withBrackets)).toEqual(editor.lines.map(withBrackets));
+  } finally {
+    await session.close();
+    rmSync(outputDir, { recursive: true, force: true });
+  }
+});
+
 function withoutMath(line: string): string {
   return line.replace(/[^　-〿一-鿿]/g, "");
-}
-
-/** PDF の行。漢字の基線ごとにまとめ、上付きの字のように基線が少しずれた数式の字も同じ行に入れる。 */
-function readPdfLines(pages: Awaited<ReturnType<typeof inspectPdf>>["pages"]): string[] {
-  const lines: string[] = [];
-  for (const { textItems } of pages) {
-    const baselines = [...new Set(textItems.filter((item) => /[一-鿿]/.test(item.str)).map((item) => Math.round(item.baselineY)))]
-      .sort((a, b) => a - b)
-      .filter((baseline, index, all) => index === 0 || baseline - all[index - 1] > 4);
-    for (const baseline of baselines) {
-      lines.push(textItems
-        .filter((item) => Math.abs(item.baselineY - baseline) < 10)
-        .sort((a, b) => a.x - b.x)
-        .map((item) => item.str)
-        .join(""));
-    }
-  }
-  return lines;
 }
 
 /**
