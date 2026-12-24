@@ -415,6 +415,33 @@ describe("the ink of a shared 2.1 material in the sessions", () => {
     refuse.mockRestore();
   });
 
+  it("records the refused replacement request and its position without losing the stroke", async () => {
+    const server = new InkServer(material());
+    const app = await start(server);
+    await app.sessions.flush("file", true);
+    const read = await shown(app);
+    const refuse = vi.spyOn(server, "commit")
+      .mockReturnValueOnce({ status: "refused", error: "INK_CHUNK_CHANGED" })
+      .mockReturnValue({ status: "refused", error: "READ_ONLY" });
+    try {
+      await app.sessions.queueInk("file", inkIntentOf(read, addInkStrokes(read, [at("mine", "s0", 0)])));
+      await expect(app.sessions.flush("file", true, true)).rejects.toThrow("READ_ONLY");
+      const posted = [...new Set(app.log.filter(line => line.startsWith("commit ")).map(line => line.slice("commit ".length)))];
+      expect(posted).toHaveLength(2);
+      expect(posted[1]).not.toBe(posted[0]);
+      const refusal = JSON.parse(await fs.readFile(path.join(app.journal().directory, "refused.json"), "utf8"));
+      expect(refusal).toMatchObject({ operationId: posted[1], position: 1 });
+      expect((await app.sessions.inkState("file"))!.pending).toHaveLength(1);
+      expect(ids(app.sessions.project("file")!)).toEqual(["mine"]);
+      expect(ids(server.check())).toEqual([]);
+    } finally {
+      refuse.mockRestore();
+    }
+    await app.sessions.flush("file", true, true);
+    expect(ids(server.check())).toEqual(["mine"]);
+    expect((await app.sessions.inkState("file"))!.pending).toEqual([]);
+  });
+
   it("sends body edits and ink writes in the order they were made, and tells the window", async () => {
     const server = new InkServer(material());
     const app = await start(server);

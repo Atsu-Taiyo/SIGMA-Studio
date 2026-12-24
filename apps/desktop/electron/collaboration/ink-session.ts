@@ -235,7 +235,6 @@ export class InkSession {
         continue;
       }
       if (result.status === "nothing") continue;
-      if (result.status === "stopped") return { status: "stopped", error: result.error, operationId: first.request.operationId };
       return result;
     }
   }

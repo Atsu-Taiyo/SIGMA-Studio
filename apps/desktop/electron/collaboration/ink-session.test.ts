@@ -45,6 +45,31 @@ const transport = (server: InkServer, lose = 0): InkCommitTransport => ({
 });
 
 describe("the ink side of a shared 2.1 session in main", () => {
+  it("reports the replacement operation ID when an ink write is refused after reapplication", async () => {
+    const server = new InkServer(material());
+    const directory = await folder();
+    const posted: string[] = [];
+    const refusing: InkCommitTransport = {
+      async post(request) {
+        posted.push(request.operationId);
+        return { status: "refused", error: posted.length === 1 ? "INK_CHUNK_CHANGED" : "READ_ONLY" };
+      },
+      async latest() { return server.fetch(); },
+    };
+    const session = await InkSession.open(directory, server.fetch(), refusing);
+    const before = read(session.accepted);
+    await session.queue(inkIntentOf(before, addInkStrokes(before, [at("k1", "s0", 0)])), null);
+
+    const stopped = await session.flush(() => false);
+    expect(posted).toHaveLength(2);
+    expect(posted[1]).not.toBe(posted[0]);
+    expect(stopped).toEqual({ status: "stopped", error: "READ_ONLY", operationId: posted[1] });
+    const reopened = await InkSession.open(directory, server.fetch(), refusing);
+    expect(reopened.list().map(item => item.request.operationId)).toEqual([posted[1]]);
+    expect(reopened.pending()).toHaveLength(1);
+    expect(ids(server.check())).toEqual([]);
+  });
+
   it("retains an erase of a still-unsent line across restart", async () => {
     const server = new InkServer(material());
     const directory = await folder();

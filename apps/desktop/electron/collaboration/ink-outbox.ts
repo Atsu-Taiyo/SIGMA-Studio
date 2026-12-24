@@ -134,7 +134,7 @@ export type InkSendResult =
   | { status: "nothing"; reapplied: true }
   | { status: "lost" }
   | { status: "reload" }
-  | { status: "stopped"; error: string };
+  | { status: "stopped"; error: string; operationId: string };
 
 /** 断られて当て直す回数の上限。超えたら止めて理由を出す。 */
 const REAPPLY_ATTEMPTS = 3;
@@ -164,7 +164,7 @@ export async function sendFirstInkCommit(outbox: InkOutbox, transport: InkCommit
     if (action === "resend") return { status: "lost" };
     if (action === "reload") return { status: "reload" };
     const error = response.status === "refused" ? response.error : action;
-    if ((action !== "reapply" && action !== "rehome") || attempt >= REAPPLY_ATTEMPTS) return { status: "stopped", error };
+    if ((action !== "reapply" && action !== "rehome") || attempt >= REAPPLY_ATTEMPTS) return { status: "stopped", error, operationId: item.request.operationId };
     const latest = await transport.latest();
     const choice = transport.choice?.(latest);
     // Nothing is awaited until the request is made: a peer's stroke that came in between would be missing from it, and be erased.
