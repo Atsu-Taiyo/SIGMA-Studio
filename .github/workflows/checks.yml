@@ -257,7 +257,7 @@ jobs:
           fi
       # Source-graph scans and real filesystem tests exceed 5s on shared runners.
       # Standard ubuntu-latest runners provide 4 vCPUs / 16 GiB RAM; 3 workers leave headroom.
-      # Ordinary PRs run affected unit tests (vitest --changed + non-import couplings); full runs execute all unit tests.
+      # Ordinary PRs run the unit tests that import what changed and those that open repository files; full runs execute all.
       - name: Unit tests
         run: |
           ulimit -c unlimited

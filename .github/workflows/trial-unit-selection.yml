@@ -1,0 +1,48 @@
+# TEMPORARY: measures the chosen unit tests on CI. Removed before the pull request.
+name: Trial of the unit test selection
+on:
+  push:
+    branches: [Atsu-Taiyo/source-reading-tests]
+permissions:
+  contents: read
+concurrency:
+  group: trial-unit-selection
+  cancel-in-progress: true
+jobs:
+  measure:
+    name: ${{ matrix.script }} / ${{ matrix.change }}
+    strategy:
+      fail-fast: false
+      matrix:
+        script: [new, old]
+        change: [README.md, apps/desktop/src/app/globals.css, apps/desktop/src/components/editor/EditorShell.tsx]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Unit tests
+        env:
+          CHANGE: ${{ matrix.change }}
+          SCRIPT: ${{ matrix.script }}
+        run: |
+          if [ "$SCRIPT" = old ]; then git show origin/main:scripts/run-affected-unit-tests.mjs > scripts/run-affected-unit-tests.mjs; fi
+          case "$CHANGE" in
+            *.css) printf '\n/* trial */\n' >> "$CHANGE" ;;
+            *) printf '\n// trial\n' >> "$CHANGE" ;;
+          esac
+          echo "$CHANGE" > "$RUNNER_TEMP/files.txt"
+          start=$(date +%s)
+          node scripts/run-affected-unit-tests.mjs --base origin/main --files "$RUNNER_TEMP/files.txt" -- --maxWorkers=3 --testTimeout=30000 || echo "failed: $?" >> "$GITHUB_STEP_SUMMARY"
+          echo "TRIAL $SCRIPT $CHANGE $(( $(date +%s) - start )) seconds" | tee -a "$GITHUB_STEP_SUMMARY"

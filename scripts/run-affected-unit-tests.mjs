@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { findRepositoryReadingTests, isDesktopUnitTest } from "./repository-reading-tests.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DESKTOP_ROOT = path.join(REPO_ROOT, "apps/desktop");
@@ -13,6 +15,7 @@ const FULL_FALLBACK_EXACT = new Set([
   "pnpm-workspace.yaml",
   ".pnpmfile.cjs",
   ".github/workflows/checks.yml",
+  "scripts/repository-reading-tests.mjs",
   "scripts/run-affected-unit-tests.mjs",
   "scripts/test-concurrency.mjs",
   "scripts/test-concurrency.d.mts",
@@ -29,242 +32,17 @@ const FULL_FALLBACK_PATTERNS = [
   /^apps\/desktop\/tests\/helpers\//u,
 ];
 
-const isDesktopUnitTestFile = (file) =>
-  file.startsWith("apps/desktop/") &&
-  /\.(?:test|spec)\.(?:ts|tsx|js|jsx|mjs|cjs)$/u.test(file) &&
-  !file.startsWith("apps/desktop/tests/e2e/") &&
-  !file.startsWith("apps/desktop/tests/electron/") &&
-  !file.startsWith("apps/desktop/tests/cli/");
+const isDesktopUnitTestFile = (file) => file.startsWith("apps/desktop/") && isDesktopUnitTest(file.slice("apps/desktop/".length));
+
+/** The page styles are copied into the viewer package, where one test compares the two. */
+const isPageStyle = (file) => file.endsWith(".css") && (file.startsWith("apps/desktop/src/") || file.startsWith("packages/viewer/src/"));
 
 const isDesktopNonCodePath = (file) =>
   file.startsWith("apps/desktop/docs/") ||
   file.startsWith("apps/desktop/tests/e2e/") ||
   file.startsWith("apps/desktop/tests/electron/") ||
   file.startsWith("apps/desktop/tests/cli/") ||
-  (file.startsWith("apps/desktop/") &&
-    file.endsWith(".md") &&
-    !file.startsWith("apps/desktop/electron/official-skills/"));
-
-const CHROME_I18N_SOURCE_FILES = new Set([
-  "apps/desktop/src/components/editor/EditorSettings.tsx",
-  "apps/desktop/src/components/editor/VersionHistoryPanel.tsx",
-  "apps/desktop/src/components/editor/overlay-line-style-menus.tsx",
-  "apps/desktop/src/components/editor/overlay-canvas/table-shape-editor.tsx",
-  "apps/desktop/src/components/LinkConfirmationDialog.tsx",
-  "apps/desktop/src/components/DiagnosticsReporting.tsx",
-  "apps/desktop/src/features/ai-edit/application/use-ai-proposal-actions.ts",
-]);
-
-/**
- * Explicit non-import coupling rules for tests that read files via string paths,
- * scan directories/ASTs (`source-dependencies.ts`), or spawn CLI subprocesses
- * (`sigma.cjs`) that Vitest's static `--changed` import graph cannot trace.
- */
-export const NON_IMPORT_COUPLINGS = [
-  {
-    id: "design-system-and-layout-audit",
-    match: (file) =>
-      file === "DESIGN.md" ||
-      file.startsWith("apps/desktop/eslint/") ||
-      file === "apps/desktop/eslint-suppressions.json" ||
-      file === "apps/desktop/document-values.json",
-    tests: [
-      "tests/layout-audit.test.ts",
-      "eslint/design-system.test.mjs",
-    ],
-  },
-  {
-    id: "css-and-styles-sync",
-    match: (file) =>
-      (file.startsWith("apps/desktop/src/") && file.endsWith(".css")) ||
-      (file.startsWith("packages/viewer/src/") && file.endsWith(".css")),
-    tests: [
-      "tests/layout-audit.test.ts",
-      "src/app/editing-guides.test.ts",
-    ],
-    viewerTests: [
-      "src/styles-sync.test.ts",
-    ],
-  },
-  {
-    id: "i18n-and-chrome-copy",
-    match: (file) =>
-      file.startsWith("apps/desktop/src/lib/i18n/") ||
-      file.startsWith("apps/desktop/src/components/editor/editor-shell/") ||
-      file.startsWith("apps/desktop/src/components/editor/chemistry/") ||
-      CHROME_I18N_SOURCE_FILES.has(file),
-    tests: [
-      "src/components/editor/editor-shell/chrome/chrome-i18n.test.ts",
-      "src/lib/i18n/runtime-japanese-literals.test.ts",
-      "src/lib/i18n/dictionaries/workspace-resolution.test.ts",
-      "src/lib/i18n/dictionaries/editor-resolution.test.ts",
-      "src/lib/i18n/dictionaries/shape-resolution.test.ts",
-      "src/components/editor/ai-surfaces-english.test.ts",
-      "src/components/editor/shape-surfaces-english.test.ts",
-      "electron/prompt-locale-flow.test.ts",
-      "src/lib/ai/validation-locale.test.ts",
-    ],
-  },
-  {
-    id: "desktop-src-scanners",
-    match: (file) =>
-      file.startsWith("apps/desktop/src/") &&
-      /\.(?:ts|tsx)$/u.test(file) &&
-      !isDesktopUnitTestFile(file),
-    tests: [
-      "src/lib/i18n/runtime-japanese-literals.test.ts",
-      "src/lib/mathlive-internals-boundary.test.ts",
-    ],
-  },
-  {
-    id: "feature-document-architecture",
-    match: (file) => file.startsWith("apps/desktop/src/features/document/"),
-    tests: ["src/features/document/architecture.test.ts"],
-  },
-  {
-    id: "feature-rendering-architecture",
-    match: (file) => file.startsWith("apps/desktop/src/features/rendering/"),
-    tests: ["src/features/rendering/architecture.test.ts"],
-  },
-  {
-    id: "feature-drawing-architecture",
-    match: (file) => file.startsWith("apps/desktop/src/features/drawing/"),
-    tests: ["src/features/drawing/architecture.test.ts"],
-  },
-  {
-    id: "feature-text-editing-architecture",
-    match: (file) => file.startsWith("apps/desktop/src/features/text-editing/"),
-    tests: ["src/features/text-editing/architecture.test.ts"],
-  },
-  {
-    id: "feature-editor-state-architecture",
-    match: (file) => file.startsWith("apps/desktop/src/features/editor-state/"),
-    tests: ["src/features/editor-state/architecture.test.ts"],
-  },
-  {
-    id: "feature-pocket-architecture",
-    match: (file) => file.startsWith("apps/desktop/src/features/pocket/"),
-    tests: ["src/features/pocket/architecture.test.ts"],
-  },
-  {
-    id: "feature-chatgpt-app-architecture",
-    match: (file) => file.startsWith("apps/desktop/src/features/chatgpt-app/"),
-    tests: ["src/features/chatgpt-app/architecture.test.ts"],
-  },
-  {
-    id: "feature-webmcp-architecture",
-    match: (file) => file.startsWith("apps/desktop/src/features/webmcp/"),
-    tests: ["src/features/webmcp/architecture.test.ts"],
-  },
-  {
-    id: "print-flow-architecture",
-    match: (file) => file.startsWith("apps/desktop/src/components/print/print-flow/"),
-    tests: ["src/components/print/print-flow/architecture.test.ts"],
-  },
-  {
-    id: "editor-component-boundaries",
-    match: (file) => file.startsWith("apps/desktop/src/components/editor/"),
-    tests: [
-      "src/components/editor/refactor-boundaries.test.ts",
-      "src/components/editor/editor-shell/document-command-architecture.test.ts",
-      "src/components/editor/editor-shell/material-library-boundaries.test.ts",
-    ],
-  },
-  {
-    id: "tiptap-architecture",
-    match: (file) => file.startsWith("apps/desktop/src/components/tiptap/"),
-    tests: [
-      "src/components/tiptap/text-format-controller-architecture.test.ts",
-      "src/components/tiptap/native-history-guard-wiring.test.ts",
-    ],
-  },
-  {
-    id: "electron-proposal-architecture",
-    match: (file) =>
-      file.startsWith("apps/desktop/electron/proposals/") ||
-      /^apps\/desktop\/electron\/.*proposal/u.test(file),
-    tests: [
-      "electron/proposals/architecture.test.ts",
-      "electron/proposal-approval-architecture.test.ts",
-    ],
-  },
-  {
-    id: "electron-collaboration-boundary",
-    match: (file) => file.startsWith("apps/desktop/electron/collaboration/"),
-    tests: ["electron/collaboration/boundary.test.ts"],
-  },
-  {
-    id: "electron-runtime-boundaries",
-    match: (file) =>
-      file.startsWith("apps/desktop/electron/") &&
-      !file.startsWith("apps/desktop/electron/official-skills/"),
-    tests: [
-      "electron/cli-bin-boundary.test.ts",
-      "electron/cli-spawn-boundary.test.ts",
-      "electron/no-cloud-residue.test.ts",
-      "electron/preload-surface.test.ts",
-      "electron/trusted-ipc.test.ts",
-      "electron/ipc/handler-signature.test.ts",
-      "electron/menu-accelerator-parity.test.ts",
-      "electron/startup-order.test.ts",
-    ],
-  },
-  {
-    id: "official-skills-and-mcp",
-    match: (file) =>
-      file.startsWith("apps/desktop/electron/official-skills/") ||
-      file === "apps/desktop/electron/official-skill-definitions.ts" ||
-      file.startsWith("apps/desktop/mcp/"),
-    tests: [
-      "electron/official-skills.test.ts",
-      "mcp/sigma-doc-mcp-official-skill-examples.test.ts",
-      "mcp/sigma-doc-mcp-guidance-placement.test.ts",
-    ],
-  },
-  {
-    id: "cli-and-schema-subprocess",
-    match: (file) =>
-      file.startsWith("apps/desktop/cli/") ||
-      file === "apps/desktop/scripts/build-sigma-cli.mjs" ||
-      file === "apps/desktop/scripts/run-sigma.mjs" ||
-      file === "apps/desktop/src/lib/sigma-doc-schema.ts" ||
-      file === "apps/desktop/src/types/sigma-doc.ts" ||
-      file === "apps/desktop/src/lib/ai/sigma-doc-edit-schema.ts" ||
-      file.startsWith("apps/desktop/electron/local-"),
-    tests: [
-      "cli/sigma.test.ts",
-      "cli/local.test.ts",
-      "cli/local-writes.test.ts",
-      "cli/batch-cli.test.ts",
-      "cli/document-loss.test.ts",
-      "cli/document-loss.former-formats.test.ts",
-      "src/lib/sigma-doc-schema.union-parity.test.ts",
-      "src/lib/sigmadoc-21-roundtrip.test.ts",
-      "src/lib/sigma-doc-version.test.ts",
-    ],
-  },
-  {
-    id: "formal-generated-tables",
-    match: (file) =>
-      file === "formal/frames.json" ||
-      file === "formal/shared-sync/saved-times.json",
-    tests: ["electron/collaboration/catalog.test.ts"],
-  },
-  {
-    id: "perf-docs-and-fixtures",
-    match: (file) =>
-      file.startsWith("apps/desktop/scripts/perf-") ||
-      file.startsWith("apps/desktop/tests/fixtures/") ||
-      file === "apps/desktop/playwright.docs-shots.config.ts" ||
-      file === "apps/desktop/playwright.figma-capture.config.ts",
-    tests: [
-      "tests/perf-harness.test.ts",
-      "tests/fixtures/perf-fixtures.test.ts",
-      "tests/docs-shots-manifest.test.ts",
-      "tests/figma-capture.test.ts",
-    ],
-  },
-];
+  (file.startsWith("apps/desktop/") && file.endsWith(".md"));
 
 function findFullFallbackTrigger(files) {
   for (const file of files) {
@@ -275,133 +53,32 @@ function findFullFallbackTrigger(files) {
 }
 
 /**
- * Decide whether to run full desktop unit tests, affected tests (`vitest --changed`
- * plus non-import coupled tests), direct changed test files, or skip.
+ * What to run for these changed files. `selected` runs the tests that open repository files (always), the changed tests, and,
+ * when the app's code changed (`followImports`), the tests that reach a changed file through their imports.
  */
 export function planAffectedUnitTests(changedFiles, { forceAll = false, desktopDir = DESKTOP_ROOT } = {}) {
-  if (forceAll) {
-    return {
-      mode: "full",
-      reason: "full mode requested",
-      runVitestChanged: false,
-      directTests: [],
-      extraTests: [],
-      viewerTests: [],
-      matchedRules: [],
-    };
-  }
-
-  if (changedFiles == null) {
-    return {
-      mode: "full",
-      reason: "changed files could not be determined; falling back to full suite",
-      runVitestChanged: false,
-      directTests: [],
-      extraTests: [],
-      viewerTests: [],
-      matchedRules: [],
-    };
-  }
+  const without = (mode, reason) => ({ mode, reason, followImports: false, tests: [], viewerTests: [] });
+  if (forceAll) return without("full", "full mode requested");
+  if (changedFiles == null) return without("full", "changed files could not be determined; falling back to full suite");
 
   const files = [...new Set(changedFiles.map((file) => String(file).trim().replaceAll("\\", "/")).filter(Boolean))];
-  if (files.length === 0) {
-    return {
-      mode: "skip",
-      reason: "no changed files detected",
-      runVitestChanged: false,
-      directTests: [],
-      extraTests: [],
-      viewerTests: [],
-      matchedRules: [],
-    };
-  }
+  if (files.length === 0) return without("skip", "no changed files detected");
 
   const trigger = findFullFallbackTrigger(files);
-  if (trigger) {
-    return {
-      mode: "full",
-      reason: `shared config/dependency/helper changed (${trigger})`,
-      runVitestChanged: false,
-      directTests: [],
-      extraTests: [],
-      viewerTests: [],
-      matchedRules: [],
-    };
-  }
+  if (trigger) return without("full", `shared config/dependency/helper changed (${trigger})`);
 
-  const extraTestsSet = new Set();
-  const viewerTestsSet = new Set();
-  const matchedRules = [];
-
-  for (const rule of NON_IMPORT_COUPLINGS) {
-    if (files.some((file) => rule.match(file))) {
-      matchedRules.push(rule.id);
-      for (const testPath of rule.tests ?? []) {
-        if (!desktopDir || existsSync(path.join(desktopDir, testPath))) {
-          extraTestsSet.add(testPath);
-        }
-      }
-      for (const testPath of rule.viewerTests ?? []) {
-        viewerTestsSet.add(testPath);
-      }
-    }
-  }
-
-  const desktopOrPackageFiles = files.filter((file) => {
-    if (file.startsWith("packages/")) {
-      return !file.endsWith(".md");
-    }
-    if (file.startsWith("apps/desktop/")) {
-      return !isDesktopNonCodePath(file);
-    }
-    return false;
-  });
-
-  const changedDesktopTests = desktopOrPackageFiles
-    .filter((file) => isDesktopUnitTestFile(file))
+  const code = files.filter((file) => (file.startsWith("packages/") && !file.endsWith(".md")) || (file.startsWith("apps/desktop/") && !isDesktopNonCodePath(file)));
+  const changedTests = code
+    .filter(isDesktopUnitTestFile)
     .map((file) => file.slice("apps/desktop/".length))
-    .filter((relPath) => !desktopDir || existsSync(path.join(desktopDir, relPath)));
-
-  const hasNonTestDesktopOrPackageCode = desktopOrPackageFiles.some((file) => !isDesktopUnitTestFile(file));
-
-  const extraTests = [...extraTestsSet].sort();
-  const viewerTests = [...viewerTestsSet].sort();
-
-  if (!hasNonTestDesktopOrPackageCode) {
-    const directTests = [...new Set([...changedDesktopTests, ...extraTests])].sort();
-    if (directTests.length === 0 && viewerTests.length === 0) {
-      return {
-        mode: "skip",
-        reason: "no desktop or workspace package code affected",
-        runVitestChanged: false,
-        directTests: [],
-        extraTests: [],
-        viewerTests: [],
-        matchedRules,
-      };
-    }
-    return {
-      mode: "direct",
-      reason:
-        changedDesktopTests.length > 0
-          ? "only desktop test files changed; running changed and coupled tests directly"
-          : "only non-import coupled files changed; running coupled tests directly",
-      runVitestChanged: false,
-      directTests,
-      extraTests,
-      viewerTests,
-      matchedRules,
-    };
-  }
-
+    .filter((file) => existsSync(path.join(desktopDir, file)));
+  const followImports = code.some((file) => !isDesktopUnitTestFile(file));
   return {
-    mode: "affected",
-    reason: "running vitest --changed plus non-import coupled tests",
-    runVitestChanged: true,
-    directTests: [],
-    extraTests,
-    viewerTests,
-    matchedRules,
+    mode: "selected",
+    reason: followImports ? "tests that open repository files, and tests that import what changed" : "tests that open repository files, and changed tests",
+    followImports,
+    tests: [...new Set([...findRepositoryReadingTests(desktopDir), ...changedTests])].sort(),
+    viewerTests: files.some(isPageStyle) ? ["src/styles-sync.test.ts"] : [],
   };
 }
 
@@ -469,6 +146,16 @@ function runCommand(command, args) {
   }
 }
 
+/** The tests that import a file changed since then, however many modules lie between. */
+function listTestsByImports(since) {
+  const folder = mkdtempSync(path.join(tmpdir(), "affected-unit-tests-"));
+  const output = path.join(folder, "files.json");
+  runCommand("pnpm", ["--filter", "@sigma-studio/desktop", "exec", "vitest", "list", "--changed", since, "--filesOnly", `--json=${output}`]);
+  const files = JSON.parse(readFileSync(output, "utf8")).map(({ file }) => path.relative(DESKTOP_ROOT, file).split(path.sep).join("/"));
+  rmSync(folder, { recursive: true });
+  return files;
+}
+
 function main() {
   const argv = process.argv.slice(2);
   let baseRef = "";
@@ -511,28 +198,8 @@ function main() {
   }
 
   let plan = planAffectedUnitTests(changedFiles, { forceAll });
-  if (plan.mode === "affected" && !vitestSince) {
-    plan = {
-      ...plan,
-      mode: "full",
-      reason: "merge-base unavailable for vitest --changed; falling back to full suite",
-      runVitestChanged: false,
-    };
-  }
-
-  console.log(
-    `[affected-unit-tests] mode=${plan.mode} reason="${plan.reason}" rules=${plan.matchedRules.join(",") || "none"}`,
-  );
-  if (process.env.GITHUB_STEP_SUMMARY) {
-    const lines = [
-      "### Desktop unit tests scope",
-      "",
-      `- Mode: \`${plan.mode}\` (${plan.reason})`,
-      `- Matched non-import rules: ${plan.matchedRules.length > 0 ? plan.matchedRules.map((id) => `\`${id}\``).join(", ") : "none"}`,
-      `- Extra coupled tests: ${plan.extraTests.length}`,
-      "",
-    ];
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join("\n")}\n`);
+  if (plan.followImports && !vitestSince) {
+    plan = { ...plan, mode: "full", reason: "merge-base unavailable for vitest --changed; falling back to full suite" };
   }
 
   if (dryRun) {
@@ -540,75 +207,22 @@ function main() {
     return;
   }
 
-  if (plan.mode === "skip") {
-    console.log("No affected desktop unit tests to run.");
-    return;
+  const opened = plan.tests.length;
+  if (plan.mode === "selected" && plan.followImports) plan.tests = [...new Set([...plan.tests, ...listTestsByImports(vitestSince)])].sort();
+  const counts = plan.mode === "selected" ? `, ${plan.tests.length} test files (${plan.tests.length - opened} of them only through imports)` : "";
+  console.log(`[affected-unit-tests] ${plan.mode}: ${plan.reason}${counts}`);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Desktop unit tests scope\n\n- Mode: \`${plan.mode}\` (${plan.reason})${counts}\n\n`);
   }
 
+  if (plan.mode === "skip") return;
   if (plan.mode === "full") {
     runCommand("pnpm", ["--filter", "@sigma-studio/desktop", "run", "test", ...passthrough]);
     return;
   }
-
-  if (plan.mode === "direct") {
-    if (plan.directTests.length > 0) {
-      runCommand("pnpm", [
-        "--filter",
-        "@sigma-studio/desktop",
-        "exec",
-        "vitest",
-        "run",
-        ...passthrough,
-        ...plan.directTests,
-      ]);
-    }
-    if (plan.viewerTests.length > 0) {
-      runCommand("pnpm", [
-        "--filter",
-        "@sigma-studio/viewer",
-        "exec",
-        "vitest",
-        "run",
-        ...plan.viewerTests,
-      ]);
-    }
-    return;
-  }
-
-  // mode === "affected"
-  runCommand("pnpm", [
-    "--filter",
-    "@sigma-studio/desktop",
-    "exec",
-    "vitest",
-    "run",
-    "--changed",
-    vitestSince,
-    "--passWithNoTests",
-    ...passthrough,
-  ]);
-
-  if (plan.extraTests.length > 0) {
-    runCommand("pnpm", [
-      "--filter",
-      "@sigma-studio/desktop",
-      "exec",
-      "vitest",
-      "run",
-      ...passthrough,
-      ...plan.extraTests,
-    ]);
-  }
-
+  runCommand("pnpm", ["--filter", "@sigma-studio/desktop", "exec", "vitest", "run", ...passthrough, ...plan.tests]);
   if (plan.viewerTests.length > 0) {
-    runCommand("pnpm", [
-      "--filter",
-      "@sigma-studio/viewer",
-      "exec",
-      "vitest",
-      "run",
-      ...plan.viewerTests,
-    ]);
+    runCommand("pnpm", ["--filter", "@sigma-studio/viewer", "exec", "vitest", "run", ...plan.viewerTests]);
   }
 }
 

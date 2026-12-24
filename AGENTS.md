@@ -20,11 +20,11 @@
 
 ## テスト・検証の索引（3層テスト戦略）
 
-詳細手順・非 import 結合対応表・配布直前 TODO チェックリストは [`docs/testing-strategy.md`](docs/testing-strategy.md) に集約する。
+詳細手順・配布直前 TODO チェックリストは [`docs/testing-strategy.md`](docs/testing-strategy.md) に集約する。
 
 1. **普段の作業・小さい PR（手元・CI とも約 5〜8 分）**:
    - 型検査（`pnpm run typecheck`）・lint（`pnpm run lint`）・`design-baseline`（`pnpm run design:check`）・高速契約テスト（`layout-audit`・`chrome-i18n`・`styles-sync`）と、**変更箇所から影響を受ける単体テスト（`pnpm run test:changed`）** のみを回す。無関係な全体 E2E・シミュレータは手元でも CI でも回さない。
-   - `pnpm run test:changed`（`scripts/run-affected-unit-tests.mjs`）は `vitest run --changed` に加え、CSS・辞書・`DESIGN.md`・公式スキル Markdown・AST 依存境界・CLI 子プロセス等の非 import 結合テストを自動で補完し、共通設定・依存変更時は全件実行へフォールバックする。
+   - `pnpm run test:changed`（`scripts/run-affected-unit-tests.mjs`）は、変えたファイルを `import` でたどるテストに加え、リポジトリのファイルを自分で開くテスト（CSS・辞書・`DESIGN.md`・公式スキル・依存の境界・CLI など）を毎回すべて流す。共通の設定や依存を変えたときは全件を流す。
    - `main` の Ruleset 必須チェックは高速組（`Required CI`, `Desktop build and checks`, `Dependency security`）。通常 PR では重い E2E・クロスプラットフォーム組をスキップし、`selection-proof`・`shared-sync-model`・`public-packages`・`sigma-ai-package` 等の対象パス変更時のみ該当契約ジョブを走らせる。
 2. **UI・見た目の変更（Figma 照合）**:
    - 配置・余白・色・文字サイズ・アイコン統一・文字切れの確認は、重い Playwright E2E spec を増やすのではなく、Figma 基準画面・部品集および [`DESIGN.md`](DESIGN.md) / `design-system/*` / `layout-audit`（`pnpm run layout:audit`） / `styles-sync` で検証する。
