@@ -21,6 +21,7 @@ import { Select } from "@/components/ui/Select";
 import { Stack, Inline } from "@/components/ui/layout";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { TextField } from "@/components/ui/TextField";
+import { ipcFailureReason } from "@/lib/ipc-failure-reason";
 import { useT } from "@/lib/i18n/react";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { resolveDocumentTitle } from "@/lib/document-title";
@@ -94,9 +95,10 @@ export function SharingControls({ context, info, session, refresh }: Props) {
       await action();
       await refresh();
     } catch (cause) {
-      if (cause instanceof Error && cause.message.includes("AUTH_CANCELLED")) return;
+      const code = ipcFailureReason(cause);
+      if (code === "AUTH_CANCELLED") return;
       // 接続先がこの教材の形式に対応していないときは、理由を表示する。
-      setError(cause instanceof Error && cause.message.includes("NEWER_FORMAT_NOT_SHAREABLE") ? "collaboration.newerFormatNotShareable" : "collaboration.error");
+      setError(code === "NEWER_FORMAT_NOT_SHAREABLE" ? "collaboration.newerFormatNotShareable" : "collaboration.error");
     } finally {
       setBusy(false);
     }

@@ -6,7 +6,6 @@ import type { PointHandle } from "./interaction-mode";
 import { getLineInsertHandlePoints, normalizeLineKind } from "./line-geometry";
 import { clamp, scaleBounds, shouldShowPointHandles } from "./math";
 import { getArcRadii, getShapeSelectionBounds } from "./shape-bounds";
-import { getShapeRotationPivot } from "./shape-visual-bounds";
 import { getSolidPoints, isSolidShape } from "./solid-geometry";
 
 /**
@@ -104,18 +103,6 @@ export function getShapeInsertHandles(shape: OverlayShape, scale = 1): Array<{ i
   return shape.type === "line"
     ? getLineInsertHandlePoints(shape.props.points, normalizeLineKind(shape.props.kind), shape.props.closed === true, scale)
     : [];
-}
-
-/** A point of a figure where it is drawn before the figure's turn: on the other side of one which is mirrored. */
-export function getMirroredShapePoint(shape: OverlayShape, point: OverlayPoint): OverlayPoint {
-  if (!shape.flipX && !shape.flipY) {
-    return point;
-  }
-  const pivot = getShapeRotationPivot(shape);
-  return {
-    x: shape.flipX ? (pivot.x - shape.x) * 2 - point.x : point.x,
-    y: shape.flipY ? (pivot.y - shape.y) * 2 - point.y : point.y,
-  };
 }
 
 /**

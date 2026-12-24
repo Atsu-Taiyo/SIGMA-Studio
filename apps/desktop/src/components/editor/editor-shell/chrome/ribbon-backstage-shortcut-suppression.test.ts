@@ -7,7 +7,6 @@ import { describe, expect, it } from "vitest";
 // 状態になり、Delete や矢印キーが図形へ素通りする。EditorShell 側の2つのショートカット
 // リスナーも同じ穴を持つ（ダイアログの open フラグを1つずつ列挙して塞ぐ方式）。
 // 実挙動は e2e で見るが、抑止条件・依存配列・capture ガードが揃っていることはここで固定する。
-// onboarding-shortcut-suppression.test.ts と同じ形。
 const source = readFileSync(
   new URL("../../EditorShell.tsx", import.meta.url),
   "utf8",

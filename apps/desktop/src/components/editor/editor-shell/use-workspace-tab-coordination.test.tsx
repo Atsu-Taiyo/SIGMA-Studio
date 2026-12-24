@@ -48,6 +48,20 @@ describe("workspace layout owner", () => {
     expect(owner.getWorkspaceLayout().groups).toHaveLength(1);
     expect(owner.getWorkspaceLayout().lastDocumentFileId).toBe("one");
   });
+  it("hands even the last material tab to the closing code, which decides what happens to it", () => {
+    let owner!: ReturnType<typeof useWorkspaceTabCoordination>;
+    const close = vi.fn(async () => {});
+    function Probe() {
+      owner = useWorkspaceTabCoordination({ initialDocumentId: "one", getActiveFileId: () => "one", setOpenFileIds: vi.fn(), openDocumentInWorkspace: vi.fn(async () => {}), closeDocumentTab: close, rememberPaneHandoff: vi.fn(), noteLayoutChange: vi.fn() });
+      return null;
+    }
+    act(() => root.render(<Probe />));
+    const [last] = owner.getWorkspaceLayout().groups[0].tabs;
+    act(() => owner.closeWorkspaceGroupTab("group-1", last));
+    expect(close).toHaveBeenCalledExactlyOnceWith("one");
+    act(() => owner.closeWorkspaceGroupTab("group-1", { ...last, id: "document:gone", kind: "document", fileId: "gone" }));
+    expect(close).toHaveBeenCalledOnce();
+  });
   it("counts every tab change, selecting an AI tab included, so startup does not take it back", async () => {
     // Choosing an AI tab while startup was loading used to be undone: only replacing the shown material counted.
     let changes = 0;

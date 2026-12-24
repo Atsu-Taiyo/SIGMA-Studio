@@ -381,14 +381,6 @@ export const workspace = {
     promptAria: "教材ライブラリの索引を直すためのプロンプト",
     reloading: "もう一度読み込んでいます…",
   },
-  onboarding: {
-    title: "UIの表示を選ぶ",
-    wordTitle: "Word風",
-    wordDescription: "上部のタブでコマンドを切り替えます。",
-    docsTitle: "Googleドキュメント風",
-    docsDescription: "1段のツールバーにまとめます（既定）。",
-    footnote: "あとからいつでも切り替えられます。",
-  },
   ipadShared: {
     signIn: "SIGMAにログイン", signingIn: "ログインしています…", signOut: "ログアウト",
     account: "{{name}}のアカウント",

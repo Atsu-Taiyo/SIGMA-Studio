@@ -370,14 +370,6 @@ export const workspace = {
     promptAria: "Prompt for repairing the material library index",
     reloading: "Reloading…",
   },
-  onboarding: {
-    title: "Choose your UI layout",
-    wordTitle: "Word style",
-    wordDescription: "Switch commands with the tabs at the top",
-    docsTitle: "Google Docs style",
-    docsDescription: "Puts everything in one toolbar (default)",
-    footnote: "You can switch at any time",
-  },
   ipadShared: {
     signIn: "Sign in to SIGMA", signingIn: "Signing in…", signOut: "Sign out",
     account: "Account of {{name}}",

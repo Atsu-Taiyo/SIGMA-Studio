@@ -205,7 +205,6 @@ export function SelectionBox({
   allShapes,
   bounds,
   scale = 1,
-  mirrored = false,
   handwriting = false,
   resizable,
   rotatable,
@@ -229,8 +228,6 @@ export function SelectionBox({
    * large at every zoom. Left out, they grow with the page.
    */
   scale?: number;
-  /** The points of a mirrored figure lie where it is drawn, and not where it was before it was mirrored. */
-  mirrored?: boolean;
   /** Handwriting is chosen as well, or alone. It is one with the rest whatever its number of strokes, and none has a frame of its own. */
   handwriting?: boolean;
   resizable: boolean;
@@ -328,7 +325,6 @@ export function SelectionBox({
             shape={onlyShape}
             bounds={bounds}
             scale={scale}
-            mirrored={mirrored}
             onPointPointerDown={onPointPointerDown}
             onLineInsertPointerDown={onLineInsertPointerDown}
           />

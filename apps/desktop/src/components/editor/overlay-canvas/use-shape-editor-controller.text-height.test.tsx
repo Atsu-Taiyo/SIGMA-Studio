@@ -60,7 +60,7 @@ describe("handleTextMeasuredHeight", () => {
     api.handleTextMeasuredHeight(textShape.id, 64, { preview: true });
 
     expect(updateShape).toHaveBeenCalledTimes(1);
-    expect(updateShape).toHaveBeenCalledWith({ id: textShape.id, type: "text", props: { h: 64 } }, undefined);
+    expect(updateShape).toHaveBeenCalledWith({ id: textShape.id, type: "text", props: { h: 64 } }, { preview: true });
   });
 
   it("ignores a height that is within a pixel of the stored one", async () => {

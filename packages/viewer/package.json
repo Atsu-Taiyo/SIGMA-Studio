@@ -1,6 +1,6 @@
 {
   "name": "@sigma-studio/viewer",
-  "version": "0.2026.1097",
+  "version": "0.2026.1142",
   "description": "Read-only React renderer for SigmaDoc teaching materials, with a DOM-free HTML renderer for build steps.",
   "keywords": [
     "sigma-studio",

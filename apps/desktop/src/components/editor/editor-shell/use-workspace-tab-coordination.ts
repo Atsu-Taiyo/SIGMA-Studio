@@ -95,13 +95,16 @@ export function useWorkspaceTabCoordination({ initialDocumentId, getActiveFileId
   }, [getActiveFileId, getWorkspaceLayout, openDocumentInWorkspace, persistTabGroupLayout, persistent, prepareDocumentReplacement]);
 
   const closeWorkspaceGroupTab = useCallback((_groupId: string, tab: WorkspaceTab) => {
-    const nextLayout = closeWorkspaceTabInLayout(getWorkspaceLayout(), tab.id);
-    if (nextLayout === getWorkspaceLayout()) return;
+    const layout = getWorkspaceLayout();
     if (tab.kind === "document") {
+      if (!workspaceLayoutOpenFileIds(layout).includes(tab.fileId)) return;
+      // 並びから外せない最後の 1 枚も渡す。空の教材なら消してワークスペースへ戻り、ほかは閉じられないと知らせる。
       const owner = persistent?.workspace.findFile(tab.fileId);
       void (owner?.close ?? closeDocumentTab)(tab.fileId);
       return;
     }
+    const nextLayout = closeWorkspaceTabInLayout(layout, tab.id);
+    if (nextLayout === layout) return;
     persistTabGroupLayout(nextLayout);
   }, [closeDocumentTab, getWorkspaceLayout, persistTabGroupLayout, persistent]);
 
