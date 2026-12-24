@@ -231,7 +231,7 @@ import {
   OPTIONAL_PROBLEM_AREAS,
   resolveProblemAreaTransition,
 } from "./page-canvas/problem-area-model";
-import { ProblemAreaFlowUnit,problemAreaLabel } from "./page-canvas/problem-area-view";
+import { ProblemAreaFlowUnit,problemAreaMenuLabel } from "./page-canvas/problem-area-view";
 import {
   buildFragmentTypesetting,
   buildRenderUnits,
@@ -4189,7 +4189,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 setProblemContextMenu(null);
               }}
             >
-              {tEditorText("pageMenu.addArea", { replace: { area: problemAreaLabel(hiddenArea, tEditorText) } })}
+              {tEditorText("pageMenu.addArea", { replace: { area: problemAreaMenuLabel(hiddenArea, tEditorText) } })}
             </ContextMenuItem>
           ))}
           {OPTIONAL_PROBLEM_AREAS.includes(problemContextMenu.area) && (
@@ -4201,7 +4201,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 setProblemContextMenu(null);
               }}
             >
-              {tEditorText("pageMenu.deleteArea", { replace: { area: problemAreaLabel(problemContextMenu.area, tEditorText) } })}
+              {tEditorText("pageMenu.deleteArea", { replace: { area: problemAreaMenuLabel(problemContextMenu.area, tEditorText) } })}
             </ContextMenuItem>
           )}
           <ContextMenuItem

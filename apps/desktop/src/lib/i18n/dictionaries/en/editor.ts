@@ -380,6 +380,7 @@ export const editor = {
     // 区分名 (`block.problem*`) も側注として単独で描かれる Title case なので冠詞を付けない。
     addArea: "Add {{area}}",
     deleteArea: "Delete {{area}}",
+    hintsArea: "Comment area",
     deleteProblem: "Delete the whole problem",
     deleteSelection: "Delete the selection",
     wrapInColumns: "Put this in columns",

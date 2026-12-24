@@ -411,6 +411,8 @@ export const editor = {
     problemSaveAsMaterial: "問題を素材に追加",
     addArea: "{{area}}を追加",
     deleteArea: "{{area}}を削除",
+    /** 上の2つに入る、コメントの区分の呼び名。選んだ所へ付ける「コメントを追加」(`pageCanvas.addComment`) と分ける。 */
+    hintsArea: "コメント欄",
     deleteProblem: "問題全体を削除",
     deleteSelection: "選択範囲を削除",
     wrapInColumns: "ここを段組にする",
