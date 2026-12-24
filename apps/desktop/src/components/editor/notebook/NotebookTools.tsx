@@ -1543,7 +1543,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       action={<Button size="sm" onClick={()=>openEraser()}>{t("notebook.chooseErased")}</Button>}>{t("notebook.erasesNothing")}</Toast>}
     {tablet && fileParts}
     {askVideo && <VideoDialog insert={insertVideo} close={()=>setAskVideo(false)}/>}
-    {cover && canvas && <NoteCover canvas={canvas} doc={doc} shapes={resolved()} board={!!board} ready={cover}
+    {cover && canvas && <NoteCover canvas={canvas} doc={doc} shapes={resolved()} hidden={parts?.hidden} board={!!board} ready={cover}
       background={(board ? undefined : sections[0]?.background) ?? doc.pageLayout?.background}/>}
     {!board && canvas && <PageSidebar panel={pagePanel} spent={()=>{ putAway.current = performance.now(); }} canvas={canvas} doc={note} paged={paged} count={pageCount}
       current={Math.min(currentPage,pageCount)} omitTape={omitTape} add={()=>addPage()} edit={actOnPage} undo={undoNow}

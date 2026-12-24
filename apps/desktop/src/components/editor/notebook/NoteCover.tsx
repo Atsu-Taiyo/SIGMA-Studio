@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { OverlayAsset } from "../overlay-canvas/types";
 import type { OverlayShape, PageBackground, SigmaDocument } from "@/features/document";
@@ -6,8 +6,8 @@ import { getShapeBounds } from "@/features/drawing";
 import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
 import { getWhiteboardBackgroundStyle } from "../page-canvas/whiteboard-background";
 import { waitForNextPaint } from "../region-capture/region-capture-client";
-import { canvasSpace } from "./ink-geometry";
-import { copyBlock } from "./page-block";
+import { firstPage } from "./page-pictures";
+import { PageInside } from "./PageThumb";
 import { paperPictureStyle } from "./PaperPicture";
 
 const COVER_WIDTH = 280;
@@ -28,49 +28,22 @@ function BoardPicture({ shapes, assets, background }: { shapes: OverlayShape[]; 
   </span>;
 }
 
-/** A small picture of the first page, made from what the editor shows. */
-function PagePicture({ canvas, background, shapes, assets }: { canvas: HTMLElement; background?: PageBackground; shapes: OverlayShape[]; assets: Record<string, OverlayAsset> }) {
-  const body = useRef<HTMLDivElement>(null);
-  const width = parseFloat(getComputedStyle(canvas).width) || canvas.offsetWidth, height = pageHeight(canvas, width), scale = COVER_WIDTH / width;
-  useLayoutEffect(() => {
-    const target = body.current!, space = canvasSpace(canvas);
-    for (const block of canvas.querySelectorAll<HTMLElement>(".page-flow [data-sigma-doc-id]")) {
-      if (block.parentElement?.closest("[data-sigma-doc-id]")) continue;
-      const box = space.box(block.getBoundingClientRect());
-      if (box.y + box.h < 0 || box.y > height) continue;
-      target.append(copyBlock(block, box));
-    }
-    return () => target.replaceChildren();
-  }, [canvas, height]);
+/** The first page as the list of pages shows it. The lines of its paper are fewer and thicker, to tell the notes apart. */
+function PagePicture({ canvas, doc, background, hidden }: { canvas: HTMLElement; doc: SigmaDocument; background?: PageBackground; hidden?: ReadonlySet<string> }) {
+  const [{ look, paper }] = useState(() => firstPage(canvas, doc, hidden)), { width, height } = paper, scale = COVER_WIDTH / width;
   return <span className="notebook-thumb" style={{ width: COVER_WIDTH, height: height * scale, ...paperPictureStyle(background, COVER_WIDTH, { width, height }) }}>
-    <span className="notebook-thumb-page" inert style={{ width, height, transform: `scale(${scale})` }}>
-      <div ref={body}/>
-      <span style={{ position: "absolute", left: 0, top: 0 }}>
-        {shapes.map(shape => <OverlayShapeReadOnlyView key={shape.id} shape={shape} assets={assets}/>)}
-      </span>
-    </span>
+    <PageInside look={look} page={0} count={Number(canvas.dataset.pageCount) || 1} paper={paper} scale={scale}/>
   </span>;
 }
 
 export type CoverSize = { width: number; height: number; docId: string; page: string };
 
-const pageHeight = (canvas: HTMLElement, width: number) => Number(canvas.dataset.pageHeight) || width * 1.414;
-
-/** Only the first sheet participates. */
-function firstSheet(canvas: HTMLElement, shapes: OverlayShape[]) {
-  const height = pageHeight(canvas, canvas.offsetWidth);
-  return shapes.filter(shape => {
-    const box = getShapeBounds(shape);
-    return box.y < height && box.y + box.h >= 0;
-  });
-}
-
 /**
  * The first page, small, in the corner of the screen. The app keeps a still picture of the screen over it,
  * takes its photograph for the library, and then it is gone again.
  */
-export function NoteCover({ canvas, doc, shapes, background, board, ready }: {
-  canvas: HTMLElement; doc: SigmaDocument; shapes: OverlayShape[]; background?: PageBackground; board: boolean; ready(size: CoverSize): void;
+export function NoteCover({ canvas, doc, shapes, hidden, background, board, ready }: {
+  canvas: HTMLElement; doc: SigmaDocument; shapes: OverlayShape[]; hidden?: ReadonlySet<string>; background?: PageBackground; board: boolean; ready(size: CoverSize): void;
 }) {
   const holder = useRef<HTMLDivElement>(null);
   const assets = (doc.pageLayout?.overlay?.overlaySnapshot?.assets ?? {}) as Record<string, OverlayAsset>;
@@ -97,6 +70,6 @@ export function NoteCover({ canvas, doc, shapes, background, board, ready }: {
   }, [ready, doc.docId]);
   return createPortal(<div ref={holder} className="notebook-cover" aria-hidden="true">
     {board ? <BoardPicture shapes={shapes} assets={assets} background={background}/>
-      : <PagePicture canvas={canvas} background={background} shapes={firstSheet(canvas, shapes)} assets={assets}/>}
+      : <PagePicture canvas={canvas} doc={doc} background={background} hidden={hidden}/>}
   </div>, document.body);
 }
