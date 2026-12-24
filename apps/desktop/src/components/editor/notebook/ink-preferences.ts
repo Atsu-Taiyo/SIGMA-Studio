@@ -18,6 +18,11 @@ export const ERASABLE = ["pen", "pencil", "highlighter", "tape", "shape"] as con
 export type Erasable = typeof ERASABLE[number];
 /** Which of the five the eraser takes a stroke of this brush with. */
 export const erasableOf = (brush: string): Erasable => brush === "pencil" || brush === "highlighter" || brush === "tape" ? brush : "pen";
+/** The kinds which are on and off, in their order, and what that makes of the eraser: with none it does nothing. */
+export function erasesOf(erases: Record<Erasable, boolean>): { on: Erasable[]; off: Erasable[]; takes: "all" | "some" | "none" } {
+  const on = ERASABLE.filter(kind => erases[kind]), off = ERASABLE.filter(kind => !erases[kind]);
+  return { on, off, takes: !off.length ? "all" : on.length ? "some" : "none" };
+}
 /** What the side of an Apple Pencil does. `system` is the choice made in the settings of the iPad. */
 export type PencilChoice = "system" | PencilAction;
 export type PencilGesture = "tap" | "squeeze";
@@ -39,6 +44,8 @@ export interface InkPreferences extends Record<WriteKind, InkChoices> {
   eraser: EraserMode;
   eraserSize: EraserSize;
   erases: Record<Erasable, boolean>;
+  /** Once the eraser has taken something, the tool before it is in hand again. */
+  eraserReturns: boolean;
   rectangle: boolean;
   /** Without Apple Pencil: one finger writes and two fingers move the page. */
   finger: boolean;
@@ -103,7 +110,7 @@ export const DEFAULT_INK_PREFERENCES: InkPreferences = {
   highlighter: choices("highlighter"), tape: choices("tape"),
   shape: { ...choices("shape"), command: "line", dash: "solid" },
   added: { pen: [], highlighter: [], tape: [] },
-  eraser: "stroke", eraserSize: 8, erases: { pen: true, pencil: true, highlighter: true, tape: true, shape: true }, shapeDelay: "normal", rectangle: false, finger: false, scratchOut: true, recordInk: false, paperOnly: false, tap: "system", squeeze: "palette",
+  eraser: "stroke", eraserSize: 8, erases: { pen: true, pencil: true, highlighter: true, tape: true, shape: true }, eraserReturns: false, shapeDelay: "normal", rectangle: false, finger: false, scratchOut: true, recordInk: false, paperOnly: false, tap: "system", squeeze: "palette",
   folded: false,
 };
 
@@ -151,7 +158,7 @@ export function readInkPreferences(json: string | null): InkPreferences {
     eraserSize: one(stored.eraserSize, ERASER_SIZES, base.eraserSize),
     erases: (stored.eraser as string) === "highlight" ? { pen: false, pencil: false, highlighter: true, tape: false, shape: false }
       : Object.fromEntries(ERASABLE.map(k => [k, (stored.erases as Partial<Record<Erasable, unknown>> | undefined)?.[k] !== false])) as Record<Erasable, boolean>,
-    rectangle: stored.rectangle === true, finger: stored.finger === true, paperOnly: stored.paperOnly === true,
+    eraserReturns: stored.eraserReturns === true, rectangle: stored.rectangle === true, finger: stored.finger === true, paperOnly: stored.paperOnly === true,
     shapeDelay: one(stored.shapeDelay, Object.keys(SHAPE_DELAY) as (keyof typeof SHAPE_DELAY)[], base.shapeDelay),
     scratchOut: stored.scratchOut !== false, recordInk: stored.recordInk === true,
     tap: one(stored.tap, PENCIL_CHOICES, base.tap), squeeze: one(stored.squeeze, PENCIL_CHOICES, base.squeeze),

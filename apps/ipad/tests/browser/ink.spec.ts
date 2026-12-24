@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, line, LONG, open, pick as choose, reopen, sample, strokes, stylus, stylusTap, text } from "./notebook";
+import { button, ERASED, eraserSettings, line, LONG, open, openEraser, pick as choose, reopen, sample, setEraser, strokes, stylus, stylusTap, text } from "./notebook";
 
 const note = () => sample([text("p_a", LONG), text("p_b", LONG), text("p_c", LONG)], [], "2.1");
 const wave = (x: number, y: number, width = 200, height = 9) => Array.from({ length: 40 }, (_, i): [number, number] =>
   [x + width * i / 39, y + height * Math.sin(i / 4)]);
-const partial = "なぞった所だけ消す", whole = "線ごと消す";
+const partial = "部分", whole = "線ごと";
 
 /**
  * The biggest difference of a color channel, and how many pixels differ by more than a trace. WebKit draws only the new part
@@ -36,12 +36,16 @@ async function difference(page: Page, before: Buffer, after: Buffer) {
 test("消し方をペンシルで選ぶと、その消し方がすぐ効く", async ({ page }) => {
   await open(page, note());
   for (const y of [500, 560]) await stylus(page, line(200, y, 420, y));
-  await stylusTap(page, "消しゴム");
-  if (!await button(page, partial).isVisible()) await stylusTap(page, "消しゴム");
-  await stylusTap(page, partial);
+  const settings = eraserSettings(page), tap = (control: Parameters<typeof stylusTap>[1]) => stylusTap(page, control);
+  await tap("消しゴム");
+  await openEraser(page, tap);
+  await tap(settings.getByText(partial, { exact: true }));
+  await expect(settings.getByRole("radio", { name: partial })).toBeChecked();
   await stylus(page, line(310, 470, 310, 530));
   await expect.poll(async () => (await strokes(page)).length).toBe(3);
-  await stylusTap(page, whole);
+  await openEraser(page, tap);
+  await tap(settings.getByText(whole, { exact: true }));
+  await expect(settings.getByRole("radio", { name: whole })).toBeChecked();
   await stylus(page, line(310, 540, 310, 590));
   await expect.poll(async () => (await strokes(page)).length).toBe(2);
 });
@@ -55,23 +59,23 @@ test("ペンの種類と色も、ペンシルで選べる", async ({ page }) => 
   expect((await strokes(page))[0].props).toMatchObject({ color: "#22836c", ink: { brush: "fountain" } });
 });
 
-test("どの消し方が選ばれているかは、消す前に見える", async ({ page }) => {
+test("どの消し方が選ばれているかは、設定に出る", async ({ page }) => {
   await open(page, note());
-  await button(page, "消しゴム").click();
-  await expect(button(page, whole)).toBeVisible();
-  await expect(button(page, whole)).toHaveAttribute("aria-pressed", "true");
-  await button(page, partial).click();
-  await expect(button(page, partial)).toHaveAttribute("aria-pressed", "true");
-  // It stays in sight while and after something is erased.
+  const settings = await openEraser(page), mode = (name: string) => settings.getByRole("radio", { name });
+  await expect(mode(whole)).toBeChecked();
+  await settings.getByText(partial, { exact: true }).click();
+  await expect(mode(partial)).toBeChecked();
+  await expect(mode(whole)).not.toBeChecked();
   await stylus(page, line(310, 470, 310, 530));
-  await expect(button(page, partial)).toBeVisible();
+  await expect(settings).toBeHidden();
+  await openEraser(page);
+  await expect(mode(partial)).toBeChecked();
 });
 
 test("「なぞった所だけ」は、道具を替えても、開き直しても、ダブルタップで替えても続く", async ({ page }) => {
   await open(page, note());
   for (const y of [500, 540, 580, 620]) await stylus(page, line(200, y, 420, y));
-  await button(page, "消しゴム").click();
-  await button(page, partial).click();
+  await setEraser(page, { mode: partial });
   const cut = async (y: number, total: number) => {
     await stylus(page, line(310, y - 14, 310, y + 14));
     await expect.poll(async () => (await strokes(page)).length).toBe(total);
@@ -81,13 +85,13 @@ test("「なぞった所だけ」は、道具を替えても、開き直して�
   await button(page, "消しゴム").click();
   await cut(540, 6);
   await reopen(page);
-  await expect(button(page, partial)).toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, "消しゴム")).toHaveAttribute("aria-pressed", "true");
   await cut(580, 7);
   const action = (system: string) => page.evaluate(detail => { window.dispatchEvent(new CustomEvent("sigma-pencil-action", { detail })); }, { gesture: "tap", system });
   await action("eraser");
   await expect(button(page, "書く")).toHaveAttribute("aria-pressed", "true");
   await action("eraser");
-  await expect(button(page, partial)).toHaveAttribute("aria-pressed", "true");
+  await expect(button(page, "消しゴム")).toHaveAttribute("aria-pressed", "true");
   await cut(620, 8);
 });
 
@@ -100,9 +104,7 @@ for (const [tool, width, size] of [["ボールペン", 3.5, 4], ["ボールペ�
     await stylus(page, wave(200, 640, 240));
     expect((await strokes(page))[0].props.points).toHaveLength(2);
     expect((await strokes(page))[0].props.ink.width).toBe(width);
-    await choose(page, "消しゴム");
-    await button(page, partial).click();
-    await button(page, `消しゴムの大きさ ${size}`).click();
+    await setEraser(page, { mode: partial, size });
     await stylus(page, line(320, 530, 320, 670));
     const all = await strokes(page);
     expect(all).toHaveLength(4);
@@ -115,17 +117,14 @@ for (const [tool, width, size] of [["ボールペン", 3.5, 4], ["ボールペ�
   });
 }
 
-for (const mode of [whole, partial]) {
+for (const mode of [whole, partial] as const) {
   test(`${mode}でも、消しゴムの大きさと「何を消すか」が効き、当てている間は選んだ大きさの丸が出る`, async ({ page }) => {
     await open(page, note());
     await choose(page, "ボールペン");
     await stylus(page, line(200, 560, 440, 560));
     await choose(page, "蛍光ペン");
     await stylus(page, line(200, 620, 440, 620));
-    await choose(page, "消しゴム");
-    await button(page, mode).click();
-    await button(page, "消しゴムの大きさ 16").click();
-    await button(page, "ペンを消す").click();
+    await setEraser(page, { mode, size: 16, takes: ERASED.slice(1) });
     // Close by, but not on the lines: only a broad eraser reaches them.
     await stylus(page, line(320, 540, 320, 545), { lift: false });
     const ring = page.locator(".notebook-ring");
@@ -140,7 +139,7 @@ for (const mode of [whole, partial]) {
     const brushes = (await strokes(page)).map((s: { props: { ink: { brush: string } } }) => s.props.ink.brush);
     expect(brushes).toEqual(mode === whole ? ["pen"] : ["pen", "highlighter", "highlighter"]);
     // With the pen on again, the eraser takes it.
-    await button(page, "ペンを消す").click();
+    await setEraser(page, { takes: ERASED });
     await stylus(page, line(320, 545, 320, 575));
     expect((await strokes(page)).filter((s: { props: { ink: { brush: string } } }) => s.props.ink.brush === "pen")).toHaveLength(mode === whole ? 0 : 2);
   });
@@ -149,8 +148,7 @@ for (const mode of [whole, partial]) {
 test("字の大きさの短い線も、なぞった所だけが消える", async ({ page }) => {
   await open(page, note());
   for (let i = 0; i < 4; i++) await stylus(page, line(220 + i * 40, 600, 220 + i * 40, 632));
-  await button(page, "消しゴム").click();
-  await button(page, partial).click();
+  await setEraser(page, { mode: partial });
   await stylus(page, line(200, 616, 380, 616));
   const all = await strokes(page);
   expect(all).toHaveLength(8);

@@ -6,11 +6,13 @@ import { useT } from "@/lib/i18n/react";
 import { formatFontSize } from "../editor-shell/toolbar-formatting";
 import { ToolbarPopover } from "../ToolbarPopover";
 import { barWidth, type BarWidth } from "./bar-items";
+import { EraserSettingsButton, EraserSize, EraserSizes, type EraserSettingsControl } from "./EraserSettings";
 import { basicColors, colorsInSight, ERASABLE, ERASER_SIZES, INK_COLORS, INK_WIDTHS, ownColors, paletteOf, widthOf, withWidth, type InkKey, type InkPreferences } from "./ink-preferences";
 import { ColorButton, WidthButton } from "./InkButtons";
 import { IslandInks } from "./IslandInks";
 import { FIRST_FIGURES } from "./figure-tools";
 import { foldedGroups, inkSight, textSight, type InkSight } from "./island-room";
+import { onPaperPress } from "./page-panel";
 import { FigureChoices } from "./ToolOptions";
 import type { TextFormat } from "./text-format";
 import type { TextPage } from "./TextFormatRows";
@@ -76,6 +78,8 @@ function Kinds<T>({ items, value, choose, compact }: { items: readonly (readonly
 function Folded({ label, face, children }: { label: string; face: ReactNode; children(close: () => void): ReactNode }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  // Written on with this open, the paper takes the stroke, and this closes.
+  useEffect(() => open ? onPaperPress(document.body, () => setOpen(false)) : undefined, [open]);
   return <>
     <Button tone="ghost" iconOnly ref={anchor} className="notebook-folded" aria-label={label} title={label} aria-expanded={open}
       onClick={() => setOpen(!open)}>{face}<Icon name="openDown" size={14}/></Button>
@@ -90,12 +94,14 @@ function Folded({ label, face, children }: { label: string; face: ReactNode; chi
  * of the kind in hand. The kinds start at the same place whatever is chosen, so a second tap never lands on another
  * button.
  */
-export function ToolRow({ hand, preferences, change, takeHand, moreFigures, room, text, tapes }: {
+export function ToolRow({ hand, preferences, change, takeHand, moreFigures, room, text, tapes, eraser }: {
   hand: Hand; preferences: InkPreferences; change: Change; takeHand(hand: Hand): void; moreFigures(): void;
   /** In an island over the paper: how wide it can be. On the PC all is in the bar, with names. */
   room?: number; text?: NotebookText;
   /** Shows or hides all tapes, where there are some. It is after the colors of the tape. */
   tapes?: ReactNode;
+  /** Opens the settings of the eraser, beside its sizes in an island. On the PC all of them are in the bar. */
+  eraser?: EraserSettingsControl;
 }) {
   const t = useT("editor"), nameOf = useIconName(), island = room !== undefined;
   if (WRITE_KINDS.includes(hand as WriteKind)) {
@@ -110,18 +116,22 @@ export function ToolRow({ hand, preferences, change, takeHand, moreFigures, room
     </div>;
   }
   if (hand === "eraser") {
-    const [ways, sizes, erases] = island ? foldedGroups(room, [2, ERASER_SIZES.length, ERASABLE.length]) : [];
-    const [, way] = ERASER_WAYS.find(([id]) => id === preferences.eraser)!;
+    if (eraser && island) {
+      const [sizes] = foldedGroups(room, [ERASER_SIZES.length, 1]);
+      return <div className="notebook-row" data-row="eraser">
+        {sizes ? <Folded label={t("notebook.eraserSize", { value: preferences.eraserSize })} face={<EraserSize size={preferences.eraserSize} erases={preferences.erases}/>}>{close =>
+          <div className="notebook-swatches"><EraserSizes preferences={preferences} change={next => { change(next); close(); }}/></div>}</Folded>
+          : <EraserSizes preferences={preferences} change={change}/>}
+        <i/>
+        <EraserSettingsButton preferences={preferences} control={eraser}/>
+      </div>;
+    }
     return <div className="notebook-row" data-row="eraser">
-      {ways ? <Folded label={`${t("notebook.eraserMode")} ${nameOf(way)}`} face={<Icon name={way} size={18}/>}>{close =>
-        <div className="notebook-swatches"><Kinds compact items={ERASER_WAYS} value={preferences.eraser} choose={eraser => { change({ eraser }); close(); }}/></div>}</Folded>
-        : <Kinds compact={island} items={ERASER_WAYS} value={preferences.eraser} choose={eraser => change({ eraser })}/>}
+      <Kinds items={ERASER_WAYS} value={preferences.eraser} choose={eraser => change({ eraser })}/>
       <i/>
-      {sizes ? <Folded label={t("notebook.eraserSize", { value: preferences.eraserSize })} face={<EraserSize size={preferences.eraserSize}/>}>{close =>
-        <div className="notebook-swatches"><EraserSizes preferences={preferences} change={next => { change(next); close(); }}/></div>}</Folded>
-        : <EraserSizes preferences={preferences} change={change}/>}
+      <EraserSizes preferences={preferences} change={change}/>
       <i/>
-      <Erases preferences={preferences} change={change} folded={!!erases}/>
+      <Erases preferences={preferences} change={change}/>
     </div>;
   }
   if (hand === "lasso") return <div className="notebook-row" data-row="lasso">
@@ -137,28 +147,14 @@ export function ToolRow({ hand, preferences, change, takeHand, moreFigures, room
   return text ? <TextRow text={text} room={room} own={ownColors(preferences, "pen")}/> : null;
 }
 
-/** The size of the eraser, drawn as large as it is. */
-function EraserSize({ size }: { size: number }) {
-  return <span className="notebook-eraser-face" style={{ width: 4 + size * .75, height: 4 + size * .75 }}/>;
-}
-export function EraserSizes({ preferences, change }: { preferences: InkPreferences; change: Change }) {
-  const t = useT("editor");
-  return <>
-    {ERASER_SIZES.map(size => <Button key={size} tone="ghost" iconOnly className="notebook-eraser-size" aria-label={t("notebook.eraserSize", { value: size })}
-      title={t("notebook.eraserSize", { value: size })} aria-pressed={size === preferences.eraserSize} onClick={() => change({ eraserSize: size })}>
-      <EraserSize size={size}/></Button>)}
-  </>;
-}
-
-/** What the eraser takes, each on or off. Where there is no room they are under one button. */
-export function Erases({ preferences, change, folded }: { preferences: InkPreferences; change: Change; folded: boolean }) {
+/** What the eraser takes, each on or off, on the bar of the PC. */
+function Erases({ preferences, change }: { preferences: InkPreferences; change: Change }) {
   const t = useT("editor"), nameOf = useIconName();
-  const toggles = <div className="notebook-erases" role="group" aria-label={nameOf("whatToErase")}>
+  return <div className="notebook-erases" role="group" aria-label={t("notebook.whatToErase")}>
     {ERASABLE.map(k => { const label = t("notebook.erases", { name: nameOf(k) });
       return <Button key={k} tone="ghost" iconOnly className="notebook-kind-icon" aria-label={label} title={label} aria-pressed={preferences.erases[k]}
         onClick={() => change({ erases: { ...preferences.erases, [k]: !preferences.erases[k] } })}><Icon name={k} size={18}/></Button>; })}
   </div>;
-  return folded ? <Folded label={nameOf("whatToErase")} face={<Icon name="whatToErase" size={18}/>}>{() => toggles}</Folded> : toggles;
 }
 
 /** What the row of the text tool reaches of the editor: the format of the text being written, a formula in it, and the ribbon. */

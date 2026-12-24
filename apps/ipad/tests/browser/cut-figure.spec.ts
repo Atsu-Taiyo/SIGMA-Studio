@@ -1,18 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, givePen, glyph, line, LONG, open, reopen, sample, strokes, stylus, text } from "./notebook";
+import { button, ERASED, finger, geo, glyph, HEADS, line, lined, LONG, onScreen, open, PEN, reopen, sample, setEraser, strokes, stylus, text, type At } from "./notebook";
 
 /**
  * The eraser which takes only what it goes over, on figures. What is left of a figure is kept as lines, arrows and
  * arcs, and looks while the pencil is down the way it does afterwards.
  */
 type Kept = { id: string; type: string; x: number; y: number; parentId?: string; props: Record<string, unknown> };
-type At = [x: number, y: number];
-const PEN = { color: "#1f2937", labelColor: "#1f2937", dash: "solid", size: "m" };
-const HEADS = { arrowheadStart: "none", arrowheadEnd: "none" };
-const geo = (id: string, geo: string, [x, y]: At, [w, h]: At, props: object = {}, more: object = {}) =>
-  ({ id, type: "geo", x, y, rotation: 0, ...more, props: { geo, w, h, fill: "none", fillColor: "#ffffff", ...PEN, ...props } });
-const lined = (id: string, kind: string, [x, y]: At, points: At[], props: object = {}) =>
-  ({ id, type: "line", x, y, rotation: 0, props: { kind, points: points.map(([x, y]) => ({ x, y })), closed: false, fill: "none", ...HEADS, ...PEN, ...props } });
 const arrow = (id: string, [x, y]: At, [dx, dy]: At, props: object = {}) =>
   ({ id, type: "arrow", x, y, rotation: 0, props: { start: { x: 0, y: 0 }, end: { x: dx, y: dy }, fill: "none", ...HEADS, arrowheadEnd: "triangle", ...PEN, ...props } });
 
@@ -23,37 +16,12 @@ const types = async (page: Page) => (await kept(page)).map(s => s.type);
 const loose = (shapes: readonly Kept[]) => shapes.map(({ id, type, x, y, props }) => ({ id, type, x, y, props }));
 const el = (page: Page, id: string) => page.locator(`.editor-canvas [data-overlay-shape-id="${id}"]`);
 
-/** Where a place of the paper is on the screen. */
-async function onScreen(page: Page, points: readonly At[]): Promise<At[]> {
-  const { left, top, scale } = await page.locator(".editor-canvas .page-canvas").first().evaluate(canvas => {
-    const box = canvas.getBoundingClientRect();
-    return { left: box.left, top: box.top, scale: box.width / (canvas as HTMLElement).offsetWidth };
-  });
-  return points.map(([x, y]) => [left + x * scale, top + y * scale]);
-}
-const eraser = async (page: Page, how: "なぞった所だけ消す" | "線ごと消す" = "なぞった所だけ消す") => {
-  if (await button(page, "消しゴム").getAttribute("aria-pressed") !== "true") await button(page, "消しゴム").click();
-  await button(page, how).click();
-};
+const eraser = (page: Page, mode: "部分" | "線ごと" = "部分", takes?: readonly string[]) => setEraser(page, { mode, takes });
 /** The eraser from one place of the paper to another. */
 const rub = async (page: Page, from: At, to: At, options: Parameters<typeof stylus>[2] = {}) => {
   const [a, b] = await onScreen(page, [from, to]);
   await stylus(page, line(...a, ...b), options);
 };
-/** A finger, as WebKit sends it. */
-async function finger(page: Page, from: At, to: At) {
-  const [a, b] = await onScreen(page, [from, to]);
-  await givePen(page);
-  await page.evaluate(async list => {
-    const target = document.elementFromPoint(...list[0])!;
-    const send = (name: string, [clientX, clientY]: [number, number]) => target.dispatchEvent(new PointerEvent(name,
-      { pointerId: 11, pointerType: "touch", clientX, clientY, bubbles: true, cancelable: true, composed: true, isPrimary: true, button: 0, buttons: 1 }));
-    send("pointerdown", list[0]);
-    for (const p of list.slice(1)) { send("pointermove", p); await new Promise(r => setTimeout(r, 8)); }
-    send("pointerup", list[list.length - 1]);
-  }, line(...a, ...b));
-  await page.waitForTimeout(200);
-}
 
 /** The paper itself. The circle of the eraser is not part of it. */
 const picture = async (page: Page, from: At = [40, 230], to: At = [754, 700]) => {
@@ -113,7 +81,7 @@ const FIGURES: [figure: { id: string }, over: [At, At], left: string[]][] = [
   [arrow("hand-arrow", [240, 600], [130, 70], { roughness: 1 }), [[305, 620], [305, 650]], ["line", "line"]],
 ];
 
-test("なぞった所だけ消す消しゴムは、図形の線をこすった所だけ消し、離しても見た目は変わらない", async ({ page }) => {
+test("部分の消しゴムは、図形の線をこすった所だけ消し、離しても見た目は変わらない", async ({ page }) => {
   test.setTimeout(90_000);
   await open(page, note(...FIGURES.map(([figure]) => figure)));
   await eraser(page);
@@ -190,7 +158,7 @@ test("塗りと中の文字は残り、こすった所の線だけが消える�
   await button(page, "取り消す").isDisabled();
 });
 
-test("線を全部なぞって消しても、図形に付いた文字は残る。線ごと消すと一緒に消える", async ({ page }) => {
+test("線を全部なぞって消しても、図形に付いた文字は残る。線ごとなら一緒に消える", async ({ page }) => {
   const words = [{ type: "paragraph", id: "t_a", children: [{ type: "text", text: "A" }] }];
   await open(page, note(lined("side", "polyline", [240, 300], [[0, 0], [200, 0]]),
     { id: "name", type: "text", x: 320, y: 320, rotation: 0, anchor: { type: "shape", shapeId: "side", dx: 80, dy: 20 }, props: { w: 30, h: 24, blocks: words, color: "#1f2937", size: "m" } }));
@@ -202,7 +170,7 @@ test("線を全部なぞって消しても、図形に付いた文字は残る�
   expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(1);
   await button(page, "取り消す").click();
   await expect.poll(async () => (await kept(page)).map(s => s.id)).toEqual(["side", "name"]);
-  await eraser(page, "線ごと消す");
+  await eraser(page, "線ごと");
   await rub(page, [300, 290], [300, 310]);
   expect(await kept(page)).toEqual([]);
 });
@@ -231,8 +199,7 @@ test("立体・グラフ・表・文字の箱・動画の枠は、縁をなぞ�
 
 test("何を消すかで図形を外すと、図形はこすっても残る", async ({ page }) => {
   await open(page, note(geo("box", "rectangle", [240, 300], [200, 140])));
-  await eraser(page);
-  await button(page, "図形を消す").click();
+  await eraser(page, "部分", ERASED.filter(kind => kind !== "図形"));
   await rub(page, [340, 280], [340, 320]);
   expect(await types(page)).toEqual(["geo"]);
 });
@@ -247,8 +214,7 @@ test("図形に付いた文字と手書きは、図形が欠けても、本文�
   const places = async () => Promise.all(["stroke", "label"].map(async name => (await el(page, name).first().boundingBox())!));
   const moved = async () => Math.max(...(await places()).map((b, i) => Math.hypot(b.x - before[i].x, b.y - before[i].y)));
   const before = await places();
-  await eraser(page);
-  await button(page, "ペンを消す").click();
+  await eraser(page, "部分", ERASED.filter(kind => kind !== "ペン"));
   await rub(page, [340, 280], [340, 320]);
   await rub(page, [420, 440], [460, 440]);
   const pieces = (await kept(page)).filter(s => s.type === "line");
@@ -269,9 +235,9 @@ test("図形に付いた文字と手書きは、図形が欠けても、本文�
   for (const [i, box] of (await places()).entries()) expect(Math.abs(box.y - before[i].y - down)).toBeLessThan(1);
 });
 
-test("線ごと消す消しゴムは、塗りのある図形も、線に触れたら丸ごと消す", async ({ page }) => {
+test("線ごとの消しゴムは、塗りのある図形も、線に触れたら丸ごと消す", async ({ page }) => {
   await open(page, note(geo("plain", "rectangle", [100, 300], [160, 120]), geo("filled", "ellipse", [340, 300], [160, 120], { fill: "solid", fillColor: "#ffd54f" })));
-  await eraser(page, "線ごと消す");
+  await eraser(page, "線ごと");
   // On the surface nothing goes: it is a place to write on.
   await rub(page, [380, 350], [460, 370]);
   expect(await types(page)).toEqual(["geo", "geo"]);

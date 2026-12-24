@@ -54,7 +54,7 @@ export const usePagePanel = () => useSyncExternalStore(subscribe, get, () => CLO
 
 const PRESSED = "notebook-paper-press";
 /** The tools take the presses on the paper, and nobody else hears them: they tell of them here. */
-export const paperPressed = (canvas: HTMLElement | null) => canvas?.dispatchEvent(new Event(PRESSED));
+export const paperPressed = (canvas: HTMLElement | null) => canvas?.dispatchEvent(new Event(PRESSED, { bubbles: true }));
 /** A press on the paper or on the ground around it. */
 export function onPaperPress(canvas: HTMLElement, act: () => void) {
   const press = (e: PointerEvent) => { if (e.target instanceof Element && e.target.closest(".editor-canvas")) act(); };

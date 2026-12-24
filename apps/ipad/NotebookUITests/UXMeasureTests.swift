@@ -57,6 +57,12 @@ class UXMeasure: XCTestCase {
         item.tap()
         taps += 1
     }
+    /// How the eraser works, from its settings beside the sizes: 「部分」 or 「線ごと」.
+    func setEraser(_ way: String) {
+        tap("消しゴム"); tap("消しゴムの設定")
+        choose(way)
+        tap("消しゴムの設定")
+    }
     func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
     }
@@ -73,8 +79,8 @@ class UXMeasure: XCTestCase {
     }
     /// WebKit exposes a button with aria-pressed as a switch or toggle.
     static let kinds: [XCUIElement.ElementType] = [.button, .switch, .toggle, .popUpButton, .menuButton, .checkBox, .radioButton]
-    /// A button that opens a menu (aria-haspopup) has no kind at all for the tests.
-    static let menus = ["新しく作る", "新しい順"]
+    /// A button that opens a menu or a dialog (aria-haspopup) has no kind at all for the tests.
+    static let menus = ["新しく作る", "新しい順", "消しゴムの設定"]
     func control(_ name: String) -> XCUIElement {
         let kinds = Self.menus.contains(name) || name.hasSuffix("の操作") ? Self.kinds + [.other] : Self.kinds
         return app.descendants(matching: .any).matching(NSCompoundPredicate(andPredicateWithSubpredicates: [Self.named(name),

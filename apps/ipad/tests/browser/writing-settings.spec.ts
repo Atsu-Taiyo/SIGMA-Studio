@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, open, pick, reopen, sample, strokes, stylus, text } from "./notebook";
+import { button, ERASED, erased, open, openEraser, pick, reopen, sample, setEraser, strokes, stylus, text } from "./notebook";
 
 const note = () => sample([text("p1", "図を描く")], [], "2.1");
 async function settings(page: Page, section: string) {
@@ -10,12 +10,16 @@ async function settings(page: Page, section: string) {
   return dialog;
 }
 
-test("筆記と消しゴムはその他・道具の帯・設定で共通", async ({ page }) => {
+test("筆記と消しゴムはその他・道具の島・設定で共通", async ({ page }) => {
   await open(page, note());
   const dialog = await settings(page, "書く");
   await dialog.getByRole("switch", { name: "指で書く" }).click();
   await dialog.getByRole("button", { name: "消しゴムの大きさ 16" }).click();
-  await dialog.getByRole("button", { name: "鉛筆を消す" }).click();
+  await dialog.getByText("部分", { exact: true }).click();
+  await dialog.getByText("鉛筆", { exact: true }).click();
+  await dialog.getByText("消したら前の道具に戻る", { exact: true }).click();
+  // The page in sight is erased from the island only: here it lies under the settings.
+  await expect(dialog.getByRole("button", { name: /消す$/ })).toHaveCount(0);
   await dialog.getByRole("button", { name: "閉じる" }).click();
   await reopen(page);
   await button(page, "その他").click();
@@ -23,16 +27,17 @@ test("筆記と消しゴムはその他・道具の帯・設定で共通", async
   await button(page, "その他").click();
   await pick(page, "消しゴム");
   await expect(button(page, "消しゴムの大きさ 16")).toHaveAttribute("aria-pressed", "true");
-  await expect(button(page, "鉛筆を消す")).toHaveAttribute("aria-pressed", "false");
-  await button(page, "消しゴムの大きさ 4").click();
-  await button(page, "鉛筆を消す").click();
-  await button(page, "ペンを消す").click();
+  const pop = await openEraser(page);
+  await expect(pop.getByRole("radio", { name: "部分" })).toBeChecked();
+  await expect(pop.getByRole("switch", { name: "消したら前の道具に戻る" })).toBeChecked();
+  expect(await erased(pop)).toEqual(ERASED.filter(kind => kind !== "鉛筆"));
+  await pop.getByText("消したら前の道具に戻る", { exact: true }).click();
+  await setEraser(page, { mode: "線ごと", size: 4, takes: ERASED.filter(kind => kind !== "ペン") });
   await settings(page, "書く");
   await expect(dialog.getByRole("button", { name: "消しゴムの大きさ 4" })).toHaveAttribute("aria-pressed", "true");
-  await expect(dialog.getByRole("button", { name: "鉛筆を消す" })).toHaveAttribute("aria-pressed", "true");
-  const pen = dialog.getByRole("button", { name: "ペンを消す", exact: true });
-  await expect(pen).toHaveAttribute("aria-pressed", "false");
-  await expect(pen).toHaveCSS("background-image", /linear-gradient/);
+  await expect(dialog.getByRole("radio", { name: "線ごと" })).toBeChecked();
+  await expect(dialog.getByRole("switch", { name: "消したら前の道具に戻る" })).not.toBeChecked();
+  expect(await erased(dialog)).toEqual(ERASED.filter(kind => kind !== "ペン"));
 });
 
 test("図形化を止めると長く止めても手書きのまま", async ({ page }) => {
@@ -67,12 +72,20 @@ test("狭い幅でもPencilと消しゴムを項目名の隣で選べる", async
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, note());
   const dialog = await settings(page, "書く");
-  for (const label of ["指で書く", "ダブルタップ", "握る", "消し方"]) {
-    const control = dialog.getByRole(label === "指で書く" ? "switch" : "combobox", { name: label });
+  for (const label of ["指で書く", "ダブルタップ", "握る", ...ERASED, "消したら前の道具に戻る"]) {
+    const control = dialog.getByRole(["ダブルタップ", "握る"].includes(label) ? "combobox" : "switch", { name: label, exact: true });
     const row = await dialog.getByText(label, { exact: true }).boundingBox();
     const box = await control.boundingBox();
     expect(box!.x).toBeGreaterThanOrEqual(row!.x + row!.width);
     expect(Math.abs((box!.y + box!.height / 2) - (row!.y + row!.height / 2))).toBeLessThan(2);
+  }
+  // The rows of the two ways have a line which explains them, and the choice in the middle beside both.
+  for (const mode of ["部分", "線ごと"]) {
+    const { x, y, width, height } = (await dialog.getByRole("radio", { name: mode }).boundingBox())!, name = (await dialog.getByText(mode, { exact: true }).boundingBox())!;
+    expect([width, height]).toEqual([16, 16]);
+    expect(x).toBeGreaterThan(name.x + name.width);
+    expect(y + height / 2).toBeGreaterThan(name.y);
+    expect(y + height / 2).toBeLessThan(name.y + 44);
   }
   await expect(dialog.getByRole("combobox", { name: "ダブルタップ" })).toHaveText("iPadの設定に合わせる");
 });

@@ -5,10 +5,11 @@ import { Icon, useIconName } from "@/components/ui/Icon";
 import type { IconName } from "@/components/ui/icons";
 import { keepTooltipOnScreen, TooltipSurface } from "@/components/ui/Tooltip";
 import { useT } from "@/lib/i18n/react";
+import { EraserSettingsFace, EraserSize, useEraserSettingsName } from "./EraserSettings";
 import { firstFigures } from "./figure-tools";
 import { colorsInSight, ERASER_SIZES, INK_COLORS, ownColors, paletteOf, widthOf, type InkChoices, type InkKey, type InkPreferences } from "./ink-preferences";
 import { barOf, isWriteKind, WRITE_KINDS, type BarTool, type Hand } from "./tool-state";
-import { ERASER_WAYS, LASSO_WAYS } from "./ToolRow";
+import { LASSO_WAYS } from "./ToolRow";
 import {
   ARC, arcPath, DWELL_MS, handDirection, hoverStep, itemPoints, nearestItem, opens, outerAngles, outerPoints, paletteItems, placeArc, squeezeStep,
   type ArcLayout, type Bounds, type HoverState, type OuterArc, type PaletteItem, type Point, type SqueezePhase, type SqueezeState,
@@ -28,8 +29,8 @@ const COLORS = 6;
 const HOLD_MS = 450;
 /** Where an item is which is not shown now. */
 const AWAY: Point = { x: Infinity, y: Infinity };
-/** One thing to choose on the outer arc. */
-interface Entry { name: string; face: ReactNode; selected: boolean; press(): void }
+/** One thing to choose on the outer arc, or without `selected` one which opens something at its place. */
+interface Entry { name: string; face: ReactNode; selected?: boolean; press(at: Point): void }
 
 function screenBounds(): Bounds {
   const bar = document.querySelector(".notebook-tools")?.getBoundingClientRect();
@@ -49,16 +50,18 @@ function capAzimuth({ altitudeAngle, azimuthAngle, tiltX, tiltY }: PointerEvent)
  * A hovering tip which rests on a button opens what can be chosen there on a second arc (`hoverStep`); only a press
  * chooses. Pressing works without it as well: a tool is taken at once, and the width and the color open.
  */
-export function PencilPalette({ control, hand, preferences, change, choose, takeHand, undo, redo, steps, looks }: {
+export function PencilPalette({ control, hand, preferences, change, choose, takeHand, setEraser, undo, redo, steps, looks }: {
   control: Ref<PencilPaletteControl>;
   hand: Hand; preferences: InkPreferences; change(next: Partial<InkPreferences>): void;
   choose(tool: BarTool): void; takeHand(hand: Hand): void; undo(): void; redo(): void;
+  /** Opens the settings of the eraser beside a place on the screen, with the eraser in hand. */
+  setEraser(at: Point): void;
   /** What the arrows are called: what comes back. */
   steps: { undo: string; redo: string };
   /** As on the bar: "write" with the kind in hand. */
   looks: Record<BarTool, readonly [string, IconName]>;
 }) {
-  const t = useT("editor"), figure = useT("shape"), nameOf = useIconName();
+  const t = useT("editor"), figure = useT("shape"), nameOf = useIconName(), eraserSettings = useEraserSettingsName(preferences);
   const [squeeze, setSqueeze] = useState<SqueezeState>({ open: false });
   /** The items stay where they were when it opened, also when a tool without colors is taken. */
   const [place, setPlace] = useState<{ tip: Point; azimuth?: number; at?: number; items: PaletteItem[] }>();
@@ -174,16 +177,15 @@ export function PencilPalette({ control, hand, preferences, change, choose, take
     <span className="notebook-arc-width" style={{ height: Math.min(14, palette === "pen" ? Math.max(1, value) : Math.max(3, value / 3)) }}/>;
   const icon = (name: IconName) => <Icon name={name} size={18}/>;
   const set = (next: Partial<InkChoices>) => { if (ink) change({ [ink]: { ...preferences[ink], ...next } }); };
-  /** The settings of the eraser are chosen one after the other. Choosing one takes the eraser as well. */
+  /** Choosing a size of the eraser takes the eraser as well. */
   const erase = (next: Partial<InkPreferences>) => { change(next); if (hand !== "eraser") choose("eraser"); };
   const around = (rectangle: boolean) => { change({ rectangle }); if (hand !== "lasso") choose("lasso"); close(); };
   const contents: Record<OuterArc, () => Entry[]> = {
     write: () => WRITE_KINDS.map(kind => ({ name: nameOf(kind), face: icon(kind), selected: kind === hand, press: () => { takeHand(kind); close(); } })),
     eraser: () => [
-      ...ERASER_WAYS.map(([eraser, way]) =>
-        ({ name: nameOf(way), face: icon(way), selected: preferences.eraser === eraser, press: () => erase({ eraser }) })),
       ...ERASER_SIZES.map(eraserSize => ({ name: t("notebook.eraserSize", { value: eraserSize }), selected: preferences.eraserSize === eraserSize, press: () => erase({ eraserSize }),
-        face: <span className="notebook-arc-size" style={{ width: 4 + eraserSize * .75, height: 4 + eraserSize * .75 }}/> })),
+        face: <EraserSize size={eraserSize} erases={preferences.erases}/> })),
+      { name: eraserSettings, face: <EraserSettingsFace erases={preferences.erases}/>, press: at => { close(); setEraser(at); } },
     ],
     lasso: () => LASSO_WAYS.map(([rectangle, way]) =>
       ({ name: nameOf(way), face: icon(way), selected: preferences.rectangle === rectangle, press: () => around(rectangle) })),
@@ -236,8 +238,8 @@ export function PencilPalette({ control, hand, preferences, change, choose, take
       data-arc-item={item} aria-pressed={item === tool || undefined} aria-expanded={opens(item) ? item === outer : undefined}
       press={() => press(item)} hold={() => { setHover(points[i]); put(item, true); }}>{face(item)}</ArcButton>)}
     {entries.map((entry, i) => <ArcButton key={outer + entry.name} name={entry.name} at={outerSpots[i]} near={near === points.length + i}
-      className="notebook-arc-choice" aria-pressed={entry.selected}
-      press={entry.press} hold={() => setHover(outerSpots[i])}>{entry.face}</ArcButton>)}
+      className="notebook-arc-choice" aria-pressed={entry.selected} aria-haspopup={entry.selected === undefined ? "dialog" : undefined}
+      press={() => entry.press(outerSpots[i])} hold={() => setHover(outerSpots[i])}>{entry.face}</ArcButton>)}
   </div>
   {under && <ArcName name={under.name} at={under.at} center={layout.center} radius={layout.radius + (entries.length ? ARC.outer : 0) + ARC.margin + 4}/>}</>, document.body);
 }

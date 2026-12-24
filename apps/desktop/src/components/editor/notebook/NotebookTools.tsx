@@ -53,7 +53,8 @@ import { anchorInk, canvasSpace, inkOnScreen, isMarker, justWritten, locateSheet
 import { PendingInk, type PendingStroke } from "./pending-ink";
 import { journalFor, receiveKept } from "./ink-journal";
 import type { LiveInk } from "./live-ink";
-import { SHAPE_DELAY, figureSize, pencilAction, useInkPreferences, widthOf, type InkKey, type InkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
+import { EraserOptions, type PageEraser } from "./EraserSettings";
+import { SHAPE_DELAY, erasesOf, figureSize, pencilAction, useInkPreferences, widthOf, type InkKey, type InkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
 import { BAR_TOOLS, barOf, brushOf, inputMode, isDrawingTool, isWriteKind, toolStore, type BarTool, type Hand, type ToolEvent } from "./tool-state";
 import { BAR_END, isNarrow, type BarEnd } from "./bar-items";
 import { BarTabs } from "./bar-tabs";
@@ -80,9 +81,10 @@ import { PaperChoice } from "./PaperPicture";
 import { MovingLines, type MovingView } from "./DragLines";
 import { FigureSketch } from "./FigureSketch";
 import { LassoMark, type LassoView } from "./LassoMark";
-import { coversText, figureArea, surrounds } from "./figures";
+import { coversText, figureArea, isDrawn, surrounds } from "./figures";
 import { fingerTap } from "./finger-tap";
 import { mainPiece, withPieces, type FigureRest } from "./cut-figure";
+import { eraseAll, kindsOn, pageOf } from "./page-eraser";
 import { isGraph } from "./graph-crop";
 import { RubbedFigures, type RubbedFiguresView } from "./RubbedFigures";
 import { CropActions, PasteAction, SelectionActions, type PhotoActions } from "./SelectionActions";
@@ -121,7 +123,7 @@ import type { MaterialLibraryController } from "../editor-shell/use-material-lib
 
 const NotebookChemistry = lazy(() => import("./NotebookChemistry"));
 
-type Menu = "options" | "pages" | "more" | "search" | "comments" | "insert" | "parts";
+type Menu = "options" | "eraser" | "pages" | "more" | "search" | "comments" | "insert" | "parts";
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string; coalesce?: boolean; settled?: boolean }) => boolean;
 
 /** The parts whose settings open from the paper, as a double click opens them in the editor of the material. */
@@ -185,7 +187,7 @@ const TAP_MS = 500;
 const ANSWER_MIN_WIDTH = 240;
 
 interface ToolButtonOptions { active?: boolean; disabled?: boolean; expanded?: boolean; /** What the tip says of it (`notebook.hints`), where its name does not stay the same. */ hint?: string }
-/** The color and width "write" leaves, as a dot at its corner. `switched` is set when the pencil chose the tool. */
+/** The color and width "write" leaves, as a dot at its corner. `switched` is set when the tool was not chosen on the bar. */
 interface ToolInk { color: string; width: number }
 function ToolButton({ label, title = label, icon, action, active, disabled, expanded, hint, ref, ink, switched }: ToolButtonOptions & {
   label: string; title?: string; icon: IconName; action(): void; ref?: RefObject<HTMLButtonElement | null>; ink?: ToolInk; switched?: number;
@@ -232,9 +234,12 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const tabs = useContext(BarTabs);
   const nameOf = useIconName();
   const mode = inputMode(tool);
-  /** Set when the pencil changed the tool, so that the bar shows it. */
+  /** Set when the tool changed without the bar, from the pencil or after erasing, so that the bar shows it. */
   const [switched, setSwitched] = useState(0);
   const optionsAnchor = useRef<HTMLButtonElement>(null);
+  /** The settings of the eraser open below their button in the island, or beside the place `eraserAt` where the arc had them. */
+  const eraserAnchor = useRef<HTMLButtonElement>(null), eraserSpot = useRef<HTMLSpanElement>(null);
+  const [eraserAt, setEraserAt] = useState<ScreenPoint>();
   const searchAnchor = useRef<HTMLButtonElement>(null);
   const pagePanel = usePagePanel();
   const pagesAnchor = useRef<HTMLButtonElement>(null);
@@ -260,6 +265,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     eraser: [nameOf("eraser"), "eraser"], lasso: [nameOf("lasso"), "lasso"], shape: [nameOf("shape"), "shape"], text: [t("notebook.text"), "text"],
   };
   const [menu, setMenu] = useState<Menu | null>(null);
+  /** The eraser went over the paper while it takes nothing. On the PC the bar shows that all is off. */
+  const [spared, setSpared] = useState(false);
   const [filter, setFilter] = useState<NotebookDiscussion>("all");
   const counts = useMemo(()=>discussionCounts(doc.comments,discussion.currentUserId),[doc.comments,discussion.currentUserId]);
   const filteredThreads = useMemo(()=>filter==="all" ? discussion.threads :
@@ -344,7 +351,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     if (effect === "palette") return effect;
     if (store.get().hand === before.hand) return;
     figure.finish(); pending().flush(); clear(); setMenu(null); setTextPage(undefined); setStatus("");
-    if (event.type === "pencil") setSwitched(n => n+1); else setSwitched(0);
+    if (event.type === "pencil" || event.type === "erased") setSwitched(n => n+1); else setSwitched(0);
   };
   const choose = (next: BarTool) => {
     // The tool in hand, pressed once more, shows its settings again.
@@ -352,6 +359,10 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     act({ type: "choose", tool: next });
   };
   const takeHand = (next: Hand) => act({ type: "hand", hand: next });
+  /** The settings of the eraser, with the eraser in hand: beside a place on the screen, or below their button in the island. */
+  const openEraser = (at?: ScreenPoint) => { if (at) act({ type: "choose", tool: "eraser" }); else choose("eraser"); setSpared(false); setEraserAt(at); setMenu("eraser"); };
+  /** Once the eraser has taken something, someone who only borrowed it has the tool before it again. */
+  const erased = () => { if (preferences.eraserReturns) act({ type: "erased" }); };
   // Opening the tools, or coming back to them from the editor of the material, starts with a tool of the pencil.
   useLayoutEffect(() => { toolStore().dispatch({ type: "resume" }); }, []);
   useInputMode(surface, mode, finger && !notebookHost());
@@ -416,11 +427,40 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     return [...ink, ...fresh.current.filter(s => !known.has(s.id))];
   };
 
+  /** Whether what lies there is on the page in sight. A board is one page. */
+  const inSight = ({ stride } = canvasSpace(canvas!), page = Math.min(currentPage, pageCount) - 1) => (area: Area) => !!board || pageOf(area, stride, pageCount) === page;
   const fingerText = useFingerText({ canvas, doc, enabled: tablet, body: !board, act });
   const writing = useTextBoxes({ canvas, doc, active: tablet && !board && tool === "text", boxes: textBoxes, commit,
     leave: visit && (() => act({ type: "edited" })) });
   const selection = useSelection({ canvas, doc: seen, board: !!board, paperOnly, commit, allInk, photos: tablet });
   const { area, region } = selection;
+  /** What the eraser goes over besides handwriting. The frame of a video is a box in the material, and a picture on the paper. */
+  const erasableFigures = () => selection.figures().filter(s => !videoOf(doc, s.id));
+  /** What of that is on the page in sight. Looked up once while the settings of the eraser are open, not with every choice made in them: a note can have thousands of strokes. */
+  const onPage = useMemo(() => {
+    if (menu !== "eraser" || !canvas) return;
+    const here = inSight();
+    return { kinds: kindsOn(resolved().filter(isInk), erasableFigures(), here), locked: selection.takeable()[1].some(s => isDrawn(s) && here(figureArea(s))) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the note and the page in sight change it
+  }, [menu, canvas, seen, currentPage, pageCount]);
+  /** Everything of the page at once. What it says and what it does come from the same kinds. */
+  const pageEraser = ({ kinds, locked }: NonNullable<typeof onPage>): PageEraser => {
+    const { on, takes } = erasesOf(preferences.erases), all = takes === "all", names = on.map(nameOf).join(t("notebook.listComma"));
+    const where = board ? t("notebook.clearing.board") : t("notebook.clearing.page", { page: Math.min(currentPage, pageCount) }), nothing = !on.some(kind => kinds.has(kind));
+    return {
+      name: t(board ? all ? "notebook.clearing.clearBoard" : "notebook.clearing.clearBoardSome" : all ? "notebook.clearing.clearPage" : "notebook.clearing.clearPageSome"),
+      says: takes === "none" ? [t("notebook.clearing.noKindHint")] : nothing ? [t(all ? "notebook.clearing.emptyHint" : "notebook.clearing.emptySomeHint", { where })] : [
+        t(all ? "notebook.clearing.allHint" : "notebook.clearing.someHint", { where, names }), t(all ? "notebook.clearing.allStayHint" : "notebook.clearing.someStayHint"),
+        ...(locked && preferences.erases.shape ? [t("notebook.clearing.lockedHint")] : []), ...(partial ? [t("notebook.clearing.hiddenHint")] : [])],
+      disabled: nothing,
+      erase() {
+        const { rest, cuts } = eraseAll(allInk(), erasableFigures(), preferences.erases, inSight());
+        if (!erase(rest, cuts)) return;
+        clear(); setMenu(null); erased();
+        canComeBack(t(all ? "notebook.clearing.gone" : "notebook.clearing.goneSome"), t("notebook.clearing.back"));
+      },
+    };
+  };
   /** What a question, a picture and a comment are about: all that the lasso went around, and else what is chosen. */
   const about = region ?? area;
   const scale = zoom / 100;
@@ -1002,13 +1042,19 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     scratchOut: preferences.scratchOut, shapeDelay: SHAPE_DELAY[preferences.shapeDelay], record: preferences.recordInk,
     note: doc.docId,
     strokes: allInk,
-    // The frame of a video is a box in the material, and a picture on the paper.
-    figures: () => selection.figures().filter(s => !videoOf(doc, s.id)),
-    begin: byFinger => { paperPressed(canvas); if (loose && !byFinger) clear(); if (menu) setMenu(null); if (pasteAt) setPasteAt(undefined); if (mode.kind !== "ink") pending().flush(); },
+    figures: erasableFigures,
+    begin: byFinger => {
+      paperPressed(canvas);
+      if (loose && !byFinger) clear();
+      if (menu) setMenu(null);
+      if (pasteAt) setPasteAt(undefined);
+      if (mode.kind !== "ink") pending().flush();
+      if (tablet && tool === "eraser" && (finger || !byFinger)) setSpared(erasesOf(preferences.erases).takes === "none");
+    },
     stroke: strokeOf,
     write,
     straightened: () => sendToTablet({ action:"straight" }),
-    erase,
+    erase: (rest, cuts) => { const taken = erase(rest, cuts); if (taken) erased(); return taken; },
     sketch: (points, state, tapped) => {
       if (area && !tapped) clear();
       figure.sketch(points, state, tapped);
@@ -1270,7 +1316,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   /** What belongs to the tool in hand: in an island over the paper as wide as `room`, or in the bar of the PC. */
   const settings = (room?: number) => <ToolRow hand={hand} preferences={preferences} change={prefer} takeHand={takeHand} moreFigures={() => toggle("options")}
     room={room} text={tool === "text" && textNow ? { ...textNow, ribbon: close, ...(writing === "box" && { math: insertFormula }), ...(tablet && canvas && { panel: { page: textPage, open: setTextPage,
-      view: textPage && <TextFormatPanel canvas={canvas} toolbar={textNow} page={textPage} open={setTextPage} close={() => setTextPage(undefined)} ribbon={close} paragraph={openBodyMenu}/> } }) } : undefined} tapes={tapeButton}/>;
+      view: textPage && <TextFormatPanel canvas={canvas} toolbar={textNow} page={textPage} open={setTextPage} close={() => setTextPage(undefined)} ribbon={close} paragraph={openBodyMenu}/> } }) } : undefined} tapes={tapeButton}
+    eraser={{ anchor: eraserAnchor, open: menu === "eraser" && !eraserAt, toggle: () => { setSpared(false); setEraserAt(undefined); toggle("eraser"); } }}/>;
   /** The buttons at the right end of the tools, in the order of `BAR_END` (`bar-items.ts`). */
   const inserts = INSERT_ITEMS.filter(entry => entry.shown?.(inserting) ?? true);
   const endButtons: Record<BarEnd, ReactNode> = {
@@ -1286,7 +1333,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const item = (name:NamedIcon, action:()=>void, label = nameOf(name)) =>
     <Button key={label} tone="ghost" onClick={()=>{setMenu(null);action();}}><Icon name={name}/>{label}</Button>;
   const paper = (board ? undefined : activeSection()?.background) ?? doc.pageLayout?.background ?? "none";
-  const menuTitle = menu==="options" ? t("notebook.moreFigures") : menu==="pages" ? nameOf("pagePictures")
+  const menuTitle = menu==="options" ? t("notebook.moreFigures") : menu==="pages" ? nameOf("pagePictures") : menu==="eraser" ? nameOf("eraserSettings")
     : menu==="comments" ? t("comment.dockPanel") : nameOf(menu==="parts" ? "problemParts" : menu ?? "more");
 
   const zoomTo = view?.zoomTo ?? magnify;
@@ -1295,6 +1342,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
 
   const contents: Record<Exclude<Menu,"comments">, ()=>ReactNode> = {
     options: () => tool === "shape" && <FigureOptions preferences={preferences} change={prefer} all={tablet}/>,
+    eraser: () => <><h2>{menuTitle}</h2><EraserOptions preferences={preferences} change={prefer} page={onPage && pageEraser(onPage)}/></>,
     insert: () => inserts.map(({ icon, run }) => item(icon, () => run(inserting))),
     pages: () => canvas && <PageList canvas={canvas} doc={doc} shapes={resolved()} pageCount={pageCount} currentPage={currentPage}
       backgrounds={pageBackgrounds(canvas)} go={page=>{go(page);setMenu(null);}} act={actOnPage}
@@ -1411,7 +1459,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
         </div>
       </>}
     </div>
-    {tablet && <PencilPalette control={arc} hand={hand} preferences={preferences} change={prefer} choose={choose} takeHand={takeHand}
+    {tablet && <PencilPalette control={arc} hand={hand} preferences={preferences} change={prefer} choose={choose} takeHand={takeHand} setEraser={openEraser}
       undo={undoNow} redo={redoNow} steps={steps} looks={barLooks}/>}
     {tablet && <ToolHints/>}
     {sheet && canvas && <ColorSheet host={canvas.closest(".tablet-editor") ?? document.body}/>}
@@ -1433,6 +1481,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       remove={key => commit(d => removeReference(d, key))} close={() => setLinking(undefined)}/>}
     {hint && !status && !removed && <Toast kind="info" onClose={()=>setHint(false)}
       action={<Button size="sm" onClick={()=>{prefer({finger:true});setHint(false);}}>{t("notebook.finger")}</Button>}>{t("notebook.fingerHint")}</Toast>}
+    {spared && tool === "eraser" && erasesOf(preferences.erases).takes === "none" && !status && !removed && <Toast kind="info" onClose={()=>setSpared(false)}
+      action={<Button size="sm" onClick={()=>openEraser()}>{t("notebook.chooseErased")}</Button>}>{t("notebook.erasesNothing")}</Toast>}
     {tablet && fileParts}
     {askVideo && <VideoDialog insert={insertVideo} close={()=>setAskVideo(false)}/>}
     {cover && canvas && <NoteCover canvas={canvas} doc={doc} shapes={resolved()} board={!!board} ready={cover}
@@ -1441,12 +1491,14 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
       current={Math.min(currentPage,pageCount)} omitTape={omitTape} add={()=>addPage()} edit={actOnPage} undo={undoNow}
       go={(page,behavior)=>{ go(page,behavior); if (narrow) showPages(false); }} outline={outline} went={()=>{ if (narrow) showPages(false); }}
       hidden={parts?.hidden} partial={partial}/>}
-    {menu && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="pages" ? pagesAnchor : menu==="insert" && !folded("insert") ? insertAnchor : menu==="search" && tablet ? searchAnchor : moreAnchor} onClose={event=>{
+    {menu==="eraser" && eraserAt && <span ref={eraserSpot} className="notebook-spot" style={{ left: eraserAt.x, top: eraserAt.y }}/>}
+    {menu && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="eraser" ? eraserAt ? eraserSpot : eraserAnchor : menu==="pages" ? pagesAnchor : menu==="insert" && !folded("insert") ? insertAnchor : menu==="search" && tablet ? searchAnchor : moreAnchor} onClose={event=>{
         // A list which was opened from here lies outside of it.
         if (event?.target instanceof Element && event.target.closest(menu==="comments" ? "[data-comment-popover]" : ".ui-select-menu")) return;
         setMenu(null);
       }}
-      align={menu==="options" ? "left" : "right"} ariaLabel={menuTitle} zIndex={menu==="comments" ? 130 : 250}>
+      {...(menu==="eraser" && eraserAt && { placement: "right", gap: 30 })}
+      align={menu==="options" || menu==="eraser" ? "left" : "right"} ariaLabel={menuTitle} zIndex={menu==="comments" ? 130 : 250}>
       {menu==="comments" ? <section className="comment-dock notebook-comments" data-notebook-control="">
         <header className="comment-dock-header">
           <Button tone="ghost" aria-pressed={filter==="all"} onClick={()=>setFilter("all")}>{t("comment.toggle")} {counts.all}</Button>
