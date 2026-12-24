@@ -6,7 +6,6 @@ import {
   UserRound,
   History,
 } from "lucide-react";
-import { InkStashNotice } from "@/components/editor/notebook/InkStashNotice";
 import { WorkspaceSharingDialog } from "@/components/workspace/WorkspaceSharingDialog";
 import { useMemo } from "react";
 import { Button, IconButton } from "@/components/ui/Button";
@@ -29,6 +28,7 @@ import type { RendererDocumentSession } from "./session";
 import styles from "./sharing.module.css";
 import { collaborationProfileLabel } from "./CollaborationProfileAvatar";
 import { CollaborationRoster } from "./CollaborationRoster";
+import { SharedInkStash } from "./SharedInkStash";
 
 interface Props {
   context: Parameters<
@@ -72,11 +72,6 @@ export function SharingControls({ context, info, session, refresh }: Props) {
     (listener) => session?.subscribeStatus(listener) ?? (() => {}),
     () => session?.status ?? "saved",
     () => "saved",
-  );
-  const stashCount = useSyncExternalStore(
-    listener => session?.subscribeStatus(listener) ?? (() => {}),
-    () => session?.stashCount ?? 0,
-    () => 0,
   );
   const detail = useSyncExternalStore<SyncDetail | undefined>(
     (listener) => session?.subscribeStatus(listener) ?? (() => {}),
@@ -125,9 +120,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
   };
   return (
     <>
-      {session && stashCount > 0 && <InkStashNotice count={stashCount}
-        onPlace={() => void session.resolveStash(true)}
-        onDiscard={() => void session.resolveStash(false)} />}
+      <SharedInkStash session={session} />
       <Inline gap="sm">
         <CollaborationRoster session={session} />
         {session && (() => {

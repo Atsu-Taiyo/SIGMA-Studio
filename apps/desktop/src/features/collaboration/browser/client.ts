@@ -365,6 +365,7 @@ export class BrowserSharedClient {
     return {
       latest: () => readLatestNotebook(id, epoch, body => this.request<InkChunksPage>(`/documents/${id}/chunks`, body)),
       choice: inkChoiceOf,
+      wake: after => void setTimeout(() => void this.again(id), after),
       post: async request => {
         try { return { status: "ok", accepted: await this.request<InkCommitAccepted>(`/documents/${id}/ink/commit`, request) }; }
         catch (error) {
@@ -373,6 +374,12 @@ export class BrowserSharedClient {
         }
       },
     };
+  }
+  /** One more exchange, for a material which is still open. One that is under way may have begun too early. */
+  private async again(id: string) {
+    const [file, entry] = [...this.entries].find(([, { record }]) => record.sharedDocumentId === id) ?? [];
+    await entry?.syncing?.catch(() => {});
+    if (file && entry?.visible && !this.closed) await this.flush(file).catch(() => {});
   }
   /** The handwriting that the server has taken. Without a connection, the copy of the last visit. */
   private async readInk(record: BrowserSharedRecord, online: boolean) {
@@ -551,6 +558,8 @@ export class BrowserSharedClient {
     await this.receive(file, result.update, { operationId: crypto.randomUUID(), actorId: "remote", kind: "manual" });
     if (entry.ink) await this.catchUpInk(file, entry.ink);
     if (entry.record.role === "viewer" && isUnsent(entry)) throw new Error("READ_ONLY");
+    // What fails here is tried again at the next exchange. It must not keep the user's edits from being sent.
+    if (entry.ink && entry.record.role !== "viewer") await this.acceptResponse(entry, () => entry.ink!.settlePages().catch(() => {}));
     // An edit can be journaled during any PUT or POST below. Only publish the
     // edits from the same journal snapshot as the images just uploaded.
     do {

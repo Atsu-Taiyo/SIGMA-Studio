@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { appendSheet, convertToSections, notebookSections, removeSheet, setSheetBackground, settleNotebookEdit } from "@/lib/notebook";
@@ -23,7 +23,10 @@ const ids = (document: SigmaDocument) => allInkStrokes(document).map(stroke => s
 const pages = (document: SigmaDocument) => notebookSections(document).map(section => section.id);
 
 const closing: (() => unknown)[] = [];
-afterEach(async () => { for (const close of closing.splice(0).reverse()) await close(); });
+afterEach(async () => {
+  vi.useRealTimers();
+  for (const close of closing.splice(0).reverse()) await close();
+});
 
 async function device(room: InkRoom, index = 0, kept = memoryStore()) {
   const { request, links } = roomLink(room, index);
@@ -264,7 +267,7 @@ describe("handwriting on a shared material through the iPad's client", () => {
     expect(notebookSections(server.document())).toHaveLength(2);
   });
 
-  it("sends a stroke once whose answer was lost, also when its page went away after that", async () => {
+  it("sends a stroke once whose answer was lost, asks about it when its page went away meanwhile, and has it again when the page is back", async () => {
     const server = room(), ipad = await opened(server), pc = await opened(server, 1);
     await ipad.sent();
     server.holdReply = 0;
@@ -274,9 +277,22 @@ describe("handwriting on a shared material through the iPad's client", () => {
     pc.edit(document => ({ ...document, content: document.content.filter(block => block.id !== "s1") }));
     await expect.poll(() => pages(server.document())).toEqual(["s0"]);
     server.holdReply = undefined;
-    await ipad.client.flush(ipad.file, true);
+    // The wait for whoever removed the page is not sat through.
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    ipad.client.visible(ipad.file);
     await expect.poll(async () => (await ipad.client.bridge.inkState!(ipad.file))?.pending).toEqual([]);
-    expect(ids(server.document())).toEqual(["mine"]); expect(ipad.session.stashCount).toBe(0);
+    // The service has it once. Nobody sees it over another page.
+    expect([ids(server.remote.check()), ids(server.document()), ids(ipad.session.project()), ipad.session.stashCount]).toEqual([["mine"], [], [], 0]);
+    await vi.advanceTimersByTimeAsync(4000);
+    await expect.poll(() => ipad.session.stashCount).toBe(1);
+    await expect.poll(() => ids(server.remote.check())).toEqual([]);
+
+    pc.session.restore("undo");
+    await expect.poll(() => pages(ipad.session.project())).toEqual(["s0", "s1"]);
+    await vi.advanceTimersByTimeAsync(4000);
+    await expect.poll(() => ipad.session.stashCount).toBe(0);
+    await expect.poll(() => allInkStrokes(server.document()).map(({ pin }) => pin)).toEqual([at("mine", "s1").pin]);
+    expect(ipad.session.project()).toEqual(server.document());
   });
 
   it("does not send for a person who may only look any more, and keeps it", async () => {

@@ -1,8 +1,9 @@
-import type { InkStroke } from "@/features/document";
+import type { InkPin, InkStroke } from "@/features/document";
 import {
   afterInkCommit, inkIntentOf, prepareInkCommit, readSharedNotebook, reapplyInkCommit, type InkCommitAccepted, type InkCommitRequest,
   type InkCommitResponse, type PendingInkCommit, type SharedNotebook,
 } from "../model/ink-commit";
+import { inkMovesByPage, type InkMoves } from "../model/ink-pages";
 import { rehomeRefusedStrokes, type InkChunkChoice } from "@/lib/notebook-ink";
 import type { InkStore } from "./ink-store";
 
@@ -12,37 +13,58 @@ import type { InkStore } from "./ink-store";
  *
  * - 順番: `after` は、この書き込みを作ったときに本文の記録で最後に送信待ちだった更新の operationId。本文の更新と
  *   まとめた書き込みは、作った順に送る (まとめた書き込みの本文の更新は、その前の本文の更新の上に作られている)。
- * - 控え (`stash.json`): 当て直しても教材に戻せなかった自分の線。利用者が「新しいページに入れる」か「捨てる」を選ぶまで残す。
+ * - 控え (`stash.json`): 当て直しても教材に戻せなかった自分の線。利用者が「新しいページに入れる」か「捨てる」を選ぶか、
+ *   置き場所のページが戻るまで残す。
+ * - 送った線の記録 (`sent-<ページの ID>.json`): この端末から送った線の ID。相手がページを消したのとすれ違った線を、送った端末
+ *   だけが教材から外して控えに入れるため (`InkSession.settlePages`)。
  */
 export interface StoredInkCommit extends PendingInkCommit {
   /** Never posted. Build its bytes only when the preceding edits have landed. */
   deferred?: true;
+  /** The strokes of the stash that this write puts back into the material. */
+  returned?: string[];
   /** 作った順。ファイル名の頭に付ける。 */
   sequence: number;
   /** 作ったときに本文の記録で最後に送信待ちだった更新 (無ければ null)。それが受け付けられるまで送らない。 */
   after: string | null;
 }
 
+/** `moves`: which strokes the request brings to a page, or takes from it. Without a request yet there are none. */
+type InkWrite = PendingInkCommit & Pick<StoredInkCommit, "deferred" | "returned"> & { moves?: InkMoves };
+
 const PENDING = /^(\d{12})-([0-9a-f-]{36})\.json$/i;
 const STASH = "stash.json";
+const SENT = /^sent-([A-Za-z0-9_-]{1,120})\.json$/;
+const sentFile = (page: string) => `sent-${page}.json`;
 
 export class InkOutbox {
+  private writes: Promise<unknown> = Promise.resolve();
+
   private constructor(
     readonly store: InkStore,
     private readonly items: StoredInkCommit[],
     private strokes: InkStroke[],
+    /** The strokes sent from this device, by their page. Undefined until they are read. */
+    private readonly sent: Map<string, Promise<Set<string>> | undefined>,
   ) {}
 
   /** `store` (端末のこの共有教材の置き場所) を開く。書きかけで読めないファイルは読まない。 */
   static async open(store: InkStore): Promise<InkOutbox> {
     const items: StoredInkCommit[] = [];
+    const sent = new Map<string, undefined>();
     for (const name of (await store.names()).sort()) {
+      const page = SENT.exec(name)?.[1];
+      if (page) sent.set(page, undefined);
       if (!PENDING.test(name)) continue;
       const value = parseStored(await store.read(name).catch(() => undefined) ?? "");
       if (value) items.push(value);
     }
-    const stash = await store.read(STASH).then((raw) => JSON.parse(raw ?? "[]") as unknown).catch(() => []);
-    return new InkOutbox(store, items, Array.isArray(stash) ? stash as InkStroke[] : []);
+    const stash = await readList<InkStroke>(store, STASH);
+    // The app stopped when the write that puts them back was kept, and before they left the stash.
+    const returned = new Set(items.flatMap((item) => item.returned ?? []));
+    const outbox = new InkOutbox(store, items, stash.filter(({ id }) => !returned.has(id)), sent);
+    if (outbox.strokes.length < stash.length) await outbox.keepStash();
+    return outbox;
   }
 
   /** 送る順の送信待ち。 */
@@ -51,21 +73,21 @@ export class InkOutbox {
   }
 
   /** 送信待ちに足す。 */
-  async add(pending: PendingInkCommit & { deferred?: true }, after: string | null): Promise<StoredInkCommit> {
+  async add({ moves, ...pending }: InkWrite, after: string | null): Promise<StoredInkCommit> {
     const sequence = (this.items.at(-1)?.sequence ?? 0) + 1;
     const item: StoredInkCommit = { ...structuredClone(pending), sequence, after };
-    await this.store.write(nameOf(item), JSON.stringify(item));
+    await this.write(item, moves);
     this.items.push(item);
     return structuredClone(item);
   }
 
   /** 当て直した書き込みに入れ替える (同じ順のまま、新しい operationId)。 */
-  async replace(operationId: string, pending: PendingInkCommit): Promise<StoredInkCommit> {
+  async replace(operationId: string, { moves, ...pending }: InkWrite): Promise<StoredInkCommit> {
     const index = this.items.findIndex((item) => item.request.operationId === operationId);
     if (index < 0) throw new Error("INK_COMMIT_UNKNOWN");
     const old = this.items[index];
     const item: StoredInkCommit = { ...structuredClone(pending), sequence: old.sequence, after: old.after };
-    await this.store.write(nameOf(item), JSON.stringify(item));
+    await this.write(item, moves);
     if (item.request.operationId !== old.request.operationId) await this.store.remove(nameOf(old));
     this.items[index] = item;
     return structuredClone(item);
@@ -83,26 +105,104 @@ export class InkOutbox {
     return structuredClone(this.strokes);
   }
 
+  /** What the strokes of the stash were on. */
+  stashPins(): InkPin[] {
+    return this.strokes.map(({ pin }) => pin);
+  }
+
   async addStash(strokes: readonly InkStroke[]): Promise<void> {
     if (!strokes.length) return;
     const known = new Set(this.strokes.map(stroke => stroke.id));
     const added = strokes.filter(stroke => !known.has(stroke.id));
     if (!added.length) return;
-    const next = [...this.strokes, ...structuredClone(added)];
-    await this.store.write(STASH, JSON.stringify(next));
-    this.strokes = next;
+    const ids = new Set(added.map(({ id }) => id));
+    this.strokes = [...this.strokes, ...structuredClone(added)];
+    await this.keepStash().catch((error) => {
+      this.strokes = this.strokes.filter(({ id }) => !ids.has(id));
+      throw error;
+    });
   }
 
   /** 控えを空にして、空にする前の控えを返す (新しいページに入れた、または捨てた)。 */
   async takeStash(): Promise<InkStroke[]> {
     const taken = this.strokes;
-    await this.store.remove(STASH);
-    this.strokes = [];
+    await this.leaveStash(taken, () => this.keepStash());
     return taken;
+  }
+
+  /** Strokes of the stash go back into the material with `write`, which names them (`returned`). */
+  async returnStash(strokes: readonly InkStroke[], write: () => Promise<unknown>): Promise<void> {
+    await this.leaveStash(strokes, write);
+    await this.keepStash();
+  }
+
+  /** Out of the stash at once, so that nothing else takes them too, and in it again if `kept` fails. */
+  private async leaveStash(strokes: readonly InkStroke[], kept: () => Promise<unknown>): Promise<void> {
+    const ids = new Set(strokes.map(({ id }) => id));
+    const leaving = this.strokes.filter(({ id }) => ids.has(id));
+    this.strokes = this.strokes.filter(({ id }) => !ids.has(id));
+    await kept().catch((error) => {
+      this.strokes = [...leaving, ...this.strokes];
+      throw error;
+    });
+  }
+
+  private keepStash(): Promise<void> {
+    return this.keep(STASH, () => this.strokes);
+  }
+
+  /** One after the other, and each time all there is then: strokes are set aside, or sent, while others are. */
+  private keep(name: string, all: () => readonly unknown[]): Promise<void> {
+    const kept = this.writes.then(() => all().length ? this.store.write(name, JSON.stringify(all())) : this.store.remove(name));
+    this.writes = kept.catch(() => {});
+    return kept;
+  }
+
+  /** The pages with strokes that were sent from this device. */
+  sentPages(): string[] {
+    return [...this.sent.keys()];
+  }
+
+  /** The strokes sent from this device to a page. */
+  sentTo(page: string): Promise<ReadonlySet<string>> {
+    return this.sentIds(page);
+  }
+
+  private sentIds(page: string): Promise<Set<string>> {
+    const ids = this.sent.get(page) ?? readList<string>(this.store, sentFile(page)).then((list) => new Set(list));
+    this.sent.set(page, ids);
+    return ids;
+  }
+
+  private async noteSent(moves: InkMoves, kind: "added" | "removed"): Promise<void> {
+    for (const [page, move] of moves) {
+      if (!move[kind].length || !SENT.test(sentFile(page)) || (kind === "removed" && !this.sent.has(page))) continue;
+      const ids = await this.sentIds(page), before = ids.size;
+      for (const id of move[kind]) if (kind === "added") ids.add(id); else ids.delete(id);
+      if (ids.size !== before) await this.keep(sentFile(page), () => [...ids]);
+    }
+  }
+
+  async forgetSent(page: string): Promise<void> {
+    this.sent.delete(page);
+    await this.keep(sentFile(page), () => []);
+  }
+
+  /** Kept, a request can be with the service at any time, even if no answer comes back. What it brings is noted before that. */
+  private async write(item: StoredInkCommit, moves: InkMoves = new Map()): Promise<void> {
+    await this.noteSent(moves, "added");
+    await this.store.write(nameOf(item), JSON.stringify(item));
+    // This only keeps the record short.
+    await this.noteSent(moves, "removed").catch(() => {});
   }
 }
 
 const nameOf = (item: StoredInkCommit) => `${String(item.sequence).padStart(12, "0")}-${item.request.operationId}.json`;
+
+async function readList<T>(store: InkStore, name: string): Promise<T[]> {
+  const value = await store.read(name).then((raw) => JSON.parse(raw ?? "[]") as unknown).catch(() => []);
+  return Array.isArray(value) ? value as T[] : [];
+}
 
 function parseStored(raw: string): StoredInkCommit | undefined {
   try {
@@ -127,6 +227,8 @@ export interface InkCommitTransport {
   latest(): Promise<SharedNotebook>;
   /** 最新に新しい線を入れるときのまとまりの選び方 (`sharedInkChoice`)。 */
   choice?(shared: SharedNotebook): InkChunkChoice;
+  /** Asks for an exchange with the service in so many milliseconds (`InkSession.settlePages`). */
+  wake?(after: number): void;
 }
 
 export type InkSendResult =
@@ -191,6 +293,8 @@ export async function sendFirstInkCommit(outbox: InkOutbox, transport: InkCommit
       await outbox.remove(item.request.operationId);
       return { status: "nothing", reapplied: true };
     }
-    item = await outbox.replace(item.request.operationId, { version: 1, request: prepared.request, intent: inkIntentOf(again.read, next, again.unplace) });
+    item = await outbox.replace(item.request.operationId, {
+      version: 1, request: prepared.request, intent: inkIntentOf(again.read, next, again.unplace), moves: inkMovesByPage(again.read, next),
+    });
   }
 }

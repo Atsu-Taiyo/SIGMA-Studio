@@ -1,14 +1,16 @@
-import type { InkStroke, SigmaDocument } from "@/features/document";
+import type { InkPin, InkStroke, SigmaDocument } from "@/features/document";
 import {
   acceptInkRequest, applyInkIntent, applyInkIntents, inkIntentBase, inverseInkIntent, isEmptyInkIntent, landingIn, prepareInkCommit, seenInkRevisions,
   sharedChunkOf, withMissingChunks,
   type InkCommitRequest, type InkIntent, type SharedNotebook,
 } from "../model/ink-commit";
+import { entitiesIn, inkMovesByPage, pagesIn, withoutStrokesOfRemovedPages } from "../model/ink-pages";
 import { MAX_UPDATE_BYTES, fromBase64 } from "../model/protocol";
 import { untilChanged } from "../model/read-cache";
 import type { SharedDocument } from "../model/shared-document";
+import { createId } from "@/lib/id";
 import { settleMergedNotebook, settleNotebookEdit } from "@/lib/notebook";
-import type { InkChunkChoice } from "@/lib/notebook-ink";
+import { allInkStrokes, type InkChunkChoice } from "@/lib/notebook-ink";
 import { INK_CHUNK_SWITCH_BYTES, placedChunkIds } from "../model/ink-units";
 import { InkOutbox, sendFirstInkCommit, type InkCommitTransport, type StoredInkCommit } from "./ink-outbox";
 import { applyInkUpdate, readInkChanges, type HeldNotebook, type InkChangesRequest } from "./ink-sync";
@@ -24,6 +26,7 @@ import type { InkStore } from "./ink-store";
  * - 送る順は作った順: 手書きの変更は、その前に作った本文の更新 (`after`) が受け付けられてから送る。本文の更新は、
  *   送信待ちの最初の手書きの変更の `after` までを送り、その先は手書きの変更が受け付けられるまで待つ (`bodyLimit`)。
  * - ページの削除: 層を外す変更と、それと組の本文の更新 (`pairs`)。本文が断られたら、逆の変更で層を戻す (`bodyRefused`)。
+ * - 相手がページを消したのとすれ違って届いた線は、送った端末だけが教材から外して控えに入れる (`settlePages`)。
  */
 export type InkFlushResult =
   | { status: "idle" }
@@ -33,8 +36,16 @@ export type InkFlushResult =
   | { status: "stopped"; error: string; operationId: string };
 
 const PAIRS = "pairs.json";
+/**
+ * How long a page is gone, or back, before the strokes follow. One change comes in several writes: whoever removes a page erases
+ * the strokes they saw on it a moment later.
+ */
+const SETTLE_MS = 3000;
 
 export class InkSession {
+  /** What `settlePages` has to see to (`look`), and since when it is just that. */
+  private unsettled = { places: "", since: 0 };
+
   private constructor(
     private readonly outbox: InkOutbox,
     public accepted: SharedNotebook,
@@ -46,7 +57,9 @@ export class InkSession {
   static async open(store: InkStore, accepted: SharedNotebook, transport: InkCommitTransport): Promise<InkSession> {
     const outbox = await InkOutbox.open(store);
     const pairs = await store.read(PAIRS).then((raw) => JSON.parse(raw ?? "{}") as Record<string, InkIntent>).catch(() => ({}));
-    return new InkSession(outbox, accepted, transport, pairs);
+    const session = new InkSession(outbox, accepted, transport, pairs);
+    session.look();
+    return session;
   }
 
   /** 送信待ちの手書きの変更 (作った順)。画面はこれを `accepted` に重ねて出す (`applyInkIntents`)。 */
@@ -72,7 +85,7 @@ export class InkSession {
    * 手書きの変更を送信待ちにする。`after` は、その前に作った本文の更新の最後 (無ければ null)。`pairedBody` は、
    * この変更と組の本文の更新 (ページの削除)。変更が何も無ければ何もしない。
    */
-  async queue(intent: InkIntent, after: string | null, options: { kind?: InkCommitRequest["kind"]; pairedBody?: string } = {}): Promise<StoredInkCommit | undefined> {
+  async queue(intent: InkIntent, after: string | null, options: { kind?: InkCommitRequest["kind"]; pairedBody?: string; returned?: string[] } = {}): Promise<StoredInkCommit | undefined> {
     if (isEmptyInkIntent(intent)) return undefined;
     // An erase can target a still-unsent stroke, and an addition a still-unsent page.
     // Persist the intent now. Only a request built after those edits can name their Yjs items.
@@ -84,7 +97,7 @@ export class InkSession {
       } }
       : await this.prepare(intent, options.kind);
     if (!pending) return;
-    const stored = await this.outbox.add(pending, after);
+    const stored = await this.outbox.add(options.returned ? { ...pending, returned: options.returned } : pending, after);
     if (options.pairedBody) await this.writePairs({ ...this.pairs, [options.pairedBody]: intent });
     return stored;
   }
@@ -92,7 +105,8 @@ export class InkSession {
   /** 送信待ちまで重ねた教材。`partial` でなければ、まだ届いていないまとまりがあると止まる。 */
   project(body: SharedDocument, partial = false) {
     const shared = { body, units: this.accepted.units };
-    return settleMergedNotebook(applyInkIntents(inkIntentBase(partial ? withMissingChunks(shared) : shared), this.pending()).document);
+    const { document } = applyInkIntents(inkIntentBase(partial ? withMissingChunks(shared) : shared), this.pending());
+    return settleMergedNotebook(withoutStrokesOfRemovedPages(document, body));
   }
 
   private async prepare(intent: InkIntent, kind?: InkCommitRequest["kind"], operationId?: string) {
@@ -106,7 +120,7 @@ export class InkSession {
     for (const unit of prepared.units.values()) unit.destroy();
     await this.outbox.addStash(applied.stash);
     if (!prepared.request.body && !prepared.request.chunks.length && !prepared.request.unplace?.length) return undefined;
-    return { version: 1 as const, request: prepared.request, intent };
+    return { version: 1 as const, request: prepared.request, intent, moves: inkMovesByPage(read, next) };
   }
 
   /** 受け付けられた状態をサーバーから取り直す (知らないまとまりの更新が来た、つなぎ直した)。 */
@@ -151,6 +165,7 @@ export class InkSession {
       if (merged.get(id) !== unit) unit.destroy();
     }
     this.accepted = { ...latest, units: merged, revisions: seen };
+    this.look();
   }
 
   /**
@@ -177,6 +192,7 @@ export class InkSession {
   /** 受け付けられた本文の更新 (自分の `/updates` の受け取り、相手の更新) を写しに当てる。 */
   applyBody(update: Uint8Array): void {
     this.accepted.body.applyUpdate(update);
+    this.look();
   }
 
   /** socket の `inkUpdate` を写しに当てる。知らないまとまりなら false (呼び出し側が取り直す)。 */
@@ -214,6 +230,53 @@ export class InkSession {
   }
 
   /**
+   * A page and the strokes on it are separate writes. When someone removes a page at the moment this device writes on it, the
+   * strokes reach the service after the removal, which knew nothing of them. Only this device knows them for its own
+   * (`InkOutbox.sentTo`), and it takes them out of the material and sets them aside, like the ones not sent yet
+   * (`outOfPlace`). Strokes set aside go back when their page is back.
+   *
+   * It is called when the accepted state has just been read, by whoever may write. `flush` sends what it leaves.
+   */
+  async settlePages(): Promise<void> {
+    this.look();
+    if (!this.unsettled.places || Date.now() - this.unsettled.since < SETTLE_MS) return;
+    const has = entitiesIn(this.accepted.body), gone = new Map<string, ReadonlySet<string>>();
+    for (const page of this.outbox.sentPages().filter((page) => !has(page))) gone.set(page, await this.outbox.sentTo(page));
+    if (!this.whole()) return;
+    // With what is not sent yet: a stroke may be erased or moved there.
+    const { document } = applyInkIntents(inkIntentBase(this.accepted), this.pending());
+    const pages = pagesIn(document), lands = landingIn(document);
+    for (const page of [...gone.keys()]) if (pages.has(page)) gone.delete(page);
+    // A stroke on a text whose page is still there has only lost the text, and stays.
+    const lost = ({ id, pin }: InkStroke) => [...gone].some(([page, sent]) => sent.has(id) && (pin.type === "sheet" ? pin.sectionId === page : !lands(pin)));
+    const removed = (document.ink?.chunks ?? []).flatMap(({ id: chunkId, strokes }) => strokes.filter(lost).map((stroke) => ({ chunkId, stroke })));
+    // While this device removes a page itself, the page is here until the second half of that is taken.
+    const back = Object.keys(this.pairs).length ? [] : this.outbox.stash().filter(({ pin }) => lands(pin) && (pin.type !== "sheet" || pages.has(pin.sectionId)));
+    if (removed.length) {
+      await this.outbox.addStash(removed.map(({ stroke }) => stroke));
+      await this.queue({ added: [], changed: [], removed, placed: [], unplace: [] }, null);
+    }
+    for (const page of gone.keys()) await this.outbox.forgetSent(page);
+    if (back.length) {
+      // Whoever took the removal back may have put them there already. An erased id is not used again, and the chunk is chosen when they are sent.
+      const there = new Set(allInkStrokes(document).map(inkInPlace)), chunkId = createId("ink_chunk");
+      const added = back.filter((stroke) => !there.has(inkInPlace(stroke))).map((stroke) => ({ chunkId, stroke: { ...stroke, id: createId("stroke") } }));
+      await this.outbox.returnStash(back, () => this.queue({ added, changed: [], removed: [], placed: [], unplace: [] }, null, { returned: back.map(({ id }) => id) }));
+    }
+    this.look();
+  }
+
+  /** Whether pages of strokes sent from here are gone, or places of strokes set aside are back. It runs at every update of the body, and compares ids only. */
+  private look(): void {
+    const has = entitiesIn(this.accepted.body);
+    const places = [...new Set([...this.outbox.sentPages().filter((page) => !has(page)), ...this.outbox.stashPins().map(placeOf).filter(has)])].join("\n");
+    if (places === this.unsettled.places) return;
+    this.unsettled = { places, since: Date.now() };
+    // A timer can be a moment early by the date.
+    if (places) this.transport.wake?.(SETTLE_MS + 100);
+  }
+
+  /**
    * 送れる手書きの変更を順に送る。`bodyPending(operationId)` は、その本文の更新がまだ受け付けられていないか。
    * 断られたら最新を取り直して当て直す (`sendFirstInkCommit`)。受け付けられたら写しに当てる。
    */
@@ -237,6 +300,8 @@ export class InkSession {
         choice: this.transport.choice?.bind(this.transport),
       });
       if (!result) return { status: "idle" };
+      // The page of what went just now may have gone before it.
+      this.look();
       if (result.status === "accepted") {
         this.accepted = acceptInkRequest(this.accepted, result.request, result.accepted);
         if (result.request.body) await onBody?.(result.request);
@@ -256,6 +321,16 @@ export class InkSession {
 
 function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
   return left.byteLength === right.byteLength && left.every((byte, index) => byte === right[index]);
+}
+
+/** The id of what a stroke is placed on, if it is an entity of the body. A formula is not. */
+function placeOf(pin: InkPin): string {
+  return "sectionId" in pin ? pin.sectionId : "blockId" in pin ? pin.blockId : "shapeId" in pin ? pin.shapeId : "";
+}
+
+/** The same for two strokes that differ in nothing but their id. */
+function inkInPlace({ brush, color, width, data, pin }: InkStroke): string {
+  return JSON.stringify([brush, color, width, data, Object.entries(pin).sort()]);
 }
 
 /** 本文の更新 (base64) を写しに当てるための復号。 */

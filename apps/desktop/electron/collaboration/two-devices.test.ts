@@ -25,6 +25,7 @@ vi.setConfig({ testTimeout: 60_000, expect: { poll: { timeout: 15_000 } } });
 const closing: (() => unknown)[] = [];
 afterEach(async () => {
   for (const close of closing.splice(0).reverse()) await close();
+  vi.useRealTimers();
   vi.unstubAllEnvs();
 });
 
@@ -169,6 +170,37 @@ describe("two PCs with the same shared material", () => {
     expect(names(server.document())).toContain("a2");
   });
 
+  it("asks the one who wrote on a page at the moment the other removed it, and has the stroke again when the page is back", async () => {
+    const { server, pcs, agree, stashed } = await both();
+    pcs[0].write(stroke("a1", "s0"));
+    await agree();
+    // Sent before this PC hears of the removal, the stroke arrives after it.
+    let left = false;
+    server.way = (index, action) => {
+      if (index !== 0 || action !== "ink/commit") return;
+      left = true;
+      return expect.poll(() => pages(server.document())).toEqual(["s0"]);
+    };
+    pcs[0].write(stroke("a2", "s1"));
+    await expect.poll(() => left).toBe(true);
+    pcs[1].change(document => removeSheet(document, "s1"));
+    await expect.poll(() => server.accepted).toHaveLength(2);
+    server.way = undefined;
+    // Neither has it over what is on another page now, and nobody but the writer takes it out.
+    await agree();
+    expect(names(server.document())).toEqual(["a1"]);
+    const asked = () => pcs.map(({ session }) => session.stashCount);
+    await expect.poll(asked).toEqual([1, 0]);
+    expect([await stashed(0), await stashed(1)]).toEqual([["a2"], []]);
+    await agree();
+    expect(names(server.remote.check())).toEqual(["a1"]);
+
+    pcs[1].session.restore("undo");
+    await expect.poll(asked).toEqual([0, 0]);
+    await agree();
+    expect(allInkStrokes(server.document()).map(({ pin }) => pin.type === "sheet" && pin.sectionId)).toEqual(["s0", "s1"]);
+  });
+
   it("keeps what is written while the ink of a layer the other placed is on its way", async () => {
     const { server, pcs, agree } = await both();
     server.withoutInk.add(1);
@@ -302,15 +334,19 @@ describe("two PCs with the same shared material", () => {
       else { log.push("agree"); await agree(); }
     }
     await agree();
+    // Strokes that crossed the removal of their page are with the one who wrote them after a while.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 5000 });
+    await agree(); await agree();
     if (stepsBack) return;
     const end = server.document(), left = names(end), aside = [...await stashed(0), ...await stashed(1)];
-    // When the two removed all pages between them, an empty one is there.
-    expect(pages(end).filter(sheet => !sheet.startsWith(derivedSectionId("empty", end.docId))).sort(), log.join("\n")).toEqual([...sheets].filter(sheet => !removed.has(sheet)).sort());
+    // When the two removed all pages between them, an empty one is there, until one of them adds a page.
+    const standsIn = (sheet: string) => sheet.startsWith(derivedSectionId("empty", end.docId));
+    expect(pages(end).filter(sheet => !standsIn(sheet)).sort(), log.join("\n")).toEqual([...sheets].filter(sheet => !removed.has(sheet)).sort());
     expect(inkShapes(end).filter(shape => shape.id.startsWith("figure")), log.join("\n")).toHaveLength(figures);
     for (const [line, sheet] of written) {
       // Of what is on a page which someone removed, only what they saw goes with it.
       const known = left.includes(line) || aside.includes(line) || (removed.has(sheet) && seenOnRemoved.has(line));
-      expect([line, erased.has(line) ? left.includes(line) : removed.has(sheet) ? known : left.includes(line)], log.join("\n")).toEqual([line, !erased.has(line)]);
+      expect([line, erased.has(line) ? left.includes(line) : removed.has(sheet) || standsIn(sheet) ? known : left.includes(line)], log.join("\n")).toEqual([line, !erased.has(line)]);
     }
   });
 });
