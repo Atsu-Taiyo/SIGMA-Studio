@@ -64,6 +64,47 @@ test("箱と本文を行き来しても、押した所にすぐ打てる", async
   await expect.poll(() => boxes(page)).toEqual(["one!", "two"]);
 });
 
+// A third of a second after the tap the iPad sends a mouse press to the same place, which gave the focus to the layer of the
+// figures over the body: the keyboard went away. The WebKit of the tests sends none, so it is made here.
+test("箱から本文を押した後に遅れて来るマウスの押し下げは、本文からカーソルを奪わない", async ({ page }) => {
+  await open(page, note());
+  await button(page, "テキスト・数式").click();
+  await writeBox(page, 200, 700, "one");
+  const { x, y } = (await lines(page).first().boundingBox())!, at = { x: x + 40, y: y + 10 };
+  const press = () => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)!.dispatchEvent(new MouseEvent("mousedown", { clientX: x, clientY: y, bubbles: true, cancelable: true })), at);
+  await page.touchscreen.tap(at.x, at.y);
+  expect(await press(), "the press after the tap does nothing").toBe(false);
+  await page.keyboard.type("A");
+  await expect.poll(() => added(page)).toEqual(["A", "", ""]);
+  // Only the one of that tap: a mouse still selects text.
+  await page.mouse.click(at.x + 120, at.y);
+  await page.keyboard.type("B");
+  await expect.poll(() => added(page)).toEqual(["AB", "", ""]);
+});
+
+/** Nothing holds the keyboard any more between the old place and the new one. */
+const arrived = (page: Page) => expect(page.locator("body > input")).toHaveCount(0);
+// The keyboard of the iPad went on with the conversion as long as the body kept the focus, and wrote it into a new box as well.
+for (const [where, go, lines, inBoxes] of [
+  ["本文の別の行", (page: Page) => tapLine(page, 1), ["へん", "B", ""], []],
+  ["紙の空いた所", (page: Page) => page.touchscreen.tap(200, 700), ["へん", "", ""], ["B"]],
+] as const) test(`変換が終わったと伝わらなくても、本文から${where}に移り、変換中の字は元の所にだけ残る`, async ({ page }) => {
+  await open(page, note());
+  await button(page, "テキスト・数式").click();
+  await tapLine(page, 0);
+  await convert(page);
+  await page.evaluate(() => {
+    window.addEventListener("focusin", ({ target }) => { if (target instanceof HTMLInputElement) Object.assign(window, { between: true }); }, true);
+  });
+  await go(page);
+  expect(await page.evaluate(() => (window as any).between)).toBe(true);
+  await arrived(page);
+  await (inBoxes.length ? expect(box(page)).toBeFocused() : expect.poll(() => caretLine(page)).toBe(1));
+  await page.keyboard.type("B");
+  await expect.poll(() => added(page)).toEqual(lines);
+  await expect.poll(() => boxes(page)).toEqual(inBoxes);
+});
+
 const bar = (page: Page) => page.locator(".notebook-primary-tools [aria-pressed=true]").getAttribute("aria-label");
 /** What is in hand when the text is tapped, and the tool which has to be back afterwards. */
 const HANDS: Record<string, { tool: string; take(page: Page): Promise<void> }> = {
@@ -109,6 +150,8 @@ const end = (page: Page, how: "there" | "at the caret" | "selected again") => pa
   if (how === "selected again") {
     // The text which was converted is selected and written once more. When it has left the page, nothing is selected.
     if (!text.isConnected) { selection.removeAllRanges(); return; }
+    // On the iPad the selection is there when the text gets the focus back.
+    (field as HTMLElement).focus();
     selection.setBaseAndExtent(text, from, text, from + 2);
     document.execCommand("insertText", false, "へん");
   }
@@ -121,6 +164,7 @@ for (const [when, how] of [["押す前に変換が終わる", "there"], ["カー
       if (how === "there") await end(page, how);
       await tapLine(page, line);
       if (how !== "there") await end(page, how);
+      await arrived(page);
       await expect.poll(() => caretLine(page)).toBe(line);
     };
     await open(page, note());
