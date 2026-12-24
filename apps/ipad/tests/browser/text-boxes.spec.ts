@@ -20,6 +20,22 @@ test("テキストの道具で紙の空いた所を押すと、そこに箱が�
   expect(await body(page)).toEqual([LONG, ""]);
 });
 
+// The layer in which the box is written once went away when React drew between two timers of the same tap.
+test("置いた箱は、間に画面が描き直されても、そのまま打てる", async ({ page }) => {
+  await open(page, note());
+  await button(page, "テキスト・数式").click();
+  // As on a busy iPad: other work gets its turn between two timers which were set together.
+  await page.evaluate(() => {
+    const later = window.setTimeout.bind(window) as (run: TimerHandler, wait: number, ...rest: unknown[]) => number;
+    let turn = 0;
+    window.setTimeout = ((run: TimerHandler, wait?: number, ...rest: unknown[]) => later(run, wait || (turn += 40), ...rest)) as typeof window.setTimeout;
+  });
+  await page.touchscreen.tap(200, 700);
+  await expect(page.locator(".page-canvas .overlay-shape-text [contenteditable=true]")).toBeFocused();
+  await page.keyboard.type("memo");
+  await expect.poll(async () => (await boxes(page)).map(words)).toEqual(["memo"]);
+});
+
 const shown = (page: Page, value: string) => page.locator(".editor-canvas .page-canvas [data-overlay-shape-id]").filter({ hasText: value }).first();
 
 test("何も打たずに離れると箱は残らず、箱を押すとその文字を直せる", async ({ page }) => {
