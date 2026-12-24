@@ -4,6 +4,7 @@ import { type SigmaCommentAnchor } from "@/features/document";
 import { displayRectToModel } from "@/features/rendering/core";
 import type { RefObject } from "react";
 import { useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState } from "react";
+import { isPaperPressMode } from "../overlay-canvas/mode-status";
 import type { OverlayModeStatus,OverlaySelectionSummary } from "../page-overlay-types";
 import {
   decideSelectedTargetCommentAnchor,
@@ -14,7 +15,7 @@ import {
   sameExtensionActionPopover,
   type CommentAnchorCandidateGate,
 } from "./comment-anchor-candidate";
-import { isCanvasSurfaceFocused, isCaretOnlyInBlock } from "./caret-only-selection";
+import { isCanvasSurfaceFocused, isCaretOnlyInBlock, isTextRangeInBlock } from "./caret-only-selection";
 import { readBodySelectionGeometry } from "../text-flow/body-selection-geometry";
 import { subscribeBoxFragmentSelection } from "../text-flow/box-fragment-selection";
 import { subscribeTextRunSpan } from "../text-flow/text-run-span";
@@ -179,7 +180,7 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
 
   const overlaySelectionActionPopover =
     !suppressSelectionActions &&
-    bodyOverlayModeStatus?.id !== "overlay.imageCropping" &&
+    !(bodyOverlayModeStatus && isPaperPressMode(bodyOverlayModeStatus)) &&
     overlaySelectionPopoverPosition &&
     (overlaySelectionExtensionAction || overlayCommentAnchor)
     ? {
@@ -518,9 +519,13 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
     }
 
     let frame = 0;
-    const readCaretOnly = () => !blockHandleSelected
-      && (openingSelectedIdRef.current !== null || isCaretOnlyInBlock(canvasRef.current, selectedId));
-    let caretOnlyShown = readCaretOnly();
+    // ブロックを丸ごと選んだのではなく、開いただけか、その中にカーソルや選んだ文があるだけか。
+    const readTextOnly = () => !blockHandleSelected && (
+      openingSelectedIdRef.current !== null
+      || isCaretOnlyInBlock(canvasRef.current, selectedId)
+      || isTextRangeInBlock(canvasRef.current, selectedId)
+    );
+    let textOnlyShown = readTextOnly();
     const updatePosition = () => {
       frame = 0;
       const canvas = canvasRef.current;
@@ -573,9 +578,10 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
         : null;
       emitCommentAnchorCandidate(commentAnchor);
       // カーソルを置いただけ (範囲もブロックの選択もない) なら、何も選んでいないので浮かぶ操作は出さない。
+      // 文を選んでいる間も、ブロックのチップは出さない (選び終えたら、上の effect が書式のカードを出す)。
       // 上のコメントの候補 (コメント欄の「コメントを追加」の付け先) は、これまでどおりカーソルのあるブロックを指す。
-      caretOnlyShown = readCaretOnly();
-      if (caretOnlyShown) {
+      textOnlyShown = readTextOnly();
+      if (textOnlyShown) {
         applySelectedTargetPopovers(null, null);
         return;
       }
@@ -595,29 +601,29 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
       if (frame) window.cancelAnimationFrame(frame);
       frame = window.requestAnimationFrame(updatePosition);
     };
-    // 選んだブロックが同じまま、カーソルだけの状態と変わる/戻ることがある (カーソルのあるブロックを
+    // 選んだブロックが同じまま、カーソルや文だけの状態と変わる/戻ることがある (カーソルのあるブロックを
     // つまみで選び直す、選択を解いてカーソルに戻す)。`selectedId` は動かないので、選択が動いたら
-    // 「カーソルだけか」だけを安く読み直し、変わったときだけ位置の測り直しを頼む。
+    // それだけを安く読み直し、変わったときだけ位置の測り直しを頼む。
     let recheckFrame = 0;
-    const recheckCaretOnly = () => {
+    const recheckTextOnly = () => {
       noteFirstPick();
       if (selectedInlineMath) return;
       if (recheckFrame) window.cancelAnimationFrame(recheckFrame);
       recheckFrame = window.requestAnimationFrame(() => {
         recheckFrame = 0;
-        if (readCaretOnly() !== caretOnlyShown) scheduleUpdate();
+        if (readTextOnly() !== textOnlyShown) scheduleUpdate();
       });
     };
     scheduleUpdate();
     const unsubscribeMotion = subscribeCanvasMotion(scheduleUpdate);
-    window.document.addEventListener("selectionchange", recheckCaretOnly);
-    window.document.addEventListener("focusin", recheckCaretOnly);
+    window.document.addEventListener("selectionchange", recheckTextOnly);
+    window.document.addEventListener("focusin", recheckTextOnly);
     return () => {
       if (frame) window.cancelAnimationFrame(frame);
       if (recheckFrame) window.cancelAnimationFrame(recheckFrame);
       unsubscribeMotion();
-      window.document.removeEventListener("selectionchange", recheckCaretOnly);
-      window.document.removeEventListener("focusin", recheckCaretOnly);
+      window.document.removeEventListener("selectionchange", recheckTextOnly);
+      window.document.removeEventListener("focusin", recheckTextOnly);
     };
   }, [blockHandleSelected, commentAnchorOwnershipRevision, document, hasCommentAnchorRequest, isOverlayEditing, selectionExtension, selectedId, selectedInlineMath, totalHeight, layoutRevision, zoom, canvasRef, subscribeCanvasMotion]);
   const onOverlayCardBoundsChange = overlaySelectionPopoverShown ? updateOverlayCardBounds : undefined;

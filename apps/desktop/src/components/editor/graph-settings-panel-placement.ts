@@ -133,3 +133,53 @@ export function getGraphSettingsPanelPlacement(
     side,
   };
 }
+
+/** カードと詳細の間。カードどうしの間 (`.cardGrid` の 8px) より狭くし、詳細へ移る途中で隣のカードに乗らないようにする。 */
+export const GRAPH_CARD_DETAILS_GAP_PX = 4;
+const CARD_DETAILS_WIDTH_PX = 380;
+/** 横に置くときに縮めてよい下限。カードの最小幅と同じで、「x の範囲」の1行が折り返さずに収まる。 */
+const CARD_DETAILS_MIN_WIDTH_PX = 258;
+const CARD_DETAILS_MAX_HEIGHT_PX = 640;
+
+/**
+ * カードに乗ると開く詳細の置き場所。開いたカードは覆わず (名前と主式をそのまま押せる)、変えた結果が見えるよう、
+ * パネルの左端より左にある図も覆わない。カードの右、左、どちらにも入らない1列のパネルでは上下の広いほうに置く。
+ */
+export function getGraphCardDetailsPlacement(
+  card: GraphSettingsPanelRect,
+  panelLeft: number,
+  contentHeight: number,
+  viewport: GraphSettingsPanelViewport,
+): Omit<GraphSettingsPanelPlacement, "side"> {
+  const margin = GRAPH_SETTINGS_PANEL_MARGIN_PX;
+  const gap = GRAPH_CARD_DETAILS_GAP_PX;
+  const cardRight = card.left + card.width;
+  const cardBottom = card.top + card.height;
+  const roomOnRight = viewport.width - margin - (cardRight + gap);
+  const roomOnLeft = card.left - gap - (panelLeft + margin);
+  const roomBeside = roomOnRight >= CARD_DETAILS_MIN_WIDTH_PX ? roomOnRight : roomOnLeft;
+
+  if (roomBeside >= CARD_DETAILS_MIN_WIDTH_PX) {
+    const width = Math.min(CARD_DETAILS_WIDTH_PX, roomBeside);
+    const maxHeight = Math.min(CARD_DETAILS_MAX_HEIGHT_PX, viewport.height - margin * 2);
+    const lowestTop = viewport.height - margin - Math.min(contentHeight, maxHeight);
+    return {
+      left: roomBeside === roomOnRight ? cardRight + gap : card.left - gap - width,
+      top: Math.max(margin, Math.min(card.top, lowestTop)),
+      width,
+      maxHeight,
+    };
+  }
+
+  const roomBelow = viewport.height - margin - (cardBottom + gap);
+  const roomAbove = card.top - gap - margin;
+  const below = roomBelow >= Math.min(contentHeight, roomAbove);
+  const maxHeight = Math.min(CARD_DETAILS_MAX_HEIGHT_PX, Math.max(0, below ? roomBelow : roomAbove));
+  const width = Math.min(CARD_DETAILS_WIDTH_PX, viewport.width - margin * 2);
+  return {
+    left: Math.max(margin, Math.min(card.left, viewport.width - margin - width)),
+    top: below ? cardBottom + gap : card.top - gap - Math.min(contentHeight, maxHeight),
+    width,
+    maxHeight,
+  };
+}

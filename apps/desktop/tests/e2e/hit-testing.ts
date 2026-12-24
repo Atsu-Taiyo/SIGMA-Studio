@@ -49,7 +49,8 @@ export async function waitForPointOnPage(page: Page, target: Locator | PagePoint
 }
 
 /**
- * 図形の箱の中で、本文の文字に重ならず、ほかの部品にも覆われていない点。`near` は箱の中での割合。
+ * 図形の箱の中で、本文の文字に重ならず、ほかの部品にも、上に載ったほかの文字の箱 (グラフの軸の名前など) にも覆われていない点。
+ * `near` は箱の中での割合。
  *
  * 塗りの無い枠とグラフは、本文の文字の上で押すと文字のほうへ渡る (`overlay-canvas/pick-shape-at-point.ts`)。
  * 人は空いているところを見て押すので、割合で決め打ちせず、`near` にいちばん近い空いた点を使う。
@@ -60,7 +61,12 @@ export async function openSpotOnShape(page: Page, shape: Locator, near: PagePoin
     await nextFrame(page, CARD_MOVE_FRAMES);
     const box = await shape.boundingBox();
     if (!box) return false;
-    spot = await page.evaluate(({ box, near }) => {
+    const id = await shape.evaluate((element) => element.closest("[data-overlay-shape-id]")?.getAttribute("data-overlay-shape-id"));
+    spot = await page.evaluate(({ box, near, id }) => {
+      // 文字の箱は、まわり 8px まで押せる (`features/drawing/shape-hit-test.ts`)。
+      const labels = Array.from(document.querySelectorAll(".overlay-shape-text[data-overlay-shape-id]"))
+        .filter((label) => label.getAttribute("data-overlay-shape-id") !== id)
+        .map((label) => label.getBoundingClientRect());
       const letters: DOMRect[] = [];
       for (const root of document.querySelectorAll('.page-flow [contenteditable="true"]')) {
         const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -73,6 +79,7 @@ export async function openSpotOnShape(page: Page, shape: Locator, near: PagePoin
       const open = ({ x, y }: { x: number; y: number }) => {
         const hit = document.elementFromPoint(x, y);
         return Boolean(hit?.closest(".page-stack")) && !hit?.closest('button, [class*="handle"]')
+          && !labels.some((rect) => x > rect.left - 9 && x < rect.right + 9 && y > rect.top - 9 && y < rect.bottom + 9)
           && !letters.some((rect) => x > rect.left - 4 && x < rect.right + 4 && y > rect.top - 8 && y < rect.bottom + 8);
       };
       const target = { x: box.x + box.width * near.x, y: box.y + box.height * near.y };
@@ -80,7 +87,7 @@ export async function openSpotOnShape(page: Page, shape: Locator, near: PagePoin
       return [target, ...steps.flatMap((fx) => steps.map((fy) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy })))]
         .sort((a, b) => Math.hypot(a.x - target.x, a.y - target.y) - Math.hypot(b.x - target.x, b.y - target.y))
         .find(open) ?? null;
-    }, { box, near });
+    }, { box, near, id });
     return spot !== null;
   }, { message: "図形の中に、押せる空いたところができるまで待つ" }).toBe(true);
   return spot!;

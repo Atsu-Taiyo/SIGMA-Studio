@@ -3,6 +3,7 @@
 import { MoreHorizontal } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { IconButton } from "@/components/ui/Button";
+import { getGraphCardDetailsPlacement } from "./graph-settings-panel-placement";
 import { ToolbarPopover } from "./ToolbarPopover";
 import {
   CLOSED_GRAPH_ITEM_ACTIONS_MENU_STATE,
@@ -18,6 +19,9 @@ import {
  */
 export const GRAPH_SETTINGS_POPOVER_Z_INDEX = "var(--z-modal-nested)";
 
+/** カードの上で手を止めてから開くまで。通り過ぎただけのカードの詳細が、行き先のカードを覆わないようにする。 */
+export const CARD_HOVER_REST_MS = 150;
+
 export function GraphItemActionsMenu({
   label,
   testId,
@@ -30,7 +34,10 @@ export function GraphItemActionsMenu({
   label: string;
   testId?: string;
   className?: string;
-  /** Optional larger hover target; the trigger remains the explicit keyboard/click control. */
+  /**
+   * Optional larger hover target, which the popover opens beside and never covers; the trigger remains the explicit
+   * keyboard/click control.
+   */
   hoverAnchorRef?: RefObject<HTMLElement | null>;
   onCloseNestedMenus: () => void;
   /**
@@ -103,19 +110,55 @@ export function GraphItemActionsMenu({
   useEffect(() => {
     const anchor = hoverAnchorRef?.current;
     if (!anchor) return;
-    const openFromHover = () => {
+    let restTimer: ReturnType<typeof setTimeout> | null = null;
+    const stopWaiting = () => {
+      if (restTimer) clearTimeout(restTimer);
+      restTimer = null;
+    };
+    const openAfterRest = () => {
+      stopWaiting();
+      restTimer = setTimeout(() => {
+        restTimer = null;
+        setMenuState(openGraphItemActionsMenuByHover);
+      }, CARD_HOVER_REST_MS);
+    };
+    const enter = () => {
       if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
       closeTimerRef.current = null;
-      setMenuState(openGraphItemActionsMenuByHover);
+      openAfterRest();
     };
-    const closeFromHover = () => scheduleCloseRef.current();
-    anchor.addEventListener("mouseenter", openFromHover);
-    anchor.addEventListener("mouseleave", closeFromHover);
+    const move = () => {
+      if (restTimer) openAfterRest();
+    };
+    const leave = () => {
+      stopWaiting();
+      scheduleCloseRef.current();
+    };
+    anchor.addEventListener("mouseenter", enter);
+    anchor.addEventListener("mousemove", move);
+    // カードの中を押したら、使っているのはカードのほう。入り直すまで開かない。
+    anchor.addEventListener("pointerdown", stopWaiting);
+    anchor.addEventListener("mouseleave", leave);
     return () => {
-      anchor.removeEventListener("mouseenter", openFromHover);
-      anchor.removeEventListener("mouseleave", closeFromHover);
+      stopWaiting();
+      anchor.removeEventListener("mouseenter", enter);
+      anchor.removeEventListener("mousemove", move);
+      anchor.removeEventListener("pointerdown", stopWaiting);
+      anchor.removeEventListener("mouseleave", leave);
     };
   }, [hoverAnchorRef]);
+
+  const placeBesideCard = (contentHeight: number) => {
+    const card = hoverAnchorRef?.current;
+    if (!card) return null;
+    const panel = card.closest("[data-graph-settings-panel]");
+    return getGraphCardDetailsPlacement(
+      card.getBoundingClientRect(),
+      panel?.getBoundingClientRect().left ?? 0,
+      contentHeight,
+      { width: window.innerWidth, height: window.innerHeight },
+    );
+  };
 
   useEffect(() => {
     if (!open) {
@@ -192,6 +235,7 @@ export function GraphItemActionsMenu({
         ariaLabel={label}
         placement="right"
         gap={4}
+        place={placeBesideCard}
         zIndex={GRAPH_SETTINGS_POPOVER_Z_INDEX}
         onMouseEnter={cancelScheduledClose}
         onMouseLeave={(event) => {
