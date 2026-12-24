@@ -2838,9 +2838,11 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   }, [editorExtensions?.overlayEditPolicy?.preservedShapeIds, flowElement, onAddProblemBlock, onOverlayChange, overlayBackgroundLayerElement, pageDocument, pageWidthPx, totalHeight]);
 
   const { draft: notebookRegionDraft, tapNotebookRegion } = useNotebookRegions({
-    canvasRef, writable: documentWritable && !isPagedRender && !isWhiteboard && !isOverlayEditing,
+    canvasRef, writable: documentWritable && !isPagedRender && !isWhiteboard && !activeRunningRegionOverlayEditing,
     metrics, pageCount, layout: visibleLayout, editing: runningRegionEditKind,
-    edit: editRunningRegion, enable: enableRunningRegion,
+    // 図形の編集面は、箱を閉じた後も紙面に残っている。
+    edit: (kind, page) => { if (kind) setOverlayEditing(false); editRunningRegion(kind, page); },
+    enable: (kind, page) => { setOverlayEditing(false); enableRunningRegion(kind, page); },
   });
   const handlePagePointerDownCapture = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) {

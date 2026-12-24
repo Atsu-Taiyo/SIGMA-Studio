@@ -255,9 +255,11 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
 
   useEffect(() => {
     if (!active || !canvas || !boxes) return;
-    let start: { id: number; x: number; y: number; target: Element; body: boolean; through?: boolean } | undefined;
+    let start: { id: number; x: number; y: number; target: Element; body: boolean; through?: boolean; region?: boolean } | undefined;
     /** The last tap has put the caret into the body. */
     let taken = false;
+    /** The last tap was at a header or a footer, and has only let go of something. */
+    let letGo = false;
     /** The caret is on its way, and a conversion ends before it arrives (`endConversion`). */
     let moving = false;
     /** A conversion was going on when the last tap began, and has not ended since. The editor itself forgets it with the press of a mouse. */
@@ -271,7 +273,7 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
     const down = (e: PointerEvent) => {
       const target = e.target instanceof Element ? e.target : undefined;
       const { leave, doc, finger } = latest.current;
-      start = undefined; taken = false; moving = false; converts = converting();
+      start = undefined; taken = false; letGo = false; moving = false; converts = converting();
       if (!target || !canvas.contains(target) || target.closest("[data-notebook-control], button, input, textarea")) return;
       // The caret moves in the box being written in, and the body is edited where its text is.
       if (target.closest("[data-overlay-shape-id] [contenteditable=true]")) return;
@@ -283,7 +285,14 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
       }
       // The first tap away from a running region ends editing without starting a box.
       if (canvas.querySelector(".page-running-editor-band.editing")) return;
-      if (!leave && !target.closest("[data-overlay-shape-id]") && runningRegionAt(canvas, e, doc)) return;
+      if (!leave && !target.closest("[data-overlay-shape-id]") && runningRegionAt(canvas, e, doc)) {
+        // A tap opens the header or the footer by itself (`useNotebookRegions`). The layer of the figures does not hear of the
+        // press: it would take the focus from what is written in, also where a finger only moves the page.
+        if (!canvas.closest("[data-overlay-editing=true]") || converts) return;
+        e.stopPropagation();
+        start = { id: e.pointerId, x: e.clientX, y: e.clientY, target, body: false, region: true };
+        return;
+      }
       const body = bodyTextAt(target, e.clientX, e.clientY, leave && FINGER_REACH);
       if (body) canvas.setAttribute(BODY_WRITING, "");
       // The text of the body is edited where it is, unless the layer of a selected figure lies over it. In the middle of a
@@ -301,6 +310,12 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
       if (e.type !== "pointerup" || Math.hypot(e.clientX - from.x, e.clientY - from.y) > TAP_PX) return;
       const { boxes, chosen, doc } = latest.current;
       if (!boxes) return;
+      if (from.region) {
+        // Beside what is written in or chosen, a tap only lets go here too.
+        letGo = boxes.busy() || chosen.any();
+        if (letGo) { boxes.release(); chosen.clear(); }
+        return;
+      }
       if (from.body) {
         // The figure or the box lets go, and the caret goes into the body under the tap. At once, within the tap: only then
         // the keyboard of the iPad comes up, and nothing typed is lost. The focus which was let go ends the writing (`left`)
@@ -329,6 +344,11 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
       e.preventDefault();
       e.stopImmediatePropagation();
     };
+    const clicked = (e: MouseEvent) => {
+      if (!letGo) return;
+      letGo = false;
+      e.stopImmediatePropagation();
+    };
     // The keyboard takes the lower part of the screen: the box being written in is kept above it.
     let frame = 0;
     const keepInSight = () => {
@@ -355,6 +375,7 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
     const events = [["pointerdown", down], ["pointerup", up], ["pointercancel", up]] as const;
     for (const [type, handler] of events) window.addEventListener(type, handler, true);
     window.addEventListener("mousedown", pressed, true);
+    window.addEventListener("click", clicked, true);
     window.addEventListener("compositionend", converted, true);
     let timer = 0;
     const left = () => { window.clearTimeout(timer); timer = window.setTimeout(() => {
@@ -371,6 +392,7 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
     return () => {
       for (const [type, handler] of events) window.removeEventListener(type, handler, true);
       window.removeEventListener("mousedown", pressed, true);
+      window.removeEventListener("click", clicked, true);
       window.removeEventListener("compositionend", converted, true);
       canvas.removeEventListener("focusin", focused);
       canvas.removeEventListener("focusout", left);
