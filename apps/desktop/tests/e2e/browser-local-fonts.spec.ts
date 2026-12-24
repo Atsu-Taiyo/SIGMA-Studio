@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { clickAfterLastLetter } from "./hit-testing";
+import { waitForStoredText } from "./stored-documents";
 
 async function openFontMenu(page: Page) {
   await page.locator('button[aria-label^="フォント:"]').first().click();
@@ -41,24 +42,8 @@ test("renders with a real OS font and preserves the selection in browser storage
   const text = body.locator("span[style*='font-family']").filter({ hasText: "Local font rendering" }).first();
   await expect(text).toBeVisible();
   await expect(text).toHaveCSS("font-family", new RegExp(family.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  await waitForStoredText(page, "Local font rendering", family);
   await expect(page.locator(".save-state.saved")).toContainText("自動保存");
-  await expect.poll(() => page.evaluate((name) => new Promise<boolean>((resolve, reject) => {
-    const open = indexedDB.open("sigma-studio");
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const database = open.result;
-      const read = database.transaction("documents").objectStore("documents").getAll();
-      read.onerror = () => { database.close(); reject(read.error); };
-      read.onsuccess = () => {
-        const saved = read.result.some(record => {
-          const json = JSON.stringify(record);
-          return json.includes("Local font rendering") && json.includes(name);
-        });
-        database.close();
-        resolve(saved);
-      };
-    };
-  }), family)).toBe(true);
 
   // Computed CSS alone can lie about fallback: ask Chromium which actual OS face drew the Latin text.
   await cdp.send("DOM.enable");

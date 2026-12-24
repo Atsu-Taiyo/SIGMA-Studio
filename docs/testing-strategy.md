@@ -63,6 +63,10 @@ pnpm run test:scripts
   - 重いクロスプラットフォーム・E2E ジョブ（`electron-smoke`・`electron-smoke-required`・`file-lock`・`file-lock-macos`・`pdf-parity`・`cli-pdf`・`windows-pocket-tex`・`user-journeys`・`tex-export-lualatex`・`windows-font-check`）は通常 PR ではスキップする。
 - **フル実行モード（`full-ci` ラベル・`Atsu-Taiyo/integrate-*`・`Atsu-Taiyo/release-*`・`push` to `main`・`workflow_call`・`workflow_dispatch`）**：
   - 全ジョブを実行し、`desktop` も全単体テストを実行する。`Required CI` は全ジョブの成功を必須とする（1 つでも `skipped` があれば失敗）。
+- **まれに落ちる試験（1 回だけの流し直し）**：
+  - `checks.yml` の Electron 煙テストと `browser.yml` のブラウザ E2E は、落ちた試験だけを同じ Run の中で 1 回だけ流し直し、1 回目に落ちた試験の名前と理由を要約へ毎回出す（`scripts/ci-summarize-playwright.mjs`）。
+  - 流し直しで通っても赤にするのは、その PR で足した・変えた試験ファイルが 1 回目に落ちたときと、1 回目に 4 件以上落ちたとき。
+  - ブラウザ E2E の一覧（まだ直していない試験・直した試験）と、流し直しをやめる条件は [`apps/desktop/tests/e2e/unsteady.md`](../apps/desktop/tests/e2e/unsteady.md) に置く。
 - **連続 `push` の最新優先（`concurrency`）**：
   - `checks.yml`・`windows-font-check.yml`・`ipad.yml` は、`pull_request` に加えて `push` でも古い Run をキャンセルして最新の `push` Run だけ完走させる。
   - `workflow_call` および `workflow_dispatch` は別の `concurrency.group` と `cancel-in-progress: false` を使い、リリース検証や手動フル実行が途中で打ち切られないようにする。
@@ -121,7 +125,7 @@ PC リリース統合（`Atsu-Taiyo/integrate-*` / `Atsu-Taiyo/release-*` / `ful
 ### PC デスクトップ・CLI・公開 npm パッケージ配布前
 
 - [ ] **全件単体テスト**：`Checks` フル実行の `Desktop build and checks`（全単体テスト・`test:scripts`・`web:test`・`windows_store*_test.py`・`build`・`electron:build`）が緑
-- [ ] **ブラウザ E2E 全件**：`Browser`（`.github/workflows/browser.yml`）の全シャードが緑
+- [ ] **ブラウザ E2E 全件**：`Browser`（`.github/workflows/browser.yml`）の全シャードと集約 `Browser tests` が緑。1 回目に落ちた試験があれば、[`unsteady.md`](../apps/desktop/tests/e2e/unsteady.md) に沿って原因を調べる
 - [ ] **Electron 煙テスト**：`Electron persistence and IPC smoke`（1/3〜3/3）および集約ゲートが緑
 - [ ] **3 OS ファイルロック**：`File locking`（`ubuntu-latest`・`windows-latest`・`macos-latest`）がすべて緑
 - [ ] **Windows 書体・クリップボード**：`Windows font and clipboard checks`（`.github/workflows/windows-font-check.yml`）が緑

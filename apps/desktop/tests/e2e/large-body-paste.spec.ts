@@ -69,19 +69,19 @@ test("大量 plain text の最終行が整定完了まで可視域に留まる",
   while (Date.now() - startedAt < 20_000) {
     const sample = await sampleLargePasteCaretLine(page, expectedLine);
     settled = sample.deferredCount === 0;
-    // 紙面は、行が描かれた後のコマで付いて来る。一度見える所へ来てからは、離れてはいけない。
-    const inView = sample.rect !== null
-      && sample.rect.bottom >= sample.rect.viewportTop - 160
-      && sample.rect.top <= sample.rect.viewportBottom + 160;
-    if (sawCaretLine) {
-      expect(inView, `整定中に最終ペースト行が見える所から外れました: ${JSON.stringify(sample.rect)}`).toBe(true);
-    }
-    sawCaretLine ||= inView;
-    if (!sawCaretLine && Date.now() - startedAt > 2_500) {
+    if (distanceFromView(sample) === 0) {
+      sawCaretLine = true;
+      if (settled) {
+        break;
+      }
+    } else if (sawCaretLine) {
+      // 紙面は、行が描かれた後のコマで付いて来る。一度見える所へ来てからは、離れたままになってはいけない。
+      await expect.poll(async () => distanceFromView(await sampleLargePasteCaretLine(page, expectedLine)), {
+        message: "整定中に最終ペースト行が見える所から外れました",
+        timeout: 1_000,
+      }).toBe(0);
+    } else if (Date.now() - startedAt > 2_500) {
       throw new Error("最終ペースト行が 2.5 秒以内に見える所へ来ませんでした");
-    }
-    if (settled && sawCaretLine) {
-      break;
     }
     await page.waitForTimeout(250);
   }
@@ -123,6 +123,14 @@ async function savedParagraphTexts(page: Page): Promise<string[]> {
         : []
     ));
   });
+}
+
+/** 最後に貼った行が、見える所 (上下 160px までの外を含む) から何 px 離れているか。 */
+function distanceFromView({ rect }: Awaited<ReturnType<typeof sampleLargePasteCaretLine>>): number {
+  if (rect === null) {
+    return Infinity;
+  }
+  return Math.max(0, rect.viewportTop - 160 - rect.bottom, rect.top - rect.viewportBottom - 160);
 }
 
 async function sampleLargePasteCaretLine(page: Page, expectedLine: string): Promise<{

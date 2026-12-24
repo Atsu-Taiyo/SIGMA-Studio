@@ -356,15 +356,29 @@ export const FOLLOW_UP_CASES: SelectionCase[] = [
   { name: "問題をまたぐ", from: inText("after_box", 66), to: inText("after_problem", 66) },
 ];
 
-/** 正本の編集面の中身を、面ごとに並べたもの。 */
+/**
+ * 正本の編集面の中身を、面ごとに並べたもの。面をまたぐ操作が最後の面へ届くまでの時間は機械の速さで変わるので、
+ * 0.4秒変わらなくなってから読む。
+ */
 export async function readBody(page: Page): Promise<string> {
-  await page.waitForTimeout(400);
-  return page.evaluate(() => Array.from(
-    document.querySelectorAll<HTMLElement & { editor?: { state: { doc: { content: { size: number }; textBetween(from: number, to: number, block: string, leaf: string): string } } } }>(".page-flow .ProseMirror"),
-  ).filter((surface) => surface.editor && !surface.closest(".editor-box-fragment-viewport"))
-    .map((surface) => surface.editor!.state.doc)
-    .map((doc) => doc.textBetween(0, doc.content.size, "|", "∑"))
-    .join(" + "));
+  return page.evaluate(async () => {
+    const read = () => Array.from(
+      document.querySelectorAll<HTMLElement & { editor?: { state: { doc: { content: { size: number }; textBetween(from: number, to: number, block: string, leaf: string): string } } } }>(".page-flow .ProseMirror"),
+    ).filter((surface) => surface.editor && !surface.closest(".editor-box-fragment-viewport"))
+      .map((surface) => surface.editor!.state.doc)
+      .map((doc) => doc.textBetween(0, doc.content.size, "|", "∑"))
+      .join(" + ");
+    let body = read();
+    let steadySince = performance.now();
+    while (performance.now() - steadySince < 400) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const next = read();
+      if (next === body) continue;
+      body = next;
+      steadySince = performance.now();
+    }
+    return body;
+  });
 }
 
 async function copySelection(page: Page): Promise<string> {

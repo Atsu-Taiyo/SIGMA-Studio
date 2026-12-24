@@ -18,10 +18,20 @@ function summarizeReason(result) {
 }
 
 /**
+ * The tests a list of unsteady ones still waits for (`tests/e2e/unsteady.md`): the rows "| `file.spec.ts` title | cause |"
+ * above its heading "直した" (fixed). A title may leave out its end, such as the case of a parameterized test.
+ */
+export function readUnsteadyList(markdown) {
+  const [waiting] = markdown.split(/^## 直した/mu);
+  return [...waiting.matchAll(/^\| `([^`]+)` (.+?) \|/gmu)].map(([, file, title]) => ({ file, title }));
+}
+
+/**
  * Inspect Playwright JSON reports to surface first-attempt failures (flakes) in
  * step summaries and enforce strict first-try passing on changed specs.
+ * `unsteady`, when there is a list, tells which of them are known.
  */
-export function evaluatePlaywrightReports(reports, { changedSpecs = [], maxFlakes = DEFAULT_MAX_FLAKES } = {}) {
+export function evaluatePlaywrightReports(reports, { changedSpecs = [], maxFlakes = DEFAULT_MAX_FLAKES, unsteady = null } = {}) {
   const changed = new Set(changedSpecs.map((name) => path.basename(name.trim())).filter(Boolean));
   const fallen = [];
   let totalRun = 0;
@@ -45,6 +55,7 @@ export function evaluatePlaywrightReports(reports, { changedSpecs = [], maxFlake
           retried: results.length > 1,
           passedOnRetry: results.length > 1 && finalStatus === "passed",
           isChangedSpec: changed.has(base),
+          isListed: unsteady && unsteady.some((known) => known.file === base && spec.title.startsWith(known.title)),
         });
       }
     }
@@ -78,14 +89,16 @@ export function formatSummary(evaluation, { label = "Playwright", maxFlakes = DE
   if (evaluation.fallen.length === 0) {
     return `### ${label}: all ${evaluation.totalRun} tests passed on the first attempt`;
   }
+  const listed = evaluation.fallen.some((item) => item.isListed !== null);
   const lines = [
     `### ${label}: ${evaluation.fallen.length} / ${evaluation.totalRun} tests failed on the first attempt`,
     "",
-    "| Test | First-attempt reason | Retry | Changed in PR |",
-    "| --- | --- | --- | --- |",
+    `| Test | First-attempt reason | Retry | Changed in PR |${listed ? " Known as unsteady |" : ""}`,
+    `| --- | --- | --- | --- |${listed ? " --- |" : ""}`,
     ...evaluation.fallen.map((item) => {
       const retry = !item.retried ? "none" : item.passedOnRetry ? "passed on retry" : "failed again";
-      return `| ${escapeCell(item.name)} | ${escapeCell(item.reason)} | ${retry} | ${item.isChangedSpec ? "**yes (strict)**" : "no"} |`;
+      const known = listed ? ` ${item.isListed ? "yes" : "**not listed**"} |` : "";
+      return `| ${escapeCell(item.name)} | ${escapeCell(item.reason)} | ${retry} | ${item.isChangedSpec ? "**yes (strict)**" : "no"} |${known}`;
     }),
   ];
   if (evaluation.changedFlakes.length > 0) {
@@ -103,6 +116,7 @@ function main() {
   let changedSpecs = [];
   let label = "Electron smoke";
   let maxFlakes = DEFAULT_MAX_FLAKES;
+  let unsteady = null;
 
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
@@ -112,6 +126,8 @@ function main() {
       label = args[++index] ?? label;
     } else if (arg === "--max-flakes") {
       maxFlakes = Number(args[++index] ?? maxFlakes);
+    } else if (arg === "--unsteady") {
+      unsteady = readUnsteadyList(readFileSync(args[++index], "utf8"));
     } else {
       reportPaths.push(arg);
     }
@@ -121,7 +137,7 @@ function main() {
     .filter((reportPath) => existsSync(reportPath))
     .map((reportPath) => JSON.parse(readFileSync(reportPath, "utf8")));
 
-  const evaluation = evaluatePlaywrightReports(reports, { changedSpecs, maxFlakes });
+  const evaluation = evaluatePlaywrightReports(reports, { changedSpecs, maxFlakes, unsteady });
   const summary = formatSummary(evaluation, { label, maxFlakes });
   console.log(summary);
   if (process.env.GITHUB_STEP_SUMMARY) {

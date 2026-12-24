@@ -56,6 +56,7 @@ test("gives a box a title with math from the ⋯ menu, then hands the caret back
   // 教材タイトル) のままだと、次の 1 打鍵が教材名の書き換えになる。
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
+  await expect.poll(() => activeElementClassName(page)).toContain("ProseMirror-focused");
   await page.keyboard.type("！");
   await expect.poll(() => savedBoxTitle(page)).toEqual([
     { type: "text", text: "重要公式" },

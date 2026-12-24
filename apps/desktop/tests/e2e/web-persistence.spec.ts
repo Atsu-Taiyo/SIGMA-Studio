@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { waitForStoredText } from "./stored-documents";
+
 /**
  * Web 版 (Electron の bridge が無い素のブラウザ) の保存。
  *
@@ -24,7 +26,8 @@ test("keeps the typed body across a reload", async ({ page }) => {
   const body = page.locator("[data-sigma-doc-id]").first();
   await body.click();
   await page.keyboard.type("ブラウザに保存した本文");
-  // 自動保存はデバウンスされる。保存済みバッジが出るまでは reload しない。
+  // 自動保存はデバウンスされる。打った文が書き込まれ、保存済みバッジが出るまでは reload しない。
+  await waitForStoredText(page, "ブラウザに保存した本文");
   await expect(page.locator(".save-state.saved")).toContainText("自動保存");
 
   await page.reload();
