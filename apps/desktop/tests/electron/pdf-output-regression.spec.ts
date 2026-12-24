@@ -12,6 +12,7 @@ import {
   A4_TITLE, ADDED_FONT_FAMILY, ADDED_FONT_ID, B4_TITLE, EDITING_TITLE, FONT_TITLE,
   a4MixedMaterial, b4TwoColumnMaterial, editingMaterial, fontMaterial,
 } from "./pdf-output-regression.fixture";
+import { openOutput, pressOutput } from "../e2e/paged-surface";
 
 /**
  * Saves sample materials to PDF through the real app, as a user does, and checks the file itself:
@@ -90,14 +91,11 @@ async function openMaterial(material: SigmaDocument, readyBlockId: string, optio
 }
 
 /**
- * File > Export > PDF, then "PDF保存". The save dialog is replaced, and like the real Windows dialog
+ * File > 出力する… > PDF. The save dialog is replaced, and like the real Windows dialog
  * it hands the window its focus back when it closes (#549: that focus used to stop every export).
  */
 async function savePdf(app: ElectronApplication, page: Page, output: string): Promise<number> {
-  await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "書き出す" }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
-  const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
+  const preview = await openOutput(page, "PDF");
   await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
   const previewPages = await preview.locator(".paged-surface-page").count();
   await app.evaluate(({ dialog, BrowserWindow }, filePath) => {
@@ -107,7 +105,7 @@ async function savePdf(app: ElectronApplication, page: Page, output: string): Pr
       return { canceled: false, filePath };
     }) as typeof dialog.showSaveDialog;
   }, output);
-  await preview.getByRole("button", { name: "PDF保存", exact: true }).click();
+  await pressOutput(preview);
   // A stopped export shows its reason in an alert instead; report that reason rather than wait.
   const saved = page.getByRole("dialog", { name: "PDFを保存しました" });
   const stopped = page.getByRole("alert").filter({ hasText: /PDF/ });

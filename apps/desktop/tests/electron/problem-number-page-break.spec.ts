@@ -4,7 +4,7 @@ import path from "node:path";
 import { createCanvas } from "@napi-rs/canvas";
 import { _electron as electron, expect, test, type Page } from "@playwright/test";
 import type { ParagraphNode, SigmaDocument } from "@/features/document";
-import { waitForPagedSurfaceSettled } from "../e2e/paged-surface";
+import { openOutput, pressOutput, showPaperAtFullSize, waitForPagedSurfaceSettled } from "../e2e/paged-surface";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const regions = [0, 0, 1, 2, 3, 4, 4];
@@ -138,9 +138,8 @@ for (const scenario of [
       expect(Math.abs(box.x - (16 * 96 / 25.4 + (regions[index] % scenario.columns) * (columnWidth + 8 * 96 / 25.4)))).toBeLessThan(0.5);
     }
 
-    await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "書き出す" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
+    const outputDialog = await openOutput(page, "PDF");
+    await showPaperAtFullSize(page);
     await expect(page.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
     await waitForPagedSurfaceSettled(page);
     const preview: NumberBox[] = [];
@@ -156,7 +155,7 @@ for (const scenario of [
     }
     await page.screenshot({ path: testInfo.outputPath("desktop-preview.png") });
     await app.evaluate(({ dialog }, output) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: output }); }, output);
-    await page.getByRole("button", { name: "PDF保存", exact: true }).click();
+    await pressOutput(outputDialog);
     await expect(page.getByRole("dialog", { name: "PDFを保存しました" })).toBeVisible({ timeout: 60_000 });
     const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
     const loading = getDocument({ data: Uint8Array.from(readFileSync(output)), verbosity: 0 });

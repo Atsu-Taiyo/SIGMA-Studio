@@ -4,6 +4,7 @@ import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import { BENCHMARK_TIKZ, pdfBenchmarkFixture } from "./pdf-export-benchmark.fixture";
 import { openMaterial } from "./open-material";
+import { openOutput, pressOutput } from "../e2e/paged-surface";
 
 // Trace and failed locator expectations can snapshot the whole DOM during export.
 // Keep tracing off and use waitForFunction for pending UI so it cannot distort timings.
@@ -52,9 +53,7 @@ for (const count of pages) for (let run = 0; run < repeats; run++) test(`PDF ben
     await cdp.send("Profiler.enable");
     await cdp.send("Profiler.start");
     const previewStart = performance.now();
-    await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "書き出す" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
+    const preview = await openOutput(page, "PDF");
     await page.waitForFunction(() => document.querySelector('.paged-surface[data-paged-surface-state="ready"]'), null, { timeout: 300_000 });
     await expect(page.locator(".paged-surface-page")).toHaveCount(count);
     // Ensure late decorating passes have stopped; exclude this probe delay from previewMs.
@@ -80,7 +79,7 @@ for (const count of pages) for (let run = 0; run < repeats; run++) test(`PDF ben
     await app.evaluate(({ dialog }, output) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: output }); }, output);
     await cdp.send("Profiler.start");
     const saveStart = performance.now();
-    await page.locator(".print-preview-toolbar").getByRole("button", { name: "PDF保存", exact: true }).click();
+    await pressOutput(preview);
     await page.waitForFunction(() => document.querySelector(".pdf-export-success-dialog"), null, { timeout: 600_000 });
     const saveMs = performance.now() - saveStart;
     const saveProfile = await cdp.send("Profiler.stop");

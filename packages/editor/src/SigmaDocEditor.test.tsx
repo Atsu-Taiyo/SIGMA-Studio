@@ -166,13 +166,12 @@ describe("SigmaDocEditor", () => {
     );
 
     await clickButton(findButton(container, "ファイル"));
-    await clickMenuItem("書き出す");
-    await clickMenuItem("PDFを書き出す");
+    await clickMenuItem("出力する…");
 
-    expect(document.querySelector("[role='dialog'][aria-label='PDFプレビュー']")).not.toBeNull();
-    expect(findButton(document, "別画面")).toBeUndefined();
+    const dialog = document.querySelector<HTMLElement>("[role='dialog'].preview-drawer")!;
+    expect(dialog.querySelector("[role='radio'][aria-checked='true']")?.textContent).toBe("印刷");
 
-    await clickButton(await waitForButtonEnabled(document, "PDF保存"));
+    await clickButton(await waitForButtonEnabled(dialog, "出力する"));
 
     expect(print).toHaveBeenCalledTimes(1);
     expect(open).not.toHaveBeenCalled();

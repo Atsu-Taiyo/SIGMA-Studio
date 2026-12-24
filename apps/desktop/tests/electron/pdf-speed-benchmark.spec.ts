@@ -153,10 +153,13 @@ for (const caseKey of CASES) {
       const editorCapture = await captureEditorPages(page, sampleIndices, { captureImages: true });
       await dismissIdleDialogs();
 
+      // A fresh profile opens the output dialog on PDF.
+      const openOutputDialog = async () => {
+        await page.locator('button:text-is("ファイル")').first().click({ timeout: 60_000 });
+        await page.locator('[role="menuitem"]:has-text("出力する…")').first().click({ timeout: 180_000 });
+      };
       const previewStart = performance.now();
-      await page.locator('button:text-is("ファイル")').first().click({ timeout: 60_000 });
-      await page.locator('[role="menuitem"]:has-text("書き出す")').first().hover({ timeout: 60_000 });
-      await page.locator('[role="menuitem"]:has-text("PDFを書き出す")').first().click({ timeout: 180_000 });
+      await openOutputDialog();
       const previewState = await page.waitForFunction(() => {
         const el = document.querySelector(".paged-surface");
         const state = el?.getAttribute("data-paged-surface-state");
@@ -193,15 +196,20 @@ for (const caseKey of CASES) {
         const label = i === 0 ? "cold" : `warm-${i}`;
         const outPath = testInfo.outputPath(`${caseKey}-${label}.pdf`);
         if (i === 0) firstPdfPath = outPath;
+        else {
+          // Saving closed the dialog.
+          await openOutputDialog();
+          await page.waitForFunction(() => document.querySelector('.paged-surface[data-paged-surface-state="ready"]'), null, { timeout: 600_000 });
+        }
         await app.evaluate(({ dialog }, filePath) => {
           dialog.showSaveDialog = async () => ({ canceled: false, filePath });
         }, outPath);
         const saveStart = performance.now();
-        await page.locator('.print-preview-toolbar button:text-is("PDF保存")').first().click();
+        await page.locator('.preview-drawer button:text-is("出力する")').first().click();
         const exportOutcome = await page.waitForFunction(() => {
           if (document.querySelector(".pdf-export-success-dialog")) return { ok: true };
-          const err = document.querySelector('[data-toast="error"] [data-toast-message]');
-          if (err && err.textContent?.trim()) return { ok: false, error: err.textContent.trim() };
+          const reason = document.querySelector('.preview-drawer [role="alert"]:not([data-toast])')?.textContent?.trim();
+          if (reason) return { ok: false, error: reason };
           return null;
         }, null, { timeout: 900_000 });
         const exportOutcomeValue = await exportOutcome.jsonValue();

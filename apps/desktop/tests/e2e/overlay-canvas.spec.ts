@@ -4,7 +4,7 @@ import type { SigmaDocument } from "@/types/sigma-doc";
 import { grabShapeFromBody } from "./body-overlay-entry";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 import { openSpotOnShape, visibleSpotOf } from "./hit-testing";
-import { waitForPagedSurfaceSettled } from "./paged-surface";
+import { openOutput, waitForPagedSurfaceSettled } from "./paged-surface";
 
 const overlayCanvasDocument = createOverlayCanvasDocument();
 
@@ -522,10 +522,7 @@ test("adds, moves, deletes, and prints local overlay shapes", async ({ page }) =
   await page.keyboard.press("Delete");
   await expect(page.locator(".overlay-shape-image")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出す", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "PDFプレビュー" })).toBeVisible();
+  await openOutput(page, "PDF");
   // The PDF path no longer runs the separate print renderer that drew overlays into
   // `.print-page-overlay-layer`; since the PDF-parity rewrite the preview and the exported PDF are
   // `PagedRenderSurface`, which cuts pages out of the same canvas the editor draws.

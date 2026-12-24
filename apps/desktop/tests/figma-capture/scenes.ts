@@ -133,8 +133,8 @@ export const EXTRA_SCENES: Record<string, ExtraScene> = {
   "editor-dialogs": async (session, take) => {
     const { page } = session;
     await openDocument(session, finishedSample());
-    await choose(page, "ファイル", "テキストから取り込む");
-    await takeDialog(page, take, "dlg-text-transfer", "テキストから取り込む");
+    await choose(page, "ファイル", "取り込む…");
+    await takeDialog(page, take, "dlg-import", "取り込む");
     await choose(page, "設定", "数式コマンド確認");
     await takeDialog(page, take, "dlg-tex-commands", "数式コマンド確認");
     await choose(page, "設定", "TeX・TikZ環境設定");

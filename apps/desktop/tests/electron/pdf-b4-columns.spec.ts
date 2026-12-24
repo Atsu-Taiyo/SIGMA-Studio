@@ -4,7 +4,7 @@ import path from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { _electron as electron, expect, test, type Locator, type Page } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
-import { waitForPagedSurfaceSettled } from "../e2e/paged-surface";
+import { openOutput, pressOutput, showPaperAtFullSize, waitForPagedSurfaceSettled } from "../e2e/paged-surface";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const marks = Array.from({ length: 12 }, (_, index) => ({
@@ -109,7 +109,9 @@ async function previewInkSnapshot(element: Locator, rgb: number[]): Promise<Boun
   expect(position.clip.height).toBeGreaterThan(0);
   // Use an integer viewport clip, so subpixel rounding is not stretched across
   // the element's width/height by an element screenshot at fractional DPI.
-  const bitmap = await loadImage(await element.page().screenshot({ clip: position.clip, scale: "css" }));
+  // Hiding the caret writes a style into the staged paper, which can cut the pages anew:
+  // that takes the pane back to its left end, away from the column being read.
+  const bitmap = await loadImage(await element.page().screenshot({ clip: position.clip, scale: "css", caret: "initial" }));
   const canvas = createCanvas(bitmap.width, bitmap.height);
   const context = canvas.getContext("2d");
   context.drawImage(bitmap, 0, 0);
@@ -185,10 +187,8 @@ for (const orientation of ["landscape", "portrait"] as const) for (const display
     expect([...new Set(Object.values(editing).map(box => box.page))]).toEqual([0, 1]);
     expect(new Set(marks.slice(0, 6).map(mark => Math.round(editing[mark.id].x))).size).toBe(3);
 
-    await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "書き出す" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
-    const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
+    const preview = await openOutput(page, "PDF");
+    await showPaperAtFullSize(page);
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
     await waitForPagedSurfaceSettled(page);
     const ink: Record<string, Bounds> = {};
@@ -236,7 +236,7 @@ for (const orientation of ["landscape", "portrait"] as const) for (const display
     }
 
     await app.evaluate(({ dialog }, output) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: output }); }, output);
-    await preview.getByRole("button", { name: "PDF保存", exact: true }).click();
+    await pressOutput(preview);
     await expect(page.getByRole("dialog", { name: "PDFを保存しました" })).toBeVisible({ timeout: 60_000 });
     const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
     const loading = getDocument({ data: Uint8Array.from(readFileSync(output)), verbosity: 0 });

@@ -27,7 +27,7 @@ describe("画面の言い方 (DESIGN.md「言い方の表」)", () => {
   it.each([
     ["キャンセル", /取消(?!し)/u, []],
     ["囲み枠", /(?<!テキスト|チェック)ボックス|枠囲み|\bbox(?!ed)|(?<!ゴミ)箱(?!条書き)/iu, []],
-    ["取り込む・書き出す", /インポート|エクスポート/u, []],
+    ["取り込む・出力する", /インポート|エクスポート|書き出/u, []],
     // ブラウザのページの再読み込みは、失敗のあとのやり直しではなく、ブラウザの決まった操作の名前。
     ["もう一度＋動作", /再試行|再読み込み|^再確認/u, ["chrome.rightDock.browser.reload", "error.electron.browser.menu.reload", "editor.reaction.label.recheck"]],
   ] as const)("「%s」に決めた言葉の、外れた言い方を使わない", (_word, banned, allowed) => {

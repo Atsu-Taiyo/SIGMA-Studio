@@ -14,7 +14,7 @@ import { ipcFailureReason } from "@/lib/ipc-failure-reason";
 import { getShapeSelectionDocument } from "@/lib/print-renderer";
 import { tEditor } from "./editor-translations";
 
-/** 確定後の装飾で紙面が作り直されることがあるので、落ち着いてから書き出す (`PagedThumbnailRenderer` と同じ)。 */
+/** 確定後の装飾で紙面が作り直されることがあるので、落ち着いてから出力する (`PagedThumbnailRenderer` と同じ)。 */
 const QUIET_AFTER_READY_MS = 350;
 const ERROR_VISIBLE_MS = 8_000;
 
@@ -27,7 +27,7 @@ interface Ports {
 }
 
 /**
- * 選択中の図形だけを PDF に書き出す。
+ * 選択中の図形だけを PDF に出力する。
  *
  * 図形だけを載せた 1 枚紙の文書を画面外の `PagedRenderSurface` で描き、教材の PDF と同じ保存処理へ渡す。
  * 教材そのものは変更も保存もしない。
@@ -57,7 +57,7 @@ export function useShapeSelectionPdfExport({ isDesktopApp, isEmbedded, selection
       selection.previewShapes ?? selection.selectedShapes,
       selection.selectedAssets,
     );
-    // 書き出し中に押し直しても、進行中のものを差し替えない。
+    // 出力中に押し直しても、進行中のものを差し替えない。
     setSource((current) => current ?? next);
   }, []);
 

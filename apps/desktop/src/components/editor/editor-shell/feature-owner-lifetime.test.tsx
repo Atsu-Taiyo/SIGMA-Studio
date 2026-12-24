@@ -2,8 +2,10 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { listOutputFormats } from "@/components/transfer/output-formats";
 import { createEmptyEditorDocument } from "@/lib/blank-document";
 import * as bridge from "@/lib/desktop-bridge";
+import { createTranslator } from "@/lib/i18n";
 import type { DesktopAPI, DesktopMcpEditProposalSummary, DesktopPageExportPayload } from "@/types/desktop";
 import { useAiSurfaceController } from "./use-ai-surface-controller";
 import { useDocumentPrintController } from "./use-document-print-controller";
@@ -59,15 +61,20 @@ describe("MCP proposal display owner", () => {
 });
 
 describe("print/export owner", () => {
+  type PrintPorts = Parameters<typeof useDocumentPrintController>[0];
+  type Write = Parameters<ReturnType<typeof useDocumentPrintController>["output"]>[0];
   let current: ReturnType<typeof useDocumentPrintController>;
-  function fixture(save: Parameters<typeof useDocumentPrintController>[0]["saveCurrentDocumentRecord"]) {
+  const formats = listOutputFormats({ isDesktopApp: true, isEmbedded: false, isNotebook: false }, createTranslator("ja", "chrome"));
+  const write = vi.fn<Write>(async () => ({ done: true }));
+  beforeEach(() => { window.localStorage.clear(); write.mockClear(); });
+  function fixture(save: PrintPorts["saveCurrentDocumentRecord"], more: Partial<PrintPorts> = {}) {
     let fileId = "one";
     const inFlightSavePromiseRef: { current: Promise<unknown> | null } = { current: null };
     const exportFile = (filePath: string) => vi.fn<(payload: DesktopPageExportPayload) => Promise<{ filePath: string }>>(async () => ({ filePath }));
     const exportPdf = exportFile("/output.pdf"); const exportTex = exportFile("/output.zip");
     vi.spyOn(bridge, "getDesktopBridge").mockReturnValue({ file: { exportPdf, exportTex } } as unknown as DesktopAPI);
     const getDocument = () => createEmptyEditorDocument(); const getActiveFileId = () => fileId;
-    function Probe() { current = useDocumentPrintController({ isDesktopApp: true, isEmbedded: false, getDocument, getActiveFileId, hasDocumentOpenFailed: () => false, flushOverlayChanges: vi.fn(), inFlightSavePromiseRef, saveCurrentDocumentRecord: save, setSaveState: vi.fn(), setStatusMessage: vi.fn() }); return null; }
+    function Probe() { current = useDocumentPrintController({ formats, getDocument, getActiveFileId, hasDocumentOpenFailed: () => false, flushOverlayChanges: vi.fn(), inFlightSavePromiseRef, saveCurrentDocumentRecord: save, setSaveState: vi.fn(), setStatusMessage: vi.fn(), ...more }); return null; }
     act(() => root.render(<Probe />));
     act(() => current.setPrintPreviewRenderState({ state: "ready", surfaceId: "surface", revision: 2, pageCount: 1, pageWidthMm: 210, pageHeightMm: 297, problems: ["1ページ: 図"], hidesContent: false }));
     return { exportPdf, exportTex, inFlightSavePromiseRef, switchFile: () => { fileId = "two"; } };
@@ -82,7 +89,7 @@ describe("print/export owner", () => {
       f.inFlightSavePromiseRef.current = null;
     });
     await act(async () => {
-      const exporting = current.exportPdf();
+      const exporting = current.output(write);
       pending.resolve(2);
       await exporting;
     });
@@ -95,7 +102,7 @@ describe("print/export owner", () => {
     const f = fixture(save);
     f.inFlightSavePromiseRef.current = pending.promise.then(() => { f.inFlightSavePromiseRef.current = null; });
     await act(async () => {
-      const exporting = current.exportPdf();
+      const exporting = current.output(write);
       f.switchFile();
       pending.resolve();
       await exporting;
@@ -106,66 +113,125 @@ describe("print/export owner", () => {
   it("reports a remaining revision conflict without retrying or exporting", async () => {
     const save = vi.fn(async () => ({ ok: false, error: "revision conflict" }));
     const f = fixture(save);
-    await act(async () => current.exportPdf());
+    await act(async () => current.output(write));
     expect(save).toHaveBeenCalledTimes(1);
     expect(f.exportPdf).not.toHaveBeenCalled();
     expect(current.pdfExportError).toBe("revision conflict");
   });
   it("does not export after disposal while the save boundary is awaiting", async () => {
     const pending = deferred<{ ok: boolean }>(); const f = fixture(() => pending.promise);
-    let exporting!: Promise<void>; act(() => { exporting = current.exportPdf(); }); act(() => root.render(null));
+    let exporting!: Promise<void>; act(() => { exporting = current.output(write); }); act(() => root.render(null));
     await act(async () => { pending.resolve({ ok: true }); await exporting; });
     expect(f.exportPdf).not.toHaveBeenCalled();
   });
   it("does not export a prior preview under a new file identity", async () => {
     const pending = deferred<{ ok: boolean }>(); const f = fixture(() => pending.promise);
-    let exporting!: Promise<void>; act(() => { exporting = current.exportPdf(); }); f.switchFile();
+    let exporting!: Promise<void>; act(() => { exporting = current.output(write); }); f.switchFile();
     await act(async () => { pending.resolve({ ok: true }); await exporting; });
     expect(f.exportPdf).not.toHaveBeenCalled(); expect(current.pdfExporting).toBe(false);
   });
   it("uses the settled preview surface after the existing save boundary", async () => {
     const order: string[] = []; const f = fixture(async () => { order.push("save"); return { ok: true }; });
     f.exportPdf.mockImplementation(async () => { order.push("export"); return { filePath: "/output.pdf" }; });
-    await act(async () => current.exportPdf());
+    await act(async () => current.output(write));
     expect(order).toEqual(["save", "export"]); expect(f.exportPdf).toHaveBeenCalledWith(expect.objectContaining({ surfaceId: "surface", revision: 2, pageCount: 1 }));
-    expect(current.exportedFile).toEqual({ filePath: "/output.pdf", problems: ["1ページ: 図"] });
+    expect(current.exportedFile).toEqual({ filePath: "/output.pdf", problems: ["1ページ: 図"], format: "pdf" });
   });
   it("tells the TeX export whether the pages it writes leave something out, and the PDF export nothing of it", async () => {
     const f = fixture(async () => ({ ok: true }));
-    await act(async () => current.exportPdf());
+    await act(async () => current.output(write));
     expect(f.exportPdf.mock.lastCall![0]).not.toHaveProperty("texExpandMacros");
     act(() => current.openPrintPreview("tex"));
     for (const hidesContent of [true, false]) {
       act(() => current.setPrintPreviewRenderState((state) => ({ ...state, hidesContent })));
-      await act(async () => current.exportPdf());
+      await act(async () => current.output(write));
       expect(f.exportTex.mock.lastCall![0].texExpandMacros).toBe(hidesContent);
     }
   });
   it("does not export when saving the document was skipped", async () => {
     const f = fixture(async () => ({ ok: true, skippedReason: "document-open-failed" }));
-    await act(async () => current.exportPdf());
+    await act(async () => current.output(write));
     expect(f.exportPdf).not.toHaveBeenCalled();
     expect(current.exportedFile).toBeNull();
     expect(current.pdfExporting).toBe(false);
-    // #549: the preview drawer covers the status badge, so the drawer is given the reason itself.
+    // #549: the dialog covers the status badge, so the dialog is given the reason itself.
     expect(current.pdfExportError).toBeTruthy();
   });
-  it("gives the preview the reason an export produced no file, and clears it on the next attempt", async () => {
+  it("gives the dialog the reason an export produced no file, and clears it on the next attempt", async () => {
     const f = fixture(async () => ({ ok: true }));
-    f.exportPdf.mockRejectedValueOnce(new Error("Error invoking remote method 'file:export-pdf': Error: PDFプレビューが更新されたため、書き出しを中止しました。もう一度お試しください。"));
-    await act(async () => current.exportPdf());
-    expect(current.pdfExportError).toBe("PDFプレビューが更新されたため、書き出しを中止しました。もう一度お試しください。");
+    f.exportPdf.mockRejectedValueOnce(new Error("Error invoking remote method 'file:export-pdf': Error: 紙面が更新されたため、出力を中止しました。もう一度お試しください。"));
+    await act(async () => current.output(write));
+    expect(current.pdfExportError).toBe("紙面が更新されたため、出力を中止しました。もう一度お試しください。");
     expect(current.exportedFile).toBeNull(); expect(current.pdfExporting).toBe(false);
-    await act(async () => current.exportPdf());
-    expect(current.pdfExportError).toBeNull(); expect(current.exportedFile).toEqual({ filePath: "/output.pdf", problems: ["1ページ: 図"] });
+    await act(async () => current.output(write));
+    expect(current.pdfExportError).toBeNull(); expect(current.exportedFile).toEqual({ filePath: "/output.pdf", problems: ["1ページ: 図"], format: "pdf" });
   });
-  it("gives the preview the reason when the save before the export fails", async () => {
+  it("gives the dialog the reason when the save before the export fails", async () => {
     const f = fixture(async () => ({ ok: false, error: "保存できませんでした" }));
-    await act(async () => current.exportPdf());
+    await act(async () => current.output(write));
     expect(f.exportPdf).not.toHaveBeenCalled();
     expect(current.pdfExportError).toBe("保存できませんでした");
-    act(() => current.dismissPdfExportError());
+    // The reason was about the format that failed: choosing another one takes it away.
+    act(() => current.setFormat("tex"));
     expect(current.pdfExportError).toBeNull();
+  });
+  it("closes after the file is written, and stays open to choose again when it was cancelled or failed", async () => {
+    const f = fixture(async () => ({ ok: true }));
+    act(() => current.openPrintPreview("pdf"));
+    f.exportPdf.mockResolvedValueOnce(null as never);
+    await act(async () => current.output(write));
+    expect(current).toMatchObject({ previewOpen: true, exportedFile: null, pdfExportError: null });
+    f.exportPdf.mockRejectedValueOnce(new Error("容量が足りません"));
+    await act(async () => current.output(write));
+    expect(current).toMatchObject({ previewOpen: true, pdfExportError: "容量が足りません" });
+    await act(async () => current.output(write));
+    expect(current).toMatchObject({ previewOpen: false, exportedFile: { filePath: "/output.pdf" }, pdfExportError: null });
+  });
+  it("leaves the material file and its text to the file commands, by the same rule", async () => {
+    const f = fixture(async () => ({ ok: true }));
+    act(() => current.openPrintPreview("sigma"));
+    write.mockResolvedValueOnce({});
+    await act(async () => current.output(write));
+    expect(current).toMatchObject({ previewOpen: true, pdfExporting: false, pdfExportError: null });
+    write.mockResolvedValueOnce({ error: "保存できませんでした" });
+    await act(async () => current.output(write));
+    expect(current).toMatchObject({ previewOpen: true, pdfExportError: "保存できませんでした" });
+    act(() => current.setFormat("text"));
+    await act(async () => current.output(write));
+    expect(current).toMatchObject({ previewOpen: false, exportedFile: null });
+    expect(write.mock.calls).toEqual([["sigma"], ["sigma"], ["text"]]);
+    expect(f.exportPdf).not.toHaveBeenCalled();
+  });
+  it("opens on the format used last, and on the asked one when a key or a menu names it", async () => {
+    fixture(async () => ({ ok: true }));
+    act(() => current.openPrintPreview());
+    expect(current.format).toBe("pdf");
+    act(() => current.setFormat("tex"));
+    // Looking at a format is not using it.
+    act(() => current.openPrintPreview());
+    expect(current.format).toBe("pdf");
+    act(() => current.setFormat("tex"));
+    await act(async () => current.output(write));
+    act(() => current.openPrintPreview());
+    expect(current.format).toBe("tex");
+    act(() => current.openPrintPreview("pdf"));
+    expect(current.format).toBe("pdf");
+  });
+  it("takes the tape off for one output only", () => {
+    fixture(async () => ({ ok: true }));
+    act(() => current.openPrintPreview());
+    act(() => current.setWithoutTape(true));
+    act(() => current.openPrintPreview());
+    expect(current.withoutTape).toBe(false);
+  });
+  it("stays open while the shell that carries the editor writes the PDF", async () => {
+    const hostPdf = vi.fn();
+    const f = fixture(async () => ({ ok: true }), { hostPdf });
+    act(() => current.openPrintPreview("pdf"));
+    await act(async () => current.output(write));
+    expect(hostPdf).toHaveBeenCalledOnce();
+    expect(f.exportPdf).not.toHaveBeenCalled();
+    expect(current.previewOpen).toBe(true);
   });
 });
 

@@ -2501,7 +2501,7 @@
   background: var(--surface-muted);
 }
 
-/* 編集画面の印刷プレビュー (全画面の ModalFrame) の本体。ツールバーの下の残りを埋めて、中でスクロールする。 */
+/* 「出力する」の右の紙面。面の残りの高さを埋めて、中でスクロールする。 */
 .preview-scroll {
   flex: 1 1 0;
   min-height: 0;
@@ -2963,13 +2963,28 @@
   .editor-menubar,
   .workspace,
   .workspace-page-shell,
-  [data-modal-backdrop]:not([data-size="fullscreen"]),
+  [data-modal-backdrop]:not([data-size="paper"]),
   .file-access-backdrop,
   .preview-toolbar,
   .print-page-toolbar,
   .print-preview-toolbar,
   .print-paper-shimmer,
   .paged-surface-page-number {
+    display: none !important;
+  }
+
+  /* 出力の紙面を開いている間は、アプリのほかの部分を紙へ載せない。編集中の紙面は画面に固定されているので、
+     残すとどのページにも重なる。紙の幅では狭い画面の並びが当たり、高さを画面1枚分で切るので、それも外す。 */
+  .app-shell:has(.preview-drawer) {
+    display: block;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    background: none;
+  }
+
+  .app-shell:has(.preview-drawer) > :not(:has(.preview-drawer)),
+  .app-shell:has(.preview-drawer) ~ .workspace-panes-frame .workspace-persistent-grid {
     display: none !important;
   }
 

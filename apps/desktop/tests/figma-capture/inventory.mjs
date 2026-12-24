@@ -68,7 +68,7 @@ const AREAS = [
   ["編集画面の枠とメニュー", ["components/editor/editor-shell/chrome/editor-chrome.tsx", "app/styles/controls.css"], {
     "ed-toolbar-3": ["ツールバーの右端"],
     "ed-import-1": ["ファイルのメニュー"],
-    "ed-export-1": ["ファイル → 書き出す"],
+    "ed-export-1": ["出力する（sigmaファイル）", "components/transfer/OutputDialog.tsx", "components/transfer/TransferDialog.tsx"],
     "appmenu-insert": ["挿入のメニュー"],
     "appmenu-ai": ["AIのメニュー"],
     "appmenu-settings": ["設定 → 表示"],
@@ -81,7 +81,7 @@ const AREAS = [
     "ws-open-2": ["教材を開いたところ"],
     "ed-import-2": ["教材を取り込んだところ"],
     "dlg-material-created": ["教材を作成しました", "components/editor/NewMaterialCreatedDialog.tsx"],
-    "dlg-text-transfer": ["テキストから取り込む", "components/editor/DocumentTextTransferDialog.tsx"],
+    "dlg-import": ["取り込む", "components/transfer/ImportDialog.tsx", "components/transfer/TransferDialog.tsx"],
     "ed-palette": ["コマンドパレット", "components/editor/CommandPalette.tsx"],
     "ed-search": ["検索と置換", "components/editor/editor-shell/use-document-search.ts"],
   }],
@@ -176,7 +176,7 @@ const AREAS = [
     "ed-header-done": ["ヘッダーが入ったところ", "components/editor/PageRunningRegionView.tsx"],
     "ed-columns-1": ["段組みにする", "components/ui/ContextMenu.tsx"],
     "ed-columns-2": ["2段組みの紙面", "components/editor/TextFlowEditor.tsx"],
-    "ed-pdf-2": ["PDFプレビュー", "components/print/PrintPreview.tsx", "components/print/PrintPreviewToolbar.tsx"],
+    "ed-pdf-2": ["出力する（PDF）", "components/transfer/OutputDialog.tsx", "components/print/PaperPreview.tsx"],
     "ed-view-1": ["「解答」の表示を外す", "components/editor/editor-shell/chrome/editor-chrome.tsx"],
     "ed-view-2": ["表示を絞っているとき", "components/editor/editor-shell/use-problem-display-editing.ts"],
   }],
@@ -227,7 +227,7 @@ export const INVENTORY = AREAS.flatMap(([area, shared, screens]) => Object.entri
 export const SAME_AS = {
   "ws-filled": "ws-overview", "ws-folder-1": "ws-overview", "ws-folder-2": "ws-newdoc-1", "ws-rename-1": "ws-delete-1", "ws-member": "ws-owner",
   "ed-title": "ed-overview", "ed-titlerow": "ed-overview", "ed-toolbar-1": "ed-overview", "ed-toolbar-2": "ed-overview", "ed-sidebar-0": "ed-overview",
-  "ed-pdf-1": "ed-export-1", "ed-selbar-full": "ed-selbar",
+  "ed-pdf-1": "ed-import-1", "ed-selbar-full": "ed-selbar",
 };
 
 /** Screens that exist but are not recorded, and why. */

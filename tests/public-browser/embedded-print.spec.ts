@@ -2,9 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 import sampleDocument from "../../examples/editor-react19/src/sample-document.json";
 
 /**
- * 埋め込みの「PDF保存」は印刷プレビューを開いたまま `window.print()` を呼び、利用者のブラウザがページを印刷する。
- * 紙面はホストのページの中に流れるので、プレビューの置き場所がずれると本文の前に白紙が出たり、ホストの要素との
- * 並びが変わったりする。ここではプレビューから印刷し、Chromium で作った PDF のページを数えて中身を読む。
+ * 埋め込みの「出力する」は「印刷」を選んだ状態で開き、押すとダイアログを開いたまま `window.print()` を呼んで、
+ * 利用者のブラウザがページを印刷する。紙面はホストのページの中に流れるので、ダイアログの置き場所がずれると本文の前に
+ * 白紙が出たり、ホストの要素との並びが変わったりする。ここではダイアログから印刷し、Chromium で作った PDF のページを
+ * 数えて中身を読む。
  */
 
 const storageKey = "sigma-sdk-answer-share-document-v2";
@@ -32,16 +33,16 @@ async function openEditor(page: Page) {
   await expect(page.locator('[data-sigma-doc-id="p_print_body"]').first()).toBeVisible({ timeout: 30_000 });
 }
 
-/** プレビューを開いて「PDF保存」を押し、そのときの紙面を PDF にして各ページの文字を返す。 */
-async function printFromPreview(page: Page) {
+/** 「出力する」で「印刷」を選んで押し、そのときの紙面を PDF にして各ページの文字を返す。 */
+async function printFromDialog(page: Page) {
   await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出す", exact: true }).click();
-  const preview = page.locator(".preview-drawer");
-  await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 30_000 });
-  await preview.getByRole("button", { name: "PDF保存", exact: true }).click();
+  await page.getByRole("menuitem", { name: "出力する…", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "出力する", exact: true });
+  await expect(dialog.getByRole("radio", { name: "印刷", exact: true })).toBeChecked();
+  await expect(dialog.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 30_000 });
+  await dialog.getByRole("button", { name: "出力する", exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as PrintProbeWindow).__printCalls)).toBe(1);
-  await expect(preview).toBeVisible();
+  await expect(dialog).toBeVisible();
 
   const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -61,11 +62,11 @@ async function printFromPreview(page: Page) {
 }
 
 for (const reducedMotion of ["no-preference", "reduce"] as const) {
-  test(`PDF保存 in the embedded editor prints the body on one A4 page without a blank page first (${reducedMotion})`, async ({ page }) => {
+  test(`出力する in the embedded editor prints the body on one A4 page without a blank page first (${reducedMotion})`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion });
     await openEditor(page);
 
-    const pages = await printFromPreview(page);
+    const pages = await printFromDialog(page);
 
     expect(pages).toHaveLength(1);
     expect(pages[0].text).toContain(BODY);
@@ -73,7 +74,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
   });
 }
 
-test("PDF保存 keeps the paper in the host page's order between the host's own header and footer", async ({ page }) => {
+test("出力する keeps the paper in the host page's order between the host's own header and footer", async ({ page }) => {
   await openEditor(page);
   // ホストのページの構造は利用者のアプリごとに違う。アプリの前後にホスト自身の要素を置いても、紙面はアプリの位置に出る。
   await page.evaluate(([headerText, footerText]) => {
@@ -88,7 +89,7 @@ test("PDF保存 keeps the paper in the host page's order between the host's own 
     root.after(footer);
   }, [HOST_HEADER, HOST_FOOTER] as const);
 
-  const pages = await printFromPreview(page);
+  const pages = await printFromDialog(page);
 
   for (const pdfPage of pages) expect(pdfPage.text.trim()).not.toBe("");
   const pageOf = (text: string) => pages.findIndex(pdfPage => pdfPage.text.includes(text));

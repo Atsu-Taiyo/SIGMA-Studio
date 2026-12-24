@@ -60,7 +60,7 @@ function fixture() {
   const events: string[] = [];
   const options: FixtureOptions = {
     documentRef: { current: sigma() }, embeddedHostRef: { current: undefined },
-    workspaceReady: true, isDesktopApp: false,
+    workspaceReady: true,
     flushOverlayChanges: vi.fn(() => { events.push("flush"); }),
     saveCurrentDocumentBeforeReplacement: vi.fn(async () => { events.push("save"); return true; }),
     openDocumentAsTab: vi.fn(async () => { events.push("open"); }),
@@ -80,8 +80,10 @@ function fixture() {
     setOpenFileIds: vi.fn(), setActiveFileId: vi.fn(),
     setActiveMenu: vi.fn(), setSaveState: vi.fn(), setStatusMessage: vi.fn(),
     announceRecovery: vi.fn(() => { events.push("recovery"); }),
+    insertIntoDocument: vi.fn(async () => { events.push("insert"); return "inserted" as const; }),
     DOCUMENT_BLOCK_OPERATION_PORTS: { now: () => "2026-09-09T00:00:00.000Z", createId: (prefix) => `${prefix}-imported` },
     tEditor: createTranslator("ja", "editor"),
+    tChrome: createTranslator("ja", "chrome"),
   };
   const create = vi.spyOn(storage, "createDocumentFromSigmaDocument").mockImplementation(async (document) => {
     events.push("create");
@@ -104,7 +106,7 @@ describe("document file commands", () => {
     vi.spyOn(desktop, "getDesktopBridge").mockReturnValue(null);
     const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
     render(options);
-    await act(async () => { await actions.exportJson(); });
+    await act(async () => { expect(await actions.exportJson()).toEqual({}); });
     expect.soft(confirm).toHaveBeenCalledOnce();
     expect.soft(download).not.toHaveBeenCalled();
     await act(async () => { await actions.exportJson(); });
@@ -143,9 +145,7 @@ describe("document file commands", () => {
     const revokeUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => { throw new Error("download failed"); });
     render(f.options);
-    await act(async () => { await actions.exportJson(); });
-    expect(f.options.setSaveState).toHaveBeenLastCalledWith("error");
-    expect(f.options.setStatusMessage).toHaveBeenLastCalledWith("download failed");
+    await act(async () => { expect(await actions.exportJson()).toEqual({ error: "download failed" }); });
     expect(f.options.documentRef.current).toBe(original);
     expect(f.options.resetEditorDocument).not.toHaveBeenCalled();
     expect(document.querySelector('a[download]')).toBeNull();
@@ -291,12 +291,12 @@ describe("document file commands", () => {
     });
     render(f.options);
     const file = new File([JSON.stringify(sigma())], "数学.第1回.sigmadoc.json");
-    const pending = actions.importDocumentFile(file);
+    const pending = actions.importFile(file, "fresh", vi.fn());
     await vi.waitFor(() => expect(f.options.saveCurrentDocumentBeforeReplacement).toHaveBeenCalledOnce());
     expect(f.create).not.toHaveBeenCalled();
     expect(f.options.openDocumentAsTab).not.toHaveBeenCalled();
     allowSave(accepted);
-    await act(async () => { await pending; });
+    await act(async () => { expect(await pending).toBe(accepted ? "imported" : "cancelled"); });
 
     expect(f.events).toEqual(accepted ? ["save", "create", "open", "recovery"] : ["save"]);
     if (accepted) {
@@ -311,7 +311,7 @@ describe("document file commands", () => {
     let finishRead!: (source: string) => void;
     vi.spyOn(file, "text").mockReturnValue(new Promise((resolve) => { finishRead = resolve; }));
     render(f.options);
-    const pending = actions.importDocumentFile(file);
+    const pending = actions.importFile(file, "fresh", vi.fn());
     f.options.embeddedHostRef.current = { document: sigma(), onChange: vi.fn() };
     finishRead(JSON.stringify(sigma()));
     await act(async () => { await pending; });
@@ -324,21 +324,32 @@ describe("document file commands", () => {
     expect(f.options.openDocumentAsTab).not.toHaveBeenCalled();
   });
 
-  it("uses the desktop selected basename through the same import path and falls back to the web input", async () => {
+  it("puts the chosen file into the open material without saving, creating or opening another one", async () => {
     const f = fixture();
-    const openSigmaDoc = vi.fn(async () => ({ filePath: "C:\\Documents\\選択した名前.sigmadoc.json", data: JSON.stringify(sigma()) }));
-    const bridge = vi.spyOn(desktop, "getDesktopBridge").mockReturnValue({ file: { openSigmaDoc } } as unknown as NonNullable<ReturnType<typeof desktop.getDesktopBridge>>);
     render(f.options);
-    await act(async () => { await actions.openDocumentViaDesktop(); });
-    expect(f.create).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ title: "選択した名前" }) }));
+    const file = new File([JSON.stringify(sigma("差し込む教材"))], "差し込む教材.sigma");
+    await act(async () => { expect(await actions.importFile(file, "here", vi.fn())).toBe("imported"); });
+    expect(f.events).toEqual(["insert", "recovery"]);
+    expect(f.options.insertIntoDocument).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ content: sigma().content }));
+    expect(f.options.setStatusMessage).toHaveBeenLastCalledWith(f.options.tEditor("status.jsonImported"));
+  });
 
-    const input = document.createElement("input");
-    const click = vi.spyOn(input, "click");
-    actions.importInputRef.current = input;
-    bridge.mockReturnValue(null);
-    await act(async () => { await actions.openDocumentViaDesktop(); });
-    expect(click).toHaveBeenCalledOnce();
-    expect(f.create).toHaveBeenCalledOnce();
+  it("tells the dialog why a file could not go into the open material, and whether a new one can take it", async () => {
+    const f = fixture();
+    render(f.options);
+    const read = (document: unknown) => actions.importFile(new File([JSON.stringify(document)], "教材.sigma"), "here", vi.fn());
+    const freshOnly = { error: f.options.tChrome("transfer.import.freshOnly"), freshOnly: true };
+    // Pages placed by coordinates cannot be mixed into a flowing body: nothing is even tried.
+    expect(await read({ ...sigma(), content: [], pageLayout: { preset: "whiteboard" } })).toEqual(freshOnly);
+    expect(f.options.insertIntoDocument).not.toHaveBeenCalled();
+    vi.mocked(f.options.insertIntoDocument).mockResolvedValueOnce("figures");
+    expect(await read(sigma())).toEqual(freshOnly);
+    vi.mocked(f.options.insertIntoDocument).mockResolvedValueOnce("failed");
+    expect(await read(sigma())).toEqual({ error: f.options.tChrome("transfer.import.hereFailed") });
+    expect(await actions.importFile(new File(["{broken"], "教材.sigma"), "here", vi.fn())).toEqual({ error: expect.any(String) });
+    // The dialog shows the reason itself, so the save badge does not turn red.
+    expect(f.options.setSaveState).not.toHaveBeenCalled();
+    expect(f.create).not.toHaveBeenCalled();
   });
 
   describe("extension menu items", () => {
@@ -430,7 +441,7 @@ describe("document file commands", () => {
       render(f.options);
       await act(async () => { actions.runExtensionItem("sample-tool", "import-sample"); });
       await act(async () => undefined);
-      expect(vi.mocked(f.options.setStatusMessage).mock.calls.map(([message]) => message)).toEqual(["拡張機能で読み込んでいます…", ""]);
+      expect(vi.mocked(f.options.setStatusMessage).mock.calls.map(([message]) => message)).toEqual(["拡張機能で取り込んでいます…", ""]);
       expect(f.create).not.toHaveBeenCalled();
       expect(f.options.saveCurrentDocumentBeforeReplacement).not.toHaveBeenCalled();
       expect(actions.extensionImportBusy).toBe(false);

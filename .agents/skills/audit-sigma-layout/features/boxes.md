@@ -6,7 +6,7 @@
 
 ## How to get to it (user POV)
 
-教材を開き (`openDocument`)、編集画面で組まれるのを待ち、ファイル → 書き出す → PDFを書き出す → PDF保存。保存ダイアログだけは OS の境目なので差し替える。
+教材を開き (`openDocument`)、編集画面で組まれるのを待ち、ファイル → 出力する… → PDF を選んで「出力する」。保存ダイアログだけは OS の境目なので差し替える。
 
 ## Driving it with Playwright
 

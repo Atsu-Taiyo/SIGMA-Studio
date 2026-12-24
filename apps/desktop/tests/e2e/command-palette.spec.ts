@@ -65,7 +65,7 @@ test.describe("コマンドパレット (日本語 UI)", () => {
 
     await page.keyboard.type("PDF");
     const first = palette.getByRole("option").first();
-    await expect(first).toContainText("PDFプレビュー");
+    await expect(first).toContainText("出力する");
     // 割り当て直したショートカットがそのまま候補に出る (表記は OS で変わるので、
     // 「Shift 相当が入っていること」だけを見る)。
     await expect(first.locator("kbd")).toHaveText(/⇧|Shift/u);
@@ -115,7 +115,7 @@ test.describe("コマンドパレット (日本語 UI)", () => {
     await page.keyboard.press("Escape");
     await expect(palette).toBeHidden();
 
-    // 閉じたあとは PDF プレビューのショートカットが効く (⌘⇧P に移設済み)。
+    // 閉じたあとは「出力する」のショートカットが効く (⌘⇧P に移設済み)。
     await page.keyboard.press("ControlOrMeta+Shift+p");
     await expect(page.locator(".preview-drawer")).toBeVisible();
   });
@@ -143,9 +143,9 @@ test.describe("コマンドパレット (英語 UI)", () => {
   test("コマンド名も英語で引ける", async ({ page }) => {
     const palette = await openPalette(page, "Command palette");
     await page.keyboard.type("pdf preview");
-    await expect(palette.getByRole("option").first()).toContainText("PDF preview");
+    await expect(palette.getByRole("option").first()).toContainText("Export");
     // 日本語 UI 向けの文言は出ない。
-    await expect(palette.getByText("プレビュー")).toHaveCount(0);
+    await expect(palette.getByText("出力")).toHaveCount(0);
   });
 });
 

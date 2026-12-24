@@ -66,3 +66,52 @@
   overflow-wrap: anywhere;
   text-align: center;
 }
+
+.option:disabled {
+  color: var(--text-disabled);
+  cursor: default;
+}
+
+.option:disabled:hover {
+  background: transparent;
+}
+
+/* 1行に1つ並べる一覧 (出力する形式など)。絵は左に置き、名前の頭をそろえる。 */
+.group[data-layout="rows"] .option {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: var(--space-md);
+  min-height: 36px;
+  padding: var(--space-xs) var(--space-md);
+  text-align: start;
+}
+
+.group[data-layout="rows"] .label {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 18px;
+  text-align: start;
+}
+
+.note {
+  display: block;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.heading {
+  padding: var(--space-md) var(--space-md) var(--space-xs);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 14px;
+}
+
+/* 指で押す画面では、1行を44pxにする。 */
+@media (pointer: coarse) {
+  .group[data-layout="rows"] .option {
+    min-height: 44px;
+  }
+}

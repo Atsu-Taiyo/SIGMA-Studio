@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { ParagraphNode, SigmaDocument } from "@/features/document";
-import { waitForPagedSurfaceSettled } from "../e2e/paged-surface";
+import { openOutput, pressOutput, showPaperAtFullSize, waitForPagedSurfaceSettled } from "../e2e/paged-surface";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const legacySerif = '"Yu Mincho", YuMincho, "Hiragino Mincho ProN", "BIZ UDPMincho", serif';
@@ -59,9 +59,8 @@ test("continuous B4 text keeps its settled baselines in the saved vector PDF", a
     await expect(page.locator('.editor-canvas [data-sigma-doc-id="label_0"]').first()).toBeAttached({ timeout: 60_000 });
     await page.reload();
     await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
-    await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "書き出す" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
+    const preview = await openOutput(page, "PDF");
+    await showPaperAtFullSize(page);
     await waitForPagedSurfaceSettled(page);
     const expected = await page.locator(".paged-surface-page").evaluateAll(papers => papers.flatMap((paper, index) => {
       const origin = paper.getBoundingClientRect();
@@ -77,7 +76,7 @@ test("continuous B4 text keeps its settled baselines in the saved vector PDF", a
     expect(expected).toHaveLength(12);
     expect(new Set(expected.map(item => item.page)).size).toBe(2);
     await app.evaluate(({ dialog }, output) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: output }); }, output);
-    await page.getByRole("button", { name: "PDF保存", exact: true }).click();
+    await pressOutput(preview);
     await expect(page.getByRole("dialog", { name: "PDFを保存しました" })).toBeVisible({ timeout: 60_000 });
     const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
     const loading = getDocument({ data: Uint8Array.from(readFileSync(output)), verbosity: 0 });

@@ -132,7 +132,7 @@ export function MaterialEditor({ initialDocument }: { initialDocument: SigmaDocu
 
 AI編集と独自教材形式のimportはデスクトップ専用拡張です。公開Editorのbuildでは、それらへの依存を無効なadapterへ差し替え、実装moduleを公開bundleへ含めません。build時にはesbuildの入力一覧と出力bundleも検査し、デスクトップ専用moduleや識別文字列が混入した場合は失敗します。このためAIメニュー、AI選択アクション、AI設定、デスクトップ版への誘導placeholder、デスクトップ専用のimport形式は表示しません。
 
-Electronのworkspace/library、AI/MCP、認証は接続しません。教材一覧・新規作成・複製・削除は組み込み先が担当し、編集結果の永続化は`onSave`で受け取ります。`onSave`を指定した場合は編集停止から450ms後に呼ばれ、保存中表示は`onSave`の実行中だけ表示します。PDFプレビューからの保存はデスクトップ用routeやローカルfileIdを使わず、ブラウザの印刷画面を開きます。
+Electronのworkspace/library、AI/MCP、認証は接続しません。教材一覧・新規作成・複製・削除は組み込み先が担当し、編集結果の永続化は`onSave`で受け取ります。`onSave`を指定した場合は編集停止から450ms後に呼ばれ、保存中表示は`onSave`の実行中だけ表示します。「出力する」の印刷はデスクトップ用routeやローカルfileIdを使わず、ブラウザの印刷画面を開きます。
 
 `document` stateは`onChange`だけが更新します。`onSave`は永続化専用のフックであり、その中で`setDocument`しないでください(サーバーレスポンスを書き戻す場合も同様)。保存の完了を待つ間にユーザーが入力を続けていると、古いスナップショットで最新の入力を上書きしてしまい、それが再びdirtyとして次の自動保存を呼び、保存表示が止まらなくなる自走ループになります。`document`へ新しい値を渡すのは、別の教材を開いた場合など、エディタの外で本当に文書が切り替わったときだけです。
 

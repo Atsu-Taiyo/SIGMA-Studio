@@ -2,6 +2,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { openOutput } from "../e2e/paged-surface";
 
 test("workspace and editor feedback flows persist through the real desktop bridge", async () => {
   test.setTimeout(180_000);
@@ -110,11 +111,11 @@ test("workspace and editor feedback flows persist through the real desktop bridg
     await screenshot(page, "after-editor-tabs");
     await page.emulateMedia({ reducedMotion: "reduce" });
     expect(await active.evaluate(el => { el.setAttribute("data-new", "true"); return getComputedStyle(el).animationName; })).toBe("none");
-    await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
-    await expect(page.getByRole("menuitem", { name: "sigmaファイルを書き出す", exact: true })).toBeVisible();
+    const output = await openOutput(page, "sigmaファイル");
+    await expect(output.getByText("Sigma Studio で開いて、そのまま編集できます。")).toBeVisible();
     await screenshot(page, "after-export-wording");
     await page.keyboard.press("Escape");
+    await expect(output).toHaveCount(0);
     // Verify both saved workspace-created documents survive reload through storage.
     const files = await page.evaluate(async () => window.desktopAPI!.storage.listFiles());
     expect(files.some(file => file.fileId === onlyId && file.title === "作成のみの教材")).toBe(true);

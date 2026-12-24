@@ -6,7 +6,7 @@ import type { DesktopAPI } from "@/types/desktop";
  * ブラウザの e2e が使うデスクトップの橋 (`window.desktopAPI`) の模擬のうち、どの画面にも共通する部分。
  *
  * 模擬は `desktop-runtime-mock.ts` (編集画面) と `workspace-runtime-mock.ts` (教材の一覧) の2つで、違いは
- * 素材・テンプレート・教材の置き場所だけ。アプリ・外部リンク・書き出し・AI の接続の答えは、ここの1つを使う。
+ * 素材・テンプレート・教材の置き場所だけ。アプリ・外部リンク・出力・AI の接続の答えは、ここの1つを使う。
  *
  * 契約 (`src/types/desktop.d.ts`) には省ける部分が多く、模擬に無くても `DesktopAPI` の型には合ってしまう。既定の
  * AI が SIGMA AI に替わったときは、模擬に SIGMA AI の答えが無いことに気づけず、AI の e2e がどれも動かなくなった。
@@ -56,6 +56,7 @@ type NotMocked = InContract<
   | "file.onOpenDocumentAvailable"
   | "file.openImportDocument"
   | "file.openImportOtherDocument"
+  | "file.pdfFirstPage"
   | "file.showInFolder"
   | "gemini.getVersion"
   | "gemini.updateCli"

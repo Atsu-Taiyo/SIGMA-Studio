@@ -17,7 +17,6 @@ import { useProblemLibraryInsert } from "./editor-shell/use-problem-library-inse
 import { scheduleEditorBlockFocus } from "./editor-shell/editor-focus";
 import { useEditorHost } from "./editor-shell/editor-host";
 import type { AiEditAttachment,AiEditPreviewState,AiEditReference,AiEditShapeOnlyPreview,AiProposalApplyOutcome } from "./editor-shell/editor-host-contracts";
-import { EditorPrintPreview } from "./editor-shell/editor-print-preview";
 import { tAi,tEditor,tShape,tWorkspace } from "./editor-shell/editor-translations";
 import { writeToSession } from "./editor-shell/write-to-session";
 import { statusAfterTabRecord } from "./editor-shell/tab-record-status";
@@ -61,7 +60,7 @@ import { MaterialLibraryDialogs } from "./editor-shell/material-library-dialogs"
 import { useCommandPalette } from "./editor-shell/use-command-palette";
 import { useCommentActions } from "./editor-shell/use-comment-actions";
 import { useDesktopMenuActions } from "./editor-shell/use-desktop-menu-actions";
-import { useDocumentFileCommands } from "./editor-shell/use-document-file-commands";
+import { sigmaFileName, useDocumentFileCommands } from "./editor-shell/use-document-file-commands";
 import { useDocumentSaveBoundary } from "./editor-shell/use-document-save-boundary";
 import { useEditorCommandRouting } from "./editor-shell/use-editor-command-routing";
 import { useExternalDocumentOpen } from "./editor-shell/use-external-document-open";
@@ -126,7 +125,7 @@ import { ExtensionImportLoading } from "@/components/editor/ExtensionImportLoadi
 import { ImportResultNotice } from "@/components/editor/ImportResultNotice";
 import { useExtensionMenu } from "@/components/editor/extensions/use-extension-menu";
 import { ProblemLibraryDialog } from "@/components/editor/ProblemLibraryDialog";
-import { DocumentTextCopyDialog,DocumentTextImportDialog } from "@/components/editor/DocumentTextTransferDialog";
+import { DocumentTextCopyDialog } from "@/components/editor/DocumentTextTransferDialog";
 import {
 type SelectedInlineMath
 } from "@/components/editor/EditorSettings";
@@ -209,6 +208,11 @@ import { WebMcpBridge,type WebMcpBridgeHandle } from "@/components/editor/webmcp
 import type { WebMcpHistoryEntry } from "@/components/editor/webmcp/webmcp-history";
 import { LedgerSchemaFailurePanel } from "@/components/ledger/LedgerSchemaFailurePanel";
 import { PdfExportSuccessDialog } from "@/components/print/PdfExportSuccessDialog";
+import { ImportDialog, type ImportOutcome, type ImportRequest } from "@/components/transfer/ImportDialog";
+import { drawPdfFirstPage, pickImportFile } from "@/components/transfer/import-files";
+import { listImportKinds, type ImportPlace } from "@/components/transfer/import-kinds";
+import { OutputDialog } from "@/components/transfer/OutputDialog";
+import { listOutputFormats } from "@/components/transfer/output-formats";
 import { PrintPreviewPageNavigator } from "@/components/print/PrintPreview";
 import { PagedRenderSurface } from "@/components/print/paged-render/PagedRenderSurface";
 import { TemplateGallery, type TemplateGalleryMode } from "@/components/templates/TemplateGallery";
@@ -338,7 +342,6 @@ getAppLocale
 import { useT } from "@/lib/i18n/react";
 import { createId } from "@/lib/id";
 import { foldFigureLayer, openInkOverlay } from "./overlay-canvas/ink-overlay";
-import { forTapeExport } from "@/lib/notebook-ink";
 import { notebookHost, sendToTablet } from "./notebook/host";
 import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { settleNotebookEdit } from "@/lib/notebook";
@@ -727,7 +730,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // コメントは、デスクトップ版では右上に浮かぶカードで見せる (本文の右横の欄・ホワイトボードのパネルは使わない)。
   // ホワイトボードも同じ並びで、通常の教材と同じく開いた状態から始まる。
   const commentsInRail = isDesktopApp && !isEmbedded;
-  // メニューバーの「拡張機能」。インストール済み・有効・権限ありの拡張機能がある間だけ中身が入る。
+  // 「取り込む」に並ぶ拡張機能。インストール済み・有効・権限ありの拡張機能がある間だけ中身が入る。
   const extensionMenu = useExtensionMenu(isDesktopApp && !isEmbedded);
   const embeddedHostRef = useRef(embeddedHost);
   useEffect(() => {
@@ -885,8 +888,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const [outlineDockRequest, setOutlineDockRequest] = useState(0);
   const [activePageNumber, setActivePageNumber] = useState(1);
   const [writing, setWriting] = useState(!!embeddedHost?.notebook);
-  const [tapeExport,setTapeExport]=useState<"cover"|"omit">("cover");
-  const printDocument=useMemo(()=>forTapeExport(document,tapeExport),[document,tapeExport]);
 
   // 描画されたページ総数。真値は PageCanvasEditor の layoutViewState.pageCount だけなので
   // prop で上げてもらう（DOM の data-page-count から読み戻すのは派生の逆流）。
@@ -1208,12 +1209,14 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const fileMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const insertMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const [problemLibraryOpen, setProblemLibraryOpen] = useState(false);
+  // 「取り込む」を開いている間だけ入る。中身は、ショートカットが決めた種類と入る先。
+  const [importWanted, setImportWanted] = useState<{ kind?: string; place?: ImportPlace } | null>(null);
+  const openImport = (wanted: { kind?: string; place?: ImportPlace } = {}) => setImportWanted(wanted);
   const [chemicalFileId, setChemicalFileId] = useState<string | null>(null);
   const aiMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const newDocButtonRef = useRef<HTMLButtonElement | null>(null);
   const newDocMenuCloseTimerRef = useRef<number | null>(null);
   const settingsMenuButtonRef = useRef<HTMLButtonElement | null>(null);
-  const extensionsMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const editorCanvasRef = useRef<HTMLElement | null>(null);
   // A split re-parents the editor canvas. Track the node so native listeners follow it.
   const [editorCanvasElement, setEditorCanvasElement] = useState<HTMLElement | null>(null);
@@ -3303,11 +3306,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // Automatic re-anchor after a deletion: coalesce into the deletion's undo entry.
   const reanchorOverlay = (overlay: PageOverlay, base: OverlaySnapshot) => writeOverlay(overlay, { history: "coalesce", base });
 
-  const { format: printFormat, previewOpen, setPreviewOpen, pdfExporting, exportedFile, setExportedFile, pdfExportError, dismissPdfExportError, printPreviewRenderState, setPrintPreviewRenderState, openPrintPreview, exportPdf, openPrintWindow } = useDocumentPrintController({
+  const outputFormats = useMemo(() => listOutputFormats({ isDesktopApp, isEmbedded, isNotebook: Boolean(embeddedHost?.notebook) }, t), [embeddedHost, isDesktopApp, isEmbedded, t]);
+  const { format: outputFormat, setFormat: setOutputFormat, previewOpen, setPreviewOpen, pdfExporting, exportedFile, setExportedFile, pdfExportError, printPreviewRenderState, setPrintPreviewRenderState, withoutTape, setWithoutTape, openPrintPreview, output } = useDocumentPrintController({
+    formats: outputFormats,
+    hostPdf: notebookHost() ? () => sendToTablet({ action: "pdf" }) : undefined,
     figureWarning: figureWarning ? tEditor("figureCopy.exportWarning") : null,
-    isDesktopApp,
-    isEmbedded,
-    getDocument: () => forTapeExport(getCurrentSessionDocument(),tapeExport),
+    getDocument: getCurrentSessionDocument,
     getActiveFileId: getActiveWorkspaceFileId,
     hasDocumentOpenFailed: () => documentOpenFailureRef.current?.fileId === activeFileIdRef.current,
     flushOverlayChanges,
@@ -3720,6 +3724,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     || pageSettingsOpen
     || documentListOpen
     || previewOpen
+    || importWanted !== null
     || aiSettingsOpen
     || desktopSettingsOpen
     || materialLibraryOpen
@@ -4040,25 +4045,17 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   );
 
   const {
-    importInputRef,
-    otherImportInputRef,
     importNotice,
     extensionImportBusy, folderProgress, folderResult, setFolderResult,
     setImportNotice,
     runExtensionItem,
-    textImportOpen,
-    setTextImportOpen,
     documentTextCopyFallback,
     setDocumentTextCopyFallback,
     exportJson,
     copyDocumentText,
-    openTextImportDialog,
-    openDocumentViaDesktop,
+    importFile,
     openExternalDocument,
-    importDocumentFile,
     importDocumentFileWithResult,
-    openImportDialog,
-    openOtherImportDialog,
   } = useDocumentFileCommands({
     recordUnsupportedFile,
     confirmIncompleteCopy: figureWarning ? confirmIncompleteCopy : undefined,
@@ -4066,7 +4063,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     exportDocument: async () => documentSessionRef.current?.exportDocument?.() ?? documentRef.current,
     embeddedHostRef,
     workspaceReady,
-    isDesktopApp,
     flushOverlayChanges,
     openCreatedDocument,
     runDocumentReplacement,
@@ -4076,11 +4072,18 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setSaveState,
     setStatusMessage,
     announceRecovery,
+    insertIntoDocument: (source) => problemLibraryInsert.insert(source, problemLibraryInsert.destination?.defaultPosition ?? { at: "end" }, { includeSolution: true }),
     showCreatedMaterialLocation: setCreatedMaterialNotice,
     showMaterialLinkFailure: setMaterialLinkFailure,
     DOCUMENT_BLOCK_OPERATION_PORTS,
-    tEditor
+    tEditor,
+    tChrome: t,
   });
+  const importFiles = async ({ kind, place, files }: ImportRequest, report: (progress: string) => void): Promise<ImportOutcome> => {
+    if (kind !== "image") return importFile(files[0], place, report);
+    requestOverlayImages(files);
+    return "imported";
+  };
 
   useLayoutEffect(() => { workspaceDocumentActionsRef.current = { open: openDocumentInWorkspace, close: closeDocumentTab }; }, [closeDocumentTab, openDocumentInWorkspace]);
   useExternalDocumentOpen(isDesktopApp && workspaceReady && paneFocused, openExternalDocument, (error) => {
@@ -4093,9 +4096,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     isImeCompositionActive,
     runShortcutCommandRef,
     createDocumentTab,
-    openDocumentViaDesktop,
-    exportJson,
-    openPrintPreview,
+    openImport,
+    openOutput: openPrintPreview,
     setDesktopSettingsUpdateCheckRequest,
     setDesktopSettingsOpen
   });
@@ -4534,7 +4536,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       },
       application: {
         undoDocumentChange, redoDocumentChange, createDocumentTab, openDocumentListDialog,
-        duplicateActiveDocument, addBlock, setSearchOpen, setOutlineOpen, applyZoom,
+        duplicateActiveDocument, openImport: () => openImport(), addBlock, setSearchOpen, setOutlineOpen, applyZoom,
         resetZoom, setSettingsFocusEntryId, setCommandPaletteOpen, openPrintPreview,
         toggleCommentsPanel, openOutlineDock, promoteAiToSidebar, setAiSettingsOpen,
         setPageSettingsOpen, openCommandSettings, setMaterialLibraryOpen, setStatusMessage,
@@ -4557,6 +4559,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         pageSettingsOpen ||
         documentListOpen ||
         previewOpen ||
+        importWanted ||
         aiSettingsOpen ||
         desktopSettingsOpen ||
         materialLibraryOpen ||
@@ -4585,7 +4588,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     };
     window.addEventListener("keydown", handleInlineShortcut, true);
     return () => window.removeEventListener("keydown", handleInlineShortcut, true);
-  }, [ownsWorkspaceInput, aiDisplayMode, aiSidebarOpen, aiInlineOpen, applyAiSurface, closeAiSurface, openAiInline, commandSettingsOpen, texCommandReferenceOpen, commandSettingsError, commandSettingsLoaded, pageSettingsOpen, documentListOpen, previewOpen, aiSettingsOpen, desktopSettingsOpen, materialLibraryOpen, ribbonBackstageOpen, commandPaletteOpen, runtimeCommands, shortcutOverrides, isInlineToggleShortcut, toggleSurface]);
+  }, [ownsWorkspaceInput, aiDisplayMode, aiSidebarOpen, aiInlineOpen, applyAiSurface, closeAiSurface, openAiInline, commandSettingsOpen, texCommandReferenceOpen, commandSettingsError, commandSettingsLoaded, pageSettingsOpen, documentListOpen, previewOpen, importWanted, aiSettingsOpen, desktopSettingsOpen, materialLibraryOpen, ribbonBackstageOpen, commandPaletteOpen, runtimeCommands, shortcutOverrides, isInlineToggleShortcut, toggleSurface]);
 
   // 導出は毎回新しい配列を作るので、useMemo の中で 1 回だけ呼ぶ。裸で呼ぶと本文と無関係な
   // 再レンダー (メニュー・選択・フォーカス) のたびに nodes の参照が変わり、タイトル・タブ・
@@ -4594,7 +4597,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const resolvedDocumentTitle = documentTitle.text;
   // 問題ライブラリの問題を、いま開いている教材の選んだ位置へ入れる (新しい教材として開く経路は従来どおり)。
   const problemLibraryInsert = useProblemLibraryInsert({
-    active: problemLibraryOpen, document, title: resolvedDocumentTitle, selectedId, writable: sessionWritable,
+    active: problemLibraryOpen || importWanted !== null, document, title: resolvedDocumentTitle, selectedId, writable: sessionWritable,
     commitDocumentChange, selectedIdRef, setSelectedId, setSelectedInlineMath, setStatusMessage,
     clock: DOCUMENT_BLOCK_OPERATION_PORTS, tRender: tE, tEditor,
   });
@@ -5166,13 +5169,13 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     appMenu: {
       openProblemLibrary: () => setProblemLibraryOpen(true),
       activeDocumentOpenFailure, activeFileId, addBlock, aiMenuButtonRef, appUpdateState,
-      closeDocumentTab, commentsPanelOpen, problemDisplay, problemDisplayAvailable, toggleProblemDisplayPart: toggleProblemDisplay, commitDocumentTitle, copyDocumentText, createDocumentTab, createDocumentTabInWorkspace, createWhiteboardDocumentTab, degradedWatcherScopes,
-      deleteActiveDocument, documentMetadatas, documentTitle, duplicateActiveDocument, exportJson,
+      closeDocumentTab, commentsPanelOpen, problemDisplay, problemDisplayAvailable, toggleProblemDisplayPart: toggleProblemDisplay, commitDocumentTitle, createDocumentTab, createDocumentTabInWorkspace, createWhiteboardDocumentTab, degradedWatcherScopes,
+      deleteActiveDocument, documentMetadatas, documentTitle, duplicateActiveDocument,
       fileMenuButtonRef, handleTitleUpdateAction,
-      importDocumentFile, importInputRef, insertMenuButtonRef, loadingFileId, extensionMenu, extensionsMenuButtonRef, runExtensionItem,
+      insertMenuButtonRef, loadingFileId,
       newDocButtonRef, newDocMenuOpen, newMaterialTargets, openCommandSettings, openDocumentInWorkspace,
-      openDocumentListDialog, openDocumentTabs, openImportDialog, openNewDocMenu, openOtherImportDialog,
-      openPrintPreview, openTextImportDialog, otherImportInputRef,
+      openDocumentListDialog, openDocumentTabs, openImport, openNewDocMenu,
+      openOutput: openPrintPreview,
       openVersionHistory, openWorkspaceScreen, promoteAiToSidebar, reportIssue, requestOverlayImages,
       resolvedDocumentTitle, scheduleCloseNewDocMenu,
       setAiSettingsOpen, setDesktopSettingsOpen: openDesktopSettingsFromChrome, setExtensionsOpen, setNewDocMenuOpen,
@@ -5362,7 +5365,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
           figureSelected={overlaySelection.selectedCount > 0} releaseFigures={releaseFigures}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
-          print={(mode) => { setTapeExport(mode); openPrintPreview(); }} ask={requestAiEditWithScreenshot}
+          openImport={() => openImport()} openOutput={() => openPrintPreview()} ask={requestAiEditWithScreenshot}
           close={() => openInkTools(false)} openFile={openDocumentInWorkspace} />
         : <EditorChromeSlot chrome={chrome} shellRef={appShellRef} />)}
       {paneFocused && pageEditorMounted && !notebookActive && !isWhiteboardDocument && !documentWriteBlocked
@@ -5914,10 +5917,22 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           destination={problemLibraryInsert.destination} onInsert={problemLibraryInsert.insert} onClose={() => setProblemLibraryOpen(false)} />
       )}
       {problemLibraryInsert.probe}
-      {textImportOpen && (
-        <DocumentTextImportDialog
-          onImport={(file) => importDocumentFile(file)}
-          onClose={() => setTextImportOpen(false)}
+      {importWanted && (
+        <ImportDialog
+          kinds={listImportKinds({
+            readsPdf: Boolean(getDesktopBridge()?.file.importPdf),
+            drawPdf: drawPdfFirstPage,
+            isEmbedded,
+            here: { content: Boolean(problemLibraryInsert.destination), image: sessionWritable },
+            extensions: extensionMenu,
+            runExtension: runExtensionItem,
+          }, t)}
+          wanted={importWanted}
+          // 埋め込み先に教材の一覧は無い。取り込むと、いまの教材と入れ替わる。
+          placeLabels={isEmbedded ? { fresh: t("transfer.import.replace") } : undefined}
+          pickFile={pickImportFile}
+          onImport={importFiles}
+          onClose={() => setImportWanted(null)}
         />
       )}
 
@@ -5942,10 +5957,27 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         />
       )}
 
-      <EditorPrintPreview format={printFormat} previewOpen={previewOpen} document={printDocument} problemDisplay={problemDisplayActive ? problemDisplay : undefined} renderState={printPreviewRenderState} pdfExporting={pdfExporting} exportError={pdfExportError} onDismissExportError={dismissPdfExportError} isDesktopApp={isDesktopApp} isEmbedded={isEmbedded} onRenderStateChange={setPrintPreviewRenderState} onExport={() => notebookHost() ? sendToTablet({action:"pdf"}) : void exportPdf()} onOpenExternal={() => void openPrintWindow()} onClose={() => { setPreviewOpen(false);setTapeExport("cover"); }} tE={tE} />
+      {previewOpen && (
+        <OutputDialog
+          document={document}
+          fileName={sigmaFileName(document)}
+          formats={outputFormats}
+          format={outputFormat}
+          onFormatChange={setOutputFormat}
+          problemDisplay={problemDisplayActive ? problemDisplay : undefined}
+          withoutTape={withoutTape}
+          onWithoutTapeChange={setWithoutTape}
+          renderState={printPreviewRenderState}
+          onRenderStateChange={setPrintPreviewRenderState}
+          busy={pdfExporting}
+          error={pdfExportError}
+          onOutput={() => void output((format) => format === "sigma" ? exportJson() : copyDocumentText())}
+          onClose={() => setPreviewOpen(false)}
+        />
+      )}
 
       {selectionPdfExport}
-      {exportedFile && <PdfExportSuccessDialog format={printFormat} file={exportedFile} onClose={() => setExportedFile(null)} />}
+      {exportedFile && <PdfExportSuccessDialog file={exportedFile} onClose={() => setExportedFile(null)} />}
 
       <NewMaterialCreatedDialog notice={createdMaterialNotice} onClose={() => setCreatedMaterialNotice(null)} />
       <MaterialLinkFailureDialog failure={materialLinkFailure} onClose={() => setMaterialLinkFailure(null)} />

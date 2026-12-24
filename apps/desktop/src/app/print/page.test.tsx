@@ -42,11 +42,11 @@ describe("PrintPage", () => {
   it("classifies missing file and bridge prerequisites as terminal", () => {
     expect(resolvePdfExportAvailability({ fileId: null, hasDesktopExportBridge: true })).toEqual({
       available: false,
-      reason: "PDF保存する教材が指定されていません",
+      reason: "出力する教材が指定されていません",
     });
     expect(resolvePdfExportAvailability({ fileId: "file-1", hasDesktopExportBridge: false })).toEqual({
       available: false,
-      reason: "PDF保存はデスクトップ版で利用できます",
+      reason: "PDFの出力はデスクトップ版で使えます",
     });
     expect(resolvePdfExportAvailability({ fileId: "file-1", hasDesktopExportBridge: true })).toEqual({
       available: true,
@@ -55,11 +55,11 @@ describe("PrintPage", () => {
     const t = createTranslator("en", "print");
     expect(resolvePdfExportAvailability({ fileId: null, hasDesktopExportBridge: true }, t)).toEqual({
       available: false,
-      reason: "No material was specified for PDF saving",
+      reason: "No material was specified to export",
     });
     expect(resolvePdfExportAvailability({ fileId: "file-1", hasDesktopExportBridge: false }, t)).toEqual({
       available: false,
-      reason: "PDF saving is available in the desktop app",
+      reason: "PDF export is available in the desktop app",
     });
   });
 

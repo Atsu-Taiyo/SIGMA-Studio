@@ -93,10 +93,10 @@ test("a long material with many figures opens its menu without restyling the doc
     const counts = await restyledElements(cdp, async () => {
       const started = Date.now();
       await page.getByRole("button", { name: "ファイル", exact: true }).click();
-      await expect(page.getByRole("menuitem", { name: "書き出す" })).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByRole("menuitem", { name: "出力する…", exact: true })).toBeVisible({ timeout: 60_000 });
       menuMs = Date.now() - started;
       await page.keyboard.press("Escape");
-      await expect(page.getByRole("menuitem", { name: "書き出す" })).toBeHidden({ timeout: 60_000 });
+      await expect(page.getByRole("menuitem", { name: "出力する…", exact: true })).toBeHidden({ timeout: 60_000 });
     });
     const measured = JSON.stringify({ documentElements, menuMs, restyles: counts.length, maxRestyled: Math.max(0, ...counts) });
     testInfo.annotations.push({ type: "large material menu", description: measured });

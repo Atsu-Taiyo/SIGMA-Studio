@@ -4,7 +4,7 @@ import { useT } from "@/lib/i18n/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import {
-  ArrowDownToLine, ChevronLeft, ChevronRight, Copy, Eraser, FilePlus2, FileText, FolderOpen, Hand, Highlighter, Lasso, LayoutGrid,
+  ArrowDownToLine, ChevronLeft, ChevronRight, Copy, Download, Eraser, FilePlus2, FolderOpen, Hand, Highlighter, Lasso, LayoutGrid,
   MessageSquare, MessageSquarePlus, Minus, MoreHorizontal, Move, PenLine, Pin, Plus, Redo2, Save, ScanLine, Search, Share,
   Sparkles, Trash2, Type, Undo2, X, type LucideIcon,
 } from "lucide-react";
@@ -24,7 +24,6 @@ import { ensurePageLayout, getDefaultPageLayout, getPageMetrics } from "@/featur
 import { hitsInk, inkPoint, isInk, isTape, scaleInk, type InkPoint, type InkLine } from "@/features/drawing";
 import { addStroke } from "../overlay-canvas/ink-overlay";
 import { createInkLine, inkOpacity, inkShapes, withInkShapes } from "@/lib/notebook-ink";
-import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
 import { convertToSections, insertInk, notebookSections, setSheetBackground, splitSheet } from "@/lib/notebook";
 import { addSheet, carryFigures, duplicateSheet, figuresOnPaper, joinSheet, moveSheet, ownSheets, removeSheet } from "@/lib/notebook-pages";
@@ -72,7 +71,9 @@ interface Props {
   redo(): void;
   close(): void;
   openFile(fileId: string): Promise<void>;
-  print(mode:"cover"|"omit"): void;
+  /** The dialogs behind 「取り込む」 and 「出力する」. */
+  openImport(): void;
+  openOutput(): void;
   ask(attachment: AiEditAttachment, anchor: { left: number; top: number }): void;
 }
 
@@ -102,7 +103,7 @@ async function painted(canvas: HTMLElement, id: string) {
   await frame();
 }
 
-export function NotebookTools({ surface, doc, commit, tablet, discussion, search, go, currentPage, pageCount, selectedId, figureSelected, releaseFigures, magnify, zoom, undo, redo, close, openFile, print, ask }: Props) {
+export function NotebookTools({ surface, doc, commit, tablet, discussion, search, go, currentPage, pageCount, selectedId, figureSelected, releaseFigures, magnify, zoom, undo, redo, close, openFile, openImport, openOutput, ask }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
   const [preferences, prefer] = useInkPreferences();
@@ -126,7 +127,6 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
   const [canvas, setCanvas] = useState<HTMLElement | null>(null);
   const [status, setStatus] = useState("");
   const [hint, setHint] = useState(false);
-  const [omitTape, setOmitTape] = useState(false);
   const [rename, setRename] = useState(false);
   const preview = useRef<SVGPathElement>(null);
   const leftovers = useRef<SVGGElement>(null);
@@ -242,15 +242,6 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
     commit(d=>insertInk(d,selectionSet,target.id,getPageMetrics(d.pageLayout).flow.columnWidthPx));
     clear();
     setStatus(t("notebook.inserted"));
-  }
-  async function exportDocument() {
-    setMenu(null);
-    const json=JSON.stringify(ensurePageLayout(doc));
-    if (notebookHost()) sendToTablet({action:"export",json});
-    else {
-      try { await downloadGeneratedFile(new Blob([json],{type:"application/json"}),doc.metadata.title+".sigma"); }
-      catch { setStatus(t("notebook.saveError")); }
-    }
   }
 
   function activeSection() {
@@ -509,10 +500,10 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
       {item(chrome("search.find"),Search,()=>setMenu("search"))}
       {tablet && item(t("comment.toggle"),MessageSquare,()=>{setFilter("all");setMenu("comments");})}
       <hr/>
+      {item(chrome("appMenu.file.import"),FolderOpen,openImport)}
+      {item(chrome("appMenu.file.export"),Download,openOutput)}
       {tablet && item(t("notebook.share"),Share,()=>sendToTablet({action:"share",json:JSON.stringify(ensurePageLayout(doc))}))}
-      {item(t("notebook.pdf"),FileText,()=>print(omitTape?"omit":"cover"))}
-      {tapes.length>0 && <SwitchField label={t("notebook.noTape")} checked={omitTape} onCheckedChange={setOmitTape}/>}
-      {item(t("notebook.save"),Save,()=>void exportDocument())}
+      {tablet && item(t("notebook.save"),Save,()=>sendToTablet({action:"export",json:JSON.stringify(ensurePageLayout(doc))}))}
       {tablet && item(t("notebook.open"),FolderOpen,()=>sendToTablet({action:"open"}))}
       {tablet && item(t("notebook.location"),FolderOpen,()=>sendToTablet({action:"folder"}))}
       <div className="notebook-file">{toolButton(t("notebook.zoomOut"),Minus,()=>magnify(zoom-10))}

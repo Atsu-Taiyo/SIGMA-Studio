@@ -1,5 +1,8 @@
 "use client";
 
+import type { ImportOutcome } from "@/components/transfer/ImportDialog";
+import { convertImportFile } from "@/components/transfer/import-files";
+import type { ImportPlace } from "@/components/transfer/import-kinds";
 import { normalizeNewFileName } from "@/lib/file-name";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
@@ -7,6 +10,7 @@ import { ensurePageLayout, type DocumentBlockClock, type DocumentBlockIdFactory,
 import type { EditorSaveState } from "@/features/editor-state/types";
 import { writeTextToClipboard } from "@/lib/clipboard-text";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
+import { ipcFailureReason } from "@/lib/ipc-failure-reason";
 import { serializeDocumentText } from "@/lib/document-text-transfer";
 import { downloadBlobInBrowser } from "@/lib/download-file";
 import { resolveDocumentTitle } from "@/lib/document-title";
@@ -14,13 +18,23 @@ import type { Translate } from "@/lib/i18n";
 import { createId } from "@/lib/id";
 import type { SigmaDocumentRecoveryIssue } from "@/lib/sigma-doc-schema";
 import { createDocumentFromSigmaDocument, type DocumentFileRecord } from "@/lib/storage";
-import { fileFromDesktopImport, planDocumentFileImport, prepareDocumentFileImport, prepareExtensionDocumentImport, type PreparedDocumentImport } from "./document-file-import";
+import { prepareExtensionDocumentImport, type PreparedDocumentImport } from "./document-file-import";
 import type { EmbeddedEditorHost } from "./document-lifecycle-types";
 import type { RunDocumentReplacement } from "./document-replacement-gate";
 import type { DesktopExternalDocument, DesktopMaterialLinkSource } from "@/types/desktop";
 import { getExtensionBridge, type ExtensionImportIssue, type FolderImportProgress, type FolderImportResult } from "@/lib/extension-contracts";
 import { isMaterialLinkFailure, type MaterialLinkFailure } from "@/lib/material-link";
+import { canInsertProblemsInto } from "@/lib/problem-library-insert";
+import type { ProblemInsertResult } from "../ProblemLibraryDialog";
 import { loadCreatedMaterialNotice, type CreatedMaterialNotice } from "./new-material-destination";
+
+/** sigma ファイルに付ける名前。教材に題名が無ければ、中身から決めた題名を使う。 */
+export function sigmaFileName(document: SigmaDocument): string {
+  return `${normalizeNewFileName(resolveDocumentTitle(document, "lesson"))}.sigma`;
+}
+
+/** 出力の結果。取りやめたときは `done` も `error` も無い。 */
+export interface OutputResult { done?: true; error?: string }
 
 /** 公開サイトのリンクで教材を開けなかったときに見せるもの。 */
 export interface MaterialLinkFailureNotice {
@@ -36,7 +50,6 @@ export interface DocumentFileCommandOptions {
   exportDocument?: () => Promise<SigmaDocument>;
   embeddedHostRef: RefObject<EmbeddedEditorHost | undefined>;
   workspaceReady: boolean;
-  isDesktopApp: boolean;
   flushOverlayChanges(): void;
   /** 今の教材を保存し、作った教材を開く。保存から開き終わるまで入力を断る (MISS.md R36)。保存できなければ null。 */
   openCreatedDocument(params: {
@@ -52,24 +65,24 @@ export interface DocumentFileCommandOptions {
   setSaveState(state: EditorSaveState): void;
   setStatusMessage(message: string): void;
   announceRecovery(issues: SigmaDocumentRecoveryIssue[]): void;
+  /** 開いている教材の、選んでいる所の後 (無ければ末尾) に中身を入れる。 */
+  insertIntoDocument(source: SigmaDocument): Promise<ProblemInsertResult>;
   /** リンクから開いた教材の置き場所と配り元を示す (新規教材と同じダイアログ)。 */
   showCreatedMaterialLocation?(notice: CreatedMaterialNotice): void;
   showMaterialLinkFailure?(failure: MaterialLinkFailureNotice): void;
   DOCUMENT_BLOCK_OPERATION_PORTS: DocumentBlockClock & DocumentBlockIdFactory;
   tEditor: Translate<"editor">;
+  tChrome: Translate<"chrome">;
 }
 
-/** ファイル選択と取り込み用 UI 状態を持ち、SigmaDoc の保存・切替は既存境界へ渡す。 */
+/** 教材の取り込みと、ファイル・テキストへの出力。SigmaDoc の保存・切替は既存境界へ渡す。 */
 export function useDocumentFileCommands({
-  confirmIncompleteCopy, recordUnsupportedFile, documentRef, exportDocument, embeddedHostRef, workspaceReady, isDesktopApp, flushOverlayChanges,
+  confirmIncompleteCopy, recordUnsupportedFile, documentRef, exportDocument, embeddedHostRef, workspaceReady, flushOverlayChanges,
   openCreatedDocument, runDocumentReplacement,
   setOpenFileIds, setActiveFileId, setActiveMenu, setSaveState, setStatusMessage,
-  announceRecovery, showCreatedMaterialLocation, showMaterialLinkFailure, DOCUMENT_BLOCK_OPERATION_PORTS, tEditor,
+  announceRecovery, insertIntoDocument, showCreatedMaterialLocation, showMaterialLinkFailure, DOCUMENT_BLOCK_OPERATION_PORTS, tEditor, tChrome,
 }: DocumentFileCommandOptions) {
 
-  const importInputRef = useRef<HTMLInputElement | null>(null);
-
-  const otherImportInputRef = useRef<HTMLInputElement | null>(null);
   // 拡張機能の取り込みが添えた所見。ある間だけ結果の通知を出す。
   const extensionImportBusyRef = useRef(false);
   const progressSubscription = useRef<(() => void) | undefined>(undefined);
@@ -79,103 +92,47 @@ export function useDocumentFileCommands({
   const [folderResult, setFolderResult] = useState<FolderImportResult | null>(null);
   const [importNotice, setImportNotice] = useState<ExtensionImportIssue[] | null>(null);
 
-  // 教材のテキスト受け渡し。取り込みは貼り付け面を開くだけ、書き出しは
-  // クリップボードへ直接入れ、拒否されたときだけ手で選ぶ面 (テキストを保持) を出す。
-  const [textImportOpen, setTextImportOpen] = useState(false);
-
+  // テキストはクリップボードへ直接入れ、拒否されたときだけ手で選ぶ面 (テキストを保持) を出す。
   const [documentTextCopyFallback, setDocumentTextCopyFallback] = useState<string | null>(null);
 
-  const exportJson = async () => {
-    if (confirmIncompleteCopy && !(await confirmIncompleteCopy())) return;
+  /** 出力する教材のテキスト。欠けたままの複製を利用者が断ったときは null。 */
+  const readDocumentText = async (): Promise<string | null> => {
+    if (confirmIncompleteCopy && !(await confirmIncompleteCopy())) return null;
     flushOverlayChanges();
-    let document: SigmaDocument;
-    try { document = exportDocument ? await exportDocument() : documentRef.current; }
-    catch { setStatusMessage(tEditor("status.saveFailed")); return; }
-    const data = serializeDocumentText(document);
-    const suggestedName = `${normalizeNewFileName(resolveDocumentTitle(documentRef.current, "lesson"))}.sigma`;
-    const bridge = getDesktopBridge();
-    if (bridge) {
-      try {
-        const result = await bridge.file.saveSigmaDoc({ suggestedName, data });
-        if (result) {
-          setStatusMessage(tEditor("status.savedTo", { path: result.filePath }));
-        }
-      } catch (error) {
-        setSaveState("error");
-        setStatusMessage(error instanceof Error ? error.message : tEditor("status.saveFailed"));
-      }
-      return;
-    }
+    return serializeDocumentText(exportDocument ? await exportDocument() : documentRef.current);
+  };
+
+  /** 教材を sigma ファイルにする。 */
+  const exportJson = async (): Promise<OutputResult> => {
     try {
-      downloadBlobInBrowser(new Blob([data], { type: "application/json" }), suggestedName);
-    } catch (error) {
-      setSaveState("error");
-      setStatusMessage(error instanceof Error ? error.message : tEditor("status.saveFailed"));
-    }
-  };
-
-  /**
-   * 教材をファイルではなくクリップボードのテキストとして持ち出す。
-   * チャットやメールへそのまま貼れるので、書き出し先を選ぶ手数が要らない。
-   */
-  const copyDocumentText = async () => {
-    setActiveMenu(null);
-    if (confirmIncompleteCopy && !(await confirmIncompleteCopy())) return;
-    flushOverlayChanges();
-    let document: SigmaDocument;
-    try { document = exportDocument ? await exportDocument() : documentRef.current; }
-    catch { setStatusMessage(tEditor("status.saveFailed")); return; }
-    const text = serializeDocumentText(document);
-    if (await writeTextToClipboard(text)) {
-      setStatusMessage(tEditor("status.documentTextCopied"));
-      return;
-    }
-    // 権限で書けなかったときは行き止まりにせず、手で選べる面に同じテキストを出す。
-    setDocumentTextCopyFallback(text);
-  };
-
-  const openTextImportDialog = () => {
-    setActiveMenu(null);
-    setTextImportOpen(true);
-  };
-
-  const openDocumentViaDesktop = async () => {
-    const bridge = getDesktopBridge();
-    // Web 版にはネイティブのファイルピッカーが無い。取り込みと同じ隠しinputへ回す
-    // (何も起きないままだと「開く」が壊れているようにしか見えない)。
-    if (!bridge) {
-      importInputRef.current?.click();
-      return;
-    }
-    try {
-      const result = await bridge.file.openSigmaDoc();
-      if (!result) {
-        return;
+      const data = await readDocumentText();
+      if (data === null) return {};
+      const suggestedName = sigmaFileName(documentRef.current);
+      const bridge = getDesktopBridge();
+      if (!bridge) {
+        downloadBlobInBrowser(new Blob([data], { type: "application/json" }), suggestedName);
+        return { done: true };
       }
-      const baseName = result.filePath.split(/[\\/]/).pop() ?? "document.sigmadoc.json";
-      const file = new File([result.data], baseName, { type: "application/json" });
-      await importDocumentFile(file);
+      const saved = await bridge.file.saveSigmaDoc({ suggestedName, data });
+      if (!saved) return {};
+      setStatusMessage(tEditor("status.savedTo", { path: saved.filePath }));
+      return { done: true };
     } catch (error) {
-      setSaveState("error");
-      setStatusMessage(error instanceof Error ? error.message : tEditor("status.fileOpenFailed"));
+      return { error: ipcFailureReason(error) || tEditor("status.saveFailed") };
     }
   };
 
-  const openImportDocumentViaDesktop = async () => {
-    const bridge = getDesktopBridge();
-    if (!bridge?.file.openImportDocument) {
-      importInputRef.current?.click();
-      return;
-    }
+  /** 教材をファイルではなくクリップボードのテキストとして持ち出す。チャットやメールへそのまま貼れる。 */
+  const copyDocumentText = async (): Promise<OutputResult> => {
     try {
-      const result = await bridge.file.openImportDocument();
-      if (!result) {
-        return;
-      }
-      await importDocumentFile(fileFromDesktopImport(result));
-    } catch (error) {
-      setSaveState("error");
-      setStatusMessage(error instanceof Error ? error.message : tEditor("status.fileReadFailed"));
+      const text = await readDocumentText();
+      if (text === null) return {};
+      if (await writeTextToClipboard(text)) setStatusMessage(tEditor("status.documentTextCopied"));
+      // 権限で書けなかったときは行き止まりにせず、手で選べる面に同じテキストを出す。
+      else setDocumentTextCopyFallback(text);
+      return { done: true };
+    } catch {
+      return { error: tEditor("status.saveFailed") };
     }
   };
 
@@ -210,20 +167,29 @@ export function useDocumentFileCommands({
     return "imported";
   };
 
+  /** 「取り込む」の1件。入れられなかった理由は、押したダイアログへ返す。 */
+  const importFile = async (file: File, place: ImportPlace, report: (progress: string) => void): Promise<ImportOutcome> => {
+    try {
+      const prepared = await convertImportFile(file, DOCUMENT_BLOCK_OPERATION_PORTS, tEditor, report);
+      if (place === "fresh") return await completeImport(prepared);
+      // 読み取り専用で開く教材と、紙面の座標が正本の教材は、本文へ混ぜると元の形が壊れる。
+      if (prepared.unsupportedSource || !canInsertProblemsInto(prepared.document)) {
+        return { error: tChrome("transfer.import.freshOnly"), freshOnly: true };
+      }
+      const inserted = await insertIntoDocument(prepared.document);
+      if (inserted === "figures") return { error: tChrome("transfer.import.freshOnly"), freshOnly: true };
+      if (inserted === "failed") return { error: tChrome("transfer.import.hereFailed") };
+      setStatusMessage(tEditor(prepared.successMessageKey));
+      announceRecovery(prepared.recoveryIssues);
+      return "imported";
+    } catch (error) {
+      return { error: ipcFailureReason(error) || tEditor("status.fileReadFailed") };
+    }
+  };
+
   const importDocumentFileWithResult = async (file: File): Promise<"imported" | "cancelled" | "error"> => {
     try {
-      const request = planDocumentFileImport(file);
-      const bridge = getDesktopBridge();
-      const importPdf = bridge?.file.importPdf;
-      return await completeImport(await prepareDocumentFileImport(request, {
-        ...DOCUMENT_BLOCK_OPERATION_PORTS,
-        createDocumentId: () => createId("doc"),
-        defaultTitle: () => tEditor("status.importedDocumentTitle"),
-        ...(importPdf ? {
-          pdfImporter: { importPdf: (bytes, onProgress) => importPdf(bytes, onProgress) },
-          onPdfProgress: (progress) => setStatusMessage(tEditor("status.pdfConverting", { page: progress.page, pageCount: progress.pageCount })),
-        } : {}),
-      }));
+      return await completeImport(await convertImportFile(file, DOCUMENT_BLOCK_OPERATION_PORTS, tEditor, setStatusMessage));
     } catch (error) {
       setSaveState("error");
       setStatusMessage(error instanceof Error ? error.message : tEditor("status.fileReadFailed"));
@@ -232,7 +198,7 @@ export function useDocumentFileCommands({
   };
 
   /**
-   * 拡張機能のメニュー項目を実行する。ファイルの選択・変換はホストが行い、ここは結果を教材として開くだけ。
+   * 拡張機能の項目を実行する。ファイルの選択・変換はホストが行い、ここは結果を教材として開くだけ。
    * ファイル選択中も状態表示を出し、選ばなかったときは消す。
    */
   const runExtensionItem = (extensionId: string, itemId: string) => {
@@ -276,10 +242,6 @@ export function useDocumentFileCommands({
         setExtensionImportBusy(false);
       }
     })();
-  };
-
-  const importDocumentFile = async (file: File) => {
-    await importDocumentFileWithResult(file);
   };
 
   /**
@@ -337,38 +299,8 @@ export function useDocumentFileCommands({
     return (await importDocumentFileWithResult(new File([pending.data], baseName, { type: "application/json" }))) !== "cancelled";
   };
 
-  const openImportDialog = () => {
-    setActiveMenu(null);
-    if (isDesktopApp) {
-      void openImportDocumentViaDesktop();
-      return;
-    }
-    importInputRef.current?.click();
-  };
-
-  const openOtherImportDialog = () => {
-    setActiveMenu(null);
-    const bridge = getDesktopBridge();
-    if (isDesktopApp && bridge?.file.openImportOtherDocument) {
-      void (async () => {
-        try {
-          const result = await bridge.file.openImportOtherDocument!();
-          if (!result) {
-            return;
-          }
-          await importDocumentFile(fileFromDesktopImport(result, "document.pptx"));
-        } catch (error) {
-          setSaveState("error");
-          setStatusMessage(error instanceof Error ? error.message : tEditor("status.fileReadFailed"));
-        }
-      })();
-      return;
-    }
-    otherImportInputRef.current?.click();
-  };
-
   return {
     importNotice, setImportNotice, runExtensionItem, extensionImportBusy, folderProgress, folderResult, setFolderResult,
-    importInputRef, otherImportInputRef, textImportOpen, setTextImportOpen, documentTextCopyFallback, setDocumentTextCopyFallback, exportJson, copyDocumentText, openTextImportDialog, openDocumentViaDesktop, openExternalDocument, importDocumentFile, importDocumentFileWithResult, openImportDialog, openOtherImportDialog,
+    documentTextCopyFallback, setDocumentTextCopyFallback, exportJson, copyDocumentText, importFile, openExternalDocument, importDocumentFileWithResult,
   };
 }

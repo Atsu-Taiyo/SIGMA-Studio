@@ -1,0 +1,64 @@
+.paper {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+/* ほかの形式を選んでいる間は、紙面を組んだまま隠す。`display: none` では寸法が消えて組み直しになる。 */
+.paper[data-covered] {
+  visibility: hidden;
+}
+
+.file {
+  position: absolute;
+  inset: 0;
+}
+
+/* 確認が必要な図の知らせを浮かべる所。窓やダイアログの左下では、左の列のボタンを隠す。 */
+.notice {
+  position: absolute;
+  z-index: 1;
+  inset: 0 var(--space-lg) 0 0;
+  contain: layout;
+  pointer-events: none;
+}
+
+.notice > * {
+  max-height: calc(100% - 2 * var(--space-lg));
+  overflow: auto;
+  pointer-events: auto;
+}
+
+.part {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.pageCountPending {
+  width: 56px;
+  height: 8px;
+  margin-block: var(--space-xs);
+  border-radius: var(--radius-control);
+  background: var(--surface-strong);
+}
+
+@media (pointer: coarse) {
+  .part {
+    min-height: 32px;
+  }
+}
+
+@media print {
+  .paper {
+    display: block;
+  }
+
+  .notice {
+    display: none;
+  }
+}

@@ -41,7 +41,7 @@ function fixture() {
   const options: DesktopMenuActionOptions = {
     isDesktopApp: true, isModalSurfaceOpen: false, isImeCompositionActive: vi.fn(() => false),
     runShortcutCommandRef: { current: vi.fn() },
-    createDocumentTab: vi.fn(), openDocumentViaDesktop: vi.fn(), exportJson: vi.fn(), openPrintPreview: vi.fn(),
+    createDocumentTab: vi.fn(), openImport: vi.fn(), openOutput: vi.fn(),
     setDesktopSettingsUpdateCheckRequest: vi.fn(), setDesktopSettingsOpen: vi.fn(),
   };
   return { options, subscribe, unsubscribe };
@@ -53,22 +53,32 @@ describe("desktop menu action subscription", () => {
     render(f.options);
     const newCreate = vi.fn();
     const newOpen = vi.fn();
-    render({ ...f.options, createDocumentTab: newCreate, openDocumentViaDesktop: newOpen });
+    render({ ...f.options, createDocumentTab: newCreate, openImport: newOpen });
     act(() => {
       menuListener("new-document");
       menuListener("open-document");
-      menuListener("save-document");
-      menuListener("print-document");
     });
     expect(f.subscribe).toHaveBeenCalledOnce();
     expect(f.options.createDocumentTab).not.toHaveBeenCalled();
-    expect(f.options.openDocumentViaDesktop).not.toHaveBeenCalled();
+    expect(f.options.openImport).not.toHaveBeenCalled();
     expect(newCreate).toHaveBeenCalledOnce();
     expect(newOpen).toHaveBeenCalledOnce();
-    expect(f.options.exportJson).toHaveBeenCalledOnce();
-    expect(f.options.openPrintPreview).toHaveBeenCalledOnce();
     render({ ...f.options, isDesktopApp: false });
     expect(f.unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it("opens the two dialogs as they were left, and with the key's own format when a key opened them", () => {
+    const f = fixture();
+    render(f.options);
+    act(() => {
+      menuListener("import-document");
+      menuListener("open-document");
+      menuListener("export-document");
+      menuListener("print-document");
+      menuListener("save-document");
+    });
+    expect(vi.mocked(f.options.openImport).mock.calls).toEqual([[], [{ kind: "sigma", place: "fresh" }]]);
+    expect(vi.mocked(f.options.openOutput).mock.calls).toEqual([[], ["pdf"], ["sigma"]]);
   });
 
   it("does not subscribe in the browser and installs handlers before the desktop subscription can emit", () => {

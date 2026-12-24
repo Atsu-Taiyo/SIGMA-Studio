@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   mkdir: vi.fn(),
   open: vi.fn(),
   getPath: vi.fn(() => "/Users/test/Downloads"),
+  drawPdfFirstPage: vi.fn(),
+  extractPdf: vi.fn(),
 }));
 
 const sender = {
@@ -60,6 +62,11 @@ vi.mock("node:fs/promises", async importOriginal => ({
     mkdir: mocks.mkdir,
     open: mocks.open,
   },
+}));
+
+vi.mock("../pdf-reader-client", () => ({
+  drawPdfFirstPageInChildProcess: mocks.drawPdfFirstPage,
+  extractPdfInChildProcess: mocks.extractPdf,
 }));
 
 import { registerFileIpc } from "./file";
@@ -117,6 +124,50 @@ it("creates a linked material only for the main window, by its pending id", asyn
   expect(createLinkedMaterial).not.toHaveBeenCalled();
   expect(await create({ sender: mainWindow.webContents }, 3)).toEqual({ fileId: "file_3" });
   expect(createLinkedMaterial).toHaveBeenCalledExactlyOnceWith(3);
+});
+
+describe("file:pdf-first-page", () => {
+  const bytes = new Uint8Array([37, 80, 68, 70]);
+  const picture = { bytes: new Uint8Array([1]), mimeType: "image/jpeg" };
+  /** 止められるまで返さない読み手。 */
+  const waitForAbort = (_bytes: Uint8Array, { signal }: { signal: AbortSignal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(new Error("cancelled")), { once: true });
+  });
+  beforeEach(() => {
+    mocks.drawPdfFirstPage.mockReset();
+    mocks.extractPdf.mockReset();
+    registerFileIpc({ getMainWindow: () => null });
+  });
+  const draw = (payload: unknown = bytes) => mocks.handlers.get("file:pdf-first-page")!({ sender }, payload);
+
+  it("returns the picture, and nothing for a PDF it cannot draw or for no PDF at all", async () => {
+    mocks.drawPdfFirstPage.mockResolvedValueOnce(picture).mockRejectedValueOnce(new Error("password"));
+    expect(await draw()).toEqual(picture);
+    expect(await draw()).toBeNull();
+    expect(await draw(new Uint8Array())).toBeNull();
+    expect(await draw("a.pdf")).toBeNull();
+    expect(mocks.drawPdfFirstPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops drawing when another PDF is chosen or the import starts, and does not draw beside an import", async () => {
+    mocks.drawPdfFirstPage.mockImplementationOnce(waitForAbort).mockImplementationOnce(waitForAbort);
+    const first = draw();
+    await vi.waitFor(() => expect(mocks.drawPdfFirstPage).toHaveBeenCalledTimes(1));
+    const second = draw();
+    expect(await first).toBeNull();
+    await vi.waitFor(() => expect(mocks.drawPdfFirstPage).toHaveBeenCalledTimes(2));
+
+    let finish!: (result: unknown) => void;
+    mocks.extractPdf.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const importing = mocks.handlers.get("file:import-pdf")!({ sender: { ...sender, once: vi.fn(), removeListener: vi.fn(), send: vi.fn() } }, bytes);
+    expect(await second).toBeNull();
+    expect(await draw()).toBeNull();
+    expect(mocks.drawPdfFirstPage).toHaveBeenCalledTimes(2);
+    finish({ pageCount: 1, pages: [], issues: [] });
+    await importing;
+    mocks.drawPdfFirstPage.mockResolvedValueOnce(picture);
+    expect(await draw()).toEqual(picture);
+  });
 });
 
 const B5 = {
@@ -183,7 +234,7 @@ describe("file:export-pdf", () => {
     })).resolves.toEqual({ filePath: "/Users/test/Downloads/教材.pdf", pageCount: 2 });
 
     expect(mocks.showSaveDialog).toHaveBeenCalledWith(expect.objectContaining({
-      title: "PDFを書き出す",
+      title: "PDFを出力する",
       defaultPath: "高校数学　高校3年 A-B組.pdf",
       filters: [{ name: "PDF", extensions: ["pdf"] }],
     }));
@@ -311,7 +362,7 @@ describe("file:export-pdf", () => {
     registerFileIpc({ getMainWindow: () => null, resolveSessionImage: async () => { throw new Error("PDF_IMAGE_UNAVAILABLE"); } });
 
     await expect(mocks.handlers.get("file:export-pdf")!({ sender }, B5)).rejects.toThrow(
-      "教材の画像を読み込めなかったため、PDFの書き出しを中止しました。画像が表示されているか確認して、もう一度お試しください。",
+      "教材の画像を読み込めなかったため、PDFの出力を中止しました。画像が表示されているか確認して、もう一度お試しください。",
     );
     expect(mocks.printToPDF).not.toHaveBeenCalled();
     expect(mocks.writeFile).not.toHaveBeenCalled();
@@ -334,7 +385,7 @@ describe("file:export-pdf", () => {
     registerFileIpc({ getMainWindow: () => null });
 
     const handler = mocks.handlers.get("file:export-pdf");
-    await expect(handler?.({ sender }, B5)).rejects.toThrow("PDFプレビューが更新されたため");
+    await expect(handler?.({ sender }, B5)).rejects.toThrow("紙面が更新されたため");
     expect(mocks.visiblePrintToPDF).not.toHaveBeenCalled();
     expect(mocks.printToPDF).not.toHaveBeenCalled();
     expect(mocks.writeFile).not.toHaveBeenCalled();

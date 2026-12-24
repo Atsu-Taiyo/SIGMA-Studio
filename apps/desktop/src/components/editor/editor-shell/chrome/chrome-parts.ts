@@ -15,8 +15,6 @@ export interface EditorChromeParts {
   aiMenu: ReactNode;
   problemMenu: ReactNode;
   settingsMenu: ReactNode;
-  /** 拡張機能が足したメニュー。メニューバーの一番右。内容が無ければ null。 */
-  extensionsMenu: ReactNode;
   documentTabsRow: ReactNode;
   saveStateBadge: ReactNode;
   /** 共有などの教材ごとの操作。docs では「過去の版」の左。Word風はタイトル行右端に直接置く。 */
@@ -30,8 +28,6 @@ export interface EditorChromeParts {
   shapeStyleGroup: ReactNode;
   searchGroup: ReactNode;
   viewGroup: ReactNode;
-  importInput: ReactNode;
-  otherImportInput: ReactNode;
   imageInput: ReactNode;
   /** Word風リボンのタブバー（role="tablist"）。docs では描かれない。 */
   ribbonTabBar: ReactNode;

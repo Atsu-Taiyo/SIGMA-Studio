@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { SigmaDocument } from "@/features/document";
 import { openMaterial } from "./open-material";
+import { openOutput, pressOutput } from "../e2e/paged-surface";
 
 const COMMENTED_TEX = String.raw`[2468+\dots % ]_0^1` + "\n" + String.raw`]_0^1`;
 
@@ -74,15 +75,12 @@ test("commented evaluation formulas survive native save, restart, preview and PD
     await assertFormula();
     expect(await savedTex()).toBe(COMMENTED_TEX);
 
-    await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "書き出す" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
-    const preview = page.getByRole("dialog", { name: "PDFプレビュー", exact: true });
+    const preview = await openOutput(page, "PDF");
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible();
     await expect(preview.locator('[data-id="commented_evaluation"] .katex').first()).toBeVisible();
     const output = testInfo.outputPath("commented-evaluation.pdf");
     await app!.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, output);
-    await preview.getByRole("button", { name: "PDF保存", exact: true }).click();
+    await pressOutput(preview);
     await expect(page.getByRole("dialog", { name: "PDFを保存しました" })).toBeVisible({ timeout: 60_000 });
     const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
     const loading = getDocument({ data: Uint8Array.from(await readFile(output)), verbosity: 0 });

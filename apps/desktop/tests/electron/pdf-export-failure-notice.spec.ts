@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
+import { openOutput, pressOutput } from "../e2e/paged-surface";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 
@@ -21,10 +22,10 @@ function fixture(): SigmaDocument {
 /**
  * #549: "PDF保存" ended at once with no file and no message. The export had failed, but its reason
  * went only to the editor's status badge, which the preview drawer covers. Here the write is refused
- * (the chosen folder does not exist, as a locked or protected file would be on Windows): the preview
- * says why, and the retry in the same notice saves the PDF.
+ * (the chosen folder does not exist, as a locked or protected file would be on Windows): the output
+ * dialog says why right above its button, and pressing that again saves the PDF.
  */
-test("a PDF export that fails says why over the preview, and its retry saves the file", async ({}, testInfo) => {
+test("a PDF export that fails says why above its button, and pressing it again saves the file", async ({}, testInfo) => {
   test.setTimeout(180_000);
   const profile = mkdtempSync(path.join(tmpdir(), "sigma-pdf-export-failure-"));
   const sourceFile = path.join(profile, "書き出せなかった教材.sigma");
@@ -51,20 +52,17 @@ test("a PDF export that fails says why over the preview, and its retry saves the
     await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
     await expect(page.locator('.page-flow [data-sigma-doc-id="paragraph_body"]').first()).toBeVisible();
 
-    await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "書き出す" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
-    const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
+    const preview = await openOutput(page, "PDF");
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
 
     await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, refused);
-    await preview.getByRole("button", { name: "PDF保存", exact: true }).click();
+    await pressOutput(preview);
     const notice = preview.getByRole("alert");
     await expect(notice).toBeVisible({ timeout: 60_000 });
     await expect(notice).toContainText("PDFを保存先に書き込めませんでした（ENOENT）。");
     // The sentence the user reads carries no IPC channel name.
     await expect(notice).not.toContainText("Error invoking remote method");
-    // On screen, not under the drawer: the notice is the topmost element at its own position.
+    // On screen, not under the dialog: the notice is the topmost element at its own position.
     expect(await notice.evaluate((element) => {
       const box = element.getBoundingClientRect();
       const top = document.elementFromPoint(box.left + 12, box.top + box.height / 2);
@@ -75,15 +73,14 @@ test("a PDF export that fails says why over the preview, and its retry saves the
     await page.screenshot({ path: testInfo.outputPath("pdf-export-failure-notice.png") });
 
     await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, output);
-    await notice.getByRole("button", { name: "もう一度書き出す" }).click();
+    await pressOutput(preview);
     const saved = page.getByRole("dialog", { name: "PDFを保存しました" });
     await expect(saved).toBeVisible({ timeout: 60_000 });
     expect(readFileSync(output).subarray(0, 5).toString("latin1")).toBe("%PDF-");
-    // The done dialog is a modal on top of the preview and hides it from the accessibility tree;
-    // closing it brings the preview back, without the notice.
+    // Saving closed the output dialog, and its notice with it.
     await saved.getByRole("button", { name: "閉じる", exact: true }).click();
-    await expect(preview).toBeVisible();
-    await expect(preview.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("alert").filter({ hasText: /PDF/ })).toHaveCount(0);
   } finally {
     await app.close();
     rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

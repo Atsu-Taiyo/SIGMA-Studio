@@ -91,6 +91,7 @@ function fixture() {
       setSettingsFocusEntryId: record("settings-focus"),
       setCommandPaletteOpen: record("palette"),
       openPrintPreview: record("print"),
+      openImport: record("import"),
       toggleCommentsPanel: record("comments"),
       openOutlineDock: record("outline-dock"),
       promoteAiToSidebar: record("chat"),

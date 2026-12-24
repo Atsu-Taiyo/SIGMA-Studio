@@ -4,6 +4,8 @@ import path from "node:path";
 import JSZip from "jszip";
 import { _electron as electron, expect, test } from "@playwright/test";
 
+import { openImport } from "../e2e/paged-surface";
+
 const APP_ROOT = path.resolve(__dirname, "../..");
 
 async function presentation() {
@@ -35,7 +37,9 @@ test("PowerPoint imports through the desktop renderer and survives native save a
     });
     await page.reload();
     await expect(page.locator(".startup-splash")).toBeHidden();
-    await page.locator('input[type="file"][accept*=".pptx"]').setInputFiles({ name: "browser-import.pptx", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation", buffer: await presentation() });
+    const dialog = await openImport(page, "PowerPoint");
+    await dialog.locator('input[type="file"]').setInputFiles({ name: "browser-import.pptx", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation", buffer: await presentation() });
+    await dialog.getByRole("button", { name: "取り込む", exact: true }).click();
     await expect(page.locator(".editor-canvas")).toContainText("PowerPoint取り込み確認");
     const file = (await page.evaluate(() => window.desktopAPI!.storage.listFiles())).find(file => file.title === "browser-import")!;
     expect(file).toBeTruthy();
