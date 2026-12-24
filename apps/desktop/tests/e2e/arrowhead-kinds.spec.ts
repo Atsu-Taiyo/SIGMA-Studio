@@ -224,8 +224,11 @@ test("trims an arc's ink without moving its angle handles", async ({ page }) => 
   // The ink now stops short of the stored end angle so the triangle's point can take its place.
   await expect.poll(async () => path.getAttribute("d")).not.toBe(before);
   // The angle handle is the only way to reshape an arc. It reads the stored angle, not the drawn
-  // one, so it has to stay exactly where it was.
-  expect(await handle.boundingBox()).toEqual(handleBefore);
+  // one, so it has to stay where it was. The frame around it grows by the head, and the browser
+  // rounds a frame to 1/64px, so that much may differ.
+  const handleAfter = await handle.boundingBox();
+  expect(handleAfter!.x).toBeCloseTo(handleBefore!.x, 1);
+  expect(handleAfter!.y).toBeCloseTo(handleBefore!.y, 1);
 });
 
 test("keeps a very short two-headed line drawn and pointing the right way", async ({ page }) => {
