@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Search } from "lucide-react";
 import { EditorShell } from "@/components/editor/EditorShell";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
@@ -139,7 +140,7 @@ export function SharedWebApp() {
       onClose={() => setDeleting(false)} onDeleted={accountDeleted} openExternal={url => { window.open(url, "_blank", "noopener,noreferrer"); }} />}
     {error && <p role="alert" className={styles.error}>{error}</p>}
     {!client ? <section className={styles.login}><p>{t("webShared.loginHelp")}</p><Button tone="primary" onClick={login} disabled={busy}>{t(busy ? "webShared.loading" : "webShared.login")}</Button></section> : <>
-      <label className={styles.search}><Icon name="search" /><input type="search" aria-label={t("webShared.search")} placeholder={t("webShared.search")} value={query} onChange={event => setQuery(event.target.value)} /></label>
+      <label className={styles.search}><Search size={16} /><input type="search" aria-label={t("webShared.search")} placeholder={t("webShared.search")} value={query} onChange={event => setQuery(event.target.value)} /></label>
       <p className={styles.help}>{t("webShared.help")}</p>
       {busy ? <div className={styles.skeleton} aria-label={t("webShared.loading")} /> : files.length ?
         <table className={styles.table}><thead><tr><th>{t("webShared.name")}</th><th>{t("webShared.location")}</th><th>{t("webShared.permission")}</th></tr></thead>
