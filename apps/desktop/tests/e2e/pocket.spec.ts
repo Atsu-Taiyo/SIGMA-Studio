@@ -5,6 +5,8 @@ import type { SigmaDocument } from "@/types/sigma-doc";
 
 import { grabShapeFromBody } from "./body-overlay-entry";
 import { installDocumentTabMock } from "./document-tab-mock";
+import { clickAfterLastLetter, visibleSpotOnText } from "./hit-testing";
+import { waitForSteadyLayout } from "./open-editor";
 
 /**
  * ポケット: 編集画面の上の一時置き場。
@@ -124,9 +126,11 @@ async function selectRectangle(page: Page): Promise<void> {
 
 /** 本文へ戻す。オーバーレイ編集中のままタブを増やすと、切り替えが間に合わないことがある。 */
 async function exitOverlayEditing(page: Page): Promise<void> {
-  const body = await page.locator('[data-sigma-doc-id="pocket_other"]').first().boundingBox();
-  expect(body).not.toBeNull();
-  await page.mouse.click(body!.x + body!.width - 8, body!.y + body!.height / 2);
+  // ポケットが開くと、その高さのぶん紙面が動く。止まってから、操作の札に覆われていない文字の上を押す。
+  // 札は選んだ文のすぐ下に出て、次の段落を丸ごと覆うことがある (札の高さは OS の書体で変わる)。
+  await waitForSteadyLayout(page);
+  const spot = await visibleSpotOnText(page.locator('[data-sigma-doc-id="pocket_body"]').first());
+  await page.mouse.click(spot.x, spot.y);
   await expect(page.locator(".page-mode").first()).toHaveAttribute("data-overlay-editing", "false");
 }
 
@@ -194,9 +198,7 @@ test("puts selected body text in the pocket, previews it, and keeps the clipboar
   expect((await pageFitsViewport(page)).overflow).toBeLessThanOrEqual(0);
 
   await exitOverlayEditing(page);
-  const other = await page.locator('[data-sigma-doc-id="pocket_other"]').first().boundingBox();
-  await page.mouse.click(other!.x + other!.width - 4, other!.y + other!.height / 2);
-  await page.keyboard.press("End");
+  await clickAfterLastLetter(page, page.locator('[data-sigma-doc-id="pocket_other"]').first());
   await page.keyboard.press("ControlOrMeta+V");
 
   // ⌘V が貼るのは通常のコピー (本文)。ポケットに入れた図形ではない。
@@ -233,7 +235,9 @@ test("carries text and a shape to another material and keeps them for reuse", as
   await page.mouse.click(blank!.x + blank!.width - 4, blank!.y + blank!.height / 2);
   await page.keyboard.press("End");
   await cards(page).nth(0).click();
-  await expect(page.locator(".app-shell")).toContainText(SOURCE_TEXT);
+  // ポケットのカードにも同じ文字があるので、いまのタブの本文だけを見る。
+  await expect(page.locator(".text-flow-editor").filter({ has: page.locator('[data-sigma-doc-id="pocket_blank_body"]') }))
+    .toContainText(SOURCE_TEXT);
   // 挿入後もキャレットは本文に残り、続けて入力できる。
   await page.keyboard.type("続き");
   await expect(page.locator('[data-sigma-doc-id="pocket_blank_body"]').first()).toContainText("貼り付け先");
@@ -481,10 +485,13 @@ test("sets the closed pocket's chip beside the display filter's chip instead of 
   await expect(pocket(page)).toHaveAttribute("data-phase", "expanded");
 });
 
+/** 1フレームの、バーの高さ・バーの下端 (バーが出る前は null)・紙面の上端。 */
+type PocketFrame = { t: number; bar: number; barBottom: number | null; paper: number };
+
 /** 動いている間の、バーの高さと紙面の上端を、フレームごとに記録する。 */
-async function sampleFrames(page: Page, run: () => Promise<void>, ms = 700): Promise<Array<{ t: number; bar: number; barBottom: number; paper: number }>> {
+async function sampleFrames(page: Page, run: () => Promise<void>, ms = 700): Promise<PocketFrame[]> {
   await page.evaluate(() => {
-    const frames: Array<{ t: number; bar: number; barBottom: number; paper: number }> = [];
+    const frames: PocketFrame[] = [];
     (window as unknown as { __frames: typeof frames; __sampling: boolean }).__frames = frames;
     (window as unknown as { __sampling: boolean }).__sampling = true;
     const start = performance.now();
@@ -494,7 +501,7 @@ async function sampleFrames(page: Page, run: () => Promise<void>, ms = 700): Pro
       frames.push({
         t: performance.now() - start,
         bar: bar?.height ?? 0,
-        barBottom: bar?.bottom ?? 0,
+        barBottom: bar?.bottom ?? null,
         paper: workspace?.top ?? 0,
       });
       if ((window as unknown as { __sampling: boolean }).__sampling) window.requestAnimationFrame(tick);
@@ -505,8 +512,17 @@ async function sampleFrames(page: Page, run: () => Promise<void>, ms = 700): Pro
   await page.waitForTimeout(ms);
   return page.evaluate(() => {
     (window as unknown as { __sampling: boolean }).__sampling = false;
-    return (window as unknown as { __frames: Array<{ t: number; bar: number; barBottom: number; paper: number }> }).__frames;
+    return (window as unknown as { __frames: PocketFrame[] }).__frames;
   });
+}
+
+/** バーの下端と紙面の上端が、バーの出ているどのフレームでも一致する (紙面がバーに押されて同じ速さで動く)。 */
+function expectPaperFollowsBar(frames: PocketFrame[]): void {
+  const shown = frames.filter((frame) => frame.barBottom !== null);
+  expect(shown.length).toBeGreaterThan(1);
+  for (const frame of shown) {
+    expect(Math.abs(frame.barBottom! - frame.paper)).toBeLessThanOrEqual(1);
+  }
 }
 
 test("opens by growing from the top, and the page moves down with it frame by frame", async ({ page }) => {
@@ -525,10 +541,7 @@ test("opens by growing from the top, and the page moves down with it frame by fr
   for (let index = 1; index < heights.length; index += 1) {
     expect(heights[index]!).toBeGreaterThanOrEqual(heights[index - 1]! - 0.5);
   }
-  // バーの下端と紙面の上端は、どのフレームでも一致する (紙面がバーに押されて同じ速さで下がる)。
-  for (const frame of frames) {
-    expect(Math.abs(frame.barBottom - frame.paper)).toBeLessThanOrEqual(1);
-  }
+  expectPaperFollowsBar(frames);
   expect(frames[frames.length - 1]!.paper - paperBefore).toBe(88);
   // 動きの最中に、画面全体が引っかかるほど長いフレームが無い (高さを動かしても重くならない)。
   const gaps = frames.slice(1).map((frame, index) => frame.t - frames[index]!.t);
@@ -551,9 +564,7 @@ test("folds up when it is closed, then leaves only the chip", async ({ page }) =
   for (let index = 1; index < heights.length; index += 1) {
     expect(heights[index]!).toBeLessThanOrEqual(heights[index - 1]! + 0.5);
   }
-  for (const frame of frames) {
-    expect(Math.abs(frame.barBottom - frame.paper)).toBeLessThanOrEqual(1);
-  }
+  expectPaperFollowsBar(frames);
   // 畳み終わると、カードは消えて、普段は見えないチップだけが残る。
   await expect(pocket(page)).toHaveAttribute("data-phase", "collapsed");
   await expect(cards(page)).toHaveCount(0);

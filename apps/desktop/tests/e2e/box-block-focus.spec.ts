@@ -115,21 +115,20 @@ test("keeps focus inside a box block while typing and supports formatting and de
   await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest(".text-flow-editor")))).toBe(true);
   await expect(page.locator('[data-sigma-doc-id="after_box"]')).not.toContainText(typed);
 
-  const fontSizeButton = page.getByLabel("フォントサイズ", { exact: true });
-  await expect(fontSizeButton).toBeEnabled();
-  await fontSizeButton.click();
-  await page.getByRole("spinbutton", { name: "サイズ (pt)" }).fill("15");
-  await page.getByRole("spinbutton", { name: "サイズ (pt)" }).press("Enter");
+  // 書式は選んだ文字に掛かる (カーソルだけなら、次に打つ文字に掛かる)。打った 1 語を選んでから変える。
+  await bodyParagraph.dblclick({ position: { x: 40, y: 10 } });
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe(typed);
+  const toolbar = page.locator(".editor-menubar");
+  const fontSize = toolbar.getByRole("textbox", { name: "フォントサイズ", exact: true });
+  await fontSize.fill("15");
+  await fontSize.press("Enter");
   await expect.poll(() => topLevelBoxFirstTextStyle(page)).toMatchObject({ fontSize: 15 });
 
-  await bodyParagraph.click();
-  await expect.poll(() => selectedBlockId(page)).toBe(bodyId);
-  const fontFamilyButton = page.getByRole("button", { name: /^フォント:/ });
-  await expect(fontFamilyButton).toBeEnabled();
-  await fontFamilyButton.click();
+  await toolbar.getByRole("button", { name: /^フォント:/ }).click();
   await page.getByRole("searchbox", { name: "フォントを検索" }).fill("Hiragino Mincho");
   await page.getByRole("menuitemradio", { name: "Hiragino Mincho ProN", exact: true }).click();
-  await expect.poll(() => topLevelBoxFirstTextStyle(page)).toMatchObject({ fontFamily: MINCHO_FONT_VALUE });
+  await expect.poll(() => topLevelBoxFirstTextStyle(page)).toMatchObject({ fontSize: 15, fontFamily: MINCHO_FONT_VALUE });
+  await expect.poll(() => selectedBlockId(page)).toBe(bodyId);
 
   await box.hover();
   await box.getByRole("button", { name: "囲み枠の操作" }).click();
@@ -268,7 +267,7 @@ test("changes a box border width from the settings dialog", async ({ page }) => 
 
   const settingsDialog = page.getByRole("dialog", { name: "囲み枠の設定" });
   await expect(settingsDialog).toBeVisible();
-  await settingsDialog.getByLabel("枠線幅（px）").fill("3");
+  await settingsDialog.getByRole("spinbutton", { name: "枠線幅（px）" }).fill("3");
 
   await expect.poll(() => box.evaluate((element) => (
     element.style.getPropertyValue("--sigma-doc-box-border-width")

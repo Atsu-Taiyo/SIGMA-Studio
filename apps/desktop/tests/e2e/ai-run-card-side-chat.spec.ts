@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { waitForSelectionCard } from "./selection-card";
 import type { ParagraphNode, SigmaDocument } from "@/types/sigma-doc";
 
 // The run card's "サイドチャットで開く" moves the conversation to the side chat, as the ⌘K field's
@@ -51,6 +52,7 @@ async function startInlineRun(page: Page, blockId: string, instruction: string):
     window.getSelection()?.addRange(range);
     document.dispatchEvent(new Event("selectionchange"));
   }, blockId);
+  await waitForSelectionCard(page);
   await page.locator('.selection-action-popover button[aria-label="AIに追加"]').click();
   const composer = page.locator(".ai-chat-composer--inline");
   await composer.locator("textarea").fill(instruction);

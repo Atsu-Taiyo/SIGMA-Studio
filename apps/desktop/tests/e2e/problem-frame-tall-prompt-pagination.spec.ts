@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { collectConsoleErrors } from "./console-errors";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 import { auditPagination, findUnderfilledBreaks } from "./pagination-audit";
 import type { ParagraphNode, SigmaDocument } from "@/types/sigma-doc";
@@ -315,18 +316,8 @@ function paragraph(id: string, text: string): ParagraphNode {
   return { type: "paragraph", id, children: [{ type: "text", text }] };
 }
 
-function collectConsoleErrors(page: Page): string[] {
-  const errors: string[] = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
-  });
-  return errors;
-}
-
 function relevantConsoleErrors(errors: string[]): string[] {
   return errors.filter((text) => !text.includes("favicon")
-    // Chromium versions without the WebRTC CSP directive report this exact diagnostic.
-    && text !== "Unrecognized Content-Security-Policy directive 'webrtc'."
     && !text.includes("Download the React DevTools")
     && !text.includes("hydration-mismatch")
     && !text.includes("hydrated"));

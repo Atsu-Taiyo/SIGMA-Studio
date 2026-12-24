@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { LayoutSectionNode, ParagraphNode, SigmaDocument } from "@/types/sigma-doc";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { nextFrame } from "./frames";
 import { selectUiOptionInPage } from "./ui-select";
 
 /**
@@ -222,7 +223,7 @@ test("dropping into the empty part of a column appends to that column", async ({
       from.x + ((to.x - from.x) * step) / 12,
       from.y + ((to.y - from.y) * step) / 12,
     );
-    await page.waitForTimeout(16);
+    await nextFrame(page, 2);
   }
   // 落とし先の線は右段の最後の行の下に、右段の幅で出る (段組全体の前後ではない)。
   const line = await rect(page, ".page-block-drop-line");
@@ -356,19 +357,34 @@ async function sweepLaneOwnership(page: Page, sectionId: string) {
 async function sweepDividerCenters(page: Page, sectionId: string) {
   const section = page.locator(block(sectionId)).first();
   await section.scrollIntoViewIfNeeded();
-  const sectionBox = (await section.boundingBox())!;
-  const columnBoxes = await page.evaluate((id) => {
+  const { columns: columnBoxes, dividers, firstLine, lastLine } = await page.evaluate((id) => {
     const owner = document.querySelector<HTMLElement>(`.page-flow [data-sigma-doc-id="${id}"]`)!;
     const grid = Array.from(owner.querySelectorAll<HTMLElement>(".layout-section-independent-columns"))
       .find((candidate) => candidate.closest("[data-sigma-doc-id]") === owner)!;
-    return Array.from(grid.children)
-      .filter((child) => child.classList.contains("layout-section-independent-column"))
-      .map((child) => { const rect = child.getBoundingClientRect(); return { left: rect.left, right: rect.right }; });
+    const lines = Array.from(grid.querySelectorAll<HTMLElement>("[data-sigma-doc-id]")).flatMap((paragraph) => {
+      const range = document.createRange();
+      range.selectNodeContents(paragraph);
+      return Array.from(range.getClientRects(), (rect) => rect.top + rect.height / 2);
+    });
+    return {
+      columns: Array.from(grid.children)
+        .filter((child) => child.classList.contains("layout-section-independent-column"))
+        .map((child) => { const rect = child.getBoundingClientRect(); return { left: rect.left, right: rect.right }; }),
+      dividers: Array.from(grid.querySelectorAll(":scope > .layout-section-column-resize-handle"))
+        .map((child) => { const rect = child.getBoundingClientRect(); return { top: rect.top, bottom: rect.bottom }; }),
+      firstLine: Math.min(...lines),
+      lastLine: Math.max(...lines),
+    };
   }, sectionId);
+  expect(dividers).toHaveLength(columnBoxes.length - 1);
   const problems: string[] = [];
   for (let index = 1; index < columnBoxes.length; index += 1) {
     const center = (columnBoxes[index - 1].right + columnBoxes[index].left) / 2;
-    for (let y = sectionBox.y + 3; y < sectionBox.y + sectionBox.height - 2; y += 6) {
+    // 列境界は、いちばん長い段の最初の行から最後の行まで引かれる。その下の余白には無い。
+    const { top, bottom } = dividers[index - 1];
+    expect(top).toBeLessThan(firstLine);
+    expect(bottom).toBeGreaterThan(lastLine);
+    for (let y = top + 1; y < bottom - 1; y += 6) {
       for (const from of [columnBoxes[index].left + 30, columnBoxes[index - 1].right - 30]) {
         await page.mouse.move(from, y);
         await page.mouse.move(center, y, { steps: 3 });

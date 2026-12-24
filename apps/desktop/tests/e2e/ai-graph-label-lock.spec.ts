@@ -147,7 +147,8 @@ test("an AI run on a graph locks the labels the graph owns", async ({ page }) =>
   await expect(labelShape).toBeVisible();
 
   // Baseline: the label is an ordinary draggable shape before AI owns the graph.
-  const freeDrag = await dragShape(page, labelShape, 60, 40);
+  // Upwards: the card with the shape's actions opens below the pointer and would cover the label.
+  const freeDrag = await dragShape(page, labelShape, 60, -80);
   expect(Math.abs(freeDrag.after.x - freeDrag.before.x)).toBeGreaterThan(20);
 
   // グラフ本体の Hover には詳細操作を出さない。関数・塗りの操作は設定パネル内に限定する。

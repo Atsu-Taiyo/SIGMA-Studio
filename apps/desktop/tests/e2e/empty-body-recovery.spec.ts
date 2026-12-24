@@ -43,8 +43,10 @@ async function openDocument(page: Page, content: SigmaBlock[]) {
 /** クリックし直さずに打てること = 削除の続きにそのまま書ける、を見る。 */
 async function expectBodyAcceptsTyping(page: Page) {
   await expect(page.locator(".text-flow-editor p")).toHaveCount(1);
+  // キャレットは、消した次の描画で本文へ入る。
+  await expect(page.locator(".text-flow-editor")).toBeFocused();
   await page.keyboard.type("あいう");
-  await expect(page.locator(".page-flow")).toContainText("あいう");
+  await expect(page.locator(".page-flow")).toHaveText("あいう");
 }
 
 async function deleteBlockFromHandleMenu(page: Page, text: string) {
@@ -79,6 +81,10 @@ test("最後の段落をブロック選択して Delete しても、そのまま
   await page.mouse.move(box.x + 10, box.y + box.height / 2);
   await expect(page.locator(".page-block-handle")).toBeVisible();
   await page.locator(".page-block-handle").click();
+  // つまみはメニューも開き、キーはメニューが受ける。Esc で閉じても、選んだブロックは選ばれたまま残る。
+  await expect(page.getByRole("menu")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
   await page.keyboard.press("Delete");
 
   await expectBodyAcceptsTyping(page);
@@ -101,10 +107,13 @@ test("本文を全選択して消しても、そのまま入力できる", async
 test("全消し → 書く → もう一度全消し、を繰り返しても入力できる", async ({ page }) => {
   await openDocument(page, [paragraph("p1", "一行目"), paragraph("p2", "二行目")]);
 
-  for (const texts of [["一行目", "二行目"], ["あいう"]]) {
+  // 2 回目からは、消した段落と補った空の段落の id が同じになる。
+  for (const texts of [["一行目", "二行目"], ["あいう"], ["あいう"]]) {
     for (const text of texts) {
       await deleteBlockFromHandleMenu(page, text);
     }
+    await expect(page.locator(".page-flow")).toHaveText("");
+    await expect(page.locator(".page-block-selection-outline")).toHaveCount(0);
     await expectBodyAcceptsTyping(page);
   }
 });
