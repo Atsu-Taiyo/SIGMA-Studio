@@ -58,6 +58,9 @@ interface Props {
   currentPage: number;
   pageCount: number;
   selectedId: string | null;
+  /** A figure or a box of the page is selected. */
+  figureSelected: boolean;
+  releaseFigures(): void;
   tablet: boolean;
   discussion: CommentDockProps["panel"];
   search: {query:string; change(value:string):void; previous():void; next():void; matches:number};
@@ -97,7 +100,7 @@ async function painted(canvas: HTMLElement, id: string) {
   await frame();
 }
 
-export function NotebookTools({ surface, doc, commit, tablet, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask }: Props) {
+export function NotebookTools({ surface, doc, commit, tablet, discussion, search, go, currentPage, pageCount, selectedId, figureSelected, releaseFigures, magnify, zoom, undo, redo, close, print, ask }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
   const [preferences, prefer] = useInkPreferences();
@@ -147,6 +150,9 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
     // Leaving the text puts the keyboard away.
     if (next !== "text" && document.activeElement instanceof HTMLElement && canvas?.contains(document.activeElement)) document.activeElement.blur();
   };
+  // A tool that works on the paper lets go of the figures. Their handles would lie over the strokes, and ⌫ would delete them.
+  const onPaper = tool !== "text" && tool !== "hand";
+  useEffect(() => { if (figureSelected && onPaper) releaseFigures(); }, [figureSelected, onPaper, releaseFigures]);
   const changeQuery = search.change;
   useEffect(()=>{
     if (menu === "search") return ()=>changeQuery("");
