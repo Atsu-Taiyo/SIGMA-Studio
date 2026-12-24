@@ -46,6 +46,19 @@ describe.each(Object.entries(BOTH))("%s は、PC のペンの画面と iPad で1
   });
 });
 
+/** The small picture of a page is made once, from what the paper shows: for the list, and for the cover of the note on the home screen. */
+describe("ページの小さな絵は、一覧とホームの表紙で1つの部品", () => {
+  it("文・図形・手書き・段の線・ヘッダーは、その部品だけが並べる", () => {
+    expect(having(/<PageInside\b/)).toEqual([NOTE + "NoteCover.tsx", NOTE + "PageThumb.tsx"]);
+    expect(having(/<(PageText|PageMarks|PageColumnRules|RunningRegionPageView)\b/)).toEqual([NOTE + "PageThumb.tsx"]);
+  });
+
+  it("何を描くかは、どちらも紙から同じ読み方で取る", () => {
+    expect(having(/(?<!function )\bpartsOnPages\(/)).toEqual([NOTE + "page-pictures.ts"]);
+    expect(having(/\bfirstPage\(/)).toEqual([NOTE + "NoteCover.tsx"]);
+  });
+});
+
 /**
  * A number which − and ＋ move is one part (`components/ui/Stepper.tsx`), in the ribbon, beside what is chosen, in the settings
  * and on the iPad. The iPad makes it larger for a finger, in one place, and draws none of its own.

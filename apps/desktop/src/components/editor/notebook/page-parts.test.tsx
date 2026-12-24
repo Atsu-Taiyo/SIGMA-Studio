@@ -106,10 +106,20 @@ it("shows text which the paper has measured and not mounted, on the page it was 
 
 it("cannot be written in, nor be found in place of the paper", () => {
   const [page] = pictures(area("lead", "60 90 480 40") + text('<div data-sigma-doc-id="table" data-id="table" contenteditable="false" data-at="60 200 480 60"><button tabindex="0"></button><svg><marker id="arrow"></marker></svg></div>'), 1);
-  // What a drawing refers to by its id is the same in both.
+  // What a drawing looks up by its id stays.
   expect(page.innerHTML.replace('id="arrow"', "")).not.toMatch(/contenteditable="true"|tabindex|\sid="|data-(sigma-doc-id|id|flow-unit-id|problem-id)=/);
   // A part of the editor which is not text keeps its own way to break a line.
   expect(page.querySelector('.text-flow-editor > div[contenteditable="false"]')).not.toBeNull();
+});
+
+it("leaves out what is on the paper for its editing alone, of which a list of problems would be full", () => {
+  const editing = ["problem-action-button", "problem-area-side-note", "layout-section-side-note", "problem-area-resize-handle", "text-flow-side-selection-gutter"];
+  const more = editing.map(name => `<div class="${name}"><svg></svg></div>`).join("");
+  const pages = pictures(area("lead", "60 90 480 40", more) + text(`<div data-sigma-doc-id="s" class="text-flow-box-fragment-source" data-box-fragment-source-id="s" data-at="60 1000 480 100">${more}<p>one</p></div>`), 2,
+    { boxBlockFragmentLayouts: { s: [{ blockId: "s", fragmentIndex: 1, sourceOffsetY: 40, height: 60, totalHeight: 100, x: 60, y: STRIDE + 90, width: 480 }] } });
+  expect(pages.map(page => page.querySelectorAll("p").length)).toEqual([2, 1]);
+  expect(room.querySelectorAll(editing.map(name => "." + name).join())).toHaveLength(0);
+  expect(document.querySelectorAll(".page-canvas .problem-action-button")).toHaveLength(2);
 });
 
 it("is the one place at which the paper is copied for a picture", () => {

@@ -1,19 +1,52 @@
-import { memo, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
-import { getPageMetrics, type PageBackground } from "@/features/document";
-import { PageColumnRules } from "@/features/rendering/adapters/react";
+import { memo, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
+import { getPageMetrics, type OverlayShape, type PageBackground } from "@/features/document";
+import { getShapeRotation, isPlainInk, type InkLine } from "@/features/drawing";
+import { inkMarkup, PageColumnRules } from "@/features/rendering/adapters/react";
+import { overlayStrokeWidth } from "@/features/rendering/core";
 import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
 import { RunningRegionPageView } from "../page-canvas/running-region-view";
 import { getWhiteboardBackgroundStyle } from "../page-canvas/whiteboard-background";
 import { PageText, unname } from "./page-parts";
 import type { PageLook, PageMark, PagePaper } from "./page-pictures";
 
-const Mark = memo(OverlayShapeReadOnlyView);
+/**
+ * What a drawing looks up by its name (an arrowhead, a hatching, the grain of a pencil) is found once on a screen, and in the list
+ * before the paper. With a name of its own, the paper does not lose its arrowheads when the list is closed.
+ */
+const ownName = (id: string) => "small-" + id;
+const Mark = memo(function Mark({ shape, table, assets }: PageMark & { assets: PageLook["assets"] }) {
+  const own = useMemo(() => ({ ...shape, id: ownName(shape.id) }), [shape]);
+  return <OverlayShapeReadOnlyView shape={own} assets={assets} chartSourceTable={table}/>;
+});
+/** A stroke as it was written, and nothing but its line. The highlighter mixes with what lies under it, and tape lies over all. */
+function isLine(shape: OverlayShape): shape is InkLine {
+  if (!isPlainInk(shape) || ["highlighter", "tape"].includes(shape.props.ink.brush)) return false;
+  const { dash, dashPattern, label } = shape.props;
+  return dash === "solid" && !dashPattern?.length && !label && !getShapeRotation(shape) && !shape.flipX && !shape.flipY && (shape.opacity ?? 1) === 1;
+}
+const Line = memo(function Line({ shape: { id, x, y, props: { ink, size, strokeScale, points, color, strokeOpacity } } }: { shape: InkLine }) {
+  const markup = inkMarkup({ ...ink, width: overlayStrokeWidth(size, strokeScale) }, points, { id: ownName(id), color, opacity: strokeOpacity, x, y });
+  return <g data-ink-brush={ink.brush} dangerouslySetInnerHTML={{ __html: markup }}/>;
+});
+/** Strokes with no figure between them are one drawing. A page of handwriting has hundreds, and a box for each keeps an old iPad busy. */
+function joined(marks: readonly PageMark[]) {
+  const rows: (PageMark | InkLine[])[] = [];
+  for (const mark of marks) {
+    const last = rows.at(-1);
+    if (!isLine(mark.shape)) rows.push(mark);
+    else if (Array.isArray(last)) last.push(mark.shape);
+    else rows.push([mark.shape]);
+  }
+  return rows;
+}
 /** Figures and strokes, drawn as on the paper and moved up to the start of their page. */
 function PageMarks({ marks, assets, top, front }: { marks: readonly PageMark[]; assets: PageLook["assets"]; top: number; front?: boolean }) {
   const holder = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => unname(holder.current!));
   return <div ref={holder} className="notebook-page-marks" data-front={front || undefined} style={{ top }}>
-    <div className="page-overlay-preview">{marks.map(({ shape, table }) => <Mark key={shape.id} shape={shape} assets={assets} chartSourceTable={table}/>)}</div>
+    <div className="page-overlay-preview">{joined(marks).map(row => Array.isArray(row)
+      ? <svg key={row[0].id} className="notebook-page-lines" aria-hidden="true">{row.map(shape => <Line key={shape.id} shape={shape}/>)}</svg>
+      : <Mark key={row.shape.id} {...row} assets={assets}/>)}</div>
   </div>;
 }
 

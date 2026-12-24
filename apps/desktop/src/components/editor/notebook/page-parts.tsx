@@ -81,13 +81,16 @@ const NAMES = ["id", "data-sigma-doc-id", "data-id", "data-flow-unit-id", "data-
 const NAMED = NAMES.map(name => `[${name}]`).join();
 export function unname(root: Element) {
   for (const el of [root, ...root.querySelectorAll(NAMED)]) {
-    // What a drawing refers to by its id (an arrowhead, a frame that crops) is the same in both.
+    // What a drawing looks up by its id (an arrowhead) stays.
     if (!(el instanceof SVGElement)) for (const name of NAMES) el.removeAttribute(name);
   }
 }
 
+/** What is on the paper for its editing alone. A picture does without: an old iPad draws a list full of them. */
+const EDITING = ".problem-action-button, .problem-area-side-note, .layout-section-side-note, .problem-area-resize-handle, .text-flow-side-selection-gutter";
 function copyOf(source: HTMLElement): HTMLElement {
   const copy = source.cloneNode(true) as HTMLElement;
+  for (const el of copy.querySelectorAll(EDITING)) el.remove();
   sanitizePagedClone(copy);
   if (copy.hasAttribute("contenteditable")) copy.setAttribute("contenteditable", "false");
   unname(copy);
