@@ -36,8 +36,10 @@ export function Reading({ doc, zoom, zoomTo, fit }: NotebookPreferencesProps) {
   const locale = useAppLocale();
   return <div className="note-writing">
     <SettingsSection title="表示">
-      <SettingsNumberField id="note-zoom" label="表示倍率" min={MIN_ZOOM} max={MAX_ZOOM}
-        integer unit="%" step={10} value={Math.round(zoom)} onChange={zoomTo}/>
+      <div className="note-zoom">
+        <SettingsNumberField id="note-zoom" label="表示倍率" min={MIN_ZOOM} max={MAX_ZOOM}
+          integer unit="%" step={10} value={Math.round(zoom)} onChange={zoomTo}/>
+      </div>
       <Button tone="secondary" onClick={fit}>{t(doc.pageLayout?.preset === "whiteboard" ? "notebook.fitBoard" : "notebook.fitWidth")}</Button>
     </SettingsSection>
     <SettingsSection title="エディタの言語">

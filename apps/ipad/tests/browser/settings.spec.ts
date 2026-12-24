@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { bodyOf, button, open, reopen, sample, saved, sheetsOf, text } from "./notebook";
 
 async function settings(page: Page) {
@@ -6,6 +6,12 @@ async function settings(page: Page) {
   await button(page, "設定").click();
   return page.getByRole("dialog", { name: "設定", exact: true });
 }
+
+/** Whether a number stands right beside its unit and the unit beside ＋, as on the PC, and how wide the box around them is. */
+const numberField = (input: Locator) => input.evaluate(number => {
+  const box = number.closest("div:has(> button)")!, [from, unit, more, all] = [number, number.nextElementSibling!, box.lastElementChild!, box].map(el => el.getBoundingClientRect());
+  return { beside: unit.left - from.right < 2 && more.left - unit.right < 2, width: Math.round(all.width) };
+});
 
 test("用紙を変更して開き直す。本文と背景の区切りを保つ", async ({ page }) => {
   await open(page, sample([text("p1", "三角形の面積")], [], "2.1"));
@@ -39,8 +45,12 @@ for (const [name, width, height] of [["wide", 1194, 834], ["tall", 834, 1194], [
     await dialog.getByRole("button", { name: "用紙と余白" }).click();
     await expect(dialog.getByTestId("page-setup-preview")).toBeVisible();
     await page.waitForTimeout(300);
+    expect(await numberField(dialog.locator("#margin-left"))).toMatchObject({ beside: true });
     if (process.env.NOTE_SETTINGS_IMAGES) await page.screenshot({ path: process.env.NOTE_SETTINGS_IMAGES + "/" + name + ".png", scale: "css" });
     expect(await dialog.evaluate(d => d.scrollWidth - d.clientWidth)).toBeLessThan(2);
+    if (name === "narrow") await dialog.getByRole("button", { name: "設定の一覧に戻る" }).click();
+    await dialog.getByRole("button", { name: "見る" }).click();
+    expect(await numberField(dialog.getByLabel("表示倍率", { exact: true }))).toEqual({ beside: true, width: 260 });
   });
 }
 
