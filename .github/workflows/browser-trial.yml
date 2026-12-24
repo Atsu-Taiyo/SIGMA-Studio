@@ -1,0 +1,41 @@
+name: Browser trial
+
+on:
+  push:
+    branches: [Atsu-Taiyo/browser-e2e-trial]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-trial
+  cancel-in-progress: true
+
+jobs:
+  trial:
+    name: Browser trial
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.0-resolute
+      options: --ipc=host
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @sigma-studio/desktop run perf:build
+      - run: pnpm --filter @sigma-studio/desktop exec playwright install chromium
+      - run: pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --fully-parallel --workers=4 --repeat-each=40 tests/e2e/zz-gmenu-trial.spec.ts
+      - if: ${{ !cancelled() }}
+        run: pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --fully-parallel --workers=4 --repeat-each=20 --timeout=60000 --trace=retain-on-failure tests/e2e/graph2d.spec.ts:626 tests/e2e/webmcp-challenge.spec.ts
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-trial
+          path: apps/desktop/test-results/
+          retention-days: 3
