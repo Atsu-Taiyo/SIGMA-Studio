@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { normalizeOverlaySnapshot, type OverlayPoint, type OverlayShape } from "@/features/document";
 import { getLineSvgPath, isInk, resolveShapeAnchorPositions, type InkLine } from "@/features/drawing";
 import { serializeOverlaySvg, type OverlaySvgRenderers } from "@/features/rendering/adapters/svg";
+import { overlayStrokeWidth } from "@/features/rendering/core";
 import { createInkLine } from "@/lib/notebook-ink";
 import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
 import { cutFigure, takeFigure, withPieces } from "./cut-figure";
@@ -136,6 +137,16 @@ describe("the eraser which takes only what it goes over", () => {
     expect(cut.rest()).toMatchObject({ pieces: [{ type: "geo" }] });
     expect(cut.rub([{ x: 200, y: 91 - 8 - 2 }], 8)).toBe(true);
     expect(cut.rest().pieces.map(s => s.type)).toEqual(["line"]);
+  });
+  it.each([["thin line", make("line", { size: "xs" })], ["line made thicker", make("line", { size: "xl", strokeScale: 2 })], ["thick rectangle", make("rectangle", { size: "xl" })],
+    ["circle", make("circle", { w: 160, h: 160 })], ["curve", make("curve", {}, {}, ZIGZAG)]] as const)("goes by the edge of a %s, whether it takes the part or the whole", (_name, figure) => {
+    const seen = onScreen(figure), at = on(seen, .25), next = on(seen, .2501), far = Math.hypot(next.x - at.x, next.y - at.y), { size, strokeScale } = figure.props as { size: "m"; strokeScale?: number };
+    for (const radius of [1, 8]) for (const beside of [-.2, .2]) {
+      const away = (radius + overlayStrokeWidth(size, strokeScale) / 2 + beside) / far;
+      // Beside the line, on the outer side of one which goes around.
+      const [place] = [1, -1].map(side => ({ x: at.x - side * (next.y - at.y) * away, y: at.y + side * (next.x - at.x) * away })).sort((a, b) => Math.hypot(b.x - 200, b.y - 160) - Math.hypot(a.x - 200, a.y - 160));
+      expect([cutFigure(figure)!.rub([place], radius), takeFigure(figure)!.rub([place], radius)], `${radius}, ${beside}`).toEqual([beside < 0, beside < 0]);
+    }
   });
   it("goes on with the same pieces while it moves, and leaves none in the end", () => {
     const figure = make("line"), cut = cutFigure(figure)!;

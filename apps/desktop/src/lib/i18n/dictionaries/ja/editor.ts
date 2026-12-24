@@ -134,6 +134,8 @@ export const editor = {
     partial: "なぞった所だけ消す",
     stroke: "線ごと消す",
     eraserSize: "消しゴムの大きさ {{value}}",
+    eraserSizes: "大きさ",
+    fineEraser: "消しゴムの大きさを細かく変える",
     whatToErase: "何を消すか",
     erases: "{{name}}を消す",
     /** 消しゴムの設定。ボタンの名前は、切った種類があるとき、何が残るかまで言う。 */

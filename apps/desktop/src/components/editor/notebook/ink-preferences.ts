@@ -10,9 +10,10 @@ import type { DrawingTool, PencilAction, WriteKind } from "./tool-state";
 export type { DrawingTool, NotebookTool, PencilAction, WriteKind } from "./tool-state";
 export const SHAPE_DELAY = { quick: .6, normal: 1, slow: 1.6, off: 0 } as const;
 export type EraserMode = "partial" | "stroke";
-/** The radius of the eraser on the paper, in points. It is the same whether whole strokes or only the part rubbed go. */
-export const ERASER_SIZES = [4, 8, 16] as const;
-export type EraserSize = typeof ERASER_SIZES[number];
+/** The sizes the eraser begins with. A size is its radius on the paper, in points, and the same whether whole strokes or only the part rubbed go. */
+const ERASER_SIZES = [4, 8, 16];
+/** How far a size can be set: from a circle as wide as a thin pen, for one stroke of a small letter, to one over three lines of ruled paper (`RULED_SPACING_PX`). */
+export const ERASER_RANGE = { min: 1, max: 48, step: 1 };
 /** What the eraser takes. A ballpoint and a fountain pen are "pen"; figures are "shape". Scratching out ignores this. */
 export const ERASABLE = ["pen", "pencil", "highlighter", "tape", "shape"] as const;
 export type Erasable = typeof ERASABLE[number];
@@ -27,12 +28,13 @@ export function erasesOf(erases: Record<Erasable, boolean>): { on: Erasable[]; o
 export type PencilChoice = "system" | PencilAction;
 export type PencilGesture = "tap" | "squeeze";
 
-/** The color of one kind, and its widths: three are within reach, and `at` is the place of the one in hand (`widthOf`). */
-export interface InkChoices {
-  color: string;
+/** Three widths are within reach, and `at` is the place of the one in hand (`widthOf`). */
+export interface InkWidths {
   widths: readonly number[];
   at: number;
 }
+/** The color of one kind, and its widths. */
+export interface InkChoices extends InkWidths { color: string }
 /** Figures take the colors of the pen, and a width at the same place in their own list (`figureSize`). */
 export interface ShapeChoices extends InkChoices { command: OverlayInsertCommand; dash: Extract<OverlayDash, "solid" | "dashed"> }
 /** Each kind of "write" keeps its own color and width, and so do the figures. */
@@ -42,7 +44,8 @@ export interface InkPreferences extends Record<WriteKind, InkChoices> {
   /** The colors someone added after the basic ones (`ownColors`). Whatever shares the palette of the pen shares those as well. */
   added: Record<DrawingTool, readonly string[]>;
   eraser: EraserMode;
-  eraserSize: EraserSize;
+  /** The three sizes of the eraser, chosen and set finely as the widths of a pen are. */
+  eraserSize: InkWidths;
   erases: Record<Erasable, boolean>;
   /** Once the eraser has taken something, the tool before it is in hand again. */
   eraserReturns: boolean;
@@ -95,7 +98,7 @@ export const WIDTH_RANGE: Record<DrawingTool, { min: number; max: number; step: 
 
 /** The palette of colors and widths of a kind: a ballpoint, a fountain pen, a pencil and the figures share the pen's. */
 export const paletteOf = (key: InkKey): DrawingTool => key === "highlighter" || key === "tape" ? key : "pen";
-export const widthOf = ({ widths, at }: InkChoices): number => widths[at];
+export const widthOf = ({ widths, at }: InkWidths): number => widths[at];
 export const figureSize = (shape: InkChoices): FigureSize => FIGURE_SIZES[Math.max(0, INK_WIDTHS.pen.indexOf(widthOf(shape)))];
 
 /** The width each kind begins with, between the two next to it. */
@@ -110,7 +113,7 @@ export const DEFAULT_INK_PREFERENCES: InkPreferences = {
   highlighter: choices("highlighter"), tape: choices("tape"),
   shape: { ...choices("shape"), command: "line", dash: "solid" },
   added: { pen: [], highlighter: [], tape: [] },
-  eraser: "stroke", eraserSize: 8, erases: { pen: true, pencil: true, highlighter: true, tape: true, shape: true }, eraserReturns: false, shapeDelay: "normal", rectangle: false, finger: false, scratchOut: true, recordInk: false, paperOnly: false, tap: "system", squeeze: "palette",
+  eraser: "stroke", eraserSize: { widths: ERASER_SIZES, at: 1 }, erases: { pen: true, pencil: true, highlighter: true, tape: true, shape: true }, eraserReturns: false, shapeDelay: "normal", rectangle: false, finger: false, scratchOut: true, recordInk: false, paperOnly: false, tap: "system", squeeze: "palette",
   folded: false,
 };
 
@@ -118,16 +121,20 @@ const STORAGE_KEY = "sigma-notebook-inks";
 
 const isColor = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/.test(value);
 
-function readChoices(value: unknown, key: InkKey): InkChoices {
-  // Before colors could be added, `color` was a place in `colors`, and `width` was the one width of the kind.
-  const stored = value as { color?: unknown; colors?: unknown; widths?: unknown; at?: unknown; width?: unknown } | undefined;
-  const { min, max } = WIDTH_RANGE[paletteOf(key)], base = choices(key);
-  const fits = (width: unknown): width is number => typeof width === "number" && (key === "shape" ? INK_WIDTHS.pen.includes(width) : width >= min && width <= max);
-  const color = Array.isArray(stored?.colors) ? stored.colors[stored.color as number] : stored?.color;
-  const own = { ...base, ...(isColor(color) && { color }) };
+const within = ({ min, max }: { min: number; max: number }) => (width: unknown): width is number => typeof width === "number" && width >= min && width <= max;
+/** `width` was the one width there was, before three could be set. */
+interface StoredWidths { widths?: unknown; at?: unknown; width?: unknown }
+function readWidths<T extends InkWidths>(stored: StoredWidths | undefined, own: T, fits: (width: unknown) => width is number): T {
   if (fits(stored?.width)) return withWidth(own, stored.width);
-  if (!Array.isArray(stored?.widths) || stored.widths.length !== base.widths.length || !stored.widths.every(fits)) return own;
-  return { ...own, widths: stored.widths, at: stored.widths[stored.at as number] === undefined ? base.at : stored.at as number };
+  if (!Array.isArray(stored?.widths) || stored.widths.length !== own.widths.length || !stored.widths.every(fits)) return own;
+  return { ...own, widths: stored.widths, at: stored.widths[stored.at as number] === undefined ? own.at : stored.at as number };
+}
+function readChoices(value: unknown, key: InkKey): InkChoices {
+  // Before colors could be added, `color` was a place in `colors`.
+  const stored = value as StoredWidths & { color?: unknown; colors?: unknown } | undefined;
+  const color = Array.isArray(stored?.colors) ? stored.colors[stored.color as number] : stored?.color;
+  return readWidths(stored, { ...choices(key), ...(isColor(color) && { color }) },
+    key === "shape" ? (width): width is number => INK_WIDTHS.pen.includes(width as number) : within(WIDTH_RANGE[paletteOf(key)]));
 }
 
 /** Every color in hand is one of its palette: what a kind was left with is added where it is not there. */
@@ -155,7 +162,7 @@ export function readInkPreferences(json: string | null): InkPreferences {
       command: isFigureCommand(stored.shape?.command) ? stored.shape.command : base.shape.command },
     // "Only the highlighter" was a third way to erase before the eraser could choose what it takes.
     eraser: one(stored.eraser, ["partial", "stroke"], base.eraser),
-    eraserSize: one(stored.eraserSize, ERASER_SIZES, base.eraserSize),
+    eraserSize: readWidths(typeof stored.eraserSize === "number" ? { width: stored.eraserSize } : stored.eraserSize, base.eraserSize, within(ERASER_RANGE)),
     erases: (stored.eraser as string) === "highlight" ? { pen: false, pencil: false, highlighter: true, tape: false, shape: false }
       : Object.fromEntries(ERASABLE.map(k => [k, (stored.erases as Partial<Record<Erasable, unknown>> | undefined)?.[k] !== false])) as Record<Erasable, boolean>,
     eraserReturns: stored.eraserReturns === true, rectangle: stored.rectangle === true, finger: stored.finger === true, paperOnly: stored.paperOnly === true,
@@ -199,9 +206,9 @@ export const dropColor = (preferences: InkPreferences, palette: DrawingTool, col
 });
 
 /** Sets the width in hand finely: the one of the three it was taken from is that from now on. */
-export const fineWidth = <T extends InkChoices>(current: T, width: number): T => ({ ...current, widths: current.widths.map((other, i) => i === current.at ? width : other) });
+export const fineWidth = <T extends InkWidths>(current: T, width: number): T => ({ ...current, widths: current.widths.map((other, i) => i === current.at ? width : other) });
 /** Takes a width by its size. One which is not among the three takes the place of the nearest. */
-export function withWidth<T extends InkChoices>(current: T, width: number): T {
+export function withWidth<T extends InkWidths>(current: T, width: number): T {
   const away = current.widths.map(other => Math.abs(other - width)), at = away.indexOf(Math.min(...away));
   return fineWidth({ ...current, at }, width);
 }

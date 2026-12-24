@@ -6,9 +6,10 @@ import { useT } from "@/lib/i18n/react";
 import { formatFontSize } from "../editor-shell/toolbar-formatting";
 import { ToolbarPopover } from "../ToolbarPopover";
 import { barWidth, type BarWidth } from "./bar-items";
-import { EraserSettingsButton, EraserSize, EraserSizes, type EraserSettingsControl } from "./EraserSettings";
-import { basicColors, colorsInSight, ERASABLE, ERASER_SIZES, INK_COLORS, INK_WIDTHS, ownColors, paletteOf, widthOf, withWidth, type InkKey, type InkPreferences } from "./ink-preferences";
+import { EraserSettingsButton, EraserSizes, EraserSlider, type EraserSettingsControl } from "./EraserSettings";
+import { basicColors, colorsInSight, ERASABLE, INK_COLORS, INK_WIDTHS, ownColors, paletteOf, widthOf, withWidth, type InkKey, type InkPreferences } from "./ink-preferences";
 import { ColorButton, WidthButton } from "./InkButtons";
+import { InkPopover } from "./InkChoices";
 import { IslandInks } from "./IslandInks";
 import { FIRST_FIGURES } from "./figure-tools";
 import { foldedGroups, inkSight, textSight, type InkSight } from "./island-room";
@@ -116,16 +117,7 @@ export function ToolRow({ hand, preferences, change, takeHand, moreFigures, room
     </div>;
   }
   if (hand === "eraser") {
-    if (eraser && island) {
-      const [sizes] = foldedGroups(room, [ERASER_SIZES.length, 1]);
-      return <div className="notebook-row" data-row="eraser">
-        {sizes ? <Folded label={t("notebook.eraserSize", { value: preferences.eraserSize })} face={<EraserSize size={preferences.eraserSize} erases={preferences.erases}/>}>{close =>
-          <div className="notebook-swatches"><EraserSizes preferences={preferences} change={next => { change(next); close(); }}/></div>}</Folded>
-          : <EraserSizes preferences={preferences} change={change}/>}
-        <i/>
-        <EraserSettingsButton preferences={preferences} control={eraser}/>
-      </div>;
-    }
+    if (eraser && island) return <IslandEraser preferences={preferences} change={change} control={eraser} room={room}/>;
     return <div className="notebook-row" data-row="eraser">
       <Kinds items={ERASER_WAYS} value={preferences.eraser} choose={eraser => change({ eraser })}/>
       <i/>
@@ -145,6 +137,24 @@ export function ToolRow({ hand, preferences, change, takeHand, moreFigures, room
     </div>;
   }
   return text ? <TextRow text={text} room={room} own={ownColors(preferences, "pen")}/> : null;
+}
+
+/**
+ * The eraser in an island: its three sizes, and the button for all else that can be set of it. The size in hand, pressed
+ * again, is set finely, as the width of a pen is (`IslandInks`). Where the three have no room, they are in what opens then.
+ */
+function IslandEraser({ preferences, change, control, room }: { preferences: InkPreferences; change: Change; control: EraserSettingsControl; room: number }) {
+  const t = useT("editor"), anchor = useRef<HTMLButtonElement>(null), [open, setOpen] = useState(false);
+  const [folded] = foldedGroups(room, [preferences.eraserSize.widths.length, 1]);
+  return <div className="notebook-row" data-row="eraser">
+    <EraserSizes preferences={preferences} change={change} folded={folded} fine={{ anchor, open, toggle: () => setOpen(!open) }}/>
+    <i/>
+    <EraserSettingsButton preferences={preferences} control={control}/>
+    {open && <InkPopover anchorRef={anchor} label={t("notebook.fineEraser")} close={() => setOpen(false)}>
+      {folded && <div className="notebook-swatches"><EraserSizes preferences={preferences} change={change}/></div>}
+      <EraserSlider preferences={preferences} change={change} show={control.show}/>
+    </InkPopover>}
+  </div>;
 }
 
 /** What the eraser takes, each on or off, on the bar of the PC. */
@@ -184,7 +194,8 @@ function TextRow({ text: { text, math, ribbon, panel }, room, own }: { text: Not
   const smaller = <Button tone="ghost" iconOnly disabled={off} aria-label={t("notebook.textSmaller")} title={t("notebook.textSmaller")} onClick={() => text.stepFontSize(-1)}><Icon name="less" size={18}/></Button>;
   const larger = <Button tone="ghost" iconOnly disabled={off} aria-label={t("notebook.textLarger")} title={t("notebook.textLarger")} onClick={() => text.stepFontSize(1)}><Icon name="plus" size={18}/></Button>;
   const keep = (e: { preventDefault(): void }) => e.preventDefault();
-  return <div className="notebook-row" data-row="text" onPointerDown={keep} onMouseDown={keep}>{sight ? <>
+  // The panel is beside the row: in it, `keep` would hold the focus back from the search of the fonts.
+  return <><div className="notebook-row" data-row="text" onPointerDown={keep} onMouseDown={keep}>{sight ? <>
     {sight.arrows && smaller}
     <Button tone="ghost" iconOnly className="notebook-text-size" disabled={off} aria-label={`${t("notebook.textSize")} ${size}`} title={t("notebook.textSize")} onClick={() => setPage("size")}>{size}</Button>
     {sight.arrows && larger}
@@ -196,7 +207,6 @@ function TextRow({ text: { text, math, ribbon, panel }, room, own }: { text: Not
     {sight.marks && marks}
     {sight.math && <Button tone="ghost" iconOnly aria-label={nameOf("math")} title={nameOf("math")} onClick={math}><Icon name="math" size={18}/></Button>}
     <Button tone="ghost" iconOnly className="notebook-kind-icon" aria-label={nameOf("format")} title={nameOf("format")} aria-pressed={!!page} onClick={() => setPage(page ? undefined : "all")}><Icon name="format" size={18}/></Button>
-    {panel?.view}
   </> : <>
     {smaller}
     <span className="notebook-text-size" aria-label={t("notebook.textSize")}>{size}</span>
@@ -212,5 +222,5 @@ function TextRow({ text: { text, math, ribbon, panel }, room, own }: { text: Not
         <Button tone="ghost" onClick={() => { setOpen(false); ribbon(); }}><Icon name="ribbon"/>{nameOf("ribbon")}</Button>
       </div>
     </ToolbarPopover>}
-  </>}</div>;
+  </>}</div>{sight && panel?.view}</>;
 }

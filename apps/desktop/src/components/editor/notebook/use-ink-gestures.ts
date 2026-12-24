@@ -8,7 +8,7 @@ import type { RubbedFiguresView } from "./RubbedFigures";
 import { createId } from "@/lib/id";
 import { eraseInkLine } from "@/lib/notebook-ink";
 import { canvasSpace, coversMarks } from "./ink-geometry";
-import { erasableOf, type Erasable, type EraserMode, type EraserSize, type NotebookTool } from "./ink-preferences";
+import { erasableOf, type Erasable, type EraserMode, type NotebookTool } from "./ink-preferences";
 import { Fading, LiveInk, Rubbed } from "./live-ink";
 import type { ScreenPoint } from "./views";
 import { recordStroke } from "./ink-record";
@@ -17,7 +17,9 @@ import { notebookHost } from "./host";
 
 /** A hand resting on the page after the pencil has left it does nothing for this long. */
 const PALM_MS = 500;
-const ERASER_STEP = 3;
+/** The eraser goes in steps, as long as they may be with no more than this left at its side between two of them, in points. */
+const SCALLOP = .15;
+const eraserStep = (radius: number) => 2 * Math.sqrt(2 * radius * SCALLOP - SCALLOP * SCALLOP);
 /** What the eraser leaves of a line at the side of its circle can be a speck, which a wide brush would draw as a dot. */
 const SLIVER = 2;
 const sliver = (piece: InkLine) => {
@@ -118,12 +120,12 @@ function onHandle(handle: HTMLElement, x: number, y: number) {
   const { left, top, width, height } = handle.getBoundingClientRect();
   return handle.dataset.kind === "side" || Math.hypot(x - left - width / 2, y - top - height / 2) <= handle.offsetWidth / 2;
 }
-/** The eraser at the tip, as large as it is. */
-export function placeRing(ring: HTMLElement | null, { x, y }: { x: number; y: number }, radius: number) {
+/** The eraser at a place on the paper, as large as it is. Its edge and its pattern are as fine on the screen at every zoom. */
+export function placeRing(ring: HTMLElement | null, { x, y }: { x: number; y: number }, radius: number, scale: number) {
   if (!ring) return;
   ring.hidden = false;
-  ring.style.width = ring.style.height = radius * 2 + "px";
-  ring.style.transform = `translate(${x - radius}px, ${y - radius}px)`;
+  ring.style.width = ring.style.height = radius * 2 * scale + "px";
+  ring.style.transform = `translate(${x - radius}px, ${y - radius}px) scale(${1 / scale})`;
 }
 
 /** How the pencil is held. An iPad before iOS 18.2 only knows the tilt to the side and to the back. */
@@ -147,7 +149,7 @@ export function useInkGestures(options: {
   rubbed: RefObject<RubbedFiguresView | null>;
   tool: NotebookTool; brush?: InkStyle["brush"]; eraser: EraserMode; rectangle: boolean; finger: boolean;
   /** The radius of the eraser on the paper, and what it takes. */
-  eraserSize: EraserSize; erases: Record<Erasable, boolean>;
+  eraserSize: number; erases: Record<Erasable, boolean>;
   /** Scribbling over handwriting takes it away. */
   scratchOut: boolean;
   shapeDelay: number;
@@ -239,7 +241,7 @@ export function useInkGestures(options: {
 
     /** Show what the eraser has taken while it moves. The document changes once, when it is lifted. */
     const rub = (g: Gesture, added: InkPoint[]) => {
-      const { eraser, eraserSize: radius, erases, strokes, figures } = latest.current;
+      const { eraser, eraserSize: radius, erases, strokes, figures } = latest.current, { scale } = canvasSpace(canvas);
       // Strokes and figures go whole or in part as chosen. Only the kinds chosen go.
       g.erased ??= { rest: new Map(), shown: new Rubbed(canvas), cuts: new Map(), rubbed: latest.current.rubbed.current,
         figures: erases.shape ? figures().flatMap(figure => (eraser === "partial" ? cutFigure(figure) : takeFigure(figure)) ?? []) : [],
@@ -249,7 +251,7 @@ export function useInkGestures(options: {
       // A fast hand reports places which lie further apart than the eraser is wide.
       let last = g.points[g.points.length - added.length - 1] ?? added[0];
       const points = added.flatMap(p => {
-        const steps = Math.max(1, Math.ceil(Math.hypot(p.x - last.x, p.y - last.y) / ERASER_STEP)), from = last;
+        const steps = Math.max(1, Math.ceil(Math.hypot(p.x - last.x, p.y - last.y) / eraserStep(radius))), from = last;
         last = p;
         return Array.from({ length: steps }, (_, i) => ({ x: from.x + (p.x - from.x) * (i + 1) / steps, y: from.y + (p.y - from.y) * (i + 1) / steps }));
       });
@@ -265,7 +267,7 @@ export function useInkGestures(options: {
       const touched = g.erased.figures.filter(figure => figure.rub(points, radius));
       for (const figure of touched) cuts.set(figure, figure.rest());
       if (touched.length) g.erased.rubbed?.show(cuts.values());
-      placeRing(latest.current.ring.current, last, radius);
+      placeRing(latest.current.ring.current, last, radius, scale);
     };
     /** The stroke so far, the way it is going to stay. */
     const trace = (g: Gesture) => {

@@ -136,6 +136,8 @@ export const editor = {
     partial: "Erase touched parts",
     stroke: "Erase whole strokes",
     eraserSize: "Eraser size {{value}}",
+    eraserSizes: "Size",
+    fineEraser: "Set the eraser size finely",
     whatToErase: "What to erase",
     erases: "Erase {{name}}",
     eraserSettings: "Eraser settings",
