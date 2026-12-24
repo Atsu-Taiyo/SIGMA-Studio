@@ -213,10 +213,9 @@ async function switchGrid(page: Page, id: string): Promise<void> {
 async function typeInequality(page: Page, panel: Locator, tex: string): Promise<void> {
   const details = page.getByRole("dialog", { name: "立体1 の詳細設定" });
   if (!(await details.isVisible())) {
-    const trigger = panel.getByRole("button", { name: "立体1 の詳細設定" });
-    // Pointing at the card may open them by itself, and then they lie over the button.
-    await trigger.locator("xpath=ancestor::*[contains(@class, 'graph-curve-editor')][1]").hover();
-    if (!(await details.isVisible())) await trigger.click();
+    // They open beside the card once the pointer has rested on it. The button is there for the keyboard only.
+    await panel.getByRole("button", { name: "立体1 の詳細設定" })
+      .locator("xpath=ancestor::*[contains(@class, 'graph-curve-editor')][1]").hover();
     await expect(details).toBeVisible();
   }
   await details.getByTestId("graph3d-inequality-1").click();
