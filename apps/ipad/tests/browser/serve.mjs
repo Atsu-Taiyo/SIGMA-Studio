@@ -11,11 +11,12 @@ createServer(async (request, response) => {
   const { pathname } = new URL(request.url, "http://localhost");
   if (pathname === "/__build") { response.end(root); return; }
   const path = resolve(root, "." + decodeURIComponent(pathname));
-  const file = path === root ? resolve(root, "index.html") : path;
+  // Without a splash over it, so that a test begins at once. The start itself is tested with /index.html.
+  const file = path === root ? resolve(root, "cover.html") : path;
   if (!file.startsWith(root + sep)) { response.writeHead(403).end(); return; }
   try {
     let body = await readFile(late && pathname === "/late.js" ? late : file);
-    if (late && pathname === "/") body = String(body).replace("<title>", '<script src="late.js"></script><title>');
+    if (late && extname(file) === ".html") body = String(body).replace("<title>", '<script src="late.js"></script><title>');
     response.writeHead(200, { "content-type": types[extname(file)] ?? "application/octet-stream" }).end(body);
   } catch { response.writeHead(404).end(); }
 }).listen(Number(process.argv[2]), "127.0.0.1");

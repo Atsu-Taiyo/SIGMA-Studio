@@ -48,6 +48,7 @@ import { useOverlaySelectionCommands } from "./overlay-canvas/use-selection-comm
 import { useOverlaySelectionPresentation } from "./overlay-canvas/use-selection-presentation";
 import { useOverlayShapeEditorController } from "./overlay-canvas/use-shape-editor-controller";
 import { useOverlaySnapshotState } from "./overlay-canvas/use-snapshot-state";
+import { useTextBoxWidths } from "./overlay-canvas/use-text-box-widths";
 import { useOverlayTextCommands } from "./overlay-canvas/use-text-commands";
 import { useOverlayVisibleShapes } from "./overlay-canvas/use-visible-shapes";
 
@@ -264,11 +265,6 @@ interface OverlayCanvasEditorClientProps {
   pageArrangement?: PageArrangement | null;
   /** Whether selected shapes expose draggable page/body anchor handles. */
   showAnchorHandles?: boolean;
-  /**
-   * Lets a text box follow its text while it is written in: given the width of the text on one line, the
-   * width the box takes, or `undefined` to keep it. Without it every box keeps the width it was given.
-   */
-  textWidth?: (shape: Extract<OverlayShape, { type: "text" }>, naturalWidth: number) => number | undefined;
   /** ホワイトボードなど、DOM scroll 以外で viewport を流す場合の差し替え口。 */
   autoScrollPanBy?: DragAutoScrollPanBy;
   /** `autoScrollPanBy` と組で使う client 座標上の可視域。 */
@@ -344,7 +340,6 @@ export default function OverlayCanvasEditorClient({
   pageGapPx = 0,
   pageArrangement = null,
   showAnchorHandles = true,
-  textWidth,
   autoScrollPanBy,
   autoScrollViewportElement = null,
   verticalSnapGuides = [],
@@ -439,8 +434,12 @@ export default function OverlayCanvasEditorClient({
    *
    * The target ids are captured when the preview starts, so it stays on the figures it was started
    * on instead of following a selection that moves underneath it.
+   *
+   * A released preview stays until the change that was asked for along with the release is in the
+   * figures: that takes a moment, and the old look must not show in between. Without a change it goes now.
    */
-  const [preview, setPreview] = useState<{ style: OverlaySelectionStylePatch; targetIds: Set<string> } | null>(null);
+  const [preview, setPreview] = useState<{ style: OverlaySelectionStylePatch; targetIds: Set<string>; released?: boolean } | null>(null);
+  if (preview?.released && actionRequest?.type !== "style") setPreview(null);
   const insertedTableFocusRef = useRef<OverlayShapeId | null>(null);
   const [contextMenu, setContextMenu] = useState<OverlayContextMenuState | null>(null);
   const [focusedGroupId, setFocusedGroupId] = useState<OverlayShapeId | null>(null);
@@ -1371,11 +1370,20 @@ export default function OverlayCanvasEditorClient({
     window.addEventListener(GRAPH_SHAPE_EDIT_EVENT, handleGraphEdit);
     return () => window.removeEventListener(GRAPH_SHAPE_EDIT_EVENT, handleGraphEdit);
   }, [selectShape]);
+  const { getTextBoxSpan, updateChosenText } = useTextBoxWidths({
+    shapes,
+    shapesRef,
+    canvasRef,
+    backgroundLayer: backgroundLayerElement,
+    metrics: placementMetrics,
+    sheetX: insertionBounds?.x,
+    updateShape,
+  });
   useOverlayTextCommands({
     shapesRef,
     selectedIdsRef,
     editingShapeId,
-    updateShape,
+    updateShape: updateChosenText,
     activeTextEditorRef,
     modeRef
   });
@@ -1489,7 +1497,9 @@ export default function OverlayCanvasEditorClient({
 
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest(".overlay-shape-context-menu, .overlay-shape-context-submenu-panel")) {
+      // メニューから開く面 (下位メニュー・色の一覧・書体・線の種類) は body に描かれ、同じ印を持つ。外側と見なして
+      // 閉じると、選んだものが効く前に消える。
+      if (target?.closest("[data-toolbar-popover]")) {
         return;
       }
       // 「…」から開いたメニューで「…」を押し直したときは、ボタンが閉じる (`closeShapeMenu`)。ここで先に
@@ -1610,6 +1620,7 @@ export default function OverlayCanvasEditorClient({
   const {
     movingShapeIds,
     selectedShapes,
+    selectedContextShapes,
     currentTool,
     selectionChromeHidden,
     selectionImageCropShape,
@@ -1695,7 +1706,8 @@ export default function OverlayCanvasEditorClient({
     : null;
   const contextMenuEntries = contextMenuSelectionCount > 0
     ? buildShapeActionMenu({
-      shapes: selectedShapes,
+      // グループの線・塗りは中身のもの。中身を渡さないと、帯にはある「枠線」「塗り」がメニューから消える。
+      shapes: selectedContextShapes,
       locked: selectedShapes.every((shape) => isShapeLockedInTree(shapes, shape)),
       policyLocked: selectedShapes.some((shape) => isShapeEditPolicyLockedInTree(shapes, shape, editPolicyLockedShapeIds)),
       writable: documentWritable,
@@ -1797,7 +1809,7 @@ export default function OverlayCanvasEditorClient({
     handleTableFirstCellReady,
     handleTableResize,
     handleTextMeasuredHeight,
-    handleTextNaturalWidth,
+    handleTextMeasuredWidth,
     handleTextChange,
     handleTextEditorCancel,
     handleTextEditorFocus,
@@ -1811,7 +1823,6 @@ export default function OverlayCanvasEditorClient({
     updateShape,
     updateGraphShapeSpec,
     insertedTableFocusRef,
-    textWidth,
   });
 
   // 2 ページ並びで描くページを決める y (ドラッグ中は動かした先)。ずらしは描く箱だけに掛かる。
@@ -1831,8 +1842,9 @@ export default function OverlayCanvasEditorClient({
     onTableEditorFocus: handleTableEditorFocus,
     onTableFirstCellReady: handleTableFirstCellReady,
     onTableResize: handleTableResize,
+    getTextBoxSpan,
     onTextMeasuredHeight: handleTextMeasuredHeight,
-    onTextNaturalWidth: handleTextNaturalWidth,
+    onTextMeasuredWidth: handleTextMeasuredWidth,
     onTextChange: handleTextChange,
     onTextEditorCancel: handleTextEditorCancel,
     onTextEditorFocus: handleTextEditorFocus,

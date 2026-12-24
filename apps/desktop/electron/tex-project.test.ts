@@ -33,14 +33,30 @@ const run = (source: string): TexPageRun => ({ kind: "math", source, x: 40, base
   family: "M PLUS 1p", weight: 400, italic: false, color: "rgb(0, 0, 0)", top: 48, bottom: 80 });
 
 /** The project's own files (not its fonts) for pages with these formulas. */
-async function project(pages: string[][], options: { expandMacros?: boolean } = {}, preamble = PREAMBLE) {
+async function project(pages: string[][], options: { expandMacros?: boolean; includeFonts?: boolean } = {}, preamble = PREAMBLE) {
   const pdf = Buffer.from("%PDF");
   const zip = await JSZip.loadAsync(await createTexProject({ reference: pdf, artwork: pdf, pages: pages.map(page => page.map(run)) },
-    { pageWidthMm: 210, pageHeightMm: 297 }, preamble, { ...options, fontDirectory: fonts }));
+    { pageWidthMm: 210, pageHeightMm: 297 }, preamble, { includeFonts: false, ...options, fontDirectory: fonts }));
   return new Map(await Promise.all(Object.values(zip.files).filter(file => !file.dir && !file.name.startsWith("fonts/"))
     .map(async file => [file.name, await file.async("string")] as const)));
 }
 const declared = (main: string) => Array.from(main.matchAll(/\\newcommand\{\\SigmaUser([a-zA-Z@]+)\}/g), match => match[1]);
+
+it("bundles the expected OpenType fonts and licenses by default", async () => {
+  const pdf = Buffer.from("%PDF");
+  const zip = await JSZip.loadAsync(await createTexProject(
+    { reference: pdf, artwork: pdf, pages: [[run("x^2")]] },
+    { pageWidthMm: 210, pageHeightMm: 297 },
+    "",
+    { fontDirectory: fonts },
+  ));
+  const fontEntries = Object.keys(zip.files).filter(name => name.startsWith("fonts/") && !zip.files[name].dir).sort();
+  expect(fontEntries).toContain("fonts/m-plus-1p-400.ttf");
+  expect(fontEntries).toContain("fonts/noto-serif-jp-400.ttf");
+  expect(fontEntries).toContain("fonts/noto-sans-symbols-400.ttf");
+  expect(fontEntries).toContain("fonts/stix-two-math-400.ttf");
+  expect(fontEntries).toContain("fonts/m-plus-1p-LICENSE.txt");
+});
 
 it("keeps apparatus labels editable in the exported project", async () => {
   const labels = apparatusReactions.map(({ tex }) => tex);

@@ -1,13 +1,20 @@
 import { describe, expect, it } from "vitest";
 
+import { pagePointToUnrotatedShapePoint } from "./math";
 import { updateShapePoint } from "./point-edit";
+import { getArcRadii } from "./shape-bounds";
+import { shapePointTransform } from "./shape-snap-points";
+import { getShapeRotationPivot } from "./shape-visual-bounds";
 import type {
   OverlayArcShape,
   OverlayArrowShape,
   OverlayCalloutShape,
   OverlayGeoShape,
   OverlayLineShape,
+  OverlayPoint,
+  OverlayShape,
 } from "@/features/document";
+import type { PointHandle } from "./interaction-mode";
 
 function createArcShape(overrides: Partial<OverlayArcShape["props"]> = {}): OverlayArcShape {
   return {
@@ -287,3 +294,33 @@ function createGeoShape(
     },
   };
 }
+
+/** 点を動かすと絵の中心が変わる。回転・反転の軸もそこなので、戻さないと、触っていない所まで紙の上で動く。 */
+describe("updateShapePoint on a turned or mirrored figure", () => {
+  const turns = [0, 0.6].flatMap((rotation) => [false, true].flatMap((flipX) => [false, true].map((flipY) => ({ rotation, flipX, flipY }))));
+  const onPage = (shape: OverlayShape, point: OverlayPoint) => shapePointTransform(shape)({ x: shape.x + point.x, y: shape.y + point.y });
+  const drag = <T extends OverlayShape>(shape: T, handle: PointHandle, to: OverlayPoint) => updateShapePoint(shape, handle,
+    pagePointToUnrotatedShapePoint(to, getShapeRotationPivot(shape), shape.rotation ?? 0, shape.flipX, shape.flipY)) as T;
+  const near = (point: OverlayPoint, other: OverlayPoint) => {
+    expect(point.x).toBeCloseTo(other.x, 6);
+    expect(point.y).toBeCloseTo(other.y, 6);
+  };
+  const center = (shape: OverlayArcShape) => { const { rx, ry } = getArcRadii(shape); return onPage(shape, { x: rx, y: ry }); };
+  const end = (shape: OverlayArcShape, angle: number) => { const { rx, ry } = getArcRadii(shape); return onPage(shape, { x: rx + rx * Math.cos(angle), y: ry + ry * Math.sin(angle) }); };
+
+  it.each(turns)("keeps the center and the other end of an arc (rotation $rotation, flipX $flipX, flipY $flipY)", (turn) => {
+    const arc = { ...createArcShape(), x: 40, y: 60, ...turn }, middle = center(arc), way = { x: Math.cos(2.4), y: Math.sin(2.4) };
+    const next = drag(arc, { type: "arc", endpoint: "end" }, { x: middle.x + way.x * 130, y: middle.y + way.y * 130 });
+    near(center(next), middle);
+    near(end(next, next.props.startAngle), end(arc, arc.props.startAngle));
+    near(end(next, next.props.endAngle), { x: middle.x + way.x * 100, y: middle.y + way.y * 100 });
+    near(center(drag(arc, { type: "arcRadius" }, { x: middle.x + 150, y: middle.y + 20 })), middle);
+  });
+
+  it.each(turns)("keeps the body of a callout while its tail is pulled (rotation $rotation, flipX $flipX, flipY $flipY)", (turn) => {
+    const callout = { ...createCalloutShape(), ...turn }, corners = [{ x: 0, y: 0 }, { x: 160, y: 72 }], from = onPage(callout, callout.props.tail.tip), to = { x: from.x - 70, y: from.y + 45 };
+    const next = drag(callout, { type: "calloutTailTip" }, to);
+    near(onPage(next, next.props.tail.tip), to);
+    corners.forEach((corner) => near(onPage(next, corner), onPage(callout, corner)));
+  });
+});

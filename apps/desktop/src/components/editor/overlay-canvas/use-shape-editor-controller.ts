@@ -46,14 +46,9 @@ export interface Dependencies {
   updateShape: (patch: OverlayShapePatch, options?: { commit?: boolean; history?: OverlayChangeHistory; preview?: boolean; }) => void;
   updateGraphShapeSpec: (shapeId: OverlayShapeId, spec: Graph2DSpec, patch?: Partial<Pick<OverlayGraphShape, "x" | "y">>, options?: { preserveGraphOwnedLabelPositions?: boolean; commit?: boolean; }) => void;
   insertedTableFocusRef: RefObject<string | null>;
-  /**
-   * The width a text box takes for its text drawn on one line, where the host lets boxes follow their text
-   * (`OverlayCanvasEditorClient` `textWidth`). `undefined` keeps the width as it is.
-   */
-  textWidth?: (shape: Extract<OverlayShape, { type: "text" }>, naturalWidth: number) => number | undefined;
 }
 
-export function useOverlayShapeEditorController({ activeTextEditorRef, selectShape, transitionMode, shapesRef, updateShape, updateGraphShapeSpec, insertedTableFocusRef, textWidth }: Dependencies) {
+export function useOverlayShapeEditorController({ activeTextEditorRef, selectShape, transitionMode, shapesRef, updateShape, updateGraphShapeSpec, insertedTableFocusRef }: Dependencies) {
 
   const handleTextEditorFocus = useCallback((editor: TiptapEditor, shapeId: OverlayShapeId) => {
     activeTextEditorRef.current = editor;
@@ -100,20 +95,15 @@ export function useOverlayShapeEditorController({ activeTextEditorRef, selectSha
     }, options?.preview ? { preview: true } : { history: "coalesce" });
   }, [shapesRef, updateShape]);
 
-  /** The width of the text on one line, from the editor. Like the height it never costs an undo step. */
-  const handleTextNaturalWidth = useCallback((shapeId: OverlayShapeId, naturalWidth: number) => {
-    const shape = shapesRef.current.find((item) => item.id === shapeId);
-    if (!shape || shape.type !== "text" || !textWidth) {
-      return;
-    }
-    const width = textWidth(shape, naturalWidth);
-    if (width === undefined || Math.abs(width - shape.props.w) < 1) {
-      return;
-    }
-    updateShape({ id: shapeId, type: shape.type, props: { w: width } }, { history: "coalesce" });
-  }, [shapesRef, textWidth, updateShape]);
+  /**
+   * The width of a box which follows its text, where that comes after the change (`OverlayTextShapeEditor`). Written into
+   * the step of the change, and at once: another change before the save of the height comes due is a step of its own.
+   */
+  const handleTextMeasuredWidth = useCallback((shapeId: OverlayShapeId, width: number, options?: { preview?: boolean }) => {
+    updateShape({ id: shapeId, type: "text", props: { w: width } }, options?.preview ? { preview: true } : { commit: true, history: "coalesce" });
+  }, [updateShape]);
 
-  const handleTextChange = useCallback((shapeId: OverlayShapeId, blocks: OverlayTextBlock[]) => {
+  const handleTextChange = useCallback((shapeId: OverlayShapeId, blocks: OverlayTextBlock[], width?: number) => {
     const shape = shapesRef.current.find((item) => item.id === shapeId);
     // onTextChange fires from both text and callout OverlayTextShapeEditor instances
     // (shape-renderer.tsx), so this must accept callout too or its edits are silently dropped.
@@ -128,10 +118,11 @@ export function useOverlayShapeEditorController({ activeTextEditorRef, selectSha
     // 契約が壊れる (overlay-canvas.spec.ts「undoes text shape edits one step at a time with ctrl z」)。
     // 速くするなら履歴の粒度と書き込みの頻度を分離する必要があり、それは host 側
     // (`commitDocumentChange`) まで含めた設計変更になるので、ここでの付け替えでは扱わない。
+    // 箱が字に合わせて広がるときは、幅も同じ1手に入れる。取り消し1回で字と幅が戻る。
     updateShape({
       id: shapeId,
       type: shape.type,
-      props: { blocks },
+      props: { blocks, ...(width === undefined ? {} : { w: width }) },
     }, { commit: true });
   }, [shapesRef, updateShape]);
 
@@ -196,7 +187,7 @@ export function useOverlayShapeEditorController({ activeTextEditorRef, selectSha
     handleTableFirstCellReady,
     handleTableResize,
     handleTextMeasuredHeight,
-    handleTextNaturalWidth: textWidth ? handleTextNaturalWidth : undefined,
+    handleTextMeasuredWidth,
     handleTextChange,
     handleTextEditorCancel,
     handleTextEditorFocus,

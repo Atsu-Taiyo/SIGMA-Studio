@@ -8,13 +8,11 @@ import {
   findConnectionGuide,
   isConnector,
   type DrawingPoint,
-  getShapeBounds,
   getShapeRotation,
   getShapesSelectionBounds,
   getShapesSnapSourcePoints,
   isOverlayMoveClick,
   mergeShapesById,
-  resizeRotatedShapeToBounds,
   resizeRotatedShapeToVisualBounds,
   resizeShapesToVisualBounds,
   resolveResizePointer,
@@ -41,7 +39,7 @@ import {
   getRenderableShapes,
   normalizeOverlayGroups
 } from "./grouping";
-import { getImageCoverCrop, panImageCrop, resizeImageCropFrame } from "./image-crop";
+import { cropImageByHandle, panImageCrop } from "./image-crop";
 import { areImageCropStatesEqual, getConstrainedInsertDragPoint, getSnappablePointHandlePagePoint } from "./interaction-geometry";
 import {
   type InsertTool,
@@ -281,15 +279,15 @@ export function useOverlayPointerTransforms({
       return;
     }
     const asset = assetsRef.current[currentShape.props.assetId];
-    const dx = point.x - interaction.start.x;
-    const dy = point.y - interaction.start.y;
-    const unflippedDelta = getLocalResizeDelta(dx, dy, getShapeRotation(interaction.shape));
-    const localDelta = {
-      x: interaction.shape.flipX ? -unflippedDelta.x : unflippedDelta.x,
-      y: interaction.shape.flipY ? -unflippedDelta.y : unflippedDelta.y,
-    };
+    const pageDelta = { x: point.x - interaction.start.x, y: point.y - interaction.start.y };
     if (interaction.id === "overlay.imageCropPan") {
-      const nextShape = panImageCrop(interaction.shape, asset, localDelta.x, localDelta.y);
+      const delta = getLocalResizeDelta(pageDelta.x, pageDelta.y, getShapeRotation(interaction.shape));
+      const nextShape = panImageCrop(
+        interaction.shape,
+        asset,
+        interaction.shape.flipX ? -delta.x : delta.x,
+        interaction.shape.flipY ? -delta.y : delta.y,
+      );
       const positionedNextShape: Extract<OverlayShape, { type: "image" }> = {
         ...nextShape,
         x: currentShape.x,
@@ -305,32 +303,16 @@ export function useOverlayPointerTransforms({
       return;
     }
 
-    const startBounds = getShapeBounds(interaction.shape);
-    const resizedCropFrame = resizeImageCropFrame(
-      startBounds,
-      getImageCoverCrop(interaction.shape, asset),
-      {
-        w: asset?.props.w || interaction.shape.props.w,
-        h: asset?.props.h || interaction.shape.props.h,
-      },
-      interaction.handle,
-      localDelta,
-    );
-    const resizedShape = resizeRotatedShapeToBounds(
-      interaction.shape,
-      startBounds,
-      resizedCropFrame.bounds,
-      interaction.handle,
-    ) as Extract<OverlayShape, { type: "image" }>;
+    const cropped = cropImageByHandle(interaction.shape, asset, interaction.handle, pageDelta);
     const nextShape: Extract<OverlayShape, { type: "image" }> = {
       ...currentShape,
-      x: resizedShape.x,
-      y: resizedShape.y,
+      x: cropped.x,
+      y: cropped.y,
       props: {
         ...currentShape.props,
-        w: resizedShape.props.w,
-        h: resizedShape.props.h,
-        crop: resizedCropFrame.crop,
+        w: cropped.props.w,
+        h: cropped.props.h,
+        crop: cropped.props.crop,
       },
     };
     if (areImageCropStatesEqual(currentShape, nextShape, asset)) {

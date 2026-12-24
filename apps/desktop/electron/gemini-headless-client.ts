@@ -6,7 +6,7 @@ import { withAntigravitySessionSettings } from "./gemini-settings-config";
 import { buildCliChildEnv, getProcessPathEnv } from "./cli-child-env";
 
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
-import { resolveBareBinNames, resolveCliBinForSpawn, spawnCliProcess, type CliChildProcess } from "./cli-spawn";
+import { killCliProcessTree, resolveBareBinNames, resolveCliBinForSpawn, spawnCliProcess, type CliChildProcess } from "./cli-spawn";
 import type { CliUpdateTarget } from "./cli-update";
 
 const te = createCurrentLocaleTranslator("error");
@@ -240,6 +240,11 @@ export class GeminiHeadlessClient {
 
   isRunning(): boolean {
     return this.activeProcs.size > 0;
+  }
+
+  /** アプリの終了時に、動いている turn を止める。止めないと、アプリが終わった後も agy だけが動き続ける。 */
+  dispose(): void {
+    for (const proc of this.activeProcs) killCliProcessTree(proc);
   }
 
   beginCliUpdate(): void {

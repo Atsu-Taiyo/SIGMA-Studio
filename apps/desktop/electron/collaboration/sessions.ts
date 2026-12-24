@@ -8,6 +8,7 @@ import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { createId } from "@/lib/id";
 import { normalizeDocumentTitleText, resolveDocumentTitle } from "@/lib/document-title";
 import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
+import { areWholeDocumentsEquivalent } from "@/lib/whole-document-equivalence";
 import type { LocalSigmaDocStore } from "../local-sigma-doc-store";
 import { REPAIR_RESERVE_BYTES, SharedDocument } from "../../src/features/collaboration/model/shared-document";
 import { applyMarks, isRepeatedIdError, isWrittenAfter, REPEATED_ID, separateMergedReferences } from "../../src/features/collaboration/model/repeated-references";
@@ -155,9 +156,9 @@ interface InputPause {
 }
 /** How long windows get to stop input and save what they took before a switch of a record is given up. */
 const INPUT_PAUSE_TIMEOUT_MS = 15_000;
-/** Whether a saved document is `device` (its id and title aside, which a copy has its own of). */
+/** Whether a saved document is `device`, its strokes too (its id and title aside, which a copy has its own of). */
 function holdsVersion(saved: SigmaDocument | null | undefined, device: SigmaDocument): boolean {
-  return Boolean(saved && areSigmaDocumentsEquivalent(saved, { ...device, docId: saved.docId, metadata: { ...device.metadata, title: saved.metadata.title } }));
+  return Boolean(saved && areWholeDocumentsEquivalent(saved, { ...device, docId: saved.docId, metadata: { ...device.metadata, title: saved.metadata.title } }));
 }
 /**
  * Unsent edits the server refused (`isEditRefusal`), also as one merged update (MISS.md R21). Kept beside
@@ -624,9 +625,11 @@ export class CollaborationSessions {
     const session = this.sessions.get(fileId);
     if (!session && this.has(fileId))
       throw new Error("SHARED_SESSION_UNAVAILABLE");
-    return session
-      ? session.startingNotebook ?? session.ink?.project(session.journal.document) ?? parseSigmaDocument(session.journal.document.project())
-      : undefined;
+    return session && this.deviceDocument(session);
+  }
+  /** What this device has of a record: the body and, of a 2.1 material, its strokes. What is not sent yet is in both. */
+  private deviceDocument(session: Session): SigmaDocument {
+    return session.startingNotebook ?? session.ink?.project(session.journal.document) ?? parseSigmaDocument(session.journal.document.project());
   }
   async boundarySave(
     fileId: string,
@@ -636,7 +639,7 @@ export class CollaborationSessions {
     await session.tail;
     await session.journal.flush();
     // A legacy JSON save is never promoted into a CRDT mutation.
-    if (!areSigmaDocumentsEquivalent(document, this.project(fileId)!))
+    if (!areWholeDocumentsEquivalent(document, this.project(fileId)!))
       return { ok: false, error: "SHARED_SESSION_WRITE_REQUIRED" };
     return { ok: true, revision: 1 };
   }
@@ -2572,16 +2575,23 @@ export class CollaborationSessions {
    * The shared document with its images inlined as data URLs (downloading the ones not cached yet).
    * Its `sigma-doc-storage://` ids name images of this shared document only: a local file cannot
    * read them once this session is closed, and another shared document's server refuses them
-   * (`MISSING_ASSET`). A copy made from this carries its own images (#250).
+   * (`MISSING_ASSET`). A copy made from this carries its own images (#250), and its strokes
+   * (MISS.md R41): the first sync reads the ones of a material not opened on this device before.
    */
   async exportDocument(fileId: string): Promise<SigmaDocument> {
     const session = await this.session(fileId);
     await session.tail;
     await this.loadAssets(fileId, true);
+    if (this.lacksInk(session)) await this.flush(fileId, true).catch((error) => { if (this.lacksInk(session)) throw error; });
     return this.exportRecord(session);
+  }
+  /** The body of a 2.1 material places strokes that this device has not read yet. */
+  private lacksInk(session: Session): boolean {
+    return !session.startingNotebook && !session.ink && placedChunkIds(session.journal.document.project() as unknown as SigmaDocument).length > 0;
   }
   /** A record's document with its images inside (`exportDocument`, for a record no longer the file's). */
   private exportRecord(session: Session): SigmaDocument {
+    if (this.lacksInk(session)) throw new Error("INK_UNAVAILABLE");
     const replace = (value: unknown): unknown => {
       if (Array.isArray(value)) return value.map(replace);
       if (!isObject(value)) return value;
@@ -2599,7 +2609,7 @@ export class CollaborationSessions {
         ]),
       );
     };
-    return parseSigmaDocument(replace(parseSigmaDocument(session.journal.document.project())));
+    return parseSigmaDocument(replace(this.deviceDocument(session)));
   }
   async asset(
     fileId: string,

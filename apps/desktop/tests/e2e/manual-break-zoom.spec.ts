@@ -58,8 +58,10 @@ for (const zoom of ["50", "150"]) {
     test(`queued layout keeps manual break stable at ${zoom}% (metric change: ${changeMetrics})`, async ({ page }) => {
       await openDocument(page);
       await expectNextPageStart(page);
-      const trigger = page.getByRole("combobox", { name: "ズーム", exact: true });
+      // 一覧が開くと、ほかの部品は読み上げの木から外れて role では引けなくなる。
+      const trigger = page.locator('[aria-label="ズーム"]');
       await trigger.click();
+      await expect(trigger).toHaveAttribute("aria-expanded", "true");
       const listboxId = await trigger.getAttribute("aria-controls");
       const frames = await page.locator(`#${listboxId} [data-value="${zoom}"]`).evaluate((option, changeMetrics) => {
         // Reproduce font completion queuing a layout pass immediately before the

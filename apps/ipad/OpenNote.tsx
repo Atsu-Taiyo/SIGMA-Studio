@@ -143,7 +143,7 @@ export function OpenNote({ opened, front, covered, events, share }: { opened: Op
   const loadMembers = useCallback(async () => peopleInNotebook(screen.current?.comments), []);
   if (!doc) return null;
   return <div inert={covered || !front} hidden={!front} className="tablet-editor" data-note-session={session}>
-    <Suspense fallback={<div className="tablet-empty" role="status">ノートを開いています</div>}>
+    <Suspense>
       <EditorShell key={session + doc.docId} loadCommentMentionCandidates={loadMembers} embeddedHost={{
         notebook: true, mark: <NoteMark size={32}/>, document: doc, name, inkSession: session, background: !front,
         rename(name) {

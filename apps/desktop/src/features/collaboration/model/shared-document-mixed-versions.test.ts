@@ -27,9 +27,19 @@ function initialDocument(): ObjectValue {
     pageLayout: {},
   };
 }
+/** Shallow-clone plain objects/arrays while preserving immutable primitive strings by reference. */
+function cloneValue<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((item) => cloneValue(item)) as T;
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) out[key] = cloneValue(entry);
+    return out as T;
+  }
+  return value;
+}
 function edit(doc: Replica, change: (value: ObjectValue) => void) {
   const before = doc.project();
-  const after = structuredClone(before);
+  const after = cloneValue(before);
   change(after);
   doc.change(before, after);
 }
@@ -334,7 +344,7 @@ describe("the record of the clients that repair (MISS.md R34)", () => {
       },
     ];
     for (const change of edits) {
-      const next = structuredClone(current);
+      const next = cloneValue(current);
       change(next);
       replica.change(current, next);
       current = next;
@@ -366,7 +376,7 @@ describe("the record of the clients that repair (MISS.md R34)", () => {
     const measured = 3_000_000;
     const before = openings(SharedDocument0547, seed(materialWithShape("x".repeat(measured))), count);
     const filler = measured + MAX_DOCUMENT_BYTES - slack - before.snapshot().byteLength;
-    const projected = new TextEncoder().encode(JSON.stringify(before.project())).byteLength;
+    const projected = Buffer.byteLength(JSON.stringify(before.project()), "utf8");
     expect(projected + filler - measured).toBeLessThan(MAX_DOCUMENT_BYTES);
     // Every opening, the last one at `slack` bytes under the limit, passes the server's check.
     const server = openings(SharedDocument, seed(materialWithShape("x".repeat(filler))), count);
@@ -424,10 +434,13 @@ describe("putting back a lost shape near the size limit (MISS.md R34)", () => {
     return server;
   }
   const serversOf = (server: SharedDocument): Servers => [server, new SharedDocument0547(server.snapshot())];
-  const jsonBytes = (doc: Replica) => new TextEncoder().encode(JSON.stringify(doc.project())).byteLength;
+  const jsonBytes = (doc: Replica) => Buffer.byteLength(JSON.stringify(doc.project()), "utf8");
   let nearLimitFiller: number | undefined;
+  const nearLimitSnapshots = new Map<number, Uint8Array>();
   /** The material `slack` bytes under the size limit (Internal #46's review used 64). */
   function nearLimit(slack: number): SharedDocument {
+    const cached = nearLimitSnapshots.get(slack);
+    if (cached) return new SharedDocument(cached);
     if (nearLimitFiller === undefined) {
       const measured = 3_000_000;
       const probe = lostShapeMaterial(measured);
@@ -435,7 +448,9 @@ describe("putting back a lost shape near the size limit (MISS.md R34)", () => {
       probe.destroy();
     }
     const server = lostShapeMaterial(nearLimitFiller - slack);
-    expect(server.snapshot().byteLength).toBe(MAX_DOCUMENT_BYTES - slack);
+    const snapshot = server.snapshot();
+    expect(snapshot.byteLength).toBe(MAX_DOCUMENT_BYTES - slack);
+    nearLimitSnapshots.set(slack, snapshot);
     return server;
   }
   /** What `writer` sends for `write`: each of its transactions, in order, as the app sends them. */
@@ -639,13 +654,13 @@ describe("putting back a lost shape near the size limit (MISS.md R34)", () => {
     },
   };
   /** The filler that leaves the material's JSON `slack` bytes under the limit after `row` by 0.547.0's code, which does not repair. */
-  function fillerFor(row: Row, slack: number): number {
+  function fillerFor(row: Row, slack: number): { filler: number; servers: Servers } {
     let filler = 1_000_000;
     for (let round = 0; round < 4; round++) {
       const servers = row(filler, SharedDocument0547);
       const size = jsonBytes(servers[0]);
+      if (size === MAX_DOCUMENT_BYTES - slack) return { filler, servers };
       servers.forEach((server) => server.destroy());
-      if (size === MAX_DOCUMENT_BYTES - slack) return filler;
       filler += MAX_DOCUMENT_BYTES - slack - size;
     }
     throw new Error("the material could not be sized");
@@ -653,20 +668,21 @@ describe("putting back a lost shape near the size limit (MISS.md R34)", () => {
 
   it.each(Object.keys(QUOTED_WRITES))("takes %s that leaves the JSON 61 bytes under the limit, and the next edit, leaving the repair for later", (name) => {
     const row = QUOTED_WRITES[name];
-    const filler = fillerFor(row, 61);
-    const write = (writer: Writer) => {
-      const servers = row(filler, writer);
+    const { filler, servers: referenceServers } = fillerFor(row, 61);
+    const finish = (servers: Servers, writer: Writer) => {
       nextEdit(servers, writer);
       servers[1].destroy();
       return servers[0];
     };
     // 0.547.0's code takes both, and does not repair.
-    const reference = write(SharedDocument0547);
-    const server = write(SharedDocument);
+    const reference = finish(referenceServers, SharedDocument0547);
+    const server = finish(row(filler, SharedDocument), SharedDocument);
     // Nothing more was written: the shape waits for room.
     expect(server.snapshot().byteLength).toBe(reference.snapshot().byteLength);
     expect(jsonBytes(server)).toBe(jsonBytes(reference));
     expect(shapeIds(server)).toEqual(["kept"]);
+    reference.destroy();
+    server.destroy();
   }, 180_000);
 
   it.each(Object.keys(QUOTED_WRITES))("still puts the lost shape back after %s and the next edit when there is room", (name) => {
@@ -696,8 +712,9 @@ describe("putting back a lost shape near the size limit (MISS.md R34)", () => {
       }
       return { servers, device, other };
     };
-    const filler = fillerFor((size, writer) => rounds(size, writer).servers, 61);
-    const reference = rounds(filler, SharedDocument0547).servers[0];
+    const { filler, servers: referenceServers } = fillerFor((size, writer) => rounds(size, writer).servers, 61);
+    const reference = referenceServers[0];
+    referenceServers[1].destroy();
     const { servers, device, other } = rounds(filler, SharedDocument);
     // The edits cost what they did without a repair, and leave the shape where it was.
     expect(servers[0].snapshot().byteLength).toBe(reference.snapshot().byteLength);

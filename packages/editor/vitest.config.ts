@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "vitest/config";
+import { resolveVitestMaxWorkers, resolveVitestTestTimeout } from "../../scripts/test-concurrency.mjs";
 
 export default defineConfig({
   resolve: {
@@ -41,6 +42,8 @@ export default defineConfig({
   },
   test: {
     environment: "happy-dom",
+    maxWorkers: resolveVitestMaxWorkers({ defaultMax: 2, busyMax: 1, overloadedMax: 1 }),
+    testTimeout: resolveVitestTestTimeout({ defaultMs: 30_000 }),
     restoreMocks: true,
     setupFiles: ["./src/test-setup.ts"],
   },

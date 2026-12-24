@@ -94,8 +94,8 @@ async function interrupt(material: Material, run: () => unknown, wait: string, e
   material.setPause(undefined);
   let known = false;
   const happened = event(material).finally(() => { known = true; }).catch(() => {});
-  // Most events end by then. The others wait for what is being held.
-  await new Promise((resolve) => setTimeout(resolve, 15));
+  // Most events end immediately; others wait for what is being held.
+  await Promise.race([happened, new Promise((resolve) => setTimeout(resolve, 15))]);
   const at = { known, renames: renames(material).length };
   held.resolve();
   await Promise.all([running, happened]);

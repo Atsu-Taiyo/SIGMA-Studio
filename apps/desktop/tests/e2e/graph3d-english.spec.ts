@@ -43,7 +43,7 @@ test.beforeEach(async ({ page }) => {
 
 test("renders the 3D settings panel in English without any Japanese", async ({ page }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  await expect(page.getByText("Ready")).toBeVisible();
+  await expect(page.getByText("Ready", { exact: true })).toBeVisible();
 
   const graph = await insertGraph3D(page);
   await expect(graph.getByTestId("graph3d-preview")).toBeVisible();

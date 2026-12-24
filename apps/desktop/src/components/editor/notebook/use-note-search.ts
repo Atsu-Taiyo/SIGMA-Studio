@@ -7,8 +7,8 @@ import { shownClientRects } from "../page-canvas/layout-snapshot";
 import { scrollToShownElement } from "../page-canvas/visible-block-pieces";
 import { canvasSpace } from "./ink-geometry";
 import { afterReplacing, asOnPaper, findInNote, replaceInNote, sameHit, type HiddenParts, type Hit } from "./note-search";
-import { fittedBox, followsItsText, textOfBox, type BoxSize } from "./text-format";
-import { textBoxRoom } from "./use-text-boxes";
+import { textOfBox } from "./text-format";
+import { useBoxSizes } from "./use-box-sizes";
 
 /** What each line of a box is drawn as (`OverlayTextBlocksView`, and the editor of a box). */
 const BOX_LINES = "p,h1,h2,h3,pre,[data-sigma-doc-list-item-text]";
@@ -126,19 +126,11 @@ export function useNoteSearch({ canvas, doc, query: typed, hidden, commit, selec
     const can = [...all.keys()].filter(i => !all[i].fixed), index = can.find(i => i >= from) ?? can[0];
     if (index !== undefined) show({ hit: all[index], index });
   };
-  /** Asked before: the boxes whose words change become as large as their text is drawn then, in the same step of undo. */
-  const boxesFollow = (changed: readonly Hit[]) => {
-    const ids = new Set(changed.map(hit => hit.box)), sizes = new Map<string, BoxSize>();
-    const follows = (doc.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).flatMap(box => ids.has(box.id) && isOverlayRichTextShape(box) ? [[box.id, followsItsText(canvas, box)] as const] : []);
-    const fit = () => {
-      const now = new Map(sizes);
-      sizes.clear();
-      commit(d => fittedBox(d, now, x => textBoxRoom(x, d.pageLayout)), { coalesce: true });
-    };
-    return () => follows.forEach(([id, follow]) => follow?.(size => {
-      if (!sizes.size) requestAnimationFrame(fit);
-      sizes.set(id, { ...sizes.get(id), ...size });
-    }));
+  const { changeText } = useBoxSizes(canvas, commit);
+  /** The boxes in which some of the words are. */
+  const boxesOf = (some: readonly Hit[]) => {
+    const ids = new Set(some.map(hit => hit.box));
+    return (doc.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).filter(isOverlayRichTextShape).filter(box => ids.has(box.id));
   };
   return {
     marks,
@@ -155,15 +147,12 @@ export function useNoteSearch({ canvas, doc, query: typed, hidden, commit, selec
     replace: (by: string) => {
       const all = order(), now = current(all), hit = all[now] as Hit | undefined;
       if (!hit || hit.fixed) { toReplace(all, now + 1); return; }
-      const follow = boxesFollow([hit]);
-      if (!commit(d => replaceInNote(d, query, by, { only: hit }))) return;
-      follow();
+      if (!changeText(boxesOf([hit]), d => replaceInNote(d, query, by, { only: hit }))) return;
       show(afterReplacing(all, hit, query, by));
     },
     replaceAll: (by: string) => {
-      const changed = hits.filter(hit => !hit.fixed), follow = boxesFollow(changed);
-      if (!changed.length || !commit(d => replaceInNote(d, query, by, { hidden }))) return;
-      follow();
+      const changed = hits.filter(hit => !hit.fixed);
+      if (!changed.length || !changeText(boxesOf(changed), d => replaceInNote(d, query, by, { hidden }))) return;
       show(undefined);
       replaced(changed.length);
     },

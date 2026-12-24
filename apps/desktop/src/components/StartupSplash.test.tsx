@@ -5,16 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   APP_READY_EVENT,
+  LogoReveal,
   SPLASH_FADE_OUT_MS,
   SPLASH_MARKER_ATTRIBUTE,
   SPLASH_MAX_VISIBLE_MS,
   StartupSplash,
+  type SplashLogo,
 } from "./StartupSplash";
 
 let root: Root;
 let container: HTMLDivElement;
-/** ロゴを描き終える (CSS アニメーションの終了) のを、テストが好きな時点で起こす。 */
-let finishIntro: () => void;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -31,6 +31,9 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
+/** 退くかどうかはこまの初めに決まる。 */
+const FRAME_MS = 17;
+
 const splash = () => document.querySelector<HTMLElement>(`[${SPLASH_MARKER_ATTRIBUTE}]`);
 const isLeaving = () => splash()?.classList.contains("is-leaving") === true;
 
@@ -46,12 +49,12 @@ function ready() {
   });
 }
 
-/** ロゴに「まだ描き終わっていないアニメーション」が 1 本ある状態にする。 */
-function introRunning() {
-  const finished = new Promise<void>((resolve) => {
-    finishIntro = resolve;
-  });
-  vi.spyOn(HTMLElement.prototype, "getAnimations").mockReturnValue([{ finished } as unknown as Animation]);
+/** ロゴに「あと `ms` で描き終わるアニメーション」が 1 本ある状態にする。 */
+function introRunning(ms: number) {
+  const effect = { getComputedTiming: () => ({ endTime: ms }) };
+  vi.spyOn(HTMLElement.prototype, "getAnimations").mockReturnValue([
+    { ready: Promise.resolve(), startTime: performance.now(), effect } as unknown as Animation,
+  ]);
 }
 
 function motionPreference(reduce: boolean) {
@@ -60,11 +63,23 @@ function motionPreference(reduce: boolean) {
   );
 }
 
-async function mount() {
+async function mount(node = <StartupSplash />) {
   await act(async () => {
-    root.render(<StartupSplash />);
+    root.render(node);
   });
 }
+
+/** 動きを渡す変数から読む、見た目の変わり目の時刻 (ms)。 */
+function times(selector: string, variable: string) {
+  const value = document.querySelector<HTMLElement>(selector)?.style.getPropertyValue(variable) ?? "";
+  // 時間は長さの 1 つだけ。遅れ (animation-delay) で待つと、WebKit では main thread が空くまで動き始めない。
+  expect(value).toMatch(/^\S+ \d+ms linear$/);
+  const [name, duration] = value.split(" ");
+  const rules = [...document.querySelectorAll("style")].flatMap((style) => style.textContent.split("\n"));
+  const rule = rules.find((line) => line.startsWith(`@keyframes ${name} `)) ?? "";
+  return [...rule.matchAll(/([\d.]+)%/g)].map(([, percent]) => Math.round((Number(percent) / 100) * Number.parseInt(duration, 10)));
+}
+const strokeTimes = () => ["first", "second", "third"].map((name) => times(`.startup-splash-stroke.is-${name}`, "--stroke"));
 
 describe("StartupSplash", () => {
   it("shows Turn A and the Sigma Studio logo on top of each other under the startup marker", async () => {
@@ -88,49 +103,57 @@ describe("StartupSplash", () => {
         "./brand/sigma-studio-splash.png",
       );
     }
-    // 区間の長さは TS が持ち、CSS には変数で渡る (CSS 側にコピーを持たない)。
-    for (const name of [
-      "--splash-mark-in",
-      "--splash-mark-out-at",
-      "--splash-mark-out-for",
-      "--splash-reveal-end",
-      "--splash-fade-out",
-      ...[1, 2, 3].flatMap((index) => [`--splash-stroke-${index}-at`, `--splash-stroke-${index}-for`]),
-    ]) {
-      expect(element?.style.getPropertyValue(name)).toMatch(/^\d+ms$/);
-    }
     expect(element?.style.getPropertyValue("--splash-fade-out")).toBe(`${SPLASH_FADE_OUT_MS}ms`);
   });
 
-  it("gives each of the three strokes its own length and its own start", async () => {
+  it("shows Turn A first, then three strokes of their own length turn it into the logo", async () => {
     await mount();
 
-    const style = splash()?.style;
-    const read = (name: string) => Number.parseInt(style?.getPropertyValue(name) ?? "", 10);
-    const durations = [1, 2, 3].map((index) => read(`--splash-stroke-${index}-for`));
-    const starts = [1, 2, 3].map((index) => read(`--splash-stroke-${index}-at`));
+    // ざっ・ざっ・ざっ の拍が機械的にならないよう、長さは 3 本とも違い (340・420・300)、始まりは順に遅れる。
+    expect(strokeTimes()).toEqual([[0, 560, 900], [0, 800, 1220], [0, 1060, 1360]]);
+    // ∀ は現れて止まり、2 本目の筆が通る間に消える。
+    expect(times(".startup-splash-stage", "--mark-in-out")).toEqual([0, 260, 800, 1220]);
+    // 全面のロゴは、最後の筆が終わる少し前から現れる。
+    expect(times(".startup-splash-stage", "--logo-in")).toEqual([0, 1280, 1480]);
+  });
 
-    // ざっ・ざっ・ざっ の拍が機械的にならないよう、長さは 3 本とも違い、始まりは順に遅れる。
-    expect(new Set(durations).size).toBe(3);
-    expect(starts[0]).toBeLessThan(starts[1]);
-    expect(starts[1]).toBeLessThan(starts[2]);
-    // 全面のロゴが現れる (描き終わる) のは、最後に終わる筆の終わりと同じ。
-    expect(read("--splash-reveal-end")).toBe(Math.max(...starts.map((at, i) => at + durations[i])));
+  it("shows the logo of another app with the same strokes, and at once without Turn A", async () => {
+    await mount(<StartupSplash logo={({ className }) => <b className={className}>N</b>} turnA={false} />);
+
+    expect(splash()?.querySelector(".startup-splash-mark")).toBeNull();
+    expect(splash()?.querySelector("img")).toBeNull();
+    expect(splash()?.querySelectorAll("b.startup-splash-logo, .startup-splash-sweep > b")).toHaveLength(4);
+    expect(strokeTimes()).toEqual([[0, 0, 340], [0, 240, 660], [0, 500, 800]]);
+    expect(times(".startup-splash-stage", "--logo-in")).toEqual([0, 720, 920]);
+  });
+
+  it("lets a logo say what each stroke draws, and how far up it passes", async () => {
+    const Logo: SplashLogo = ({ className, stroke = "whole" }) => <b className={className}>{stroke}</b>;
+    Logo.lifts = { third: 0.08 };
+    await mount(<StartupSplash logo={Logo} />);
+
+    expect([...document.querySelectorAll("b")].map((part) => part.textContent)).toEqual(["whole", "first", "second", "third"]);
+    expect([...document.querySelectorAll<HTMLElement>(".startup-splash-stroke")].map((stroke) => stroke.style.getPropertyValue("--lift"))).toEqual(["", "", "0.08"]);
+  });
+
+  it("can wait before the first stroke", async () => {
+    await mount(<LogoReveal afterMs={700} />);
+
+    expect(strokeTimes()).toEqual([[0, 700, 1040], [0, 940, 1360], [0, 1200, 1500]]);
   });
 
   it("stays until the strokes are done even when the app is already ready, then leaves once the logo has settled", async () => {
     motionPreference(false);
-    introRunning();
+    introRunning(1480);
     await mount();
     ready();
 
-    await advance(SPLASH_MAX_VISIBLE_MS - 500);
-    expect(isLeaving()).toBe(false);
-
-    await act(async () => finishIntro());
+    await advance(1480);
     // 描き終わった直後はロゴを少し残す。
     expect(isLeaving()).toBe(false);
-    await advance(400);
+    await advance(210);
+    expect(isLeaving()).toBe(false);
+    await advance(10 + FRAME_MS);
     expect(isLeaving()).toBe(true);
 
     await advance(SPLASH_FADE_OUT_MS);
@@ -139,20 +162,33 @@ describe("StartupSplash", () => {
 
   it("waits for the app after the strokes have finished", async () => {
     motionPreference(false);
-    introRunning();
+    introRunning(1480);
     await mount();
 
-    await act(async () => finishIntro());
-    await advance(1000);
+    await advance(2500);
     expect(isLeaving()).toBe(false);
 
     ready();
+    await advance(FRAME_MS);
+    expect(isLeaving()).toBe(true);
+  });
+
+  it("leaves in the first frame after opening kept the page busy, without holding the logo once more", async () => {
+    motionPreference(false);
+    introRunning(1480);
+    await mount();
+    await advance(1000);
+    ready();
+
+    // 描き終わりも残す時間も、こまもタイマーも来ないうちに過ぎた。
+    vi.spyOn(performance, "now").mockReturnValue(2600);
+    await advance(FRAME_MS);
     expect(isLeaving()).toBe(true);
   });
 
   it("gives up waiting at the maximum even if neither the strokes nor the app ever finish", async () => {
     motionPreference(false);
-    introRunning();
+    introRunning(Infinity);
     await mount();
 
     await advance(SPLASH_MAX_VISIBLE_MS - 1);
@@ -183,6 +219,7 @@ describe("StartupSplash", () => {
 
     expect(isLeaving()).toBe(false);
     ready();
+    await advance(FRAME_MS);
     expect(isLeaving()).toBe(true);
   });
 });

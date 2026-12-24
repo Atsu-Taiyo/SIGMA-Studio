@@ -4,6 +4,7 @@ import { rm, unlink } from "node:fs/promises";
 import path from "node:path";
 import { createBlankDocument } from "@/lib/blank-document";
 import { getDefaultPageLayout, type SigmaDocument } from "@/features/document";
+import { addInkStrokes, allInkStrokes, createInkStroke, inkShapes } from "@/lib/notebook-ink";
 import { openMaterials } from "./open-material";
 import {
   CHAT_PROVIDER_PREFERENCE, hasImage, installChatProvider, launchEnv, PLACED_FIGURE, proposeFigureFromChat, seedProfile, withSharedMaterial,
@@ -105,18 +106,20 @@ async function typeAtEnd(page: Page, id: string, text: string): Promise<void> {
 }
 
 /** Another program writes the material on disk (a second app, a sync tool): main reports it like any outside change. */
-async function writeFromOutside(page: Page, fileId: string, edit: Record<string, string>): Promise<void> {
-  await page.evaluate(async ({ fileId, edit }) => {
+async function saveFromOutside(page: Page, fileId: string, change: (document: SigmaDocument) => SigmaDocument): Promise<void> {
+  await page.evaluate(async ({ fileId, document }) => {
     const api = window.desktopAPI!.storage;
     const revision = (await api.listFiles()).find((file) => file.fileId === fileId)!.revision;
-    const document = (await api.loadDocument(fileId))!;
-    const content = document.content.map((block) => block.id in edit
-      ? { ...block, children: [{ type: "text" as const, text: edit[block.id]! }] } as typeof block
-      : block);
-    const result = await api.saveDocument(fileId, { ...document, content, updatedAt: new Date().toISOString() }, { expectedRevision: revision });
+    const result = await api.saveDocument(fileId, { ...document, updatedAt: new Date().toISOString() }, { expectedRevision: revision });
     if (!result.ok) throw new Error(`OUTSIDE_WRITE_FAILED ${JSON.stringify(result)}`);
-  }, { fileId, edit });
+  }, { fileId, document: change((await loadSaved(page, fileId))!) });
 }
+
+const writeFromOutside = (page: Page, fileId: string, edit: Record<string, string>) => saveFromOutside(page, fileId, (document) => ({
+  ...document, content: document.content.map((block) => block.id in edit
+    ? { ...block, children: [{ type: "text" as const, text: edit[block.id]! }] } as typeof block
+    : block),
+}));
 
 /**
  * Confirms the word being converted and begins the next one at once, as fast typing does: both are sent without
@@ -243,6 +246,55 @@ test("path 3: text typed while an outside change sets the unsaved edits aside is
     expect(setAside).toContain(UNSAVED);
     await page.screenshot({ path: testInfo.outputPath("outside-change-set-aside.png") });
     if (!setAside.includes(DURING)) await expect(refusalShown(page)).toBeVisible();
+  });
+});
+
+test("path 3: strokes written while an outside change sets the unsaved ones aside get into the material (MISS.md R41)", async () => {
+  test.setTimeout(180_000);
+  const line = (dy: number) => createInkStroke([{ x: 0, y: 0 }, { x: 60, y: 10 }], "pen", "#222222", 2, { type: "sheet", sectionId: "sheet", leaf: 0, dx: 200, dy });
+  const first = line(500), outside = line(560);
+  const plain = material("手書き", [["p_body", "本文"]]);
+  const note = addInkStrokes({ ...plain, version: "2.1", content: [{ type: "pageSection", id: "sheet" }, ...plain.content] }, [first], { layer: {} });
+  await withLocalMaterials([note], async ({ app, page, fileIds: [fileId] }) => {
+    const strokesOf = async (id: string) => allInkStrokes((await loadSaved(page, id))!);
+    await page.getByRole("button", { name: "手書きツール", exact: true }).click();
+    const sheet = (await page.locator(".a4-page-sheet").first().boundingBox())!;
+    const begin = async (row: number) => {
+      await page.mouse.move(sheet.x + 200, sheet.y + 300 + row * 40);
+      await page.mouse.down();
+      await page.mouse.move(sheet.x + 240, sheet.y + 304 + row * 40, { steps: 3 });
+    };
+    const finish = async (row: number) => {
+      await page.mouse.move(sheet.x + 320, sheet.y + 310 + row * 40, { steps: 3 });
+      await page.mouse.up();
+    };
+    const known = await libraryFileIds(page);
+    const backup = await holdIpc(app, "storage:create-file-from-document");
+    // A stroke which is not saved yet, and another program adding one of its own: they cannot be merged.
+    await begin(0);
+    await finish(0);
+    await saveFromOutside(page, fileId!, (document) => addInkStrokes(document, [outside], { chunkId: document.ink!.chunks[0]!.id }));
+    await expect.poll(backup.calls, { timeout: 30_000 }).toBeGreaterThan(0);
+
+    // The app is writing the unsaved stroke into a new material. One more is written, and one is still under the pen
+    // when the outside version comes in.
+    await begin(1);
+    await finish(1);
+    await begin(2);
+    await backup.release();
+    await expect(page.locator(`.page-canvas [data-overlay-shape-id="${outside.id}"]`).first()).toBeAttached({ timeout: 30_000 });
+    await finish(2);
+
+    await expect.poll(async () => (await strokesOf(fileId!)).length, { timeout: 30_000 }).toBe(4);
+    const saved = (await loadSaved(page, fileId!))!;
+    expect((await strokesOf(fileId!)).slice(0, 2).map(({ id }) => id)).toEqual([first.id, outside.id]);
+    // Both are whole, from where the pen was put down to where it was lifted.
+    for (const written of inkShapes(saved).slice(-2)) {
+      expect(Math.max(...(written.props as { points: { x: number }[] }).points.map(({ x }) => x))).toBeCloseTo(120, -1);
+    }
+    const setAside = (await libraryFileIds(page)).filter((id) => !known.includes(id));
+    expect(setAside).toHaveLength(1);
+    expect(await strokesOf(setAside[0]!)).toHaveLength(2);
   });
 });
 

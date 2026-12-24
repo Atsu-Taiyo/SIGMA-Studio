@@ -527,7 +527,7 @@ UIの文字は小さく、12px と 11px と 13px でほとんどを占める。�
   - `16px`: ふつう。メニューの項目、文字を選んだときの道具
   - `18px`: 道具の行。ツールバーとサイドバーの開閉
   - 例外は空の画面の印 (24px) だけで、`EmptyState` が持つ
-- 同じ操作・同じ物には、どの画面でも同じアイコンを使う。操作とアイコンの対応は `components/ui/icons.ts` の1つの表が持ち、`<Icon name="duplicate" />` のように操作の名前で出す。表に無い操作は、絵を選ぶ前に表へ足す。Lucide に無い絵は、同じ描き方 (24 の枠・太さ 2・丸い端) で表のファイルに描く。iPad の画面 (`components/editor/notebook`・`apps/ipad`) は `lucide-react` を直接読み込まない (`apps/ipad/tests/unit/icons.test.ts`)
+- 同じ操作・同じ物には、どの画面でも同じアイコンを使う。操作とアイコンの対応は `components/ui/icons.ts` の1つの表が持ち、`<Icon name="duplicate" />` のように操作の名前で出す。表に無い操作は、絵を選ぶ前に表へ足す。コピー・複製・編集・拡大などの言葉に別の絵を付けると、`components/ui/icons.test.ts` が落ちる (見る操作は、そこの `NAMED`)。Lucide に無い絵は、同じ描き方 (24 の枠・太さ 2・丸い端) で表のファイルに描く。iPad の画面 (`components/editor/notebook`・`apps/ipad`) は `lucide-react` を直接読み込まない (`apps/ipad/tests/unit/icons.test.ts`)
 - ラベルの左に置くアイコンは、文字と視覚的な中心を合わせる
 
 ## Motion & Micro-interaction
@@ -810,6 +810,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 - ボタンの中、文書タブ、トースト、コメントとブックマークの一覧の処理中には、回るアイコン (`Loader2`) を使っている
 - 保存中と同期中は Shimmer ではなく、文書タブの点などの状態表示で伝える
 - 画面全体をふさぐ読み込みは、初回の表示やファイルの切り替えなど必要な場面に限る
+- iPad では、画面全体をふさぐ読み込みと、骨組みを描けるほど形が分かっていない所の読み込みに、起動画面と同じ筆の動き (`LogoReveal`) で Σigma Note のロゴを出す (`apps/ipad/Loading.tsx`)。∀ はアプリを起動したときの1回だけにする。1秒以内に終わる読み込みでは何も出さない。3.5秒を過ぎたら、何を待っているかと戻るボタンを添える
 
 ### Empty And Error States
 

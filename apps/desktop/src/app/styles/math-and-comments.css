@@ -346,7 +346,9 @@
   box-shadow: var(--shadow-floating);
 }
 
-.selection-action-popover button {
+/* 書体と大きさのボタンは素の button なので、右クリックのメニューの書式 (.overlay-menu-format) でも帯と同じ形にする。 */
+.selection-action-popover button,
+.overlay-menu-format :is(.selection-toolbar-font, .selection-toolbar-size-value) {
   display: inline-flex;
   min-width: 30px;
   height: 30px;
@@ -362,7 +364,8 @@
 }
 
 .selection-action-popover button:hover,
-.selection-action-popover button:focus-visible {
+.selection-action-popover button:focus-visible,
+.overlay-menu-format :is(.selection-toolbar-font, .selection-toolbar-size-value):is(:hover, :focus-visible) {
   background: var(--surface-muted);
   outline: none;
 }
@@ -434,20 +437,23 @@
   white-space: nowrap;
 }
 
-.selection-action-popover .selection-toolbar-size {
+.selection-action-popover .selection-toolbar-size,
+.overlay-menu-format .selection-toolbar-size {
   display: inline-flex;
   align-items: center;
   gap: 1px;
 }
 
-.selection-action-popover .selection-toolbar-step {
+.selection-action-popover .selection-toolbar-step,
+.overlay-menu-format .selection-toolbar-step {
   min-width: 22px;
   height: 26px;
   padding: 0;
   border-radius: var(--radius-tool-sm);
 }
 
-.selection-action-popover .selection-toolbar-size-value {
+.selection-action-popover .selection-toolbar-size-value,
+.overlay-menu-format .selection-toolbar-size-value {
   min-width: 34px;
   height: 26px;
   padding: 0 4px;
@@ -543,7 +549,8 @@
 }
 
 /* 書体: 書体名をその書体で見せる。長い名前は省略する。 */
-.selection-action-popover .selection-toolbar-font {
+.selection-action-popover .selection-toolbar-font,
+.overlay-menu-format .selection-toolbar-font {
   max-width: 104px;
   min-width: 0;
   gap: 2px;
@@ -1627,7 +1634,7 @@
 .startup-splash-logo-frame,
 .startup-splash-logo,
 .startup-splash-sweep,
-.startup-splash-sweep img,
+.startup-splash-sweep > *,
 .shape-menu,
 .color-popover,
 .find-widget,

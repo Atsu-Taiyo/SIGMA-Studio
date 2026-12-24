@@ -2,7 +2,12 @@ import Foundation
 
 /// Restrict both the normal loader and the offline recovery path to Web inside this app.
 struct WebResources {
+    /// The page of the app. It starts with ∀, which becomes the logo.
     static let entry = URL(string: "sigma-app://local/index.html")!
+    /// The same page when it has to be loaded once more: the logo alone.
+    static let again = URL(string: "sigma-app://local/again.html")!
+    /// The same page without a splash, for the covers of the library.
+    static let cover = URL(string: "sigma-app://local/cover.html")!
     static let bundled = WebResources(directory: Bundle.main.bundleURL.appendingPathComponent("Web", isDirectory: true))
 
     let directory: URL
@@ -23,11 +28,12 @@ struct WebResources {
         return file
     }
 
+    /// Whether it is the page which the app itself shows, from its first or a later loading.
     func isEntry(_ url: URL?, usingFile: Bool) -> Bool {
         guard let url else { return false }
-        if !usingFile { return url.absoluteString == Self.entry.absoluteString }
-        guard url.isFileURL, (url.host ?? "").isEmpty, url.query == nil, url.fragment == nil,
-              let index = file(for: Self.entry) else { return false }
-        return url.standardizedFileURL.path == index.path
+        let pages = [Self.entry, Self.again]
+        if !usingFile { return pages.contains { url.absoluteString == $0.absoluteString } }
+        guard url.isFileURL, (url.host ?? "").isEmpty, url.query == nil, url.fragment == nil else { return false }
+        return pages.contains { url.standardizedFileURL.path == file(for: $0)?.path }
     }
 }

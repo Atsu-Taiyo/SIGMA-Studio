@@ -85,6 +85,7 @@ Suspense,
 startTransition,
 useCallback,
 useEffect,
+useInsertionEffect,
 useLayoutEffect,
 useMemo,
 useRef,
@@ -132,7 +133,7 @@ import { isOverlayDragHistoryGroup } from "./overlay-canvas/drag-history-group";
 import { OverlayImagePreviewContext } from "./overlay-canvas/image-preview-context";
 import { useTikzEditor } from "./tikz/use-tikz-editor";
 import { isApparatusMaterial } from "@/features/apparatus/catalog";
-import { createOverlayClipboardPayload } from "@/lib/editor-clipboard";
+import { createOverlayClipboardPayload, isProblemPasteAvailable, setProblemPasteAvailable, subscribeProblemPasteAvailable } from "@/lib/editor-clipboard";
 import { chemicalPayload } from "./chemistry/insertion";
 
 import { HeldBodySelectionOverlay } from "@/components/editor/editor-shell/HeldBodySelectionOverlay";
@@ -257,7 +258,7 @@ type TextAlign,
   establishedBodyFontFamily,
   stepFontSize,
 } from "@/features/document";
-import type { MeasuredBlock } from "@/features/drawing";
+import { START_TEXT_BOX_WIDTH, type MeasuredBlock } from "@/features/drawing";
 import { MathEnvironmentProvider } from "@/features/rendering/adapters/react";
 import {
   createPageArrangement,
@@ -299,8 +300,7 @@ visibleCommentThreads,
 type CommentView,
 } from "@/lib/comments";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
-import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
-import { areStructurallyEqual } from "@/lib/structural-equality";
+import { areWholeDocumentsEquivalent } from "@/lib/whole-document-equivalence";
 import {
 documentTitleInputValue,
 isDocumentTitleExplicit,
@@ -439,7 +439,7 @@ import { useRequestedDocumentLocation } from "@/components/editor/editor-shell/u
 import { holdPaper, releasePaper, type ZoomAnchor } from "@/components/editor/editor-shell/paper-zoom";
 import { stepBetween, stepOfInk, type Direction, type Step } from "@/components/editor/notebook/next-step";
 import type { Board } from "@/components/editor/notebook/use-board-view";
-import { fitTextBox, textBoxPastePoint, type TextBoxes } from "@/components/editor/notebook/use-text-boxes";
+import { textBoxPastePoint, type TextBoxes } from "@/components/editor/notebook/use-text-boxes";
 import { framePasted } from "@/components/editor/notebook/Videos";
 import {
 panCamera,
@@ -740,7 +740,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const getCurrentSessionDocument = useCallback(() => documentRef.current, []);
   // ノートの最後のページを過ぎてスクロールすると出てくる白紙。何か書くまでは教材 (`document`) に入れず、編集面とノートの
   // 道具にだけ、白紙を足した教材 (`shownDocument`) を見せる。保存・取り消し・同期・印刷・AI は `document` のまま。
-  // eslint-disable-next-line react-hooks/refs -- 教材を読む関数を渡しておくだけで、描画中には読まない。
   const [nextSheets] = useState(() => new NextSheets(getCurrentSessionDocument));
   const [blankSheets, setBlankSheets] = useState<{ docId: string; sheets: readonly BlankSheet[] }>();
   useEffect(() => nextSheets.subscribe(() => {
@@ -885,7 +884,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // 開いているテンプレートギャラリーの用途 (閉じているときは null)。"use" は新規作成、"insert" は開いている教材へ挿入。
   const [templateGalleryMode, setTemplateGalleryMode] = useState<TemplateGalleryMode | null>(null);
   const closeTemplateGallery = useCallback(() => setTemplateGalleryMode(null), []);
-  const [canPasteProblem, setCanPasteProblem] = useState(false);
+  const canPasteProblem = useSyncExternalStore(subscribeProblemPasteAvailable, isProblemPasteAvailable, () => false);
   const preferredFont = useMemo(() => ({ fontFamily: preferredFontFamily, getFontFamily: getPreferredFontFamily, rememberFontFamily: saveEditorFontFamilyPreference }), [preferredFontFamily, getPreferredFontFamily, saveEditorFontFamilyPreference]);
   const [fontFamilyQuery, setFontFamilyQuery] = useState("");
   const outlineOpen = useStore(editorStore, (state) => state.outlineOpen);
@@ -1705,7 +1704,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     const nextDocumentStateStamp = documentDirtyRevisionRef.current;
     lastSavedDocumentRef.current = params.syncedDocument;
     lastSyncedDocumentRef.current = params.syncedDocument;
-    if (areSigmaDocumentsEquivalent(nextDocument, params.syncedDocument)) {
+    if (areWholeDocumentsEquivalent(nextDocument, params.syncedDocument)) {
       lastSavedDirtyRevisionRef.current = documentDirtyRevisionRef.current;
     }
     setDocument(nextDocument);
@@ -1837,7 +1836,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   }, [loadRecoveredWorkspaceDocument, sessionHost]);
 
   const isCurrentDocumentDirty = useCallback(() => {
-    return !areSigmaDocumentsEquivalent(documentRef.current, lastSavedDocumentRef.current);
+    return !areWholeDocumentsEquivalent(documentRef.current, lastSavedDocumentRef.current);
   }, []);
   const {
     cancelPendingAutosaveRef,
@@ -2306,10 +2305,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     const apply = () => {
       const next = documentSession.project();
       // An existing layer receives strokes independently of its placement and the body.
-      // The shared body comparison intentionally has no chunk data.
       const current = documentRef.current;
-      if (areSigmaDocumentsEquivalent(current, next)
-        && (next.version === "2.0" || areStructurallyEqual(current.ink, next.ink))) return;
+      if (areWholeDocumentsEquivalent(current, next)) return;
       nextSheets.left(current, next);
       documentRef.current = next;
       lastSavedDocumentRef.current = next;
@@ -2335,7 +2332,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // 共有セッションへ渡した書き込み (何が教材に入るかはセッションが決める) で進める。書いた編集面は自分の
   // `onChange` の中でこれが進んだのを見て、次の描画で自分の表示を教材と突き合わせる。
   const [documentWriteReport] = useState(() => new DocumentWriteReport());
-  const commitDocumentChange = useCallback((change: DocumentChange, options?: DocumentChangeOptions) => measurePerformance("EditorShell.commitDocumentChange", () => {
+  // どの版が画面に出ているかも知らせる。編集面の layout effect が読むので、それより先に走る effect で書く。
+  useInsertionEffect(() => documentWriteReport.markDrawn(documentStateStamp), [documentStateStamp, documentWriteReport]);
+  const commitDocumentChange = useCallback((change: DocumentChange, options?: DocumentChangeOptions) => measurePerformance("EditorShell.commitDocumentChange", function commit(): boolean {
     const session = documentSessionRef.current;
     if (!sessionWritableRef.current) {
       documentWriteReport.markUnsettled();
@@ -2346,6 +2345,16 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     const documentReplacementInProgress = documentReplacementGate.lockReason();
     const aiLockedTargets = aiLockedTargetsForOrigin(aiLockedTargetsRef.current, options?.origin ?? "human-edit");
     if (documentReplacementInProgress) {
+      if (options?.settled && !embeddedHostRef.current?.notebook) {
+        // 手書きの 1 本は断らずに預かり、差し替えが終わったら同じ教材へ入れる (MISS.md R41)。iPad のノートでは断る。
+        // 入らなかった線は iPad のアプリが控えに持っていて、次の画面へ戻す (`ink-journal.ts`)。
+        const { docId } = documentRef.current;
+        documentReplacementGate.keepUntilAccepting(() => {
+          if (documentRef.current.docId === docId) commit();
+          else documentReplacementGate.noteRefusedInput();
+        });
+        return true;
+      }
       documentWriteReport.markUnsettled();
       // The refused input is not kept anywhere: say so, so it can be entered again (MISS.md R35). The gate
       // says it again once the replacement is done, as the editor that showed the notice may be gone (R36).
@@ -2443,6 +2452,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     noteLocalEdit(next.content);
     documentDirtyRevisionRef.current += 1;
     const nextDocumentStateStamp = documentDirtyRevisionRef.current;
+    documentWriteReport.markWritten(nextDocumentStateStamp);
     // A list, box or problem can survive the deletion of the actual figure
     // target inside it. Do not index the body for text-only materials.
     const hasBlockAnchors = current.content !== next.content && next.pageLayout?.overlay?.overlaySnapshot?.shapes.some(
@@ -2940,7 +2950,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     // iPad のノートのページでは、貼った文章も文字の箱にする (本文の文章の中へ貼るときと、枠になる URL を除く)。
     getTextBoxPastePoint: (target, data) => embeddedHostRef.current?.notebook && !isWhiteboardDocument && !framePasted(target, data)
       ? textBoxPastePoint(editorCanvasRef.current, target) : null,
-    setCanPasteProblem,
+    setCanPasteProblem: setProblemPasteAvailable,
     setStatusMessage,
     translate: tEditor,
   }), [ownsWorkspaceInput, tikzEditor.pasteTikz, copyDocumentBlock, materialEditingOpenRef, commitDocumentChange, overlayEditing, selectedInlineMath, setSelectedId, setSelectedInlineMath, setStatusMessage, isWhiteboardDocument, getWhiteboardViewportCenter]);
@@ -3415,7 +3425,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     selectedIdRef.current = next;
     setSelectedId(next);
   }, [setSelectedId]);
-  const { addBlock, insertProblemFromTextFlowCommand, wrapBlockInColumns, unwrapColumns, unwrapBox, resizeLayoutColumns, updateBlock, updateBlockSpaceAfter, removeBlock, removeBlocks, moveBlocksByDragRequest, moveBlocksByStepRequest, insertBodyBlockAt, copyBlockToClipboard, pasteBlockFromClipboard } = useDocumentBodyCommands({ getDocument: getShownDocument, copyDocumentBlock, selectedId, getSelectedId: getSelectedBlockId, setSelectedId: selectBodyBlock, setSelectedInlineMath, getSelectionBookmark: getBodySelectionBookmark, commitDocumentChange, setCanPasteProblem, setStatusMessage });
+  const { addBlock, insertProblemFromTextFlowCommand, wrapBlockInColumns, unwrapColumns, unwrapBox, resizeLayoutColumns, updateBlock, updateBlockSpaceAfter, removeBlock, removeBlocks, moveBlocksByDragRequest, moveBlocksByStepRequest, insertBodyBlockAt, copyBlockToClipboard, pasteBlockFromClipboard } = useDocumentBodyCommands({ getDocument: getShownDocument, copyDocumentBlock, selectedId, getSelectedId: getSelectedBlockId, setSelectedId: selectBodyBlock, setSelectedInlineMath, getSelectionBookmark: getBodySelectionBookmark, commitDocumentChange, setCanPasteProblem: setProblemPasteAvailable, setStatusMessage });
 
   const insertTemplate = useCallback((template: TemplateItem) => {
     insertContentAt(templateInsertContent(template), null, { x: 24, y: 24 }, tEditor("status.templateInserted"));
@@ -3725,9 +3735,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     },
     write: (point) => requestOverlayAction({ type: "writeTextAtPoint", point }),
   }), [editorStore, requestOverlayAction]);
-  /** iPad のノートで置いた文字の箱は、打つと右へ伸び、紙の端の手前で折り返す。 */
-  const notebookTextWidth = useCallback((shape: Parameters<typeof fitTextBox>[0], naturalWidth: number) =>
-    fitTextBox(shape, naturalWidth, documentRef.current.pageLayout), []);
   /** 手書きツールのテキストの道具がノートのページに置く文字の箱 (`notebook/use-text-boxes.ts`)。 */
   const notebookTextBoxes = useMemo((): TextBoxes => {
     // 図形の編集面が閉じているあいだは、何も選ばれていない。頼むと編集面が開き、書式の行き先が本文から図形へ変わる。
@@ -3739,7 +3746,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         letGo({ type: "selectShapesForBlocks", blockIds: [] });
       },
       body: () => letGo({ type: "backToBody" }),
-      write: (point) => requestOverlayAction({ type: "writeTextAtPoint", point }),
+      // 新しい箱は2字分の幅から始まり、打つ字に合わせて広がる (`features/drawing/text-box-width.ts`)。
+      write: (point) => requestOverlayAction({ type: "writeTextAtPoint", point, width: START_TEXT_BOX_WIDTH }),
     };
   }, [requestOverlayAction]);
   // ポケットの項目を紙面へ置く窓口。ホワイトボードは本文が無いので、本文のコピーも文章の図形として置く。
@@ -4694,7 +4702,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // ページ編集面が実際に描かれる条件。ステータスバーのページ数もこれを見る
   // （描かれていないのに前の教材のページ数を出さないため。onPageCountChange は
   // アンマウントでは呼ばれない）。
-  const notebookActive = writing && (!isWhiteboardDocument || !!embeddedHost?.notebook) && (!documentWriteBlocked || !!embeddedHost?.waiting)
+  // 差し替えの間もペンの画面は閉じない。閉じると、その間に書いた線を受け取れない (MISS.md R41)。
+  const notebookActive = writing && (!isWhiteboardDocument || !!embeddedHost?.notebook) && (sessionWritable || !!embeddedHost?.waiting)
     && !versionHistoryPreviewActive;
   const pageEditorMounted = workspaceReady && !activeDocumentOpenFailure && !versionHistoryPreviewActive;
   // 次の白紙が出てくるのは、iPad のノートのページだけ。書けない共有の教材と、一部だけを見せている間は出さない。
@@ -5726,7 +5735,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             overlayCommandRequest={overlayCommandRequest}
             overlayImageRequest={overlayImageRequest}
             overlayActionRequest={overlayActionRequest}
-            overlayTextWidth={notebookActive && embeddedHost?.notebook && !isWhiteboardDocument ? notebookTextWidth : undefined}
             overlayArrangeShortcutLabels={overlayArrangeShortcutLabels}
             onOverlayCommandHandled={handleOverlayCommandHandled}
             onOverlayImageHandled={handleOverlayImageHandled}

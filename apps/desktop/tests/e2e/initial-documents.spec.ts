@@ -1,9 +1,12 @@
 import { expect, test } from "@playwright/test";
 
+import { grabShapeFromBody } from "./body-overlay-entry";
+import { openEditor } from "./open-editor";
+
 const SELECTABLE_SHAPE_ID = "overlay_shape_63a75dba-ce35-4bfc-927b-a055e3aa2533";
 
 test("Sigma Studio basics keeps every shape in place when overlay editing starts", async ({ page }) => {
-  await page.goto("/");
+  await openEditor(page);
 
   const previewShapes = page.locator(".page-overlay-preview div[data-overlay-shape-id]");
   await expect(previewShapes).toHaveCount(18);
@@ -12,10 +15,7 @@ test("Sigma Studio basics keeps every shape in place when overlay editing starts
   const target = before.get(SELECTABLE_SHAPE_ID);
   expect(target).toBeDefined();
 
-  const modifier = process.platform === "darwin" ? "Meta" : "Control";
-  await page.keyboard.down(modifier);
-  await page.mouse.click(target!.x + 10, target!.y + target!.height / 2);
-  await page.keyboard.up(modifier);
+  await grabShapeFromBody(page, { x: target!.x + 10, y: target!.y + target!.height / 2 });
 
   const editorShapes = page.locator(".overlay-canvas-editor div[data-overlay-shape-id]");
   await expect(page.locator(".page-overlay-layer.editing")).toBeVisible();

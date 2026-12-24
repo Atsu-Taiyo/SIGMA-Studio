@@ -1,25 +1,9 @@
 "use client";
 
 import { type SigmaDocument } from "@/features/document";
-import { comparableDocumentValue } from "@/lib/document-equivalence";
+import { wholeDocumentFingerprint } from "@/lib/whole-document-equivalence";
 
+/** 何十件も覚えておくので、教材の中身の文字列ではなく指紋にする。 */
 export function documentHistoryKey(document: SigmaDocument): string {
-  return JSON.stringify(canonicalizeDocumentValue(comparableDocumentValue(document)));
+  return wholeDocumentFingerprint(document);
 }
-
-function canonicalizeDocumentValue(value: unknown): unknown {
-  if (value === null || typeof value !== "object") {
-    return value;
-  }
-  if (Array.isArray(value)) {
-    return value.map(canonicalizeDocumentValue);
-  }
-  const record = value as Record<string, unknown>;
-  return Object.fromEntries(
-    Object.keys(record)
-      .filter((key) => record[key] !== undefined)
-      .sort()
-      .map((key) => [key, canonicalizeDocumentValue(record[key])]),
-  );
-}
-

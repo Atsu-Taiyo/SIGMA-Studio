@@ -23,7 +23,7 @@ export function OpenShared({ material, front, covered, user, share }: { material
   }), [file, session]);
   const document = useMemo(() => session.project(), [session]);
   return <div inert={covered || !front} hidden={!front} className="tablet-editor" data-shared-actor={user.actorId} data-shared-screen={material.id}>
-    <Suspense fallback={<div className="tablet-empty" role="status">ノートを開いています</div>}>
+    <Suspense>
       <EditorShell key={material.id} sessionHost={host} loadCommentMentionCandidates={material.members} loadCommentPeople={material.people}
         commentIdentity={{ userId: user.actorId, name: user.displayName || user.email || user.actorId, avatarUrl: collaborationAvatarSource(user) }}
         embeddedHost={{ notebook: true, mark: <NoteMark size={32}/>, document, inkSession: material.strokes, waiting,

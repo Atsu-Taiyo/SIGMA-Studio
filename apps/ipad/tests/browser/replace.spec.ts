@@ -3,8 +3,8 @@ import { kept, library, make, note, one, touch, type Kept } from "./material";
 import { bodyOf, button, LONG, shape, text } from "./notebook";
 
 /** Words in the body and in the boxes on the paper, replaced one by one or all at once. */
-const box = (id: string, y: number, lines: string[], more: object = {}) => {
-  const made = make("text", id, 420, y, 74, 27) as unknown as Kept;
+const box = (id: string, y: number, lines: string[], more: object = {}, w = 74) => {
+  const made = make("text", id, 420, y, w, 27) as unknown as Kept;
   return { ...made, ...more, props: { ...made.props, blocks: lines.map((words, i) => text(`${id}-${i}`, words)) } };
 };
 const mixed = { id: "mixed", type: "paragraph", children: [{ type: "text", text: "次の関" }, { type: "text", text: "数を", marks: ["bold"] }, { type: "mathInline", id: "f", tex: "x\\text{関数}", display: "inline" }, { type: "text", text: "とする。関数" }] };
@@ -88,7 +88,7 @@ for (const [name, viewport] of [["縦", { width: 834, height: 1194 }], ["横", {
 }
 
 test("すべて置き換えると、箱は文字に合った大きさになり、一度で元に戻せる", async ({ page }, info) => {
-  const store = await library(page, info, [box("tight", 420, ["関数の箱"]), box("wide", 500, ["関数", "と関数と関数"], { x: 380 }), box("locked", 620, ["関数"], { locked: true })], undefined, content());
+  const store = await library(page, info, [box("tight", 420, ["関数の箱"], {}, 66), box("wide", 500, ["関数", "と関数と関数"], { x: 380 }), box("locked", 620, ["関数"], { locked: true })], undefined, content());
   const drawn = await shape(page, "tight"), before = await kept(page), text = await body(page);
   const paragraph = () => page.locator('[data-overlay-shape-id="tight"] p').first().evaluate(el => el.getBoundingClientRect().height), line = await paragraph();
   await search(page, "関数");

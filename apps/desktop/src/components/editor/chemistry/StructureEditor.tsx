@@ -1,6 +1,7 @@
-import { MousePointer2, BoxSelect, RotateCw, FlipHorizontal2, FlipVertical2, Grid3X3, Copy, CopyPlus, ClipboardPaste, ZoomIn, ZoomOut, Minus, Plus, Redo2, Trash2, Undo2 } from "lucide-react";
+import { MousePointer2, BoxSelect, RotateCw, FlipHorizontal2, FlipVertical2, Grid3X3, ClipboardPaste, Minus, Plus, Redo2, Trash2, Undo2 } from "lucide-react";
 import { useId, useLayoutEffect, useState } from "react";
 import { Button, IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Inline, Stack } from "@/components/ui/layout";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import type { ChemicalNode, ChemicalStructureSpec } from "@/features/document";
@@ -249,9 +250,9 @@ export function StructureEditor({ initial, stale, onClose, onApply, onChange, to
                 tooltip={{ label: t(`chemistryEditor.${k}`) }} onClick={() => sugar(k)}><StructureIcon tool={k} /></IconButton>)}
             </Inline>
             <Inline gap="xs" className={styles.section}>
-              <IconButton size="sm" label={t("chemistryEditor.zoomOut")} disabled={zoom <= 100} onClick={() => setZoom(zoom - 25)}><ZoomOut size={16} /></IconButton>
+              <IconButton size="sm" label={t("chemistryEditor.zoomOut")} disabled={zoom <= 100} onClick={() => setZoom(zoom - 25)}><Icon name="zoomOut" /></IconButton>
               <Button size="sm" onClick={() => setZoom(100)}>{zoom}%</Button>
-              <IconButton size="sm" label={t("chemistryEditor.zoomIn")} disabled={zoom >= 300} onClick={() => setZoom(zoom + 25)}><ZoomIn size={16} /></IconButton>
+              <IconButton size="sm" label={t("chemistryEditor.zoomIn")} disabled={zoom >= 300} onClick={() => setZoom(zoom + 25)}><Icon name="zoomIn" /></IconButton>
             </Inline>
           </Inline>
           <div className={styles.viewport} data-touch={touch || undefined}>
@@ -275,8 +276,8 @@ export function StructureEditor({ initial, stale, onClose, onApply, onChange, to
             {bond?.order === 1 && bond.style && bond.style !== "bold" && <Button size="sm" onClick={reverse}>{t("chemistryEditor.reverse")}</Button>}
             {swapContent && <Button size="sm" aria-label={swapLabel} onClick={swapOH}>{swapContent}</Button>}
             {keys.length > 0 && <>
-              <IconButton size="sm" label={t("chemistryEditor.copy")} onClick={() => setClip(fragment)}><Copy size={16} /></IconButton>
-              <IconButton size="sm" label={t("chemistryEditor.duplicate")} onClick={() => duplicate()}><CopyPlus size={16} /></IconButton>
+              <IconButton size="sm" label={t("chemistryEditor.copy")} onClick={() => setClip(fragment)}><Icon name="copy" /></IconButton>
+              <IconButton size="sm" label={t("chemistryEditor.duplicate")} onClick={() => duplicate()}><Icon name="duplicate" /></IconButton>
             </>}
             {clip && <IconButton size="sm" label={t("chemistryEditor.paste")} onClick={() => duplicate(clip)}><ClipboardPaste size={16} /></IconButton>}
             {spec.nodes.length > 1 && <span className={styles.hint}>{t("chemistryEditor.arrange")}</span>}

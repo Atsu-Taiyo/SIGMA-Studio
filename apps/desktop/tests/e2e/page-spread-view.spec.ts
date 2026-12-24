@@ -2,7 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { sampleDocument } from "../../src/lib/sample-document";
 import type { SigmaDocument } from "../../src/types/sigma-doc";
+import { grabShapeFromBody } from "./body-overlay-entry";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { nextFrame } from "./frames";
+import { openEditor, waitForSteadyLayout } from "./open-editor";
 
 /**
  * 表示 > ページの並び = 2列。2 ページずつ横に並べるのは表示だけで、文書 (座標・ページ割り) は
@@ -98,15 +101,17 @@ function shapeById(document: SigmaDocument, id: string) {
 async function openSpreadDocument(page: Page) {
   await installDesktopRuntimeMock(page, fourPageDocument(SEED_STRIDE), { preserveStorageKeys: [PREFERENCE_KEY] });
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.goto("/");
-  await expect(page.locator(".startup-splash")).toBeHidden();
-  await expect(page.locator('[data-sigma-doc-id="spread_p4"]').first()).toBeAttached();
+  await openEditor(page);
   await expect(page.locator(".page-canvas")).toHaveAttribute("data-page-count", "4");
+  // 開いたすぐ後に、段落と結び付いていない図形が結び付く。それまでに始めたドラッグは取りやめになる。
+  await expect.poll(async () => shapeById(await savedDocument(page), PAGE3_SHAPE_ID)?.anchor).toBeTruthy();
   const toggle = page.getByRole("button", { name: "ページの並び: 2列" });
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".page-canvas")).toHaveAttribute("data-page-arrangement", "spread");
+  // 2 枚が入る倍率に変わるまで、紙も図形も動く。
+  await waitForSteadyLayout(page);
 }
 
 test.describe("ページの並び: 2列", () => {
@@ -167,8 +172,7 @@ test.describe("ページの並び: 2列", () => {
     expect(before).not.toBeNull();
     const sheets = await sheetBoxes(page);
     const grab = { x: before!.x + before!.width / 2, y: before!.y + before!.height / 2 };
-    await page.mouse.click(grab.x, grab.y);
-    await expect(page.locator(".overlay-canvas-editor")).toHaveCount(1);
+    await grabShapeFromBody(page, grab);
 
     // 同じ高さのまま、右の列 (2 ページ目) の同じ位置へ運ぶ。
     const dx = sheets[1].x - sheets[0].x;
@@ -177,8 +181,10 @@ test.describe("ページの並び: 2列", () => {
     await page.mouse.move(grab.x + dx / 2, grab.y, { steps: 6 });
     await page.mouse.move(grab.x + dx, grab.y, { steps: 6 });
     // ドラッグ中も図形はポインタの下に描かれる。
-    const during = await page.locator(`.overlay-canvas-editor [data-overlay-shape-id="${PAGE1_SHAPE_ID}"]`).first().boundingBox();
-    expect(Math.abs(during!.x + during!.width / 2 - (grab.x + dx))).toBeLessThan(8);
+    await expect.poll(async () => {
+      const during = await page.locator(`.overlay-canvas-editor [data-overlay-shape-id="${PAGE1_SHAPE_ID}"]`).first().boundingBox();
+      return Math.abs(during!.x + during!.width / 2 - (grab.x + dx));
+    }).toBeLessThan(8);
     await page.mouse.up();
 
     await expect.poll(async () => {
@@ -243,7 +249,7 @@ test.describe("ページの並び: 2列", () => {
     await page.mouse.down();
     for (let step = 1; step <= 12; step += 1) {
       await page.mouse.move(from.x + ((to.x - from.x) * step) / 12, from.y + ((to.y - from.y) * step) / 12);
-      await page.waitForTimeout(16);
+      await nextFrame(page);
     }
     await expect(page.locator('.page-block-drop-line[data-orientation="horizontal"]')).toBeVisible();
     await page.mouse.up();
@@ -271,7 +277,7 @@ test.describe("ページの並び: 2列", () => {
     await page.mouse.down();
     for (let step = 1; step <= 10; step += 1) {
       await page.mouse.move(x, y + 4 * step);
-      await page.waitForTimeout(24);
+      await nextFrame(page);
     }
     await page.mouse.up();
     await expect.poll(async () => (await follower.boundingBox())!.y - before).toBeGreaterThan(25);

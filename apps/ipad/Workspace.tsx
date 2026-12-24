@@ -22,6 +22,7 @@ import type { SharingItem } from "./shared/sharing";
 import type { Shared } from "./shared/useShared";
 import { callNative } from "./shared/native";
 import { sorted, useWorkspaceData, type Item } from "./workspace-data";
+import { LoadingPart } from "./Loading";
 import { CreateMenu, SortMenu } from "./WorkspaceMenus";
 import { useNarrow } from "./use-narrow";
 
@@ -328,7 +329,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
         </div>}
         {notes.length>0 && <div className="tablet-notes">{notes.map(item=>card(item))}</div>}
         {!shown.length && (sharing && !needle
-          ? !shared?.nodes ? !shared?.error && <div className="tablet-empty" role="status">{t("webShared.loading")}</div>
+          ? !shared?.nodes ? !shared?.error && <LoadingPart>{t("webShared.loading")}</LoadingPart>
             : <div className="tablet-empty">{t("webShared.empty")}</div>
           : recent && !needle ? <div className="tablet-empty">最近開いたノートはありません</div>
           : needle || bookmarks

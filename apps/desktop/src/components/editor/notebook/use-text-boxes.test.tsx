@@ -5,7 +5,8 @@ import { Editor } from "@tiptap/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRichTextEngineExtensions } from "@/components/tiptap/rich-text-engine";
 import { createBlankDocument } from "@/lib/blank-document";
-import { BODY_WRITING, onceConverted, useTextBoxes } from "./use-text-boxes";
+import { commitInlineMathDrafts, registerInlineMathDraftCommit } from "@/components/tiptap/inline-math-draft-commit";
+import { BODY_WRITING, insertFormula, onceConverted, useTextBoxes } from "./use-text-boxes";
 
 /** What the text tool does with the focus. The keyboard and the presses themselves are tried in WebKit (`apps/ipad/tests/browser/`). */
 const editors: Editor[] = [];
@@ -67,6 +68,42 @@ describe("what was chosen before, when a text gets the caret", () => {
     act(() => header.view.dom.focus());
     expect(chosen.clear).toHaveBeenCalledOnce();
     expect(document.activeElement).toBe(header.view.dom);
+  });
+});
+
+describe("a formula in the box which is open", () => {
+  /** With a formula in it which is being written, and which the caret has all of. The note knows it once it is closed. */
+  const writing = (within: string, tex: string) => {
+    canvas.insertAdjacentHTML("beforeend", '<div data-overlay-shape-id="box"></div><div class="notebook-shape-editor"></div>');
+    const box = write(within, "<p>ab</p>");
+    box.commands.insertContentAt(3, { type: "mathInline", attrs: { id: "first", tex: "" } });
+    box.commands.setTextSelection({ from: 3, to: 4 });
+    const close = registerInlineMathDraftCommit(box, () => { box.commands.command(({ tr }) => { tr.setNodeAttribute(3, "tex", tex); return true; }); close(); });
+    return box;
+  };
+  const read = (editor: Editor) => editor.state.doc.firstChild!.children.map(({ text, attrs }) => text ?? `$${attrs.tex}$`);
+
+  it.each(["[data-overlay-shape-id]", ".notebook-shape-editor"])("comes after the one which is written there, and that one is kept: %s", within => {
+    const box = writing(within, "x+1");
+    expect(insertFormula(canvas)).toBe(true);
+    expect(read(box)).toEqual(["ab", "$x+1$", "$$"]);
+    expect(box.state.doc.nodeAt(4)!.attrs.id).not.toBe("first");
+  });
+  it("comes after it also when its field was closed by the press", () => {
+    const box = writing(".notebook-shape-editor", "x+1");
+    commitInlineMathDrafts(box);
+    insertFormula(canvas);
+    expect(read(box)).toEqual(["ab", "$x+1$", "$$"]);
+  });
+  it("takes the place of one in which nothing was written", () => {
+    const box = writing("[data-overlay-shape-id]", "");
+    insertFormula(canvas);
+    expect(read(box)).toEqual(["ab", "$$"]);
+  });
+  it("does not go into the body when no box is open", () => {
+    body.view.dom.focus();
+    expect(insertFormula(canvas)).toBe(false);
+    expect(read(body)).toEqual(["数列の極限"]);
   });
 });
 

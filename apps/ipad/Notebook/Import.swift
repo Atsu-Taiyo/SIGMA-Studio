@@ -120,7 +120,7 @@ final class ImportBridge: NSObject, WKScriptMessageHandlerWithReply {
         if let landed {
             self.landed = nil
             landed(saved == 0 ? [] : made)
-        }
+        } else if opens == nil { owner.dispatch("sigma-loading", false) }
         if let opens { owner.requestOpen(opens) }
         else if owner.document == nil || saved > 0 { owner.library.handle([:], in: owner) }
         if cancelled { return }

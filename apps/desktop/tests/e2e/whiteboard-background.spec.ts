@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { sampleDocument } from "../../src/lib/sample-document";
 import type { SigmaDocument } from "../../src/types/sigma-doc";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { selectUiOption } from "./ui-select";
 
 /**
  * ホワイトボードの下地（方眼／点／なし）の回帰テスト。
@@ -136,11 +137,11 @@ test.describe("ホワイトボードの背景", () => {
     await openWhiteboard(page);
     expect(await patternAlpha(page)).toBe(0.22);
 
-    await page.locator(".editor-menubar").getByLabel("ズーム").selectOption("25");
+    await selectUiOption(page.locator(".editor-menubar").getByLabel("ズーム"), "25");
     await expect.poll(async () => backgroundImage(page)).toBe("none");
 
     // 実効間隔 24px * 0.5 = 12px はフェード帯 (9〜15px) の中。
-    await page.locator(".editor-menubar").getByLabel("ズーム").selectOption("50");
+    await selectUiOption(page.locator(".editor-menubar").getByLabel("ズーム"), "50");
     await expect.poll(async () => backgroundImage(page)).toContain("radial-gradient");
     const faded = await patternAlpha(page);
     expect(faded).toBeGreaterThan(0);
@@ -148,7 +149,7 @@ test.describe("ホワイトボードの背景", () => {
     // 下地の色は薄まらない (フェードはインクだけに載る)。
     await expect(page.locator(".whiteboard-background")).toHaveCSS("opacity", "1");
 
-    await page.locator(".editor-menubar").getByLabel("ズーム").selectOption("100");
+    await selectUiOption(page.locator(".editor-menubar").getByLabel("ズーム"), "100");
     await expect.poll(async () => patternAlpha(page)).toBe(0.22);
   });
 
@@ -157,7 +158,7 @@ test.describe("ホワイトボードの背景", () => {
     await openWhiteboard(page);
 
     expect(await backgroundImage(page)).toBe("none");
-    await page.locator(".editor-menubar").getByLabel("ズーム").selectOption("400");
+    await selectUiOption(page.locator(".editor-menubar").getByLabel("ズーム"), "400");
     await expect.poll(async () => backgroundImage(page)).toBe("none");
   });
 

@@ -37,6 +37,7 @@ import {
   startTextRunMarginPointerSelection,
 } from "@/components/editor/text-flow/text-run-span";
 import { clearBoxFragmentSelection, clearBoxFragmentSelectionForCanvas } from "./text-flow/box-fragment-selection";
+import { chooseBlockForTextFormat } from "./text-flow/text-format-recipient";
 import { TextRunSelectionOverlay } from "@/components/editor/text-flow/TextRunSelectionOverlay";
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
 import { Icon } from "@/components/ui/Icon";
@@ -114,7 +115,7 @@ import { getSupportedOverlayImageFilesFromDataTransfer,hasSupportedOverlayImageD
 import { countPerformanceEvent,measurePerformance } from "@/lib/performance";
 import { getProblemNumberMap } from "@/lib/problem-numbering";
 import { isInsertTextShapeAtCursorShortcut } from "@/shortcuts/editor-shortcuts";
-import { Copy,GripVertical,Maximize,Minus,Plus } from "lucide-react";
+import { GripVertical,Maximize } from "lucide-react";
 import type {
   CSSProperties,
   DragEvent as ReactDragEvent,
@@ -410,7 +411,6 @@ function PageCanvasEditorImpl({
   overlayCommandRequest,
   overlayImageRequest,
   overlayActionRequest,
-  overlayTextWidth,
   overlayArrangeShortcutLabels,
   onOverlayEditingChange,
   onOverlayCommandHandled,
@@ -1790,6 +1790,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     if (active instanceof HTMLElement && active.isContentEditable) {
       active.blur();
     }
+    chooseBlockForTextFormat(blockId);
     window.getSelection()?.removeAllRanges();
   }, [dragIndex, onSelect]);
 
@@ -2311,6 +2312,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     context?: TextFlowChangeContext,
   ) => {
     markUnitMeasureDirty(sectionId);
+    if (editTouchesPageSplitBlock(previousIds, nextBlocks, activeBlockId)) {
+      paginateBeforePaintRef.current = true;
+    }
     const transition = resolveBodyTextFlowTransition(pageContentRef.current, {
       scope: "layoutSection",
       targetId: sectionId,
@@ -3310,7 +3314,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 title={tEditorText("pageCanvas.zoomOut")}
                 onClick={() => onWhiteboardZoomRequest?.((current) => current - KEYBOARD_ZOOM_STEP)}
               >
-                <Minus size={14} />
+                <Icon name="zoomOut" size={14} />
               </button>
               <output>{Math.round(zoom)}%</output>
               <button
@@ -3319,7 +3323,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 title={tEditorText("pageCanvas.zoomIn")}
                 onClick={() => onWhiteboardZoomRequest?.((current) => current + KEYBOARD_ZOOM_STEP)}
               >
-                <Plus size={14} />
+                <Icon name="zoomIn" size={14} />
               </button>
               <button
                 type="button"
@@ -4038,7 +4042,6 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   pageHeightPx={pageHeightPx}
                   pageGapPx={PAGE_GAP_PX}
                   pageArrangement={arrangement}
-                  textWidth={overlayTextWidth}
                   verticalSnapGuides={bodyVerticalSnapGuides}
                   commandRequest={runningRegionEditKind ? null : overlayCommandRequest}
                   imageRequest={runningRegionEditKind ? null : overlayImageRequest}
@@ -4155,7 +4158,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
             </ContextMenuItem>
           )}
           <ContextMenuItem
-            icon={<Copy size={16} />}
+            icon={<Icon name="copy" />}
             onSelect={() => {
               onCopyBlock(problemContextMenu.problemId);
               setProblemContextMenu(null);

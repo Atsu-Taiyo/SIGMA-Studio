@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import type { SigmaDocument } from "../../src/types/sigma-doc";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { selectUiOption } from "./ui-select";
 
 /**
  * 高倍率でホワイトボードの中身が「ぼやけない」ことの回帰テスト。
@@ -151,7 +152,7 @@ test("400% でも数式と図形のエッジが 100% と同じ鋭さで描かれ
   const mathAt100 = await maxEdgeGradient(page, await shapeBox(page, "raster_math"));
   const geoAt100 = await maxEdgeGradient(page, await shapeBox(page, "raster_geo"));
 
-  await page.locator(".editor-menubar").getByLabel("ズーム").selectOption("400");
+  await selectUiOption(page.locator(".editor-menubar").getByLabel("ズーム"), "400");
   await expect.poll(async () => page.locator(".whiteboard-page-canvas").evaluate((element) => (
     Number.parseFloat(window.getComputedStyle(element).getPropertyValue("--whiteboard-zoom"))
   ))).toBe(4);
