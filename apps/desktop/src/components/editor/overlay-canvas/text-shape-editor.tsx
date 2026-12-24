@@ -6,15 +6,18 @@ import type { Editor as TiptapEditor } from "@tiptap/core";
 
 import { useDefaultFontChange, usePreferredFontSeed } from "../text-flow/preferred-font-context";
 import { createRichTextEngineExtensions } from "@/components/tiptap/rich-text-engine";
+import { hasInlineMathDraft } from "@/components/tiptap/inline-math-draft-commit";
 import { dispatchTextFormatState } from "@/components/tiptap/text-format-controller";
 import { DEFAULT_BODY_FONT_FAMILY, type OverlayTextBlock } from "@/features/document";
 import { useMathEnvironment } from "@/features/rendering/adapters/react";
 import { overlayTextScale } from "@/features/rendering/core";
 import {
+  createTextBoxFollower,
   getShapeRotation,
   getTextShapeFontSizePt,
   getTextShapeRenderedLineHeightPx,
   MIN_TEXT_SHAPE_WIDTH,
+  type TextBoxSpan,
 } from "@/features/drawing";
 import {
   copyEditorSelection,
@@ -27,13 +30,14 @@ import {
   tiptapDocToOverlayTextBlocks,
 } from "@/components/editor/text-flow/overlay-tiptap-adapter";
 import type { TiptapDoc } from "@/lib/tiptap-adapter";
+import { onceFontsAreLoaded } from "../text-flow/measured-fonts";
 
 import { OverlayTextBlockAttrs } from "./overlay-text-block-attrs";
 import { OverlayTextShapeSpaceHandle } from "./text-shape-space-after-handle";
 import {
+  createOverlayTextWidthReader,
   measureOverlayTextContentHeight,
   OVERLAY_TEXT_HEIGHT_ATTRIBUTES,
-  measureOverlayTextNaturalWidth,
   overlayTextBoxHeightForContent,
 } from "./text-shape-measure";
 import type {
@@ -52,8 +56,9 @@ export function OverlayTextShapeEditor({
   showSpaceHandle = true,
   onFocus,
   onCancel,
+  getTextBoxSpan,
   onMeasuredHeight,
-  onNaturalWidth,
+  onMeasuredWidth,
   onChange,
 }: {
   shape: Extract<OverlayShape, { type: "text" | "callout" }>;
@@ -67,9 +72,15 @@ export function OverlayTextShapeEditor({
    * 追従させるが、確定の 1 手に混ぜるため履歴にも保存にも積まない)。
    */
   onMeasuredHeight: (shapeId: OverlayShapeId, height: number, options?: { preview?: boolean }) => void;
-  /** Where the box follows its text: how wide the text is with each paragraph on one line. */
-  onNaturalWidth?: (shapeId: OverlayShapeId, width: number) => void;
-  onChange: (shapeId: OverlayShapeId, blocks: OverlayTextBlock[]) => void;
+  /** The box as it is now. Left out where boxes do not follow their text, and nothing for one which cannot. */
+  getTextBoxSpan?: (shapeId: OverlayShapeId) => TextBoxSpan | undefined;
+  /**
+   * The width of a box which follows its text (`createTextBoxFollower`), where that is known only after the change: a
+   * font came later. `preview`: for a formula which is being written, and is not in the note yet.
+   */
+  onMeasuredWidth?: (shapeId: OverlayShapeId, width: number, options?: { preview?: boolean }) => void;
+  /** `width`: the box follows its text, and is this wide with these blocks. Both are one change. */
+  onChange: (shapeId: OverlayShapeId, blocks: OverlayTextBlock[], width?: number) => void;
 }) {
   const { preferredFont, seedPreferredFont } = usePreferredFontSeed();
   const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -78,6 +89,10 @@ export function OverlayTextShapeEditor({
   const mathEnvironment = useMathEnvironment();
   // 段落の下余白つまみを掴んでいる間は true。箱の高さの測り直しを「仮の値」として流す。
   const spaceAfterDraggingRef = useRef(false);
+  const [textBoxFollower] = useState(createTextBoxFollower);
+  const [readTextWidth] = useState(createOverlayTextWidthReader);
+  // 書いている人が文字を変えてからは true。開いただけ・取り消し・ほかの人の変更では、箱の幅に触れない。
+  const writtenRef = useRef(false);
   // コピー・貼り付けは本文と同じ関数を通す。図中テキストだけの特別な経路は持たない。
   const [clipboardSession] = useState(() => new TextFlowClipboardSession());
   const editor = useEditor({
@@ -181,7 +196,9 @@ export function OverlayTextShapeEditor({
     const json = activeEditor.getJSON() as TiptapDoc;
     const blocks = tiptapDocToOverlayTextBlocks(json, contentRef.current);
     contentRef.current = blocks;
-    onChange(shape.id, blocks);
+    writtenRef.current = true;
+    const span = getTextBoxSpan?.(shape.id);
+    onChange(shape.id, blocks, span && textBoxFollower.follow(span, () => readTextWidth(activeEditor.view.dom)));
   }
 
   useEffect(() => {
@@ -204,6 +221,7 @@ export function OverlayTextShapeEditor({
     const serializedNext = JSON.stringify(shape.props.blocks);
     if (serializedCurrent !== serializedNext) {
       contentRef.current = shape.props.blocks;
+      writtenRef.current = false;
       const nextContent = overlayTextBlocksToTiptapDoc(shape.props.blocks);
       // Apply before paint. Updating contentRef before a deferred timer let a rerender
       // cancel the DOM restore while marking that content as already synchronized.
@@ -241,29 +259,51 @@ export function OverlayTextShapeEditor({
       // would jump at the moment the editor mounts and again when it unmounts.
       const contentHeight = measureOverlayTextContentHeight(content, { rotated: rotation !== 0 });
       const currentShape = measuredShapeRef.current;
-      if (onNaturalWidth && editing) {
-        const width = measureOverlayTextNaturalWidth(content);
-        if (width !== undefined) onNaturalWidth(currentShape.id, width);
-      }
       const boxHeight = overlayTextBoxHeightForContent(currentShape, contentHeight);
-      if (spaceAfterDraggingRef.current) {
+      const formulaIsShown = followText(content, currentShape.id);
+      if (spaceAfterDraggingRef.current || formulaIsShown) {
         onMeasuredHeight(currentShape.id, boxHeight, { preview: true });
       } else {
         onMeasuredHeight(currentShape.id, boxHeight);
       }
     };
 
-    measure();
+    /** Returns whether the box follows a formula which is not in the note yet. Then nothing of it may be saved. */
+    const followText = (content: HTMLElement, shapeId: OverlayShapeId): boolean => {
+      const span = getTextBoxSpan?.(shapeId);
+      if (!span) {
+        return false;
+      }
+      const shown = editor !== null && hasInlineMathDraft(editor);
+      writtenRef.current ||= shown;
+      if (!writtenRef.current) {
+        textBoxFollower.saw(readTextWidth(content));
+        return false;
+      }
+      const width = textBoxFollower.follow(span, () => readTextWidth(content), { shown });
+      if (width === undefined) {
+        return false;
+      }
+      // Until a font which was just chosen is there, the letters are drawn in another one.
+      onceFontsAreLoaded(scheduleMeasure);
+      if (width !== span.w) {
+        onMeasuredWidth?.(shapeId, width, shown ? { preview: true } : undefined);
+      }
+      return shown;
+    };
+
     let frameId: number | null = null;
+    let watching = true;
     const scheduleMeasure = () => {
       if (frameId !== null) {
         window.cancelAnimationFrame(frameId);
       }
-      frameId = window.requestAnimationFrame(() => {
+      frameId = watching ? window.requestAnimationFrame(() => {
         frameId = null;
         measure();
-      });
+      }) : null;
     };
+    measure();
     const content = wrapperRef.current?.querySelector<HTMLElement>(".ProseMirror");
     const resizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(scheduleMeasure);
     const mutationObserver = typeof MutationObserver === "undefined" ? null : new MutationObserver(scheduleMeasure);
@@ -278,6 +318,7 @@ export function OverlayTextShapeEditor({
     }
     scheduleMeasure();
     return () => {
+      watching = false;
       if (frameId !== null) {
         window.cancelAnimationFrame(frameId);
       }
@@ -289,7 +330,7 @@ export function OverlayTextShapeEditor({
     // height re-arm the effect that produced it. The measurement itself reads the *content*
     // element, one level inside that wrapper, which is what makes the write unable to grow its own
     // reading; the dependency list must not undo that.
-  }, [editing, editor, lineHeightPx, onMeasuredHeight, onNaturalWidth, rotation, shape.id, shape.type, shape.props.blocks, shape.props.w]);
+  }, [editing, editor, getTextBoxSpan, lineHeightPx, onMeasuredHeight, onMeasuredWidth, readTextWidth, rotation, shape.id, shape.type, shape.props.blocks, shape.props.w, textBoxFollower]);
 
   return (
     <div

@@ -6,17 +6,25 @@ import { createBlankDocument } from "@/lib/blank-document";
 import { addShapes } from "@/lib/notebook-pages";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import type { OverlayGraph3DShape } from "@/features/document";
+import { START_TEXT_BOX_WIDTH } from "@/features/drawing";
 import { changeGraphSpec, graphSettingsView, setGraphAxisLabel } from "../overlay-canvas/graph-shape-edits";
 import { graph3DCopyShape, placeBesideGraph3D, setGraph3DCamera, setGraph3DObjectTransform } from "../overlay-canvas/graph3d-shape-edits";
 import { shapesFromInsertDrag } from "../overlay-canvas/insert-from-drag";
 import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
 import { createTableShapeProps } from "../overlay-canvas/shapes/table";
 import type { OverlayGraphShape } from "../overlay-canvas/types";
-import { INSERT_ITEMS, newFormula, type InsertContext } from "./insert-items";
+import { INSERT_ITEMS, newFormula, underText, withoutBlankFormula, type InsertContext } from "./insert-items";
 import type { PlacedPart } from "./tool-state";
 import { placementTool } from "./use-placement";
 
 const CANVAS = { width: 794, height: 1123 };
+/** The box of a formula in which this was written, there on the paper. */
+const formulaBox = (id: string, tex: string, x = 0, y = 0) => {
+  const box = newFormula(id), [paragraph] = box.props.blocks;
+  if (paragraph.type !== "paragraph" || paragraph.children[0].type !== "mathInline") throw new Error("Expected a formula");
+  paragraph.children[0].tex = tex;
+  return { ...box, x, y };
+};
 /** The part as it lies on the paper after its area was pulled from one corner to the other. */
 const pulled = (part: PlacedPart, id: string, w: number, h: number) => ({ ...shapesFromInsertDrag(placementTool(part), { x: 0, y: 0 }, { x: w, y: h }, { canvas: CANVAS })![0], id });
 
@@ -86,5 +94,26 @@ describe("the list of 挿入 on the iPad", () => {
     // Beside it where the page is wide enough, and under it where it is not.
     expect(placeBesideGraph3D(figure, copy, { width: 1000, height: 1000 }, 16)).toMatchObject({ x: 416, y: 60 });
     expect(placeBesideGraph3D(figure, copy, { width: 600, height: 1000 }, 16)).toMatchObject({ x: 40, y: 356 });
+  });
+});
+
+describe("the box of a formula", () => {
+  it("begins as narrow as a new box of the text tool, for it is as wide as the formula", () => {
+    expect(newFormula().props.w).toBe(START_TEXT_BOX_WIDTH);
+  });
+  it("goes away when nothing was written in it, and nothing else does", () => {
+    const note = addShapes(createBlankDocument(), [formulaBox("blank", " "), formulaBox("written", "x+1")], {});
+    expect(inkShapes(withoutBlankFormula(note, "blank")).map(shape => shape.id)).toEqual(["written"]);
+    expect(withoutBlankFormula(note, "written")).toBe(note);
+    // An undo may have taken it away already.
+    expect(withoutBlankFormula(note, "gone")).toBe(note);
+  });
+  it("begins where it was to be, or right under the text which is there, such as the formula before", () => {
+    const here = { x: 380, y: 500, w: 32, h: 16 }, lying = (y: number, x = here.x) => formulaBox(`${x}-${y}`, "x", x, y);
+    expect(underText([], here)).toBe(500);
+    expect(underText([lying(500)], here)).toBe(524);
+    // One under the other, however they came there.
+    expect(underText([lying(524), lying(500), lying(548), lying(700)], here)).toBe(572);
+    expect(underText([lying(500, 100), lying(400), pulled("graph", "graph", 794, 1123)], here)).toBe(500);
   });
 });
