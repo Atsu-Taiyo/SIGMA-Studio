@@ -265,7 +265,7 @@ test("a drop line is never drawn on a cut, and lands where it is drawn", async (
   await page.mouse.move(last.left + 130, last.bottom - 20, { steps: 4 });
   await page.mouse.move(last.left + 130, last.bottom - 2, { steps: 3 });
   await expect(dropLine).toHaveCount(1);
-  expect(Math.abs((await dropLine.boundingBox())!.y - last.bottom)).toBeLessThanOrEqual(3);
+  await expect.poll(async () => Math.abs((await dropLine.boundingBox())!.y - last.bottom)).toBeLessThanOrEqual(3);
   await page.mouse.up();
   await expect.poll(async () => (await savedContent(page)).map((block) => block.id)).toEqual(["before", "box", "mover", "after"]);
 });

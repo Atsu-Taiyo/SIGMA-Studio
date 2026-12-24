@@ -6,6 +6,7 @@ import { expectHittable } from "./hit-testing";
 import { getDefaultPageLayout } from "@/lib/page-layout";
 import type { ParagraphNode, SigmaBlock, SigmaDocument } from "@/types/sigma-doc";
 import { pageProposalControls } from "./ai-proposal-controls";
+import { waitForSelectionCard } from "./selection-card";
 
 /** 図形だけの提案の承認バー (図形のそばに付く)。紙面のカードと同じ `AiProposalDecisionBar` を持つ。 */
 const OVERLAY_PROPOSAL_BAR = '[data-ai-proposal-card="overlay"]';
@@ -191,9 +192,8 @@ async function selectParagraphText(page: Page, blockId: string): Promise<void> {
 // selection-action popover, and sends the given instruction.
 async function startInlineRun(page: Page, blockId: string, instruction: string): Promise<void> {
   await selectParagraphText(page, blockId);
-  const aiButton = page.locator('.selection-action-popover button[aria-label="AIに追加"]');
-  await expect(aiButton).toBeVisible();
-  await aiButton.click();
+  await waitForSelectionCard(page);
+  await page.locator('.selection-action-popover button[aria-label="AIに追加"]').click();
 
   const composer = page.locator(".ai-chat-composer--inline");
   await expect(composer).toBeVisible();

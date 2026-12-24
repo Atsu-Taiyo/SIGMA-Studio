@@ -5,6 +5,7 @@ import { sampleDocument } from "@/lib/sample-document";
 import type { SigmaDocument } from "@/types/sigma-doc";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { nextFrame } from "./frames";
 import { openEditor, waitForSteadyLayout } from "./open-editor";
 import { selectUiOptionInPage } from "./ui-select";
 
@@ -94,9 +95,9 @@ async function grabAndDrag(
   await page.mouse.down();
   for (let step = 1; step <= steps; step += 1) {
     await page.mouse.move(x, y + (deltaScreenPx * step) / steps);
-    // 1 フレーム以上空ける。まとめて投げるとブラウザ側で 1 フレームに畳まれ、
+    // 描かれるのを待ってから次へ動かす。まとめて投げるとブラウザ側で 1 フレームに畳まれ、
     // 「追従しているか」を観測できなくなる (poll と同じ盲点)。
-    await page.waitForTimeout(24);
+    await nextFrame(page, 2);
   }
   return { x, y };
 }
