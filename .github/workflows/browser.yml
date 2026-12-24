@@ -62,7 +62,11 @@ jobs:
       - run: pnpm --filter @sigma-studio/desktop run perf:build
       # Nothing to do, unless Playwright is newer than the image.
       - run: pnpm --filter @sigma-studio/desktop exec playwright install chromium
+      # The long tests stand close together in the list: parts with the same number of tests took 7 to 10 minutes. The weights
+      # give each part about the same time. Playwright's documentation does not list the variable; its own CI uses it.
       - run: pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --fully-parallel --shard=${{ matrix.shard }}/4 --workers=4
+        env:
+          PWTEST_SHARD_WEIGHTS: "28:29:19:24"
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
