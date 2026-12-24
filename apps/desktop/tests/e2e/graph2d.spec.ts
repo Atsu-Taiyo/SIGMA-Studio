@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/types/sigma-doc";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
-import { openSpotOnShape, visibleSpotOf } from "./hit-testing";
+import { openSpotOnShape, visibleSpotOf, waitForPointOnPage } from "./hit-testing";
 import { exerciseFormulaLabels, expectFormulaOnCanvas, savedFormula } from "../helpers/graph-formula-labels";
 
 const GRAPH_E2E_DOCUMENT: SigmaDocument = {
@@ -821,8 +821,8 @@ test("inserts movable graph shapes, edits one, and prints them", async ({ page }
   await page.getByRole("button", { name: "関数を追加" }).click();
   await closeGraphSettingsPanel(page);
   await rotateSelectedGraph(page, overlayGraphs.nth(1));
-  const secondGraphContextPoint = await graphLocalPointToScreen(page, overlayGraphs.nth(1), 0.64, 0.34);
-  await page.mouse.click(secondGraphContextPoint.x, secondGraphContextPoint.y, { button: "right" });
+  const sineRegion = await secondGraphPositiveSineSpot(page, overlayGraphs);
+  await page.mouse.click(sineRegion.x, sineRegion.y, { button: "right" });
   await page.locator(".overlay-shape-context-menu").getByRole("menuitem", { name: "閉領域を塗りつぶす" }).click();
   await doubleClickSecondGraphPositiveSineRegion(page, overlayGraphs);
   await expect(page.locator(".graph2d-container.cropping")).toHaveCount(0);
@@ -1307,11 +1307,24 @@ async function expandGraphDisclosure(page: import("@playwright/test").Page, name
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
 }
 
+/**
+ * 回した2つ目のグラフの、曲線と軸に囲まれたところ。
+ *
+ * 図形の操作の札は、押したところと離したところの右下へ、次のコマで動く。回すつまみを掴んでいた間はここを覆うので、
+ * 離したあと札がどくのを待ってから押す。
+ */
+async function secondGraphPositiveSineSpot(
+  page: import("@playwright/test").Page,
+  overlayGraphs: import("@playwright/test").Locator,
+) {
+  return waitForPointOnPage(page, await graphLocalPointToScreen(page, overlayGraphs.nth(1), 0.64, 0.34));
+}
+
 async function clickSecondGraphPositiveSineRegion(
   page: import("@playwright/test").Page,
   overlayGraphs: import("@playwright/test").Locator,
 ) {
-  const point = await graphLocalPointToScreen(page, overlayGraphs.nth(1), 0.64, 0.34);
+  const point = await secondGraphPositiveSineSpot(page, overlayGraphs);
   await page.mouse.click(point.x, point.y);
 }
 
@@ -1319,24 +1332,26 @@ async function doubleClickSecondGraphPositiveSineRegion(
   page: import("@playwright/test").Page,
   overlayGraphs: import("@playwright/test").Locator,
 ) {
-  const point = await graphLocalPointToScreen(page, overlayGraphs.nth(1), 0.64, 0.34);
+  const point = await secondGraphPositiveSineSpot(page, overlayGraphs);
   await page.mouse.dblclick(point.x, point.y);
 }
 
 async function rotateSelectedGraph(page: import("@playwright/test").Page, shape: import("@playwright/test").Locator) {
-  const handle = page.locator(".overlay-rotate-handle").first();
-  await expect(handle).toBeVisible();
-  const handleBox = await handle.boundingBox();
+  const grip = await visibleSpotOf(page.locator(".overlay-rotate-handle").first());
   const shapeBox = await shape.boundingBox();
-  expect(handleBox).not.toBeNull();
   expect(shapeBox).not.toBeNull();
 
   const centerX = shapeBox!.x + shapeBox!.width / 2;
   const centerY = shapeBox!.y + shapeBox!.height / 2;
-  await page.mouse.move(handleBox!.x + handleBox!.width / 2, handleBox!.y + handleBox!.height / 2);
+  await page.mouse.move(grip.x, grip.y);
   await page.mouse.down();
   await page.mouse.move(centerX + shapeBox!.width / 2 + 40, centerY, { steps: 8 });
   await page.mouse.up();
+  // 上のつまみを右へ運ぶと4分の1ほど回り、横長のグラフが縦長になる。
+  await expect.poll(async () => {
+    const turned = await shape.boundingBox();
+    return turned && turned.height > turned.width;
+  }).toBe(true);
 }
 
 async function graphLocalPointToScreen(
