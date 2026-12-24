@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { filledNote, inkInApp, openAgain, openInApp } from "./fixtures";
 import { compare, drawn, handwriting, play } from "./handwriting";
+import { button, stylus } from "./notebook";
 
 const STROKES = 3000;
 const tape = (n: number) => ({ brush: "tape", width: 18, pin: { type: "sheet", sectionId: "section_0", leaf: 0, dx: 60, dy: 40 + n * 20 } });
@@ -68,6 +69,9 @@ test("線が出そろう前に書き始めても、書いた線も元の線も�
   await play(page, steps);
   // What is written is there at once, while the strokes from before are still to come.
   await expect.poll(() => lines(page)).toBe(12);
+  // The file has all of it already, so closing the note now loses nothing.
+  await expect.poll(() => inkInApp(page).then(all => all.length)).toBe(before.length + 12);
+  expect(await lines(page)).toBe(12);
   await letInk(page);
   await expect.poll(() => onPaper(page).then(all => all.length), { timeout: 20_000 }).toBe(before.length + 12);
   const now = await onPaper(page);
@@ -92,3 +96,44 @@ test("線が出そろう前に別のノートを開いても、元のノート�
   await expect.poll(() => onPaper(page).then(all => all.length), { timeout: 20_000 }).toBe(ids(doc).length);
   expect(await onPaper(page)).toEqual(ids(doc));
 });
+
+/** What the file has of each stroke and figure: which one, and where. */
+const kept = async (page: Page) => (await inkInApp(page) as { id: string; x: number; y: number }[]).map(({ id, x, y }) => [id, Math.round(x), Math.round(y)]);
+const take = async (page: Page, tool: string) => { if (await button(page, tool).getAttribute("aria-pressed") !== "true") await button(page, tool).click(); };
+const rub = async (page: Page) => { await take(page, "消しゴム"); await stylus(page, [[260, 300], [320, 330], [380, 420], [420, 520]]); };
+const moveChosen = async (page: Page) => {
+  await take(page, "なげなわ");
+  await stylus(page, [[220, 300], [420, 300], [420, 440], [220, 440], [220, 302]]);
+  await expect(page.locator(".notebook-selection")).toBeVisible();
+  await page.waitForTimeout(600);
+  await stylus(page, [[320, 370], [340, 400], [360, 430]]);
+};
+for (const [what, act] of [["消しても、触れた線だけが消え", rub], ["なげなわで囲んで動かしても、囲んだ線だけが動き", moveChosen]] as const) {
+  test(`線が出そろう前に${what}、出そろってから同じことをしたのと同じになる`, async ({ page }) => {
+    const doc = fullNote(), before = ids(doc);
+    await holdInk(page);
+    await openInApp(page, doc);
+    await expect(page.locator(".editor-canvas .page-canvas")).toBeVisible();
+    expect(await lines(page)).toBe(0);
+    await act(page);
+    await expect.poll(() => page.evaluate(() => window.tablet.saves)).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    const early = await kept(page);
+    await letInk(page);
+    // The paper has what the file has: nothing erased comes back, and nothing is left out.
+    await expect.poll(() => onPaper(page).then(all => all.length), { timeout: 20_000 }).toBe(early.length);
+    expect(await onPaper(page)).toEqual(early.map(([id]) => id));
+
+    await openAgain(page, doc, "again");
+    await expect.poll(() => onPaper(page).then(all => all.length), { timeout: 20_000 }).toBe(before.length);
+    await act(page);
+    await expect.poll(() => inkInApp(page).then(all => all.length)).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    const late = await kept(page);
+    expect(early).toEqual(late);
+    const was = new Map(doc.pageLayout.overlay.overlaySnapshot.shapes.map(({ id, x, y }) => [id, `${Math.round(x)} ${Math.round(y)}`]));
+    const touched = before.length - early.filter(([id, x, y]) => was.get(id as string) === `${x} ${y}`).length;
+    expect(touched).toBeGreaterThan(5);
+    expect(touched).toBeLessThan(before.length / 4);
+  });
+}
