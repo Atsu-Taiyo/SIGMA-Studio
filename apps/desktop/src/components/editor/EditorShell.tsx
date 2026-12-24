@@ -342,6 +342,7 @@ import { notebookHost, sendToTablet } from "./notebook/host";
 import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { settleNotebookEdit } from "@/lib/notebook";
 import { noteLocalEdit, noteRestoredBody } from "@/components/editor/page-canvas/use-figures-follow-text";
+import { KeptPagesNotice } from "./notebook/KeptPagesNotice";
 import { NotebookTools } from "./notebook/NotebookTools";
 import { Button as NotebookButton } from "@/components/ui/Button";
 import { PenLine as NotebookPen } from "lucide-react";
@@ -5356,6 +5357,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         && (!isEmbedded || embeddedHost?.notebook) &&
         <NotebookButton className="notebook-activate" iconOnly aria-label={tE("notebook.openInk")} title={tE("notebook.openInk")}
           onClick={() => openInkTools(true)}><NotebookPen size={18}/></NotebookButton>}
+
+      <KeptPagesNotice key={activeFileId}/>
 
       {paneFocused && pocketVisible && <PocketBar addShortcut={commandTooltip("", "edit.pocketAdd").shortcut} />}
 

@@ -101,6 +101,8 @@ export interface DocumentSession {
   subscribeBeforeUpdate?(listener: () => void): () => void;
   /** The session rejected this operation and kept the previous document. */
   subscribeUpdateFailure?(listener: (operation: "undo" | "redo" | "receive") => void): () => void;
+  /** Calls the listener when an undo left a page that it would have taken away: someone else has written on it since. */
+  subscribeKeptPages?(listener: () => void): () => void;
   remoteSelections?(): RemoteSessionSelection[];
   setOverlayPresence?(presence: SessionOverlayPresence | null): void;
   remoteOverlayPresence?(): RemoteSessionOverlayPresence[];
