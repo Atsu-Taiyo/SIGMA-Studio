@@ -141,8 +141,8 @@ export async function savePdfFromPreview(app: ElectronApplication, page: Page, o
   await pressOutput(preview);
   const outcome = await page.waitForFunction(() => {
     if (document.querySelector(".pdf-export-success-dialog")) return { ok: true };
-    const err = document.querySelector('[data-toast="error"] [data-toast-message]');
-    if (err && err.textContent?.trim()) return { ok: false, error: err.textContent.trim() };
+    const reason = document.querySelector('.preview-drawer [role="alert"]:not([data-toast])')?.textContent?.trim();
+    if (reason) return { ok: false, error: reason };
     return null;
   }, null, { timeout: 120_000 });
   const outcomeValue = await outcome.jsonValue();

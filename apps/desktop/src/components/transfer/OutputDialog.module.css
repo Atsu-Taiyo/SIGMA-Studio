@@ -15,6 +15,21 @@
   inset: 0;
 }
 
+/* 確認が必要な図の知らせを浮かべる所。窓やダイアログの左下では、左の列のボタンを隠す。 */
+.notice {
+  position: absolute;
+  z-index: 1;
+  inset: 0 var(--space-lg) 0 0;
+  contain: layout;
+  pointer-events: none;
+}
+
+.notice > * {
+  max-height: calc(100% - 2 * var(--space-lg));
+  overflow: auto;
+  pointer-events: auto;
+}
+
 .part {
   display: inline-flex;
   align-items: center;
@@ -41,5 +56,9 @@
 @media print {
   .paper {
     display: block;
+  }
+
+  .notice {
+    display: none;
   }
 }

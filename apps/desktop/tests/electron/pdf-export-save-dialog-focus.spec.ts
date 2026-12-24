@@ -102,7 +102,7 @@ test("an added font does not stop the PDF export when the save dialog hands the 
   });
 });
 
-test("a preview that changes while the save dialog is open says so, and its retry saves the file", async ({}, testInfo) => {
+test("a preview that changes while the save dialog is open says so, and pressing again saves the file", async ({}, testInfo) => {
   test.setTimeout(180_000);
   test.skip(!existsSync(FONT_FIXTURE), "The KaTeX font fixture is unavailable.");
   const output = testInfo.outputPath("retried.pdf");
@@ -132,7 +132,7 @@ test("a preview that changes while the save dialog is open says so, and its retr
     expect(existsSync(output)).toBe(false);
 
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
-    await notice.getByRole("button", { name: "もう一度出力する" }).click();
+    await pressOutput(preview);
     await expect(page.getByRole("dialog", { name: "PDFを保存しました" })).toBeVisible({ timeout: 60_000 });
     expect(readFileSync(output).subarray(0, 5).toString("latin1")).toBe("%PDF-");
   });

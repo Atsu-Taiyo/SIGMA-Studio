@@ -189,7 +189,8 @@ export function ImportDialog({ kinds, wanted, placeLabels, pickFile, onImport, o
           ) : <span className={styles.place}>{placeLabel(place)}</span>}
         </TransferSetting>
       )}
-      status={error ? <span className={styles.error} role="alert">{error}</span> : progress || undefined}
+      status={progress || undefined}
+      error={error}
       action={{
         label: t("transfer.import.title"),
         busyLabel: t("transfer.import.busy"),

@@ -23,7 +23,7 @@ vi.mock("@/components/print/PaperPreview", () => ({
 }));
 
 const formats = listOutputFormats({ isDesktopApp: true, isEmbedded: false, isNotebook: false }, createTranslator("ja", "chrome"));
-const calls = { onFormatChange: vi.fn(), onWithoutTapeChange: vi.fn(), onRenderStateChange: vi.fn(), onDismissError: vi.fn(), onOutput: vi.fn(), onClose: vi.fn() };
+const calls = { onFormatChange: vi.fn(), onWithoutTapeChange: vi.fn(), onRenderStateChange: vi.fn(), onOutput: vi.fn(), onClose: vi.fn() };
 let root: Root;
 
 beforeEach(() => {
@@ -135,13 +135,18 @@ describe("OutputDialog", () => {
     expect(allInkStrokes(taped)).toHaveLength(2);
   });
 
-  it("shows why nothing came out over the paper, with a way to try again, and otherwise the figures that need a look", async () => {
+  it("says why nothing came out right above the button that tries again, and lists the figures that need a look over the paper", async () => {
     await open("pdf", { error: "容量が足りません", renderState: { ...ready, problems: ["1ページの3D図: あ"] } });
-    expect(dialog().textContent).toContain("容量が足りません");
-    expect(dialog().querySelector('[data-testid="figure-problems"]')).toBeNull();
-    await act(async () => button("もう一度出力する").click());
+    const reason = dialog().querySelector('[role="alert"]')!;
+    expect(reason.textContent).toBe("容量が足りません");
+    expect(reason.nextElementSibling).toBe(button("出力する"));
+    await act(async () => button("出力する").click());
     expect(calls.onOutput).toHaveBeenCalledOnce();
-    await open("pdf", { renderState: { ...ready, problems: ["1ページの3D図: あ"] } });
-    expect(dialog().querySelector('[data-testid="figure-problems"]')?.textContent).toContain("1ページの3D図: あ");
+    const figures = dialog().querySelector('[data-testid="figure-problems"]')!;
+    expect(figures.textContent).toContain("1ページの3D図: あ");
+    // In the pane of the paper, not over the column that holds the button.
+    expect(figures.parentElement!.parentElement).toBe(dialog().querySelector("[data-paper]")!.parentElement!.parentElement);
+    await open("sigma", { renderState: { ...ready, problems: ["1ページの3D図: あ"] } });
+    expect(dialog().querySelector('[data-testid="figure-problems"]')).toBeNull();
   });
 });

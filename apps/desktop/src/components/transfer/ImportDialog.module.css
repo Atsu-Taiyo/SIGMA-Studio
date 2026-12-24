@@ -100,7 +100,3 @@
   line-height: 18px;
   overflow-wrap: anywhere;
 }
-
-.error {
-  color: var(--danger);
-}

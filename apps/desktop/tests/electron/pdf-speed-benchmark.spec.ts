@@ -208,8 +208,8 @@ for (const caseKey of CASES) {
         await page.locator('.preview-drawer button:text-is("出力する")').first().click();
         const exportOutcome = await page.waitForFunction(() => {
           if (document.querySelector(".pdf-export-success-dialog")) return { ok: true };
-          const err = document.querySelector('[data-toast="error"] [data-toast-message]');
-          if (err && err.textContent?.trim()) return { ok: false, error: err.textContent.trim() };
+          const reason = document.querySelector('.preview-drawer [role="alert"]:not([data-toast])')?.textContent?.trim();
+          if (reason) return { ok: false, error: reason };
           return null;
         }, null, { timeout: 900_000 });
         const exportOutcomeValue = await exportOutcome.jsonValue();

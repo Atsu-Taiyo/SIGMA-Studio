@@ -23,9 +23,9 @@ function fixture(): SigmaDocument {
  * #549: "PDF保存" ended at once with no file and no message. The export had failed, but its reason
  * went only to the editor's status badge, which the preview drawer covers. Here the write is refused
  * (the chosen folder does not exist, as a locked or protected file would be on Windows): the output
- * dialog says why, and the retry in the same notice saves the PDF.
+ * dialog says why right above its button, and pressing that again saves the PDF.
  */
-test("a PDF export that fails says why over the paper, and its retry saves the file", async ({}, testInfo) => {
+test("a PDF export that fails says why above its button, and pressing it again saves the file", async ({}, testInfo) => {
   test.setTimeout(180_000);
   const profile = mkdtempSync(path.join(tmpdir(), "sigma-pdf-export-failure-"));
   const sourceFile = path.join(profile, "書き出せなかった教材.sigma");
@@ -73,7 +73,7 @@ test("a PDF export that fails says why over the paper, and its retry saves the f
     await page.screenshot({ path: testInfo.outputPath("pdf-export-failure-notice.png") });
 
     await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, output);
-    await notice.getByRole("button", { name: "もう一度出力する" }).click();
+    await pressOutput(preview);
     const saved = page.getByRole("dialog", { name: "PDFを保存しました" });
     await expect(saved).toBeVisible({ timeout: 60_000 });
     expect(readFileSync(output).subarray(0, 5).toString("latin1")).toBe("%PDF-");

@@ -9,8 +9,8 @@ import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
  * 紙面の見本を載せた「出力する」、出し終えたあとの完了、ウィンドウを閉じる前の保存の確認。
  *
  * どれも共通の ModalFrame で、開くと決まった所へ焦点が移り、Tab は中だけを巡り、閉じると開いた元へ
- * 焦点が戻る。中のキーと押下は背後の本文へ届かない。「出力する」から出たお知らせとツールチップは
- * その手前に出て、背面は本文の上に浮かぶ表のツールバー (z-index 190) を覆う。
+ * 焦点が戻る。中のキーと押下は背後の本文へ届かない。背面は本文の上に浮かぶ表のツールバー (z-index 190) を覆う。
+ * 「出力する」で出せなかった理由は、もう一度押すボタンのすぐ上に出る。
  * 「出力する」は body へ移さず `.app-shell` の中に置く (埋め込みの印刷で、紙面がアプリの位置に流れる)。
  * 重なり順は CSS と同じで、入れ子の段 (閉じるときの保存) は、後から開いた基本の段 (出力の完了) より手前にある。
  * 同じ段では DOM で後ろにある面が手前に描かれるので、body のダイアログを開いたままアプリの中の「出力する」が開いても、
@@ -199,6 +199,15 @@ test.describe("output dialog", () => {
     // ツールバー (z-index 190) は残っているが、ダイアログとその背面 (5000) の下になる。
     await expect(toolbar).toHaveCount(1);
     expect(await isTopmostAt(page, toolbar, page.locator("[data-modal-backdrop]").filter({ has: preview }))).toBe(true);
+
+    // 幅の狭い窓では縦に積む。この教材のように設定が無くても、紙面は形式の一覧とボタンの間に見える。
+    await waitForPreviewReady(preview);
+    await page.setViewportSize({ width: 600, height: 800 });
+    const paper = preview.locator(".preview-scroll");
+    await expect.poll(async () => (await paper.boundingBox())!.height).toBeGreaterThan(200);
+    expect(await isTopmostAt(page, paper, paper)).toBe(true);
+    const save = preview.getByRole("button", { name: "出力する", exact: true });
+    expect(await isTopmostAt(page, save, save)).toBe(true);
   });
 });
 
@@ -243,20 +252,19 @@ test.describe("pdf export success dialog", () => {
     await expect(success).toBeHidden();
   });
 
-  test("keeps the output dialog open after a failed export, with the toast inside it and its tooltip in front", async ({ page }) => {
+  test("keeps the output dialog open after a failed export, with the reason above the button to press again", async ({ page }) => {
     await openEditor(page);
     const preview = await openPreview(page);
     const save = await waitForPreviewReady(preview);
     await page.evaluate(() => { (window as ProbeWindow).__failSave = true; });
     await save.click();
-    const toast = preview.getByRole("alert").filter({ hasText: "e2e: 保存に失敗しました" });
-    await expect(toast).toBeVisible();
-    expect(await isTopmostAt(page, toast, toast)).toBe(true);
-
-    await toast.getByRole("button", { name: "エラーを閉じる", exact: true }).hover();
-    const tooltip = page.getByRole("tooltip").filter({ hasText: "エラーを閉じる" });
-    await expect(tooltip).toBeVisible();
-    expect(await isTopmostAt(page, tooltip, tooltip)).toBe(true);
+    const reason = preview.getByRole("alert").filter({ hasText: "e2e: 保存に失敗しました" });
+    await expect(reason).toBeVisible();
+    expect(await isTopmostAt(page, reason, reason)).toBe(true);
+    await expect(save).toBeEnabled();
+    expect(await isTopmostAt(page, save, save)).toBe(true);
+    const [above, below] = [(await reason.boundingBox())!, (await save.boundingBox())!];
+    expect(above.y + above.height).toBeLessThanOrEqual(below.y);
   });
 });
 

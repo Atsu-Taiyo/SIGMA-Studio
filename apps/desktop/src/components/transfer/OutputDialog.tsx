@@ -5,7 +5,6 @@ import { useMemo, useState, type ComponentProps } from "react";
 import { FigureProblemsToast } from "@/components/print/FigureProblems";
 import type { PagedRenderStateSnapshot } from "@/components/print/paged-render/PagedRenderSurface";
 import { PaperPreview } from "@/components/print/PaperPreview";
-import { PdfExportErrorToast } from "@/components/print/PdfExportErrorToast";
 import { Checkbox } from "@/components/ui/Checkable";
 import type { ChoiceGroupOption } from "@/components/ui/ChoiceGroup";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -51,7 +50,6 @@ interface OutputDialogProps {
   onRenderStateChange: ComponentProps<typeof PaperPreview>["onRenderStateChange"];
   busy: boolean;
   error: string | null;
-  onDismissError(): void;
   onOutput(): void;
   onClose(): void;
 }
@@ -66,7 +64,7 @@ interface OutputDialogProps {
  */
 export function OutputDialog({
   document, fileName, formats, format, onFormatChange, problemDisplay = FULL_PROBLEM_DISPLAY, withoutTape, onWithoutTapeChange,
-  renderState, onRenderStateChange, busy, error, onDismissError, onOutput, onClose,
+  renderState, onRenderStateChange, busy, error, onOutput, onClose,
 }: OutputDialogProps) {
   const t = useT("chrome");
   const tPrint = useT("print");
@@ -118,6 +116,7 @@ export function OutputDialog({
       onChange={onFormatChange}
       settings={settings}
       status={onPaper ? pageCount : undefined}
+      error={error}
       action={{
         label: t("transfer.output.title"),
         busyLabel: t("transfer.output.busy"),
@@ -147,14 +146,7 @@ export function OutputDialog({
           detail={format === "sigma" ? t("transfer.output.sigmaNote") : undefined}
         />
       )}
-      {error && !busy ? (
-        <PdfExportErrorToast
-          message={error}
-          retryDisabled={onPaper && renderState.state !== "ready"}
-          onRetry={onOutput}
-          onClose={onDismissError}
-        />
-      ) : onPaper && <FigureProblemsToast problems={renderState.problems} />}
+      {onPaper && <div className={styles.notice}><FigureProblemsToast problems={renderState.problems} /></div>}
     </TransferDialog>
   );
 }

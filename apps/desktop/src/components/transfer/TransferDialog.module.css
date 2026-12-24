@@ -61,11 +61,20 @@
   padding: var(--space-sm) var(--space-xl) var(--space-xl);
 }
 
-.status {
+.status,
+.error {
   min-height: 16px;
   color: var(--text-muted);
   font-size: 12px;
   line-height: 16px;
+}
+
+/* 長い理由でも、ボタンは窓に残す。 */
+.error {
+  max-height: 144px;
+  overflow: auto;
+  color: var(--danger);
+  overflow-wrap: anywhere;
 }
 
 .press {
@@ -97,11 +106,18 @@
 
   .choices {
     min-height: auto;
+    grid-row: 1;
     overflow: visible;
+  }
+
+  /* 設定の無い形式でも、残りの高さは紙面 (3行目) が使う。 */
+  .settings {
+    grid-row: 2;
   }
 
   .pane {
     order: 1;
+    grid-row: 3;
     border-top: 1px solid var(--border-subtle);
   }
 
@@ -109,6 +125,7 @@
     position: sticky;
     bottom: 0;
     order: 2;
+    grid-row: 4;
     padding-block: var(--space-md) var(--space-lg);
     border-top: 1px solid var(--border-subtle);
     background: var(--background);

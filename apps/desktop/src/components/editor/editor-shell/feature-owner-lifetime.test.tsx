@@ -171,7 +171,8 @@ describe("print/export owner", () => {
     await act(async () => current.output(write));
     expect(f.exportPdf).not.toHaveBeenCalled();
     expect(current.pdfExportError).toBe("保存できませんでした");
-    act(() => current.dismissPdfExportError());
+    // The reason was about the format that failed: choosing another one takes it away.
+    act(() => current.setFormat("tex"));
     expect(current.pdfExportError).toBeNull();
   });
   it("closes after the file is written, and stays open to choose again when it was cancelled or failed", async () => {

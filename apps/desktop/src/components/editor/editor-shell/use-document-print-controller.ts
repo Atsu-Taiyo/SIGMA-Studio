@@ -39,7 +39,7 @@ export function useDocumentPrintController({
 }: PrintPorts) {
   const captureLifetime = useEditorOwnerLifetime();
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [format, setFormat] = useState<OutputFormat>("pdf");
+  const [format, setChosenFormat] = useState<OutputFormat>("pdf");
   const [pdfExporting, setPdfExporting] = useState(false);
   const [exportedFile, setExportedFile] = useState<ExportedFile | null>(null);
   // The reason the last output from the dialog produced nothing. The status badge is under the
@@ -73,11 +73,16 @@ export function useDocumentPrintController({
     setPdfExportError(message);
   };
 
+  /** 形式を選ぶ。前の形式で出せなかった理由は、もう当たらないので消す。 */
+  const setFormat = (next: OutputFormat) => {
+    setChosenFormat(next);
+    setPdfExportError(null);
+  };
+
   /** 「出力する」を開く。形式を頼まれなければ、前に使ったものを選んでおく。 */
   const openPrintPreview = (wanted?: OutputFormat) => {
     if (reportUnavailableDocument()) return;
     flushOverlayChanges();
-    setPdfExportError(null);
     setWithoutTape(false);
     setFormat(chooseOutputFormat(formats, wanted, readLastTransfer("output")));
     setPreviewOpen(true);
@@ -203,5 +208,5 @@ export function useDocumentPrintController({
     else if (error) setPdfExportError(error);
   };
 
-  return { format, setFormat, previewOpen, setPreviewOpen, pdfExporting, exportedFile, setExportedFile, pdfExportError, dismissPdfExportError: () => setPdfExportError(null), printPreviewRenderState, setPrintPreviewRenderState, withoutTape, setWithoutTape, openPrintPreview, output };
+  return { format, setFormat, previewOpen, setPreviewOpen, pdfExporting, exportedFile, setExportedFile, pdfExportError, printPreviewRenderState, setPrintPreviewRenderState, withoutTape, setWithoutTape, openPrintPreview, output };
 }

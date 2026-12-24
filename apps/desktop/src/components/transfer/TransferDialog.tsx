@@ -20,6 +20,8 @@ interface TransferDialogProps<T extends string> extends Pick<ComponentProps<type
   settings?: ReactNode;
   /** ボタンのすぐ上に出す、いまの様子 (ページ数、変換の進み)。 */
   status?: ReactNode;
+  /** できなかった理由。様子の代わりに出す。もう一度試すボタンは、すぐ下の「出力する」「取り込む」。 */
+  error?: string | null;
   action: {
     label: string;
     busyLabel: string;
@@ -43,7 +45,7 @@ interface TransferDialogProps<T extends string> extends Pick<ComponentProps<type
  * PC・Web・iPad で同じ部品を使い、違うのは並ぶ形式だけ (指で押す画面では1行が高くなる)。
  */
 export function TransferDialog<T extends string>({
-  title, choicesLabel, choices, value, onChange, settings, status, action, pressRef, onEnter, onClose, children, ...frame
+  title, choicesLabel, choices, value, onChange, settings, status, error, action, pressRef, onEnter, onClose, children, ...frame
 }: TransferDialogProps<T>) {
   const stopped = action.disabled || action.busy;
   // 開くと、選んである形式に焦点がある。そのまま Enter で次へ進める。
@@ -63,7 +65,8 @@ export function TransferDialog<T extends string>({
             </div>
             {settings ? <div className={styles.settings}>{settings}</div> : null}
             <div className={styles.action}>
-              {status ? <div className={styles.status} aria-live="polite">{status}</div> : null}
+              {error ? <div className={styles.error} role="alert">{error}</div>
+                : status ? <div className={styles.status} aria-live="polite">{status}</div> : null}
               <Button
                 ref={pressRef}
                 className={styles.press}

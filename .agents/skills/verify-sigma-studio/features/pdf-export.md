@@ -1,6 +1,6 @@
 # PDF 出力
 
-利用者は「ファイル」→「出力する…」でダイアログを開き、PDF が選ばれた状態で紙面を確かめ、「出力する」で保存先を選んで PDF を作る。追加したフォントを使う教材も、この PC に無いフォントを使う教材 (別の PC で作られた教材や、拡張機能のフォントを使う共同編集者の教材) も、保存ダイアログを閉じたあとにウィンドウへフォーカスが戻る場合 (Windows) も、PDF ができて「PDFを保存しました」と出る。失敗したときは、理由と「もう一度出力する」がダイアログの上に出る。
+利用者は「ファイル」→「出力する…」でダイアログを開き、PDF が選ばれた状態で紙面を確かめ、「出力する」で保存先を選んで PDF を作る。追加したフォントを使う教材も、この PC に無いフォントを使う教材 (別の PC で作られた教材や、拡張機能のフォントを使う共同編集者の教材) も、保存ダイアログを閉じたあとにウィンドウへフォーカスが戻る場合 (Windows) も、PDF ができて「PDFを保存しました」と出る。失敗したときは、ダイアログが開いたまま、理由が「出力する」のすぐ上に出る。
 
 ## Sub-features
 
@@ -10,7 +10,7 @@
 - `missing-font` この PC に無いアプリ内フォントを使う教材でも、代わりの書体で PDF ができる (#528)。
 - `focus-return` 保存ダイアログを閉じたときにウィンドウへフォーカスが戻っても、保存が止まらない (#549, #550)。
 - `no-guides` 「タイトルを入力」などの入力の案内と「…」ボタンは、紙面にも PDF にも出ない。
-- `failure-notice` 保存できなかったときは、ダイアログの上に理由と「もう一度出力する」が出る。
+- `failure-notice` 保存できなかったときは、「出力する」のすぐ上に理由が出て、そのまま押し直せる。
 
 ## How to get to it (user POV)
 
@@ -32,7 +32,7 @@ Preconditions:
 - **追加フォント (`added-font`)。** 「PDFを保存しました」を閉じる。`sv click --role button --name 設定 --exact`、`sv click --role menuitem --name 拡張機能`。フォントのファイルを選ばせる: `sv dialog --open "$(node -p 'require("path").join(require("path").dirname(require.resolve("katex/package.json",{paths:["apps/desktop"]})),"dist/fonts/KaTeX_Main-Regular.ttf")')"`。`sv click --role button --name フォントを追加`。一覧「追加済みフォント」に「KaTeX Main Regular」、状態「フォントを追加しました。」。ダイアログを閉じ、本文の文字を選んでツールバーのフォントのメニューから追加したフォントを選び、上の「紙面」「保存」「PDF を読む」を繰り返す。`fonts` に追加したフォントが `embedded: true` で入る。
 - **無いフォント (`missing-font`)。** 別の run で、別の PC で作られた教材を開いて起動する: `sv launch --run pdf-missing --fresh --open .agents/skills/verify-sigma-studio/fixtures/missing-application-font.sigma`。ファイル名がそのまま教材名になるので、タブ「missing-application-font」が開き、本文に「試験開始の鐘がなるまで」が出る。上と同じ手順で PDF を保存し (`--run pdf-missing`)、`sv pdf` で `pageCount` が 1、用紙が 182×257 (B5)、`text` に「試験開始の鐘がなるまで」、`fonts` は代わりの書体だけ (2026-12-07 の macOS では `AAAAAA+HiraKakuProN-W3` の Type3)。
 - **案内が出ない (`no-guides`)。** 枠を挿入して題を空にした教材で「出力する」を開き、`sv screenshot` に「タイトルを入力」も入力欄の枠も写らないこと、枠にマウスを乗せても「…」が出ないことを見る。保存した PDF の `pages[].text` に「入力」が無い。
-- **確認が必要な図の知らせ (`figure-problems`)。** 細かすぎて描けない3D図がある教材では、「出力する」の上に「確認が必要な図があります」(`data-testid=figure-problems`) が、ページ・どの図か (「1ページの3D図2（右上）」)・理由つきで出て、4件以上なら「N件すべてを見る」で全部開き、保存後の「PDFを保存しました」にも同じ知らせが出る。紙面と `pages[].text` には出ない。編集画面でその図を選んで絵が描き直されると、次に開いた「出力する」では知らせが消える。
+- **確認が必要な図の知らせ (`figure-problems`)。** 細かすぎて描けない3D図がある教材では、ダイアログの紙面の左下に「確認が必要な図があります」(`data-testid=figure-problems`) が、ページ・どの図か (「1ページの3D図2（右上）」)・理由つきで出て、4件以上なら「N件すべてを見る」で全部開き、保存後の「PDFを保存しました」にも同じ知らせが出る。紙面と `pages[].text` には出ない。編集画面でその図を選んで絵が描き直されると、次に開いた「出力する」では知らせが消える。
 - **証拠。** `tmp/verify/pdf/evidence/pdf/` に PDF・ページ画像・紙面のスクリーンショットと snapshot、`commands.log` に操作の順番が残る。
 
 ## Gotchas
