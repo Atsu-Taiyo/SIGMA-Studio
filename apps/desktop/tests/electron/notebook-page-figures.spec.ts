@@ -140,7 +140,7 @@ async function closeTools(page: Page) {
 async function act(page: Page, number: number, action: "削除" | "後ろへ" | "複製") {
   await openTools(page);
   await turnToPage(page, number);
-  await (action === "後ろへ" ? pullBehindNext(page, number) : onPage(page, action, number));
+  await (action === "後ろへ" ? pullBehindNext(page, number) : onPage(page, action, { number }));
 }
 
 /** 紙の上の場所を、窓の中へ動かしてから、画面の場所にする。2列のときは、そのページが見えている所。 */

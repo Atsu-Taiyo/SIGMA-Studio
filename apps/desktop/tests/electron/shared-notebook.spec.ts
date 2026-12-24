@@ -62,7 +62,7 @@ async function draw(p: NotebookPeer, y: number, erase = false) {
 }
 async function removePage(p: NotebookPeer) {
   await tools(p);
-  await onPage(p.page, "削除");
+  await onPage(p.page, "削除", { byKeys: true });
   await expect(p.page.getByText("ページを削除しました。「取り消す」で、削除したページが戻ります。")).toBeVisible();
 }
 

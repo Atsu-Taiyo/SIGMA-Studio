@@ -191,6 +191,8 @@ export const editor = {
     pdf: "PDFにする",
     page: "{{value}} ページ",
     split: "分ける",
+    earlier: "前へ",
+    later: "後ろへ",
     merge: "前と結合",
     smaller: "小さくする",
     larger: "大きくする",

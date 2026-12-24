@@ -1525,7 +1525,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     {!board && canvas && <PageSidebar panel={pagePanel} spent={()=>{ putAway.current = performance.now(); }} canvas={canvas} doc={note} paged={paged} count={pageCount}
       current={Math.min(currentPage,pageCount)} omitTape={omitTape} add={()=>addPage()} edit={actOnPage} undo={undoNow}
       go={(page,behavior)=>{ go(page,behavior); if (narrow) showPages(false); }} outline={outline} went={()=>{ if (narrow) showPages(false); }}
-      hidden={parts?.hidden} partial={partial} seams={tablet ? undefined : { at: partedAt() }}/>}
+      hidden={parts?.hidden} partial={partial} pc={tablet ? undefined : { splits: partedAt() }}/>}
     {menu==="eraser" && eraserAt && <span ref={eraserSpot} className="notebook-spot" style={{ left: eraserAt.x, top: eraserAt.y }}/>}
     {tool === "shape" && <FigureList preferences={preferences} change={prefer} open={menu === "options"} anchorRef={tablet && preferences.folded ? shapeAnchor : figuresAnchor}
       // By a finger it closes after the button which was pressed has opened its own menu.

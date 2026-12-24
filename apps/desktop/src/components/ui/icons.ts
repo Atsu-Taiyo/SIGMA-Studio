@@ -1,6 +1,6 @@
 import {
   AlignCenter, AlignHorizontalDistributeCenter, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalJustifyStart, AlignJustify, AlignLeft, AlignRight,
-  AlignVerticalDistributeCenter, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, AppWindow, ArrowDownToLine, ArrowDownWideNarrow, ArrowLeft, ArrowUp, AtSign,
+  AlignVerticalDistributeCenter, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, AppWindow, ArrowDownToLine, ArrowDownWideNarrow, ArrowLeft, ArrowRight, ArrowUp, AtSign,
   Beaker, Bold, Bookmark, BookOpen, Braces, BringToFront, Building2, Camera, ChartColumnBig, ChartSpline, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, CircleCheck, CircleDashed,
   ClipboardCopy, ClipboardPaste, Clock3, CloudDownload, Code, Columns3, Copy, Cpu, Crop, Crosshair, Cuboid, Download, Droplets, Ellipsis, Eraser, ExternalLink, Eye, EyeOff,
   FileCode, FileCog, FileDown, FileImage, FilePlus, FileQuestion, FileText, FlaskConical, FlipHorizontal2, FlipVertical2, Folder, FolderInput, FolderOpen, FolderPlus, FolderSync, Funnel, Globe, Grid3x3, GripHorizontal, GripVertical, Group,
@@ -245,6 +245,8 @@ export const ICONS = {
   pagePictures: { picture: LayoutGrid, word: ["editor", "notebook.pages"] },
   outline: { picture: TableOfContents, word: ["editor", "outline.title"] },
   addPage: { picture: SquarePlus, word: ["editor", "notebook.add"] },
+  earlier: { picture: ArrowLeft, word: ["editor", "notebook.earlier"] },
+  later: { picture: ArrowRight, word: ["editor", "notebook.later"] },
   split: { picture: Split, word: ["editor", "notebook.split"] },
   merge: { picture: Merge, word: ["editor", "notebook.merge"] },
 

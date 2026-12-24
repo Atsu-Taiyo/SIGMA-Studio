@@ -9,10 +9,17 @@ async function listed(page: Page, number: number) {
   return page.locator(".notebook-side[data-open]").getByRole("button", { name: `${number} ページ`, exact: true });
 }
 
-/** 一覧のページを右クリックして開くメニューから選ぶ。ページを言わなければ、いま見ているページ。 */
-export async function onPage(page: Page, name: string, number?: number) {
-  await (await listed(page, number ?? parseInt(await count(page).innerText()))).click({ button: "right" });
-  await page.getByRole("menuitem", { name, exact: true }).click();
+/** 一覧のページのメニューから選ぶ。ページを言わなければ、いま見ているページ。`byKeys`: マウスでなく、キーボードだけで。 */
+export async function onPage(page: Page, name: string, { number, byKeys }: { number?: number; byKeys?: boolean } = {}) {
+  const cell = await listed(page, number ?? parseInt(await count(page).innerText())), item = page.getByRole("menuitem", { name, exact: true });
+  if (!byKeys) { await cell.click({ button: "right" }); await item.click(); return; }
+  // メニューを開くキー (Mac の Control+Return も、画面にはこのキーで届く) は、焦点のあるページに効く。
+  await cell.focus();
+  await page.keyboard.press("ContextMenu");
+  await expect(item).toBeVisible();
+  for (let i = await page.getByRole("menuitem").count(); i > 0 && !await item.evaluate(element => element === document.activeElement); i--) await page.keyboard.press("ArrowDown");
+  await expect(item).toBeFocused();
+  await page.keyboard.press("Enter");
 }
 
 /** 一覧のページを引いて、次のページの後ろへ動かす。 */
