@@ -1,9 +1,10 @@
-import { Check, HelpCircle, Loader2, PenLine, PlusCircle, Trash2 } from "lucide-react";
+import { Check, HelpCircle, Loader2, PlusCircle, Trash2 } from "lucide-react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 
 import { MaterialEditSurface } from "@/components/editor/materials/MaterialEditSurface";
 import { Button, IconButton } from "@/components/ui/Button";
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
+import { Icon } from "@/components/ui/Icon";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { TextArea, TextField } from "@/components/ui/TextField";
 import { isOfficialMaterial } from "@/lib/official-materials";
@@ -249,7 +250,7 @@ export function MaterialActionMenu({ material, x, y, opener, onInsert, onRename,
       </ContextMenuItem>
       {!readOnly && (
         <>
-          <ContextMenuItem icon={<PenLine size={16} />} onSelect={() => onRename(material)}>
+          <ContextMenuItem icon={<Icon name="edit" />} onSelect={() => onRename(material)}>
             {t("action.edit")}
           </ContextMenuItem>
           <ContextMenuItem icon={<Trash2 size={16} />} danger onSelect={() => void onDelete(material)}>

@@ -21,14 +21,16 @@ type CaretDocument = Document & {
  *
  * 本文のクリックとして扱う (下のイベントを流す) のは、図形の層が本文モードへ戻る再描画を挟んだ 2 フレーム後になる。
  * それまでに打った文字は図形の層に届いて消えていた (item 400)。そこで、クリックのその場で層の下の本文に焦点と
- * キャレットを渡し、打った文字はそこへ入れる。2 フレーム後のクリックは、その間に何も打たなかったときだけ流す
- * (打った後に流すと、キャレットがクリックの位置へ戻り、続きの文字が先の文字の前に入る)。
+ * キャレットを渡し、打った文字はそこへ入れる。2 フレーム後のクリックは、その間に何も打たず、次の押下も
+ * 無かったときだけ流す (打った後に流すと、キャレットがクリックの位置へ戻り、続きの文字が先の文字の前に入る。
+ * 2 回目の押下の後に流すと、ダブルクリックで選んだ語や、引いて選んだ範囲が消える)。
  */
 export function focusUnderlyingEditorAtPoint(point: ClientPoint) {
-  const typing = focusEditableUnderPointNow(point) ? watchForTyping() : null;
+  // 本文に焦点を渡せなかったときの打鍵は、本文に入っていない。その後もクリックは流す。
+  const since = watchForInput(focusEditableUnderPointNow(point) ? [...TYPING_EVENTS, ...PRESS_EVENTS] : PRESS_EVENTS);
   window.requestAnimationFrame(() => {
     window.requestAnimationFrame(() => {
-      if (typing?.stop()) {
+      if (since.stop()) {
         return;
       }
       const target = window.document.elementFromPoint(point.x, point.y);
@@ -96,18 +98,22 @@ function hitTestingThrough<T>(point: ClientPoint, editable: HTMLElement, read: (
   }
 }
 
-/** 打鍵・入力・変換の始まりを見張る。`stop` は見張りをやめ、その間に何か打たれたかを返す。 */
-function watchForTyping(): { stop: () => boolean } {
-  let typed = false;
+/** 打鍵・入力・変換の始まり。 */
+const TYPING_EVENTS = ["keydown", "beforeinput", "compositionstart"] as const;
+/** 次の押下の始まり。`mousedown` は、今の押下のものが後から届くことがあるので見ない。 */
+const PRESS_EVENTS = ["pointerdown"] as const;
+
+/** `events` を見張る。`stop` は見張りをやめ、その間にどれかが届いたかを返す。 */
+function watchForInput(events: readonly string[]): { stop: () => boolean } {
+  let arrived = false;
   const note = () => {
-    typed = true;
+    arrived = true;
   };
-  const events = ["keydown", "beforeinput", "compositionstart"] as const;
   for (const type of events) window.addEventListener(type, note, true);
   return {
     stop: () => {
       for (const type of events) window.removeEventListener(type, note, true);
-      return typed;
+      return arrived;
     },
   };
 }

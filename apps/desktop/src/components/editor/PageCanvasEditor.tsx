@@ -37,6 +37,7 @@ import {
 import { clearBoxFragmentSelection, clearBoxFragmentSelectionForCanvas } from "./text-flow/box-fragment-selection";
 import { TextRunSelectionOverlay } from "@/components/editor/text-flow/TextRunSelectionOverlay";
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
+import { Icon } from "@/components/ui/Icon";
 import {
   REQUEST_BOX_SETTINGS_EVENT,
   REQUEST_TEXT_PAGE_BREAK_EVENT,
@@ -111,7 +112,7 @@ import { getSupportedOverlayImageFilesFromDataTransfer,hasSupportedOverlayImageD
 import { countPerformanceEvent,measurePerformance } from "@/lib/performance";
 import { getProblemNumberMap } from "@/lib/problem-numbering";
 import { isInsertTextShapeAtCursorShortcut } from "@/shortcuts/editor-shortcuts";
-import { ClipboardPaste,Copy,GripVertical,Maximize,Minus,PackagePlus,Plus,Settings2,Trash2 } from "lucide-react";
+import { ClipboardPaste,GripVertical,Maximize,PackagePlus,Plus,Settings2,Trash2 } from "lucide-react";
 import type {
   CSSProperties,
   DragEvent as ReactDragEvent,
@@ -2283,6 +2284,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     context?: TextFlowChangeContext,
   ) => {
     markUnitMeasureDirty(sectionId);
+    if (editTouchesPageSplitBlock(previousIds, nextBlocks, activeBlockId)) {
+      paginateBeforePaintRef.current = true;
+    }
     const transition = resolveBodyTextFlowTransition(pageContentRef.current, {
       scope: "layoutSection",
       targetId: sectionId,
@@ -3268,7 +3272,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 title={tEditorText("pageCanvas.zoomOut")}
                 onClick={() => onWhiteboardZoomRequest?.((current) => current - KEYBOARD_ZOOM_STEP)}
               >
-                <Minus size={14} />
+                <Icon name="zoomOut" size={14} />
               </button>
               <output>{Math.round(zoom)}%</output>
               <button
@@ -3277,7 +3281,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 title={tEditorText("pageCanvas.zoomIn")}
                 onClick={() => onWhiteboardZoomRequest?.((current) => current + KEYBOARD_ZOOM_STEP)}
               >
-                <Plus size={14} />
+                <Icon name="zoomIn" size={14} />
               </button>
               <button
                 type="button"
@@ -4104,7 +4108,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
             </ContextMenuItem>
           )}
           <ContextMenuItem
-            icon={<Copy size={16} />}
+            icon={<Icon name="copy" />}
             onSelect={() => {
               onCopyBlock(problemContextMenu.problemId);
               setProblemContextMenu(null);
