@@ -6,15 +6,22 @@ import {
   FileCode, FileCog, FileDown, FileImage, FilePlus, FileQuestion, FileText, FlaskConical, FlipHorizontal2, FlipVertical2, Folder, FolderInput, FolderOpen, FolderPlus, FolderSync, Funnel, Globe, Grid3x3, GripHorizontal, GripVertical, Group,
   Highlighter, Image as ImageIcon, Italic, Keyboard, Lasso, Layers, LayoutGrid, LayoutTemplate, Library, Link, Link2, List, ListChevronsUpDown, ListOrdered, ListPlus, Loader2, Lock, LockOpen, LogIn, LogOut,
   MapPin, Maximize2, Merge, MessageSquare, MessageSquarePlus, MessagesSquare, Minus, MinusCircle, Move, MoveDown, MoveUp, NotebookPen, PackagePlus, PaintBucket, Palette, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelTop, PanelTopOpen,
-  Pencil, PenLine, PenTool, Pilcrow, Pin, Play, Plus, PlusCircle, Puzzle, Quote, RectangleVertical, Redo2, RefreshCw, Replace, RotateCcw, RotateCw, Rows3, Scan, ScanEye, ScanLine, ScanText, Search, SendToBack, SeparatorHorizontal, Settings, Settings2,
+  Pencil, PenLine, PenTool, Pilcrow, Pin, Play, Plus, PlusCircle, Puzzle, Quote, RectangleVertical, Redo2, RefreshCw, Replace, RotateCcw, RotateCw, Rows3, Scan, ScanEye, ScanText, Search, SendToBack, SeparatorHorizontal, Settings, Settings2,
   Shapes, Share, Share2, ShieldCheck, Sigma, Slash, SlidersHorizontal, Sparkles, Split, Square, SquareDashed, SquareFunction, SquarePlus, TableOfContents, Tablet, Trash2, TrendingUp, Type, Underline, Undo2, Ungroup, UserPen, Users, Video, X, Zap,
-  type LucideIcon,
+  createLucideIcon, type LucideIcon,
 } from "lucide-react";
 import type { ParseKeys } from "i18next";
 import { createTranslator, type AppLocale, type AppNamespace } from "@/lib/i18n";
 
 /** 辞書の名前と、その中の語。書き間違いは型で止まる。 */
 type Word = { [Ns in AppNamespace]: readonly [namespace: Ns, key: ParseKeys<Ns>] }[AppNamespace];
+
+/** マスキングテープ。輪と、右下に出た切れ端。Lucide に無いので、同じ描き方 (24 の枠、太さ 2、丸い端) で描く。 */
+const TapeRoll = createLucideIcon("tape-roll", [
+  ["circle", { cx: "10", cy: "11", r: "8", key: "tape-roll" }],
+  ["circle", { cx: "10", cy: "11", r: "3", key: "tape-core" }],
+  ["path", { d: "M10 19h12l-2-2.5 2-2.5h-4.6", key: "tape-end" }],
+]);
 
 /**
  * 操作や物 → 絵と名前。PC の画面も iPad の画面 (`editor/notebook` と `apps/ipad`) も、ここから `Icon` で出す。
@@ -207,7 +214,7 @@ export const ICONS = {
   fountain: { picture: PenTool, word: ["editor", "notebook.fountain"] },
   pencil: { picture: Pencil, word: ["editor", "notebook.pencil"] },
   highlighter: { picture: Highlighter, word: ["editor", "notebook.highlighter"] },
-  tape: { picture: ScanLine, word: ["editor", "notebook.tape"] },
+  tape: { picture: TapeRoll, word: ["editor", "notebook.tape"] },
   openTapes: { picture: ScanEye, word: ["editor", "notebook.reveal"] },
   eraser: { picture: Eraser, word: ["editor", "notebook.eraser"] },
   eraseLine: { picture: Slash, word: ["editor", "notebook.stroke"] },
