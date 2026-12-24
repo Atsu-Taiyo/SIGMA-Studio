@@ -45,7 +45,7 @@ export function useFingerScroll(canvas: HTMLElement | null, enabled: boolean, wr
     /** Only with the text tool a finger selects something on the paper (`useInputMode`). */
     const selects = () => scroller.dataset.notebookTool === "text" && getSelection()?.type === "Range";
     const follow = (e: PointerEvent) => {
-      if (!finger?.from || selects() || !scrollsFrom(finger.target, scroller)) { finger = undefined; return; }
+      if (!finger?.from || selects()) { finger = undefined; return; }
       finger.follows = followed = true;
       cancelling = true;
       (finger.target.isConnected ? finger.target : canvas).dispatchEvent(new PointerEvent("pointercancel",
@@ -61,6 +61,8 @@ export function useFingerScroll(canvas: HTMLElement | null, enabled: boolean, wr
       stop();
       followed = false;
       if (latest.current || e.pointerType !== "touch" || !e.isPrimary || besidePencil() || !(e.target instanceof Element) || !scroller.contains(e.target)) return;
+      // Asked now, as iPadOS does: what it landed on may go under the finger, as the layer of the boxes does once the body is written in.
+      if (!scrollsFrom(e.target, scroller)) return;
       finger = { id: e.pointerId, target: e.target, trail: [place(e)] };
     };
     const move = (e: PointerEvent) => {

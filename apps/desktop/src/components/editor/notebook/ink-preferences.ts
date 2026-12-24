@@ -36,7 +36,7 @@ export interface InkWidths {
 /** The color of one kind, and its widths. */
 export interface InkChoices extends InkWidths { color: string }
 /** Figures take the colors of the pen, and a width at the same place in their own list (`figureSize`). */
-export interface ShapeChoices extends InkChoices { command: OverlayInsertCommand; dash: Extract<OverlayDash, "solid" | "dashed"> }
+export interface ShapeChoices extends InkChoices { command: OverlayInsertCommand; dash: OverlayDash }
 /** Each kind of "write" keeps its own color and width, and so do the figures. */
 export type InkKey = WriteKind | "shape";
 export interface InkPreferences extends Record<WriteKind, InkChoices> {
@@ -158,7 +158,7 @@ export function readInkPreferences(json: string | null): InkPreferences {
   return {
     ballpoint, fountain, pencil, highlighter, tape,
     added: readAdded(stored.added, [["ballpoint", ballpoint], ["fountain", fountain], ["pencil", pencil], ["highlighter", highlighter], ["tape", tape], ["shape", shape]]),
-    shape: { ...shape, dash: one(stored.shape?.dash, ["solid", "dashed"], base.shape.dash),
+    shape: { ...shape, dash: one(stored.shape?.dash, ["solid", "dashed", "dotted"], base.shape.dash),
       command: isFigureCommand(stored.shape?.command) ? stored.shape.command : base.shape.command },
     // "Only the highlighter" was a third way to erase before the eraser could choose what it takes.
     eraser: one(stored.eraser, ["partial", "stroke"], base.eraser),

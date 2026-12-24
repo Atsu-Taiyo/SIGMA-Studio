@@ -1,11 +1,23 @@
 import XCTest
 
-/// "挿入" puts a graph on the paper and opens the settings of the desktop app for it. Fingers press everything in the
-/// panel, the keyboard of the screen leaves the field in sight, and the pencil picks the origin. Use a simulator
-/// without other notes, with the keyboard of the Mac not connected, so that the keyboard of the screen comes up.
+/// "挿入" puts a graph on the paper in the steps of the desktop app: a finger pulls its area and taps its origin. The
+/// settings of the desktop app open for it. Fingers press everything in the panel, the keyboard of the screen leaves the
+/// field in sight, and the pencil picks another origin. Use a simulator without other notes, with the keyboard of the Mac
+/// not connected, so that the keyboard of the screen comes up.
 @MainActor
 final class InsertTests: UXMeasure {
     var panel: XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "グラフの設定")).firstMatch }
+
+    /// The middle of the paper in sight. Everything here is put around it.
+    var middle: CGPoint { CGPoint(x: app.frame.midX, y: (108 + app.frame.maxY) / 2) }
+    /// The note asks for an area, and a finger pulls it. The paper stays where it is.
+    func pullArea(_ part: String, asks words: String) {
+        tap("挿入")
+        XCTAssertTrue(tap(part))
+        XCTAssertTrue(app.staticTexts[words].waitForExistence(timeout: 6), "the area is asked for")
+        sleep(1)
+        drag(middle.x - 180, middle.y - 140, middle.x + 180, middle.y + 140)
+    }
 
     func newGraph(onItsSide: Bool = false) {
         start()
@@ -13,10 +25,14 @@ final class InsertTests: UXMeasure {
         XCTAssertTrue(control("挿入").waitForExistence(timeout: 20))
         if onItsSide { XCUIDevice.shared.orientation = .landscapeLeft }
         sleep(2)
-        tap("挿入")
-        shot("insert-1-list")
-        XCTAssertTrue(tap("グラフ"))
-        XCTAssertTrue(panel.waitForExistence(timeout: 6), "the settings of the graph are open")
+        pullArea("グラフ", asks: "ドラッグでグラフ領域を指定し、続けて原点をタップ")
+        let origin = app.staticTexts["グラフ上をタップして原点を指定"]
+        XCTAssertTrue(origin.waitForExistence(timeout: 6), "the origin is asked for")
+        shot("insert-1-area")
+        point(middle.x, middle.y).tap()
+        XCTAssertTrue(origin.waitForNonExistence(timeout: 6), "the origin is where the finger was")
+        XCTAssertTrue(tap("グラフの設定"))
+        XCTAssertTrue(control("関数を追加").waitForExistence(timeout: 6), "the settings of the graph are open")
         sleep(1)
         shot("insert-2-placed")
     }
@@ -79,9 +95,7 @@ final class InsertTests: UXMeasure {
 
     func testThePencilPicksTheOriginAndAFingerMovesTheGraph() {
         newGraph()
-        let window = app.frame
-        // The graph lies at the middle of the paper in sight; the panel is beside or below it.
-        let middle = CGPoint(x: window.midX, y: (108 + window.maxY) / 2)
+        // The panel is beside or below the graph.
         XCTAssertGreaterThan(ink(CGRect(x: middle.x - 2, y: middle.y - 100, width: 4, height: 200)), 0, "the y axis is at the middle")
         XCTAssertTrue(tap("原点をクリックで指定"))
         pencil([[CGPoint(x: middle.x - 60, y: middle.y + 60)]])
@@ -106,15 +120,11 @@ final class InsertTests: UXMeasure {
         makeNote()
         XCTAssertTrue(control("挿入").waitForExistence(timeout: 20))
         sleep(2)
-        tap("挿入")
-        XCTAssertTrue(tap("3D教材"))
+        pullArea("3D教材", asks: "ドラッグで3D教材を配置")
         let settings = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "3D教材の設定")).firstMatch
         XCTAssertTrue(settings.waitForExistence(timeout: 6), "the settings of the 3D figure are open")
         sleep(3)
         shot("insert-7-graph3d")
-        let window = app.frame
-        // The figure lies at the middle of the paper in sight.
-        let middle = CGPoint(x: window.midX, y: (108 + window.maxY) / 2)
         let before = app.screenshot().pngRepresentation
         drag(middle.x - 80, middle.y, middle.x + 80, middle.y + 20)
         sleep(2)

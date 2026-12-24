@@ -128,6 +128,12 @@ final class KeyboardTests: UXMeasure {
         XCTAssertTrue(found.waitForExistence(timeout: 4), "\(text) is there", line: line)
     }
 
+    /// A box which was let go has no name for the test: its letters are seen on the paper.
+    private func sees(_ box: CGRect, _ what: String, line: UInt = #line) {
+        XCTAssertGreaterThan(ink(box), 60, "\(what) is seen", line: line)
+    }
+    private let firstBox = CGRect(x: 280, y: 680, width: 140, height: 80), secondBox = CGRect(x: 580, y: 540, width: 140, height: 80)
+
     /// From the tool to a line, and from a box which is being written to a line: the keyboard is there and the letters arrive.
     func testTheBodyTakesTheKeyboardWhereItIsPressed() {
         openLines()
@@ -140,7 +146,7 @@ final class KeyboardTests: UXMeasure {
         press("直線"); XCTAssertTrue(keyboard.exists, "the keyboard does not go away between them"); shot("body-2-pressed")
         keeps("from the box to a line")
         type("うみ"); shot("body-3-from-the-box")
-        tap("書く"); expect("直線うみ"); expect("かわ")
+        tap("書く"); expect("直線うみ"); sees(firstBox, "かわ")
     }
 
     /// The letters are still being made into words when another place is pressed. They stay, and the next ones are where it was pressed.
@@ -169,10 +175,10 @@ final class KeyboardTests: UXMeasure {
         change(toLetters: false)
         // From a box to a line, to another line, to free paper, and to a box from before.
         type("さくら"); shot("making-1-box")
-        press("放物線"); type("うみ"); expect("さくら"); shot("making-2-line")
+        press("放物線"); type("うみ"); sees(firstBox, "さくら"); shot("making-2-line")
         press("直線"); type("そら"); expect("放物線うみ"); shot("making-3-other-line")
         point(600, 560).tap(); type("かわ"); expect("直線そら"); shot("making-4-free-paper")
-        press("さくら"); type("もり"); expect("かわ"); shot("making-5-other-box")
+        point(330, 716).tap(); type("もり"); sees(secondBox, "かわ"); shot("making-5-other-box")
         tap("書く"); expect("さくらもり"); sleep(3)
         app.launchEnvironment["SIGMA_UI_FIXTURE"] = nil
         app.terminate(); app.launch()

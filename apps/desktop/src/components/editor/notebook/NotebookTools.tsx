@@ -18,16 +18,16 @@ import { isWritten, NotebookShapeEditor } from "./NotebookShapeEditor";
 import { NotebookGraphCrop } from "./NotebookGraphCrop";
 import { NotebookGraphSettings } from "./NotebookGraphSettings";
 import { figuresForMaterial, NotebookMaterials } from "./NotebookMaterials";
-import { CommentThreadsPanel } from "../CommentThreadsPanel";
-import type { CommentDockProps } from "../CommentDock";
-import { discussionCounts, hasMention, type NotebookDiscussion } from "./comments";
+import { CommentDockPanel, type CommentDockProps } from "../CommentDock";
+import { commentPlace, peopleInNotebook } from "./comments";
+import { countCommentThreads, type CommentView } from "@/lib/comments";
 import { ToolbarPopover } from "../ToolbarPopover";
 import { SwitchField } from "@/components/ui/settings";
 import { Toast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Button";
 import { Icon, useIconName } from "@/components/ui/Icon";
 import type { IconName, NamedIcon } from "@/components/ui/icons";
-import { insertTopLevelDocumentBlocks, pruneUnusedDocumentOverlayAssets, type InkPin, type OverlayPoint, type OverlayShape, type PageBackground, type SigmaDocument } from "@/features/document";
+import { insertTopLevelDocumentBlocks, pruneUnusedDocumentOverlayAssets, type InkPin, type OverlayPoint, type OverlayShape, type PageBackground, type SigmaCommentAnchor, type SigmaDocument } from "@/features/document";
 import { pageTopInset } from "../editor-shell/page-navigation";
 import type { ZoomAnchor } from "../editor-shell/paper-zoom";
 import { ensurePageLayout, getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
@@ -66,8 +66,8 @@ import { useFigureFiles } from "./use-figure-files";
 import { useFingerScroll } from "./use-finger-scroll";
 import { useFingerText } from "./use-finger-text";
 import { useInputMode } from "./use-input-mode";
-import { TextFormatPanel } from "./TextFormatPanel";
 import type { TextPage } from "./TextFormatRows";
+import { WrittenFormat } from "./TextIsland";
 import { clipSelection, pagesUnder, pictureWidth } from "./lasso";
 import { requestNotebookRegion } from "./use-notebook-regions";
 import { NotebookPreferences } from "./NotebookPreferences";
@@ -83,6 +83,7 @@ import { PageList, type PageAction } from "./PageList";
 import { PaperChoice } from "./PaperPicture";
 import { MovingLines, type MovingView } from "./DragLines";
 import { FigureSketch } from "./FigureSketch";
+import { GraphOrigin } from "./GraphOrigin";
 import { LassoMark, type LassoView } from "./LassoMark";
 import { coversText, figureArea, isDrawn, surrounds } from "./figures";
 import { fingerTap } from "./finger-tap";
@@ -108,13 +109,14 @@ import { useFigureTool, type SketchView } from "./use-figure-tool";
 import { hasCopied, useSelection } from "./use-selection";
 import { useSnapping } from "./use-snapping";
 import { shapePoints } from "./held-shape";
-import { FigureOptions } from "./ToolOptions";
+import { FigureList } from "./ToolOptions";
 import { ToolHints } from "./ToolHints";
 import { useBoardView, type Board } from "./use-board-view";
 import { useHeldMenu } from "./use-held-menu";
 import { inkMark, useHoverMark } from "./use-hover-mark";
 import { useInkGestures, type StrokeRequest } from "./use-ink-gestures";
 import { useNotebookView } from "./use-notebook-view";
+import { usePlacement } from "./use-placement";
 import { insertFormula, useTextBoxes, type ChosenByTools, type TextBoxes } from "./use-text-boxes";
 import type { ScreenPoint } from "./views";
 import { captureRegionImage, waitForNextPaint } from "../region-capture/region-capture-client";
@@ -178,7 +180,7 @@ interface Props {
   /** Which parts of its problems are shown. */
   parts?: ShownParts;
   /** The size, color and other formats of the text, for the row of the text tool. */
-  textTools?: Omit<NotebookText, "ribbon" | "panel">;
+  textTools?: Omit<NotebookText, "ribbon">;
   /** The shelf of materials, whose dialogs are shown here (`NotebookMaterials`). */
   materials?: MaterialLibraryController;
   print(mode:"cover"|"omit", format?:"pdf"|"tex"): void;
@@ -229,13 +231,17 @@ function canvasIn(surface: HTMLElement | null) {
 
 export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, figureSelected, releaseFigures, magnify, zoom, undo, redo, close, print, ask, addBlock, outline, parts, textTools, materials, nextStep, whole }: Props) {
   const t=useT("editor");
-  const chrome=useT("chrome");
+  const chrome=useT("chrome"), common=useT("common");
   const renderSettings = useContext(NotebookPreferences);
   const [settingsOpen, showSettings] = useState(false);
   const [preferences, setPreferences] = useInkPreferences();
-  const { finger, paperOnly } = preferences;
+  const { paperOnly } = preferences;
   const store = toolStore();
-  const { tool, hand, kind, visit } = useSyncExternalStore(store.subscribe, store.get, store.get);
+  const { tool, hand, kind, visit, placing } = useSyncExternalStore(store.subscribe, store.get, store.get);
+  /** An area is pulled for a part of the list "挿入". One finger pulls it as well as the pencil, whatever it does otherwise. */
+  const pulling = !!placing && !placing.origin, finger = preferences.finger || pulling;
+  /** The tool of the bar which is in hand. While a part of that list goes to the paper it is none of them. */
+  const shownTool = placing?.listed ? undefined : barOf(hand);
   const barWidth = useBarWidth(), narrow = isNarrow(barWidth);
   /** A button of the bar which has no room there. It is in "…" instead. */
   const folded = (name: BarEnd) => tablet && !BAR_END[barWidth].includes(name);
@@ -244,7 +250,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const mode = inputMode(tool);
   /** Set when the tool changed without the bar, from the pencil or after erasing, so that the bar shows it. */
   const [switched, setSwitched] = useState(0);
-  const optionsAnchor = useRef<HTMLButtonElement>(null);
+  /** The list of all figures opens from the last of the figures in sight, or from the tool while its settings are folded away. */
+  const figuresAnchor = useRef<HTMLButtonElement>(null), shapeAnchor = useRef<HTMLButtonElement>(null);
   /** The settings of the eraser open below their button in the island, or beside the place `eraserAt` where the arc had them. */
   const eraserAnchor = useRef<HTMLButtonElement>(null), eraserSpot = useRef<HTMLSpanElement>(null);
   const [eraserAt, setEraserAt] = useState<ScreenPoint>();
@@ -277,10 +284,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const [menu, setMenu] = useState<Menu | null>(null);
   /** The eraser went over the paper while it takes nothing. On the PC the bar shows that all is off. */
   const [spared, setSpared] = useState(false);
-  const [filter, setFilter] = useState<NotebookDiscussion>("all");
-  const counts = useMemo(()=>discussionCounts(doc.comments,discussion.currentUserId),[doc.comments,discussion.currentUserId]);
-  const filteredThreads = useMemo(()=>filter==="all" ? discussion.threads :
-    discussion.threads.filter(thread=>hasMention(thread,discussion.currentUserId)),[filter,discussion.threads,discussion.currentUserId]);
+  const counts = useMemo(()=>countCommentThreads(doc.comments,discussion.currentUserId),[doc.comments,discussion.currentUserId]);
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
   /** Where the lasso tapped on free paper: what was copied can be put there. */
   const [pasteAt, setPasteAt] = useState<OverlayPoint>();
@@ -344,9 +348,10 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const redoNow = () => { figure.finish(); pending().flush(); clear({ stay: tablet && selection.stay() }); redo(); };
   const toggle = (name: Menu) => { pending().flush(); setMenu(menu === name ? null : name); };
   const clear = ({ stay = false } = {}) => { if (!stay) selection.clear(); setPasteAt(undefined); setCropping(undefined); setEditing(undefined); setStructures(false); setMenuAt(undefined); };
-  /** A figure whose points are being placed ends as it is before the tool draws another one. */
+  /** A figure whose points are being placed ends as it is before the tool draws another one, and a graph keeps its origin in the middle. */
   const prefer = (next: Partial<InkPreferences>) => {
     if (next.shape) figure.finish();
+    if (placing && next.shape && next.shape.command !== preferences.shape.command) act({ type: "placed" });
     // The record is kept only while it is on.
     if (next.recordInk === false) void clearRecords();
     setPreferences(next);
@@ -363,13 +368,13 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     const effect = store.dispatch(event);
     if (effect === "palette") return effect;
     // The body is written in with the text tool as well, and lets go of what was chosen over it.
-    if (store.get().hand === before.hand) { if (event.type === "edit") clear(); return; }
+    if (store.get().hand === before.hand && store.get().placing === before.placing) { if (event.type === "edit") clear(); return; }
     figure.finish(); pending().flush(); clear(); setMenu(null); setTextPage(undefined); setStatus("");
     if (event.type === "pencil" || event.type === "erased") setSwitched(n => n+1); else setSwitched(0);
   };
   const choose = (next: BarTool) => {
     // The tool in hand, pressed once more, shows its settings again.
-    if (next === barOf(hand) && preferences.folded) setPreferences({ folded: false });
+    if (next === shownTool && preferences.folded) setPreferences({ folded: false });
     act({ type: "choose", tool: next });
   };
   const takeHand = (next: Hand) => act({ type: "hand", hand: next });
@@ -452,7 +457,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   /** Whether what lies there is on the page in sight. A board is one page. */
   const inSight = ({ stride } = canvasSpace(canvas!), count = pagesLaidOut(), page = pageInSight() - 1) => (area: Area) => !!board || pageOf(area, stride, count) === page;
   const fingerText = useFingerText({ canvas, doc, enabled: tablet, body: !board, act });
-  const writing = useTextBoxes({ canvas, doc, active: tablet && !board && tool === "text", finger, boxes: textBoxes, chosen: byTools, commit,
+  const writing = useTextBoxes({ canvas, doc, active: tablet && tool === "text", finger, boxes: textBoxes, chosen: byTools, commit,
     leave: visit && (() => act({ type: "edited" })) });
   const selection = useSelection({ canvas, doc: seen, board: !!board, paperOnly, commit, allInk, photos: tablet });
   const { area, region } = selection;
@@ -485,6 +490,11 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   };
   /** What a question, a picture and a comment are about: all that the lasso went around, and else what is chosen. */
   const about = region ?? area;
+  /** The editor always has a paragraph at hand for a comment, also when nobody writes in it. */
+  const placeForComment = () => commentPlace({ region, area, chosen: selection.chosen, ids: selection.chosenIds, writing: tool === "text" ? discussion.candidateAnchor : null }, t);
+  const startComment = (anchor: SigmaCommentAnchor | null) => { discussion.onStartThread(anchor); clear(); };
+  /** The last look may have been at the mentions alone, from the list of notes. */
+  const openComments = () => { pending().flush(); if (discussion.view === "mentions") discussion.onViewChange("open"); setMenu("comments"); };
   const scale = zoom / 100;
   const sketch = useRef<SketchView>(null);
   /** The references of what is chosen, open in their dialog. `strokes`: handwriting which becomes a group with its first row. */
@@ -561,6 +571,16 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const snaps = useSnapping({ canvas, doc: seen, board: !!board, selection, view: movingLines, enabled: tablet });
   const figure = useFigureTool({ view: sketch, command: preferences.shape.command, scale, add: addFigure, snap: snaps.line,
     style: { color, size: figureSize(preferences.shape), dash: preferences.shape.dash }, tap: point => selection.tap(point, finger ? "touch" : "pen") });
+  const placement = usePlacement({ placing, doc, canvas, view: sketch, commit, act,
+    // As in the editor of the material the part is chosen, and the cells of a table or the settings of a 3D figure open at
+    // once. A graph drawn with the figures is not, so that the next figure can be drawn over it.
+    done(shape) {
+      if (!placing?.listed) return;
+      placed.current = [shape.id];
+      if (shape.type !== "graph2dShape") setEditing(shape.id);
+    } });
+  /** The graph which is asked for its origin, where it is drawn now. */
+  const waiting = placing?.origin ? selection.figures().find(s => s.id === placing.origin) : undefined;
 
   useEffect(() => {
     const sync = () => setCanvas(canvasIn(surface));
@@ -626,6 +646,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       placed.current = [first.id];
       if (SETTINGS.has(first.type)) setEditing(first.id);
     },
+    pull: part => { act({ type: "place", part }); },
   };
   useEffect(() => {
     const ids = placed.current;
@@ -1015,6 +1036,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       ids => late.current.drop(ids));
   }, [canvas, journal]);
 
+  /** The tool draws over the buttons on the paper. */
+  const drawsOver = pulling || (!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser"));
   /** With these tools a tap of the pencil takes a figure. A finger takes one with any tool. */
   const takesFigures = tool === "shape" || tool === "lasso";
   /** What a finger chose is not in the way of the pencil, which goes on writing or erasing there. */
@@ -1069,8 +1092,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   });
   const figureWidth = tool === "shape" ? overlayStrokeWidth(figureSize(preferences.shape)) : undefined;
   const mark = useMemo(() => brush ? inkMark(brush, color, width) : figureWidth ? inkMark("pen", color, figureWidth) : undefined, [brush, color, width, figureWidth]);
-  useHoverMark({ canvas, enabled: tablet, ring, tool, ink: mark, eraser: tool === "eraser" ? widthOf(preferences.eraserSize) : undefined, figures: selection.takeable,
-    takes: takesFigures ? (point, figures) => figure.busy() ? [] : selection.under(point, "pen", figures).filter(id => !selection.chosenIds.has(id)) : undefined, loose });
+  useHoverMark({ canvas, enabled: tablet, ring, tool, ink: placing ? undefined : mark, eraser: tool === "eraser" ? widthOf(preferences.eraserSize) : undefined, figures: selection.takeable,
+    takes: takesFigures && !placing ? (point, figures) => figure.busy() ? [] : selection.under(point, "pen", figures).filter(id => !selection.chosenIds.has(id)) : undefined, loose });
   useInkGestures({
     canvas, loop, ring, rubbed, tool, brush, eraser: preferences.eraser, eraserSize: widthOf(preferences.eraserSize), erases: preferences.erases, rectangle: preferences.rectangle, finger, selection: selection.moving, loose,
     scratchOut: preferences.scratchOut, shapeDelay: SHAPE_DELAY[preferences.shapeDelay], record: preferences.recordInk,
@@ -1091,7 +1114,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     erase: (rest, cuts) => { const taken = erase(rest, cuts); if (taken) erased(); return taken; },
     sketch: (points, state, tapped) => {
       if (area && !tapped) clear();
-      figure.sketch(points, state, tapped);
+      // The axes among the figures are the graph of the editor of the material, and go to the paper in its steps as well.
+      if (placing || (preferences.shape.command === "graph" && !tapped)) placement.sketch(points, state, tapped); else figure.sketch(points, state, tapped);
     },
     lasso: (points, tapped) => {
       const start = points[0], end = points[points.length-1];
@@ -1110,6 +1134,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       // What is chosen hears it as well (`tapChosen`), unless it is locked.
       const inside = !!element.closest(".notebook-selection");
       if ((tablet && (!fingerText.still() || view?.stopped?.())) || element.closest("button") || (inside && !selection.locked)) return;
+      // Beside the graph which is asked for its origin a tap leaves it as it is, as a click does in the editor of the material.
+      if (placing) { act({ type: "placed" }); return; }
       if (pasteAt) { setPasteAt(undefined); return; }
       if (region) { selection.tap(point, "touch"); return; }
       // Where a finger writes, two taps are two dots.
@@ -1179,7 +1205,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       },
       // The note as it is now, for the tools to make their parts from. Read only.
       "sigma-notebook-document": detail => Object.assign(detail as object, { doc: note, board: !!board }),
-      "sigma-notebook-comments": detail => { setFilter(detail as NotebookDiscussion); setMenu("comments"); },
+      "sigma-notebook-comments": detail => { discussion.onViewChange(detail as CommentView); setMenu("comments"); },
       "sigma-undo": undoNow,
       "sigma-redo": redoNow,
       "sigma-pencil-action": detail => {
@@ -1329,13 +1355,13 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const historyButtons = <>
     {toolButton(steps.undo,"undo",undoNow,{ hint: "undo" })}
     {toolButton(steps.redo,"redo",redoNow,{ hint: "redo" })}
-    {tablet && finger && toolButton(nameOf("finger"),"finger",()=>{ prefer({ finger: false }); setHint(true); },{ active: true })}
+    {tablet && preferences.finger && toolButton(nameOf("finger"),"finger",()=>{ prefer({ finger: false }); setHint(true); },{ active: true })}
   </>;
   // "Write" is always called so, and tells the kind in hand in its tip and by the face of the kind in the row below.
   const toolButtons = BAR_TOOLS.map(id => <ToolButton key={id} label={barLooks[id][0]} icon={barLooks[id][1]}
     title={id === "write" ? barLooks.write[0] + " (" + nameOf(kind) + ")" : undefined} action={() => choose(id)}
-    active={id === barOf(hand)} expanded={id === "shape" && menu === "options"} ref={id === "shape" ? optionsAnchor : undefined}
-    ink={id === "write" ? writeInk : undefined} switched={id === barOf(hand) ? switched : undefined}/>);
+    active={id === shownTool} ref={id === "shape" ? shapeAnchor : undefined}
+    ink={id === "write" ? writeInk : undefined} switched={id === shownTool ? switched : undefined}/>);
   const pagesOpen = tablet ? pagePanel.open : menu === "pages", pageSeen = Math.min(currentPage,pageCount);
   const pagesButton = <Button className="notebook-count" tone="ghost" ref={pagesAnchor} aria-label={nameOf("pages")} title={nameOf("pages")}
     aria-expanded={pagesOpen} aria-pressed={pagesOpen} onClick={()=>tablet ? togglePages() : toggle("pages")}>
@@ -1345,40 +1371,36 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const tapeButton = tapeSwitch && (tablet
     ? <Button tone="ghost" iconOnly className="notebook-kind-icon" aria-label={tapeLabel} title={tapeLabel} aria-pressed={tapeSwitch.open} onClick={tapeSwitch.toggle}><Icon name="openTapes" size={18}/></Button>
     : <Button tone="ghost" className="notebook-kind" onClick={tapeSwitch.toggle}>{tapeLabel}</Button>);
-  // With nothing written on a page there is nothing to set, though the toolbar would go on with the first paragraph.
-  const textNow = textTools && tablet && !board && !writing
-    ? { ...textTools, text: { ...textTools.text, enabled: false, canAlign: false, canBlockStructure: false, canBlockStyle: false, fontSize: null } } : textTools;
   /** What belongs to the tool in hand: in an island over the paper as wide as `room`, or in the bar of the PC. */
-  const settings = (room?: number) => <ToolRow hand={hand} preferences={preferences} change={prefer} takeHand={takeHand} moreFigures={() => toggle("options")}
-    room={room} text={tool === "text" && textNow ? { ...textNow, ribbon: close, ...(writing === "box" && { math: insertFormula }), ...(tablet && canvas && { panel: { page: textPage, open: setTextPage,
-      view: textPage && <TextFormatPanel canvas={canvas} toolbar={textNow} page={textPage} open={setTextPage} close={() => setTextPage(undefined)} ribbon={close} paragraph={openBodyMenu}/> } }) } : undefined} tapes={tapeButton}
+  const settings = (room?: number) => <ToolRow hand={hand} preferences={preferences} change={prefer} takeHand={takeHand} figures={{ anchor: figuresAnchor, open: menu === "options", toggle: () => toggle("options") }}
+    room={room} text={tool === "text" && textTools ? { ...textTools, ribbon: close, ...(writing === "box" && !board && { math: insertFormula }) } : undefined} tapes={tapeButton}
     eraser={{ anchor: eraserAnchor, open: menu === "eraser" && !eraserAt, toggle: () => { setSpared(false); setEraserAt(undefined); toggle("eraser"); }, show: setSizing }}/>;
   /** The buttons at the right end of the tools, in the order of `BAR_END` (`bar-items.ts`). */
   const inserts = INSERT_ITEMS.filter(entry => entry.shown?.(inserting) ?? true);
   const endButtons: Record<BarEnd, ReactNode> = {
     insert: inserts.length > 0 && <ToolButton key="insert" label={nameOf("insert")} icon="insert" action={()=>toggle("insert")}
-      active={menu==="insert"} expanded={menu==="insert"} ref={insertAnchor}/>,
+      active={menu==="insert" || !!placing?.listed} expanded={menu==="insert"} ref={insertAnchor}/>,
     sheet: <ToolButton key="sheet" label={nameOf("colorSheet")} icon="colorSheet" action={()=>setSheet(on=>!on)} active={sheet}/>,
-    comments: counts.all>0 && <Button key="comments" className="notebook-discussions" tone="ghost" iconOnly aria-label={t("comment.toggle")}
-      aria-expanded={menu==="comments"} aria-pressed={menu==="comments"} onClick={()=>{setFilter("all");toggle("comments");}}>
-      <Icon name="comments" size={18}/><span>{counts.mentions ? "@"+counts.mentions : counts.all}</span>
+    comments: counts.open>0 && <Button key="comments" className="notebook-discussions" tone="ghost" iconOnly aria-label={t("comment.toggle")}
+      aria-expanded={menu==="comments"} aria-pressed={menu==="comments"} onClick={()=>menu==="comments" ? setMenu(null) : openComments()}>
+      <Icon name="comments" size={18}/><span>{counts.mentions ? "@"+counts.mentions : counts.open}</span>
     </Button>,
   };
   /** A row of "…": its picture and its name, or another word for it. */
   const item = (name:NamedIcon, action:()=>void, label = nameOf(name)) =>
     <Button key={label} tone="ghost" onClick={()=>{setMenu(null);action();}}><Icon name={name}/>{label}</Button>;
   const paper = (board ? undefined : activeSection(shownSheets)?.background) ?? doc.pageLayout?.background ?? "none";
-  const menuTitle = menu==="options" ? t("notebook.moreFigures") : menu==="pages" ? nameOf("pagePictures") : menu==="eraser" ? nameOf("eraserSettings")
-    : menu==="comments" ? t("comment.dockPanel") : nameOf(menu==="parts" ? "problemParts" : menu ?? "more");
+  const menuTitle = menu==="pages" ? nameOf("pagePictures") : menu==="eraser" ? nameOf("eraserSettings")
+    : menu==="comments" ? t("comment.dockPanel") : nameOf(menu==="parts" ? "problemParts" : !menu || menu==="options" ? "more" : menu);
 
   const zoomTo = view?.zoomTo ?? magnify;
   const problemParts = () => collectProblemDisplayParts(doc.content);
   const fitLabel = board ? t("notebook.fitBoard") : t("notebook.fitWidth");
 
-  const contents: Record<Exclude<Menu,"comments">, ()=>ReactNode> = {
-    options: () => tool === "shape" && <FigureOptions preferences={preferences} change={prefer} all={tablet}/>,
+  const contents: Record<Exclude<Menu,"comments"|"options">, ()=>ReactNode> = {
     eraser: () => <><h2>{menuTitle}</h2><EraserOptions preferences={preferences} change={prefer} show={setSizing} page={onPage && pageEraser(onPage)}/></>,
-    insert: () => inserts.map(({ icon, run }) => item(icon, () => run(inserting))),
+    // A part which is on its way ends as it is once something else is chosen.
+    insert: () => inserts.map(({ icon, run }) => item(icon, () => { if (placing) act({ type: "placed" }); run(inserting); })),
     pages: () => canvas && <PageList canvas={canvas} doc={doc} shapes={resolved()} pageCount={pageCount} currentPage={currentPage}
       backgrounds={pageBackgrounds(canvas)} go={page=>{go(page);setMenu(null);}} act={actOnPage}
       disabled={{ split:!selectedId, merge:sheets.length<2 || activeSection()?.id===sheets[0]?.id,
@@ -1404,7 +1426,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       {tablet && item("newDocument",()=>window.dispatchEvent(new Event("sigma-create")),t("notebook.create"))}
       {!tablet && item("video",()=>setAskVideo(true))}
       {!tablet && item("search",()=>setMenu("search"))}
-      {tablet && item("comments",()=>{setFilter("all");setMenu("comments");})}
+      {tablet && item("comments",openComments)}
       {tablet && parts && problemParts().size > 1 && item("problemParts",()=>setMenu("parts"))}
       <hr/>
       {tablet && item("shareSheet",()=>void exportDocument("share"))}
@@ -1479,7 +1501,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
         </div>
         <Islands control={islands} history={historyButtons}
           back={back && <Button tone="ghost" onClick={goBack}><Icon name="back" size={14}/>{t("notebook.goBack")}</Button>} open={!preferences.folded} setOpen={open => setPreferences({ folded: !open })}
-          settings={tool === "text" && !textTools ? undefined : settings}
+          settings={placing?.listed || (tool === "text" && !textTools) ? undefined : settings}
           spare={isWriteKind(hand) ? room => { const sight = sightOf(hand, preferences, room, tapeButton ? 1 : 0); return sight.widest - sight.width; } : undefined}/>
       </> : <>
         <div className="notebook-file">
@@ -1494,7 +1516,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
         </div>
       </>}
     </div>
-    {tablet && <PencilPalette control={arc} hand={hand} preferences={preferences} change={prefer} choose={choose} takeHand={takeHand} setEraser={openEraser}
+    {tablet && <PencilPalette control={arc} hand={placing?.before.hand ?? hand} preferences={preferences} change={prefer} choose={choose} takeHand={takeHand} setEraser={openEraser}
       undo={undoNow} redo={redoNow} steps={steps} looks={barLooks}/>}
     {tablet && <ToolHints/>}
     {sheet && canvas && <ColorSheet host={canvas.closest(".tablet-editor") ?? document.body}/>}
@@ -1506,14 +1528,16 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       </Inline></Stack></ModalBody>
     </ModalFrame>}
     {tablet && status && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
-    {removed && !status && <Toast kind="success" onClose={()=>setRemoved(undefined)}
+    {placing && !status && <Toast kind="info" action={<Button size="sm" onClick={()=>placement.pick()}>{placing.origin ? t("notebook.placing.middle") : common("actions.cancel")}</Button>}>
+      {t(`notebook.placing.${placing.origin ? "origin" : placing.part}`)}</Toast>}
+    {removed && !status && !placing && <Toast kind="success" onClose={()=>setRemoved(undefined)}
       action={<Button size="sm" onClick={()=>{ setRemoved(undefined); undoNow(); }}>{removed.back}</Button>}>{removed.said}</Toast>}
     {back && !tablet && <Button className="notebook-back" tone="secondary" data-notebook-control="" onClick={goBack}><Icon name="back" size={14}/>{t("notebook.goBack")}</Button>}
     {linking && <ReferencesDialog doc={doc} references={referencesOf(doc, linking.owner)}
       copied={copiedPlace && !pointsHere(linking.owner) ? copiedPlace : undefined}
       add={row => { commit(d => addReference(withOwner(d, linking), linking.owner, row)); setLinking({ owner: linking.owner }); }}
       remove={key => commit(d => removeReference(d, key))} close={() => setLinking(undefined)}/>}
-    {hint && !status && !removed && <Toast kind="info" onClose={()=>setHint(false)}>{t("notebook.fingerHint")}</Toast>}
+    {hint && !status && !removed && !placing && <Toast kind="info" onClose={()=>setHint(false)}>{t("notebook.fingerHint")}</Toast>}
     {spared && tool === "eraser" && erasesOf(preferences.erases).takes === "none" && !status && !removed && <Toast kind="info" onClose={()=>setSpared(false)}
       action={<Button size="sm" onClick={()=>openEraser()}>{t("notebook.chooseErased")}</Button>}>{t("notebook.erasesNothing")}</Toast>}
     {tablet && fileParts}
@@ -1525,35 +1549,26 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       go={(page,behavior)=>{ go(page,behavior); if (narrow) showPages(false); }} outline={outline} went={()=>{ if (narrow) showPages(false); }}
       hidden={parts?.hidden} partial={partial}/>}
     {menu==="eraser" && eraserAt && <span ref={eraserSpot} className="notebook-spot" style={{ left: eraserAt.x, top: eraserAt.y }}/>}
-    {menu && <ToolbarPopover key={menu} open anchorRef={menu==="options" ? optionsAnchor : menu==="eraser" ? eraserAt ? eraserSpot : eraserAnchor : menu==="pages" ? pagesAnchor : menu==="insert" && !folded("insert") ? insertAnchor : menu==="search" && tablet ? searchAnchor : moreAnchor} onClose={event=>{
+    {tool === "shape" && <FigureList preferences={preferences} change={prefer} open={menu === "options"} anchorRef={tablet && preferences.folded ? shapeAnchor : figuresAnchor}
+      // By a finger it closes after the button which was pressed has opened its own menu.
+      close={() => setMenu(now => now === "options" ? null : now)}/>}
+    {menu && menu !== "options" && <ToolbarPopover key={menu} open anchorRef={menu==="eraser" ? eraserAt ? eraserSpot : eraserAnchor : menu==="pages" ? pagesAnchor : menu==="insert" && !folded("insert") ? insertAnchor : menu==="search" && tablet ? searchAnchor : moreAnchor} onClose={event=>{
         // A list which was opened from here lies outside of it.
         if (event?.target instanceof Element && event.target.closest(menu==="comments" ? "[data-comment-popover]" : ".ui-select-menu")) return;
         setMenu(null);
       }}
       {...(menu==="eraser" && eraserAt && { placement: "right", gap: 30 })}
-      align={menu==="options" || menu==="eraser" ? "left" : "right"} ariaLabel={menuTitle} zIndex={menu==="comments" ? 130 : 250}>
-      {menu==="comments" ? <section className="comment-dock notebook-comments" data-notebook-control="">
-        <header className="comment-dock-header">
-          <Button tone="ghost" aria-pressed={filter==="all"} onClick={()=>setFilter("all")}>{t("comment.toggle")} {counts.all}</Button>
-          <Button tone="ghost" aria-pressed={filter==="mentions"} onClick={()=>setFilter("mentions")}>{t("notebook.mentions")} {counts.mentions}</Button>
-          <div className="notebook-spacer"/>
-          {toolButton(nameOf("addComment"),"addComment",()=>{
-            setFilter("all"); discussion.onStartThread(discussion.candidateAnchor);
-          },{disabled:!!discussion.pendingAnchor})}
-          {toolButton(t("comment.closeDock"),"close",()=>setMenu(null))}
-        </header>
-        {!discussion.currentUserId && <p className="comment-dock-target-hint">{t("notebook.fileDiscussion")}</p>}
-        {filter==="mentions" && !filteredThreads.length && !discussion.pendingAnchor &&
-          !doc.comments?.some(thread=>hasMention(thread,discussion.currentUserId))
-          ? <p className="comment-dock-target-hint">{t("notebook.noMentions")}</p>
-          : <CommentThreadsPanel {...discussion} document={doc} threads={filteredThreads}/>}
-      </section> : <div className="notebook-pop" data-menu={menu} data-notebook-control="">{contents[menu]()}</div>}
+      align={menu==="eraser" ? "left" : "right"} ariaLabel={menuTitle} zIndex={menu==="comments" ? 130 : 250}>
+      {menu==="comments" ? <CommentDockPanel className="notebook-comments" data-notebook-control="" document={doc} onClose={()=>setMenu(null)}
+        note={!discussion.currentUserId && peopleInNotebook(doc.comments).length ? t("notebook.fileMentionsHint") : undefined}
+        panel={{ ...discussion, candidateAnchor: placeForComment(), onStartThread: startComment }}/> : <div className="notebook-pop" data-menu={menu} data-notebook-control="">{contents[menu]()}</div>}
     </ToolbarPopover>}
     {canvas && createPortal(<>
       <LassoMark ref={loop} scale={scale}/>
       <div ref={ring} className="notebook-ring" hidden/>
       {sizing && <EraserOnPaper canvas={canvas} size={widthOf(preferences.eraserSize)} scale={scale} top={barBottom() + ISLANDS_REACH} slider={sizing}/>}
-      <FigureSketch ref={sketch} canvas={canvas} scale={scale} finish={() => figure.finish()}/>
+      <FigureSketch ref={sketch} canvas={canvas} scale={scale} finish={() => figure.finish()} table={pulling && placing.part === "table" ? placement.tool : undefined}/>
+      {isGraph(waiting) && <GraphOrigin key={waiting.id} fresh graph={waiting} canvas={canvas} pick={placement.pick}/>}
       <MovingLines ref={movingLines} canvas={canvas}/>
       <RubbedFigures ref={rubbed} canvas={canvas}/>
       {photo && (() => {
@@ -1573,23 +1588,20 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       {area && !photo && !plot && !inline && <SelectionFrame canvas={canvas} chosen={selection.chosen} assets={selection.assets} area={area}
         polygon={region?.polygon} scale={scale} reshape={selection.reshape} snap={snaps.grip} tap={at => tapChosen(canvasSpace(canvas).point(at.x, at.y), canvas, at, true)}
         locked={selection.locked} edge={selection.edge?.index} edgeUnder={loose ? undefined : selection.edgeUnder}/>}
-      <VideoFrames canvas={canvas} doc={seen} scale={scale} writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}
+      <VideoFrames canvas={canvas} doc={seen} scale={scale} writing={drawsOver}
         playing={video} play={playVideo} stop={stopVideo} open={openVideo}
         follow={rect => { if (rect) sendToTablet({ action: "video", operation: "move", rect }); else stopVideo(); }}/>
-      <ReferenceMarks canvas={canvas} doc={doc} seen={seen} scale={scale} go={goTo}
-        writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}/>
+      <ReferenceMarks canvas={canvas} doc={doc} seen={seen} scale={scale} go={goTo} writing={drawsOver}/>
       {area && !photo && !plot && !inline && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} inks={tablet ? { preferences, change: prefer } : undefined} board={!!board} toolbar={textTools} photos={tablet ? photoActions : undefined} files={files} references={referenceActions}
         menuAt={menuAt} openMenu={setMenuAt}
         ask={() => void query()} insert={insert} copied={() => setStatus(t("notebook.copiedParts"))}
         edit={editable ? () => setEditing(editable) : undefined}
         picture={notebookHost() ? () => void picture() : undefined}
         keep={keepable}
-        comment={tablet && !discussion.pendingAnchor ? () => {
-          if (about) discussion.onStartThread({type:"canvasRegion",bounds:{x:about.left,y:about.top,w:about.width,h:about.height}});
-          clear(); setFilter("all"); setMenu("comments");
-        } : undefined}/>}
+        comment={tablet && !discussion.pendingAnchor ? () => { startComment(placeForComment()); openComments(); } : undefined}/>}
       {pasteAt && <PasteAction canvas={canvas} scale={scale} at={pasteAt} paste={() => { selection.paste(pasteAt); setPasteAt(undefined); }}/>}
     </>,canvas)}
+    {canvas && textTools && <WrittenFormat writing={inline || area ? undefined : writing} canvas={canvas} scale={scale} toolbar={textTools} page={textPage} open={setTextPage} paragraph={openBodyMenu}/>}
     {canvas && inline &&
       <NotebookShapeEditor key={inline.id} shape={inline} canvas={canvas} scale={scale} commit={commit} toolbar={textTools} chart={() => { setEditing(undefined); selection.chart(); }}
         close={() => { setEditing(undefined); selection.choose([inline.id]); }}/>}

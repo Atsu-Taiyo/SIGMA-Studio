@@ -117,7 +117,7 @@ export const ICONS = {
   profile: { picture: UserPen, word: ["chrome", "collaboration.editProfile"] },
   comments: { picture: MessageSquare, word: ["editor", "comment.toggle"] },
   addComment: { picture: MessageSquarePlus, word: ["editor", "comment.addComment"] },
-  mentions: { picture: AtSign, word: ["editor", "notebook.mentions"] },
+  mentions: { picture: AtSign, word: ["editor", "comment.filterMentions"] },
   link: { picture: Link, word: ["chrome", "collaboration.copySelectionLink"] },
 
   // 設定・表示

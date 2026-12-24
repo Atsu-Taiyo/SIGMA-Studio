@@ -1,5 +1,5 @@
 import { useT } from "@/lib/i18n/react";
-import { useContext, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type Ref } from "react";
+import { useContext, useLayoutEffect, useRef, useState, type ComponentProps, type ComponentPropsWithRef, type ReactElement, type ReactNode, type Ref } from "react";
 import { Button, type ButtonProps } from "@/components/ui/Button";
 import { Icon, useIconName } from "@/components/ui/Icon";
 import type { NamedIcon } from "@/components/ui/icons";
@@ -11,7 +11,7 @@ import { placeBar } from "./bar-place";
 import { ColorButton, WidthButton } from "./InkButtons";
 
 /** After the page was moved under the actions, they are put right this much later. */
-const SETTLED_MS = 120;
+export const SETTLED_MS = 120;
 /** Where a place of the paper is on the screen. */
 export function onScreen(canvas: HTMLElement, { left, top, width, height }: Area, scale: number) {
   const paper = canvas.getBoundingClientRect();
@@ -19,10 +19,23 @@ export function onScreen(canvas: HTMLElement, { left, top, width, height }: Area
 }
 
 /**
- * The actions for a selection. They keep their size at any zoom, and lie close to it on the visible part of the paper
- * without covering it. `panel` is a second row, such as the colors. `bare`: on the iPad this is the card of the editor
+ * What floats at a place of the paper, and keeps its size at any zoom. `bare`: on the iPad this is the card of the editor
  * of the material (`.selection-action-popover--card`) with places as large as a finger, and its pictures have no words
- * beside them; they are read aloud, and the hints show them (`ToolHints`). What opens from it goes away from the selection.
+ * beside them; they are read aloud, and the hints show them (`ToolHints`).
+ */
+export function BarFrame({ scale, label, bare = false, touch, panel, children, ...rest }: Omit<ComponentPropsWithRef<"div">, "className" | "style"> & {
+  scale: number; label: string; bare?: boolean; touch: ComponentProps<typeof TouchTools>["value"]; panel?: ReactNode;
+}) {
+  return <div {...rest} className={bare ? "notebook-actions selection-action-popover selection-action-popover--card" : "notebook-actions"} data-bare={bare || undefined}
+    data-notebook-control="" role="toolbar" aria-label={label} style={{ transform: `scale(${1 / scale})` }}>
+    <TouchTools value={bare ? touch : null}><div className="notebook-action-row">{children}</div></TouchTools>
+    {panel}
+  </div>;
+}
+
+/**
+ * The actions for a selection. They keep their size at any zoom, and lie close to it on the visible part of the paper
+ * without covering it. `panel` is a second row, such as the colors. What opens from it goes away from the selection.
  */
 export function SelectionBar({ canvas, area, scale, label, bare = false, gap, panel, children }: {
   canvas: HTMLElement; area: Area; scale: number; label: string; bare?: boolean; gap?: number; panel?: ReactNode; children: ReactNode;
@@ -50,11 +63,7 @@ export function SelectionBar({ canvas, area, scale, label, bare = false, gap, pa
     sized.observe(el);
     return () => { sized.disconnect(); window.clearTimeout(timer); view.removeEventListener("scroll", scrolled); window.removeEventListener("resize", scrolled); };
   }, [canvas, left, top, width, height, scale, gap]);
-  return <div ref={bar} className={bare ? "notebook-actions selection-action-popover selection-action-popover--card" : "notebook-actions"} data-bare={bare || undefined}
-    data-notebook-control="" role="toolbar" aria-label={label} style={{ transform: `scale(${1 / scale})` }}>
-    <TouchTools value={bare ? { side, clearOf: () => onScreen(canvas, area, scale) } : null}><div className="notebook-action-row">{children}</div></TouchTools>
-    {panel}
-  </div>;
+  return <BarFrame ref={bar} scale={scale} label={label} bare={bare} panel={panel} touch={{ side, clearOf: () => onScreen(canvas, area, scale) }}>{children}</BarFrame>;
 }
 
 /**

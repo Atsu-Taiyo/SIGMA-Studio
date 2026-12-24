@@ -1,0 +1,162 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { Editor } from "@tiptap/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRichTextEngineExtensions } from "@/components/tiptap/rich-text-engine";
+import { createBlankDocument } from "@/lib/blank-document";
+import { BODY_WRITING, onceConverted, useTextBoxes } from "./use-text-boxes";
+
+/** What the text tool does with the focus. The keyboard and the presses themselves are tried in WebKit (`apps/ipad/tests/browser/`). */
+const editors: Editor[] = [];
+const write = (within: string, content: string) => {
+  const editor = new Editor({ element: document.querySelector<HTMLElement>(within)!, extensions: createRichTextEngineExtensions(), content });
+  editors.push(editor);
+  return editor;
+};
+let canvas: HTMLElement, body: Editor;
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  document.body.innerHTML = `<div class="editor-canvas"><div class="page-canvas">
+    <div class="page-flow"></div><div class="page-running-direct-editor"></div><div class="notebook-actions" data-text=""><button>B</button></div></div></div><p id="beside"></p>`;
+  canvas = document.querySelector(".page-canvas")!;
+  body = write(".page-flow", "<p>数列の極限</p>");
+});
+afterEach(() => {
+  editors.splice(0).forEach(editor => editor.destroy());
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  document.body.replaceChildren();
+});
+
+describe("what was chosen before, when a text gets the caret", () => {
+  /** The text tool, with a graph chosen by the tools. */
+  function choose() {
+    const boxes = { busy: () => false, release: vi.fn(), body: vi.fn(), write: vi.fn() }, chosen = { any: vi.fn(() => true), clear: vi.fn(() => { chosen.any.mockReturnValue(false); }), take: vi.fn() };
+    const root = createRoot(document.createElement("div")), doc = createBlankDocument();
+    function Tool() { useTextBoxes({ canvas, doc, active: true, finger: false, boxes, chosen, commit: () => true }); return null; }
+    act(() => root.render(<Tool/>));
+    editors.push({ destroy: () => act(() => root.unmount()) } as Editor);
+    return { boxes, chosen };
+  }
+  const press = (target: Element) => {
+    Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: () => [target] });
+    vi.spyOn(Range.prototype, "getClientRects").mockReturnValue([new DOMRect(100, 300, 90, 20)] as unknown as DOMRectList);
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 794, 1123));
+    target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerId: 1, pointerType: "touch", isPrimary: true, clientX: 150, clientY: 310 }));
+  };
+
+  it("lets go when the body is pressed", () => {
+    const { boxes, chosen } = choose();
+    act(() => { press(body.view.dom.querySelector("p")!); body.view.dom.focus(); });
+    expect(chosen.clear).toHaveBeenCalledOnce();
+    expect(boxes.body).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(body.view.dom);
+    expect(canvas.hasAttribute(BODY_WRITING)).toBe(true);
+  });
+  it("stays when undo gives the caret back to the body by itself, and the body does not take what is typed", () => {
+    const { boxes, chosen } = choose();
+    act(() => body.view.dom.focus());
+    expect(chosen.clear).not.toHaveBeenCalled();
+    expect(boxes.body).not.toHaveBeenCalled();
+    expect(document.activeElement).not.toBe(body.view.dom);
+    expect(canvas.hasAttribute(BODY_WRITING)).toBe(false);
+  });
+  it("lets go when a header is written in", () => {
+    const header = write(".page-running-direct-editor", "<p></p>"), { chosen } = choose();
+    act(() => header.view.dom.focus());
+    expect(chosen.clear).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(header.view.dom);
+  });
+});
+
+/** Japanese: what is typed is seen as letters which are not confirmed yet. */
+describe("a change of the text in the middle of a conversion", () => {
+  const bold = () => { body.commands.toggleBold(); }, larger = () => { body.commands.setFontSize(24); };
+  const type = (typed: string) => body.view.dispatch(body.state.tr.insertText(typed));
+  const convert = () => {
+    vi.useFakeTimers();
+    body.commands.setTextSelection(body.state.doc.content.size - 1);
+    body.view.dom.focus();
+    body.view.dom.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    type("へん");
+    expect(body.view.composing).toBe(true);
+  };
+  const ends = () => { document.activeElement!.dispatchEvent(new CompositionEvent("compositionend", { data: "へん", bubbles: true })); vi.advanceTimersByTime(1); };
+  /** Beside the text. */
+  const finger = (type: string, clientY = 0) => document.querySelector("#beside")!.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, clientY }));
+  const runs = () => body.state.doc.firstChild!.children.map(({ text, marks }) => [text, ...marks.map(({ type, attrs }) => type.name === "styledText" ? attrs.fontSize : type.name)]);
+  /** All goes on in the body, and the next letters have the new look. The word before them was there already. */
+  const goesOn = () => {
+    expect(document.activeElement).toBe(body.view.dom);
+    expect(document.querySelector("body > input")).toBeNull();
+    type("次");
+    expect(runs()).toEqual([["数列の極限へん"], ["次", 24, "bold"]]);
+  };
+
+  it("is made at once without one", () => {
+    body.commands.setTextSelection(1);
+    body.view.dom.focus();
+    const change = vi.fn();
+    onceConverted(change);
+    expect(change).toHaveBeenCalledOnce();
+  });
+  it("waits until it has ended, with another field in between so that the keyboard stays. All that is pressed meanwhile counts, in its order", () => {
+    convert();
+    const order: string[] = [];
+    onceConverted(() => { order.push("bold"); bold(); });
+    expect(document.activeElement).toBe(document.querySelector("body > input"));
+    document.querySelector("button")!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    onceConverted(() => { order.push("larger"); larger(); });
+    expect(order).toEqual([]);
+    ends();
+    expect(order).toEqual(["bold", "larger"]);
+    goesOn();
+  });
+  it("is made after a while when nothing tells of the end, once, and an end which is told later takes nothing back", () => {
+    convert();
+    const change = vi.fn(() => { bold(); larger(); });
+    onceConverted(change);
+    vi.advanceTimersByTime(399);
+    expect(change).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(change).toHaveBeenCalledOnce();
+    // By the source of WebKit the text which was converted is written once more: the look of the next letter is lost with it.
+    body.view.dispatch(body.state.tr.setStoredMarks(null));
+    ends();
+    expect(change).toHaveBeenCalledOnce();
+    goesOn();
+  });
+  it("tells the editor of the end, also when it sets nothing for the next letter, such as the side of the lines", () => {
+    convert();
+    onceConverted(() => {});
+    ends();
+    expect(body.view.composing).toBe(false);
+    expect(runs()).toEqual([["数列の極限へん"]]);
+  });
+  it("waits as well for a finger which moves the paper meanwhile", () => {
+    convert();
+    const change = vi.fn(() => { bold(); larger(); });
+    onceConverted(change);
+    finger("pointerdown");
+    ends();
+    expect(change).not.toHaveBeenCalled();
+    finger("pointerup", 40);
+    expect(change).toHaveBeenCalledOnce();
+    goesOn();
+  });
+  it("is dropped when something else is tapped before the end", () => {
+    convert();
+    const change = vi.fn();
+    onceConverted(change);
+    finger("pointerdown"); finger("pointerup");
+    vi.advanceTimersByTime(1000);
+    expect(change).not.toHaveBeenCalled();
+    expect(document.querySelector("body > input")).toBeNull();
+    // Nothing waits any more.
+    body.view.dom.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    vi.advanceTimersByTime(100);
+    onceConverted(change);
+    expect(change).toHaveBeenCalledOnce();
+  });
+});

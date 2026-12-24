@@ -1,8 +1,11 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
 
-import { CommentDock, type CommentDockProps } from "./CommentDock";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+import { CommentDock, CommentDockPanel, type CommentDockProps } from "./CommentDock";
 import type { SigmaDocument } from "@/types/sigma-doc";
 
 const document: SigmaDocument = {
@@ -36,7 +39,7 @@ const panel: CommentDockProps["panel"] = {
   pendingAnchor: null,
   pendingDraft: [],
   replyDrafts: {},
-  showResolved: false,
+  view: "open",
   threads: document.comments ?? [],
   onAddThread: noop,
   onCancelPending: noop,
@@ -50,7 +53,7 @@ const panel: CommentDockProps["panel"] = {
   onResolveThread: noop,
   onReopenThread: noop,
   onSelectThread: noop,
-  onShowResolvedChange: noop,
+  onViewChange: noop,
   onStartThread: noop,
   onToggleReaction: noop,
 };
@@ -96,5 +99,43 @@ describe("CommentDock", () => {
 
     expect(html).toContain("「コメントを追加」を押すと書き始められます。");
     expect(html.match(/>コメントを追加</g)).toHaveLength(2);
+  });
+});
+
+describe("CommentDockPanel", () => {
+  const region = { type: "canvasRegion" as const, bounds: { x: 10, y: 20, w: 30, h: 40 } };
+  const show = (own: Partial<CommentDockProps["panel"]>, note?: string) => renderToStaticMarkup(createElement(CommentDockPanel, { document, panel: { ...panel, ...own }, note, onClose: noop }));
+
+  it("Dock が開くものと同じ", () => {
+    const dock = renderToStaticMarkup(createElement(CommentDock, { document, open: true, panel, onOpenChange: noop }));
+    expect(dock).toContain(show({}).replace("<section ", '<section aria-label="コメントパネル" '));
+  });
+
+  it("付け先の案内は、何も選んでいないときだけ。その画面のひとことは、同じ行に続ける", () => {
+    const hint = "選ばない場合は文書全体へのコメントになります。";
+    expect(show({}, "通知は送られません。")).toContain(`${hint} 通知は送られません。</p>`);
+    expect(show({ candidateAnchor: region }, "通知は送られません。")).toContain('role="status">通知は送られません。</p>');
+    expect(show({ candidateAnchor: region })).not.toContain("comment-dock-target-hint");
+  });
+
+  it("書きかけのまま追加を押すと、付け先だけが替わり、書いた文は残る", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const calls: unknown[][] = [];
+    const start = async (own: Partial<CommentDockProps["panel"]>) => {
+      calls.length = 0;
+      const container = window.document.createElement("div"), root = createRoot(container);
+      await act(async () => root.render(createElement(CommentDockPanel, { document, onClose: noop, panel: {
+        ...panel, ...own, candidateAnchor: region,
+        onStartThread: (anchor) => calls.push(["start", anchor]), onPendingDraftChange: (draft) => calls.push(["draft", draft]),
+      } })));
+      calls.length = 0;
+      await act(async () => container.querySelector<HTMLButtonElement>(".comment-dock-add")!.click());
+      await act(async () => root.unmount());
+      return calls;
+    };
+    const written = [{ type: "text" as const, text: "書きかけ" }];
+    expect(await start({})).toEqual([["start", region]]);
+    expect(await start({ pendingAnchor: { type: "document" }, pendingDraft: [] })).toEqual([["start", region]]);
+    expect(await start({ pendingAnchor: { type: "document" }, pendingDraft: written })).toEqual([["start", region], ["draft", written]]);
   });
 });

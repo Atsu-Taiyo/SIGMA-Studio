@@ -11,7 +11,7 @@ import { WORKSPACE_TAB_DRAG_TYPE } from "@/components/editor/WorkspaceTabStrip";
 import type { DocumentSession, DocumentSessionHost } from "@/features/document-session/contracts";
 import { isDocumentWritable } from "@/features/document-session/writable";
 import { getAppRuntime } from "@/lib/runtime";
-import { visibleCommentThreads } from "@/lib/comments";
+import { visibleCommentThreads, type CommentView } from "@/lib/comments";
 import { isWhiteboardPageLayout, normalizePageLayout, type SigmaDocument } from "@/features/document";
 import { loadDocumentByFileIdWithRecovery, type DocumentMetadata } from "@/lib/storage";
 import { useT } from "@/lib/i18n/react";
@@ -37,7 +37,8 @@ export interface WorkspacePaneView {
   showComments: boolean;
   /** コメントは右上に浮かぶカード (CommentRail) で見せるので、ペイン自身の右横の欄は描かない。 */
   commentsInRail?: boolean;
-  showResolvedComments: boolean;
+  commentView: CommentView;
+  commentUserId?: string;
   commentAuthor: CommentPanelAuthor;
   /** そのタブを最後に編集していたときのスクロール位置。 */
   scrollFor?(fileId: string): { scrollTop: number; scrollLeft: number } | undefined;
@@ -369,8 +370,8 @@ function PassiveDocumentPane({
   const noop = useCallback(() => {}, []);
   const isWhiteboard = useMemo(() => isWhiteboardPageLayout(normalizePageLayout(document.pageLayout)), [document.pageLayout]);
   const threads = useMemo(
-    () => visibleCommentThreads(document.comments, { showResolved: view.showResolvedComments }),
-    [document.comments, view.showResolvedComments],
+    () => visibleCommentThreads(document.comments, { view: view.commentView, userId: view.commentUserId }),
+    [document.comments, view.commentUserId, view.commentView],
   );
   const commentPanel = useMemo(() => (view.showComments && !view.commentsInRail && !isWhiteboard ? {
     activeThreadId: null,
@@ -379,7 +380,8 @@ function PassiveDocumentPane({
     pendingAnchor: null,
     pendingDraft: [],
     replyDrafts: {},
-    showResolved: view.showResolvedComments,
+    currentUserId: view.commentUserId,
+    view: view.commentView,
     threads,
     onAddThread: noop,
     onCancelPending: noop,
@@ -393,10 +395,10 @@ function PassiveDocumentPane({
     onResolveThread: noop,
     onReopenThread: noop,
     onSelectThread: noop,
-    onShowResolvedChange: noop,
+    onViewChange: noop,
     onStartThread: noop,
     onToggleReaction: noop,
-  } : undefined), [isWhiteboard, noop, threads, view.commentAuthor, view.commentsInRail, view.showComments, view.showResolvedComments]);
+  } : undefined), [isWhiteboard, noop, threads, view.commentAuthor, view.commentUserId, view.commentView, view.commentsInRail, view.showComments]);
 
   // 最後に編集していた位置から見せる。紙面は計測のあとで伸びるので、届くまで数回当て直す。
   const { scrollFor } = view;

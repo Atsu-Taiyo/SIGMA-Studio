@@ -24,9 +24,10 @@ export const TOOLBAR_ICON_SIZE = 16;
  * 選択の操作を並べる所の都合。既定は PC のカードで、`null` のまま使う。
  * iPad の帯 (`notebook/SelectionBar`) は図形のそばに出て、指で押す。開く面は、帯から見て図形と反対の `side` に出し、
  * そこに入らないときも、選んだもの (`clearOf`) を隠さない。名前の吹き出しは iPad の側 (`notebook/ToolHints`) が出し、
- * 検索欄へ焦点を移してキーボードを出すこともしない。
+ * 検索欄へ焦点を移してキーボードを出すこともしない。文字を書いている間の帯 (`notebook/TextIsland`) は `keepFocus` で、
+ * 一覧を開いても焦点を本文に残す。移すとキーボードが閉じる。
  */
-export const TouchTools = createContext<{ side: "top" | "bottom"; clearOf: () => DOMRect } | null>(null);
+export const TouchTools = createContext<{ side: "top" | "bottom"; clearOf: () => DOMRect; keepFocus?: boolean } | null>(null);
 
 /** アイコンだけのボタン。ラベルは読み上げとツールチップに使う。 */
 export function ToolIconButton({
@@ -188,7 +189,7 @@ export function ToolMenu({
   const touch = useContext(TouchTools);
   return (
     <Menu open={openId === id} anchorRef={buttonRef} onOpenChange={() => onClose(id)}>
-      <MenuContent aria-label={ariaLabel} className={className} side={touch?.side ?? "top"}>{children}</MenuContent>
+      <MenuContent aria-label={ariaLabel} className={className} side={touch?.side ?? "top"} keepFocusOutsideAnchor={touch?.keepFocus}>{children}</MenuContent>
     </Menu>
   );
 }

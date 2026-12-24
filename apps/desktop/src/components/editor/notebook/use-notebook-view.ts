@@ -148,6 +148,7 @@ export function useNotebookView({ canvas, docId, zoom, magnify, enabled, inset }
     const stopPlacing = () => cancelAnimationFrame(frame);
     const remember = () => {
       window.clearTimeout(timer);
+      timer = 0;
       const scale = paperOf(scroller)?.scale ?? 1;
       storeView(docId, { top: scroller.scrollTop / scale, left: scroller.scrollLeft / scale, ...(fits() ? {} : { zoom: latest.current.zoom }) });
     };
@@ -167,7 +168,8 @@ export function useNotebookView({ canvas, docId, zoom, magnify, enabled, inset }
     document.addEventListener("visibilitychange", remember);
     return () => {
       stopPlacing();
-      window.clearTimeout(timer);
+      // The tools go when another tab comes to the front, and place the paper again when they come back.
+      if (timer) remember();
       resized.disconnect();
       scroller.removeEventListener("scroll", later);
       scroller.removeEventListener("pointerdown", stopPlacing, true);

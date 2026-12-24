@@ -1,0 +1,17 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+/** What the screens of the iPad are written with: its own files, and those of the note, which the desktop app has too. */
+const REPO = join(import.meta.dirname, "../../../.."), SCREENS = ["apps/ipad", "apps/desktop/src/components/editor/notebook"], NOT_SCREENS = /^(node_modules|tests|Web|build|Notebook|NotebookUITests|SigmaNotebook\.xcodeproj)$/;
+const files = (dir: string): string[] => readdirSync(join(REPO, dir), { withFileTypes: true }).flatMap(entry => {
+  const path = `${dir}/${entry.name}`;
+  return !entry.isDirectory() ? [path] : NOT_SCREENS.test(entry.name) ? [] : files(path);
+});
+const all = SCREENS.flatMap(files), read = (path: string) => ({ path, text: readFileSync(join(REPO, path), "utf8") });
+
+export const sources = all.filter(path => /\.tsx?$/.test(path) && !/\.(test|d)\.tsx?$/.test(path)).map(read);
+export const having = (pattern: RegExp) => sources.filter(({ text }) => pattern.test(text)).map(({ path }) => path);
+/** Each rule of their CSS, those inside of `@media` and the like among them, with what it sets. */
+export const rules = [...all.filter(path => path.endsWith(".css")), "apps/desktop/src/app/styles/notebook.css"].map(read).flatMap(({ path, text }) =>
+  Array.from(text.replace(/\/\*[^]*?\*\//g, "").matchAll(/([^{};]+)\{([^{}]*)\}/g), ([, selector, body]) =>
+    ({ path, selector: selector.trim(), sets: body.split(";").map(line => line.split(":")[0].trim()).filter(Boolean) })));

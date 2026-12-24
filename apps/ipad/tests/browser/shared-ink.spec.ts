@@ -14,6 +14,7 @@ import { parseSigmaDocument } from "../../../desktop/src/lib/sigma-doc-schema";
 import { NativeSide } from "../native-side";
 import { pull } from "./fingers";
 import { addPage, atRest, button, line, LONG, nothingComes, pencil, ready, stylus, text, writeAt } from "./notebook";
+import { asked, ORIGIN, take } from "./placing";
 
 /** What the hand writes on a shared material of the iPad, all the way to the shared service of the desktop app's tests. */
 const id = "00000000-0000-4000-8000-000000000021";
@@ -575,6 +576,36 @@ test("共有の教材でも最後のページの先に次の紙が出る。書�
   await button(page, "やり直す").click();
   await expect.poll(() => names(server.document())).toHaveLength(2);
   expect(starts(server.document())).toEqual(sections);
+  await expect(lost(page)).toHaveCount(0);
+  await pc.close();
+});
+
+test("共有の教材の次の紙に、範囲と原点の順でグラフを置いて取り消すと、グラフだけが消え、相手が書いた紙は残る", async ({ page }) => {
+  const server = room(material("2.1")), { launch } = await app(page, server), pc = await other(server);
+  await launch();
+  await write(page);
+  await pastTheEnd(page, 3);
+  const sheet = (await page.locator("[data-shared-screen] .page-backdrop .a4-page-sheet").nth(2).boundingBox())!;
+  await take(page, "グラフ");
+  await pull(page, [250, sheet.y + 60], [300, 200], { rest: 0 });
+  await expect(asked(page, ORIGIN)).toBeVisible();
+  await page.touchscreen.tap(320, sheet.y + 210);
+  await expect(asked(page, ORIGIN)).toHaveCount(0);
+  const graphs = (document: SigmaDocument) => inkShapes(document).flatMap(shape => shape.type === "graph2dShape" ? [shape.props.spec.viewBox] : []);
+  await expect.poll(() => graphs(pc.session.project()).map(({ xMin, xMax }) => Number(xMax) > -Number(xMin))).toEqual([true]);
+  const sections = starts(server.document()), [view] = graphs(server.document());
+  expect(sections).toHaveLength(3);
+  await pc.draw("from_pc", sections[2], 500);
+  await expect(drawn(page)).toHaveCount(1);
+
+  await button(page, "取り消す").click();
+  await expect.poll(() => graphs(pc.session.project())).toEqual([]);
+  expect(starts(pc.session.project())).toEqual(sections);
+  await expect(drawn(page)).toHaveCount(1);
+  await button(page, "やり直す").click();
+  await expect.poll(() => graphs(pc.session.project())).toEqual([view]);
+  expect(starts(server.document())).toEqual(sections);
+  expect(names(server.document())).toEqual(["from_pc"]);
   await expect(lost(page)).toHaveCount(0);
   await pc.close();
 });

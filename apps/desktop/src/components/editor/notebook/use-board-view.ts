@@ -61,6 +61,8 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
       flushSync(() => latest.current.board?.place(camera));
       canvas.style.removeProperty("transform");
       storeView(docId, { left: camera.panX, top: camera.panY, zoom: camera.zoom });
+      // What floats beside a figure or a text follows, as on the pages (`useNotebookView`).
+      viewport.closest(".editor-canvas")?.dispatchEvent(new Event("scroll"));
     };
     const stop = () => cancelAnimationFrame(running.current);
     const go = (to: BoardCamera) => {
@@ -232,10 +234,15 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
   }, [view]);
   // A mouse wheel moves the board through the editor itself.
   const { zoom, panX, panY } = board?.camera() ?? {};
+  const soon = useRef<() => void>(undefined);
   useEffect(() => {
     if (!active || zoom === undefined) return;
-    const timer = window.setTimeout(() => storeView(docId, { left: panX!, top: panY!, zoom }), 300);
+    const remember = () => { soon.current = undefined; storeView(docId, { left: panX!, top: panY!, zoom }); };
+    soon.current = remember;
+    const timer = window.setTimeout(remember, 300);
     return () => window.clearTimeout(timer);
   }, [active, docId, zoom, panX, panY]);
+  // Another tab comes to the front before that.
+  useEffect(() => () => soon.current?.(), []);
   return view;
 }

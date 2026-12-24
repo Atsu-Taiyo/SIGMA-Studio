@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
 import { Icon, useIconName } from "@/components/ui/Icon";
 import { useT } from "@/lib/i18n/react";
+import { LineDashRow } from "../editor-shell/selection-toolbar/StyleRows";
 import { basicColors, colorsInSight, dropColor, fineWidth, INK_COLORS, ownColors, paletteOf, takeColor, widthOf, type InkKey, type InkPreferences } from "./ink-preferences";
 import { AddColorButton, ColorButton, WidthButton } from "./InkButtons";
 import { FineWidth, InkPopover, MoreColors } from "./InkChoices";
@@ -14,7 +15,8 @@ const MENU_PX = 196;
 /**
  * The widths and the colors of a kind in an island: the three widths, the basic colors, those someone added, and "＋".
  *
- * - The width in hand, pressed again, is set finely.
+ * - The width in hand, pressed again, is set finely. The kind of the line of a figure is there as well, below the width as
+ *   on the card of what is chosen: with one more button in the island there would be no room for the figures.
  * - "＋" has all colors of the palette and a free one. What is taken there for the first time comes after the others.
  * - An added color which is held down can be replaced or taken away.
  *
@@ -59,7 +61,11 @@ export function IslandInks({ inkKey, preferences, change, sight }: { inkKey: Ink
   const widths = (anchored?: boolean) => (sight.widths === 1 && anchored ? [current.at] : current.widths.map((_, i) => i)).map(at => <WidthButton key={at} palette={palette} value={current.widths[at]}
     selected={at === current.at} {...(anchored && at === current.at && { ref: widthAnchor, expanded: open === "width" })}
     choose={() => { if (at !== current.at) setAt(at); else if (anchored) setOpen(open === "width" ? undefined : "width"); }}/>);
-  const fine = <FineWidth palette={palette} steps={inkKey === "shape"} width={widthOf(current)} color={current.color} change={width => change({ [inkKey]: fineWidth(current, width) })}/>;
+  const fine = <>
+    <FineWidth palette={palette} steps={inkKey === "shape"} width={widthOf(current)} color={current.color} dash={inkKey === "shape" ? preferences.shape.dash : undefined}
+      change={width => change({ [inkKey]: fineWidth(current, width) })}/>
+    {inkKey === "shape" && <LineDashRow dash={preferences.shape.dash} choose={dash => change({ shape: { ...preferences.shape, dash } })}/>}
+  </>;
 
   const all = [...INK_COLORS[palette], ...own.filter(color => !INK_COLORS[palette].includes(color))], label = t(instead ? "notebook.replaceColor" : "notebook.addColor");
   return <>

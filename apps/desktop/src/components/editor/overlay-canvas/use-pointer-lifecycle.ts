@@ -34,6 +34,7 @@ import {
   normalizeOverlayGroups
 } from "./grouping";
 import { filterSelectableShapeIds } from "./edit-policy";
+import { isInsertDragTooShort } from "./insert-from-drag";
 import { getAnchorDragPosition, isDragAutoScrollInteraction, pickAnchorForHandleDrop } from "./interaction-geometry";
 import {
   isInteractionMode,
@@ -590,11 +591,10 @@ export function useOverlayPointerLifecycle({
     if (interaction.id === "overlay.insertDrag") {
       const rawPoint = pagePointFromClient(event.clientX, event.clientY);
       const point = getSnappedInsertDragPoint(interaction.tool, interaction.start, rawPoint, event);
-      const dragDistance = Math.hypot(point.x - interaction.start.x, point.y - interaction.start.y);
       if (bleedSurfaceRef.current?.hasPointerCapture(event.pointerId)) {
         bleedSurfaceRef.current.releasePointerCapture(event.pointerId);
       }
-      if (dragDistance < 4 && interaction.tool.command !== "table") {
+      if (isInsertDragTooShort(interaction.tool, interaction.start, point)) {
         transitionMode({ type: "setTool", tool: { kind: "select" } });
         onRequestTextMode({ x: event.clientX, y: event.clientY });
         clearSnapGuides();

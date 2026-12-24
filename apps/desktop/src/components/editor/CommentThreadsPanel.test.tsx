@@ -1,6 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import type { SigmaCommentThread } from "@/features/document";
+import type { CommentView } from "@/lib/comments";
+
 import { CommentMessageBody, CommentThreadsPanel } from "./CommentThreadsPanel";
 
 const noop = () => {};
@@ -83,7 +86,7 @@ describe("CommentThreadsPanel", () => {
         pendingAnchor={null}
         pendingDraft={[]}
         replyDrafts={{}}
-        showResolved={false}
+        view="open"
         threads={[]}
         onAddThread={noop}
         onCancelPending={noop}
@@ -97,7 +100,7 @@ describe("CommentThreadsPanel", () => {
         onResolveThread={noop}
         onReopenThread={noop}
         onSelectThread={noop}
-        onShowResolvedChange={noop}
+        onViewChange={noop}
         onStartThread={noop}
         onToggleReaction={noop}
       />,
@@ -131,7 +134,7 @@ describe("CommentThreadsPanel", () => {
         pendingAnchor={null}
         pendingDraft={[]}
         replyDrafts={{}}
-        showResolved
+        view="all"
         threads={threads}
         onAddThread={noop}
         onCancelPending={noop}
@@ -145,7 +148,7 @@ describe("CommentThreadsPanel", () => {
         onResolveThread={noop}
         onReopenThread={noop}
         onSelectThread={noop}
-        onShowResolvedChange={noop}
+        onViewChange={noop}
         onStartThread={noop}
         onToggleReaction={noop}
       />,
@@ -158,5 +161,53 @@ describe("CommentThreadsPanel", () => {
     expect(html).toContain("本文の一節");
     expect(html.match(/>対象なし</g)).toHaveLength(1);
     expect(html).toContain(">解決済み<");
+  });
+
+  it("見せ方の切り替えは、選べるものが2つ以上あるときだけ出し、件数を添える", () => {
+    const at = "2026-12-20T00:00:00.000Z";
+    const thread = (id: string, own: object = {}, body: object[] = [{ type: "text", text: id }]) => ({
+      id, anchor: { type: "document" }, createdAt: at, messages: [{ id: id + "_1", authorName: "A", createdAt: at, body }], ...own,
+    }) as SigmaCommentThread;
+    const plain = thread("plain"), called = thread("called", {}, [{ type: "text", text: "@B", mentionUserId: "b" }]), done = thread("done", { resolved: true });
+    const foot = (comments: SigmaCommentThread[], view: CommentView = "open", currentUserId?: string) => {
+      const html = renderToStaticMarkup(
+        <CommentThreadsPanel
+          activeThreadId={null}
+          author={{ name: "A" }}
+          candidateAnchor={null}
+          currentUserId={currentUserId}
+          document={{ version: "2.0", docId: "comment_views_test", metadata: { title: "見せ方" }, content: [], comments, outputProfiles: { student: {}, teacher: {}, answerBook: {} } }}
+          pendingAnchor={null}
+          pendingDraft={[]}
+          replyDrafts={{}}
+          view={view}
+          threads={comments}
+          onAddThread={noop}
+          onCancelPending={noop}
+          onDeleteMessage={noop}
+          onDeleteThread={noop}
+          onEditMessage={noop}
+          onEditThread={noop}
+          onPendingDraftChange={noop}
+          onReply={noop}
+          onReplyDraftChange={noop}
+          onResolveThread={noop}
+          onReopenThread={noop}
+          onSelectThread={noop}
+          onViewChange={noop}
+          onStartThread={noop}
+          onToggleReaction={noop}
+        />,
+      );
+      return [...html.split("comment-filter-switch")[1]?.matchAll(/aria-pressed="(true|false)"><span>([^<]+)<\/span><em>(\d+)<\/em>/g) ?? []].map(([, pressed, name, count]) => `${name} ${count}${pressed === "true" ? " *" : ""}`);
+    };
+    expect(foot([])).toEqual([]);
+    expect(foot([plain])).toEqual([]);
+    expect(foot([plain, done])).toEqual(["未解決 1 *", "すべて 2"]);
+    expect(foot([plain, called])).toEqual(["未解決 2 *", "メンション 1"]);
+    expect(foot([plain, called, done], "mentions")).toEqual(["未解決 2", "メンション 1 *", "すべて 3"]);
+    // 自分が誰か分かれば、ほかの人宛てのものは数えない。見せ方も未解決に戻る。
+    expect(foot([plain, called, done], "mentions", "c")).toEqual(["未解決 2 *", "すべて 3"]);
+    expect(foot([plain, called, done], "all", "b")).toEqual(["未解決 2", "メンション 1", "すべて 3 *"]);
   });
 });

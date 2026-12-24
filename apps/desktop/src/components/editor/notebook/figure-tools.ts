@@ -3,37 +3,33 @@ import { constrainPointToAspectFromStart, isConnector, type DrawingPoint, type O
 import { ICONS } from "@/components/ui/icons";
 import type { Translate } from "@/lib/i18n";
 import { createId } from "@/lib/id";
-import { buildLineToolItems, buildShapeGallerySections, type ShapeGalleryItem } from "../overlay-canvas/shape-gallery";
+import { buildShapeAndLineSections, type ShapeGalleryItem, type ShapeGallerySection } from "../overlay-canvas/shape-gallery";
 import { buildInsertShape, getRegularInsertAspect } from "../overlay-canvas/shapes/create-shape";
 import type { FigureSize } from "./figures";
 
-/** The figures a notebook of mathematics needs most. They stay in sight while the tool is in hand. `graph` is drawn as a pair of axes. */
+/** The figures a notebook of mathematics needs most. They stay in sight while the tool is in hand. */
 export const FIRST_FIGURES = ["line", "arrow", "rectangle", "circle", "triangle", "graph"] as const satisfies readonly OverlayInsertCommand[];
 /** Drawn by the pen itself, or edited with a keyboard. */
-const ELSEWHERE = new Set<OverlayInsertCommand>(["freehand", "text", "table"]);
+const ELSEWHERE: readonly string[] = ["freehand", "text", "table"];
 
+/**
+ * Everything the tool draws, in the groups and the order in which the editor of the material changes the kind of a
+ * figure. A graph, which has a button of its own there, is with the other figures, and is called what it is there.
+ */
+export function figureSections(t: Translate<"shape">, graph: string): ShapeGallerySection[] {
+  return buildShapeAndLineSections(t, command => !ELSEWHERE.includes(command)).map(section => section.id !== "other" ? section
+    : { ...section, items: [...section.items, { action: "command", command: "graph", label: graph, icon: ICONS.graph.picture }] });
+}
 export interface FigureChoice { command: OverlayInsertCommand; label: string; icon: ShapeGalleryItem["icon"] }
-export function firstFigures(t: Translate<"shape">, graph: string): FigureChoice[] {
-  const all = [...buildLineToolItems(t), ...buildShapeGallerySections(t).flatMap(group => group.items)];
-  return FIRST_FIGURES.flatMap((command): FigureChoice[] => {
-    if (command === "graph") return [{ command, label: graph, icon: ICONS.graph.picture }];
-    const found = all.find(item => item.command === command);
-    return found ? [{ command, label: found.label, icon: found.icon }] : [];
-  });
-}
-/** The rest, in the groups of the editor of the material. */
-export function moreFigures(t: Translate<"shape">): { id: string; label: string; items: FigureChoice[] }[] {
-  const lines = { id: "lines", label: t("gallery.lines"), items: buildLineToolItems(t).map(item => ({ action: "command" as const, ...item })) };
-  return [lines, ...buildShapeGallerySections(t)].flatMap(({ id, label, items }) => {
-    const left = items.flatMap(({ command, label, icon }): FigureChoice[] =>
-      command && command !== "select" && !ELSEWHERE.has(command) && !FIRST_FIGURES.some(first => first === command) ? [{ command, label, icon }] : []);
-    return left.length ? [{ id, label, items: left }] : [];
-  });
-}
+export const figuresOf = (sections: readonly ShapeGallerySection[]): FigureChoice[] =>
+  sections.flatMap(({ items }) => items.flatMap(({ command, label, icon }) => command && command !== "select" ? [{ command, label, icon }] : []));
+/** Those needed most, in their own order. */
+export const firstFigures = (figures: readonly FigureChoice[]): FigureChoice[] => FIRST_FIGURES.map(first => figures.find(figure => figure.command === first)!);
+
 let offered: ReadonlySet<unknown> | undefined;
 /** Whether the tool has this figure. What was kept from another version of the app may not be one of them. */
 export function isFigureCommand(value: unknown): value is OverlayInsertCommand {
-  offered ??= new Set([...FIRST_FIGURES, ...moreFigures((key => key) as Translate<"shape">).flatMap(group => group.items.map(item => item.command))]);
+  offered ??= new Set(figuresOf(figureSections((key => key) as Translate<"shape">, "")).map(figure => figure.command));
   return offered.has(value);
 }
 /** Placed point by point. All others are drawn with one line of the pencil. */

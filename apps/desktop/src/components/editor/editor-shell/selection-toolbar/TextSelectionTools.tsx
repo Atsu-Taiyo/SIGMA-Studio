@@ -5,7 +5,7 @@ import { MenuCheckboxItem, MenuItem, MenuRadioGroup, MenuRadioItem } from "@/com
 import { textActions } from "./text-actions";
 
 import { PlusCircle } from "lucide-react";
-import { useContext, useRef } from "react";
+import { useContext, useRef, type ReactNode } from "react";
 
 import { EditorToolbarIconButton, EditorToolbarMenuButton } from "@/components/editor/EditorToolbar";
 import { FontFamilyMenuContent } from "@/components/editor/editor-shell/FontFamilyMenuContent";
@@ -51,6 +51,7 @@ export function TextSelectionTools({
   text,
   scope = "body",
   compact = false,
+  more,
 }: {
   text: SelectionToolbarTextBinding;
   /**
@@ -59,6 +60,8 @@ export function TextSelectionTools({
    */
   scope?: "body" | "shape";
   compact?: boolean;
+  /** 2 段目の終わり。iPad では「その他のブロック」の代わりに、残りの書式を全部開くボタンを置く (`notebook/TextIsland`)。 */
+  more?: ReactNode;
 }) {
   const t = useT("chrome");
   const menus = useToolbarMenus<TextMenuId>();
@@ -361,7 +364,7 @@ export function TextSelectionTools({
             <Icon name={activeAlign.icon} />
             <Icon name="openDown" size={14} />
           </EditorToolbarMenuButton>
-          <ToolMenu id="align" openId={openId} onClose={onClose} buttonRef={alignRef} ariaLabel={t("format.align.label")}>
+          <ToolMenu id="align" openId={openId} onClose={onClose} buttonRef={alignRef} className="selection-toolbar-align-menu" ariaLabel={t("format.align.label")}>
             <MenuRadioGroup value={text.textAlign ?? ""}>
               {TEXT_ALIGN_OPTIONS.map(({ value, icon }) => (
                 <MenuRadioItem key={value} value={value} icon={<Icon name={icon} />} onSelect={() => text.applyTextAlign(value)}>
@@ -397,6 +400,7 @@ export function TextSelectionTools({
               : <MenuItem key={id} icon={<Icon name={id} />} onSelect={run}>{label}</MenuItem>)}
           </ToolMenu>
         </div>}
+        {more}
       </div>
     </>
   );

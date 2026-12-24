@@ -87,6 +87,7 @@ interface Dependencies {
   activeTextEditorRef: RefObject<TiptapEditor | null>;
   createShapeFromInsertDrag: (tool: InsertTool, start: OverlayPoint, end: OverlayPoint, points?: OverlayPoint[], closed?: boolean) => OverlayShapeId | null;
   onActionHandled: (requestId: number) => void;
+  onRequestTextMode: () => void;
   actionRequest: OverlayActionRequest | null;
   handledSelectPointRequestIdRef: RefObject<number | null>;
   focusOverlayCanvas: () => void;
@@ -133,6 +134,7 @@ export function useOverlayExternalRequests({
   activeTextEditorRef,
   createShapeFromInsertDrag,
   onActionHandled,
+  onRequestTextMode,
   actionRequest,
   handledSelectPointRequestIdRef,
   focusOverlayCanvas,
@@ -219,6 +221,9 @@ export function useOverlayExternalRequests({
           refreshAnchorMeasurements().rects,
         ));
       transitionMode({ type: "select" });
+    } else if (request.type === "backToBody") {
+      setSelectedShapeIds([]);
+      onRequestTextMode();
     } else if (
       request.type === "transform"
       || request.type === "changeShapeType"
@@ -256,7 +261,7 @@ export function useOverlayExternalRequests({
     }
 
     onActionHandled(request.id);
-  }, [handledActionRequestIdRef, onActionHandled, duplicateSelectedShapes, deleteSelectedShapes, arrangeSelectedShapes, alignSelectedShapes, distributeSelectedShapes, groupSelectedShapes, ungroupSelectedShapes, shapesRef, selectedIdsRef, setSelectedShapesLocked, setSelectedShapesHidden, setPreview, editPolicyLockedShapeIdsRef, applyStyleToSelectedShapes, solidEdgeRef, learnShapeStyleDefaults, applyPastedOverlayShapes, setFocusedGroupId, setSelectedShapeIds, refreshAnchorMeasurements, transitionMode, extendedActionRunnerRef, activeTextEditorRef, createShapeFromInsertDrag, openShapeContextMenu, closeButtonShapeContextMenu, getEditableTextShapeAtPoint, selectShape]);
+  }, [handledActionRequestIdRef, onActionHandled, onRequestTextMode, duplicateSelectedShapes, deleteSelectedShapes, arrangeSelectedShapes, alignSelectedShapes, distributeSelectedShapes, groupSelectedShapes, ungroupSelectedShapes, shapesRef, selectedIdsRef, setSelectedShapesLocked, setSelectedShapesHidden, setPreview, editPolicyLockedShapeIdsRef, applyStyleToSelectedShapes, solidEdgeRef, learnShapeStyleDefaults, applyPastedOverlayShapes, setFocusedGroupId, setSelectedShapeIds, refreshAnchorMeasurements, transitionMode, extendedActionRunnerRef, activeTextEditorRef, createShapeFromInsertDrag, openShapeContextMenu, closeButtonShapeContextMenu, getEditableTextShapeAtPoint, selectShape]);
 
   const waitingActionRef = useRef<OverlayActionRequest | null>(null);
   useEffect(() => {

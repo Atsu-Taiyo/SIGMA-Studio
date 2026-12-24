@@ -137,7 +137,7 @@ function retainWhiteboardComments(
 }
 
 export function createOverlaySelectionCommentAnchor(
-  selection: OverlaySelectionSummary,
+  selection: Pick<OverlaySelectionSummary, "region" | "selectedShapeIds" | "selectedShapes">,
   t: Translate<"editor"> = DEFAULT_EDITOR_TRANSLATE,
 ): SigmaCommentAnchor | null {
   if (selection.region) {

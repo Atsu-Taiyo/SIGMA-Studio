@@ -154,8 +154,7 @@ test("吹き出しを描いて中に書け、しっぽの先と角の丸みも�
   const lib = await library(page, info, []);
   await button(page, "図形").tap();
   await button(page, "ほかの図形").tap();
-  await page.locator(".notebook-pop").getByRole("button", { name: "吹き出し", exact: true }).tap();
-  await page.keyboard.press("Escape");
+  await page.getByRole("menuitem", { name: "吹き出し", exact: true }).tap();
   await stylus(page, line(200, 420, 460, 560));
   const [{ id }] = await kept(page);
   expect(await one(page, id)).toMatchObject({ type: "callout" });
@@ -168,7 +167,7 @@ test("吹き出しを描いて中に書け、しっぽの先と角の丸みも�
   // The bubble stays in sight around what is written.
   const bubble = await shape(page, id), writing = (await page.locator(".notebook-shape-editor .ProseMirror").boundingBox())!;
   expect(writing.x).toBeGreaterThanOrEqual(bubble.x); expect(writing.x + writing.width).toBeLessThanOrEqual(bubble.x + bubble.width + 1);
-  await page.locator(".overlay-table-floating-toolbar").getByRole("button", { name: "閉じる" }).tap();
+  await action(page, "閉じる").tap();
   expect(letters(await one(page, id))).toBe("ここに注目");
   await action(page, "書式").tap(); await tab(page, "文字");
   await panel(page).getByRole("button", { name: "太字", exact: true }).tap();

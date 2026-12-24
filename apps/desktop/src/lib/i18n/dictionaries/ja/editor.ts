@@ -65,9 +65,7 @@ export const editor = {
     insertAfter: "次に追加",
     pageImage: "画像",
     pageOutputFailed: "ページを書き出せませんでした",
-    mentions: "メンション",
-    noMentions: "このノートにメンションはありません",
-    fileDiscussion: "コメントはノートに保存されます。相手への通知は送られません。",
+    fileMentionsHint: "通知は送られません。",
     ballpoint: "ボールペン",
     home: "ホーム",
     history: "取り消しとやり直し",
@@ -211,6 +209,7 @@ export const editor = {
     addBelow: "下に追加",
     paragraphActions: "段落の操作",
     format: "書式",
+    textFormat: "文字の書式",
     letters: "文字",
     arrangement: "配置",
     recentColors: "最近使った色",
@@ -268,6 +267,14 @@ export const editor = {
     sheetDensity: "濃さ",
     sheetHint: "赤ペンで書いた答えは、シートを通すと見えなくなります。",
     fingerHint: "指では紙が動きます。指で書くときは、「…」の設定で入れます。",
+    placing: {
+      graph: "ドラッグでグラフ領域を指定し、続けて原点をタップ",
+      graph3d: "ドラッグで3D教材を配置",
+      table: "タップで2行 × 2列を配置、ドラッグで行・列を追加",
+      variation: "タップで増減表を配置、ドラッグで大きさを指定",
+      origin: "グラフ上をタップして原点を指定",
+      middle: "中央のまま",
+    },
     /** ペンを近づけるか長押ししたときの補足。名前だけで分かるものには付けない。 */
     hints: {
       home: "ノートの一覧に戻る",
@@ -1488,6 +1495,7 @@ export const editor = {
     agentAvatarAria: "{{name}}（{{vendor}}のAI）のアイコン",
     filterAria: "コメントの絞り込み",
     filterOpen: "未解決",
+    filterMentions: "メンション",
     filterAll: "すべて",
     /** コメントが何に付いているか。 */
     anchor: {
