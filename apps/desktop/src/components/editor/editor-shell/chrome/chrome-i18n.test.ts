@@ -93,6 +93,14 @@ for (const match of rightDockSource.matchAll(/`(rightDock\.[a-zA-Z0-9_.]*?)\$\{/
 const iconTable = readFileSync(path.join(desktopRoot, "src/components/ui/icons.ts"), "utf8");
 for (const match of iconTable.matchAll(/\["chrome", "([a-zA-Z0-9_.]+)"\]/g)) staticKeys.add(match[1]);
 
+// 「出力する」「取り込む」のダイアログの文言は components/transfer が引く。教材一覧が渡す取り込み先の名前は components/workspace。
+const transferSource = [
+  ...productionSources(path.join(desktopRoot, "src/components/transfer")),
+  ...productionSources(path.join(desktopRoot, "src/components/workspace")),
+].join("\n");
+for (const match of transferSource.matchAll(/["'](transfer\.[a-zA-Z0-9_.]+)["']/g)) staticKeys.add(match[1]);
+for (const match of transferSource.matchAll(/`(transfer\.[a-zA-Z0-9_.]*?)\$\{/g)) dynamicPrefixes.push(match[1]);
+
 const dictionaryKeys = flattenKeys(jaChrome as unknown as DictionaryValue);
 
 function isUsed(key: string): boolean {

@@ -4,7 +4,7 @@ import type { PdfImportProgress, PdfImportResult } from "@/lib/pdf-import/types"
 import type { AttachedPdfPages } from "./ai-edit-pdf";
 import { forkBundledNodeScript } from "./cli-spawn";
 import { reportChildProcessExit } from "./diagnostics-log";
-import type { PdfAttachmentErrorCode, PdfReaderRequest, PdfReaderResponse } from "./pdf-reader-protocol";
+import type { PdfAttachmentErrorCode, PdfPagePicture, PdfReaderRequest, PdfReaderResponse } from "./pdf-reader-protocol";
 
 const te = createCurrentLocaleTranslator("error");
 
@@ -103,7 +103,7 @@ function requestPdfReader(
         if (!settled) options.onProgress?.(message.progress);
       } else if (message.type === "error") {
         fail(new PdfReaderError("reported", message.message, message.code));
-      } else if (message.type === "result" || message.type === "attachment-pages-result") {
+      } else if (message.type === "result" || message.type === "first-page-result" || message.type === "attachment-pages-result") {
         settle(() => resolve(message));
       }
     });
@@ -141,6 +141,17 @@ export async function extractPdfInChildProcess(
         ? te("electron.pdfImport.cancelled")
         : te("electron.pdfImport.readerStopped", { detail: error.detail }));
   }
+}
+
+/** 取り込む前に見せる1ページ目を、別プロセスで描く。失敗は PdfReaderError。 */
+export async function drawPdfFirstPageInChildProcess(
+  bytes: Uint8Array,
+  options: Pick<PdfReaderOptions, "signal" | "timeoutMs"> = {},
+  launch: PdfReaderLauncher = defaultPdfReaderLauncher,
+): Promise<PdfPagePicture> {
+  const response = await requestPdfReader({ type: "first-page", bytes }, options, launch);
+  if (response.type === "first-page-result") return response.picture;
+  throw new PdfReaderError("stopped", "unexpected response");
 }
 
 /** AI に添付した PDF のページを、別プロセスで文字と画像にする。失敗は PdfReaderError。 */

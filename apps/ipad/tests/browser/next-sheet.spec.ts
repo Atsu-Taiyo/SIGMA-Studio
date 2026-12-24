@@ -373,7 +373,7 @@ test.describe("何も書かない次の紙は、ノートに入らない", () =>
     await button(page, "その他").click();
     await button(page, "PDFにする").click();
     await expect(page.locator(".preview-drawer [data-paged-surface-state=ready] .paged-surface-page")).toHaveCount(2);
-    await page.getByRole("dialog", { name: "PDFプレビュー" }).getByRole("button", { name: "閉じる" }).click();
+    await page.getByRole("dialog", { name: "出力する", exact: true }).getByRole("button", { name: "閉じる" }).click();
     await expect(page.locator(".preview-drawer")).toHaveCount(0);
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-flush", { detail: true })));
     await toTop(page, 2);

@@ -18,16 +18,21 @@ export const RIBBON_TABS = ["ファイル", "ホーム", "挿入", "レイアウ
 export const PANEL_TABS = ["ホーム", "挿入", "レイアウト", "表示"] as const;
 export const CONTEXTUAL_TAB = "図形の書式";
 
-/** Backstage 左ナビの並び（ribbon-backstage.ts の BACKSTAGE_SECTIONS と同じ順）。 */
-export const BACKSTAGE_SECTIONS = [
+/** Backstage 左ナビの並び（ribbon-backstage.ts の BACKSTAGE_NAV と同じ順）。 */
+export const BACKSTAGE_NAV = [
   "ホーム",
   "新規",
   "開く",
   "情報",
-  "書き出す",
+  "取り込む…",
+  "出力する…",
   "オプション",
   "ヘルプ",
 ] as const;
+/** 左ナビのうち、右側の面ではなくダイアログを開く項目。 */
+export const BACKSTAGE_DIALOGS: readonly string[] = ["取り込む…", "出力する…"];
+/** 左ナビのうち、右側の面を切り替える項目。 */
+export const BACKSTAGE_SECTIONS = BACKSTAGE_NAV.filter((item) => !BACKSTAGE_DIALOGS.includes(item));
 
 /** docs のタイトル行にあるアプリメニュー。 */
 export const APP_MENUS = ["ファイル", "挿入", "AI", "設定"] as const;
@@ -166,8 +171,8 @@ async function collectMenuItems(
 /**
  * アクセシブル名から「現在の状態」だけを落とし、コマンド名は全文を残す。
  * 例: 「線種（現在: 実線）」→ 線種 /「フォント: 標準ゴシック」→ フォント。
- * 「取り込む（.sigma / TeX）」のように名前の一部である括弧は **落とさない** —
- * 前方一致にすると別物（例: 取り込む（.sigmaのみ））でも満たされてしまう。
+ * 状態ではない、名前の一部である括弧は **落とさない** —
+ * 前方一致にすると、括弧の中だけが違う別物でも満たされてしまう。
  * docs 側は無選択、Word風は図形選択中に読むので、状態語だけは必ず落とす。
  * 制約:
  * - コロン以降を落とすので、名前自体にコロンを含むコマンドを足すときはここを見直すこと
@@ -233,8 +238,8 @@ export async function insertSquare(page: Page): Promise<void> {
  * Googleドキュメント風クロームから到達できるコマンドを全部集める。
  *
  * 常設面（1段ツールバー / 右上アクション / 問題を報告 / タイトル行）に加えて、
- * **開かないと見えない面**（4つのアプリメニュー・書き出すのサブメニュー・
- * 新規教材のホバーメニュー）も開いて読む。開かずに済ませると、そこにしか無い
+ * **開かないと見えない面**（4つのアプリメニュー・新規教材のホバーメニュー）も
+ * 開いて読む。開かずに済ませると、そこにしか無い
  * コマンドが「docs に無い」と誤読され、Word風にだけ在る扱いになってしまう。
  */
 export async function collectDocsCommands(page: Page): Promise<CommandIndex> {
@@ -264,19 +269,6 @@ export async function collectDocsCommands(page: Page): Promise<CommandIndex> {
     await expect(menu).toBeVisible();
     for (const item of await collectMenuItems(page, `[role="menu"][aria-label="${menuName}"]`)) {
       addCommand(commands, commandName(item.label), item.enabled);
-    }
-    if (menuName === "ファイル") {
-      // 書き出すの子（JSON / PDF）は同じポップオーバーの中に **インラインで存在** し、
-      // CSS の display:none で隠れているだけなので、上のファイルメニューの走査で既に
-      // 読めている（evaluateAll は可視性で絞らない）。それでもここで開くのは、将来
-      // このサブメニューが portal 型のポップオーバーに変わったときに **黙って集合から
-      // 落ちない** ようにするため。
-      await menu.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
-      const submenu = page.getByRole("menu", { name: "書き出す" });
-      await expect(submenu.getByRole("menuitem", { name: "sigmaファイルを書き出す", exact: true })).toBeVisible();
-      for (const item of await collectMenuItems(page, '[role="menu"][aria-label="書き出す"]')) {
-        addCommand(commands, commandName(item.label), item.enabled);
-      }
     }
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
@@ -338,11 +330,15 @@ export async function collectWordCommands(page: Page): Promise<CommandIndex> {
   }
 
   // ファイルタブはリボン本体ではなく Backstage を開く。設定・ワークスペース・
-  // 新規/開く・書き出す・ヘルプはそこにしか無いので、全セクションを巡る。
+  // 新規/開く・ヘルプはそこにしか無いので、全セクションを巡る。
   await openBackstage(page);
+  // 「取り込む…」「出力する…」は左ナビに並ぶが、セクションではなくコマンド。
+  for (const name of BACKSTAGE_DIALOGS) {
+    addCommand(commands, name, await backstage(page).getByRole("button", { name, exact: true }).isEnabled());
+  }
   for (const sectionName of BACKSTAGE_SECTIONS) {
     await openBackstageSection(page, sectionName);
-    // 左ナビ (`.ribbon-backstage-nav`) は **コマンドではなくセクション切替** なので
+    // 左ナビ (`.ribbon-backstage-nav`) の残りは **コマンドではなくセクション切替** なので
     // 内容側 (`.ribbon-backstage-pane`) だけを読む。ナビまで集合へ入れると、
     // 「ホーム」「新規」「開く」「情報」「オプション」「ヘルプ」「戻る」を許容リストへ
     // 入れる羽目になり、**同じ名前を持つ本物の Word風専用コマンドが永久に免除される**。

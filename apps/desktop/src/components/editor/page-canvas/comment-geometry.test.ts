@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { blockElementFinder, findBlockElement, measureElementTopInCanvas } from "./comment-geometry";
+import { blockElementFinder, commentMarkRects, findBlockElement, measureElementTopInCanvas } from "./comment-geometry";
 
 function place(element: Element, top: number, height: number): void {
   element.getBoundingClientRect = () => new DOMRect(0, top, 400, height);
@@ -37,6 +37,24 @@ function surface() {
 
 afterEach(() => {
   document.body.innerHTML = "";
+});
+
+describe("commentMarkRects", () => {
+  it("collects the marks of all comments in one walk through the page, copies left out", () => {
+    const canvas = document.createElement("div");
+    canvas.innerHTML = `
+      <p><span data-comment-thread-id="t1" data-comment-thread-ids="t1">一</span><span data-comment-thread-id="t2" data-comment-thread-ids="t1 t2">二</span></p>
+      <button data-comment-thread-id="t3"></button>
+      <div class="page-box-fragment-layer"><span data-comment-thread-id="t1" data-comment-thread-ids="t1">一</span></div>`;
+    canvas.querySelectorAll("[data-comment-thread-id]").forEach((mark, index) => place(mark, 100 * (index + 1), 20));
+    const walk = vi.spyOn(canvas, "querySelectorAll");
+
+    const tops = [...commentMarkRects(canvas)].map(([threadId, rects]) => [threadId, rects.map((rect) => rect.top)]);
+
+    expect(tops).toEqual([["t1", [100, 200]], ["t2", [200]], ["t3", [300]]]);
+    // コメントが増えても、本文を辿るのは1回。スクロールの間は毎フレーム測る。
+    expect(walk).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("measureElementTopInCanvas", () => {

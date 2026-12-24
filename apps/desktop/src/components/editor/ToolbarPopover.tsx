@@ -45,6 +45,8 @@ interface ToolbarPopoverProps {
   placement?: "bottom" | "top" | "left" | "right";
   /** What should stay in sight, such as the figure whose color is chosen here: a popover which would cover it goes beside it, or beyond it, where there is room. */
   clearOf?: () => DOMRect;
+  /** Places the popover by the caller's own rule instead, given the height of all its content. `null` keeps the default. */
+  place?: (contentHeight: number) => { left: number; top: number; width: number; maxHeight: number } | null;
   /** Allows portalled menus to participate in the app's overlay layer order. */
   zIndex?: CSSProperties["zIndex"];
   className?: string;
@@ -68,6 +70,7 @@ export function ToolbarPopover({
   gap = 7,
   placement = "bottom",
   clearOf,
+  place,
   zIndex = 200,
   className,
   role = "dialog",
@@ -77,7 +80,7 @@ export function ToolbarPopover({
   children,
 }: ToolbarPopoverProps) {
   const popoverRef = useRef<HTMLDivElement>(null);
-  const onCloseRef = useRef(onClose), clearOfRef = useRef(clearOf);
+  const onCloseRef = useRef(onClose), clearOfRef = useRef(clearOf), placeRef = useRef(place);
   const restoreFocusOnCleanupRef = useRef(false);
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
   const [style, setStyle] = useState<CSSProperties | null>(null);
@@ -85,7 +88,8 @@ export function ToolbarPopover({
   useIsomorphicLayoutEffect(() => {
     onCloseRef.current = onClose;
     clearOfRef.current = clearOf;
-  }, [onClose, clearOf]);
+    placeRef.current = place;
+  }, [onClose, clearOf, place]);
 
   useIsomorphicLayoutEffect(() => {
     if (!open) {
@@ -106,9 +110,17 @@ export function ToolbarPopover({
     if (!anchor) return;
 
     const update = () => {
+      // A portalled palette must stay above its menu even when it flips over the menu items.
+      const layer = anchor.closest("[data-radix-menu-content]") ? "var(--z-tooltip)" : zIndex;
+      const popover = popoverRef.current;
+      const placed = placeRef.current?.(popover ? popover.scrollHeight + popover.offsetHeight - popover.clientHeight : 0);
+      if (placed) {
+        setStyle({ position: "fixed", ...placed, zIndex: layer });
+        return;
+      }
       const rect = anchor.getBoundingClientRect();
-      const popoverWidth = popoverRef.current?.offsetWidth ?? 0;
-      const popoverHeight = popoverRef.current?.offsetHeight ?? 0;
+      const popoverWidth = popover?.offsetWidth ?? 0;
+      const popoverHeight = popover?.offsetHeight ?? 0;
       const margin = 8, height = seenHeight();
       const above = rect.top - gap - margin, below = height - margin - rect.bottom - gap;
       /** The room where the popover covers nothing which should stay in sight. */
@@ -144,8 +156,6 @@ export function ToolbarPopover({
           }
         }
       }
-      // A portalled palette must stay above its menu even when it flips over the menu items.
-      const layer = anchor.closest("[data-radix-menu-content]") ? "var(--z-tooltip)" : zIndex;
       // A long list can be given this height, so that it scrolls instead of lying over its anchor.
       const room = Math.floor(free >= ENOUGH_PX ? free : Math.max(above, below));
       setStyle({ position: "fixed", top, left, zIndex: layer, "--toolbar-popover-room": `${room}px` } as CSSProperties);

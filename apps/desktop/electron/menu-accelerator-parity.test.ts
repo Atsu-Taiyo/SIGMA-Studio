@@ -109,6 +109,7 @@ const mainSource = readBuildMenuSource();
 /** `sendMenuAction("<action>")` を持つメニュー項目 → 対応するコマンド id。 */
 const MENU_ACTION_TO_COMMAND_ID: Readonly<Record<string, string>> = {
   "print-document": "view.printPreview",
+  "export-document": "view.printPreview",
   "new-document": "document.new",
   undo: "edit.undo",
   redo: "edit.redo",
@@ -304,7 +305,7 @@ describe("native menu accelerators", () => {
     expect(items.filter((item) => item.action !== null).length).toBeGreaterThanOrEqual(4);
     expect(items.filter((item) => item.role !== null).length).toBeGreaterThanOrEqual(5);
     expect(items.map((item) => item.action)).toContain("print-document");
-    expect(items.find((item) => item.action === "print-document")?.label).toBe("PDF Preview…");
+    expect(items.find((item) => item.action === "print-document")?.label).toBe("Export…");
   });
 
   it("keeps every mapped menu accelerator equal to the command default binding", () => {

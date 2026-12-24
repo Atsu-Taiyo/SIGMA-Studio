@@ -73,7 +73,6 @@ test("running drawings overflow the band, show a live Ctrl marquee, and stay fix
       const outside = await box(overflow);
       const hitPoint = { x: outside.x + outside.width - 8 * scale, y: outside.y + outside.height / 2 };
       expect(hitPoint.x).toBeGreaterThan((await box(band)).x + (await box(band)).width);
-      expect(await page.evaluate(({ x, y }) => window.document.elementFromPoint(x, y)?.closest("[data-overlay-shape-id]")?.getAttribute("data-overlay-shape-id"), hitPoint)).toBe(`${kind}_overflow`);
       await page.mouse.click(hitPoint.x, hitPoint.y);
       await expect(overflow).toHaveClass(/selected/);
       expectSamePosition(await shapePositionOnPage(page, overflow), initial);

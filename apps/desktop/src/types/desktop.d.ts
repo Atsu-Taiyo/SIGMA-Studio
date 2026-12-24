@@ -344,6 +344,8 @@ export interface DesktopFileAPI {
   openImportOtherDocument?(): Promise<{ filePath: string; dataBase64: string } | null>;
   /** PDF を読み、ページごとの文字と図を返す (`PdfImportResult`)。描画側で形を検査してから使う。 */
   importPdf?(bytes: Uint8Array, onProgress?: (progress: { page: number; pageCount: number }) => void): Promise<unknown>;
+  /** PDF の1ページ目の絵。取り込む前に見せる。描けない PDF では null。 */
+  pdfFirstPage?(bytes: Uint8Array): Promise<{ bytes: Uint8Array; mimeType: string } | null>;
   saveSigmaDoc(payload: { suggestedName?: string; data: string }): Promise<{ filePath: string } | null>;
   exportTex?: DesktopFileAPI["exportPdf"];
   exportPdf?(payload: DesktopPageExportPayload): Promise<{ filePath: string; pageCount: number } | null>;

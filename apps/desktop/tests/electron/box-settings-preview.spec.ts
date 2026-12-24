@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type Page } from "@playwright/test";
 import { BUILTIN_BOX_STYLES, createBoxBlock } from "@/lib/box-blocks";
-import type { BoxBlockNode, SigmaDocument } from "@/features/document";
+import { getDefaultPageLayout, type BoxBlockNode, type SigmaDocument } from "@/features/document";
 import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
@@ -43,11 +43,8 @@ test("box settings preview shows the box as it is drawn on the page", async ({},
     content.push(numbered);
     const document: SigmaDocument = {
       version: "2.0", docId: "box-settings-preview", metadata: { title: "箱の設定のプレビュー" }, content,
-      // 箱が紙の境目で分かれると、縦横比を比べられない。スタイルが増えても1枚に収まる長い紙にする。
-      pageLayout: {
-        preset: "custom", orientation: "portrait", pageSize: { widthMm: 210, heightMm: 2000 },
-        marginsMm: { top: 18, right: 17, bottom: 18, left: 17 }, flow: { type: "columns", columnCount: 1, columnGapMm: 8 },
-      },
+      // One long page: a box cut in two at a page break has no height to compare with its preview.
+      pageLayout: { ...getDefaultPageLayout("custom"), pageSize: { widthMm: 210, heightMm: 1400 } },
       outputProfiles: { student: {}, teacher: {}, answerBook: {} },
     };
     const fileId = await page.evaluate(async (document) => {

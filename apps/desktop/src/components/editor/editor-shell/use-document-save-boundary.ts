@@ -523,7 +523,7 @@ export function useDocumentSaveBoundary({
           } else {
             if (!cancelled && activeFileIdRef.current === activeFileId) {
               setSaveState("error");
-              setStatusMessage(result.error ?? tEditor("status.saveFailedShort"));
+              setStatusMessage(result.error ?? tEditor("status.autosaveFailed"));
             }
           }
         })
@@ -531,8 +531,9 @@ export function useDocumentSaveBoundary({
           if (cancelled) {
             return;
           }
+          console.error("Autosave failed.", error);
           setSaveState("error");
-          setStatusMessage(error instanceof Error ? error.message : tEditor("status.saveFailedShort"));
+          setStatusMessage(tEditor("status.autosaveFailed"));
         });
       void trackInFlightSave(inFlightSavePromiseRef, saveTask);
     }, 450);

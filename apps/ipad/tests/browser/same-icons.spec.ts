@@ -59,7 +59,6 @@ test("what is inserted, written, looked for and saved has the pictures of the to
   for (const name of ["ファイル", "挿入", "設定", "図形", "線", "文字揃え: 左揃え"]) {
     await editor.getByRole("button", { name, exact: true }).click();
     await see(editor, there);
-    if (name === "ファイル") { await editor.getByRole("menuitem", { name: "書き出す", exact: true }).hover(); await expect(editor.getByRole("menuitem", { name: "PDFを書き出す" })).toBeVisible(); await see(editor, there); await editor.keyboard.press("Escape"); }
     await editor.keyboard.press("Escape");
     await expect(editor.getByRole("menuitem")).toHaveCount(0);
   }
@@ -77,9 +76,9 @@ test("what is inserted, written, looked for and saved has the pictures of the to
   await note.keyboard.press("Escape");
   for (const menu of ["挿入", "その他"]) { await button(note, menu).tap(); await see(note, here); await note.keyboard.press("Escape"); await note.waitForTimeout(250); }
   await button(note, "書く").tap();
-  compare(there, here, ["数式", "グラフ", "3D教材", "実験装置", "表", "図形", "素材", "四角形", "三角柱", "矢印", "折れ線", "縮小", "拡大", "テキストでコピー", "太字", "斜体", "下線", "フォントサイズを小さく", "フォントサイズを大きく", "文字背景色", "左揃え", "中央揃え", "右揃え"], {
+  compare(there, here, ["数式", "グラフ", "3D教材", "実験装置", "表", "図形", "素材", "四角形", "三角柱", "矢印", "折れ線", "縮小", "拡大", "太字", "斜体", "下線", "フォントサイズを小さく", "フォントサイズを大きく", "文字背景色", "左揃え", "中央揃え", "右揃え"], {
     "元に戻す": "直前の操作を戻す", "やり直す": "戻した操作をやり直す", "検索置換": "検索", "テキスト": "テキスト・数式", "画像": "写真から選ぶ", "新規教材": "新しく作る", "コメント表示": "コメント",
-    "取り込む（.sigma / TeX）": "ファイルを読み込む", "sigmaファイルを書き出す": "ファイルに保存", "PDFを書き出す": "PDFにする",
+    "取り込む…": "ファイルを読み込む", "出力する…": "PDFにする",
     "太字": "選択範囲を太字に", "斜体": "選択範囲を斜体に", "下線": "選択範囲に下線",
   });
 });
@@ -110,7 +109,7 @@ test("what is done to a figure has the pictures of its card and of its menu in t
     await note.keyboard.press("Escape");
     await expect(note.getByRole("menuitem")).toHaveCount(0);
   }
-  compare(there, here, ["枠線", "内部塗りつぶし", "トリミング", "差し替え", "透明度", "文字背景色", "コメントを追加", "その他", "位置とサイズ", "図形の種類を変更", "順序", "回転", "ロック", "素材に追加", "SVGで保存", "複製", "削除"], {
-    "画像としてコピー": "コピー", "PNGで保存": "画像にする", "太字": "選択範囲を太字に", "斜体": "選択範囲を斜体に", "下線": "選択範囲に下線",
+  compare(there, here, ["枠線", "内部塗りつぶし", "トリミング", "差し替え", "透明度", "文字背景色", "コメントを追加", "その他", "位置とサイズ", "図形の種類を変更", "順序", "回転", "ロック", "素材に追加", "SVGを出力する", "複製", "削除"], {
+    "画像としてコピー": "コピー", "PNGを出力する": "画像にする", "太字": "選択範囲を太字に", "斜体": "選択範囲を斜体に", "下線": "選択範囲に下線",
   });
 });

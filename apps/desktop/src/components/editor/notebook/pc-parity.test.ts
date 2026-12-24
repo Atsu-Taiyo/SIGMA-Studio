@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { listImportKinds } from "@/components/transfer/import-kinds";
+import { listOutputFormats } from "@/components/transfer/output-formats";
 import { ja } from "@/lib/i18n/dictionaries/ja";
 import type { Translate } from "@/lib/i18n";
 import { EDITOR_COMMAND_SHORTCUTS } from "@/lib/editor-command-shortcuts";
@@ -33,7 +35,7 @@ function words(section: object, except: RegExp, prefix = ""): string[] {
     return except.test(prefix + key) ? [] : [prefix + key];
   });
 }
-const raw = (key => key) as Translate<"shape">;
+const raw = ((key: string) => key) as Translate<"shape"> & Translate<"chrome">;
 const tools = [...buildLineToolItems(raw), ...buildShapeGallerySections(raw).flatMap(section => section.items)];
 /** Everything the editor of the material offers, by the list it is in. */
 const PC: Record<string, string[]> = {
@@ -47,6 +49,8 @@ const PC: Record<string, string[]> = {
   table: words(ja.shape.table, /^(formula\.|mixed|fontSizeAria|moveMenu|placeHint|dragHint)/),
   body: words(ja.editor.pageMenu, /^$/),
   app: words(ja.chrome.appMenu, /(^aria$|\.label$|^insert\.shape$)/),
+  output: listOutputFormats({ isDesktopApp: true, isEmbedded: false, isNotebook: false }, raw).map(format => format.value),
+  import: listImportKinds({ readsPdf: true, here: { content: true, image: true } }, raw).map(kind => kind.value),
   // `math.label` is the button: the rest are its tooltip and the panel behind it.
   insert: Object.keys(ja.chrome.insert).filter(key => !["shape", "line"].includes(key)),
   find: words(ja.chrome.search, /^(label|tooltip|openReplace|closeReplace|matchCount|close|replaceAllShort)$/),

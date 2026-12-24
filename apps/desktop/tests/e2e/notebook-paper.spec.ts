@@ -1,11 +1,10 @@
-import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { getDefaultPageLayout, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { createInkLine } from "@/lib/notebook-ink";
 import { readPdf } from "../helpers/pdf-file";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
-import { waitForPagedSurfaceSettled } from "./paged-surface";
+import { pressOutput, waitForPagedSurfaceSettled } from "./paged-surface";
 
 const seed = (): SigmaDocument => ({
   version: "2.0", docId: "doc_papers", metadata: { title: "用紙" },
@@ -31,11 +30,19 @@ test("choosing a notebook paper in Page setup saves a 2.2 material", async ({ pa
   await page.locator(".notebook-activate").click();
   await page.locator(".notebook-tools").getByRole("button", { name: "その他", exact: true }).click();
   await papers(page).getByRole("radio", { name: "左右2分割" }).click();
-  await page.evaluate(() => { window.desktopAPI!.file.saveToDownloads = undefined; });
-  const download = page.waitForEvent("download", { timeout: 10_000 });
-  await page.getByRole("button", { name: "ファイルに保存", exact: true }).click();
+  await page.evaluate(() => {
+    window.desktopAPI!.file.saveSigmaDoc = async ({ data }) => {
+      localStorage.setItem("sigma-studio:e2e-sigma-file", data);
+      return { filePath: "用紙.sigma" };
+    };
+  });
+  await page.getByRole("button", { name: "出力する…", exact: true }).click();
+  const output = page.getByRole("dialog", { name: "出力する", exact: true });
+  await output.getByRole("radio", { name: "sigmaファイル", exact: true }).click();
+  await pressOutput(output);
+  await expect(output).toHaveCount(0);
   // The menu is about the page in front: its paper goes on that page, and the material keeps the one of Page setup.
-  const saved = JSON.parse(await readFile(await (await download).path(), "utf8")) as SigmaDocument;
+  const saved = JSON.parse(await page.evaluate(() => localStorage.getItem("sigma-studio:e2e-sigma-file")!)) as SigmaDocument;
   expect(saved).toMatchObject({ version: "2.2", pageLayout: { background: "staff" } });
   expect(saved.content[0]).toMatchObject({ type: "pageSection", background: "halves" });
 });

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createTranslator } from "@/lib/i18n";
 
 import {
-  BACKSTAGE_SECTIONS,
+  BACKSTAGE_NAV,
   DEFAULT_BACKSTAGE_STATE,
   closeBackstage,
   openBackstage,
@@ -13,45 +13,51 @@ import {
   toggleBackstage,
 } from "./ribbon-backstage";
 
-describe("BACKSTAGE_SECTIONS", () => {
-  it("Word の Backstage と同じ並びの7セクションを持つ", () => {
-    expect(BACKSTAGE_SECTIONS).toEqual([
+describe("BACKSTAGE_NAV", () => {
+  it("取り込むと出力するを1つずつ含む、左ナビの並びを持つ", () => {
+    expect(BACKSTAGE_NAV).toEqual([
       "home",
       "new",
       "open",
       "info",
+      "import",
       "export",
       "options",
       "help",
     ]);
   });
 
-  it("同じセクションを二重に持たない（左ナビが重複しない）", () => {
-    expect(new Set(BACKSTAGE_SECTIONS).size).toBe(BACKSTAGE_SECTIONS.length);
+  it("同じ項目を二重に持たない（左ナビが重複しない）", () => {
+    expect(new Set(BACKSTAGE_NAV).size).toBe(BACKSTAGE_NAV.length);
   });
 
-  it("全セクションに日本語ラベルがある", () => {
-    // ラベルは chrome namespace が持つ。ここでは「並び順どおりに全部引ける」ことを固定する。
-    const t = createTranslator("ja", "chrome");
-    expect(BACKSTAGE_SECTIONS.map((section) => t(`backstage.sections.${section}`))).toEqual([
+  // ラベルは chrome namespace が持つ。ダイアログを開く2つは「ファイル」メニューと同じ言葉を使う。
+  const labels = (locale: "ja" | "en") => {
+    const t = createTranslator(locale, "chrome");
+    return BACKSTAGE_NAV.map((item) => item === "import" || item === "export" ? t(`appMenu.file.${item}`) : t(`backstage.sections.${item}`));
+  };
+
+  it("全項目に日本語ラベルがある", () => {
+    expect(labels("ja")).toEqual([
       "ホーム",
       "新規",
       "開く",
       "情報",
-      "書き出す",
+      "取り込む…",
+      "出力する…",
       "オプション",
       "ヘルプ",
     ]);
   });
 
-  it("全セクションに英語ラベルがある", () => {
-    const t = createTranslator("en", "chrome");
-    expect(BACKSTAGE_SECTIONS.map((section) => t(`backstage.sections.${section}`))).toEqual([
+  it("全項目に英語ラベルがある", () => {
+    expect(labels("en")).toEqual([
       "Home",
       "New",
       "Open",
       "Info",
-      "Export",
+      "Import…",
+      "Export…",
       "Options",
       "Help",
     ]);
@@ -87,7 +93,7 @@ describe("openBackstage", () => {
 describe("selectBackstageSection", () => {
   it("開いたままセクションだけ変える", () => {
     const opened = toggleBackstage(DEFAULT_BACKSTAGE_STATE);
-    expect(selectBackstageSection(opened, "export")).toEqual({ open: true, section: "export" });
+    expect(selectBackstageSection(opened, "info")).toEqual({ open: true, section: "info" });
   });
 
   it("閉じているときは開かない（セクション選択は開閉を兼ねない）", () => {

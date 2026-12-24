@@ -127,7 +127,7 @@ import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
 import type { EmbeddedEditorHost } from "../editor-shell/document-lifecycle-types";
 import { DOCUMENT_BLOCK_OPERATION_PORTS } from "../editor-shell/document-operation-ports";
 import type { MaterialLibraryController } from "../editor-shell/use-material-library-controller";
-import { SaveStatusBadge } from "../editor-shell/SaveStatusIndicators";
+import { SaveStatusBadge, SetAsideStatus } from "../editor-shell/SaveStatusIndicators";
 
 const NotebookChemistry = lazy(() => import("./NotebookChemistry"));
 
@@ -189,7 +189,10 @@ interface Props {
   textTools?: Omit<NotebookText, "ribbon">;
   /** The shelf of materials, whose dialogs are shown here (`NotebookMaterials`). */
   materials?: MaterialLibraryController;
-  print(mode:"cover"|"omit", format?:"pdf"|"tex"): void;
+  openFile(fileId: string): Promise<void>;
+  /** The dialogs behind 「取り込む」 and 「出力する」. `withoutTape`: the pages are shown without their tape at first. */
+  openImport(): void;
+  openOutput(format?: "pdf" | "tex", withoutTape?: boolean): void;
   ask(attachment: AiEditAttachment, anchor: { left: number; top: number }): void;
 }
 
@@ -233,7 +236,7 @@ function canvasIn(surface: HTMLElement | null) {
   return surface?.querySelector<HTMLElement>(".whiteboard-canvas") ?? surface?.querySelector<HTMLElement>(".page-canvas") ?? null;
 }
 
-export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, figureSelected, releaseFigures, magnify, zoom, undo, redo, close, print, ask, addBlock, outline, parts, textTools, materials, nextStep, undoStep, whole }: Props) {
+export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, figureSelected, releaseFigures, magnify, zoom, undo, redo, close, openFile, openImport, openOutput, ask, addBlock, outline, parts, textTools, materials, nextStep, undoStep, whole }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome"), common=useT("common");
   const renderSettings = useContext(NotebookPreferences);
@@ -1424,11 +1427,13 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       {tablet && parts && problemParts().size > 1 && item("problemParts",()=>setMenu("parts"))}
       <hr/>
       {tablet && item("shareSheet",()=>void exportDocument("share"))}
-      {item("export",()=>print(omitTape?"omit":"cover"),t("notebook.pdf"))}
-      {file?.exportTex && item("export",()=>print(omitTape?"omit":"cover","tex"),chrome("appMenu.file.exportTex"))}
-      {tapes.length>0 && <SwitchField label={t("notebook.noTape")} checked={omitTape} onCheckedChange={setOmitTape}/>}
-      {item("export",()=>void exportDocument("export"),t("notebook.save"))}
-      {tablet && item("copy",()=>void exportDocument("copy"),chrome("appMenu.file.copyText"))}
+      {!tablet && item("import",openImport,chrome("appMenu.file.import"))}
+      {!tablet && item("export",()=>openOutput(),chrome("appMenu.file.export"))}
+      {tablet && item("export",()=>openOutput("pdf",omitTape),t("notebook.pdf"))}
+      {file?.exportTex && item("export",()=>openOutput("tex",omitTape),chrome("transfer.output.tex"))}
+      {tablet && tapes.length>0 && <SwitchField label={t("notebook.noTape")} checked={omitTape} onCheckedChange={setOmitTape}/>}
+      {tablet && item("export",()=>void exportDocument("export"),t("notebook.save"))}
+      {tablet && item("copy",()=>void exportDocument("copy"),chrome("transfer.output.text"))}
       {tablet && item("import",()=>sendToTablet({action:"open"}),t("notebook.open"))}
       {tablet && item("location",()=>sendToTablet({action:"folder"}))}
       <div className="notebook-file">{toolButton(nameOf("zoomOut"),"zoomOut",()=>zoomTo(zoom-10))}
@@ -1498,7 +1503,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
           {title}
           {status && <span role="status">{status}</span>}
           <div className="notebook-spacer"/>
-          <div className="save-state-wrap" aria-live="polite"><SaveStatusBadge errorsOnly/></div>
+          <div className="save-state-wrap" aria-live="polite"><SaveStatusBadge errorsOnly/><SetAsideStatus open={openFile}/></div>
           {endButtons.sheet}{addButton}{moreButton}
           {toolButton(t("notebook.exit"),"close",close)}
         </div>

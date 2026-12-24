@@ -228,10 +228,10 @@ describe("ShapeSelectionTools", () => {
   });
 
   it("leaves PDF export in the full menu", () => {
-    expect(render(<ShapeSelectionTools shape={shapeBinding([rect, arrow])} text={text} />)).not.toContain("PDFを書き出す");
-    expect(render(<ShapeSelectionTools shape={shapeBinding([image])} text={text} />)).not.toContain("PDFを書き出す");
-    expect(render(<ShapeSelectionTools shape={shapeBinding([rect])} text={text} />)).not.toContain("PDFを書き出す");
-    expect(render(<ShapeSelectionTools shape={{ ...shapeBinding([rect, arrow]), exportPdf: undefined }} text={text} />)).not.toContain("PDFを書き出す");
+    expect(render(<ShapeSelectionTools shape={shapeBinding([rect, arrow])} text={text} />)).not.toContain("PDFを出力する");
+    expect(render(<ShapeSelectionTools shape={shapeBinding([image])} text={text} />)).not.toContain("PDFを出力する");
+    expect(render(<ShapeSelectionTools shape={shapeBinding([rect])} text={text} />)).not.toContain("PDFを出力する");
+    expect(render(<ShapeSelectionTools shape={{ ...shapeBinding([rect, arrow]), exportPdf: undefined }} text={text} />)).not.toContain("PDFを出力する");
   });
 
   it("shows only the unlock button and the 「…」 menu for a locked selection", () => {

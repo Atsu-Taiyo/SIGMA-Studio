@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createBlankDocument } from "@/lib/blank-document";
 import type { SigmaDocument } from "@/types/sigma-doc";
 import { LocalSigmaDocStore } from "./local-sigma-doc-store";
+import { saveFailureMessage } from "./save-failure";
 
 function edit(document: SigmaDocument, text: string): SigmaDocument {
   return {
@@ -69,7 +70,11 @@ describe("one revision per distinct local save with active filesystem observers"
       const saved = await writer.saveDocument(file.fileId, edited, { expectedRevision: file.revision });
       vi.restoreAllMocks();
       if (mode === "save") expect(saved).toMatchObject({ ok: true, revision });
-      else expect(saved).toMatchObject({ ok: false, error: "ledger not committed" });
+      else {
+        // The user reads what to do next; which step failed is in the log.
+        expect(saved).toEqual({ ok: false, error: saveFailureMessage(new Error("ledger not committed")) });
+        expect(await fs.readFile(path.join(profile, "data", "logs", "ledger.log"), "utf8")).toContain("ledger not committed");
+      }
     }
 
     await Promise.all(observed.map(wait => wait(file.fileId)));

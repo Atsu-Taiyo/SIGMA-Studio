@@ -183,7 +183,7 @@ test("解答を隠している間のPDFのプレビューにも、解答とそ�
   await expect.poll(drawn).toEqual([true, true, false]);
   expect(await written()).toBe(1);
 
-  await page.getByRole("dialog", { name: "PDFプレビュー" }).getByRole("button", { name: "閉じる" }).tap();
+  await page.getByRole("dialog", { name: "出力する", exact: true }).getByRole("button", { name: "閉じる" }).tap();
   await chip(page).getByRole("button", { name: "すべて表示に戻す" }).tap();
   await preview();
   await expect(paper).toContainText("答え1");

@@ -1397,6 +1397,7 @@ const IntersectionEditor = memo(function IntersectionEditor({
             onChange={(opacity) => patchFill({ opacity })}
           />
           <SwitchField
+            className={styles.styleSwitch}
             label={tShape("graph3dUi.outline")}
             checked={region.showEdges !== false}
             onCheckedChange={(showEdges) => update((current) => ({ ...current, showEdges }))}
@@ -1897,6 +1898,7 @@ function ObjectStyleRow({
           onChange={(opacity) => onChange((current) => ({ ...current, style: { ...current.style, opacity } }))}
         />
         <SwitchField
+          className={styles.styleSwitch}
           label={tShape("graph3dUi.wireframe")}
           checked={wireframe}
           onCheckedChange={(next) => onChange((current) => ({ ...current, style: { ...current.style, wireframe: next } }))}

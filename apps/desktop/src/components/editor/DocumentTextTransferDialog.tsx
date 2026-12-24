@@ -18,23 +18,16 @@ import { recoverSigmaDocument } from "@/lib/sigma-doc-schema";
 
 import styles from "./DocumentTextTransferDialog.module.css";
 
-/**
- * 教材をテキストで受け渡す 2 つのダイアログ。
- *
- * 書き出しは押した瞬間にクリップボードへ入るのが最短なので、コピー面は
- * **クリップボードが拒否されたときだけ**開く逃げ道として持つ (テキストが読めなければ
- * 手で選ぶこともできず行き止まりになる)。取り込み面は貼り付けた中身をその場で
- * 検証してから `onImport` へ渡し、形式の誤りはステータスバーではなく入力欄の
- * すぐ下で返す。
- */
-
 interface DocumentTextCopyDialogProps {
-  /** 書き出したテキスト。 */
+  /** 出力したテキスト。 */
   text: string;
   onClose: () => void;
 }
 
-/** クリップボードへ書けなかったときに、手で選んでコピーするための面。 */
+/**
+ * クリップボードへ書けなかったときに、手で選んでコピーするための面。
+ * テキストの出力は押した瞬間にクリップボードへ入るので、断られたときだけ開く。
+ */
 export function DocumentTextCopyDialog({ text, onClose }: DocumentTextCopyDialogProps) {
   const t = useT("editor");
   const [copied, setCopied] = useState(false);
@@ -102,7 +95,7 @@ interface DocumentTextImportDialogProps {
   touch?: boolean;
 }
 
-/** SigmaDoc JSON / TeX ソースを貼り付けて教材として開く面。 */
+/** SigmaDoc JSON / TeX ソースを貼り付けて教材として開く面。iPad の一覧が使う。 */
 export function DocumentTextImportDialog({ onImport, onClose, touch = false }: DocumentTextImportDialogProps) {
   const t = useT("editor");
   const [value, setValue] = useState("");
@@ -146,7 +139,6 @@ export function DocumentTextImportDialog({ onImport, onClose, touch = false }: D
     <ModalFrame open onDismiss={onClose} size="lg" ariaLabel={t("textTransfer.importTitle")}>
       <ModalHeader
         title={t("textTransfer.importTitle")}
-        description={t("textTransfer.importDescription")}
         onClose={onClose}
       />
       <ModalBody padding="xl">
