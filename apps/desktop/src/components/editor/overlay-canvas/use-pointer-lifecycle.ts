@@ -203,6 +203,7 @@ export function useOverlayPointerLifecycle({
 
     if (interaction.id === "overlay.rotate") {
       clearSnapGuides();
+      setAdjustmentDragReadoutPointerPosition(point);
       const nextDelta = resolveRotatePointerDelta(interaction, point, modifiers.shiftKey);
       setShapes((current) => {
         const next = normalizeOverlayGroups(mergeShapesById(current, rotateShapesAround(interaction.shapes, interaction.center, nextDelta)));
