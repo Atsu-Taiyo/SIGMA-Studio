@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowRight, Copy, Info, Laptop, PenLine, RefreshCw, RotateCcw, ShieldCheck, Trash2, Undo2, Users } from "lucide-react";
+import { ArrowRight, Info, Laptop, PenLine, RefreshCw, RotateCcw, ShieldCheck, Trash2, Undo2, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { CSSProperties, HTMLAttributes, ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Disclosure } from "@/components/ui/Disclosure";
+import { Icon } from "@/components/ui/Icon";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { Inline, Stack } from "@/components/ui/layout";
@@ -311,7 +312,7 @@ export function AiAuthoringStylePane({ api, workspaceId, id }: { id: string; api
   const fileMenu = (name: string, file: string, extra: ExtensionItemAction[] = []) => file && (
     <ExtensionItemMenu label={t("authoringStyle.fileMenu", { name })} disabled={busy}
       details={[{ label: t("authoringStyle.fileLocation"), value: file, mono: true }]}
-      actions={[...extra, { key: "copy", label: t("authoringStyle.copyPath"), icon: <Copy size={14} />, onSelect: () => void navigator.clipboard?.writeText(file).catch(() => {}) }]} />
+      actions={[...extra, { key: "copy", label: t("authoringStyle.copyPath"), icon: <Icon name="copy" size={14} />, onSelect: () => void navigator.clipboard?.writeText(file).catch(() => {}) }]} />
   );
 
   const itemRow = (item: AuthoringStyleItemView) => {
@@ -331,7 +332,7 @@ export function AiAuthoringStylePane({ api, workspaceId, id }: { id: string; api
             ...dates.flatMap(([label, value]) => item.origin === "auto" && value ? [{ label, value }] : [])]}
           actions={item.origin === "auto"
             ? [{ key: "remove", label: t("authoringStyle.itemRemove"), icon: <Trash2 size={14} />, tone: "danger", onSelect: () => void run(() => api.removeItem({ workspaceId: workspaceId!, id: item.id }), "learned") }]
-            : [{ key: "edit", label: t("authoringStyle.editLearned"), icon: <PenLine size={14} />, onSelect: startEditing }]} />
+            : [{ key: "edit", label: t("authoringStyle.editLearned"), icon: <Icon name="edit" size={14} />, onSelect: startEditing }]} />
       </li>
     );
   };
@@ -341,7 +342,7 @@ export function AiAuthoringStylePane({ api, workspaceId, id }: { id: string; api
       meta={<Usage characters={editing ? learned.length : profile.usage.characters} limit={editing ? AUTHORING_STYLE_LEARNED_LIMIT : profile.usage.limit} t={t} />}
       actions={<>
         {!editing && <>
-          <Button tone="ghost" size="sm" disabled={busy} onClick={startEditing}><PenLine size={14} aria-hidden="true" />{t("authoringStyle.editLearned")}</Button>
+          <Button tone="ghost" size="sm" disabled={busy} onClick={startEditing}><Icon name="edit" size={14} />{t("authoringStyle.editLearned")}</Button>
           <Button tone="ghost" size="sm" disabled={busy || learnedDirty || !profile.canUndo} onClick={() => void run(() => api.undo(workspaceId))}><Undo2 size={14} aria-hidden="true" />{t("authoringStyle.undo")}</Button>
         </>}
         {fileMenu(t("authoringStyle.learned"), profile.generatedPath)}

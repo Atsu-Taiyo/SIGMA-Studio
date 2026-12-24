@@ -4,7 +4,6 @@ import {
   Check,
   Cloud,
   CloudOff,
-  Copy,
   Share2,
   UserRound,
   RefreshCw,
@@ -16,6 +15,7 @@ import { InkStashNotice } from "@/components/editor/notebook/InkStashNotice";
 import { WorkspaceSharingDialog } from "@/components/workspace/WorkspaceSharingDialog";
 import { useMemo } from "react";
 import { Button, IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { ModalFrame, ModalHeader, ModalBody } from "@/components/ui/Modal";
 import { Select } from "@/components/ui/Select";
 import { Stack, Inline } from "@/components/ui/layout";
@@ -439,7 +439,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                               })
                             }
                           >
-                            {copied ? <Check size={16} /> : <Copy size={16} />}
+                            {copied ? <Check size={16} /> : <Icon name="copy" />}
                           </IconButton>
                         </Inline>
                         <Inline gap="sm">
