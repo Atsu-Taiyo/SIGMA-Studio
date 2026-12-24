@@ -1,11 +1,15 @@
-import { useLayoutEffect, useRef, useState, type FocusEvent, type SyntheticEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FocusEvent, type SyntheticEvent } from "react";
+import { createPortal } from "react-dom";
 import { useT } from "@/lib/i18n/react";
 import { TextSelectionTools } from "../editor-shell/selection-toolbar/TextSelectionTools";
 import { bottomRoom } from "./bottom-room";
 import { placeBeside, type Rect } from "./bar-place";
 import { keyboardOnScreen, seenBottom } from "./screen-keyboard";
 import { BarButton, BarFrame, SETTLED_MS } from "./SelectionBar";
-import type { SendFormat, TextFormat } from "./text-format";
+import { heldFormat, type SendFormat, type TextFormat } from "./text-format";
+import { TextFormatPanel } from "./TextFormatPanel";
+import type { TextPage } from "./TextFormatRows";
+import { onceConverted } from "./use-text-boxes";
 import { linesAround, useWrittenFormat, writtenAreas } from "./written-text";
 
 /** What lies over the paper already: the islands of the tools, the tools of a table, and the settings of a header. */
@@ -100,4 +104,18 @@ export function TextIsland({ canvas, scale, toolbar, send, around, more, close }
       {close && <BarButton icon="close" act={close}/>}
     </>}/>
   </BarFrame>;
+}
+
+/**
+ * The format of what the text tool writes: in the island beside it, or all settings in the panel, which goes with the writing.
+ * What is changed waits for the end of a conversion. `writing`: a text on the paper is written in, and nothing else is in hand.
+ */
+export function WrittenFormat({ writing, canvas, scale, toolbar, page, open, paragraph }: Pick<ComponentProps<typeof TextIsland>, "canvas" | "scale" | "toolbar"> & {
+  writing?: string; page?: TextPage; open(page?: TextPage): void; paragraph: ComponentProps<typeof TextFormatPanel>["paragraph"];
+}) {
+  useEffect(() => { if (!writing) open(undefined); }, [writing, open]);
+  if (!writing) return null;
+  const held = heldFormat(toolbar, onceConverted);
+  return page ? <TextFormatPanel canvas={canvas} toolbar={held} page={page} open={open} close={() => open(undefined)} paragraph={paragraph}/>
+    : createPortal(<TextIsland canvas={canvas} scale={scale} toolbar={held} more={() => open("all")}/>, canvas);
 }

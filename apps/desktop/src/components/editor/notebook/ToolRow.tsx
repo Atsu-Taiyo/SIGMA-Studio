@@ -17,6 +17,7 @@ import { onPaperPress } from "./page-panel";
 import { FigureChoices } from "./ToolOptions";
 import type { TextFormat } from "./text-format";
 import { WRITE_KINDS, type Hand, type WriteKind } from "./tool-state";
+import { onceConverted } from "./use-text-boxes";
 
 type Change = (next: Partial<InkPreferences>) => void;
 
@@ -176,7 +177,7 @@ const keepText = (e: { preventDefault(): void }) => e.preventDefault();
 /** In an island over the paper: what the text tool has besides the format, which is right beside the text (`TextIsland`). */
 function TextInserts({ text: { math, ribbon } }: { text: NotebookText }) {
   const nameOf = useIconName();
-  return <div className="notebook-row" data-row="text" onPointerDown={keepText} onMouseDown={keepText}>{([["math", math], ["ribbon", ribbon]] as const).map(([name, act]) =>
+  return <div className="notebook-row" data-row="text" onPointerDown={keepText} onMouseDown={keepText}>{([["math", () => onceConverted(math)], ["ribbon", ribbon]] as const).map(([name, act]) =>
     <Button key={name} tone="ghost" iconOnly aria-label={nameOf(name)} title={nameOf(name)} onClick={act}><Icon name={name} size={18}/></Button>)}</div>;
 }
 /** Size and color in sight in the bar of the PC, and the other formats under "more". The text keeps its selection. */
