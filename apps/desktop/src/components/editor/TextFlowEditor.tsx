@@ -768,6 +768,38 @@ function styleVarsToInlineCss(vars: Record<string, string>): string[] {
   return Object.entries(vars).map(([property, value]) => `${property}:${value}`);
 }
 
+/** ブラウザがカーソルを動かすキー。 */
+const CARET_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
+
+/** 動いたカーソルに紙面を付いて行かせる。 */
+function followCaret(view: EditorView): boolean {
+  return scrollCaretIntoView(view, () => {
+    // この面が見せていない位置へキャレットが動いた (矢印・Home/End・クリック)。
+    // 紙面を動かすのではなく、見せている面へ配り直す。PM の更新中なので次のフレームで。
+    // その間に次の打鍵で動いていることがあるので、位置は配るときに読む。
+    window.requestAnimationFrame(() => {
+      // 続きの面で段落の末尾の Enter を押すと、カーソルは次のフレームまでに新しい段落の面へ移っている。
+      // この面に残る選択は元の段落の末尾なので、配り直すとカーソルを引き戻す。
+      if (view.isDestroyed || !view.hasFocus()) return;
+      const { doc, selection } = view.state;
+      const head = getTextFlowCaretAddress(doc, selection.head, DEFAULT_CARET_AFFINITY);
+      if (!head) return;
+      if (selection.empty) {
+        focusCaretAddress(head);
+        return;
+      }
+      // 範囲を 1 点に畳むと、Shift+矢印で選んできた起点が失われる。本文の面の範囲は続きの複製へ
+      // 写されるのでそのまま残し、複製の面の範囲は枠の断片すべてへ張る。
+      const surface = getCaretSurfaceByViewDom(view.dom);
+      const boxId = surface?.surface.kind === "fragmentReplica" ? surface.surface.blockId : undefined;
+      const anchor = getTextFlowCaretAddress(doc, selection.anchor, DEFAULT_CARET_AFFINITY);
+      if (surface && boxId && anchor) selectWithinBoxFragments(boxId, anchor, head, surface);
+      const owner = surface && boxId ? fragmentReplicaOwner(surface)?.editor.view : view;
+      if (owner) scrollShownCaretIntoView(owner);
+    });
+  });
+}
+
 function TextFlowEditorImpl({
   blocks,
   selectedId,
@@ -974,6 +1006,8 @@ function TextFlowEditorImpl({
   const lastTextSelectionRef = useRef<SavedTextFlowFormatSelection | null>(null);
   const selectionBeforeTransactionRef = useRef<TextFlowSelectionBookmark | null>(null);
   const verticalNavigationXRef = useRef<number | null>(null);
+  /** カーソルを動かすキーが押され、動いた知らせをまだ受けていない。 */
+  const caretKeyPressedRef = useRef(false);
   const [clipboardSession] = useState(() => new TextFlowClipboardSession());
   const previousHistoryRevisionRef = useRef(historyRevision);
   /** Blocks key the history-restore layout effect has already pushed into the editor. */
@@ -1376,37 +1410,14 @@ function TextFlowEditorImpl({
       // ProseMirror の既定のスクロール追従を止める。既定は `overflow` を見ずに全ての祖先へ
       // `scrollTop += moveY` を試みるので、断片の viewport を動かして「見えない場所へ
       // スクロールした状態」を作ってしまう。
-      handleScrollToSelection: (view) => scrollCaretIntoView(view, () => {
-        // この面が見せていない位置へキャレットが動いた (矢印・Home/End・クリック)。
-        // 紙面を動かすのではなく、見せている面へ配り直す。PM の更新中なので次のフレームで。
-        // その間に次の打鍵で動いていることがあるので、位置は配るときに読む。
-        window.requestAnimationFrame(() => {
-          // 続きの面で段落の末尾の Enter を押すと、カーソルは次のフレームまでに新しい段落の面へ移っている。
-          // この面に残る選択は元の段落の末尾なので、配り直すとカーソルを引き戻す。
-          if (view.isDestroyed || !view.hasFocus()) return;
-          const { doc, selection } = view.state;
-          const head = getTextFlowCaretAddress(doc, selection.head, DEFAULT_CARET_AFFINITY);
-          if (!head) return;
-          if (selection.empty) {
-            focusCaretAddress(head);
-            return;
-          }
-          // 範囲を 1 点に畳むと、Shift+矢印で選んできた起点が失われる。本文の面の範囲は続きの複製へ
-          // 写されるのでそのまま残し、複製の面の範囲は枠の断片すべてへ張る。
-          const surface = getCaretSurfaceByViewDom(view.dom);
-          const boxId = surface?.surface.kind === "fragmentReplica" ? surface.surface.blockId : undefined;
-          const anchor = getTextFlowCaretAddress(doc, selection.anchor, DEFAULT_CARET_AFFINITY);
-          if (surface && boxId && anchor) selectWithinBoxFragments(boxId, anchor, head, surface);
-          const owner = surface && boxId ? fragmentReplicaOwner(surface)?.editor.view : view;
-          if (owner) scrollShownCaretIntoView(owner);
-        });
-      }),
+      handleScrollToSelection: followCaret,
       handleKeyDown: (view, event) => {
         // 押し続けると、前の打鍵で動いたカーソルを ProseMirror が知る (`selectionchange`) より先に次の打鍵が来る。
         // 古い位置から行き先を決めると、ページを跨ぐ枠の切れ目や端で止まる。
         // WebKit (iPad) の Enter は、ブラウザが先に DOM を割り、ProseMirror がその変化を読む途中で素の Event を渡してくる。
         // そこで読み直すと割れた後の DOM の位置を拾い、カーソルが段落の先頭へ飛んでから割れる。
         if (event instanceof KeyboardEvent) readBrowserSelection(view);
+        caretKeyPressedRef.current = CARET_KEYS.has(event.key);
         if (handleTextRunSpanKeyDown(event, view.dom)) {
           return true;
         }
@@ -1579,6 +1590,7 @@ function TextFlowEditorImpl({
       handleDOMEvents: {
         mousedown: () => {
           verticalNavigationXRef.current = null;
+          caretKeyPressedRef.current = false;
           return false;
         },
         compositionstart: (view) => {
@@ -1711,6 +1723,12 @@ function TextFlowEditorImpl({
     },
     onSelectionUpdate: ({ editor: activeEditor, transaction }) => {
       if (transaction.getMeta(SELECTION_MIRROR_META)) return;
+      if (caretKeyPressedRef.current && !transaction.docChanged) {
+        caretKeyPressedRef.current = false;
+        // ProseMirror は、打鍵から 50 ミリ秒を過ぎて知った動きをキーによるものと見なさず、スクロールを頼まない。重い教材や
+        // 遅い機械では毎回過ぎる。ブラウザも紙面を動かすが、ページをまたぐ枠の、切り取られた行が見えている場所は知らない。
+        if (!transaction.scrolledIntoView) followCaret(activeEditor.view);
+      }
       refreshInlineQueries(activeEditor);
       const selectedBlockId = getSelectedTextBlockId(activeEditor);
       const selectionBookmark = getTextFlowSelectionBookmark(activeEditor, verticalNavigationXRef.current);

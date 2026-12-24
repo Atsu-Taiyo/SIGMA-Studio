@@ -34,6 +34,7 @@ import { isLineToolCommand, isShapeMenuCommand } from "@/components/editor/overl
 import { OverlayLineDashMenuButton, OverlayLineWidthMenuButton } from "@/components/editor/overlay-line-style-menus";
 import { dispatchOverlayStylePreview } from "@/components/editor/page-overlay-types";
 import { Button, IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Menu, MenuCheckboxItem, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "@/components/ui/Menu";
 import { TabCloseButton } from "@/components/ui/TabCloseButton";
 import { Beaker, FlaskConical } from "lucide-react";
@@ -1144,7 +1145,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                     applyBoxedTextPaddingY(boxedTextPaddingY + 1);
                   }}
                 >
-                  <PlusCircle size={14} />
+                  <Icon name="plus" size={14} />
                 </button>
               </div>
               {/* 丸め具合は角丸だけが読む。他の種類の角は尖っている。並びは上下余白と同じ。 */}
@@ -1174,7 +1175,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                       applyBoxedTextRoundness(boxedTextRoundness + BOXED_TEXT_ROUNDNESS_STEP);
                     }}
                   >
-                    <PlusCircle size={14} />
+                    <Icon name="plus" size={14} />
                   </button>
                 </div>
               ) : null}
