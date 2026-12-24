@@ -186,37 +186,6 @@ export function visiblePageSpanForDisplayRange(
 }
 
 /**
- * 見ているページと、そのページのうち見えている所 (モデル座標)。`seen` は表示座標で見えている範囲。
- *
- * 見ているページは、見えている所の真ん中にあるページ。2 列で真ん中がページの間に来たら左のページにする
- * (2 ページとも見えているときのページ番号の表示も左のページ)。
- */
-export function visiblePageArea(
-  arrangement: PageArrangement,
-  seen: ArrangementRect,
-  pageCount: number,
-): { page: number; area: ArrangementRect } {
-  const halfColumnGap = arrangement.columns === 1 ? 0 : (arrangement.columnPitch - arrangement.pageWidth) / 2;
-  const page = Math.min(Math.max(1, pageCount) - 1, pageIndexAtDisplayPoint(arrangement, {
-    x: seen.left + seen.width / 2 - halfColumnGap,
-    y: seen.top + seen.height / 2,
-  }));
-  const origin = pageOrigin(arrangement, page);
-  const shift = pageShift(arrangement, page);
-  const left = Math.max(seen.left, origin.x);
-  const top = Math.max(seen.top, origin.y);
-  return {
-    page,
-    area: {
-      left: left - shift.x,
-      top: top - shift.y,
-      width: Math.max(0, Math.min(seen.left + seen.width, origin.x + arrangement.pageWidth) - left),
-      height: Math.max(0, Math.min(seen.top + seen.height, origin.y + arrangement.pageHeight) - top),
-    },
-  };
-}
-
-/**
  * 配置結果を表示座標へ写す。各領域 (と、そこに置いた行・空白) を、その領域のページのずらしだけ動かす。
  * 描画の指示 (`planFlowRender`) にこれを渡すと、ユニット・ブロックの変位・断片・枠片が表示の位置になる。
  * 自然配置 (行の `top` など) には触れないので、計測は従来どおり変位を引いて同じ自然配置を読む。
