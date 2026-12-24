@@ -223,19 +223,20 @@ export function ProblemAreaFlowUnit({
         onSelect(problem.id);
       }}
     >
+      {/* Also far from the view, where the text is only measured: the small picture of the page shows the frame. */}
+      {splitFrameFragments && (
+        <ProblemAreaFrameFragmentPieces
+          fragments={splitFrameFragments}
+          frameClasses={frameClasses}
+          frameStyleId={frameStyleId}
+          frameCustom={frameCustom}
+          areaLayout={problem.areaLayout?.[area]}
+          frame={problem.frame}
+          isFirstProblemFrameArea={unit.isFirstProblemFrameArea}
+          isLastProblemFrameArea={unit.isLastProblemFrameArea}
+        />
+      )}
       {!measureOnly && (<>
-        {splitFrameFragments && (
-          <ProblemAreaFrameFragmentPieces
-            fragments={splitFrameFragments}
-            frameClasses={frameClasses}
-            frameStyleId={frameStyleId}
-            frameCustom={frameCustom}
-            areaLayout={problem.areaLayout?.[area]}
-            frame={problem.frame}
-            isFirstProblemFrameArea={unit.isFirstProblemFrameArea}
-            isLastProblemFrameArea={unit.isLastProblemFrameArea}
-          />
-        )}
         {isFirstArea && (
           <BlockCommentBackground
             threads={getCommentThreadsForBlock(commentThreads, problem.id)}

@@ -26,7 +26,7 @@ done
 
 ## 直した
 
-はじめの3つは CI で落ちました。ほかは、画面の更新をわざと40〜80ミリ秒遅らせたビルドで落ちたものです。
+はじめの3つは CI で、最後の1つは手元で落ちました。ほかは、画面の更新をわざと40〜80ミリ秒遅らせたビルドで落ちたものです。
 
 | 試験 | 原因 | 直し |
 | --- | --- | --- |
@@ -46,3 +46,4 @@ done
 | `webmcp-challenge.spec.ts` a human addition and the agent's rewrite of the same paragraph are both kept on approval and after reload | 試験。「保存済み」の印が、まだ前の保存のことを言っている間に読み込み直した | 保存された教材に、直した文が入ってから読み込み直す（`waitForStoredText`） |
 | `whiteboard-region.spec.ts` approves an AI insertion into an empty region without stale selection or synthetic body content | アプリの不具合。「サイドチャットで開く」を押した直後に書いた指示が、欄を空にするときに消えた | 空にするのは教材が替わったときだけにする（#1182） |
 | `table-formula.spec.ts` keeps a formula showing its value while a range is dragged out from it | アプリの不具合。式の入ったマスを押してすぐに引くと、値ではなく式が見えた。試験も、表が編集に入る前に引き始めていた | 遅れて入るカーソルで式を開かない（#1182）。試験は、編集に入ってから引く |
+| `graph2d.spec.ts` runs editor shortcuts while the settings panel is open | 試験。速い機械では、置いたグラフが教材に入る（250ミリ秒まとめる）前に関数を足し、2つが取り消し1回分になった | 教材に入ってから足す |

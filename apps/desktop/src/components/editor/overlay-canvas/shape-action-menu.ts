@@ -80,7 +80,7 @@ export interface ShapeMenuInput {
   writable: boolean;
   /** 1 つだけ選んだ画像が SVG で、図形に分解できる。 */
   svgConvertible: boolean;
-  /** この面が「素材に追加」「PDFを書き出し」を受けられる (ヘッダー・フッターと素材の編集面は受けない)。 */
+  /** この面が「素材に追加」「PDFを出力する」を受けられる (ヘッダー・フッターと素材の編集面は受けない)。 */
   canSaveAsMaterial: boolean;
   canExportPdf: boolean;
   /** 選んだ図の位置とサイズを数値で指定するダイアログを開ける (書き換えられて、ロックされていない図だけ)。 */
@@ -166,7 +166,7 @@ export function buildShapeActionMenu(input: ShapeMenuInput): ShapeMenuEntry[] {
   sections.push([
     // ロックの切り替えと複製は、ロックしたままでもできる (複製はロックを外した写しを作る)。
     item(input.locked ? "unlock" : "lock", !canChange),
-    // 素材への追加と PDF の書き出しは教材を書き換えないので、閲覧だけでも使える。
+    // 素材への追加と PDF の出力は教材を書き換えないので、閲覧だけでも使える。
     ...(input.canSaveAsMaterial ? [item("saveAsMaterial", false)] : []),
     ...(input.canExportPdf ? [item("exportPdf", false)] : []),
     item("exportPng", false), item("exportSvg", false), item("copyImage", false),

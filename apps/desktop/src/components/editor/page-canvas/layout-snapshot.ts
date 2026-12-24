@@ -60,7 +60,7 @@ export interface PageLayoutSnapshot {
 }
 
 export type FragmentGeometrySnapshot = Pick<PageLayoutSnapshot,
-  "revision" | "boxFragmentSourceLayouts" | "boxBlockFragmentLayouts" | "unitPieces"> & Partial<Pick<PageLayoutSnapshot, "blockRects">>;
+  "revision" | "boxFragmentSourceLayouts" | "boxBlockFragmentLayouts" | "unitPieces"> & Partial<Pick<PageLayoutSnapshot, "blockRects" | "nodeDisplacements">>;
 
 const snapshots = new WeakMap<HTMLElement, FragmentGeometrySnapshot>();
 
@@ -96,7 +96,32 @@ export function readFlowUnitPieces(element: HTMLElement): Array<{ region: number
 
 export type SplitBlockLayouts = Pick<PageLayoutSnapshot, "boxFragmentSourceLayouts" | "boxBlockFragmentLayouts">;
 
-interface CanvasRect { x: number; y: number; width: number; height: number }
+export interface CanvasRect { x: number; y: number; width: number; height: number }
+
+/** A piece of a block on one page or in one column. `sourceOffsetY` px of the block lie before it. */
+export interface BlockBand extends CanvasRect { sourceOffsetY: number }
+
+function splitBands(layouts: SplitBlockLayouts, sourceId: string): BlockBand[] | null {
+  const source = layouts.boxFragmentSourceLayouts[sourceId];
+  const continuations = layouts.boxBlockFragmentLayouts[sourceId];
+  if (!source?.origin || !continuations?.length) return null;
+  return [{ ...source.origin, sourceOffsetY: 0, height: source.visibleHeight }, ...continuations];
+}
+
+/** Where the lines of a split block go on, in reading order. */
+export function readContinuations(canvas: HTMLElement, blockId: string): BlockBand[] {
+  return snapshots.get(canvas)?.boxBlockFragmentLayouts[blockId] ?? [];
+}
+
+/**
+ * Where a block of the text is drawn, in reading order, which would lie at `natural` if no page ended before it.
+ * For text which is measured and not mounted: the element of a mounted block is moved already.
+ */
+export function readDrawnBands(canvas: HTMLElement, blockId: string, natural: CanvasRect): BlockBand[] {
+  const snapshot = snapshots.get(canvas), moved = snapshot?.nodeDisplacements?.[blockId];
+  return snapshot && splitBands(snapshot, blockId)
+    || [{ ...natural, x: natural.x + (moved?.dx ?? 0), y: natural.y + (moved?.dy ?? 0), sourceOffsetY: 0 }];
+}
 
 /** Glyphs may overhang a cut by a few px; that does not put their line in the neighbouring band. */
 const LINE_OVERHANG_PX = 4;
@@ -108,13 +133,8 @@ const LINE_OVERHANG_PX = 4;
  * by the source's own position. Null when the block is not split.
  */
 function cutIntoBands(layouts: SplitBlockLayouts, sourceId: string, rect: CanvasRect): CanvasRect[] | null {
-  const source = layouts.boxFragmentSourceLayouts[sourceId];
-  const continuations = layouts.boxBlockFragmentLayouts[sourceId];
-  if (!source?.origin || !continuations?.length) return null;
-  const bands = [
-    { x: source.origin.x, y: source.origin.y, sourceOffsetY: 0, height: source.visibleHeight },
-    ...continuations,
-  ];
+  const bands = splitBands(layouts, sourceId);
+  if (!bands) return null;
   const place = (band: typeof bands[number], top: number, height: number): CanvasRect => ({
     x: band.x + rect.x, y: band.y + top - band.sourceOffsetY, width: rect.width, height,
   });

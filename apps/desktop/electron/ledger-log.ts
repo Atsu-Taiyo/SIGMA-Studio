@@ -33,6 +33,7 @@ export type LedgerEvent =
   | "ledger-lock-timeout"
   | "ledger-lock-lost"
   | "document-save-revision-mismatch"
+  | "document-save-failed"
   | "document-save-recovered"
   | "document-save-recovery-failed"
   | "document-save-body-unavailable"

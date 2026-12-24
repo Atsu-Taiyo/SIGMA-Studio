@@ -74,3 +74,21 @@ export function getModeStatus(mode: OverlayInteractionMode, selectedCount: numbe
 
   return { id: "overlay.select", labelId: selectedCount > 0 ? "select" : "shape" };
 }
+
+/**
+ * 次に紙を押すと、選んだ図形ではなく紙や図の中に働く状態か (切り抜きの枠を合わせる・点や領域を拾う・描く道具を持つ)。
+ * 選択のカードは押したい所に重なるので、この間は出さない。選択は残し、終えたらカードも戻る。
+ */
+export function isPaperPressMode({ id, labelId }: OverlayModeStatus): boolean {
+  switch (id) {
+    case "overlay.imageCropping":
+    case "overlay.graphEditing":
+    case "overlay.originPicking":
+    case "overlay.graphFillPicking":
+    case "overlay.curveDrawing":
+    case "overlay.insertDrag":
+      return true;
+    default:
+      return labelId === "insert";
+  }
+}

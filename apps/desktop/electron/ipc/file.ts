@@ -64,6 +64,8 @@ const DOWNLOADABLE_EXTENSIONS = new Set(["mp4", "webm", "png"]);
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 /** Well past any figure animation; a bound, not a target. */
 const MAX_DOWNLOAD_BYTES = 256 * 1024 * 1024;
+/** 取り込む前に見せるだけの絵を、これより長くは待たない。 */
+const PDF_FIRST_PAGE_TIMEOUT_MS = 15_000;
 
 interface SaveToDownloadsPayload {
   fileName?: unknown;
@@ -251,6 +253,23 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
   // Node の canvas (ネイティブ) を使い、大きな PDF では 1GB を超えるメモリを使う。主プロセスで
   // 走らせると、そこでの異常終了やメモリ不足がアプリごと落とす。
   let pdfImportRunning = false;
+  // 取り込む前に見せる1ページ目。見せるだけなので、描けなければ null にして、理由は取り込むときに伝える。
+  // 別の PDF を選び直したときと取り込みを始めたときは、描きかけを止める (読むプロセスを2つ走らせない)。
+  let firstPage: AbortController | null = null;
+  ipcMain.handle("file:pdf-first-page", async (_event, payload: unknown) => {
+    if (!(payload instanceof Uint8Array) || payload.byteLength === 0 || pdfImportRunning) return null;
+    firstPage?.abort();
+    const controller = firstPage = new AbortController();
+    try {
+      const { drawPdfFirstPageInChildProcess } = await import("../pdf-reader-client");
+      return await drawPdfFirstPageInChildProcess(payload, { signal: controller.signal, timeoutMs: PDF_FIRST_PAGE_TIMEOUT_MS });
+    } catch {
+      return null;
+    } finally {
+      if (firstPage === controller) firstPage = null;
+    }
+  });
+
   ipcMain.handle("file:import-pdf", async (event, payload: unknown) => {
     const bytes = payload instanceof Uint8Array ? payload : null;
     if (!bytes || bytes.byteLength === 0) {
@@ -260,6 +279,7 @@ export function registerFileIpc(deps: RegisterFileIpcDeps): void {
       throw new Error(te("electron.pdfImport.busy"));
     }
     pdfImportRunning = true;
+    firstPage?.abort();
     const sender = event.sender;
     const controller = new AbortController();
     const abort = () => controller.abort();

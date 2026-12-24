@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { body, hoverSlowly, openDocument, resetClock, scrollToTop, selectText, stubAccount } from "../harness";
+import { body, clickAfterText, hoverSlowly, openDocument, resetClock, scrollToTop, selectText, stubAccount } from "../harness";
 import { finishedSample, sampleDocument } from "../fixtures";
 import { openMenu } from "./editor";
 import type { Scenes } from "./types";
@@ -43,8 +43,7 @@ export const reviewScenes: Scenes = {
       if (!result.ok) throw new Error(result.error ?? "could not keep a version");
     }, fileId);
     await resetClock(session);
-    await selectText(page, "二次関数の最大・最小");
-    await page.keyboard.press("End");
+    await clickAfterText(page, "二次関数の最大・最小");
     await page.keyboard.type("（演習）");
     await page.mouse.click(1400, 800);
     await expect(page.getByText("このPCに自動保存済み")).toBeVisible({ timeout: 30_000 });
@@ -59,6 +58,8 @@ export const reviewScenes: Scenes = {
     await versions.last().click();
     const restore = page.getByRole("button", { name: "この版に戻す" });
     await expect(restore).toBeVisible();
+    // The paper is grey until the version is drawn on it.
+    await expect(page.locator('.paged-surface[data-paged-surface-state="ready"]').first()).toBeVisible({ timeout: 30_000 });
     await session.shot("ed-history-2.jpg", { marks: [{ target: restore, label: "この版に戻す", side: "bottom" }, { target: page.getByRole("button", { name: "現在の版に戻る" }), label: "見るのをやめる", side: "bottom" }] });
   },
 
@@ -67,16 +68,14 @@ export const reviewScenes: Scenes = {
     await openDocument(session, finishedSample());
     await scrollToTop(page);
     const file = await openMenu(page, "ファイル");
-    await hoverSlowly(page, file.getByRole("menuitem", { name: "書き出す", exact: true }).first());
-    const pdfItem = page.getByRole("menuitem", { name: "PDFを書き出す", exact: true });
-    await expect(pdfItem).toBeVisible();
-    await session.shot("ed-pdf-1.jpg", { marks: [{ target: file.getByRole("menuitem", { name: "書き出す", exact: true }).first(), label: "① 書き出す", side: "left" }, { target: pdfItem, label: "② PDFを書き出す", side: "right" }] });
-    await pdfItem.click();
-    const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
-    await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
-    await session.shot("ed-pdf-2.jpg", { marks: [{ target: preview.getByRole("button", { name: "PDF保存", exact: true }), label: "PDF保存", side: "bottom" }] });
-    await preview.getByRole("button", { name: /^(閉じる|キャンセル)$/ }).first().click();
-    await expect(preview).toBeHidden();
+    const outputItem = file.getByRole("menuitem", { name: "出力する…", exact: true });
+    await session.shot("ed-pdf-1.jpg", { marks: [{ target: outputItem, label: "出力する" }] });
+    await outputItem.click();
+    const output = page.getByRole("dialog", { name: "出力する", exact: true });
+    await expect(output.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
+    await session.shot("ed-pdf-2.jpg", { marks: [{ target: output.getByRole("button", { name: "出力する", exact: true }), label: "PDFを保存する", side: "left" }] });
+    await output.getByRole("button", { name: "閉じる", exact: true }).click();
+    await expect(output).toBeHidden();
 
     const settings = await openMenu(page, "設定");
     await hoverSlowly(page, settings.getByRole("menuitem", { name: "表示" }));

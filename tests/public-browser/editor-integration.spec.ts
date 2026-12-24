@@ -136,13 +136,15 @@ test("Viewer display settings preserve SigmaDoc; edits survive host save and rel
   const fileMenu = page.getByRole("button", { name: "ファイル", exact: true });
   if (await fileMenu.isVisible()) {
     await fileMenu.click();
-    await page.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
+    await page.getByRole("menuitem", { name: "出力する…", exact: true }).click();
   } else {
     await page.getByRole("tab", { name: "ファイル", exact: true }).click();
-    await page.getByRole("button", { name: "書き出す", exact: true }).click();
+    await page.getByRole("button", { name: "出力する…", exact: true }).click();
   }
+  const output = page.getByRole("dialog", { name: "出力する", exact: true });
+  await output.getByRole("radio", { name: "sigmaファイル", exact: true }).click();
   const downloadReady = page.waitForEvent("download");
-  await page.getByText("sigmaファイルを書き出す", { exact: true }).click();
+  await output.getByRole("button", { name: "出力する", exact: true }).click();
   const download = await downloadReady;
   expect(download.suggestedFilename()).toBe(`${resavedTitle}.sigma`);
   expect(await download.failure()).toBeNull();

@@ -814,7 +814,7 @@ button.workspace-breadcrumb-item:focus-visible {
 }
 
 .watcher-degraded-status,
-.shared-title-status {
+.chrome-notice {
   display: inline-flex;
   flex: 0 1 230px;
   align-items: center;
@@ -825,23 +825,23 @@ button.workspace-breadcrumb-item:focus-visible {
   font-weight: 650;
 }
 
-/* 文言と再試行のボタンが切れない幅。 */
-.shared-title-status {
+/* 文言とボタンが切れない幅。 */
+.chrome-notice {
   flex-basis: auto;
 }
 
-.menubar-row:has(.shared-title-status) {
+.menubar-row:has(.chrome-notice) {
   --save-state-width: 250px;
 }
 
 .save-state > svg,
 .watcher-degraded-status svg,
-.shared-title-status > svg {
+.chrome-notice > svg {
   flex: 0 0 auto;
 }
 
 .watcher-degraded-status span,
-.shared-title-status > span {
+.chrome-notice > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

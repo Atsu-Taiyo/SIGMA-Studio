@@ -68,7 +68,12 @@ test("repeated figures keep their page coordinates through edits on page two, re
     await title.press("Enter");
     await page.locator(".page-flow .ProseMirror").first().click();
     await page.keyboard.insertText("問１　次の式を計算せよ。");
-    await expect(page.locator(".page-flow .ProseMirror").first()).toContainText("問１");
+    // The page break is refused until the document itself has the line just typed: page one would stay empty.
+    await expect.poll(() => page.evaluate(async () => {
+      const { storage } = window.desktopAPI!;
+      const [file] = await storage.listFiles();
+      return file ? JSON.stringify((await storage.loadDocument(file.fileId))?.content) : "";
+    })).toContain("問１");
     await page.keyboard.press(process.platform === "darwin" ? "Meta+Enter" : "Control+Enter");
     await expect(page.getByText("改ページ", { exact: true }).first()).toBeVisible();
     await page.keyboard.insertText("問２　次の方程式を解け。");
@@ -103,7 +108,8 @@ test("repeated figures keep their page coordinates through edits on page two, re
       await expect(shapes(first)).toHaveCount(1);
       expect((await box(first)).height).toBeCloseTo(height, 1);
       await page.keyboard.press("Escape");
-      const original = page.locator(`.page-running-region.${kind} .overlay-shape`).first();
+      // On page one itself: its band takes a moment to close, and until then only page two paints the figure.
+      const original = page.locator(".a4-page-sheet").first().locator(`.page-running-region.${kind} .overlay-shape`);
       await expect(original).toBeAttached();
       const initial = await position(page, original, 0);
       originals.set(kind, initial);

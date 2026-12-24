@@ -2020,8 +2020,8 @@ li[data-list-marker-typography]::marker {
   outline: none;
 }
 
-/* 図中テキストは常にユーザーが決めた幅で折り返す (内容に合わせた自動フィットは廃止)。
-   幅そのものは図形の inline style が持つので、ここは中身を枠へ合わせるだけ。 */
+/* 図中テキストは、図形が持つ幅で折り返す。字に合わせて広がる箱も、変わるのはその幅のほう
+   (`features/drawing/text-box-width.ts`)。幅は inline style が持つので、ここは中身を枠へ合わせるだけ。 */
 .overlay-text-shape {
   width: 100%;
   max-width: 100%;

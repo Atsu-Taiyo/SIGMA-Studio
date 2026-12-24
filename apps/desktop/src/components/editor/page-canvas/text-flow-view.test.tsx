@@ -10,10 +10,12 @@ import type { TextFlowBlock } from "@/features/text-editing";
 import { setAppLocale } from "@/lib/i18n/react";
 
 import type { PageCanvasInlineContent } from "./editor-extension";
+import { shellText, type MeasuredText } from "./measured-text";
 import {
   FlowExtensionFragmentPreview,
   FlowExtensionLayoutContext,
   InlineContentStack,
+  MeasureOnlyContext,
   TextFlowWithInlineContent,
   type FlowExtensionLayout,
 } from "./text-flow-view";
@@ -193,6 +195,14 @@ describe("TextFlowWithInlineContent", () => {
     });
     return position;
   }
+
+  it("names the text for which an empty measured shell stands, so that the small picture of its page can show it", async () => {
+    const saved = { height: "90px" } as MeasuredText;
+    await render(<MeasureOnlyContext.Provider value={new Map([["a", saved]])}>{view(new Map())}</MeasureOnlyContext.Provider>);
+    const shell = container.querySelector("[data-measured-text]")!;
+    expect(shell.textContent).toBe("");
+    expect(shellText.get(shell)).toEqual({ blocks: BLOCKS, mathFractionSizing: "uniform", headingNumbers: undefined });
+  });
 
   it("keeps the editor before a newly anchored card, with its caret and IME composition", async () => {
     await render(view(new Map()));

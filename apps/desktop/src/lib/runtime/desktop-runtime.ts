@@ -107,7 +107,13 @@ function createDesktopLibraryRepository(storage: DesktopStorageAPI): LocalLibrar
       // 二度手間で、390KB の教材で主スレッドを 13ms 止めていた (実測)。
       // 残すのは `ensurePageLayout` だけ (zod ではない・0.7ms 未満)。
       const payload = measurePerformance("DesktopRuntime.saveDocument", () => ensurePageLayout(document));
-      return storage.saveDocument(fileId, payload, options);
+      try {
+        return await storage.saveDocument(fileId, payload, options);
+      } catch (error) {
+        // main が文にしなかった失敗。呼び出し名と英語の文は記録にだけ残す (MISS R30)。
+        console.error("Failed to save the document.", error);
+        return { ok: false, error: te("electron.storage.saveFailed") };
+      }
     },
     listDocumentVersions(fileId) {
       return storage.listDocumentVersions(fileId);
