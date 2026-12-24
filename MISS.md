@@ -143,8 +143,8 @@ R29. **共有教材へ挿入するものの ID は、書き込む側が揃えて
 
 R30. **画面を覆う面の中で始めた操作の失敗は、その面の中に理由を出す。面の下にある状態表示だけに書かない。**
 2026-12-05 #549 (Windows 11・0.546.1「PDF保存を選ぶとすぐに終了してPDFファイルができていない。メッセージは何もない」): PDFプレビューのドロワーは画面全体を覆う。PDF保存の失敗 (書き出し前の保存の失敗・プレビューの更新による中止・画像やフォントの未読込・保存先への書き込み失敗) は、理由をエディタ右上の状態表示にだけ書いていたので、ドロワーの下に隠れ、利用者には「何も起きずに終わる」としか見えなかった。理由が見えないので、報告からも原因を絞れなかった。文言も `Error invoking remote method 'file:export-pdf': Error: ENOENT…` や `PDF_IMAGE_UNAVAILABLE` のままだった。単独の印刷ページ (`app/print/page.tsx`) には失敗の通知があり、ドロワーだけに無かった。
-規則: (1) ドロワー・ダイアログの中のボタンで始めた操作は、成功だけでなく失敗もその面に出す (`use-document-print-controller.ts` の `pdfExportError` → `PdfExportErrorToast`。再試行つき)。(2) main が返す失敗は利用者が読む文にする: IPC の呼び出し名は `ipcFailureReason` で外し、errno と内部コードは main で文にする (`electron.file.pdfWriteFailed`・`electron.pdf.imageUnavailable`)。(3) 「失敗が見えるか」は、状態の文字列ではなく、その通知が自分の位置で最前面にあること (`elementFromPoint`) で確かめる。
-検証: `tests/electron/pdf-export-failure-notice.spec.ts` (書き込みを断られた保存の理由がプレビューの上に出て、再試行で保存できる)、`electron/ipc/file.test.ts` (ロックされたファイル・読めない画像の文言)、`feature-owner-lifetime.test.tsx` (保存の失敗・書き出しの失敗の理由がドロワーへ渡り、次の試行で消える)。
+規則: (1) ドロワー・ダイアログの中のボタンで始めた操作は、成功だけでなく失敗もその面に出す (`use-document-print-controller.ts` の `pdfExportError` → `PdfExportErrorToast`。再試行つき)。(2) main が返す失敗は利用者が読む文にする: IPC の呼び出し名は `ipcFailureReason` で外し、errno と内部コードは main で文にする (`electron.file.pdfWriteFailed`・`electron.pdf.imageUnavailable`)。教材の保存は、理由と次にすることを文にし (`electron/save-failure.ts`)、元の文は台帳の記録 (`document-save-failed`) にだけ残す。(3) 「失敗が見えるか」は、状態の文字列ではなく、その通知が自分の位置で最前面にあること (`elementFromPoint`) で確かめる。
+検証: `tests/electron/pdf-export-failure-notice.spec.ts` (書き込みを断られた保存の理由がプレビューの上に出て、再試行で保存できる)、`electron/ipc/file.test.ts` (ロックされたファイル・読めない画像の文言)、`electron/save-failure.test.ts` と `electron/local-sigma-doc-store.test.ts` (保存できないときの文言と記録)、`feature-owner-lifetime.test.tsx` (保存の失敗・書き出しの失敗の理由がドロワーへ渡り、次の試行で消える)。
 原因: 失敗そのものの原因は R31。
 
 R31. **OS のダイアログを差し替えたテストは、ダイアログが閉じてウィンドウにフォーカスが戻る経路を通らない。フォーカスで読み直す一覧は、変わったときだけ画面へ反映する。**
