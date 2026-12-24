@@ -38,7 +38,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
   electron-smoke:
-    name: Electron persistence and IPC smoke (${{ matrix.shard }}/${{ strategy.job-total }})
+    name: Electron persistence and IPC smoke (${{ matrix.shard }})
     needs:
       - bundle
     strategy:
@@ -49,6 +49,7 @@ jobs:
           - 2
           - 3
           - 4
+          - fixed
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -97,13 +98,14 @@ jobs:
         env:
           SIGMA_ELECTRON_GROUP: electron-smoke
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/real-app-report.json
+          PART: ${{ matrix.shard == 'fixed' && 'locked-recovery column-rule editor-header-layout uiux-feedback url-link-actions pro-account shape-selection-card problem-solution collaboration-idle default-font undo-menu svg-to-sigma-shared shared-figure-layer-merge ui-locale-restart shared-concurrent-template' || format('--shard={0}/4 --retries=1', matrix.shard) }}
         run: |
           sudo apt-get update -o Acquire::Retries=3
           sudo apt-get install --yes --no-install-recommends -o Acquire::Retries=3 gnome-keyring
           xvfb-run --auto-servernum dbus-run-session -- bash -euo pipefail -c '
             printf "%s" "sigma-ci-fixture" | gnome-keyring-daemon --daemonize --components=secrets --unlock >/dev/null
             export XDG_CURRENT_DESKTOP=GNOME
-            pnpm --filter @sigma-studio/desktop run test:e2e:electron --shard=${{ matrix.shard }}/${{ strategy.job-total }} --retries=1
+            pnpm --filter @sigma-studio/desktop run test:e2e:electron $PART
           '
       - name: Summarize retries and enforce strict first-try pass on changed specs
         if: ${{ !cancelled() }}
@@ -111,7 +113,7 @@ jobs:
           CHANGED_SPECS: ''
         run: |
           node scripts/ci-summarize-playwright.mjs \
-            --label "Electron smoke (${{ matrix.shard }}/${{ strategy.job-total }})" \
+            --label "Electron smoke (${{ matrix.shard }})" \
             --changed-specs "$CHANGED_SPECS" \
             "$RUNNER_TEMP/real-app-report.json"
       - uses: actions/upload-artifact@v7
