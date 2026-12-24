@@ -25,6 +25,26 @@ export async function palm(page: Page, at: At) {
   });
   await page.touchscreen.tap(...at);
 }
+/**
+ * A finger stops the paper, which glides by `by` with each frame. However far apart the frames are here, one of them comes the
+ * moment before the finger lands. The next one takes the paper on, so `by` turns round when it has to stay under the finger.
+ */
+export async function stopPaper(page: Page, at: At, by: number, turns = false) {
+  const paper = await page.evaluateHandle(([by, turns]) => {
+    const view = document.querySelector(".editor-canvas")!, paper = { glides: true };
+    const lands = () => {
+      window.removeEventListener("pointerover", lands, true);
+      view.dispatchEvent(new Event("scroll"));
+    };
+    window.addEventListener("pointerover", lands, true);
+    const glide = () => { if (!paper.glides) return; view.scrollTop += by; if (turns) by = -by; requestAnimationFrame(glide); };
+    glide();
+    return paper;
+  }, [by, turns] as [number, boolean]);
+  await page.waitForTimeout(200);
+  await page.touchscreen.tap(...at);
+  await paper.evaluate(paper => { paper.glides = false; });
+}
 /** One finger, at the speed of a hand. It rests before it leaves, so that nothing goes on without it. */
 export async function pull(page: Page, [x, y]: At, [byX, byY]: At, { steps = 12, rest = 100 } = {}) {
   await touch(page, "touchStart", [x, y]);

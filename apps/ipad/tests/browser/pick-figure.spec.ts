@@ -4,7 +4,7 @@ import { buildInsertShape } from "../../../desktop/src/components/editor/overlay
 import { TABLE_CLICK_CELL } from "../../../desktop/src/components/editor/overlay-canvas/shapes/table";
 import { createGraph3DSpecPreset } from "../../../desktop/src/features/drawing";
 import { bodyOf, button, glyph, line, LONG, open, pick, reopen, sample, saved, shape, stored, strokes, stylus, text } from "./notebook";
-import { palm } from "./fingers";
+import { palm, stopPaper } from "./fingers";
 import { openInApp } from "./fixtures";
 
 /**
@@ -453,17 +453,8 @@ test("指で書くとき、紙を動かしたとき、動いている紙を止�
   const [at, up] = await onScreen(page, [[380, 760], [380, 560]]);
   await drag(page, line(...at, ...up), "pointercancel");
   await expect(frame(page)).toHaveCount(0);
-  // The paper goes on until the finger has landed, however long that takes here. To and fro, so that the figure stays under it.
-  const paper = await page.evaluateHandle(() => {
-    const view = document.querySelector(".editor-canvas")!, paper = { glides: true };
-    let by = 1;
-    const glide = () => { if (!paper.glides) return; view.scrollTop += by; by = -by; requestAnimationFrame(glide); };
-    glide();
-    return paper;
-  });
-  await page.waitForTimeout(200);
-  await page.touchscreen.tap(...at);
-  await paper.evaluate(paper => { paper.glides = false; });
+  // To and fro, so that the figure stays under the finger.
+  await stopPaper(page, at, 1, true);
   await page.waitForTimeout(800);
   await expect(frame(page)).toHaveCount(0);
   // The palm beside the pencil, and just after it.

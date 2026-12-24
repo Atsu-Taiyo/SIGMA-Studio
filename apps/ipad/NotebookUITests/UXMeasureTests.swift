@@ -57,6 +57,8 @@ class UXMeasure: XCTestCase {
         item.tap()
         taps += 1
     }
+    /// Turns it over in the menu. While it is on, the bar has a button of the same name, which closes the menu.
+    func writeWithFinger() { tap("その他"); choose("指で書く"); tap("その他") }
     /// How the eraser works, from its settings beside the sizes: 「部分」 or 「線ごと」.
     func setEraser(_ way: String) {
         tap("消しゴム"); tap("消しゴムの設定")
@@ -237,7 +239,7 @@ final class UXTaskTests: UXMeasure {
         begin()
         tap("なげなわ")
         record("囲んで動かす（道具を選ぶ）", taps)
-        tap("その他"); tap("指で書く"); tap("その他")
+        writeWithFinger()
         take("ボールペン")
 
         begin()
