@@ -2,14 +2,14 @@ import { expect, test, type Page } from "@playwright/test";
 import { button, sample, sheetsOf, text } from "./notebook";
 
 /** The app side of the bridge: it records what the page asks for, and answers with a listing. */
-async function library(page: Page, items: object[] = [], more: object = {}) {
+async function library(page: Page, items: object[] = [], more: object = {}, path = "/") {
   await page.addInitScript(() => {
     const sent: object[] = [];
     const host = window as unknown as {preview?(message:object):Promise<unknown>};
     Object.assign(window, { sent, webkit: { messageHandlers: { sigmaShared: host.preview && { postMessage: (m: object)=>host.preview?.(m) }, notebook: { postMessage: (message: object) => sent.push(message) },
       convert: { postMessage: async (message: object) => { sent.push(message); return (window as unknown as { convert(message: object): unknown }).convert(message); } } } } });
   });
-  await page.goto("/");
+  await page.goto(path);
   await page.waitForFunction(() => (window as unknown as { sent: { action: string }[] }).sent.some(m => m.action === "ready"));
   await list(page, items, more);
 }
@@ -21,6 +21,66 @@ const made = async (page: Page) => {
   const { name, json } = (await sent(page, "workspace")).findLast(m => m.operation === "create")!;
   return { name, doc: JSON.parse(json as string) };
 };
+
+for (const [name, path, turnA] of [["starts with ∀, which becomes its logo", "/index.html", true], ["shows its logo alone when its page is loaded once more", "/again.html", false]] as const) {
+  test(`the app ${name}, until the library is there`, async ({ page, request }) => {
+    const wrong: string[] = [];
+    page.on("console", message => { if (message.type() === "error") wrong.push(message.text()); });
+    page.on("pageerror", error => wrong.push(error.message));
+    // It is in the page itself, and moves before any script has run.
+    const drawn = await (await request.get(path)).text();
+    expect(drawn).toContain("startup-splash-logo");
+    expect(drawn.includes("startup-splash-mark")).toBe(turnA);
+    await library(page, [note("数学")], {}, path);
+    await expect(page.locator(".note-loading, [data-startup-splash]")).toHaveCount(0);
+    await button(page, "数学").click();
+    expect((await sent(page, "workspace")).at(-1)).toEqual({ action: "workspace", operation: "enter", id: "数学" });
+    // The page takes over what was drawn into it as it is.
+    expect(wrong).toEqual([]);
+  });
+}
+
+const loading = (page: Page, on: boolean) => page.evaluate(detail => window.dispatchEvent(new CustomEvent("sigma-loading", { detail })), on);
+/** What is seen of the logo over the app at a moment of its motion, however slow the machine is. */
+const at = (page: Page, ms: number) => page.locator(".note-loading").evaluate((cover, ms) => {
+  for (const motion of cover.getAnimations({ subtree: true })) { motion.pause(); motion.currentTime = ms; }
+  const seen = (part: string, pseudo?: string) => Number(getComputedStyle(part ? cover.querySelector(part)! : cover, pseudo).opacity);
+  const stroke = getComputedStyle(cover.querySelector(".is-first .startup-splash-sweep")!).transform;
+  return { ground: seen("", "::before"), stage: seen(".startup-splash-stage"), logo: seen(".startup-splash-logo"), stroked: stroke === "none" || new DOMMatrix(stroke).e === 0 };
+}, ms);
+
+test("a note on its way shows nothing for a second, then the logo as when the app starts, and a way back when it takes long", async ({ page }) => {
+  await library(page, [note("数学")]);
+  const cover = page.locator(".note-loading");
+  await loading(page, true);
+  // The stage is never transparent: WebKit would not have the strokes ready when the note keeps the page busy.
+  expect(await at(page, 0)).toEqual({ ground: 0, stage: 1, logo: 0, stroked: false });
+  expect(await at(page, 800)).toEqual({ ground: 0, stage: 1, logo: 0, stroked: false });
+  expect(await at(page, 1000)).toEqual({ ground: 1, stage: 1, logo: 0, stroked: false });
+  expect(await at(page, 1340)).toEqual({ ground: 1, stage: 1, logo: 0, stroked: true });
+  expect(await at(page, 1920)).toEqual({ ground: 1, stage: 1, logo: 1, stroked: true });
+  await expect(cover).toContainText("ノートを開いています");
+  await button(page, "ノートの一覧へ").click();
+  expect((await sent(page, "workspace")).at(-1)).toEqual({ action: "workspace" });
+  await expect(cover).toHaveCount(0);
+
+  // A file which cannot be opened, and one which can.
+  await loading(page, true);
+  await loading(page, false);
+  await expect(cover).toHaveCount(0);
+  await loading(page, true);
+  await page.evaluate(json => window.dispatchEvent(new CustomEvent("sigma-open", { detail: { session: "s", json, name: "数学" } })), JSON.stringify(sample([text("p_1", "本文の一行目")])));
+  await expect(page.locator(".editor-canvas .page-canvas")).toContainText("本文の一行目");
+  await expect(cover).toHaveCount(0);
+});
+
+test("where less motion is asked for, the whole logo comes after the same second", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await library(page);
+  await loading(page, true);
+  expect(await at(page, 800)).toEqual({ ground: 0, stage: 0, logo: 1, stroked: true });
+  expect(await at(page, 1000)).toEqual({ ground: 1, stage: 1, logo: 1, stroked: true });
+});
 
 test("the root is a single heading and only child folders have a path back", async ({ page }) => {
   await library(page);
@@ -129,7 +189,7 @@ for (const [room, width, height] of [["none", 210, 297.2], ["below", 210, 445.8]
     // The page of the PDF keeps its shape, whatever room there is.
     expect(shapes[0].props.w / shapes[0].props.h).toBeCloseTo(595 / 842, 1);
     expect(await sent(page, "imported")).toEqual([{ action: "imported", report: "" }]);
-    await expect(page.getByText("読み込んでいます")).toHaveCount(0);
+    await expect(page.locator(".note-loading")).toHaveCount(0);
   });
 }
 
@@ -178,8 +238,9 @@ test("a long import shows how far it is and can be stopped", async ({ page }) =>
   await page.evaluate(base64 => window.dispatchEvent(new CustomEvent("sigma-import", { detail: { name: "教科書.pdf", base64, room: "none" } })), Buffer.from("%PDF-1.4").toString("base64"));
   await expect(page.getByText(/^\d+ \/ 40 ページ$/)).toBeVisible();
   await button(page, "キャンセル").click();
+  expect(await sent(page, "open")).toEqual([{ action: "open", operation: "stop" }]);
   await expect.poll(() => sent(page, "imported")).toMatchObject([{ operation: "close" }]);
-  await expect(page.getByText("読み込んでいます")).toHaveCount(0);
+  await expect(page.locator(".note-loading")).toHaveCount(0);
   expect((await page.evaluate(() => (window as unknown as { sent: { json?: string }[] }).sent.filter(m => m.json))).length).toBe(0);
 });
 

@@ -232,10 +232,17 @@ extension NotebookController: UIDocumentPickerDelegate {
             return
         }
         switching = true
-        let doc = NotebookDocument(fileURL: url)
+        let logo = showLoading(), doc = NotebookDocument(fileURL: url)
+        opening = doc
         doc.open { success in
+            guard self.opening === doc else {
+                if success { doc.close { _ in scope?.stopAccessingSecurityScopedResource() } } else { scope?.stopAccessingSecurityScopedResource() }
+                return
+            }
+            self.opening = nil
             self.switching = false
             guard success else {
+                self.dispatch("sigma-loading", false)
                 scope?.stopAccessingSecurityScopedResource()
                 if self.document == nil { DispatchQueue.main.async { self.library.handle([:],in:self) } }
                 // A tab whose file cannot be opened any more goes away.
@@ -243,12 +250,31 @@ extension NotebookController: UIDocumentPickerDelegate {
                 self.status("開けませんでした。ファイルを選び直してください")
                 return
             }
-            self.replace(with: doc, scope: scope)
+            self.replace(with: doc, scope: scope, after: logo)
         }
     }
 
+    /// The page shows its logo if this takes long, until the note is there. Once the logo is drawn it moves by itself, however busy
+    /// the page is with the note.
+    private func showLoading() -> Task<Void, Never> {
+        Task {
+            _ = try? await web.callAsyncJavaScript("""
+                window.dispatchEvent(new CustomEvent("sigma-loading", {detail: true}));
+                const drawn = new Promise(done => requestAnimationFrame(() => setTimeout(done)));
+                await Promise.race([drawn, new Promise(done => setTimeout(done, 100))]);
+                """, arguments: [:], in: nil, contentWorld: .page)
+        }
+    }
+
+    /// The person goes back to the library instead of waiting for a note. It is closed again when its file is there.
+    func stopOpening() {
+        guard opening != nil else { return }
+        opening = nil
+        switching = false
+    }
+
     /// The note comes to the front in a tab. The one in front stays open behind it; the one which was behind is put away.
-    private func replace(with doc: NotebookDocument, scope: URL?) {
+    private func replace(with doc: NotebookDocument, scope: URL?, after logo: Task<Void, Never>) {
         guard !switching else { return }
         switching = true
         web.isUserInteractionEnabled = false
@@ -256,6 +282,7 @@ extension NotebookController: UIDocumentPickerDelegate {
         let closes = closing
         closing = nil
         Task {
+            await logo.value
             if leaving != nil {
                 await takeCover(leaving: true)
                 // What the pencil wrote a moment ago goes to the note it was written on.
@@ -556,30 +583,50 @@ extension NotebookController: UIDocumentPickerDelegate {
         guard !importer.isRunning else { scope?.stopAccessingSecurityScopedResource(); landed?([]); return }
         let layout = room ?? "none"
         let isPhoto = UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true
+        let ticket = UUID()
+        arriving = ticket
+        // What was chosen is opened at the end, and the logo stays until the note is there.
+        if landed == nil { dispatch("sigma-loading", true) }
         dispatch("sigma-import-progress", ["name":url.deletingPathExtension().lastPathComponent, "done":0, "total":0] as [String:Any])
         Task {
             defer { scope?.stopAccessingSecurityScopedResource() }
-            do {
-                // A file which is still in the cloud arrives first.
-                let data = try await Task.detached { () -> Data in
-                    var refused: NSError?, result: Result<Data, Error> = .failure(CocoaError(.fileReadUnknown))
-                    NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &refused) { url in
-                        result = Result {
-                            guard let size = try url.resourceValues(forKeys:[.fileSizeKey]).fileSize, size<=256*1024*1024 else { throw CocoaError(.fileReadTooLarge) }
-                            return try Data(contentsOf: url, options: .mappedIfSafe)
-                        }
+            // A file which is still in the cloud arrives first.
+            let read = await Task.detached { () -> Data in
+                var refused: NSError?, result: Result<Data, Error> = .failure(CocoaError(.fileReadUnknown))
+                NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &refused) { url in
+                    result = Result {
+                        guard let size = try url.resourceValues(forKeys:[.fileSizeKey]).fileSize, size<=256*1024*1024 else { throw CocoaError(.fileReadTooLarge) }
+                        return try Data(contentsOf: url, options: .mappedIfSafe)
                     }
-                    if let refused { throw refused }
-                    return isPhoto ? try PhotoPage.pdf(result.get()) : try result.get()
-                }.value
+                }
+                if let refused { throw refused }
+                return isPhoto ? try PhotoPage.pdf(result.get()) : try result.get()
+            }.result
+            // The person did not wait for it.
+            guard arriving == ticket else { landed?([]); return }
+            arriving = nil
+            do {
+                let data = try read.get()
                 let name = NotebookLibrary.clean(url.deletingPathExtension().lastPathComponent)
                 try importer.begin(url.lastPathComponent, into: place, landed: landed)
                 dispatch("sigma-import", ["name":(name.isEmpty ? "ノート" : name)+"."+(isPhoto ? "pdf" : url.pathExtension), "base64":data.base64EncodedString(), "room":layout])
             } catch {
                 landed?([])
-                dispatch("sigma-import-progress", ["name":""])
+                endImport()
                 notice("読み込めませんでした", (error as? CocoaError)?.code == .fileReadTooLarge ? "256MBまでのファイルを読み込めます。" : "ファイルを確かめて、もう一度お試しください。")
             }
         }
+    }
+    /// The person cancels an import whose file is still on its way. Once the page has the file, the page ends it by itself.
+    func stopImport() {
+        guard arriving != nil else { return }
+        arriving = nil
+        endImport()
+    }
+    private func endImport() {
+        dispatch("sigma-import-progress", ["name":""])
+        dispatch("sigma-loading", false)
+        // Nothing was on the screen yet when the app was started with the file.
+        if document == nil, sharedFront == nil { library.handle([:], in: self) }
     }
 }

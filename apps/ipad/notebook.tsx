@@ -9,7 +9,13 @@ import { NotebookPreferences } from "@/components/editor/notebook/NotebookPrefer
 import { AiAccount } from "./ai/AiSettings";
 import { Settings } from "./Settings";
 import { NotebookDialogs } from "./NotebookDialogs";
-import { createRoot } from "react-dom/client";
+import { createRoot, hydrateRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
+import { APP_READY_EVENT, StartupSplash } from "@/components/StartupSplash";
+import { Shimmer } from "@/components/ui/Shimmer";
+import { Importing, Loading } from "./Loading";
+import { NoteLogo } from "./NoteMark";
+import type { ImportProgress } from "./import";
 import "../../packages/editor/src/styles.css";
 import "./tablet.css";
 import "./pages.css";
@@ -37,6 +43,9 @@ async function openArchive(event: Event) {
   return converter.openArchive(event);
 }
 
+/** `build-web.mjs` drew it into the page, so that it moves before this script has run. */
+const splash = document.getElementById("splash");
+
 /** The note in front gets another name, by the way of its own page. */
 const renameFront = (name: string) => window.dispatchEvent(new CustomEvent("sigma-rename-note", { detail: name }));
 
@@ -52,6 +61,11 @@ function App() {
   /** The note in front, as it is now. */
   const [doc, setDoc] = useState<SigmaDocument>();
   const [error, setError] = useState("");
+  /** A note or a shared material is on its way to the front. Its editor says when it is there, as when SIGMA Studio starts. */
+  const [opening, setOpening] = useState(false);
+  const [importing, setImporting] = useState<ImportProgress>();
+  /** Nothing has been shown since the page was loaded. */
+  const [empty, setEmpty] = useState(!!splash);
   const [apart, setApart] = useState<{ from: string; to: string }>();
   const [renaming, setRenaming] = useState<{ name: string; typed?: string }>();
   const [creating, create] = useState<{ kind?: NewKind }>();
@@ -62,6 +76,7 @@ function App() {
   const sigma = useShared({ notice: setNotice,
     // A shared material which was opened is shown at once, in front of the notes.
     shown: (id: string) => { setFront(sharedScreen(id)); setLibrary(undefined); },
+    opening: setOpening,
     ended(id, note) {
       const tab = tabs.find(tab => tab.shared === id);
       if (library) { showShared(sharedView && !note); sendToTablet({ action: "workspace" }); }
@@ -94,13 +109,31 @@ function App() {
   const t = useT("workspace");
   const visible = !!(library || notes.length || error);
   useEffect(() => {
-    if (visible) sendToTablet({ action: "visible" });
+    if (!visible) return;
+    sendToTablet({ action: "visible" });
+    setEmpty(false);
   }, [visible]);
+  const over = !!(library || error || importing) && !opening;
+  useEffect(() => { if (over) window.dispatchEvent(new Event(APP_READY_EVENT)); }, [over]);
+  useEffect(() => {
+    // At once, before the work of opening keeps the page busy.
+    const loading = (event: Event) => flushSync(() => setOpening((event as CustomEvent<boolean>).detail));
+    const there = () => setOpening(false);
+    const progress = (event: Event) => { const { detail } = event as CustomEvent<ImportProgress>; setImporting(detail.name ? detail : undefined); };
+    window.addEventListener("sigma-loading", loading);
+    window.addEventListener(APP_READY_EVENT, there);
+    window.addEventListener("sigma-import-progress", progress);
+    return () => {
+      window.removeEventListener("sigma-loading", loading);
+      window.removeEventListener(APP_READY_EVENT, there);
+      window.removeEventListener("sigma-import-progress", progress);
+    };
+  }, []);
   const events = useMemo<NoteEvents>(() => ({
     status: setStatus,
     warn: message => setNotice({ kind: "warning", message }),
     apart: setApart,
-    error: setError,
+    error: message => { setError(message); setOpening(false); },
     changed: setDoc,
   }), []);
   useEffect(() => {
@@ -138,7 +171,7 @@ function App() {
       setLibrary(detail.path[0]?.id === detail.root ? { ...detail, path: detail.path.slice(1) } : detail);
     };
     // The note asked for is the one in front.
-    const back = ()=>setLibrary(undefined);
+    const back = ()=>{ setLibrary(undefined); setOpening(false); };
     const message = (e:Event)=>setStatus((e as CustomEvent<string>).detail);
     const saved = ()=>setStatus("");
     const start = ()=>create({});
@@ -296,12 +329,17 @@ function App() {
     {sharing && <SharingDialog item={sharing} shared={sigma} place={placeOf} close={() => setSharing(undefined)}
       moved={() => { showShared(true); sendToTablet({ action: "workspace" }); }}/>}
     <NotebookDialogs account={sigma.account}/>
+    <Loading on={opening || empty || !!importing} late={<>
+      <Shimmer>{opening ? "ノートを開いています" : "読み込んでいます"}</Shimmer>
+      <Button tone="secondary" onClick={() => { sigma.giveUp(); setOpening(false); sendToTablet({ action: "workspace" }); }}>ノートの一覧へ</Button>
+    </>}>{importing && <Importing {...importing}/>}</Loading>
   </BarTabs.Provider></AiAccount.Provider>;
 }
 
 // Keep the original Japanese default on devices without a choice.
 try { setAppLocale(localStorage.getItem(UI_LOCALE_STORAGE_KEY) === "en" ? "en" : "ja"); }
 catch { setAppLocale("ja"); }
+if (splash) hydrateRoot(splash, <StartupSplash logo={NoteLogo} turnA={!!splash.querySelector(".startup-splash-mark")}/>);
 createRoot(document.getElementById("root")!).render(
   <CommentAgentMentionsEnabled.Provider value={false}><NotebookPreferences.Provider value={props => <Settings {...props}/>}><App/></NotebookPreferences.Provider></CommentAgentMentionsEnabled.Provider>
 );

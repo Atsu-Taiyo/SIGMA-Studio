@@ -34,13 +34,36 @@ const standalone = await transform(await readFile(script, "utf8"), {
   define: { "import.meta.url": "document.baseURI" },
 });
 await writeFile(script, standalone.code);
-await writeFile(resolve(outdir, "index.html"), `<!doctype html>
+// The splash is drawn into the page, so that it moves while notebook.js is still on its way. React's browser build for
+// this (`react-dom/server`) opens a MessageChannel, with which Node never ends.
+const { outputFiles: [splash] } = await build({
+  ...options,
+  entryPoints: undefined,
+  stdin: { loader: "tsx", resolveDir: import.meta.dirname, contents: `
+    import { renderToString } from "react-dom/server.edge";
+    import { StartupSplash } from "@/components/StartupSplash";
+    import { NoteLogo } from "./NoteMark";
+    export const draw = turnA => renderToString(<StartupSplash logo={NoteLogo} turnA={turnA}/>);` },
+  write: false, external: [], banner: {}, logLevel: "warning",
+});
+const { draw } = await import("data:text/javascript;base64," + Buffer.from(splash.contents).toString("base64"));
+await copyFile(resolve(import.meta.dirname, "start.js"), resolve(outdir, "start.js"));
+// notebook.js is fetched at once, and `start.js` begins it.
+const start = (turnA) => ['<link rel="preload" as="script" href="notebook.js">',
+  `<div id="root"></div><div id="splash">${draw(turnA)}</div><script src="start.js"></script>`];
+// The app starts with the first one (∀, then the logo), and loads the second one if it has to load the page again (the logo
+// alone). The library makes its covers with the third one.
+for (const [name, [head, body]] of Object.entries({
+  "index.html": start(true),
+  "again.html": start(false),
+  "cover.html": ['<script defer src="notebook.js"></script>', '<div id="root"></div>'],
+})) await writeFile(resolve(outdir, name), `<!doctype html>
 <html lang="ja"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' sigma-app:; style-src 'self' sigma-app: 'unsafe-inline'; font-src 'self' sigma-app: sigma-app-font: data:; img-src 'self' sigma-app: sigma-collaboration-profile: data: blob:; worker-src 'self' sigma-app: blob:; connect-src 'self' sigma-app: blob: data:">
-<title>sigma note</title><link rel="stylesheet" href="notebook.css">
-</head><body><div id="root"></div><script defer src="notebook.js"></script></body></html>`);
+<title>sigma note</title><link rel="stylesheet" href="notebook.css">${head}
+</head><body>${body}</body></html>`);
 // The QA scripts (tests/*exercise.mjs, reflow.mjs) and their status badge are copied only into a QA copy of the app.
 // Nothing of them may be in the bundle that is shipped.
 for (const name of await readdir(outdir, { recursive: true })) {

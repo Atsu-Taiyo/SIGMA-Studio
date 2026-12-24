@@ -21,7 +21,9 @@ const unsettled = (error: unknown) => console.warn("The share which was begun wa
  * The one behind is not connected: what was written there is sent when it goes behind, and it catches up with
  * the others' changes when it comes to the front again.
  */
-export function useShared({ notice, shown, ended }: { notice(notice: Notice): void; shown?(id: string): void; ended?(id: string, note?: string): void }) {
+export function useShared({ notice, shown, opening: loading, ended }: { notice(notice: Notice): void; shown?(id: string): void;
+  /** A material is on its way to a new screen, or it does not come. */
+  opening?(on: boolean): void; ended?(id: string, note?: string): void }) {
   const t = useT("workspace");
   const [account, setAccount] = useState<AccountState>({ configured: false, user: null });
   const [connection, setClient] = useState<BrowserSharedClient | null>(null);
@@ -37,8 +39,8 @@ export function useShared({ notice, shown, ended }: { notice(notice: Notice): vo
   materialsRef.current = materials;
   // Never one of the account which was signed in before.
   const opened = client ? materials.find(material => material.id === front && material.actorId === client.user.actorId) : undefined;
-  const app = useRef({ shown, ended });
-  app.current = { shown, ended };
+  const app = useRef({ shown, loading, ended });
+  app.current = { shown, loading, ended };
   const currentClient = useRef(client);
   useLayoutEffect(() => { currentClient.current = client; }, [client]);
   /** Sending what earlier visits left unsent. Opening a material waits for it, so that one journal has one writer. */
@@ -48,6 +50,8 @@ export function useShared({ notice, shown, ended }: { notice(notice: Notice): vo
   const leaving = useRef(new Map<string, Promise<void>>());
   /** A material the app asked to open before the account was ready. */
   const asked = useRef<{ shared: string; actor: string; name: string }>(undefined);
+  /** The material which is to come to the front. */
+  const wanted = useRef<string>(undefined);
 
   useEffect(() => {
     if (!sharedChannel()) return;
@@ -159,20 +163,29 @@ export function useShared({ notice, shown, ended }: { notice(notice: Notice): vo
   /** Opens a material in a tab, or brings its tab to the front. `tell` says where a failure shows. */
   const openShared = useCallback((id: string, name: string, tell?: (notice: Notice) => void) => run(async () => {
     if (!client || !actor) return;
+    wanted.current = id;
     const load = async () => {
       await sending.current;
       await leaving.current.get(id);
       // Someone else signed in while it was waiting.
       if (client !== currentClient.current) return;
       const material = await SharedMaterial.open(client, id, name, { native: callNative, notice });
-      if (client !== currentClient.current) { void material.close(false).catch(() => {}); return; }
+      if (client !== currentClient.current || wanted.current !== id) { void material.close(false).catch(() => {}); return; }
       materialsRef.current = [...materialsRef.current, material];
       setMaterials(materialsRef.current);
     };
     if (!materialsRef.current.some(material => material.id === id)) {
+      app.current.loading?.(true);
       if (!opening.current.has(id)) opening.current.set(id, load().finally(() => { opening.current.delete(id); }));
-      await opening.current.get(id);
-      if (client !== currentClient.current) return;
+      try { await opening.current.get(id); }
+      catch (error) {
+        if (wanted.current !== id) return;
+        app.current.loading?.(false);
+        throw error;
+      }
+      // The person did not wait for it, or chose another one meanwhile.
+      if (wanted.current !== id) return;
+      if (client !== currentClient.current) { app.current.loading?.(false); return; }
     }
     setFront(id);
     app.current.shown?.(id);
@@ -181,6 +194,8 @@ export function useShared({ notice, shown, ended }: { notice(notice: Notice): vo
   }, undefined, tell), [actor, client, notice, run]);
   const open = useCallback((node: CatalogNode) => node.sharedDocumentId ? openShared(node.sharedDocumentId, node.name) : Promise.resolve(),
     [openShared]);
+  /** The person goes back to the library instead of waiting for a material. */
+  const giveUp = useCallback(() => { wanted.current = asked.current = undefined; setBusy(false); }, []);
   /** A note of this iPad becomes a shared material (`browser/start.ts`). One on a screen opens in its place. */
   const start = useCallback(async (place: NotePlace) => {
     if (!client || !actor) throw new Error("AUTH_REQUIRED");
@@ -234,12 +249,15 @@ export function useShared({ notice, shown, ended }: { notice(notice: Notice): vo
       const detail = (event as CustomEvent<{ shared: string; actor: string; name: string }>).detail;
       // A tab of another account is never opened for this one.
       if (actor && detail.actor !== actor) return;
-      asked.current = detail;
-      if (client) { asked.current = undefined; void openShared(detail.shared, detail.name, notice); }
+      if (client) void openShared(detail.shared, detail.name, notice);
+      else { asked.current = detail; app.current.loading?.(true); }
     };
     window.addEventListener("sigma-shared-open", ask);
     const waiting = asked.current;
-    if (client && waiting && waiting.actor === actor) { asked.current = undefined; void openShared(waiting.shared, waiting.name, notice); }
+    if (client && waiting) {
+      asked.current = undefined;
+      if (waiting.actor === actor) void openShared(waiting.shared, waiting.name, notice); else app.current.loading?.(false);
+    }
     return () => window.removeEventListener("sigma-shared-open", ask);
   }, [actor, client, notice, openShared]);
   const openDraft = useCallback((id: string) => run(async () => {
@@ -251,8 +269,8 @@ export function useShared({ notice, shown, ended }: { notice(notice: Notice): vo
   // The one which goes behind sends what was written on it, and is not connected until it is in front again.
   useEffect(() => opened?.front(), [opened]);
 
-  return useMemo(() => ({ account, client, nodes, busy, error, opened, materials, refresh, signIn, signOut, accountDeleted, open, show, keep, openDraft,
+  return useMemo(() => ({ account, client, nodes, busy, error, opened, materials, refresh, signIn, signOut, accountDeleted, open, giveUp, show, keep, openDraft,
     start, settle, end, clearError: () => setError("") }),
-  [account, client, nodes, busy, error, opened, materials, refresh, signIn, signOut, accountDeleted, open, show, keep, openDraft, start, settle, end]);
+  [account, client, nodes, busy, error, opened, materials, refresh, signIn, signOut, accountDeleted, open, giveUp, show, keep, openDraft, start, settle, end]);
 }
 export type Shared = ReturnType<typeof useShared>;

@@ -12,7 +12,9 @@
   <key>ITSAppUsesNonExemptEncryption</key><false/>
   <key>CFBundleDevelopmentRegion</key><string>ja</string>
   <key>NSCameraUsageDescription</key><string>ノートに写真を入れるために使います。</string>
-  <key>UILaunchScreen</key><dict/>
+  <!-- Every screen of the app is light. The launch screen has the ground of the page, on which the splash begins. -->
+  <key>UIUserInterfaceStyle</key><string>Light</string>
+  <key>UILaunchScreen</key><dict><key>UIColorName</key><string>Paper</string></dict>
   <key>UISupportedInterfaceOrientations</key>
   <array>
     <string>UIInterfaceOrientationPortrait</string>

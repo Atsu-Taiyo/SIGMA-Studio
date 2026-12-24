@@ -9,7 +9,8 @@ createServer(async (request, response) => {
   const { pathname } = new URL(request.url, "http://localhost");
   if (pathname === "/__build") { response.end(root); return; }
   const path = resolve(root, "." + decodeURIComponent(pathname));
-  const file = path === root ? resolve(root, "index.html") : path;
+  // Without a splash over it, so that a test begins at once. The start itself is tested with /index.html.
+  const file = path === root ? resolve(root, "cover.html") : path;
   if (!file.startsWith(root + sep)) { response.writeHead(403).end(); return; }
   try {
     const body = await readFile(file);

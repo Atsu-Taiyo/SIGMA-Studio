@@ -103,6 +103,7 @@ export class TabletApp {
   /** The person picks a file of another kind. The page reads it, and what it makes of it opens (`Import.swift`). */
   async take(name: string, content: Uint8Array | string) {
     this.made = []; this.report = undefined;
+    await this.emit("sigma-loading", true);
     await this.emit("sigma-import", { name, base64: Buffer.from(content).toString("base64"), room: "none" });
     await expect.poll(() => this.report).toBeDefined();
   }
@@ -115,6 +116,7 @@ export class TabletApp {
     const session = crypto.randomUUID();
     this.tabs.push({ id: "tab_" + session, name, session });
     this.front = session;
+    await this.emit("sigma-loading", true);
     await this.emit("sigma-open", { json: this.notes.get(name), session, name, ink: [], keep: this.tabs.at(-2)?.session });
     await this.publish();
   }
@@ -130,7 +132,7 @@ export class TabletApp {
     if (action === "save") { const name = this.tabs.find(tab => tab.session === session)?.name; if (name && this.notes.has(name)) this.notes.set(name, message.json); }
     if (action === "workspace" && operation === "enter") await this.open(this.handles.get(id)!);
     if (action === "workspace" && operation === "create") await this.open(this.write(message.name, message.json));
-    if (action === "imported") { this.report = message.report; if (this.made.length) await this.open(this.made[0]); }
+    if (action === "imported") { this.report = message.report; await (this.made.length ? this.open(this.made[0]) : this.emit("sigma-loading", false)); }
     if (action === "workspace" && (!operation || operation === "default" || operation === "local")) await this.list();
     if (action === "reference" && operation === "note") {
       const found = [...this.notes].find(([, json]) => (JSON.parse(json) as SigmaDocument).docId === id);
