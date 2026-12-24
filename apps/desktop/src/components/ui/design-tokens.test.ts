@@ -270,7 +270,8 @@ describe("design tokens", () => {
     const root = rootCustomProperties();
     const css = appCss();
     const button = rulesOf(css, ".app-shell .notebook-activate")[0].body;
-    const paper = rulesOf(css, ".workspace-persistent-grid").at(-1)!.body;
+    // 出力の紙面を開いている間に隠す決まり (印刷用) も同じ要素にあるので、重なりの順を書いた決まりから選ぶ。
+    const paper = rulesOf(css, ".workspace-persistent-grid").filter(({ body }) => body.includes("z-index:")).at(-1)!.body;
     const buttonCss = readFileSync(new URL("./Button.module.css", import.meta.url), "utf8");
     const railCss = readFileSync(new URL("../editor/CommentRail.module.css", import.meta.url), "utf8");
     const popover = /\bzIndex = (\d+),/.exec(readFileSync(new URL("../editor/ToolbarPopover.tsx", import.meta.url), "utf8"))![1];
