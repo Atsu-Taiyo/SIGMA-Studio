@@ -245,7 +245,7 @@
           "children": [
             {
               "type": "text",
-              "text": "Choose File > Export… to check the pages and save them as a PDF. On the web, choose Print there, then use your browser’s print dialog to save a PDF."
+              "text": "Choose File > Export… to check your document and save it as a PDF. On the web, choose Print there, then use your browser’s print dialog to save it as a PDF."
             }
           ]
         },

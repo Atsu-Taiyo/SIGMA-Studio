@@ -827,7 +827,6 @@ export const chrome = {
       place: "Import into",
       here: "This material",
       fresh: "A new material",
-      freshIn: "A new material in “{{name}}”",
       replace: "Replace this material",
       freshOnly: "This content cannot go into the open material. It will be imported as a new one.",
       hereFailed: "It could not be added to this material. Check that you can edit it, then try again.",

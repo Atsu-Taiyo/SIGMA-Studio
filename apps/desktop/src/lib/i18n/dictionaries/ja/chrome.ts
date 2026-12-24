@@ -837,7 +837,6 @@ export const chrome = {
       place: "取り込み先",
       here: "この教材",
       fresh: "新しい教材",
-      freshIn: "「{{name}}」の新しい教材",
       replace: "いまの教材と入れ替え",
       freshOnly: "この教材には入れられない内容です。新しい教材に取り込みます。",
       hereFailed: "この教材に入れられませんでした。編集できる状態か確かめて、もう一度お試しください。",

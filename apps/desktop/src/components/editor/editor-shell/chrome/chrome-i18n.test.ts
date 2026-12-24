@@ -87,6 +87,11 @@ const rightDockSource = productionSources(path.join(desktopRoot, "src/features/r
 for (const match of rightDockSource.matchAll(/["'](rightDock\.[a-zA-Z0-9_.]+)["']/g)) staticKeys.add(match[1]);
 for (const match of rightDockSource.matchAll(/`(rightDock\.[a-zA-Z0-9_.]*?)\$\{/g)) dynamicPrefixes.push(match[1]);
 
+// 「出力する」「取り込む」のダイアログの文言は components/transfer が引く。
+const transferSource = productionSources(path.join(desktopRoot, "src/components/transfer")).join("\n");
+for (const match of transferSource.matchAll(/["'](transfer\.[a-zA-Z0-9_.]+)["']/g)) staticKeys.add(match[1]);
+for (const match of transferSource.matchAll(/`(transfer\.[a-zA-Z0-9_.]*?)\$\{/g)) dynamicPrefixes.push(match[1]);
+
 const dictionaryKeys = flattenKeys(jaChrome as unknown as DictionaryValue);
 
 function isUsed(key: string): boolean {
