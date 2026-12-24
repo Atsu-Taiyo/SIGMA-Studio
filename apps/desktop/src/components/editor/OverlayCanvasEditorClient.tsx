@@ -46,6 +46,7 @@ import { useOverlaySelectionCommands } from "./overlay-canvas/use-selection-comm
 import { useOverlaySelectionPresentation } from "./overlay-canvas/use-selection-presentation";
 import { useOverlayShapeEditorController } from "./overlay-canvas/use-shape-editor-controller";
 import { useOverlaySnapshotState } from "./overlay-canvas/use-snapshot-state";
+import { useTextBoxWidths } from "./overlay-canvas/use-text-box-widths";
 import { useOverlayTextCommands } from "./overlay-canvas/use-text-commands";
 import { useOverlayVisibleShapes } from "./overlay-canvas/use-visible-shapes";
 
@@ -1363,11 +1364,20 @@ export default function OverlayCanvasEditorClient({
     window.addEventListener(GRAPH_SHAPE_EDIT_EVENT, handleGraphEdit);
     return () => window.removeEventListener(GRAPH_SHAPE_EDIT_EVENT, handleGraphEdit);
   }, [selectShape]);
+  const { getTextBoxSpan, updateChosenText } = useTextBoxWidths({
+    shapes,
+    shapesRef,
+    canvasRef,
+    backgroundLayer: backgroundLayerElement,
+    metrics: placementMetrics,
+    sheetX: insertionBounds?.x,
+    updateShape,
+  });
   useOverlayTextCommands({
     shapesRef,
     selectedIdsRef,
     editingShapeId,
-    updateShape,
+    updateShape: updateChosenText,
     activeTextEditorRef,
     modeRef
   });
@@ -1793,6 +1803,7 @@ export default function OverlayCanvasEditorClient({
     handleTableFirstCellReady,
     handleTableResize,
     handleTextMeasuredHeight,
+    handleTextMeasuredWidth,
     handleTextChange,
     handleTextEditorCancel,
     handleTextEditorFocus,
@@ -1825,7 +1836,9 @@ export default function OverlayCanvasEditorClient({
     onTableEditorFocus: handleTableEditorFocus,
     onTableFirstCellReady: handleTableFirstCellReady,
     onTableResize: handleTableResize,
+    getTextBoxSpan,
     onTextMeasuredHeight: handleTextMeasuredHeight,
+    onTextMeasuredWidth: handleTextMeasuredWidth,
     onTextChange: handleTextChange,
     onTextEditorCancel: handleTextEditorCancel,
     onTextEditorFocus: handleTextEditorFocus,

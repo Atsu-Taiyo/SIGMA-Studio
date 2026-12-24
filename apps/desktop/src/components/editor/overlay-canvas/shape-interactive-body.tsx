@@ -9,6 +9,7 @@ import type {
   OverlayTextBlock,
   SigmaTableSpec,
 } from "@/features/document";
+import type { TextBoxSpan } from "@/features/drawing";
 import { Graph3DPreview } from "@/features/rendering/adapters/react";
 import {
   GRAPH3D_ANIMATION_PREVIEW_EVENT,
@@ -50,8 +51,10 @@ interface OverlayShapeEditorHandlers {
   onTableFirstCellReady?: (editor: TiptapEditor, shapeId: OverlayShapeId) => void;
   onTableEditorFocus: (editor: TiptapEditor, shapeId: OverlayShapeId) => void;
   onTableResize: (shapeId: OverlayShapeId, patch: TableShapeResizePatch) => void;
+  getTextBoxSpan: (shapeId: OverlayShapeId) => TextBoxSpan | undefined;
   onTextMeasuredHeight: (shapeId: OverlayShapeId, height: number, options?: { preview?: boolean }) => void;
-  onTextChange: (shapeId: OverlayShapeId, blocks: OverlayTextBlock[]) => void;
+  onTextMeasuredWidth: (shapeId: OverlayShapeId, width: number, options?: { preview?: boolean }) => void;
+  onTextChange: (shapeId: OverlayShapeId, blocks: OverlayTextBlock[], width?: number) => void;
   onTextEditorCancel: (shapeId: OverlayShapeId) => void;
   onTextEditorFocus: (editor: TiptapEditor, shapeId: OverlayShapeId) => void;
 }
@@ -141,7 +144,9 @@ export function useOverlayShapeEditorRenderers(
     onTableEditorFocus,
     onTableFirstCellReady,
     onTableResize,
+    getTextBoxSpan,
     onTextMeasuredHeight,
+    onTextMeasuredWidth,
     onTextChange,
     onTextEditorCancel,
     onTextEditorFocus,
@@ -188,7 +193,9 @@ export function useOverlayShapeEditorRenderers(
         editing={editing}
         onFocus={onTextEditorFocus}
         onCancel={onTextEditorCancel}
+        getTextBoxSpan={getTextBoxSpan}
         onMeasuredHeight={onTextMeasuredHeight}
+        onMeasuredWidth={onTextMeasuredWidth}
         onChange={onTextChange}
       />
     ),
@@ -203,7 +210,9 @@ export function useOverlayShapeEditorRenderers(
     onTableEditorFocus,
     onTableFirstCellReady,
     onTableResize,
+    getTextBoxSpan,
     onTextMeasuredHeight,
+    onTextMeasuredWidth,
     onTextChange,
     onTextEditorCancel,
     onTextEditorFocus,

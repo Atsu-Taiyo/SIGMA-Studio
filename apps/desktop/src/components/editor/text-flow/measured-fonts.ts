@@ -21,3 +21,13 @@ export function readMeasuredFonts(): MeasuredFonts {
 export function measuredFontsHold(measured: MeasuredFonts, now: MeasuredFonts = readMeasuredFonts()): boolean {
   return measured.loaded && now.loaded && measured.ready === now.ready;
 }
+
+/** いま描いている文字の字体がまだ載っていないとき、載り終えてから一度だけ呼ぶ。載っているなら呼ばない。 */
+export function onceFontsAreLoaded(then: () => void): void {
+  const fonts = typeof window === "undefined" ? undefined : window.document.fonts;
+  // 先に `ready` を読む。読むとその場で組まれ、要る字体の読み込みが始まる (`readMeasuredFonts`)。
+  const ready = fonts?.ready;
+  if (fonts?.status === "loading") {
+    void ready?.then(then);
+  }
+}

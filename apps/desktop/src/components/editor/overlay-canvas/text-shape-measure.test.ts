@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CALLOUT_TEXT_PADDING } from "@/features/drawing";
 
-import { overlayTextBoxHeightForContent } from "./text-shape-measure";
+import { createOverlayTextWidthReader, measureOverlayTextNaturalWidth, overlayTextBoxHeightForContent } from "./text-shape-measure";
 import type { OverlayShape } from "./types";
 
 function textShape(fontSize?: number): Extract<OverlayShape, { type: "text" }> {
@@ -64,5 +66,55 @@ describe("the box height a measured content height means", () => {
     // A 24pt font renders a 32px line, so a content height of 0 still reserves one line.
     expect(overlayTextBoxHeightForContent(textShape(24), 0)).toBe(32);
     expect(overlayTextBoxHeightForContent(textShape(24), 100)).toBe(100);
+  });
+});
+
+describe("the width of a text with no line broken but its own", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(document, "fonts");
+  });
+
+  it("is read from a copy, which has no field for the formula being written, and is gone afterwards", () => {
+    document.body.innerHTML = '<div><div class="ProseMirror" contenteditable="true" style="width: 160px;"><p>前'
+      + '<span class="math"><span class="katex">x</span><span class="inline-math-field-host"><math-field></math-field></span></span>後</p></div></div>';
+    const before = document.body.innerHTML;
+    const copies: HTMLElement[] = [];
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+      copies.push(this);
+      expect(this.isConnected).toBe(true);
+      return 84;
+    });
+
+    expect(measureOverlayTextNaturalWidth(document.querySelector<HTMLElement>(".ProseMirror")!)).toBe(84);
+    const [copy] = copies;
+    expect(copy.innerHTML).toBe('<p>前<span class="math"><span class="katex">x</span></span>後</p>');
+    expect(copy.style.width).toBe("max-content");
+    expect(copy.hasAttribute("contenteditable")).toBe(false);
+    expect(document.body.innerHTML).toBe(before);
+  });
+
+  it("is read once for a text which is drawn as it was, however often it is asked for", () => {
+    const fonts = { status: "loaded", ready: Promise.resolve() };
+    Object.defineProperty(document, "fonts", { configurable: true, value: fonts });
+    document.body.innerHTML = '<div style="font-size: 12pt;"><div class="ProseMirror"><p>前後</p></div></div>';
+    const box = document.querySelector<HTMLElement>("div")!, content = document.querySelector<HTMLElement>(".ProseMirror")!;
+    let reads = 0;
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(() => { reads += 1; return 80 + reads; });
+    const read = createOverlayTextWidthReader();
+    const asked = () => { read(content); read(content); return [read(content), reads]; };
+    expect(asked()).toEqual([81, 1]);
+
+    content.querySelector("p")!.append("字");
+    expect(asked()).toEqual([82, 2]);
+    // An undo gives the box another size of letters, and leaves the text as it was.
+    box.style.fontSize = "18pt";
+    expect(asked()).toEqual([83, 3]);
+
+    // Until a font has come, nothing is certain.
+    Object.assign(fonts, { status: "loading", ready: new Promise(() => {}) });
+    expect(asked()).toEqual([86, 6]);
+    fonts.status = "loaded";
+    expect(asked()).toEqual([87, 7]);
   });
 });
