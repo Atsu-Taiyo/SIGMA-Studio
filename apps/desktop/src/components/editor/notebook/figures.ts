@@ -1,5 +1,5 @@
 import { formatOverlayTextBlocks, removeShapes, type OverlayPoint, type OverlayShape, type OverlayTextSize, type SigmaDocument } from "@/features/document";
-import { containsPoint, expandShapeIdsWithGroupMembers, getArcRadii, getLocalGeoPolygonPoints, getRotatedShapeVisualBounds, getShapeSelectionBounds, getSolidPoints, getSolidTopology, hitTestShape, isInk, isOverlayRichTextShape, isSolidShape, moveShape, normalizeLineKind, resizeShapesToBounds, scaleInk, setSolidSize, shapePointTransform, type InkLine } from "@/features/drawing";
+import { containsPoint, expandShapeIdsWithGroupMembers, getArcRadii, getLocalGeoPolygonPoints, getRotatedShapeVisualBounds, getSelectionRotationPivot, getShapeSelectionBounds, getSolidPoints, getSolidTopology, hitTestShape, isInk, isOverlayRichTextShape, isSolidShape, moveShape, normalizeLineKind, resizeShapesToBounds, scaleInk, setSolidSize, shapePointTransform, strokeBounds, type InkLine } from "@/features/drawing";
 import { intersectSegments } from "@/lib/graph-fill";
 import { foldInkOverlay, inkShapes, withBodyShapes, withInkShapes } from "@/lib/notebook-ink";
 import { lassoHits } from "./lasso";
@@ -23,6 +23,17 @@ export function joinAreas(areas: readonly Area[]): Area | undefined {
   const left = Math.min(...areas.map(a => a.left)), top = Math.min(...areas.map(a => a.top));
   return { left, top, width: Math.max(...areas.map(a => a.left + a.width)) - left, height: Math.max(...areas.map(a => a.top + a.height)) - top };
 }
+/** What all of them take on the paper, handwriting as wide as it is drawn. */
+export function shapesArea(shapes: readonly OverlayShape[]): Area | undefined {
+  const ink = shapes.filter(isInk);
+  return joinAreas([...(ink.length ? [strokeBounds(ink)] : []), ...shapes.filter(s => !isInk(s) && s.type !== "group").map(figureArea)]);
+}
+/**
+ * What figures turn about, as in the editor of the material: one about its own middle, several about the middle of the
+ * frame around them. Handwriting is never one thing, so with it that is the middle of the frame around all (`area`).
+ */
+export const turningMiddle = (figures: readonly OverlayShape[], all: readonly OverlayShape[], area?: Area): OverlayPoint | null =>
+  area ? { x: area.left + area.width / 2, y: area.top + area.height / 2 } : getSelectionRotationPivot(figures, all);
 
 const ROUND = 32;
 const round = (rx: number, ry: number, from = 0, to = Math.PI * 2) => {

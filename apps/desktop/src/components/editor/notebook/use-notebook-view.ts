@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { centerOf, holdPaper, paperOf, releasePaper, type ZoomAnchor } from "../editor-shell/paper-zoom";
 import { clampZoom } from "../editor-shell/zoom";
 import { isWriting } from "./pencil-down";
+import { isShiftFinger } from "./second-finger";
 import { ROOM_EASE, ROOM_MS, still, storedView, storeView, ZOOM_MS, type NotebookView, type ScreenPoint } from "./views";
 
 interface PageView extends NotebookView { makeRoom(change: () => void): void }
@@ -184,7 +185,7 @@ export function useNotebookView({ canvas, docId, zoom, magnify, enabled, inset }
     const move = (e: Event) => {
       const detail = (e as CustomEvent<PinchDetail>).detail;
       // A native pinch reaches window from anywhere: also while something covers the note, and on a page list over the paper.
-      if (!now && detail.phase === "began") elsewhere = !!document.elementFromPoint(detail.x, detail.y)?.closest(".notebook-side");
+      if (!now && detail.phase === "began") elsewhere = isShiftFinger() || !!document.elementFromPoint(detail.x, detail.y)?.closest(".notebook-side");
       if (!now && (elsewhere || canvas.closest("[inert]"))) return;
       if (detail.phase === "ended") {
         if (!now) return;
