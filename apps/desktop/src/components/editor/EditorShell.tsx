@@ -21,6 +21,7 @@ import { EditorPrintPreview } from "./editor-shell/editor-print-preview";
 import { tAi,tEditor,tShape,tWorkspace } from "./editor-shell/editor-translations";
 import { writeToSession } from "./editor-shell/write-to-session";
 import { statusAfterTabRecord } from "./editor-shell/tab-record-status";
+import { useForgetOpenedBackups } from "./editor-shell/SaveStatusIndicators";
 import { sessionReadOnlyExtensions } from "./editor-shell/session-read-only-extensions";
 import { useAiInlineGeometry } from "./editor-shell/use-ai-inline-geometry";
 import { useAiSurfaceController } from "./editor-shell/use-ai-surface-controller";
@@ -85,7 +86,7 @@ RotateCcw,
 TriangleAlert,
 X,
 } from "lucide-react";
-import type { CSSProperties,MouseEvent,ReactNode,SetStateAction } from "react";
+import type { CSSProperties,MouseEvent,ReactNode,RefObject,SetStateAction } from "react";
 import { flushSync } from "react-dom";
 import {
 lazy,
@@ -529,7 +530,9 @@ interface EditorHistorySelection {
  * ストアの寿命はこの画面の寿命に一致させる。React の外から `getState()` で同期的に読めるため、
  * 保存や CAS のように「今この瞬間の値」が要る経路も ref の二重管理なしに書ける。
  */
-function EditorChromeSlot({ chrome }: { chrome: Parameters<typeof renderEditorChrome>[0] }) {
+function EditorChromeSlot({ chrome, shellRef }: { chrome: Parameters<typeof renderEditorChrome>[0]; shellRef: RefObject<HTMLElement | null> }) {
+  // ペンの画面や隣のペインから戻ると、見出しは作り直される。幅もそのたびに測り直す。
+  useCompactChrome(shellRef, chrome.appMenu.uiLayoutPreference.mode);
   return renderEditorChrome(chrome);
 }
 
@@ -750,6 +753,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const setSelectedId = useStore(editorStore, (state) => state.setSelectedId);
   const setSelectedInlineMath = useStore(editorStore, (state) => state.setSelectedInlineMath);
   const setStatusMessage = useStore(editorStore, (state) => state.setStatusMessage);
+  const addUnopenedBackup = useStore(editorStore, (state) => state.addUnopenedBackup);
   const selectedId = useStore(editorStore, (state) => state.selectedId);
   const [degradedWatcherScopes, setDegradedWatcherScopes] = useState<DegradedWatcherScope[]>([]);
   const announceRecovery = useCallback((
@@ -1338,7 +1342,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       : { ...storedUiLayoutPreference, mode: "docs" as const }
   ), [storedUiLayoutPreference]);
   const appShellRef = useRef<HTMLDivElement>(null);
-  useCompactChrome(appShellRef, uiLayoutPreference.mode);
   // サイドバーの内容のカードを差し込む場所 (キャンバス右上に浮かぶカードの並びの先頭)。
   const [rightDockPeekHost, setRightDockPeekHost] = useState<HTMLElement | null>(null);
   // その並びが小さなアイコンだけのとき、サイドバーの内容のカードも同じ大きさに合わせる。
@@ -4122,8 +4125,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       applyMergedExternalDocument,
       setOpenFileIds,
       setActiveFileId,
+      saveWorkspaceState,
       setSaveState,
       setStatusMessage,
+      addUnopenedBackup,
       setDegradedWatcherScopes,
       dispatchDocumentStorageChange,
       tEditor,
@@ -4138,10 +4143,13 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     refreshDocumentMetadatas,
     refreshMcpEditProposals,
     runDocumentReplacement,
+    saveWorkspaceState,
     setSaveState,
     setStatusMessage,
+    addUnopenedBackup,
     switchAwayFromDeletedFile,
   ]);
+  useForgetOpenedBackups(activeFileId, openFileIds);
 
   const titleBeforeEditRef = useRef<{ fileId: string; title: string } | null>(null);
   const updateMetadata = (metadata: SigmaDocument["metadata"]) => {
@@ -5351,8 +5359,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           figureSelected={overlaySelection.selectedCount > 0} releaseFigures={releaseFigures}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
           print={(mode) => { setTapeExport(mode); openPrintPreview(); }} ask={requestAiEditWithScreenshot}
-          close={() => openInkTools(false)} />
-        : <EditorChromeSlot chrome={chrome} />)}
+          close={() => openInkTools(false)} openFile={openDocumentInWorkspace} />
+        : <EditorChromeSlot chrome={chrome} shellRef={appShellRef} />)}
       {paneFocused && pageEditorMounted && !notebookActive && !isWhiteboardDocument && !documentWriteBlocked
         && (!isEmbedded || embeddedHost?.notebook) &&
         <NotebookButton className="notebook-activate" iconOnly aria-label={tE("notebook.openInk")} title={tE("notebook.openInk")}

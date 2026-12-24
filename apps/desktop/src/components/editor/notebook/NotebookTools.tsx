@@ -41,7 +41,7 @@ import { inkPreviewPath, useInkGestures, type StrokeRequest } from "./use-ink-ge
 import { fitZoom, useNotebookView } from "./use-notebook-view";
 import { captureRegionImage, waitForNextPaint } from "../region-capture/region-capture-client";
 import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
-import { SaveStatusBadge } from "../editor-shell/SaveStatusIndicators";
+import { SaveStatusBadge, SetAsideStatus } from "../editor-shell/SaveStatusIndicators";
 
 type Menu = "options" | "pages" | "more" | "search" | "comments";
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { appendedStroke?: boolean }) => unknown;
@@ -71,6 +71,7 @@ interface Props {
   undo(): void;
   redo(): void;
   close(): void;
+  openFile(fileId: string): Promise<void>;
   print(mode:"cover"|"omit"): void;
   ask(attachment: AiEditAttachment, anchor: { left: number; top: number }): void;
 }
@@ -101,7 +102,7 @@ async function painted(canvas: HTMLElement, id: string) {
   await frame();
 }
 
-export function NotebookTools({ surface, doc, commit, tablet, discussion, search, go, currentPage, pageCount, selectedId, figureSelected, releaseFigures, magnify, zoom, undo, redo, close, print, ask }: Props) {
+export function NotebookTools({ surface, doc, commit, tablet, discussion, search, go, currentPage, pageCount, selectedId, figureSelected, releaseFigures, magnify, zoom, undo, redo, close, openFile, print, ask }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
   const [preferences, prefer] = useInkPreferences();
@@ -563,7 +564,7 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
           {title}
           {status && <span role="status">{status}</span>}
           <div className="notebook-spacer"/>
-          <div className="save-state-wrap" aria-live="polite"><SaveStatusBadge errorsOnly/></div>
+          <div className="save-state-wrap" aria-live="polite"><SaveStatusBadge errorsOnly/><SetAsideStatus open={openFile}/></div>
           {pagesButton}{addButton}{moreButton}
           {toolButton(t("notebook.exit"),X,close)}
         </div>
