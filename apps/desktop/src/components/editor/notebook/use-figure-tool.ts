@@ -1,6 +1,7 @@
 import { useRef, useState, type RefObject } from "react";
 import type { OverlayPoint, OverlayShape } from "@/features/document";
 import type { DrawingPoint, OverlayInsertCommand } from "@/features/drawing";
+import type { InsertTool } from "../overlay-canvas/interaction-mode";
 import { isPointSnappedClickDrawingTool, isPointSnappedInsertDragTool } from "../overlay-canvas/shapes/create-shape";
 import { drawFigure, isPlaced, tidyEnd, type FigureStyle } from "./figure-tools";
 import type { Guides, Held, Snapping } from "./snap";
@@ -15,6 +16,8 @@ export interface Sketch {
   closes?: boolean;
   /** What its end lies on. */
   guides?: Guides;
+  /** The area which is pulled for a part (`use-placement.ts`), shown as in the editor of the material. */
+  area?: { tool: InsertTool; start: OverlayPoint; current: OverlayPoint };
 }
 export interface SketchView { show(sketch?: Sketch): void }
 /** A tap this close to the first or the last point on the screen ends a line which is placed point by point. */
