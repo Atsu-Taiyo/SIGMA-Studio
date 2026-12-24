@@ -185,6 +185,26 @@ export function strokeBounds(strokes: InkLine[]) {
   return { left, top, width: right-left, height: bottom-top };
 }
 
+/** `strokeBounds` of strokes which are being turned. How far each point reaches is asked once, and not at every angle. */
+export function turnedStrokeBounds(strokes: readonly InkLine[]) {
+  const points = new Float64Array(strokes.reduce((sum, s) => sum + s.props.points.length, 0) * 3);
+  let next = 0;
+  for (const s of strokes) {
+    const widths = inkExtent(s.props.ink, s.props.points);
+    s.props.points.forEach((p, i) => { points[next++] = s.x + p.x; points[next++] = s.y + p.y; points[next++] = widths[i] / 2; });
+  }
+  return (middle: OverlayPoint, angle: number) => {
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (let i = 0; i < points.length; i += 3) {
+      const dx = points[i] - middle.x, dy = points[i + 1] - middle.y, r = points[i + 2];
+      const x = middle.x + dx * cos - dy * sin, y = middle.y + dx * sin + dy * cos;
+      left = Math.min(left, x - r); top = Math.min(top, y - r); right = Math.max(right, x + r); bottom = Math.max(bottom, y + r);
+    }
+    return { left, top, width: right - left, height: bottom - top };
+  };
+}
+
 export function scaleInk(shape:InkLine, factor:number, origin:OverlayPoint):InkLine {
   const width=Math.min(256,shape.props.ink.width*factor);
   return {...shape,x:origin.x+(shape.x-origin.x)*factor,y:origin.y+(shape.y-origin.y)*factor,

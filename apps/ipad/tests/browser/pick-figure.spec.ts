@@ -284,6 +284,68 @@ test("つまみに触れた指ともう1本で、紙を拡げようとしても�
   await expectChosen(page, "box");
 });
 
+test("つまみを引いている間のもう1本の指は、Shift キーの代わりになる。図形は縦横の比を保って大きくなり、15度ごとに回り、紙は動かない", async ({ page }) => {
+  await open(page, note(geo("box", "rectangle", [240, 360], [200, 140])));
+  await tap(page, [340, 430]);
+  await expectChosen(page, "box");
+  const paper = () => page.locator(".editor-canvas .page-canvas").first().evaluate(el => { const { left, top, width } = el.getBoundingClientRect(); return [left, top, width]; }), still = await paper();
+  /** One finger pulls a handle, another one comes and goes beside it, and the first one is lifted. `now`: the frame and the angle after each part of it. */
+  const pull = async (grip: string, [near, far, last]: [At, At, At]) => {
+    const { x, y } = await room(page, grip), beside = await onScreen(page, [[120, 900]]);
+    await page.waitForTimeout(550);
+    return page.evaluate(async ([[x, y], steps, [px, py]]) => {
+      const wait = (ms: number) => new Promise(r => setTimeout(r, ms)), held = new Map<number, Element>();
+      const pointer = (name: string, pointerId: number, clientX: number, clientY: number) => {
+        if (name === "pointerdown") held.set(pointerId, document.elementFromPoint(clientX, clientY)!);
+        const on = held.get(pointerId)!;
+        on.dispatchEvent(new PointerEvent(name, { pointerId, pointerType: "touch", clientX, clientY, bubbles: true, cancelable: true, composed: true, button: 0, buttons: 1 }));
+        if (name === "pointermove") return;
+        if (name === "pointerup") held.delete(pointerId);
+        on.dispatchEvent(Object.defineProperty(new Event(name === "pointerdown" ? "touchstart" : "touchend", { bubbles: true, cancelable: true }), "touches", { value: Array.from(held) }));
+      };
+      const pinch = (phase: string, scale: number) => window.dispatchEvent(new CustomEvent("sigma-pinch", { detail: { phase, scale, x: px, y: py } }));
+      const to = async ([dx, dy]: readonly [number, number]) => { for (let i = 1; i <= 6; i++) { pointer("pointermove", 21, x + dx * i / 6, y + dy * i / 6); await wait(16); } };
+      const seenNow = () => { const { width, height } = document.querySelector(".notebook-chrome .overlay-selection-box")!.getBoundingClientRect(); return { width, height, angle: document.querySelector(".notebook-angle")?.textContent ?? null }; };
+      /** Once it has stood still for a few frames. */
+      const now = async () => {
+        await wait(60);
+        let at = seenNow();
+        for (let still = 0; still < 4;) { await new Promise(requestAnimationFrame); const next = seenNow(); still = JSON.stringify(next) === JSON.stringify(at) ? still + 1 : 0; at = next; }
+        return at;
+      };
+      const seen = [];
+      pointer("pointerdown", 21, x, y); await to(steps[0]); await wait(350); seen.push(await now());
+      // The other one lands on the paper. The glass tells of two fingers, which would zoom the page.
+      pointer("pointerdown", 22, px, py); pinch("began", 1); pinch("changed", 1.6); seen.push(await now());
+      for (const p of steps.slice(1, 2)) { pointer("pointermove", 21, x + p[0], y + p[1]); seen.push(await now()); }
+      pinch("ended", 1.6); pointer("pointerup", 22, px, py); seen.push(await now());
+      for (const p of steps.slice(2)) { pointer("pointermove", 21, x + p[0], y + p[1]); seen.push(await now()); }
+      pointer("pointerup", 21, x + steps.at(-1)![0], y + steps.at(-1)![1]);
+      return seen;
+    }, [[x, y], [near, far, last], beside[0]] as const);
+  };
+  const first = await shape(page, "box"), even = first.width / first.height, ratio = ({ width, height }: { width: number; height: number }) => width / height;
+  const [alone, both, on, left, after] = await pull("se", [[60, 4], [90, 10], [120, 4]]);
+  expect(ratio(alone)).toBeGreaterThan(even * 1.15);
+  // From when it comes until the first one pulls on without it, they stay in proportion.
+  for (const kept of [both, on, left]) expect(ratio(kept)).toBeCloseTo(even, 1);
+  expect(on.width).toBeGreaterThan(both.width + 15);
+  expect(ratio(after)).toBeGreaterThan(even * 1.3);
+  await expectChosen(page, "box");
+  expect(ratio(await shape(page, "box"))).toBeGreaterThan(even * 1.3);
+  expect(await paper()).toEqual(still);
+  // The one which turns.
+  await button(page, "取り消す").click();
+  const degrees = (await pull("turn", [[40, 6], [70, 20], [74, 24]])).map(({ angle }) => parseFloat(angle!));
+  expect(degrees[0] % 15).not.toBe(0);
+  expect(degrees.slice(1, 4).map(by => by % 15)).toEqual([0, 0, 0]);
+  expect(degrees[2]).toBeGreaterThan(degrees[1]);
+  await expectChosen(page, "box");
+  expect(await paper()).toEqual(still);
+  expect((await figures(page)).map(({ id }) => id)).toEqual(["box"]);
+  expect(await ink(page)).toEqual([]);
+});
+
 test("指で選んだ図形の上でも、ペンは書く。図形は動かず、大きさも変わらない", async ({ page }) => {
   await open(page, note(geo("box", "rectangle", [240, 360], [200, 140])));
   const first = await figures(page);
