@@ -78,15 +78,15 @@ export function useForgetOpenedBackups(activeFileId: string, openFileIds: readon
 
 /** 保存していなかった編集を、別の教材に退避したこと。画面からは書いたものが消えるので、その教材を開くまで出す。 */
 export function SetAsideStatus({ open }: { open: (fileId: string) => Promise<void> }) {
-  const t = useT("editor");
+  const tEditor = useT("editor");
   const fileId = useEditorStore((state) => state.unopenedBackups.at(-1));
   if (!fileId) return null;
   return (
     <ChromeNotice
-      detail={t("status.externalLoadedSetAside")}
-      action={<Button size="sm" onClick={() => void open(fileId)}>{t("status.openSetAside")}</Button>}
+      detail={tEditor("status.externalLoadedSetAside")}
+      action={<Button size="sm" onClick={() => void open(fileId)}>{tEditor("status.openSetAside")}</Button>}
     >
-      {t("status.editsSetAside")}
+      {tEditor("status.editsSetAside")}
     </ChromeNotice>
   );
 }
