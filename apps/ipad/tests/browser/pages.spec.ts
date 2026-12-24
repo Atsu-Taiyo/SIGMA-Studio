@@ -792,14 +792,15 @@ test("前のページが増えても減っても、見ている紙は動かず�
   const list = page.locator(".notebook-thumbs"), place = () => boxOf(page, ".page-flow [data-sigma-doc-id=p_19]");
   await page.waitForTimeout(300);
   const before = await place();
-  /** Where the text of the page lies in each frame as it is painted. */
+  /** Where the text of the page lies in each frame as it is painted. In between, the paper may have its new text already and not its new place: only a new observer is told the place of the frame. */
   const steady = async (change: () => Promise<void>) => {
     await page.evaluate(() => {
       const places: number[] = [], until = performance.now() + 1500;
-      const look = () => {
-        places.push(document.querySelector(".page-flow [data-sigma-doc-id=p_19]")!.getBoundingClientRect().y);
-        if (performance.now() < until) requestAnimationFrame(() => { const after = new MessageChannel(); after.port1.onmessage = look; after.port2.postMessage(0); });
-      };
+      const look = () => new IntersectionObserver(([{ boundingClientRect }], self) => {
+        self.disconnect();
+        places.push(boundingClientRect.y);
+        if (performance.now() < until) look();
+      }).observe(document.querySelector(".page-flow [data-sigma-doc-id=p_19]")!);
       Object.assign(window, { places });
       look();
     });
