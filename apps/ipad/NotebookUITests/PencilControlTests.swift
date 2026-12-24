@@ -9,7 +9,13 @@ final class PencilControlTests: UXMeasure {
     }
     private func shown(_ name: String, within timeout: TimeInterval = 5) -> XCUIElement? {
         guard any(name).firstMatch.waitForExistence(timeout: timeout) else { return nil }
-        return any(name).allElementsBoundByIndex.last(where: \.isHittable)
+        // The library is there already while the logo of the start still lies over it.
+        let until = Date(timeIntervalSinceNow: timeout)
+        repeat {
+            if let item = any(name).allElementsBoundByIndex.last(where: \.isHittable) { return item }
+            usleep(200_000)
+        } while until > .now
+        return nil
     }
     /// One tap of the pencil in the middle of the control.
     @discardableResult

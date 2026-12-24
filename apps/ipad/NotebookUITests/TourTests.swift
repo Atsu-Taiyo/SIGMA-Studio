@@ -32,7 +32,7 @@ final class TourTests: UXMeasure {
         tap("作成")
         XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         sleep(1)
-        tap("その他"); tap("指で書く"); tap("その他")
+        writeWithFinger()
         try Fingers.write(NotebookUITests.formula.map { $0.map { CGPoint(x: $0.x*0.8+210, y: $0.y+50) } })
         tap("色 2")
         try Fingers.write([curve(CGPoint(x: 270, y: 480), 380, 46, waves: 2)])
