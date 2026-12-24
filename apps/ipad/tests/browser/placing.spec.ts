@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openAgain, openInApp } from "./fixtures";
-import { pull, touch, zoomed } from "./fingers";
+import { palm, pull, touch, zoomed } from "./fingers";
 import { action, kept, looks, material, note as noteIn, type Kept } from "./material";
 import { button, line, LONG, onScreen, pick, settled, stored, stylus, text, writeAt, type At } from "./notebook";
 import { area, asked, choose, idle, ORIGIN, PARTS, press, put, take, type Hand, type Part } from "./placing";
@@ -159,13 +159,13 @@ test.describe("グラフは、範囲を引いてから原点を決める", () =>
   test("ペンで引いた直後に付いた手のひらは、原点にならない", async ({ page }) => {
     await openInApp(page, note());
     await take(page, "グラフ");
-    const [a, b, palm] = await onScreen(page, [FROM, TO, [420, 350]]);
+    const [a, b, hand] = await onScreen(page, [FROM, TO, [420, 350]]);
     await stylus(page, line(...a, ...b), { lift: false });
-    await touch(page, "touchStart", palm);
+    await touch(page, "touchStart", hand);
     await stylus(page, [b], { down: false });
-    await touch(page, "touchEnd", palm);
+    await touch(page, "touchEnd", hand);
     await expect(asked(page, ORIGIN)).toBeVisible();
-    await page.touchscreen.tap(...palm);
+    await palm(page, hand);
     await settled(page);
     await expect(asked(page, ORIGIN)).toBeVisible();
     await originAt(page, MIDDLE);
@@ -420,6 +420,29 @@ test.describe("図形の「グラフ」も、引いた後に原点を決める",
       await chosen(page, 0);
     }
     for (const left of [1, 0]) { await button(page, "取り消す").tap(); await expect.poll(async () => (await graphs(page)).length).toBe(left); }
+  });
+
+  test("原点を待つ間に別の図形を選ぶと、グラフは原点が中央のまま残り、すぐにその図形を引ける", async ({ page }) => {
+    await openInApp(page, note());
+    await pick(page, "図形");
+    const list = page.getByRole("menu", { name: "ほかの図形" });
+    for (const [name, geo, take] of [
+      ["四角形", "rectangle", () => button(page, "四角形").tap()],
+      ["正五角形", "regularPolygon", async () => { await button(page, "ほかの図形").tap(); await list.getByRole("menuitem", { name: "正五角形", exact: true }).tap(); }],
+    ] as const) await test.step(name, async () => {
+      await button(page, "グラフ").tap();
+      await area(page, FROM, TO, "pencil");
+      await expect(asked(page, ORIGIN)).toBeVisible();
+      await take();
+      await idle(page); await expect(list).toHaveCount(0); await expect(frame(page)).toHaveCount(0);
+      expect(await kept(page)).toHaveLength(1);
+      await originAt(page, MIDDLE);
+      // The pencil draws the other figure at once, and does not pick the origin inside the graph any more.
+      await area(page, IN, [IN[0] + 90, IN[1] + 200], "pencil");
+      await expect.poll(async () => (await kept(page)).map(shape => shape.props.geo)).toEqual([undefined, geo]);
+      await originAt(page, MIDDLE);
+      for (const left of [1, 0]) { await button(page, "取り消す").tap(); await expect.poll(async () => (await kept(page)).length).toBe(left); }
+    });
   });
 });
 

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { bodyOf, button, formula, glyph, line, LONG, open, pencil, pick, sample, saved, strokes, stylus, text } from "./notebook";
+import { palm } from "./fingers";
 import { openInApp } from "./fixtures";
 import { island } from "./writing-aids";
 
@@ -161,8 +162,7 @@ test("ペンで書いている間と直後に手のひらが触れても、長�
   const at = await glyph(page, "有界性");
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-writing", { detail: true })));
   await page.touchscreen.tap(at.x + 4, at.y + 8);
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-writing", { detail: false })));
-  await page.touchscreen.tap(at.x + 4, at.y + 8);
+  await palm(page, [at.x + 4, at.y + 8]);
   await page.waitForTimeout(150);
   expect(await writing(page)).toBe(false);
   await page.waitForTimeout(600);
