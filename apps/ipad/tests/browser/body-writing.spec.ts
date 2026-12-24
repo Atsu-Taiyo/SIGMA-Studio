@@ -94,6 +94,23 @@ for (const [hand, { tool, take }] of Object.entries(HANDS)) test(`${hand}から�
   await expect.poll(() => added(page)).toEqual(["A", "B", "C"]);
 });
 
+// A finger presses and lets go at once. A mouse is held for a moment: the writing in the body had ended before undo gave the
+// caret back to it, and what was typed next went nowhere.
+test("「取り消す」をトラックパッドで押しても、本文に続けて打てる", async ({ page }) => {
+  await open(page, note());
+  await button(page, "テキスト・数式").click();
+  await tapLine(page, 1);
+  await page.keyboard.type("A");
+  const { x, y, width, height } = (await button(page, "取り消す").boundingBox())!;
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(100);
+  await page.mouse.up();
+  await expect.poll(() => added(page)).toEqual(["", "", ""]);
+  await page.keyboard.type("B");
+  await expect.poll(() => added(page)).toEqual(["", "B", ""]);
+});
+
 /** The input method begins to convert at the caret. */
 const convert = (page: Page) => page.evaluate(() => {
   const field = document.activeElement!, say = (type: string, data: string) => field.dispatchEvent(new CompositionEvent(type, { data, bubbles: true }));

@@ -1,3 +1,4 @@
+import type { Editor } from "@tiptap/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TextAlign } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
@@ -14,6 +15,7 @@ import type { ScreenPoint } from "./views";
 
 const BLOCK = ":is(p, h1, h2, h3, h4, h5, h6, li, td, th, pre)", BOX = ".notebook-shape-editor, [data-overlay-shape-id]";
 const blockAt = (node?: Node | null) => (node instanceof Element ? node : node?.parentElement)?.closest(BLOCK);
+const editorOf = (element: Element | null) => element?.closest<HTMLElement & { editor?: Editor }>(".ProseMirror")?.editor;
 
 /** The text being written on the paper, on the screen: the box, the row of the cell, or in the body the lines which are selected. */
 function writtenText(canvas: HTMLElement): DOMRect | undefined {
@@ -77,6 +79,23 @@ export function TextFormatPanel({ canvas, toolbar, send, cell, page, open, close
     document.addEventListener("selectionchange", look);
     return () => document.removeEventListener("selectionchange", look);
   });
+
+  // The search of the fonts takes the focus from the text. A button, or Escape, gives it back before it acts: all goes on as without a search.
+  useEffect(() => {
+    let text = editorOf(document.activeElement);
+    const moved = (e: FocusEvent) => { text = editorOf(e.target as Element) ?? text; };
+    const back = (e: Event) => {
+      const button = e.target instanceof Element && e.target.closest("button");
+      if (e instanceof KeyboardEvent ? e.key !== "Escape" : !button || button.closest("[data-search-field]")) return;
+      if (document.activeElement?.closest("[data-graph-settings-panel]") && text && !text.isDestroyed) text.view.focus();
+    };
+    document.addEventListener("focusin", moved);
+    for (const type of ["click", "keydown"]) window.addEventListener(type, back, true);
+    return () => {
+      document.removeEventListener("focusin", moved);
+      for (const type of ["click", "keydown"]) window.removeEventListener(type, back, true);
+    };
+  }, []);
 
   /** Only the body has parts: a box and a cell are told by the side their lines go to. */
   const actOnParagraph = paragraph && now.at && !now.align ? () => {
