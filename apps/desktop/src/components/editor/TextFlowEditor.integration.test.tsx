@@ -15,6 +15,7 @@ import {
   textFlowToTiptap,
   type TextFlowChangeContext,
 } from "@/components/editor/TextFlowEditor";
+import { chooseBlockForTextFormat } from "@/components/editor/text-flow/text-format-recipient";
 import {
   clearTextRunSpan,
   getActiveTextRunSpan,
@@ -664,6 +665,195 @@ describe("TextFlowEditor toolbar range retention", () => {
     expect(editor.getJSON().content![0].content).toEqual([{ type: "text", text: "abcdefgh" }]);
     expect(other.getJSON().content![0].content).toEqual([{ type: "text", text: "XXijklmnop" }]);
     expect(changes).toHaveLength(0);
+  });
+});
+
+describe("TextFlowEditor toolbar with only a caret in the text", () => {
+  const FONT = "Hiragino Mincho ProN";
+
+  async function renderText(selectedId: string | null = "p_before") {
+    const [{ editor }, { editor: other }] = await renderHarness({
+      initialBlocks: [paragraph("p_before", "abcdefgh"), paragraph("p_after", "ijklmnop")],
+      selectedId,
+    });
+    const input = document.createElement("input");
+    container.append(input);
+    return { editor, other, input };
+  }
+
+  /** 「d」の後ろにカーソルを置き、書体の検索欄や大きさの欄へ焦点を移す。 */
+  async function leaveCaret() {
+    const rendered = await renderText();
+    await act(async () => {
+      rendered.editor.view.focus();
+      rendered.editor.commands.setTextSelection(5);
+      rendered.input.focus();
+    });
+    expect(document.activeElement).toBe(rendered.input);
+    return rendered;
+  }
+
+  async function format(command: string, value?: string, options?: { restoreFocus?: boolean; focusOnly?: boolean }) {
+    const detail = { command, value, target: "document", focusBlockId: null as string | null, ...options };
+    await act(async () => { window.dispatchEvent(new CustomEvent("sigma-studio:format-text", { detail })); });
+    return detail;
+  }
+
+  /** 本物の打鍵と同じく、カーソルに用意した書式を付けて入れる。 */
+  async function type(editor: Editor, text: string) {
+    await act(async () => { editor.view.dispatch(editor.state.tr.insertText(text)); });
+  }
+
+  const runsOf = (index = 0) => (savedBlocks[index] as { children: unknown[] }).children;
+
+  it("writes only what is typed next in a font chosen from the menu", async () => {
+    const { editor } = await leaveCaret();
+    await format("fontFamily", FONT);
+
+    expect(changes).toHaveLength(0);
+    expect(editor.state.selection.empty).toBe(true);
+    expect(editor.state.selection.from).toBe(5);
+    expect(document.activeElement).toBe(editor.view.dom);
+
+    await type(editor, "XY");
+    expect(runsOf()).toEqual([
+      { type: "text", text: "abcd" }, { type: "text", text: "XY", fontFamily: FONT }, { type: "text", text: "efgh" },
+    ]);
+  });
+
+  it("writes only what is typed next in a size entered in the field", async () => {
+    const { editor } = await leaveCaret();
+    const detail = await format("fontSize", "20", { restoreFocus: true });
+
+    // 欄は、受け取った面があったときだけ新しい大きさを出す。
+    expect(detail.focusBlockId).toBe("p_before");
+    expect(changes).toHaveLength(0);
+    expect(document.activeElement).toBe(editor.view.dom);
+
+    await type(editor, "XY");
+    expect(runsOf()).toEqual([
+      { type: "text", text: "abcd" }, { type: "text", text: "XY", fontSize: 20 }, { type: "text", text: "efgh" },
+    ]);
+  });
+
+  it("writes only what is typed next in a colour made in the palette's dialog", async () => {
+    const { editor } = await leaveCaret();
+    await format("color", "#aa3300");
+
+    expect(changes).toHaveLength(0);
+    expect(document.activeElement).toBe(editor.view.dom);
+    await type(editor, "X");
+    expect(runsOf()).toEqual([
+      { type: "text", text: "abcd" }, { type: "text", text: "X", color: "#aa3300" }, { type: "text", text: "efgh" },
+    ]);
+  });
+
+  it("steps the size from the field and brings the caret back on Enter", async () => {
+    const { editor, input } = await leaveCaret();
+    await format("fontSize", "14");
+    await format("fontSizeStep", "1");
+    await format("fontSizeStep", "1");
+    expect(document.activeElement).toBe(input);
+    expect(changes).toHaveLength(0);
+
+    await format("fontSize", "16", { restoreFocus: true, focusOnly: true });
+    expect(document.activeElement).toBe(editor.view.dom);
+    await type(editor, "X");
+    expect(runsOf()).toEqual([
+      { type: "text", text: "abcd" }, { type: "text", text: "X", fontSize: 16 }, { type: "text", text: "efgh" },
+    ]);
+  });
+
+  it("does not go back to a range left before the caret was placed", async () => {
+    const { editor, input } = await renderText();
+    await act(async () => {
+      editor.view.focus();
+      editor.commands.setTextSelection({ from: 2, to: 5 });
+      editor.commands.setTextSelection(7);
+      input.focus();
+    });
+    await format("fontFamily", FONT);
+    await type(editor, "X");
+    expect(runsOf()).toEqual([
+      { type: "text", text: "abcdef" }, { type: "text", text: "X", fontFamily: FONT }, { type: "text", text: "gh" },
+    ]);
+  });
+
+  it("still takes a font after a selected word was typed over", async () => {
+    const { editor, input } = await renderText();
+    await act(async () => {
+      editor.view.focus();
+      editor.commands.setTextSelection({ from: 2, to: 5 });
+    });
+    await type(editor, "Q");
+    await act(async () => { input.focus(); });
+    await format("fontFamily", FONT);
+    expect(document.activeElement).toBe(editor.view.dom);
+    await type(editor, "X");
+    expect(runsOf()).toEqual([
+      { type: "text", text: "aQ" }, { type: "text", text: "X", fontFamily: FONT }, { type: "text", text: "efgh" },
+    ]);
+  });
+
+  it("keeps the caret when the last letters of a conversion arrive after the focus has left", async () => {
+    const { editor } = await leaveCaret();
+    await type(editor, "変換");
+    await format("fontSize", "20", { restoreFocus: true });
+    expect(document.activeElement).toBe(editor.view.dom);
+    await type(editor, "X");
+    expect(runsOf()).toEqual([
+      { type: "text", text: "abcd変換" }, { type: "text", text: "X", fontSize: 20 }, { type: "text", text: "efgh" },
+    ]);
+  });
+
+  it("leaves the text alone when a font is chosen before the text was ever touched", async () => {
+    const { editor } = await renderText();
+    await format("fontFamily", FONT);
+    expect(changes).toHaveLength(0);
+    expect(editor.state.selection.empty).toBe(true);
+    expect(document.activeElement).toBe(editor.view.dom);
+    await type(editor, "X");
+    expect(runsOf()).toEqual([{ type: "text", text: "X", fontFamily: FONT }, { type: "text", text: "abcdefgh" }]);
+  });
+
+  it("uses the last placed caret, not one left in another part of the text", async () => {
+    const { editor, other, input } = await leaveCaret();
+    await act(async () => {
+      other.view.focus();
+      other.commands.setTextSelection(3);
+      root.render(<Harness selectedId="p_after" />);
+      input.focus();
+    });
+    await format("fontFamily", FONT);
+    expect(document.activeElement).toBe(other.view.dom);
+    expect(editor.state.storedMarks ?? []).toEqual([]);
+    await type(other, "X");
+    expect(runsOf(1)).toEqual([
+      { type: "text", text: "ij" }, { type: "text", text: "X", fontFamily: FONT }, { type: "text", text: "klmnop" },
+    ]);
+  });
+
+  it("formats the whole paragraph when it was chosen by its handle", async () => {
+    await leaveCaret();
+    await act(async () => { chooseBlockForTextFormat("p_before"); });
+    await format("fontFamily", FONT);
+    expect(runsOf()).toEqual([{ type: "text", text: "abcdefgh", fontFamily: FONT }]);
+  });
+
+  it("formats the whole paragraph chosen by its handle in a colour and in a typed size", async () => {
+    const { editor } = await leaveCaret();
+    await act(async () => { chooseBlockForTextFormat("p_before"); });
+    await format("color", "#aa3300");
+    expect(document.activeElement).not.toBe(editor.view.dom);
+    await format("fontSize", "20", { restoreFocus: true });
+    expect(runsOf()).toEqual([{ type: "text", text: "abcdefgh", color: "#aa3300", fontSize: 20 }]);
+  });
+
+  it("keeps paragraph settings on the caret's paragraph", async () => {
+    const { editor } = await leaveCaret();
+    await format("textAlign", "center");
+    expect(savedBlocks[0]).toMatchObject({ id: "p_before", align: "center" });
+    expect(editor.state.doc.textContent).toBe("abcdefgh");
   });
 });
 

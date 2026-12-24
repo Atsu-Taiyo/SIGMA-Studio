@@ -1,5 +1,5 @@
 "use client";
-import { getCurveDrawingHint, getShapeBounds, getTablePlacementBounds, pickStyleDefaultsForInsert, type ClickPointDrawingCommand, type OverlayShapeStyleDefaults, type PointHandle } from "@/features/drawing";
+import { getCurveDrawingHint, getRotateReadoutDegrees, getShapeBounds, getTablePlacementBounds, pickStyleDefaultsForInsert, type ClickPointDrawingCommand, type OverlayShapeStyleDefaults, type PointHandle } from "@/features/drawing";
 import type { PageArrangement } from "@/features/rendering/core";
 import type { Translate } from "@/lib/i18n";
 import { OverlayPageShift } from "./page-shift";
@@ -283,6 +283,11 @@ export function getAdjustmentDragReadout(
     const liveShape = shapes.find((shape) => shape.id === shapeId);
     const text = liveShape ? adjustmentReadoutText(liveShape, mode.handle, t) : null;
     return text === null ? null : { text, position: pointerPosition };
+  }
+
+  if (mode.id === "overlay.rotate") {
+    const degrees = getRotateReadoutDegrees(mode, shapes);
+    return degrees === null ? null : { text: `${degrees}°`, position: pointerPosition };
   }
 
   if (mode.id === "overlay.insertDrag" && isArcInsertTool(mode.tool)) {

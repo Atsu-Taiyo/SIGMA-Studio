@@ -1,5 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
+import { waitForPointOnPage } from "./hit-testing";
+
 /**
  * 本文モードから Ctrl/Cmd-click で図形を選ぶ。図形に当たれば、その押下だけで選択される。
  * 選択済みの文字や表をもう一度クリックすると、その中の編集に入る。
@@ -23,10 +25,12 @@ export async function grabShapeFromBody(page: Page, target: Locator | { x: numbe
     // オーバーレイ編集は状態が先、DOM (動的 import) は後。状態で待ってから実体を待つ。
     await expect(page.locator('[data-overlay-editing="true"]')).toHaveCount(1);
     // 編集面のマウント後に選択が反映される。途中で未選択と判断して追加のクリックを送らない。
-    await expect(page.locator(".overlay-canvas-editor .overlay-shape.selected").first()).toBeVisible();
+    // グループは自分では何も描かず `.selected` の図形が無いので、選択の枠で待つ。
+    await expect(page.locator(".overlay-canvas-editor .overlay-selection-box")).not.toHaveCount(0);
     return;
   }
-  if (await page.locator(".overlay-shape.selected").count() > 0) {
+  // 選んであるのがほかの図形なら、改めて押してこちらを選ぶ。
+  if (await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest(".overlay-shape.selected")), point)) {
     return;
   }
 
@@ -34,26 +38,4 @@ export async function grabShapeFromBody(page: Page, target: Locator | { x: numbe
   // 足す 3 回目のクリックが 1 手早く編集へ入ってしまう。一度離してからカウンタを切る。
   await page.mouse.move(point.x + 120, point.y + 120);
   await page.mouse.click(point.x, point.y);
-}
-
-/** タブを切り替えた直後は、図形が表示されても紙面が押下を受け取れるまでに間がある。 */
-async function waitForPointOnPage(page: Page, target: Locator | { x: number; y: number }) {
-  const locator = "x" in target ? null : target;
-  // page.mouse はクリック前のスクロールや遮蔽の確認を行わない。
-  await locator?.scrollIntoViewIfNeeded();
-  let readyPoint: { x: number; y: number } | undefined;
-  await expect.poll(async () => {
-    const box = await locator?.boundingBox();
-    const point = "x" in target ? target : box && { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    if (!point) return "図形の座標が未確定";
-    const blocker = await page.evaluate(({ x, y }) => {
-      const element = window.document.elementFromPoint(x, y);
-      if (element?.closest(".page-stack")) return null;
-      return element ? `${element.tagName}.${element.classList.item(0) ?? ""}` : "要素なし";
-    }, point);
-    if (blocker) return `(${Math.round(point.x)}, ${Math.round(point.y)}) の押下先: ${blocker}`;
-    readyPoint = point;
-    return null;
-  }, { message: "図形の位置をクリックできるまで待つ" }).toBeNull();
-  return readyPoint!;
 }

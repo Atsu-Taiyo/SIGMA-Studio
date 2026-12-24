@@ -35,6 +35,15 @@ code {
   --comment-dock-right-inset: var(--space-lg);
 }
 
+/* Only `.page-mode` reads the measured height. Registered as not inherited, a new value
+ * restyles `.page-mode` alone; as a plain custom property it was inherited, and each write
+ * (twice per opening) restyled every element of the material under it. */
+@property --page-stack-natural-height {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 /* The stack is scaled with a transform, which leaves no footprint of its own, so this
  * reserves the scaled space for it. `--page-stack-natural-*` are published by the page
  * canvas from the stack's untransformed `offsetWidth`/`offsetHeight`.
@@ -2425,6 +2434,11 @@ body.page-block-dragging * {
   pointer-events: none;
 }
 
+/* 選択カードは紙面より上にあり、同じポインターの右下に出る。数字を覆うので、数字が出ている間だけ隠す。 */
+body:has(.overlay-drag-readout) .selection-action-popover {
+  visibility: hidden;
+}
+
 .overlay-resize-handle {
   position: absolute;
   z-index: 2;
@@ -3135,7 +3149,6 @@ body:has(> .box-action-dialog) .selection-action-popover {
 }
 
 .overlay-menu-format .selection-toolbar-row,
-.overlay-menu-format .selection-toolbar-size,
 .overlay-menu-format {
   display: flex;
   flex-wrap: wrap;
@@ -3143,6 +3156,8 @@ body:has(> .box-action-dialog) .selection-action-popover {
   gap: var(--space-xs);
 }
 
+/* 段ごとに折り返すので、帯の区切り線は行の頭に1本だけ残る。段の切れ目が区切りになる。 */
+.overlay-menu-format .selection-action-divider,
 .overlay-menu-format:empty {
   display: none;
 }

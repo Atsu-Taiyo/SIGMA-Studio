@@ -17,6 +17,7 @@ import { createGraph2DSpecPreset } from "@/lib/graph2d";
 import type { InlineNode, ListNode, OverlayShape, ParagraphNode, SigmaDocument } from "@/features/document";
 import type { PrintInspection } from "../../cli/print-inspection";
 import { editingGuidesMaterial, EMPTY_TITLES_SPAN_PX, emptyTitlesSpan, FIGURE_LABELS, GUIDE_WORDS } from "../electron/pdf-editing-guides.fixture";
+import { BRACKET_PAIRS, bracketParagraphs, mathLineBreakMaterial, readPdfLines } from "../electron/math-line-break.fixture";
 import { b4TwoColumnMaterial } from "../electron/pdf-output-regression.fixture";
 import { denseGraph3DSpec, graph3DMaterial } from "../electron/pdf-dense-graph3d.fixture";
 import { comparePageImages, comparePageTextPositions, evaluatePageParity, inspectPdf, PDF_TO_CSS_SCALE } from "../electron/pdf-parity-metrics";
@@ -322,6 +323,27 @@ test("problem layout updates reserve student writing space while keeping teacher
   // The 35 mm minimum includes the prompt and padding; it is not 35 mm of extra whitespace.
   expect(student.gap - before.gap).toBeGreaterThan(20 * 96 / 25.4);
   expect(teacher.gap).toBeGreaterThan(student.gap);
+});
+
+/**
+ * CLI の PDF (と同じ紙面から撮る画像) でも、始めの括弧が数式と分かれて行末に残らない。CLI はアプリの `/print` の
+ * 紙面をそのまま使うので、決まりは同じ 1 か所 (`inlineMathJoinsPrecedingText`)。編集画面との突き合わせは
+ * `tests/electron/math-punctuation-pdf.spec.ts`。
+ */
+test("an opening bracket right before inline math does not end a line in the CLI's PDF", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  const file = path.join(directory, "brackets.sigma");
+  writeFileSync(file, JSON.stringify(mathLineBreakMaterial(bracketParagraphs())));
+  const output = testInfo.outputPath("brackets.pdf");
+  const result = await runCli(["local", "pdf", file, output], env);
+  expect(result.output, JSON.stringify(result.output)).toMatchObject({ ok: true });
+  const lines = readPdfLines((await inspectPdf(readFileSync(output), { renderPageIndices: [] })).pages);
+  expect(lines.length).toBeGreaterThan(bracketParagraphs().length);
+  expect(lines.filter((line) => /[（「[]\u2060?$/.test(line))).toEqual([]);
+  // 括弧ごと次の行へ移った段落が、括弧の組ごとにある。
+  for (const [open] of BRACKET_PAIRS.filter(([open]) => open)) {
+    expect(lines.filter((line) => line.startsWith(open)).length).toBeGreaterThan(0);
+  }
 });
 
 test("empty titles, formulas and figures print without the editor's guides", async ({}, testInfo) => {

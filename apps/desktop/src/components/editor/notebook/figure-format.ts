@@ -31,18 +31,19 @@ export function figureFormat({ chosen, chosenIds, locked, assets, edge, act }: {
 }, colorUsed: (color: string) => void, { board = false, app = false, shelf = false } = {}): FigureFormat | undefined {
   const units = chosenUnits(chosen, chosenIds);
   if (!units.length) return;
-  /** The settings go through a group to its members. */
-  const own = chosen.filter(s => !isInk(s) && s.type !== "group"), fill = sharedFill(own), solid = fill.kind === "solid" ? fill : undefined;
+  /** With the members of a group. The settings go through it to them. */
+  const figures = chosen.filter(s => !isInk(s)), own = figures.filter(s => s.type !== "group");
+  const fill = sharedFill(own), solid = fill.kind === "solid" ? fill : undefined;
   const box = units.length === 1 && !locked && isOverlayRichTextShape(units[0]) ? units[0] : undefined;
   const canPlace = !board && canPlaceSelection(chosen, units, new Set());
-  const menu = (shapes: readonly OverlayShape[]) => buildShapeActionMenu({
-    shapes, locked, policyLocked: false, writable: true, svgConvertible: shapes[0]?.type === "image" && isSvgImageAsset(assets[shapes[0].props.assetId]),
+  const entries = buildShapeActionMenu({
+    shapes: figures, locked, policyLocked: false, writable: true, svgConvertible: units[0].type === "image" && isSvgImageAsset(assets[units[0].props.assetId]),
     canSaveAsMaterial: shelf, canExportPdf: app, canPlace,
   });
   return {
     units,
-    controls: new Set(menu(own).flatMap(entry => entry.kind === "format" ? entry.controls : entry.kind === "opacity" ? ["opacity" as const] : [])),
-    entries: menu(units),
+    controls: new Set(entries.flatMap(entry => entry.kind === "format" ? entry.controls : entry.kind === "opacity" ? ["opacity" as const] : [])),
+    entries,
     ...(canPlace && { place: (shapes: OverlayShape[], more: boolean) => act({ type: "place", shapes, more }) }),
     ...(box && { box, text: (toolbar, size) => textFormatFor(toolbar, (command, value) => {
       if ((command === "color" || command === "backgroundColor") && value) colorUsed(value);

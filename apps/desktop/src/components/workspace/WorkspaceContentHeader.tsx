@@ -1,6 +1,5 @@
 "use client";
 
-import { Pencil } from "lucide-react";
 import { Fragment } from "react";
 import type { DragEvent as ReactDragEvent } from "react";
 
@@ -115,7 +114,7 @@ export function WorkspaceContentHeader({
             disabled={!canEditFolder}
             onClick={onEditFolder}
           >
-            <Pencil size={14} />
+            <Icon name="moveTo" size={14} />
           </button>
           <button
             type="button"

@@ -21,8 +21,7 @@ test("anchors problem-area overlay shapes and filters them by output profile", a
   await expect(page.locator(".overlay-anchor-handle").first())
     .toHaveAttribute("data-anchor-block-id", "prompt_area_e2e");
 
-  const imageInput = page.locator('input[accept="image/png,image/jpeg,image/webp,image/svg+xml"]');
-  await imageInput.setInputFiles({
+  await page.getByTestId("overlay-image-input").setInputFiles({
     name: "solution-area-image.svg",
     mimeType: "image/svg+xml",
     buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="#16a34a"/><circle cx="60" cy="40" r="24" fill="#ffffff"/></svg>'),
@@ -39,17 +38,18 @@ test("anchors problem-area overlay shapes and filters them by output profile", a
     solutionBlockCount: 1,
   });
 
-  await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "書き出す" }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
-  const dialog = page.getByRole("dialog", { name: "PDFプレビュー" });
-  await expect(dialog).toBeVisible();
-
-  await expectOverlayCounts(dialog, { rects: 1, images: 1 });
-  await dialog.locator("select").first().selectOption("student");
-  await expectOverlayCounts(dialog, { rects: 1, images: 0 });
-  await dialog.locator("select").first().selectOption("answerBook");
-  await expectOverlayCounts(dialog, { rects: 0, images: 1 });
+  // 紙面に出す版は、画面のプレビューでは選べない。書き出しと同じ印刷のページを、保存した教材で版ごとに開く。
+  const saved = await page.evaluate(() => JSON.parse(window.localStorage.getItem("sigma-studio:e2e-document")!) as SigmaDocument);
+  const printPage = await page.context().newPage();
+  await installDesktopRuntimeMock(printPage, saved);
+  for (const [profile, expected] of [
+    ["teacher", { rects: 1, images: 1 }],
+    ["student", { rects: 1, images: 0 }],
+    ["answerBook", { rects: 0, images: 1 }],
+  ] as const) {
+    await printPage.goto(appUrl(`/print?fileId=file_e2e_document&profile=${profile}`));
+    await expectOverlayCounts(printPage, expected);
+  }
 });
 
 function appUrl(path: string): string {
@@ -173,19 +173,14 @@ async function getSavedOverlayShapeAnchorSummary(page: Page) {
   });
 }
 
-async function expectOverlayCounts(
-  dialog: ReturnType<Page["getByRole"]>,
-  expected: { rects: number; images: number },
-): Promise<void> {
-  // `.print-page-overlay-layer.foreground` was the SVG layer the old print renderer emitted. The
-  // PDF preview is `PagedRenderSurface` since the PDF-parity rewrite: it cuts pages out of the
-  // editor's own canvas, so the shapes are the same overlay components (`.overlay-shape-geo`, and
-  // an `<img>` rather than an SVG `<image>` for pictures). `.page-overlay-layer` keeps the old
-  // `.foreground` scoping — background-stacked shapes live under the sibling
-  // `.page-overlay-background-layer` — and `[data-overlay-shape-id]` keeps the count document-wide
+async function expectOverlayCounts(page: Page, expected: { rects: number; images: number }): Promise<void> {
+  // The print page cuts its windows out of the editor's own canvas, so the shapes are the same
+  // overlay components (`.overlay-shape-geo`, and an `<img>` for pictures). `.page-overlay-layer`
+  // leaves out background-stacked shapes, which live under the sibling
+  // `.page-overlay-background-layer`, and `[data-overlay-shape-id]` keeps the count document-wide
   // because page ownership strips that attribute from windows that do not own the shape.
-  await waitForPagedSurfaceSettled(dialog.page());
-  const printedForeground = dialog.locator(".paged-surface-page .page-overlay-layer");
+  await waitForPagedSurfaceSettled(page);
+  const printedForeground = page.locator(".paged-surface-page .page-overlay-layer");
   await expect(printedForeground.locator(".overlay-shape-geo[data-overlay-shape-id]"))
     .toHaveCount(expected.rects);
   await expect(printedForeground.locator(".overlay-shape-image[data-overlay-shape-id]"))

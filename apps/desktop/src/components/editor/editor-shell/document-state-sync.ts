@@ -225,7 +225,7 @@ export function decideQuietExternalDocumentChange<T>(params: {
 
 /**
  * このアプリの AI の自動承認が書いた版。提案 ID を、その承認が書いた教材の中身の指紋
- * (`sigmaDocumentContentFingerprint`) と組で持つ。main が書いた直後に通知へ載せる。
+ * (`wholeDocumentFingerprint`) と組で持つ。main が書いた直後に通知へ載せる。
  */
 export interface AutoAppliedWrite {
   proposalIds: string[];

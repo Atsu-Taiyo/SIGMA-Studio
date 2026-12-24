@@ -138,7 +138,8 @@ test("a template saved from the open B5 material comes back with its page setup 
   expect(created.document?.pageLayout).toMatchObject(B5_LANDSCAPE);
   expect(created.document?.content).toEqual(open.content);
   const original = after.find((file) => file.fileId === before[0].fileId)!;
-  expect(original.document?.pageLayout).toEqual(before[0].document?.pageLayout);
+  // 開いた教材の図形には、結び付く段落 (anchor) が足されることがある。元からある値はどれも変わらない。
+  expect(original).toMatchObject({ document: { pageLayout: before[0].document?.pageLayout } });
   expect(original.document?.content).toEqual(before[0].document?.content);
 });
 

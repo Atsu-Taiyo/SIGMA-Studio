@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { collectConsoleErrors } from "./console-errors";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 import type { LayoutSectionNode, ParagraphNode, ProblemNode, SigmaDocument } from "@/types/sigma-doc";
 
@@ -9,12 +10,7 @@ test.beforeEach(async ({ page }) => {
 
 test("flows a long layout section across page columns while preserving reserved solution space", async ({ page }) => {
   test.setTimeout(180_000);
-  const consoleErrors: string[] = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") {
-      consoleErrors.push(message.text());
-    }
-  });
+  const consoleErrors = collectConsoleErrors(page);
   await page.setViewportSize({ width: 1500, height: 1000 });
   await installDesktopRuntimeMock(page, createColumnModeDocument());
   await page.goto("/");

@@ -535,6 +535,8 @@ const pagesNow = (page: Page) => page.evaluate(() => {
 });
 /** A finger pulls the end of the last page up. Then there are so many pages. */
 async function pastTheEnd(page: Page, pages: number, next = true) {
+  // While the paper is not at rest after a tap, its end is that of the sheet which can still come up: going there would pull it up as well.
+  await nothingComes(page);
   await page.locator("[data-shared-screen] .editor-canvas").evaluate(el => { el.scrollTop = el.scrollHeight; });
   await atRest(page, () => pagesNow(page));
   await pull(page, [400, 1000], [0, -500]);

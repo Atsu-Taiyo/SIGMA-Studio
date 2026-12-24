@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { normalizePageLayout } from "@/lib/page-layout";
 import { sampleDocument } from "@/lib/sample-document";
 import type { SigmaDocument } from "@/types/sigma-doc";
+import { collectConsoleErrors } from "./console-errors";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 import { waitForPagedSurfaceSettled } from "./paged-surface";
 
@@ -61,12 +62,7 @@ for (const columnCount of [1, 2] as const) {
 
 test("continuous flow: overflow adds pages without duplicating text", async ({ page }) => {
   test.setTimeout(120_000);
-  const consoleErrors: string[] = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") {
-      consoleErrors.push(message.text());
-    }
-  });
+  const consoleErrors = collectConsoleErrors(page);
 
   await installDesktopRuntimeMock(page, createOverflowSeedDocument());
   await page.goto("/");
@@ -344,12 +340,7 @@ async function countVisibleCodeLineCuts(page: Page, blockId: string): Promise<Ar
 
 test("a figure placed below the text keeps its page visible", async ({ page }) => {
   test.setTimeout(60_000);
-  const consoleErrors: string[] = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") {
-      consoleErrors.push(message.text());
-    }
-  });
+  const consoleErrors = collectConsoleErrors(page);
 
   // Seed a document with a figure placed far below all text (page-anchored at
   // y≈4500). The web editor no longer persists its current document to
@@ -419,12 +410,7 @@ test("a figure placed below the text keeps its page visible", async ({ page }) =
 
 test("two-column flow continues onto the next page after the right column", async ({ page }) => {
   test.setTimeout(60_000);
-  const consoleErrors: string[] = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") {
-      consoleErrors.push(message.text());
-    }
-  });
+  const consoleErrors = collectConsoleErrors(page);
 
   await installDesktopRuntimeMock(page, createTwoColumnOverflowSeedDocument());
   await page.goto("/");
@@ -463,12 +449,7 @@ test("two-column flow continues onto the next page after the right column", asyn
 
 test("manual page break sends the following paragraph to the next column", async ({ page }) => {
   test.setTimeout(60_000);
-  const consoleErrors: string[] = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") {
-      consoleErrors.push(message.text());
-    }
-  });
+  const consoleErrors = collectConsoleErrors(page);
 
   await installDesktopRuntimeMock(page, createManualBreakSeedDocument());
   await page.goto("/");

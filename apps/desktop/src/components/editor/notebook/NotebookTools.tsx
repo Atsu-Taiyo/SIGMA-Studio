@@ -1,7 +1,7 @@
 "use client";
 
 import { useT } from "@/lib/i18n/react";
-import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { ISLANDS_REACH } from "./island-room";
 import { Islands, type IslandsControl } from "./Islands";
@@ -22,6 +22,7 @@ import { figuresForMaterial, NotebookMaterials } from "./NotebookMaterials";
 import { CommentDockPanel, type CommentDockProps } from "../CommentDock";
 import { commentPlace, peopleInNotebook } from "./comments";
 import { countCommentThreads, type CommentView } from "@/lib/comments";
+import { useFlushRequests } from "../editor-input-context";
 import { ToolbarPopover } from "../ToolbarPopover";
 import { SwitchField } from "@/components/ui/settings";
 import { Toast } from "@/components/ui/Toast";
@@ -125,6 +126,7 @@ import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
 import type { EmbeddedEditorHost } from "../editor-shell/document-lifecycle-types";
 import { DOCUMENT_BLOCK_OPERATION_PORTS } from "../editor-shell/document-operation-ports";
 import type { MaterialLibraryController } from "../editor-shell/use-material-library-controller";
+import { SaveStatusBadge } from "../editor-shell/SaveStatusIndicators";
 
 const NotebookChemistry = lazy(() => import("./NotebookChemistry"));
 
@@ -984,6 +986,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   }
   const finishRef = useRef<() => void>(() => {});
   useLayoutEffect(() => { takeInRef.current = takeIn; finishRef.current = figure.finish; });
+  // The strokes in waiting go in with the figures of the paper (`useFlushRequests`), or the last one would miss the file.
+  useFlushRequests(useCallback(() => pendingRef.current?.flush(), []));
   // The pencil on the glass holds the strokes back. When the tools go away, what was written is taken in.
   useEffect(() => {
     const writing = (e: Event) => pending().writing((e as CustomEvent<boolean>).detail);
@@ -1505,6 +1509,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
           {title}
           {status && <span role="status">{status}</span>}
           <div className="notebook-spacer"/>
+          <div className="save-state-wrap" aria-live="polite"><SaveStatusBadge errorsOnly/></div>
           {endButtons.sheet}{addButton}{moreButton}
           {toolButton(t("notebook.exit"),"close",close)}
         </div>

@@ -319,7 +319,7 @@ export async function openMaterial(cleanups: (() => Promise<void>)[], { alone = 
     for (let still = 0; still < 3; still++) {
       const before = tails();
       await Promise.allSettled(before);
-      await new Promise((resolve) => setTimeout(resolve, 1));
+      await new Promise((resolve) => setImmediate(resolve));
       if (waiting || await sending() || tails().some((tail, index) => tail !== before[index])) still = -1;
     }
   }

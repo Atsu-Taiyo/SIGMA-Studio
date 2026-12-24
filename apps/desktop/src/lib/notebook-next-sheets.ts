@@ -2,9 +2,9 @@ import { createId } from "./id";
 import { inlineNodesToPlainText, type OverlayShape, type PageBackground, type PageSectionBlock, type SigmaBlock, type SigmaDocument } from "@/features/document";
 import { hasPageSections, isPageSection, sectionsOf, type SectionRun } from "@/features/document/model/page-section";
 import { requiredSigmaDocVersion } from "@/features/document/model/version";
-import { areSigmaDocumentsEquivalent } from "./document-equivalence";
 import { convertToSections } from "./notebook";
 import { areStructurallyEqual } from "./structural-equality";
+import { areWholeDocumentsEquivalent } from "./whole-document-equivalence";
 
 /*
  * The sheets which come up below the last page while the user scrolls on. As long as nothing is on them, the note does
@@ -120,7 +120,7 @@ export function putBack(note: SigmaDocument, sheets: readonly BlankSheet[], befo
 }
 
 /** The times at which it was saved do not count, nor an overlay on which nothing lies. The strokes do. */
-const isSameNote = (a: SigmaDocument, b: SigmaDocument) => areStructurallyEqual(a.ink, b.ink) && areSigmaDocumentsEquivalent(untimed(a), untimed(b));
+const isSameNote = (a: SigmaDocument, b: SigmaDocument) => areWholeDocumentsEquivalent(untimed(a), untimed(b));
 function untimed(note: SigmaDocument): SigmaDocument {
   if (!note.pageLayout?.overlay) return note;
   const { overlay, ...layout } = note.pageLayout;

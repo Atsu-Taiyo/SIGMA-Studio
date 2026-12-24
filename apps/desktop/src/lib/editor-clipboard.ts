@@ -46,6 +46,21 @@ const EDITOR_CLIPBOARD_ATTRIBUTE = "data-sigma-studio-clipboard";
 const EDITOR_CLIPBOARD_PAYLOAD_ATTRIBUTE = "data-sigma-studio-payload";
 let localEditorClipboardPayload: EditorClipboardPayload | null = null;
 
+// Whether the last block copied in this window is a problem, so that every editor pane (both sides of a split) offers
+// to paste it: the paste reads the same window-wide copy (`getLocalEditorClipboardPayload`).
+let problemPasteAvailable = false;
+const problemPasteListeners = new Set<() => void>();
+export function setProblemPasteAvailable(available: boolean): void {
+  if (available === problemPasteAvailable) return;
+  problemPasteAvailable = available;
+  problemPasteListeners.forEach(listener => listener());
+}
+export const isProblemPasteAvailable = (): boolean => problemPasteAvailable;
+export function subscribeProblemPasteAvailable(listener: () => void): () => void {
+  problemPasteListeners.add(listener);
+  return () => { problemPasteListeners.delete(listener); };
+}
+
 export type ClipboardTextFlowBlock =
   | SectionNode
   | HeadingNode

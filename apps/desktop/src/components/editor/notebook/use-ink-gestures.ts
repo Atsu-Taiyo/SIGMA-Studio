@@ -55,15 +55,14 @@ interface Erased {
 }
 
 /**
- * In the app the screen of a note is replaced when its file is read again. A stroke the pencil is drawing then, and
- * what the pencil does until the next screen is there, go on in that screen when it shows the same note.
+ * A note which is read again gets new paper on the desktop, and a new screen in the app. A stroke which is being drawn
+ * then, and what the pencil does until the next one is there, go on in that one when it shows the same note.
  */
 type Carried = { note: string; tool: NotebookTool; gesture?: Gesture; later: PointerEvent[]; stop(): void };
 let carried: Carried | undefined;
 const CARRY_MS = 1000;
-function carry(note: string, tool: NotebookTool, gesture: Gesture | undefined) {
+function carry(note: string, tool: NotebookTool, gesture: Gesture | undefined, later: PointerEvent[] = []) {
   carried?.stop();
-  const later: PointerEvent[] = [];
   const types = ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const;
   let timer = 0;
   const stop = () => {
@@ -163,7 +162,7 @@ export function useInkGestures(options: {
   selection: readonly string[];
   /** A finger chose it while the pencil writes or erases: the pencil goes on with that, also inside the frame. */
   loose: boolean;
-  /** The note on the screen. A stroke goes on in the next screen of the same note. */
+  /** The note on the screen (its `docId`). A stroke goes on on the next paper, or in the next screen, of the same note. */
   note?: string;
   /** Current strokes at the place where they are drawn. */
   strokes(): InkLine[];
@@ -202,8 +201,10 @@ export function useInkGestures(options: {
 
   useEffect(() => {
     if (!canvas) return;
-    const surface = surfaceOf(canvas), typing = tool === "text";
+    const surface = surfaceOf(canvas), typing = tool === "text", shown = latest.current.note;
     let gesture: Gesture | undefined;
+    /** What was heard after this paper was gone. */
+    const later: PointerEvent[] = [];
     let penAt = -Infinity, workedAt = -Infinity;
     const fingersDown = new Set<number>();
     let together = false;
@@ -463,9 +464,14 @@ export function useInkGestures(options: {
         latest.current.tap(canvasSpace(canvas).point(e.clientX, e.clientY), e.target, { x: e.clientX, y: e.clientY, time: performance.now() });
       }
     };
-    const pointer = [["pointerdown", start], ["pointermove", move], ["pointerup", end], ["pointercancel", end]] as const;
+    const handlers = { pointerdown: start, pointermove: move, pointerup: end, pointercancel: end };
+    const hear = (e: PointerEvent) => {
+      // This paper is gone already. Nothing can be measured on it.
+      if (canvas.isConnected) handlers[e.type as keyof typeof handlers](e); else later.push(e);
+    };
+    const pointer = ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const;
     const mouse = ["mousedown", "mouseup", "click", "dblclick", "contextmenu"] as const;
-    for (const [type, handler] of pointer) window.addEventListener(type, handler, true);
+    for (const type of pointer) window.addEventListener(type, hear, true);
     for (const type of mouse) window.addEventListener(type, quiet, true);
     const writing = (e: Event) => {
       penDown.current = (e as CustomEvent<boolean>).detail;
@@ -479,19 +485,22 @@ export function useInkGestures(options: {
       before.stop();
       if (before.note === latest.current.note && before.tool === tool) {
         gesture = before.gesture;
-        for (const e of before.later) (e.type === "pointerdown" ? start : e.type === "pointermove" ? move : end)(e);
+        if (gesture && tool !== "shape") { trace(gesture); if (!gesture.held) rest(gesture); }
+        before.later.forEach(hear);
       }
     }
     return () => {
       unrest();
-      const g = gesture, { note } = latest.current;
-      if (!typing && note && notebookHost() && (!g || (g.pen && g.mode === "draw" && tool !== "eraser" && tool !== "lasso"))) {
+      const g = gesture, { canvas: next, tool: hand, note } = latest.current;
+      // This screen goes on with new paper, whatever draws. In the app the next screen of the note does, with the pencil.
+      const renewed = !!next && next !== canvas, goesOn = renewed ? hand === tool && note === shown : notebookHost();
+      if (!typing && note && goesOn && (!g || ((renewed || g.pen) && g.mode === "draw" && tool !== "eraser" && tool !== "lasso"))) {
         gesture = undefined;
-        if (g) { window.clearTimeout(g.timer); g.live?.remove(); g.live = undefined; }
+        if (g) { window.clearTimeout(g.timer); g.live?.remove(); g.live = undefined; g.fading?.clear(); g.fading = undefined; }
         clean();
-        carry(note, tool, g);
+        carry(note, tool, g, renewed ? later : later.filter(e => e.pointerType === "pen"));
       } else cancel();
-      for (const [type, handler] of pointer) window.removeEventListener(type, handler, true);
+      for (const type of pointer) window.removeEventListener(type, hear, true);
       for (const type of mouse) window.removeEventListener(type, quiet, true);
       window.removeEventListener("sigma-writing", writing);
     };

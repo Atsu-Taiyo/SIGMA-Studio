@@ -1,6 +1,6 @@
 {
   "name": "@sigma-studio/desktop",
-  "version": "0.2026.1142",
+  "version": "0.2026.1186",
   "description": "数式と図形を扱う教材エディタ / A teaching-material editor for mathematics and diagrams",
   "private": true,
   "main": "dist-electron/main.cjs",
@@ -8,7 +8,7 @@
     "dev": "next dev",
     "build": "next build && node ../../scripts/audit-private-conversion.mjs --build",
     "start": "next start",
-    "lint": "eslint . --max-warnings=0 && node eslint/inline-config-guard.mjs",
+    "lint": "node scripts/run-eslint.mjs && node eslint/inline-config-guard.mjs",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:e2e:electron": "playwright test --config playwright.electron.config.ts",

@@ -1,5 +1,6 @@
 "use client";
 
+import { keepCreatedNodeViews } from "./keep-created-node-views";
 import { mergeAttributes, Node, nodeInputRule, nodePasteRule, type Editor, type JSONContent } from "@tiptap/core";
 import { chainCommands, deleteSelection, joinBackward, selectNodeBackward } from "@tiptap/pm/commands";
 import { Fragment, Slice, type Node as ProseMirrorNode, type NodeType } from "@tiptap/pm/model";
@@ -17,6 +18,7 @@ import {
   createInlineMathBodyElement,
   createInlineMathFrameElement,
   createInlineMathGlueElement,
+  setInlineMathGlueJoiner,
   inlineMathNodeClassName,
   inlineMathNodeDataAttributes,
   INLINE_MATH_FRAME_CLASS_NAME,
@@ -29,6 +31,8 @@ import { startAtomPointerSelection } from "@/components/tiptap/atom-pointer-sele
 import { readMathTextFormat, writeMathTextFormat } from "@/lib/math-text-format";
 import { registerInlineMathDraftCommit } from "./inline-math-draft-commit";
 import {
+  createInlineMathJoinerPlugin,
+  INLINE_MATH_JOINS_PRECEDING_ATTRIBUTE,
   mergeInlineMathDecorationAttributes,
   patchInlineMathDecorationAttributes,
   resetInlineMathGlueAttributes,
@@ -635,7 +639,8 @@ export class InlineMathNodeView implements NodeView {
 
 
   private syncDecorationAttributes(): void {
-    const next = mergeInlineMathDecorationAttributes(this.decorations);
+    const { [INLINE_MATH_JOINS_PRECEDING_ATTRIBUTE]: joinsPreceding, ...next } = mergeInlineMathDecorationAttributes(this.decorations);
+    setInlineMathGlueJoiner(this.dom, joinsPreceding !== undefined);
     patchInlineMathDecorationAttributes(this.frame, this.frameDecorationAttributes, next);
     this.frameDecorationAttributes = next;
   }
@@ -2324,6 +2329,7 @@ export const InlineMathExtension = Node.create<MathNodeOptions>({
 
   addProseMirrorPlugins() {
     return [
+      createInlineMathJoinerPlugin(this.name),
       new Plugin({
         view: (view) => {
           const ownerDocument = view.dom.ownerDocument;
@@ -2446,6 +2452,10 @@ export const InlineMathExtension = Node.create<MathNodeOptions>({
         }),
       }),
     ];
+  },
+
+  onBeforeCreate() {
+    keepCreatedNodeViews(this.editor);
   },
 
   addNodeView() {

@@ -146,12 +146,10 @@ test("アウトラインと印刷プレビューにも同じ番号が出る", as
   await page.locator(".startup-splash").waitFor({ state: "hidden", timeout: 10_000 });
   await expect(editorPrefixes(page)).toHaveCount(5);
 
-  // アウトラインにも同じ番号を表示する。
-  await page.getByRole("button", { name: "設定", exact: true }).click();
-  await page.getByRole("menuitem", { name: "アウトラインを表示" }).click();
-  const outline = page.getByRole("complementary", { name: "アウトライン" })
-    .or(page.locator('[class*="outline"]').filter({ hasText: "行列式" }).first());
-  await expect(outline.getByText(/1\.1\s*余因子展開|1\.1 余因子展開/).first()).toBeVisible();
+  // アウトラインにも同じ番号を表示する。キャンバス左上のアイコンに乗ると、カードで開く。
+  await page.getByRole("button", { name: /^アウトライン \(\d+件\)$/ }).hover();
+  const outline = page.getByRole("region", { name: "アウトライン", exact: true });
+  await expect(outline.getByRole("button", { name: /1\.1\s*余因子展開/ })).toBeVisible();
 
   // 印刷プレビューにも同じ番号を表示する。
   await page.goto("/print?fileId=file_e2e_document&profile=teacher", { waitUntil: "domcontentloaded" });
@@ -167,6 +165,17 @@ test("アウトラインと印刷プレビューにも同じ番号が出る", as
 });
 
 test("採番未設定の文書でスラッシュ見出しを使うと自動でONになる", async ({ page }) => {
+  // 打った文字は後回しで描く (React の scheduler は MessageChannel で順番を待つ)。重い教材や遅い機械と同じように、
+  // 番号を付ける急ぎの描画だけが先に届く並びにする。変換した見出しも、続けて打った文字も残る。
+  await page.addInitScript(() => {
+    const Original = window.MessageChannel;
+    window.MessageChannel = function MessageChannel() {
+      const channel = new Original();
+      const post = channel.port2.postMessage.bind(channel.port2);
+      channel.port2.postMessage = (message: unknown) => { window.setTimeout(() => post(message), 150); };
+      return channel;
+    } as unknown as typeof window.MessageChannel;
+  });
   await installDesktopRuntimeMock(page, createDocument());
   await page.goto("/");
   await page.locator(".startup-splash").waitFor({ state: "hidden", timeout: 10_000 });
@@ -185,6 +194,7 @@ test("採番未設定の文書でスラッシュ見出しを使うと自動でON
       editorPrefixes(page).evaluateAll((els) => els.map((el) => el.getAttribute("data-heading-number"))),
     )
     .toEqual(["1", "1.1", "1.1.1", "1.2", "2", "2.1"]);
+  await expect(page.locator('.page-flow .text-flow-editor h2[data-sigma-doc-id="slash_target"]')).toContainText("追加の節");
 });
 
 test("明示的にOFFの文書ではスラッシュ見出しでも番号は出ない", async ({ page }) => {
