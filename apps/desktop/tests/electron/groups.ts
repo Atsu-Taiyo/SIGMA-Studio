@@ -83,6 +83,8 @@ export const ELECTRON_TEST_GROUPS: Readonly<Record<string, TestGroup>> = {
       "clipboard-routing.spec.ts": "all",
       // ⌃ と ⌘ が別のキーなのは macOS だけ。
       "math-shortcut-type-ahead.spec.ts": ["Control shortcuts reach math on macOS"],
+      // macOS のメニューは、画面より先に ⌘Z や ⌘C を受け取る。
+      "undo-menu.spec.ts": "all",
     },
   },
 

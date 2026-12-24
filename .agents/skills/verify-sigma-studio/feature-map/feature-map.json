@@ -32,7 +32,7 @@
       "owner": "保存／ワークスペース",
       "priority": "P0",
       "entryPoints": ["新規教材", "作成先メニュー", "一覧から再開", ".sigma を開く"],
-      "subFeatures": ["create-direct", "create-menu", "save-auto", "reopen-restart", "reopen-workspace", "open-file"],
+      "subFeatures": ["create-direct", "create-menu", "save-auto", "reload-browser", "reopen-restart", "reopen-workspace", "open-file"],
       "invariant": "本文と題名は再起動後も1件。取り込み元は不変。",
       "oracle": "画面→保存済み表示→ディスク→再起動→別profileで取り込み",
       "negativeControl": "保存ファイルから末尾1文字を落とした合成記録",
