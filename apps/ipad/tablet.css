@@ -38,6 +38,8 @@
 /* Which parts of the problems are shown is said below the paper, where nothing of the tools lies. What else floats there goes above it. */
 .tablet-editor .app-shell[data-problem-display=filtered] { --bottom-room:calc(var(--safe-bottom) + var(--space-xl) + 44px + var(--space-sm)); }
 .tablet-editor .problem-display-chip-root { position:fixed; inset:auto 0 calc(var(--safe-bottom) + var(--space-xl)); z-index:var(--z-page-floating); height:44px; pointer-events:none; }
+/* Not over the paper: there the list of the pages closes with the press on the notice, which then must not have moved. */
+.app-shell:has(> .notebook-side[data-form=beside][data-open]) .problem-display-chip-root { left:var(--pages-side); }
 .tablet-editor .problem-display-chip { top:0; height:44px; gap:var(--space-sm); padding:0 0 0 var(--space-md); font-size:14px; pointer-events:auto; }
 .tablet-editor .problem-display-chip-action {
   height:44px; padding:0 var(--space-md); background:var(--surface-muted) content-box; background-clip:padding-box;
@@ -262,12 +264,7 @@
 }
 @media (prefers-reduced-motion:reduce) { .tablet-library, .tablet-notes article > button:first-child { transition:none; } }
 .tablet-shared-error { margin:0 0 var(--space-md); font-size:13px; color:var(--text-secondary); }
-/* "Write" shows the color of the kind in hand as a dot at its corner. When the pencil changes the tool, the new one lights up once. */
-.notebook-primary-tools button { position:relative; }
-.notebook-tool-ink {
-  position:absolute; left:30px; top:30px; width:10px; height:10px; border-radius:var(--radius-round);
-  box-shadow:0 0 0 2px var(--surface);
-}
+/* When the pencil changes the tool, the new one lights up once. */
 .notebook-primary-tools button[data-switched] { animation:notebook-switched 360ms ease-out; }
 @keyframes notebook-switched {
   from { box-shadow:0 0 0 5px color-mix(in srgb,var(--background) 70%,transparent); }

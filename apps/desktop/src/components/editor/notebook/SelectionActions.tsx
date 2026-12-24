@@ -19,7 +19,7 @@ import { FormatPanel, formatTabs, type FormatPage, type FormatTab } from "./Form
 import { useRecentColors } from "./recent-colors";
 import { hasStyle, hasWidths, keyOf, paletteOf, sharedStyle, withColor, withWidth } from "./selection-style";
 import { ChosenInks, type OwnInks } from "./ChosenInks";
-import { BarButton, onScreen, SelectionBar, SelectionStyle } from "./SelectionBar";
+import { BarButton, onScreen, SelectionBar } from "./SelectionBar";
 import { useBoxSize, type TextFormat } from "./text-format";
 import type { Selection } from "./use-selection";
 import type { DrawingTool } from "./ink-preferences";
@@ -66,8 +66,8 @@ function FigureTools({ format, chosen, canvas, toolbar, command, row }: {
  */
 export function SelectionActions({ selection, canvas, scale, tablet, inks, board, ask, insert, comment, copied, photos, files, references, edit, picture, keep, toolbar, menuAt, openMenu }: {
   selection: Selection; canvas: HTMLElement; scale: number; tablet: boolean; board: boolean;
-  /** The inks of the iPad, whose colors and widths are offered. */
-  inks?: OwnInks;
+  /** The inks of the tools, whose colors and widths are offered. */
+  inks: OwnInks;
   ask(): void; insert(): void; copied(): void;
   photos?: PhotoActions;
   files: FigureFiles;
@@ -162,7 +162,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
     {figures && <StylePreview canvas={canvas} shapes={figures.shape.selection.selectedShapes} assets={selection.assets}/>}
     {figures && tab ? <FormatPanel format={figures} canvas={canvas} area={area} scale={scale} tab={tab} page={page} show={format!} sheetOf={selection.sheetOf} recent={recent} toolbar={toolbar} close={() => setTab(undefined)}/>
       : <SelectionBar canvas={canvas} area={kept(laid, area, scale)} gap={BESIDE_GRIPS_PX} scale={scale} label={t("notebook.selection")} bare={tablet} panel={coloring && palette
-        ? inks ? <ChosenInks {...inks} inkKey={keyOf(chosen, palette)} more={figures?.box && (() => format!("text", "color"))} {...style(palette)}/> : <SelectionStyle palette={palette} {...style(palette)}/>
+        ? <ChosenInks {...inks} inkKey={keyOf(chosen, palette)} more={figures?.box && (() => format!("text", "color"))} {...style(palette)}/>
         : undefined}>
         <BarButton round label={askLabel} icon={askIcon} act={ask}/>
         {some && (tablet ? <ToolDivider/> : <i/>)}

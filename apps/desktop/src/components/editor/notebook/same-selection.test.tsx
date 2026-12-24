@@ -20,6 +20,7 @@ import { TABLET_MENU } from "./figure-format";
 import { figureArea, scaleFigure, shapesArea } from "./figures";
 import { isGraph } from "./graph-crop";
 import { afterReshaping, laidGrips } from "./grips";
+import { DEFAULT_INK_PREFERENCES } from "./ink-preferences";
 import { NotebookGraphCrop } from "./NotebookGraphCrop";
 import { cropped } from "./photos";
 import { SelectionActions } from "./SelectionActions";
@@ -197,7 +198,7 @@ const chosenOf = ({ ids }: Choice, all: OverlayShape[]) => all.filter(s => ids.i
 const actionsFor = (choice: Choice, all: OverlayShape[], canvas: HTMLElement, menuAt?: OverlayPoint) => {
   const { ids, edge } = choice, chosen = chosenOf(choice, all);
   const own = { chosen, chosenIds: new Set(chosen.map(s => s.id)), area: shapesArea(chosen), locked: chosen.every(s => s.locked), assets: FIGURE_ASSETS, edge: edge === undefined ? undefined : { shapeId: ids[0], index: edge }, act: ignore } as unknown as Selection;
-  return render(<SelectionActions tablet board={false} selection={own} canvas={canvas} scale={1} toolbar={LETTERS} photos={{ crop: ignore, whole: ignore }} files={{} as ComponentProps<typeof SelectionActions>["files"]}
+  return render(<SelectionActions tablet board={false} inks={{ preferences: DEFAULT_INK_PREFERENCES, change: ignore }} selection={own} canvas={canvas} scale={1} toolbar={LETTERS} photos={{ crop: ignore, whole: ignore }} files={{} as ComponentProps<typeof SelectionActions>["files"]}
     ask={ignore} insert={ignore} copied={ignore} edit={ignore} comment={ignore} picture={ignore} keep={ignore} menuAt={menuAt} openMenu={ignore}/>);
 };
 /** The tools of the editor of the material for the choice, and the bar of a note on the same paper. Nothing else lies on it. */

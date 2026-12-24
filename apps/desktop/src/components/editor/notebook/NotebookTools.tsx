@@ -5,6 +5,7 @@ import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef
 import { createPortal, flushSync } from "react-dom";
 import { ISLANDS_REACH } from "./island-room";
 import { Islands, type IslandsControl } from "./Islands";
+import { PenBar } from "./PenBar";
 import { ProblemParts } from "./ProblemParts";
 import { hangPlaced, seenNote, type ShownParts } from "./shown-parts";
 import { collectProblemDisplayParts, isProblemDisplayFiltered } from "@/features/rendering/core";
@@ -1330,16 +1331,18 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
     <span>{!tablet || !narrow ? `${pageSeen} / ${pageCount}` : pageCount < 100 ? `${pageSeen}/${pageCount}` : pageSeen}</span></Button>;
   const tapeLabel = tapeSwitch?.open ? t("notebook.cover") : t("notebook.reveal");
   const tapeButton = tapeSwitch && (tablet
-    ? <Button tone="ghost" iconOnly className="notebook-kind-icon" aria-label={tapeLabel} title={tapeLabel} aria-pressed={tapeSwitch.open} onClick={tapeSwitch.toggle}><Icon name="openTapes" size={18}/></Button>
-    : <Button tone="ghost" className="notebook-kind" onClick={tapeSwitch.toggle}>{tapeLabel}</Button>);
+    ? { wide: 1, button: <Button tone="ghost" iconOnly className="notebook-kind-icon" aria-label={tapeLabel} title={tapeLabel} aria-pressed={tapeSwitch.open} onClick={tapeSwitch.toggle}><Icon name="openTapes" size={18}/></Button> }
+    : { wide: 4, button: <Button tone="ghost" className="notebook-kind" onClick={tapeSwitch.toggle}>{tapeLabel}</Button> });
   // With nothing written on a page there is nothing to set, though the toolbar would go on with the first paragraph.
   const textNow = textTools && tablet && !board && !writing
     ? { ...textTools, text: { ...textTools.text, enabled: false, canAlign: false, canBlockStructure: false, canBlockStyle: false, fontSize: null } } : textTools;
-  /** What belongs to the tool in hand: in an island over the paper as wide as `room`, or in the bar of the PC. */
-  const settings = (room?: number) => <ToolRow hand={hand} preferences={preferences} change={prefer} takeHand={takeHand} figures={{ anchor: figuresAnchor, open: menu === "options", toggle: () => toggle("options") }}
+  /** What belongs to the tool in hand, as wide as `room`: in an island over the paper, or in the bar of the PC. */
+  const settings = (room: number) => <ToolRow bar={!tablet} hand={hand} preferences={preferences} change={prefer} takeHand={takeHand} figures={{ anchor: figuresAnchor, open: menu === "options", toggle: () => toggle("options") }}
     room={room} text={tool === "text" && textNow ? { ...textNow, ribbon: close, ...(writing === "box" && { math: insertFormula }), ...(tablet && canvas && { panel: { page: textPage, open: setTextPage,
       view: textPage && <TextFormatPanel canvas={canvas} toolbar={textNow} page={textPage} open={setTextPage} close={() => setTextPage(undefined)} ribbon={close} paragraph={openBodyMenu}/> } }) } : undefined} tapes={tapeButton}
     eraser={{ anchor: eraserAnchor, open: menu === "eraser" && !eraserAt, toggle: () => { setSpared(false); setEraserAt(undefined); toggle("eraser"); }, show: setSizing }}/>;
+  /** How much wider the settings of "write" get with another of its kinds. */
+  const spare = isWriteKind(hand) ? (room: number) => { const sight = sightOf(hand, preferences, room, tapeButton?.wide); return sight.widest - sight.width; } : undefined;
   /** The buttons at the right end of the tools, in the order of `BAR_END` (`bar-items.ts`). */
   const inserts = INSERT_ITEMS.filter(entry => entry.shown?.(inserting) ?? true);
   const endButtons: Record<BarEnd, ReactNode> = {
@@ -1466,7 +1469,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
         <Islands control={islands} history={historyButtons}
           back={back && <Button tone="ghost" onClick={goBack}><Icon name="back" size={14}/>{t("notebook.goBack")}</Button>} open={!preferences.folded} setOpen={open => setPreferences({ folded: !open })}
           settings={tool === "text" && !textTools ? undefined : settings}
-          spare={isWriteKind(hand) ? room => { const sight = sightOf(hand, preferences, room, tapeButton ? 1 : 0); return sight.widest - sight.width; } : undefined}/>
+          spare={spare}/>
       </> : <>
         <div className="notebook-file">
           {title}
@@ -1475,9 +1478,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
           {endButtons.sheet}{pagesButton}{addButton}{moreButton}
           {toolButton(t("notebook.exit"),"close",close)}
         </div>
-        <div className="notebook-pens">
-          {historyButtons}<i/>{toolButtons}<i/>{settings()}
-        </div>
+        <PenBar settings={settings} spare={spare}>{historyButtons}<i/>{toolButtons}<i/></PenBar>
       </>}
     </div>
     {tablet && <PencilPalette control={arc} hand={hand} preferences={preferences} change={prefer} choose={choose} takeHand={takeHand} setEraser={openEraser}
@@ -1555,7 +1556,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
         follow={rect => { if (rect) sendToTablet({ action: "video", operation: "move", rect }); else stopVideo(); }}/>
       <ReferenceMarks canvas={canvas} doc={doc} seen={seen} scale={scale} go={goTo}
         writing={!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser")}/>
-      {area && !photo && !plot && !inline && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} inks={tablet ? { preferences, change: prefer } : undefined} board={!!board} toolbar={textTools} photos={tablet ? photoActions : undefined} files={files} references={referenceActions}
+      {area && !photo && !plot && !inline && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} inks={{ preferences, change: prefer }} board={!!board} toolbar={textTools} photos={tablet ? photoActions : undefined} files={files} references={referenceActions}
         menuAt={menuAt} openMenu={setMenuAt}
         ask={() => void query()} insert={insert} copied={() => setStatus(t("notebook.copiedParts"))}
         edit={editable ? () => setEditing(editable) : undefined}
