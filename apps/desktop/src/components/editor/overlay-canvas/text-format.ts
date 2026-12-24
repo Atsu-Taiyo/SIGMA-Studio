@@ -1,4 +1,4 @@
-import { applyTextFormatCommand, normalizeTextFormatBoxedVariant } from "@/components/tiptap/text-format-controller";
+import { applyTextFormatCommand, normalizeTextFormatBoxedVariant, updateParagraphAttributes } from "@/components/tiptap/text-format-controller";
 import {
   fontSizeToOverlaySize,
   formatOverlayTextBlocks,
@@ -82,10 +82,10 @@ export function formatTextEditor(textEditor: TiptapEditor, command: TextShapeCom
   } else if (command === "lineHeight" && value) {
     const lineHeight = normalizeLineHeight(value);
     if (lineHeight) {
-      textEditor.chain().focus().updateAttributes("paragraph", { lineHeight }).run();
+      updateParagraphAttributes(textEditor, textEditor.chain().focus(), "paragraph", { lineHeight }).run();
     }
   } else if (command === "textAlign" && value) {
-    textEditor.chain().focus().updateAttributes("paragraph", { textAlign: value }).run();
+    updateParagraphAttributes(textEditor, textEditor.chain().focus(), "paragraph", { textAlign: value }).run();
   } else if (command === "blockStyle" && value) {
     applyTextFormatCommand(textEditor, { command, value }, {
       selection: null,
