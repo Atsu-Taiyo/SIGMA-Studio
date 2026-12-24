@@ -147,6 +147,7 @@ export function AiEditPanel({
     applyActionPreset,
     clearComposerAfterSubmit,
     resetComposerState: resetDraft,
+    handOverDraft,
     focus: focusComposer,
     capture
   } = composer.actions;
@@ -207,6 +208,11 @@ export function AiEditPanel({
     setThreadTailSpacerHeight(0);
     resetDraft(options);
   }, [resetDraft]);
+  const openInSideChat = useMemo(() => onPromoteToSidebar && (() => {
+    handOverDraft();
+    onPromoteToSidebar();
+  }), [handOverDraft, onPromoteToSidebar]);
+  const composerDocumentRef = useRef(documentIdentityKey);
 
   useEffect(() => {
     // Seed the controller's rooms store from disk. Rooms already known to the
@@ -226,7 +232,11 @@ export function AiEditPanel({
       if (cancelled) {
         return;
       }
-      resetComposerState();
+      // 書きかけを消すのは、教材が替わったときだけ。開いてすぐの欄には、もう打ち始めていることがある。
+      if (composerDocumentRef.current !== documentIdentityKey) {
+        composerDocumentRef.current = documentIdentityKey;
+        resetComposerState();
+      }
       setHistoryLoading(true);
       setHistoryError(null);
 
@@ -725,7 +735,7 @@ export function AiEditPanel({
     <AiChatComposer controller={composer} models={models} pinnedReferences={pinnedReferences}
       onRemovePinnedReference={onRemovePinnedReference} lockedProvider={lockedProvider}
       composerVariant={composerVariant} inlineSessionId={inlineSessionId}
-      onPromoteToSidebar={onPromoteToSidebar} historyLoading={historyLoading}
+      onPromoteToSidebar={openInSideChat} historyLoading={historyLoading}
       isRunning={isRunning} hasTurns={hasTurns} onSubmit={runEdit}
       contextUsage={activeRoom?.contextUsage ?? null} onOpenUsageSettings={onOpenAiUsageSettings} />
   );
@@ -780,7 +790,7 @@ export function AiEditPanel({
 
   if (variant === "inline") {
     return <AiChatInlineSurface
-      surface={{inlineOpen,inlineAnchor,inlineRunAnchor,inlineRunAnchorCanvas,inlineRunPortalTarget,onPromoteToSidebar,onCloseInline}}
+      surface={{inlineOpen,inlineAnchor,inlineRunAnchor,inlineRunAnchorCanvas,inlineRunPortalTarget,onPromoteToSidebar:openInSideChat,onCloseInline}}
       conversation={{provider,lockedProvider,visibleTurns,latestAssistant,activeRoomId,inlineRunTurnId,inlineBaselineTurnId,isRunning,clockNow}}
       proposals={{previewGroups,busy,onApplyGroup,onDismissGroup,insertedShapePreviewsByTurnId,activeRoomPreview,isMergedWithHumanEdits,onInlineDecisionShownChange}}
       composer={renderComposer("inline")} composerError={composerError} hasOpenMenu={composer.hasOpenMenu}
