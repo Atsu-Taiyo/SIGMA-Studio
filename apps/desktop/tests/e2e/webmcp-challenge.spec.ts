@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { LINE_END_KEY, readCaretSurface } from "./caret-surface";
 
 type Tools = Map<string, { execute(input: unknown): Promise<unknown> | unknown }>;
 
@@ -39,9 +40,13 @@ async function applyBaseParagraphs(page: Page) {
   return { taskDock, humanTarget, targetId: targetId! };
 }
 
-/** The agent's draft: it rewrites the head of the target paragraph ("基準" → "AIが直した"). */
+/**
+ * The agent's draft: it rewrites the head of the target paragraph ("基準" → "AIが直した").
+ *
+ * The app takes the view and the caret to the paragraph a few frames later. What the person does comes after that.
+ */
 async function proposeRewrite(page: Page, blockId: string) {
-  return page.evaluate(async (targetId) => {
+  const revision = await page.evaluate(async (targetId) => {
     const tools = (window as unknown as { __sigmaWebMcpTools: Tools }).__sigmaWebMcpTools;
     const context = await tools.get("inspect_document")!.execute({ targetId }) as { revision: number };
     await tools.get("edit_text")!.execute({
@@ -50,6 +55,11 @@ async function proposeRewrite(page: Page, blockId: string) {
     });
     return context.revision;
   }, blockId);
+  await expect.poll(async () => {
+    const caret = await readCaretSurface(page);
+    return caret.activeSurface?.kind === "source" ? caret.blockId : null;
+  }).toBe(blockId);
+  return revision;
 }
 
 const heavyFallbackCount = (page: Page) => page.evaluate(() => (
@@ -72,10 +82,11 @@ test("a human addition and the agent's rewrite of the same paragraph are both ke
   const { taskDock, humanTarget, targetId } = await applyBaseParagraphs(page);
   await proposeRewrite(page, targetId);
 
+  // The keys go to the page: `humanTarget.press` first blurs the editor, as the paragraph itself cannot hold the focus.
   await humanTarget.click();
-  await humanTarget.press("End");
-  await humanTarget.pressSequentially(" 人間の追記");
-  await expect(humanTarget).toContainText("人間の追記");
+  await page.keyboard.press(LINE_END_KEY);
+  await page.keyboard.type(" 人間の追記");
+  await expect(humanTarget).toHaveText(/^基準となる説明です。\s人間の追記$/);
 
   // The page card previews the merged content: the person's addition and the agent's rewrite together.
   const card = page.locator('[data-flow-extension-node-id] > [data-ai-proposal-card="page"]').filter({ hasText: "AIが直した" });
@@ -86,7 +97,7 @@ test("a human addition and the agent's rewrite of the same paragraph are both ke
   await expect(taskDock.locator(".ai-task-dock")).toBeVisible();
   await taskDock.getByRole("button", { name: "適用", exact: true }).click();
   const applied = page.locator(`[data-sigma-doc-id="${targetId}"]`).first();
-  await expect(applied).toHaveText(/^AIが直したとなる説明です。\s?人間の追記$/);
+  await expect(applied).toHaveText(/^AIが直したとなる説明です。\s人間の追記$/);
   await expect(taskDock.locator(".ai-task-dock-error")).toHaveCount(0);
   expect(await heavyFallbackCount(page)).toBe(0);
   expect(await mergeFallbackCounters(page)).toEqual({});
@@ -95,7 +106,7 @@ test("a human addition and the agent's rewrite of the same paragraph are both ke
   await expect(page.locator(".document-tab.active .document-tab-save-dot")).toHaveClass(/\bsaved\b/);
   await page.reload();
   await expect(page.locator(".startup-splash")).toBeHidden();
-  await expect(page.locator(`[data-sigma-doc-id="${targetId}"]`).first()).toHaveText(/^AIが直したとなる説明です。\s?人間の追記$/);
+  await expect(page.locator(`[data-sigma-doc-id="${targetId}"]`).first()).toHaveText(/^AIが直したとなる説明です。\s人間の追記$/);
 });
 
 test("deleting the paragraph the agent rewrites makes the draft STALE_DRAFT", async ({ page }) => {
