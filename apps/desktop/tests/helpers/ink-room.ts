@@ -5,6 +5,7 @@ import type { InkStore } from "../../src/features/collaboration/client/ink-store
 import { readResponseJson, responseError } from "../../src/features/collaboration/client/transport";
 import type { CollaborationProfile, CollaborationProfileRecord } from "../../src/features/collaboration/model/bridge";
 import { prepareInkCommit, readSharedNotebook, type InkCommitRequest } from "../../src/features/collaboration/model/ink-commit";
+import { withoutStrokesOfRemovedPages } from "../../src/features/collaboration/model/ink-pages";
 import { fromBase64, MAX_DOCUMENT_BYTES, toBase64 } from "../../src/features/collaboration/model/protocol";
 import { SharedDocument } from "../../src/features/collaboration/model/shared-document";
 import type { UpgradeRequest } from "../../src/features/collaboration/model/upgrade";
@@ -252,10 +253,10 @@ export class InkRoom {
     this.initialized = true;
   }
 
-  /** 今の教材。受け付けた線が 1 本も失われていないことも確かめる。 */
+  /** 端末が見せる今の教材。受け付けた線が 1 本も失われていないことも確かめる。 */
   document() {
     if (this.error) throw this.error;
-    return settleMergedNotebook(this.remote.check());
+    return settleMergedNotebook(withoutStrokesOfRemovedPages(this.remote.check(), this.remote.body));
   }
 }
 /** 端末の置き場所。`BrowserSharedClient` を作り直しても残る (アプリを落として開き直す)。 */

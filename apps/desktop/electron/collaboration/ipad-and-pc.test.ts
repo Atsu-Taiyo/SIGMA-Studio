@@ -50,6 +50,7 @@ vi.setConfig({ testTimeout: 60_000, expect: { poll: { timeout: 15_000 } } });
 const closing: (() => unknown)[] = [];
 afterEach(async () => {
   for (const close of closing.splice(0).reverse()) await close();
+  vi.useRealTimers();
   vi.unstubAllEnvs();
 });
 
@@ -457,15 +458,19 @@ describe("an iPad and a PC with the same shared material", () => {
     }
     await it.connect("ipad"); await it.connect("pc");
     await it.agree();
+    // Strokes that crossed the removal of their page are with the one who wrote them after a while.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 5000 });
+    await it.agree(); await it.agree();
     if (stepsBack) return;
     const end = server.document(), left = names(end);
     const aside = (await Promise.all([it.ipad.client.bridge.inkState!(it.ipad.view.info.binding.localFileId), it.pc.bridge.inkState!(file)])).flatMap(state => (state!.stash as InkStroke[]).map(line => line.id));
-    // When the two removed all pages between them, an empty one is there.
-    expect(pages(end).filter(sheet => sheet !== derivedSectionId("empty", end.docId)).sort(), log.join("\n")).toEqual([...sheets].filter(sheet => !removed.has(sheet)).sort());
+    // When the two removed all pages between them, an empty one is there, until one of them adds a page.
+    const standsIn = (sheet: string) => sheet.startsWith(derivedSectionId("empty", end.docId));
+    expect(pages(end).filter(sheet => !standsIn(sheet)).sort(), log.join("\n")).toEqual([...sheets].filter(sheet => !removed.has(sheet)).sort());
     for (const [line, sheet] of written) {
       // Of what is on a page which someone removed, only what they saw goes with it.
       const known = left.includes(line) || aside.includes(line) || (removed.has(sheet) && seenOnRemoved.has(line));
-      expect([line, erased.has(line) ? left.includes(line) : removed.has(sheet) ? known : left.includes(line)], log.join("\n")).toEqual([line, !erased.has(line)]);
+      expect([line, erased.has(line) ? left.includes(line) : removed.has(sheet) || standsIn(sheet) ? known : left.includes(line)], log.join("\n")).toEqual([line, !erased.has(line)]);
     }
   });
 });
