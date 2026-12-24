@@ -3689,7 +3689,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       (window.document.activeElement as HTMLElement | null)?.blur();
       requestOverlayAction({ type: "selectShapesForBlocks", blockIds: [] });
     },
-    write: (point) => requestOverlayAction({ type: "insertTextAtPoint", point }),
+    write: (point) => requestOverlayAction({ type: "writeTextAtPoint", point }),
   }), [editorStore, requestOverlayAction]);
   /** iPad のノートで置いた文字の箱は、打つと右へ伸び、紙の端の手前で折り返す。 */
   const notebookTextWidth = useCallback((shape: Parameters<typeof fitTextBox>[0], naturalWidth: number) =>
