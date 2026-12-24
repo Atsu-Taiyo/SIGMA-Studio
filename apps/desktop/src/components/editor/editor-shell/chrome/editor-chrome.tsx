@@ -28,7 +28,7 @@ import {
 } from "@/components/editor/editor-shell/selection-toolbar/model";
 import { ShapeTypeMenuButton } from "@/components/editor/editor-shell/shape-type-menu";
 import { FontFamilyMenuContent } from "@/components/editor/editor-shell/FontFamilyMenuContent";
-import { formatFontSize } from "@/components/editor/editor-shell/toolbar-formatting";
+import { formatFontSize, normalizeFontSizeInput } from "@/components/editor/editor-shell/toolbar-formatting";
 import { degradedWatcherMessage } from "@/components/editor/editor-shell/workspace-request";
 import { isLineToolCommand, isShapeMenuCommand } from "@/components/editor/overlay-canvas/shape-gallery";
 import { OverlayLineDashMenuButton, OverlayLineWidthMenuButton } from "@/components/editor/overlay-line-style-menus";
@@ -883,15 +883,16 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
   );
 
   const shownFontSize = activeTextFontSize === null ? "" : formatFontSize(activeTextFontSize);
-  const commitFontSizeInput = (value: string, { applyUnchanged = false, restoreFocus = false }: { applyUnchanged?: boolean; restoreFocus?: boolean } = {}) => {
+  const commitFontSizeInput = (input: string, { applyUnchanged = false, restoreFocus = false }: { applyUnchanged?: boolean; restoreFocus?: boolean } = {}) => {
+    const value = normalizeFontSizeInput(input);
     const parsedSize = Number(value);
-    if (!value.trim() || !Number.isFinite(parsedSize) || parsedSize <= 0) {
+    if (!value || !Number.isFinite(parsedSize) || parsedSize <= 0) {
       setFontSizeInput(shownFontSize);
       return;
     }
     // 打ち変えていない値は書き込まない。焦点を当てて外すだけで、引き継いでいた文字サイズが明示の
     // 指定に変わり (文書が変わる)、まちまちの範囲は表示中の値にそろってしまっていた。
-    if (value.trim() === shownFontSize && !applyUnchanged) {
+    if (value === shownFontSize && !applyUnchanged) {
       setFontSizeInput(shownFontSize);
       if (restoreFocus) applyInlineFormat("fontSize", value, { restoreFocus: true, focusOnly: true });
       return;
@@ -909,7 +910,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
   };
 
   const adjustFontSize = (delta: FontSizeStepDirection) => {
-    const draft = fontSizeInput.trim();
+    const draft = normalizeFontSizeInput(fontSizeInput);
     const parsedInput = Number(draft);
     // 打ちかけの数値から動かすのは数値の指定。選択全体をその大きさにそろえる。
     if (draft !== shownFontSize && Number.isFinite(parsedInput) && parsedInput > 0) {

@@ -76,7 +76,13 @@ import  {
   type CaretSurfaceFacets,
 } from "@/components/editor/text-flow/caret-router";
 import { flushDeferredCaretScroll, getCaretSurfaceBand, getCaretZoomScale, scrollCaretIntoView, scrollShownCaretIntoView } from "@/components/editor/text-flow/caret-scroll";
-import { resolveTextFormatRecipient } from "./text-flow/text-format-recipient";
+import {
+  clearTextFormatTarget,
+  holdCaretForTextFormat,
+  holdsCaretForTextFormat,
+  isBlockChosenForTextFormat,
+  resolveTextFormatRecipient,
+} from "./text-flow/text-format-recipient";
 import { writeMathTextFormat } from "@/lib/math-text-format";
 import { posAtClientPoint } from "@/components/editor/text-flow/pos-at-client-point";
 import type { TextFlowChangeDecorationState } from "@/components/tiptap/change-decoration";
@@ -124,6 +130,7 @@ import { createRichTextEngineExtensions } from "@/components/tiptap/rich-text-en
 import  {
   applyTextFormatCommand,
   dispatchTextFormatState,
+  isCaretScopedTextFormatCommand,
   isTextFormatTargetNodeType,
   isValidTextFormatSelection,
   type TextFormatCommandOptions,
@@ -1765,6 +1772,7 @@ function TextFlowEditorImpl({
     onFocus: ({ editor: activeEditor }) => {
       // A deliberate return to the editor establishes a new formatting target.
       lastTextSelectionRef.current = null;
+      clearTextFormatTarget();
       seedPreferredFont(activeEditor);
       // 跨ぎ選択のグループ外エディタ (ヘッダー/フッター・box 継続 fragment・素材ダイアログ)
       // に焦点が移ったら span を解除する。残すと本文に選択帯が出たままになる。
@@ -1794,6 +1802,12 @@ function TextFlowEditorImpl({
       );
     },
     onBlur: ({ editor: activeEditor }) => {
+      if (activeEditor.state.selection.empty) {
+        // 範囲を選んでいない。前に選んでいた範囲へ書式が戻らないよう、その記録を捨ててカーソルを覚える。
+        // 位置は ProseMirror が持ち続けるので写さない (変換の最後の文字は、焦点が離れた後に届くことがある)。
+        lastTextSelectionRef.current = null;
+        holdCaretForTextFormat(activeEditor);
+      }
       window.setTimeout(() => {
         if (!activeEditor.isDestroyed && !activeEditor.isFocused) {
           setSlashCommandQuery(null);
@@ -2993,15 +3007,17 @@ function TextFlowEditorImpl({
       })) {
         return;
       }
+      const holdsCaret = (candidate: TiptapEditor) => holdsCaretForTextFormat(candidate) && isCaretInBlock(candidate, selectedId);
       const candidates = getCaretSurfaces().map(handle => ({
         editor: handle.editor,
         focused: handle.editor.isFocused,
+        holdsCaret: holdsCaret(handle.editor),
         replica: handle.surface.kind === "fragmentReplica",
         ownsSelectedBlock: !!selectedId && handle.ownsBlock(selectedId),
       }));
       // Standalone rich-text surfaces can opt out of the caret registry.
       if (!candidates.some(candidate => candidate.editor === editor)) {
-        candidates.push({ editor, focused: editor.isFocused, replica: !!boxFragmentReplicaId,
+        candidates.push({ editor, focused: editor.isFocused, holdsCaret: holdsCaret(editor), replica: !!boxFragmentReplicaId,
           ownsSelectedBlock: !!selectedId && textFlowBlocksContainId(blocks, selectedId) });
       }
       const bodyHasFocus = !!window.document.activeElement?.closest(".ProseMirror");
@@ -3014,9 +3030,11 @@ function TextFlowEditorImpl({
         const hasFragmentRange = getBoxFragmentSelectionRanges().some(range => editor.view.dom.contains(range.commonAncestorContainer));
         // An idle tab's caret / selected-block fallback is not a selection to
         // return to. Cross-unit ranges were handled by the span path above.
-        if (!hasSavedRange && !hasFragmentRange) return;
+        if (!hasSavedRange && !hasFragmentRange && !holdsCaret(editor) && !isBlockChosenForTextFormat(selectedId)) return;
       }
-      const options = resolveTextFlowFormatCommandOptions(editor, selectedId, lastTextSelectionRef.current);
+      const atCaret = isCaretScopedTextFormatCommand(detail.command)
+        && !isBlockChosenForTextFormat(selectedId) && isCaretInBlock(editor, selectedId);
+      const options = resolveTextFlowFormatCommandOptions(editor, selectedId, lastTextSelectionRef.current, atCaret);
       if (!options) return;
       if (detail.focusOnly && options.selection) editor.commands.setTextSelection(options.selection);
       if (!detail.focusOnly) applyTextFormatCommand(editor, {
@@ -3027,8 +3045,12 @@ function TextFlowEditorImpl({
         // Inline formatting keeps the current focus and must not request scrollIntoView.
         focusEditor: detail.command === "blockStyle",
       });
+      // カーソルに用意した書式は次に打つ字から効くので、本文へ戻る。大きさだけは、欄で ↑↓ を
+      // 続けて押せるよう Enter (restoreFocus) を待つ。
+      const returnsToCaret = atCaret && !options.selection && !editor.isFocused
+        && detail.command !== "fontSize" && detail.command !== "fontSizeStep";
       // PM restores its held selection and focuses with preventScroll synchronously.
-      if (restoreFocus) editor.view.focus();
+      if (restoreFocus || returnsToCaret) editor.view.focus();
 
       dispatchDocumentTextFormatState(editor);
 
@@ -3942,10 +3964,17 @@ function validateTextFlowFormatSelection(
     ? saved : "invalidated";
 }
 
+/** 範囲を選ばず、カーソルだけがそのブロックにあるか。 */
+function isCaretInBlock(editor: TiptapEditor, blockId: string | null): boolean {
+  return !!blockId && editor.state.selection.empty && getSelectedTextBlockId(editor) === blockId;
+}
+
+/** `atCaret`: 焦点の無い面でも、選択中のブロック全体ではなく、置いてあるカーソルに書式を用意する。 */
 export function resolveTextFlowFormatCommandOptions(
   editor: TiptapEditor,
   selectedId: string | null,
   lastSelection: SavedTextFlowFormatSelection | null,
+  atCaret = false,
 ): TextFormatCommandOptions | null {
   lastSelection = validateTextFlowFormatSelection(editor.state.doc, lastSelection);
   // Invalidated offsets must not fall through to an entire block or a projected
@@ -3974,7 +4003,7 @@ export function resolveTextFlowFormatCommandOptions(
       const to = getTextFlowSelectionPosition(editor, lastSelection.head);
       if (from === null || to === null || !isValidTextFormatSelection({ from, to }, editor.state.doc.content.size)) return null;
       selection = { from, to };
-    } else {
+    } else if (!atCaret) {
       const selectedRange = getTextBlockRange(editor.state.doc, selectedId);
       selection = selectedRange
         ? { from: selectedRange.from, to: selectedRange.to }

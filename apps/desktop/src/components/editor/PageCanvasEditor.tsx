@@ -35,6 +35,7 @@ import {
   startTextRunMarginPointerSelection,
 } from "@/components/editor/text-flow/text-run-span";
 import { clearBoxFragmentSelection, clearBoxFragmentSelectionForCanvas } from "./text-flow/box-fragment-selection";
+import { chooseBlockForTextFormat } from "./text-flow/text-format-recipient";
 import { TextRunSelectionOverlay } from "@/components/editor/text-flow/TextRunSelectionOverlay";
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
 import { Icon } from "@/components/ui/Icon";
@@ -1767,6 +1768,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     if (active instanceof HTMLElement && active.isContentEditable) {
       active.blur();
     }
+    chooseBlockForTextFormat(blockId);
     window.getSelection()?.removeAllRanges();
   }, [dragIndex, onSelect]);
 
