@@ -13,7 +13,7 @@ import { moveSheets } from "../../../desktop/src/lib/notebook-pages";
 import { parseSigmaDocument } from "../../../desktop/src/lib/sigma-doc-schema";
 import { NativeSide } from "../native-side";
 import { pull } from "./fingers";
-import { addPage, atRest, button, line, LONG, nothingComes, pencil, ready, stylus, text, writeAt } from "./notebook";
+import { addPage, atRest, button, line, LONG, nothingComes, openEraser, pencil, ready, stylus, text, writeAt } from "./notebook";
 import { asked, ORIGIN, take } from "./placing";
 
 /** What the hand writes on a shared material of the iPad, all the way to the shared service of the desktop app's tests. */
@@ -118,6 +118,16 @@ test("共有の教材にペンで書いた線は、下書きではなくサー�
   await button(page, "取り消す").click();
   await expect.poll(() => names(server.document())).toEqual(["from_pc"]);
   await expect(drawn(page)).toHaveCount(1);
+  // The way back after the page was cleared stays while somebody else writes, for it takes back only what was done here.
+  await openEraser(page);
+  await button(page, "このページの書き込みを消す").click();
+  await expect.poll(() => names(server.document())).toEqual([]);
+  await page.waitForTimeout(700);
+  await pc.draw("later");
+  await expect.poll(() => drawn(page).count()).toBe(1);
+  await button(page, "消した書き込みを戻す").click();
+  await expect.poll(() => names(server.document())?.length).toBe(2);
+  expect(names(server.document())).toContain("later");
   await pc.close();
 });
 

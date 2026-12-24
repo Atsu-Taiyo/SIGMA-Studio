@@ -31,7 +31,7 @@ beforeEach(() => {
     surface, doc: note, commit: (change: (doc: SigmaDocument) => SigmaDocument) => { note = change(note); return true; }, tablet: false, zoom: 100, currentPage: 1, pageCount: 1, selectedId: null, figureSelected: false,
     board: { camera: () => ({ zoom: 100, panX: 0, panY: 0 }), place: none, busy: () => false, release: none, write: none },
     search: { query: "", change: none, next: none, previous: none, matches: 0, hidden: new Set(), select: none },
-    discussion: { view: "open", onViewChange: none }, nextStep: none, whole: async () => note,
+    discussion: { view: "open", onViewChange: none }, nextStep: none, undoStep: () => 0, whole: async () => note,
     releaseFigures: none, go: none, magnify: none, undo: none, redo: none, close: none, print: none, ask: none,
   } as unknown as Tools;
   root = createRoot(host);
