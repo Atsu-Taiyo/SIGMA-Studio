@@ -123,7 +123,7 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
     { name: "ヘッダーとフッター", pc: ["code:PageRunningRegionOverlay"], change: "yes", at: ["editRegion"], note: "図形も置ける" },
   ],
   "ノートの扱い": [
-    { name: "コメント", pc: ["command:view.comments", "app:settings.comments"], change: "yes", at: ['nameOf("addComment")'] },
+    { name: "コメント", pc: ["command:view.comments", "app:settings.comments"], change: "yes", at: ["<CommentDockPanel"], note: "PC のコメントの欄をそのまま使う" },
     { name: "検索", pc: ["command:edit.search", "find:find", "find:previous", "find:next"], change: "yes", at: ["useNoteSearch("] },
     { name: "置換", pc: ["find:replace", "find:replaceAll"], change: "yes", at: ["replaceInNote("], note: "テキストボックスの文字も置き換わる。ホワイトボードには無い" },
     { name: "取り消す・やり直す", pc: ["command:edit.undo", "command:edit.redo"], change: "yes", at: ["notebook.undo", "notebook.redo"] },

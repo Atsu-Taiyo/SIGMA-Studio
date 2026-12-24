@@ -9,7 +9,7 @@ import { DocumentTextImportDialog } from "@/components/editor/DocumentTextTransf
 import { useWorkspaceViewPreference } from "@/lib/workspace-view-preferences";
 import { formatDateTime } from "@/components/workspace/workspace-format";
 import type { SigmaDocument } from "@/features/document";
-import { discussionCounts, type NotebookDiscussion } from "@/components/editor/notebook/comments";
+import { countCommentThreads, type CommentView } from "@/lib/comments";
 import { sendToTablet } from "@/components/editor/notebook/host";
 import { KINDS } from "./CreateDialog";
 import { NewFolderDialog, RenameDialog } from "./NameDialogs";
@@ -114,8 +114,8 @@ function useDragState() {
 
 export function Workspace({ data, back, note, create, shared, sharedView=false, showShared, share }: {data:Listing; back?():void; note?:SigmaDocument; create(kind?:NewKind):void;
   shared?:Shared; sharedView?:boolean; showShared?(shown:boolean):void; share?(item:SharingItem):void}) {
-  const counts = discussionCounts(note?.comments);
-  function openDiscussion(filter: NotebookDiscussion) {
+  const counts = countCommentThreads(note?.comments);
+  function openDiscussion(filter: CommentView) {
     if (!back) return;
     back();
     requestAnimationFrame(()=>window.dispatchEvent(new CustomEvent("sigma-notebook-comments",{detail:filter})));
@@ -278,10 +278,10 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
           onClick={()=>compact ? setDrawer(!drawer) : setView({sidebarCollapsed:!collapsed})}><Icon name={collapsed ? "openSidebar" : "closeSidebar"} size={18}/></IconButton>
         <SearchField className="tablet-search" size="lg" aria-label="すべてを検索" placeholder="すべてを検索" value={query}
           onChange={value=>{ search(value); setSelecting(false); }}/>
-        {back && counts.all>0 && <Menu>
+        {back && counts.open>0 && <Menu>
           <MenuTrigger asChild><IconButton tone="ghost" label={nameOf("comments")}><Icon name="comments" size={18}/></IconButton></MenuTrigger>
           <MenuContent className="tablet-menu">
-            <MenuItem icon={<Icon name="comments"/>} onSelect={()=>openDiscussion("all")}>{nameOf("comments")} {counts.all}</MenuItem>
+            <MenuItem icon={<Icon name="comments"/>} onSelect={()=>openDiscussion("open")}>{nameOf("comments")} {counts.open}</MenuItem>
             {counts.mentions>0 && <MenuItem icon={<Icon name="mentions"/>} onSelect={()=>openDiscussion("mentions")}>{nameOf("mentions")} {counts.mentions}</MenuItem>}
           </MenuContent>
         </Menu>}

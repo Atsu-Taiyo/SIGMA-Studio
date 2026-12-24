@@ -7,7 +7,9 @@ import { getWhiteboardPanForZoom } from "../page-canvas/pointer-model";
 import { getWhiteboardBackgroundStyle } from "../page-canvas/whiteboard-background";
 import type { NotebookTool } from "./ink-preferences";
 import { isShiftFinger } from "./second-finger";
-import { still, storedView, storeView, ZOOM_MS, type NotebookView, type ScreenPoint } from "./views";
+import { inMovingFrame } from "./use-ink-gestures";
+import { pullsFigure, tapWithText, type ChosenByTools } from "./use-text-boxes";
+import { passed, still, storedView, storeView, thrown, ZOOM_MS, type NotebookView, type Passed, type ScreenPoint } from "./views";
 
 /** Zoom in percent. The pan is where the origin of the board lies in the visible part, in screen pixels. */
 export interface BoardCamera { zoom: number; panX: number; panY: number }
@@ -22,8 +24,6 @@ export interface Board {
 
 const clamp = (zoom: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
 const DRAG_PX = 6, PALM_MS = 500;
-/** The speed left after one millisecond, as in the scroll views of iPadOS. */
-const FRICTION = .998;
 const FIT_MARGIN_PX = 48, LARGEST_FIT = 150;
 
 function zoomedAt(camera: BoardCamera, zoom: number, at: ScreenPoint): BoardCamera {
@@ -38,12 +38,12 @@ function zoomedAt(camera: BoardCamera, zoom: number, at: ScreenPoint): BoardCame
  * Its listeners have to be in place before those of the tools (`useInkGestures`), which keep the events
  * from everything behind them.
  */
-export function useBoardView({ board, canvas, docId, background, shapes, tool, finger, moved }: {
+export function useBoardView({ board, canvas, docId, background, shapes, tool, finger, chosen, moved }: {
   board?: Board; canvas: HTMLElement | null; docId: string; background?: PageBackground; shapes(): OverlayShape[];
-  tool: NotebookTool; finger: boolean; moved(): void;
+  tool: NotebookTool; finger: boolean; chosen: ChosenByTools; moved(): void;
 }): NotebookView | undefined {
-  const latest = useRef({ board, background, shapes, tool, finger, moved });
-  useLayoutEffect(() => { latest.current = { board, background, shapes, tool, finger, moved }; });
+  const latest = useRef({ board, background, shapes, tool, finger, chosen, moved });
+  useLayoutEffect(() => { latest.current = { board, background, shapes, tool, finger, chosen, moved }; });
   const active = !!board;
   const running = useRef(0);
   const stopped = useRef(false);
@@ -117,10 +117,12 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
     const fingers = new Map<number, ScreenPoint>();
     let basis: { camera: BoardCamera; center: ScreenPoint; spread: number } | undefined;
     let camera: BoardCamera | undefined, start: ScreenPoint = { x: 0, y: 0 };
-    let trail: (ScreenPoint & { time: number })[] = [];
+    let trail: Passed[] = [];
     let several = 0, dragged = false, busy = false, penDown = false, penAt = -Infinity;
     /** One finger writes or moves the selection. Only a second one moves the board. */
     let taken = false;
+    /** What the first finger landed on. */
+    let under: Element | undefined;
 
     const place = (e: PointerEvent): ScreenPoint => {
       const rect = viewport.getBoundingClientRect();
@@ -136,23 +138,15 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
     };
     const finish = () => {
       if (!camera) return;
-      const last = camera, first = trail[0], end = trail[trail.length - 1];
+      const last = camera;
       camera = undefined;
-      const time = end && first ? end.time - first.time : 0;
-      const speed = { x: time ? (end.x - first.x) / time : 0, y: time ? (end.y - first.y) / time : 0 };
-      // Fingers which leave after a zoom, or which rest before they leave, do not throw the board.
-      if (still() || !end || performance.now() - end.time > 60 || performance.now() - several < 250 || Math.hypot(speed.x, speed.y) < .15) {
-        view.settle(last);
-        return;
-      }
-      let at = performance.now();
+      // Fingers which leave after a zoom do not throw the board.
+      const goesOn = performance.now() - several < 250 ? undefined : thrown(trail);
+      if (!goesOn) { view.settle(last); return; }
       const glide = () => {
-        const time = performance.now() - at, before = (FRICTION ** time - 1) / Math.log(FRICTION);
-        at += time;
-        camera = { ...(camera ?? last), panX: (camera ?? last).panX + speed.x * before, panY: (camera ?? last).panY + speed.y * before };
-        speed.x *= FRICTION ** time;
-        speed.y *= FRICTION ** time;
-        if (Math.hypot(speed.x, speed.y) < .02) { const done = camera; camera = undefined; view.settle(done); return; }
+        const { x, y, rests } = goesOn(), from = camera ?? last;
+        camera = { ...from, panX: from.panX + x, panY: from.panY + y };
+        if (rests) { const done = camera; camera = undefined; view.settle(done); return; }
         view.paint(camera);
         running.current = requestAnimationFrame(glide);
       };
@@ -164,25 +158,28 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
     };
 
     const down = (e: PointerEvent) => {
-      const { tool, board, finger } = latest.current;
+      const { tool, board, finger } = latest.current, touch = e.pointerType === "touch";
       const target = e.target instanceof Element ? e.target : undefined;
       // A finger on a grip of what is chosen is one of two which zoom the board.
       if (!target || !viewport.contains(target) || viewport.closest("[inert]") || target.closest("[data-notebook-control]:not(.notebook-grips)")) return;
-      const writing = tool === "text";
-      // With the text tool the boxes take the touch. The free board between them moves, or takes a new box.
-      if (writing && !fingers.size && target.closest("[data-overlay-shape-id],button,input,textarea,[contenteditable=true]")) return;
-      if (writing && target.closest(".overlay-canvas-editor") && !target.closest(".overlay-canvas-bleed-surface")) return;
-      if (e.pointerType !== "touch" && !writing) { release(); return; }
-      if (e.button !== 0 || (e.pointerType === "touch" && (penDown || performance.now() - penAt < PALM_MS)) || isShiftFinger()) return;
-      if (!fingers.size) stopped.current = !!camera;
+      const writing = tool === "text", framed = inMovingFrame(target);
+      // The page does not always hear how a finger has left the glass, but a primary one finds no other there.
+      const first = !fingers.size || (touch && e.isPrimary);
+      // With the text tool the box which is written in takes the touch, and what the editor of the boxes pulls. Anywhere else the board moves.
+      if (writing && first && (target.closest("button,input,textarea,[contenteditable=true]") || pullsFigure(target, touch && !finger))) return;
+      if (!touch && !writing) { release(); return; }
+      if (e.button !== 0 || (touch && (penDown || performance.now() - penAt < PALM_MS)) || isShiftFinger()) return;
+      if (first) { fingers.clear(); stopped.current = !!camera; }
       release();
-      if (writing) e.stopImmediatePropagation();
-      if (!fingers.size) {
+      // The editor of the material hears nothing of it. The tools move what is chosen, and open a menu where a finger rests.
+      if (writing && !framed) e.stopPropagation();
+      if (first) {
         dragged = false;
         start = place(e);
+        under = target;
         busy = !!board?.busy();
-        taken = (finger && !writing) || !!target.closest(".notebook-selection");
-        if (writing && !busy) e.preventDefault();
+        taken = (finger && !writing) || framed;
+        if (writing && !framed && !busy) e.preventDefault();
       }
       fingers.set(e.pointerId, place(e));
       if (fingers.size > 1) several = performance.now();
@@ -202,7 +199,7 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
       const next = zoomedAt(from, zoom, center);
       camera = { zoom, panX: next.panX + to.x - center.x, panY: next.panY + to.y - center.y };
       if (all.length > 1) several = performance.now();
-      trail = [...trail.filter(q => e.timeStamp - q.time < 80), { ...to, time: e.timeStamp }];
+      trail = passed(trail, { ...to, time: e.timeStamp });
       view.paint(camera);
     };
     const up = (e: PointerEvent) => {
@@ -211,11 +208,11 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
       if (fingers.size) { several = performance.now(); begin(); return; }
       basis = undefined;
       if (dragged) { finish(); latest.current.moved(); return; }
-      const { board, tool } = latest.current;
-      if (tool !== "text" || e.type !== "pointerup" || !board || performance.now() - several < 250) return;
-      if (busy) { board.release(); return; }
+      const { board, tool, shapes, chosen } = latest.current;
+      if (tool !== "text" || taken || e.type !== "pointerup" || !board || !under || performance.now() - several < 250) return;
       const at = board.camera();
-      board.write({ x: (start.x - at.panX) * 100 / at.zoom, y: (start.y - at.panY) * 100 / at.zoom });
+      tapWithText({ target: under, point: { x: (start.x - at.panX) * 100 / at.zoom, y: (start.y - at.panY) * 100 / at.zoom }, shapes: shapes(),
+        byFinger: e.pointerType === "touch", boxes: { ...board, busy: () => busy }, chosen });
     };
     const writing = (e: Event) => {
       penDown = (e as CustomEvent<boolean>).detail;

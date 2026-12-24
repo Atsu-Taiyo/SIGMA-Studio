@@ -67,9 +67,7 @@ export const editor = {
     insertAfter: "Insert after",
     pageImage: "Image",
     pageOutputFailed: "Could not export this page",
-    mentions: "Mentions",
-    noMentions: "No mentions in this notebook",
-    fileDiscussion: "Comments are saved in the notebook. No notifications are sent.",
+    fileMentionsHint: "No notifications are sent.",
     ballpoint: "Ballpoint pen",
     home: "Home",
     history: "Undo and redo",
@@ -267,7 +265,7 @@ export const editor = {
     sheetOtherColor: "Other color",
     sheetDensity: "Density",
     sheetHint: "Answers written in red pen disappear under the sheet.",
-    fingerHint: "Apple Pencil writes. A finger moves the page.",
+    fingerHint: "A finger moves the page. To write with one, see the settings under “…”.",
     /** Shown beside the name when the pencil hovers over a button, or after a long press. Not for names which say it all. */
     hints: {
       home: "Back to the list of notes",
@@ -283,6 +281,7 @@ export const editor = {
       pencil: "Tilt it for a wide, light stroke",
       highlighter: "A band which lies under the text",
       tape: "A band to hide answers. Tap to open it",
+      finger: "A finger draws, and two move the page",
     },
     stashNotice: "{{value}} strokes could not be added because their page was removed",
     stashPlace: "Add to a new page",
@@ -1418,6 +1417,7 @@ export const editor = {
     agentAvatarAria: "{{name}} ({{vendor}} AI) avatar",
     filterAria: "Filter comments",
     filterOpen: "Open",
+    filterMentions: "Mentions",
     filterAll: "All",
     anchor: {
       orphan: "No target",

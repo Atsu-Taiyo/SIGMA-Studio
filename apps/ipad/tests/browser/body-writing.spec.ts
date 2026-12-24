@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { pull } from "./fingers";
 import { bodyOf, button, line, LONG, open, pencil, pick, sample, saved, shapesOf, stylus, text } from "./notebook";
 
 /**
@@ -222,4 +223,24 @@ test("日本語の変換の途中で別の箱を押すと、変換中の字は�
   await page.keyboard.type("Y");
   await expect.poll(() => boxes(page)).toEqual(["twoX", "oneへんY"]);
   await expect.poll(() => added(page)).toEqual(["へん", "", ""]);
+});
+
+// A finger which goes on along the glass moves the page: it is no tap, and ends nothing.
+test("日本語の変換の途中で紙を引いても、箱も本文も変わらず、そのまま続けて打てる", async ({ page }) => {
+  await open(page, note());
+  await button(page, "テキスト・数式").click();
+  await writeBox(page, 200, 700, "one");
+  await convert(page);
+  const field = await box(page).elementHandle();
+  const line = (await page.locator(".page-canvas .ProseMirror p").filter({ hasText: "second line" }).first().boundingBox())!;
+  for (const from of [[line.x + 40, line.y + line.height / 2], [600, 900]] as const) {
+    await pull(page, [...from], [4, -160]);
+    await page.waitForTimeout(600);
+    expect(await field!.evaluate(el => el === document.activeElement)).toBe(true);
+    expect(await boxes(page)).toHaveLength(1);
+  }
+  await end(page, "there");
+  await page.keyboard.type("A");
+  await expect.poll(() => boxes(page)).toEqual(["oneへんA"]);
+  expect(await added(page)).toEqual(["", "", ""]);
 });

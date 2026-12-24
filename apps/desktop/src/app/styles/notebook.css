@@ -185,6 +185,8 @@
 /* The place by which what is chosen is moved, and over the handles the places where a finger and a tip take hold of
    them (`layGrips`). Nothing of it is seen. A mouse has no rooms, and keeps the cursor of the paper beside a handle. */
 .notebook-selection { position: absolute; touch-action: none; cursor: move; z-index: calc(var(--z-page-floating) - 2); }
+/* What is locked does not move, nor does a lasso which took nothing: there a finger moves the page. */
+.notebook-selection[data-still] { touch-action: auto; }
 .notebook-grips { position: absolute; left: 50%; top: 50%; transform-origin: 0 0; }
 .notebook-grips > * { position: absolute; }
 .notebook-grips > [data-grip]:not([data-kind=side]) { border-radius: var(--radius-round); }
@@ -288,8 +290,8 @@
   width:44px; height:44px; padding:2px; border-color:transparent; background-clip:content-box;
 }
 .notebook-tools[data-tablet] :is(.notebook-top,.notebook-start,.notebook-primary-tools,.notebook-end,.notebook-island) > button:not(:disabled,[aria-pressed=true]):is(:hover,:focus-visible) { background-color:var(--surface-muted); }
-/* The tool in hand: a dark round face with a white picture. */
-.notebook-tools[data-tablet] .notebook-primary-tools button:not(:disabled)[aria-pressed=true] { background-color:var(--text-primary); color:var(--background); }
+/* The tool in hand, and the sign that a finger writes: a dark round face with a white picture. */
+.notebook-tools[data-tablet] :is(.notebook-primary-tools,.notebook-island[data-island=history]) > button:not(:disabled)[aria-pressed=true] { background-color:var(--text-primary); color:var(--background); }
 /* Open menus and panels: a gray round face. */
 .notebook-tools[data-tablet] :is(.notebook-top,.notebook-start,.notebook-end) > button:not(:disabled)[aria-pressed=true] { background-color:var(--surface-strong); color:var(--text-primary); }
 .notebook-tools[data-tablet] .notebook-top > .notebook-home[data-icon-only=true] { color:var(--text-primary); }
@@ -309,6 +311,8 @@
   transition:opacity 120ms ease;
 }
 .notebook-island[data-island=history] { margin-right:var(--space-sm); }
+/* In the narrowest windows the sign that a finger writes lies under undo: the settings need the room beside it. */
+@media (max-width:359px) { .notebook-island[data-island=history]:has(> [aria-pressed=true]) { flex-wrap:wrap; width:92px; height:92px; border-radius:var(--radius-dialog); } }
 .notebook-island[data-island=back] { grid-row:2; grid-column:1 / -1; margin-top:var(--space-sm); }
 .notebook-tools[data-tablet] .notebook-island[data-island=back] > button { gap:var(--space-xs); height:44px; padding:0 var(--space-md); border:2px solid transparent; border-radius:var(--radius-round); background-clip:padding-box; }
 .notebook-island[data-moved] { position:fixed; }
@@ -511,9 +515,11 @@ button.notebook-eraser-size[data-icon-only=true][data-size] { width:44px; height
 /* The temporary selection of a formula belongs to the shape, not to a comment on the body. */
 .app-shell[data-notebook]:has(.notebook-shape-editor) .selection-action-popover { display:none; }
 .notebook-shape-editor {
-  position:absolute; z-index:var(--z-page-floating); touch-action:none;
+  position:absolute; z-index:var(--z-page-floating);
   user-select:text; -webkit-user-select:text;
 }
+/* A finger pulls over the cells of a table to take them. Over the other text it moves the page, as over the body. */
+.notebook-shape-editor[data-shape=tableShape] { touch-action:none; }
 /* The frame stays around what is written in, over its surface. The points of a callout do not move meanwhile. */
 .notebook-shape-editor + .notebook-chrome { z-index:var(--z-page-floating); }
 .notebook-shape-editor + .notebook-chrome .overlay-point-handle { visibility:hidden; }

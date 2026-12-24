@@ -5,7 +5,9 @@ import { inlineNodesToPlainText, removeShapes, type OverlayShape, type PageLayou
 import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
 import { isOverlayRichTextShape } from "@/features/drawing";
 import { getTextShapeLineHeightPx } from "@/features/drawing/text-shape-font";
+import { isGraph } from "./graph-crop";
 import { canvasSpace, seenPaper } from "./ink-geometry";
+import { inMovingFrame } from "./use-ink-gestures";
 import { notebookRegionAt } from "./use-notebook-regions";
 
 /** What the editor offers for the text boxes on the paper. */
@@ -42,6 +44,15 @@ const isText = (shape: OverlayShape): shape is TextShape => shape.type === "text
 const blank = (shape: TextShape) => shape.props.blocks.every(block =>
   "children" in block && Array.isArray(block.children) && !inlineNodesToPlainText(block.children).trim());
 const element = (canvas: HTMLElement, id: string) => canvas.querySelector<HTMLElement>(`[data-overlay-shape-id="${CSS.escape(id)}"]`);
+const FIGURE = "[data-overlay-shape-id], .overlay-selection-box", HANDLE = "[class*='overlay-'][class*='-handle']";
+/** What the editor of the boxes has chosen, and does not write in. */
+const CHOSEN = ".overlay-shape.selected:not(:has([contenteditable=true]))";
+/**
+ * Whether the editor of the boxes gets a press on its layer. The pencil and a mouse pull a figure there from where it lies.
+ * `scrolls`: a finger which moves the page. It pulls only what is chosen (`tablet.css`), and takes anything else when it
+ * lifts there without having moved (`tapWithText`).
+ */
+export const pullsFigure = (target: Element, scrolls: boolean) => !!target.closest(`${HANDLE}, ${scrolls ? CHOSEN : FIGURE}`);
 const writingIn = (canvas: HTMLElement, id: string) => !!element(canvas, id)?.contains(document.activeElement);
 const withShapes = (doc: SigmaDocument, change: (all: OverlayShape[]) => OverlayShape[]): SigmaDocument => {
   const overlay = doc.pageLayout?.overlay;
@@ -184,19 +195,55 @@ export function insertFormula() {
   if (editor && !editor.isDestroyed) editor.commands.insertMathInline({ id: createId("m_inline"), startEditing: true, tex: "" });
 }
 
+/** What the tools have chosen in their own frame (`SelectionFrame`), as far as the text tool asks about it. */
+export interface ChosenByTools {
+  any(): boolean;
+  clear(): void;
+  take(id: string, byFinger: boolean): void;
+}
+/**
+ * A tap of the text tool. A text and a callout are written in. A graph is chosen, as with the other tools: the editor of
+ * the boxes would show it in a frame without handles and tools. On anything else a box begins, as on the free paper: so a
+ * picture is written on. While something is chosen or written in, a tap beside it only lets go.
+ *
+ * `through`: the editor of the boxes heard the press as well, and has chosen what was pressed. Only a box is written in then.
+ */
+export function tapWithText({ target, point, shapes, byFinger, through, boxes, chosen, begins }: {
+  target: Element; point: { x: number; y: number }; shapes: readonly OverlayShape[]; byFinger: boolean; through?: boolean;
+  boxes: TextBoxes; chosen: ChosenByTools;
+  /** A box is about to begin. */
+  begins?(): void;
+}) {
+  const id = target.closest("[data-overlay-shape-id]")?.getAttribute("data-overlay-shape-id"), figure = shapes.find(s => s.id === id);
+  const written = !!figure && isOverlayRichTextShape(figure) && !figure.locked;
+  if (through && !written) return;
+  if (isGraph(figure)) { boxes.release(); chosen.take(figure.id, byFinger); return; }
+  if (!written && (boxes.busy() || chosen.any())) { boxes.release(); chosen.clear(); return; }
+  if (chosen.any()) chosen.clear();
+  if (!written) begins?.();
+  boxes.write(point);
+}
+
 /**
  * The text tool on the pages of a note. A tap on free paper begins a box there and the keyboard comes up; a tap
  * in a box writes in it; a tap on the text of the body edits the body as before. A box begun here grows to the
  * right while it is written in, and breaks its lines before the edge of the paper. Left empty, it is taken away.
+ * A finger which goes on along the glass moves the page, wherever it landed.
  *
  * `leave`: the text is in hand only because a finger tapped it (`useFingerText`). Then a tap beside it begins
  * nothing, but ends the editing.
+ *
+ * The editor of the material hears nothing of the presses taken here, but the other tools do: they count the fingers, and
+ * open a menu where one rests.
  */
-export function useTextBoxes({ canvas, doc, active, boxes, commit, leave }: {
-  canvas: HTMLElement | null; doc: SigmaDocument; active: boolean; boxes?: TextBoxes; commit: Change; leave?(): void;
+export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commit, leave }: {
+  canvas: HTMLElement | null; doc: SigmaDocument; active: boolean;
+  /** A finger works as the pencil does, and only two of them move the page. */
+  finger: boolean;
+  boxes?: TextBoxes; chosen: ChosenByTools; commit: Change; leave?(): void;
 }) {
-  const latest = useRef({ doc, boxes, commit, leave });
-  useLayoutEffect(() => { latest.current = { doc, boxes, commit, leave }; });
+  const latest = useRef({ doc, finger, boxes, chosen, commit, leave });
+  useLayoutEffect(() => { latest.current = { doc, finger, boxes, chosen, commit, leave }; });
   /** Boxes begun with this tool. Only these grow, and only these are taken away when nothing was written. */
   const begun = useRef(new Set<string>());
   /** Boxes which had the keyboard once. A box which has not had it yet is still being opened. */
@@ -223,35 +270,36 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit, leave }: {
     };
     const down = (e: PointerEvent) => {
       const target = e.target instanceof Element ? e.target : undefined;
-      const { leave, doc } = latest.current;
+      const { leave, doc, finger } = latest.current;
       start = undefined; taken = false; moving = false; converts = converting();
       if (!target || !canvas.contains(target) || target.closest("[data-notebook-control], button, input, textarea")) return;
       // The caret moves in the box being written in, and the body is edited where its text is.
       if (target.closest("[data-overlay-shape-id] [contenteditable=true]")) return;
-      // A figure or a box is moved and sized as before; only a tap on a box writes in it (`up`).
-      if (!leave && target.closest("[data-overlay-shape-id], .overlay-selection-box, [class*='overlay-'][class*='-handle']")) {
+      // What is chosen is moved by the tools (`useInkGestures`).
+      if (inMovingFrame(target)) return;
+      if (!leave && pullsFigure(target, e.pointerType === "touch" && !finger)) {
         start = { id: e.pointerId, x: e.clientX, y: e.clientY, target, body: false, through: true };
         return;
       }
       // The first tap away from a running region ends editing without starting a box.
       if (canvas.querySelector(".page-running-editor-band.editing")) return;
-      if (!leave && runningRegionAt(canvas, e, doc)) return;
+      if (!leave && !target.closest("[data-overlay-shape-id]") && runningRegionAt(canvas, e, doc)) return;
       const body = bodyTextAt(target, e.clientX, e.clientY, leave && FINGER_REACH);
       if (body) canvas.setAttribute(BODY_WRITING, "");
       // The text of the body is edited where it is, unless the layer of a selected figure lies over it. In the middle of a
       // conversion the iPad would only end that, and leave the page without a caret (`endConversion`).
       if (body && target.closest(".page-canvas .ProseMirror") && !converts) return;
       e.preventDefault();
-      e.stopImmediatePropagation();
+      e.stopPropagation();
       start = { id: e.pointerId, x: e.clientX, y: e.clientY, target, body };
     };
     const up = (e: PointerEvent) => {
       const from = start;
       if (!from || from.id !== e.pointerId) return;
       start = undefined;
-      if (!from.through) e.stopImmediatePropagation();
+      if (!from.through) e.stopPropagation();
       if (e.type !== "pointerup" || Math.hypot(e.clientX - from.x, e.clientY - from.y) > TAP_PX) return;
-      const { boxes, doc } = latest.current;
+      const { boxes, chosen, doc } = latest.current;
       if (!boxes) return;
       if (from.body) {
         // The figure or the box lets go, and the caret goes into the body under the tap. At once, within the tap: only then
@@ -265,16 +313,13 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit, leave }: {
         return;
       }
       if (latest.current.leave) { latest.current.leave(); return; }
-      const point = canvasSpace(canvas).point(e.clientX, e.clientY);
-      const box = from.target.closest("[data-overlay-shape-id]")?.getAttribute("data-overlay-shape-id");
-      const inBox = !!box && shapesOf(doc).some(s => s.id === box && isOverlayRichTextShape(s));
-      if (from.through && !inBox) return;
-      if (!inBox && boxes.busy()) { boxes.release(); return; }
-      go(again => {
-        if (again) { canvas.querySelector<HTMLElement & { editor?: Editor }>("[data-overlay-shape-id] .ProseMirror[contenteditable=true]")?.editor?.view.focus(); return; }
-        if (!inBox) known.current = new Set(shapesOf(latest.current.doc).filter(isText).map(s => s.id));
-        boxes.write(point);
+      const shapes = shapesOf(doc);
+      const write = (point: { x: number; y: number }) => go(again => {
+        if (again) canvas.querySelector<HTMLElement & { editor?: Editor }>("[data-overlay-shape-id] .ProseMirror[contenteditable=true]")?.editor?.view.focus();
+        else boxes.write(point);
       });
+      tapWithText({ target: from.target, point: canvasSpace(canvas).point(e.clientX, e.clientY), shapes, byFinger: e.pointerType === "touch", through: from.through, boxes: { ...boxes, write }, chosen,
+        begins: () => { known.current = new Set(shapes.filter(isText).map(s => s.id)); } });
     };
     // A moment after the tap the iPad presses there as a mouse does. The layer of the figures still lies over the body then: it
     // would take the focus, and the keyboard would go away.

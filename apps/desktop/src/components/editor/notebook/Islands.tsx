@@ -23,9 +23,10 @@ export interface IslandsControl {
 }
 
 /**
- * What floats over the paper below the bar of the iPad: undo and redo at the left, and the settings of the tool in
- * hand in the middle. The settings can be folded, and dragged anywhere by their grip or by the button which folds
- * them. Where they lie is not kept with the note, and moving them does not draw the page again.
+ * What floats over the paper below the bar of the iPad: undo and redo at the left, with a sign beside them while a
+ * finger writes, and the settings of the tool in hand in the middle. The settings can be folded, and dragged anywhere by
+ * their grip or by the button which folds them. Where they lie is not kept with the note, and moving them does not draw
+ * the page again.
  *
  * While the pencil writes, no island takes a touch, and one which is in the way turns faint until it has gone on.
  */
@@ -78,6 +79,7 @@ export function Islands({ control, history, back, settings, spare, open, setOpen
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(root.current!);
+    observer.observe(undo.current!);
     if (island.current) observer.observe(island.current);
     window.addEventListener("resize", measure);
     return () => { observer.disconnect(); window.removeEventListener("resize", measure); };

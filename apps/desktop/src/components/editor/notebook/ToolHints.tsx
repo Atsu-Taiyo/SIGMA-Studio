@@ -24,7 +24,7 @@ export const LIBRARY_BUTTONS = ".tablet-library main > header, .tablet-find, .ta
 const DRAGGED = ".note-tab, .notebook-grip, .notebook-held";
 /** The buttons of which the name alone does not say what they do: those with words of their own, and those named as their icon is. */
 const OWN_WORDS = ["home", "write", "text"] as const;
-const DESCRIBED = ["undo", "redo", "eraser", "lasso", "shape", "ballpoint", "fountain", "pencil", "highlighter", "tape"] as const;
+const DESCRIBED = ["undo", "redo", "eraser", "lasso", "shape", "ballpoint", "fountain", "pencil", "highlighter", "tape", "finger"] as const;
 
 /**
  * Hints for the tools: their name and what they do, when the pencil (or a pointer) hovers over a button, or after a

@@ -1,24 +1,71 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type HTMLAttributes } from "react";
 
 import {
   CommentThreadsPanel,
   type CommentThreadsPanelProps,
 } from "@/components/editor/CommentThreadsPanel";
 import type { SigmaDocument } from "@/features/document";
+import { countCommentThreads } from "@/lib/comments";
 import { useT } from "@/lib/i18n/react";
+import { IconButton } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 
-type CommentDockPanelProps = Omit<
+type CommentDockPanelContent = Omit<
   CommentThreadsPanelProps,
   "candidateTop" | "document" | "panelHeight" | "pendingTop" | "threadPositions"
 >;
 
+export interface CommentDockPanelProps extends Omit<HTMLAttributes<HTMLElement>, "children"> {
+  document: SigmaDocument;
+  panel: CommentDockPanelContent;
+  /** 付け先の案内のあとに続ける、その画面だけのひとこと。 */
+  note?: string;
+  onClose: () => void;
+}
+
+/**
+ * コメントの一覧と、その見出し (題・未解決の数・追加・閉じる)。PC の Dock も iPad のノートも、これをそのまま出す。
+ */
+export function CommentDockPanel({ document, panel, note, onClose, className, ...rest }: CommentDockPanelProps) {
+  const t = useT("editor");
+  const { open } = countCommentThreads(document.comments);
+  const hint = panel.candidateAnchor || panel.pendingAnchor ? undefined : t("comment.selectTargetHint");
+  const add = () => {
+    // 書きかけのまま押すと、付け先だけが替わる。書いた文は残す。
+    const written = panel.pendingAnchor ? panel.pendingDraft : [];
+    panel.onStartThread(panel.candidateAnchor);
+    if (written.length > 0) panel.onPendingDraftChange(written);
+  };
+
+  return (
+    <section {...rest} className={["comment-dock", className].filter(Boolean).join(" ")}>
+      <header className="comment-dock-header">
+        <span className="comment-dock-heading">
+          <span className="comment-dock-title">{t("comment.toggle")}</span>
+          {open > 0 && <span className="comment-dock-count">{open}</span>}
+        </span>
+        <button type="button" className="comment-dock-add" onClick={add}>
+          <Icon name="addComment" size={14} />
+          <span>{t("comment.addComment")}</span>
+        </button>
+        <IconButton label={t("comment.closeDock")} title={t("comment.close")} tone="ghost" size="sm" onClick={onClose}>
+          <Icon name="close" size={14} />
+        </IconButton>
+      </header>
+      {(hint || note) && (
+        <p className="comment-dock-target-hint" role="status">{[hint, note].filter(Boolean).join(" ")}</p>
+      )}
+      <CommentThreadsPanel {...panel} document={document} />
+    </section>
+  );
+}
+
 export interface CommentDockProps {
   document: SigmaDocument;
   open: boolean;
-  panel: CommentDockPanelProps;
+  panel: CommentDockPanelContent;
   onOpenChange: (open: boolean) => void;
 }
 
@@ -29,8 +76,8 @@ export interface CommentDockProps {
 export function CommentDock({ document, open, panel, onOpenChange }: CommentDockProps) {
   const t = useT("editor");
   const rootRef = useRef<HTMLDivElement>(null);
-  const unresolvedCount = (document.comments ?? []).filter((thread) => !thread.resolved).length;
-  const mentionCount = (document.comments ?? []).filter((thread) => !thread.resolved && thread.messages.some((message) => message.body.some((node) => node.type === "text" && node.mentionUserId && node.mentionUserId === panel.currentUserId))).length;
+  const { open: unresolvedCount, mentions } = countCommentThreads(document.comments, panel.currentUserId);
+  const mentionCount = panel.currentUserId ? mentions : 0;
   const toggleLabel = unresolvedCount > 0
     ? t("comment.toggleWithCount", { comments: unresolvedCount })
     : t("comment.toggle");
@@ -93,37 +140,12 @@ export function CommentDock({ document, open, panel, onOpenChange }: CommentDock
 
       {open && (
         <div className="comment-dock-motion is-expanded">
-          <section className="comment-dock" aria-label={t("comment.dockPanel")}>
-            <header className="comment-dock-header">
-              <span className="comment-dock-heading">
-                <span className="comment-dock-title">{t("comment.toggle")}</span>
-                {unresolvedCount > 0 && <span className="comment-dock-count">{unresolvedCount}</span>}
-              </span>
-              <button
-                type="button"
-                className="comment-dock-add"
-                onClick={() => panel.onStartThread(panel.candidateAnchor)}
-              >
-                <Icon name="addComment" size={14} />
-                <span>{t("comment.addComment")}</span>
-              </button>
-              <button
-                type="button"
-                className="comment-dock-close"
-                aria-label={t("comment.closeDock")}
-                title={t("comment.close")}
-                onClick={() => onOpenChange(false)}
-              >
-                <Icon name="close" size={14} />
-              </button>
-            </header>
-            {!panel.candidateAnchor && !panel.pendingAnchor && (
-              <p className="comment-dock-target-hint" role="status">
-                {t("comment.selectTargetHint")}
-              </p>
-            )}
-            <CommentThreadsPanel {...panel} document={document} />
-          </section>
+          <CommentDockPanel
+            aria-label={t("comment.dockPanel")}
+            document={document}
+            panel={panel}
+            onClose={() => onOpenChange(false)}
+          />
         </div>
       )}
     </div>

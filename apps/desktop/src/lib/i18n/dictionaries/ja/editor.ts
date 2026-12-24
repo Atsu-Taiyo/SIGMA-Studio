@@ -65,9 +65,7 @@ export const editor = {
     insertAfter: "次に追加",
     pageImage: "画像",
     pageOutputFailed: "ページを書き出せませんでした",
-    mentions: "メンション",
-    noMentions: "このノートにメンションはありません",
-    fileDiscussion: "コメントはノートに保存されます。相手への通知は送られません。",
+    fileMentionsHint: "通知は送られません。",
     ballpoint: "ボールペン",
     home: "ホーム",
     history: "取り消しとやり直し",
@@ -267,7 +265,7 @@ export const editor = {
     sheetOtherColor: "ほかの色",
     sheetDensity: "濃さ",
     sheetHint: "赤ペンで書いた答えは、シートを通すと見えなくなります。",
-    fingerHint: "Apple Pencilで書けます。指では紙が動きます。",
+    fingerHint: "指では紙が動きます。指で書くときは、「…」の設定で入れます。",
     /** ペンを近づけるか長押ししたときの補足。名前だけで分かるものには付けない。 */
     hints: {
       home: "ノートの一覧に戻る",
@@ -283,6 +281,7 @@ export const editor = {
       pencil: "寝かせると太く薄くなる",
       highlighter: "文字の下に入る帯",
       tape: "答えを隠す帯。押すと開く",
+      finger: "指が線を引き、紙は2本指で動く",
     },
     stashNotice: "ページが消えていたため、入れられなかった線が {{value}} 本あります",
     stashPlace: "新しいページに入れる",
@@ -1487,6 +1486,7 @@ export const editor = {
     agentAvatarAria: "{{name}}（{{vendor}}のAI）のアイコン",
     filterAria: "コメントの絞り込み",
     filterOpen: "未解決",
+    filterMentions: "メンション",
     filterAll: "すべて",
     /** コメントが何に付いているか。 */
     anchor: {
