@@ -275,6 +275,8 @@ export function CommentThreadsPanel({
               draft={pendingDraft}
               mathFractionSizing={mathFractionSizing}
               loadMentionCandidates={loadMentionCandidates}
+              // 「コメントを追加」を押して開いたら、そのまま打ち始められるようにする。
+              autoFocus
               onDraftChange={onPendingDraftChange}
               onCancel={onCancelPending}
               onSubmit={onAddThread}
