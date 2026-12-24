@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertTriangle } from "lucide-react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { useEditorStore } from "@/features/editor-state";
@@ -52,6 +53,44 @@ export function SaveStatusBadge({ errorsOnly = false }: { errorsOnly?: boolean }
   );
 }
 
+/** 右上の知らせのうち、次にすることのボタンが付くもの。 */
+function ChromeNotice({ detail, action, children }: { detail: string; action: ReactNode; children: ReactNode }) {
+  return (
+    <div className="chrome-notice" role="status" title={detail}>
+      <AlertTriangle size={14} aria-hidden="true" />
+      <span>{children}</span>
+      {action}
+    </div>
+  );
+}
+
+/** 退避した教材を開いたか、そのタブを閉じたら、`SetAsideStatus` に出さない。 */
+export function useForgetOpenedBackups(activeFileId: string, openFileIds: readonly string[]) {
+  const forget = useEditorStore((state) => state.forgetUnopenedBackups);
+  const tabs = useRef(openFileIds);
+  useEffect(() => {
+    // 焦点の無いペインの退避は、タブに入らない。「タブに無い」では消さず、閉じたタブだけを見る。
+    const closed = tabs.current.filter((id) => !openFileIds.includes(id));
+    tabs.current = openFileIds;
+    forget([activeFileId, ...closed]);
+  }, [activeFileId, forget, openFileIds]);
+}
+
+/** 保存していなかった編集を、別の教材に退避したこと。画面からは書いたものが消えるので、その教材を開くまで出す。 */
+export function SetAsideStatus({ open }: { open: (fileId: string) => Promise<void> }) {
+  const t = useT("editor");
+  const fileId = useEditorStore((state) => state.unopenedBackups.at(-1));
+  if (!fileId) return null;
+  return (
+    <ChromeNotice
+      detail={t("status.externalLoadedSetAside")}
+      action={<Button size="sm" onClick={() => void open(fileId)}>{t("status.openSetAside")}</Button>}
+    >
+      {t("status.editsSetAside")}
+    </ChromeNotice>
+  );
+}
+
 /**
  * 共有カタログに届いていない教材名。本文の保存とは別の通信なので、本文が「クラウド保存済み」でも出す。
  * 名前を確定した直後に別のタブへ移っても気づけるよう、どの教材を開いていても出し、名前は補足に書く。
@@ -63,12 +102,15 @@ export function UnsharedTitleStatus() {
   const { nodeId, title, retrying } = unshared;
   const denied = unshared.state === "denied";
   return (
-    <div className="shared-title-status" role="status" title={denied ? t("title.sharedRenameDeniedDetail", { title }) : t("title.sharedRenameFailedDetail", { title })}>
-      <AlertTriangle size={14} aria-hidden="true" />
-      <span>{denied ? t("title.sharedRenameDenied") : t("title.sharedRenameFailed")}</span>
-      <Button size="sm" disabled={retrying} onClick={() => void getDesktopBridge()?.sharedCatalog?.retryTitle?.(nodeId).catch(() => {})}>
-        {t("title.sharedRenameRetry")}
-      </Button>
-    </div>
+    <ChromeNotice
+      detail={denied ? t("title.sharedRenameDeniedDetail", { title }) : t("title.sharedRenameFailedDetail", { title })}
+      action={(
+        <Button size="sm" disabled={retrying} onClick={() => void getDesktopBridge()?.sharedCatalog?.retryTitle?.(nodeId).catch(() => {})}>
+          {t("title.sharedRenameRetry")}
+        </Button>
+      )}
+    >
+      {denied ? t("title.sharedRenameDenied") : t("title.sharedRenameFailed")}
+    </ChromeNotice>
   );
 }

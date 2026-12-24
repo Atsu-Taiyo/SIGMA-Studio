@@ -789,6 +789,8 @@ export const editor = {
     /** 合成で、承認した AI の変更の一部が入力と食い違って入らなかったとき。 */
     aiMergedAiEditsSkipped: "AIの編集を取り込みました。入力と食い違った箇所は入力を残し、AIの変更の一部は反映していません（Ctrl+Zで戻せます）。",
     externalLoadedSetAside: "外部変更を読み込み、アプリ内編集は別教材へ退避しました",
+    editsSetAside: "書いた分は別の教材に残しました",
+    openSetAside: "開く",
     externalLoaded: "外部変更を読み込みました",
     applyFailed: "編集案を適用できませんでした",
     saveInFlight: "保存内容を更新しています。少し待ってから、もう一度「適用」をお試しください。",

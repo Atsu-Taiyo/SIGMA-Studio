@@ -17,7 +17,6 @@ const runtime = vi.hoisted(() => ({
   saveWorkspace: vi.fn<() => Promise<void>>(),
 }));
 vi.mock("@/lib/runtime/app-runtime", () => ({ getAppRuntime: () => ({ library: { onChange: runtime.subscribe } }) }));
-vi.mock("@/lib/storage", () => ({ saveWorkspaceState: runtime.saveWorkspace }));
 
 const cleanups: Array<() => void> = [];
 const releasePending: Array<() => void> = [];
@@ -100,7 +99,8 @@ function setup({ isComposing = () => false, delay }: { isComposing?: () => boole
     }),
     setOpenFileIds: vi.fn((ids) => { options.openFileIdsRef.current = ids; }),
     setActiveFileId: vi.fn((id) => { options.activeFileIdRef.current = id; }),
-    setSaveState: vi.fn(), setStatusMessage: vi.fn(),
+    saveWorkspaceState: runtime.saveWorkspace,
+    setSaveState: vi.fn(), setStatusMessage: vi.fn(), addUnopenedBackup: vi.fn(),
     setDegradedWatcherScopes: vi.fn((update) => { scopes = typeof update === "function" ? update(scopes) : update; }),
     // EditorShell の dispatch と同じく、開いている教材への自動承認の通知は、書いた版と組で溜めてから流す。
     dispatchDocumentStorageChange: vi.fn((event) => {
@@ -247,6 +247,7 @@ describe("document storage synchronization", () => {
     expect(h.options.applyAutoApprovedExternalDocument).not.toHaveBeenCalled();
     expect(h.options.resetEditorDocument).not.toHaveBeenCalled();
     expect(h.options.saveUnsavedEditBackup).not.toHaveBeenCalled();
+    expect(h.options.addUnopenedBackup).not.toHaveBeenCalled();
   });
 
   it("backs up a conflicting foreign edit before resetting and saves both tab identities", async () => {
@@ -260,6 +261,7 @@ describe("document storage synchronization", () => {
     expect(h.options.resetEditorDocument).toHaveBeenCalledWith(h.loaded.document, "second", 5);
     expect(runtime.saveWorkspace).toHaveBeenCalledWith({ openFileIds: ["file-a", "backup-a"], activeFileId: "file-a" });
     expect(h.options.setStatusMessage).toHaveBeenLastCalledWith("status.externalLoadedSetAside");
+    expect(h.options.addUnopenedBackup).toHaveBeenCalledExactlyOnceWith("backup-a");
     expect(h.options.applyAutoApprovedExternalDocument).not.toHaveBeenCalled();
   });
 
@@ -477,6 +479,7 @@ describe("document storage synchronization", () => {
     });
     expect(runtime.saveWorkspace).toHaveBeenCalledWith({ openFileIds: ["file-a", "backup-a"], activeFileId: "file-a" });
     expect(h.options.setStatusMessage).toHaveBeenLastCalledWith("status.externalLoadedSetAside");
+    expect(h.options.addUnopenedBackup).toHaveBeenCalledExactlyOnceWith("backup-a");
     expect(h.options.resetEditorDocument).not.toHaveBeenCalled();
   });
 
