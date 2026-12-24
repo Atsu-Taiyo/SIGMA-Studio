@@ -1,0 +1,21 @@
+sigma note 1.0 (17)
+
+Notes made with this version may not open in the next one. Please use it for trial writing only.
+
+• The logo is drawn stroke by stroke when the app starts. Touch the screen to go on without waiting. The same logo appears when a note takes a while to open, and you can go back to your list of notes from there.
+• One press on a field, such as search or a comment, now brings up the keyboard.
+• New comments and replies are ready to type in as soon as they open. You can edit or delete a comment from its “…” menu.
+• Fixed: typing very fast could turn the screen white. If the screen ever stops working, you can now reopen it or go back to your notes.
+• The − and + buttons for size and thickness now share one box with the number. Hold a button to keep changing the value.
+• When you reopen a text box and write more, its height follows the text. This also works after Replace All.
+• Pressing the formula button while you are not writing places a formula box in the middle of the page you are looking at.
+• Page thumbnails and covers now have the same line spacing and line breaks as the paper.
+• You can change the line, fill and line style of grouped shapes together from the menu.
+• The last strokes are kept even if you close a note right after writing.
+
+Please try
+• Touch the screen while the logo is showing at launch. Does only the logo go away, without opening a note or leaving a line on the paper?
+• Does one press on a field bring up the keyboard, with both a finger and Apple Pencil? Can you also write with Scribble and with a hardware keyboard?
+• Enter long text with dictation or Scribble. Does the screen stay as it should, without turning white?
+• Are the − and + buttons easy to press? Can you hold one and stop at the number you want?
+• Write by hand, go straight back to your notes, and open the note again. Are all the lines still there?

@@ -177,14 +177,19 @@ final class ShapeTests: UXMeasure {
 
     /// The record of strokes is off until it is turned on, and goes to the share sheet.
     func testTheRecordOfStrokesGoesToTheShareSheet() {
+        /// It stands at the end of the page, below what the eraser takes. The finger pulls beside the switches.
+        func openRecord() {
+            XCTAssertTrue(tap("その他")); XCTAssertTrue(tap("設定")); XCTAssertTrue(tap("書く"))
+            for _ in 0..<4 where !control("書いた線の記録").isHittable { drag(500, 1000, 500, 400); sleep(1) }
+        }
         newNote()
-        XCTAssertTrue(tap("その他")); XCTAssertTrue(tap("設定")); XCTAssertTrue(tap("書く"))
+        openRecord()
         XCTAssertFalse(control("書き出す").exists)
         XCTAssertTrue(tap("書いた線の記録"))
         XCTAssertTrue(tap("閉じる"))
         pencil([seven(CGPoint(x: 200, y: 400))])
         sleep(2)
-        XCTAssertTrue(tap("その他")); XCTAssertTrue(tap("設定")); XCTAssertTrue(tap("書く"))
+        openRecord()
         XCTAssertTrue(tap("書き出す"))
         let sheet = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", "ActivityListView")).firstMatch
         let shown = sheet.waitForExistence(timeout: 10) || app.otherElements["UIActivityContentView"].waitForExistence(timeout: 2)

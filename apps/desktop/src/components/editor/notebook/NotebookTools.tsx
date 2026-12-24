@@ -1,7 +1,6 @@
 "use client";
 
 import { useT } from "@/lib/i18n/react";
-import { useQuietState } from "@/lib/react/use-quiet-state";
 import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { ISLANDS_REACH } from "./island-room";
@@ -119,6 +118,7 @@ import { inkMark, useHoverMark } from "./use-hover-mark";
 import { useInkGestures, type StrokeRequest } from "./use-ink-gestures";
 import { useNotebookView } from "./use-notebook-view";
 import { usePlacement } from "./use-placement";
+import { useRemoved } from "./use-removed";
 import { linesEndAt } from "./use-box-sizes";
 import { insertFormula, useTextBoxes, type ChosenByTools, type TextBoxes } from "./use-text-boxes";
 import type { ScreenPoint } from "./views";
@@ -176,6 +176,8 @@ interface Props {
   redo(): void;
   /** What the next step of undo or redo changes in the note which is shown. */
   nextStep(direction: Direction, doc: SigmaDocument): Step | undefined;
+  /** Another number as soon as an undo would take back something else. */
+  undoStep(): number;
   close(): void;
   /** Puts a block into the body, below the one which is selected. `writeOver`: its first words are selected, to be written over. */
   addBlock?(block: BodyBlock, options: { writeOver: boolean }): void;
@@ -193,8 +195,6 @@ interface Props {
 
 const HINT_KEY = "sigma-notebook-pencil-hint";
 const DOUBLE_TAP_MS = 350;
-/** How long what is gone can be brought back from its message, and what the note may still settle after it went. */
-const REMOVED_MS = 8000, REMOVED_SETTLES_MS = 600;
 /** A finger which taps is gone within this time. */
 const TAP_MS = 500;
 /** An answer is never put in a box narrower than this, even under a narrow area. */
@@ -233,7 +233,7 @@ function canvasIn(surface: HTMLElement | null) {
   return surface?.querySelector<HTMLElement>(".whiteboard-canvas") ?? surface?.querySelector<HTMLElement>(".page-canvas") ?? null;
 }
 
-export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, figureSelected, releaseFigures, magnify, zoom, undo, redo, close, print, ask, addBlock, outline, parts, textTools, materials, nextStep, whole }: Props) {
+export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, figureSelected, releaseFigures, magnify, zoom, undo, redo, close, print, ask, addBlock, outline, parts, textTools, materials, nextStep, undoStep, whole }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome"), common=useT("common");
   const renderSettings = useContext(NotebookPreferences);
@@ -295,20 +295,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const [pasteAt, setPasteAt] = useState<OverlayPoint>();
   const [canvas, setCanvas] = useState<HTMLElement | null>(null);
   const [status, setStatus] = useState("");
-  /** A page was just removed, or words were replaced all over the note. Until something else is changed, one press brings it back: an undo takes back the last change. */
-  const [removed, setRemoved] = useQuietState<{ said: string; back: string } | undefined>(undefined);
-  const removedAt = useRef(0);
-  const canComeBack = (said: string, back: string) => {
-    removedAt.current = performance.now();
-    setRemoved({ said, back });
-  };
+  const { removed, canComeBack, letGo } = useRemoved(doc, undoStep);
   const pageRemoved = () => tablet ? canComeBack(t("notebook.pageGone"), t("notebook.bringPageBack")) : setStatus(t("notebook.pageRemoved"));
-  useEffect(() => { if (performance.now() - removedAt.current > REMOVED_SETTLES_MS) setRemoved(undefined); }, [doc, setRemoved]);
-  useEffect(() => {
-    if (!removed) return;
-    const timer = window.setTimeout(() => setRemoved(undefined), REMOVED_MS);
-    return () => window.clearTimeout(timer);
-  }, [removed, setRemoved]);
   const [hint, setHint] = useState(false);
   const [omitTape, setOmitTape] = useState(false);
   const [sheet, setSheet] = useState(false);
@@ -1531,8 +1519,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     {tablet && status && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
     {placing && !status && <Toast kind="info" action={<Button size="sm" onClick={()=>placement.pick()}>{placing.origin ? t("notebook.placing.middle") : common("actions.cancel")}</Button>}>
       {t(`notebook.placing.${placing.origin ? "origin" : placing.part}`)}</Toast>}
-    {removed && !status && !placing && <Toast kind="success" onClose={()=>setRemoved(undefined)}
-      action={<Button size="sm" onClick={()=>{ setRemoved(undefined); undoNow(); }}>{removed.back}</Button>}>{removed.said}</Toast>}
+    {removed && !status && !placing && <Toast kind="success" onClose={letGo}
+      action={<Button size="sm" onClick={()=>{ letGo(); undoNow(); }}>{removed.back}</Button>}>{removed.said}</Toast>}
     {back && !tablet && <Button className="notebook-back" tone="secondary" data-notebook-control="" onClick={goBack}><Icon name="back" size={14}/>{t("notebook.goBack")}</Button>}
     {linking && <ReferencesDialog doc={doc} references={referencesOf(doc, linking.owner)}
       copied={copiedPlace && !pointsHere(linking.owner) ? copiedPlace : undefined}

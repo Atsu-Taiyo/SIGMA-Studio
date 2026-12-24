@@ -117,7 +117,7 @@ test("すべて置き換えると、箱は文字に合った大きさになり�
   await button(page, "取り消す").tap();
   await original();
 
-  // Another way back is offered until something else is written. On a slow machine that is the new size of the boxes, a moment later: it is taken before it has come to rest.
+  // Another way back is offered until something else is written. It is taken at once here, before the app has written the new size of the boxes.
   await search(page, "関数");
   await replaceAll("とても長い名前の関数");
   await page.getByRole("button", { name: "置き換える前に戻す" }).tap({ force: true });
@@ -131,7 +131,9 @@ test("すべて置き換えると、箱は文字に合った大きさになり�
   await search(page, "関数");
   await replaceAll("函数");
   await expect.poll(() => words(page, "tight")).toEqual(["函数の箱"]);
-  await page.waitForTimeout(500);
+  // Later than that it is still offered: the size belongs to what was replaced.
+  await page.waitForTimeout(1000);
+  await expect(page.getByRole("button", { name: "置き換える前に戻す" })).toBeVisible();
   await touch(page, 20, 700);
   await store.roundTrip();
 });

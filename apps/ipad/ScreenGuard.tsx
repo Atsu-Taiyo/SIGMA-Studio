@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import { AppErrorBoundary } from "@/components/AppErrorBoundary";
+import { RendererCrashCard } from "@/components/RendererCrashCard";
 import { sendToTablet } from "@/components/editor/notebook/host";
 import { APP_READY_EVENT } from "@/components/StartupSplash";
 import { Button } from "@/components/ui/Button";
@@ -21,10 +22,8 @@ function Stopped({ library }: { library?: boolean }) {
     window.dispatchEvent(new Event(APP_READY_EVENT));
     sendToTablet({ action: "visible" });
   }, []);
-  return <div className="tablet-empty" role="alert">
-    <strong>{t("rendererCrash.title")}</strong>
-    {t("rendererCrash.kept")}
+  return <RendererCrashCard>
     <Button tone="primary" onClick={() => sendToTablet({ action: "restart" })}>{t("rendererCrash.reopen")}</Button>
     {library && <Button onClick={() => sendToTablet({ action: "workspace" })}>{notes("notebook.hints.home")}</Button>}
-  </div>;
+  </RendererCrashCard>;
 }

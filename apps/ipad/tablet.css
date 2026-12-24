@@ -159,6 +159,7 @@
 .tablet-empty strong { font-size:18px; font-weight:650; color:var(--text-primary); }
 /* In the place of a note there is no library around it which keeps the words off the edge. */
 .tablet-empty[role=alert] { padding:0 var(--space-xl); }
+.renderer-crash-card button { min-height:44px; touch-action:manipulation; }
 .tablet-start > div { display:grid; grid-template-columns:repeat(3,minmax(0,200px)); gap:var(--space-md); }
 .tablet-start > div button { display:flex; flex-direction:column; justify-content:flex-start; gap:var(--space-sm); height:auto; padding:var(--space-xl) var(--space-md); white-space:normal;
   border-radius:var(--radius-panel); }
