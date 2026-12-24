@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 import { openMaterialList } from "./material-list";
+import { openImport, pressImport } from "./paged-surface";
 
 for (const entrypoint of ["file input", "desktop open"] as const) {
   test(`${entrypoint} displays and saves the opened filename in the title, tab and library`, async ({ page }) => {
@@ -33,11 +34,19 @@ for (const entrypoint of ["file input", "desktop open"] as const) {
     await expect(page.getByLabel("教材タイトル")).toHaveValue(source.metadata.title);
 
     if (entrypoint === "desktop open") {
+      // ⌘O opens the dialog with a sigma file and a new material already chosen.
       await page.evaluate(() => window.dispatchEvent(new Event("test-open-document")));
+      await pressImport(page.getByRole("dialog", { name: "取り込む", exact: true }));
     } else {
-      await page.locator('input[type="file"][accept*="application/json"]').setInputFiles({
+      const dialog = await openImport(page, "sigmaファイル");
+      await dialog.getByRole("button", { name: "新しい教材", exact: true }).click();
+      await dialog.locator('input[type="file"]').setInputFiles({
         name: filename, mimeType: "application/json", buffer: Buffer.from(JSON.stringify(source)),
       });
+      // Choosing alone imports nothing: the name stands in the dialog until 「取り込む」 is pressed.
+      await expect(dialog).toContainText(filename);
+      await expect(page.getByLabel("教材タイトル")).toHaveValue(source.metadata.title);
+      await dialog.getByRole("button", { name: "取り込む", exact: true }).click();
     }
     await expect(page.getByLabel("教材タイトル")).toHaveValue(title);
     await expect(page.getByRole("tab", { name: new RegExp(title) })).toBeVisible();
@@ -80,9 +89,12 @@ test("TeX import retains exam subquestions, display math and solutions after sav
 \end{enumerate}
 \begin{solution}平方は非負なので、最小値は$2$である。\end{solution}
 \end{problem}`;
-  await page.locator('input[type="file"][accept*="application/json"]').setInputFiles({
+  const dialog = await openImport(page, "TeX");
+  await dialog.getByRole("button", { name: "新しい教材", exact: true }).click();
+  await dialog.locator('input[type="file"]').setInputFiles({
     name: "受験数学.tex", mimeType: "text/plain", buffer: Buffer.from(tex),
   });
+  await dialog.getByRole("button", { name: "取り込む", exact: true }).click();
   await expect(page.getByLabel("教材タイトル")).toHaveValue("受験数学");
   await expect(page.locator(".tiptap").filter({ hasText: "関数を考える。" }).first()).toBeVisible();
   await expect.poll(() => page.evaluate(() => {
@@ -137,9 +149,11 @@ test("PowerPoint input imports a self-contained slide and retains it after reope
     <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>
     <p:sp><p:nvSpPr><p:cNvPr id="2" name="Rectangle"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="1828800" cy="914400"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="336699"/></a:solidFill></p:spPr></p:sp>
   </p:spTree></p:cSld></p:sld>`);
-  const input = page.locator('input[type="file"][accept*=".pptx"]');
-  await expect(input).toHaveAttribute("accept", ".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation,.pdf,application/pdf");
+  const dialog = await openImport(page, "PowerPoint");
+  const input = dialog.locator('input[type="file"]');
+  await expect(input).toHaveAttribute("accept", ".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation");
   await input.setInputFiles({ name: "図形スライド.pptx", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation", buffer: await zip.generateAsync({ type: "nodebuffer" }) });
+  await dialog.getByRole("button", { name: "取り込む", exact: true }).click();
   await expect(page.getByLabel("教材タイトル")).toHaveValue("図形スライド");
   await expect.poll(() => page.evaluate(() => {
     const saved = JSON.parse(localStorage.getItem("sigma-studio:e2e-document") ?? "null") as SigmaDocument | null;

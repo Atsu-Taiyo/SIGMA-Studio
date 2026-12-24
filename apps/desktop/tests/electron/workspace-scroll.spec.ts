@@ -19,7 +19,9 @@ test("a long workspace list scrolls, also after a dialog closes", async () => {
       await window.desktopAPI!.settings!.setUiLocale!("ja");
       for (let i = 0; i < 45; i++) await window.desktopAPI!.storage.createDocument({title: `教材 ${i.toString().padStart(2, "0")}`});
     });
-    await page.goto(new URL("/workspace", page.url()).href);
+    const workspace = new URL(page.url());
+    workspace.pathname = env.SIGMA_STUDIO_DEV_SERVER_URL ? "/workspace" : workspace.pathname.replace(/index\.html$/, "workspace.html");
+    await page.goto(workspace.href);
     await expect(page.locator('tr[data-item-key^="file:"]').nth(44)).toBeAttached();
     const content = page.locator(".workspace-content");
     const target = await content.evaluateHandle(element => {

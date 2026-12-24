@@ -1,0 +1,158 @@
+/* 出力と取り込みの共通の配置。左の列で選んで押し、右にその物を見せる。 */
+.body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  container-type: inline-size;
+}
+
+/* 低い窓では、面の高さの上限 (88vh) から題名の行 (54px) を引いた残りに収める。縮むのは形式の一覧だけで、
+   ボタンはいつも見えている。 */
+.frame {
+  display: grid;
+  flex: 1 1 auto;
+  min-height: min(460px, calc(88vh - 54px));
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: 264px minmax(0, 1fr);
+}
+
+.side {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  border-right: 1px solid var(--border-subtle);
+}
+
+.choices {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-md);
+}
+
+/* 設定は選んだ形式のすぐ下、様子とボタンは列の下端。左端は、形式の絵の左端にそろえる。 */
+.settings {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: var(--space-lg);
+  padding: var(--space-sm) var(--space-xl) var(--space-lg);
+}
+
+.setting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.settingLabel {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 14px;
+}
+
+.action {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin-top: auto;
+  padding: var(--space-sm) var(--space-xl) var(--space-xl);
+}
+
+.status,
+.error {
+  min-height: 16px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* 長い理由でも、ボタンは窓に残す。 */
+.error {
+  max-height: 144px;
+  overflow: auto;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.press {
+  width: 100%;
+}
+
+.pane {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface-muted);
+}
+
+/* 幅の狭い窓と画面では、選ぶ・設定する・見る・押すを縦に積む。入りきらないときは全体を送り、ボタンは下に残す。 */
+@container (max-width: 639px) {
+  .frame {
+    overflow: auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(200px, 1fr) auto;
+    scroll-padding-bottom: 88px;
+  }
+
+  .side {
+    display: contents;
+  }
+
+  .choices {
+    min-height: auto;
+    grid-row: 1;
+    overflow: visible;
+  }
+
+  /* 設定の無い形式でも、残りの高さは紙面 (3行目) が使う。 */
+  .settings {
+    grid-row: 2;
+  }
+
+  .pane {
+    order: 1;
+    grid-row: 3;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .action {
+    position: sticky;
+    bottom: 0;
+    order: 2;
+    grid-row: 4;
+    padding-block: var(--space-md) var(--space-lg);
+    border-top: 1px solid var(--border-subtle);
+    background: var(--background);
+  }
+}
+
+@media (pointer: coarse) {
+  .press {
+    min-height: 44px;
+  }
+}
+
+@media print {
+  .body {
+    container-type: normal;
+  }
+
+  .frame,
+  .pane {
+    display: block;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    background: none;
+  }
+
+  .side {
+    display: none;
+  }
+}

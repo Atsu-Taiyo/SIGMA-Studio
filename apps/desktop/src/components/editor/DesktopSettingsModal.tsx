@@ -1609,7 +1609,7 @@ function formatUpdatePercent(state: DesktopUpdateState | null): string {
   return `${Math.max(0, Math.min(100, percent)).toFixed(1)}%`;
 }
 
-/** 落ちたときとエラーの記録 (Sentry) を送るかどうかと、手元のログの書き出し。 */
+/** 落ちたときとエラーの記録 (Sentry) を送るかどうかと、手元のログの出力。 */
 function DiagnosticsSettingsSection() {
   const t = useT("settings");
   const diagnostics = getDesktopBridge()?.diagnostics;

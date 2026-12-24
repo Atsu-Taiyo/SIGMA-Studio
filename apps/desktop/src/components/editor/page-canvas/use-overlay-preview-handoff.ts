@@ -19,7 +19,7 @@ export function useOverlayPreviewHandoff(
   const cleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => () => { cleanupRef.current?.(); cleanupRef.current = null; }, []);
 
-  return useCallback((event: ReactPointerEvent<HTMLDivElement>, bounds: DOMRect, targetShapeId?: string) => {
+  return useCallback((event: ReactPointerEvent<HTMLElement>, bounds: DOMRect, targetShapeId?: string) => {
     event.preventDefault();
     event.stopPropagation();
     cleanupRef.current?.();

@@ -5,6 +5,7 @@ import { _electron as electron, expect, test } from "@playwright/test";
 
 import type { SigmaDocument } from "@/features/document";
 import { openMaterials } from "./open-material";
+import { openOutput } from "../e2e/paged-surface";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const INTEGRAL = String.raw`\int_0^1 x\,dx`;
@@ -73,10 +74,7 @@ test("legacy math sizing is ignored in Electron editing and PDF preview, explici
     await expect(page.locator(".page-settings-dialog")).toBeVisible();
     await expect(page.getByText("分数を常に同じ大きさで表示", { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "適用", exact: true }).click();
-    await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "書き出す" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
-    const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
+    const preview = await openOutput(page, "PDF");
     await expect(preview.locator('.paged-surface-page [data-id="m_integral"] .ML__large-op').first()).toBeVisible();
     await expect(preview.locator('.paged-surface-page [data-id="m_explicit"] .ML__small-op').first()).toBeVisible();
     await testInfo.attach("legacy-document-pdf-preview", { body: await page.screenshot({ path: testInfo.outputPath("legacy-document-pdf-preview.png") }), contentType: "image/png" });

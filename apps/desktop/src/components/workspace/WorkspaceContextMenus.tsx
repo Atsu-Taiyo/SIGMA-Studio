@@ -3,6 +3,7 @@
 import { Bookmark, Building2, FilePlus, FolderPlus, LayoutTemplate, Pencil, Share2, Trash2 } from "lucide-react";
 
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
+import { Icon } from "@/components/ui/Icon";
 
 import type { WorkspaceFileSummary } from "@/lib/workspace-repository";
 import type { WorkspaceSummary } from "@/lib/runtime/types";
@@ -38,6 +39,7 @@ interface WorkspaceCreateContextMenuProps {
   onClose: () => void;
   onCreateFolder: (folderId: string | null) => void;
   onCreateDocument: (folderId: string | null) => void;
+  onImport: (folderId: string | null) => void;
   onCreateWorkspace: () => void;
   onShare?: () => void;
   canRename?: boolean;
@@ -56,6 +58,7 @@ export function WorkspaceCreateContextMenu({
   onClose,
   onCreateFolder,
   onCreateDocument,
+  onImport,
   onCreateWorkspace,
   onShare,
   canRename = true,
@@ -102,6 +105,9 @@ export function WorkspaceCreateContextMenu({
       </ContextMenuItem>
       <ContextMenuItem icon={<FilePlus size={ICON_SIZE} />} disabled={!canCreate} onSelect={() => onCreateDocument(menu.folderId)}>
         {t("create.newMaterialTitle")}
+      </ContextMenuItem>
+      <ContextMenuItem icon={<Icon name="import" />} disabled={!canCreate} onSelect={() => onImport(menu.folderId)}>
+        {tc("appMenu.file.import")}
       </ContextMenuItem>
       <ContextMenuItem icon={<Building2 size={ICON_SIZE} />} onSelect={onCreateWorkspace}>
         {t("newWorkspace")}
@@ -186,6 +192,7 @@ interface WorkspaceNavContextMenuProps {
   onRename: () => void;
   onCreateFolder: () => void;
   onCreateDocument: () => void;
+  onImport: () => void;
   onDelete: () => void;
 }
 
@@ -204,6 +211,7 @@ export function WorkspaceNavContextMenu({
   onRename,
   onCreateFolder,
   onCreateDocument,
+  onImport,
   onDelete,
 }: WorkspaceNavContextMenuProps) {
   const t = useT("workspace");
@@ -227,6 +235,9 @@ export function WorkspaceNavContextMenu({
           </ContextMenuItem>
           <ContextMenuItem icon={<FilePlus size={ICON_SIZE} />} disabled={!canCreate} onSelect={onCreateDocument}>
             {t("create.newMaterialTitle")}
+          </ContextMenuItem>
+          <ContextMenuItem icon={<Icon name="import" />} disabled={!canCreate} onSelect={onImport}>
+            {tc("appMenu.file.import")}
           </ContextMenuItem>
         </>
       )}

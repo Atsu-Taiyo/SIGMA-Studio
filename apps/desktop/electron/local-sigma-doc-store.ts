@@ -49,6 +49,7 @@ import {
 import { getLocksDir, getLogsDir, logLedgerEvent } from "./ledger-log";
 import { acquireFileLock, type FileLockHandle } from "./file-lock";
 import { LedgerSchemaError, toLedgerSchemaFailure } from "./ledger-schema-error";
+import { saveFailureMessage } from "./save-failure";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import {
   shouldCaptureDocumentVersion,
@@ -919,8 +920,8 @@ export class LocalSigmaDocStore {
     return this.runExclusive(fileId, async () => {
       const currentAuthority = this.rawLibraryContext.getStore() ? undefined : await this.documentAuthority?.save(fileId, document);
       if (currentAuthority) return currentAuthority;
-      return this.withLedger("saveDocument", async (tx) => {
-        try {
+      try {
+        return await this.withLedger("saveDocument", async (tx) => {
           const library = tx.library;
           const file = this.findVisibleFile(library, fileId);
           if (!file) {
@@ -941,7 +942,7 @@ export class LocalSigmaDocStore {
           };
           if (file.revision !== options.expectedRevision) return mismatch(file.revision);
 
-          if (tx.recoveryError) return { ok: false, error: tx.recoveryError.message };
+          if (tx.recoveryError) throw tx.recoveryError;
           const now = new Date().toISOString();
           const previousRaw = await fs.readFile(this.resolveDocumentPath(file), "utf8");
           const previous = parseStoredJson(previousRaw);
@@ -1048,13 +1049,12 @@ export class LocalSigmaDocStore {
             }
           }
           return { ok: true, revision: nextFile.revision, metadata: mapFileMetadata(nextFile), versionCaptured, versionCaptureError };
-        } catch (error) {
-          return {
-            ok: false,
-            error: error instanceof Error ? error.message : te("electron.storage.saveFailed"),
-          };
-        }
-      });
+        });
+      } catch (error) {
+        // ロックや台帳に届かない失敗もここへ来る。元の文は記録にだけ残す (MISS R30)。
+        logLedgerEvent(this.dataDir, "document-save-failed", { fileId, error: String(error) });
+        return { ok: false, error: saveFailureMessage(error) };
+      }
     });
   }
 

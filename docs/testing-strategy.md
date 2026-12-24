@@ -6,7 +6,7 @@ SIGMA Studio は、開発の反復速度とリリース品質を両立するた�
 | --- | --- | --- | --- | --- |
 | **第1層：普段の作業・小さい PR** | 型・lint・デザイン基準・高速契約テスト・影響範囲単体テスト | `pnpm run typecheck` / `lint` / `design:check` / `test:changed` / `checks.yml`（通常 PR） / `ipad.yml`（`scope` + `unit`） | 手元作業・通常 `pull_request` | 約 5〜8 分（iPad は約 1 分） |
 | **第2層：UI・見た目の変更** | 配置・余白・色・文字サイズ・アイコン統一・文字切れ | Figma 基準画面・部品集 / [`DESIGN.md`](../DESIGN.md) / `design-system/*` / `layout-audit` / `styles-sync` | UI・CSS・部品の変更時 | 数秒〜数分 |
-| **第3層：配布直前の全体検証** | 全単体・ブラウザ E2E 全件・Electron 煙テスト・3 OS 挙動・実機／シミュレータ | `checks.yml`（フル実行）・`browser.yml`・`windows-font-check.yml`・`ipad.yml`（WebKit 全シャード）・`release.yml`（`full-ci-gate`） | `full-ci` ラベル・`integrate-*` / `release-*`・`push` to `main` / `Atsu-Taiyo/ipad`・`workflow_dispatch`・配布タグ | 一括 1 回（約 25〜40 分） |
+| **第3層：配布直前の全体検証** | 全単体・ブラウザ E2E 全件・Electron 煙テスト・3 OS 挙動・実機／シミュレータ | `checks.yml`（フル実行）・`browser.yml`・`ipad.yml`（WebKit 全シャード）・`release.yml`（`full-ci-gate`） | `full-ci` ラベル・`integrate-*` / `release-*`・`push` to `main` / `Atsu-Taiyo/ipad`・`workflow_dispatch`・配布タグ | 一括 1 回（約 25〜40 分） |
 
 ---
 
@@ -25,9 +25,12 @@ pnpm run test:changed
 pnpm run test:scripts
 ```
 
+E2E の試験ファイル（`apps/desktop/tests/e2e`・`apps/desktop/tests/electron`）を足した・変えたときは、そのファイルだけを手元で流す。通常 PR の CI は E2E を流さないので、手元で流さないと統合 PR まで誰も流さない。ブラウザの試験の流し方は [CONTRIBUTING.md](../CONTRIBUTING.md#ブラウザの試験を動かす) に置く。
+
 - 特定のファイルを狙い撃ちしたいときは `pnpm --filter @sigma-studio/desktop run test <path>` を使う。
-- 比較基準ブランチを変えたいときは `pnpm run test:changed -- --base origin/main` のように指定する（`--dry-run` で実行計画だけ確認できる）。
-- 全単体テストを明示的に回すときは `pnpm run test` または `pnpm run test:changed -- --all` を使う。
+- 比較基準ブランチを変えたいときは `pnpm run test:changed --base origin/main` のように指定する（`--dry-run` で実行計画だけ確認できる）。
+- 全単体テストを明示的に回すときは `pnpm run test` または `pnpm run test:changed --all` を使う。
+- `--` のあとに書いたものは Vitest へそのまま渡る（例: `pnpm run test:changed --base origin/main -- --maxWorkers=3`）。`--base`・`--all`・`--dry-run` は `--` の前に書く。
 
 ### 影響範囲単体テスト（`scripts/run-affected-unit-tests.mjs`）と非 import 結合の補完
 
@@ -60,15 +63,21 @@ pnpm run test:scripts
 - **`main` 向け通常 `pull_request`**（`full-ci` ラベルなし、かつ `head_ref` が `Atsu-Taiyo/integrate-*` / `Atsu-Taiyo/release-*` でない場合）：
   - 実行するのは **`ci-scope`・`fast-checks`（`electron:prepare` と bundle upload はスキップ）・`desktop`（影響範囲単体テスト）・`dependency-security`・対象パス変更時のみの契約／証明ジョブ（`selection-proof`・`shared-sync-model`・`public-packages`・`sigma-ai-package`）・`Required CI`**。
   - GitHub Ruleset（`main: required CI, no bypass`）の必須チェックは高速組（`Required CI`, `Desktop build and checks`, `Dependency security`）。
-  - 重いクロスプラットフォーム・E2E ジョブ（`electron-smoke`・`electron-smoke-required`・`file-lock`・`file-lock-macos`・`pdf-parity`・`cli-pdf`・`windows-pocket-tex`・`user-journeys`・`tex-export-lualatex`・`windows-font-check`）は通常 PR ではスキップする。
+  - 重いクロスプラットフォーム・E2E ジョブ（`electron-smoke`・`electron-smoke-required`・`file-lock`・`file-lock-macos`・`pdf-parity`・`cli-pdf`・`windows-native`・`user-journeys`・`tex-export-lualatex`・`electron-tests-ran`）は通常 PR ではスキップする。
+  - `browser.yml` は、ラベルを読む `Browser scope`（数秒）だけを実行し、ブラウザ E2E と集約 `Browser tests` をスキップする。スキップしただけでも Run は成功と表示されるので、ブラウザ E2E が通ったかは `Browser tests` の結果で見る。
 - **フル実行モード（`full-ci` ラベル・`Atsu-Taiyo/integrate-*`・`Atsu-Taiyo/release-*`・`push` to `main`・`workflow_call`・`workflow_dispatch`）**：
   - 全ジョブを実行し、`desktop` も全単体テストを実行する。`Required CI` は全ジョブの成功を必須とする（1 つでも `skipped` があれば失敗）。
+  - `browser.yml` はブラウザ E2E の全件を 4 組に分けて実行し、`Browser tests` に結果をまとめる。
+- **実アプリの試験（`apps/desktop/tests/electron`）の組分け**：
+  - 新しいファイルは、何も書かなくても Linux の `electron-smoke` で流れる。macOS や Windows で流すとき、CI では流さないときだけ、[`groups.ts`](../apps/desktop/tests/electron/groups.ts) に書く。流さないときは理由も書く。
+  - 流れる組のどの OS でも飛ばされる試験は、`scripts/electron-test-groups.test.mjs`（`test:scripts`）が普段の PR で見つけて落ちる。
+  - フル実行の最後の `Every real-app test ran` が、各組の結果を集めて、どの試験も 1 回は本当に動いたことを確かめる。道具やビルドが無くて飛ばされただけの試験は、ここで落ちる。
 - **まれに落ちる試験（1 回だけの流し直し）**：
   - `checks.yml` の Electron 煙テストと `browser.yml` のブラウザ E2E は、落ちた試験だけを同じ Run の中で 1 回だけ流し直し、1 回目に落ちた試験の名前と理由を要約へ毎回出す（`scripts/ci-summarize-playwright.mjs`）。
   - 流し直しで通っても赤にするのは、その PR で足した・変えた試験ファイルが 1 回目に落ちたときと、1 回目に 4 件以上落ちたとき。
   - ブラウザ E2E の一覧（まだ直していない試験・直した試験）と、流し直しをやめる条件は [`apps/desktop/tests/e2e/unsteady.md`](../apps/desktop/tests/e2e/unsteady.md) に置く。
 - **連続 `push` の最新優先（`concurrency`）**：
-  - `checks.yml`・`windows-font-check.yml`・`ipad.yml` は、`pull_request` に加えて `push` でも古い Run をキャンセルして最新の `push` Run だけ完走させる。
+  - `checks.yml`・`browser.yml`・`ipad.yml` は、`pull_request` に加えて `push` でも古い Run をキャンセルして最新の `push` Run だけ完走させる。
   - `workflow_call` および `workflow_dispatch` は別の `concurrency.group` と `cancel-in-progress: false` を使い、リリース検証や手動フル実行が途中で打ち切られないようにする。
 - **`Atsu-Taiyo/ipad` 向け通常 `pull_request`**（`full-ci` ラベルなし、かつ統合・配信ブランチでない場合）：
   - `ipad.yml` は `scope` と `unit`（約 1 分）のみを実行し、`ipad-tests` は `scope`・`unit` 成功で緑を返す。
@@ -97,7 +106,7 @@ pnpm run test:scripts
 
 - **下位層で固定する**：分岐・境界値・データ変換・レイアウト計算・永続化ロジックの不具合は、原則として単体テストまたは契約テストで再現・固定する。
 - **E2E を増やさない**：単体テスト・契約テスト・Figma / `DESIGN.md` 照合で担保できる確認のために、新しい Playwright E2E spec ファイルを追加しない。
-- **機能マップに絞る**：実アプリ操作・OS 固有挙動・保存から再起動／PDF 書き出しまでの配線確認は、機能マップ（[`.agents/skills/verify-sigma-studio/features/`](../.agents/skills/verify-sigma-studio/features/README.md)・Issue #733）と `verify-sigma-studio` スキルの代表導線に集約する。
+- **機能マップに絞る**：実アプリ操作・OS 固有挙動・保存から再起動／PDF 出力までの配線確認は、機能マップ（[`.agents/skills/verify-sigma-studio/features/`](../.agents/skills/verify-sigma-studio/features/README.md)・Issue #733）と `verify-sigma-studio` スキルの代表導線に集約する。
 
 ---
 
@@ -106,8 +115,11 @@ pnpm run test:scripts
 通常 PR の CI を高速化しても、全体検証を通過していないコミットが配布タグで素通りしないよう、`.github/workflows/release.yml` に機械ゲート `full-ci-gate`（`scripts/check-release-full-ci.mjs`）を設けている。
 
 - `release.yml` の `prepare-release` と `release` は、共有サーバー互換検査（`sharing-server`）と **`full-ci-gate`** の両方が成功するまで開始しない。
-- `full-ci-gate` は GitHub Actions API を照会し、タグ対象コミット（`GITHUB_SHA`）に対して `checks.yml` の**フル実行**（`push`・`workflow_dispatch`・`workflow_call` のいずれか）が完了し、かつ `Required CI` ジョブが `success` であることを検証する。
-- 未通過（実行中・失敗・未実行・通常 PR の部分実行のみ）の場合はビルド・ドラフト作成の前に即座に停止する。
+- `full-ci-gate` は GitHub Actions API を照会し、タグ対象コミット（`GITHUB_SHA`）に対して次の両方の**フル実行**が完了し、ジョブが `success` であることを検証する。
+  - `checks.yml`（`push`・`workflow_dispatch`・`workflow_call` のいずれか）の `Required CI` など
+  - `browser.yml`（`push`・`workflow_dispatch` のいずれか）の `Browser tests`
+- 未通過（実行中・失敗・取り消し・未実行・スキップ・PR の実行のみ・別のコミットの結果）の場合はビルド・ドラフト作成の前に即座に停止する。
+- 続けてマージすると、前のコミットの `push` の Run は新しい `push` に取り消される。そのコミットを配布するときは、取り消された Run を `gh run rerun <Run の番号>` で流し直す。通ったら、止まった `full-ci-gate` を再実行する。
 - タグを打つ前の手元確認は次のコマンドで行える（`gh auth` または `GH_TOKEN` を使用）：
 
 ```sh
@@ -126,11 +138,11 @@ PC リリース統合（`Atsu-Taiyo/integrate-*` / `Atsu-Taiyo/release-*` / `ful
 
 - [ ] **全件単体テスト**：`Checks` フル実行の `Desktop build and checks`（全単体テスト・`test:scripts`・`web:test`・`windows_store*_test.py`・`build`・`electron:build`）が緑
 - [ ] **ブラウザ E2E 全件**：`Browser`（`.github/workflows/browser.yml`）の全シャードと集約 `Browser tests` が緑。1 回目に落ちた試験があれば、[`unsteady.md`](../apps/desktop/tests/e2e/unsteady.md) に沿って原因を調べる
-- [ ] **Electron 煙テスト**：`Electron persistence and IPC smoke`（1/3〜3/3）および集約ゲートが緑
+- [ ] **Electron 煙テスト**：`Electron persistence and IPC smoke` の全シャードと集約ゲートが緑
+- [ ] **実アプリの試験の漏れ**：`Every real-app test ran` が緑（どの試験も、どこかの組で 1 回は動いた）
 - [ ] **3 OS ファイルロック**：`File locking`（`ubuntu-latest`・`windows-latest`・`macos-latest`）がすべて緑
-- [ ] **Windows 書体・クリップボード**：`Windows font and clipboard checks`（`.github/workflows/windows-font-check.yml`）が緑
 - [ ] **B4 組版 PDF 整合**：`B4 three-column PDF`（`windows-latest`・`macos-latest`）が両方緑
-- [ ] **Windows pocket tables・TeX**：`Windows pocket tables and TeX` が緑
+- [ ] **Windows の書体・クリップボード・pocket tables・TeX**：`Windows fonts, clipboard, pocket tables and TeX` が緑
 - [ ] **ユーザー操作導線**：`User journeys`（`macos-latest`・`windows-latest`）が両方緑（機能マップ [`.agents/skills/verify-sigma-studio/features/`](../.agents/skills/verify-sigma-studio/features/README.md) の代表導線を含む）
 - [ ] **SIGMA AI 同梱ランタイム**：`SIGMA AI packaged runtime`（macOS arm64 / x64・Windows x64）がすべて緑
 - [ ] **CLI PDF 書き出し**：`Sigma CLI PDF`（`ubuntu-latest` x64・`ubuntu-24.04-arm`）が両方緑
@@ -138,7 +150,7 @@ PC リリース統合（`Atsu-Taiyo/integrate-*` / `Atsu-Taiyo/release-*` / `ful
 - [ ] **公開 npm パッケージ（React 18 / 19）**：`Public package build and contracts`（React 19 / React 18 ブラウザ検証・tarball 監査・Next.js consumer チェック）が緑
 - [ ] **形式検証（Lean 4）**：`Figure selection proof`・`Shared sync model` が緑
 - [ ] **依存セキュリティ**：`Dependency security` が緑
-- [ ] **配布前機械ゲート確認**：`pnpm run release:check-ci` で対象コミットのフル CI 通過を確認し、共有サーバー同期（[`docs/distribution.md`](distribution.md)）とバージョン整合（`pnpm run version:verify`）を確認
+- [ ] **配布前機械ゲート確認**：`pnpm run release:check-ci` で対象コミットのフル CI（`Checks`・`Browser`）通過を確認し、共有サーバー同期（[`docs/distribution.md`](distribution.md)）とバージョン整合（`pnpm run version:verify`）を確認
 - [ ] **統合ブランチでの微調整**：上記で検出された差分・フレークを統合ブランチ上で修正し、再実行で全緑を確認してから `v*` タグを作成
 
 ### iPad（Σigma Note）TestFlight 配信前

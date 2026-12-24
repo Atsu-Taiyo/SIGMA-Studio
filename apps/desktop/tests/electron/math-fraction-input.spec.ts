@@ -53,7 +53,7 @@ for (const entry of ["body", "math", "placeholder"] as const) {
       });
       if (entry === "body") {
         await paragraph.click();
-        await page.keyboard.press("Meta+ArrowRight");
+        await page.keyboard.press(process.platform === "darwin" ? "Meta+ArrowRight" : "End");
         await page.keyboard.press("Control+/");
       } else if (entry === "math") {
         await paragraph.locator(".inline-math-node").click();
@@ -86,7 +86,7 @@ for (const entry of ["body", "math", "placeholder"] as const) {
       await assertCaretAboveFrame(app, page, field, testInfo.outputPath("caret-above-frame.png"));
       await page.keyboard.press("Enter");
       await expect(field).toHaveCount(0);
-      await page.keyboard.press("Meta+s");
+      await page.keyboard.press("ControlOrMeta+s");
       await expect.poll(async () => {
         const saved = await page.evaluate(id => window.desktopAPI!.storage.loadDocument(id), fileId);
         const body = saved?.content.find(block => block.id === "p30");
@@ -135,12 +135,12 @@ async function assertCaretAboveFrame(app: ElectronApplication, page: Page, field
         if (bitmap[offset + 2] > 150 && bitmap[offset] < 120 && bitmap[offset + 1] < 120) columns[x].red++;
       }
     }
-    // Fractional frame coordinates can put the outline in either adjacent
-    // pixel column. Inspect the painted blue line rather than assuming x=1.
-    return columns.reduce((outline, column) => column.blue > outline.blue ? column : outline);
+    // Fractional frame coordinates can spread the outline over two pixel columns. The caret
+    // has to show in one of them; it does not reach the outer one.
+    return columns.filter(column => column.blue > height / 4);
   }, png.toString("base64"));
-  expect(pixels.blue).toBeGreaterThan(3);
-  expect(pixels.red).toBeGreaterThan(3);
+  expect(pixels.length, "the outline is painted").toBeGreaterThan(0);
+  expect(Math.max(...pixels.map(column => column.red)), "the caret is painted over the outline").toBeGreaterThan(3);
 }
 
 async function fractionTex(field: Locator) {

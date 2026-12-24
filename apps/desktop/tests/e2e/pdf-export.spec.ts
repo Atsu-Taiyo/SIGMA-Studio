@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { sampleDocument } from "@/lib/sample-document";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { openOutput, pressOutput } from "./paged-surface";
 
 test("waits for the PDF document instead of treating loading as an error", async ({ page }) => {
   await installDesktopRuntimeMock(page, sampleDocument, { storageLoadDelayMs: 500 });
@@ -15,7 +16,7 @@ test("waits for the PDF document instead of treating loading as an error", async
   await expect(page.locator(".paged-surface-page")).not.toHaveCount(0);
 });
 
-test("saves the PDF to the PC from the final preview", async ({ page }) => {
+test("saves the PDF to the PC from the output dialog, which closes once the file is saved", async ({ page }) => {
   await installDesktopRuntimeMock(page, {
     ...sampleDocument,
     metadata: { ...sampleDocument.metadata, title: "二次関数 テスト" },
@@ -24,15 +25,10 @@ test("saves the PDF to the PC from the final preview", async ({ page }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect(page.getByText("準備完了")).toBeVisible();
 
-  await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "書き出す" }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
-
-  const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
-  await expect(preview).toBeVisible();
+  const output = await openOutput(page, "PDF");
   await expect.poll(() => page.evaluate(() => window.localStorage.getItem("sigma-studio:e2e-export-pdf-payload"))).toBeNull();
 
-  await preview.getByRole("button", { name: "PDF保存" }).click();
+  await pressOutput(output);
 
   await expect.poll(async () => {
     const value = await page.evaluate(() => window.localStorage.getItem("sigma-studio:e2e-export-pdf-payload"));
@@ -47,6 +43,7 @@ test("saves the PDF to the PC from the final preview", async ({ page }) => {
   });
   const savedDialog = page.getByRole("dialog", { name: "PDFを保存しました" });
   await expect(savedDialog).toBeVisible();
+  await expect(output).toHaveCount(0);
   await expect(savedDialog).toContainText("PDFをこのPCに保存しました");
   await expect(savedDialog).toContainText("/Users/e2e/Downloads/二次関数 テスト.pdf");
   await savedDialog.getByRole("button", { name: "閉じる", exact: true }).click();
