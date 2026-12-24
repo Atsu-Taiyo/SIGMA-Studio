@@ -26,8 +26,9 @@ pnpm run test:scripts
 ```
 
 - 特定のファイルを狙い撃ちしたいときは `pnpm --filter @sigma-studio/desktop run test <path>` を使う。
-- 比較基準ブランチを変えたいときは `pnpm run test:changed -- --base origin/main` のように指定する（`--dry-run` で実行計画だけ確認できる）。
-- 全単体テストを明示的に回すときは `pnpm run test` または `pnpm run test:changed -- --all` を使う。
+- 比較基準ブランチを変えたいときは `pnpm run test:changed --base origin/main` のように指定する（`--dry-run` で実行計画だけ確認できる）。
+- 全単体テストを明示的に回すときは `pnpm run test` または `pnpm run test:changed --all` を使う。
+- `--` のあとに書いたものは Vitest へそのまま渡る（例: `pnpm run test:changed --base origin/main -- --maxWorkers=3`）。`--base`・`--all`・`--dry-run` は `--` の前に書く。
 
 ### 影響範囲単体テスト（`scripts/run-affected-unit-tests.mjs`）と非 import 結合の補完
 
