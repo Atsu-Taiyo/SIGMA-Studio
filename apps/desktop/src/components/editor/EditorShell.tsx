@@ -1266,6 +1266,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // 成功・外部変更のマージ成功、のいずれの時点でも「今ディスク上にある内容」に更新する。
   const lastSyncedDocumentRef = useRef<SigmaDocument>(document);
   const documentDirtyRevisionRef = useRef(0);
+  /** そのうち、この人の一手ではないものの数: 編集の続きとしてアプリが書いたもの (`coalesce`) と、ほかの人が書いたもの。 */
+  const followingChangesRef = useRef(0);
   const lastSavedDirtyRevisionRef = useRef(0);
   const inFlightSavePromiseRef = useRef<Promise<unknown> | null>(null);
   const successfulDocumentSavesRef = useRef(new Map<string, SuccessfulDocumentSave<SigmaDocument>>());
@@ -2302,7 +2304,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
 
   useLayoutEffect(() => {
     if (!documentSession) return;
-    const apply = () => {
+    const apply = (received?: boolean) => {
       const next = documentSession.project();
       // An existing layer receives strokes independently of its placement and the body.
       const current = documentRef.current;
@@ -2313,13 +2315,14 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       lastSyncedDocumentRef.current = next;
       documentObservedRevisionRef.current = 1;
       documentDirtyRevisionRef.current += 1;
+      if (received) followingChangesRef.current += 1;
       lastSavedDirtyRevisionRef.current = documentDirtyRevisionRef.current;
       announceReceived(current, next);
       setDocument(next);
       setDocumentStateStamp(documentDirtyRevisionRef.current);
     };
     apply();
-    return documentSession.subscribe(apply);
+    return documentSession.subscribe(() => apply(true));
   }, [documentSession, nextSheets]);
 
   useLayoutEffect(() => documentSession?.subscribeUpdateFailure?.((operation) => {
@@ -2451,6 +2454,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     taken.done(next);
     noteLocalEdit(next.content);
     documentDirtyRevisionRef.current += 1;
+    if (options?.coalesce) followingChangesRef.current += 1;
     const nextDocumentStateStamp = documentDirtyRevisionRef.current;
     documentWriteReport.markWritten(nextDocumentStateStamp);
     // A list, box or problem can survive the deletion of the actual figure
@@ -2769,6 +2773,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     const other = nextSheets.shown(entry.document);
     return direction === "undo" ? stepBetween(other, shown) : stepBetween(shown, other);
   }, [documentHistory, nextSheets]);
+  /** 次の取り消しで戻るものが変わるたびに、別の数になる。続きとして書かれたものは同じ一手なので、変わらない。 */
+  const undoStep = useCallback(() => documentDirtyRevisionRef.current - followingChangesRef.current, []);
 
   useEffect(() => {
     // A deferred document render can lag behind documentRef. Only let state write
@@ -5450,7 +5456,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         <NotebookTools surface={editorCanvasElement} doc={shownDocument} commit={commitDocumentChange} nextSheets={addsSheets ? nextSheets : undefined}
           discussion={commentPanelProps}
           search={{ query: searchQuery, change: setSearchQuery, next: findNext, previous: findPrevious, matches: searchMatchCount, hidden: problemDisplayEditing.hiddenBlockIds, select: setSelectedId }}
-          tablet={!!embeddedHost?.notebook} file={embeddedHost} whole={exportWholeDocument} board={isWhiteboardDocument ? notebookBoard : undefined} textBoxes={isWhiteboardDocument ? undefined : notebookTextBoxes} undo={undoDocumentChange} redo={redoDocumentChange} nextStep={nextHistoryStep}
+          tablet={!!embeddedHost?.notebook} file={embeddedHost} whole={exportWholeDocument} board={isWhiteboardDocument ? notebookBoard : undefined} textBoxes={isWhiteboardDocument ? undefined : notebookTextBoxes} undo={undoDocumentChange} redo={redoDocumentChange} nextStep={nextHistoryStep} undoStep={undoStep}
           currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
           figureSelected={overlaySelection.selectedCount > 0} releaseFigures={releaseFigures}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}

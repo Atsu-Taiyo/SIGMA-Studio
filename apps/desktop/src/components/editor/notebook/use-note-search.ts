@@ -16,10 +16,10 @@ const BOX_LINES = "p,h1,h2,h3,pre,[data-sigma-doc-list-item-text]";
 const lineOf = (canvas: HTMLElement, { blockId, box, line }: Hit) =>
   box ? textOfBox(canvas, box)?.querySelectorAll<HTMLElement>(BOX_LINES)[line] : findBlockElement(canvas, blockId) ?? undefined;
 
-/** The letters of a hit in its line, where they still are the ones which are looked for. */
-function lettersIn(line: HTMLElement, { offset, box }: Hit, query: string): Range | undefined {
+/** The letters of a hit in its line, where they still are the ones which are looked for. `range` is one for all hits, measured before the next (`glyphRect`). */
+function lettersIn(line: HTMLElement, { offset, box }: Hit, query: string, range: Range): Range | undefined {
   if (offset === undefined) return;
-  const own = !box && line.dataset.sigmaDocId !== undefined, range = document.createRange();
+  const own = !box && line.dataset.sigmaDocId !== undefined;
   let end = 0, text = "";
   for (const run of textRuns(line)) {
     // A list item holds the items under it, and a frame what is in it.
@@ -49,10 +49,10 @@ function piecesOf(line: HTMLElement, letters: Range): DOMRect[] {
 }
 
 /** A hit as it lies on the paper: a box as a whole, for that is what lies beside the lines of the body. */
-function placeOf(canvas: HTMLElement, hit: Hit, query: string): DOMRect | undefined {
+function placeOf(canvas: HTMLElement, hit: Hit, query: string, range: Range): DOMRect | undefined {
   if (hit.box) return findOverlayShapeElement(canvas, hit.box)?.getBoundingClientRect();
   const line = lineOf(canvas, hit);
-  return line && shownClientRects(line, lettersIn(line, hit, query)?.getBoundingClientRect())[0];
+  return line && shownClientRects(line, lettersIn(line, hit, query, range)?.getBoundingClientRect())[0];
 }
 
 interface Shown { hit: Hit; index: number; query: string }
@@ -78,7 +78,7 @@ export function useNoteSearch({ canvas, doc, query: typed, hidden, commit, selec
   const [at, setAt] = useState<Shown>();
   const [marks, setMarks] = useState<readonly FoundMark[]>([]);
   const goThere = useRef(false);
-  const order = () => asOnPaper(hits, hit => placeOf(canvas, hit, query));
+  const order = () => { const range = document.createRange(); return asOnPaper(hits, hit => placeOf(canvas, hit, query, range)); };
   const current = (all: readonly Hit[]) => at ? all.findIndex(hit => sameHit(hit, at.hit)) : -1;
   const show = (next: Omit<Shown, "query"> | undefined) => {
     goThere.current = !!next;
@@ -94,14 +94,14 @@ export function useNoteSearch({ canvas, doc, query: typed, hidden, commit, selec
       // Its words are gone, as after an undo: what has come to its place is the one now.
       const index = found < 0 && at?.query === query ? Math.min(at.index, all.length - 1) : found, now = all[index] as Hit | undefined;
       if (at && (at.hit !== now || at.index !== index || at.query !== query)) setAt(now && { hit: now, index, query });
-      const space = canvasSpace(canvas);
+      const space = canvasSpace(canvas), range = document.createRange();
       // In the body the editor marks all of them (`search-highlight-extension.ts`).
       const next = hits.filter(hit => hit.box || hit === now).flatMap(hit => {
-        const line = lineOf(canvas, hit), letters = line && lettersIn(line, hit, query);
+        const line = lineOf(canvas, hit), letters = line && lettersIn(line, hit, query, range);
         return letters ? piecesOf(line, letters).map(piece => ({ ...space.box(piece), now: hit === now })) : [];
       });
       setMarks(before => sameMarks(before, next) ? before : next);
-      const line = now && lineOf(canvas, now), letters = line && lettersIn(line, now, query);
+      const line = now && lineOf(canvas, now), letters = line && lettersIn(line, now, query, range);
       // The paper does not have the change yet.
       if (!goThere.current || !line || (now.offset !== undefined && !letters)) return;
       goThere.current = false;
