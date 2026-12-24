@@ -19,6 +19,8 @@ interface Mark {
   anchor: BlockAnchor; width: number | undefined; fontRevision: number; start: TextPosition; near: TextPosition;
   /** The figure is drawn on the text (a ring around a word), so it stays with that word when the line wraps. */
   touching: boolean;
+  /** It has followed these words in an edit. They need not stand beside it any more: it goes with their line, not along it. */
+  followed?: boolean;
 }
 
 interface Input {
@@ -95,7 +97,7 @@ function follow(input: Input, before: Content, marks: Map<string, Mark>) {
     if (!to || to.removed || !start || !near) { marks.delete(id); continue; }
     const line = lineOf(flow, to, zoomFactor);
     if (!line) { marks.delete(id); continue; }
-    marks.set(id, { ...mark, start: to === near ? near : start, near, anchor: { ...mark.anchor, blockId: to.blockId, line: { index: line.index, dy: mark.anchor.line!.dy } } });
+    marks.set(id, { ...mark, followed: true, start: to === near ? near : start, near, anchor: { ...mark.anchor, blockId: to.blockId, line: { index: line.index, dy: mark.anchor.line!.dy } } });
     targets.set(id, to.blockId === mark.anchor.blockId && line.index === mark.anchor.line!.index ? null : { blockId: to.blockId, ...line });
   }
 
@@ -126,6 +128,12 @@ function remember(input: Input, marks: Map<string, Mark>) {
     const known = marks.get(shape.id);
     if (known && sameLine(known.anchor, anchor) && known.fontRevision === fontRevision
       && Math.abs((known.width ?? 0) - (block?.width ?? known.width ?? 0)) < 0.5) continue;
+    // A font came in the middle of typing, and the words are still in this line. Those beside the figure may be others by now.
+    if (known?.followed && sameLine(known.anchor, anchor) && known.anchor.dx === anchor.dx
+      && lineOf(flow, known.start, input.zoomFactor)?.index === anchor.line!.index) {
+      marks.set(shape.id, { ...known, width: block?.width, fontRevision });
+      continue;
+    }
     marks.delete(shape.id);
     const bounds = getShapeBounds(shape);
     const x = (anchor.dx ?? shape.x - (block?.left ?? 0)) + bounds.x - shape.x, y = anchor.line!.dy + bounds.y - shape.y;

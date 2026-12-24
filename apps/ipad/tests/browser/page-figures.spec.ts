@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addPage, button, givePen, line, listPlaces, LONG, open, pencil, reopen, sample, saved, stylus, text } from "./notebook";
+import { addPage, atRest, button, givePen, line, listPlaces, LONG, open, pencil, reopen, sample, saved, stylus, text, writeAt } from "./notebook";
 
 /** Whatever is done with the pages of a note, a figure stays on the page it is seen on: with its text, or on a page without any. */
 const WORD = "memo";
@@ -33,9 +33,7 @@ async function finger(page: Page, points: [number, number][], hold = 0) {
 /** A box, a figure, a graph, a photo which was moved by hand, and a stroke, on the page seen now. */
 async function fill(page: Page) {
   await button(page, "テキスト・数式").click();
-  await page.touchscreen.tap(300, 330);
-  await page.waitForTimeout(500);
-  await page.keyboard.type(WORD);
+  await writeAt(page, 300, 330, WORD);
   await page.waitForTimeout(300);
   await button(page, "図形").click();
   await button(page, "四角形").click();
@@ -172,9 +170,7 @@ for (const [name, tool] of [["ペンに持ち替えてから", "書く"], ["文�
     await expect(count(page)).toHaveText("1 / 2");
     await page.waitForTimeout(900);
     await button(page, "テキスト・数式").click();
-    await page.touchscreen.tap(700, 600);
-    await page.waitForTimeout(500);
-    await page.keyboard.type(WORD);
+    await writeAt(page, 700, 600, WORD);
     await expect.poll(async () => (await looks(page)).map(kinds)).toEqual(["line text", "line"]);
     await button(page, tool).click();
     await fromMenu(page, 1, "削除");
@@ -194,15 +190,14 @@ for (const [name, tool] of [["ペンに持ち替えてから", "書く"], ["文�
 test("前のページに行を足しても、足したページの物は動かない", async ({ page }) => {
   await filled(page);
   await show(page);
+  await expect.poll(async () => (await looks(page)).map(kinds)).toEqual(["line", "geo graph2dShape image line text"]);
   const [, second] = await looks(page);
   await cell(page, 1).click();
   await expect(count(page)).toHaveText("1 / 2");
   await page.waitForTimeout(900);
   await button(page, "テキスト・数式").click();
   const at = (await page.locator(".page-flow .ProseMirror p", { hasText: LONG.slice(0, 8) }).first().boundingBox())!;
-  await page.touchscreen.tap(at.x + 60, at.y + 10);
-  await expect(page.locator(".editor-canvas[data-body-writing], [data-body-writing]").first()).toBeAttached();
-  await page.waitForTimeout(400);
+  await writeAt(page, at.x + 60, at.y + 10);
   for (let i = 0; i < 4; i++) await page.keyboard.press("Enter");
   await expect.poll(async () => (await saved(page)).content.length).toBe(8);
   await page.waitForTimeout(900);
@@ -220,19 +215,17 @@ test("足したページの空の段落は、ページの数も、本文・手�
   const paper = async () => {
     await show(page);
     await expect.poll(async () => (await looks(page)).map(look => look.length)).toEqual([1, 1, 2]);
-    const read = async () => ({ count: await count(page).textContent(), looks: await looks(page), text: await side(page).locator(".notebook-page-text").evaluateAll(all => all.map(el => {
+    return atRest(page, async () => ({ count: await count(page).textContent(), looks: await looks(page), text: await side(page).locator(".notebook-page-text").evaluateAll(all => all.map(el => {
       const of = el.closest(".notebook-thumb-page")!.getBoundingClientRect();
       return Array.from(el.children).filter(p => p.textContent!.trim()).map(p => { const b = p.getBoundingClientRect(); return [b.x - of.x, b.y - of.y, b.width, b.height]; });
-    })) });
-    let seen: Awaited<ReturnType<typeof read>> | undefined;
-    await expect.poll(async () => { const before = JSON.stringify(seen); seen = await read(); return JSON.stringify(seen) === before; }, { intervals: [700] }).toBe(true);
-    return seen!;
+    })) }), 700);
   };
   await open(page, note());
   const without = await paper();
   expect(without.text.map(all => all.length)).toEqual([1, 0, 1]);
   await store(page, note(blank));
   expect((await saved(page)).content.map((block: { id: string }) => block.id)).toEqual(["s1", "p_a", "s2", "p_blank", "s3", "p_c"]);
+  // The pictures are not made anew for less than half a px.
   const lines = without.text.map(all => all.map(line => line.map(v => expect.closeTo(v, 0))));
   expect(await paper()).toEqual({ ...without, looks: without.looks.map(like), text: lines });
 });

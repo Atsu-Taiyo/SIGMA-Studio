@@ -259,7 +259,7 @@ export function getMoveOffset(mode: OverlayInteractionMode): OverlayPoint | null
  * multi-shape rotation keeps the existing neutral selection-rotation baseline.
  */
 export function resolveRotatePointerDelta(
-  mode: Extract<OverlayInteractionMode, { id: "overlay.rotate" }>,
+  mode: Pick<Extract<OverlayInteractionMode, { id: "overlay.rotate" }>, "shapes" | "center" | "startAngle">,
   point: OverlayPoint,
   snapToAbsoluteStep: boolean,
 ): number {

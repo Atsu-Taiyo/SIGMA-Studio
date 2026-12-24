@@ -20,24 +20,23 @@ export function useSnapping({ canvas, doc, board, selection, view, enabled }: {
   enabled: boolean;
 }) {
   const drag = useRef<Snapping>(undefined);
-  const begin = (chosen: OverlayShape[], moving: readonly string[], loose = false): Snapping | undefined => {
+  const begin = (chosen: OverlayShape[], moving: readonly string[]): Snapping | undefined => {
     if (!enabled || !canvas) return;
     const metrics = board ? undefined : getPageMetrics(doc.pageLayout);
-    return snapping(selection.standing(), chosen, new Set(moving), { scale: canvasSpace(canvas).scale, loose,
+    // Handwriting goes where the hand puts it, also with figures among it.
+    return snapping(selection.standing(), chosen, new Set(moving), { scale: canvasSpace(canvas).scale, loose: chosen.some(isInk),
       page: metrics && { width: canvas.offsetWidth, height: canvas.offsetHeight, columns: getBodyVerticalSnapGuides(metrics) } });
   };
-  const { chosen, moving, region } = selection;
-  /** Handwriting goes where the hand puts it, also with figures among it. */
-  const written = chosen.some(isInk);
+  const { chosen, moving } = selection;
   return {
-    /** A grip of the frame is taken hold of. The frame of a lasso lies where the pencil went, and not on a figure. */
-    grip: () => begin(chosen, moving, written || !!region),
+    /** A grip of the frame is taken hold of. */
+    grip: () => begin(chosen, moving),
     /** A new line starts. */
     line: () => begin(NOTHING, []),
     /** What is chosen is moved this far, or as far as it comes to lie on something. Without a way the drag is over. */
     slide(by?: OverlayPoint): OverlayPoint | undefined {
       if (!by) { drag.current = undefined; view.current?.show(); return; }
-      const snap = drag.current ??= begin(chosen, moving, written);
+      const snap = drag.current ??= begin(chosen, moving);
       if (!snap) return by;
       const { at, guides } = snap.slide(by);
       view.current?.show({ guides, lines: snap.follow(shape => moveShape(shape, at.x, at.y)) });

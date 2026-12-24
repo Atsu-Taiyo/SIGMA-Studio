@@ -1,5 +1,6 @@
 import type { OverlayConnection, OverlayPoint, OverlayShape } from "@/features/document";
 
+import { snapPointAround } from "./angle";
 import type { PointHandle } from "./interaction-mode";
 import { pagePointToUnrotatedShapePoint } from "./math";
 import { getShapeDimensionBounds, getShapeRotation } from "./shape-bounds";
@@ -84,6 +85,13 @@ function route(shape: Connector, start?: OverlayPoint, end?: OverlayPoint): Conn
     x: x + transformed.x - nextPivot.x,
     y: y + transformed.y - nextPivot.y,
   })));
+}
+
+/** With Shift an end keeps to every 15°, seen on the page from the point next to it. */
+export function snapConnectorEndpointAngle(shape: Connector, end: Endpoint, point: OverlayPoint): OverlayPoint {
+  const points = pointsOf(shape);
+  const reference = points[end === "start" ? 1 : points.length - 2];
+  return snapPointAround(shapePointTransform(shape)({ x: shape.x + reference.x, y: shape.y + reference.y }), point);
 }
 
 export function dragConnectorEndpoint(shape: Connector, end: Endpoint, point: DrawingPoint): Connector {
