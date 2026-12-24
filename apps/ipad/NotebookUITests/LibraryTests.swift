@@ -67,6 +67,15 @@ final class LibraryTests: UXMeasure {
         if !deleted.waitForExistence(timeout: 2) || !deleted.isHittable, side.exists { side.tap(); sleep(1) }
         if deleted.waitForExistence(timeout: 3), deleted.isHittable { deleted.tap() }
         sleep(2); shot("l-05-recently-deleted")
+        // Put back while the app is away, it is in the library again without a touch. The bin of Files is often empty in a
+        // simulator, so the test moves the file as its "recover" does.
+        let apps = URL(filePath: NSHomeDirectory()).deletingLastPathComponent(), disk = FileManager.default
+        let bins = ((try? disk.contentsOfDirectory(at: apps, includingPropertiesForKeys: nil)) ?? []).map { $0.appending(path: "Documents/.Trash/Physics.sigma") }
+        guard let gone = bins.first(where: { disk.fileExists(atPath: $0.path) }) else { XCTFail("it is in the bin"); return }
+        XCTAssertNoThrow(try disk.moveItem(at: gone, to: gone.deletingLastPathComponent().deletingLastPathComponent().appending(path: "Physics.sigma")))
+        app.activate()
+        XCTAssertTrue(note("Physics").waitForExistence(timeout: 6))
+        shot("l-06-put-back")
         files.terminate()
     }
 
