@@ -27,7 +27,7 @@ const START_WIDTH = getTextShapeLineHeightPx("m") * 2;
 const EDGE_PX = 16;
 /** A box being written in is kept this far above the keyboard. */
 const KEYBOARD_GAP_PX = 24;
-/** Where the keyboard does not tell that a conversion has ended, the caret goes on after this time. */
+/** Where the keyboard has not told by then that a conversion has ended, the caret goes on. */
 const CONVERSION_MS = 400;
 /** On the canvas while the text tool writes into boxes (`tablet.css`): the body is read only. */
 const TEXT_BOXES = "data-text-boxes";
@@ -89,27 +89,32 @@ export function caretInBody(x: number, y: number) {
 }
 
 /**
- * Ends a conversion (Japanese) before the caret goes to another place, which `go` does. By the source of WebKit the keyboard of
+ * Ends a conversion (Japanese) before the caret goes to another place, which `go` does (`again`: it was there already). By the source of WebKit the keyboard of
  * the iPad ends it only after the caret has left (`Editor::confirmMarkedText`): the converted text is selected once more, or
  * written where the caret is by then. And as long as the body keeps the focus it does not end at all: what is typed next would
  * be added to it, and be seen nowhere. A field which is not seen takes the focus in between, for less than a tenth of a second.
  */
-function endConversion(go: () => void) {
+function endConversion(go: (again: boolean) => void) {
   const field = document.createElement("input"), watch = new AbortController();
   field.setAttribute("aria-hidden", "true");
   field.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
   document.body.append(field);
   field.focus({ preventScroll: true });
-  const ended = () => {
-    if (watch.signal.aborted) return;
-    watch.abort();
-    go();
-    field.remove();
-  };
-  window.addEventListener("compositionend", () => window.setTimeout(ended), { capture: true, once: true, signal: watch.signal });
+  const on = (type: string, heard: () => void) => window.addEventListener(type, heard, { capture: true, signal: watch.signal });
+  let gone = false;
+  const leave = () => { go(gone); gone = true; field.remove(); };
+  const ended = () => { watch.abort(); window.setTimeout(leave); };
+  on("compositionend", ended);
   // The hand is already somewhere else.
-  window.addEventListener("pointerdown", () => { watch.abort(); field.remove(); }, { capture: true, signal: watch.signal });
-  window.setTimeout(ended, CONVERSION_MS);
+  on("pointerdown", () => { watch.abort(); field.remove(); });
+  window.setTimeout(() => {
+    if (watch.signal.aborted) return;
+    leave();
+    // An end which comes later still takes the caret away once more, unless something is typed by then. Where the converted text
+    // has left the page, nothing is selected after it, and nothing else tells of it.
+    on("selectionchange", () => { if (focusedEditor(".page-canvas .ProseMirror") && !window.getSelection()?.rangeCount) ended(); });
+    for (const type of ["keydown", "compositionstart"]) on(type, () => watch.abort());
+  }, CONVERSION_MS);
 }
 
 /** The line being written in the body stays above the keyboard. */
@@ -210,10 +215,10 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit, leave }: {
     /** A conversion was going on when the last tap began, and has not ended since. The editor itself forgets it with the press of a mouse. */
     let converts = false;
     const converted = () => { converts = false; };
-    const go = (there: () => void) => {
+    const go = (there: (again?: boolean) => void) => {
       if (!converts) { there(); return; }
       moving = taken = true;
-      endConversion(() => { moving = false; there(); });
+      endConversion(again => { moving = false; there(again); });
     };
     const down = (e: PointerEvent) => {
       const target = e.target instanceof Element ? e.target : undefined;
@@ -264,7 +269,8 @@ export function useTextBoxes({ canvas, doc, active, boxes, commit, leave }: {
       const inBox = !!box && shapesOf(doc).some(s => s.id === box && isOverlayRichTextShape(s));
       if (from.through && !inBox) return;
       if (!inBox && boxes.busy()) { boxes.release(); return; }
-      go(() => {
+      go(again => {
+        if (again) { canvas.querySelector<HTMLElement & { editor?: Editor }>("[data-overlay-shape-id] .ProseMirror[contenteditable=true]")?.editor?.view.focus(); return; }
         if (!inBox) known.current = new Set(shapesOf(latest.current.doc).filter(isText).map(s => s.id));
         boxes.write(point);
       });
