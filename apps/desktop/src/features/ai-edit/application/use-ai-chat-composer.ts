@@ -107,25 +107,43 @@ export function selectVisibleOverlayAnnotations(
   });
   return visible.length > 0 ? Object.fromEntries(visible) : EMPTY_OVERLAY_ANNOTATIONS;
 }
+/** 入力欄を別の場所に作り直すとき、書きかけを次の入力欄へ渡す。会話 (部屋) と同じく、作り直しをまたいで残る。 */
+interface HandedOverDraft {
+  documentIdentityKey: string;
+  instruction: string;
+  ownAttachments: AiEditAttachment[];
+  mentionedDocuments: AiEditMentionedDocumentContext[];
+  selectedAiResourceIds: string[];
+  dismissedReferenceKey: string | null;
+  overlayAnnotations: Readonly<Record<string, OverlayPreviewAnnotations>>;
+  /** 書く欄が出ていた。次の欄が出たら、続きを打てるようにする。 */
+  writing: boolean;
+}
+let draftForNextComposer: HandedOverDraft | null = null;
+
 /** Owns one unsent draft, references, picker IO and its lifetime; runs stay in the global controller. */
 export function useAiChatComposer({document,documentIdentityKey,documentWorkspaceId=null,selectedId,reference,pinnedReferences=EMPTY_PINNED_REFERENCES,pinnedReferencePreviews=EMPTY_PINNED_REFERENCE_PREVIEWS,pendingAttachments=EMPTY_PENDING_ATTACHMENTS,onRemovePendingAttachment,onSetPendingAttachmentAnnotations,onPendingAttachmentsSent,overlaySelection,provider,refreshRuntimeModels}: AiChatComposerOptions) {
   const t=useT("ai");
   const { invalidate, capture, defer } = useAiComposerLifetime(documentIdentityKey);
-  const [instruction, setInstruction] = useState("");
+  // 描く間は読むだけにし、置き場は下の effect で空ける。
+  const [handedOver] = useState(() => (
+    draftForNextComposer?.documentIdentityKey === documentIdentityKey ? draftForNextComposer : null
+  ));
+  const [instruction, setInstruction] = useState(handedOver?.instruction ?? "");
   const [composerError, setComposerError] = useState<string | null>(null);
-  const [ownAttachments, setAttachments] = useState<AiEditAttachment[]>([]);
+  const [ownAttachments, setAttachments] = useState<AiEditAttachment[]>(handedOver?.ownAttachments ?? []);
   // 入力欄の外で用意された添付 (範囲スクリーンショット) を先頭に並べる。下書きの作り直しでは消えない。
   const attachments = useMemo(
     () => [...pendingAttachments, ...ownAttachments].slice(0, MAX_AI_EDIT_ATTACHMENTS),
     [ownAttachments, pendingAttachments],
   );
-  const [mentionedDocuments, setMentionedDocuments] = useState<AiEditMentionedDocumentContext[]>([]);
+  const [mentionedDocuments, setMentionedDocuments] = useState<AiEditMentionedDocumentContext[]>(handedOver?.mentionedDocuments ?? []);
   const [mentionQuery, setMentionQuery] = useState<ActiveMentionQuery | null>(null);
   const [mentionCandidates, setMentionCandidates] = useState<DesktopDocumentMetadata[]>([]);
   const [mentionLoading, setMentionLoading] = useState(false);
   const [mentionActiveIndex, setMentionActiveIndex] = useState(0);
   const [aiResources, setAiResources] = useState<DesktopAiResourceManifestEntry[]>([]);
-  const [selectedAiResourceIds, setSelectedAiResourceIds] = useState<string[]>([]);
+  const [selectedAiResourceIds, setSelectedAiResourceIds] = useState<string[]>(handedOver?.selectedAiResourceIds ?? []);
   const [slashQuery, setSlashQuery] = useState<ActiveSlashQuery | null>(null);
   const [slashActiveIndex, setSlashActiveIndex] = useState(0);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
@@ -140,14 +158,33 @@ export function useAiChatComposer({document,documentIdentityKey,documentWorkspac
   const [contextPickerDocLoading, setContextPickerDocLoading] = useState(false);
   const [contextPickerActiveIndex, setContextPickerActiveIndex] = useState(0);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
-  const [dismissedReferenceKey, setDismissedReferenceKey] = useState<string | null>(null);
+  const [dismissedReferenceKey, setDismissedReferenceKey] = useState<string | null>(handedOver?.dismissedReferenceKey ?? null);
   // 選択図形のプレビュー (送信時にPNG化する) に付けたコメント。参照キーごとに下書きと同じ寿命で持つ。
-  const [overlayAnnotations, setOverlayAnnotations] = useState<Readonly<Record<string, OverlayPreviewAnnotations>>>(EMPTY_OVERLAY_PREVIEW_ANNOTATIONS);
+  const [overlayAnnotations, setOverlayAnnotations] = useState<Readonly<Record<string, OverlayPreviewAnnotations>>>(handedOver?.overlayAnnotations ?? EMPTY_OVERLAY_PREVIEW_ANNOTATIONS);
   const mediaInputRef = useRef<HTMLInputElement | null>(null);
   const contextPickerRef = useRef<HTMLDivElement | null>(null);
   const contextPickerSearchRef = useRef<HTMLInputElement | null>(null);
   const contextPickerToggleRef = useRef<HTMLButtonElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    draftForNextComposer = null;
+  }, []);
+  const continuesWritingRef = useRef(handedOver?.writing ?? false);
+  // 入力欄はAIの接続を確かめてから出る。それまでに本文などを触っていたら、カーソルは奪わない。
+  const continueWriting = useCallback(() => {
+    const input = composerRef.current;
+    if (!continuesWritingRef.current || !input) return;
+    continuesWritingRef.current = false;
+    if (window.document.activeElement !== window.document.body) return;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }, []);
+  const handOverDraft = useCallback(() => {
+    draftForNextComposer = {
+      documentIdentityKey, instruction, ownAttachments, mentionedDocuments, selectedAiResourceIds, dismissedReferenceKey, overlayAnnotations,
+      writing: composerRef.current !== null,
+    };
+  }, [dismissedReferenceKey, documentIdentityKey, instruction, mentionedDocuments, overlayAnnotations, ownAttachments, selectedAiResourceIds]);
   const resetComposerState = useCallback((options: { focusComposer?: boolean } = {}) => {
     invalidate();
     setComposerError(null);
@@ -806,8 +843,8 @@ export function useAiChatComposer({document,documentIdentityKey,documentWorkspac
 
   return {
     draft: { instruction, attachments, mentionedDocuments, selectedAiResourceIds, aiResources, overlayComposerPreviews, overlayAnnotations: visibleOverlayAnnotations, activeReferenceKey, hasAttachableSelectedImages, turnReferences, aiTargetId, overlaySelectionContext },
-    actions: { focus, capture, resetComposerState, clearComposerAfterSubmit, setInstruction, setComposerError, applyActionPreset },
-    view: { instruction, setInstruction, attachments, mentionedDocuments, mentionQuery, setMentionQuery, mentionCandidates, setMentionCandidates, mentionLoading, mentionActiveIndex, setMentionActiveIndex, selectedAiResourceIds, slashQuery, setSlashQuery, slashActiveIndex, setSlashActiveIndex, contextMenuOpen, setContextMenuOpen, contextPickerQuery, setContextPickerQuery, contextPickerDocLoading, contextPickerActiveIndex, setContextPickerActiveIndex, modelMenuOpen, mediaInputRef, contextPickerRef, contextPickerSearchRef, contextPickerToggleRef, composerRef, referenceKey, showReferenceChip, activeReference, selectedOverlayImageCount, selectedOverlayNonImageShapeCount, overlayComposerPreviews, overlayAnnotations: visibleOverlayAnnotations, setAttachmentAnnotations, setOverlayPreviewAnnotations, handleAttachmentFiles, handleInstructionPaste, removeAttachment, removeMentionedDocument, removeSelectedAiResource, updateMentionQueryFromInput, handleInstructionChange, handleMentionCandidateSelect, handleAiResourceSelect, selectContextPickerItem, dismissReferenceChip, toggleContextMenu, changeModelMenuOpen, mentionPopoverOpen, slashCandidates, slashPopoverOpen, contextPickerDocCandidates, contextPickerSkillCandidates, contextPickerItems, selectedAiResources },
+    actions: { focus, capture, handOverDraft, resetComposerState, clearComposerAfterSubmit, setInstruction, setComposerError, applyActionPreset },
+    view: { continueWriting, instruction, setInstruction, attachments, mentionedDocuments, mentionQuery, setMentionQuery, mentionCandidates, setMentionCandidates, mentionLoading, mentionActiveIndex, setMentionActiveIndex, selectedAiResourceIds, slashQuery, setSlashQuery, slashActiveIndex, setSlashActiveIndex, contextMenuOpen, setContextMenuOpen, contextPickerQuery, setContextPickerQuery, contextPickerDocLoading, contextPickerActiveIndex, setContextPickerActiveIndex, modelMenuOpen, mediaInputRef, contextPickerRef, contextPickerSearchRef, contextPickerToggleRef, composerRef, referenceKey, showReferenceChip, activeReference, selectedOverlayImageCount, selectedOverlayNonImageShapeCount, overlayComposerPreviews, overlayAnnotations: visibleOverlayAnnotations, setAttachmentAnnotations, setOverlayPreviewAnnotations, handleAttachmentFiles, handleInstructionPaste, removeAttachment, removeMentionedDocument, removeSelectedAiResource, updateMentionQueryFromInput, handleInstructionChange, handleMentionCandidateSelect, handleAiResourceSelect, selectContextPickerItem, dismissReferenceChip, toggleContextMenu, changeModelMenuOpen, mentionPopoverOpen, slashCandidates, slashPopoverOpen, contextPickerDocCandidates, contextPickerSkillCandidates, contextPickerItems, selectedAiResources },
     composerRef,
     composerError,
     hasOpenMenu: Boolean(mentionQuery || slashQuery || contextMenuOpen || modelMenuOpen),

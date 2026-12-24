@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFileDropTarget } from "./use-file-drop-target";
 import type { AiProvider } from "@/lib/ai/ai-providers";
 import { AiModelButtonLabel } from "@/components/editor/AiModelButtonLabel";
@@ -86,6 +86,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
  const t=useT("ai");const tEditor=useT("editor");const tCommon=useT("common");
  const {provider,setProvider,model,setModel,claudeModel,setClaudeModel,geminiModel,setGeminiModel,reasoningEffort,setReasoningEffort,runtimeModelCatalogs,modelCatalogLoadingProvider,modelCatalogErrors}=models;
  const {
+    continueWriting,
     instruction,
     setInstruction,
     attachments,
@@ -144,6 +145,7 @@ export function AiChatComposer({ controller, models, pinnedReferences,onRemovePi
     contextPickerItems,
     selectedAiResources
   }=controller.view;
+  useEffect(() => continueWriting(), [continueWriting]);
   const hasChipRow = pinnedReferences.length > 0
     || showReferenceChip
     || overlayComposerPreviews.length > 0
