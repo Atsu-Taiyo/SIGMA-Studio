@@ -1,0 +1,43 @@
+# Temporary: records which files of the repository each unit test reads by itself. Removed before the pull request.
+name: Trial of the unit test reads
+'on':
+  push:
+    branches:
+      - Atsu-Taiyo/source-reading-tests
+permissions:
+  contents: read
+concurrency:
+  group: trial-unit-reads
+  cancel-in-progress: true
+jobs:
+  reads:
+    name: Reads (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.1
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Run every unit test with the tracer
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+          SIGMA_READS_OUT: ${{ runner.temp }}/reads.jsonl
+        run: pnpm --filter @sigma-studio/desktop exec vitest run --config trial-reads/vitest.config.ts --maxWorkers=3 --testTimeout=30000 --shard=${{ matrix.shard }}/4 --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/report.json"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: unit-reads-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/reads.jsonl
+            ${{ runner.temp }}/report.json
+          retention-days: 3
