@@ -127,6 +127,8 @@ export interface DesktopRuntimeMockOptions {
    * 限界がここにある)。
    */
   emitWatcherEventOnSave?: boolean;
+  /** `DesktopBridgeMockOptions.waitForFonts` と同じ。 */
+  waitForFonts?: boolean;
 }
 
 /**
@@ -150,6 +152,7 @@ export async function installDesktopRuntimeMock(
   await installDesktopBridgeMock(page, {
     platform: options.platform ?? "darwin",
     aiConnected: options.ai?.enabled ?? false,
+    waitForFonts: options.waitForFonts,
   });
   await page.addInitScript(({ initialDocument, initialMaterials, initialTemplates, aiEnabled, generatedImageFixture, omitBatchApproveFileMetadata, initialProposals, storageLoadDelayMs, preserveAiModelPreferences, preserveStorageKeys, initialUiLayout, initialDocumentLoadFailure, initialLedgerSchemaFailure, emitWatcherEventOnSave }: {
     initialDocument: SigmaDocument;

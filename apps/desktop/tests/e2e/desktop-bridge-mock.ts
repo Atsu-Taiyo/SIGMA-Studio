@@ -88,14 +88,16 @@ export interface DesktopBridgeMockOptions {
   platform: NodeJS.Platform;
   /** 使える AI (SIGMA AI・Codex・Claude・Gemini) が全部つながっている。false ではどれも使えない。 */
   aiConnected: boolean;
+  /** 書体が届くまで起動画面を残すか (既定は残す)。書体をわざと遅らせて、その間の画面を見るテストだけが false にする。 */
+  waitForFonts?: boolean;
 }
 
 /**
  * 起動画面の動き (約1秒) を飛ばし、代わりに、書体が届いて行の位置が決まるまで起動画面を残す。
  * テストは起動画面が消えるのを待って紙面を押し始めるので、行が後から動くと、押す所がずれる。
  */
-async function holdStartupScreenUntilSettled(page: Page): Promise<void> {
-  await page.addInitScript(() => {
+async function holdStartupScreenUntilSettled(page: Page, waitForFonts: boolean): Promise<void> {
+  await page.addInitScript((waitForFonts) => {
     const still = new CSSStyleSheet();
     still.replaceSync(".startup-splash * { animation: none !important; }");
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, still];
@@ -106,12 +108,12 @@ async function holdStartupScreenUntilSettled(page: Page): Promise<void> {
       event.stopImmediatePropagation();
       // 書体は、本文が描かれてから読み込まれる。
       requestAnimationFrame(() => requestAnimationFrame(async () => {
-        await document.fonts.ready;
+        if (waitForFonts) await document.fonts.ready;
         settled = true;
         window.dispatchEvent(new Event("sigma-studio:app-ready"));
       }));
     });
-  });
+  }, waitForFonts);
 }
 
 /**
@@ -119,7 +121,7 @@ async function holdStartupScreenUntilSettled(page: Page): Promise<void> {
  * (init script は足した順に、ページを開くたびに走る)。
  */
 export async function installDesktopBridgeMock(page: Page, options: DesktopBridgeMockOptions): Promise<void> {
-  await holdStartupScreenUntilSettled(page);
+  await holdStartupScreenUntilSettled(page, options.waitForFonts ?? true);
   await page.addInitScript(({ platform, aiConnected }: DesktopBridgeMockOptions) => {
     const efforts = ["low", "medium", "high", "xhigh", "max"].map((id) => ({ id }));
     const codexStatus = async () => ({
