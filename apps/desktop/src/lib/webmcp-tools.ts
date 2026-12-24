@@ -50,7 +50,7 @@ import {
   type SigmaCommentThread,
   type SigmaDocument,
 } from "@/features/document";
-import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
+import { areWholeDocumentsEquivalent } from "@/lib/whole-document-equivalence";
 import { collectOutline } from "@/lib/document-tree";
 import { SigmaDocumentSchema } from "@/lib/sigma-doc-schema";
 import { areStructurallyEqual } from "@/lib/structural-equality";
@@ -1761,7 +1761,7 @@ export function createSigmaWebMcpTools(
           recordNewOperationOrder(trialSession, beforeOperations, beforeMutations, trialOperationOrder);
         }
         if (!result) throw new Error("No edit operation was generated.");
-        if (areSigmaDocumentsEquivalent(trialSession.draftDocument, current.draftDocument)) throw new Error("NO_CHANGE: The document already is as these operations ask. Nothing was changed. Read the target again. References and formatting you do not state stay: state null (for marks, []) in the runs to take one off.");
+        if (areWholeDocumentsEquivalent(trialSession.draftDocument, current.draftDocument)) throw new Error("NO_CHANGE: The document already is as these operations ask. Nothing was changed. Read the target again. References and formatting you do not state stay: state null (for marks, []) in the runs to take one off.");
         session = trialSession;
         operationOrder = trialOperationOrder;
         return publish(result, trialSession.formattingNotes.slice(current.formattingNotes.length));

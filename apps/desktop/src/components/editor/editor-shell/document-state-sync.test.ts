@@ -467,7 +467,7 @@ describe("external document change wiring", () => {
     // (#597 の 3 回目のレビュー)。
     const body = processDocumentChangeBody();
     expect(body.match(/claimOwnAutomationWrite\(/gu)).toHaveLength(1);
-    expect(body).toContain("loadedContentFingerprint: () => sigmaDocumentContentFingerprint(migrated),");
+    expect(body).toContain("loadedContentFingerprint: () => wholeDocumentFingerprint(migrated),");
     expect(body).toContain("merge: (base, mine, theirs) => mergeExternalDocumentChange(base, mine, theirs),");
     expect(body).not.toContain("prefer-theirs");
     expect(body.match(/\bown\.isOwnAutomation\b/gu)).toHaveLength(1);

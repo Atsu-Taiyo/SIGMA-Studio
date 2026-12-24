@@ -1,6 +1,6 @@
 import type { SigmaDocument } from "@/features/document";
-import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
 import { selectVersionsToDiscard } from "@/lib/document-version-retention";
+import { areWholeDocumentsEquivalent } from "@/lib/whole-document-equivalence";
 
 export const DOCUMENT_VERSION_CAPTURE_INTERVAL_MS = 10 * 60 * 1_000;
 
@@ -49,9 +49,9 @@ export function shouldCaptureDocumentVersion(input: {
   }
   if (input.origin === "tab-switch" || input.origin === "app-close") {
     return !input.latestVersionDocument
-      || !areSigmaDocumentsEquivalent(input.latestVersionDocument, input.nextDocument);
+      || !areWholeDocumentsEquivalent(input.latestVersionDocument, input.nextDocument);
   }
-  if (input.previousDocument && areSigmaDocumentsEquivalent(input.previousDocument, input.nextDocument)) {
+  if (input.previousDocument && areWholeDocumentsEquivalent(input.previousDocument, input.nextDocument)) {
     return false;
   }
   if (input.force || input.origin === "ai" || input.origin === "restore-backup") {

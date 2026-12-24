@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createBlankDocument } from "@/lib/blank-document";
 import type { SigmaDocument } from "@/features/document";
+import { noteWithStrokes, writeStrokes } from "../../tests/helpers/handwriting";
 import {
   DOCUMENT_VERSION_CAPTURE_INTERVAL_MS,
   groupDocumentVersionsByDate,
@@ -61,6 +62,15 @@ describe("document version history policy", () => {
     const previousDocument = doc("same", "2026-09-01T00:00:00Z");
     const nextDocument = { ...structuredClone(previousDocument), updatedAt: "2026-09-01T01:00:00Z" };
     expect(shouldCaptureDocumentVersion({ previousDocument, latestVersionDocument: previousDocument, nextDocument, latestVersion: null, origin: "ai", nowMs: Date.now() })).toBe(false);
+  });
+
+  it("captures strokes as it captures text (MISS.md R41)", () => {
+    const previousDocument = noteWithStrokes("a1"), latestVersion = meta(1, "2026-09-01T00:00:00.000Z");
+    const nowMs = Date.parse(latestVersion.capturedAt) + DOCUMENT_VERSION_CAPTURE_INTERVAL_MS;
+    for (const origin of ["user", "tab-switch", "app-close"] as const) {
+      const captures = (nextDocument: SigmaDocument) => shouldCaptureDocumentVersion({ previousDocument, latestVersionDocument: previousDocument, nextDocument, latestVersion, origin, nowMs });
+      expect([captures(writeStrokes(previousDocument, "a2")), captures(structuredClone(previousDocument))]).toEqual([true, false]);
+    }
   });
 
   it("captures boundaries against the latest version rather than the last saved document", () => {

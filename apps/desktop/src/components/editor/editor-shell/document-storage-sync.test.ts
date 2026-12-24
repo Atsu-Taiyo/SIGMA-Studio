@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ensurePageLayout, type SigmaDocument } from "@/features/document";
-import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
+import { areWholeDocumentsEquivalent, wholeDocumentFingerprint } from "@/lib/whole-document-equivalence";
 import type { DesktopStorageChangeEvent } from "@/types/desktop";
 
 import type { DocumentStorageChangeEvent } from "./document-lifecycle-types";
 import { createCompositionClock } from "../../../../tests/helpers/composition-clock";
+import { noteWithStrokes, strokeNames, writeStrokes, writeText } from "../../../../tests/helpers/handwriting";
 import { createDocumentReplacementGate, type DocumentReplacementReason } from "./document-replacement-gate";
 import type { AutoAppliedWrite } from "./document-state-sync";
 import { registerDocumentStorageSynchronization, type DocumentStorageSynchronizationOptions } from "./document-storage-sync";
@@ -41,7 +42,7 @@ function documentWith(first = "元の段落", second = "次の段落"): SigmaDoc
 
 /** AI の自動承認が `document` を書いたときに main が通知へ載せるもの (提案 ID と、書いた版の指紋)。 */
 function autoAppliedWrite(proposalIds: string[], document: SigmaDocument): AutoAppliedWrite {
-  return { proposalIds, contentFingerprint: sigmaDocumentContentFingerprint(document) };
+  return { proposalIds, contentFingerprint: wholeDocumentFingerprint(document) };
 }
 
 /** 入口の時刻は既定では本物の setTimeout で進む。時刻を制御するときは `isComposing` と `delay` を偽の時計から渡す。 */
@@ -671,5 +672,62 @@ describe("document storage synchronization", () => {
     h.dispose();
     expect(h.unsubscribe).toHaveBeenCalledTimes(1);
     expect(h.options.documentStorageChangeProcessorRef.current).toBe(newer);
+  });
+});
+
+// 判定が手書きを見ていなかったので、線だけの変更は「変わっていない」になり、どれも黙って消えていた。
+describe("strokes in the open material (MISS.md R41)", () => {
+  /** 線「a1」のある教材を開いていて、`current` まで書いたところに、ほかのアプリが `outside` を保存した。 */
+  async function changedOutside(note: SigmaDocument, current: SigmaDocument, outside: SigmaDocument, ownSave?: SigmaDocument) {
+    const h = setup(), backedUp: SigmaDocument[] = [];
+    h.options.documentRef.current = current;
+    h.options.lastSyncedDocumentRef.current = note;
+    // EditorShell と同じ比べ方。
+    vi.mocked(h.options.isCurrentDocumentDirty).mockReturnValue(!areWholeDocumentsEquivalent(current, note));
+    vi.mocked(h.options.saveUnsavedEditBackup).mockImplementation(async () => {
+      backedUp.push(h.options.documentRef.current);
+      return { fileId: "backup-a" };
+    });
+    vi.mocked(h.options.loadWorkspaceDocument).mockResolvedValue({ document: JSON.parse(JSON.stringify(outside)) as SigmaDocument, observedRevision: 5 });
+    if (ownSave) h.options.successfulDocumentSavesRef.current.set("file-a", { fileId: "file-a", document: ownSave, revision: 5, dirtyRevision: 1 });
+    h.emit();
+    await h.settled();
+    return { ...h, backedUp, shown: h.options.documentRef.current };
+  }
+
+  it("shows the ones that another app added, so the next save does not take them away", async () => {
+    const note = noteWithStrokes("a1");
+    const { shown, options, backedUp } = await changedOutside(note, note, writeStrokes(note, "outside"));
+    expect(strokeNames(shown)).toEqual(["a1", "outside"]);
+    expect(options.resetEditorDocument).toHaveBeenCalledOnce();
+    expect(options.documentObservedRevisionRef.current).toBe(5);
+    expect(backedUp).toEqual([]);
+  });
+
+  it("keeps the ones being written when another app changes the text", async () => {
+    const note = noteWithStrokes("a1");
+    const { shown, options, backedUp } = await changedOutside(note, writeStrokes(note, "a2", "a3"), writeText(note, "a", "外部の文"));
+    expect(strokeNames(shown)).toEqual(["a1", "a2", "a3"]);
+    expect(shown.content).toEqual(writeText(note, "a", "外部の文").content);
+    expect(options.applyMergedExternalDocument).toHaveBeenCalledOnce();
+    expect(options.resetEditorDocument).not.toHaveBeenCalled();
+    expect(backedUp).toEqual([]);
+  });
+
+  it("puts the ones being written into a material of their own when another app wrote strokes too", async () => {
+    const note = noteWithStrokes("a1"), current = writeStrokes(note, "a2");
+    const { shown, options, backedUp } = await changedOutside(note, current, writeStrokes(note, "outside"));
+    expect(backedUp).toEqual([current]);
+    expect(strokeNames(shown)).toEqual(["a1", "outside"]);
+    expect(runtime.saveWorkspace).toHaveBeenCalledWith({ openFileIds: ["file-a", "backup-a"], activeFileId: "file-a" });
+    expect(options.setStatusMessage).toHaveBeenLastCalledWith("status.externalLoadedSetAside");
+  });
+
+  it("does not take the material's own save for another app's while writing goes on", async () => {
+    const note = noteWithStrokes("a1"), saved = writeStrokes(note, "a2"), current = writeStrokes(saved, "a3");
+    const { shown, order } = await changedOutside(note, current, saved, saved);
+    expect(shown).toBe(current);
+    // 読んだだけで、取り込みも退避もしない。
+    expect(order.filter((step) => step !== "metadata")).toEqual([]);
   });
 });

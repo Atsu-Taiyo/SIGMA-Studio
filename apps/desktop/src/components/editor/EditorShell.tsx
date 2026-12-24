@@ -303,8 +303,7 @@ DEFAULT_COMMENT_COLOR,
 visibleCommentThreads,
 } from "@/lib/comments";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
-import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
-import { areStructurallyEqual } from "@/lib/structural-equality";
+import { areWholeDocumentsEquivalent } from "@/lib/whole-document-equivalence";
 import {
 documentTitleInputValue,
 isDocumentTitleExplicit,
@@ -1681,7 +1680,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     const nextDocumentStateStamp = documentDirtyRevisionRef.current;
     lastSavedDocumentRef.current = params.syncedDocument;
     lastSyncedDocumentRef.current = params.syncedDocument;
-    if (areSigmaDocumentsEquivalent(nextDocument, params.syncedDocument)) {
+    if (areWholeDocumentsEquivalent(nextDocument, params.syncedDocument)) {
       lastSavedDirtyRevisionRef.current = documentDirtyRevisionRef.current;
     }
     setDocument(nextDocument);
@@ -1813,7 +1812,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   }, [loadRecoveredWorkspaceDocument, sessionHost]);
 
   const isCurrentDocumentDirty = useCallback(() => {
-    return !areSigmaDocumentsEquivalent(documentRef.current, lastSavedDocumentRef.current);
+    return !areWholeDocumentsEquivalent(documentRef.current, lastSavedDocumentRef.current);
   }, []);
   const {
     cancelPendingAutosaveRef,
@@ -2290,10 +2289,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     const apply = () => {
       const next = documentSession.project();
       // An existing layer receives strokes independently of its placement and the body.
-      // The shared body comparison intentionally has no chunk data.
-      const current = documentRef.current;
-      if (areSigmaDocumentsEquivalent(current, next)
-        && (next.version === "2.0" || areStructurallyEqual(current.ink, next.ink))) return;
+      if (areWholeDocumentsEquivalent(documentRef.current, next)) return;
       documentRef.current = next;
       lastSavedDocumentRef.current = next;
       lastSyncedDocumentRef.current = next;

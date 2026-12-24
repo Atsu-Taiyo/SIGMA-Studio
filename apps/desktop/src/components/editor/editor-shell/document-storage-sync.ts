@@ -3,7 +3,7 @@ import type { RefObject } from "react";
 import { ensurePageLayout, repairDuplicateTopLevelIds, type DocumentBlockClock, type DocumentBlockIdFactory, type SigmaDocument } from "@/features/document";
 import type { EditorSaveState, EditorStateUpdate } from "@/features/editor-state/types";
 import { mergeExternalDocumentChange } from "@/lib/document-block-merge";
-import { areSigmaDocumentsEquivalent, sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
+import { areWholeDocumentsEquivalent, wholeDocumentFingerprint } from "@/lib/whole-document-equivalence";
 import { findBlock } from "@/lib/document-tree";
 import type { Translate } from "@/lib/i18n";
 import { getAppRuntime } from "@/lib/runtime/app-runtime";
@@ -201,7 +201,7 @@ export function registerDocumentStorageSynchronization({
           loadedRevision: loaded.observedRevision,
           currentDocument: documentRef.current,
           lastSuccessfulSave: successfulDocumentSavesRef.current.get(eventFileId),
-          areEquivalent: areSigmaDocumentsEquivalent,
+          areEquivalent: areWholeDocumentsEquivalent,
         });
         if (quiet) {
           adoptQuietly(quiet);
@@ -222,7 +222,7 @@ export function registerDocumentStorageSynchronization({
           // (`decideExternalDocumentChange`)。ここから分類までは await を挟まない。承認はここでは消さない。
           const own = claimOwnAutomationWrite({
             writtenBeforeRead,
-            loadedContentFingerprint: () => sigmaDocumentContentFingerprint(migrated),
+            loadedContentFingerprint: () => wholeDocumentFingerprint(migrated),
           });
 
           // 分類だけは純関数へ出してある (`decideExternalDocumentChange`)。この関数は 2 つの
@@ -255,7 +255,7 @@ export function registerDocumentStorageSynchronization({
             // 誤判定されると、その変更が 1 手として積まれ、⌘Z でメモリから消えたあと dirty 判定の
             // autosave が採用済み revision で書き戻して、相手の変更をディスク上から消す。
             isOwnAutomation: own.isOwnAutomation,
-            areEquivalent: areSigmaDocumentsEquivalent,
+            areEquivalent: areWholeDocumentsEquivalent,
             // 誰が書いても同じマージ。未保存の入力が競合で落ちるなら失敗し、退避してから読んだ版を採る。
             merge: (base, mine, theirs) => mergeExternalDocumentChange(base, mine, theirs),
           });
