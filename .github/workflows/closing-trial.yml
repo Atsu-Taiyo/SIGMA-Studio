@@ -1,0 +1,77 @@
+# A trial. Never merged: closes the app right after a revert, many times, and says where one that does not end stands.
+name: Closing trial
+
+on:
+  push:
+    branches: [Atsu-Taiyo/closing-trial]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: closing-trial
+  cancel-in-progress: true
+
+jobs:
+  closing:
+    name: Closing ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @sigma-studio/desktop exec playwright install --with-deps chromium
+      - run: pnpm --filter @sigma-studio/desktop run electron:prepare
+      - name: Allow the installed Electron binary to create its Linux sandbox
+        run: |
+          electron_path_file="$RUNNER_TEMP/sigma-electron-path"
+          node -e 'require("node:fs").writeFileSync(process.argv[1], require("electron"))' "$electron_path_file"
+          electron_binary="$(cat "$electron_path_file")"
+          test -x "$electron_binary"
+          profile="$RUNNER_TEMP/sigma-electron.apparmor"
+          cat > "$profile" <<EOF
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile sigma-electron-ci "$electron_binary" flags=(unconfined) {
+            userns,
+          }
+          EOF
+          sudo apparmor_parser --replace "$profile"
+      - name: Close right after a revert, again and again
+        env:
+          PROBE_ROUNDS: "600"
+          PROBE_RUN: part${{ matrix.part }}
+          PROBE_WAIT: "500"
+          PROBE_LIMIT: "60000"
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes gnome-keyring gdb
+          xvfb-run --auto-servernum dbus-run-session -- bash -euo pipefail -c '
+            printf "%s" "sigma-ci-fixture" | gnome-keyring-daemon --daemonize --components=secrets --unlock >/dev/null
+            export XDG_CURRENT_DESKTOP=GNOME
+            timeout --signal=INT 40m pnpm --filter @sigma-studio/desktop exec playwright test --config playwright.electron.config.ts \
+              tests/electron/zz-closing.spec.ts --workers=${{ matrix.part <= 2 && 1 || matrix.part <= 4 && 2 || 3 }} --fully-parallel --trace off --max-failures=0 || true
+          ' 2>&1 | tee /tmp/closing.log
+          echo "closed: $(grep -c "✓" /tmp/closing.log)  failed: $(grep -c "✘" /tmp/closing.log)"
+          echo "hung: $(grep -c "^HUNG" /tmp/closing.log)  slow: $(grep -c "^SLOW" /tmp/closing.log)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: closing-${{ matrix.part }}
+          path: |
+            /tmp/closing.log
+            /tmp/closing-*.png
+          retention-days: 5
