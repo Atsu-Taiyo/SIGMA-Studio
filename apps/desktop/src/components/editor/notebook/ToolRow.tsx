@@ -190,7 +190,8 @@ function TextRow({ text: { text, math, ribbon, panel }, room, own }: { text: Not
   const smaller = <Button tone="ghost" iconOnly disabled={off} aria-label={t("notebook.textSmaller")} title={t("notebook.textSmaller")} onClick={() => text.stepFontSize(-1)}><AArrowDown size={18}/></Button>;
   const larger = <Button tone="ghost" iconOnly disabled={off} aria-label={t("notebook.textLarger")} title={t("notebook.textLarger")} onClick={() => text.stepFontSize(1)}><AArrowUp size={18}/></Button>;
   const keep = (e: { preventDefault(): void }) => e.preventDefault();
-  return <div className="notebook-row" data-row="text" onPointerDown={keep} onMouseDown={keep}>{sight ? <>
+  // The panel is beside the row: in it, `keep` would hold the focus back from the search of the fonts.
+  return <><div className="notebook-row" data-row="text" onPointerDown={keep} onMouseDown={keep}>{sight ? <>
     {sight.arrows && smaller}
     <Button tone="ghost" iconOnly className="notebook-text-size" disabled={off} aria-label={`${t("notebook.textSize")} ${size}`} title={t("notebook.textSize")} onClick={() => setPage("size")}>{size}</Button>
     {sight.arrows && larger}
@@ -202,7 +203,6 @@ function TextRow({ text: { text, math, ribbon, panel }, room, own }: { text: Not
     {sight.marks && marks}
     {sight.math && <Button tone="ghost" iconOnly aria-label={t("notebook.math")} title={t("notebook.math")} onClick={math}><Sigma size={18}/></Button>}
     <Button tone="ghost" iconOnly className="notebook-kind-icon" aria-label={t("notebook.format")} title={t("notebook.format")} aria-pressed={!!page} onClick={() => setPage(page ? undefined : "all")}><SlidersHorizontal size={18}/></Button>
-    {panel?.view}
   </> : <>
     {smaller}
     <span className="notebook-text-size" aria-label={t("notebook.textSize")}>{size}</span>
@@ -218,5 +218,5 @@ function TextRow({ text: { text, math, ribbon, panel }, room, own }: { text: Not
         <Button tone="ghost" onClick={() => { setOpen(false); ribbon(); }}><PanelTop size={18}/>{t("notebook.ribbon")}</Button>
       </div>
     </ToolbarPopover>}
-  </>}</div>;
+  </>}</div>{sight && panel?.view}</>;
 }
