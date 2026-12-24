@@ -135,12 +135,16 @@
 .notebook-thumb-page { position:absolute; left:0; top:0; display:block; transform-origin:top left; pointer-events:none; text-align:left; font-family:var(--editor-body-font-family); }
 .notebook-page-actions { display:grid; grid-template-columns:repeat(7,1fr); border-top:1px solid var(--border-subtle); padding-top:var(--space-sm); }
 .notebook-page-actions button { flex-direction:column; height:auto; min-height:48px; padding:var(--space-xs) 0; gap:2px; font-size:11px; }
-.notebook-pull {
-  position:fixed; display:grid; place-items:center; width:36px; height:36px; margin-top:calc(-1 * var(--space-lg));
-  border:1.5px solid var(--text-muted); border-radius:var(--radius-round); color:var(--text-secondary);
-  background:var(--background); pointer-events:none; z-index:calc(var(--z-page-floating) - 1);
+/* The next sheet comes up from below while the note is scrolled past its end: pale as long as it would go back again, and as paper once it stays. */
+.notebook-next { position:absolute; left:0; top:100%; width:100%; pointer-events:none; }
+.notebook-next > .a4-page-sheet { pointer-events:auto; }
+.notebook-coming { opacity:calc(var(--seen,0) * .55); transform:translateY(var(--early,0)); box-shadow:none; }
+.notebook-coming > span { position:absolute; inset:0; opacity:0; }
+.notebook-coming[data-ready] { opacity:1; box-shadow:var(--shadow-floating); }
+@media (prefers-reduced-motion:no-preference) {
+  .notebook-coming[data-ready], .notebook-coming[data-ready] > span { transition:opacity 140ms, box-shadow 140ms; }
 }
-.notebook-pull[data-armed] { border-color:var(--text-primary); background:var(--text-primary); color:var(--background); }
+.notebook-coming[data-ready] > span { opacity:1; }
 .notebook-pop > button { justify-content: flex-start; }
 .notebook-pop > .notebook-file { padding: 0 var(--space-sm); }
 .notebook-preview {

@@ -1,0 +1,169 @@
+import type { OverlayShape, SigmaDocument } from "@/features/document";
+import { isPageSection } from "@/features/document/model/page-section";
+import { getRotatedShapeVisualBounds, inkPoint, isInk } from "@/features/drawing";
+import { allInkStrokes, inkShapes } from "@/lib/notebook-ink";
+import { blankSheet, putBack, takeSheets, whatIsOn, withSheets, type BlankSheet } from "@/lib/notebook-next-sheets";
+import { pagesDownTo } from "@/lib/notebook-pages";
+import { areStructurallyEqual } from "@/lib/structural-equality";
+
+/** The pages as they are laid out, with the sheets which are shown below the note. */
+export interface LaidOut {
+  /** Pages which the text takes, and those down to the lowest figure. */
+  text: number; figures: number;
+  /** From one page to the next, and the height of one, at the size of the paper. */
+  stride: number; height: number;
+  /** The page on which each section starts, from 0. */
+  starts: Readonly<Record<string, number>>;
+  /** Strokes at the place where they are drawn. */
+  drawn?(strokes: OverlayShape[], note: SigmaDocument): OverlayShape[];
+}
+
+export interface Taken {
+  note: SigmaDocument;
+  /** `after`: the note as it is now. A shared one can have given other names to what is new. */
+  done(after: SigmaDocument): void;
+}
+
+const NONE: readonly BlankSheet[] = [];
+/** A stroke kept through a crash comes back where it was written. Farther down than this its place is not known. */
+const FAR_PAGES = 20;
+
+const startsIn = (note: SigmaDocument) => new Set(note.content.filter(isPageSection).map(({ id }) => id));
+
+/**
+ * The sheets which the user has pulled up below the last page (`NextSheet.tsx`). The note does not have them as long as
+ * nothing is on them (`lib/notebook-next-sheets.ts`). One which was written on stays known here: when that is undone, the
+ * page is still in sight, and blank.
+ */
+export class NextSheets {
+  /** Unknown until the paper is laid out. There are no sheets before that. */
+  laid?: LaidOut;
+  private docId?: string;
+  private list = NONE;
+  /** Every one there was. The paper can still show one which has gone a moment ago. */
+  private readonly made = new Set<string>();
+  /** Sheets which came into the note for an empty text box, and the note before that. */
+  private boxed?: { sheets: readonly BlankSheet[]; before: SigmaDocument };
+  private readonly listeners = new Set<() => void>();
+
+  constructor(private readonly note: () => SigmaDocument) {}
+
+  readonly subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+  /** In order, with those which the note has by now. */
+  readonly get = (): readonly BlankSheet[] => this.docId === this.note().docId ? this.list : NONE;
+  private set(list: readonly BlankSheet[]) {
+    this.docId = this.note().docId;
+    this.list = list;
+    for (const listener of this.listeners) listener();
+  }
+
+  /** Those which the note does not have. */
+  private blank(): readonly BlankSheet[] {
+    const sheets = this.get(), own = sheets.length ? startsIn(this.note()) : undefined;
+    return own ? sheets.filter(({ section }) => !own.has(section)) : sheets;
+  }
+  /**
+   * How many pages there are: of the text of the note alone, of the note, and with the sheets below it. Figures can make
+   * more pages than the text.
+   */
+  pages(laid = this.laid): { text: number; own: number; all: number } {
+    if (!laid) return { text: 1, own: 1, all: 1 };
+    const starts = this.made.size ? startsIn(this.note()) : undefined, blank = this.blank().length;
+    let { text } = laid;
+    for (const section of this.made) if (!starts!.has(section)) text = Math.min(text, laid.starts[section] ?? text);
+    const own = Math.max(text, laid.figures);
+    return { text, own, all: blank ? Math.max(own, text + blank) : own };
+  }
+
+  /** Shows so many pages. Those of the note stay, whatever the number. */
+  resize(wantedPages: number) {
+    if (!this.laid) return;
+    const { text, own } = this.pages(), blank = this.blank(), wanted = wantedPages > own ? wantedPages - text : 0;
+    if (wanted < blank.length) {
+      const gone = new Set(blank.slice(wanted));
+      this.set(this.get().filter(sheet => !gone.has(sheet)));
+    } else if (wanted > blank.length) {
+      const more = Array.from({ length: wanted - blank.length }, blankSheet);
+      for (const { section } of more) this.made.add(section);
+      this.set([...this.get(), ...more]);
+    }
+  }
+  clear() { if (this.get().length) this.set(NONE); }
+  /** The sheet of a page (from 0) which the note does not have. It is shown from now on, with those above it. */
+  at(page: number): BlankSheet | undefined {
+    const { text, own, all } = this.pages();
+    if (!this.laid || page < own || page >= own + FAR_PAGES) return;
+    if (page >= all) this.resize(page + 1);
+    return this.blank()[page - text];
+  }
+
+  /** The note as it is shown. */
+  shown(note: SigmaDocument): SigmaDocument { return withSheets(note, this.get()); }
+
+  /**
+   * The note after a change of `from`, which is the note or what is shown of it. `pages`: it has so many pages in any
+   * case. `derived`: nobody put anything at a place on the paper. The change follows from another one, or is one of pages.
+   */
+  take(proposed: SigmaDocument, from: SigmaDocument, { pages = 0, derived }: { pages?: number; derived?: boolean } = {}): Taken {
+    const note = this.note(), sheets = this.get();
+    if (!sheets.length) return { note: proposed, done: () => {} };
+    const { text, own: count } = this.pages(), blank = this.blank(), own = startsIn(note), { boxed } = this;
+    const down = Math.max(pages, blank.length && !derived ? this.reaches(proposed, from, count) : 0);
+    let next = takeSheets(proposed, { from, note, sheets, reached: down > count ? down - text : 0 });
+    /** Where a sheet lies. One which came a moment ago is not laid out yet. */
+    const pageOf = ({ section }: BlankSheet) => this.laid?.starts[section] ?? text + blank.findIndex(sheet => sheet.section === section);
+    const left = boxed?.sheets.some(({ section }) => own.has(section)) ? this.whatIsOn(next, boxed.sheets, pageOf) : undefined;
+    // The box was left without a letter.
+    if (left === "nothing") next = putBack(next, boxed!.sheets, boxed!.before);
+
+    return { note: next, done: after => {
+      const has = startsIn(after), taken = startsIn(next), before = startsIn(from), proposedStarts = startsIn(proposed);
+      const kept = sheets.filter(({ section }) => !(before.has(section) && !proposedStarts.has(section)) && !(taken.has(section) && !has.has(section)));
+      const fresh = kept.filter(({ section }) => has.has(section) && !own.has(section));
+      if (fresh.length) this.boxed = !pages && this.whatIsOn(after, fresh, pageOf) === "box" ? { sheets: fresh, before: note } : undefined;
+      else if (left !== "box") this.boxed = undefined;
+      if (kept.length !== sheets.length) this.set(kept);
+    } };
+  }
+
+  /** The most there is on any of the sheets. */
+  private whatIsOn(note: SigmaDocument, sheets: readonly BlankSheet[], pageOf: (sheet: BlankSheet) => number) {
+    const found = sheets.map(sheet => whatIsOn(note, sheet, shape =>
+      Math.floor(getRotatedShapeVisualBounds(shape).y / this.laid!.stride) === pageOf(sheet)));
+    return found.includes("something") ? "something" : found.includes("box") ? "box" : "nothing";
+  }
+
+  /** The page down to which something reaches that was put or moved there, when it is one after the first `count`. */
+  private reaches(next: SigmaDocument, from: SigmaDocument, count: number): number {
+    const { laid } = this;
+    if (!laid) return 0;
+    const { stride } = laid;
+    let page = 0;
+    if (next.pageLayout?.overlay !== from.pageLayout?.overlay) {
+      const before = new Map(figures(from).map(shape => [shape.id, shape]));
+      for (const shape of figures(next)) {
+        const { y, h } = getRotatedShapeVisualBounds(shape), down = pagesDownTo(y + h, laid);
+        if (down > Math.max(count, page) && !areStructurallyEqual(before.get(shape.id), shape)) page = down;
+      }
+    }
+    if (next.ink !== from.ink) {
+      const before = new Set<unknown>(allInkStrokes(from)), fresh = new Set(allInkStrokes(next).filter(stroke => !before.has(stroke)).map(({ id }) => id));
+      const strokes = fresh.size ? inkShapes(next).filter(shape => fresh.has(shape.id)) : [];
+      for (const stroke of laid.drawn?.(strokes, next) ?? strokes) {
+        if (isInk(stroke)) for (const point of stroke.props.points) page = Math.max(page, Math.floor(inkPoint(stroke, point).y / stride) + 1);
+      }
+    }
+    if (next.comments !== from.comments) {
+      const before = new Set(from.comments);
+      for (const thread of next.comments ?? []) if (!before.has(thread) && thread.anchor.type === "canvasRegion") {
+        page = Math.max(page, Math.floor((thread.anchor.bounds.y + thread.anchor.bounds.h) / stride) + 1);
+      }
+    }
+    return page > count ? page : 0;
+  }
+}
+
+const figures = (note: SigmaDocument) => (note.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).filter(shape => shape.type !== "inkLayer" && !isInk(shape));

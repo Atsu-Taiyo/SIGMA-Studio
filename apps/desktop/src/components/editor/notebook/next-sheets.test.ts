@@ -1,0 +1,243 @@
+import { describe, expect, it, vi } from "vitest";
+import type { OverlayShape, SigmaBlock, SigmaDocument } from "@/features/document";
+import { createBlankDocument } from "@/lib/blank-document";
+import { settleNotebookEdit, splitSheet, notebookSections } from "@/lib/notebook";
+import { createInkLine, withBodyShapes } from "@/lib/notebook-ink";
+import { isOnlyShown } from "@/lib/notebook-next-sheets";
+import { addSheet, addStroke, removeSheet } from "@/lib/notebook-pages";
+import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { NextSheets } from "./next-sheets";
+
+const STRIDE = 1159, HEIGHT = 1123;
+const text = (id: string, value: string) => ({ type: "paragraph" as const, id, children: value ? [{ type: "text" as const, text: value }] : [] });
+const old = () => parseSigmaDocument({ ...createBlankDocument("ノート"), version: "2.0", content: [text("a", "一枚目"), text("b", "続き")] });
+const box = (y: number, value: string, more: object = {}): OverlayShape => ({ id: "t", type: "text", x: 80, y, props: { w: 100, h: 24, blocks: [text("t_p", value)] }, ...more } as unknown as OverlayShape);
+const stroke = (y: number, sheet: string, dy = y) => createInkLine([{ x: 100, y }, { x: 160, y: y + 5 }], "pen", "#111111", 2, { type: "sheet", sectionId: sheet, leaf: 0, dx: 100, dy });
+
+/** The editor around the sheets: a note, its changes, and a layout with one page for each section. `figures`: pages made by them. */
+function editor(start: SigmaDocument, figures = 1) {
+  let note = start;
+  const sheets = new NextSheets(() => note), undo: SigmaDocument[] = [];
+  const lay = () => {
+    const sections = notebookSections(sheets.shown(note));
+    sheets.laid = { text: Math.max(1, sections.length), figures, stride: STRIDE, height: HEIGHT, starts: Object.fromEntries(sections.map(({ id }, i) => [id, i])) };
+  };
+  lay();
+  return {
+    sheets, lay, undo,
+    get note() { return note; },
+    get shown() { return sheets.shown(note); },
+    /** Pulls up one page more. */
+    pull() { sheets.resize(sheets.pages().all + 1); lay(); },
+    change(change: (doc: SigmaDocument) => SigmaDocument, { stored = false, layout = true, received = (d: SigmaDocument) => d, ...options }: { stored?: boolean; layout?: boolean; received?: (d: SigmaDocument) => SigmaDocument; pages?: number; derived?: boolean } = {}) {
+      const from = stored ? note : sheets.shown(note);
+      const taken = sheets.take(settleNotebookEdit(change(from), from), from, { ...options, derived: options.derived || stored });
+      if (taken.note === note) return false;
+      if (!options.derived) undo.push(note);
+      note = received(taken.note);
+      taken.done(note);
+      if (layout) lay();
+      return true;
+    },
+    back() { note = undo.pop()!; lay(); },
+  };
+}
+const starts = (note: SigmaDocument) => notebookSections(note).map(({ id }) => id);
+const onlyShown = (note: SigmaDocument) => note.content.filter(isOnlyShown).length;
+const withBox = (doc: SigmaDocument, shape: OverlayShape) => withBodyShapes(doc, [...doc.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [], shape]);
+const noBox = (doc: SigmaDocument) => withBodyShapes(doc, []);
+
+describe("sheets pulled up below a note", () => {
+  it("are none before the paper is laid out", () => {
+    const note = old(), sheets = new NextSheets(() => note);
+    sheets.resize(3);
+    expect(sheets.get()).toEqual([]);
+    expect(sheets.at(1)).toBeUndefined();
+    expect(sheets.shown(note)).toBe(note);
+  });
+
+  it("come one after the other, and go again without a change of the note", () => {
+    for (const start of [old(), parseSigmaDocument(splitSheet(old(), "b"))]) {
+      const e = editor(start), own = e.sheets.pages().own, told = vi.fn();
+      e.sheets.subscribe(told);
+      e.pull(); e.pull();
+      expect([e.sheets.pages().all, e.sheets.pages().own, onlyShown(e.shown)]).toEqual([own + 2, own, 2]);
+      expect(told).toHaveBeenCalledTimes(2);
+      // The page of the first one is still laid out when the second has gone.
+      e.sheets.resize(own + 1);
+      expect([e.sheets.pages().all, e.sheets.pages().own]).toEqual([own + 1, own]);
+      e.sheets.resize(own);
+      expect([e.sheets.pages().all, e.sheets.pages().own]).toEqual([own, own]);
+      e.lay();
+      // Never fewer than the note has.
+      e.sheets.resize(0);
+      expect(e.sheets.pages().all).toBe(own);
+      expect(e.note).toBe(start);
+      expect(e.shown).toBe(start);
+    }
+  });
+
+  it("belong to one note", () => {
+    let note = old();
+    const sheets = new NextSheets(() => note);
+    sheets.laid = { text: 1, figures: 1, stride: STRIDE, height: HEIGHT, starts: {} };
+    sheets.resize(2);
+    expect(sheets.get()).toHaveLength(1);
+    note = { ...old(), docId: "another" };
+    expect(sheets.get()).toEqual([]);
+    expect(sheets.pages().all).toBe(1);
+  });
+
+  it("make up for pages which figures alone have made", () => {
+    // A figure hangs down to the third page of a note with one page of text.
+    const e = editor(old(), 3);
+    expect([e.sheets.pages().own, e.sheets.pages().all]).toEqual([3, 3]);
+    e.pull();
+    // The new sheet is the fourth page, and not the second one, where the text ends.
+    expect(e.sheets.pages().all).toBe(4);
+    expect(e.sheets.get()).toHaveLength(3);
+    expect(e.sheets.pages().own).toBe(3);
+    const sheet = e.sheets.at(3)!;
+    expect(sheet).toBe(e.sheets.get()[2]);
+    e.change(shown => addStroke(shown, stroke(3 * STRIDE + 40, sheet.section, 40)));
+    expect(starts(e.note).slice(1)).toEqual(e.sheets.get().map(s => s.section));
+    e.sheets.resize(3);
+    expect(e.sheets.pages().all).toBe(4);
+  });
+
+  it("are pages of the note once something is on them, and blank again after an undo", () => {
+    const e = editor(old());
+    e.pull(); e.pull();
+    const [first, second] = e.sheets.get();
+    e.change(shown => addStroke(shown, stroke(STRIDE + 40, first.section, 40)));
+    expect(starts(e.note).slice(1)).toEqual([first.section]);
+    expect([e.sheets.pages().own, e.sheets.pages().all, onlyShown(e.shown)]).toEqual([2, 3, 1]);
+    e.back();
+    expect([e.sheets.pages().own, e.sheets.pages().all, onlyShown(e.shown)]).toEqual([1, 3, 2]);
+    // Going up takes away what is blank, and what is written on stays.
+    e.change(shown => addStroke(shown, stroke(STRIDE + 40, first.section, 40)));
+    e.sheets.resize(1);
+    e.lay();
+    expect(e.sheets.pages().all).toBe(2);
+    expect(e.sheets.get()).toEqual([first]);
+    expect(e.sheets.get()).not.toContain(second);
+  });
+
+  it("are made up down to a stroke which was written where no page is laid out", () => {
+    const e = editor(old());
+    expect(e.sheets.at(0)).toBeUndefined();
+    const below = e.sheets.at(2)!;
+    expect(e.sheets.get()).toHaveLength(2);
+    expect(e.sheets.get()[1]).toBe(below);
+    // A second stroke, before the paper is laid out.
+    expect(e.sheets.at(2)).toBe(below);
+    e.change(shown => addStroke(shown, stroke(2 * STRIDE + 40, below.section, 40)), { layout: false });
+    e.change(shown => addStroke(shown, stroke(2 * STRIDE + 60, below.section, 60)), { layout: false });
+    expect(starts(e.note).slice(1)).toEqual(e.sheets.get().map(s => s.section));
+    // Something broken does not add pages without end.
+    expect(e.sheets.at(1e9)).toBeUndefined();
+  });
+
+  it("come into the note when something reaches them from above", () => {
+    const reach: [string, (shown: SigmaDocument) => SigmaDocument][] = [
+      ["a figure", shown => withBox(shown, box(HEIGHT + 20, "字", { anchor: { type: "block", blockId: "b", dx: 0, dy: 900 } }))],
+      ["a stroke", shown => addStroke(shown, createInkLine([{ x: 100, y: HEIGHT - 5 }, { x: 110, y: STRIDE + 5 }], "pen", "#111111", 2, { type: "text", blockId: "b", offset: 0, dx: 0, dy: 900 }))],
+      ["a comment", shown => ({ ...shown, comments: [{ id: "c", anchor: { type: "canvasRegion", bounds: { x: 0, y: HEIGHT - 20, w: 50, h: 80 } } }] } as unknown as SigmaDocument)],
+    ];
+    for (const [name, change] of reach) {
+      const e = editor(old());
+      e.pull(); e.pull();
+      e.change(change);
+      expect(starts(e.note).slice(1), name).toEqual([e.sheets.get()[0].section]);
+      // What follows from a change by itself puts nothing anywhere.
+      const other = editor(old());
+      other.pull();
+      other.change(change, { derived: true });
+      expect(starts(other.note), name).toEqual([]);
+    }
+    // Something which stays on its page, and ends in the gap below it at most.
+    const e = editor(old());
+    e.pull();
+    e.change(shown => addStroke(shown, createInkLine([{ x: 100, y: HEIGHT - 5 }, { x: 110, y: STRIDE - 5 }], "pen", "#111111", 2, { type: "text", blockId: "b", offset: 0, dx: 0, dy: 900 })));
+    expect(starts(e.note)).toEqual([]);
+  });
+
+  it("does not take in more for a figure which already lies there", () => {
+    const start = withBox(old(), box(HEIGHT + 20, "字", { anchor: { type: "block", blockId: "b", dx: 0, dy: 900 } }));
+    const e = editor(start, 2);
+    e.pull();
+    e.change(shown => withBodyShapes(shown, [...structuredClone(shown.pageLayout!.overlay!.overlaySnapshot!.shapes)]));
+    expect(starts(e.note)).toEqual([]);
+  });
+
+  it("go again with an empty text box, wherever that hangs", () => {
+    for (const hangs of [(paragraph: string) => ({ anchor: { type: "block", blockId: paragraph, dx: 0, dy: 20 } }), () => ({ anchor: { type: "block", blockId: "b", dx: 0, dy: 1100 } }), () => ({})]) {
+      for (const laid of [true, false]) {
+        const e = editor(old()), before = e.note;
+        e.pull();
+        // The sheet may be tapped before it is laid out.
+        if (laid) e.pull(); else e.sheets.resize(3);
+        const [, sheet] = e.sheets.get();
+        e.change(shown => withBox(shown, box(2 * STRIDE + 60, "", hangs(sheet.paragraph))));
+        expect(starts(e.note)).toHaveLength(3);
+        e.change(noBox, { derived: true });
+        expect(starts(e.note)).toEqual([]);
+        expect(e.note.content).toEqual(before.content);
+        // They are still in sight.
+        expect(onlyShown(e.shown)).toBe(2);
+      }
+    }
+  });
+
+  it("stay with a text box in which something was written", () => {
+    const e = editor(old());
+    e.pull();
+    const [sheet] = e.sheets.get();
+    e.change(shown => withBox(shown, box(STRIDE + 60, "", { anchor: { type: "block", blockId: sheet.paragraph, dx: 0, dy: 20 } })));
+    e.change(shown => withBodyShapes(shown, [box(STRIDE + 60, "字", { anchor: { type: "block", blockId: sheet.paragraph, dx: 0, dy: 20 } })]));
+    e.change(noBox);
+    expect(starts(e.note).slice(1)).toEqual([sheet.section]);
+    // Undone down to the blank sheet. The box of before is forgotten then.
+    e.back(); e.back(); e.back();
+    expect(starts(e.note)).toEqual([]);
+    e.change(shown => ({ ...shown, content: shown.content.map(block => block.id === "a" ? text("a", "直した") as SigmaBlock : block) }));
+    expect(e.note.content).toEqual([text("a", "直した"), text("b", "続き")]);
+  });
+
+  it("are pages of the note when the user asks for them", () => {
+    const e = editor(old());
+    e.pull(); e.pull();
+    e.change(note => note, { stored: true, pages: 2 });
+    expect(starts(e.note).slice(1)).toEqual([e.sheets.get()[0].section]);
+    e.change(noBox, { derived: true });
+    expect(starts(e.note)).toHaveLength(2);
+    expect(onlyShown(e.shown)).toBe(1);
+  });
+
+  it("stay below the note when its own pages change", () => {
+    const e = editor(old());
+    e.pull();
+    e.change(note => addSheet(note), { stored: true });
+    expect(e.sheets.get()).toHaveLength(1);
+    expect(e.shown.content.at(-2)?.id).toBe(e.sheets.get()[0].section);
+    expect([e.sheets.pages().own, e.sheets.pages().all]).toEqual([2, 3]);
+  });
+
+  it("does not come back when it was removed, or when a shared note gave it another name", () => {
+    const e = editor(old());
+    e.pull();
+    const [sheet] = e.sheets.get();
+    e.change(shown => addStroke(shown, stroke(STRIDE + 40, sheet.section, 40)));
+    e.change(note => removeSheet(note, sheet.section), { stored: true });
+    expect(e.sheets.get()).toEqual([]);
+    expect(e.sheets.pages().all).toBe(1);
+
+    const shared = editor(old());
+    shared.pull();
+    const [first] = shared.sheets.get();
+    shared.change(shown => addStroke(shown, stroke(STRIDE + 40, first.section, 40)),
+      { received: note => ({ ...note, content: note.content.map(block => block.id === first.section ? { ...block, id: "page_section_other" } as SigmaBlock : block) }) });
+    expect(shared.sheets.get()).toEqual([]);
+    expect(starts(shared.note)).toEqual([expect.any(String), "page_section_other"]);
+  });
+});

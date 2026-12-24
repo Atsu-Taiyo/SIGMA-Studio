@@ -78,6 +78,13 @@ export class DocumentHistoryController<TDocument, TSelection> {
     }
   }
 
+  /** The last change was taken back by itself: a step which leads to this same document would change nothing. */
+  forget(document: TDocument): void {
+    if (this.#undo.peek()?.document !== document) return;
+    this.#undo.pop();
+    this.#activeCoalescingKey = null;
+  }
+
   /**
    * The entry a matching `undo()`/`redo()` would restore, without consuming it,
    * so a caller can decide to refuse the restore before either stack moves.

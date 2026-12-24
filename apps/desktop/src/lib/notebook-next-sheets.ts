@@ -64,7 +64,7 @@ export interface SheetChange {
   note: SigmaDocument;
   /** The sheets shown below the note, in order. One which is only coming up may be the last. */
   sheets: readonly BlankSheet[];
-  /** Up to how many of those which the note does not have something new reaches from above. */
+  /** How many of those which the note does not have it gets in any case: something new reaches there from above, or they were asked for. */
   reached?: number;
 }
 
@@ -73,8 +73,8 @@ export interface SheetChange {
  * out again, wherever they are by now. When nothing is left of the change, it is the same note.
  */
 export function takeSheets(proposed: SigmaDocument, { from, note, sheets, reached = 0 }: SheetChange): SigmaDocument {
-  if (proposed === from) return note;
   const own = startsIn(note.content), blank = sheets.filter(sheet => !own.has(sheet.section));
+  if (proposed === from && !(reached && blank.length)) return note;
   if (!blank.length) return proposed;
   /** The starts which the note got only to be shown with sheets (`convertToSections`). */
   const derived = from === note || own.size ? new Set<string>() : new Set([...startsIn(from.content)].filter(id => !blank.some(({ section }) => section === id)));
@@ -95,9 +95,9 @@ export function takeSheets(proposed: SigmaDocument, { from, note, sheets, reache
   return settle(next, note);
 }
 
-/** The note without a sheet on which nothing is any more, as if it had never been written on. `before` is the note at that time. */
-export function putBack(note: SigmaDocument, sheet: BlankSheet, before: SigmaDocument | undefined): SigmaDocument {
-  const next = { ...note, content: leaveOut(note.content, [sheet]) };
+/** The note without sheets on which nothing is any more, as if they had never been written on. `before` is the note at that time. */
+export function putBack(note: SigmaDocument, sheets: readonly BlankSheet[], before: SigmaDocument | undefined): SigmaDocument {
+  const next = { ...note, content: leaveOut(note.content, sheets) };
   if (!before) return next;
   const derived = hasPageSections(before.content) ? new Set<string>() : startsIn(convertToSections(before).content);
   const bare = derived.size ? withoutStarts(next, derived, namedIn(next, before, derived), before) : next;

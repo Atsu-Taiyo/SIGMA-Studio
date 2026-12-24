@@ -198,7 +198,7 @@ import { getCanvasArrangementAttributes, pageShiftAtCanvasPoint } from "./page-c
 import { getFlowExtensionNodeId,getProblemAfterContentUnitIds,getProblemAfterInlineContent } from "./page-canvas/inline-content-composition";
 import { calculateReserveSpaceGaps } from "./page-canvas/layout-measure";
 import { LayoutSectionFlowUnit,layoutSectionSideLabel } from "./page-canvas/layout-section-view";
-import { publishLayoutSnapshot } from "./page-canvas/layout-snapshot";
+import { ownPageCount, publishLayoutSnapshot } from "./page-canvas/layout-snapshot";
 import { canInsertManualBreakAtBlock } from "./page-canvas/manual-break-context";
 import {
   materializeEmptyProblemAreaOverlayAnchors,
@@ -359,6 +359,7 @@ function PageCanvasEditorImpl({
   shortcutsSuppressed = false,
   progressiveOpen = false,
   onPageCountChange,
+  renderBelowPages,
   onMeasuredBlockRectsChange,
   editorExtensions,
   pageExtension,
@@ -1034,11 +1035,12 @@ const {
     requestCaretKeeperReanchor();
   }, [layoutViewState]);
   // ページ総数の真値はここ (layoutViewState) にしかない。Word風のステータスバーが
-  // 「ページ N / M」を出すので上へ通知する。pageCount は数値なので、値が変わった
-  // ときだけ発火する (毎レイアウトで呼ばない)。
+  // 「ページ N / M」を出すので上へ通知する。数値なので、値が変わったときだけ発火する
+  // (毎レイアウトで呼ばない)。
+  const ownPages = useMemo(() => ownPageCount(layoutViewState), [layoutViewState]);
   useEffect(() => {
-    onPageCountChange?.(pageCount);
-  }, [onPageCountChange, pageCount]);
+    onPageCountChange?.(ownPages);
+  }, [onPageCountChange, ownPages]);
   useLayoutEffect(() => {
     onMeasuredBlockRectsChange?.(loadingBody ? new Map() : blockRects);
   }, [blockRects, loadingBody, onMeasuredBlockRectsChange]);
@@ -3432,7 +3434,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                     layout={visibleLayout}
                     title={pageDocument.metadata.title}
                     pageNumber={index + 1}
-                    totalPages={pageCount}
+                    totalPages={Math.max(ownPages, index + 1)}
                     metrics={metrics}
                     mathFractionSizing={mathFractionSizing}
                   />
@@ -3444,7 +3446,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                     layout={visibleLayout}
                     title={pageDocument.metadata.title}
                     pageNumber={index + 1}
-                    totalPages={pageCount}
+                    totalPages={Math.max(ownPages, index + 1)}
                     metrics={metrics}
                     mathFractionSizing={mathFractionSizing}
                   />
@@ -3452,6 +3454,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
               </div>
             ))}
           </div>
+          {!isPagedRender && arrangement.columns === 1 && renderBelowPages?.({
+            layout: layoutViewState, height: pageHeightPx, stride: pageHeightPx + PAGE_GAP_PX, pattern: sheetBackgroundStyle(pageCount - 1), zoom,
+          })}
 
           <div className="page-overlay-background-layer" ref={setOverlayBackgroundLayerElement} aria-hidden="true">
             {!pageOverlayEditing && (
@@ -3503,7 +3508,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   pageLeftPx={pageOrigin(arrangement, index).x}
                   pageNumber={index + 1}
                   title={pageDocument.metadata.title}
-                  totalPages={pageCount}
+                  totalPages={Math.max(ownPages, index + 1)}
                   mathFractionSizing={mathFractionSizing}
                   editingKind={runningRegionEditKind}
                   editingPageNumber={runningRegionEditPageNumber}
@@ -3511,9 +3516,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   focusRequest={runningRegionFocusRequest}
                   historyRevision={historyRevision}
                   onEdit={editRunningRegion}
-                  onShownOnPageChange={(kind, pageNumber, shown) => setRunningRegionShownOnPageAt(kind, pageNumber, shown, pageCount)}
+                  onShownOnPageChange={(kind, pageNumber, shown) => setRunningRegionShownOnPageAt(kind, pageNumber, shown, ownPages)}
                   onPageRangeChange={setRunningRegionPageRangeFor}
-                  onPageContentChange={(kind, pageNumber, enabled) => setRunningRegionPageContentAt(kind, pageNumber, enabled, pageCount)}
+                  onPageContentChange={(kind, pageNumber, enabled) => setRunningRegionPageContentAt(kind, pageNumber, enabled, ownPages)}
                   onClearPageContents={clearRunningRegionPageContentsFor}
                   onBlocksChange={updateRunningRegionBlocks}
                   onContentHeightChange={notebookRegionDraft ? () => {} : resizeRunningRegionForContent}

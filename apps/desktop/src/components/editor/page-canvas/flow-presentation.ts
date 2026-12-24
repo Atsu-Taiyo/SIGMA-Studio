@@ -190,6 +190,8 @@ export function createInitialPageLayoutSnapshot(pageHeightPx: number): PageLayou
     paginationMarkerLayouts: {},
     sectionPages: {},
     pageCount: 1,
+    textPageCount: 1,
+    figurePageCount: 1,
     problemAreaColumnLayouts: {},
     revision: 0,
     textFlowBlockLayouts: {},

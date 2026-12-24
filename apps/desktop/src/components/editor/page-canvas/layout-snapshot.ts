@@ -2,6 +2,7 @@ import type { BlockExtent, MeasuredBlock, MeasuredLine } from "../overlay-canvas
 import type { MeasuredFonts } from "../text-flow/measured-fonts";
 import type { TextFlowBoxFragmentSourceLayout, TextFlowColumnBlockLayout } from "../text-flow/types";
 import type { SigmaDocument } from "@/features/document";
+import { isOnlyShown } from "@/lib/notebook-next-sheets";
 import { pageIndexForModelY, pageShift, type FlowDisplacement, type FlowColumnRulePiece, type FlowUnitPiece, type PageArrangement } from "@/features/rendering/core";
 import type { EditorBoxBlockFragmentLayout, FlowUnitLayout, ProblemAreaColumnLayout, ProblemAreaFrameFragmentLayout } from "./types";
 
@@ -37,6 +38,9 @@ export interface PageLayoutSnapshot {
   /** 区間の開始を置いたページ (0 始まり)。本文のない用紙も含む。 */
   sectionPages: Record<string, number>;
   pageCount: number;
+  /** 本文だけで要るページ数と、いちばん下の図形までのページ数。`pageCount` は大きいほう。 */
+  textPageCount: number;
+  figurePageCount: number;
   problemAreaColumnLayouts: Record<string, ProblemAreaColumnLayout>;
   revision: number;
   textFlowBlockLayouts: Record<string, TextFlowColumnBlockLayout>;
@@ -61,6 +65,15 @@ export interface PageLayoutSnapshot {
 
 export type FragmentGeometrySnapshot = Pick<PageLayoutSnapshot,
   "revision" | "boxFragmentSourceLayouts" | "boxBlockFragmentLayouts" | "unitPieces"> & Partial<Pick<PageLayoutSnapshot, "blockRects">>;
+
+/**
+ * 教材そのもののページ数。最後のページの下に見せているだけの白紙 (`lib/notebook-next-sheets.ts`) は、組んであっても
+ * 教材に入っていないので数えない。図形だけが作ったページは数える。
+ */
+export function ownPageCount({ input, pageCount, textPageCount, figurePageCount, sectionPages }: PageLayoutSnapshot): number {
+  const shown = input?.content.find(isOnlyShown);
+  return shown ? Math.max(sectionPages[shown.id] ?? textPageCount, figurePageCount) : pageCount;
+}
 
 const snapshots = new WeakMap<HTMLElement, FragmentGeometrySnapshot>();
 

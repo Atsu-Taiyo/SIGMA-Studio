@@ -112,6 +112,20 @@ describe("sheets below the note", () => {
     expect(ids(edit(note, below, shown => addStroke(shown, stroke(last.id, 1100))))).toEqual(ids(note));
   });
 
+  it("makes blank sheets pages of the note when they are asked for", () => {
+    for (const note of [old(), paged()]) {
+      const below = sheets(3);
+      for (const from of [note, withSheets(note, below)]) {
+        const next = takeSheets(from, { from, note, sheets: below, reached: 2 });
+        expect(ids(next).slice(-4)).toEqual(below.slice(0, 2).flatMap(s => [s.section, s.paragraph]));
+        expect(next.content.some(isOnlyShown)).toBe(false);
+        expect(() => parseSigmaDocument(next)).not.toThrow();
+        // They are there by now.
+        expect(takeSheets(next, { from: next, note: next, sheets: below.slice(0, 2), reached: 1 })).toBe(next);
+      }
+    }
+  });
+
   it("leaves out what is left of a sheet which was removed or joined", () => {
     const note = paged(), below = sheets(2);
     expect(edit(note, below, shown => removeSheet(shown, below[0].section))).toBe(note);
@@ -161,16 +175,18 @@ describe("sheets below the note", () => {
 
   it("gives back the note as it was when an empty box goes from a sheet", () => {
     for (const note of [old(), paged(), convertToSections(old())]) {
-      const below = sheets(1), [sheet] = below;
+      // The box was put on the second sheet, so the first one came in with it.
+      const below = sheets(2), [, sheet] = below;
       const boxed = edit(note, below, shown => withBox(shown, box("t", "", sheet.paragraph)));
+      expect(notebookSections(boxed).slice(-2).map(s => s.id)).toEqual(below.map(s => s.section));
       const left = withBodyShapes(boxed, []);
       expect(whatIsOn(left, sheet)).toBe("nothing");
-      const back = putBack(left, sheet, note);
+      const back = putBack(left, below, note);
       expect(ids(back)).toEqual(ids(note));
       expect(hasPageSections(back.content)).toBe(hasPageSections(note.content));
       expect(back).toBe(note.pageLayout?.overlay?.overlaySnapshot ? note : back);
       // Something else was changed meanwhile: only the sheet goes.
-      expect(putBack(typed(left, "a", "直した"), sheet, note).content.find(block => block.id === "a")).toEqual(text("a", "直した"));
+      expect(putBack(typed(left, "a", "直した"), below, note).content.find(block => block.id === "a")).toEqual(text("a", "直した"));
     }
   });
 });

@@ -8,7 +8,7 @@ import { PersistentWorkspaceEditors, PersistentWorkspaceCanvas, usePersistentWor
 import { EditorInputContext, OwnSurfacesContext } from "./editor-input-context";
 import { isTextPointerSelectionClick } from "@/components/editor/text-pointer-selection";
 import { findCommentThreadElement, scrollToCommentMark } from "./page-canvas/comment-geometry";
-import type { PendingContentDeletion } from "./page-canvas/editor-contracts";
+import type { PaperBelow, PendingContentDeletion } from "./page-canvas/editor-contracts";
 import type { DocumentSessionHost } from "@/features/document-session/contracts";
 import { isDocumentWritable } from "@/features/document-session/writable";
 import { DocumentSessionContext,DocumentWritableContext,DocumentWriteReport,DocumentWriteReportContext } from "./document-session-context";
@@ -338,8 +338,11 @@ import { forTapeExport } from "@/lib/notebook-ink";
 import { notebookHost, sendToTablet } from "./notebook/host";
 import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { settleNotebookEdit } from "@/lib/notebook";
+import { withSheets, type BlankSheet } from "@/lib/notebook-next-sheets";
 import { noteLocalEdit, noteRestoredBody } from "@/components/editor/page-canvas/use-figures-follow-text";
 import { foldFigureLayer } from "./notebook/figures";
+import { NextSheet } from "./notebook/NextSheet";
+import { NextSheets } from "./notebook/next-sheets";
 import { openInkOverlay } from "./overlay-canvas/ink-overlay";
 import { NotebookTools } from "./notebook/NotebookTools";
 import { announceReceived } from "./notebook/received";
@@ -738,6 +741,17 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const [document, setDocument] = useState<SigmaDocument>(() => ensureEditableBody(initialDocument).document);
   const documentRef = useRef(document);
   const getCurrentSessionDocument = useCallback(() => documentRef.current, []);
+  // ノートの最後のページを過ぎてスクロールすると出てくる白紙。何か書くまでは教材 (`document`) に入れず、編集面とノートの
+  // 道具にだけ、白紙を足した教材 (`shownDocument`) を見せる。保存・取り消し・同期・印刷・AI は `document` のまま。
+  // eslint-disable-next-line react-hooks/refs -- 教材を読む関数を渡しておくだけで、描画中には読まない。
+  const [nextSheets] = useState(() => new NextSheets(getCurrentSessionDocument));
+  const [blankSheets, setBlankSheets] = useState<{ docId: string; sheets: readonly BlankSheet[] }>();
+  useEffect(() => nextSheets.subscribe(() => {
+    const shown = { docId: documentRef.current.docId, sheets: nextSheets.get() };
+    startTransition(() => setBlankSheets(shown));
+  }), [nextSheets]);
+  const shownDocument = useMemo(() => blankSheets?.docId === document.docId ? withSheets(document, blankSheets.sheets) : document, [document, blankSheets]);
+  const getShownDocument = useCallback(() => nextSheets.shown(documentRef.current), [nextSheets]);
   const isWhiteboardDocument = isWhiteboardPageLayout(normalizePageLayout(document.pageLayout));
   const [documentStateStamp, setDocumentStateStamp] = useState(0);
   // action だけを購読する。通常の state 更新では識別子が変わらないので再描画せず、
@@ -2332,7 +2346,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       return false;
     }
     const current = documentRef.current;
-    const proposed = typeof change === "function" ? change(current) : change;
+    // 編集面が見ている教材を変える。白紙のうち、何か載ったものだけが教材に入る (`NextSheets`)。
+    const from = typeof change === "function" && !options?.stored ? nextSheets.shown(current) : current;
+    const proposed = typeof change === "function" ? change(from) : change;
     // 本文を空のままにはしない。ブロック削除・切り取り・AI 適用のどれで空になっても、
     // ここで空段落が 1 つ残るので「消したら二度と入力できない」状態にはならない。
     let next = ensureEditableBody(repairDuplicateTopLevelIds(
@@ -2340,10 +2356,15 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       DOCUMENT_BLOCK_OPERATION_PORTS,
     )).document;
 
-    if (!options?.settled || next !== proposed) next = settleNotebookEdit(next, current);
+    if (!options?.settled || next !== proposed) next = settleNotebookEdit(next, from);
+    const taken = nextSheets.take(next, from, {
+      pages: options?.pages, derived: options?.stored || options?.coalesce || (options?.origin ?? "human-edit") !== "human-edit",
+    });
+    if (taken.note !== next) next = ensureEditableBody(taken.note).document;
     if (next === current) {
       // The reducer took nothing from the surface (its target is gone, or nothing changed).
       documentWriteReport.markUnsettled();
+      taken.done(current);
       pendingTextHistorySelectionRef.current = undefined;
       return false;
     }
@@ -2400,12 +2421,15 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       }, options?.historyGroup ? { coalescingKey: options.historyGroup } : undefined);
     }
     if (!session && followPictures) documentHistory.amend(followPictures);
+    // 文字の箱だけを置いた白紙から、何も打たずに離れたとき。何も変わっていないので、取り消しの一手にもしない。
+    if (!session && options?.coalesce) documentHistory.forget(next);
     pendingTextHistorySelectionRef.current = undefined;
     const initialDraft = untouchedNewDocumentsRef.current.get(activeFileIdRef.current);
     if (initialDraft && !isUntouchedNewDocument(initialDraft, next)) {
       untouchedNewDocumentsRef.current.delete(activeFileIdRef.current);
     }
     documentRef.current = next;
+    taken.done(next);
     noteLocalEdit(next.content);
     documentDirtyRevisionRef.current += 1;
     const nextDocumentStateStamp = documentDirtyRevisionRef.current;
@@ -2436,7 +2460,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       publish();
     }
     return true;
-  }), [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, replacementInputRefusedMessage, setSaveState, setStatusMessage, t]);
+  }), [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, nextSheets, replacementInputRefusedMessage, setSaveState, setStatusMessage, t]);
 
   const hostMaterials = embeddedHost?.materials;
   const materialLibrary = useMaterialLibraryController({
@@ -2721,8 +2745,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     }
     const entry = documentHistory.peek(direction);
     if (!entry || entry.metadata?.correlationIds?.length) return undefined;
-    return direction === "undo" ? stepBetween(entry.document, shown) : stepBetween(shown, entry.document);
-  }, [documentHistory]);
+    // 見えたままの白紙が、増えたり消えたりしたようには数えない。
+    const other = nextSheets.shown(entry.document);
+    return direction === "undo" ? stepBetween(other, shown) : stepBetween(shown, other);
+  }, [documentHistory, nextSheets]);
 
   useEffect(() => {
     // A deferred document render can lag behind documentRef. Only let state write
@@ -2992,8 +3018,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   ]);
 
   const selectedBlock = useMemo(() => {
-    return selectedId ? findBlock(document, selectedId) : null;
-  }, [document, selectedId]);
+    return selectedId ? findBlock(shownDocument, selectedId) : null;
+  }, [shownDocument, selectedId]);
   const aiLockedBodySelection = isAiLockedBlock(aiLockedTargets, selectedId);
   const aiLockedOverlaySelection = isAiLockedShapeSelection(aiLockedTargets, overlaySelection.selectedShapeIds);
   const bodyTextToolbarLockReason = resolveTextToolbarLockReason({
@@ -3381,7 +3407,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     selectedIdRef.current = next;
     setSelectedId(next);
   }, [setSelectedId]);
-  const { addBlock, insertProblemFromTextFlowCommand, wrapBlockInColumns, unwrapColumns, unwrapBox, resizeLayoutColumns, updateBlock, updateBlockSpaceAfter, removeBlock, removeBlocks, moveBlocksByDragRequest, moveBlocksByStepRequest, insertBodyBlockAt, copyBlockToClipboard, pasteBlockFromClipboard } = useDocumentBodyCommands({ getDocument: getCurrentSessionDocument, copyDocumentBlock, selectedId, getSelectedId: getSelectedBlockId, setSelectedId: selectBodyBlock, setSelectedInlineMath, getSelectionBookmark: getBodySelectionBookmark, commitDocumentChange, setCanPasteProblem, setStatusMessage });
+  const { addBlock, insertProblemFromTextFlowCommand, wrapBlockInColumns, unwrapColumns, unwrapBox, resizeLayoutColumns, updateBlock, updateBlockSpaceAfter, removeBlock, removeBlocks, moveBlocksByDragRequest, moveBlocksByStepRequest, insertBodyBlockAt, copyBlockToClipboard, pasteBlockFromClipboard } = useDocumentBodyCommands({ getDocument: getShownDocument, copyDocumentBlock, selectedId, getSelectedId: getSelectedBlockId, setSelectedId: selectBodyBlock, setSelectedInlineMath, getSelectionBookmark: getBodySelectionBookmark, commitDocumentChange, setCanPasteProblem, setStatusMessage });
 
   const insertTemplate = useCallback((template: TemplateItem) => {
     insertContentAt(templateInsertContent(template), null, { x: 24, y: 24 }, tEditor("status.templateInserted"));
@@ -4644,6 +4670,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const notebookActive = writing && (!isWhiteboardDocument || !!embeddedHost?.notebook) && (!documentWriteBlocked || !!embeddedHost?.waiting)
     && !versionHistoryPreviewActive;
   const pageEditorMounted = workspaceReady && !activeDocumentOpenFailure && !versionHistoryPreviewActive;
+  // 次の白紙が出てくるのは、iPad のノートのページだけ。書けない共有の教材と、一部だけを見せている間は出さない。
+  const addsSheets = notebookActive && !!embeddedHost?.notebook && !isWhiteboardDocument && !problemDisplayActive && sessionWritable;
+  useEffect(() => { if (!addsSheets) nextSheets.clear(); }, [addsSheets, nextSheets]);
+  const renderNextSheet = useCallback((paper: PaperBelow) => <NextSheet sheets={nextSheets} {...paper}/>, [nextSheets]);
   useRequestedDocumentLocation({
     ready: pageEditorMounted, fileId: activeFileId, document, root: editorCanvasElement,
     selectBlock: id => { setSelectedInlineMath(null); setSelectedId(id); },
@@ -5369,7 +5399,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       {/* ヘッダーはリボン UI (`editor-shell/chrome`) が描く。保存状態のバッジとタブの点は
           リボンの中で葉が購読するので、ここで saveState を読む必要はない。 */}
       {paneFocused && (notebookActive ?
-        <NotebookTools surface={editorCanvasElement} doc={document} commit={commitDocumentChange}
+        <NotebookTools surface={editorCanvasElement} doc={shownDocument} commit={commitDocumentChange} nextSheets={addsSheets ? nextSheets : undefined}
           discussion={commentPanelProps}
           search={{ query: searchQuery, change: setSearchQuery, next: findNext, previous: findPrevious, matches: searchMatchCount, hidden: problemDisplayEditing.hiddenBlockIds, select: setSelectedId }}
           tablet={!!embeddedHost?.notebook} file={embeddedHost} whole={exportWholeDocument} board={isWhiteboardDocument ? notebookBoard : undefined} textBoxes={isWhiteboardDocument ? undefined : notebookTextBoxes} undo={undoDocumentChange} redo={redoDocumentChange} nextStep={nextHistoryStep}
@@ -5580,7 +5610,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             // capture の stopPropagation も <main inert> も window リスナーには効かない
             // （どちらも「window より下」しか止められない）ので、フラグで渡すしかない。
             shortcutsSuppressed={ribbonBackstageOpen || !paneFocused}
-            document={document}
+            document={shownDocument}
+            renderBelowPages={addsSheets ? renderNextSheet : undefined}
             selectedId={selectedId}
             selectedInlineMath={selectedInlineMath}
             commentThreads={commentThreads}

@@ -31,6 +31,14 @@ export function sheetLengths(doc: SigmaDocument, { pages, count }: SheetPlaces):
   return starts[0]?.[1] === 0 && [...lengths.values()].every(length => length > 0) ? lengths : undefined;
 }
 
+/**
+ * How many pages there are when something ends at `bottom`. A picture as large as the paper can end a little below it,
+ * as it hangs on the text. That takes no page of its own.
+ */
+export function pagesDownTo(bottom: number, { stride, height }: { stride: number; height: number }, spare = TEXT_INSET_PX): number {
+  return Math.max(1, Math.ceil((bottom - height - spare) / stride) + 1);
+}
+
 /** The block without a page break of its own before it. The start of a sheet says that already. */
 export function withoutBreak(block: SigmaBlock): SigmaBlock {
   if (isPageSection(block) || !block.pagination?.break) return block;
