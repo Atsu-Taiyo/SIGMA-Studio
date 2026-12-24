@@ -52,7 +52,7 @@ import { OVERLAY_IMAGE_FILE_ACCEPT } from "@/lib/overlay-image-files";
 import { POWERPOINT_IMPORT_ACCEPT } from "@/lib/powerpoint-import";
 import { PDF_IMPORT_ACCEPT } from "@/lib/pdf-import/build-document";
 import { EXTENSION_ICON_COMPONENTS } from "@/components/editor/extensions/extension-icons";
-import { AlertTriangle, ArrowDownRight, PlusCircle } from "lucide-react";
+import { AlertTriangle, ArrowDownRight } from "lucide-react";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
 import type { DesktopUpdateState } from "@/types/desktop";
