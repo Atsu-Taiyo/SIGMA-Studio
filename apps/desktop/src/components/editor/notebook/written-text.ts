@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { Editor } from "@tiptap/core";
 import type { TextAlign } from "@/features/document";
+import { useQuietState } from "@/lib/react/use-quiet-state";
 import { TEXT_ALIGN_OPTIONS } from "../editor-shell/constants";
 import { useRecentColors } from "./recent-colors";
 import { textFormatFor, type SendFormat, type TextFormat } from "./text-format";
@@ -79,6 +80,27 @@ function alignInBox(): TextAlign | undefined {
   return TEXT_ALIGN_OPTIONS.find(({ value }) => value === align)?.value ?? "left";
 }
 
+/**
+ * Looks at the text again when the caret goes elsewhere, and after each change of the text. That is before the screen is drawn: an
+ * update left for later with each letter waits for a task which does not come while the letters are faster (`useQuietState`).
+ */
+function useLook(look: () => void) {
+  useLayoutEffect(() => {
+    look();
+    document.addEventListener("selectionchange", look);
+    return () => document.removeEventListener("selectionchange", look);
+  });
+}
+/** Where the text being written is now, as one word. While a field of the panel is written in, the text is as it was. */
+export function useWrittenPlace(canvas: HTMLElement): string | undefined {
+  const [at, setAt] = useQuietState<string | undefined>(undefined);
+  useLook(() => {
+    const text = writtenText(canvas);
+    if (text) setAt([text.left, text.top, text.width, text.height].map(Math.round).join());
+  });
+  return at;
+}
+
 /** How the text at the caret looks and what changes it, for the island beside it (`TextIsland`) and for the panel of all settings. */
 export function useWrittenFormat({ canvas, toolbar, send, cell }: {
   canvas: HTMLElement; toolbar: TextFormat;
@@ -107,24 +129,15 @@ export function useWrittenFormat({ canvas, toolbar, send, cell }: {
       for (const type of ["click", "keydown"]) window.removeEventListener(type, pressed, true);
     };
   }, []);
-  // Looked at again when the caret goes elsewhere, and after each change of the text.
-  const [now, setNow] = useState<{ at?: string; align?: TextAlign }>({});
-  useEffect(() => {
-    const look = () => {
-      const text = writtenText(canvas), at = text && [text.left, text.top, text.width, text.height].map(Math.round).join(), align = alignInBox();
-      // A field of the panel is being written in: the text is as it was.
-      if (at) setNow(before => before.at === at && before.align === align ? before : { at, align });
-    };
-    look();
-    document.addEventListener("selectionchange", look);
-    return () => document.removeEventListener("selectionchange", look);
-  });
+  /** The side the lines of a box or a cell go to. The body has none here. */
+  const [align, setAlign] = useQuietState<TextAlign | false | undefined>(undefined);
+  useLook(() => { if (writtenText(canvas)) setAlign(alignInBox() ?? false); });
 
   const known = send ? textFormatFor(toolbar, send, { canBlockStructure: !cell }) : toolbar;
-  const look = { ...known.text, ...(now.align && { textAlign: now.align }) };
+  const look = { ...known.text, ...(align && { textAlign: align }) };
   const format: TextFormat = { ...known, setLineHeight: cell ? undefined : known.setLineHeight, text: { ...look,
     setTextColor: color => { colorUsed(color); look.setTextColor(color); },
     setTextBackgroundColor: color => { if (color) colorUsed(color); look.setTextBackgroundColor(color); } } };
-  /** `at`: where the text is now. `body`: it is a part of the body. A box and a cell are told by the side their lines go to. */
-  return { format, recent, at: now.at, body: !!now.at && !now.align, back };
+  /** `body`: the text is a part of the body. */
+  return { format, recent, body: align === false, back };
 }

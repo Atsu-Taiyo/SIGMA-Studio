@@ -113,7 +113,7 @@ function useDragState() {
   return {lifted,target,taps};
 }
 
-export function Workspace({ data, back, note, create, shared, sharedView=false, showShared, share }: {data:Listing; back?():void; note?:SigmaDocument; create(kind?:NewKind):void;
+export function Workspace({ data, back, note, create, shared, sharedView=false, showShared, share }: {data:Listing; back?():void; note?:Pick<SigmaDocument, "comments">; create(kind?:NewKind):void;
   shared?:Shared; sharedView?:boolean; showShared?(shown:boolean):void; share?(item:SharingItem):void}) {
   const counts = countCommentThreads(note?.comments);
   function openDiscussion(filter: CommentView) {

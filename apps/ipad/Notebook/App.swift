@@ -196,6 +196,8 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         switch action {
         case "visible":
             launch.finish()
+        // The process is still there, but the page in it cannot go on. What it sent before this is with the app.
+        case "restart": webViewWebContentProcessDidTerminate(web)
         case "ready":
             guard !ready else { return }
             ready = true

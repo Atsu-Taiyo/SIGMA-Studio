@@ -6,6 +6,7 @@ import { closeJournal } from "@/components/editor/notebook/ink-journal";
 import type { SigmaDocument } from "@/features/document";
 import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { NoteMark } from "./NoteMark";
+import { ScreenGuard } from "./ScreenGuard";
 import { materials } from "./materials";
 import { copyText } from "./shared/native";
 import { newDocument, NEW_NOTE } from "./new-note";
@@ -31,14 +32,18 @@ export interface Opened {
   keep?: string;
 }
 
+/** What the app around an open note shows of it: its name, and the count of its comments. */
+export type NoteFacts = Pick<SigmaDocument, "docId" | "metadata" | "comments">;
+const sameFacts = (a: NoteFacts, b: NoteFacts) => a.docId === b.docId && a.metadata.title === b.metadata.title && a.comments === b.comments;
+
 /** What one open note tells the app around it. */
 export interface NoteEvents {
   status(message: string): void;
   warn(message: string): void;
   apart(names: { from: string; to: string } | undefined): void;
   error(message: string): void;
-  /** The note as it is now, for the library's count of comments. */
-  changed(doc: SigmaDocument | undefined): void;
+  /** It has other facts now. It is not told of each letter: the whole app would be drawn again. */
+  changed(note: NoteFacts | undefined): void;
 }
 
 /**
@@ -48,7 +53,8 @@ export interface NoteEvents {
 export function OpenNote({ opened, front, covered, events, share }: { opened: Opened; front: boolean; covered: boolean; events: NoteEvents;
   /** For a note of the library, where the app can share. */
   share?(name: string): void }) {
-  const [doc, setDoc] = useState<SigmaDocument>();
+  /** The note as it was opened. What is written since then is in its editor, and here in `screen`: a letter does not draw this again. */
+  const [read, setRead] = useState<SigmaDocument>();
   const [name, setName] = useState<string>();
   const [session, setSession] = useState("");
   /** The file is a material of version 2.0, which the desktop app opens as well. */
@@ -58,7 +64,6 @@ export function OpenNote({ opened, front, covered, events, share }: { opened: Op
   const edited = useRef(false);
   /** The note on the screen, and what its file has of it. */
   const screen = useRef<SigmaDocument>(undefined);
-  screen.current = doc;
   const filed = useRef<SigmaDocument>(undefined);
   const eventsRef = useRef(events);
   eventsRef.current = events;
@@ -98,7 +103,8 @@ export function OpenNote({ opened, front, covered, events, share }: { opened: Op
       const whole = before ? withUnsavedFigures(next, before.screen, before.filed) : next;
       if (before && losesEdit(before.screen, before.filed)) eventsRef.current.warn("ほかの端末での変更を読み込みました。同時に直した所が残っているか確かめてください。");
       filed.current = next;
-      setDoc(whole);
+      screen.current = whole;
+      setRead(whole);
       if (whole !== next) {
         touched.current = edited.current = true;
         sendToTablet({ action: "save", session, json: contents(whole) });
@@ -138,14 +144,14 @@ export function OpenNote({ opened, front, covered, events, share }: { opened: Op
       window.removeEventListener("sigma-separated", separated);
     };
   }, [front]);
-  useEffect(() => { if (front) eventsRef.current.changed(doc); }, [front, doc]);
+  useEffect(() => { if (front) eventsRef.current.changed(screen.current); }, [front, read]);
 
   const loadMembers = useCallback(async () => peopleInNotebook(screen.current?.comments), []);
-  if (!doc) return null;
+  if (!read) return null;
   return <div inert={covered || !front} hidden={!front} className="tablet-editor" data-note-session={session}>
-    <Suspense>
-      <EditorShell key={session + doc.docId} loadCommentMentionCandidates={loadMembers} embeddedHost={{
-        notebook: true, mark: <NoteMark size={32}/>, document: doc, name, inkSession: session, background: !front,
+    <ScreenGuard key={session + read.docId} library><Suspense>
+      <EditorShell loadCommentMentionCandidates={loadMembers} embeddedHost={{
+        notebook: true, mark: <NoteMark size={32}/>, document: read, name, inkSession: session, background: !front,
         rename(name) {
           setName(name);
           sendToTablet({ action: "workspace", operation: "rename", name });
@@ -153,10 +159,12 @@ export function OpenNote({ opened, front, covered, events, share }: { opened: Op
         // A file from elsewhere has no name here, and stays where it is.
         share: name ? share : undefined,
         onChange(next) {
-          if (next === doc) return;
-          setDoc(next);
-          if (touched.current || !anchoredOnly(next, doc)) edited.current = true;
+          const before = screen.current ?? read;
+          if (next === before) return;
+          screen.current = next;
+          if (touched.current || !anchoredOnly(next, before)) edited.current = true;
           save(next);
+          if (front && !sameFacts(next, before)) eventsRef.current.changed(next);
         },
         onSave: save,
         contents,
@@ -164,6 +172,6 @@ export function OpenNote({ opened, front, covered, events, share }: { opened: Op
         exportTex,
         materials: materials(),
       }}/>
-    </Suspense>
+    </Suspense></ScreenGuard>
   </div>;
 }

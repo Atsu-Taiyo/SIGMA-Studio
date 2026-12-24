@@ -69,6 +69,7 @@ import { createId } from "@/lib/id";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { useAppLocale, useT } from "@/lib/i18n/react";
+import { useQuietState } from "@/lib/react/use-quiet-state";
 
 import { GraphVideoExportRow, type GraphVideoExportState } from "./GraphVideoExportRow";
 import { GraphParameters } from "./GraphParameters";
@@ -138,7 +139,8 @@ export function Graph3DSettingsPanelHost({
   onUndo: () => void;
   onRedo: () => void;
 }) {
-  const [selected, setSelected] = useState<SelectedOverlayGraph3D | null>(null);
+  // The canvas tells again that no 3D graph is chosen with each change of its shapes: only news is an update.
+  const [selected, setSelected] = useQuietState<SelectedOverlayGraph3D | null>(null);
 
   useEffect(() => {
     const handleSelect = (event: Event) => {
@@ -148,7 +150,7 @@ export function Graph3DSettingsPanelHost({
     };
     window.addEventListener(SELECT_OVERLAY_GRAPH3D_EVENT, handleSelect);
     return () => window.removeEventListener(SELECT_OVERLAY_GRAPH3D_EVENT, handleSelect);
-  }, []);
+  }, [setSelected]);
 
   useEffect(() => {
     // 本文・空白・別図形へ選択が移ったら畳む。開いていないときは何もしない。
