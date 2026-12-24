@@ -16,8 +16,8 @@
   --editor-selection-background:color-mix(in srgb,var(--text-secondary) 22%,transparent);
   accent-color:var(--text-primary);
 }
-/* What is chosen on the page has the frame and the handles of the editor of the material, and what is dragged its guides, in their color. */
-:is(.notebook-chrome, .overlay-selection-box, .overlay-drawing-vertex-marker, .overlay-snap-guides) {
+/* What is chosen on the page has the frame and the handles of the editor of the material, what is dragged its guides, and what is pulled around figures its rectangle, in their color. */
+:is(.notebook-chrome, .overlay-selection-box, .overlay-drawing-vertex-marker, .overlay-snap-guides, .overlay-marquee-box) {
   --accent:var(--primary-500);
   --shadow-focus-ring:0 0 0 2px color-mix(in srgb,var(--accent) 22%,transparent);
 }
@@ -319,6 +319,22 @@
 /* The menu of what is chosen, under a long press and the dots: rows for a finger, as many as the screen has room for. */
 :is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel, .page-context-menu, .problem-context-menu, .page-context-menu-submenu-panel, .material-action-menu) [role^=menuitem] { min-height:44px; font-size:14px; }
 .overlay-shape-context-menu { max-height:min(82vh, var(--radix-dropdown-menu-content-available-height)); }
+/* The pictures for what is chosen are the same in its bar and in the first row of its menu, and so is the place which a finger needs for each. */
+:is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) button:where(:not(.sketch-options *)) { width:44px; min-width:44px; height:44px; margin:0; padding:2px; border-radius:var(--radius-control); background-clip:content-box; }
+:is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) .selection-toolbar-font { width:auto; max-width:160px; padding:2px var(--space-sm); font-size:14px; }
+:is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) .selection-toolbar-size-value { border:0; font-size:14px; }
+:is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) svg[width="16"]:where(:not(.sketch-options *)) { width:18px; height:18px; }
+:is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) .toolbar-icon-color-glyph { font-size:16px; }
+:is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) .toolbar-icon-color-stripe { right:13px; bottom:9px; left:13px; }
+/* A finger leaves no pointer above what it has pressed. */
+@media (hover:none) {
+  :is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) button:not(:active, .active, [data-round]):where(:not(.sketch-options *)) { background-color:transparent; }
+}
+.overlay-menu-format, .overlay-menu-format :is(.selection-toolbar-row, .selection-toolbar-size) { gap:0; }
+.overlay-menu-format .selection-action-divider { display:none; }
+.overlay-menu-format :is(.selection-toolbar-font, .selection-toolbar-size-value) { display:inline-flex; align-items:center; justify-content:center; border:0; background:transparent; }
+.overlay-menu-format .sketch-options button { min-height:44px; font-size:14px; }
+.overlay-shape-context-menu-opacity input { height:44px; }
 .overlay-shape-context-menu-grid .compact { font-size:12px; }
 /* The kinds of a figure scroll with the menu they stand in. */
 .overlay-shape-context-menu .overlay-shape-type-picker { max-height:none; }

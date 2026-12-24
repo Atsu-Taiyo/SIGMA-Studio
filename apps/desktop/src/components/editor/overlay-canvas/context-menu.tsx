@@ -40,7 +40,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { OverlayFormatControls, OverlayMenuExtras } from "./menu-slots";
-import { useContext, useState } from "react";
+import { Fragment, useContext, useState, type ReactNode } from "react";
 import {
   ContextMenu,
   ContextMenuGroup,
@@ -50,7 +50,7 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger,
 } from "@/components/ui/ContextMenu";
-import { Slider } from "@/components/ui/Slider";
+import { Slider, type SliderProps } from "@/components/ui/Slider";
 import { type OverlayArrangeAction } from "./reorder-shapes";
 import type { ShapeMenuEntry, ShapeMenuItem, ShapeMenuItemId } from "./shape-action-menu";
 import { buildShapeTypeChangeSections } from "./shape-gallery";
@@ -161,6 +161,9 @@ export function useShapeMenuLabels(): Record<ShapeMenuItemId, string> & { order:
   };
 }
 
+/** 並べるもの。`rows` は呼び出し側だけが持つ項目で、そのまま描く (iPad のメニュー `notebook/FigureMenu`)。 */
+export type ShapeMenuPart = ShapeMenuEntry | { kind: "rows"; rows: ReactNode };
+
 /**
  * 図形のメニュー。右クリックでも、選択カードの「…」ボタンでも、これを開く。何を並べるかは
  * `buildShapeActionMenu` (`shape-action-menu.ts`) が決め、ここは並びのとおりに描くだけ。
@@ -180,7 +183,7 @@ export function OverlayShapeContextMenu({
   y: number;
   /** 何に対して開いたか。開いたまま別の入口から開き直したとき、同じ座標でも新しいメニューにする。 */
   targetKey?: string;
-  entries: readonly ShapeMenuEntry[];
+  entries: readonly ShapeMenuPart[];
   arrangeShortcutLabels?: Partial<Record<OverlayArrangeAction, string>>;
   onSelect: (id: Exclude<ShapeMenuItemId, "changeShapeType">) => void;
   onChangeShapeType: (command: ShapeTypeChangeCommand) => void;
@@ -242,6 +245,8 @@ export function OverlayShapeContextMenu({
           case "separator":
             if (!renderFormat && entries[index - 1]?.kind === "format") return null;
             return <ContextMenuSeparator key={`separator-${index}`} />;
+          case "rows":
+            return <Fragment key={`rows-${index}`}>{entry.rows}</Fragment>;
           case "item":
             return entry.id === "changeShapeType" && shapeTypePickerOpen && !entry.disabled
               ? [renderItem(entry), <ShapeTypePicker key="shape-type-picker" onChangeShapeType={onChangeShapeType} />]
@@ -264,28 +269,39 @@ export function OverlayShapeContextMenu({
               </ContextMenuGroup>
             );
           case "opacity":
-            // 不透明度はメニューの項目ではなく、その場で動かすスライダー。矢印キーの移動には入らず、Tab で入って
-            // Tab・Shift+Tab で項目へ戻る (ContextMenu が扱う)。
             return (
-              <label key="opacity" className="overlay-shape-context-menu-opacity">
-                <span>{labels.opacity}</span>
-                <Slider
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={entry.value}
-                  disabled={entry.disabled}
-                  aria-label={labels.opacityAria}
-                  data-testid="overlay-image-opacity-slider"
-                  onChange={(event) => onImageOpacityChange(Number(event.target.value))}
-                />
-                <output>{Math.round(entry.value * 100)}%</output>
-              </label>
+              <MenuOpacityRow
+                key="opacity"
+                percent={Math.round(entry.value * 100)}
+                slider={{
+                  min: 0,
+                  max: 1,
+                  step: 0.01,
+                  value: entry.value,
+                  disabled: entry.disabled,
+                  onChange: (event) => onImageOpacityChange(Number(event.target.value)),
+                }}
+              />
             );
         }
       })}
       {extras}
     </ContextMenu>
+  );
+}
+
+/**
+ * 不透明度の行。メニューの項目ではなく、その場で動かすスライダー。矢印キーの移動には入らず、Tab で入って
+ * Tab・Shift+Tab で項目へ戻る (ContextMenu が扱う)。
+ */
+export function MenuOpacityRow({ percent, slider }: { percent: number; slider: SliderProps }) {
+  const labels = useShapeMenuLabels();
+  return (
+    <label className="overlay-shape-context-menu-opacity">
+      <span>{labels.opacity}</span>
+      <Slider {...slider} aria-label={labels.opacityAria} data-testid="overlay-image-opacity-slider" />
+      <output>{percent}%</output>
+    </label>
   );
 }
 

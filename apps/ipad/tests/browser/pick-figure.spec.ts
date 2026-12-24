@@ -305,7 +305,7 @@ test("つまみを引いている間のもう1本の指は、Shift キーの代�
       };
       const pinch = (phase: string, scale: number) => window.dispatchEvent(new CustomEvent("sigma-pinch", { detail: { phase, scale, x: px, y: py } }));
       const to = async ([dx, dy]: readonly [number, number]) => { for (let i = 1; i <= 6; i++) { pointer("pointermove", 21, x + dx * i / 6, y + dy * i / 6); await wait(16); } };
-      const seenNow = () => { const { width, height } = document.querySelector(".notebook-chrome .overlay-selection-box")!.getBoundingClientRect(); return { width, height, angle: document.querySelector(".notebook-angle")?.textContent ?? null }; };
+      const seenNow = () => { const { width, height } = document.querySelector(".notebook-chrome .overlay-selection-box")!.getBoundingClientRect(); return { width, height, angle: document.querySelector(".overlay-drag-readout")?.textContent ?? null }; };
       /** Once it has stood still for a few frames. */
       const now = async () => {
         await wait(60);
