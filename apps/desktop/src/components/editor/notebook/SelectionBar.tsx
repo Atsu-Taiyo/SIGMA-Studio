@@ -11,7 +11,7 @@ import { ColorButton, WidthButton } from "./InkButtons";
 /** After the page was moved under the actions, they are put right this much later. */
 const SETTLED_MS = 120;
 /** Where a place of the paper is on the screen. */
-function onScreen(canvas: HTMLElement, { left, top, width, height }: Area, scale: number) {
+export function onScreen(canvas: HTMLElement, { left, top, width, height }: Area, scale: number) {
   const paper = canvas.getBoundingClientRect();
   return new DOMRect(paper.left + left * scale, paper.top + top * scale, width * scale, height * scale);
 }

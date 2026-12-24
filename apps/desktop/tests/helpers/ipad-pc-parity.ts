@@ -56,7 +56,7 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
     { name: "90° 回転", pc: ["menu:transform.rotateClockwise", "menu:transform.rotateCounterclockwise"], change: "yes", at: ['"transform.rotateClockwise": true'] },
     { name: "左右・上下反転", pc: ["menu:transform.horizontal", "menu:transform.vertical"], change: "yes", at: ['"transform.horizontal": true', '"transform.vertical": true'] },
     { name: "好きな角度に回すハンドル", pc: ["code:rotateShapesAround"], change: "yes", at: ["turnGrip("], note: "手書きも回せる。回している間のもう1本の指が、15度ごとに止める Shift キーの代わり" },
-    { name: "大きさを変えるハンドル・線の端や角の点", pc: ["code:resizeShapesToBounds"], change: "yes", at: ["<SelectionFrame"], note: "計算は PC と同じ関数。引いている間のもう1本の指が Shift キーの代わり。手書きが入ると、角では縦横の比を保つ" },
+    { name: "大きさを変えるハンドル・線の端や角の点", pc: ["code:resizeShapesToBounds"], change: "yes", at: ["<SelectionFrame"], note: "計算は PC と同じ関数で、引いている間の数字（角の丸み・円弧の角度など）は PC と同じ部品。引いている間のもう1本の指が Shift キーの代わり。手書きが入ると、角では縦横の比を保つ" },
     { name: "線の端を図形につなぐ", pc: ["code:findConnectionGuide"], change: "yes", at: ["findConnectionGuide("], note: "つないだ線は、図形を動かす間もついて動く" },
     { name: "動かすとき・大きさを変えるときに、ほかの図形にそろう", pc: ["code:snapBoundsToGeometry"], change: "yes", at: ["snapBoundsToGeometry("], note: "いつもそろう。細かく置くときは紙を拡大するか、「位置とサイズ」の数値で決める" },
     { name: "位置・大きさ・角度の数値", pc: ["menu:placement"], change: "yes", at: ["<FigurePlacementFields", "placement: true"] },

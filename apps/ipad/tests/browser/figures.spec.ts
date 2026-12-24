@@ -123,6 +123,21 @@ test("線の端のつまみで、片方の端だけが動く", async ({ page }) 
   expect(after.width - before.width).toBeCloseTo(40, 0); expect(after.height - before.height).toBeCloseTo(60, 0);
 });
 
+test("円弧を引いている間は、半径と角度がペンの上に出て、離すと消える", async ({ page }) => {
+  await open(page, note());
+  await tool(page, "ほかの図形"); await page.getByRole("button", { name: "円弧", exact: true }).click();
+  const said = page.locator(".overlay-drag-readout");
+  await stylus(page, line(300, 560, 420, 470), { lift: false });
+  // As wide and as high as it was drawn, and a quarter of a turn.
+  await expect(said).toHaveText(/^1[12]\d×[89]\d\s+90°$/);
+  const { x, y, width, height } = (await said.boundingBox())!;
+  // Above the tip, where the hand does not lie over it.
+  expect(x + width / 2).toBeCloseTo(420, 0); expect(y + height).toBeLessThan(470 - 40);
+  await stylus(page, [[420, 470]], { down: false });
+  await expect(said).toHaveCount(0);
+  expect((await kept(page)).map(s => s.type)).toEqual(["arc"]);
+});
+
 test("折れ線は点を打って引き、最後の点か「完了」で終わり、始めの点で閉じる", async ({ page }) => {
   await open(page, note());
   await tool(page, "ほかの図形"); await page.getByRole("button", { name: "折れ線" }).click();
@@ -131,7 +146,15 @@ test("折れ線は点を打って引き、最後の点か「完了」で終わ�
   await button(page, "取り消す").click();
   await stylus(page, [[500, 460]]); await stylus(page, [[500, 460]]);
   expect((await kept(page)).map(s => [s.type, (s.props.points as unknown[]).length, !!s.props.closed])).toEqual([["line", 4, false]]);
-  await stylus(page, [[200, 700]]); await stylus(page, [[320, 700]]); await stylus(page, [[260, 620]]); await stylus(page, [[200, 700]]);
+  // From three points on the first one shows that a tap there closes the figure.
+  const closing = page.locator(".overlay-drawing-vertex-marker.close-target");
+  await stylus(page, [[200, 700]]); await stylus(page, [[320, 700]]);
+  await expect(closing).toHaveCount(0);
+  await stylus(page, [[260, 620]]);
+  const { x, y, width, height } = (await closing.boundingBox())!;
+  expect([x + width / 2, y + height / 2]).toEqual([expect.closeTo(200, 0), expect.closeTo(700, 0)]);
+  await stylus(page, [[200, 700]]);
+  await expect(closing).toHaveCount(0);
   expect((await kept(page)).map(s => [(s.props.points as unknown[]).length, !!s.props.closed])).toEqual([[4, false], [3, true]]);
   await stylus(page, [[450, 700]]); await stylus(page, [[560, 640]]);
   await action(page, "完了").click();
@@ -173,7 +196,7 @@ test("囲んだ手書きも、上のつまみで回せる。書いた線は回�
   await page.mouse.move(...from); await page.mouse.down();
   await page.keyboard.down("Shift"); await page.mouse.move(middle[0] + far, middle[1], { steps: 8 });
   // The frame goes around what is seen, which is turned already. The note has it when it is let go.
-  await expect(page.locator(".notebook-angle")).toHaveText("90°");
+  await expect(page.locator(".overlay-drag-readout")).toHaveText("90°");
   await expect.poll(flat).toBeLessThan(-80);
   expect(await lines()).toEqual(before);
   await page.mouse.up(); await page.keyboard.up("Shift");

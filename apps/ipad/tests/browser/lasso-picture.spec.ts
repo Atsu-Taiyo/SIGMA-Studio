@@ -20,25 +20,25 @@ async function lassoKind(page: Page, kind: "自由に囲む" | "四角で囲む"
   await expect(button(page, kind)).toHaveAttribute("aria-pressed", "true");
 }
 
-test("四角で囲むと、引いている間から辺が実線で角に印があり、自由に囲むと破線のまま", async ({ page }) => {
+test("四角で囲むと、引いている間はパソコン版の範囲選択の箱が出て、自由に囲むと破線のまま", async ({ page }) => {
   await openInApp(page, note());
   await lassoKind(page, "四角で囲む");
-  await stylus(page, line(220, 400, 460, 560), { lift: false });
-  await expect(loop(page)).toHaveAttribute("data-rectangle", "");
-  const look = await loop(page).locator("path").evaluate(p => ({ dash: getComputedStyle(p).strokeDasharray, start: p.getAttribute("marker-start"),
-    mid: p.getAttribute("marker-mid"), d: p.getAttribute("d") }));
-  expect(look).toMatchObject({ dash: "none", start: "url(#notebook-loop-corner)", mid: "url(#notebook-loop-corner)" });
-  // The four corners and back to the first.
-  expect(look.d!.split("L")).toHaveLength(5);
+  const box = loop(page).locator(".overlay-marquee-box"), drawn = loop(page).locator("path");
+  await stylus(page, line(460, 560, 220, 400), { lift: false });
+  // Between where the pencil landed and where it is now, whichever way it goes.
+  expect(await box.boundingBox()).toEqual({ x: expect.closeTo(220, 0), y: expect.closeTo(400, 0), width: expect.closeTo(240, 0), height: expect.closeTo(160, 0) });
+  await expect(drawn).not.toHaveAttribute("d", /.+/);
   await page.screenshot({ path: "../../tmp/ipad/lasso/1-rectangle.png" });
-  await stylus(page, [[460, 560]], { down: false });
-  await expect(loop(page).locator("path")).not.toHaveAttribute("d", /.+/);
+  await stylus(page, [[220, 400]], { down: false });
+  await expect(box).toHaveCount(0);
 
   await lassoKind(page, "自由に囲む");
   await stylus(page, line(220, 400, 460, 560), { lift: false });
-  await expect(loop(page)).not.toHaveAttribute("data-rectangle", "");
-  expect(await loop(page).locator("path").evaluate(p => [getComputedStyle(p).strokeDasharray, p.getAttribute("marker-mid")])).toEqual(["6px, 4px", null]);
+  await expect(box).toHaveCount(0);
+  await expect(drawn).toHaveAttribute("d", /^M.+ L/);
+  expect(await drawn.evaluate(p => getComputedStyle(p).strokeDasharray)).toBe("6px, 4px");
   await stylus(page, [[460, 560]], { down: false });
+  await expect(drawn).not.toHaveAttribute("d", /.+/);
 });
 
 for (const kind of ["自由に囲む", "四角で囲む"] as const) {

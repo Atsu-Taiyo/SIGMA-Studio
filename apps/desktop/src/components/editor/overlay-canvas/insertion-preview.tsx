@@ -1,5 +1,5 @@
 "use client";
-import { getCurveDrawingHint, getShapeBounds, getTablePlacementBounds, pickStyleDefaultsForInsert, type ClickPointDrawingCommand, type OverlayShapeStyleDefaults } from "@/features/drawing";
+import { getCurveDrawingHint, getShapeBounds, getTablePlacementBounds, pickStyleDefaultsForInsert, type ClickPointDrawingCommand, type OverlayShapeStyleDefaults, type PointHandle } from "@/features/drawing";
 import type { PageArrangement } from "@/features/rendering/core";
 import type { Translate } from "@/lib/i18n";
 import { OverlayPageShift } from "./page-shift";
@@ -117,22 +117,31 @@ export function CurveDrawingMarkers({
   points,
   current,
   closeArmed,
+  scale,
 }: {
-  points: OverlayPoint[];
-  current: OverlayPoint;
+  points: readonly OverlayPoint[];
+  /** Left out where nothing hovers: a finger is only there when it places the next one. */
+  current?: OverlayPoint;
   closeArmed: boolean;
+  /** On paper which is zoomed under them (the notebook), they are as large on the screen at every zoom. */
+  scale?: number;
 }) {
+  const at = ({ x, y }: OverlayPoint) => ({
+    left: x,
+    top: y,
+    ...(scale && { transform: `translate(-50%, -50%) scale(${1 / scale})` }),
+  });
   return (
     <div className="overlay-drawing-markers" aria-hidden="true">
       {points.map((point, index) => (
         <div
           key={index}
           className={`overlay-drawing-vertex-marker ${index === 0 && closeArmed ? "close-target" : ""}`}
-          style={{ left: point.x, top: point.y }}
+          style={at(point)}
         />
       ))}
-      {!closeArmed && (
-        <div className="overlay-drawing-vertex-marker pending" style={{ left: current.x, top: current.y }} />
+      {!closeArmed && current && (
+        <div className="overlay-drawing-vertex-marker pending" style={at(current)} />
       )}
     </div>
   );
@@ -251,6 +260,13 @@ export function TableGridPlacementPreview({ start, current, cellSize }: {
   );
 }
 
+/** What is said of a point of a figure while it is pulled: how round a corner is, how large an arrowhead or an angle. */
+export function adjustmentReadoutText(shape: OverlayShape, handle: PointHandle, t: Translate<"shape">): string | null {
+  // 記述子で受けて、ここで表示言語に直す。
+  const readout = isShapeAdjustmentHandle(handle) ? getShapeAdjustmentReadout(shape, handle) : null;
+  return readout && t(`adjustment.${readout.id}` as never, { replace: readout.values } as never) as unknown as string;
+}
+
 export function getAdjustmentDragReadout(
   mode: OverlayInteractionMode,
   shapes: OverlayShape[],
@@ -262,21 +278,11 @@ export function getAdjustmentDragReadout(
     return null;
   }
 
-  if (mode.id === "overlay.point" && isShapeAdjustmentHandle(mode.handle)) {
+  if (mode.id === "overlay.point") {
     const shapeId = mode.shape.id;
     const liveShape = shapes.find((shape) => shape.id === shapeId);
-    if (!liveShape) {
-      return null;
-    }
-    // 記述子で受けて、ここで表示言語に直す。
-    const readout = getShapeAdjustmentReadout(liveShape, mode.handle);
-    if (!readout) {
-      return null;
-    }
-    return {
-      text: t(`adjustment.${readout.id}` as never, { replace: readout.values } as never) as unknown as string,
-      position: pointerPosition,
-    };
+    const text = liveShape ? adjustmentReadoutText(liveShape, mode.handle, t) : null;
+    return text === null ? null : { text, position: pointerPosition };
   }
 
   if (mode.id === "overlay.insertDrag" && isArcInsertTool(mode.tool)) {
@@ -301,11 +307,17 @@ export function getAdjustmentDragReadout(
   return null;
 }
 
-export function OverlayDragReadout({ text, position }: { text: string; position: OverlayPoint }) {
+/**
+ * The number of what is pulled, beside the pointer. With a `scale` its middle is at the position, and it is as large on
+ * the screen at every zoom: a hand hides what is beside it, so that the notebook says where it stands.
+ */
+export function OverlayDragReadout({ text, position, scale }: { text: string; position: OverlayPoint; scale?: number }) {
   return (
     <div
       className="overlay-drag-readout"
-      style={{ left: position.x + 16, top: position.y + 16 }}
+      style={scale
+        ? { left: position.x, top: position.y, transform: `translate(-50%, -50%) scale(${1 / scale})` }
+        : { left: position.x + 16, top: position.y + 16 }}
     >
       {text}
     </div>

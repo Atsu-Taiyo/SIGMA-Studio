@@ -3,6 +3,7 @@ import { hitsInk, readScratchOut, scratchOut, strokeBounds, type InkLine, type I
 import type { InkStyle } from "@/features/document";
 import type { Area, Figure } from "./figures";
 import { cutFigure, takeFigure, type FigureCut, type FigureRest } from "./cut-figure";
+import type { LassoView } from "./LassoMark";
 import type { RubbedFiguresView } from "./RubbedFigures";
 import { createId } from "@/lib/id";
 import { eraseInkLine } from "@/lib/notebook-ink";
@@ -95,7 +96,6 @@ function unheard(heard: readonly PointerEvent[], events: PointerEvent[]) {
   return events;
 }
 
-const path = (points: readonly { x: number; y: number }[]) => "M" + points.map(p => p.x + "," + p.y).join(" L");
 export const shapeElement = (canvas: HTMLElement, id: string) =>
   canvas.querySelector<HTMLElement>('[data-overlay-shape-id="' + CSS.escape(id) + '"]');
 /** Where the pencil works. A board goes on beyond the box which holds its figures. */
@@ -141,8 +141,8 @@ function hold({ altitudeAngle, azimuthAngle, tiltX, tiltY, pointerType }: Pointe
  */
 export function useInkGestures(options: {
   canvas: HTMLElement | null;
-  /** The line of the lasso, and the size of the eraser at the tip. */
-  loop: RefObject<SVGPathElement | null>; ring: RefObject<HTMLElement | null>;
+  /** What the lasso goes around, and the size of the eraser at the tip. */
+  loop: RefObject<LassoView | null>; ring: RefObject<HTMLElement | null>;
   /** Shows what the eraser has left of figures. */
   rubbed: RefObject<RubbedFiguresView | null>;
   tool: NotebookTool; brush?: InkStyle["brush"]; eraser: EraserMode; rectangle: boolean; finger: boolean;
@@ -214,9 +214,8 @@ export function useInkGestures(options: {
       if (first) { g.felt = true; for (const p of g.points) p.pressure ??= first.pressure; }
       if (g.felt) for (const p of added) p.pressure ??= 0;
     };
-    const draw = (d: string) => latest.current.loop.current?.setAttribute("d", d);
     const clean = () => {
-      latest.current.loop.current?.removeAttribute("d");
+      latest.current.loop.current?.show();
       if (latest.current.ring.current) latest.current.ring.current.hidden = true;
       latest.current.works?.();
     };
@@ -385,7 +384,7 @@ export function useInkGestures(options: {
       }
       if (!added.length) return;
       feel(g, added);
-      const first = g.points[0], p = g.points[g.points.length - 1];
+      const p = g.points[g.points.length - 1];
       if (g.mode === "move") { const { x, y } = way(g); shift(x, y); return; }
       if (tool === "eraser") { rub(g, added); return; }
       if (tool === "shape") { latest.current.sketch(g.points, "drawn", tapped(g)); return; }
@@ -399,7 +398,7 @@ export function useInkGestures(options: {
         const left = scratched(g);
         (g.fading ??= new Fading(canvas)).show(left ? [...left].filter(([, rest]) => !rest.length).map(([id]) => id) : []);
       }
-      if (tool === "lasso") draw(path(latest.current.rectangle ? [first, { x: p.x, y: first.y }, p, { x: first.x, y: p.y }, first] : g.points));
+      if (tool === "lasso") latest.current.loop.current?.show(g.points, latest.current.rectangle);
       else trace(g);
     };
     const end = (e: PointerEvent) => {
