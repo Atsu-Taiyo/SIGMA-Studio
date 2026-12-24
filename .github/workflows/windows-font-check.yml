@@ -23,16 +23,39 @@ on:
       - '!apps/desktop/**/*.test.ts'
       - '!apps/desktop/**/*.test.tsx'
       - 'pnpm-lock.yaml'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: windows-font-check-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: windows-font-check-${{ github.event_name == 'pull_request' && github.event.pull_request.number || format('{0}-{1}', github.event_name, github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
+  # Ordinary PRs defer the 15-minute Windows Electron run to full pre-release checks
+  # (push to main, workflow_dispatch, integrate-*/release-* PRs, or PRs labelled full-ci).
+  scope:
+    name: Windows font check scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - id: decide
+        env:
+          RUN: ${{ github.event_name != 'pull_request' || startsWith(github.head_ref, 'Atsu-Taiyo/integrate-') || startsWith(github.head_ref, 'Atsu-Taiyo/release-') || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$RUN" != true ] && [ -n "$PR_NUMBER" ] && gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" --jq '.[].name' | grep -qx full-ci; then
+            RUN=true
+          fi
+          echo "run=$RUN" | tee -a "$GITHUB_OUTPUT"
+
   font-and-clipboard:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.run == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 25
     env:

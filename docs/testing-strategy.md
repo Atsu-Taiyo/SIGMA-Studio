@@ -1,0 +1,145 @@
+# テスト・検証戦略（3層テスト戦略）
+
+SIGMA Studio は、開発の反復速度とリリース品質を両立するため、検証を次の 3 層に分離する。同じ仕様を複数の層で重複テストせず、各層が最も得意な検証だけを担う。
+
+| 層 | 主な対象・役割 | 代表ツール・ワークフロー | 実行タイミング | 所要目安 |
+| --- | --- | --- | --- | --- |
+| **第1層：普段の作業・小さい PR** | 型・lint・デザイン基準・高速契約テスト・影響範囲単体テスト | `pnpm run typecheck` / `lint` / `design:check` / `test:changed` / `checks.yml`（通常 PR） / `ipad.yml`（`scope` + `unit`） | 手元作業・通常 `pull_request` | 約 5〜8 分（iPad は約 1 分） |
+| **第2層：UI・見た目の変更** | 配置・余白・色・文字サイズ・アイコン統一・文字切れ | Figma 基準画面・部品集 / [`DESIGN.md`](../DESIGN.md) / `design-system/*` / `layout-audit` / `styles-sync` | UI・CSS・部品の変更時 | 数秒〜数分 |
+| **第3層：配布直前の全体検証** | 全単体・ブラウザ E2E 全件・Electron 煙テスト・3 OS 挙動・実機／シミュレータ | `checks.yml`（フル実行）・`browser.yml`・`windows-font-check.yml`・`ipad.yml`（WebKit 全シャード）・`release.yml`（`full-ci-gate`） | `full-ci` ラベル・`integrate-*` / `release-*`・`push` to `main` / `Atsu-Taiyo/ipad`・`workflow_dispatch`・配布タグ | 一括 1 回（約 25〜40 分） |
+
+---
+
+## 1. 普段の作業・小さい PR（手元・CI とも約 5〜8 分）
+
+### 手元での標準検証コマンド
+
+普段の実装・修正では、無関係な全体 E2E やシミュレータを毎回回さず、次の高速組を実行する。
+
+```sh
+pnpm --filter @sigma-studio/desktop exec next typegen
+pnpm run typecheck
+pnpm run lint
+pnpm run design:check
+pnpm run test:changed
+pnpm run test:scripts
+```
+
+- 特定のファイルを狙い撃ちしたいときは `pnpm --filter @sigma-studio/desktop run test <path>` を使う。
+- 比較基準ブランチを変えたいときは `pnpm run test:changed -- --base origin/main` のように指定する（`--dry-run` で実行計画だけ確認できる）。
+- 全単体テストを明示的に回すときは `pnpm run test` または `pnpm run test:changed -- --all` を使う。
+
+### 影響範囲単体テスト（`scripts/run-affected-unit-tests.mjs`）と非 import 結合の補完
+
+通常 PR の `Desktop build and checks`（`desktop` ジョブ）および手元の `pnpm run test:changed` は、`scripts/run-affected-unit-tests.mjs` を通じて変更箇所から影響を受ける単体テストだけを高速実行する。
+
+`vitest run --changed` の静的な `import` グラフだけでは拾えない結合によるテスト漏れを防ぐため、同スクリプトは次の 3 段構えで安全に判定する。
+
+1. **共通設定・基盤変更時の全件フォールバック**：
+   - `package.json`・`pnpm-lock.yaml`・`pnpm-workspace.yaml`・`.pnpmfile.cjs`・`patches/**`・`scripts/patch-*`・`scripts/test-concurrency.*`・`scripts/run-affected-unit-tests.mjs`・`.github/workflows/checks.yml`・`apps/desktop/package.json`・`apps/desktop/vitest.config.*`・`apps/desktop/vitest.setup.*`・`apps/desktop/tsconfig*.json`・`apps/desktop/next.config.*`・`apps/desktop/tests/helpers/**` が変わった場合は自動で全単体テストへフォールバックする。
+2. **変更種別の最適化**：
+   - `apps/desktop/`・`packages/` のコードに変更がない PR（ドキュメントのみ・`scripts/` のみ・`apps/ipad/` のみ等）では、全テストの依存グラフ走査を省略し、該当する非 import 結合テスト（例：`DESIGN.md` 変更時の `tests/layout-audit.test.ts` 等）だけを実行する。
+   - デスクトップ側の変更が `.test.*` ファイルだけのときは、変更されたテストファイルと該当する非 import 結合テストだけを直接実行する。
+3. **非 import 結合の対応表（`NON_IMPORT_COUPLINGS`）**：
+   文字列パスでのファイル読み込み・ディレクトリ走査・AST 解析・子プロセス起動（`sigma.cjs` 等）を伴うテストを、変更パスに応じて確実に追加実行する。
+
+| 変更パス（非 import 結合の起点） | 追加で必ず実行するテスト |
+| --- | --- |
+| `DESIGN.md`・`apps/desktop/eslint/**`・`eslint-suppressions.json`・`document-values.json` | `tests/layout-audit.test.ts`・`eslint/design-system.test.mjs` |
+| `apps/desktop/src/**/*.css`・`packages/viewer/src/**/*.css` | `tests/layout-audit.test.ts`・`src/app/editing-guides.test.ts`（`styles-sync.test.ts` は `fast-checks` でも常時実行） |
+| `apps/desktop/src/lib/i18n/**`・クローム／設定／化学構造等の UI 文言ファイル | `chrome-i18n.test.ts`・`runtime-japanese-literals.test.ts`・各辞書解決テスト（`workspace`/`editor`/`shape`）・英語面テスト・`prompt-locale-flow.test.ts`・`validation-locale.test.ts` |
+| `apps/desktop/src/**/*.{ts,tsx}`（非テスト） | `src/lib/i18n/runtime-japanese-literals.test.ts`・`src/lib/mathlive-internals-boundary.test.ts` |
+| 各 feature / `components/editor` / `components/tiptap` / `components/print/print-flow` / `electron/proposals` / `electron/collaboration` / `electron/**` | 対応する `architecture.test.ts`・`boundary*.test.ts`・`preload-surface.test.ts`・`trusted-ipc.test.ts`・`handler-signature.test.ts`・`menu-accelerator-parity.test.ts`・`startup-order.test.ts` |
+| `apps/desktop/electron/official-skills/**`・`official-skill-definitions.ts`・`apps/desktop/mcp/**` | `electron/official-skills.test.ts`・`mcp/sigma-doc-mcp-official-skill-examples.test.ts`・`mcp/sigma-doc-mcp-guidance-placement.test.ts` |
+| `apps/desktop/cli/**`・`scripts/build-sigma-cli.mjs`・`scripts/run-sigma.mjs`・`sigma-doc-schema.ts`・`types/sigma-doc.ts`・`sigma-doc-edit-schema.ts`・`electron/local-*` | `cli/sigma.test.ts`・`cli/local.test.ts`・`cli/local-writes.test.ts`・`cli/batch-cli.test.ts`・`cli/document-loss*.test.ts`・スキーマ往復／ユニオン整合テスト |
+| `formal/frames.json`・`formal/shared-sync/saved-times.json` | `electron/collaboration/catalog.test.ts` |
+| `apps/desktop/scripts/perf-*.mjs`・`apps/desktop/tests/fixtures/**`・撮影設定 | `tests/perf-harness.test.ts`・`tests/fixtures/perf-fixtures.test.ts`・`tests/docs-shots-manifest.test.ts`・`tests/figma-capture.test.ts` |
+
+### CI のジョブ設計と連続マージ制御
+
+- **`main` 向け通常 `pull_request`**（`full-ci` ラベルなし、かつ `head_ref` が `Atsu-Taiyo/integrate-*` / `Atsu-Taiyo/release-*` でない場合）：
+  - 実行するのは **`ci-scope`・`fast-checks`（`electron:prepare` と bundle upload はスキップ）・`desktop`（影響範囲単体テスト）・`dependency-security`・対象パス変更時のみの契約／証明ジョブ（`selection-proof`・`shared-sync-model`・`public-packages`・`sigma-ai-package`）・`Required CI`**。
+  - GitHub Ruleset（`main: required CI, no bypass`）の必須チェックは高速組（`Required CI`, `Desktop build and checks`, `Dependency security`）。
+  - 重いクロスプラットフォーム・E2E ジョブ（`electron-smoke`・`electron-smoke-required`・`file-lock`・`file-lock-macos`・`pdf-parity`・`cli-pdf`・`windows-pocket-tex`・`user-journeys`・`tex-export-lualatex`・`windows-font-check`）は通常 PR ではスキップする。
+- **フル実行モード（`full-ci` ラベル・`Atsu-Taiyo/integrate-*`・`Atsu-Taiyo/release-*`・`push` to `main`・`workflow_call`・`workflow_dispatch`）**：
+  - 全ジョブを実行し、`desktop` も全単体テストを実行する。`Required CI` は全ジョブの成功を必須とする（1 つでも `skipped` があれば失敗）。
+- **連続 `push` の最新優先（`concurrency`）**：
+  - `checks.yml`・`windows-font-check.yml`・`ipad.yml` は、`pull_request` に加えて `push` でも古い Run をキャンセルして最新の `push` Run だけ完走させる。
+  - `workflow_call` および `workflow_dispatch` は別の `concurrency.group` と `cancel-in-progress: false` を使い、リリース検証や手動フル実行が途中で打ち切られないようにする。
+- **`Atsu-Taiyo/ipad` 向け通常 `pull_request`**（`full-ci` ラベルなし、かつ統合・配信ブランチでない場合）：
+  - `ipad.yml` は `scope` と `unit`（約 1 分）のみを実行し、`ipad-tests` は `scope`・`unit` 成功で緑を返す。
+  - `checks.yml` 側も `ci-scope`・`fast-checks`・`desktop`（影響範囲単体テスト）・`Required CI` のみ実行する。
+  - `full-ci` ラベル・統合／配信ブランチ・`push` to `Atsu-Taiyo/ipad`・`workflow_dispatch` では WebKit E2E 全 6 シャードを一括実行する。
+
+---
+
+## 2. UI・見た目の変更（Figma 照合とデザインシステム検査）
+
+見た目の回帰は Playwright E2E spec の量産ではなく、デザイン正本と機械検査で防ぐ。
+
+- **デザイン正本との照合**：配置・余白・色・文字サイズ・アイコン統一・文字切れは、Figma の基準画面・部品集および [`DESIGN.md`](../DESIGN.md)・[`docs/design-rules.md`](design-rules.md) と突き合わせる。
+- **機械検査（`fast-checks` に組み込み済み）**：
+  - `pnpm run lint`（`design-system/*` ESLint 規則 + `inline-config-guard.mjs`）
+  - `pnpm run design:check`（`eslint-suppressions.json`・`document-values.json` の増加防止と新規違反検出）
+  - `tests/layout-audit.test.ts`（`DESIGN.md` の数値契約）
+  - `src/components/editor/editor-shell/chrome/chrome-i18n.test.ts`（クローム辞書の過不足）
+  - `packages/viewer/src/styles-sync.test.ts`（共有紙面 CSS の同期）
+- **実アプリ画面のレイアウトずれ自動検出**：
+  - 画面の余白・高さ・揃い・はみ出し・重なり、ボックス・問題枠・改ページのずれは `pnpm run layout:audit`（`.agents/skills/audit-sigma-layout/`）で一括検出する。
+
+---
+
+## 3. 不具合修正・テスト追加の原則（重複排除）
+
+- **下位層で固定する**：分岐・境界値・データ変換・レイアウト計算・永続化ロジックの不具合は、原則として単体テストまたは契約テストで再現・固定する。
+- **E2E を増やさない**：単体テスト・契約テスト・Figma / `DESIGN.md` 照合で担保できる確認のために、新しい Playwright E2E spec ファイルを追加しない。
+- **機能マップに絞る**：実アプリ操作・OS 固有挙動・保存から再起動／PDF 書き出しまでの配線確認は、機能マップ（[`.agents/skills/verify-sigma-studio/features/`](../.agents/skills/verify-sigma-studio/features/README.md)・Issue #733）と `verify-sigma-studio` スキルの代表導線に集約する。
+
+---
+
+## 4. 配布時の機械保証（`release.yml`）
+
+通常 PR の CI を高速化しても、全体検証を通過していないコミットが配布タグで素通りしないよう、`.github/workflows/release.yml` に機械ゲート `full-ci-gate`（`scripts/check-release-full-ci.mjs`）を設けている。
+
+- `release.yml` の `prepare-release` と `release` は、共有サーバー互換検査（`sharing-server`）と **`full-ci-gate`** の両方が成功するまで開始しない。
+- `full-ci-gate` は GitHub Actions API を照会し、タグ対象コミット（`GITHUB_SHA`）に対して `checks.yml` の**フル実行**（`push`・`workflow_dispatch`・`workflow_call` のいずれか）が完了し、かつ `Required CI` ジョブが `success` であることを検証する。
+- 未通過（実行中・失敗・未実行・通常 PR の部分実行のみ）の場合はビルド・ドラフト作成の前に即座に停止する。
+- タグを打つ前の手元確認は次のコマンドで行える（`gh auth` または `GH_TOKEN` を使用）：
+
+```sh
+pnpm run release:check-ci
+# 特定コミットを確認する場合
+node scripts/check-release-full-ci.mjs --sha <commit-sha>
+```
+
+---
+
+## 配布直前の TODO チェックリスト
+
+PC リリース統合（`Atsu-Taiyo/integrate-*` / `Atsu-Taiyo/release-*` / `full-ci` ラベル付与 PR / `main` push）および iPad TestFlight 配信の直前に、以下を一括 1 回で通す。出た差分は統合ブランチ上で微調整し、再検証してから配布する。
+
+### PC デスクトップ・CLI・公開 npm パッケージ配布前
+
+- [ ] **全件単体テスト**：`Checks` フル実行の `Desktop build and checks`（全単体テスト・`test:scripts`・`web:test`・`windows_store*_test.py`・`build`・`electron:build`）が緑
+- [ ] **ブラウザ E2E 全件**：`Browser`（`.github/workflows/browser.yml`）の全シャードが緑
+- [ ] **Electron 煙テスト**：`Electron persistence and IPC smoke`（1/3〜3/3）および集約ゲートが緑
+- [ ] **3 OS ファイルロック**：`File locking`（`ubuntu-latest`・`windows-latest`・`macos-latest`）がすべて緑
+- [ ] **Windows 書体・クリップボード**：`Windows font and clipboard checks`（`.github/workflows/windows-font-check.yml`）が緑
+- [ ] **B4 組版 PDF 整合**：`B4 three-column PDF`（`windows-latest`・`macos-latest`）が両方緑
+- [ ] **Windows pocket tables・TeX**：`Windows pocket tables and TeX` が緑
+- [ ] **ユーザー操作導線**：`User journeys`（`macos-latest`・`windows-latest`）が両方緑（機能マップ [`.agents/skills/verify-sigma-studio/features/`](../.agents/skills/verify-sigma-studio/features/README.md) の代表導線を含む）
+- [ ] **SIGMA AI 同梱ランタイム**：`SIGMA AI packaged runtime`（macOS arm64 / x64・Windows x64）がすべて緑
+- [ ] **CLI PDF 書き出し**：`Sigma CLI PDF`（`ubuntu-latest` x64・`ubuntu-24.04-arm`）が両方緑
+- [ ] **LuaLaTeX コンパイル**：`Editable TeX compiled with LuaLaTeX` が緑
+- [ ] **公開 npm パッケージ（React 18 / 19）**：`Public package build and contracts`（React 19 / React 18 ブラウザ検証・tarball 監査・Next.js consumer チェック）が緑
+- [ ] **形式検証（Lean 4）**：`Figure selection proof`・`Shared sync model` が緑
+- [ ] **依存セキュリティ**：`Dependency security` が緑
+- [ ] **配布前機械ゲート確認**：`pnpm run release:check-ci` で対象コミットのフル CI 通過を確認し、共有サーバー同期（[`docs/distribution.md`](distribution.md)）とバージョン整合（`pnpm run version:verify`）を確認
+- [ ] **統合ブランチでの微調整**：上記で検出された差分・フレークを統合ブランチ上で修正し、再実行で全緑を確認してから `v*` タグを作成
+
+### iPad（Σigma Note）TestFlight 配信前
+
+- [ ] **iPad 単体テスト・型検査**：`iPad`（`.github/workflows/ipad.yml`）の `iPad unit tests` が緑
+- [ ] **iPad WebKit E2E 全件**：`full-ci` ラベル・`Atsu-Taiyo/ipad` への `push`・または `workflow_dispatch` で `iPad WebKit` 全 6 シャードを実行し、`iPad tests`（フレーク集計 `falls.mjs` 含む）が緑
+- [ ] **iPad シミュレータ／実機確認**：`apps/ipad/README.md` の起動時確認・操作再現手順、および `release-handoff.ja.md` の引き継ぎ項目（実機での筆圧・遅延・パームリジェクション・iCloud / 共有同期・更新インストール挙動）を確認
+- [ ] **統合ブランチでの微調整**：シミュレータ／実機・WebKit E2E で出た差分を統合ブランチ上で修正し、再確認してから TestFlight へ配信
