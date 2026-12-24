@@ -34,6 +34,8 @@ interface Mark {
   words: (now: Input, settled: boolean) => Words | undefined;
   /** The edits since, which the figure has not followed yet. */
   edits: readonly Edit[];
+  /** It has followed these words in an edit. They need not stand beside it any more: it goes with their line, not along it. */
+  followed?: boolean;
 }
 
 /** The figures that still had edits to follow in a body. Undo and redo bring it back without the anchors they got later. */
@@ -153,7 +155,7 @@ function follow(input: Input, marks: Map<string, Mark>) {
     const moved = target.blockId !== anchor.blockId || line.index !== anchor.line!.index;
     const tied = moved ? tiedTo(anchor, target) : anchor;
     if (moved) { targets.set(id, target); mark.given.push(tied); }
-    marks.set(id, { ...mark, anchor: tied, ...(settled ? { words: () => words, edits: [] } : {}) });
+    marks.set(id, { ...mark, anchor: tied, ...(settled ? { words: () => words, edits: [], followed: true } : {}) });
   }
 
   let changed = false;
@@ -188,10 +190,18 @@ function remember(input: Input, marks: Map<string, Mark>, waiting: ReadonlyMap<s
     const width = blockRects.get(anchor.blockId)?.width;
     const known = [marks.get(shape.id), waiting?.get(shape.id)].find(mark => mark && (mark.edits.length ? isGiven(mark, anchor)
       : areOverlayAnchorsEqual(mark.anchor, anchor) && mark.fontRevision === fontRevision && Math.abs((mark.width ?? 0) - (width ?? mark.width ?? 0)) < 0.5));
-    const mark = known ? { ...known, anchor } : readable ? markOf(input, shape, anchor, loaded) : undefined;
+    const mark = known ? { ...known, anchor } : keepFollowed(input, marks.get(shape.id), anchor, loaded) ?? (readable ? markOf(input, shape, anchor, loaded) : undefined);
     if (mark) marks.set(shape.id, mark);
     else marks.delete(shape.id);
   }
+}
+
+/** A font came in the middle of typing, and the words are still in this line. Those beside the figure may be others by now. */
+function keepFollowed(input: Input, mark: Mark | undefined, anchor: BlockAnchor, loaded: boolean): Mark | undefined {
+  if (!mark?.followed || mark.edits.length || !areOverlayAnchorsEqual(mark.anchor, anchor)) return;
+  if (!loaded) return mark;
+  if (lineOf(input.flowRef.current!, mark.words(input, true)!.start, input.zoomFactor)?.index !== anchor.line!.index) return;
+  return { ...mark, width: input.blockRects.get(anchor.blockId)?.width, fontRevision: input.fontRevision };
 }
 
 /** Reads the words that the figure hangs from, or keeps the paragraph to read them once its fonts are there. */

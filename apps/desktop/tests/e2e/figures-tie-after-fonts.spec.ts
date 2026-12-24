@@ -159,3 +159,37 @@ test("はじめての数式を入れても、数式の字体が載った後の�
   release();
   expect(ties(await settled(page))).toEqual(ties(usual));
 });
+
+test("1字ずつ打つ間に字体が次々に載っても、図形は同じ文を一度に入れたときと同じ行に付く", async ({ context }) => {
+  // まだ使っていない漢字を打つと、その字体を読みに行く。図形の文字など、本文の外の字でも同じ。
+  const SENTENCE = "麒麟と鳳凰と獅子が並ぶ絵を", OUTSIDE = ["鱧", "珊"], MORE = "描いてから示す";
+  const write = async (page: Page, words: string) => {
+    for (const letter of words) {
+      await page.keyboard.type(letter);
+      await page.waitForFunction(() => document.fonts.status === "loaded");
+    }
+  };
+  const before = lessonWithTiedFigures();
+  const usual = await editedAsUsual(context, before, async (page) => {
+    await selectText(page, { paragraph: "p2", offset: 4 });
+    await page.keyboard.insertText(SENTENCE + MORE);
+  });
+  expect(ties(usual)).not.toEqual(ties(before));
+  const typed = await editedAsUsual(context, before, async (page) => {
+    await page.route(FONT_FILES, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      await route.continue().catch(() => undefined);
+    });
+    await selectText(page, { paragraph: "p2", offset: 4 });
+    await write(page, SENTENCE);
+    // 1 つ目が載って紙面を測り直す時、2 つ目はまだ載っていない。
+    await page.evaluate(([first, second]) => new Promise((resolve) => {
+      const load = (text: string) => document.fonts.load('16px "M PLUS 1p"', text);
+      document.fonts.addEventListener("loadingdone", () => resolve(load(second)), { once: true });
+      void load(first);
+    }), OUTSIDE);
+    await write(page, MORE);
+  });
+  expect(texts(typed)).toEqual(texts(usual));
+  expect(ties(typed)).toEqual(ties(usual));
+});
