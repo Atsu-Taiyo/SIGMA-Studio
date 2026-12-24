@@ -249,8 +249,8 @@ importers:
         specifier: ^16.5.1
         version: 16.5.1(@babel/core@7.29.17)(@opentelemetry/api@1.10.0)(@playwright/test@1.66.0)(@types/node@26.6.12)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       opentype.js:
-        specifier: ^2.0.0
-        version: 2.0.0
+        specifier: ^2.0.2
+        version: 2.0.2
       pptx-svg:
         specifier: ^0.6.10
         version: 0.6.10
@@ -5303,8 +5303,8 @@ packages:
       node-forge:
         optional: true
 
-  opentype.js@2.0.0:
-    resolution: {integrity: sha512-kCyjv6xdDY1W/jLWZ/L3QhhTlKUqDZMQ5+Jdlw12b3dXkKNpYBqqlMMj0YDQPShWFTMwgZI1hG14kN3XUDSg/A==}
+  opentype.js@2.0.2:
+    resolution: {integrity: sha512-LliKRkSHBh8+muxnIv+d+C09WDH8KOJWttdsbRDpekgfSet0KkhbVVFPci+W8D+ijV52VhPvTipL+6FuYL0F+w==}
     hasBin: true
 
   optionator@0.9.4:
@@ -11541,7 +11541,7 @@ snapshots:
     optionalDependencies:
       '@napi-rs/canvas': 1.2.1
 
-  opentype.js@2.0.0: {}
+  opentype.js@2.0.2: {}
 
   optionator@0.9.4:
     dependencies:

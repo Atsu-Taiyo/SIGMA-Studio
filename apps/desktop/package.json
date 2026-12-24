@@ -99,7 +99,7 @@
     "happy-dom": "^21.0.4",
     "lucide-react": "^1.91.0",
     "next": "^16.5.1",
-    "opentype.js": "^2.0.0",
+    "opentype.js": "^2.0.2",
     "pptx-svg": "^0.6.10",
     "pptx-viewer-core": "^5.1.0",
     "qrcode": "^1.5.4",
