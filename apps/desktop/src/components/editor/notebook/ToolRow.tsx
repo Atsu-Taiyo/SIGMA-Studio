@@ -2,8 +2,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Icon, useIconName } from "@/components/ui/Icon";
 import type { NamedIcon } from "@/components/ui/icons";
+import type { OverlayDash } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
 import { formatFontSize } from "../editor-shell/toolbar-formatting";
+import { OverlayLineDashMenuButton } from "../overlay-line-style-menus";
 import { ToolbarPopover } from "../ToolbarPopover";
 import { barWidth, type BarWidth } from "./bar-items";
 import { EraserSettingsButton, EraserSizes, EraserSlider, type EraserSettingsControl } from "./EraserSettings";
@@ -14,7 +16,7 @@ import { IslandInks } from "./IslandInks";
 import { FIRST_FIGURES } from "./figure-tools";
 import { foldedGroups, inkSight, textSight, type InkSight } from "./island-room";
 import { onPaperPress } from "./page-panel";
-import { FigureChoices } from "./ToolOptions";
+import { FigureChoices, type FigureListControl } from "./ToolOptions";
 import type { TextFormat } from "./text-format";
 import type { TextPage } from "./TextFormatRows";
 import { WRITE_KINDS, type Hand, type WriteKind } from "./tool-state";
@@ -66,6 +68,12 @@ function Inks({ inkKey, preferences, change }: { inkKey: InkKey; preferences: In
   </>;
 }
 
+/** The kind of the line of a figure, on the bar of the PC: the menu of its toolbar. In an island it is with the width (`IslandInks`). */
+function LineKind({ dash, choose }: { dash: OverlayDash; choose(dash: OverlayDash): void }) {
+  const anchor = useRef<HTMLButtonElement>(null), [open, setOpen] = useState(false);
+  return <OverlayLineDashMenuButton buttonRef={anchor} currentValue={dash} open={open} onToggle={() => setOpen(!open)} onSelect={kind => { choose(kind); setOpen(false); }}/>;
+}
+
 /** Choices with a picture and a name. In an island the picture only, with the name to read and as a hint. */
 function Kinds<T>({ items, value, choose, compact }: { items: readonly (readonly [T, NamedIcon])[]; value: T; choose(value: T): void; compact?: boolean }) {
   const nameOf = useIconName();
@@ -95,8 +103,8 @@ function Folded({ label, face, children }: { label: string; face: ReactNode; chi
  * of the kind in hand. The kinds start at the same place whatever is chosen, so a second tap never lands on another
  * button.
  */
-export function ToolRow({ hand, preferences, change, takeHand, moreFigures, room, text, tapes, eraser }: {
-  hand: Hand; preferences: InkPreferences; change: Change; takeHand(hand: Hand): void; moreFigures(): void;
+export function ToolRow({ hand, preferences, change, takeHand, figures, room, text, tapes, eraser }: {
+  hand: Hand; preferences: InkPreferences; change: Change; takeHand(hand: Hand): void; figures: FigureListControl;
   /** In an island over the paper: how wide it can be. On the PC all is in the bar, with names. */
   room?: number; text?: NotebookText;
   /** Shows or hides all tapes, where there are some. It is after the colors of the tape. */
@@ -132,8 +140,12 @@ export function ToolRow({ hand, preferences, change, takeHand, moreFigures, room
   if (hand === "shape") {
     const sight = island ? sightOf("shape", preferences, room) : undefined;
     return <div className="notebook-row" data-row="shape">
-      <FigureChoices preferences={preferences} change={change} more={moreFigures} folded={sight?.lead === 1}/>
-      {sight ? <IslandInks inkKey="shape" preferences={preferences} change={change} sight={sight}/> : <Inks inkKey="shape" preferences={preferences} change={change}/>}
+      <FigureChoices preferences={preferences} change={change} list={figures} folded={sight?.lead === 1}/>
+      {sight ? <IslandInks inkKey="shape" preferences={preferences} change={change} sight={sight}/> : <>
+        <i/>
+        <LineKind dash={preferences.shape.dash} choose={dash => change({ shape: { ...preferences.shape, dash } })}/>
+        <Inks inkKey="shape" preferences={preferences} change={change}/>
+      </>}
     </div>;
   }
   return text ? <TextRow text={text} room={room} own={ownColors(preferences, "pen")}/> : null;

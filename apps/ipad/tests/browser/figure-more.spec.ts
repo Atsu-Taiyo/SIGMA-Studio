@@ -154,8 +154,7 @@ test("吹き出しを描いて中に書け、しっぽの先と角の丸みも�
   const lib = await library(page, info, []);
   await button(page, "図形").tap();
   await button(page, "ほかの図形").tap();
-  await page.locator(".notebook-pop").getByRole("button", { name: "吹き出し", exact: true }).tap();
-  await page.keyboard.press("Escape");
+  await page.getByRole("menuitem", { name: "吹き出し", exact: true }).tap();
   await stylus(page, line(200, 420, 460, 560));
   const [{ id }] = await kept(page);
   expect(await one(page, id)).toMatchObject({ type: "callout" });

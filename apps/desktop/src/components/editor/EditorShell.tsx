@@ -294,6 +294,7 @@ import { createEmptyEditorDocument } from "@/lib/blank-document";
 import {
 DEFAULT_COMMENT_COLOR,
 visibleCommentThreads,
+type CommentView,
 } from "@/lib/comments";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
@@ -1168,8 +1169,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const activeCommentThreadId = useStore(editorStore, (state) => state.activeCommentThreadId);
   const highlightedCommentThreadId = useStore(editorStore, (state) => state.highlightedCommentThreadId);
   const [commentsPanelOpen, setCommentsPanelOpen] = useState(() => !isWhiteboardDocument);
-  const [showResolvedComments, setShowResolvedComments] = useState(false);
+  const [commentView, setCommentView] = useState<CommentView>("open");
   const commentAuthor = commentIdentity ?? COMMENT_AUTHOR;
+  const commentUserId = commentIdentity?.userId;
   const [overlayEditing, setOverlayEditing] = useState(false);
   const [overlayModeStatus, setOverlayModeStatus] = useState<OverlayModeStatus | null>(null);
   const [runningRegionEditingKind, setRunningRegionEditingKind] = useState<"header" | "footer" | null>(null);
@@ -1375,9 +1377,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const visibleCommentThreadsForPanel = useMemo(
     () => visibleCommentThreads(document.comments, {
       activeThreadId: activeCommentThreadId,
-      showResolved: showResolvedComments,
+      view: commentView,
+      userId: commentUserId,
     }),
-    [activeCommentThreadId, document.comments, showResolvedComments],
+    [activeCommentThreadId, commentUserId, commentView, document.comments],
   );
   const currentOverlayCommentAnchor = useMemo(
     () => createOverlaySelectionCommentAnchor(overlaySelection, tE),
@@ -1407,6 +1410,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setPendingCommentAnchor(anchoredAtNow);
     setPendingCommentDraft([]);
     setActiveCommentThreadId(null);
+    // 宛先のあるものだけを見ていると、書いたコメントが一覧に出ない。
+    setCommentView((view) => (view === "mentions" ? "open" : view));
     setPendingCommentPlacement(placement ?? null);
     if (!placement) {
       setCommentsPanelOpen(true);
@@ -4730,11 +4735,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     zoom,
     showComments: commentsPanelOpen,
     commentsInRail: isDesktopApp && !isEmbedded,
-    showResolvedComments,
+    commentView,
+    commentUserId,
     commentAuthor,
     scrollFor: readPaneScroll,
     zoomFor: readPaneZoom,
-  }), [commentAuthor, commentsPanelOpen, isDesktopApp, isEmbedded, readPaneScroll, readPaneZoom, showResolvedComments, zoom]);
+  }), [commentAuthor, commentUserId, commentView, commentsPanelOpen, isDesktopApp, isEmbedded, readPaneScroll, readPaneZoom, zoom]);
 
   usePersistentPaneLifecycle(activeFileId, workspaceReady, {
     save: attemptBoundarySave, dirty: isCurrentDocumentDirty, cleanup: cleanupUntouchedDraftsBeforeClose, close: closeDocumentTab,
@@ -4965,7 +4971,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     pendingAnchor: pendingCommentPlacement ? null : pendingCommentAnchor,
     pendingDraft: pendingCommentDraft,
     replyDrafts: commentReplyDrafts,
-    showResolved: showResolvedComments,
+    view: commentView,
     threads: visibleCommentThreadsForPanel,
     onAddThread: addPendingCommentThread,
     onCancelPending: () => {
@@ -4982,7 +4988,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     onResolveThread: (threadId: string) => updateCommentResolved(threadId, true),
     onReopenThread: (threadId: string) => updateCommentResolved(threadId, false),
     onSelectThread: selectCommentThread,
-    onShowResolvedChange: setShowResolvedComments,
+    onViewChange: (view: CommentView) => {
+      setCommentView(view);
+      // 選んでいるものはどの見せ方でも残るので、宛先のあるものだけにするときは選びなおす。
+      if (view === "mentions") setActiveCommentThreadId(null);
+    },
     onStartThread: openCommentComposer,
     onThreadHoverChange: setHighlightedCommentThreadId,
     onToggleReaction: toggleCommentReaction,
@@ -5002,17 +5012,18 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     pendingCommentPlacement,
     replyToCommentThread,
     selectCommentThread,
+    setActiveCommentThreadId,
     setCommentReplyDraft,
     setHighlightedCommentThreadId,
     setPendingCommentAnchor,
     setPendingCommentDraft,
-    showResolvedComments,
+    commentView,
     toggleCommentReaction,
     updateCommentResolved,
     visibleCommentThreadsForPanel,
   ]);
 
-  const commentPanelProps = { ...commentPanelBaseProps, loadMentionCandidates, loadCommentPeople, currentUserId: commentIdentity?.userId };
+  const commentPanelProps = { ...commentPanelBaseProps, loadMentionCandidates, loadCommentPeople, currentUserId: commentUserId };
 
   if (ledgerFailure) {
     return (

@@ -3,7 +3,9 @@ import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Slider } from "@/components/ui/Slider";
 import { useT } from "@/lib/i18n/react";
+import type { OverlayDash } from "@/features/document";
 import { ColorPickerDialog } from "../ColorPickerDialog";
+import { dashToStrokeDasharray } from "../overlay-canvas/render-attrs";
 import { ToolbarPopover } from "../ToolbarPopover";
 import { INK_WIDTHS, WIDTH_RANGE, type DrawingTool } from "./ink-preferences";
 import { onToolPress } from "./page-panel";
@@ -25,14 +27,16 @@ export function FineSlider({ range, says, ...slider }: Omit<ComponentProps<typeo
 }
 /**
  * A width as a line of the color in hand, as thick as on a page in its own size, and the slider for it. A figure has
- * the five `steps` of the pen. `settle` is told when the slider is let go.
+ * the five `steps` of the pen, and its line is dashed as it is drawn. `settle` is told when the slider is let go.
  */
-export function FineWidth({ palette, steps, width, color, change, settle }: {
-  palette: DrawingTool; steps: boolean; width: number; color: string; change(width: number): void; settle?: () => void;
+export function FineWidth({ palette, steps, width, color, dash = "solid", change, settle }: {
+  palette: DrawingTool; steps: boolean; width: number; color: string; dash?: OverlayDash; change(width: number): void; settle?: () => void;
 }) {
   const t = useT("editor"), five = INK_WIDTHS.pen;
+  const [on, off] = dashToStrokeDasharray(dash)?.split(" ").map(Number) ?? [];
   return <>
-    <div className="notebook-width-line" aria-hidden="true" style={{ height: WIDTH_RANGE[palette].max + 16 }}><span style={{ height: width, background: color }}/></div>
+    <div className="notebook-width-line" aria-hidden="true" style={{ height: WIDTH_RANGE[palette].max + 16 }}>
+      <span style={{ height: width, background: on ? `repeating-linear-gradient(90deg, ${color} 0 ${on}px, transparent 0 ${on + off}px)` : color }}/></div>
     <FineSlider range={steps ? { min: 0, max: five.length - 1, step: 1 } : WIDTH_RANGE[palette]} value={steps ? five.indexOf(width) : width} says={width} aria-label={t("notebook.fineWidth")}
       onChange={e => { const value = Number(e.currentTarget.value); change(steps ? five[value] : value); }} onPointerUp={settle} onKeyUp={settle} onBlur={settle}/>
   </>;

@@ -6,9 +6,9 @@ import type { IconName } from "@/components/ui/icons";
 import { keepTooltipOnScreen, TooltipSurface } from "@/components/ui/Tooltip";
 import { useT } from "@/lib/i18n/react";
 import { EraserSettingsFace, EraserSize, useEraserSettingsName } from "./EraserSettings";
-import { firstFigures } from "./figure-tools";
 import { colorsInSight, INK_COLORS, ownColors, paletteOf, widthOf, type InkChoices, type InkKey, type InkPreferences } from "./ink-preferences";
 import { barOf, isWriteKind, WRITE_KINDS, type BarTool, type Hand } from "./tool-state";
+import { useFigures } from "./ToolOptions";
 import { LASSO_WAYS } from "./ToolRow";
 import {
   ARC, arcPath, DWELL_MS, handDirection, hoverStep, itemPoints, nearestItem, opens, outerAngles, outerPoints, paletteItems, placeArc, squeezeStep,
@@ -61,7 +61,7 @@ export function PencilPalette({ control, hand, preferences, change, choose, take
   /** As on the bar: "write" with the kind in hand. */
   looks: Record<BarTool, readonly [string, IconName]>;
 }) {
-  const t = useT("editor"), figure = useT("shape"), nameOf = useIconName(), eraserSettings = useEraserSettingsName(preferences);
+  const t = useT("editor"), figures = useFigures(), nameOf = useIconName(), eraserSettings = useEraserSettingsName(preferences);
   const [squeeze, setSqueeze] = useState<SqueezeState>({ open: false });
   /** The items stay where they were when it opened, also when a tool without colors is taken. */
   const [place, setPlace] = useState<{ tip: Point; azimuth?: number; at?: number; items: PaletteItem[] }>();
@@ -189,7 +189,7 @@ export function PencilPalette({ control, hand, preferences, change, choose, take
     ],
     lasso: () => LASSO_WAYS.map(([rectangle, way]) =>
       ({ name: nameOf(way), face: icon(way), selected: preferences.rectangle === rectangle, press: () => around(rectangle) })),
-    shape: () => firstFigures(figure, nameOf("graph")).map(({ command, label, icon }) =>
+    shape: () => figures.first.map(({ command, label, icon }) =>
       ({ name: label, face: <Icon picture={icon} size={18}/>, selected: preferences.shape.command === command,
         press: () => { change({ shape: { ...preferences.shape, command } }); if (hand !== "shape") choose("shape"); close(); } })),
     // The same widths and colors as in the island.
