@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, glyph, line, LONG, named, open, pencil, reopen, sample, saved, settled, shape, strokes, stylus, stylusTap, text } from "./notebook";
+import { atRest, button, glyph, line, LONG, named, open, pencil, reopen, sample, saved, settled, shape, strokes, stylus, stylusTap, text } from "./notebook";
 import { openInApp } from "./fixtures";
 
 /**
@@ -194,9 +194,9 @@ test("上で改行して動いた図形も、見えている所から動く", as
   const first = await glyph(page, "数列");
   await page.mouse.click(first.x + 1, first.y + 8);
   await page.keyboard.press("Home"); await page.keyboard.press("Enter"); await page.keyboard.press("Enter");
-  await page.waitForTimeout(700);
-  const [{ id }] = await kept(page), pushed = await shape(page, id);
-  expect(pushed.y).toBeGreaterThan(440);
+  const [{ id }] = await kept(page);
+  await expect.poll(async () => (await shape(page, id)).y).toBeGreaterThan(440);
+  const pushed = await atRest(page, () => shape(page, id));
   await tool(page);
   await stylus(page, [[pushed.x + 1, pushed.y + 40]]);
   const frame = (await page.locator(".notebook-selection").boundingBox())!;

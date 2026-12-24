@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { bodyOf, button, formula, line as across, LONG, open, pencil, reopen, sample, saved, strokes, text } from "./notebook";
+import { atRest, bodyOf, button, formula, line as across, LONG, open, pencil, reopen, sample, saved, strokes, text, writeAt } from "./notebook";
 
 const note = () => sample([text("p_a", LONG), text("p_b", "")], [], "2.1");
 const boxes = async (page: Page) => ((await saved(page)).pageLayout?.overlay?.overlaySnapshot?.shapes ?? [])
@@ -11,12 +11,8 @@ const body = async (page: Page) => bodyOf(await saved(page)).map((b: { children?
 test("テキストの道具で紙の空いた所を押すと、そこに箱ができてすぐ打てる", async ({ page }) => {
   await open(page, note());
   await button(page, "テキスト・数式").click();
-  await page.touchscreen.tap(200, 700);
-  await page.waitForTimeout(500);
-  await page.keyboard.type("memo");
-  await page.waitForTimeout(500);
-  const [box] = await boxes(page);
-  expect(words(box)).toBe("memo");
+  await writeAt(page, 200, 700, "memo");
+  await expect.poll(async () => (await boxes(page)).map(words)).toEqual(["memo"]);
   expect(await body(page)).toEqual([LONG, ""]);
 });
 
@@ -41,10 +37,8 @@ const shown = (page: Page, value: string) => page.locator(".editor-canvas .page-
 test("何も打たずに離れると箱は残らず、箱を押すとその文字を直せる", async ({ page }) => {
   await open(page, note());
   await button(page, "テキスト・数式").click();
-  await page.touchscreen.tap(200, 700);
-  await page.waitForTimeout(400);
-  await page.keyboard.type("abc");
-  await page.waitForTimeout(300);
+  await writeAt(page, 200, 700, "abc");
+  await expect.poll(async () => (await boxes(page)).map(words)).toEqual(["abc"]);
   // A tap on free paper ends the writing and makes no second box.
   await page.touchscreen.tap(500, 950);
   await page.waitForTimeout(400);
@@ -58,11 +52,9 @@ test("何も打たずに離れると箱は残らず、箱を押すとその文�
   await expect.poll(async () => (await boxes(page)).length).toBe(1);
   // A tap in the box writes in it.
   const at = (await shown(page, "abc").boundingBox())!;
-  await page.touchscreen.tap(at.x + at.width - 2, at.y + at.height / 2);
-  await page.waitForTimeout(400);
+  await writeAt(page, at.x + at.width - 2, at.y + at.height / 2);
   await page.keyboard.press("End");
   await page.keyboard.type("d");
-  await page.waitForTimeout(300);
   await expect.poll(async () => words((await boxes(page))[0])).toBe("abcd");
   expect(await body(page)).toEqual([LONG, ""]);
 });
@@ -91,10 +83,7 @@ test("本文の文字を押すと、今までどおり本文を直せる", async
   await open(page, note());
   await button(page, "テキスト・数式").click();
   const line = (await page.locator(".editor-canvas .page-canvas .ProseMirror p").first().boundingBox())!;
-  await page.touchscreen.tap(line.x + 40, line.y + 8);
-  await page.waitForTimeout(400);
-  await page.keyboard.type("X");
-  await page.waitForTimeout(400);
+  await writeAt(page, line.x + 40, line.y + 8, "X");
   await expect.poll(async () => (await body(page))[0]).toContain("X");
   expect(await boxes(page)).toHaveLength(0);
 });
@@ -102,14 +91,11 @@ test("本文の文字を押すと、今までどおり本文を直せる", async
 test("打つと右へ伸び、紙の端の手前で折り返し、開き直しても同じ形で残る", async ({ page }) => {
   await open(page, note());
   await button(page, "テキスト・数式").click();
-  await page.touchscreen.tap(420, 700);
-  await page.waitForTimeout(400);
-  await page.keyboard.type("ab");
-  await page.waitForTimeout(300);
-  const narrow = (await boxes(page))[0].props;
-  await page.keyboard.type("cdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyz");
-  await page.waitForTimeout(500);
-  const [wide] = await boxes(page);
+  await writeAt(page, 420, 700, "ab");
+  const narrow = (await atRest(page, () => boxes(page)))[0].props, rest = "cdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyz";
+  await page.keyboard.type(rest);
+  await expect.poll(async () => (await boxes(page)).map(words)).toEqual(["ab" + rest]);
+  const [wide] = await atRest(page, () => boxes(page));
   const { width: paper } = await page.evaluate(() => {
     const c = document.querySelector<HTMLElement>(".editor-canvas .page-canvas")!; return { width: parseFloat(getComputedStyle(c).width) };
   });
@@ -143,9 +129,7 @@ test("ペンの道具では、紙を押しても箱はできない", async ({ pa
 test("数式のボタンで、打っている箱に数式を入れる", async ({ page }) => {
   await open(page, note());
   await button(page, "テキスト・数式").click();
-  await page.touchscreen.tap(200, 700);
-  await page.waitForTimeout(400);
-  await page.keyboard.type("a ");
+  await writeAt(page, 200, 700, "a ");
   await button(page, "数式").click();
   await expect(page.locator(".editor-canvas math-field")).toBeFocused();
   await formula(page, "x^2");
@@ -180,9 +164,7 @@ test("貼った文章は、本文ではなく文字の箱になる", async ({ pa
 test("ノートの検索は、箱の文字も見つけて印を付ける", async ({ page }) => {
   await open(page, note());
   await button(page, "テキスト・数式").click();
-  await page.touchscreen.tap(200, 900);
-  await page.waitForTimeout(400);
-  await page.keyboard.type("hidden word");
+  await writeAt(page, 200, 900, "hidden word");
   await page.touchscreen.tap(300, 1100);
   await page.waitForTimeout(400);
   await button(page, "検索").click();
@@ -213,9 +195,7 @@ test("テキストの道具の間、本文は押した所の文字のほかは�
 test("箱は、テキストの道具のまま動かせる", async ({ page }) => {
   await open(page, note());
   await button(page, "テキスト・数式").click();
-  await page.touchscreen.tap(200, 700);
-  await page.waitForTimeout(400);
-  await page.keyboard.type("move me");
+  await writeAt(page, 200, 700, "move me");
   await page.touchscreen.tap(300, 1050);
   await page.waitForTimeout(400);
   const [before] = await boxes(page);
@@ -231,12 +211,10 @@ test("箱は、テキストの道具のまま動かせる", async ({ page }) => 
 test("PDFにする紙面でも、箱は同じ所に同じ幅と折り返しで描かれる", async ({ page }) => {
   await open(page, note());
   await button(page, "テキスト・数式").click();
-  await page.touchscreen.tap(420, 700);
-  await page.waitForTimeout(400);
-  await page.keyboard.type("abcdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyz");
+  await writeAt(page, 420, 700, "abcdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyz");
   await page.touchscreen.tap(300, 1050);
   await page.waitForTimeout(500);
-  const [box] = await boxes(page);
+  const [box] = await atRest(page, () => boxes(page));
   const place = (root: string) => page.evaluate(([root, id]) => {
     const el = document.querySelector<HTMLElement>(`${root} [data-overlay-shape-id="${id}"]`)!;
     const paper = el.closest<HTMLElement>(".page-canvas")!, p = paper.getBoundingClientRect(), r = el.getBoundingClientRect();
@@ -252,8 +230,7 @@ test("PDFにする紙面でも、箱は同じ所に同じ幅と折り返しで�
   await button(page, "その他").click();
   await page.getByRole("button", { name: "PDFにする" }).click();
   await expect(page.locator(`.paged-surface-page-slot .page-canvas [data-overlay-shape-id="${box.id}"]`).first()).toBeAttached();
-  await page.waitForTimeout(500);
-  const printed = await place(".paged-surface-page-slot");
+  const printed = await atRest(page, () => place(".paged-surface-page-slot"));
   expect(Math.abs(printed.x - shown.x) + Math.abs(printed.y - shown.y) + Math.abs(printed.w - shown.w)).toBeLessThanOrEqual(2);
   expect(printed.lines).toBe(shown.lines);
 });

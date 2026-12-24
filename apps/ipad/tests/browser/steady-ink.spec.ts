@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, glyph, line, LONG, pencil, sample, shape, stylus, stylusTap, text } from "./notebook";
+import { button, glyph, line, LONG, pencil, sample, shape, stylus, stylusTap, text, writeAt } from "./notebook";
 import { inkInApp, openInApp } from "./fixtures";
 
 /**
@@ -81,16 +81,13 @@ test("上に行を足した後で文字の箱を書いても、線は書いた�
 
   await button(page, "テキスト・数式").click();
   const top = await glyph(page, "はじめに");
-  await page.touchscreen.tap(top.x + top.width - 2, top.y + top.height / 2);
-  await page.waitForTimeout(400);
+  await writeAt(page, top.x + top.width - 2, top.y + top.height / 2);
   await page.keyboard.press("Enter");
   await page.keyboard.type("one");
   await expect.poll(async () => (await glyph(page, "ここに線")).y - at.y).toBeGreaterThan(15);
   await expect.poll(below).toBe(distance);
   // The layer of the figures is open while a box is written in, and draws the strokes too.
-  await page.touchscreen.tap(300, 1000);
-  await page.waitForTimeout(400);
-  await page.keyboard.type("memo");
+  await writeAt(page, 300, 1000, "memo");
   await expect(page.locator(".editor-canvas .overlay-canvas-editor")).toBeAttached();
   expect(await below()).toBe(distance);
   await expect.poll(async () => (await inkInApp(page)).length).toBe(2);
@@ -101,8 +98,7 @@ test("上に行を足した後で文字の箱を書いても、線は書いた�
   const now = await glyph(page, "ここに線"), first = await glyph(page, "one", 2);
   await page.touchscreen.tap(300, 700);
   await page.waitForTimeout(400);
-  await page.touchscreen.tap(first.x + first.width - 1, first.y + first.height / 2);
-  await page.waitForTimeout(400);
+  await writeAt(page, first.x + first.width - 1, first.y + first.height / 2);
   await page.keyboard.press("Enter");
   await page.keyboard.type("two");
   await expect.poll(async () => (await glyph(page, "ここに線")).y - now.y).toBeGreaterThan(15);

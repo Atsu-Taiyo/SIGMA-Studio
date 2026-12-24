@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, open, pencil, pick, ready, reopen, sample, saved, strokes, text } from "./notebook";
+import { button, open, pencil, pick, ready, reopen, sample, saved, strokes, text, writeAt } from "./notebook";
 
 /** Fingers on the glass, each given by its path. The browser has no pinch of its own to offer. */
 async function fingers(page: Page, paths: [number, number][][], { steps = 12, rest = true } = {}) {
@@ -194,10 +194,7 @@ test.describe("a whiteboard", () => {
   test("takes text where it is tapped with the text tool", async ({ page }) => {
     await open(page, board);
     await button(page, "テキスト・数式").click();
-    await page.touchscreen.tap(300, 420);
-    await page.waitForTimeout(400);
-    await page.keyboard.type("memo");
-    await page.waitForTimeout(300);
+    await writeAt(page, 300, 420, "memo");
     const text = page.locator(".editor-canvas .whiteboard-canvas").getByText("memo").first();
     await expect(text).toBeVisible();
     const box = (await text.boundingBox())!;

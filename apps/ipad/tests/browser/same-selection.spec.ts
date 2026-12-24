@@ -6,7 +6,7 @@ import "../../../desktop/tests/electron/node-mathlive";
 import { CHOICES, FIGURE_ASSETS, FIGURES, type Choice } from "../../../desktop/tests/helpers/chosen-figures";
 import { openInApp } from "./fixtures";
 import { kept, material, type Kept } from "./material";
-import { button, shapesOf, stylus } from "./notebook";
+import { button, settled, shapesOf, stylus } from "./notebook";
 
 /**
  * What is chosen in a note looks as in the editor of the material. The same page of figures is open in both, the same
@@ -123,6 +123,8 @@ async function pulled(pull: (page: Page) => Promise<[from: [number, number], to:
     await page.mouse.move(...from); await page.mouse.down();
     await page.mouse.move(...to, { steps: 8 });
     await expect(page.locator(".overlay-snap-guides " + shown)).not.toHaveCount(0);
+    // A guide of a step on the way may be the one which is seen first.
+    await settled(page);
     seen.push((await look(page)).filter(({ is }) => /^(g|line|polyline|circle)\b/i.test(is)));
     await page.mouse.move(...from, { steps: 8 }); await page.mouse.up();
   }

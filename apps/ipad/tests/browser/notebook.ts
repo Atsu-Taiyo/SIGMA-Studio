@@ -96,15 +96,48 @@ export async function shape(page: Page, id: string) {
 /** The arrows say what comes back ("書いた線を戻す"), so undo and redo are found by what they do. */
 const ARROWS: Record<string, string> = { "取り消す": "undo", "やり直す": "redo" };
 export const button = (page: Page, name: string) => ARROWS[name] ? page.locator(`button[data-hint=${ARROWS[name]}]`).first() : page.getByRole("button", { name, exact: true }).first();
-/** Where these pages of the list lie. After a change the list is drawn again more than once: it is asked until it stays as it is. */
-export async function listPlaces(page: Page, ...numbers: number[]) {
-  let seen: ({ x: number; y: number; width: number; height: number } | null)[] = [];
+/** What `read` tells once it stays the same for `gap` ms and a frame: for what comes to rest on its own and does not say when, as the list of the pages, which is drawn more than once after a change. */
+export async function atRest<T>(page: Page, read: () => Promise<T>, gap = 250): Promise<T> {
+  let now = await read();
   await expect.poll(async () => {
-    const before = JSON.stringify(seen);
-    seen = await Promise.all(numbers.map(number => button(page, number + " ページ").boundingBox()));
-    return seen.every(Boolean) && JSON.stringify(seen) === before;
+    const before = JSON.stringify(now);
+    await page.waitForTimeout(gap);
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(done)));
+    now = await read();
+    return JSON.stringify(now) === before;
   }).toBe(true);
-  return seen.map(place => place!);
+  return now;
+}
+/** Where these pages of the list lie. */
+export const listPlaces = (page: Page, ...numbers: number[]) => atRest(page, () => Promise.all(numbers.map(async number => {
+  const at = button(page, number + " ページ");
+  let place = await at.boundingBox();
+  await expect.poll(async () => place ??= await at.boundingBox()).toBeTruthy();
+  return place!;
+})));
+/**
+ * Writes where a finger taps with the text tool, in a new box or in the text which is there. The keys are pressed once the
+ * caret is there: a box opens in its own time, longer on a busy machine, and what is typed before that goes nowhere.
+ */
+export async function writeAt(page: Page, x: number, y: number, typed = "") {
+  await page.touchscreen.tap(x, y);
+  await expect.poll(() => page.evaluate(([x, y]) => {
+    const editor = document.activeElement?.closest("[contenteditable=true]"), caret = window.getSelection();
+    if (!editor || !caret?.rangeCount || !editor.contains(caret.anchorNode)) return "nowhere";
+    // An empty line has no letters to measure: the line itself is the place.
+    const node = caret.anchorNode!, line = caret.getRangeAt(0).getClientRects()[0] ?? (node instanceof Element ? node : node.parentElement!).getBoundingClientRect();
+    const { left, right } = editor.getBoundingClientRect();
+    return x > left - 24 && x < right + 24 && y > line.top - 12 && y < line.bottom + 12 ? "there" : "elsewhere";
+  }, [x, y] as const), { message: `the caret where ${Math.round(x)}, ${Math.round(y)} was tapped` }).toBe("there");
+  if (!typed) return;
+  await page.keyboard.type(typed);
+  // A space at the end of a line is kept as one which does not break.
+  await expect.poll(() => page.evaluate(() => (document.activeElement?.textContent ?? "").replace(/\s/g, " "))).toContain(typed);
+}
+/** A dialog which has just opened, to type in. It takes the focus in its first frame: what is typed in a field before that goes nowhere. */
+export async function opened(dialog: Locator) {
+  await expect(dialog.locator(":focus")).toHaveCount(1);
+  return dialog;
 }
 /** What the buttons in `at` are called, and "!" before one which shows a word as well. */
 export const named = (at: Locator) => at.getByRole("button").evaluateAll(all => all.map(el => ((el as HTMLElement).innerText.trim() ? "!" : "") + (el.getAttribute("aria-label") ?? el.title)));

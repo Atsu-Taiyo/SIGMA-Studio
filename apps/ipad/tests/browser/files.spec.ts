@@ -8,7 +8,7 @@ import { allInkStrokes } from "../../../desktop/src/lib/notebook-ink";
 import { parseSigmaDocument } from "../../../desktop/src/lib/sigma-doc-schema";
 import { deck, DECK } from "../deck";
 import { looks } from "./material";
-import { bodyOf, button, line, pencil, ready, sheetsOf, text } from "./notebook";
+import { bodyOf, button, line, opened, pencil, ready, sheetsOf, text } from "./notebook";
 import { TabletApp, type Account } from "./tablet-app";
 
 /** What comes in from PowerPoint, TeX and the clipboard, and what goes out as text. */
@@ -151,7 +151,7 @@ test("テキストでコピーした教材を貼ると、写真ごと同じ教�
   await button(page, "ホーム").click();
   await button(page, "新しく作る").click();
   await page.getByRole("menuitem", { name: "テキストから取り込む" }).click();
-  await page.getByRole("dialog").getByRole("textbox").fill(tablet.clipboard[0]);
+  await (await opened(page.getByRole("dialog"))).getByRole("textbox").fill(tablet.clipboard[0]);
   await button(page, "取り込む").click();
   await expect.poll(() => tablet.note("二次関数 2")).toBeTruthy();
   await ready(page);

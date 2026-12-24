@@ -59,7 +59,7 @@ jobs:
       - run: pnpm --filter @sigma-studio/desktop exec vitest run --root ../ipad --config "$PWD/apps/desktop/vitest.config.ts" tests/unit
 
   webkit:
-    name: iPad WebKit (${{ matrix.part }})
+    name: iPad WebKit (${{ matrix.shard }}/4)
     needs: scope
     if: ${{ needs.scope.outputs.run == 'true' }}
     runs-on: ubuntu-latest
@@ -70,15 +70,8 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      # A test tagged @picture looks at single points of a picture, as measured on a Mac. Linux draws lines and their edges another way.
-      # A test tagged @unsteady is known to fall from time to time on these machines. Its result is shown, but does not count.
       matrix:
-        include:
-          - { part: 1/4, tests: '--grep-invert "@picture|@unsteady" --shard=1/4' }
-          - { part: 2/4, tests: '--grep-invert "@picture|@unsteady" --shard=2/4' }
-          - { part: 3/4, tests: '--grep-invert "@picture|@unsteady" --shard=3/4' }
-          - { part: 4/4, tests: '--grep-invert "@picture|@unsteady" --shard=4/4' }
-          - { part: not required, tests: --grep @unsteady }
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -91,21 +84,20 @@ jobs:
       - run: node apps/ipad/build-web.mjs
       # Nothing to do, unless Playwright is newer than the image.
       - run: pnpm --filter @sigma-studio/desktop exec playwright install webkit
-      - id: tests
-        env:
+      # A test tagged @picture looks at single points of a picture, as measured on a Mac. Linux draws lines and their edges another way.
+      - env:
           SIGMA_NOTE_TESTS_CHANGED: ${{ needs.scope.outputs.tests }}
         run: |
           export PLAYWRIGHT_JSON_OUTPUT_FILE="$PWD/test-results/ipad-report.json"
-          pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts ${{ matrix.tests }} --workers=3 --reporter=list,json
-        continue-on-error: ${{ matrix.part == 'not required' }}
+          pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --grep-invert @picture --shard=${{ matrix.shard }}/4 --workers=3 --reporter=list,json
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() && matrix.part != 'not required' }}
+        if: ${{ !cancelled() }}
         with:
           name: ipad-report-${{ strategy.job-index }}
           path: test-results/ipad-report.json
           retention-days: 14
       - uses: actions/upload-artifact@v7
-        if: ${{ failure() || steps.tests.outcome == 'failure' }}
+        if: failure()
         with:
           name: ipad-webkit-${{ strategy.job-index }}
           path: test-results/ipad-browser/
