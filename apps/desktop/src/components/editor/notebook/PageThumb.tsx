@@ -1,9 +1,9 @@
 import { memo, useLayoutEffect, useRef, type ReactNode } from "react";
-import { sanitizePagedClone } from "@/components/print/paged-render/page-windows";
 import { getPageMetrics, type PageBackground } from "@/features/document";
 import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
 import { RunningRegionPageView } from "../page-canvas/running-region-view";
 import { getWhiteboardBackgroundStyle } from "../page-canvas/whiteboard-background";
+import { copyBlock } from "./page-block";
 import type { PageLook, PageMark, PagePaper, PlacedBlock } from "./page-pictures";
 
 /** The paper is searched by these, also for what lies on a page it has not mounted. A picture must not be found in its place. */
@@ -16,16 +16,13 @@ function unname(root: Element) {
   }
 }
 
-/** The text of the page as the paper shows it: copies, in which nothing can be edited. */
+/** The text of the page as the paper shows it. */
 function PageText({ blocks }: { blocks: readonly PlacedBlock[] }) {
   const holder = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    holder.current!.replaceChildren(...blocks.map(({ source, x, y, w }) => {
-      const copy = source.cloneNode(true) as HTMLElement;
-      sanitizePagedClone(copy);
+    holder.current!.replaceChildren(...blocks.map(block => {
+      const copy = copyBlock(block.source, block);
       unname(copy);
-      copy.removeAttribute("contenteditable");
-      Object.assign(copy.style, { position: "absolute", left: x + "px", top: y + "px", width: w + "px", margin: "0", transform: "none" });
       return copy;
     }));
   }, [blocks]);
