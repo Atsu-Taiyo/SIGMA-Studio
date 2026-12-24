@@ -563,6 +563,24 @@ export function normalizeTextFormatBoxedVariant(value: unknown): BoxedVariant | 
     : undefined;
 }
 
+/**
+ * 段落の属性 (揃え・行の高さ) を変える。文書を変える step は、次に打つ文字のために選んだ書式
+ * (`storedMarks`) を消すので、同じ transaction の中で戻す。
+ */
+export function updateParagraphAttributes(
+  editor: TiptapEditor,
+  chain: TextFormatChain,
+  nodeType: string,
+  attributes: Record<string, unknown>,
+): TextFormatChain {
+  const { storedMarks } = editor.state;
+  const updated = chain.updateAttributes(nodeType, attributes);
+  return storedMarks ? updated.command(({ tr }) => {
+    tr.setStoredMarks(storedMarks);
+    return true;
+  }) : updated;
+}
+
 function runBlockAttributeCommand(
   editor: TiptapEditor,
   options: TextFormatCommandOptions,
@@ -570,7 +588,7 @@ function runBlockAttributeCommand(
 ): void {
   const focusEditor = options.focusEditor !== false;
   const apply = (chain: TextFormatChain) => (
-    chain.updateAttributes(options.blockNodeType, attributes)
+    updateParagraphAttributes(editor, chain, options.blockNodeType, attributes)
   );
   if (options.preserveSelectionForBlockAttributes) {
     runTextFormatChain(editor, options.selection, apply, focusEditor);

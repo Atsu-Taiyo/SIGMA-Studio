@@ -209,6 +209,7 @@ export const editor = {
     addBelow: "下に追加",
     paragraphActions: "段落の操作",
     format: "書式",
+    textFormat: "文字の書式",
     letters: "文字",
     arrangement: "配置",
     recentColors: "最近使った色",

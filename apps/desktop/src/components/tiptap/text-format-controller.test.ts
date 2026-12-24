@@ -234,6 +234,7 @@ function createEditor(): {
   });
   const editor = {
     chain: () => chain,
+    state: { storedMarks: null },
   } as unknown as TiptapEditor;
   return { editor, calls };
 }

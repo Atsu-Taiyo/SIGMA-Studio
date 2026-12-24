@@ -66,8 +66,8 @@ import { useFigureFiles } from "./use-figure-files";
 import { useFingerScroll } from "./use-finger-scroll";
 import { useFingerText } from "./use-finger-text";
 import { useInputMode } from "./use-input-mode";
-import { TextFormatPanel } from "./TextFormatPanel";
 import type { TextPage } from "./TextFormatRows";
+import { WrittenFormat } from "./TextIsland";
 import { clipSelection, pagesUnder, pictureWidth } from "./lasso";
 import { requestNotebookRegion } from "./use-notebook-regions";
 import { NotebookPreferences } from "./NotebookPreferences";
@@ -180,7 +180,7 @@ interface Props {
   /** Which parts of its problems are shown. */
   parts?: ShownParts;
   /** The size, color and other formats of the text, for the row of the text tool. */
-  textTools?: Omit<NotebookText, "ribbon" | "panel">;
+  textTools?: Omit<NotebookText, "ribbon">;
   /** The shelf of materials, whose dialogs are shown here (`NotebookMaterials`). */
   materials?: MaterialLibraryController;
   print(mode:"cover"|"omit", format?:"pdf"|"tex"): void;
@@ -457,7 +457,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   /** Whether what lies there is on the page in sight. A board is one page. */
   const inSight = ({ stride } = canvasSpace(canvas!), count = pagesLaidOut(), page = pageInSight() - 1) => (area: Area) => !!board || pageOf(area, stride, count) === page;
   const fingerText = useFingerText({ canvas, doc, enabled: tablet, body: !board, act });
-  const writing = useTextBoxes({ canvas, doc, active: tablet && !board && tool === "text", finger, boxes: textBoxes, chosen: byTools, commit,
+  const writing = useTextBoxes({ canvas, doc, active: tablet && tool === "text", finger, boxes: textBoxes, chosen: byTools, commit,
     leave: visit && (() => act({ type: "edited" })) });
   const selection = useSelection({ canvas, doc: seen, board: !!board, paperOnly, commit, allInk, photos: tablet });
   const { area, region } = selection;
@@ -1371,13 +1371,9 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const tapeButton = tapeSwitch && (tablet
     ? <Button tone="ghost" iconOnly className="notebook-kind-icon" aria-label={tapeLabel} title={tapeLabel} aria-pressed={tapeSwitch.open} onClick={tapeSwitch.toggle}><Icon name="openTapes" size={18}/></Button>
     : <Button tone="ghost" className="notebook-kind" onClick={tapeSwitch.toggle}>{tapeLabel}</Button>);
-  // With nothing written on a page there is nothing to set, though the toolbar would go on with the first paragraph.
-  const textNow = textTools && tablet && !board && !writing
-    ? { ...textTools, text: { ...textTools.text, enabled: false, canAlign: false, canBlockStructure: false, canBlockStyle: false, fontSize: null } } : textTools;
   /** What belongs to the tool in hand: in an island over the paper as wide as `room`, or in the bar of the PC. */
   const settings = (room?: number) => <ToolRow hand={hand} preferences={preferences} change={prefer} takeHand={takeHand} figures={{ anchor: figuresAnchor, open: menu === "options", toggle: () => toggle("options") }}
-    room={room} text={tool === "text" && textNow ? { ...textNow, ribbon: close, ...(writing === "box" && { math: insertFormula }), ...(tablet && canvas && { panel: { page: textPage, open: setTextPage,
-      view: textPage && <TextFormatPanel canvas={canvas} toolbar={textNow} page={textPage} open={setTextPage} close={() => setTextPage(undefined)} ribbon={close} paragraph={openBodyMenu}/> } }) } : undefined} tapes={tapeButton}
+    room={room} text={tool === "text" && textTools ? { ...textTools, ribbon: close, ...(writing === "box" && !board && { math: insertFormula }) } : undefined} tapes={tapeButton}
     eraser={{ anchor: eraserAnchor, open: menu === "eraser" && !eraserAt, toggle: () => { setSpared(false); setEraserAt(undefined); toggle("eraser"); }, show: setSizing }}/>;
   /** The buttons at the right end of the tools, in the order of `BAR_END` (`bar-items.ts`). */
   const inserts = INSERT_ITEMS.filter(entry => entry.shown?.(inserting) ?? true);
@@ -1605,6 +1601,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
         comment={tablet && !discussion.pendingAnchor ? () => { startComment(placeForComment()); openComments(); } : undefined}/>}
       {pasteAt && <PasteAction canvas={canvas} scale={scale} at={pasteAt} paste={() => { selection.paste(pasteAt); setPasteAt(undefined); }}/>}
     </>,canvas)}
+    {canvas && textTools && <WrittenFormat writing={inline || area ? undefined : writing} canvas={canvas} scale={scale} toolbar={textTools} page={textPage} open={setTextPage} paragraph={openBodyMenu}/>}
     {canvas && inline &&
       <NotebookShapeEditor key={inline.id} shape={inline} canvas={canvas} scale={scale} commit={commit} toolbar={textTools} chart={() => { setEditing(undefined); selection.chart(); }}
         close={() => { setEditing(undefined); selection.choose([inline.id]); }}/>}

@@ -52,6 +52,18 @@ export function textFormatFor(format: TextFormat, send: SendFormat, own: Look = 
   };
 }
 
+/** The same format, each change of which goes through `when`: it may have to wait (`onceConverted`). */
+export function heldFormat({ text, setLineHeight, ...format }: TextFormat, when: (change: () => void) => void): TextFormat {
+  const held = <A extends unknown[]>(change: (...args: A) => void) => (...args: A) => when(() => change(...args));
+  return { ...format, setLineHeight: setLineHeight && held(setLineHeight), text: { ...text,
+    fontFamily: { ...text.fontFamily, select: held(text.fontFamily.select) },
+    toggleInline: held(text.toggleInline), applyBlockStyle: held(text.applyBlockStyle), applyBlockStructure: held(text.applyBlockStructure),
+    setFontSize: held(text.setFontSize), stepFontSize: held(text.stepFontSize), toggleBoxed: held(text.toggleBoxed),
+    selectBoxedVariant: held(text.selectBoxedVariant), setBoxedPaddingY: held(text.setBoxedPaddingY), setBoxedRoundness: held(text.setBoxedRoundness),
+    setTextColor: held(text.setTextColor), setTextBackgroundColor: held(text.setTextBackgroundColor), applyTextAlign: held(text.applyTextAlign),
+    insertBoxBlock: held(text.insertBoxBlock) } };
+}
+
 /** What all values are, or nothing where they differ. */
 const shared = <T,>(values: readonly T[]): { value?: T; mixed: boolean } =>
   values.every(value => value === values[0]) ? { value: values[0], mixed: false } : { mixed: true };

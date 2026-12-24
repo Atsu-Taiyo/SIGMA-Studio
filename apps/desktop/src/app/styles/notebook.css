@@ -262,6 +262,10 @@
 .notebook-actions[data-bare] .selection-toolbar-row ~ .selection-toolbar-row + .selection-action-divider { display: block; flex: 0 0 100%; height: 0; order: -1; }
 .notebook-actions[data-bare] .selection-toolbar-more-anchor { margin-left: auto; }
 .notebook-actions[data-bare] .selection-toolbar-labeled > span { display: none; }
+/* Beside the text being written (`TextIsland.tsx`): the two rows of the card, on one line where the screen is wide enough. */
+.notebook-actions[data-text] .notebook-action-row { max-width: calc(100vw - 26px); }
+.notebook-actions[data-text] .selection-toolbar-row { flex-wrap: nowrap; min-width: 0; }
+@media (max-width: 730px) { .notebook-actions[data-text] .notebook-action-row { flex-direction: column; align-items: stretch; } }
 /* The question to SIGMA AI: a circle. */
 .notebook-actions.selection-action-popover[data-bare] .notebook-action-row button[data-round] { border-radius: var(--radius-round); background-color: var(--text-primary); color: var(--background); }
 .notebook-action-style { margin-top: var(--space-xs); padding-top: var(--space-xs); border-top: 1px solid var(--border-subtle); }
@@ -518,7 +522,7 @@ button.notebook-eraser-size[data-icon-only=true][data-size] { width:44px; height
 [data-notebook-editing=callout] .overlay-callout-text-frame { visibility:hidden; }
 .notebook-shape-editor[data-shape=callout] { display:flex; align-items:center; justify-content:center; }
 /* The temporary selection of a formula belongs to the shape, not to a comment on the body. */
-.app-shell[data-notebook]:has(.notebook-shape-editor) .selection-action-popover { display:none; }
+.app-shell[data-notebook]:has(.notebook-shape-editor) .selection-action-popover:not(.notebook-actions) { display:none; }
 .notebook-shape-editor {
   position:absolute; z-index:var(--z-page-floating);
   user-select:text; -webkit-user-select:text;

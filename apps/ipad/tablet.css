@@ -309,7 +309,7 @@
 :is([data-graph-settings-panel], .body-settings-backdrop) label:has(input[type=checkbox]) { min-height:44px; display:inline-flex; align-items:center; }
 :is([data-graph-settings-panel], .body-settings-backdrop) input[type=checkbox] { width:20px; height:20px; }
 /* The colors they open: more than half as wide again as with a mouse. */
-.color-palette { width:min(344px, calc(100vw - 24px)); }
+.color-palette { width:min(344px, calc(100vw - 24px)); max-height:var(--toolbar-popover-room); overflow-y:auto; }
 .color-palette-section-action { width:44px; height:44px; }
 /* What mixes a color takes the place of the others: beside them there is no room for it. */
 .color-palette-body[inert] { display:none; }
@@ -318,8 +318,13 @@
 .color-picker-sliders { gap:0; }
 .color-picker-sliders input[type=range] { height:44px; }
 /* What opens from the tools for a figure or a text (`SelectionActions`): the same menus and settings, with rows for a finger. */
-:is([role=menu]:has(.line-dash-preview, .line-width-preview), .selection-toolbar-size-menu) [role=menuitemradio] { min-height:44px; font-size:14px; }
+:is([role=menu]:has(.line-dash-preview, .line-width-preview), .selection-toolbar-size-menu, .selection-toolbar-align-menu) [role=menuitemradio] { min-height:44px; font-size:14px; }
 :is(.shape-menu.font-family-menu, .shape-menu.boxed-text-menu) button { min-height:44px; font-size:14px; }
+/* As high as there is room beside the button, above the keyboard. */
+.shape-menu.font-family-menu { max-height:min(420px, var(--toolbar-popover-room, 420px)); }
+.shape-menu.boxed-text-menu { max-height:var(--toolbar-popover-room); overflow-y:auto; }
+.selection-toolbar-size-menu { max-height:min(280px, var(--radix-dropdown-menu-content-available-height)); }
+.selection-toolbar-align-menu { max-height:var(--radix-dropdown-menu-content-available-height); overflow-y:auto; }
 .shape-menu.boxed-text-menu { width:min(344px, calc(100vw - 24px)); }
 .shape-menu .boxed-text-padding-stepper { grid-template-columns:1fr 44px 52px 44px; }
 .shape-menu .boxed-text-padding-stepper output { min-height:44px; }
@@ -332,6 +337,9 @@
 :is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) button:where(:not(.sketch-options *)) { width:44px; min-width:44px; height:44px; margin:0; padding:2px; border-radius:var(--radius-control); background-clip:content-box; }
 :is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) .selection-toolbar-font { width:auto; max-width:160px; padding:2px var(--space-sm); font-size:14px; }
 :is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) .selection-toolbar-size-value { border:0; font-size:14px; }
+/* Beside the text being written no button goes elsewhere when the font has a longer name. In the narrowest window all of them are a little closer. */
+.notebook-actions[data-text] .notebook-action-row .selection-toolbar-font { width:124px; min-width:0; flex-shrink:1; }
+@media (max-width:340px) { .notebook-actions[data-text] .notebook-action-row button { width:auto; min-width:0; flex:1 1 41px; } }
 :is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) .toolbar-icon-color-glyph { font-size:16px; }
 :is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) .toolbar-icon-color-stripe { right:13px; bottom:9px; left:13px; }
 /* A finger leaves no pointer above what it has pressed. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foldedGroups, inkSight, inTheWay, islandRoom, textSight } from "./island-room";
+import { foldedGroups, inkSight, inTheWay, islandRoom } from "./island-room";
 
 /** What is left for the settings in a window: beside undo and redo, with the space around them. */
 const roomIn = (window: number) => islandRoom(window - 116).room;
@@ -20,8 +20,6 @@ describe("the room of an island", () => {
       if (window > 320 || !beside) expect(sight.colors).toBeGreaterThan(0);
     }
     expect(foldedGroups(room, [2, 3, 5]).reduce((sum, folded, i) => sum + (folded ? 1 : [2, 3, 5][i]) * 44, 18)).toBeLessThanOrEqual(room);
-    const text = textSight(room, 10);
-    expect((3 + (text.arrows ? 2 : 0) + (text.marks ? 3 : 0) + (text.math ? 1 : 0) + text.colors) * 44 + 18).toBeLessThanOrEqual(room);
   });
 
   it("shows all kinds, three widths and the basic colors in landscape and in portrait", () => {
@@ -64,14 +62,6 @@ describe("the room of an island", () => {
         }
       }
     }
-  });
-
-  it("takes from the text what is in its panel as well, one after the other", () => {
-    expect(textSight(roomIn(1194), 10)).toEqual({ arrows: true, colors: 10, marks: true, math: true });
-    expect(textSight(roomIn(834), 10)).toEqual({ arrows: true, colors: 5, marks: true, math: true });
-    expect(textSight(roomIn(744), 10)).toEqual({ arrows: true, colors: 6, marks: false, math: true });
-    expect(textSight(roomIn(375), 10)).toEqual({ arrows: false, colors: 0, marks: false, math: true });
-    expect(textSight(roomIn(320), 10)).toEqual({ arrows: false, colors: 0, marks: false, math: false });
   });
 
   it("has a grip only where there is room for it", () => {

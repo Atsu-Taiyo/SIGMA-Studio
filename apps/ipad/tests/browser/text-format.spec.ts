@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { bodyOf, button, glyph, LONG, shape, text, writeAt } from "./notebook";
 import { action, actions, apart, colors, kept, library, make, note, one, panel, row, tab, tap, touch, type Kept } from "./material";
+import { expectKeyboard, island, select, selected, watchKeyboard } from "./writing-aids";
 
 /**
  * The letters: in a box chosen as a whole, in a box being written in, in the body and in a cell of a table. The
@@ -22,12 +23,11 @@ async function fitted(page: Page, id: string) {
   await expect.poll(async () => (await one(page, id)).props.h === await drawn()).toBe(true);
   return one(page, id);
 }
-/** Whether the caret, or what is selected, is still in the text. */
-const selected = (page: Page) => page.evaluate(() => document.activeElement?.closest("[contenteditable=true]") ? getSelection()!.toString() : null);
 const writing = (page: Page) => page.evaluate(() => { const r = document.activeElement!.closest(".notebook-shape-editor td, .notebook-shape-editor, [data-overlay-shape-id]")!.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
-const select = async (page: Page, letters: number) => { for (let i = 0; i < letters; i++) await page.keyboard.press("Shift+ArrowLeft"); };
+/** All settings of the letters which are written, from the island beside them. */
+const more = async (page: Page) => { await island(page).getByRole("button", { name: "ほかの書式" }).tap(); await settled(page); };
 const beside = async (page: Page, text: { x: number; y: number; width: number; height: number }) => { await settled(page); expect(apart((await panel(page).boundingBox())!, text)).toBe(true); };
-/** The tools of a table or a text which is open to be written: "done" stays in reach. */
+/** The tools of a table which is open to be written: "done" stays in reach. */
 const toolbar = (page: Page) => page.locator(".overlay-table-floating-toolbar");
 
 test("選んだ文字の箱は、書体・大きさ・色・揃え・行間・囲みを全部の文字で変えられ、1行のまま広がり、PC でも同じに見える", async ({ page }, info) => {
@@ -153,19 +153,21 @@ test("吹き出しは、文字が入る間は大きさを変えず、入らな�
 test("文字の道具で書いている間、選んだ範囲とキャレットを残したまま書式を変えられ、パネルは箱を隠さない", async ({ page }, info) => {
   const lib = await library(page, info, []);
   await button(page, "テキスト・数式").tap();
-  const tools = page.locator('.notebook-row[data-row="text"]');
   // Nothing is written yet: there is nothing to set, and the way to the tools of the editor of the material is there.
-  await tools.getByRole("button", { name: "書式", exact: true }).tap();
-  await expect(panel(page).getByRole("button", { name: "太字", exact: true })).toBeDisabled();
-  await expect(tools.getByRole("button", { name: "色 3", exact: true })).toBeDisabled();
-  await expect(panel(page).getByRole("button", { name: "書式・数式ツール" })).toBeEnabled();
-  await tools.getByRole("button", { name: "書式", exact: true }).tap();
-  await page.waitForTimeout(600);
+  await expect(island(page)).toHaveCount(0);
+  await expect(button(page, "書式・数式ツール")).toBeEnabled();
   await writeAt(page, 200, 620, "limit abc");
+  await watchKeyboard(page);
   await select(page, 3);
-  await tools.getByRole("button", { name: "太字", exact: true }).tap();
-  await tools.getByRole("button", { name: "色 3", exact: true }).tap();
-  await tools.getByRole("button", { name: /^文字の大きさ/ }).tap();
+  await more(page);
+  // The panel has the place of the island, and nothing in it leads to the toolbar of the PC a second time.
+  await expect(island(page)).toHaveCount(0);
+  await expect(panel(page).getByRole("button", { name: "書式・数式ツール" })).toHaveCount(0);
+  await press(page, "太字");
+  await press(page, "文字色"); await settled(page);
+  await panel(page).locator(".color-palette-row").getByRole("option", { name: "#3b6ef7" }).first().tap();
+  await back(page);
+  await panel(page).getByRole("button", { name: /^フォントサイズ: / }).tap();
   await beside(page, await writing(page));
   await press(page, "20");
   expect(await selected(page)).toBe("abc");
@@ -182,13 +184,17 @@ test("文字の道具で書いている間、選んだ範囲とキャレット�
   // A frame around blocks belongs to the body.
   await expect(panel(page).getByRole("button", { name: /fancybox/ })).toHaveCount(0);
   await page.keyboard.press("ArrowRight");
-  await page.keyboard.type("de");
+  await page.keyboard.type("d");
   await beside(page, await writing(page));
+  await press(page, "閉じる");
+  await expect(island(page)).toBeVisible();
+  await page.keyboard.type("e");
+  await expectKeyboard(page);
   await touch(page, 300, 1050);
   const [box] = await kept(page);
   const [block] = box.props.blocks as { type: string; items: { align?: string; children: Record<string, unknown>[] }[] }[];
   expect(block).toMatchObject({ type: "list", items: [{ align: "right" }] });
-  expect(block.items[0].children).toEqual([expect.objectContaining({ text: "limit " }), expect.objectContaining({ text: "abcde", marks: ["bold"], fontSize: 20, color: "#ce4751", backgroundColor: expect.stringMatching(/^#/) })]);
+  expect(block.items[0].children).toEqual([expect.objectContaining({ text: "limit " }), expect.objectContaining({ text: "abcde", marks: ["bold"], fontSize: 20, color: "#3b6ef7", backgroundColor: expect.stringMatching(/^#/) })]);
   await lib.roundTrip();
 });
 
@@ -201,7 +207,6 @@ for (const place of ["本文", "文字の箱"]) test(`${place}を書いている
   const written = async () => (inBody ? bodyOf(await note(page))[0].children : runs((await kept(page))[0]))
     .map((run: Record<string, unknown>) => String(run.fontFamily).includes("Noto Serif JP") ? `[${run.text}]` : run.text).join("");
   const own = (typed: string) => inBody ? `数列の${typed}極限` : typed;
-  const format = page.locator('.notebook-row[data-row="text"]').getByRole("button", { name: "書式", exact: true });
   const find = async () => {
     await panel(page).getByRole("button", { name: /^フォント: / }).tap();
     const search = panel(page).getByRole("searchbox", { name: "フォントを検索" });
@@ -209,8 +214,7 @@ for (const place of ["本文", "文字の箱"]) test(`${place}を書いている
     await page.keyboard.type("Serif JP");
     await expect(search).toHaveValue("Serif JP");
   };
-  await format.tap();
-  await settled(page);
+  await more(page);
   await find();
   await panel(page).getByRole("menuitemradio", { name: "Noto Serif JP" }).first().tap();
   // As from the list: at the caret the font is for what is written next.
@@ -224,10 +228,9 @@ for (const place of ["本文", "文字の箱"]) test(`${place}を書いている
   await page.keyboard.press("Escape");
   await expect(panel(page)).toHaveCount(0);
   await page.keyboard.type("e");
-  await format.tap();
-  await settled(page);
+  await more(page);
   await find();
-  await format.tap();
+  await press(page, "閉じる");
   await expect(panel(page)).toHaveCount(0);
   await page.keyboard.type("f");
   await expect.poll(written).toBe(own("ab[cdef]"));
@@ -241,8 +244,7 @@ test("本文では、見出し・揃え・引用・囲み枠まで変えられ�
   await button(page, "テキスト・数式").tap();
   const place = async (value: string) => { const at = await glyph(page, value); await touch(page, at.x, at.y); await page.waitForTimeout(400); };
   await place("極限");
-  await button(page, "書式").tap();
-  await settled(page);
+  await more(page);
   const line = await glyph(page, "極限"), over = (await panel(page).boundingBox())!;
   expect(apart(over, { x: line.x - 4, y: line.y - 8, width: 8, height: 16 })).toBe(true);
   await press(page, "見出し 2");
@@ -300,17 +302,18 @@ test("選んだ文字の「編集」でも書式を変えられ、画面のキ�
   });
   await page.keyboard.press("End");
   await select(page, 3);
-  await toolbar(page).getByRole("button", { name: "書式", exact: true }).tap();
+  await more(page);
   await beside(page, await writing(page));
-  await beside(page, (await toolbar(page).boundingBox())!);
   const box = (await panel(page).boundingBox())!;
   expect(box.y + box.height).toBeLessThanOrEqual(430);
   expect(box.height).toBeGreaterThan(200);
   await press(page, "斜体");
   await press(page, "番号付きリスト");
   expect(await selected(page)).toBe("求めよ");
-  await page.locator(".overlay-table-floating-toolbar").getByRole("button", { name: "閉じる" }).tap();
+  // The panel gives its place back to the island, and that one ends the writing.
+  await press(page, "閉じる");
   await expect(panel(page)).toHaveCount(0);
+  await island(page).getByRole("button", { name: "閉じる" }).tap();
   await expect(actions(page)).toBeVisible();
   expect((await one(page, "note")).props.blocks).toMatchObject([{ type: "list", items: [{ children: [{ text: "極限を" }, { text: "求めよ", marks: ["italic"] }] }] }]);
   await lib.roundTrip();
