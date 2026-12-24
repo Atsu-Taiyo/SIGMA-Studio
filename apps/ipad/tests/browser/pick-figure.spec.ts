@@ -4,6 +4,7 @@ import { buildInsertShape } from "../../../desktop/src/components/editor/overlay
 import { TABLE_CLICK_CELL } from "../../../desktop/src/components/editor/overlay-canvas/shapes/table";
 import { createGraph3DSpecPreset } from "../../../desktop/src/features/drawing";
 import { bodyOf, button, glyph, line, LONG, open, pick, reopen, sample, saved, shape, stored, strokes, stylus, text } from "./notebook";
+import { palm } from "./fingers";
 import { openInApp } from "./fixtures";
 
 /**
@@ -469,8 +470,7 @@ test("指で書くとき、紙を動かしたとき、動いている紙を止�
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-writing", { detail: true })));
   const [there] = await onScreen(page, [[380, 760]]);
   await page.touchscreen.tap(...there);
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-writing", { detail: false })));
-  await page.touchscreen.tap(...there);
+  await palm(page, there);
   await page.waitForTimeout(100);
   await expect(frame(page)).toHaveCount(0);
   await tap(page, [380, 760]);

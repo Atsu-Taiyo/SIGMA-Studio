@@ -12,6 +12,19 @@ export async function touch(page: Page, type: "touchStart" | "touchMove" | "touc
   const session = (page as unknown as Inner)._connection.toImpl(page).touchscreen._raw._pageProxySession;
   await session.send("Input.dispatchTouchEvent", { type, touchPoints: at.map(([x, y], i) => ({ x: Math.round(x), y: Math.round(y), id: i + FIRST })) });
 }
+/** The hand beside the pencil touches the glass the moment after the pencil has left it, however long that touch takes to get here. */
+export async function palm(page: Page, at: At) {
+  await page.evaluate(() => {
+    // The first event of a touch. The page has not judged it yet.
+    const lands = (event: PointerEvent) => {
+      if (event.pointerType !== "touch") return;
+      window.removeEventListener("pointerover", lands, true);
+      window.dispatchEvent(new CustomEvent("sigma-writing", { detail: false }));
+    };
+    window.addEventListener("pointerover", lands, true);
+  });
+  await page.touchscreen.tap(...at);
+}
 /** One finger, at the speed of a hand. It rests before it leaves, so that nothing goes on without it. */
 export async function pull(page: Page, [x, y]: At, [byX, byY]: At, { steps = 12, rest = 100 } = {}) {
   await touch(page, "touchStart", [x, y]);
