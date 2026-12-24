@@ -308,7 +308,7 @@ function App() {
 // Keep the original Japanese default on devices without a choice.
 try { setAppLocale(localStorage.getItem(UI_LOCALE_STORAGE_KEY) === "en" ? "en" : "ja"); }
 catch { setAppLocale("ja"); }
-if (splash) hydrateRoot(splash, <StartupSplash logo={NoteLogo} turnA={!!splash.querySelector(".startup-splash-mark")}/>);
+if (splash) hydrateRoot(splash, <StartupSplash logo={NoteLogo} turnA={!!splash.querySelector(".startup-splash-mark")} hurried={() => "touched" in splash.dataset}/>);
 createRoot(document.getElementById("root")!).render(
   <CommentAgentMentionsEnabled.Provider value={false}><NotebookPreferences.Provider value={props => <Settings {...props}/>}><App/></NotebookPreferences.Provider></CommentAgentMentionsEnabled.Provider>
 );

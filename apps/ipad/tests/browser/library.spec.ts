@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, sample, sheetsOf, text } from "./notebook";
+import { SPLASH_MAX_VISIBLE_MS } from "../../../desktop/src/components/StartupSplash";
+import { touch } from "./fingers";
+import { button, line, ready, sample, sheetsOf, stored, strokes, stylus, text } from "./notebook";
 
 /** The app side of the bridge: it records what the page asks for, and answers with a listing. */
 async function library(page: Page, items: object[] = [], more: object = {}, path = "/") {
@@ -39,6 +41,62 @@ for (const [name, path, turnA] of [["starts with ∀, which becomes its logo", "
     expect(wrong).toEqual([]);
   });
 }
+
+const splash = (page: Page) => page.locator("[data-startup-splash]");
+/** The app starts with a splash which does not go by itself: its motion takes a minute, and its limit does not come. */
+const waits = (page: Page) => page.addInitScript(limit => {
+  addEventListener("DOMContentLoaded", () => document.head.insertAdjacentHTML("beforeend", "<style>.startup-splash * { animation-duration:60s !important; }</style>"));
+  const timer = window.setTimeout;
+  // The timers of the slow page (`late.js`) are a little longer.
+  window.setTimeout = ((run: () => void, ms = 0, ...rest: unknown[]) => ms >= limit && ms < limit + 100 ? 0 : timer(run, ms, ...rest)) as typeof setTimeout;
+}, SPLASH_MAX_VISIBLE_MS);
+
+test("who touches the splash does not wait for its motion, and what is under it hears nothing of that touch", async ({ page }) => {
+  await waits(page);
+  await library(page, [note("数学")], {}, "/index.html");
+  const { x, y, width, height } = (await button(page, "数学").boundingBox())!, at = [x + width / 2, y + height / 2] as const;
+  await splash(page).evaluate(cover => {
+    const heard: string[] = [];
+    for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "click"]) addEventListener(type, () => heard.push(type), true);
+    // Unless this is prevented, iPadOS makes a press or a drag of the touch.
+    addEventListener("touchstart", event => { if (!event.defaultPrevented) heard.push("touchstart"); });
+    // A touch which comes just as the splash begins to go is still one on the splash.
+    const kept = new Promise<string[]>(done => new MutationObserver((_, watch) => {
+      watch.disconnect();
+      const motion = cover.getAnimations().find(motion => (motion as CSSAnimation).animationName === "splash-held")!;
+      done([0, 149, 151].map(ms => { motion.currentTime = ms; return getComputedStyle(cover).pointerEvents; }));
+    }).observe(cover, { attributeFilter: ["class"] }));
+    Object.assign(window, { heard, kept });
+  });
+  await touch(page, "touchStart", at);
+  expect(await page.evaluate(() => (window as unknown as { kept: Promise<string[]> }).kept)).toEqual(["auto", "auto", "none"]);
+  // The card is under the finger now.
+  await expect(splash(page)).toHaveCount(0);
+  await touch(page, "touchMove", [at[0] + 4, at[1]]);
+  await touch(page, "touchEnd", [at[0] + 4, at[1]]);
+  await page.touchscreen.tap(...at);
+  await expect.poll(async () => (await sent(page, "workspace")).filter(m => m.operation === "enter")).toHaveLength(1);
+  expect(await page.evaluate(() => (window as unknown as { heard: string[] }).heard)).toEqual(["pointerdown", "touchstart", "pointerup", "click"]);
+});
+
+test("a pencil which lands on the splash before the app is there does not wait either, and writes from its next stroke on", async ({ page }) => {
+  let land = () => {};
+  const landed = new Promise<void>(done => { land = done; });
+  await page.route("**/notebook.js", async route => { await landed; await route.continue(); });
+  await page.addInitScript(json => localStorage.setItem("sigma-ipad", json), JSON.stringify(stored(sample([text("p_1", "本文の一行目")]))));
+  await waits(page);
+  await page.goto("/index.html", { waitUntil: "commit" });
+  await splash(page).waitFor();
+  await stylus(page, line(300, 500, 340, 540), { lift: false });
+  land();
+  // It is still on the glass when the note comes out under it, and goes on over the paper.
+  await expect(splash(page)).toHaveCount(0);
+  await ready(page);
+  await stylus(page, line(340, 540, 500, 700), { down: false });
+  expect(await strokes(page)).toHaveLength(0);
+  await stylus(page, line(300, 500, 500, 700));
+  expect(await strokes(page)).toHaveLength(1);
+});
 
 const loading = (page: Page, on: boolean) => page.evaluate(detail => window.dispatchEvent(new CustomEvent("sigma-loading", { detail })), on);
 /** What is seen of the logo over the app at a moment of its motion, however slow the machine is. */

@@ -186,6 +186,34 @@ describe("StartupSplash", () => {
     expect(isLeaving()).toBe(true);
   });
 
+  it("does not hold someone in a hurry until the strokes are done, but still waits for the app", async () => {
+    motionPreference(false);
+    introRunning(1480);
+    await mount(<StartupSplash hurried={() => true} />);
+
+    await advance(500);
+    expect(isLeaving()).toBe(false);
+    ready();
+    await advance(FRAME_MS);
+    expect(isLeaving()).toBe(true);
+    await advance(SPLASH_FADE_OUT_MS);
+    expect(splash()).toBeNull();
+  });
+
+  it("leaves in the middle of the strokes when someone gets in a hurry after the app was ready", async () => {
+    motionPreference(false);
+    introRunning(1480);
+    let hurried = false;
+    await mount(<StartupSplash hurried={() => hurried} />);
+    ready();
+
+    await advance(500);
+    expect(isLeaving()).toBe(false);
+    hurried = true;
+    await advance(FRAME_MS);
+    expect(isLeaving()).toBe(true);
+  });
+
   it("gives up waiting at the maximum even if neither the strokes nor the app ever finish", async () => {
     motionPreference(false);
     introRunning(Infinity);
