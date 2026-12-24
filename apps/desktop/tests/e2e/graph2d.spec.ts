@@ -434,6 +434,9 @@ test("runs editor shortcuts while the settings panel is open", async ({ page }) 
   await chooseInsert(page, "グラフ");
   const graph = page.locator(".graph-shape").first();
   await expect(graph).toBeVisible();
+  // 図形の変更は 250ms まとめて教材に入り、その間に続けた変更は同じ1手になる。試験は人より速いので、
+  // 置いたグラフが教材に入るのを待ってから先へ進む。
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("sigma-studio:e2e-document") ?? "")).toContain("graph2dShape");
   const insertBox = await graph.boundingBox();
   expect(insertBox).not.toBeNull();
   await page.mouse.click(insertBox!.x + insertBox!.width * 0.42, insertBox!.y + insertBox!.height * 0.48);
