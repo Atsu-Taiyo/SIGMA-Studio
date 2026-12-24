@@ -2983,7 +2983,8 @@
     background: none;
   }
 
-  .app-shell:has(.preview-drawer) > :not(:has(.preview-drawer)),
+  .app-shell > :has(~ [data-modal-backdrop][data-size="paper"]),
+  .app-shell > [data-modal-backdrop][data-size="paper"] ~ *,
   .app-shell:has(.preview-drawer) ~ .workspace-panes-frame .workspace-persistent-grid {
     display: none !important;
   }
