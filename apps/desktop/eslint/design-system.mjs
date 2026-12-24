@@ -1009,7 +1009,7 @@ const focusRing = {
     docs: { description: "焦点の輪を1つの濃さと太さにそろえる", url: DESIGN_DOC },
     schema: [],
     messages: {
-      outline: "焦点の輪を直書きしない。ボタンや行は outline: var(--outline-focus)、入力欄は @/components/ui/TextField (枠を var(--accent)、輪を var(--shadow-focus-ring)) を使う (DESIGN.md > Focus)",
+      outline: "焦点の輪を直書きしない。ボタンや行は outline: var(--outline-focus)、入力欄は @/components/ui/TextField (枠を var(--border-field-focus)、輪を var(--shadow-field-focus)) を使う (DESIGN.md > Focus)",
     },
   },
   create(context) {

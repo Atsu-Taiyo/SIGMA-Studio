@@ -118,6 +118,12 @@ describe("CommentDockPanel", () => {
     expect(show({ candidateAnchor: region })).not.toContain("comment-dock-target-hint");
   });
 
+  it("新しいコメントの欄は、カードで囲むか、欄だけで出すかを選べる", () => {
+    const card = (own: Partial<CommentDockProps["panel"]>) => /<section class="(comment-compose-card[^"]*)"/.exec(show({ pendingAnchor: region, ...own }))?.[1].split(" ");
+    expect(card({})).not.toContain("bare");
+    expect(card({ bareComposer: true })).toContain("bare");
+  });
+
   it("書きかけのまま追加を押すと、付け先だけが替わり、書いた文は残る", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const calls: unknown[][] = [];
