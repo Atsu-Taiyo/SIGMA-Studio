@@ -6,7 +6,7 @@ import { insertTableRow, TABLE_CLICK_CELL } from "../../../desktop/src/component
 import { overlayTextBlocksToTiptapDoc, tiptapDocToOverlayTextBlocks } from "../../../desktop/src/components/editor/text-flow/overlay-tiptap-adapter";
 import { createBlankDocument } from "../../../desktop/src/lib/blank-document";
 import { openAgain, openInApp, savedInApp } from "./fixtures";
-import { button, shape } from "./notebook";
+import { button, formula, shape } from "./notebook";
 
 test("PCの表をノートで直し、ノートで作った増減表をPCで直して両方を読み直せる", async ({ page }, info) => {
   const dir = info.outputPath("library");
@@ -71,14 +71,12 @@ test("数式の箱はPCとノートの双方で書き直せる", async ({ page }
   await page.locator(".notebook-actions").getByRole("button", { name: "編集" }).tap();
   const input = page.locator(".notebook-shape-editor :is(math-field, textarea.inline-math-tex-field)");
   await expect(input).toBeFocused();
-  await page.keyboard.type("+1");
+  await formula(page, "+1", "x+1");
   await page.locator(".overlay-table-floating-toolbar").getByRole("button", { name: "閉じる" }).tap();
   await button(page, "挿入").tap();
   await button(page, "数式").tap();
   await expect(input).toBeFocused();
-  await page.keyboard.type("y+2");
-  // The field takes the keys in a moment later than they are pressed.
-  await expect.poll(() => input.evaluate(el => (el as HTMLInputElement).value)).toContain("2");
+  await formula(page, "y+2");
   // The host may request a snapshot before the user closes the formula.
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-flush", { detail: true })));
   await expect.poll(async () => JSON.stringify(await savedInApp(page))).toContain("y+2");

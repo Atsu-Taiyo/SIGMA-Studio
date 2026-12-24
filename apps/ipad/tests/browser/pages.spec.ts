@@ -49,6 +49,8 @@ async function fromMenu(page: Page, number: number, name: string) {
 const undo = (page: Page) => button(page, "取り消す").click();
 /** Holds a page of the list until it is lifted, and brings it over another one, `at` this part of its width. It is not let go yet. */
 async function carry(page: Page, from: number, to: number, at: number) {
+  // The list may have gone on under the page pulled before.
+  await cell(page, from).scrollIntoViewIfNeeded();
   const a = (await cell(page, from).boundingBox())!, b = (await cell(page, to).boundingBox())!;
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
   await page.mouse.down();
@@ -341,6 +343,8 @@ test("先頭の紙を入れ替えた後も、追加と複製で紙が増え、�
   await expect(page.locator(".notebook-lift")).toBeVisible();
   await page.mouse.move(b.x + b.width*.8, b.y + b.height/2, { steps:5 });
   await page.mouse.up();
+  // The screen goes with the paper which was seen, unless a hand takes hold of something first.
+  await expect(count(page)).toHaveText("2 / 2");
   await select(page, 2);
   await button(page, "複製").click();
   await expect(count(page)).toHaveText(/\/ 3$/);

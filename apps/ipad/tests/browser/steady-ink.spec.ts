@@ -17,12 +17,12 @@ const watch = (page: Page, id: string) => page.evaluate(id => {
   let on = true;
   const frame = () => { mark.style.width = mark.style.width === "1px" ? "2px" : "1px"; if (on) requestAnimationFrame(frame); };
   frame();
-  Object.assign(window, { seen: () => { on = false; look.disconnect(); mark.remove(); return seen; } });
+  Object.assign(window, { shown: () => seen.length, seen: () => { on = false; look.disconnect(); mark.remove(); return seen; } });
 }, id);
 const places = async (page: Page) => {
   await page.waitForTimeout(700);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { shown(): number }).shown())).toBeGreaterThan(10);
   const seen = await page.evaluate(() => (window as unknown as { seen(): number[] }).seen());
-  expect(seen.length).toBeGreaterThan(10);
   return [...new Set(seen)];
 };
 
@@ -37,6 +37,7 @@ test("動かした手書きは、離した時も、色を変えた時も、次�
   await button(page, "なげなわ").click();
   await stylus(page, [[220, 430], [440, 430], [440, 540], [220, 540], [220, 432]]);
   await stylus(page, line(320, 480, 380, 560), { lift: false });
+  await expect.poll(async () => await left() - from).toBeCloseTo(60, -1);
   await watch(page, id);
   await stylus(page, [[380, 560]], { down: false });
   const moved = await places(page), to = await left();

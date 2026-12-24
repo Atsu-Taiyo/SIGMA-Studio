@@ -10,7 +10,7 @@ import { button, line, named, pencil, shape, stylus } from "./notebook";
 test("塗り・線・太さはバーから、残りの書式はパネルから変えられ、PC のコードで開いても同じに見える", async ({ page }, info) => {
   const lib = await library(page, info, [make("rectangle", "box", 90, 420, 180, 120), make("arrow", "arrow", 90, 700, 150, 90), make("rectangle", "plain", 90, 250, 120, 90)]);
   await tap(page, "box");
-  expect(await named(actions(page))).toEqual(["SIGMA AI に質問", "枠線", "内部塗りつぶし", "線種（現在: 実線）", "線幅（現在: 中）", "コメントを追加", "書式", "複製", "削除", "その他"]);
+  await expect.poll(() => named(actions(page))).toEqual(["SIGMA AI に質問", "枠線", "内部塗りつぶし", "線種（現在: 実線）", "線幅（現在: 中）", "コメントを追加", "書式", "複製", "削除", "その他"]);
   // Neither the bar nor what opens from it covers the figure, and a choice closes what is open.
   const free = async (open: Locator) => { for (const part of [actions(page), open]) expect(apart((await part.boundingBox())!, await shape(page, "box"))).toBe(true); };
   await action(page, "内部塗りつぶし").tap();

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addPage, bodyOf, button, glyph, line, LONG, open, pencil, pick, reopen, sample, saved, shape, sheetsOf, strokes, text, writingSettings } from "./notebook";
+import { addPage, bodyOf, button, givePen, glyph, line, LONG, open, pencil, pick, reopen, sample, saved, shape, sheetsOf, strokes, text, writingSettings } from "./notebook";
 
 const note = () => sample([text("p_a", LONG), text("p_b", LONG)], [], "2.1");
 const tablet = (page: Page) => page.locator(".editor-canvas");
@@ -8,12 +8,11 @@ const end = (page: Page) => tablet(page).evaluate(el => { el.scrollTop = el.scro
 
 /** What WebKit sends for a finger, a palm, a mouse or a pencil. */
 async function touch(page: Page, type: "touch" | "pen", points: [number, number][], { id = 11, first = true, last = "pointerup", hold = 0 } = {}) {
+  await givePen(page);
   await page.evaluate(async ([kind, list, pointerId, begins, finalEvent, wait]) => {
     const target = document.elementFromPoint(...list[0])!;
     const send = (name: string, [clientX, clientY]: [number, number]) => target.dispatchEvent(new PointerEvent(name,
       { pointerId, pointerType: kind, clientX, clientY, bubbles: true, cancelable: true, composed: true, isPrimary: true, button: 0, buttons: 1, pressure: .5 }));
-    // A made-up pointer cannot be captured.
-    Element.prototype.setPointerCapture = () => {};
     if (begins) send("pointerdown", list[0]);
     for (const p of list.slice(1)) { send("pointermove", p); await new Promise(r => setTimeout(r, 8)); }
     if (wait) await new Promise(r => setTimeout(r, wait));
@@ -26,11 +25,11 @@ test("指の書き始めの点が2度届いても、線は1度だけ引かれる
   await button(page, "その他").click();
   await page.getByRole("switch", { name: "指で書く" }).click();
   await button(page, "その他").click();
+  await givePen(page);
   await page.evaluate(() => {
     const target = document.elementFromPoint(200, 500)!;
     const make = (name: string, x: number) => new PointerEvent(name, { pointerId: 11, pointerType: "touch", clientX: 200 + x, clientY: 500 + x / 2,
       bubbles: true, cancelable: true, composed: true, isPrimary: true, button: 0, buttons: 1 });
-    Element.prototype.setPointerCapture = () => {};
     // This is what an iPad sends: the second event starts over from the first point.
     const move = (...xs: number[]) => {
       const e = make("pointermove", xs[xs.length - 1]);
@@ -403,7 +402,7 @@ test("開き直すと、前に見ていたページの位置に戻る", async ({
   expect(top).toBeGreaterThan(600);
   await reopen(page);
   await expect.poll(async () => Math.abs(await tablet(page).evaluate(el => el.scrollTop) - top)).toBeLessThan(3);
-  expect(await pages(page)).toBe("2/2");
+  await expect.poll(() => pages(page)).toBe("2/2");
 });
 
 test("ページ一覧の絵を押すとそのページへ移り、削除は取り消しで戻る", async ({ page }) => {

@@ -11,13 +11,20 @@ async function fingers(page: Page, paths: [number, number][][], { steps = 12, re
       return [path[i][0] + (path[i + 1][0] - path[i][0]) * share, path[i][1] + (path[i + 1][1] - path[i][1]) * share];
     };
     const targets = paths.map(path => document.elementFromPoint(path[0][0], path[0][1])!);
-    const send = (type: string, i: number, [x, y]: number[]) => targets[i].dispatchEvent(new PointerEvent(type,
-      { pointerId: 60 + i, pointerType: "touch", isPrimary: !i, bubbles: true, cancelable: true, clientX: x, clientY: y, buttons: type === "pointerup" ? 0 : 1 }));
+    // A quick push has the time of the hand. Where the page draws slowly it would be a slow one, which throws nothing.
+    let now = performance.now();
+    if (!rest) performance.now = () => now;
+    const send = (type: string, i: number, [x, y]: number[]) => {
+      const event = new PointerEvent(type, { pointerId: 60 + i, pointerType: "touch", isPrimary: !i, bubbles: true, cancelable: true, clientX: x, clientY: y, buttons: type === "pointerup" ? 0 : 1 });
+      if (!rest) Object.defineProperty(event, "timeStamp", { value: now });
+      targets[i].dispatchEvent(event);
+    };
     const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
     paths.forEach((path, i) => send("pointerdown", i, path[0]));
-    for (let step = 1; step <= steps; step++) { paths.forEach((path, i) => send("pointermove", i, at(path, step / steps))); await frame(); }
+    for (let step = 1; step <= steps; step++) { now += 16; paths.forEach((path, i) => send("pointermove", i, at(path, step / steps))); await frame(); }
     if (rest) await new Promise(resolve => setTimeout(resolve, 120));
     paths.forEach((path, i) => send("pointerup", i, path[path.length - 1]));
+    delete (performance as { now?: unknown }).now;
   }, [paths, steps, rest] as const);
   await page.waitForTimeout(80);
 }
@@ -156,11 +163,8 @@ test.describe("a whiteboard", () => {
     await open(page, board);
     const start = await paperAt(page, 400, 500);
     await fingers(page, [[[400, 800], [400, 500]]], { steps: 6, rest: false });
-    const early = await paperAt(page, 400, 500);
-    await page.waitForTimeout(250);
-    const later = await paperAt(page, 400, 500);
-    expect(later.y - early.y).toBeGreaterThan(20);
-    expect(early.y - start.y).toBeGreaterThan(250);
+    // The finger went 300, and the board goes on without it.
+    await expect.poll(async () => ((await paperAt(page, 400, 500)).y - start.y) * start.scale).toBeGreaterThan(330);
     await fingers(page, [[[400, 800], [400, 800]]], { steps: 1 });
     const stopped = await paperAt(page, 400, 500);
     await page.waitForTimeout(300);

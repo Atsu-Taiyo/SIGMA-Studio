@@ -61,11 +61,15 @@ async function drag(page: Page, points: readonly At[], end: "pointerup" | "point
   await page.waitForTimeout(550);
   await page.evaluate(async ([list, last]) => {
     const target = document.elementFromPoint(...list[0])!;
-    const send = (name: string, [clientX, clientY]: [number, number]) => target.dispatchEvent(new PointerEvent(name,
-      { pointerId: 11, pointerType: "touch", clientX, clientY, bubbles: true, cancelable: true, composed: true, isPrimary: true, button: 0, buttons: 1 }));
+    // The time of the hand. Where the page draws slowly a push would be a slow one, which throws nothing.
+    let now = performance.now();
+    performance.now = () => now;
+    const send = (name: string, [clientX, clientY]: [number, number]) => target.dispatchEvent(Object.defineProperty(new PointerEvent(name,
+      { pointerId: 11, pointerType: "touch", clientX, clientY, bubbles: true, cancelable: true, composed: true, isPrimary: true, button: 0, buttons: 1 }), "timeStamp", { value: now }));
     send("pointerdown", list[0]);
-    for (const p of list.slice(1)) { send("pointermove", p); await new Promise(r => setTimeout(r, 8)); }
+    for (const p of list.slice(1)) { now += 8; send("pointermove", p); await new Promise(r => setTimeout(r, 8)); }
     send(last, list[list.length - 1]);
+    delete (performance as { now?: unknown }).now;
   }, [points as At[], end] as const);
   await page.waitForTimeout(150);
 }
@@ -296,10 +300,11 @@ test("指で選んだ図形の上でも、ペンは書く。図形は動かず�
   // With the lasso in hand the pencil moves it as before.
   await pick(page, "なげなわ");
   await tap(page, [300, 410]);
-  const [a, b] = await onScreen(page, [[300, 410], [340, 450]]);
+  const [a, b] = await onScreen(page, [[300, 410], [340, 450]]), box = await shape(page, "box");
   await stylus(page, line(...a, ...b));
-  const [x, y] = await place(page, "box");
-  expect(x).toBeCloseTo(280, 0); expect(y).toBeCloseTo(400, 0);
+  await expect.poll(async () => { const now = await shape(page, "box"); return [now.x - box.x, now.y - box.y]; })
+    .toEqual([expect.closeTo(b[0] - a[0], 0), expect.closeTo(b[1] - a[1], 0)]);
+  await expect.poll(async () => { const [x, y] = await place(page, "box"); return Math.hypot(x - 280, y - 400); }).toBeLessThan(3);
 });
 
 test("どんな大きさの図形でも、つまみは指で押せる広さがあり、真ん中は動かすために空いている", async ({ page }) => {
@@ -538,10 +543,11 @@ test("ホワイトボードでも、ペンのまま指で図形を選んで動�
   // At once afterwards a tap beside it lets go. There a finger moves the board. One which stops the board while it glides chooses nothing.
   await page.touchscreen.tap(at[0] + 260, at[1] + 300);
   await expect(frame(page)).toHaveCount(0);
-  await drag(page, line(at[0] + 260, at[1] + 300, at[0] + 260, at[1] + 200));
+  // It glides down, away from the tools at the top, and the box stays on the screen. Its lower part is still under the finger a moment later.
+  await drag(page, line(at[0] + 260, at[1] + 200, at[0] + 260, at[1] + 250));
   const glided = (await el(page, "box").boundingBox())!;
-  expect(after.y - glided.y).toBeGreaterThan(80);
-  await page.touchscreen.tap(glided.x + glided.width / 2, glided.y + 30);
+  expect(glided.y - after.y).toBeGreaterThan(60);
+  await page.touchscreen.tap(glided.x + glided.width / 2, glided.y + glided.height - 20);
   await expect(frame(page)).toHaveCount(0);
   await page.waitForTimeout(550);
   const rests = (await el(page, "box").boundingBox())!;
