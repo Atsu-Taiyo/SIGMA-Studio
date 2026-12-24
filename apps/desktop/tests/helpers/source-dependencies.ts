@@ -31,11 +31,14 @@ function resolveModuleSpecifier(specifier: string, { sourceFile, sourceRoot }: S
 }
 
 const dependencyCache = new Map<string, readonly SourceDependency[]>();
-const MAX_CACHED_SOURCES = 256;
+const MAX_CACHED_SOURCES = 4096;
 
-export function parseTypeScriptSource(source: string): ts.SourceFile {
+export function parseTypeScriptSource(source: string, filePath?: string): ts.SourceFile {
   const failures: string[] = [];
-  for (const kind of [ts.ScriptKind.TS, ts.ScriptKind.TSX]) {
+  const kinds = filePath && /\.[cm]?[jt]sx$/iu.test(filePath)
+    ? [ts.ScriptKind.TSX, ts.ScriptKind.TS]
+    : [ts.ScriptKind.TS, ts.ScriptKind.TSX];
+  for (const kind of kinds) {
     const parsed = ts.createSourceFile("boundary", source, ts.ScriptTarget.Latest, false, kind);
     // createSourceFile always records parser diagnostics, but SourceFile's public
     // declaration omits them. Never walk a recovered tree: TSX recovery can consume
@@ -49,22 +52,10 @@ export function parseTypeScriptSource(source: string): ts.SourceFile {
   throw new Error(`Cannot parse source dependencies as TypeScript or TSX: ${failures.join(" / ")}`);
 }
 
-/** Inspect syntax, so comments, strings, and type-only bindings cannot masquerade as runtime edges. */
-export function getSourceDependencies(
-  source: string,
-  resolution?: SourceDependencyResolution,
-): readonly SourceDependency[] {
-  if (resolution) {
-    return getSourceDependencies(source).map((dependency) => ({
-      ...dependency,
-      specifier: dependency.specifier === null
-        ? null
-        : resolveModuleSpecifier(dependency.specifier, resolution),
-    }));
-  }
+function extractSourceDependencies(source: string, filePath?: string): readonly SourceDependency[] {
   const cached = dependencyCache.get(source);
   if (cached) return cached;
-  const parsed = parseTypeScriptSource(source);
+  const parsed = parseTypeScriptSource(source, filePath);
   const dependencies: SourceDependency[] = [];
   const add = (kind: SourceDependency["kind"], expression: ts.Node | undefined, typeOnly: boolean) => {
     dependencies.push({
@@ -109,6 +100,22 @@ export function getSourceDependencies(
   }
   dependencyCache.set(source, dependencies);
   return dependencies;
+}
+
+/** Inspect syntax, so comments, strings, and type-only bindings cannot masquerade as runtime edges. */
+export function getSourceDependencies(
+  source: string,
+  resolution?: SourceDependencyResolution,
+): readonly SourceDependency[] {
+  if (resolution) {
+    return extractSourceDependencies(source, resolution.sourceFile).map((dependency) => ({
+      ...dependency,
+      specifier: dependency.specifier === null
+        ? null
+        : resolveModuleSpecifier(dependency.specifier, resolution),
+    }));
+  }
+  return extractSourceDependencies(source);
 }
 
 /** Boundary checks must account for every edge, including re-exports and deferred imports. */

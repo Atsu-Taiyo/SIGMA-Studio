@@ -62,6 +62,10 @@ const json = (response: ServerResponse, value: unknown, status = 200) => {
   response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
 };
 
+let rootTempDir: string;
+let caseIndex = 0;
+let serverUrl: string;
+let initialDocumentSnapshot: Uint8Array;
 let directory: string;
 let document: SharedDocument;
 let server: ReturnType<typeof createServer>;
@@ -186,8 +190,33 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   return json(response, receipt);
 }
 
+beforeAll(async () => {
+  rootTempDir = await mkdtemp(path.join(os.tmpdir(), "sigma-shared-cli-"));
+  const seed = new SharedDocument();
+  const initial = parseSigmaDocument({
+    version: "2.0", docId: "doc_fixture", metadata: { title: "二次関数" },
+    content: [paragraph("p_fixture", "二次関数のグラフ")], outputProfiles: { student: {}, teacher: {}, answerBook: {} },
+  });
+  seed.initialize(JSON.parse(JSON.stringify(initial)) as ObjectValue, { sharedDocumentId: fileId, epoch: 1 });
+  initialDocumentSnapshot = seed.snapshot();
+  seed.destroy();
+  server = createServer((request, response) => {
+    void handle(request, response).catch(() => json(response, { error: "TEST_FIXTURE_FAILED" }, 500));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  serverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  server?.close();
+  server?.closeAllConnections();
+  if (rootTempDir) await rm(rootTempDir, { recursive: true, force: true });
+});
+
 beforeEach(async () => {
-  directory = await mkdtemp(path.join(os.tmpdir(), "sigma-shared-cli-"));
+  directory = path.join(rootTempDir, `case-${++caseIndex}`);
+  await mkdir(directory, { recursive: true });
   status = { ...auth };
   pdfRevision = { actorId: status.userId, lastOtherSeq: null };
   role = "editor";
@@ -210,18 +239,8 @@ beforeEach(async () => {
   receipt = undefined;
   approvals = [];
   storedAssets = new Map();
-  document = new SharedDocument();
-  const initial = parseSigmaDocument({
-    version: "2.0", docId: "doc_fixture", metadata: { title: "二次関数" },
-    content: [paragraph("p_fixture", "二次関数のグラフ")], outputProfiles: { student: {}, teacher: {}, answerBook: {} },
-  });
-  document.initialize(JSON.parse(JSON.stringify(initial)) as ObjectValue, { sharedDocumentId: fileId, epoch: 1 });
-  server = createServer((request, response) => {
-    void handle(request, response).catch(() => json(response, { error: "TEST_FIXTURE_FAILED" }, 500));
-  });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  vi.stubEnv("SIGMA_COLLABORATION_URL", `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  document = new SharedDocument(initialDocumentSnapshot);
+  vi.stubEnv("SIGMA_COLLABORATION_URL", serverUrl);
   vi.stubEnv("SIGMA_COLLABORATION_REVISION", revision);
   vi.stubEnv("SIGMA_AGENT_TOKEN", token);
   vi.stubEnv("XDG_CONFIG_HOME", path.join(directory, "config"));
@@ -231,12 +250,9 @@ beforeEach(async () => {
   ]) vi.stubEnv(name, undefined);
 });
 
-afterEach(async () => {
+afterEach(() => {
   document.destroy();
-  server?.close();
-  server?.closeAllConnections();
   vi.unstubAllEnvs();
-  await rm(directory, { recursive: true, force: true });
 });
 
 const sigma = (...args: string[]) => runSigma(["--profile", directory, ...args]);
@@ -1706,19 +1722,35 @@ describe("the bundled sigma.cjs", () => {
    */
   const APP_FORMULA_ID = /m_inline_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/;
 
+  async function mapConcurrent<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+    const results = new Array<R>(items.length);
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const index = next++;
+        results[index] = await fn(items[index]!);
+      }
+    }));
+    return results;
+  }
+
   it("refuses TeX the screen cannot draw and previews ordinary formulas", async () => {
     const expectedRevision = await readRevision();
     const insert = (tex: string) => runBundle("call", "insert_content", "--dry-run", "--input", JSON.stringify({
       fileId, expectedRevision, targetId: "END_OF_DOCUMENT",
       content: { format: "blocks", blocks: [{ type: "paragraph", id: "ai_p_1", runs: ["式 ", { type: "math", id: "ai_m_1", tex }] }] },
     }));
-    for (const name of ["\\tag", "\\newcommand", "独自マクロ", "\\begin{tabular}"]) {
-      const result = await insert(UNDRAWABLE_TEX[name]!);
+    const undrawableNames = ["\\tag", "\\newcommand", "独自マクロ", "\\begin{tabular}"] as const;
+    const undrawableResults = await mapConcurrent(undrawableNames, 2, (name) => insert(UNDRAWABLE_TEX[name]!));
+    for (const [index, name] of undrawableNames.entries()) {
+      const result = undrawableResults[index]!;
       expect(result.ok, `${name}: ${JSON.stringify(result)}`).toBe(false);
       expect(JSON.stringify(result), name).toMatch(APP_FORMULA_ID);
     }
-    for (const tex of DRAWABLE_TEX.slice(0, 2)) {
-      expect(await insert(tex), tex).toMatchObject({ ok: true, data: { proposalCreated: false } });
+    const drawableSlice = DRAWABLE_TEX.slice(0, 2);
+    const drawableResults = await mapConcurrent(drawableSlice, 2, (tex) => insert(tex));
+    for (const [index, tex] of drawableSlice.entries()) {
+      expect(drawableResults[index], tex).toMatchObject({ ok: true, data: { proposalCreated: false } });
     }
     expect(approvals).toHaveLength(0);
   }, 120_000);
@@ -1804,29 +1836,35 @@ describe("the bundled sigma.cjs", () => {
           });
         });
 
-      // Offline official skill discovery from bundled sigma.cjs outside the repo.
-      const skillList = await execStandalone(["skill", "list"], { SIGMA_AGENT_TOKEN: undefined });
-      expect(skillList.code).toBe(0);
-      expect(JSON.parse(skillList.stdout)).toMatchObject({
+      // Offline official skill discovery, invalid flag, and MCP stderr checks are stateless; run with bounded concurrency.
+      const mcpArgCases = [["mcp"], ["--workspace", "workspace-fixture", "mcp"], ["--profile", directory, "--workspace", "w", "mcp"]];
+      const [skillList, skillShow, badFlag, ...mcpFails] = await mapConcurrent(
+        [
+          () => execStandalone(["skill", "list"], { SIGMA_AGENT_TOKEN: undefined }),
+          () => execStandalone(["skill", "show", "sigma-table-editing"], { SIGMA_AGENT_TOKEN: undefined }),
+          () => execStandalone(["--no-such-flag"]),
+          ...mcpArgCases.map((mcpArgs) => () => execStandalone(mcpArgs, { SIGMA_AGENT_TOKEN: "" })),
+        ],
+        2,
+        (run) => run(),
+      );
+      expect(skillList!.code).toBe(0);
+      expect(JSON.parse(skillList!.stdout)).toMatchObject({
         ok: true,
         skills: expect.arrayContaining([expect.objectContaining({ name: "sigma-hs-math-answers" })]),
       });
 
-      const skillShow = await execStandalone(["skill", "show", "sigma-table-editing"], { SIGMA_AGENT_TOKEN: undefined });
-      expect(skillShow.code).toBe(0);
-      expect(skillShow.stdout).toContain("insert_table");
+      expect(skillShow!.code).toBe(0);
+      expect(skillShow!.stdout).toContain("insert_table");
 
-      // Invalid flag returns exit 1 and structured JSON with nextAction.
-      const badFlag = await execStandalone(["--no-such-flag"]);
-      expect(badFlag.code).toBe(1);
-      expect(JSON.parse(badFlag.stdout)).toMatchObject({
+      expect(badFlag!.code).toBe(1);
+      expect(JSON.parse(badFlag!.stdout)).toMatchObject({
         ok: false,
         error: { code: "INVALID_INPUT", retryable: false, nextAction: expect.stringContaining("--help") },
       });
 
-      // MCP failure writes ONLY to stderr even when global value options like --workspace precede `mcp`.
-      for (const mcpArgs of [["mcp"], ["--workspace", "workspace-fixture", "mcp"], ["--profile", directory, "--workspace", "w", "mcp"]]) {
-        const mcpFail = await execStandalone(mcpArgs, { SIGMA_AGENT_TOKEN: "" });
+      for (const [index, mcpArgs] of mcpArgCases.entries()) {
+        const mcpFail = mcpFails[index]!;
         expect(mcpFail.code, mcpArgs.join(" ")).toBe(1);
         expect(mcpFail.stdout, mcpArgs.join(" ")).toBe("");
         expect(JSON.parse(mcpFail.stderr), mcpArgs.join(" ")).toMatchObject({
@@ -1877,7 +1915,7 @@ describe("the bundled sigma.cjs", () => {
         }, (error, stdout, stderr) => resolve({ code: typeof error?.code === "number" ? error.code : 0, stdout, stderr }));
       });
 
-      const setup = await run(["setup-chromium"]);
+      const [setup, unknown] = await Promise.all([run(["setup-chromium"]), run(["help", proxy])]);
       expect(setup.code).toBe(1);
       expect(JSON.parse(setup.stdout)).toMatchObject({
         ok: false,
@@ -1885,7 +1923,6 @@ describe("the bundled sigma.cjs", () => {
       });
       expect(setup.stderr).toContain("from https://[REDACTED]@mirror.example/cft/");
       // The failure JSON as a whole (message, details, nextAction) goes through the same mask: here a URL the command line named.
-      const unknown = await run(["help", proxy]);
       expect(unknown.code).toBe(1);
       expect(JSON.parse(unknown.stdout)).toMatchObject({ ok: false, error: { message: expect.stringContaining("http://[REDACTED]@proxy.example:8080") } });
       for (const secret of ["mirror-user", "mirror-pass", "proxy-user", "proxy-p@ss"]) {
