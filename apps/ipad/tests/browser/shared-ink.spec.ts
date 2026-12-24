@@ -618,9 +618,10 @@ test("次の紙から出来たページを相手が消すと、こちらでも�
   await write(page);
   await pastTheEnd(page, 3);
   await pencil(page, line(200, 900, 360, 910));
-  await expect.poll(() => starts(server.document())).toHaveLength(3);
+  // A page reaches the others before the stroke on it. The PC takes it out when it has both.
+  await expect.poll(() => names(pc.session.project())).toHaveLength(1);
   const added = starts(server.document())[2];
-  await expect.poll(() => starts(pc.session.project())).toHaveLength(3);
+  expect(starts(pc.session.project())).toEqual(["s0", "s1", added]);
   await pc.edit(document => settleNotebookEdit(removeSheet(document, added), document));
   await expect.poll(() => names(server.document())).toEqual([]);
   await expect.poll(() => pagesNow(page)).toEqual({ pages: 2, next: true });
