@@ -1,5 +1,14 @@
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
+
+const configDir = fileURLToPath(new URL(".", import.meta.url));
+export function publicBrowserPort(server: string): number {
+  return 20_000 + createHash("sha256").update(`${configDir}\n${server}`).digest().readUInt32BE() % 10_000;
+}
+
+const port = Number(process.env.SIGMA_PUBLIC_BROWSER_PORT ?? publicBrowserPort("public-browser-react19"));
+const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
   testDir: ".",
@@ -11,7 +20,7 @@ export default defineConfig({
   reporter: "list",
   use: {
     ...devices["Desktop Chrome"],
-    baseURL: "http://127.0.0.1:4178",
+    baseURL,
     locale: "ja-JP",
     viewport: { width: 1440, height: 1000 },
     trace: "retain-on-failure",
@@ -20,9 +29,9 @@ export default defineConfig({
   webServer: {
     // Exercise the public packages and example's production output, including
     // React 19 and emitted assets. Build the example before running this suite.
-    command: "pnpm --filter @sigma-studio/editor-react19-example exec vite preview --host 127.0.0.1 --port 4178 --strictPort",
+    command: `pnpm --filter @sigma-studio/editor-react19-example exec vite preview --host 127.0.0.1 --port ${port} --strictPort`,
     cwd: fileURLToPath(new URL("../../", import.meta.url)),
-    url: "http://127.0.0.1:4178",
+    url: baseURL,
     reuseExistingServer: false,
     timeout: 30_000,
   },

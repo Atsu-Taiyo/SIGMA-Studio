@@ -32,11 +32,17 @@ export const useDocumentWritable = (): boolean => useContext(DocumentWritableCon
  * can tell that its view may no longer be the document and must be compared with the next render
  * (`TextFlowEditor`). A write the host adopted exactly as written does not advance it.
  *
+ * It also tells which version of the document holds the newest write, and which one is on the screen.
+ * Typed text is drawn after more urgent changes, so a render can be older than what a surface has
+ * already written. Taking that render's text would throw away the input that came after it.
+ *
  * The default is a host that adopts every write (previews, tests, embedded editors).
  */
 export class DocumentWriteReport {
   private count = 0;
   private failures = 0;
+  private written = 0;
+  private drawn = 0;
   get unsettled(): number {
     return this.count;
   }
@@ -49,6 +55,20 @@ export class DocumentWriteReport {
   }
   markFailed(): void {
     this.failures += 1;
+  }
+  /** The version of the document that the newest write made. */
+  get writtenVersion(): number {
+    return this.written;
+  }
+  /** The version of the document in the last committed render. */
+  get drawnVersion(): number {
+    return this.drawn;
+  }
+  markWritten(version: number): void {
+    this.written = version;
+  }
+  markDrawn(version: number): void {
+    this.drawn = version;
   }
 }
 export const DocumentWriteReportContext = createContext<DocumentWriteReport>(new DocumentWriteReport());

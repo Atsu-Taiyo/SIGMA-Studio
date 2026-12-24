@@ -312,7 +312,9 @@ for (const view of VIEWS) {
     // 送った入力欄は、外を 1 回押すと閉じる。
     await page.mouse.click(1300, 900);
     await expect(page.locator(".ai-inline-catcher")).toHaveCount(0);
-    await page.mouse.move(badge.x + badge.width / 2, badge.y + badge.height / 2);
+    // 人と同じに少しずつ寄せる。幕が消えた直後に1回で飛ぶと、ブラウザは「消えた幕の親から来た」と伝え、
+    // React はしるしに入った合図 (`onMouseEnter`) を出さない。
+    await page.mouse.move(badge.x + badge.width / 2, badge.y + badge.height / 2, { steps: 5 });
     const card = page.locator(".ai-run-anchor-card");
     await expect(card).toBeVisible();
     const viewport = (await page.locator(".editor-box-fragment-viewport").last().boundingBox())!;

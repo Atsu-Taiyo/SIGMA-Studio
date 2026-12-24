@@ -37,6 +37,23 @@ export function shapePointTransform(shape: OverlayShape): (point: OverlayPoint) 
 }
 
 /**
+ * 点を動かした後の図形を、動かしていない所が紙の上でずれない位置に戻す。
+ * 点を動かすと絵の中心が変わり、回転と反転の軸 (`getShapeRotationPivot`) も一緒に動くため。
+ * 線と矢印は、アンカーの付く原点を変えずに点のほうを動かす。
+ */
+export function keepUntouchedInPlace<T extends OverlayShape>(before: OverlayShape, after: T): T {
+  if (after === before || (!getShapeRotation(before) && !before.flipX && !before.flipY)) return after;
+  const pivot = getShapeRotationPivot(after);
+  const drawn = shapePointTransform(before)(pivot);
+  const dx = drawn.x - pivot.x;
+  const dy = drawn.y - pivot.y;
+  const moved = (point: OverlayPoint) => ({ ...point, x: point.x + dx, y: point.y + dy });
+  if (after.type === "line") return { ...after, props: { ...after.props, points: after.props.points.map(moved) } };
+  if (after.type === "arrow") return { ...after, props: { ...after.props, start: moved(after.props.start), end: moved(after.props.end) } };
+  return { ...after, x: after.x + dx, y: after.y + dy };
+}
+
+/**
  * 図形の点を選択枠の座標へ。反転した図形の点は、描かれている側に来る。
  * 回転は枠ごと CSS が掛けるので、ここでは掛けない。
  */

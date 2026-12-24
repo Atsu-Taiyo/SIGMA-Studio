@@ -1,8 +1,8 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { buildLineToolItems, buildShapeGallerySections } from "@/components/editor/overlay-canvas/shape-gallery";
-import type { SigmaDocument } from "@/types/sigma-doc";
 import { createTranslator } from "@/lib/i18n";
 import { grabShapeFromBody } from "./body-overlay-entry";
+import { readStoredDocuments } from "./stored-documents";
 
 const t = createTranslator("ja", "shape");
 const gallery = buildShapeGallerySections(t);
@@ -57,30 +57,16 @@ async function reopen(page: Page, zoom: number, saved: { shape: Locator }[]) {
   // The saved badge can still refer to the previous edit. Like verify-pstack-save,
   // read the committed document before reloading, then check the actual rendered shapes.
   const ids = await Promise.all(saved.map(({ shape }) => shape.getAttribute("data-overlay-shape-id")));
-  await expect.poll(() => page.evaluate(async expected => {
-    const read = <T,>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    const open = indexedDB.open("sigma-studio");
-    open.onupgradeneeded = () => open.transaction!.abort();
-    const database = await read(open);
-    try {
-      const records: { document: SigmaDocument }[] = await read(
-        database.transaction("documents").objectStore("documents").getAll(),
-      );
-      const doc = records.find(row => row.document.metadata.title === "無題の教材")?.document;
-      const layout = doc?.pageLayout;
-      const committed = new Set([
-        ...[layout, layout?.header, layout?.footer].flatMap(region =>
-          region?.overlay?.overlaySnapshot?.shapes.map(shape => shape.id) ?? []),
-        ...doc?.ink?.chunks.flatMap(chunk => chunk.strokes.map(stroke => stroke.id)) ?? [],
-      ]);
-      return expected.filter(id => !id || !committed.has(id));
-    } finally {
-      database.close();
-    }
-  }, ids), { message: "未保存の図形・筆跡" }).toEqual([]);
+  await expect.poll(async () => {
+    const doc = (await readStoredDocuments(page)).find(({ metadata }) => metadata.title === "無題の教材");
+    const layout = doc?.pageLayout;
+    const committed = new Set([
+      ...[layout, layout?.header, layout?.footer].flatMap(region =>
+        region?.overlay?.overlaySnapshot?.shapes.map(shape => shape.id) ?? []),
+      ...doc?.ink?.chunks.flatMap(chunk => chunk.strokes.map(stroke => stroke.id)) ?? [],
+    ]);
+    return ids.filter(id => !id || !committed.has(id));
+  }, { message: "未保存の図形・筆跡" }).toEqual([]);
   await page.reload();
   await page.locator("[data-startup-splash]").waitFor({ state: "hidden" });
   await zoomTo(page, zoom);

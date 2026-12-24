@@ -10,10 +10,11 @@ import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { createEmptyProposalMergeReport } from "@/lib/ai/proposal-merge-basis";
 import { deleteBlocksFromDocument, updateBlockInDocument } from "@/lib/document-tree";
-import { areSigmaDocumentsEquivalent, sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
+import { areWholeDocumentsEquivalent, wholeDocumentFingerprint } from "@/lib/whole-document-equivalence";
 import { ensurePageLayout, repairDuplicateTopLevelIds, type ParagraphNode } from "@/features/document";
 import { deleteBlockDraft, paragraphDocument, replaceParagraphDraft } from "../tests/fixtures/proposal-document";
 import { createLargePerformanceDocument } from "../tests/fixtures/large-performance-document";
+import { noteWithStrokes } from "../tests/helpers/handwriting";
 import { sampleDocument } from "@/lib/sample-document";
 import { LocalMcpEditProposalStore } from "./local-sigma-doc-proposal-store";
 import { LocalSigmaDocStore } from "./local-sigma-doc-store";
@@ -86,7 +87,7 @@ describe("proposal approval application", () => {
       type: "document", fileId: fixture.file.fileId, change: "changed", timestamp: expect.any(Number),
       autoAppliedWrite: {
         proposalIds: [proposal.proposalId],
-        contentFingerprint: sigmaDocumentContentFingerprint(asTheRendererReadsIt),
+        contentFingerprint: wholeDocumentFingerprint(asTheRendererReadsIt),
       },
     });
   });
@@ -649,7 +650,7 @@ describe("proposal approval application", () => {
     await expect(fixture.approve(mode, proposal.proposalId)).resolves.toMatchObject({ ok: true });
 
     const resolved = await fixture.proposals.loadProposal(proposal.proposalId);
-    expect(areSigmaDocumentsEquivalent(resolved!.revertDocument!, beforeApproval)).toBe(true);
+    expect(areWholeDocumentsEquivalent(resolved!.revertDocument!, beforeApproval)).toBe(true);
     const savedFile = (await fixture.documents.listFiles())[0];
     const plan = await fixture.proposals.getRevertPlan(
       proposal.proposalId,
@@ -657,7 +658,7 @@ describe("proposal approval application", () => {
       parseSigmaDocument(await fixture.documents.loadDocument(fixture.file.fileId)),
     );
     expect(plan).toMatchObject({ ok: true, mode: "full" });
-    expect(plan.ok && areSigmaDocumentsEquivalent(plan.document, beforeApproval)).toBe(true);
+    expect(plan.ok && areWholeDocumentsEquivalent(plan.document, beforeApproval)).toBe(true);
   });
 
   it("does not auto-apply a proposal whose replay merged the human's edits", async () => {
@@ -702,6 +703,7 @@ describe("the fingerprint of a version an auto-approval saved", () => {
   it.each([
     ["the sample material", () => structuredClone(sampleDocument)],
     ["a long material with figures, images and graphs", createLargePerformanceDocument],
+    ["a note with strokes", () => noteWithStrokes("a1", "a2", "a3")],
   ] as const)("matches the version the renderer reads back, for %s", async (_name, build) => {
     const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), "sigma-saved-fingerprint-"));
     try {
@@ -713,13 +715,13 @@ describe("the fingerprint of a version an auto-approval saved", () => {
         .resolves.toMatchObject({ ok: true });
       const loaded = await documents.loadDocumentWithRecovery(file.fileId);
       if (!loaded.ok) throw new Error(loaded.error);
-      expect(savedContentFingerprint(saved)).toBe(sigmaDocumentContentFingerprint(asTheRendererReadsIt(loaded.document)));
+      expect(savedContentFingerprint(saved)).toBe(wholeDocumentFingerprint(asTheRendererReadsIt(loaded.document)));
       // 別の版とは一致しない。
       const changed: SigmaDocument = {
         ...loaded.document,
         content: [...loaded.document.content, { type: "paragraph", id: "outside", children: [{ type: "text", text: "外部で足した段落" }] }],
       };
-      expect(sigmaDocumentContentFingerprint(asTheRendererReadsIt(changed))).not.toBe(savedContentFingerprint(saved));
+      expect(wholeDocumentFingerprint(asTheRendererReadsIt(changed))).not.toBe(savedContentFingerprint(saved));
     } finally {
       await fs.rm(userDataDir, { recursive: true, force: true });
     }

@@ -4,40 +4,41 @@ import { sampleDocument } from "@/lib/sample-document";
 import type { SigmaDocument } from "@/types/sigma-doc";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { readLocalColumns } from "./local-columns";
+import { openEditor } from "./open-editor";
 
-test("solution layout section columns balance without old area column styles", async ({ page }) => {
+test("a solution's column section keeps each block in its saved column", async ({ page }) => {
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createSolutionLayoutSectionDocument());
-  await page.goto("/");
-  await page.locator(".startup-splash").waitFor({ state: "hidden", timeout: 10_000 });
+  await openEditor(page);
 
-  const section = page.locator('[data-problem-area="solution"][data-sigma-doc-id="solution_balanced_columns"]').first();
+  const section = page.locator('[data-problem-area="solution"][data-sigma-doc-id="solution_split_columns"]').first();
   await expect(section).toBeVisible();
+  // 段の高さはそろえ直さない。短い段の下は空いたまま。
+  expect(await readLocalColumns(section)).toEqual([
+    ["ans_0", "ans_1", "ans_2", "ans_3"],
+    Array.from({ length: 8 }, (_, index) => `ans_${index + 4}`),
+  ]);
 
-  const info = await section.evaluate((el) => {
-    const body = el.querySelector(".layout-section-paper-body.with-layout-columns .text-flow-shell") as HTMLElement | null;
-    const cs = body ? getComputedStyle(body) : null;
-    const paras = Array.from(el.querySelectorAll<HTMLElement>(".layout-section-paper-body .text-flow-editor > *"));
-    const lefts = Array.from(new Set(paras.map((p) => Math.round(p.getBoundingClientRect().left)))).sort((a, b) => a - b);
+  const layout = await section.evaluate((element) => {
+    const top = (id: string) => element.querySelector(`[data-sigma-doc-id="${id}"]`)!.getBoundingClientRect().top;
+    const columns = Array.from(element.querySelectorAll(".layout-section-independent-column"), (column) => column.getBoundingClientRect());
     return {
-      columnFill: cs?.columnFill,
-      columnCount: cs?.columnCount,
-      distinctLeftCount: lefts.length,
-      usesOldAreaColumns: Boolean(el.closest("[data-problem-area]")?.querySelector(".with-area-columns")),
+      startsLevel: Math.abs(top("ans_0") - top("ans_4")) < 1,
+      sideBySide: columns[0].right <= columns[1].left,
+      widths: columns.map((column) => Math.round(column.width)),
+      usesOldAreaColumns: Boolean(element.closest("[data-problem-area]")?.querySelector(".with-area-columns")),
     };
   });
-
-  expect(info.columnFill).toBe("balance");
-  expect(info.columnCount).toBe("2");
-  expect(info.distinctLeftCount).toBe(2);
-  expect(info.usesOldAreaColumns).toBe(false);
+  expect(layout).toMatchObject({ startsLevel: true, sideBySide: true, usesOldAreaColumns: false });
+  expect(layout.widths[0]).toBe(layout.widths[1]);
 });
 
 function createSolutionLayoutSectionDocument(): SigmaDocument {
   const document = structuredClone(sampleDocument);
-  document.docId = "doc_e2e_solution_layout_section_balance";
-  document.metadata = { title: "Solution layout section balance E2E" };
+  document.docId = "doc_e2e_solution_layout_section_split";
+  document.metadata = { title: "Solution layout section split E2E" };
   document.comments = [];
   document.content = [
     {
@@ -49,8 +50,8 @@ function createSolutionLayoutSectionDocument(): SigmaDocument {
       answer: { type: "math", expected: "" },
       solution: [{
         type: "layoutSection",
-        id: "solution_balanced_columns",
-        layout: { columnCount: 2, columnGapMm: 8 },
+        id: "solution_split_columns",
+        layout: { columnCount: 2, columnGapMm: 8, columnStartIds: ["ans_0", "ans_4"] },
         children: Array.from({ length: 12 }, (_, index) => ({
           type: "paragraph" as const,
           id: `ans_${index}`,

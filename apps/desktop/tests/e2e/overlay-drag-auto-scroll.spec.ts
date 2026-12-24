@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { sampleDocument } from "../../src/lib/sample-document";
 import type { SigmaDocument } from "../../src/types/sigma-doc";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { openEditor } from "./open-editor";
 
 const PAPER_TOP_SHAPE_ID = "drag_auto_scroll_top";
 const PAPER_LOW_SHAPE_ID = "drag_auto_scroll_low";
@@ -141,10 +142,7 @@ test.describe("紙面での図形ドラッグオートスクロール", () => {
     await page.addInitScript(() => window.localStorage.clear());
     await page.setViewportSize({ width: 1400, height: 900 });
     await installDesktopRuntimeMock(page, longPaperDocument());
-    await page.goto("/");
-    await expect(page.locator('[data-sigma-doc-id="p_drag_auto_scroll_0"]').first()).toBeVisible();
-    await page.locator(".startup-splash").waitFor({ state: "hidden", timeout: 15_000 }).catch(() => undefined);
-    await page.waitForTimeout(1500);
+    await openEditor(page);
   });
 
   test("下端の帯へ運ぶと紙面が流れ、図形が追従する", async ({ page }) => {

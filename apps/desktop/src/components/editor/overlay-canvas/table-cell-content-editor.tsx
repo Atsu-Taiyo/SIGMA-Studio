@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   ReactNode,
@@ -160,7 +160,10 @@ function OverlayTableParagraphEditor({
   onRegisterEditor: (cellId: string, contentId: string, editor: TiptapEditor) => () => void;
 }) {
   const initialDoc = useMemo(() => inlineNodesToTiptapDoc(content.children, content.align, content.lineHeight), [content.align, content.children, content.lineHeight]);
-  const contentRef = useRef(initialDoc);
+  // What the editor holds, as the document saves it. The editor's own JSON also spells out every default
+  // attribute, so it never equals saved content: compared that way, each change made from the toolbar —
+  // while the focus is up there — fills the cell in again and drops what is selected.
+  const contentRef = useRef(content.children);
   const { preferredFont, seedPreferredFont } = usePreferredFontSeed(!cellHasFont);
   const editor = useEditor({
     extensions: createRichTextEngineExtensions({
@@ -200,13 +203,13 @@ function OverlayTableParagraphEditor({
       }
     },
     onUpdate: ({ editor: activeEditor }) => {
-      const json = activeEditor.getJSON() as TiptapDoc;
-      contentRef.current = json;
+      const children = tiptapDocToInlineNodes(activeEditor.getJSON() as TiptapDoc);
+      contentRef.current = children;
       onChange(cellId, content.id, {
         ...content,
         align: activeEditor.getAttributes("paragraph").textAlign ?? content.align,
         lineHeight: normalizeLineHeight(activeEditor.getAttributes("paragraph").lineHeight) ?? content.lineHeight,
-        children: tiptapDocToInlineNodes(json),
+        children,
       });
     },
   });
@@ -242,26 +245,21 @@ function OverlayTableParagraphEditor({
       }
     });
     editor.view.dispatch(tr.setMeta("preventUpdate", true).setMeta("addToHistory", false));
-    contentRef.current = editor.getJSON() as TiptapDoc;
   }, [content.align, content.lineHeight, editor]);
 
-  useEffect(() => {
-    if (!editor || editor.isFocused) {
+  useLayoutEffect(() => {
+    if (!editor || editor.isDestroyed || editor.isFocused) {
       return;
     }
 
-    const nextContent = inlineNodesToTiptapDoc(content.children, content.align, content.lineHeight);
-    const serializedCurrent = JSON.stringify(contentRef.current);
-    const serializedNext = JSON.stringify(nextContent);
-    if (serializedCurrent !== serializedNext) {
-      contentRef.current = nextContent;
-      const timeoutId = window.setTimeout(() => {
-        if (!editor.isDestroyed && !editor.isFocused) {
-          editor.commands.setContent(nextContent, { emitUpdate: false });
-        }
-      }, 0);
-
-      return () => window.clearTimeout(timeoutId);
+    if (JSON.stringify(contentRef.current) !== JSON.stringify(content.children)) {
+      contentRef.current = content.children;
+      // Before paint, not in a timer: the next render would call the timer off with the content already
+      // counted as shown, and the cell would keep its old text.
+      editor.commands.setContent(
+        inlineNodesToTiptapDoc(content.children, content.align, content.lineHeight),
+        { emitUpdate: false },
+      );
     }
   }, [content.align, content.children, content.lineHeight, editor]);
 

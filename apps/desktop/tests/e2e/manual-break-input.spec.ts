@@ -3,6 +3,9 @@ import { sampleDocument } from "@/lib/sample-document";
 import { normalizePageLayout } from "@/lib/page-layout";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 
+/** 改ページの直後の行が、紙面の上から何 px にあるか。コマごとの記録もここに置く。 */
+type BoundaryWindow = { readBoundary: () => number; boundaryFrames: number[] };
+
 async function typeReportedDocument(page: Page) {
   await installDesktopRuntimeMock(page, {
     ...sampleDocument,
@@ -151,27 +154,35 @@ for (const operation of ["delete-line", "insert-line", "delete-text"] as const) 
     const paragraphs = await typeReportedDocument(page);
     await expectStableFrames(page);
     const afterId = await paragraphs.last().getAttribute("data-sigma-doc-id");
-    await paragraphs.nth(1).click();
-    if (operation === "delete-text") await page.keyboard.insertText("s");
     await page.evaluate((afterId) => {
-      const samples: number[] = [];
-      (window as unknown as { boundaryFrames: number[] }).boundaryFrames = samples;
-      const read = () => {
+      (window as unknown as BoundaryWindow).readBoundary = () => {
         const canvas = document.querySelector<HTMLElement>(".page-canvas")!;
         const scale = new DOMMatrixReadOnly(getComputedStyle(canvas.closest(".page-stack")!).transform).a;
         const after = canvas.querySelector(`[data-sigma-doc-id="${afterId}"]`)!;
         return (after.getBoundingClientRect().top - canvas.getBoundingClientRect().top) / scale;
       };
-      samples.push(read());
+    }, afterId);
+    const readBoundary = () => page.evaluate(() => (window as unknown as BoundaryWindow).readBoundary());
+    const settled = await readBoundary();
+    await paragraphs.nth(1).click();
+    if (operation === "delete-text") {
+      await page.keyboard.insertText("s");
+      // 字の入った行は空の行より 1px ほど高い。紙面が測り直されて次のページが元の位置へ戻ってから消す。
+      await expect.poll(readBoundary).toBe(settled);
+    }
+    await page.evaluate(() => {
+      const { readBoundary } = window as unknown as BoundaryWindow;
+      const samples: number[] = [readBoundary()];
+      (window as unknown as BoundaryWindow).boundaryFrames = samples;
       const sample = () => {
-        samples.push(read());
+        samples.push(readBoundary());
         if (samples.length < 40) requestAnimationFrame(sample);
       };
       requestAnimationFrame(sample);
-    }, afterId);
+    });
     await page.keyboard.press(operation === "insert-line" ? "Enter" : "Backspace");
-    await expect.poll(() => page.evaluate(() => (window as unknown as { boundaryFrames: number[] }).boundaryFrames.length)).toBe(40);
-    const frames = await page.evaluate(() => (window as unknown as { boundaryFrames: number[] }).boundaryFrames);
+    await expect.poll(() => page.evaluate(() => (window as unknown as BoundaryWindow).boundaryFrames.length)).toBe(40);
+    const frames = await page.evaluate(() => (window as unknown as BoundaryWindow).boundaryFrames);
     expect(Math.max(...frames) - Math.min(...frames), JSON.stringify(frames)).toBeLessThan(2);
     await expect.poll(() => savedBreakCount(page)).toBe(1);
   });

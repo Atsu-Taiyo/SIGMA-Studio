@@ -452,10 +452,13 @@ describe("design-system/icon-scale", () => {
       `${lucide} <X size={16} strokeWidth={2} />`,
       `${lucide} <X size="18" />`,
       `${lucide} <X size={ICON_SIZE} />`,
+      'import { Icon } from "@/components/ui/Icon"; <Icon name="close" size={14} />',
       // Lucide ではない部品の size は見ない。
       "<Logo size={34} />",
+      "<Icon size={34} />",
     ],
     invalid: [
+      { code: 'import { Icon } from "@/components/ui/Icon"; <Icon name="close" size={15} />', errors: [size] },
       { code: `${lucide} <X size={15} />`, errors: [size] },
       { code: `${lucide} <X size={24} />`, errors: [size] },
       { code: `${lucide} <X size={menu ? 15 : 18} />`, errors: [size] },
@@ -557,6 +560,7 @@ describe("design-system/plain-modal-title", () => {
     invalid: [
       { code: `${icons} <ModalHeader title={<span><Keyboard size={18} />{t('x')}</span>} />`, errors: [component] },
       { code: `${icons} <ModalHeader title={open ? <Keyboard /> : t('x')} />`, errors: [component] },
+      { code: "import { Icon } from '@/components/ui/Icon'; <ModalHeader title={<><Icon name='shortcuts' />{t('x')}</>} />", errors: [component] },
     ],
   });
 });
@@ -576,18 +580,23 @@ describe("design-system/cancel-tone", () => {
 });
 
 describe("design-system/delete-tone", () => {
-  const icons = "import { Trash2, Trash2 as Bin, Copy } from 'lucide-react';";
+  const icons = "import { Trash2, Trash2 as Bin, Copy } from 'lucide-react'; import { Icon } from '@/components/ui/Icon';";
   jsxTester.run("jsx", rules["delete-tone"], {
     valid: [
       `${icons} <MenuItem danger icon={<Trash2 size={16} />}>x</MenuItem>`,
       `${icons} <MenuItem icon={<Copy size={16} />}>x</MenuItem>`,
       `${icons} <IconButton tone='danger' label='x'><Trash2 size={14} /></IconButton>`,
       `${icons} <Button tone='danger-solid'><Trash2 size={14} />x</Button>`,
+      `${icons} <MenuItem danger icon={<Icon name='delete' />}>x</MenuItem>`,
+      `${icons} <MenuItem icon={<Icon name='duplicate' />}>x</MenuItem>`,
+      `${icons} <MenuItem icon={<Icon name={icon} />}>x</MenuItem>`,
     ],
     invalid: [
       { code: `${icons} <ContextMenuItem icon={<Trash2 size={16} />}>x</ContextMenuItem>`, errors: [component] },
       { code: `${icons} <IconButton tone='ghost' label='x'><Bin size={14} /></IconButton>`, errors: [component] },
       { code: `${icons} <Button>{busy ? <Trash2 size={14} /> : null}x</Button>`, errors: [component] },
+      { code: `${icons} <ContextMenuItem icon={<Icon name='delete' />}>x</ContextMenuItem>`, errors: [component] },
+      { code: `${icons} <Button><Icon name={busy ? 'loading' : 'delete'} size={14} />x</Button>`, errors: [component] },
     ],
   });
 });
@@ -598,6 +607,8 @@ describe("design-system/use-icon-button", () => {
       "import { X } from 'lucide-react'; <IconButton label='close'><X /></IconButton>",
       "import { Bold } from 'lucide-react'; <button className='icon-button'><Bold /></button>",
       "import { X } from 'lucide-react'; <button><X />{label}</button>",
+      "import { Icon } from '@/components/ui/Icon'; <button className='icon-button'><Icon name='bold' /></button>",
+      "import { Icon } from '@/components/ui/Icon'; <button><Icon name='close' />{label}</button>",
       // lucide のアイコンでなければ判断しない (図形の見本など)。
       "<button><Swatch /></button>",
       "import { Bold } from 'lucide-react'; <button className={joinClassNames('icon-button', active && 'active')}><Bold /></button>",
@@ -610,6 +621,8 @@ describe("design-system/use-icon-button", () => {
       { code: "import { X } from 'lucide-react'; <button className={`${prefix}icon-button`}><X /></button>", errors: [component] },
       { code: "import { X } from 'lucide-react'; <button aria-label='close'><X size={14} /></button>", errors: [component] },
       { code: "import * as Icons from 'lucide-react'; <button>\n  <Icons.Trash2 />\n</button>", errors: [component] },
+      { code: "import { Icon } from '@/components/ui/Icon'; <button aria-label='close'><Icon name='close' size={14} /></button>", errors: [component] },
+      { code: "import { Icon } from '../../ui/Icon'; <button><Icon name={open ? 'openUp' : 'openDown'} /></button>", errors: [component] },
     ],
   });
 });

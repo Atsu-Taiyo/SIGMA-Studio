@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { ensurePageLayout, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { createEmptyEditorDocument } from "@/lib/blank-document";
-import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
+import { areWholeDocumentsEquivalent } from "@/lib/whole-document-equivalence";
 import { createTranslator } from "@/lib/i18n";
 import * as storage from "@/lib/storage";
 import { act, type RefObject } from "react";
@@ -9,6 +9,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useDocumentSaveBoundary } from "./use-document-save-boundary";
 import { resolveWindowCloseOutcome } from "./window-close-save";
+import { eraseStrokes, noteWithStrokes, strokeNames, writeStrokes } from "../../../../tests/helpers/handwriting";
 
 type Ports = Parameters<typeof useDocumentSaveBoundary>[0];
 type Boundary = ReturnType<typeof useDocumentSaveBoundary>;
@@ -67,9 +68,9 @@ function setup(initial: SigmaDocument, saved: SigmaDocument, configure?: (ports:
   const ref = <T,>(current: T) => ({ current }) as RefObject<T>;
   const documentRef = ref(initial);
   const lastSavedDocumentRef = ref(saved);
-  const documentDirtyRevisionRef = ref(areSigmaDocumentsEquivalent(initial, saved) ? 0 : 1);
+  const documentDirtyRevisionRef = ref(areWholeDocumentsEquivalent(initial, saved) ? 0 : 1);
   const lastSavedDirtyRevisionRef = ref(0);
-  const isCurrentDocumentDirty = () => !areSigmaDocumentsEquivalent(documentRef.current, lastSavedDocumentRef.current);
+  const isCurrentDocumentDirty = () => !areWholeDocumentsEquivalent(documentRef.current, lastSavedDocumentRef.current);
 
   let pending: SigmaDocument | null = null;
   const commit = (next: SigmaDocument) => {
@@ -169,6 +170,27 @@ it("skips writes, autosave and close history for a view missing unknown figures"
   expect(writes).toEqual([]);
 });
 
+// MISS.md R41: 線だけの変更は「保存済み」とみなされ、書いてすぐ離れると消えた。終了と、アプリの更新での再起動は "app-close"、
+// タブを閉じる・別の教材へ移るときは "tab-switch"。
+describe("strokes written just before the material is left", () => {
+  const saved = noteWithStrokes("a1", "a2");
+  it.each([["written", writeStrokes(saved, "a3")], ["erased", eraseStrokes(saved, "a1")]] as const)("are saved when %s", async (_name, current) => {
+    const closing = setup(current, saved);
+    expect(closing.isCurrentDocumentDirty()).toBe(true);
+    expect(await closing.closeOutcome()).toBe("ready");
+    expect(closing.writes.map(strokeNames)).toEqual([strokeNames(current)]);
+    expect(closing.isCurrentDocumentDirty()).toBe(false);
+
+    act(() => root.unmount());
+    root = createRoot(document.createElement("div"));
+    const leaving = setup(current, saved);
+    let left = false;
+    await act(async () => { left = await boundary.saveCurrentDocumentBeforeReplacement(); });
+    expect(left).toBe(true);
+    expect(leaving.writes.map(strokeNames)).toEqual([strokeNames(current)]);
+  });
+});
+
 async function advanceTime(milliseconds: number) {
   await act(async () => { await vi.advanceTimersByTimeAsync(milliseconds); });
 }
@@ -204,7 +226,7 @@ describe("ordinary autosave without a document session or embedded host", () => 
       observedRevision: 1,
     }));
     const write = vi.mocked(storage.saveDocumentRecord).mock.calls[0][0];
-    expect(areSigmaDocumentsEquivalent(write.document, bodyB)).toBe(true);
+    expect(areWholeDocumentsEquivalent(write.document, bodyB)).toBe(true);
     expect(ports.inFlightSavePromiseRef.current).not.toBeNull();
     expect(ports.lastSavedDocumentRef.current).toBe(saved);
     expect(ports.lastSavedDirtyRevisionRef.current).toBe(0);
@@ -239,7 +261,7 @@ describe("ordinary autosave without a document session or embedded host", () => 
       document: expect.objectContaining({ content: bodyB.content }),
       observedRevision: 1,
     }));
-    expect(areSigmaDocumentsEquivalent(fixture.ports.lastSavedDocumentRef.current, bodyB)).toBe(true);
+    expect(areWholeDocumentsEquivalent(fixture.ports.lastSavedDocumentRef.current, bodyB)).toBe(true);
     expect(fixture.ports.lastSavedDirtyRevisionRef.current).toBe(2);
     expect(fixture.isCurrentDocumentDirty()).toBe(false);
   });

@@ -149,3 +149,27 @@ describe(":has() before a combinator never invalidates the whole document", () =
     expect(problem(".card > button:has(~ .more)")).toBeNull();
   });
 });
+
+/**
+ * `:nth-last-child(1 of S)` makes WebKit go through all siblings after each element it is tried on, and look at them all
+ * again when one is added. Tried on every element, a page of 5000 strokes took about a second each time the page was
+ * measured: 60 % of the time to open the note. So something which is cheap to look at stands before it in the compound.
+ */
+function countsSiblingsEverywhere(selector: string): boolean {
+  return splitCombinators(selector).some((compound) => {
+    const at = compound.search(/:nth-(?:last-)?child\([^()]*\sof\s/);
+    return at >= 0 && !/^(?:[a-z.#[]|:(?:where|is)\([a-z.#])/i.test(compound.slice(0, at + 1));
+  });
+}
+
+describe(":nth-child(… of …) is only tried where it can match", () => {
+  it("comes after a class, a tag or `:where(.parent > *)` in its compound", () => {
+    expect(cssFiles(SRC).flatMap((file) => selectorsOf(readFileSync(file, "utf8")).filter(countsSiblingsEverywhere))).toEqual([]);
+  });
+
+  it("recognises the rule which was slow", () => {
+    expect(countsSiblingsEverywhere('.title > :is([style*="Marks"], :nth-last-child(1 of :not(br)))')).toBe(true);
+    expect(countsSiblingsEverywhere(".title > :nth-last-child(1 of :not(br))")).toBe(true);
+    expect(countsSiblingsEverywhere('.title > :where(.title > *):is([style*="Marks"], :nth-last-child(1 of :not(br)))')).toBe(false);
+  });
+});

@@ -74,6 +74,7 @@ import {
   getShapeBounds,
   mergeShapesById,
   pickStyleDefaultsForInsert,
+  type ImageInsertionPlace,
   type OverlayShapeStyleDefaults,
   type OverlaySnapGuide
 } from "@/features/drawing";
@@ -219,6 +220,8 @@ interface OverlayCanvasEditorClientProps {
   imageInsertAreaWidth: number;
   /** Height of the page content area used to fit newly inserted images. */
   imageInsertAreaHeight: number;
+  /** Where an image put in without a point goes. Read when the image is ready; without it, near the top of the canvas. */
+  getImagePlace?: () => ImageInsertionPlace | undefined;
   /** DOM scope used to measure text-flow blocks for body overlay anchors. */
   blockAnchorScopeElement?: HTMLElement | null;
   /**
@@ -324,6 +327,7 @@ export default function OverlayCanvasEditorClient({
   bleedValues,
   imageInsertAreaWidth,
   imageInsertAreaHeight,
+  getImagePlace,
   blockAnchorScopeElement,
   bodyBlockRects = null,
   bodyAnchorableBlocks = null,
@@ -383,6 +387,8 @@ export default function OverlayCanvasEditorClient({
     imageCropDirtyRef,
     mountedRef,
     explicitlySavedShapeStatesRef,
+    savedOrQueuedRef,
+    hasUnqueuedEdit,
     externalRevisionRef,
     lastEmittedSnapshotRef,
     seenDocumentSnapshotRef,
@@ -426,8 +432,12 @@ export default function OverlayCanvasEditorClient({
    *
    * The target ids are captured when the preview starts, so it stays on the figures it was started
    * on instead of following a selection that moves underneath it.
+   *
+   * A released preview stays until the change that was asked for along with the release is in the
+   * figures: that takes a moment, and the old look must not show in between. Without a change it goes now.
    */
-  const [preview, setPreview] = useState<{ style: OverlaySelectionStylePatch; targetIds: Set<string> } | null>(null);
+  const [preview, setPreview] = useState<{ style: OverlaySelectionStylePatch; targetIds: Set<string>; released?: boolean } | null>(null);
+  if (preview?.released && actionRequest?.type !== "style") setPreview(null);
   const insertedTableFocusRef = useRef<OverlayShapeId | null>(null);
   const [contextMenu, setContextMenu] = useState<OverlayContextMenuState | null>(null);
   const [focusedGroupId, setFocusedGroupId] = useState<OverlayShapeId | null>(null);
@@ -735,6 +745,7 @@ export default function OverlayCanvasEditorClient({
     bodyLinesAreSettled,
     getPreservedShapeIds,
     explicitlySavedShapeStatesRef,
+    savedOrQueuedRef,
     setShapes,
     assetsRef,
     extensionsRef,
@@ -787,9 +798,11 @@ export default function OverlayCanvasEditorClient({
       return false;
     }
 
+    // Moved along with the text, a shape is not edited: nothing of it is saved. An edit among them still is.
+    if (!hasUnqueuedEdit()) {
+      explicitlySavedShapeStatesRef.current.add(resolved);
+    }
     shapesRef.current = resolved;
-    // Moved along with the text, a shape is not edited: nothing of it is saved.
-    explicitlySavedShapeStatesRef.current.add(resolved);
     if (anchorsChanged) {
       // An AI/imported shape may arrive without an anchor. Once body blocks are
       // measurable, persist the inferred block anchor without adding a separate
@@ -798,12 +811,13 @@ export default function OverlayCanvasEditorClient({
     }
     setShapes(resolved);
     return true;
-  }, [bodyLinesAreSettled, explicitlySavedShapeStatesRef, queueOverlaySave, setShapes, shapesRef]);
+  }, [bodyLinesAreSettled, explicitlySavedShapeStatesRef, hasUnqueuedEdit, queueOverlaySave, setShapes, shapesRef]);
   useDocumentSnapshotSync({
     setPreview,
     clearQueuedOverlaySave,
     imageCropDirtyRef,
     explicitlySavedShapeStatesRef,
+    hasUnqueuedEdit,
     modeRef,
     selectedIdsRef,
     shapesRef,
@@ -829,7 +843,7 @@ export default function OverlayCanvasEditorClient({
     seenDocumentSnapshotRef,
     mode,
   });
-  useOverlaySaveEffects({ assets, shapes, assetsRef, shapesRef, mountedRef, pendingOverlaySaveHistoryGroupRef, explicitlySavedShapeStatesRef, commitOverlayChangeNow, queueOverlaySave, flushOverlayChange, saveTimeoutRef, imageCropDirtyRef });
+  useOverlaySaveEffects({ assets, shapes, assetsRef, shapesRef, mountedRef, pendingOverlaySaveHistoryGroupRef, explicitlySavedShapeStatesRef, savedOrQueuedRef, commitOverlayChangeNow, queueOverlaySave, flushOverlayChange, saveTimeoutRef, imageCropDirtyRef });
 
   // On entering overlay editing, re-derive anchored shapes' y from the current
   // block layout so figures sit where the text now flows (text may have reflowed
@@ -880,6 +894,7 @@ export default function OverlayCanvasEditorClient({
     modeRef,
     activeTextEditorRef,
     explicitlySavedShapeStatesRef,
+    hasUnqueuedEdit,
     setShapes,
     commitOverlayChangeNow,
     queueOverlaySave,
@@ -1011,6 +1026,7 @@ export default function OverlayCanvasEditorClient({
     documentId,
     imageInsertAreaWidth,
     imageInsertAreaHeight,
+    getImagePlace,
     canvasWidthRef,
     canvasHeightRef,
     focusedGroupIdRef,
@@ -1469,7 +1485,9 @@ export default function OverlayCanvasEditorClient({
 
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest(".overlay-shape-context-menu, .overlay-shape-context-submenu-panel")) {
+      // メニューから開く面 (下位メニュー・色の一覧・書体・線の種類) は body に描かれ、同じ印を持つ。外側と見なして
+      // 閉じると、選んだものが効く前に消える。
+      if (target?.closest("[data-toolbar-popover]")) {
         return;
       }
       // 「…」から開いたメニューで「…」を押し直したときは、ボタンが閉じる (`closeShapeMenu`)。ここで先に
@@ -1590,6 +1608,7 @@ export default function OverlayCanvasEditorClient({
   const {
     movingShapeIds,
     selectedShapes,
+    selectedContextShapes,
     currentTool,
     selectionChromeHidden,
     selectionImageCropShape,
@@ -1675,7 +1694,8 @@ export default function OverlayCanvasEditorClient({
     : null;
   const contextMenuEntries = contextMenuSelectionCount > 0
     ? buildShapeActionMenu({
-      shapes: selectedShapes,
+      // グループの線・塗りは中身のもの。中身を渡さないと、帯にはある「枠線」「塗り」がメニューから消える。
+      shapes: selectedContextShapes,
       locked: selectedShapes.every((shape) => isShapeLockedInTree(shapes, shape)),
       policyLocked: selectedShapes.some((shape) => isShapeEditPolicyLockedInTree(shapes, shape, editPolicyLockedShapeIds)),
       writable: documentWritable,

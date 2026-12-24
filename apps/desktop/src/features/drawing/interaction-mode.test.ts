@@ -6,11 +6,13 @@ import {
   createInitialOverlayInteractionMode,
   getEditingShapeId,
   getMoveOffset,
+  getRotateReadoutDegrees,
   overlayInteractionModeReducer,
   resolveMovePointerUp,
   resolveRotatePointerDelta,
   type OverlayInteractionMode,
 } from "./interaction-mode";
+import { rotateShapesAround } from "./shape-arrangement";
 
 const textShape: Extract<OverlayShape, { type: "text" }> = {
   id: "shape_text",
@@ -196,6 +198,32 @@ describe("overlay rotate interaction mode", () => {
     ]);
 
     expect(resolveRotatePointerDelta(mode, pointAtDegrees(20), true)).toBeCloseTo(degrees(15));
+  });
+
+  /** Turn the pointer to `to` degrees, and read what is shown of the shapes as they then lie. */
+  const readout = (shapes: OverlayShape[], to: number, shift = false) => {
+    const mode = startRotate(shapes);
+    return getRotateReadoutDegrees(mode, rotateShapesAround(shapes, mode.center, resolveRotatePointerDelta(mode, pointAtDegrees(to), shift)));
+  };
+  const turned = (id: string, by: number): OverlayShape => ({ ...textShape, id, rotation: degrees(by) });
+
+  it("shows how a single shape lies, not how far it has been turned", () => {
+    expect(readout([turned("a", 0)], 37)).toBe(37);
+    expect(readout([turned("a", 30)], 20)).toBe(50);
+    expect(readout([turned("a", 30)], -50)).toBe(-20);
+    expect(readout([turned("a", 170)], 20)).toBe(-170);
+  });
+
+  it("shows the angle Shift has held the shape at, not the pointer's", () => {
+    expect(readout([turned("a", 7)], 20, true)).toBe(30);
+    expect(readout([turned("a", 7), turned("b", 7)], 20, true)).toBe(15);
+  });
+
+  it("shows how far several shapes have turned since the drag began", () => {
+    expect(readout([turned("a", 30), turned("b", 80)], 20)).toBe(20);
+    // A table has no direction of its own, so it says nothing about the turn.
+    expect(readout([tableShape, turned("b", 80)], 20)).toBe(20);
+    expect(readout([tableShape], 20)).toBeNull();
   });
 });
 

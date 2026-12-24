@@ -1278,20 +1278,16 @@ const useIconButton = componentRule({
   message:
     "アイコンだけのボタンを素の <button> で作らない。@/components/ui/Button の IconButton に label を渡して使う。ツールバーのツールボタンは .icon-button クラスを付ける (DESIGN.md > Buttons)",
   create(context) {
-    const iconNames = new Set();
+    const icons = iconImports();
     return {
-      ImportDeclaration(node) {
-        if (typeof node.source.value !== "string" || !/^lucide-react(\/|$)/.test(node.source.value)) return;
-        for (const specifier of node.specifiers) iconNames.add(specifier.local.name);
-      },
+      ImportDeclaration: icons.ImportDeclaration,
       JSXElement(node) {
         if (jsxName(node.openingElement.name) !== "button") return;
         const classes = guaranteedClasses(attribute(node.openingElement, "className")?.value);
         if (TOOL_BUTTON_CLASSES.some((name) => classes.has(name))) return;
         const children = node.children.filter((child) => !(child.type === "JSXText" && child.value.trim() === ""));
         if (children.length !== 1 || children[0].type !== "JSXElement") return;
-        const name = jsxName(children[0].openingElement.name);
-        if (name && iconNames.has(name.split(".")[0])) context.report({ node: node.openingElement, messageId: "component" });
+        if (icons.drawnBy(children[0].openingElement)) context.report({ node: node.openingElement, messageId: "component" });
       },
     };
   },
@@ -1328,14 +1324,32 @@ function jsxElementsIn(root) {
   return found;
 }
 
-/** lucide-react から読み込んだ名前 → 元の名前。`ImportDeclaration` で埋める。 */
-function lucideImports() {
-  const names = new Map();
+/** アイコンを描く部品を見分ける。lucide-react から直接読み込んだものと、共通の部品 `<Icon name="…" />` (components/ui/Icon)。 */
+function iconImports() {
+  /** lucide-react から読み込んだ名前 → 元の名前。 */
+  const lucide = new Map();
+  const shared = new Set();
+  /** `name` に入りうる語。三項演算子は両方の枝を見る。 */
+  const words = (current) => {
+    const node = unwrapExpression(current);
+    if (node?.type === "JSXExpressionContainer") return words(node.expression);
+    if (node?.type === "ConditionalExpression") return [...words(node.consequent), ...words(node.alternate)];
+    return node?.type === "Literal" && typeof node.value === "string" ? [node.value] : [];
+  };
   return {
-    names,
     ImportDeclaration(node) {
-      if (typeof node.source.value !== "string" || !/^lucide-react(\/|$)/.test(node.source.value)) return;
-      for (const specifier of node.specifiers) names.set(specifier.local.name, specifier.imported?.name ?? specifier.local.name);
+      const from = node.source.value;
+      if (typeof from !== "string") return;
+      if (/^lucide-react(\/|$)/.test(from)) for (const specifier of node.specifiers) lucide.set(specifier.local.name, specifier.imported?.name ?? specifier.local.name);
+      if (/(^|\/)ui\/Icon$|^\.\/Icon$/.test(from)) for (const specifier of node.specifiers) if (specifier.imported?.name === "Icon") shared.add(specifier.local.name);
+    },
+    /** このタグが描く絵の名前。アイコンのタグでなければ undefined。名前を変数で渡していれば空。 */
+    drawnBy(openingElement) {
+      const tag = jsxName(openingElement.name);
+      if (!tag) return undefined;
+      if (shared.has(tag)) return words(attribute(openingElement, "name")?.value);
+      const original = lucide.get(tag.split(".")[0]);
+      return original && [original];
     },
   };
 }
@@ -1344,14 +1358,14 @@ const plainModalTitle = componentRule({
   description: "ダイアログの題にアイコンを付けない",
   message: "ダイアログの題にアイコンを付けない。ModalHeader の title には文字だけを渡す (DESIGN.md > Dialogs)",
   create(context) {
-    const lucide = lucideImports();
+    const icons = iconImports();
     return {
-      ImportDeclaration: lucide.ImportDeclaration,
+      ImportDeclaration: icons.ImportDeclaration,
       JSXOpeningElement(node) {
         if (jsxName(node.name) !== "ModalHeader") return;
         const title = attribute(node, "title")?.value;
         for (const element of jsxElementsIn(title)) {
-          if (lucide.names.has(jsxName(element.openingElement.name))) context.report({ node: element, messageId: "component" });
+          if (icons.drawnBy(element.openingElement)) context.report({ node: element, messageId: "component" });
         }
       },
     };
@@ -1378,7 +1392,8 @@ const cancelTone = componentRule({
   },
 });
 
-const DELETE_ICONS = new Set(["Trash", "Trash2"]);
+/** lucide-react の名前と、`ui/icons.ts` の名前。 */
+const DELETE_ICONS = new Set(["Trash", "Trash2", "delete"]);
 const MENU_ITEMS = new Set(["MenuItem", "ContextMenuItem"]);
 const DANGER_TONES = new Set(["danger", "danger-solid"]);
 
@@ -1387,10 +1402,10 @@ const deleteTone = componentRule({
   message:
     "ごみ箱のアイコンを付けた操作は赤で示す。メニューの項目には danger を、Button・IconButton には tone=\"danger\" (確かめるダイアログの実行ボタンは danger-solid) を渡す (DESIGN.md > Buttons)",
   create(context) {
-    const lucide = lucideImports();
-    const hasDeleteIcon = (nodes) => nodes.flatMap(jsxElementsIn).some((element) => DELETE_ICONS.has(lucide.names.get(jsxName(element.openingElement.name))));
+    const icons = iconImports();
+    const hasDeleteIcon = (nodes) => nodes.flatMap(jsxElementsIn).some((element) => icons.drawnBy(element.openingElement)?.some((name) => DELETE_ICONS.has(name)));
     return {
-      ImportDeclaration: lucide.ImportDeclaration,
+      ImportDeclaration: icons.ImportDeclaration,
       JSXElement(node) {
         const { openingElement } = node;
         const name = jsxName(openingElement.name);
@@ -1450,7 +1465,7 @@ const iconScale = {
     },
   },
   create(context) {
-    const iconNames = new Set();
+    const icons = iconImports();
     /** size に入りうる数値。三項演算子は両方の枝を見る。変数は見ない。 */
     const numbers = (current) => {
       const node = unwrapExpression(current);
@@ -1459,13 +1474,9 @@ const iconScale = {
       return node?.type === "Literal" && Number.isFinite(Number(node.value)) ? [Number(node.value)] : [];
     };
     return {
-      ImportDeclaration(node) {
-        if (typeof node.source.value !== "string" || !/^lucide-react(\/|$)/.test(node.source.value)) return;
-        for (const specifier of node.specifiers) iconNames.add(specifier.local.name);
-      },
+      ImportDeclaration: icons.ImportDeclaration,
       JSXOpeningElement(node) {
-        const name = jsxName(node.name);
-        if (!name || !iconNames.has(name.split(".")[0])) return;
+        if (!icons.drawnBy(node)) return;
         if (numbers(attribute(node, "size")?.value).some((size) => !ICON_SIZE_SCALE.includes(size))) context.report({ node, messageId: "size" });
         if (numbers(attribute(node, "strokeWidth")?.value).some((width) => width !== ICON_STROKE_WIDTH)) context.report({ node, messageId: "stroke" });
       },

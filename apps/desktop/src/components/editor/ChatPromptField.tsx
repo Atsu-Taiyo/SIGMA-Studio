@@ -8,11 +8,12 @@
 // 共通の IconButton (送信・停止) だけを再利用して見た目を一致させる(挙動は本コンポーネントが
 // 単独で持つ制御コンポーネント)。
 //
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp } from "lucide-react";
 import { forwardRef } from "react";
 import type { KeyboardEvent } from "react";
 
 import { IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { useT } from "@/lib/i18n/react";
 import { AiChatTextInput } from "./AiChatTextInput";
 
@@ -72,7 +73,7 @@ export const ChatPromptField = forwardRef<HTMLTextAreaElement, ChatPromptFieldPr
             label={t("composer.stop")}
             onClick={onCancel}
           >
-            <Square size={14} aria-hidden="true" />
+            <Icon name="stop" size={14} />
           </IconButton>
         ) : (
           <IconButton

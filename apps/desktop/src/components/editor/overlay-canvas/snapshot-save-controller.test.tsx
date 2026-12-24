@@ -257,6 +257,101 @@ describe("overlay derived session and single save boundary", () => {
     await act(async () => h.root.unmount());
   });
 
+  describe("an edit made while the save before it comes back", () => {
+    const set = (h: ReturnType<typeof harness>, shapes: OverlayShape[]) => { h.current().shapesRef.current = shapes; h.current().setShapes(shapes); };
+    const lastWritten = (h: ReturnType<typeof harness>) => h.changed.mock.calls.at(-1)![0];
+    /** What the editor hands back after a write: a checked copy (`ensurePageLayout`), not the shapes that were written. */
+    const comesBack = (written: PageOverlay) => structuredClone(written);
+
+    it("stays on the page and is saved", async () => {
+      const h = harness(); await h.render(overlay([shape]));
+      const first = { ...shape, x: 40 }, second = { ...first, y: 90 };
+      await act(async () => set(h, [first]));
+      await act(async () => {
+        vi.advanceTimersByTime(250);
+        set(h, [second]);
+        await h.render(comesBack(lastWritten(h)));
+      });
+      expect(h.current().shapes).toEqual([second]);
+      await act(async () => vi.advanceTimersByTime(250));
+      expect(h.changed).toHaveBeenCalledTimes(2);
+      expect(lastWritten(h).overlaySnapshot!.shapes).toEqual([second]);
+      await act(async () => h.root.unmount());
+    });
+
+    it("is saved when that save also changed what the layer shows", async () => {
+      // The chart follows its table as the table is saved, so the layer shows another copy after the save.
+      const h = harness(); await h.render(overlay([tableShape, chartShape]));
+      const scored = { ...tableShape, props: { ...tableShape.props, table: scoreTable("95") } } as OverlayShape;
+      await act(async () => set(h, [scored, chartShape]));
+      const moved = { ...scored, x: 70 } as OverlayShape;
+      await act(async () => {
+        vi.advanceTimersByTime(250);
+        set(h, [moved, h.current().shapesRef.current[1]]);
+        await h.render(comesBack(lastWritten(h)));
+      });
+      expect(h.current().shapes[0].x).toBe(70);
+      await act(async () => vi.advanceTimersByTime(250));
+      expect(h.changed).toHaveBeenCalledTimes(2);
+      expect(lastWritten(h).overlaySnapshot!.shapes[0].x).toBe(70);
+      await act(async () => h.root.unmount());
+    });
+
+    it("does not hide what others changed meanwhile", async () => {
+      const other: OverlayShape = { ...shape, id: "other", x: 300 };
+      const h = harness(); await h.render(overlay([shape, other]));
+      const first = { ...shape, x: 40 }, second = { ...first, y: 90 };
+      await act(async () => set(h, [first, other]));
+      const theirs = { ...other, x: 500 };
+      await act(async () => {
+        vi.advanceTimersByTime(250);
+        set(h, [second, other]);
+        await h.render(overlay([first, theirs]));
+      });
+      await act(async () => vi.advanceTimersByTime(250));
+      const [written, options] = h.changed.mock.calls.at(-1)!;
+      // What the writer puts in the document (`EditorShell.writeOverlay`), and the layer gets back.
+      const merged = mergeOverlaySnapshot(options!.base!, written.overlaySnapshot!, overlay([first, theirs]).overlaySnapshot!);
+      expect(merged.shapes).toEqual([second, theirs]);
+      await h.render({ overlaySnapshot: merged });
+      expect(h.current().shapes).toEqual([second, theirs]);
+      await act(async () => vi.advanceTimersByTime(500));
+      expect(h.changed).toHaveBeenCalledTimes(2);
+      await act(async () => h.root.unmount());
+    });
+  });
+
+  it("saves nothing on the way of a change that is only shown until it ends, however long the hand rests", async () => {
+    const h = harness(); await h.render(overlay([shape]));
+    // The box follows the space below a paragraph while that is dragged.
+    for (const height of [20, 28, 40]) {
+      await act(async () => h.current().updateShape({ id: shape.id, type: "text", props: { h: height } }, { preview: true }));
+      expect(h.current().shapes[0].props).toMatchObject({ h: height });
+      await act(async () => vi.advanceTimersByTime(1000));
+    }
+    expect(h.changed).not.toHaveBeenCalled();
+
+    const blocks = [{ id: "paragraph", type: "paragraph" as const, spaceAfterPx: 24, children: [{ type: "text" as const, text: "A" }] }];
+    await act(async () => h.current().updateShape({ id: shape.id, type: "text", props: { blocks } }, { commit: true }));
+    await act(async () => vi.advanceTimersByTime(500));
+    expect(h.changed).toHaveBeenCalledOnce();
+    expect(historyOptions(h.changed.mock.calls[0][1])).toEqual({ history: "record" });
+    expect(h.changed.mock.calls[0][0].overlaySnapshot!.shapes[0].props).toMatchObject({ h: 40, blocks });
+    await act(async () => h.root.unmount());
+  });
+
+  it("saves an edit that is drawn together with a change that is only shown", async () => {
+    const h = harness(); await h.render(overlay([shape]));
+    await act(async () => {
+      h.current().updateShape({ id: shape.id, type: "text", x: 40 });
+      h.current().updateShape({ id: shape.id, type: "text", props: { h: 28 } }, { preview: true });
+    });
+    await act(async () => vi.advanceTimersByTime(250));
+    expect(h.changed).toHaveBeenCalledOnce();
+    expect(h.changed.mock.calls[0][0].overlaySnapshot!.shapes[0].x).toBe(40);
+    await act(async () => h.root.unmount());
+  });
+
   it("commits each text edit once, preserves undo granularity and reloads the saved snapshot", async () => {
     const h = harness(); await h.render(overlay([shape]));
     for (const text of ["AB", "ABC"]) {

@@ -13,6 +13,11 @@
  *
  * `file://` オリジン固有の差 (`'self'` の解決) だけはこの方法では測れないので、Electron 実機の
  * スモークが別途要る。
+ *
+ * 描き直しや測り直しの回数を見る検査は、計測つきのビルドでしか数が出ない。全件を流すときは
+ * `pnpm run perf:build` で作り、そのビルドだと分かって流す印に `--perf-build` を付ける。
+ *
+ *   pnpm run test:e2e:export --perf-build --workers=3
  */
 import { spawn } from "node:child_process";
 import path from "node:path";
@@ -23,8 +28,15 @@ import { checkStaticExport, startStaticExportServer } from "./static-export-serv
 const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = path.join(desktopDir, "out");
 
-// 直前に perf 計測を回していると `out/` には計測用ビルドが残っている。ここで止める。
-const problem = checkStaticExport(outDir, "pnpm run electron:prepare");
+const args = process.argv.slice(2);
+const perfBuild = args.includes("--perf-build");
+
+// 直前に perf 計測を回していると `out/` には計測用ビルドが残っている。頼まれていなければここで止める。
+const problem = checkStaticExport(
+  outDir,
+  perfBuild ? "pnpm run perf:build" : "pnpm run electron:prepare",
+  { expectPerfBuild: perfBuild },
+);
 if (problem) {
   console.error(problem);
   process.exit(2);
@@ -33,7 +45,7 @@ if (problem) {
 const { server, baseURL } = await startStaticExportServer(outDir);
 const child = spawn(
   path.join(desktopDir, "..", "..", "node_modules", ".bin", "playwright"),
-  ["test", ...process.argv.slice(2)],
+  ["test", ...args.filter((arg) => arg !== "--perf-build")],
   {
     cwd: desktopDir,
     env: { ...process.env, SIGMA_STUDIO_E2E_BASE_URL: baseURL },

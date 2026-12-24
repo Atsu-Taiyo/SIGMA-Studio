@@ -4,6 +4,8 @@ import { sampleDocument } from "@/lib/sample-document";
 import type { SigmaDocument } from "@/types/sigma-doc";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { readLocalColumns } from "./local-columns";
+import { openEditor } from "./open-editor";
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => window.localStorage.clear());
@@ -14,28 +16,19 @@ test("renders a solution layout section as local columns", async ({ page }) => {
 
   await page.setViewportSize({ width: 1700, height: 1200 });
   await installDesktopRuntimeMock(page, createDoc());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   const section = page.locator('[data-problem-area="solution"][data-sigma-doc-id="solution_columns"]').first();
   await expect(section).toBeVisible();
 
-  const info = await section.evaluate((el) => {
-    const body = el.querySelector(".layout-section-paper-body.with-layout-columns .text-flow-shell") as HTMLElement | null;
-    return {
-      columnCount: body ? getComputedStyle(body).columnCount : null,
-      hasOldAreaColumnFlow: Boolean(el.closest("[data-problem-area]")?.querySelector(".with-area-column-flow")),
-    };
-  });
-
-  expect(info.columnCount).toBe("2");
-  expect(info.hasOldAreaColumnFlow).toBe(false);
+  expect(await readLocalColumns(section)).toEqual([["ans_0", "ans_1", "ans_2", "ans_3"], ["ans_4", "ans_5", "ans_6", "ans_7"]]);
+  await expect(page.locator('[data-problem-area="solution"] .with-area-column-flow')).toHaveCount(0);
 
   const promptSection = page.locator('[data-problem-area="prompt"][data-sigma-doc-id="prompt_columns"]').first();
   await expect(promptSection).toBeVisible();
   await expect(promptSection.locator(".layout-section-side-note")).toContainText("2段組");
   await expect(promptSection.locator(".problem-area-side-note")).toContainText("問1 問題文");
-  await expect(promptSection.locator(".page-break-marker")).toContainText("改段");
+  expect(await readLocalColumns(promptSection)).toEqual([["prompt_col_1"], ["prompt_col_2"]]);
 
   const noteProof = await promptSection.evaluate((el) => {
     const areaNote = el.querySelector(".problem-area-side-note > span")?.getBoundingClientRect();
@@ -56,8 +49,7 @@ test("keeps problem layout section input stable while typing", async ({ page }) 
 
   await page.setViewportSize({ width: 1700, height: 1200 });
   await installDesktopRuntimeMock(page, createDoc());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   const target = page.locator('[data-problem-area="solution"][data-sigma-doc-id="solution_columns"] [data-sigma-doc-id="ans_0"]').first();
   await expect(target).toBeVisible();
@@ -90,39 +82,36 @@ test("keeps problem layout section input stable while typing", async ({ page }) 
   });
 });
 
-test("shows column-break release in a solution layout section like body columns", async ({ page }) => {
+test("offers the column actions, not a manual break, inside a solution's columns", async ({ page }) => {
   test.setTimeout(60_000);
 
   await page.setViewportSize({ width: 1700, height: 1200 });
   await installDesktopRuntimeMock(page, createDoc());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   const first = page.locator('[data-problem-area="solution"][data-sigma-doc-id="solution_columns"] [data-sigma-doc-id="ans_0"]').first();
   await expect(first).toBeVisible();
-  await collapseBlockSelectionToEnd(page, "ans_0");
   await first.click({ button: "right", position: { x: 8, y: 8 } });
 
-  // A block inside a problem area (here: solution) always opens the problem menu now, which is
-  // a superset of the body menu — it renders the same shared 改段/改ページ 挿入・解除 items.
-  const menu = page.locator(".problem-context-menu");
-  await expect(menu).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "改段を挿入", exact: true })).toBeVisible();
-  await menu.getByRole("menuitem", { name: "改段を挿入", exact: true }).click();
+  // 段の所属は教材の columnStartIds が決めるので、複数段の段組の中には区切りを置けない。
+  const menu = page.getByRole("menu", { name: "問題操作" });
+  await expect(menu.getByRole("menuitem", { name: "段組を変更", exact: true })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: /改段|改ページ/u })).toHaveCount(0);
+  await menu.getByRole("menuitem", { name: "段組を解除", exact: true }).click();
 
-  const marker = page.locator('[data-layout-section-id="solution_columns"] .page-break-marker[data-page-break-block-id="ans_1"]');
-  await expect(marker).toBeVisible();
-  await expect(marker).toContainText("改段");
-
-  await first.click({ button: "right", position: { x: 8, y: 8 } });
-  await expect(menu).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "改段を挿入", exact: true })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "改段を解除", exact: true })).toBeVisible();
-  await menu.getByRole("menuitem", { name: "改段を解除", exact: true }).click();
-
-  await expect(marker).toHaveCount(0);
-  await expect.poll(() => readSolutionColumnBreakBefore(page, "ans_1")).toBeNull();
+  // 解くと、中のブロックは元の順のまま解答へ戻る。
+  await expect(page.locator('[data-problem-area="solution"] .layout-section-independent-columns')).toHaveCount(0);
+  await expect.poll(() => readSolutionBlockIds(page)).toEqual(Array.from({ length: 8 }, (_, index) => `ans_${index}`));
 });
+
+async function readSolutionBlockIds(page: Page) {
+  return page.evaluate(() => {
+    const raw = window.localStorage.getItem("sigma-studio:e2e-document");
+    const document = raw ? JSON.parse(raw) : null;
+    const problem = document?.content?.find((block: { id?: string }) => block.id === "prob_solution_layout_section");
+    return problem?.solution?.map((block: { id?: string }) => block.id) ?? [];
+  });
+}
 
 async function readSolutionColumnChildIds(page: Page) {
   return page.evaluate(() => {
@@ -149,33 +138,6 @@ async function readSolutionColumnTypingProof(page: Page) {
   });
 }
 
-async function readSolutionColumnBreakBefore(page: Page, blockId: string) {
-  return page.evaluate((targetBlockId) => {
-    const raw = window.localStorage.getItem("sigma-studio:e2e-document");
-    const document = raw ? JSON.parse(raw) : null;
-    const problem = document?.content?.find((block: { id?: string }) => block.id === "prob_solution_layout_section");
-    const section = problem?.solution?.find((block: { id?: string }) => block.id === "solution_columns");
-    const target = section?.children?.find((block: { id?: string }) => block.id === targetBlockId);
-    return target?.pagination?.break ?? null;
-  }, blockId);
-}
-
-async function collapseBlockSelectionToEnd(page: Page, blockId: string) {
-  await page.evaluate((targetBlockId) => {
-    const block = document.querySelector(`[data-sigma-doc-id="${CSS.escape(targetBlockId)}"]`);
-    if (!block) {
-      return;
-    }
-
-    const range = document.createRange();
-    range.selectNodeContents(block);
-    range.collapse(false);
-    const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-  }, blockId);
-}
-
 function createDoc(): SigmaDocument {
   const document = structuredClone(sampleDocument);
   document.docId = "doc_e2e_solution_layout_section_columns";
@@ -190,7 +152,7 @@ function createDoc(): SigmaDocument {
       prompt: [{
         type: "layoutSection",
         id: "prompt_columns",
-        layout: { columnCount: 2, columnGapMm: 8 },
+        layout: { columnCount: 2, columnGapMm: 8, columnStartIds: ["prompt_col_1", "prompt_col_2"] },
         children: [
           {
             type: "paragraph",
@@ -200,7 +162,6 @@ function createDoc(): SigmaDocument {
           {
             type: "paragraph",
             id: "prompt_col_2",
-            pagination: { break: true },
             children: [{ type: "text", text: "ここから次の段へ送る。" }],
           },
         ],
@@ -209,7 +170,7 @@ function createDoc(): SigmaDocument {
       solution: [{
         type: "layoutSection",
         id: "solution_columns",
-        layout: { columnCount: 2, columnGapMm: 8 },
+        layout: { columnCount: 2, columnGapMm: 8, columnStartIds: ["ans_0", "ans_4"] },
         children: Array.from({ length: 8 }, (_, index) => ({
           type: "paragraph" as const,
           id: `ans_${index}`,

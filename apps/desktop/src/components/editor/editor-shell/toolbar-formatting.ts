@@ -21,6 +21,11 @@ export function formatFontSize(size: number): string {
   return String(Math.round(size * 10) / 10);
 }
 
+/** 文字サイズの欄に打たれた文字を、数として読める形にする。日本語入力のままだと、数字は全角で入る。 */
+export function normalizeFontSizeInput(value: string): string {
+  return value.normalize("NFKC").trim();
+}
+
 export function normalizeToolbarFontFamily(value: unknown): string {
   return typeof value === "string" && value.trim().length > 0 ? value : DEFAULT_FONT_FAMILY_VALUE;
 }

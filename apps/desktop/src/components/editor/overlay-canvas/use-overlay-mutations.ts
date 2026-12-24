@@ -67,6 +67,7 @@ interface Dependencies {
   modeRef: RefObject<OverlayInteractionMode>;
   activeTextEditorRef: RefObject<TiptapEditor | null>;
   explicitlySavedShapeStatesRef: RefObject<WeakSet<OverlayShape[]>>;
+  hasUnqueuedEdit: () => boolean;
   setShapes: Dispatch<SetStateAction<OverlayShape[]>>;
   commitOverlayChangeNow: (options?: OverlayChangeOptions) => void;
   queueOverlaySave: (options?: OverlayChangeOptions) => void;
@@ -85,6 +86,7 @@ export function useOverlayMutations({
   modeRef,
   activeTextEditorRef,
   explicitlySavedShapeStatesRef,
+  hasUnqueuedEdit,
   setShapes,
   commitOverlayChangeNow,
   queueOverlaySave,
@@ -137,9 +139,12 @@ export function useOverlayMutations({
     setSelectedShapeIds(toggleOverlayShapeSelectionIds(selectedIdsRef.current, ids));
   }, [activeTextEditorRef, selectedIdsRef, setSelectedShapeIds, transitionMode]);
 
+  /**
+   * `preview` is a change on its way: it is shown, and not saved however long it stays. What ends the gesture saves it.
+   */
   const updateShape = useCallback((
     patch: OverlayShapePatch,
-    options?: { commit?: boolean; history?: OverlayChangeHistory },
+    options?: { commit?: boolean; history?: OverlayChangeHistory; preview?: boolean },
   ) => {
     const previousShape = shapesRef.current.find((shape) => (
       shape.id === patch.id && shape.type === patch.type
@@ -181,15 +186,17 @@ export function useOverlayMutations({
       return;
     }
 
+    // An edit that still waits for its save keeps it, also when it is drawn together with the preview.
+    const isOnlyShown = options?.preview && !hasUnqueuedEdit();
     shapesRef.current = next;
-    if (options?.history) {
+    if (options?.history || isOnlyShown) {
       explicitlySavedShapeStatesRef.current.add(next);
     }
     setShapes(next);
     if (options?.history) {
       queueOverlaySave({ history: options.history });
     }
-  }, [commitOverlayChangeNow, explicitlySavedShapeStatesRef, queueOverlaySave, setShapes, shapesRef]);
+  }, [commitOverlayChangeNow, explicitlySavedShapeStatesRef, hasUnqueuedEdit, queueOverlaySave, setShapes, shapesRef]);
 
   const updateGraphShapeSpec = useCallback((
     shapeId: OverlayShapeId,

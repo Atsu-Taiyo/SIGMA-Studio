@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from "vitest";
 
-import { measureElementTopInCanvas } from "./comment-geometry";
+import { blockElementFinder, findBlockElement, measureElementTopInCanvas } from "./comment-geometry";
 
 function place(element: Element, top: number, height: number): void {
   element.getBoundingClientRect = () => new DOMRect(0, top, 400, height);
@@ -64,5 +64,24 @@ describe("measureElementTopInCanvas", () => {
     fold(find('[data-sigma-doc-id="x"]'));
 
     expect(measureElementTopInCanvas(canvas, find('[data-sigma-doc-id="x"]'), 100)).toBe(120);
+  });
+});
+
+describe("blockElementFinder", () => {
+  it("finds what findBlockElement finds, walking the flow once", () => {
+    const flow = document.createElement("div");
+    // A split paragraph's continuation shares its id and comes later; an element may carry the id as `id` instead.
+    flow.innerHTML = `
+      <p data-sigma-doc-id="a">前半</p>
+      <div id="card"><p data-sigma-doc-id="b">中</p></div>
+      <p data-sigma-doc-id="a">後半</p>
+      <p id="c" data-sigma-doc-id="d">両方</p>
+      <p id="b">後の id</p>`;
+    let walks = 0;
+    const querySelectorAll = flow.querySelectorAll.bind(flow);
+    flow.querySelectorAll = ((selectors: string) => { walks += 1; return querySelectorAll(selectors); }) as typeof flow.querySelectorAll;
+    const find = blockElementFinder(flow);
+    for (const id of ["a", "b", "card", "c", "d", "missing", "a"]) expect(find(id), id).toBe(findBlockElement(flow, id));
+    expect(walks).toBe(1);
   });
 });

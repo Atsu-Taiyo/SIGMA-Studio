@@ -714,6 +714,19 @@ setInterval(() => {}, 1000);`;
     }
   }, 20000);
 
+  it("ends the in-flight turn when the app quits", async () => {
+    const { client } = createClient({ binSource: HANG_BIN });
+    const turn = startHangingTurn(client, "run_gemini_quit");
+    try {
+      await turn.ready;
+      client.dispose();
+      await expect(turn.result).rejects.toThrow();
+      expect(client.isRunning()).toBe(false);
+    } finally {
+      client.cancelRun("run_gemini_quit");
+    }
+  }, 20000);
+
   it("cancelRun returns false for an unknown runId", async () => {
     const { client } = createClient();
 

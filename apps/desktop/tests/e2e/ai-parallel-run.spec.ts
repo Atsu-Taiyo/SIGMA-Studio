@@ -4,6 +4,7 @@ import { installDesktopRuntimeMock, type DesktopRuntimeMockOptions } from "./des
 import { normalizePageLayout } from "@/lib/page-layout";
 import type { ParagraphNode, SigmaBlock, SigmaDocument } from "@/types/sigma-doc";
 import { cardProposalControls, pageProposalControls } from "./ai-proposal-controls";
+import { waitForSelectionCard } from "./selection-card";
 
 // Review harness for the parallel AI chat features (R1-R5 + proposal card).
 // Uses the desktop runtime mock's fake AI runtime: instruction keywords control
@@ -216,12 +217,8 @@ async function selectParagraphTextRangeProgrammatically(
 // selection-action popover, and sends the given instruction.
 async function startInlineRun(page: Page, blockId: string, instruction: string): Promise<void> {
   await selectParagraphText(page, blockId);
-  // Not filtered on data-reference-kind: the first selection yields
-  // kind="textSelection", but while another run's inline anchor is pinned a
-  // new selection is offered as a block reference (kind="block").
-  const aiButton = page.locator('.selection-action-popover button[aria-label="AIに追加"]');
-  await expect(aiButton).toBeVisible();
-  await aiButton.click();
+  await waitForSelectionCard(page);
+  await page.locator('.selection-action-popover button[aria-label="AIに追加"]').click();
 
   const composer = page.locator(".ai-chat-composer--inline");
   await expect(composer).toBeVisible();
@@ -253,13 +250,8 @@ async function startInlineRunForParagraphRange(
   }, { startBlockId, endBlockId });
   await expect.poll(async () => page.evaluate(() => window.getSelection()?.toString().length ?? 0)).toBeGreaterThan(0);
 
-  // The block-level action can still be visible during the text-selection
-  // debounce. Wait for the action bound to the actual multi-block range.
-  const aiButton = page.locator(
-    '.selection-action-popover button[aria-label="AIに追加"][data-reference-kind="textSelection"]',
-  );
-  await expect(aiButton).toBeVisible();
-  await aiButton.click();
+  await waitForSelectionCard(page);
+  await page.locator('.selection-action-popover button[aria-label="AIに追加"]').click();
   const composer = page.locator(".ai-chat-composer--inline");
   await expect(composer).toBeVisible();
   await composer.locator("textarea").fill(instruction);

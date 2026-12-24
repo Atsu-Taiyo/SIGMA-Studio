@@ -1,7 +1,7 @@
 "use client";
 
 import { AiEditPlanList } from "./AiChatPlan";
-import { Check, Copy, File as FileIcon, FileText, RotateCcw } from "lucide-react";
+import { Check, File as FileIcon, FileText, RotateCcw } from "lucide-react";
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import {
   dedupeAiSourceReferences,
@@ -11,6 +11,7 @@ import {
 } from "@/features/ai-edit/model/preview";
 import { AiAppliedChangeCard, AiProposalDecisionBar, type AiProposalDecisionBarSurface } from "@/components/ui/ai";
 import { IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Shimmer } from "@/components/ui/Shimmer";
 import type { AiProposalApplyOutcome } from "@/features/ai-edit";
 import {
@@ -438,7 +439,7 @@ function AiCopyTextButton({ text }: { text: string }) {
         void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => undefined);
       }}
     >
-      {copied ? <Check size={14} /> : <Copy size={14} />}
+      {copied ? <Check size={14} /> : <Icon name="copy" size={14} />}
     </IconButton>
   );
 }

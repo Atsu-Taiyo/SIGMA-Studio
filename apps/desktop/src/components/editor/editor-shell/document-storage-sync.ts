@@ -3,7 +3,7 @@ import type { RefObject } from "react";
 import { ensurePageLayout, repairDuplicateTopLevelIds, type DocumentBlockClock, type DocumentBlockIdFactory, type SigmaDocument } from "@/features/document";
 import type { EditorSaveState, EditorStateUpdate } from "@/features/editor-state/types";
 import { mergeExternalDocumentChange } from "@/lib/document-block-merge";
-import { areSigmaDocumentsEquivalent, sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
+import { areWholeDocumentsEquivalent, wholeDocumentFingerprint } from "@/lib/whole-document-equivalence";
 import { findBlock } from "@/lib/document-tree";
 import type { Translate } from "@/lib/i18n";
 import { getAppRuntime } from "@/lib/runtime/app-runtime";
@@ -100,6 +100,16 @@ export function registerDocumentStorageSynchronization({
 }: DocumentStorageSynchronizationOptions): () => void {
   let cancelled = false;
   let reloadRevision = 0;
+  // 退避を待つ間に同じ教材の通知がもう一度届くと、読み込みを始め直す。その間に教材が変わっていなければ、追い越された
+  // 読み込みの退避をそのまま使う (同じ中身の退避の教材を 2 つ作らない)。失敗した退避と、一度使った退避は使わない。
+  let setAsideCopy: { of: SigmaDocument; backup: Promise<{ fileId: string } | null> } | null = null;
+  const setAsideOnce = (saveCopy: () => Promise<{ fileId: string } | null>) => {
+    if (setAsideCopy?.of !== documentRef.current) {
+      const copy = setAsideCopy = { of: documentRef.current, backup: saveCopy() };
+      copy.backup.catch(() => { if (setAsideCopy === copy) setAsideCopy = null; });
+    }
+    return setAsideCopy.backup;
+  };
   const processDocumentChange = (event: DocumentStorageChangeEvent) => {
     const eventFileId = event.fileId;
     // 読み込みを始め直す・やめるのは、表示中の教材への通知だけ。別の教材の通知は、表示中の教材の読み込みをやめさせない。
@@ -201,7 +211,7 @@ export function registerDocumentStorageSynchronization({
           loadedRevision: loaded.observedRevision,
           currentDocument: documentRef.current,
           lastSuccessfulSave: successfulDocumentSavesRef.current.get(eventFileId),
-          areEquivalent: areSigmaDocumentsEquivalent,
+          areEquivalent: areWholeDocumentsEquivalent,
         });
         if (quiet) {
           adoptQuietly(quiet);
@@ -213,16 +223,17 @@ export function registerDocumentStorageSynchronization({
         // いる間は文書が変わらないので、決めた採り方が古くならず、確定した文字はマージにも退避にも入る。
         // 変換中に決めると、確定した文字は採り方にも退避にも入らず、読み直した段落の途中に挿し込まれて
         // いた (MISS.md R36)。
-        await runDocumentReplacement("outsideChange", async ({ setAside, replace, landed }) => {
+        await runDocumentReplacement("outsideChange", async ({ setAside: saveCopy, replace, landed }) => {
           if (isStale()) {
             return;
           }
+          const setAside = () => setAsideOnce(saveCopy);
           // 読んだ版が自分たちの AI の自動承認で書かれた版かを決める。決めるのは `claimOwnAutomationWrite` だけで、
           // 決まるのは取り込みを undo の 1 手にするかと状態表示の文言だけ。退避するかは見ない
           // (`decideExternalDocumentChange`)。ここから分類までは await を挟まない。承認はここでは消さない。
           const own = claimOwnAutomationWrite({
             writtenBeforeRead,
-            loadedContentFingerprint: () => sigmaDocumentContentFingerprint(migrated),
+            loadedContentFingerprint: () => wholeDocumentFingerprint(migrated),
           });
 
           // 分類だけは純関数へ出してある (`decideExternalDocumentChange`)。この関数は 2 つの
@@ -255,7 +266,7 @@ export function registerDocumentStorageSynchronization({
             // 誤判定されると、その変更が 1 手として積まれ、⌘Z でメモリから消えたあと dirty 判定の
             // autosave が採用済み revision で書き戻して、相手の変更をディスク上から消す。
             isOwnAutomation: own.isOwnAutomation,
-            areEquivalent: areSigmaDocumentsEquivalent,
+            areEquivalent: areWholeDocumentsEquivalent,
             // 誰が書いても同じマージ。未保存の入力が競合で落ちるなら失敗し、退避してから読んだ版を採る。
             merge: (base, mine, theirs) => mergeExternalDocumentChange(base, mine, theirs),
           });
@@ -274,6 +285,7 @@ export function registerDocumentStorageSynchronization({
             // 後の読み込みが同じ版を読めば承認の 1 手になる。
             return;
           }
+          setAsideCopy = null;
 
           // ここから先は、どの採り方でも読んだ版を採用する。読み込みの前に届いていた承認を使い切る。
           consumeApprovalsWrittenBeforeRead();

@@ -1,5 +1,5 @@
 import { applyNewDocumentPageSetup, deriveNewDocumentPageSetup, type SigmaDocument } from "@/features/document";
-import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
+import { areWholeDocumentsEquivalent } from "@/lib/whole-document-equivalence";
 import { createBlankDocument } from "@/lib/blank-document";
 import { isDocumentTitleExplicit } from "@/lib/document-title";
 
@@ -19,7 +19,7 @@ export function isUntouchedNewDocument(initial: SigmaDocument, current: SigmaDoc
     || block.children.some((node) => node.type !== "text" || node.text.length > 0))) return false;
   if (initial.comments?.length) return false;
   if (initial.pageLayout?.overlay?.overlaySnapshot?.shapes.length) return false;
-  return areSigmaDocumentsEquivalent(normalizeEmptyText(initial), normalizeEmptyText(current));
+  return areWholeDocumentsEquivalent(normalizeEmptyText(initial), normalizeEmptyText(current));
 }
 
 /** Recognize a blank created on the workspace screen before this editor mounted. */

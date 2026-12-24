@@ -74,7 +74,7 @@ async function open(page: Page, lessonDocument: SigmaDocument, { fonts, fontsAft
     };
     window.cancelAnimationFrame = (id) => { cancel(id); window.clearTimeout(timers.get(id)); };
   }, framesMs);
-  await installDesktopRuntimeMock(page, lessonDocument);
+  await installDesktopRuntimeMock(page, lessonDocument, { waitForFonts: !fonts });
   await page.goto("/", { waitUntil: "commit" });
   await expect(figure(page, FIGURES[0])).toBeVisible({ timeout: 40_000 });
 }

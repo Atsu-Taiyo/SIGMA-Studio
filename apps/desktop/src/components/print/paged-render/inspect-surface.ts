@@ -145,12 +145,33 @@ export function inspectSurface(surface: Element, reserved: string[], graphs: Sur
       key: holder,
     };
   }
+  // A block that goes on in the next column or page is drawn whole in both places, and a clip leaves only the
+  // lines that belong there (`visibleBlockClientRect`). The others are not on the paper, wherever they lie.
+  function shownLines(node: Element) {
+    const next = ".editor-box-fragment-viewport";
+    const clip = node.closest<HTMLElement>(`.text-flow-box-fragment-source,${next}`);
+    if (!clip) return () => true;
+    const r = clip.getBoundingClientRect();
+    const height = parseFloat(clip.style.getPropertyValue("--text-flow-box-fragment-visible-height")) * r.height / clip.offsetHeight;
+    const bottom = Number.isFinite(height) ? r.top + height : r.bottom;
+    // The first part is open at the top: a box's title may stand above its frame.
+    const top = clip.matches(next) ? r.top : -Infinity;
+    // Ink can reach a little past its own line, so a line belongs where most of it is.
+    return (line: DOMRect) => Math.min(line.bottom, bottom) - Math.max(line.top, top) >= Math.min(line.height, bottom - top) / 2;
+  }
   for (const [index, page] of pages.entries()) {
     const sheet = page.getBoundingClientRect();
     const number = index + 1;
     const visible = (r: DOMRect) => r.width > 0 && r.height > 0 && r.bottom > sheet.top && r.top < sheet.bottom;
-    const inside = (r: DOMRect, box: DOMRect) => r.left >= box.left - 1 && r.right <= box.right + 1;
+    const inside = (r: DOMRect, box: DOMRect, movedBy = 0) => r.left - movedBy >= box.left - 1 && r.right - movedBy <= box.right + 1;
     const pageColumns = pageColumnRects(page, sheet);
+    // An automatic break moves a block, with all it holds, to another lane of the page, but not the run or section
+    // column it came from. How far it went: less that, the block still has to fit the place it came from.
+    function movedOutOf(container: Element, node: Element) {
+      if (!container.contains(node.closest("[data-flow-dx]"))) return 0;
+      const [to, from] = [node, container].map(part => pageColumns.find(lane => inside(part.getBoundingClientRect(), lane)));
+      return to && from ? to.left - from.left : 0;
+    }
     function readColumn(node: Element, r = node.getBoundingClientRect()) {
       const explicit = explicitColumn(node);
       if (explicit) return explicit;
@@ -248,7 +269,7 @@ export function inspectSurface(surface: Element, reserved: string[], graphs: Sur
               return at.left >= edge.left - 1 && at.left < edge.right && at.top >= edge.top - 1 && at.top < edge.bottom;
             })
           : area;
-        if (column && !inside(painted, column.getBoundingClientRect())) issue("overflow", id, graph?.blockId);
+        if (column && !inside(painted, column.getBoundingClientRect(), movedOutOf(column, caption))) issue("overflow", id, graph?.blockId);
         if (frame) {
           const edge = frame.getBoundingClientRect();
           if (!inside(painted, edge) || (frame.classList.contains("first-frame-area") && top < edge.top - 1) ||
@@ -284,15 +305,8 @@ export function inspectSurface(surface: Element, reserved: string[], graphs: Sur
           !node.matches(headings) && hasContent(node)) addContent(node, r, false, id, col);
       if (node.closest(shape) || node.querySelector(block)) continue;
       const container = node.parentElement?.closest(overflowSelector);
-      const column = container?.getBoundingClientRect();
-      if (column && !inside(r, column)) {
-        // An automatic break moves a paragraph but not its run's wrapper.
-        // Ignore that wrapper only when each box fits a different page lane;
-        // crossing the gutter or escaping a local container is still overflow.
-        const moved = typeof col.key === "number" && container?.hasAttribute("data-flow-unit-id") &&
-          node.hasAttribute("data-flow-dx") && pageColumns.some((lane, i) => i !== col.key && inside(column, lane));
-        if (!moved) issue("overflow", id, undefined, undefined, col.number);
-      }
+      if (container && !inside(r, container.getBoundingClientRect(), movedOutOf(container, node))) issue("overflow", id, undefined, undefined, col.number);
+      const shown = shownLines(node);
       const lineRects: DOMRect[] = [];
       const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
       const range = document.createRange();
@@ -304,7 +318,9 @@ export function inspectSurface(surface: Element, reserved: string[], graphs: Sur
       }
       for (const math of node.querySelectorAll(".ML__latex,.katex,math-field")) {
         if (math.parentElement?.closest(".ML__latex,.katex,math-field")) continue;
-        lineRects.push(math.getBoundingClientRect());
+        const formula = math.getBoundingClientRect();
+        if (!shown(formula)) continue;
+        lineRects.push(formula);
         for (const glyph of math.querySelectorAll("span")) {
           if (glyph.closest(ignored)) continue;
           const g = glyph.getBoundingClientRect();
@@ -312,7 +328,7 @@ export function inspectSurface(surface: Element, reserved: string[], graphs: Sur
         }
       }
       for (const line of lineRects) {
-        if (!visible(line)) continue;
+        if (!visible(line) || !shown(line)) continue;
         measured.textBottom = Math.max(measured.textBottom ?? 0, line.bottom - sheet.top);
         if (!inside(line, r)) issue("overflow", id, undefined, undefined, col.number);
         if (!inside(line, sheet) || line.top < sheet.top - 1 || line.bottom > sheet.bottom + 1) issue("clip", id, undefined, undefined, col.number);

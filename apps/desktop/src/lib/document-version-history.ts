@@ -1,6 +1,6 @@
 import type { SigmaDocument } from "@/features/document";
-import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
 import { selectVersionsToDiscard } from "@/lib/document-version-retention";
+import { areWholeDocumentsEquivalent } from "@/lib/whole-document-equivalence";
 
 export const DOCUMENT_VERSION_CAPTURE_INTERVAL_MS = 10 * 60 * 1_000;
 
@@ -49,22 +49,13 @@ export function shouldCaptureDocumentVersion(input: {
   }
   if (input.origin === "tab-switch" || input.origin === "app-close") {
     return !input.latestVersionDocument
-      || !areSigmaDocumentsEquivalent(input.latestVersionDocument, input.nextDocument);
+      || !areWholeDocumentsEquivalent(input.latestVersionDocument, input.nextDocument);
   }
-  if (input.previousDocument && areSigmaDocumentsEquivalent(input.previousDocument, input.nextDocument)) {
-    return false;
-  }
-  if (input.force || input.origin === "ai" || input.origin === "restore-backup") {
-    return true;
-  }
-  if (!input.latestVersion) {
-    return true;
-  }
-  const capturedAt = Date.parse(input.latestVersion.capturedAt);
-  if (!Number.isFinite(capturedAt)) {
-    return true;
-  }
-  return input.nowMs - capturedAt >= (input.intervalMs ?? DOCUMENT_VERSION_CAPTURE_INTERVAL_MS);
+  const capturedAt = input.latestVersion ? Date.parse(input.latestVersion.capturedAt) : Number.NaN;
+  const due = input.force || input.origin === "ai" || input.origin === "restore-backup"
+    || !Number.isFinite(capturedAt) || input.nowMs - capturedAt >= (input.intervalMs ?? DOCUMENT_VERSION_CAPTURE_INTERVAL_MS);
+  // 比べるのは残す時期が来たときだけ。読み直した教材とは値を共有しないので、保存のたびに比べると線を全部見ることになる。
+  return due && !(input.previousDocument && areWholeDocumentsEquivalent(input.previousDocument, input.nextDocument));
 }
 
 /**

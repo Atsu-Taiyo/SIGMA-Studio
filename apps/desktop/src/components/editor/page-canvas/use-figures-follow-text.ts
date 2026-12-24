@@ -7,9 +7,11 @@ import { measureElementLineBoxes, type MeasuredBlock } from "../overlay-canvas/a
 import { areOverlayAnchorsEqual } from "../overlay-canvas/reanchor-model";
 import { isTextFlowMeasurementReady } from "../text-flow/measurement-revision";
 import { glyphRect, keepBlock, textRuns } from "./block-text-dom";
-import { findBlockElement } from "./comment-geometry";
+import { blockElementFinder } from "./comment-geometry";
 
 type BlockAnchor = Extract<OverlayAnchor, { type: "block" }>;
+/** Finds a block of the flow; one is made for each pass over the figures (`blockElementFinder`). */
+type FindBlock = (blockId: string) => HTMLElement | null;
 type Content = SigmaDocument["content"];
 
 /** Bodies written by this editor. A remote edit brings its author's anchors, and undo the ones from before. */
@@ -133,6 +135,7 @@ function follow(input: Input, marks: Map<string, Mark>) {
   const flow = flowRef.current, snapshot = overlayRef.current.overlaySnapshot;
   if (!flow || !snapshot || !waiting.length) return;
   const settled = isTextFlowMeasurementReady(flow) && fontsAreLoaded();
+  const find = blockElementFinder(flow);
   const normalized = normalizeOverlaySnapshot(snapshot);
   const byId = new Map(normalized.shapes.map(shape => [shape.id, shape]));
   const targets = new Map<string, { blockId: string; index: number; dy: number }>();
@@ -141,12 +144,12 @@ function follow(input: Input, marks: Map<string, Mark>) {
     const { anchor } = mark, shape = byId.get(id);
     if (!shape) { marks.delete(id); continue; }
     // The figure would be left at an old place without its paragraph: that one is tied at once, and again with the others.
-    if (!settled && findBlockElement(flow, anchor.blockId)) continue;
+    if (!settled && find(anchor.blockId)) continue;
     const words = mark.edits.reduce(carry, mark.words(input, settled));
-    const line = words && lineOf(flow, words.start, zoomFactor);
+    const line = words && lineOf(find, words.start, zoomFactor);
     if (!line) {
       // Its text was deleted: the figure takes the place of the deleted lines (`reanchorAfterDeletion`), or stays at its line.
-      const next = settled ? markOf(input, shape, anchor, true) : undefined;
+      const next = settled ? markOf(input, find, shape, anchor, true) : undefined;
       if (next) marks.set(id, next);
       else marks.delete(id);
       continue;
@@ -184,30 +187,31 @@ function remember(input: Input, marks: Map<string, Mark>, waiting: ReadonlyMap<s
   for (const id of marks.keys()) if (!byId.has(id)) marks.delete(id);
   // Until the text of an undo or a remote edit is on the screen, its lines cannot be read. A measurement follows it.
   const readable = isTextFlowMeasurementReady(flow), loaded = readable && fontsAreLoaded();
+  const find = blockElementFinder(flow);
   for (const shape of shapes) {
     const anchor = lineAnchor(shape);
     if (!anchor || rootOf(shape, byId) !== shape) { marks.delete(shape.id); continue; }
     const width = blockRects.get(anchor.blockId)?.width;
     const known = [marks.get(shape.id), waiting?.get(shape.id)].find(mark => mark && (mark.edits.length ? isGiven(mark, anchor)
       : areOverlayAnchorsEqual(mark.anchor, anchor) && mark.fontRevision === fontRevision && Math.abs((mark.width ?? 0) - (width ?? mark.width ?? 0)) < 0.5));
-    const mark = known ? { ...known, anchor } : keepFollowed(input, marks.get(shape.id), anchor, loaded) ?? (readable ? markOf(input, shape, anchor, loaded) : undefined);
+    const mark = known ? { ...known, anchor } : keepFollowed(input, find, marks.get(shape.id), anchor, loaded) ?? (readable ? markOf(input, find, shape, anchor, loaded) : undefined);
     if (mark) marks.set(shape.id, mark);
     else marks.delete(shape.id);
   }
 }
 
 /** A font came in the middle of typing, and the words are still in this line. Those beside the figure may be others by now. */
-function keepFollowed(input: Input, mark: Mark | undefined, anchor: BlockAnchor, loaded: boolean): Mark | undefined {
+function keepFollowed(input: Input, find: FindBlock, mark: Mark | undefined, anchor: BlockAnchor, loaded: boolean): Mark | undefined {
   if (!mark?.followed || mark.edits.length || !areOverlayAnchorsEqual(mark.anchor, anchor)) return;
   if (!loaded) return mark;
-  if (lineOf(input.flowRef.current!, mark.words(input, true)!.start, input.zoomFactor)?.index !== anchor.line!.index) return;
+  if (lineOf(find, mark.words(input, true)!.start, input.zoomFactor)?.index !== anchor.line!.index) return;
   return { ...mark, width: input.blockRects.get(anchor.blockId)?.width, fontRevision: input.fontRevision };
 }
 
 /** Reads the words that the figure hangs from, or keeps the paragraph to read them once its fonts are there. */
-function markOf(input: Input, shape: OverlayShape, anchor: BlockAnchor, loaded: boolean): Mark | undefined {
+function markOf(input: Input, find: FindBlock, shape: OverlayShape, anchor: BlockAnchor, loaded: boolean): Mark | undefined {
   const { flowRef, blockRects, fontRevision, zoomFactor } = input;
-  const flow = flowRef.current!, block = findBlockElement(flow, anchor.blockId), rect = blockRects.get(anchor.blockId), bounds = getShapeBounds(shape);
+  const flow = flowRef.current!, block = find(anchor.blockId), rect = blockRects.get(anchor.blockId), bounds = getShapeBounds(shape);
   if (!block) return;
   const figure = { ...bounds, x: (anchor.dx ?? shape.x - (rect?.left ?? 0)) + bounds.x - shape.x, y: anchor.line!.dy + bounds.y - shape.y };
   const mark = { anchor, given: [anchor], width: rect?.width, fontRevision, edits: [] };
@@ -247,8 +251,8 @@ function wordsOf(block: HTMLElement, anchor: BlockAnchor, figure: OverlayBounds,
   return { start: { blockId: anchor.blockId, offset: start }, near: { blockId: anchor.blockId, offset: near }, touching };
 }
 
-function lineOf(flow: HTMLElement, at: TextPosition, zoomFactor: number) {
-  const block = findBlockElement(flow, at.blockId);
+function lineOf(find: FindBlock, at: TextPosition, zoomFactor: number) {
+  const block = find(at.blockId);
   if (!block) return;
   let { offset } = at;
   for (const text of textRuns(block)) {

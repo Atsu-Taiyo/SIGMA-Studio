@@ -172,19 +172,26 @@ CSS・フォント・画像の扱いも本番設定を通します。`dist` は�
 `test:scripts` は実際のversion CLIを一時ディレクトリで実行し、manifest同期とcheckの読取専用性を検査します。
 
 Pull Requestとmainへのpushでは [Checks](.github/workflows/checks.yml) が基本チェックと公開パッケージの
-ビルド・契約テストを実行します。`Required CI` は必須jobすべての成功を確認し、失敗・キャンセル・skip・結果の欠落では失敗します。
+ビルド・契約テストを実行します。`Required CI` は、そのPRで走るはずのjobすべての成功を確認し、失敗・キャンセル・結果の欠落や、走るはずのjobのskipでは失敗します。
 mainのマージ条件には、この集約checkと個別の必須checkを指定します。最新mainを含む変更でCIを通し、管理者・Botの迂回は許可しません。
-通常のPRでも、macOSのFile lockingとLinux・Windowsのjobを実行します。
-macOSのB4 three-column PDF、SIGMA AI packaged runtime、User journeysは、mainへのpush、
-統合PR (headブランチが `Atsu-Taiyo/integrate-` で始まるもの)、ラベル `full-ci` を付けたPR、
-リリースや手動実行 (`workflow_call`・`workflow_dispatch`) で実行します。版を上げるPRやmacOSでの確認が要る変更には `full-ci` を付けてください。
-開いているPRに後からラベルを付けたときは、次のpushかChecksの「Re-run all jobs」でmacOSの全jobが走ります。
+どの検査をいつ走らせるかは [テスト・検証戦略](docs/testing-strategy.md) にまとめています。通常のPRでは、型検査・lint・デザイン基準・
+影響を受ける単体テスト・依存の検査と、変えた場所の契約の検査だけを実行します。macOS・Windowsのjobや実アプリの試験を含む全部の検査は、
+mainへのpush、統合・配布のPR (headブランチが `Atsu-Taiyo/integrate-`・`Atsu-Taiyo/release-` で始まるもの)、ラベル `full-ci` を付けたPR、
+リリースや手動実行 (`workflow_call`・`workflow_dispatch`) で走ります。
+開いているPRに後からラベルを付けたときは、次のpushか「Re-run all jobs」で全部の検査に切り替わります。
 保存ロックはmacOS・Windows・Linuxの別jobで実プロセスの競合・終了を検査し、
 配布に使うElectronでもネイティブ依存を読み込みます。手元では
 `pnpm --filter @sigma-studio/desktop run test file-lock`で対象テストを実行できます。
 ブラウザの確認範囲と結果はPRに記載してください。
-`tests/e2e` のうちCIで動くのは `ai-parallel-run.spec.ts`・`ai-run-card-side-chat.spec.ts`・`caret-before-block-controls.spec.ts` だけです (「Editable TeX compiled with LuaLaTeX」ジョブの最後)。
-手元で同じ条件にするには、`electron:prepare` の後に `pnpm --filter @sigma-studio/desktop run test:e2e:export` へこれらのファイルを渡して実行します。
+画面をブラウザで動かす `tests/e2e` は [Browser](.github/workflows/browser.yml) が全件を4つに分けて実行します (1つ約10分)。
+走るのは上の「全部の検査」と同じときです。通常のPRでは、直した所の試験だけを手元で実行してください。枝を選んですぐ全件を流すには
+`gh workflow run browser.yml --ref <枝>` を使います。
+落ちた試験は1回だけ流し直し、1回目に落ちたものの名前を「Browser tests」の要約に出します。扱い方と、流し直しをやめる条件は
+[まれに落ちる試験](apps/desktop/tests/e2e/unsteady.md) にあります。
+手元で同じ条件にするには、`pnpm --filter @sigma-studio/desktop run perf:build` の後に
+`pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --workers=4` を実行します (ファイル名や `ファイル名:行番号` を足すと絞れます)。
+計測つきのビルドを使うのは、描き直しや測り直しの回数を見るテストがあり、配布と同じビルドでは数が出ないからです。
+一部のファイルは、配布と同じビルドでも実行します (一覧は [Checks](.github/workflows/checks.yml) の「Editable TeX compiled with LuaLaTeX」ジョブの最後)。
 CI定義の検査、GitHub上の実行、同梱Electronでのネイティブ機能確認、公開版・インストール済みアプリの確認は
 それぞれ分けて報告します。保存ロックを変更した場合の配布物検査と対応OSの確認も下記の配布手順に従います。
 リリース手順は [配布手順](docs/distribution.md) にあります。

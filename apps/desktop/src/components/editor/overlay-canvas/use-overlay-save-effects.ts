@@ -3,7 +3,7 @@ import { useContext, useEffect, type RefObject } from "react";
 import { OwnSurfacesContext } from "../editor-input-context";
 import { FLUSH_OVERLAY_CHANGES_EVENT, type OverlayChangeOptions } from "../page-overlay-types";
 import type { OverlayAsset, OverlayShape } from "./types";
-interface Dependencies { assets: Record<string, OverlayAsset>; shapes: OverlayShape[]; assetsRef: RefObject<Record<string, OverlayAsset>>; shapesRef: RefObject<OverlayShape[]>; mountedRef: RefObject<boolean>; pendingOverlaySaveHistoryGroupRef: RefObject<string | null>; explicitlySavedShapeStatesRef: RefObject<WeakSet<OverlayShape[]>>; commitOverlayChangeNow(options?: OverlayChangeOptions): void; queueOverlaySave(options?: OverlayChangeOptions): void; flushOverlayChange(): void; saveTimeoutRef: RefObject<number | undefined>; imageCropDirtyRef: RefObject<boolean>; }
+interface Dependencies { assets: Record<string, OverlayAsset>; shapes: OverlayShape[]; assetsRef: RefObject<Record<string, OverlayAsset>>; shapesRef: RefObject<OverlayShape[]>; mountedRef: RefObject<boolean>; pendingOverlaySaveHistoryGroupRef: RefObject<string | null>; explicitlySavedShapeStatesRef: RefObject<WeakSet<OverlayShape[]>>; savedOrQueuedRef: RefObject<{ shapes: OverlayShape[]; assets: Record<string, OverlayAsset> }>; commitOverlayChangeNow(options?: OverlayChangeOptions): void; queueOverlaySave(options?: OverlayChangeOptions): void; flushOverlayChange(): void; saveTimeoutRef: RefObject<number | undefined>; imageCropDirtyRef: RefObject<boolean>; }
 
 /** Run after external snapshot adoption so echoes/Undo never queue a new save. */
 export function useOverlaySaveEffects({
@@ -14,6 +14,7 @@ export function useOverlaySaveEffects({
   mountedRef,
   pendingOverlaySaveHistoryGroupRef,
   explicitlySavedShapeStatesRef,
+  savedOrQueuedRef,
   commitOverlayChangeNow,
   queueOverlaySave,
   flushOverlayChange,
@@ -41,7 +42,10 @@ export function useOverlaySaveEffects({
       return;
     }
 
-    if (explicitlySavedShapeStatesRef.current.delete(shapes)) {
+    const { current: savedOrQueued } = savedOrQueuedRef;
+    const isSavedOrQueued = shapes === savedOrQueued.shapes && assets === savedOrQueued.assets;
+    savedOrQueuedRef.current = { shapes, assets };
+    if (explicitlySavedShapeStatesRef.current.delete(shapes) || isSavedOrQueued) {
       return;
     }
 
@@ -55,7 +59,7 @@ export function useOverlaySaveEffects({
     }
 
     queueOverlaySave();
-  }, [assets, commitOverlayChangeNow, explicitlySavedShapeStatesRef, mountedRef, pendingOverlaySaveHistoryGroupRef, queueOverlaySave, shapes, assetsRef, shapesRef]);
+  }, [assets, commitOverlayChangeNow, explicitlySavedShapeStatesRef, mountedRef, pendingOverlaySaveHistoryGroupRef, queueOverlaySave, savedOrQueuedRef, shapes, assetsRef, shapesRef]);
 
   useEffect(() => {
     const senders = [window, ownSurfaces];

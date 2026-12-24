@@ -1,6 +1,7 @@
 "use client";
-import { ChartLine, FilePlus2, ImagePlus, PenLine, Shapes, SpellCheck, Table2, TrendingUp } from "lucide-react";
+import { ImagePlus, PenLine, Shapes, SpellCheck, TrendingUp } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { ICONS } from "@/components/ui/icons";
 import { imageToSigmaDocDefaultInstruction } from "@/lib/ai/ai-edit-runtime";
 import { type Translate } from "@/lib/i18n";
 
@@ -19,11 +20,11 @@ type AiActionPresetId = (typeof AI_ACTION_PRESET_IDS)[number];
 
 /** クイック操作の先頭に置く線画アイコン。ラベルだけだと並びが単調になるので、種類を一目で分ける。 */
 export const AI_ACTION_PRESET_ICONS: Record<AiActionPresetId, LucideIcon> = {
-  createProblem: FilePlus2,
+  createProblem: ICONS.problem.picture,
   addAnswer: PenLine,
-  table: Table2,
+  table: ICONS.table.picture,
   variationTable: TrendingUp,
-  graph: ChartLine,
+  graph: ICONS.graph.picture,
   figure: Shapes,
   proofread: SpellCheck,
   imageToMaterial: ImagePlus,

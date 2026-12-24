@@ -36,7 +36,7 @@ test("Undo restores both the document and the caret offset", async ({ page }) =>
   await page.keyboard.insertText("X");
   await expect.poll(async () => savedBlockText(page, "boundary_0")).toBe("境界X0");
 
-  await page.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+  await page.keyboard.press("ControlOrMeta+z");
 
   await expect.poll(async () => savedBlockText(page, "boundary_0")).toBe("境界0");
   await expect.poll(async () => readCaretSurface(page)).toMatchObject({
@@ -44,7 +44,7 @@ test("Undo restores both the document and the caret offset", async ({ page }) =>
     offset: 2,
   });
 
-  await page.keyboard.press(process.platform === "darwin" ? "Meta+Shift+z" : "Control+y");
+  await page.keyboard.press("ControlOrMeta+Shift+z");
 
   await expect.poll(async () => savedBlockText(page, "boundary_0")).toBe("境界X0");
   await expect.poll(async () => readCaretSurface(page)).toMatchObject({
@@ -126,7 +126,7 @@ test("区切り線を選んだ状態で undo/redo してもキャレットを失
   await page.keyboard.press("Backspace");
   await expect.poll(async () => savedBlockIds(page)).toEqual(["p_before", "p_after"]);
 
-  await page.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+  await page.keyboard.press("ControlOrMeta+z");
 
   await expect.poll(async () => savedBlockIds(page)).toEqual(["p_before", "divider_1", "p_after"]);
   await expect.poll(async () => readCaretSurface(page)).toMatchObject({
@@ -135,7 +135,7 @@ test("区切り線を選んだ状態で undo/redo してもキャレットを失
   });
   expect((await readCaretSurface(page)).blockId).not.toBeNull();
 
-  await page.keyboard.press(process.platform === "darwin" ? "Meta+Shift+z" : "Control+y");
+  await page.keyboard.press("ControlOrMeta+Shift+z");
 
   await expect.poll(async () => savedBlockIds(page)).toEqual(["p_before", "p_after"]);
   await expect.poll(async () => readCaretSurface(page)).toMatchObject({

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { sampleDocument } from "@/lib/sample-document";
-import type { SigmaDocument } from "@/types/sigma-doc";
+import type { SigmaCommentThread, SigmaDocument } from "@/types/sigma-doc";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 
@@ -30,9 +30,23 @@ function emptyDocument(): SigmaDocument {
   return document;
 }
 
-async function openEditor(page: Page): Promise<void> {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await installDesktopRuntimeMock(page, emptyDocument());
+/** 文書全体へのコメント 1 件。書いた人と本文は英字にして、カードの日本語が画面の文言だけになるようにする。 */
+const COMMENT: SigmaCommentThread = {
+  id: "thread_locale",
+  anchor: { type: "document" },
+  messages: [{
+    id: "message_locale",
+    authorName: "Alice",
+    body: [{ type: "text", text: "Please check" }],
+    createdAt: "2026-01-02T03:04:05.000Z",
+  }],
+  createdAt: "2026-01-02T03:04:05.000Z",
+};
+
+async function openEditor(page: Page, comments: SigmaCommentThread[] = []): Promise<void> {
+  // 用紙の右にコメントのカードを置ける幅。狭いと、カードは小さなアイコンに畳まれる。
+  await page.setViewportSize({ width: 1700, height: 900 });
+  await installDesktopRuntimeMock(page, { ...emptyDocument(), comments });
   await page.goto("/");
   await expect(page.locator(".startup-splash")).toBeHidden();
   await expect(page.locator(".text-flow-editor").first()).toBeVisible();
@@ -96,18 +110,19 @@ test.describe("body editing in English", () => {
     expect(placeholders.filter((value) => value && /[\u3040-\u30ff\u4e00-\u9fff]/u.test(value))).toEqual([]);
   });
 
-  test("writes the comment panel in English", async ({ page }) => {
-    await openEditor(page);
-    // コメントパネルは本文の空状態でも開ける (空メッセージが出る)。
-    const panel = page.locator(".comment-thread-panel");
-    await expect(panel).toBeVisible();
-    await expect(panel).toContainText("No comments yet");
+  test("writes the comment cards in English", async ({ page }) => {
+    await openEditor(page, [COMMENT]);
+    const cards = page.getByRole("region", { name: "Comment cards", exact: true });
+    await expect(cards).toContainText("Please check");
+    await expect(cards.getByRole("button", { name: "Reply", exact: true })).toBeVisible();
+    await expect(cards.getByRole("button", { name: "Comment actions" })).toHaveCount(1);
+    expect(await cards.innerText()).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/u);
   });
 });
 
 test.describe("body editing stays in Japanese", () => {
-  test("keeps the placeholder, the slash menu and the comment panel in Japanese", async ({ page }) => {
-    await openEditor(page);
+  test("keeps the placeholder, the slash menu and the comment cards in Japanese", async ({ page }) => {
+    await openEditor(page, [COMMENT]);
 
     expect(await placeholderOf(page)).toBe("本文を入力");
     await expect(page.locator("[data-sigma-doc-id='p_empty'] .text-formatting-mark")).toHaveCount(0);
@@ -118,7 +133,9 @@ test.describe("body editing stays in Japanese", () => {
     await expect(popover).toContainText("本文を段幅いっぱいの枠で囲む");
     await page.keyboard.press("Escape");
 
-    await expect(page.locator(".comment-thread-panel")).toContainText("コメントはありません");
+    const cards = page.getByRole("region", { name: "コメントのカード", exact: true });
+    await expect(cards.getByRole("button", { name: "返信する", exact: true })).toBeVisible();
+    await expect(cards.getByRole("button", { name: "コメント操作" })).toHaveCount(1);
 
     await page.getByRole("button", { name: "設定", exact: true }).click();
     await expect(page.getByRole("menuitem", { name: "アウトラインを表示" })).toHaveCount(0);

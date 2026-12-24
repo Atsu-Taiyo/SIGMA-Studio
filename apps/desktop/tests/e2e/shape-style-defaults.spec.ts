@@ -207,17 +207,22 @@ test("does not roll the defaults back with an undo", async ({ page }) => {
 
   await chooseLineTool(page, "線");
   await dragInsert(page);
+  // Changes made within a quarter of a second are saved, and undone, as one.
+  await expect.poll(async () => (await savedShapes(page)).map((shape) => shape.props?.size)).toEqual(["m"]);
   await chooseFromToolbarMenu(page, "線幅", "極太");
   await expect.poll(async () => rememberedStyle(page)).toMatchObject({ size: "xl" });
 
-  // Undo restores the document. The defaults are not part of it.
+  await expect.poll(async () => (await savedShapes(page)).map((shape) => shape.props?.size)).toEqual(["xl"]);
+
+  // Undo restores the document (the line is thin again). The defaults are not part of it.
   await page.keyboard.press("ControlOrMeta+KeyZ");
+  await expect.poll(async () => (await savedShapes(page)).map((shape) => shape.props?.size)).toEqual(["m"]);
   await expect.poll(async () => rememberedStyle(page)).toMatchObject({ size: "xl" });
 
   await chooseLineTool(page, "線");
   await dragInsert(page);
-  const shapes = await savedShapesWhenSettled(page, 1);
-  expect(shapes[shapes.length - 1].props).toMatchObject({ size: "xl" });
+  const [, second] = await savedShapesWhenSettled(page, 2);
+  expect(second.props).toMatchObject({ size: "xl" });
 });
 
 test("keeps the defaults across a reload, which is what a restart looks like", async ({ page }) => {

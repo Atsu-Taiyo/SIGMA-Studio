@@ -527,6 +527,7 @@ UIの文字は小さく、12px と 11px と 13px でほとんどを占める。�
   - `16px`: ふつう。メニューの項目、文字を選んだときの道具
   - `18px`: 道具の行。ツールバーとサイドバーの開閉
   - 例外は空の画面の印 (24px) だけで、`EmptyState` が持つ
+- 同じ操作・同じ物には、どの画面でも同じアイコンを使う。操作とアイコンの対応は `components/ui/icons.ts` の1つの表が持ち、`<Icon name="duplicate" />` のように操作の名前で出す。表にある言葉の操作に別の絵を付けると、`components/ui/icons.test.ts` が落ちる
 - ラベルの左に置くアイコンは、文字と視覚的な中心を合わせる
 
 ## Motion & Micro-interaction
@@ -585,6 +586,7 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 | --- | --- | --- |
 | 文字のボタン | `Button` (tone: `primary`・`secondary`・`ghost`・`danger`・`danger-solid`) | `use-button` (旧来の `.button` クラス)、`cancel-tone`、`delete-tone` |
 | アイコンだけのボタン | `IconButton` (`label` 必須)。ツールバーのツールボタンは `.icon-button` クラス | `use-icon-button` |
+| 操作や物のアイコン | `Icon` (`name` は `components/ui/icons.ts` の表の名前) | `icon-scale` |
 | 背面を隔離するダイアログ | `ModalFrame`・`ModalHeader`・`ModalBody` | `use-modal-frame` (`aria-modal`・`alertdialog`・`<dialog>`)、`plain-modal-title` |
 | 操作や排他の選択のメニュー | `Menu` (`MenuItem`・`MenuRadioGroup`・サブメニュー) | `use-menu` (`role="menu"`) |
 | 右クリックなどで座標に出すメニュー | `ContextMenu` (`ContextMenuItem`・`ContextMenuSub`・`ContextMenuRadioGroup`) | `use-menu` (`role="menu"`) |
@@ -862,7 +864,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | `font-weight-scale` | 400 と 650 以外の太さ (`bold` や `font` の一括指定の太さも)。紙面の CSS (`document-surface.css`) には掛けない | 400・650 |
 | `shadow-token` | 影の直書き | `var(--shadow-floating)`・`var(--shadow-focus-ring)` |
 | `floating-radius` | `--shadow-floating` を持つルールの、`control`・`dialog`・`round` 以外の角丸 | `var(--radius-control)`、ダイアログは `var(--radius-dialog)` |
-| `icon-scale` | Lucide のアイコンの 14・16・18 以外の `size` と、2 以外の `strokeWidth` | 14・16・18、空の画面は `EmptyState` |
+| `icon-scale` | Lucide のアイコンの 14・16・18 以外の `size` と、2 以外の `strokeWidth`。`Icon` も同じ | 14・16・18、空の画面は `EmptyState` |
 | `focus-ring` | `:focus` の付いたセレクタで、`none`・`var(--outline-focus)` 以外の `outline` | `var(--outline-focus)`、入力欄は `TextField` |
 | `closable-tab` | 閉じられるタブや × の CSS に付けた背景・枠線・下線・影 | [Selection](#selection) の共通色と `TabCloseButton` |
 | `z-index-token` | `11` 以上の `z-index` の直書きと、下の「許す形」に無い式 (`calc(9 + 9)` など) | `var(--z-page-floating)`・`var(--z-modal)`・`var(--z-modal-nested)`・`var(--z-tooltip)` |
@@ -870,11 +872,11 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | `use-modal-frame` | `aria-modal`・`role="alertdialog"`・`<dialog>` で自作したダイアログ | `ModalFrame` |
 | `use-menu` | `role="menu"` で自作したメニュー | `Menu`・`ContextMenu` |
 | `use-button` | 旧来の `.button` クラスのボタン | `Button` |
-| `use-icon-button` | Lucide のアイコンだけを入れた素の `<button>` (`.icon-button` のツールボタンを除く) | `IconButton` |
+| `use-icon-button` | Lucide のアイコンか `Icon` だけを入れた素の `<button>` (`.icon-button` のツールボタンを除く) | `IconButton` |
 | `use-search-field` | `<input type="search">` | `SearchField` |
 | `use-form-control` | `<input>` の `checkbox`・`radio`・`range` | `Checkbox`・`Radio`・`Slider`・`SwitchField` |
 | `use-toast` | `toast` の付くクラスで自作したお知らせ | `Toast` |
-| `plain-modal-title` | `ModalHeader` の `title` に入れた Lucide のアイコン | 文字だけの `title` |
+| `plain-modal-title` | `ModalHeader` の `title` に入れた Lucide のアイコンか `Icon` | 文字だけの `title` |
 | `cancel-tone` | `secondary` 以外の「キャンセル」の `Button` (文言の鍵の最後が `cancel…`) | `tone` を省くか `secondary` |
 | `delete-tone` | ごみ箱のアイコンを付けた、`danger` でない `MenuItem`・`Button`・`IconButton` | `danger`・`danger-solid` |
 | `explained-exception` | 理由のない例外、仮の言葉 (`TODO` など) だけの理由、ファイルや範囲ごとの例外、規則名の無い `eslint-disable`、規則の設定を書き換えるコメント | 下の「例外」。理由の中身は PR のレビューで見る |

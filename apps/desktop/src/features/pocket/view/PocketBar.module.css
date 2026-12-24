@@ -403,8 +403,16 @@
   }
 }
 
-/* ドラッグ中は、どこを指していても「掴んでいる」カーソルにして、文字の選択も始めない。 */
-:global([data-pocket-dragging]),
+/*
+ * ドラッグ中は、どこを指していても「掴んでいる」カーソルにして、文字の選択も始めない。
+ * 2つの規則に分けて書く。1つの規則に並べると CSS modules が `:is(a, a *)` にまとめ、
+ * 全部の要素で祖先をたどり直すので、大きい教材の再計算が遅くなる。
+ */
+:global([data-pocket-dragging]) {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
 :global([data-pocket-dragging]) * {
   cursor: grabbing !important;
   user-select: none !important;

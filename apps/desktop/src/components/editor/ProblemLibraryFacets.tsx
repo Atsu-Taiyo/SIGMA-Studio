@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, RotateCw, X } from "lucide-react";
+import { ChevronDown, ChevronRight, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Inline, Stack } from "@/components/ui/layout";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
@@ -70,7 +71,7 @@ export function FacetPanel({ tree, selected, counts, disabled, onToggle }: Panel
     ) : root.status === "error" ? (
       <Stack gap="sm" align="start">
         <span className={styles.facetMessage} role="alert">{t("problemLibrary.facetsFailed")}</span>
-        <Button size="sm" tone="ghost" onClick={() => tree.load(null, true)}><RotateCw size={14} aria-hidden="true" />{t("problemLibrary.retry")}</Button>
+        <Button size="sm" tone="ghost" onClick={() => tree.load(null, true)}><Icon name="retry" size={14} />{t("problemLibrary.retry")}</Button>
       </Stack>
     ) : sections.length === 0 ? (
       <span className={styles.facetMessage}>{t("problemLibrary.facetsEmpty")}</span>

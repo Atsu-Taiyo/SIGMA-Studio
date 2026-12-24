@@ -1,6 +1,6 @@
 "use client";
 import { normalizeOverlaySnapshot, type PageOverlay } from "@/features/document";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OverlayChangeOptions } from "../page-overlay-types";
 import { createOverlayShapeId } from "./ids";
 import type { PendingOverlaySave } from "./pending-save";
@@ -56,6 +56,8 @@ export function useOverlaySnapshotState({
    * them can come in a row, and the second is no edit either.
    */
   const explicitlySavedShapeStatesRef = useRef(new WeakSet<OverlayShape[]>());
+  /** The shapes and assets last written, or passed by `useOverlaySaveEffects`, which queues their save if they need one. */
+  const savedOrQueuedRef = useRef({ shapes: initialSnapshot.shapes, assets: initialSnapshot.assets });
   const externalRevisionRef = useRef(externalRevision);
   // 直近に自分が文書へ書いたスナップショットと、文書側で最後に見たスナップショット。
   // 文書の overlay が「自分の書き込みの反響」でも「同じ内容」でもなく変わったら、それは
@@ -82,13 +84,14 @@ export function useOverlaySnapshotState({
   }, [onChange]);
 
   // コミットした state を ref へ写す (updater が 2 度呼ばれて ref と state の同一性がずれても揃え直す)。
-  // ただし最初の state は写さない。ref はその値で始まっているので写す意味が無く、写すと壊す:
-  // 編集面を開いたときのレイアウト effect はアンカーを解いた図形を ref へ先に書いて setShapes する。
-  // その描き直しより前に走るこの effect が最初の state (保存座標のまま) で ref を巻き戻し、
-  // それを読んだグラフのラベル整合が setShapes すると、本文に付いた図形が保存時の位置へ
-  // 戻って見えた (#207)。本文が動くまで解き直されないので、Enter で戻るように見えていた。
+  // レイアウト effect で、描いたその場で写す。受動 effect まで待つと、その間に ref を先へ進めたもの
+  // (続けてした変更、位置の解き直し) を、描き終えた古い state で巻き戻す。編集面を開いたときのアンカーの
+  // 解決がこれで巻き戻り、それを読んだグラフのラベル整合が setShapes して、本文に付いた図形が保存時の
+  // 位置へ戻って見えた (#207)。
+  // 最初の state は写さない。ref はその値で始まっている。StrictMode は開いたときの effect を 2 度走らせる
+  // ので、写すと 2 度目に同じ巻き戻しが起きる。
   const initialShapesRef = useRef(shapes);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (shapes === initialShapesRef.current) {
       return;
     }
@@ -108,9 +111,18 @@ export function useOverlaySnapshotState({
     setShapes(next);
   }, [canvasWidth, canvasHeight, reconcileGraphLabels, shapes]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     assetsRef.current = assets;
   }, [assets]);
+
+  /**
+   * Whether the layer holds an edit whose save is not queued yet: that happens only after the edit is drawn.
+   * Until then, neither the document nor the text moving may take it for something already saved.
+   */
+  const hasUnqueuedEdit = useCallback(() => (
+    (shapesRef.current !== savedOrQueuedRef.current.shapes || assetsRef.current !== savedOrQueuedRef.current.assets)
+    && !explicitlySavedShapeStatesRef.current.has(shapesRef.current)
+  ), []);
   return {
     shapes,
     setShapes,
@@ -125,6 +137,8 @@ export function useOverlaySnapshotState({
     imageCropDirtyRef,
     mountedRef,
     explicitlySavedShapeStatesRef,
+    savedOrQueuedRef,
+    hasUnqueuedEdit,
     externalRevisionRef,
     lastEmittedSnapshotRef,
     seenDocumentSnapshotRef,

@@ -90,6 +90,28 @@ it("accepts a current PDF attachment and clears the submitted draft", async () =
   expect(composer.draft.attachments).toEqual([]);
 });
 
+it("hands the unsent files and text over once, to the next field of the same document", async () => {
+  const makeAnew = async (props = options()) => {
+    await act(async () => root!.unmount());
+    root = createRoot(container);
+    await act(async () => mount(props));
+  };
+  await act(async () => mount());
+  await act(async () => selectFile());
+  await act(async () => pendingReaders[0].finish());
+  const { attachments, instruction } = composer.draft;
+  await act(async () => composer.actions.handOverDraft());
+  await makeAnew();
+  expect(composer.draft).toMatchObject({ attachments, instruction });
+  await makeAnew();
+  expect(composer.draft).toMatchObject({ attachments: [], instruction: "" });
+
+  await act(async () => composer.actions.setInstruction("この教材への指示"));
+  await act(async () => composer.actions.handOverDraft());
+  await makeAnew(options({ documentIdentityKey: "file-other" }));
+  expect(composer.draft.instruction).toBe("");
+});
+
 it("loads picker candidates once per opening and filters without more IPC", async () => {
   const listFiles = vi.fn(async () => [file("a", "数学"), file("b", "物理")]);
   vi.mocked(getDesktopBridge).mockReturnValue({ storage: { listFiles } } as unknown as ReturnType<typeof getDesktopBridge>);

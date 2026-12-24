@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, useLayoutEffect, type RefObject } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Editor } from "@tiptap/core";
 import { Schema } from "@tiptap/pm/model";
 import { EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state";
@@ -199,6 +199,99 @@ it("reanchors selected math after a committed layout changes position without ch
   } finally {
     node.remove();
   }
+});
+
+/** 紙面を縦に動かせる形で、選んだものを 1 つ置く。`moveTo` のあとの測り直しは、呼ぶ側が起こす。 */
+async function withMovablePaper(kind: "figure" | "math" | "text", run: (paper: {
+  viewport: HTMLElement;
+  props: Parameters<typeof Probe>[0];
+  moveTo: (y: number) => void;
+  /** 本文の選択は、少し待ってから測る。 */
+  settle: (change?: () => void) => Promise<void>;
+}) => Promise<void>) {
+  let paperTop = 0;
+  const rect = () => new DOMRect(400, paperTop + 220, 40, 25);
+  const still = canvas.getBoundingClientRect;
+  canvas.getBoundingClientRect = () => new DOMRect(0, paperTop, 2000, 4000);
+  const viewport = document.createElement("section");
+  viewport.className = "editor-canvas";
+  const block = document.createElement("p");
+  block.dataset.sigmaDocId = "p1";
+  block.textContent = "hello world";
+  const math = document.createElement("span");
+  math.className = "inline-math-node";
+  math.dataset.id = "m1";
+  math.getBoundingClientRect = rect;
+  block.append(math);
+  canvas.append(block);
+  viewport.append(canvas);
+  document.body.append(viewport);
+  if (kind === "text") {
+    const range = document.createRange();
+    range.selectNodeContents(block);
+    range.getClientRects = () => [rect()] as unknown as DOMRectList;
+    range.getBoundingClientRect = rect;
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+  }
+  const props = {
+    figure: { suppressed: false },
+    math: { suppressed: false, math: { id: "m1", tex: "x", blockId: "p1" } },
+    text: { suppressed: false, overlayEditing: false },
+  }[kind];
+  try {
+    await run({
+      viewport,
+      props,
+      moveTo: (y) => { paperTop = y; },
+      settle: (change) => act(async () => {
+        change?.();
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }),
+    });
+  } finally {
+    window.getSelection()!.removeAllRanges();
+    canvas.getBoundingClientRect = still;
+    block.remove(); canvas.remove(); viewport.remove();
+  }
+}
+
+it.each(["figure", "math", "text"] as const)("follows the paper when a pocket or a sidebar resizes only its visible area: %s", async (kind) => {
+  // 窓の大きさもスクロールも変わらない。届くのは、紙面の見える範囲の大きさの知らせだけ。
+  const watched = new Map<Element, Set<() => void>>();
+  vi.stubGlobal("ResizeObserver", class {
+    readonly notify: () => void;
+    constructor(notify: () => void) { this.notify = notify; }
+    observe(target: Element) { watched.set(target, (watched.get(target) ?? new Set()).add(this.notify)); }
+    unobserve() {}
+    disconnect() { watched.forEach((listeners) => listeners.delete(this.notify)); }
+  });
+  try {
+    await withMovablePaper(kind, async ({ viewport, props, moveTo, settle }) => {
+      await render(props);
+      await settle();
+      const before = owner.selectionActionPopover!.position.top;
+      moveTo(88);
+      await settle(() => watched.get(viewport)?.forEach((notify) => notify()));
+      expect(owner.selectionActionPopover!.position.top).toBe(before + 88);
+      await act(async () => root.render(null));
+      expect(watched.get(viewport)?.size).toBe(0);
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each([["the zoom", { zoom: 125 }], ["the layout of the body", { layoutRevision: 2 }]])("follows the selected text when %s moves it without touching the selection", async (_, change) => {
+  await withMovablePaper("text", async ({ props, moveTo, settle }) => {
+    await render(props);
+    await settle();
+    const before = owner.selectionActionPopover!.position.top;
+    moveTo(60);
+    await render({ ...props, ...change });
+    await settle();
+    expect(owner.selectionActionPopover!.position.top).toBe(before + 60);
+  });
 });
 
 it("hands a retained range back to the editing math's current draft", async () => {

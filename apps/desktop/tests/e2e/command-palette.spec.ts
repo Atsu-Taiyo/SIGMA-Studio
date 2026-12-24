@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { sampleDocument } from "@/lib/sample-document";
 
@@ -38,11 +38,17 @@ async function selectBodyText(page: Page): Promise<void> {
   }
 }
 
-/** パレットを開いて絞り込み、先頭候補を Enter で実行する。マウスは一度も使わない。 */
-async function runFromPalette(page: Page, dialogName: string, query: string): Promise<void> {
+/** パレットを開く。検索の欄にはじめからフォーカスが入る (キーボードだけで完結させるため)。入る前に打った字は失われる。 */
+async function openPalette(page: Page, dialogName: string): Promise<Locator> {
   await page.keyboard.press("ControlOrMeta+p");
   const palette = page.getByRole("dialog", { name: dialogName, exact: true });
-  await expect(palette).toBeVisible();
+  await expect(palette.getByRole("combobox")).toBeFocused();
+  return palette;
+}
+
+/** パレットを開いて絞り込み、先頭候補を Enter で実行する。マウスは一度も使わない。 */
+async function runFromPalette(page: Page, dialogName: string, query: string): Promise<void> {
+  const palette = await openPalette(page, dialogName);
   await page.keyboard.type(query);
   // 先頭候補が選ばれている状態が Enter の対象。
   await expect(palette.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
@@ -54,11 +60,8 @@ test.describe("コマンドパレット (日本語 UI)", () => {
   test.beforeEach(openEditorFixture);
 
   test("⌘P で開き、絞り込んだコマンドを Enter で実行できる", async ({ page }) => {
-    await page.keyboard.press("ControlOrMeta+p");
-    const palette = page.getByRole("dialog", { name: "コマンドパレット", exact: true });
-    await expect(palette).toBeVisible();
-    // 入力欄に最初からフォーカスが乗っている (キーボードだけで完結させるため)。
-    await expect(palette.getByRole("combobox", { name: "コマンドや設定を検索" })).toBeFocused();
+    const palette = await openPalette(page, "コマンドパレット");
+    await expect(palette.getByRole("combobox", { name: "コマンドや設定を検索" })).toBeVisible();
 
     await page.keyboard.type("PDF");
     const first = palette.getByRole("option").first();
@@ -101,9 +104,7 @@ test.describe("コマンドパレット (日本語 UI)", () => {
     // ソース走査で固定している** (フォーカスがパレット外に居るときの保険)。
     await selectBodyText(page);
 
-    await page.keyboard.press("ControlOrMeta+p");
-    const palette = page.getByRole("dialog", { name: "コマンドパレット", exact: true });
-    await expect(palette).toBeVisible();
+    const palette = await openPalette(page, "コマンドパレット");
 
     // 検索中に ⌘B。抑止が外れていると、裏の本文選択が太字になる。
     await page.keyboard.press("ControlOrMeta+b");
@@ -120,9 +121,7 @@ test.describe("コマンドパレット (日本語 UI)", () => {
   });
 
   test("⌘P をもう一度押すと閉じる", async ({ page }) => {
-    await page.keyboard.press("ControlOrMeta+p");
-    const palette = page.getByRole("dialog", { name: "コマンドパレット", exact: true });
-    await expect(palette).toBeVisible();
+    const palette = await openPalette(page, "コマンドパレット");
     await page.keyboard.press("ControlOrMeta+p");
     await expect(palette).toBeHidden();
   });
@@ -142,9 +141,7 @@ test.describe("コマンドパレット (英語 UI)", () => {
   });
 
   test("コマンド名も英語で引ける", async ({ page }) => {
-    await page.keyboard.press("ControlOrMeta+p");
-    const palette = page.getByRole("dialog", { name: "Command palette", exact: true });
-    await expect(palette).toBeVisible();
+    const palette = await openPalette(page, "Command palette");
     await page.keyboard.type("pdf preview");
     await expect(palette.getByRole("option").first()).toContainText("PDF preview");
     // 日本語 UI 向けの文言は出ない。

@@ -14,7 +14,8 @@ afterEach(() => {
 function input(id = "m1") {
   const dom = document.createElement("div");
   document.body.append(dom);
-  const editor = { isDestroyed: false, view: { dom, composing: false } } as unknown as Editor;
+  dom.tabIndex = -1;
+  const editor = { isDestroyed: false, view: { dom, composing: false, focus: () => dom.focus() } } as unknown as Editor;
   const edit = vi.fn();
   let position = 1;
   const unregister = registerInlineMathInput(editor, { id: () => id, position: () => position, edit });
@@ -56,6 +57,22 @@ it.each(["pointer", "focus", "destroy"])("cancels stale opening after a %s chang
   await vi.advanceTimersByTimeAsync(400);
   expect(source.edit).not.toHaveBeenCalled();
   expect(other.edit).not.toHaveBeenCalled();
+});
+
+it("opens the formula chosen in a menu, whichever comes first: the next frame or the menu closing", async () => {
+  const source = input();
+  const menuButton = document.body.appendChild(document.createElement("button"));
+  const menu = document.body.appendChild(document.createElement("div"));
+  cleanups.push(() => { menuButton.remove(); menu.remove(); });
+  menu.tabIndex = -1;
+  menu.focus();
+
+  requestInlineMathEdit(source.editor, "m1");
+  // A closing menu gives the focus back to its button, unless the chosen item has moved it.
+  if (menu.contains(document.activeElement)) menuButton.focus();
+  await vi.advanceTimersByTimeAsync(400);
+
+  expect(source.edit).toHaveBeenCalledOnce();
 });
 
 it("an older request cannot open later or cancel a newer request", async () => {

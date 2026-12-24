@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { SigmaDocument } from "@sigma-studio/viewer";
 import sampleDocument from "../../examples/editor-react19/src/sample-document.json";
+import { openViewerHostWithPdfFont } from "./pdf-parity";
 import { bundleViewer, mountViewer, openViewerHost } from "./viewer-page";
 
 /**
@@ -39,34 +40,21 @@ interface Reading {
   movedWithComma: string[];
 }
 
+/** 始めの括弧と終わりの括弧・句点で数式を挟んだ段落。始めの括弧が無い組は、数式の直後の閉じ括弧だけを見る。 */
+const BRACKET_PAIRS = [["（", "）"], ["「", "」。"], ["[", "]"], ["", "）"]] as const;
+const bracketParagraphs = BRACKET_PAIRS.flatMap(([open, close], pair) => PREFIX_LENGTHS.map((length) => ({
+  type: "paragraph",
+  id: `prefix${pair}_${length}`,
+  children: [
+    { type: "text", text: `${KANJI.slice(0, length)}${open}` },
+    { type: "mathInline", id: `math${pair}_${length}`, tex: "x^{2}+y", display: "inline" },
+    { type: "text", text: `${close}${KANJI.slice(0, 6)}。` },
+  ],
+})));
+
 test("a comma after inline math never starts a line, and the editor, the exported PDF and the viewer break at the same place", async ({ page }) => {
   test.setTimeout(120_000);
-  const material = {
-    ...structuredClone(sampleDocument),
-    content: paragraphs,
-    pageLayout: {
-      ...sampleDocument.pageLayout,
-      marginsMm: MARGINS_MM,
-      flow: { type: "columns", columnCount: 1, columnGapMm: 10 },
-      header: { enabled: false, heightMm: 10, offsetMm: 5, showOnFirstPage: false, blocks: [] },
-      footer: { enabled: false, heightMm: 10, offsetMm: 5, showOnFirstPage: false, blocks: [] },
-    },
-  } as unknown as SigmaDocument;
-
-  await openEditor(page, material);
-  const { lines: editor } = await readSettledLines(page, ".page-canvas");
-  await openExportPreview(page);
-  const { lines: pdf, movedWithComma } = await readSettledLines(page, ".preview-drawer .paged-surface-page");
-  const columnWidth = await page.locator(`.preview-drawer .paged-surface-page [data-sigma-doc-id="${paragraphs[0].id}"]`).first()
-    .evaluate((element: HTMLElement) => Number.parseFloat(getComputedStyle(element).width));
-
-  const { renderSigmaDocHtml } = await import("@sigma-studio/viewer/server");
-  const { html } = renderSigmaDocHtml(material);
-  await openViewerHost(page, `<div id="paper"></div><div id="flow" style="position:relative;width:${columnWidth}px">${html}</div>`);
-  await page.addScriptTag({ content: await bundleViewer() });
-  await mountViewer(page, "paper", material);
-  const { lines: paper } = await readSettledLines(page, "#paper .print-a4-page");
-  const { lines: flow } = await readSettledLines(page, "#flow");
+  const { editor, pdf, paper, flow, movedWithComma } = await readAllSurfaces(page, paragraphs);
 
   // 何も比べていないこと・どの段落も 1 行に収まっていることが無いように。
   expect(Object.keys(pdf)).toEqual(paragraphs.map((paragraph) => paragraph.id));
@@ -82,15 +70,81 @@ test("a comma after inline math never starts a line, and the editor, the exporte
   expect(flow).toEqual(pdf);
 });
 
+/**
+ * 始めの括弧のすぐ後の数式で、括弧だけが行末に残らないこと。数式の直後の閉じ括弧・句点も行頭に来ないこと。
+ *
+ * Chromium は数式の外枠 (inline-block) の前を、前の字が「（」でも折り返してよい場所として扱う。数式の前の字数を
+ * 1 字ずつ変えると、どれかの段落で「（」までが行末に収まり数式が収まらない。そこで「（」が数式といっしょに
+ * 次の行へ移ること、編集画面・書き出す PDF・viewer が同じ場所で折り返すことを見る。
+ */
+test("an opening bracket right before inline math never ends a line, and the editor, the exported PDF and the viewer break at the same place", async ({ page }) => {
+  test.setTimeout(120_000);
+  // 書体は viewer に入っていない (使う側が決める)。行末の閉じ括弧を半角に詰めるかは書体で変わるので、viewer も
+  // PDF と同じ書体で組む。
+  const { editor, pdf, paper, flow } = await readAllSurfaces(page, bracketParagraphs, { pdfFont: true });
+
+  expect(Object.keys(pdf)).toEqual(bracketParagraphs.map((paragraph) => paragraph.id));
+  expect(Object.values(pdf).every((lines) => lines.length > 1)).toBe(true);
+  for (const lines of [editor, pdf, paper, flow]) {
+    expect(Object.values(lines).flat().filter((line) => /[（「[]$/.test(line))).toEqual([]);
+    expect(Object.values(lines).flat().filter((line) => /^[）」\]、。]/.test(line))).toEqual([]);
+  }
+  // 括弧ごと次の行へ移った段落が、括弧の組ごとにある。
+  for (const [open] of BRACKET_PAIRS.filter(([open]) => open)) {
+    expect(Object.values(pdf).flat().filter((line) => line.startsWith(`${open}${MATH_TOKEN}`)).length).toBeGreaterThan(0);
+  }
+  expect(editor).toEqual(pdf);
+  expect(paper).toEqual(pdf);
+  expect(flow).toEqual(pdf);
+});
+
+async function readAllSurfaces(page: Page, content: typeof paragraphs, options: { pdfFont?: boolean } = {}) {
+  const material = {
+    ...structuredClone(sampleDocument),
+    content,
+    pageLayout: {
+      ...sampleDocument.pageLayout,
+      marginsMm: MARGINS_MM,
+      flow: { type: "columns", columnCount: 1, columnGapMm: 10 },
+      header: { enabled: false, heightMm: 10, offsetMm: 5, showOnFirstPage: false, blocks: [] },
+      footer: { enabled: false, heightMm: 10, offsetMm: 5, showOnFirstPage: false, blocks: [] },
+    },
+  } as unknown as SigmaDocument;
+
+  await openEditor(page, material, content[0].id);
+  const { lines: editor } = await readSettledLines(page, ".page-canvas");
+  await openExportPreview(page);
+  const { lines: pdf, movedWithComma } = await readSettledLines(page, ".preview-drawer .paged-surface-page");
+  const columnWidth = await page.locator(`.preview-drawer .paged-surface-page [data-sigma-doc-id="${content[0].id}"]`).first()
+    .evaluate((element: HTMLElement) => Number.parseFloat(getComputedStyle(element).width));
+
+  const { renderSigmaDocHtml } = await import("@sigma-studio/viewer/server");
+  const { html } = renderSigmaDocHtml(material);
+  const body = `<div id="paper"></div><div id="flow" style="position:relative;width:${columnWidth}px">${html}</div>`;
+  if (options.pdfFont) {
+    const fontFamily = await page.locator(`.preview-drawer .paged-surface-page [data-sigma-doc-id="${content[0].id}"]`).first()
+      .evaluate((element: HTMLElement) => getComputedStyle(element).fontFamily);
+    await openViewerHostWithPdfFont(page, body, fontFamily);
+    await page.addStyleTag({ content: `#flow [data-sigma-doc-id] { font-family: ${fontFamily} !important; }` });
+  } else {
+    await openViewerHost(page, body);
+  }
+  await page.addScriptTag({ content: await bundleViewer() });
+  await mountViewer(page, "paper", material);
+  const { lines: paper } = await readSettledLines(page, "#paper .print-a4-page");
+  const { lines: flow } = await readSettledLines(page, "#flow");
+  return { editor, pdf, paper, flow, movedWithComma };
+}
+
 /** 見本のエディタで教材を開き、本文が描かれるまで待つ。 */
-async function openEditor(page: Page, material: SigmaDocument) {
+async function openEditor(page: Page, material: SigmaDocument, firstId: string) {
   await page.addInitScript(([key, value]) => {
     if (location.hostname === "127.0.0.1") {
       localStorage.setItem(key, value);
     }
   }, [STORAGE_KEY, JSON.stringify(material)] as const);
   await page.goto("/#/editor/calculus-proof");
-  await expect(page.locator(`[data-sigma-doc-id="${paragraphs[0].id}"]`).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(`[data-sigma-doc-id="${firstId}"]`).first()).toBeVisible({ timeout: 30_000 });
 }
 
 /** 書き出しプレビュー (PDF と同じ紙面エンジンが描く、確定したページ) を開く。 */

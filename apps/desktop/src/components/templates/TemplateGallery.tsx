@@ -7,13 +7,13 @@ import {
   Check,
   LayoutTemplate,
   Loader2,
-  PenLine,
   Plus,
   SearchX,
   Trash2,
 } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { Icon } from "@/components/ui/Icon";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { SearchField } from "@/components/ui/SearchField";
 import { TextField } from "@/components/ui/TextField";
@@ -424,7 +424,7 @@ export function TemplateGallery({
                         setEditingName(template.name);
                       }}
                     >
-                      <PenLine size={14} aria-hidden="true" />
+                      <Icon name="rename" size={14} />
                     </IconButton>
                     <IconButton
                       label={t("action.deleteShort")}

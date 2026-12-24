@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import type { SigmaDocument } from "@/types/sigma-doc";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { openSpotOnShape } from "./hit-testing";
 import { waitForPagedSurfaceSettled } from "./paged-surface";
 
 const COMPREHENSIVE_DOCUMENT: SigmaDocument = {
@@ -124,9 +125,10 @@ test("Flow 7: drags a placed graph and persists its new position", async ({ page
   const before = await graph.boundingBox();
   expect(before).not.toBeNull();
 
-  await page.mouse.move(before!.x + before!.width / 2, before!.y + before!.height / 2);
+  const grip = await openSpotOnShape(page, graph);
+  await page.mouse.move(grip.x, grip.y);
   await page.mouse.down();
-  await page.mouse.move(before!.x + before!.width / 2 + 100, before!.y + before!.height / 2 + 70, { steps: 10 });
+  await page.mouse.move(grip.x + 100, grip.y + 70, { steps: 10 });
   await page.mouse.up();
 
   await expect.poll(async () => (await graph.boundingBox())?.x ?? before!.x)
@@ -190,7 +192,8 @@ async function chooseGraphOrigin(page: Page, graph: Locator): Promise<void> {
   expect(box).not.toBeNull();
   await page.mouse.click(box!.x + box!.width * 0.3, box!.y + box!.height * 0.38);
   // 設定は挿入では開かない。原点を決めたあと右クリックから開く (非モーダル浮遊パネル)。
-  await page.mouse.click(box!.x + box!.width * 0.42, box!.y + box!.height * 0.48, { button: "right" });
+  const spot = await openSpotOnShape(page, graph, { x: 0.42, y: 0.48 });
+  await page.mouse.click(spot.x, spot.y, { button: "right" });
   await page.locator(".overlay-shape-context-menu").getByRole("menuitem", { name: "グラフの設定…" }).click();
   await expect(page.getByRole("dialog", { name: "グラフの設定" })).toBeVisible();
   await expect(page.locator(".graph-tool-row").getByRole("button", { name: "原点をクリックで指定" })).toBeVisible();

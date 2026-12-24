@@ -12,10 +12,28 @@
 - UI changes must pass the `design-system/*` lint rules (`DESIGN.md` > Checks): use tokens and `components/ui/` instead of raw values or hand-built dialogs, menus and buttons. Never add entries to `apps/desktop/eslint-suppressions.json`; after fixing recorded violations run `pnpm design:prune`. Exceptions are one line each, with a reason after `--`.
 - Preserve Japanese product copy and existing localization conventions.
 - Run focused tests first, typecheck for shared contracts, and lint for substantial changes. Verify saved/reloaded outcomes and cleanup, not only immediate UI.
+- Follow the "テスト・検証の索引（3層テスト戦略）" section below and `docs/testing-strategy.md` for affected unit tests, Figma/design-system verification, and pre-release full E2E aggregation.
 - Public packages require actual build settings, generated declarations, Bundler/NodeNext consumers, and React 18 browser checks. See `CONTRIBUTING.md`.
 - Do not publish packages, installers, or changes to release assets as a side effect of local verification.
 - Follow the "AIスキルと図・イラストの方針" section below when changing official skills, AI prompts, or MCP tool descriptions.
 - To prove a change in the running app (launch, drive like a user, keep evidence), use the `verify-sigma-studio` skill in `.agents/skills/verify-sigma-studio/` (`.claude/skills/` links to it); its `features/` map lists the user journeys to check.
+
+## テスト・検証の索引（3層テスト戦略）
+
+詳細手順・非 import 結合対応表・配布直前 TODO チェックリストは [`docs/testing-strategy.md`](docs/testing-strategy.md) に集約する。
+
+1. **普段の作業・小さい PR（手元・CI とも約 5〜8 分）**:
+   - 型検査（`pnpm run typecheck`）・lint（`pnpm run lint`）・`design-baseline`（`pnpm run design:check`）・高速契約テスト（`layout-audit`・`chrome-i18n`・`styles-sync`）と、**変更箇所から影響を受ける単体テスト（`pnpm run test:changed`）** のみを回す。無関係な全体 E2E・シミュレータは手元でも CI でも回さない。
+   - `pnpm run test:changed`（`scripts/run-affected-unit-tests.mjs`）は `vitest run --changed` に加え、CSS・辞書・`DESIGN.md`・公式スキル Markdown・AST 依存境界・CLI 子プロセス等の非 import 結合テストを自動で補完し、共通設定・依存変更時は全件実行へフォールバックする。
+   - `main` の Ruleset 必須チェックは高速組（`Required CI`, `Desktop build and checks`, `Dependency security`）。通常 PR では重い E2E・クロスプラットフォーム組をスキップし、`selection-proof`・`shared-sync-model`・`public-packages`・`sigma-ai-package` 等の対象パス変更時のみ該当契約ジョブを走らせる。
+2. **UI・見た目の変更（Figma 照合）**:
+   - 配置・余白・色・文字サイズ・アイコン統一・文字切れの確認は、重い Playwright E2E spec を増やすのではなく、Figma 基準画面・部品集および [`DESIGN.md`](DESIGN.md) / `design-system/*` / `layout-audit`（`pnpm run layout:audit`） / `styles-sync` で検証する。
+3. **不具合修正・テスト追加の原則（重複排除）**:
+   - 分岐・境界値・データ変換・永続化は単体・契約テストで再現・固定する。下位層や Figma / `DESIGN.md` 照合で担保できる確認のために新しい Playwright E2E spec ファイルを増やさない。
+   - E2E・実アプリ検証は機能マップ（[`.agents/skills/verify-sigma-studio/features/`](.agents/skills/verify-sigma-studio/features/README.md)・Issue #733）の代表導線に絞る。
+4. **配布直前の全体検証（TODO チェックリスト＆機械保証）**:
+   - PC リリース統合（`Atsu-Taiyo/integrate-*`・`Atsu-Taiyo/release-*`・`full-ci` ラベル・`push` to `main`・`workflow_dispatch`）と iPad TestFlight 配信直前の全体回帰 E2E・実機／シミュレータ確認は [`docs/testing-strategy.md`](docs/testing-strategy.md#配布直前の-todo-チェックリスト) に集約して一括 1 回で通し、出た差分は統合ブランチ上で微調整する。
+   - 配布タグ作成時は `release.yml` の `full-ci-gate`（`scripts/check-release-full-ci.mjs`・手元確認は `pnpm run release:check-ci`）が対象コミットのフル CI（`Required CI`）通過を機械検証する。
 
 ## AIスキルと図・イラストの方針
 

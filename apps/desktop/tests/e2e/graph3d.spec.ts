@@ -5,6 +5,7 @@ import type { Graph3DObject, OverlayGraph3DShape } from "@/features/document";
 import type { SigmaDocument } from "@/types/sigma-doc";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { waitForPointOnPage } from "./hit-testing";
 import { selectUiOption } from "./ui-select";
 
 const GRAPH3D_E2E_DOCUMENT: SigmaDocument = {
@@ -24,6 +25,10 @@ const GRAPH3D_E2E_DOCUMENT: SigmaDocument = {
     answerBook: { includeAnswers: true, onlySolutions: true },
   },
 };
+
+// 図を入れた直後の Escape で直接操作を抜けられないことが、CI で一度だけあった (手元の約290回では起きず、原因は
+// 分かっていない)。また起きたときに追えるよう、この spec だけは落ちたときの記録を残す。
+test.use({ trace: "retain-on-failure" });
 
 test.beforeEach(async ({ page }) => {
   await installDesktopRuntimeMock(page, GRAPH3D_E2E_DOCUMENT);
@@ -640,6 +645,8 @@ test("animates a parameter without rebuilding the WebGL context every frame", as
 });
 
 test("keeps a material moving on the page once its parameter is set to play there", async ({ page }) => {
+  // 撮り直しは 24 コマの描画と符号化。CI には GPU が無く CPU で描くので、手元の数十倍かかる。
+  test.setTimeout(240_000);
   await openEditor(page);
   const graph = await insertGraph3D(page);
   const panel = page.getByRole("dialog", { name: "3D教材の設定" });
@@ -659,10 +666,10 @@ test("keeps a material moving on the page once its parameter is set to play ther
   await closeGraph3DSettings(page);
   // ページ上で動かす設定にした直後は派生画像が古い。撮り直し (24コマぶんの再構築・描画・符号化)
   // が終わるまでライブの WebGL 窓が残るので、canvas が消えるのを待つのではなく静止画に切り替わる
-  // のを待つ。単体なら数秒だが、他のスイートと dev サーバーを共有していると桁が変わる。
+  // のを待つ。
   await page.keyboard.press("Escape");
   const image = graph.locator("img");
-  await expect(image).toBeVisible({ timeout: 60_000 });
+  await expect(image).toBeVisible({ timeout: 180_000 });
   await expect(graph.locator("canvas.graph3d-preview-canvas")).toHaveCount(0);
   await flushOverlayChanges(page);
   // 動きは PNG のまま持つ (acTL を足した APNG)。印刷・SVG 書き出し・APNG を知らないデコーダは
@@ -783,7 +790,12 @@ test("moves a solid from anywhere on its axis and scales from the knob", async (
   expect(moved?.scale).toBeUndefined();
 
   // ◆ は移動ではなく拡大縮小。立体が動いた分だけギズモの原点もずれている。
-  await dragGraph3DAlongX(page, project, 1 + GRAPH3D_GIZMO_LENGTH * 0.78, 1);
+  const knob = 1 + GRAPH3D_GIZMO_LENGTH * 0.78;
+  // 図形の操作の札が ◆ を覆っている。立体の左下を押し直すと、札はその右下へ移って ◆ が見える。
+  const box = await graph.boundingBox();
+  await page.mouse.click(box!.x + box!.width * 0.41, box!.y + box!.height * 0.74);
+  await waitForPointOnPage(page, project({ x: knob, y: 0, z: 0 }));
+  await dragGraph3DAlongX(page, project, knob, 1);
   const scaled = await readSavedGraph3DObject(page);
   expect(Number(scaled?.scale?.x)).toBeGreaterThan(1.2);
   expect(Number(scaled?.translation?.x)).toBeCloseTo(1, 1);
@@ -859,6 +871,8 @@ async function closeGraph3DSettings(page: Page): Promise<void> {
 }
 
 async function exitGraph3DDirectMode(page: Page, graph: Locator): Promise<void> {
+  // 入れた直後は最初の絵を作っている。できて保存されてから抜ける。
+  await expect.poll(async () => (await readSavedGraph3D(page))?.props.previewAssetId ?? null).not.toBeNull();
   await page.keyboard.press("Escape");
   await expect(graph.locator("canvas.graph3d-preview-canvas")).toHaveCount(0);
 }
@@ -866,7 +880,8 @@ async function exitGraph3DDirectMode(page: Page, graph: Locator): Promise<void> 
 async function openGraph3DMathField(trigger: Locator): Promise<Locator> {
   const testId = await trigger.getAttribute("data-testid");
   expect(testId).not.toBeNull();
-  await trigger.click();
+  // カードに乗ると詳細の面が開いて式の欄を覆うので、マウスではなくキーボードで開く。
+  await trigger.press("Enter");
   const field = trigger.page().getByTestId(`${testId}-field`).last();
   await expect(field).toBeVisible();
   await field.evaluate(async () => customElements.whenDefined("math-field"));
@@ -908,15 +923,21 @@ async function addGraph3DObject(page: Page, panel: Locator, label: string): Prom
   await expect(picker).toHaveCount(0);
 }
 
+/**
+ * An object's details open from its whole card, and may open by themselves when the card is drawn under the pointer;
+ * they then cover the button. A parameter's open from the button only.
+ */
 async function openGraph3DItemDetails(page: Page, panel: Locator, label: string): Promise<Locator> {
   const details = page.getByRole("dialog", { name: label });
-  if (await details.isVisible().catch(() => false)) return details;
   const trigger = panel.getByRole("button", { name: label });
   const card = trigger.locator("xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' graph-curve-editor ')][1]");
-  await card.hover();
-  if (await details.isVisible().catch(() => false)) return details;
-  await trigger.click();
-  await expect(details).toBeVisible();
+  await expect(async () => {
+    if (await details.isVisible()) return;
+    await card.hover({ timeout: 1_000 });
+    if (await details.waitFor({ timeout: 500 }).then(() => true, () => false)) return;
+    await trigger.click({ timeout: 1_000 });
+    await expect(details).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
   return details;
 }
 

@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { CircleAlert, CircleCheck, CircleHelp, ExternalLink, FilePlus, Minus, RotateCw, SearchX, Tag } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleHelp, ExternalLink, FilePlus, Minus, SearchX, Tag } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { Icon } from "@/components/ui/Icon";
 import { Grid, Inline, Inset, Stack } from "@/components/ui/layout";
 import { SearchField } from "@/components/ui/SearchField";
 import { Select } from "@/components/ui/Select";
@@ -376,7 +377,7 @@ export function ProblemLibraryDialog({ onImport, destination, onInsert, onClose 
                 <Inline gap="sm" align="center" justify="between">
                   <Inline gap="sm" align="start"><CircleAlert size={16} aria-hidden="true" />
                     <span>{t("problemLibrary.sourceFailed", { source: sourceName(failure.kind) })} {failure.message}</span></Inline>
-                  <Button size="sm" tone="ghost" disabled={pending} onClick={failure.retry}><RotateCw size={14} aria-hidden="true" />{t("problemLibrary.retry")}</Button>
+                  <Button size="sm" tone="ghost" disabled={pending} onClick={failure.retry}><Icon name="retry" size={14} />{t("problemLibrary.retry")}</Button>
                 </Inline>
               </Inset>)}
               {libraryReady?.countsError && <Inline gap="sm" justify="between" role="status">
@@ -393,7 +394,7 @@ export function ProblemLibraryDialog({ onImport, destination, onInsert, onClose 
                   className={styles.state}
                   icon={CircleAlert}
                   message={<span role="alert">{failures.map(failure => failure.message).filter((message, index, list) => list.indexOf(message) === index).join(" ")}</span>}
-                  action={<Button onClick={() => failures.forEach(failure => failure.retry())}><RotateCw size={14} aria-hidden="true" />{t("problemLibrary.retry")}</Button>}
+                  action={<Button onClick={() => failures.forEach(failure => failure.retry())}><Icon name="retry" size={14} />{t("problemLibrary.retry")}</Button>}
                 />
               ) : items.length === 0 && !pending ? (
                 <EmptyState

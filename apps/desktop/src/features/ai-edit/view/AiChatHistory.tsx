@@ -1,9 +1,10 @@
 "use client";
-import { History, Search, Settings, Sparkles, SquarePen } from "lucide-react";
+import { History, Search, Sparkles, SquarePen } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties as ReactCSSProperties } from "react";
 import { AiThinkingOrb } from "@/components/branding/AiThinkingOrb";
 import { renderProviderMark } from "@/components/branding/provider-logos";
 import { IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { SearchField } from "@/components/ui/SearchField";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Shimmer } from "@/components/ui/Shimmer";
@@ -155,7 +156,7 @@ export function ChatRoomHistory({
               size="sm"
               onClick={onOpenSettings}
             >
-              <Settings size={16} />
+              <Icon name="aiSettings" />
             </IconButton>
           )}
           <IconButton

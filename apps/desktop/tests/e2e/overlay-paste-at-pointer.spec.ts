@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { sampleDocument } from "../../src/lib/sample-document";
 import type { SigmaDocument } from "../../src/types/sigma-doc";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { openEditor } from "./open-editor";
 
 /**
  * 図形の貼り付け (⌘V) は、マウスポインタが文書の編集領域の上にあればその位置を中心に置く。
@@ -16,10 +17,10 @@ const SOURCE_RECT = "paste_pointer_rect";
 const ANCHORED_RECT = "paste_pointer_anchored_rect";
 const RECT_SIZE = { w: 160, h: 90 };
 
-function pointerPasteDocument(): SigmaDocument {
+function pointerPasteDocument(source?: SigmaDocument["metadata"]["source"]): SigmaDocument {
   const document = structuredClone(sampleDocument) as SigmaDocument;
   document.docId = "doc_e2e_paste_at_pointer";
-  document.metadata = { ...document.metadata, title: "ポインタ位置への貼り付け E2E" };
+  document.metadata = { ...document.metadata, title: "ポインタ位置への貼り付け E2E", source };
   document.content = [
     { type: "paragraph", id: BODY_BLOCK_ID, children: [{ type: "text", text: "本文の一行です。" }] },
     // 2 ページ目 (ページの間の灰色の隙間へ貼る確認に使う)。
@@ -62,7 +63,7 @@ function pointerPasteDocument(): SigmaDocument {
             x: 120,
             y: 420,
             rotation: 0,
-            // ページに固定した図形: 貼り付けても固定のまま。
+            // ページに固定した図形。ふつうの教材では、開いたときに近い本文へ 1 回だけ繋がる。
             anchor: { type: "page" },
             props: {
               geo: "rectangle",
@@ -89,10 +90,7 @@ test.beforeEach(async ({ page }) => {
   // 2 ページが縦に並んで見える高さ (ページの間の隙間へポインタを置く確認のため)。
   await page.setViewportSize({ width: 1600, height: 2500 });
   await installDesktopRuntimeMock(page, pointerPasteDocument());
-  await page.goto("/");
-  await expect(page.locator(`[data-sigma-doc-id="${BODY_BLOCK_ID}"]`).first()).toBeVisible();
-  await page.locator(".startup-splash").waitFor({ state: "hidden", timeout: 15_000 }).catch(() => undefined);
-  await page.waitForTimeout(1200);
+  await openEditor(page);
 });
 
 interface Box { x: number; y: number; width: number; height: number }
@@ -239,6 +237,9 @@ test("puts a paste aimed at the grey gap between two pages on the nearer page", 
 });
 
 test("keeps a page-pinned shape pinned and saves the pasted position", async ({ page }) => {
+  // 開いた後もページに固定されたままなのは、紙面の座標が正本の教材 (PDF や PowerPoint の取り込み)。
+  await installDesktopRuntimeMock(page, pointerPasteDocument({ layoutMode: "fixedOverlay" }));
+  await openEditor(page);
   const sourceBox = await copySourceRectangle(page);
   const paper = await pageBox(page);
   const target = { x: paper.x + paper.width * 0.6, y: sourceBox.y + sourceBox.height + 140 };

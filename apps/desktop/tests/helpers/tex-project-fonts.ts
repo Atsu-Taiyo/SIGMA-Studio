@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 export async function prepareTexProjectFonts(): Promise<string> {
   const directory = await mkdtemp(path.join(os.tmpdir(), "sigma-tex-fonts-"));
   const script = pathToFileURL(path.join(__dirname, "../../scripts/tex-project-fonts.mjs")).href;
-  const fonts = await import(script) as { prepareTexProjectFonts(target: string): Promise<void> };
-  await fonts.prepareTexProjectFonts(directory);
+  const fonts = await import(script) as { prepareTexProjectFonts(target: string, options?: { hardlink?: boolean }): Promise<void> };
+  await fonts.prepareTexProjectFonts(directory, { hardlink: true });
   return directory;
 }

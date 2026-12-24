@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 
 import type { SigmaDocument } from "@/features/document";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { openMaterialList } from "./material-list";
 
 for (const entrypoint of ["file input", "desktop open"] as const) {
   test(`${entrypoint} displays and saves the opened filename in the title, tab and library`, async ({ page }) => {
@@ -52,8 +53,8 @@ for (const entrypoint of ["file input", "desktop open"] as const) {
     await expect(page.locator(".startup-splash")).toBeHidden();
     await expect(page.getByLabel("教材タイトル")).toHaveValue(title);
     await expect(page.getByRole("tab", { name: new RegExp(title) })).toBeVisible();
-    await page.getByRole("button", { name: "教材一覧", exact: true }).click();
-    await expect(page.locator(".document-library-item").filter({ hasText: title })).toBeVisible();
+    const list = await openMaterialList(page);
+    await expect(list.getByRole("listitem").filter({ hasText: title })).toBeVisible();
   });
 }
 
@@ -137,7 +138,7 @@ test("PowerPoint input imports a self-contained slide and retains it after reope
     <p:sp><p:nvSpPr><p:cNvPr id="2" name="Rectangle"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="1828800" cy="914400"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="336699"/></a:solidFill></p:spPr></p:sp>
   </p:spTree></p:cSld></p:sld>`);
   const input = page.locator('input[type="file"][accept*=".pptx"]');
-  await expect(input).toHaveAttribute("accept", ".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation");
+  await expect(input).toHaveAttribute("accept", ".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation,.pdf,application/pdf");
   await input.setInputFiles({ name: "図形スライド.pptx", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation", buffer: await zip.generateAsync({ type: "nodebuffer" }) });
   await expect(page.getByLabel("教材タイトル")).toHaveValue("図形スライド");
   await expect.poll(() => page.evaluate(() => {

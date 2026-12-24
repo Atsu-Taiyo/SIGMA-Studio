@@ -1,10 +1,11 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import type { OverlayShape } from "@/features/document";
 import { sampleDocument } from "@/lib/sample-document";
 import type { SigmaDocument } from "@/types/sigma-doc";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { clickAfterLastLetter, visibleSpotOnText } from "./hit-testing";
 
 const ANCHORED_BLOCK_ID = "p_anchor";
 const OUTSIDE_BLOCK_ID = "p_outside";
@@ -113,14 +114,6 @@ async function clickInBlock(page: Page, blockId: string): Promise<void> {
   const box = await page.locator(`[data-sigma-doc-id="${blockId}"]`).first().boundingBox();
   if (!box) throw new Error(`${blockId} is not visible`);
   await page.mouse.click(box.x + 20, box.y + box.height / 2);
-}
-
-async function clickAtEndOfBlock(page: Page, block: Locator): Promise<void> {
-  // 改ページを挟む文書では貼り付け先が画面外に出る。`page.mouse` は自動スクロールしない。
-  await block.scrollIntoViewIfNeeded();
-  const box = await block.boundingBox();
-  if (!box) throw new Error("destination paragraph is not visible");
-  await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2);
 }
 
 async function selectedShapeIds(page: Page): Promise<string[]> {
@@ -288,8 +281,9 @@ test("selects the whole document and every shape across a page break", async ({ 
 });
 
 test("keeps a range selection to the shapes that belong to it, page break or not", async ({ page }) => {
-  // 範囲を持っているときは今までどおり「その本文にぶら下がる / 重なる図形」だけ。
-  await openEditor(page, { pageBreakBeforeBlockId: OUTSIDE_BLOCK_ID });
+  // 範囲を持っているときは「その本文にぶら下がる / 重なる図形」だけ。頁に固定の図形は、教材を開いたときに
+  // 同じ高さの本文へつながる (`useConnectUnanchoredOnOpen`)。選ぶ段落のほかにも本文がある頁で確かめる。
+  await openEditor(page, { pageBreakBeforeBlockId: "p_filler_1" });
   await dragSelectBlock(page, ANCHORED_BLOCK_ID);
 
   await page.keyboard.press("ControlOrMeta+Shift+A");
@@ -322,7 +316,7 @@ test("pastes the selection at the caret with the shape in the same relative posi
   await page.keyboard.press("ControlOrMeta+C");
 
   const destination = page.locator('[data-sigma-doc-id="p_filler_3"]').first();
-  await clickAtEndOfBlock(page, destination);
+  await clickAfterLastLetter(page, destination);
   await expect(page.locator(".page-mode").first()).toHaveAttribute("data-overlay-editing", "false");
   await page.keyboard.press("End");
   await page.keyboard.press("ControlOrMeta+V");
@@ -368,7 +362,7 @@ test("re-anchors a shape hung outside the copied text so it lands relative to th
   await page.keyboard.press("ControlOrMeta+C");
 
   const destination = page.locator('[data-sigma-doc-id="p_filler_3"]').first();
-  await clickAtEndOfBlock(page, destination);
+  await clickAfterLastLetter(page, destination);
   await expect(page.locator(".page-mode").first()).toHaveAttribute("data-overlay-editing", "false");
   await page.keyboard.press("End");
   await page.keyboard.press("ControlOrMeta+V");
@@ -414,7 +408,7 @@ test("pastes an unanchored shape relative to the caret instead of its absolute s
 
   await page.keyboard.press("ControlOrMeta+C");
   const destination = page.locator('[data-sigma-doc-id="p_filler_3"]').first();
-  await clickAtEndOfBlock(page, destination);
+  await clickAfterLastLetter(page, destination);
   await expect(page.locator(".page-mode").first()).toHaveAttribute("data-overlay-editing", "false");
   await page.keyboard.press("End");
   await page.keyboard.press("ControlOrMeta+V");
@@ -447,7 +441,7 @@ test("keeps the geometry between an anchored and an unanchored shape", async ({ 
 
   await page.keyboard.press("ControlOrMeta+C");
   const destination = page.locator('[data-sigma-doc-id="p_filler_3"]').first();
-  await clickAtEndOfBlock(page, destination);
+  await clickAfterLastLetter(page, destination);
   await expect(page.locator(".page-mode").first()).toHaveAttribute("data-overlay-editing", "false");
   await page.keyboard.press("End");
   await page.keyboard.press("ControlOrMeta+V");
@@ -480,7 +474,7 @@ test("copies body and shapes twice in a row, the second time across a page break
   await page.keyboard.press("ControlOrMeta+C");
 
   const firstDestination = page.locator('[data-sigma-doc-id="p_filler_2"]').first();
-  await clickAtEndOfBlock(page, firstDestination);
+  await clickAfterLastLetter(page, firstDestination);
   await expect(page.locator(".page-mode").first()).toHaveAttribute("data-overlay-editing", "false");
   await page.keyboard.press("End");
   await page.keyboard.press("ControlOrMeta+V");
@@ -493,7 +487,7 @@ test("copies body and shapes twice in a row, the second time across a page break
   const secondCopied = (await selectedShapeIds(page)).length;
   await page.keyboard.press("ControlOrMeta+C");
 
-  await clickAtEndOfBlock(page, page.locator('[data-sigma-doc-id="p_filler_3"]').first());
+  await clickAfterLastLetter(page, page.locator('[data-sigma-doc-id="p_filler_3"]').first());
   await expect(page.locator(".page-mode").first()).toHaveAttribute("data-overlay-editing", "false");
   await page.keyboard.press("End");
   await page.keyboard.press("ControlOrMeta+V");
@@ -506,12 +500,15 @@ test("copies body and shapes twice in a row, the second time across a page break
 
 test("keeps a manual page break inside the copied range", async ({ page }) => {
   await openEditor(page, { pageBreakBeforeBlockId: "p_filler_0" });
+  // 上の試験と同じ理由で、2 ページ目までを 1 画面に入れる。
+  await page.setViewportSize({ width: 1400, height: 1500 });
 
   await dragSelectRange(page, OUTSIDE_BLOCK_ID, "p_filler_1");
   await page.keyboard.press("ControlOrMeta+C");
 
-  const destination = page.locator('[data-sigma-doc-id="p_filler_3"]').first();
-  await clickAtEndOfBlock(page, destination);
+  // 選んだ文字の操作の札が、貼り付け先の行末を覆うことがある。
+  const destination = await visibleSpotOnText(page.locator('[data-sigma-doc-id="p_filler_3"]').first());
+  await page.mouse.click(destination.x, destination.y);
   await page.keyboard.press("End");
   await page.keyboard.press("ControlOrMeta+V");
 
@@ -559,7 +556,7 @@ test("cuts the body and the shapes together", async ({ page }) => {
 
   // 切り取った中身は貼り付けで戻せる。
   const destination = page.locator('[data-sigma-doc-id="p_filler_3"]').first();
-  await clickAtEndOfBlock(page, destination);
+  await clickAfterLastLetter(page, destination);
   await expect(page.locator(".page-mode").first()).toHaveAttribute("data-overlay-editing", "false");
   await page.keyboard.press("End");
   await page.keyboard.press("ControlOrMeta+V");

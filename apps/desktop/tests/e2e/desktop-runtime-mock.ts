@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { ensurePageLayout } from "@/features/document";
-import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
+import { wholeDocumentFingerprint } from "@/lib/whole-document-equivalence";
 import type { SigmaDocument } from "@/types/sigma-doc";
 import type { MaterialItem } from "@/types/material";
 import type { TemplateItem } from "@/types/template";
@@ -13,6 +13,8 @@ import type {
   DesktopMcpEditProposalSummary,
   DesktopStorageChangeEvent,
 } from "@/types/desktop";
+
+import { installDesktopBridgeMock, type MockedDesktopAPI, type MockedLibrary } from "./desktop-bridge-mock";
 
 export interface DesktopRuntimeMockAiOptions {
   /**
@@ -125,6 +127,8 @@ export interface DesktopRuntimeMockOptions {
    * 限界がここにある)。
    */
   emitWatcherEventOnSave?: boolean;
+  /** `DesktopBridgeMockOptions.waitForFonts` と同じ。 */
+  waitForFonts?: boolean;
 }
 
 /**
@@ -136,7 +140,7 @@ export interface DesktopRuntimeMockOptions {
 export async function exposeAutoAppliedContentFingerprint(page: Page): Promise<void> {
   await page.exposeFunction(
     "__sigmaAutoAppliedContentFingerprint",
-    (document: SigmaDocument) => sigmaDocumentContentFingerprint(ensurePageLayout(document)),
+    (document: SigmaDocument) => wholeDocumentFingerprint(ensurePageLayout(document)),
   );
 }
 
@@ -145,7 +149,12 @@ export async function installDesktopRuntimeMock(
   document: SigmaDocument,
   options: DesktopRuntimeMockOptions = {},
 ): Promise<void> {
-  await page.addInitScript(({ initialDocument, initialMaterials, initialTemplates, aiEnabled, generatedImageFixture, omitBatchApproveFileMetadata, initialProposals, storageLoadDelayMs, runtimePlatform, preserveAiModelPreferences, preserveStorageKeys, initialUiLayout, initialDocumentLoadFailure, initialLedgerSchemaFailure, emitWatcherEventOnSave }: {
+  await installDesktopBridgeMock(page, {
+    platform: options.platform ?? "darwin",
+    aiConnected: options.ai?.enabled ?? false,
+    waitForFonts: options.waitForFonts,
+  });
+  await page.addInitScript(({ initialDocument, initialMaterials, initialTemplates, aiEnabled, generatedImageFixture, omitBatchApproveFileMetadata, initialProposals, storageLoadDelayMs, preserveAiModelPreferences, preserveStorageKeys, initialUiLayout, initialDocumentLoadFailure, initialLedgerSchemaFailure, emitWatcherEventOnSave }: {
     initialDocument: SigmaDocument;
     initialMaterials: MaterialItem[];
     initialTemplates: TemplateItem[];
@@ -154,7 +163,6 @@ export async function installDesktopRuntimeMock(
     omitBatchApproveFileMetadata: boolean;
     initialProposals: DesktopMcpEditProposalSummary[];
     storageLoadDelayMs: number;
-    runtimePlatform: NodeJS.Platform;
     preserveAiModelPreferences: boolean;
     preserveStorageKeys: readonly string[];
     initialUiLayout: { mode: "docs" | "word" };
@@ -627,21 +635,6 @@ export async function installDesktopRuntimeMock(
       return proposal.proposalId;
     };
 
-    const loggedInCodexStatus = () => ({
-      available: true,
-      running: false,
-      loggedIn: true,
-      codexHome: "/tmp/e2e-codex-home",
-      codexBin: "codex",
-      configuredCodexBin: null,
-      account: { type: "chatgpt", email: "e2e@example.com", planType: "plus" },
-      error: null,
-    });
-    const loggedOutCodexStatus = () => ({
-      available: false, running: false, loggedIn: false, codexHome: "", codexBin: "codex", configuredCodexBin: null, account: null, error: null,
-    });
-    const codexStatus = () => (aiEnabled ? loggedInCodexStatus() : loggedOutCodexStatus());
-
     const runCancellations = new Map<string, () => void>();
     const fakeAiEditRun = (payload: unknown, onEvent?: (event: unknown) => void, onRunId?: (runId: string) => void) => {
       const request = (payload ?? {}) as {
@@ -1035,39 +1028,35 @@ export async function installDesktopRuntimeMock(
       }).finally(() => runCancellations.delete(runId));
     };
 
-    const aiEditSection = aiEnabled
-      ? {
-          run: fakeAiEditRun,
-          cancel: async (runId: string) => {
-            const cancel = runCancellations.get(runId);
-            cancel?.();
-            return { ok: true, cancelled: Boolean(cancel) };
-          },
-          getGeneratedImage: async (runId: string, imageId: string) => ({
-            dataUrl: runId === "image-fixture-run" && imageId === generatedImageFixture?.imageId ? generatedImageFixture.dataUrl : null,
-          }),
-          listChatRooms: async (documentIdentityKey?: string) =>
-            structuredClone(documentIdentityKey
-              ? chatRooms.filter((room) => room.documentIdentityKey === documentIdentityKey)
-              : chatRooms),
-          saveChatRoom: async (room: DesktopAiEditChatRoom) => {
-            const next = structuredClone(room);
-            const index = chatRooms.findIndex((candidate) => candidate.id === next.id);
-            if (index >= 0) {
-              chatRooms = chatRooms.map((candidate, i) => (i === index ? next : candidate));
-            } else {
-              chatRooms = [next, ...chatRooms];
-            }
-            return { ok: true as const, room: structuredClone(next) };
-          },
-          deleteChatRoom: async (roomId: string) => {
-            chatRooms = chatRooms.filter((room) => room.id !== roomId);
-            return { ok: true };
-          },
+    const connectedAiEdit = {
+      run: fakeAiEditRun,
+      cancel: async (runId: string) => {
+        const cancel = runCancellations.get(runId);
+        cancel?.();
+        return { ok: true, cancelled: Boolean(cancel) };
+      },
+      getGeneratedImage: async (runId: string, imageId: string) => ({
+        dataUrl: runId === "image-fixture-run" && imageId === generatedImageFixture?.imageId ? generatedImageFixture.dataUrl : null,
+      }),
+      listChatRooms: async (documentIdentityKey?: string) =>
+        structuredClone(documentIdentityKey
+          ? chatRooms.filter((room) => room.documentIdentityKey === documentIdentityKey)
+          : chatRooms),
+      saveChatRoom: async (room: DesktopAiEditChatRoom) => {
+        const next = structuredClone(room);
+        const index = chatRooms.findIndex((candidate) => candidate.id === next.id);
+        if (index >= 0) {
+          chatRooms = chatRooms.map((candidate, i) => (i === index ? next : candidate));
+        } else {
+          chatRooms = [next, ...chatRooms];
         }
-      : {
-          run: async () => ({ ok: false }),
-        };
+        return { ok: true as const, room: structuredClone(next) };
+      },
+      deleteChatRoom: async (roomId: string) => {
+        chatRooms = chatRooms.filter((room) => room.id !== roomId);
+        return { ok: true };
+      },
+    } satisfies MockedDesktopAPI["aiEdit"];
     // ----------------------------------------------------------------------
 
     const storedAiModelPreferences = preserveAiModelPreferences
@@ -1077,6 +1066,8 @@ export async function installDesktopRuntimeMock(
       .map((key) => [key, window.localStorage.getItem(key)] as const)
       .filter((entry): entry is readonly [string, string] => entry[1] !== null);
     window.localStorage.clear();
+    // 開いて 30 秒たち手が止まると「使い方を見てみませんか？」が開いて、紙面を押せなくする。
+    window.localStorage.setItem("sigma-studio:usage-guide-dismissed:v1", "1");
     if (storedAiModelPreferences) {
       window.localStorage.setItem("sigma-studio:ai-edit-model-preferences", storedAiModelPreferences);
     }
@@ -1091,109 +1082,7 @@ export async function installDesktopRuntimeMock(
       window.localStorage.setItem(key, value);
     }
     saveSnapshot();
-    window.desktopAPI = {
-      isDesktop: true,
-      platform: runtimePlatform,
-      app: {
-        getInfo: async () => ({ version: "0.1.0", releaseUrl: "https://github.com/Atsu-Taiyo/SIGMA-Studio/releases/latest" }),
-        openLatestReleasePage: async () => ({ ok: true }),
-        onCloseRequested: () => () => undefined,
-        acknowledgeCloseRequest: async () => true,
-        notifyCloseReady: async () => true,
-        cancelCloseRequest: async () => true,
-      },
-      shell: {
-        openExternal: async () => ({ ok: true }),
-      },
-      codex: {
-        getStatus: async () => codexStatus(),
-        listModels: async () => ({
-          models: [
-            {
-              id: "gpt-5.5",
-              label: "GPT 5.5",
-              isDefault: true,
-              defaultReasoningEffort: "xhigh",
-              supportedReasoningEfforts: [{ id: "low" }, { id: "high" }, { id: "xhigh" }],
-            },
-            {
-              id: "gpt-e2e-runtime",
-              label: "GPT E2E Runtime",
-              defaultReasoningEffort: "max",
-              supportedReasoningEfforts: [{ id: "none" }, { id: "max" }],
-            },
-          ],
-        }),
-        setBin: async () => codexStatus(),
-        selectBin: async () => ({ canceled: true }),
-        login: async () => ({ ok: false, error: "disabled in e2e" }),
-        openInstallPage: async () => ({ ok: true }),
-        logout: async () => ({ ok: true }),
-        onStatusChange: () => () => undefined,
-      },
-      ...(aiEnabled
-        ? {
-            claude: {
-              getStatus: async () => ({ available: true, running: false, loggedIn: true, claudeBin: "claude", configuredClaudeBin: null, account: { apiKeySource: "subscription" }, error: null }),
-              listModels: async () => ({
-                models: [
-                  {
-                    id: "sonnet",
-                    label: "Claude Sonnet 5",
-                    isDefault: true,
-                    defaultReasoningEffort: "low",
-                    supportedReasoningEfforts: [{ id: "low" }, { id: "medium" }, { id: "high" }, { id: "xhigh" }, { id: "max" }],
-                  },
-                  {
-                    id: "opus",
-                    label: "Claude Opus (latest)",
-                    defaultReasoningEffort: "low",
-                    supportedReasoningEfforts: [{ id: "low" }, { id: "medium" }, { id: "high" }, { id: "xhigh" }, { id: "max" }],
-                  },
-                ],
-              }),
-              setBin: async () => ({ available: true, running: false, loggedIn: true, claudeBin: "claude", configuredClaudeBin: null, account: { apiKeySource: "subscription" }, error: null }),
-              selectBin: async () => ({ canceled: true }),
-              openInstallPage: async () => ({ ok: true }),
-              onStatusChange: () => () => undefined,
-            },
-            gemini: {
-              getStatus: async () => ({ available: true, loggedIn: true, geminiBin: "agy", configuredGeminiBin: null, account: { type: "google" }, error: null }),
-              listModels: async () => ({ models: [{ id: "Gemini 3.5 Flash (High)", label: "Gemini 3.5 Flash (High)", isDefault: true }, { id: "Claude Sonnet 4.6 (Thinking)", label: "Claude Sonnet 4.6 (Thinking)" }] }),
-              setBin: async () => ({ available: true, loggedIn: true, geminiBin: "agy", configuredGeminiBin: null, account: { type: "google" }, error: null }),
-              selectBin: async () => ({ canceled: true }),
-              openInstallPage: async () => ({ ok: true }),
-              onStatusChange: () => () => undefined,
-            },
-          }
-        : {}),
-      aiEdit: aiEditSection,
-      file: {
-        openSigmaDoc: async () => null,
-        saveSigmaDoc: async () => null,
-        exportPdf: async (payload: {
-          suggestedName?: string;
-          surfaceId: string;
-          revision: number;
-          pageCount: number;
-          pageWidthMm: number;
-          pageHeightMm: number;
-        }) => {
-          window.localStorage.setItem("sigma-studio:e2e-export-pdf-payload", JSON.stringify(payload));
-          return {
-            filePath: `/Users/e2e/Downloads/${payload.suggestedName ?? "document.pdf"}`,
-            pageCount: payload.pageCount,
-          };
-        },
-        /** 実物は書かない。呼ばれたことと中身の大きさだけ残す。 */
-        saveToDownloads: async (payload: { fileName: string; dataBase64: string }) => {
-          window.localStorage.setItem("sigma-studio:e2e-saved-download", JSON.stringify({
-            fileName: payload.fileName,
-            byteLength: Math.floor(payload.dataBase64.length * 0.75),
-          }));
-          return { filePath: `/Users/e2e/Downloads/${payload.fileName}` };
-        },
-      },
+    const library = {
       materials: {
         listMaterials: async () => structuredClone(currentMaterials),
         createMaterial: async (input: { name: string; content: MaterialItem["content"] } & Partial<MaterialItem>) => {
@@ -1574,7 +1463,11 @@ export async function installDesktopRuntimeMock(
           };
         },
       },
-      onMenuAction: () => () => undefined,
+    } satisfies MockedLibrary;
+    window.desktopAPI = {
+      ...window.desktopAPI!,
+      ...(aiEnabled ? { aiEdit: connectedAiEdit } : {}),
+      ...library,
     };
   }, {
     initialDocument: document,
@@ -1585,7 +1478,6 @@ export async function installDesktopRuntimeMock(
     omitBatchApproveFileMetadata: options.ai?.omitBatchApproveFileMetadata ?? false,
     initialProposals: options.ai?.initialProposals ?? [],
     storageLoadDelayMs: options.storageLoadDelayMs ?? 0,
-    runtimePlatform: options.platform ?? "darwin",
     preserveAiModelPreferences: options.preserveAiModelPreferences ?? false,
     preserveStorageKeys: options.preserveStorageKeys ?? [],
     initialUiLayout: { mode: options.uiLayout?.mode ?? "docs" },

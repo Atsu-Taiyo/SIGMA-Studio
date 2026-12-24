@@ -162,7 +162,7 @@ test("shows math input settings on toolbar hover and starts realtime editing on 
   await expect(detailsDialog).toBeVisible();
   await expect(mathButton).toHaveAttribute("aria-expanded", "true");
   await expect(inputModeRow).toBeVisible();
-  await expect(inputModeRow.getByRole("button", { name: "リアルタイム表示" })).toHaveClass(/selected/);
+  await expect(inputModeRow.getByRole("button", { name: "リアルタイム表示" })).toHaveAttribute("aria-pressed", "true");
   await expect(detailsDialog.getByLabel("数式テンプレート")).toBeVisible();
 
   await mathButton.click();
@@ -348,7 +348,7 @@ test("focuses the TeX dialog when the toolbar button is clicked in TeX mode", as
 
   const detailsDialog = page.getByRole("dialog", { name: "数式の詳細" });
   const inputModeRow = detailsDialog.locator(".inline-math-input-mode-row");
-  await expect(inputModeRow.getByRole("button", { name: "TeX", exact: true })).toHaveClass(/selected/);
+  await expect(inputModeRow.getByRole("button", { name: "TeX", exact: true })).toHaveAttribute("aria-pressed", "true");
 
   await mathButton.click();
 
@@ -441,11 +441,13 @@ test("shows a live preview with TeX code and closes from completion or an outsid
   })).toBe(true);
   const doneButton = popover.getByRole("button", { name: "完了" });
   await expect(doneButton).toHaveClass(/ai-proposal-decision-button--apply/);
-  await expect.poll(() => doneButton.evaluate((element) => getComputedStyle(element).borderRadius)).toBe("50%");
+  // 丸いボタン。角の丸みは 50% でも、トークンの大きな px でもよい。
   await expect.poll(() => doneButton.evaluate((element) => {
-    const rect = element.getBoundingClientRect();
-    return Math.abs(rect.width - rect.height);
-  })).toBeLessThan(0.5);
+    const { width, height } = element.getBoundingClientRect();
+    const radius = getComputedStyle(element).borderRadius;
+    const rounded = radius.endsWith("%") ? Number.parseFloat(radius) >= 50 : Number.parseFloat(radius) >= width / 2;
+    return rounded && Math.abs(width - height) < 0.5;
+  })).toBe(true);
   await doneButton.click();
   await expect(popover).toHaveCount(0);
   await expect(flowInlineMath(page, inlineMathId)).toHaveAttribute("data-tex", "\\frac{1}{2}\n+x");
@@ -637,9 +639,11 @@ async function caretIsRightAfterInlineMath(page: Page, id: string | null): Promi
     if (document.activeElement !== editor) {
       return false;
     }
-    return anchor.nodeType === Node.ELEMENT_NODE
-      ? anchor.childNodes[selection.anchorOffset - 1] === node
-      : selection.anchorOffset === 0 && anchor.previousSibling === node;
+    const before = anchor.nodeType === Node.ELEMENT_NODE
+      ? anchor.childNodes[selection.anchorOffset - 1]
+      : selection.anchorOffset === 0 ? anchor.previousSibling : null;
+    // 編集を終えた数式は、数式だけを包む入れ物の中に入っていることがある。
+    return !!before && before.contains(node) && before.textContent === node.textContent;
   });
 }
 

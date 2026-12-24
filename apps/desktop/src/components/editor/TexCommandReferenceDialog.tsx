@@ -1,11 +1,12 @@
 "use client";
 
-import { Check, Copy, SearchX } from "lucide-react";
+import { Check, SearchX } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { MathPreview } from "@/features/rendering/adapters/react";
 import { IconButton } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { Icon } from "@/components/ui/Icon";
 import { SearchField } from "@/components/ui/SearchField";
 import { Grid, Inline, Inset, Stack } from "@/components/ui/layout";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
@@ -111,7 +112,7 @@ export function TexCommandReferenceDialog({ onClose }: TexCommandReferenceDialog
                       >
                         {copyState?.id === reference.id && copyState.result === "copied"
                           ? <Check size={14} aria-hidden="true" />
-                          : <Copy size={14} aria-hidden="true" />}
+                          : <Icon name="copy" size={14} />}
                       </IconButton>
                     </Inline>
                     {reference.aliases?.length ? (

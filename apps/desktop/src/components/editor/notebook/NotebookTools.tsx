@@ -41,6 +41,7 @@ import { inkPreviewPath, useInkGestures, type StrokeRequest } from "./use-ink-ge
 import { fitZoom, useNotebookView } from "./use-notebook-view";
 import { captureRegionImage, waitForNextPaint } from "../region-capture/region-capture-client";
 import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
+import { SaveStatusBadge } from "../editor-shell/SaveStatusIndicators";
 
 type Menu = "options" | "pages" | "more" | "search" | "comments";
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { appendedStroke?: boolean }) => unknown;
@@ -58,6 +59,9 @@ interface Props {
   currentPage: number;
   pageCount: number;
   selectedId: string | null;
+  /** A figure or a box of the page is selected. */
+  figureSelected: boolean;
+  releaseFigures(): void;
   tablet: boolean;
   discussion: CommentDockProps["panel"];
   search: {query:string; change(value:string):void; previous():void; next():void; matches:number};
@@ -97,7 +101,7 @@ async function painted(canvas: HTMLElement, id: string) {
   await frame();
 }
 
-export function NotebookTools({ surface, doc, commit, tablet, discussion, search, go, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask }: Props) {
+export function NotebookTools({ surface, doc, commit, tablet, discussion, search, go, currentPage, pageCount, selectedId, figureSelected, releaseFigures, magnify, zoom, undo, redo, close, print, ask }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
   const [preferences, prefer] = useInkPreferences();
@@ -147,6 +151,9 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
     // Leaving the text puts the keyboard away.
     if (next !== "text" && document.activeElement instanceof HTMLElement && canvas?.contains(document.activeElement)) document.activeElement.blur();
   };
+  // A tool that works on the paper lets go of the figures. Their handles would lie over the strokes, and ⌫ would delete them.
+  const onPaper = tool !== "text" && tool !== "hand";
+  useEffect(() => { if (figureSelected && onPaper) releaseFigures(); }, [figureSelected, onPaper, releaseFigures]);
   const changeQuery = search.change;
   useEffect(()=>{
     if (menu === "search") return ()=>changeQuery("");
@@ -326,7 +333,7 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
   }
 
   useInkGestures({
-    canvas, preview, leftovers, tool, brush, width, eraser: preferences.eraser, rectangle: preferences.rectangle, finger, selection,
+    canvas, note: doc.docId, preview, leftovers, tool, brush, width, eraser: preferences.eraser, rectangle: preferences.rectangle, finger, selection,
     strokes: () => resolved().filter(isInk),
     begin: () => { if (menu) setMenu(null); },
     write,
@@ -556,6 +563,7 @@ export function NotebookTools({ surface, doc, commit, tablet, discussion, search
           {title}
           {status && <span role="status">{status}</span>}
           <div className="notebook-spacer"/>
+          <div className="save-state-wrap" aria-live="polite"><SaveStatusBadge errorsOnly/></div>
           {pagesButton}{addButton}{moreButton}
           {toolButton(t("notebook.exit"),X,close)}
         </div>

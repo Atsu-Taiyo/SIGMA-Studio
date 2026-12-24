@@ -82,7 +82,7 @@ import { AiUsageStore } from "./ai-usage-store";
 import { claudeUsageFromRateLimitInfo, codexUsageFromRateLimits } from "@/lib/ai/ai-usage";
 import type { AiProvider } from "@/lib/ai/ai-providers";
 import { registerAuthoringStyleIpc } from "./ipc/authoring-style";
-import { runToollessPrompt } from "./ai-skill-draft";
+import { runToollessPrompt, stopCodexDrafts } from "./ai-skill-draft";
 import { registerAiResourcesIpc } from "./ipc/ai-resources";
 import { registerFileIpc } from "./ipc/file";
 import { ApplicationFontStore } from "./application-font-store";
@@ -2177,6 +2177,9 @@ app.on("before-quit", (event) => {
   }
   codexAppServerClient.dispose();
   claudeStreamClient.dispose();
+  geminiHeadlessClient.dispose();
+  geminiSkillDraftClient.dispose();
+  stopCodexDrafts();
   stopLocalProposalWatch?.();
   stopLocalProposalWatch = null;
   stopAiResourceWatch?.();

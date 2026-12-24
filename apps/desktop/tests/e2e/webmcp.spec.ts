@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { pageProposalControls } from "./ai-proposal-controls";
+import { collectConsoleErrors } from "./console-errors";
+import { waitForStoredText } from "./stored-documents";
 
 async function installWebMcpMock(page: Page, rejectedToolName: string | null = null) {
   await page.addInitScript(({ rejectedToolName }) => {
@@ -24,9 +26,8 @@ async function installWebMcpMock(page: Page, rejectedToolName: string | null = n
 
 for (const whiteboard of [false, true]) {
 test(`WebMCP SVG image preview, revision, approval and reload retain the source (${whiteboard ? "whiteboard" : "paper"})`, async ({ page }, testInfo) => {
-  const errors: string[] = [];
+  const errors = collectConsoleErrors(page);
   page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
   await installWebMcpMock(page);
   await page.goto("/");
   await expect(page.locator(".startup-splash")).toBeHidden();
@@ -70,6 +71,9 @@ test(`WebMCP SVG image preview, revision, approval and reload retain the source 
   await page.mouse.move(1100, 700);
   await page.screenshot({ path: testInfo.outputPath("svg-applied.png") });
   const source = await applied.getAttribute("src");
+  // 保存が終わり、タブの点もそう言ってから読み込み直す。終わる前だと、アプリは離れてよいかを尋ねる。
+  await waitForStoredText(page, source!);
+  await expect(page.locator(".document-tab.active .document-tab-save-dot")).toHaveClass(/\bsaved\b/);
   await page.reload();
   await expect(page.locator(".startup-splash")).toBeHidden();
   await expect(applied).toBeVisible();
@@ -133,14 +137,13 @@ test("WebMCP graph labels survive a human settings edit", async ({ page }) => {
     return tools.get("insert_graph")!.execute({
       expectedRevision: inspected.revision,
       targetId: inspected.document.content[0]!.id,
-      id: "webmcp_graph_labels",
       kind: "cartesian",
       axes: { xLabel: "X軸", yLabel: "Y軸", originLabel: "O", grid: true },
       curves: [{ id: "curve_webmcp", expr: "x^2", label: "f" }],
       points: [{ id: "point_webmcp", x: "1", y: "1", label: "P" }],
       annotations: [{ id: "annotation_webmcp", x: "2", y: "2", text: "注記" }],
       showFormulaLabels: true,
-    });
+    }) as Promise<{ changedIds: string[] }>;
   });
   expect(result).toMatchObject({
     ok: true,
@@ -152,7 +155,9 @@ test("WebMCP graph labels survive a human settings edit", async ({ page }) => {
   await taskDock.getByRole("button", { name: /AIタスク/ }).hover();
   await taskDock.getByRole("button", { name: "適用", exact: true }).click();
 
-  const graph = page.locator("#webmcp_graph_labels");
+  // 図形の id はアプリが付ける。グラフ、ラベルの順に返る。
+  const graphId = result.changedIds[0]!;
+  const graph = page.locator(`[id=${JSON.stringify(graphId)}]`);
   await expect(graph).toBeVisible();
   const graphWrapper = page.locator(".overlay-shape").filter({ has: graph }).first();
   // The starter document may already contain graph labels. Track only this insertion.
@@ -169,10 +174,10 @@ test("WebMCP graph labels survive a human settings edit", async ({ page }) => {
     graphBox!.y + graphBox!.height * 0.65,
   );
   await expect(graphWrapper).toHaveClass(/selected/);
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent(
+  await page.evaluate((shapeId) => window.dispatchEvent(new CustomEvent(
     "sigma-studio:open-overlay-graph-settings",
-    { detail: { shapeId: "webmcp_graph_labels" } },
-  )));
+    { detail: { shapeId } },
+  )), graphId);
 
   const settings = page.getByRole("dialog", { name: "グラフの設定" });
   await expect(settings).toBeVisible();
@@ -370,39 +375,42 @@ test("WebMCP on a whiteboard rejects body text, previews proposed shapes as ghos
   // 新規教材は開いた直後に revision が進みうるので、提案直前に読み直す。
   const proposal = await page.evaluate(async () => {
     const tools = (window as unknown as { __sigmaWebMcpTools: Tools }).__sigmaWebMcpTools;
+    type Proposed = { ok: boolean; status: string; operationCount: number; changedIds: string[] };
     const { revision } = await tools.get("inspect_document")!.execute({}) as { revision: number };
-    await tools.get("create_overlay")!.execute({
+    const text = await tools.get("create_overlay")!.execute({
       expectedRevision: revision,
       targetId: "CANVAS",
-      id: "webmcp_wb_text",
       kind: "text",
       x: 120,
       y: 96,
       w: 360,
       markdown: "## 円の方程式\n\n式 $x^2+y^2=1$ を考える。\n\n- 中心は $O$\n- 半径は $1$",
-    });
-    return tools.get("create_overlay")!.execute({
+    }) as Proposed;
+    const rect = await tools.get("create_overlay")!.execute({
       expectedRevision: revision,
       targetId: "CANVAS",
-      id: "webmcp_wb_rect",
       kind: "rectangle",
       start: { x: 560, y: 120 },
       end: { x: 760, y: 240 },
-    }) as Promise<{ ok: boolean; status: string; operationCount: number }>;
+    }) as Proposed;
+    // 図形の id はアプリが付け、その呼び出しで足したものが最後に返る。
+    return { ...rect, textId: text.changedIds.at(-1)!, rectId: rect.changedIds.at(-1)! };
   });
   expect(proposal).toMatchObject({ ok: true, status: "pending_approval", operationCount: 2 });
+  const { textId, rectId } = proposal;
+  expect(textId).not.toBe(rectId);
 
   // 適用前: キャンバス上に破線ゴーストと図形のそばの承認バーが見える。実図形はまだ無い。
   const canvas = page.locator(".whiteboard-canvas");
-  const textGhost = canvas.locator('.overlay-shape.ai-diff-ghost-shape[data-overlay-shape-id="webmcp_wb_text"]');
-  const rectGhost = canvas.locator('.overlay-shape.ai-diff-ghost-shape[data-overlay-shape-id="webmcp_wb_rect"]');
+  const textGhost = canvas.locator(`.overlay-shape.ai-diff-ghost-shape[data-overlay-shape-id="${textId}"]`);
+  const rectGhost = canvas.locator(`.overlay-shape.ai-diff-ghost-shape[data-overlay-shape-id="${rectId}"]`);
   await expect(textGhost).toBeVisible();
   await expect(rectGhost).toBeVisible();
   await expect(textGhost).toContainText("円の方程式");
   await expect(textGhost).toContainText("中心は");
   await expect(textGhost.locator('.inline-math-node[data-tex="x^2+y^2=1"]')).toBeVisible();
   await expect(canvas.locator('[data-ai-proposal-card="overlay"]')).toBeVisible();
-  await expect(page.locator('.overlay-canvas-editor [data-overlay-shape-id="webmcp_wb_rect"]')).toHaveCount(0);
+  await expect(page.locator(`.overlay-canvas-editor [data-overlay-shape-id="${rectId}"]`)).toHaveCount(0);
 
   const taskDock = page.locator(".ai-task-dock-root");
   await taskDock.getByRole("button", { name: /AIタスク/ }).hover();
@@ -410,9 +418,9 @@ test("WebMCP on a whiteboard rejects body text, previews proposed shapes as ghos
 
   // 適用後: ゴーストは消え、実図形が同じ場所に居る。
   await expect(canvas.locator(".overlay-shape.ai-diff-ghost-shape")).toHaveCount(0);
-  const appliedText = page.locator('.overlay-canvas-editor [data-overlay-shape-id="webmcp_wb_text"]');
+  const appliedText = page.locator(`.overlay-canvas-editor [data-overlay-shape-id="${textId}"]`);
   await expect(appliedText).toBeVisible();
   await expect(appliedText).toContainText("円の方程式");
   await expect(appliedText.locator('.inline-math-node[data-tex="x^2+y^2=1"]')).toBeVisible();
-  await expect(page.locator('.overlay-canvas-editor [data-overlay-shape-id="webmcp_wb_rect"]')).toBeVisible();
+  await expect(page.locator(`.overlay-canvas-editor [data-overlay-shape-id="${rectId}"]`)).toBeVisible();
 });

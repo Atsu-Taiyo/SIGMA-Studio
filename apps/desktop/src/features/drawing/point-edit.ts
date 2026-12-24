@@ -17,9 +17,17 @@ import {
 import type { PointHandle } from "./interaction-mode";
 import { clamp } from "./math";
 import { getArcRadii } from "./shape-bounds";
+import { keepUntouchedInPlace } from "./shape-snap-points";
 import { isSolidShape, moveSolidVertex } from "./solid-geometry";
 
+/** 図形の点 1 つを `point` (回転・反転する前の紙の座標) へ動かす。ほかの所は紙の上で動かない。 */
 export function updateShapePoint(shape: OverlayShape, handle: PointHandle, point: OverlayPoint, shiftKey = false): OverlayShape {
+  const moved = moveShapePoint(shape, handle, point, shiftKey);
+  // 立体は、頂点に合わせて枠を取り直すときに自分で置き直す。ほかの geo は枠が変わらない。
+  return moved.type === "geo" ? moved : keepUntouchedInPlace(shape, moved);
+}
+
+function moveShapePoint(shape: OverlayShape, handle: PointHandle, point: OverlayPoint, shiftKey: boolean): OverlayShape {
   if (shape.type === "geo" && shape.props.geo === "triangle" && handle.type === "triangleApex") {
     return {
       ...shape,

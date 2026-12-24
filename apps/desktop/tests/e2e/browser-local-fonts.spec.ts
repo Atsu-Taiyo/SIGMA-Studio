@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { clickAfterLastLetter } from "./hit-testing";
+import { waitForStoredText } from "./stored-documents";
+
 async function openFontMenu(page: Page) {
   await page.locator('button[aria-label^="フォント:"]').first().click();
   const menu = page.getByRole("menu", { name: "フォント", exact: true });
@@ -39,24 +42,8 @@ test("renders with a real OS font and preserves the selection in browser storage
   const text = body.locator("span[style*='font-family']").filter({ hasText: "Local font rendering" }).first();
   await expect(text).toBeVisible();
   await expect(text).toHaveCSS("font-family", new RegExp(family.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  await waitForStoredText(page, "Local font rendering", family);
   await expect(page.locator(".save-state.saved")).toContainText("自動保存");
-  await expect.poll(() => page.evaluate((name) => new Promise<boolean>((resolve, reject) => {
-    const open = indexedDB.open("sigma-studio");
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const database = open.result;
-      const read = database.transaction("documents").objectStore("documents").getAll();
-      read.onerror = () => { database.close(); reject(read.error); };
-      read.onsuccess = () => {
-        const saved = read.result.some(record => {
-          const json = JSON.stringify(record);
-          return json.includes("Local font rendering") && json.includes(name);
-        });
-        database.close();
-        resolve(saved);
-      };
-    };
-  }), family)).toBe(true);
 
   // Computed CSS alone can lie about fallback: ask Chromium which actual OS face drew the Latin text.
   await cdp.send("DOM.enable");
@@ -73,7 +60,8 @@ test("renders with a real OS font and preserves the selection in browser storage
     .toHaveCSS("font-family", new RegExp(family.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   await body.click();
   menu = await openFontMenu(page);
-  await expect(menu.getByRole("menuitemradio", { name: family, exact: true })).toHaveAttribute("aria-checked", "true");
+  // 選んだフォントは「最近使ったフォント」と「このPCのフォント」の両方に出る。
+  await expect(menu.getByRole("group", { name: "このPCのフォント" }).getByRole("menuitemradio", { name: family, exact: true })).toHaveAttribute("aria-checked", "true");
   await cdp.send("Browser.setPermission", { permission: { name: "local-fonts" }, setting: "denied", browserContextId });
   await expect(menu.getByRole("status")).toContainText("許可されていません");
   await expect(menu.getByRole("group", { name: "このPCのフォント" })).toHaveCount(0);
@@ -85,7 +73,8 @@ test("shows permission denial without losing the normal font menu", async ({ pag
   await cdp.send("Browser.setPermission", { permission: { name: "local-fonts" }, setting: "denied", browserContextId: targetInfo.browserContextId });
   await page.goto("/");
   await expect(page.locator(".startup-splash")).toBeHidden();
-  await page.locator(".page-flow .ProseMirror").first().click();
+  // 最初に開く教材は図の多い使い方の紹介。本文の真ん中は図の上なので、1行目の文字を押す。
+  await clickAfterLastLetter(page, page.locator(".page-flow [data-sigma-doc-id]").first());
   const menu = await openFontMenu(page);
   await expect(menu.getByRole("status")).toContainText("許可されていません");
   await expect(menu.getByRole("group", { name: "このPCのフォント" })).toHaveCount(0);
@@ -98,7 +87,8 @@ test("keeps the normal font menu usable when OS enumeration is unsupported", asy
   await page.addInitScript(() => Object.defineProperty(window, "queryLocalFonts", { value: undefined }));
   await page.goto("/");
   await expect(page.locator(".startup-splash")).toBeHidden();
-  await page.locator(".page-flow .ProseMirror").first().click();
+  // 最初に開く教材は図の多い使い方の紹介。本文の真ん中は図の上なので、1行目の文字を押す。
+  await clickAfterLastLetter(page, page.locator(".page-flow [data-sigma-doc-id]").first());
   const menu = await openFontMenu(page);
   await expect(menu.getByRole("status")).toContainText("このブラウザではOSのフォント一覧を読み込めません");
   await expect(menu.getByRole("menuitemradio", { name: "M PLUS 1p", exact: true })).toBeVisible();

@@ -32,6 +32,9 @@ export interface CaretSurfaceState {
   collapsed: boolean;
 }
 
+/** キャレットを行の末尾へ動かすキー。macOS の End は画面を送るだけで、キャレットは動かない。 */
+export const LINE_END_KEY = process.platform === "darwin" ? "Meta+ArrowRight" : "End";
+
 export async function readCaretSurface(page: Page): Promise<CaretSurfaceState> {
   return page.evaluate(() => {
     const FRAGMENT_VIEWPORT = ".editor-box-fragment-viewport";

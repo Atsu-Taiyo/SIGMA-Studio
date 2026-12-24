@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { collectConsoleErrors } from "./console-errors";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 import type { ParagraphNode, SigmaDocument } from "@/types/sigma-doc";
 
@@ -11,12 +12,7 @@ test.beforeEach(async ({ page }) => {
 
 test("framed problem: solution paginates across pages and the reserved blank may continue", async ({ page }) => {
   test.setTimeout(180_000);
-  const consoleErrors: string[] = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") {
-      consoleErrors.push(message.text());
-    }
-  });
+  const consoleErrors = collectConsoleErrors(page);
   await page.setViewportSize({ width: 1500, height: 1000 });
   await installDesktopRuntimeMock(page, createDocument());
   await page.goto("/");
@@ -111,8 +107,6 @@ test("framed problem: solution paginates across pages and the reserved blank may
   // main as well.
   const relevantErrors = consoleErrors.filter((text) =>
     !text.includes("favicon")
-    // Chromium versions without the WebRTC CSP directive report this exact diagnostic.
-    && text !== "Unrecognized Content-Security-Policy directive 'webrtc'."
     && !text.includes("Download the React DevTools")
     && !text.includes("hydration-mismatch")
     && !text.includes("hydrated"));

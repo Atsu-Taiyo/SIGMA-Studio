@@ -16,7 +16,7 @@ async function open(page: Page, lessonDocument: SigmaDocument, held?: RegExp): P
     await released.promise;
     await route.continue().catch(() => undefined);
   });
-  await installDesktopRuntimeMock(page, lessonDocument);
+  await installDesktopRuntimeMock(page, lessonDocument, { waitForFonts: !held });
   await page.goto("/", { waitUntil: "commit" });
   await expect(page.locator('[data-overlay-shape-id="p2line4"]').first()).toBeVisible({ timeout: 40_000 });
   await page.waitForTimeout(500);

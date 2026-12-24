@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import type { FSWatcher } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   assertAppliedProposalHasRealChanges,
   findProposalFreshnessConflict,
@@ -555,8 +555,24 @@ describe("LocalMcpEditProposalStore", () => {
     });
   });
 
+  /**
+   * Stops the poll of the folder: it looks only in `lookAtFolder` and while `vi.waitFor` waits. A write makes a temporary
+   * file and then renames it. A busy machine can take longer in between than the poll does, which then finds two changes.
+   */
+  const stopPolling = () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    onTestFinished(() => { vi.useRealTimers(); });
+  };
+  const lookAtFolder = async (times: number, changePollMs: number) => {
+    for (let look = 0; look < times; look += 1) {
+      vi.advanceTimersByTime(changePollMs);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  };
+
   it("reports another process's proposal while fs.watch delivers nothing, once per change", async () => {
     type FakeWatcher = EventEmitter & { close: ReturnType<typeof vi.fn> };
+    stopPolling();
     // A watcher that stays attached and never reports, as when fseventsd is too busy to deliver.
     const silentStore = new LocalMcpEditProposalStore(userDataDir, {
       watchFactory: () => {
@@ -568,7 +584,7 @@ describe("LocalMcpEditProposalStore", () => {
     });
     const events: Array<{ type: string; change: string }> = [];
     const unwatch = silentStore.watch((event) => events.push(event));
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await lookAtFolder(5, 20);
     expect(events, "nothing changed yet").toEqual([]);
 
     // The MCP server and the CLI write with their own store, in their own process.
@@ -587,7 +603,7 @@ describe("LocalMcpEditProposalStore", () => {
     await vi.waitFor(() => expect(events).toEqual([expect.objectContaining({ type: "mcpProposal", change: "changed" })]));
     expect((await silentStore.listProposals({ status: "pending" })).map((proposal) => proposal.proposalId))
       .toEqual([created.proposalId]);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await lookAtFolder(5, 20);
     expect(events, "one event for one change").toHaveLength(1);
 
     await externalStore.rejectProposals([created.proposalId]);
@@ -596,12 +612,14 @@ describe("LocalMcpEditProposalStore", () => {
 
     unwatch();
     await externalStore.deleteProposalsForFile("file_unwatched");
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await lookAtFolder(5, 20);
     expect(events, "no events after the last listener left").toHaveLength(2);
   });
 
   it("does not repeat a change the watcher reported in time", async () => {
     type FakeWatcher = EventEmitter & { close: ReturnType<typeof vi.fn> };
+    stopPolling();
+    const reported = Promise.withResolvers<void>();
     let report!: (eventType: "rename", filename: string) => void;
     const events: Array<{ type: string; change: string }> = [];
     const watchedStore = new LocalMcpEditProposalStore(userDataDir, {
@@ -613,7 +631,10 @@ describe("LocalMcpEditProposalStore", () => {
       },
       changePollMs: 200,
     });
-    const unwatch = watchedStore.watch((event) => events.push(event));
+    const unwatch = watchedStore.watch((event) => {
+      events.push(event);
+      reported.resolve();
+    });
     const externalStore = new LocalMcpEditProposalStore(userDataDir);
     const created = await externalStore.createProposal({
       fileId: "file_watched",
@@ -627,9 +648,9 @@ describe("LocalMcpEditProposalStore", () => {
       nextDocument: sampleDocument,
     });
     report("rename", `${encodeURIComponent(created.proposalId)}.proposal.json`);
-    await vi.waitFor(() => expect(events).toHaveLength(1));
+    await reported.promise;
     expect(events[0]).toMatchObject({ type: "mcpProposal", change: "changed", proposalId: created.proposalId });
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await lookAtFolder(3, 200);
     expect(events).toHaveLength(1);
     unwatch();
   });

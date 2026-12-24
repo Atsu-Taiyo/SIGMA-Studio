@@ -473,6 +473,7 @@ export function useOverlayPointerStart({
     }
 
     const point = pagePointFromClient(event.clientX, event.clientY);
+    setAdjustmentDragReadoutPointerPosition(point);
     transitionMode({
       type: "startRotate",
       shapes: selectedShapes,
@@ -480,7 +481,7 @@ export function useOverlayPointerStart({
       startAngle: angleFromCenter(center, point),
     });
     captureDragPointer(event);
-  }, [captureDragPointer, editPolicyLockedShapeIdsRef, focusOverlayCanvas, notifyEditPolicyBlocked, pagePointFromClient, selectedIdsRef, shapesRef, transitionMode]);
+  }, [captureDragPointer, editPolicyLockedShapeIdsRef, focusOverlayCanvas, notifyEditPolicyBlocked, pagePointFromClient, selectedIdsRef, setAdjustmentDragReadoutPointerPosition, shapesRef, transitionMode]);
 
   const handleAnchorPointerDown = useCallback((event: ReactPointerEvent<HTMLButtonElement>, shape: OverlayShape, origin: OverlayPoint) => {
     if (event.button !== 0 || shape.locked) {

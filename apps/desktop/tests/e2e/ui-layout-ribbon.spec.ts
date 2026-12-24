@@ -36,6 +36,10 @@ import {
  * 共有の操作/収集ヘルパは ui-layout-chrome.ts にある（パリティ spec と **同じ関数** を使う）。
  */
 
+// 利用者が切り替えられないものは、利用者の操作では確かめられない。見張りは ui-layout-parity.spec.ts の
+// 「Word風リボンはまだ設定から選べない」。リボンを出したらそのテストが落ちるので、ここも戻す。
+test.skip(true, "Word風リボンは再検討まで画面に出していない (EditorShell.tsx の uiLayoutPreference)");
+
 /**
  * クローム高さトークンの期待値。
  * docs = メニューバー行 + ツールバー行 `calc(74px + 42px)`（globals.css）、
@@ -69,7 +73,6 @@ const BACKSTAGE_COMMANDS: Readonly<Record<string, readonly string[]>> = {
     "TeX環境設定",
     "ページ設定",
     "Word風のリボン表示",
-    "UIの選択画面を再表示",
   ],
   "ヘルプ": ["問題を報告"],
 };

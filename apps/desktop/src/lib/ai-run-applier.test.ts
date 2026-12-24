@@ -7,7 +7,8 @@ import {
   decideAiApprovedDocument,
 } from "@/lib/ai-run-applier";
 import { createBlankDocument } from "@/lib/blank-document";
-import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
+import { areWholeDocumentsEquivalent } from "@/lib/whole-document-equivalence";
+import { noteWithStrokes, strokeNames, writeStrokes, writeText } from "../../tests/helpers/handwriting";
 
 describe("decideAiApprovedDocument", () => {
   it("adopts the approved disk document when no typing occurred during approval", () => {
@@ -46,6 +47,23 @@ describe("decideAiApprovedDocument", () => {
     expect(decision.kind).toBe("merge");
     expect(paragraphText(decision.document, "p_1")).toBe("AIの変更");
     expect(paragraphText(decision.document, "p_2")).toBe("入力中の変更");
+    expect(decision.adoptedDocumentMatchesDisk).toBe(false);
+  });
+
+  it("keeps the strokes written during approval, and saves them after it (MISS.md R41)", () => {
+    const base = noteWithStrokes("a1");
+    const approved = writeText(base, "a", "AIの変更");
+
+    const decision = decideAiApprovedDocument({
+      documentAtApprovalStart: base,
+      currentDocument: writeStrokes(base, "a2"),
+      diskDocument: approved,
+      normalizedApprovedDocument: approved,
+    });
+
+    expect(decision.kind).toBe("merge");
+    expect(strokeNames(decision.document)).toEqual(["a1", "a2"]);
+    expect(decision.document.content).toEqual(approved.content);
     expect(decision.adoptedDocumentMatchesDisk).toBe(false);
   });
 
@@ -213,7 +231,7 @@ describe("decideAiApprovedDocument", () => {
     // 承認結果は別の教材を作らず、いま開いている教材の文書として採用される (MISS R2)。
     expect(decision.document.docId).toBe(current.docId);
     const undone = history.undo({ document: decision.document, selection: null });
-    expect(undone && areSigmaDocumentsEquivalent(undone.document, beforeAdoption)).toBe(true);
+    expect(undone && areWholeDocumentsEquivalent(undone.document, beforeAdoption)).toBe(true);
     expect(history.redo({ document: undone!.document, selection: null })?.document).toBe(decision.document);
   });
 
