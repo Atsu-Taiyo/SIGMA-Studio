@@ -39,9 +39,11 @@ final class KeyboardTests: UXMeasure {
         sleep(1)
     }
 
-    /// Goes to the next keyboard until it is the one of English, or another.
+    /// Goes to the next keyboard until it is the one of English, or that of kana. One without letters may be that of emoji, which
+    /// is on the way between them.
     func change(toLetters: Bool) {
-        for _ in 0..<4 where letters != toLetters {
+        let wanted = app.keyboards.keys[toLetters ? "q" : "さ"]
+        for _ in 0..<6 where !(wanted.waitForExistence(timeout: 1) || toLetters && letters) {
             let next = keyboard.buttons.matching(NSPredicate(format: "label IN %@", ["次のキーボード", "Next keyboard"])).firstMatch
             XCTAssertTrue(next.exists, "the key for the other keyboards is there")
             next.tap()
@@ -50,7 +52,7 @@ final class KeyboardTests: UXMeasure {
             let explained = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "続ける"])).firstMatch
             if explained.exists { explained.tap(); sleep(1) }
         }
-        XCTAssertEqual(letters, toLetters, "the person takes another keyboard")
+        XCTAssertTrue(wanted.exists || toLetters && letters, "the person takes another keyboard")
     }
 
     func testAFormulaOpensWithLettersAndTextWithTheKeyboardItHad() {
