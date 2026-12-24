@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { nextFrame } from "./frames";
 import type { BoxBlockChildBlock, BoxBlockNode, SigmaBlock, SigmaDocument, InlineNode, LayoutSectionNode, ParagraphNode } from "@/types/sigma-doc";
 
 const MINCHO_FONT_VALUE = '"Hiragino Mincho ProN", "Yu Mincho", YuMincho, serif';
@@ -155,8 +156,11 @@ test("copies a box block from the box action menu and pastes it at the caret", a
   await page.keyboard.press("Enter");
 
   const box = page.locator('.sigma-doc-box-block[data-box-style="cornerbox"]').first();
+  // 作った直後は、キャレットが枠の題へ移る。移ってから本文を押す。押した所のキャレットは、次のコマで置き直される。
+  await expect.poll(async () => await selectedBlockId(page) === await box.getAttribute("data-sigma-doc-id")).toBe(true);
   const bodyParagraph = box.locator(".sigma-doc-box-body [data-sigma-doc-id]").first();
   await bodyParagraph.click();
+  await nextFrame(page);
   await page.keyboard.type("COPY_BOX_BODY");
 
   await box.hover();

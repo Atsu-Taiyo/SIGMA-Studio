@@ -44,7 +44,9 @@ async function openGraph(page: Page, durationMs = 500) {
 }
 
 test("saves a playable moving 2D video and keeps the source values through reload", async ({ page }, testInfo) => {
-  const panel = await openGraph(page);
+  // The recorder runs in real time: a busy machine draws fewer pictures, sometimes two or three in a second. The video
+  // is long enough, and looked at in enough places, to show the curve moving all the same.
+  const panel = await openGraph(page, 1_500);
   await page.evaluate(() => {
     const save = window.desktopAPI!.file.saveToDownloads!;
     window.desktopAPI!.file.saveToDownloads = async (payload) => {
@@ -52,7 +54,7 @@ test("saves a playable moving 2D video and keeps the source values through reloa
       return save(payload);
     };
   });
-  await expect(panel.getByText("約1.0秒・ダウンロードフォルダへ保存します")).toBeVisible();
+  await expect(panel.getByText("約3.0秒・ダウンロードフォルダへ保存します")).toBeVisible();
   await panel.getByRole("button", { name: "動画で書き出す" }).click();
   await expect(panel.getByText(/^保存しました: /)).toBeVisible({ timeout: 60_000 });
   await expect(panel.getByRole("button", { name: "フォルダを開く" })).toBeVisible();
@@ -97,17 +99,19 @@ test("saves a playable moving 2D video and keeps the source values through reloa
       return { redPixels, redY: redY / redPixels, darkPixels, fractionDenominatorPixels, image: canvas.toDataURL("image/png") };
     };
     const first = await sample(0.1);
-    const middle = await sample(0.5);
+    const middle = await sample(1.5);
+    const heights = [first.redY, middle.redY];
+    for (const time of [0.6, 1, 2, 2.5]) heights.push((await sample(time)).redY);
     const dimensions = { width: video.videoWidth, height: video.videoHeight };
     video.removeAttribute("src"); video.load(); URL.revokeObjectURL(url);
-    return { saved, first, middle, dimensions, document: savedDocument };
+    return { saved, first, middle, heights, dimensions, document: savedDocument };
   }, exported).finally(() => playback.close());
   expect(result.saved.fileName).toMatch(/^2Dアニメーション\.(mp4|webm)$/u);
   expect(result.saved.byteLength).toBeGreaterThan(1000);
   expect(result.dimensions).toEqual({ width: 1280, height: 960 });
   expect(result.first.redPixels).toBeGreaterThan(100);
   expect(result.middle.redPixels).toBeGreaterThan(100);
-  expect(Math.abs(result.first.redY - result.middle.redY)).toBeGreaterThan(50);
+  expect(Math.max(...result.heights) - Math.min(...result.heights)).toBeGreaterThan(50);
   expect(result.first.darkPixels).toBeGreaterThan(100);
   expect(result.first.fractionDenominatorPixels).toBeGreaterThan(40);
   await testInfo.attach("video-first-frame", { body: Buffer.from(result.first.image.split(",")[1], "base64"), contentType: "image/png" });

@@ -923,15 +923,21 @@ async function addGraph3DObject(page: Page, panel: Locator, label: string): Prom
   await expect(picker).toHaveCount(0);
 }
 
+/**
+ * An object's details open from its whole card, and may open by themselves when the card is drawn under the pointer;
+ * they then cover the button. A parameter's open from the button only.
+ */
 async function openGraph3DItemDetails(page: Page, panel: Locator, label: string): Promise<Locator> {
   const details = page.getByRole("dialog", { name: label });
-  if (await details.isVisible().catch(() => false)) return details;
   const trigger = panel.getByRole("button", { name: label });
   const card = trigger.locator("xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' graph-curve-editor ')][1]");
-  await card.hover();
-  if (await details.isVisible().catch(() => false)) return details;
-  await trigger.click();
-  await expect(details).toBeVisible();
+  await expect(async () => {
+    if (await details.isVisible()) return;
+    await card.hover({ timeout: 1_000 });
+    if (await details.waitFor({ timeout: 500 }).then(() => true, () => false)) return;
+    await trigger.click({ timeout: 1_000 });
+    await expect(details).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
   return details;
 }
 

@@ -338,20 +338,22 @@ async function laneViolations(page: Page, sectionId: string, x: number, y: numbe
   }, { sectionId, x, y });
 }
 
+/** つまみは次の1〜2コマで描き直される。何千か所も見るので、短い間隔で見直す。 */
+const REDRAW_INTERVALS = [20, 50, 100, 250];
+
 async function sweepLaneOwnership(page: Page, sectionId: string) {
   const section = page.locator(block(sectionId)).first();
   await section.scrollIntoViewIfNeeded();
   const box = (await section.boundingBox())!;
-  const problems: string[] = [];
   // 行ごとに左余白から右端まで、実ユーザーのように横へなめる (段間での保持も含めて通る)。
+  // つまみはポインタが動いた後に描き直される。追いつくまでの違いは数えず、残るものだけを違反とする。
   for (let y = box.y + 2; y < box.y + box.height - 1; y += 9) {
     await page.mouse.move(box.x - 40, y);
     for (let x = box.x - 24; x < box.x + box.width; x += 11) {
       await page.mouse.move(x, y);
-      problems.push(...await laneViolations(page, sectionId, x, y));
+      await expect.poll(() => laneViolations(page, sectionId, x, y), { intervals: REDRAW_INTERVALS }).toEqual([]);
     }
   }
-  expect(problems).toEqual([]);
 }
 
 async function sweepDividerCenters(page: Page, sectionId: string) {
@@ -377,7 +379,6 @@ async function sweepDividerCenters(page: Page, sectionId: string) {
     };
   }, sectionId);
   expect(dividers).toHaveLength(columnBoxes.length - 1);
-  const problems: string[] = [];
   for (let index = 1; index < columnBoxes.length; index += 1) {
     const center = (columnBoxes[index - 1].right + columnBoxes[index].left) / 2;
     // 列境界は、いちばん長い段の最初の行から最後の行まで引かれる。その下の余白には無い。
@@ -389,21 +390,20 @@ async function sweepDividerCenters(page: Page, sectionId: string) {
         await page.mouse.move(from, y);
         await page.mouse.move(center, y, { steps: 3 });
         for (const x of [center - 2, center, center + 2]) {
-          const owner = await page.evaluate(({ x: px, y: py, id }) => {
+          await expect.poll(() => page.evaluate(({ x: px, y: py, id }) => {
             const element = document.elementFromPoint(px, py);
             const handle = element?.closest(".layout-section-column-resize-handle");
             return handle && handle.closest(`[data-sigma-doc-id="${id}"]`)
               ? "divider"
               : element instanceof HTMLElement ? element.className || element.tagName : String(element);
-          }, { x, y, id: sectionId });
-          if (owner !== "divider") {
-            problems.push(`${index}本目の列境界 (${Math.round(x)}, ${Math.round(y)}) を ${from > center ? "右" : "左"}から: ${owner}`);
-          }
+          }, { x, y, id: sectionId }), {
+            intervals: REDRAW_INTERVALS,
+            message: `${index}本目の列境界 (${Math.round(x)}, ${Math.round(y)}) を ${from > center ? "右" : "左"}から`,
+          }).toBe("divider");
         }
       }
     }
   }
-  expect(problems).toEqual([]);
 }
 
 test.describe("partial column invariants over the whole surface", () => {

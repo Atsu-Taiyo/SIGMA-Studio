@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { evaluatePlaywrightReports, formatSummary } from "./ci-summarize-playwright.mjs";
+import { evaluatePlaywrightReports, formatSummary, readUnsteadyList } from "./ci-summarize-playwright.mjs";
 
 function makeReport(specs) {
   return { suites: [{ title: "", specs }] };
@@ -55,4 +55,22 @@ test("fails when first-attempt flakes reach the threshold", () => {
   const evaluation = evaluatePlaywrightReports([makeReport(specs)], { maxFlakes: 4 });
   assert.equal(evaluation.ok, false);
   assert.equal(evaluation.tooManyFlakes, true);
+});
+
+test("says of each first-attempt failure whether the list of unsteady tests still waits for it", () => {
+  const unsteady = readUnsteadyList([
+    "## まだ直していない", "", "| 試験 | 原因 |", "| --- | --- |",
+    "| `views.spec.ts` keeps the place | 動かし方が速すぎる |",
+    "", "## 直した", "", "| `views.spec.ts` zooms in | #1 |",
+  ].join("\n"));
+  const flake = (title) => ({ file: "tests/e2e/views.spec.ts", line: 1, title, tests: [{ results: [{ status: "failed", error: { message: "boom" } }, { status: "passed" }] }] });
+  const reports = [makeReport([flake("keeps the place (2 columns)"), flake("zooms in")])];
+
+  const evaluation = evaluatePlaywrightReports(reports, { unsteady });
+  assert.equal(evaluation.ok, true);
+  assert.deepEqual(evaluation.fallen.map((item) => item.isListed), [true, false]);
+  assert.match(formatSummary(evaluation), /keeps the place \(2 columns\) \| boom \| passed on retry \| no \| yes \|/u);
+  assert.match(formatSummary(evaluation), /zooms in \| boom \| passed on retry \| no \| \*\*not listed\*\* \|/u);
+  // Without a list, as for the Electron tests, the summary has no such column.
+  assert.doesNotMatch(formatSummary(evaluatePlaywrightReports(reports)), /unsteady|listed/u);
 });

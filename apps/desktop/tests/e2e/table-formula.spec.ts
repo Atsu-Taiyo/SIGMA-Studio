@@ -190,6 +190,7 @@ test("draws a chart from the evaluated values", async ({ page }) => {
 test("keeps a formula showing its value while a range is dragged out from it", async ({ page }) => {
   const table = page.locator(TABLE_SELECTOR);
   await table.dblclick();
+  await expect(page.locator(`${TABLE_SELECTOR} .overlay-table-shape.editing`)).toBeVisible();
 
   // Press on the sum and drag down onto the error row. Selecting a range is not editing the anchor
   // cell, so it must not flip to its source text under the pointer.

@@ -25,6 +25,8 @@ jobs:
     timeout-minutes: 2
     outputs:
       full: ${{ steps.scope.outputs.full }}
+      # The files of tests which the pull request adds or changes.
+      tests: ${{ steps.tests.outputs.tests }}
     steps:
       - id: scope
         env:
@@ -37,6 +39,15 @@ jobs:
             if grep -qx full-ci labels.txt; then FULL=true; fi
           fi
           echo "full=$FULL" | tee -a "$GITHUB_OUTPUT"
+      - id: tests
+        if: ${{ github.event_name == 'pull_request' && steps.scope.outputs.full == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" --jq '.[].filename' > files.txt
+          tests=$(sed -nE 's|^apps/desktop/tests/e2e/([A-Za-z0-9._-]+\.spec\.ts)$|\1|p' files.txt | sort -u | paste -sd ' ' -)
+          echo "tests=$tests" | tee -a "$GITHUB_OUTPUT"
 
   e2e:
     name: Browser e2e (${{ matrix.shard }}/4)
@@ -67,9 +78,18 @@ jobs:
       - run: pnpm --filter @sigma-studio/desktop exec playwright install chromium
       # The long tests stand close together in the list: parts with the same number of tests took 7 to 10 minutes. The weights
       # give each part about the same time. Playwright's documentation does not list the variable; its own CI uses it.
-      - run: pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --fully-parallel --shard=${{ matrix.shard }}/4 --workers=4
+      # A test which falls is run once more, and is named in the summary of "Browser tests" (tests/e2e/unsteady.md).
+      - run: |
+          export PLAYWRIGHT_JSON_OUTPUT_FILE="$PWD/test-results/browser-report.json"
+          pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --fully-parallel --shard=${{ matrix.shard }}/4 --workers=4 --retries=1 --reporter=list,json
         env:
           PWTEST_SHARD_WEIGHTS: "27:27:23:23"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: browser-report-${{ matrix.shard }}
+          path: test-results/browser-report.json
+          retention-days: 14
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -85,7 +105,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            scripts/ci-summarize-playwright.mjs
+            apps/desktop/tests/e2e/unsteady.md
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: browser-report-*
+          path: reports
+      # Names what fell at the first try, also when it passed at the second. A changed test which did so, or many of them,
+      # make the run red.
       - env:
+          CHANGED_SPECS: ${{ needs.scope.outputs.tests }}
+        run: |
+          node scripts/ci-summarize-playwright.mjs --label "Browser e2e" --changed-specs "$CHANGED_SPECS" \
+            --unsteady apps/desktop/tests/e2e/unsteady.md reports/*/browser-report.json
+      - if: ${{ always() }}
+        env:
           SCOPE: ${{ needs.scope.result }}
           E2E: ${{ needs.e2e.result }}
         run: |
