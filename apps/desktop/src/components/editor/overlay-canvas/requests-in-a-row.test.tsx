@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { OverlayShape, PageOverlay } from "@/features/document";
 
 import OverlayCanvasEditorClient from "../OverlayCanvasEditorClient";
-import type { OverlayActionRequest, OverlaySelectPointRequest } from "../page-overlay-types";
+import { FLUSH_OVERLAY_CHANGES_EVENT, type OverlayActionRequest, type OverlaySelectPointRequest } from "../page-overlay-types";
 
 /**
  * The selection card asks the drawing canvas for one thing at a time, and the canvas carries it out in a task
@@ -31,21 +31,26 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.clearAllMocks();
   document.body.replaceChildren();
 });
 
 const ignore = () => {};
-function render(actionRequest: OverlayActionRequest | null, selectPointRequest: OverlaySelectPointRequest | null = null) {
-  const props: ComponentProps<typeof OverlayCanvasEditorClient> = {
+type Props = ComponentProps<typeof OverlayCanvasEditorClient>;
+function show(actionRequest: OverlayActionRequest | null, selectPointRequest: OverlaySelectPointRequest | null, more: Partial<Props>) {
+  const props: Props = {
     externalRevision: 0, documentId: "doc", overlay,
     canvasWidth: 800, canvasHeight: 1000, bleedValues: { x: 0, top: 0 }, imageInsertAreaWidth: 600, imageInsertAreaHeight: 800,
     commandRequest: null, imageRequest: null, actionRequest, selectPointRequest,
     onCommandHandled: ignore, onImageHandled: ignore, onSelectPointHandled: ignore, onRequestTextMode: ignore,
-    onActionHandled, onChange,
+    onActionHandled, onChange, ...more,
   };
-  act(() => root.render(<OverlayCanvasEditorClient {...props} />));
+  root.render(<OverlayCanvasEditorClient {...props} />);
+}
+function render(actionRequest: OverlayActionRequest | null, selectPointRequest: OverlaySelectPointRequest | null = null, more: Partial<Props> = {}) {
+  act(() => show(actionRequest, selectPointRequest, more));
 }
 const settle = (ms = 50) => act(() => new Promise((resolve) => { setTimeout(resolve, ms); }));
 const savedFigure = () => onChange.mock.lastCall?.[0].overlaySnapshot?.shapes.find(({ id }) => id === "figure")?.props;
@@ -75,4 +80,58 @@ it("carries out a request once, also when the next one comes before the page has
 
   expect(onActionHandled.mock.calls).toEqual([[1], [2]]);
   expect(savedFigure()).toMatchObject({ size: "xl", dash: "dashed" });
+});
+
+it("keeps the later of two requests when the save of the first comes back just as the later one is carried out", () => {
+  // The clock moves only where this test moves it. The order is then the same on a busy computer.
+  vi.useFakeTimers();
+  const pass = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+  render(null, { id: 1, point: { x: 150, y: 150 }, targetShapeId: "figure" });
+  pass(50);
+  render(thick);
+  pass(50);
+  expect(onChange).not.toHaveBeenCalled();
+
+  render(dashed);
+  act(() => {
+    // The first change is saved. The later one still waits for its own task, which runs next.
+    window.dispatchEvent(new Event(FLUSH_OVERLAY_CHANGES_EVENT));
+    const back = structuredClone(onChange.mock.lastCall![0]);
+    vi.advanceTimersByTime(5);
+    // One drawing gets both: the later change, and the document that knows only the first.
+    show(dashed, null, { overlay: back });
+  });
+  pass(400);
+
+  expect(onActionHandled.mock.calls).toEqual([[1], [2]]);
+  expect(savedFigure()).toMatchObject({ size: "xl", dash: "dashed" });
+});
+
+it("saves a request that is carried out just as the text moves the figure along", async () => {
+  const hung = { ...figure, anchor: { type: "block", blockId: "body", dx: 100, dy: 0 } } as OverlayShape;
+  const blockAnchorScopeElement = document.body.appendChild(document.createElement("div"));
+  /** The figure hangs from this block of the text. */
+  const textAt = (top: number): Partial<Props> => {
+    const block = { id: "body", top, left: 0, width: 600, height: 30 };
+    return {
+      overlay: { overlaySnapshot: { version: 1, shapes: [hung], assets: {} } } as PageOverlay,
+      blockAnchorScopeElement, bodyBlockRects: new Map([["body", block]]), bodyAnchorableBlocks: [block], bodyLinesAreSettled: () => true,
+    };
+  };
+  const [before, after] = [textAt(100), textAt(140)];
+  after.overlay = before.overlay;
+  render(null, { id: 1, point: { x: 150, y: 150 }, targetShapeId: "figure" }, before);
+  await settle();
+  expect(onChange).not.toHaveBeenCalled();
+
+  render(thick, null, before);
+  await act(async () => {
+    // The request is carried out in a task of its own. The text has moved by the time that is drawn.
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    show(thick, null, after);
+  });
+  await settle(400);
+
+  expect(onActionHandled.mock.calls).toEqual([[1]]);
+  expect(savedFigure()).toMatchObject({ size: "xl" });
 });

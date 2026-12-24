@@ -25,6 +25,7 @@ import { ExtensionActionPopoverState } from "./editor-contracts";
 import type { PageCanvasSelectionAction,PageCanvasSelectionExtension } from "./editor-extension";
 import { readCanvasPageArrangement } from "./page-arrangement-dom";
 import type { SelectionCardBounds } from "./SelectionActionPopover";
+import { useCanvasMotion } from "./use-canvas-motion";
 import {
   createBlockCommentAnchor,
   createTextCommentAnchorFromRange,
@@ -81,6 +82,7 @@ const TEXT_SELECTION_ACTION_DEBOUNCE_MS = 120;
  */
 const OVERLAY_SELECTION_POINTER_FRESH_MS = 500;
 export function usePageCanvasSelectionActions({ overlaySelection, suppressSelectionActions, pageOverlayEditing, selectionExtension, selectedId, document, bodyOverlayModeStatus, overlayCommentAnchor, canvasRef, zoom, isWhiteboard, whiteboardPanX, whiteboardPanY, onCommentAnchorCandidateChange, isOverlayEditing, onCommentAnchorRequest, renderSelectionActions, selectedInlineMath, totalHeight, layoutRevision, blockHandleSelected = false }: Inputs) {
+  const subscribeCanvasMotion = useCanvasMotion(canvasRef);
 
   const [extensionTextSelectionPopover, setExtensionTextSelectionPopover] = useState<ExtensionActionPopoverState | null>(null);
 
@@ -263,16 +265,14 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
     };
 
     scheduleUpdate();
-    window.addEventListener("resize", scheduleUpdate);
-    window.addEventListener("scroll", scheduleUpdate, true);
+    const unsubscribeMotion = subscribeCanvasMotion(scheduleUpdate);
     return () => {
       if (frame) {
         window.cancelAnimationFrame(frame);
       }
-      window.removeEventListener("resize", scheduleUpdate);
-      window.removeEventListener("scroll", scheduleUpdate, true);
+      unsubscribeMotion();
     };
-  }, [overlaySelection, overlaySelectionKey, overlaySelectionPointer, pageOverlayEditing, zoom, isWhiteboard, whiteboardPanX, whiteboardPanY, canvasRef]);
+  }, [overlaySelection, overlaySelectionKey, overlaySelectionPointer, pageOverlayEditing, zoom, isWhiteboard, whiteboardPanX, whiteboardPanY, canvasRef, subscribeCanvasMotion]);
 
   const lastExtensionCandidateKeyRef = useRef<string | null>(null);
 
@@ -457,8 +457,7 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
     const unsubscribeSpan = subscribeTextRunSpan(scheduleUpdate);
     const unsubscribeFragments = subscribeBoxFragmentSelection(scheduleUpdate);
     window.document.addEventListener("focusin", scheduleUpdate);
-    window.addEventListener("resize", scheduleUpdate);
-    window.addEventListener("scroll", scheduleUpdate, true);
+    const unsubscribeMotion = subscribeCanvasMotion(scheduleUpdate);
     return () => {
       scheduleTextSelectionUpdateRef.current = null;
       if (debounceTimeout) {
@@ -471,16 +470,16 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
       unsubscribeSpan();
       unsubscribeFragments();
       window.document.removeEventListener("focusin", scheduleUpdate);
-      window.removeEventListener("resize", scheduleUpdate);
-      window.removeEventListener("scroll", scheduleUpdate, true);
+      unsubscribeMotion();
     };
-  }, [canvasRef, hasCommentAnchorRequest, selectionExtension]);
+  }, [canvasRef, hasCommentAnchorRequest, selectionExtension, subscribeCanvasMotion]);
 
   // `isOverlayEditing` の変化だけでテキスト選択の再判定を促す。effect の deps から外した
   // 分、クリア経路 (図形編集に入ったらテキスト選択のポップオーバーを消す) をここで担う。
+  // 拡大率と紙面の中の配置も、選択を変えずに選んだ文を動かすので、同じ道で測り直す。
   useEffect(() => {
     scheduleTextSelectionUpdateRef.current?.();
-  }, [isOverlayEditing]);
+  }, [isOverlayEditing, layoutRevision, zoom]);
 
   useLayoutEffect(() => {
     const canExtendSelection = !!selectionExtension;
@@ -610,19 +609,17 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
       });
     };
     scheduleUpdate();
-    window.addEventListener("resize", scheduleUpdate);
-    window.addEventListener("scroll", scheduleUpdate, true);
+    const unsubscribeMotion = subscribeCanvasMotion(scheduleUpdate);
     window.document.addEventListener("selectionchange", recheckCaretOnly);
     window.document.addEventListener("focusin", recheckCaretOnly);
     return () => {
       if (frame) window.cancelAnimationFrame(frame);
       if (recheckFrame) window.cancelAnimationFrame(recheckFrame);
-      window.removeEventListener("resize", scheduleUpdate);
-      window.removeEventListener("scroll", scheduleUpdate, true);
+      unsubscribeMotion();
       window.document.removeEventListener("selectionchange", recheckCaretOnly);
       window.document.removeEventListener("focusin", recheckCaretOnly);
     };
-  }, [blockHandleSelected, commentAnchorOwnershipRevision, document, hasCommentAnchorRequest, isOverlayEditing, selectionExtension, selectedId, selectedInlineMath, totalHeight, layoutRevision, zoom, canvasRef]);
+  }, [blockHandleSelected, commentAnchorOwnershipRevision, document, hasCommentAnchorRequest, isOverlayEditing, selectionExtension, selectedId, selectedInlineMath, totalHeight, layoutRevision, zoom, canvasRef, subscribeCanvasMotion]);
   const onOverlayCardBoundsChange = overlaySelectionPopoverShown ? updateOverlayCardBounds : undefined;
   return { overlaySelectionKey, selectionActionPopover, selectionControlsRects, onOverlayCardBoundsChange };
 }
