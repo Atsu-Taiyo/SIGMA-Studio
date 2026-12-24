@@ -36,31 +36,25 @@ function lineHeightPopoverSource(): string {
   return chromeSource.slice(start, end);
 }
 
-/**
- * Any way of writing the class token counts — `className="line-height-stepper"`,
- * `className={"line-height-stepper"}` and `className="line-height-stepper foo"` are the same
- * element to the browser, so a re-added stepper must not be able to slip past by changing quoting.
- */
-const STEPPER_CLASS = /className=\{?["'`][^"'`]*\bline-height-stepper\b/g;
+/** Every "− value ＋" is the shared part (`components/ui/Stepper.tsx`), which names both of its buttons. */
+const STEPPER = /<Stepper\b/g;
 
 describe("line-height toolbar popover", () => {
   it("declares a single stepper", () => {
     const popover = lineHeightPopoverSource();
-    const steppers = popover.match(STEPPER_CLASS) ?? [];
-    expect(steppers).toHaveLength(1);
+    expect(popover.match(STEPPER) ?? []).toHaveLength(1);
   });
 
   it("keeps that stepper inside the format.lineHeight.custom disclosure panel", () => {
     const popover = lineHeightPopoverSource();
     const panelStart = popover.indexOf('id="line-height-custom-panel"');
     expect(panelStart).toBeGreaterThan(-1);
-    const stepperStart = popover.search(new RegExp(STEPPER_CLASS.source));
-    expect(stepperStart).toBeGreaterThan(panelStart);
+    expect(popover.search(STEPPER)).toBeGreaterThan(panelStart);
   });
 
-  it("exposes the ± aria-labels only once so the dialog stays unambiguous", () => {
+  it("names the ± buttons only once so the dialog stays unambiguous", () => {
     const popover = lineHeightPopoverSource();
-    expect(popover.match(/aria-label=\{t\("format\.lineHeight\.decrease"\)\}/g) ?? []).toHaveLength(1);
-    expect(popover.match(/aria-label=\{t\("format\.lineHeight\.increase"\)\}/g) ?? []).toHaveLength(1);
+    expect(popover.match(/t\("format\.lineHeight\.decrease"\)/g) ?? []).toHaveLength(1);
+    expect(popover.match(/t\("format\.lineHeight\.increase"\)/g) ?? []).toHaveLength(1);
   });
 });

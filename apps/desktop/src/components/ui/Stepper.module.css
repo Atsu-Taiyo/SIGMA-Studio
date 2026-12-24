@@ -1,0 +1,72 @@
+/* 「− 値 ＋」を収めた1つの箱 (DESIGN.md > Inputs)。画面の CSS には幅と配置だけを書く。
+   ボタンは、メニューやポップオーバーがその中のボタン全部に付ける見た目に負けないよう、箱の子として書く。
+   `--number-field-step` は iPad だけが決める。指で押せる大きさにする (`apps/ipad/tablet.css`)。 */
+.stepper {
+  display: grid;
+  grid-template-columns: var(--number-field-step, 26px) minmax(0, 1fr) var(--number-field-step, 26px);
+  align-items: center;
+  min-width: 0;
+  min-height: var(--number-field-step, 34px);
+  padding: 0 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--background);
+}
+
+.stepper[data-size="sm"] {
+  min-height: var(--number-field-step, 30px);
+}
+
+/* 打ち込む欄を挟むときは、欄ではなく箱に焦点の見た目を付ける。 */
+.stepper[data-typed]:focus-within {
+  border-color: var(--border-field-focus);
+  box-shadow: var(--shadow-field-focus);
+}
+
+/* 箱の枠線の上まで押せる。 */
+.stepper > * {
+  margin-block: -1px;
+}
+
+.stepper > output {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.stepper > .step {
+  display: grid;
+  justify-self: center;
+  place-items: center;
+  width: var(--number-field-step, 24px);
+  height: var(--number-field-step, 24px);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  /* 押し続けて動かす間に、文字を選んだり、画面を拡大したりしない。 */
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.stepper > .step:hover:not(:disabled) {
+  background: var(--surface-muted);
+  color: var(--text-primary);
+}
+
+.stepper > .step:disabled {
+  background: transparent;
+  color: var(--text-disabled);
+  cursor: default;
+}
+
+.stepper > .step:focus-visible {
+  outline: var(--outline-focus);
+  outline-offset: 2px;
+}

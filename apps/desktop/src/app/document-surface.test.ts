@@ -84,8 +84,6 @@ const EDITOR_CHROME_CLASSES = new Set([
   "boxed-text-menu",
   "boxed-text-menu-button",
   "boxed-text-menu-trigger",
-  "boxed-text-padding-label",
-  "boxed-text-padding-stepper",
   "boxed-text-style-option",
   "boxed-text-style-options",
   "boxed-text-style-preview",

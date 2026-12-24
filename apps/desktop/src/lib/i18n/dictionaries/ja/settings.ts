@@ -274,8 +274,6 @@ export const settings = {
   box: {
     preview: "プレビュー",
     notchedCorners: "このスタイルは四隅の切り欠きを使います",
-    increase: "{{label}}を増やす",
-    decrease: "{{label}}を減らす",
     cornerRadiusSlider: "角丸半径を調整",
 
     title: "囲み枠の設定",

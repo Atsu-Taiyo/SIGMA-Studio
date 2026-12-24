@@ -1,14 +1,14 @@
 "use client";
 
-import { Minus, Plus } from "lucide-react";
 import { useId, useState } from "react";
 
+import { Stepper } from "@/components/ui/Stepper";
 import { useT } from "@/lib/i18n/react";
 
 import styles from "./SettingsNumberField.module.css";
 
 /**
- * 設定ダイアログの数値欄。−/＋ で `step` ずつ、矢印キーでも動かせる。入力途中の空欄や「1.」は
+ * 設定ダイアログの数値欄。−/＋ (`Stepper`) で `step` ずつ、矢印キーでも動かせる。入力途中の空欄や「1.」は
  * そのまま打てるよう下書きの文字列で持ち、確かな数になったときだけ反映する。
  * `integer` は整数だけ (ページ番号など)。範囲を超えた入力は確定 (離れる・Enter) のときに範囲内へ寄せる。
  * 単位が無い欄は `unit` を省く。
@@ -76,73 +76,61 @@ export function SettingsNumberField({
   return (
     <div className={styles.field} onMouseEnter={onMouseEnter}>
       <label className={styles.label} htmlFor={id}>{label}</label>
-      <div className={styles.control} data-unitless={unit ? undefined : true}>
-        <button
-          type="button"
-          className={styles.stepButton}
-          aria-label={t("page.decrease", { label })}
-          disabled={value !== undefined && value <= min}
-          onClick={() => stepBy(-1)}
-          onFocus={onFocus}
-        >
-          <Minus size={14} aria-hidden="true" />
-        </button>
-        <input
-          id={id}
-          type="number"
-          inputMode={integer ? "numeric" : "decimal"}
-          min={min}
-          max={max}
-          step={integer ? 1 : "any"}
-          value={shown}
-          placeholder={placeholder}
-          data-testid={testId}
-          aria-describedby={unit ? unitId : undefined}
-          onFocus={(event) => {
-            event.currentTarget.select();
-            onFocus?.();
-          }}
-          onChange={(event) => {
-            const raw = event.target.value;
-            setText(raw);
-            if (raw.trim() === "") {
-              if (optional) emit(undefined);
-              return;
-            }
-            const next = Number(raw);
-            if (Number.isFinite(next) && inRange(next) && (!integer || Number.isInteger(next))) {
-              emit(next);
-            }
-          }}
-          onBlur={() => {
-            const next = Number(shown);
-            if (shown.trim() !== "" && Number.isFinite(next)) {
-              commit(next);
-            } else {
-              setText(null);
-            }
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-              event.preventDefault();
-              stepBy(event.key === "ArrowUp" ? 1 : -1);
-            } else if (event.key === "Enter") {
-              event.currentTarget.blur();
-            }
-          }}
-        />
-        {unit ? <span className={styles.unit} id={unitId}>{unit}</span> : null}
-        <button
-          type="button"
-          className={styles.stepButton}
-          aria-label={t("page.increase", { label })}
-          disabled={max !== undefined && value !== undefined && value >= max}
-          onClick={() => stepBy(1)}
-          onFocus={onFocus}
-        >
-          <Plus size={14} aria-hidden="true" />
-        </button>
-      </div>
+      <Stepper
+        typed
+        size="md"
+        less={t("page.decrease", { label })}
+        more={t("page.increase", { label })}
+        atLeast={value !== undefined && value <= min}
+        atMost={max !== undefined && value !== undefined && value >= max}
+        onStep={stepBy}
+        onFocus={onFocus}
+      >
+        <div className={styles.value}>
+          <input
+            id={id}
+            type="number"
+            inputMode={integer ? "numeric" : "decimal"}
+            min={min}
+            max={max}
+            step={integer ? 1 : "any"}
+            value={shown}
+            placeholder={placeholder}
+            data-testid={testId}
+            aria-describedby={unit ? unitId : undefined}
+            onFocus={(event) => event.currentTarget.select()}
+            onChange={(event) => {
+              const raw = event.target.value;
+              setText(raw);
+              if (raw.trim() === "") {
+                if (optional) emit(undefined);
+                return;
+              }
+              const next = Number(raw);
+              if (Number.isFinite(next) && inRange(next) && (!integer || Number.isInteger(next))) {
+                emit(next);
+              }
+            }}
+            onBlur={() => {
+              const next = Number(shown);
+              if (shown.trim() !== "" && Number.isFinite(next)) {
+                commit(next);
+              } else {
+                setText(null);
+              }
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                event.preventDefault();
+                stepBy(event.key === "ArrowUp" ? 1 : -1);
+              } else if (event.key === "Enter") {
+                event.currentTarget.blur();
+              }
+            }}
+          />
+          {unit ? <span className={styles.unit} id={unitId}>{unit}</span> : null}
+        </div>
+      </Stepper>
     </div>
   );
 }

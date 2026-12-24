@@ -1432,7 +1432,8 @@ button:disabled {
 }
 
 .boxed-text-menu {
-  width: 182px;
+  width: max-content;
+  min-width: 182px;
   gap: var(--space-sm);
   padding: var(--space-sm);
 }
@@ -1494,45 +1495,6 @@ button:disabled {
 
 .boxed-text-style-preview-oval {
   border-radius: var(--radius-round);
-}
-
-.boxed-text-padding-stepper {
-  display: grid;
-  grid-template-columns: 1fr 30px 42px 30px;
-  gap: var(--space-xs);
-  align-items: center;
-}
-
-.boxed-text-padding-label {
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 650;
-  white-space: nowrap;
-}
-
-.shape-menu .boxed-text-padding-stepper button {
-  justify-content: center;
-  min-height: 30px;
-  padding: 0;
-  border: 1px solid var(--border-subtle);
-  background: var(--surface);
-}
-
-.shape-menu .boxed-text-padding-stepper button:disabled {
-  opacity: 0.42;
-  cursor: default;
-}
-
-.boxed-text-padding-stepper output {
-  display: grid;
-  place-items: center;
-  min-height: 30px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-tool-sm);
-  background: var(--background);
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 650;
 }
 
 .line-dash-preview {
@@ -1816,47 +1778,6 @@ button:disabled {
   display: grid;
   gap: var(--space-sm);
   padding: var(--space-sm) var(--space-xs) var(--space-xs);
-}
-
-.line-height-stepper {
-  display: grid;
-  grid-template-columns: 32px minmax(56px, 1fr) 32px;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.line-height-stepper button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  background: var(--surface-soft);
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
-.line-height-stepper button:hover,
-.line-height-stepper button:focus-visible {
-  border-color: var(--border);
-  background: var(--surface-muted);
-  outline: none;
-}
-
-.line-height-stepper button:disabled {
-  color: var(--text-disabled);
-  cursor: default;
-}
-
-.line-height-stepper output {
-  color: var(--text-primary);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 650;
-  text-align: center;
 }
 
 .line-height-custom-row {

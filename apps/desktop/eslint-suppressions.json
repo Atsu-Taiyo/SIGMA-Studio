@@ -146,12 +146,7 @@
       "count": 1
     },
     "design-system/spacing-token": {
-      "count": 7
-    }
-  },
-  "src/components/editor/BoxSettingsDialog.tsx": {
-    "design-system/use-icon-button": {
-      "count": 2
+      "count": 6
     }
   },
   "src/components/editor/BoxSettingsPreview.module.css": {
@@ -249,16 +244,6 @@
       "count": 1
     }
   },
-  "src/components/editor/SettingsNumberField.module.css": {
-    "design-system/spacing-token": {
-      "count": 1
-    }
-  },
-  "src/components/editor/SettingsNumberField.tsx": {
-    "design-system/use-icon-button": {
-      "count": 2
-    }
-  },
   "src/components/editor/VersionHistoryPanel.tsx": {
     "design-system/use-icon-button": {
       "count": 1
@@ -266,12 +251,7 @@
   },
   "src/components/editor/editor-shell/chrome/editor-chrome.tsx": {
     "design-system/use-icon-button": {
-      "count": 15
-    }
-  },
-  "src/components/editor/editor-shell/selection-toolbar/TextSelectionTools.tsx": {
-    "design-system/use-icon-button": {
-      "count": 4
+      "count": 9
     }
   },
   "src/components/editor/extensions/FolderImportDialog.module.css": {
@@ -301,7 +281,7 @@
   },
   "src/components/editor/text-flow/command-popovers.tsx": {
     "design-system/use-icon-button": {
-      "count": 3
+      "count": 1
     }
   },
   "src/components/ui/Button.module.css": {

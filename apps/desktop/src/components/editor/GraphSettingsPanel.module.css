@@ -13,6 +13,11 @@
   color: var(--text-primary);
 }
 
+/* 開いたときに焦点を受けるが、押すものではない。輪は、次に Tab で移った中の操作に出る。 */
+.panel:focus {
+  outline: none;
+}
+
 .header {
   display: flex;
   align-items: center;

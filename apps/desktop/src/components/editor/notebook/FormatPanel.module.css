@@ -13,9 +13,9 @@
 .row > button { flex: 1; padding: 0; }
 .format button.font { justify-content: space-between; }
 .font > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
-.stepper { display: flex; flex: 2; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); }
-.stepper > button:not([data-icon-only=true]) { flex: 1; padding: 0; color: var(--text-primary); font-variant-numeric: tabular-nums; }
-.stepper > output { display: grid; flex: 1; place-items: center; font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.row > div { flex: 2; }
+/* What a value is now, between − and ＋: it opens all choices. */
+.row .value { min-width: 0; padding: 0; color: var(--text-primary); font-size: 13px; font-variant-numeric: tabular-nums; }
 .row > button.well { flex-direction: column; gap: var(--space-2xs); }
 .well > span { font-size: 14px; font-weight: 650; line-height: 18px; }
 .well > i { width: 20px; height: 4px; border: 1px solid var(--border); border-radius: var(--radius-round); }
@@ -28,7 +28,7 @@
 .values { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-xs); }
 .values > button { color: var(--text-primary); font-variant-numeric: tabular-nums; }
 /* The menus of the toolbar without their card, as the palette below. */
-.format .menu { width: 100%; max-height: none; padding: 0; overflow: visible; border: 0; background: transparent; box-shadow: none; animation: none; }
+.format .page > .menu { width: 100%; min-width: 0; max-height: none; padding: 0; overflow: visible; border: 0; background: transparent; box-shadow: none; animation: none; }
 
 /* The palette of the toolbar without its card: here it is a part of the panel, as wide as that. The fine grid keeps the
    ten steps of each color, about as large as in the color picker of iPadOS. The other colors are full targets. */
