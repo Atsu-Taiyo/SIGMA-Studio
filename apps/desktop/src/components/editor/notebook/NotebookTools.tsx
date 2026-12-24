@@ -143,6 +143,9 @@ interface Props {
   currentPage: number;
   pageCount: number;
   selectedId: string | null;
+  /** A figure or a box of the page is selected. */
+  figureSelected: boolean;
+  releaseFigures(): void;
   tablet: boolean;
   /** The file the document is kept in, where the host has one. */
   file?: Pick<EmbeddedEditorHost, "name" | "rename" | "share" | "contents" | "copyText" | "exportTex" | "inkSession" | "mark">;
@@ -222,7 +225,7 @@ function canvasIn(surface: HTMLElement | null) {
   return surface?.querySelector<HTMLElement>(".whiteboard-canvas") ?? surface?.querySelector<HTMLElement>(".page-canvas") ?? null;
 }
 
-export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, magnify, zoom, undo, redo, close, print, ask, addBlock, outline, parts, textTools, materials, nextStep, whole }: Props) {
+export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, figureSelected, releaseFigures, magnify, zoom, undo, redo, close, print, ask, addBlock, outline, parts, textTools, materials, nextStep, whole }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome");
   const renderSettings = useContext(NotebookPreferences);
@@ -374,6 +377,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   // Opening the tools, or coming back to them from the editor of the material, starts with a tool of the pencil.
   useLayoutEffect(() => { toolStore().dispatch({ type: "resume" }); }, []);
   useInputMode(surface, mode, finger && !notebookHost());
+  // A tool that works on the paper lets go of the figures. Their handles would lie over the strokes, and ⌫ would delete them.
+  useEffect(() => { if (figureSelected && tool !== "text") releaseFigures(); }, [figureSelected, tool, releaseFigures]);
   const changeQuery = search.change;
   useEffect(()=>{
     if (menu === "search") return ()=>changeQuery("");

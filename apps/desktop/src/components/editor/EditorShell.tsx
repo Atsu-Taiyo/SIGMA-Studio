@@ -4656,6 +4656,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     flushSync(() => setWriting(open));
     if (pageArrangementPreference === "spread") scrollToPage(activePageNumber, "instant");
   };
+  const releaseFigures = useCallback(() => requestOverlayAction({ type: "selectShapesForBlocks", blockIds: [] }), [requestOverlayAction]);
   useRequestedDocumentLocation({
     ready: pageEditorMounted, fileId: activeFileId, document, root: editorCanvasElement,
     selectBlock: id => { setSelectedInlineMath(null); setSelectedId(id); },
@@ -5386,6 +5387,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           search={{ query: searchQuery, change: setSearchQuery, next: findNext, previous: findPrevious, matches: searchMatchCount, hidden: problemDisplayEditing.hiddenBlockIds, select: setSelectedId }}
           tablet={!!embeddedHost?.notebook} file={embeddedHost} whole={exportWholeDocument} board={isWhiteboardDocument ? notebookBoard : undefined} textBoxes={isWhiteboardDocument ? undefined : notebookTextBoxes} undo={undoDocumentChange} redo={redoDocumentChange} nextStep={nextHistoryStep}
           currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
+          figureSelected={overlaySelection.selectedCount > 0} releaseFigures={releaseFigures}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
           print={(mode, format) => { setTapeExport(mode); openPrintPreview(format); }} ask={requestAiEditWithScreenshot}
           close={() => openInkTools(false)} addBlock={addBlock} outline={embeddedHost?.notebook ? outlineItems : undefined} materials={embeddedHost?.notebook ? materialLibrary : undefined}

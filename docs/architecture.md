@@ -832,6 +832,7 @@ border を引く、running region のリストは region スコープ、静的�
 - 画像のFileReader・Imageによるdecodeは`overlay-canvas/image-file.ts`、寸法と横並び配置は
   `features/drawing/image-insertion.ts`が扱う。canvasごとの`image-import-session.ts`が重複requestと完了通知を管理し、
   取り込み中は空canvasを維持する。完了時の配置情報、選択・履歴・保存への反映はcontrollerが供給する。
+  場所を指定せずに入れる画像の置き場所（見えている所）は、置く時点の紙面から`page-canvas/image-place.ts`が読む。
   TIFFはこのbrowser adapterで先頭ページだけをPNGへ変換し、SigmaDocへTIFFを保存しない。
   UTIFへ渡す前に先頭IFDと値の範囲・ディレクトリ全体の値数を検証し、次ページ・再帰的なカメラmetadataへの参照を除く。
 - 公開Editor/Viewerのバンドル設定は各`packages/*/scripts/build-options.mjs`を唯一の入口にする。
