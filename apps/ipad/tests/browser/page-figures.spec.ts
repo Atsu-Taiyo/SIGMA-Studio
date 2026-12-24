@@ -230,6 +230,9 @@ test("足したページの空の段落は、ページの数も、本文・手�
   // The small picture has the lines of the paper: they break at the same places, and are as high.
   const high = (text: Locator, sheet: string) => text.filter({ hasText: LONG }).first().evaluate((p, of) => p.getBoundingClientRect().height / p.closest(of)!.getBoundingClientRect().width, sheet);
   expect(await high(side(page).locator("p"), ".notebook-thumb-page")).toBeCloseTo(await high(page.locator(".page-flow p"), ".page-canvas"), 2);
+  // The marks of the editor, such as the end of a paragraph, are on neither.
+  const marks = page.locator(":is(.page-flow, .notebook-side) .text-formatting-mark");
+  expect(await marks.evaluateAll(all => [all.length > 0, all.some(mark => mark.getClientRects().length > 0)])).toEqual([true, false]);
   await store(page, note(blank));
   expect((await saved(page)).content.map((block: { id: string }) => block.id)).toEqual(["s1", "p_a", "s2", "p_blank", "s3", "p_c"]);
   // The pictures are not made anew for less than half a px.
