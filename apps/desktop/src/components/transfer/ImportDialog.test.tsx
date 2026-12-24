@@ -15,7 +15,7 @@ import { listImportKinds, type ImportScope } from "./import-kinds";
 
 const t = createTranslator("ja", "chrome");
 const picture = vi.fn<(file: File) => Promise<Blob | null>>();
-const onImport = vi.fn<(request: ImportRequest, report: (progress: string) => void) => Promise<ImportOutcome>>();
+const onImport = vi.fn<(request: ImportRequest, report: (progress: string) => void, signal: AbortSignal) => Promise<ImportOutcome>>();
 const pickFile = vi.fn<(kind: string) => Promise<File | null> | null>();
 const onClose = vi.fn();
 let root: Root;
@@ -83,7 +83,7 @@ describe("ImportDialog", () => {
     expect(document.activeElement).toBe(main());
 
     await click(main());
-    expect(onImport).toHaveBeenCalledExactlyOnceWith({ kind: "pdf", place: "fresh", files: [expect.objectContaining({ name: "数学 第1回.pdf" })] }, expect.any(Function));
+    expect(onImport).toHaveBeenCalledExactlyOnceWith({ kind: "pdf", place: "fresh", files: [expect.objectContaining({ name: "数学 第1回.pdf" })] }, expect.any(Function), expect.any(AbortSignal));
     expect(onClose).toHaveBeenCalledOnce();
     expect(readLastTransfer("import")).toBe("pdf");
   });
@@ -177,6 +177,21 @@ describe("ImportDialog", () => {
     expect(dialog().textContent).toContain("教材.pdf");
     await act(async () => finish("imported"));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("gives up an import whose dialog is closed before it ends", async () => {
+    let finish!: (outcome: ImportOutcome) => void;
+    onImport.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await open();
+    await drop(named("教材.pdf"));
+    await click(main());
+    const [, , signal] = onImport.mock.calls[0];
+    expect(signal.aborted).toBe(false);
+    await act(async () => root.render(null));
+    expect(signal.aborted).toBe(true);
+    await act(async () => finish("imported"));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(readLastTransfer("import")).toBeNull();
   });
 
   it("takes pasted text once it says something, and explains text it cannot read", async () => {

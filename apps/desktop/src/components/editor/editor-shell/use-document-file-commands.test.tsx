@@ -8,6 +8,7 @@ import * as clipboard from "@/lib/clipboard-text";
 import type { ExtensionBridge } from "@/lib/extension-contracts";
 import * as desktop from "@/lib/desktop-bridge";
 import { createTranslator } from "@/lib/i18n";
+import { leaveImportNotes } from "@/lib/import-notes";
 import * as storage from "@/lib/storage";
 import * as workspaceRepository from "@/lib/workspace-repository";
 import { ExtensionImportLoading } from "../ExtensionImportLoading";
@@ -49,6 +50,9 @@ function sigma(title = "旧タイトル"): SigmaDocument {
   };
 }
 
+/** 取り込みのダイアログは開いたまま。 */
+const { signal } = new AbortController();
+
 /** 入口の手順 (保存・開く・差し替え) を記録する。 */
 type FixtureOptions = DocumentFileCommandOptions & {
   saveCurrentDocumentBeforeReplacement: Mock<() => Promise<boolean>>;
@@ -60,7 +64,7 @@ function fixture() {
   const events: string[] = [];
   const options: FixtureOptions = {
     documentRef: { current: sigma() }, embeddedHostRef: { current: undefined },
-    workspaceReady: true,
+    workspaceReady: true, activeFileId: "open-file",
     flushOverlayChanges: vi.fn(() => { events.push("flush"); }),
     saveCurrentDocumentBeforeReplacement: vi.fn(async () => { events.push("save"); return true; }),
     openDocumentAsTab: vi.fn(async () => { events.push("open"); }),
@@ -291,7 +295,7 @@ describe("document file commands", () => {
     });
     render(f.options);
     const file = new File([JSON.stringify(sigma())], "数学.第1回.sigmadoc.json");
-    const pending = actions.importFile(file, "fresh", vi.fn());
+    const pending = actions.importFile(file, "fresh", vi.fn(), signal);
     await vi.waitFor(() => expect(f.options.saveCurrentDocumentBeforeReplacement).toHaveBeenCalledOnce());
     expect(f.create).not.toHaveBeenCalled();
     expect(f.options.openDocumentAsTab).not.toHaveBeenCalled();
@@ -311,7 +315,7 @@ describe("document file commands", () => {
     let finishRead!: (source: string) => void;
     vi.spyOn(file, "text").mockReturnValue(new Promise((resolve) => { finishRead = resolve; }));
     render(f.options);
-    const pending = actions.importFile(file, "fresh", vi.fn());
+    const pending = actions.importFile(file, "fresh", vi.fn(), signal);
     f.options.embeddedHostRef.current = { document: sigma(), onChange: vi.fn() };
     finishRead(JSON.stringify(sigma()));
     await act(async () => { await pending; });
@@ -324,11 +328,43 @@ describe("document file commands", () => {
     expect(f.options.openDocumentAsTab).not.toHaveBeenCalled();
   });
 
+  it("leaves everything as it is when the dialog was closed before the file was read", async () => {
+    const f = fixture();
+    render(f.options);
+    const closed = AbortSignal.abort();
+    const file = new File([JSON.stringify(sigma())], "教材.sigma");
+    expect([await actions.importFile(file, "fresh", vi.fn(), closed), await actions.importFile(file, "here", vi.fn(), closed)]).toEqual(["cancelled", "cancelled"]);
+    expect(f.events).toEqual([]);
+  });
+
+  it("tells once what an import on the material list left out, when that material is shown here", async () => {
+    const f = fixture();
+    const recoveryIssues = [{ kind: "block", path: "content.0", type: "hologram", message: "unknown" }] as unknown as Parameters<typeof f.options.announceRecovery>[0];
+    const importIssues = [{ code: "font-substitution", detail: "Example Mincho" }];
+    leaveImportNotes("imported-file", { recoveryIssues, importIssues });
+    const settle = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+
+    render({ ...f.options, activeFileId: "imported-file", workspaceReady: false });
+    await settle();
+    render(f.options);
+    await settle();
+    expect(f.options.announceRecovery).not.toHaveBeenCalled();
+    render({ ...f.options, activeFileId: "imported-file" });
+    await settle();
+    expect(f.options.announceRecovery).toHaveBeenCalledExactlyOnceWith(recoveryIssues);
+    expect(actions.importNotice).toEqual(importIssues);
+    render(f.options);
+    await settle();
+    render({ ...f.options, activeFileId: "imported-file" });
+    await settle();
+    expect(f.options.announceRecovery).toHaveBeenCalledOnce();
+  });
+
   it("puts the chosen file into the open material without saving, creating or opening another one", async () => {
     const f = fixture();
     render(f.options);
     const file = new File([JSON.stringify(sigma("差し込む教材"))], "差し込む教材.sigma");
-    await act(async () => { expect(await actions.importFile(file, "here", vi.fn())).toBe("imported"); });
+    await act(async () => { expect(await actions.importFile(file, "here", vi.fn(), signal)).toBe("imported"); });
     expect(f.events).toEqual(["insert", "recovery"]);
     expect(f.options.insertIntoDocument).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ content: sigma().content }));
     expect(f.options.setStatusMessage).toHaveBeenLastCalledWith(f.options.tEditor("status.jsonImported"));
@@ -337,7 +373,7 @@ describe("document file commands", () => {
   it("tells the dialog why a file could not go into the open material, and whether a new one can take it", async () => {
     const f = fixture();
     render(f.options);
-    const read = (document: unknown) => actions.importFile(new File([JSON.stringify(document)], "教材.sigma"), "here", vi.fn());
+    const read = (document: unknown) => actions.importFile(new File([JSON.stringify(document)], "教材.sigma"), "here", vi.fn(), signal);
     const freshOnly = { error: f.options.tChrome("transfer.import.freshOnly"), freshOnly: true };
     // Pages placed by coordinates cannot be mixed into a flowing body: nothing is even tried.
     expect(await read({ ...sigma(), content: [], pageLayout: { preset: "whiteboard" } })).toEqual(freshOnly);
@@ -346,7 +382,7 @@ describe("document file commands", () => {
     expect(await read(sigma())).toEqual(freshOnly);
     vi.mocked(f.options.insertIntoDocument).mockResolvedValueOnce("failed");
     expect(await read(sigma())).toEqual({ error: f.options.tChrome("transfer.import.hereFailed") });
-    expect(await actions.importFile(new File(["{broken"], "教材.sigma"), "here", vi.fn())).toEqual({ error: expect.any(String) });
+    expect(await actions.importFile(new File(["{broken"], "教材.sigma"), "here", vi.fn(), signal)).toEqual({ error: expect.any(String) });
     // The dialog shows the reason itself, so the save badge does not turn red.
     expect(f.options.setSaveState).not.toHaveBeenCalled();
     expect(f.create).not.toHaveBeenCalled();

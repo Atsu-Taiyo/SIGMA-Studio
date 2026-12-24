@@ -14,6 +14,12 @@ const DEV_URL = process.env.SIGMA_STUDIO_DEV_SERVER_URL;
 const PREPARED = existsSync(MAIN_ENTRY) && (Boolean(DEV_URL) || existsSync(path.join(APP_ROOT, "out/index.html")));
 const BODY = ".page-flow .ProseMirror";
 
+/** One figure which cannot be read. Opening leaves it out and says so. */
+const BROKEN_FIGURE = { preset: "A4", overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [
+  { id: "shape_broken", type: "", x: 10, y: 40, props: {} },
+] } } };
+const LEFT_OUT = "一部を除外して読み込みました";
+
 function source(text: string): SigmaDocument {
   return {
     version: "2.0", docId: "shared-source-id", metadata: { title: "Original" },
@@ -225,6 +231,58 @@ test("keeps an unknown figure read-only through quit and only edits a confirmed 
   }
 });
 
+test("取り込む in the workspace makes the material in the folder on view, and the editor keeps saying what was left out", async ({}, testInfo) => {
+  expect(PREPARED).toBe(true);
+  test.setTimeout(150_000);
+  const profile = testInfo.outputPath("profile");
+  const original = testInfo.outputPath("図のある演習.sigma");
+  writeFileSync(original, JSON.stringify({ ...source("WORKSPACE_IMPORT"), pageLayout: BROKEN_FIGURE }));
+  const env: Record<string, string> = {
+    ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+    SIGMA_STUDIO_USER_DATA_DIR: profile, SIGMA_STUDIO_CODEX_BIN: path.join(profile, "no-codex"),
+    SIGMA_COLLABORATION_URL: "", SIGMA_SUPABASE_URL: "", SIGMA_SUPABASE_ANON_KEY: "",
+  };
+  delete env.ELECTRON_RUN_AS_NODE;
+  let app: ElectronApplication | undefined;
+  try {
+    app = await electron.launch({ args: [APP_ROOT], cwd: APP_ROOT, env, chromiumSandbox: true });
+    const page = await app.firstWindow();
+    await handleSessionPrompts(page);
+    await expect(page.locator(BODY).first()).toBeVisible({ timeout: 60_000 });
+    const folderId = await page.evaluate(async () => {
+      localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true }));
+      await window.desktopAPI!.settings!.setUiLocale!("ja");
+      const { storage } = window.desktopAPI!;
+      const current = await storage.getWorkspaceOverview();
+      if (current.state !== "ready") throw new Error("No workspace");
+      const made = await storage.createFolder(current.overview.activeWorkspaceId, "数学 I");
+      if (made.state !== "ready") throw new Error("No folder");
+      return made.overview.folders.find((folder) => folder.name === "数学 I")!.id;
+    });
+    await page.goto(DEV_URL ? new URL("/workspace", DEV_URL).href : new URL("workspace.html", page.url()).href);
+    await page.locator(`.workspace-content [data-item-key="folder:${folderId}"]`).dblclick();
+    await app.evaluate(({ dialog }, file) => {
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [file] })) as typeof dialog.showOpenDialog;
+    }, original);
+    await page.getByRole("button", { name: "新規", exact: true }).click();
+    await page.getByRole("menuitem", { name: "取り込む…", exact: true }).click();
+    const importing = page.getByRole("dialog", { name: "取り込む", exact: true });
+    await importing.getByRole("radio", { name: "sigmaファイル", exact: true }).click();
+    await expect(importing.getByText("「数学 I」の新しい教材", { exact: true })).toBeVisible();
+    await pressImport(importing);
+
+    await expect(page.locator(BODY).first()).toContainText("WORKSPACE_IMPORT", { timeout: 60_000 });
+    // The start-up's last word (「準備完了」) comes together with dropping the material from the address.
+    await expect.poll(() => new URL(page.url()).searchParams.has("fileId")).toBe(false);
+    await expect(page.locator(".save-state.warning")).toContainText(LEFT_OUT);
+    const files = await page.evaluate(() => window.desktopAPI!.storage.listFiles());
+    expect(files.filter((file) => file.title === "図のある演習")).toEqual([expect.objectContaining({ folderId })]);
+  } finally {
+    await app?.close();
+    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
 test("quitting after a managed document fails to open preserves its bytes and reopens after repair", async () => {
   expect(PREPARED, "Build Electron and either the static renderer or a private development server first.").toBe(true);
   test.setTimeout(150_000);
@@ -276,13 +334,16 @@ test("quitting after a managed document fails to open preserves its bytes and re
     expect(child.exitCode).toBe(0);
     expect(readFileSync(filePath)).toEqual(damaged);
 
-    writeFileSync(filePath, original);
+    // Repaired but for one figure, which the start-up leaves out.
+    writeFileSync(filePath, JSON.stringify({ ...JSON.parse(original.toString("utf8")), pageLayout: BROKEN_FIGURE }));
     app = await launch();
     const repairedPage = await app.firstWindow();
     await expect(repairedPage.locator(BODY).first()).toContainText("RECOVERED_BODY", { timeout: 30_000 });
     await expect(repairedPage.getByTestId("document-open-failure")).toHaveCount(0);
     const preview = await openOutput(repairedPage, "PDF");
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toContainText("RECOVERED_BODY");
+    // Being ready (「準備完了」) does not take back what was said about the figure.
+    await expect(repairedPage.locator(".save-state.warning")).toContainText(LEFT_OUT);
   } finally {
     try {
       await app?.close();
