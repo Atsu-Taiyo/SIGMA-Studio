@@ -36,8 +36,8 @@ pnpm run test:scripts
 1. **リポジトリのファイルを自分で開くテスト（何を変えても、毎回すべて）**：
    - ソース・CSS・辞書・文書を読んで決まりを確かめるテストと、リポジトリの台本を動かすテスト。`vitest --changed` は `import` しかたどらないので、変更がこれらに響くかを知れない。
    - `scripts/repository-reading-tests.mjs` が、テストの書き方（ファイルを開く部品を使い、リポジトリの中の場所を名指ししている）から見つける。新しいテストを足しても、登録は要らない。アプリの側がファイルを開くテストだけは、同じファイルの `APP_OPENS_THE_FILE` に書く。
-   - 約 150 ファイルで、CI では MEASURED かかる。
-2. **変えたファイルを `import` でたどるテスト**：`apps/desktop/`・`packages/` のコードを変えたときに、`vitest list --changed` で探す。ドキュメント・E2E・単体テストだけの変更では探さない。
+   - 約 150 ファイルで、CI では約 1 分 40 秒かかる。
+2. **変えたファイルを `import` でたどるテスト**：`vitest list --changed` で探す。文書・workflow・テストのファイルだけの変更では探さない。
 3. **変えた単体テストそのもの**。
 
 紙面の CSS を変えたときは、写しを比べる `packages/viewer` の `styles-sync.test.ts` も流す（`fast-checks` でも毎回流す）。

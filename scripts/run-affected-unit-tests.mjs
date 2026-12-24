@@ -37,12 +37,8 @@ const isDesktopUnitTestFile = (file) => file.startsWith("apps/desktop/") && isDe
 /** The page styles are copied into the viewer package, where one test compares the two. */
 const isPageStyle = (file) => file.endsWith(".css") && (file.startsWith("apps/desktop/src/") || file.startsWith("packages/viewer/src/"));
 
-const isDesktopNonCodePath = (file) =>
-  file.startsWith("apps/desktop/docs/") ||
-  file.startsWith("apps/desktop/tests/e2e/") ||
-  file.startsWith("apps/desktop/tests/electron/") ||
-  file.startsWith("apps/desktop/tests/cli/") ||
-  (file.startsWith("apps/desktop/") && file.endsWith(".md"));
+/** Files that no unit test imports: documents, workflows and other tests. */
+const isNeverImported = (file) => file.endsWith(".md") || file.startsWith(".github/") || /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(file);
 
 function findFullFallbackTrigger(files) {
   for (const file of files) {
@@ -54,7 +50,7 @@ function findFullFallbackTrigger(files) {
 
 /**
  * What to run for these changed files. `selected` runs the tests that open repository files (always), the changed tests, and,
- * when the app's code changed (`followImports`), the tests that reach a changed file through their imports.
+ * when something a test can import changed (`followImports`), the tests that reach it through their imports.
  */
 export function planAffectedUnitTests(changedFiles, { forceAll = false, desktopDir = DESKTOP_ROOT } = {}) {
   const without = (mode, reason) => ({ mode, reason, followImports: false, tests: [], viewerTests: [] });
@@ -67,12 +63,11 @@ export function planAffectedUnitTests(changedFiles, { forceAll = false, desktopD
   const trigger = findFullFallbackTrigger(files);
   if (trigger) return without("full", `shared config/dependency/helper changed (${trigger})`);
 
-  const code = files.filter((file) => (file.startsWith("packages/") && !file.endsWith(".md")) || (file.startsWith("apps/desktop/") && !isDesktopNonCodePath(file)));
-  const changedTests = code
+  const changedTests = files
     .filter(isDesktopUnitTestFile)
     .map((file) => file.slice("apps/desktop/".length))
     .filter((file) => existsSync(path.join(desktopDir, file)));
-  const followImports = code.some((file) => !isDesktopUnitTestFile(file));
+  const followImports = files.some((file) => !isNeverImported(file));
   return {
     mode: "selected",
     reason: followImports ? "tests that open repository files, and tests that import what changed" : "tests that open repository files, and changed tests",

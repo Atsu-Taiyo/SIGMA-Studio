@@ -55,11 +55,17 @@ test("tests that open repository files run whatever changed", () => {
   }
 });
 
-test("imports are followed when code changed, not for documents, end-to-end tests or unit tests alone", () => {
-  for (const file of ["apps/desktop/electron/main.ts", "apps/desktop/src/app/document-surface.css", "packages/editor/src/index.ts"]) {
+test("imports are followed for whatever a unit test can import, wherever it lies", () => {
+  for (const file of [
+    "apps/desktop/electron/main.ts",
+    "apps/desktop/src/app/document-surface.css",
+    "apps/desktop/tests/electron/pdf-dense-graph3d.fixture.ts",
+    "apps/ipad/tests/unit/native-room.ts",
+    "packages/editor/src/index.ts",
+  ]) {
     assert.equal(planAffectedUnitTests([file, "README.md"]).followImports, true, file);
   }
-  const files = ["README.md", "docs/testing-strategy.md", "scripts/ci-scope.mjs", "apps/desktop/tests/e2e/pocket.spec.ts", "apps/desktop/src/lib/ai-run-applier.test.ts"];
+  const files = ["README.md", "docs/testing-strategy.md", ".github/workflows/browser.yml", "apps/desktop/tests/e2e/pocket.spec.ts", "apps/desktop/src/lib/ai-run-applier.test.ts"];
   assert.equal(planAffectedUnitTests(files).followImports, false);
 });
 
