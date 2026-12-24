@@ -13,11 +13,20 @@ async function listed(page: Page, number: number) {
 export async function onPage(page: Page, name: string, { number, byKeys }: { number?: number; byKeys?: boolean } = {}) {
   const cell = await listed(page, number ?? parseInt(await count(page).innerText())), item = page.getByRole("menuitem", { name, exact: true });
   if (!byKeys) { await cell.click({ button: "right" }); await item.click(); return; }
-  // メニューを開くキー (Mac の Control+Return も、画面にはこのキーで届く) は、焦点のあるページに効く。
+  // メニューを開くキー (Mac の Control+Return も、画面にはこのキーで届く) は、焦点のあるページに効く。滑り出ている途中の一覧では、
+  // ページがまだ画面の外にある。
   await cell.focus();
+  await expect(cell).toBeInViewport({ ratio: 1 });
   await page.keyboard.press("ContextMenu");
   await expect(item).toBeVisible();
-  for (let i = await page.getByRole("menuitem").count(); i > 0 && !await item.evaluate(element => element === document.activeElement); i--) await page.keyboard.press("ArrowDown");
+  // 焦点がメニューに移る前の矢印は、どこにも効かない。移った後も、効き目は次のタイマーまで遅れる (Radix)。1つ動いたのを見てから、次を押す。
+  const at = () => page.evaluate(() => document.activeElement?.textContent), menu = await page.getByRole("menu").elementHandle();
+  await expect.poll(() => menu!.evaluate(element => element.contains(document.activeElement))).toBe(true);
+  for (let i = await page.getByRole("menuitem").count(); i > 0 && await at() !== name; i--) {
+    const before = await at();
+    await page.keyboard.press("ArrowDown");
+    await expect.poll(at).not.toBe(before);
+  }
   await expect(item).toBeFocused();
   await page.keyboard.press("Enter");
 }
