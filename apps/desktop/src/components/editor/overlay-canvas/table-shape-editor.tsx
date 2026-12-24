@@ -315,6 +315,8 @@ export function OverlayTableShapeEditor({
   const pendingCellFocusRef = useRef<
     { cellId: string; contentId: string; placement: TableCellFocusPlacement; clientPoint?: { left: number; top: number } } | null
   >(null);
+  /** The last press became a range: the focus it asked for, which comes a frame later, opens no formula. */
+  const pressSelectsRangeRef = useRef(false);
 
   const activeSelectedLines = useMemo(
     () => editing ? selectedLines.filter((line) => isTableLineKeyValid(table, line)) : [],
@@ -385,6 +387,7 @@ export function OverlayTableShapeEditor({
     columnIndex: number,
     direction: TableCellNavigationDirection,
   ): boolean => {
+    pressSelectsRangeRef.current = false;
     let nextPosition = getNextTableCellPosition(rowIndex, columnIndex, direction);
     while (isTableCellPositionInBounds(table, nextPosition.rowIndex, nextPosition.columnIndex)) {
       const targetCell = getTableCellAtGridPosition(table, nextPosition.rowIndex, nextPosition.columnIndex);
@@ -543,7 +546,7 @@ export function OverlayTableShapeEditor({
 
   const handleCellEditorFocus = (editor: TiptapEditor, shapeId: OverlayShapeId, cellId: string) => {
     setSelectedLines([]);
-    setFocusedCellId(cellId);
+    if (!pressSelectsRangeRef.current) setFocusedCellId(cellId);
     onFocus(editor, shapeId);
   };
 
@@ -567,6 +570,7 @@ export function OverlayTableShapeEditor({
     const clickedContent = clickedCell?.content.find((content) => content.id === clickedContentId);
     const clickedParagraph = clickedContent?.type === "paragraph"
       ? clickedContent : clickedCell ? getFirstTableParagraphContent(clickedCell) : null;
+    pressSelectsRangeRef.current = false;
     setFocusedCellId(clickedCell?.id ?? null);
     const clickedEditor = clickedCell && clickedParagraph
       ? tableCellEditorsRef.current.get(getTableParagraphEditorKey(clickedCell.id, clickedParagraph.id))
@@ -808,6 +812,7 @@ export function OverlayTableShapeEditor({
         // The press that started this drag opened the anchor cell's formula source. Selecting a
         // range is not editing that cell, so hand it back to its value — otherwise picking a range
         // to align or border makes one cell change its text under the pointer.
+        pressSelectsRangeRef.current = true;
         setFocusedCellId(null);
         pendingCellFocusRef.current = null;
       }

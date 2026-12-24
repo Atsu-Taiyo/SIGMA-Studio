@@ -10,7 +10,7 @@ import { organizeLocal } from "./local-organize";
 import { createLocalDocument } from "./local-create";
 import { fitDocument, formulaWarnings, inspectDocument, insertImage, localMaterial, previewClips } from "./local-layout";
 import { planTypography } from "./local-typography";
-import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
+import { wholeDocumentFingerprint } from "@/lib/whole-document-equivalence";
 import { AiEditSessionDraftSchema } from "@/lib/ai/sigma-doc-edit-schema";
 import { hasUnknownFigures } from "@/lib/figure-compatibility";
 import { createTranslator } from "@/lib/i18n";
@@ -125,7 +125,7 @@ function metadata(file: string, document: SigmaDocument): LocalDocumentMetadata 
   const time = document.updatedAt ?? new Date(0).toISOString();
   // MCP accepts positive safe integers. Include the path to reject inputs prepared for a different copy.
   const key = createHash("sha256").update(file).digest("hex");
-  const hash = createHash("sha256").update(key).update(sigmaDocumentContentFingerprint(document)).digest();
+  const hash = createHash("sha256").update(key).update(wholeDocumentFingerprint(document)).digest();
   return {
     fileId: `file_${key.slice(0, 32)}`, workspaceId: "local", folderId: null, title: document.metadata.title,
     docId: document.docId, revision: hash.readUIntBE(0, 6) + 1, ...localCreationTime(document.docId), updatedAt: time,

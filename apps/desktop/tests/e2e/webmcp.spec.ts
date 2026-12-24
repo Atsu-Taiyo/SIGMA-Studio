@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { pageProposalControls } from "./ai-proposal-controls";
 import { collectConsoleErrors } from "./console-errors";
+import { waitForStoredText } from "./stored-documents";
 
 async function installWebMcpMock(page: Page, rejectedToolName: string | null = null) {
   await page.addInitScript(({ rejectedToolName }) => {
@@ -70,7 +71,8 @@ test(`WebMCP SVG image preview, revision, approval and reload retain the source 
   await page.mouse.move(1100, 700);
   await page.screenshot({ path: testInfo.outputPath("svg-applied.png") });
   const source = await applied.getAttribute("src");
-  // 保存が終わってから読み込み直す (タブの点が saving → saved)。終わる前だと、アプリは離れてよいかを尋ねる。
+  // 保存が終わり、タブの点もそう言ってから読み込み直す。終わる前だと、アプリは離れてよいかを尋ねる。
+  await waitForStoredText(page, source!);
   await expect(page.locator(".document-tab.active .document-tab-save-dot")).toHaveClass(/\bsaved\b/);
   await page.reload();
   await expect(page.locator(".startup-splash")).toBeHidden();

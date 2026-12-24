@@ -128,7 +128,7 @@ import {
   type Graph3DPreviewRenderTarget,
   type SigmaDocOperationSummary,
 } from "@/lib/ai/sigma-doc-agent-tools";
-import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
+import { areWholeDocumentsEquivalent } from "@/lib/whole-document-equivalence";
 import {
   areStructurallyEqual,
 } from "@/lib/structural-equality";
@@ -2856,7 +2856,7 @@ async function runSessionTool(
   }
 
   // 変えたと答えるのに何も変わっていないなら、できたとは返さない。AIは変わったものとして利用者に伝えてしまう。
-  if (toolResult.changedIds.length > 0 && areSigmaDocumentsEquivalent(parseSigmaDocument(draft.nextDocument), parseSigmaDocument(workingDocument))) {
+  if (toolResult.changedIds.length > 0 && areWholeDocumentsEquivalent(parseSigmaDocument(draft.nextDocument), parseSigmaDocument(workingDocument))) {
     return {
       ok: false,
       error: "この指定では変わるところがありません。教材は変えていません。今の内容を読み直し、対象と指定を確かめてください。書かなかった参照と書式はそのまま残ります。外すときは、runsでその項目にnull (marksは[]) を書くか、discardFormatting:trueを付けてください。",
@@ -4373,7 +4373,7 @@ registerBodyImplementation(
                 }, undefined, true);
               }
               if (!lastResult.ok) return lastResult;
-              if (areSigmaDocumentsEquivalent(before, session.draftDocument)) unchanged += 1;
+              if (areWholeDocumentsEquivalent(before, session.draftDocument)) unchanged += 1;
             }
             if (!lastResult) {
               throw new Error("更新操作が生成されませんでした。");

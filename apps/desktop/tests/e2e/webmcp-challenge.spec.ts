@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { LINE_END_KEY, readCaretSurface } from "./caret-surface";
+import { waitForStoredText } from "./stored-documents";
 
 type Tools = Map<string, { execute(input: unknown): Promise<unknown> | unknown }>;
 
@@ -102,7 +103,8 @@ test("a human addition and the agent's rewrite of the same paragraph are both ke
   expect(await heavyFallbackCount(page)).toBe(0);
   expect(await mergeFallbackCounters(page)).toEqual({});
 
-  // Reload only after the autosave has written the approved document (the tab's dot goes saving → saved).
+  // Reload only after the autosave has written the approved document and the tab's dot says so.
+  await waitForStoredText(page, "AIが直した", "人間の追記");
   await expect(page.locator(".document-tab.active .document-tab-save-dot")).toHaveClass(/\bsaved\b/);
   await page.reload();
   await expect(page.locator(".startup-splash")).toBeHidden();

@@ -1268,12 +1268,8 @@ test("table placement creates a 2 by 2 grid and a second click re-enters editing
     y: tableBox!.y + tableBox!.height / 2,
   });
   await expect(page.locator(".overlay-shape-tableShape.selected")).toBeVisible();
-  const selectedTableBox = await table.boundingBox();
-  expect(selectedTableBox).not.toBeNull();
-  await page.mouse.click(
-    selectedTableBox!.x + selectedTableBox!.width / 2,
-    selectedTableBox!.y + selectedTableBox!.height / 2,
-  );
+  const spot = await openSpotOnShape(page, table);
+  await page.mouse.click(spot.x, spot.y);
   await expect(table).toHaveClass(/editing/);
   await expect(table.locator("td.selected-cell")).toHaveCount(4);
   await expect(table.locator(".overlay-table-shape-content")).toHaveCount(4);

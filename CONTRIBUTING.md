@@ -186,6 +186,8 @@ mainへのpush、統合・配布のPR (headブランチが `Atsu-Taiyo/integrate
 画面をブラウザで動かす `tests/e2e` は [Browser](.github/workflows/browser.yml) が全件を4つに分けて実行します (1つ約10分)。
 走るのは上の「全部の検査」と同じときです。通常のPRでは、直した所の試験だけを手元で実行してください。枝を選んですぐ全件を流すには
 `gh workflow run browser.yml --ref <枝>` を使います。
+落ちた試験は1回だけ流し直し、1回目に落ちたものの名前を「Browser tests」の要約に出します。扱い方と、流し直しをやめる条件は
+[まれに落ちる試験](apps/desktop/tests/e2e/unsteady.md) にあります。
 手元で同じ条件にするには、`pnpm --filter @sigma-studio/desktop run perf:build` の後に
 `pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --workers=4` を実行します (ファイル名や `ファイル名:行番号` を足すと絞れます)。
 計測つきのビルドを使うのは、描き直しや測り直しの回数を見るテストがあり、配布と同じビルドでは数が出ないからです。

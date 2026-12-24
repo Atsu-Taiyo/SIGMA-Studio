@@ -150,6 +150,40 @@ describe("document replacement gate", () => {
       "lock:open@0", "announce:outsideChange@0", "lock:none@0", "announce:open@0",
     ]);
   });
+
+  it("keeps strokes instead of refusing them, and writes them in order once the new document is in (MISS.md R41)", async () => {
+    const h = harness();
+    const stroke = (name: string) => h.gate.keepUntilAccepting(() => { h.events.push(`${name}:${h.gate.lockReason() ?? "none"}`); });
+    await h.gate.run("outsideChange", h.capture, async ({ setAside, replace }) => {
+      stroke("1本目");
+      await setAside();
+      stroke("2本目");
+      replace("外で書き換えた教材");
+      h.events.push("cleanup");
+    });
+    expect(h.events).toEqual([
+      "flush@0", "lock:outsideChange@0", "set-aside@0", "replace:外で書き換えた教材@0", "lock:none@0", "1本目:none", "2本目:none", "cleanup",
+    ]);
+  });
+
+  it("writes the kept strokes when nothing was replaced after all, and only after every overlapping replacement", async () => {
+    const h = harness();
+    const write = vi.fn();
+    await expect(h.gate.run("outsideChange", h.capture, async () => {
+      h.gate.keepUntilAccepting(write);
+      throw new Error("読み込めません");
+    })).rejects.toThrow("読み込めません");
+    expect(write).toHaveBeenCalledTimes(1);
+
+    const first = await h.gate.enter("outsideChange"), second = await h.gate.enter("outsideChange");
+    h.gate.keepUntilAccepting(write);
+    first!.finish();
+    expect(write).toHaveBeenCalledTimes(1);
+    second!.landed();
+    expect(write).toHaveBeenCalledTimes(2);
+    second!.finish();
+    expect(write).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("document replacement lock extension", () => {

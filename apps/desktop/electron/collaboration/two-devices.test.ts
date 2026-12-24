@@ -44,19 +44,25 @@ const names = (document: SigmaDocument) => allInkStrokes(document).map(line => l
 const pages = (document: SigmaDocument) => notebookSections(document).map(section => section.id);
 const text = (document: SigmaDocument) => JSON.stringify(document.content.find(item => item.id === "a"));
 
-/** One launch of the app, with the material in its window. */
-async function launch(server: HttpInkRoom, index: number, directory: string) {
-  const held: CollaborationEvent[] = [];
-  let over = false, hear = (event: CollaborationEvent) => { held.push(event); };
-  const sessions = new CollaborationSessions(directory, new LocalSigmaDocStore(directory), event => { if (!over) hear(structuredClone(event)); });
+/** One launch of the app's main process. */
+async function start(server: HttpInkRoom, index: number, directory: string, hear: (event: CollaborationEvent) => void = () => {}) {
+  const local = new LocalSigmaDocStore(directory);
+  const sessions = new CollaborationSessions(directory, local, hear);
   const account = new AbortController();
   Object.defineProperty(sessions, "auth", { value: {
     initialize: async () => {}, cancelSignIn: () => {}, user: () => ({ id: actors[index] }), accountSignal: () => account.signal,
     authorization: async () => "Bearer " + actors[index], config: { apiUrl: server.endpoint },
   } });
+  await sessions.initialize();
+  return { local, sessions, saved: async (fileId: string) => (await local.loadDocument(fileId))! };
+}
+/** One launch of the app, with the material in its window. */
+async function launch(server: HttpInkRoom, index: number, directory: string) {
+  const held: CollaborationEvent[] = [];
+  let over = false, hear = (event: CollaborationEvent) => { held.push(event); };
+  const { sessions, saved } = await start(server, index, directory, event => { if (!over) hear(structuredClone(event)); });
   const bridge = new Proxy({}, { get: (_, name) => async (...args: unknown[]) =>
     structuredClone(await (sessions as unknown as Record<PropertyKey, (...args: unknown[]) => unknown>)[name](...structuredClone(args))) }) as CollaborationBridge;
-  await sessions.initialize();
   await sessions.openCatalogDocument(file, id);
   // Closed before the ink of a new layer was in its files, it shows no ink and takes none until it is connected (`cachedInk`).
   if (!await sessions.inkState(file)) { server.offline.delete(index); server.withoutInk.delete(index); }
@@ -73,7 +79,7 @@ async function launch(server: HttpInkRoom, index: number, directory: string) {
   };
   const shapes = (edit: (now: OverlayShape[]) => OverlayShape[]) => change(document => withInkShapes(document, edit(inkShapes(document))));
   return {
-    session, sessions, change,
+    session, sessions, saved, change,
     get document() { return session.project(); },
     write: (...lines: OverlayShape[]) => shapes(now => [...now, ...lines]),
     erase: (...gone: string[]) => shapes(now => now.filter(shape => !gone.includes(shape.id))),
@@ -105,7 +111,7 @@ async function both() {
     closing.push(() => pcs[index].close());
   }
   return {
-    server, pcs,
+    server, pcs, root,
     /** The app is closed, and opened again. */
     async again(index: number) {
       await pcs[index].close();
@@ -197,6 +203,51 @@ describe("two PCs with the same shared material", () => {
     await agree();
     expect(names(server.document())).toEqual(["b1"]);
     expect(await stashed(1)).toEqual([]);
+  });
+
+  // MISS.md R41: every copy of a shared note was made of its body alone, and none of its checks saw that the strokes were missing.
+  it("leaves the strokes in a copy on this PC, the ones not sent yet too", async () => {
+    const { server, pcs, agree } = await both(), [{ session, sessions, saved, write, erase }] = pcs;
+    write(stroke("a1", "s0")); pcs[1].write(stroke("b1", "s1"));
+    await agree();
+    // From here on, nothing written here reaches the service.
+    const send = vi.spyOn(sessions as unknown as { sendOutbox(): Promise<void> }, "sendOutbox").mockRejectedValue(new Error("REFUSED"));
+    write(stroke("a2", "s1")); erase("b1");
+    expect(await session.writesSaved()).toBe(true);
+    expect(names(server.document())).toEqual(["a1", "b1"]);
+
+    const copy = await sessions.copy(file);
+    expect(names(await saved(copy.fileId))).toEqual(["a1", "a2"]);
+
+    // "この端末の版をコピーに残して、サーバーの版に戻す"
+    send.mockRestore();
+    const kept = await sessions.keepCopyAndFollowServer(file, "この端末の版");
+    expect(names(await saved(kept.fileId))).toEqual(["a1", "a2"]);
+    expect(names(sessions.project(file)!)).toEqual(names(server.document()));
+  });
+
+  it("makes no copy without the strokes of a note which this PC never opened", async () => {
+    const { server, pcs, agree, root } = await both();
+    pcs[0].write(stroke("a1", "s0"));
+    await agree();
+    await pcs[1].close();
+    const { local, sessions, saved } = await start(server, 1, path.join(root, "never-opened"));
+    closing.push(() => sessions.close());
+    server.withoutInk.add(1);
+    await sessions.openCatalogDocument(file, id);
+    await expect(sessions.copy(file)).rejects.toThrow();
+    expect((await local.listFiles()).map(item => item.title)).not.toContain("手書き");
+    server.withoutInk.delete(1);
+    expect(names(await saved((await sessions.copy(file)).fileId))).toEqual(["a1"]);
+  });
+
+  it("does not say that a plain save kept strokes which only an edit of the shared note can write", async () => {
+    const { pcs: [pc], agree } = await both();
+    pc.write(stroke("a1", "s0"));
+    await agree();
+    expect(await pc.sessions.boundarySave(file, pc.document)).toEqual({ ok: true, revision: 1 });
+    const more = withInkShapes(pc.document, [...inkShapes(pc.document), stroke("a2", "s0")]);
+    expect(await pc.sessions.boundarySave(file, more)).toEqual({ ok: false, error: "SHARED_SESSION_WRITE_REQUIRED" });
   });
 
   // Without the fixes which came with this test, some of these orders lost a stroke, a page or a figure (not every time).

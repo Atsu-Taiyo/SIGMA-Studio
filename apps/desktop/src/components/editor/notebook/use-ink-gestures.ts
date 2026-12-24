@@ -13,6 +13,8 @@ const ERASER_RADIUS = 8;
 export type StrokeRequest = { points: InkPoint[]; straight: boolean };
 interface Gesture { id: number; type: string; mode: "move" | "draw"; points: InkPoint[]; straight: boolean; timer: number; erased?: Erased }
 interface Erased { all: { stroke: InkLine; box: ReturnType<typeof strokeBounds> }[]; rest: Map<string, InkLine[]> }
+/** A note which is read again gets a new page. The stroke drawn at that moment, and what the pen did until the page was found, go on there. */
+interface Carried { gesture?: Gesture; later: PointerEvent[] }
 
 const path = (points: readonly { x: number; y: number }[]) => "M" + points.map(p => p.x + "," + p.y).join(" L");
 /** Use the finished stroke's geometry without encoding a stored stroke on every pointer move. */
@@ -32,6 +34,8 @@ const shapeElement = (canvas: HTMLElement, id: string) =>
  */
 export function useInkGestures(options: {
   canvas: HTMLElement | null;
+  /** The material on the canvas (its `docId`). */
+  note: string;
   preview: RefObject<SVGPathElement | null>;
   leftovers: RefObject<SVGGElement | null>;
   tool: NotebookTool; brush?: InkStyle["brush"]; eraser: EraserMode; rectangle: boolean; finger: boolean;
@@ -51,10 +55,13 @@ export function useInkGestures(options: {
   const latest = useRef(options);
   useLayoutEffect(() => { latest.current = options; });
   const penDown = useRef(false);
+  const carried = useRef<Carried>(undefined);
 
   useEffect(() => {
     if (!canvas || tool === "text" || tool === "hand") return;
+    const { note } = latest.current;
     let gesture: Gesture | undefined;
+    const later: PointerEvent[] = [];
     let penAt = -Infinity, workedAt = -Infinity;
     const fingersDown = new Set<number>();
     let together = false;
@@ -205,9 +212,14 @@ export function useInkGestures(options: {
         latest.current.tap(canvasSpace(canvas).point(e.clientX, e.clientY), e.target);
       }
     };
-    const pointer = [["pointerdown", start], ["pointermove", move], ["pointerup", end], ["pointercancel", end]] as const;
+    const handlers = { pointerdown: start, pointermove: move, pointerup: end, pointercancel: end };
+    const hear = (e: PointerEvent) => {
+      // This page is gone already. Nothing can be measured on it.
+      if (canvas.isConnected) handlers[e.type as keyof typeof handlers](e); else later.push(e);
+    };
+    const pointer = ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const;
     const mouse = ["mousedown", "mouseup", "click", "dblclick", "contextmenu"] as const;
-    for (const [type, handler] of pointer) window.addEventListener(type, handler, true);
+    for (const type of pointer) window.addEventListener(type, hear, true);
     for (const type of mouse) window.addEventListener(type, quiet, true);
     const writing = (e: Event) => {
       penDown.current = (e as CustomEvent<boolean>).detail;
@@ -215,9 +227,21 @@ export function useInkGestures(options: {
       if (penDown.current) { if (gesture?.type === "touch") cancel(); latest.current.begin(); }
     };
     window.addEventListener("sigma-writing", writing);
+    const before = carried.current;
+    carried.current = undefined;
+    if (before?.gesture) {
+      gesture = before.gesture;
+      drawInk(gesture.straight ? straightLine(gesture.points) : gesture.points);
+      rest(gesture);
+    }
+    before?.later.forEach(hear);
     return () => {
-      cancel();
-      for (const [type, handler] of pointer) window.removeEventListener(type, handler, true);
+      const next = latest.current;
+      if (next.canvas && next.canvas !== canvas && next.note === note && next.tool === tool && (!gesture || (gesture.mode === "draw" && next.brush))) {
+        window.clearTimeout(gesture?.timer);
+        carried.current = { gesture, later };
+      } else cancel();
+      for (const type of pointer) window.removeEventListener(type, hear, true);
       for (const type of mouse) window.removeEventListener(type, quiet, true);
       window.removeEventListener("sigma-writing", writing);
     };

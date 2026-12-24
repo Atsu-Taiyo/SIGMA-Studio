@@ -100,7 +100,7 @@ interface Dependencies {
   shapeMenuSource: "pointer" | "button" | null;
   solidEdge: OverlaySolidEdgeSelection | null;
   acceptsStylePreview: boolean;
-  setPreview: Dispatch<SetStateAction<{ style: OverlaySelectionStylePatch; targetIds: Set<string>; } | null>>;
+  setPreview: Dispatch<SetStateAction<{ style: OverlaySelectionStylePatch; targetIds: Set<string>; released?: boolean } | null>>;
   shapesRef: RefObject<OverlayShape[]>;
   selectedIdsRef: RefObject<string[]>;
   editPolicyLockedShapeIdsRef: RefObject<ReadonlySet<string>>;
@@ -413,7 +413,7 @@ export function useOverlaySelectionPresentation({
 
     const handlePreview = (event: Event) => {
       const style = (event as OverlayStylePreviewEvent).detail?.style ?? null;
-      setPreview(style === null ? null : {
+      setPreview(style === null ? (current) => current && { ...current, released: true } : {
         style,
         targetIds: getStyleTargetIds(shapesRef.current, selectedIdsRef.current, editPolicyLockedShapeIdsRef.current),
       });
