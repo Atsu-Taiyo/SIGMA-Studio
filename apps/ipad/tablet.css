@@ -186,6 +186,9 @@
 .tablet-room[data-room=beside] { width:166px; background-image:var(--ruled); }
 .tablet-room[data-room=beside] > i { right:62px; }
 .tablet-progress { width:100%; height:6px; }
+/* A touch which comes just as the splash begins to go was still meant for the splash (`start.js`). */
+@keyframes splash-held { from, to { pointer-events:auto; } }
+#splash > .is-leaving { animation:splash-held .15s; }
 /* The logo while something is opened or read (`Loading.tsx`): over the app and its dialogs, where it stands when the app starts. What is
    said comes under it without moving it. Until `--quiet` is over nothing is seen: the ground and the words are transparent, and the
    strokes have not begun. The stage itself is never transparent, for WebKit would not draw the strokes before the page gets busy. */

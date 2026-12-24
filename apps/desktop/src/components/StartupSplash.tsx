@@ -149,8 +149,11 @@ async function introEndsAt(logo: HTMLElement | null): Promise<number> {
   return performance.now() + (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? STATIC_VISIBLE_MS : 0);
 }
 
-/** `logo` はほかのアプリが自分のロゴにするため。`turnA={false}` は、同じ起動の中で画面だけを読み直したとき。 */
-export function StartupSplash({ logo, turnA = true }: { logo?: SplashLogo; turnA?: boolean }) {
+/**
+ * `logo` はほかのアプリが自分のロゴにするため。`turnA={false}` は、同じ起動の中で画面だけを読み直したとき。
+ * `hurried` は待ちきれない人がいるか (iPad で画面に触れた)。こまごとに尋ね、そうなら描き終わりを待たず、用意ができしだい退く。
+ */
+export function StartupSplash({ logo, turnA = true, hurried }: { logo?: SplashLogo; turnA?: boolean; hurried?: () => boolean }) {
   const [phase, setPhase] = useState<"visible" | "leaving" | "hidden">("visible");
   const logoRef = useRef<HTMLElement>(null);
 
@@ -173,7 +176,7 @@ export function StartupSplash({ logo, turnA = true }: { logo?: SplashLogo; turnA
     // 退くかはこまの初めに確かめ、そのこまの描画に間に合わせる。タイマーで待つと、重い教材の最初の描画に先を越され、
     // もう書ける紙の上にロゴが 1 こま (0.3 秒ほど) 残る。
     const leaveIfReady = () => {
-      if (appReady && performance.now() >= introEnd) leave();
+      if (appReady && (performance.now() >= introEnd || hurried?.())) leave();
       else frameId = window.requestAnimationFrame(leaveIfReady);
     };
     const handleAppReady = () => {
@@ -192,7 +195,7 @@ export function StartupSplash({ logo, turnA = true }: { logo?: SplashLogo; turnA
       stopWaiting();
       window.clearTimeout(leaveTimeoutId);
     };
-  }, []);
+  }, [hurried]);
 
   if (phase === "hidden") {
     return null;
