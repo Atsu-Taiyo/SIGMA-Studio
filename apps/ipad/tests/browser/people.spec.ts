@@ -257,3 +257,55 @@ test("コメントは、選んだ図形・書いている段落・囲んだ手�
   await action(page, "その他").tap(); await item(page, "コメントを追加").tap();
   expect(await says("この印は何ですか")).toMatchObject({ type: "canvasRegion", quote: "選択した領域" });
 });
+
+test("コメントを書き足す・返す・直す欄は、どれも1つの箱で、書いている間も枠を足さない。「…」から直し、消せる", async ({ page }) => {
+  const createdAt = "2026-12-20T00:00:00.000Z";
+  await openInApp(page, { ...figures([], {}, [text("p_a", LONG)]), comments: [
+    { id: "c1", anchor: { type: "document" }, createdAt, messages: [{ id: "c1-1", authorName: "佐藤 健", body: [{ type: "text", text: "式の番号" }], createdAt }] },
+  ] });
+  await button(page, "コメント").tap();
+  const dock = page.locator(".notebook-comments"), card = dock.locator(".comment-thread-card"), field = dock.locator("[contenteditable=true]");
+  /** What draws a line or a ring around the field with the caret, from the inside out, up to the panel. */
+  const frames = async () => {
+    await expect(field).toBeFocused();
+    return field.evaluate(el => {
+      const strong = Object.assign(document.createElement("i"), { style: "color:var(--border-strong)" }), seen: string[] = [];
+      document.body.append(strong);
+      for (let at: HTMLElement | null = el as HTMLElement; at && !at.matches(".notebook-comments"); at = at.parentElement) {
+        const { borderTopWidth, borderTopColor, outlineStyle, boxShadow } = getComputedStyle(at);
+        const line = parseFloat(borderTopWidth) > 0, ring = outlineStyle !== "none" || /0px 0px 0px [1-9]/.test(boxShadow);
+        if (line || ring) seen.push([at.classList[0], line && (borderTopColor === getComputedStyle(strong).color ? "strong" : borderTopColor), ring && "ring"].filter(Boolean).join(" "));
+      }
+      strong.remove();
+      return seen;
+    });
+  };
+  await dock.getByRole("button", { name: "コメントを追加" }).tap();
+  await field.tap();
+  await expect.poll(frames).toEqual(["comment-composer strong"]);
+  await dock.getByRole("button", { name: "キャンセル" }).tap();
+
+  await card.getByRole("button", { name: "返信する" }).tap();
+  await field.tap();
+  await expect.poll(frames).toEqual(["comment-composer strong", "comment-thread-card strong"]);
+  await dock.getByRole("button", { name: "閉じる", exact: true }).tap();
+
+  /** The tools of a message show under a pointer. A finger is one until the next tap, but not that of the test. */
+  const choose = async (name: string) => {
+    await card.hover();
+    await card.getByRole("button", { name: "コメント操作" }).click();
+    await item(page, name).tap();
+  };
+  await choose("編集");
+  await field.tap();
+  await expect.poll(frames).toEqual(["comment-composer strong", "comment-thread-card strong"]);
+  await page.keyboard.press("End");
+  await page.keyboard.type("を付ける");
+  await dock.getByRole("button", { name: "保存" }).tap();
+  await expect(card).toContainText("式の番号を付ける");
+  expect(JSON.stringify((await note(page)).comments)).toContain("式の番号を付ける");
+
+  await choose("削除");
+  await expect(card).toHaveCount(0);
+  expect((await note(page)).comments ?? []).toEqual([]);
+});

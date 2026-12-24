@@ -14,4 +14,4 @@ export const having = (pattern: RegExp) => sources.filter(({ text }) => pattern.
 /** Each rule of their CSS, those inside of `@media` and the like among them, with what it sets. */
 export const rules = [...all.filter(path => path.endsWith(".css")), "apps/desktop/src/app/styles/notebook.css", "apps/desktop/src/app/styles/notebook-pages.css"].map(read).flatMap(({ path, text }) =>
   Array.from(text.replace(/\/\*[^]*?\*\//g, "").matchAll(/([^{};]+)\{([^{}]*)\}/g), ([, selector, body]) =>
-    ({ path, selector: selector.trim(), sets: body.split(";").map(line => line.split(":")[0].trim()).filter(Boolean) })));
+    ({ path, selector: selector.trim(), body, sets: body.split(";").map(line => line.split(":")[0].trim()).filter(Boolean) })));

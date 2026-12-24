@@ -34,9 +34,9 @@ textarea:where(.area) {
 }
 
 .field:focus {
-  border-color: var(--accent);
+  border-color: var(--border-field-focus);
   outline: none;
-  box-shadow: var(--shadow-focus-ring);
+  box-shadow: var(--shadow-field-focus);
 }
 
 .field[aria-invalid="true"] {

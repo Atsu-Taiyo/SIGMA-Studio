@@ -114,8 +114,8 @@
 }
 
 .graph-number-input:focus-within {
-  border-color: var(--accent);
-  box-shadow: var(--shadow-focus-ring);
+  border-color: var(--border-field-focus);
+  box-shadow: var(--shadow-field-focus);
 }
 
 .graph-number-input input {
@@ -187,9 +187,9 @@
 
 .math-expression-input.is-editing,
 .math-expression-input:focus-within {
-  border-color: var(--accent);
+  border-color: var(--border-field-focus);
   background: var(--background);
-  box-shadow: var(--shadow-focus-ring);
+  box-shadow: var(--shadow-field-focus);
 }
 
 .math-expression-input.is-invalid {
@@ -585,7 +585,7 @@
 
 .section-title-input:focus {
   outline: none;
-  border-color: var(--accent);
+  border-color: var(--border-field-focus);
 }
 
 .rich-text-shell {

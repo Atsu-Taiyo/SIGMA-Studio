@@ -1539,7 +1539,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       align={menu==="eraser" ? "left" : "right"} ariaLabel={menuTitle} zIndex={menu==="comments" ? 130 : 250}>
       {menu==="comments" ? <CommentDockPanel className="notebook-comments" data-notebook-control="" document={doc} onClose={()=>setMenu(null)}
         note={!discussion.currentUserId && peopleInNotebook(doc.comments).length ? t("notebook.fileMentionsHint") : undefined}
-        panel={{ ...discussion, candidateAnchor: placeForComment(), onStartThread: startComment }}/> : <div className="notebook-pop" data-menu={menu} data-notebook-control="">{contents[menu]()}</div>}
+        panel={{ ...discussion, candidateAnchor: placeForComment(), onStartThread: startComment, bareComposer: tablet }}/> : <div className="notebook-pop" data-menu={menu} data-notebook-control="">{contents[menu]()}</div>}
     </ToolbarPopover>}
     {canvas && createPortal(<>
       <LassoMark ref={loop} scale={scale}/>
