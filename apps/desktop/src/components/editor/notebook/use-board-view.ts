@@ -61,6 +61,8 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
       flushSync(() => latest.current.board?.place(camera));
       canvas.style.removeProperty("transform");
       storeView(docId, { left: camera.panX, top: camera.panY, zoom: camera.zoom });
+      // What floats beside a figure or a text follows, as on the pages (`useNotebookView`).
+      viewport.closest(".editor-canvas")?.dispatchEvent(new Event("scroll"));
     };
     const stop = () => cancelAnimationFrame(running.current);
     const go = (to: BoardCamera) => {

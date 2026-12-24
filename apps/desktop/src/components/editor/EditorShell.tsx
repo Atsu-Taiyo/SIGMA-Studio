@@ -3692,14 +3692,19 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const notebookTextWidth = useCallback((shape: Parameters<typeof fitTextBox>[0], naturalWidth: number) =>
     fitTextBox(shape, naturalWidth, documentRef.current.pageLayout), []);
   /** 手書きツールのテキストの道具がノートのページに置く文字の箱 (`notebook/use-text-boxes.ts`)。 */
-  const notebookTextBoxes = useMemo((): TextBoxes => ({
-    busy: () => !!window.document.activeElement?.closest(".page-canvas [data-overlay-shape-id] [contenteditable=true]"),
-    release: () => {
-      (window.document.activeElement as HTMLElement | null)?.blur();
-      requestOverlayAction({ type: "selectShapesForBlocks", blockIds: [] });
-    },
-    write: (point) => requestOverlayAction({ type: "writeTextAtPoint", point }),
-  }), [requestOverlayAction]);
+  const notebookTextBoxes = useMemo((): TextBoxes => {
+    // 図形の編集面が閉じているあいだは、何も選ばれていない。頼むと編集面が開き、書式の行き先が本文から図形へ変わる。
+    const letGo = (request: OverlayActionRequestInput) => { if (editorCanvasRef.current?.querySelector(".page-canvas .page-overlay-layer.editing")) requestOverlayAction(request); };
+    return {
+      busy: () => !!window.document.activeElement?.closest(".page-canvas [data-overlay-shape-id] [contenteditable=true]"),
+      release: () => {
+        (window.document.activeElement as HTMLElement | null)?.blur();
+        letGo({ type: "selectShapesForBlocks", blockIds: [] });
+      },
+      body: () => letGo({ type: "backToBody" }),
+      write: (point) => requestOverlayAction({ type: "writeTextAtPoint", point }),
+    };
+  }, [requestOverlayAction]);
   // ポケットの項目を紙面へ置く窓口。ホワイトボードは本文が無いので、本文のコピーも文章の図形として置く。
   usePocketPageHost({
     ownsInput: ownsWorkspaceInput,

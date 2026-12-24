@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { Editor } from "@tiptap/core";
 import { afterEach, expect, it } from "vitest";
+import { goOnWithColor } from "./remembered-typing-style";
 import { createRichTextEngineExtensions } from "./rich-text-engine";
 import { BoxBlockExtension, BoxBlockBodyExtension, BoxBlockTitleExtension } from "./sigma-doc-container-extensions";
 const editors: Editor[] = [];
@@ -59,4 +60,46 @@ it.each(["boxBlockTitle", "paragraph"])("keeps the frame font in an empty %s aft
   editor.commands.insertContent("明示指定");
   expect(editor.getAttributes("styledText").fontFamily).toBe("sans-serif");
   expect(editor.getAttributes("styledText").fontSize).toBe(18);
+});
+
+const attrsOf = (editor: Editor) => editor.getJSON().content?.at(-1)?.content?.at(-1)?.marks?.find(mark => mark.type === "styledText")?.attrs;
+const typed = (editor: Editor, text: string) => {
+  editor.view.dom.dispatchEvent(new FocusEvent("focus"));
+  editor.view.dom.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: text }));
+  editor.view.dispatch(editor.state.tr.insertText(text));
+};
+it("goes on in the last color only where that is asked for, and in the last font and size everywhere", () => {
+  const source = create("<p></p>");
+  source.commands.setFontFamily("serif"); source.commands.setFontSize(20); source.commands.setTextColor("#d92d20");
+  typed(source, "赤");
+  expect(attrsOf(source)).toMatchObject({ fontFamily: "serif", fontSize: 20, color: "#d92d20" });
+
+  const body = create("<p></p>"), box = create("<p></p>");
+  typed(body, "本文");
+  expect(attrsOf(body)).toMatchObject({ fontFamily: "serif", fontSize: 20, color: null });
+  // What was typed last had no color of its own: that goes on as well.
+  goOnWithColor(box.view);
+  typed(box, "箱");
+  expect(attrsOf(box)).toMatchObject({ fontFamily: "serif", fontSize: 20, color: null });
+});
+it("begins a box in the last color, keeps the one which is chosen there, and changes no text", () => {
+  const source = create("<p></p>");
+  source.commands.setFontSize(20); source.commands.setTextColor("#d92d20"); typed(source, "赤");
+  const box = create("<p></p>");
+  // The box gets the focus first, and the font and the size with it.
+  box.view.dom.dispatchEvent(new FocusEvent("focus"));
+  goOnWithColor(box.view);
+  expect(box.getAttributes("styledText").color).toBe("#d92d20");
+  typed(box, "箱");
+  expect(attrsOf(box)).toMatchObject({ color: "#d92d20" });
+  // Emptied, it begins again in that color.
+  box.commands.selectAll(); box.commands.deleteSelection(); typed(box, "再");
+  expect(attrsOf(box)).toMatchObject({ color: "#d92d20" });
+
+  const other = create("<p></p>");
+  goOnWithColor(other.view); other.commands.setTextColor("#1570ef"); typed(other, "青");
+  expect(attrsOf(other)).toMatchObject({ color: "#1570ef" });
+  const written = create("<p>前からの字</p>"), before = written.getJSON();
+  goOnWithColor(written.view);
+  expect(written.getJSON()).toEqual(before);
 });

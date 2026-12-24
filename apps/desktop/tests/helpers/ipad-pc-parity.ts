@@ -99,7 +99,7 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
   ],
   "文字の書式": [
     { name: "太字・斜体・下線", pc: ["text:toggleInline", "command:edit.bold", "command:edit.italic", "command:edit.underline"], change: "yes", at: ["text.toggleInline("] },
-    { name: "大きさを1段ずつ変える", pc: ["text:stepFontSize"], change: "yes", at: ["notebook.textSmaller", "notebook.textLarger"] },
+    { name: "大きさを1段ずつ変える", pc: ["text:stepFontSize"], change: "yes", at: ["<TextSelectionTools"] },
     { name: "大きさを数値で選ぶ", pc: ["text:setFontSize", "command:format.fontSize.*"], change: "yes", at: ["text.setFontSize("] },
     { name: "文字の色", pc: ["format:text", "text:setTextColor"], change: "yes", at: ["text.setTextColor(", "<ColorPalette"] },
     { name: "文字の背景色", pc: ["text:setTextBackgroundColor"], change: "yes", at: ["text.setTextBackgroundColor("] },

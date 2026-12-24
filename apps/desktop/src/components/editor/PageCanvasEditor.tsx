@@ -2205,11 +2205,10 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
 
   const handleRequestTextMode = useCallback((screenPoint?: ClientPoint) => {
     setOverlayEditing(false);
+    // 点が無いのは、もう本文にキャレットがあるとき (`backToBody`)。選ばれている段落はそのまま。
+    if (!screenPoint) return;
     onSelect(null);
-
-    if (screenPoint) {
-      focusUnderlyingEditorAtPoint(screenPoint);
-    }
+    focusUnderlyingEditorAtPoint(screenPoint);
   }, [onSelect]);
 
   /**

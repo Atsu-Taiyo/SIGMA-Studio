@@ -207,6 +207,8 @@ export type OverlayActionRequestInput =
   | { type: "writeTextAtPoint"; point: { x: number; y: number } }
   /** These shapes are selected (a text box that a search found). */
   | { type: "selectShapes"; ids: string[] }
+  /** Shapes and boxes are let go, and their editor closes, as by a press on the body. The caret is in the body already. */
+  | { type: "backToBody" }
   /**
    * 選択カードの「…」ボタン。右クリックと同じ図形のメニュー (`OverlayShapeContextMenu`) を、
    * 画面座標 `point` (ボタンの下) に開く。カードは自分のメニューを持たない。

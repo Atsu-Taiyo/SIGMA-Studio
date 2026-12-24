@@ -211,6 +211,7 @@ export const editor = {
     addBelow: "Add below",
     paragraphActions: "Paragraph actions",
     format: "Format",
+    textFormat: "Text format",
     letters: "Text",
     arrangement: "Arrange",
     recentColors: "Recent colors",
