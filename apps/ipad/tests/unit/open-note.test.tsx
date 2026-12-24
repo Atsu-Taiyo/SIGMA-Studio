@@ -11,6 +11,7 @@ import { inkShapes } from "@/lib/notebook-ink";
 import { addShapes } from "@/lib/notebook-pages";
 import { LETTERS, lettersAtOnce } from "../../../desktop/tests/helpers/letters-at-once";
 import { newDocument, NEW_NOTE } from "../../new-note";
+import { AppLoading, setOpening } from "../../Loading";
 import { OpenNote, type NoteEvents, type Opened } from "../../OpenNote";
 
 /** The shell as far as its host sees it: it holds the note, and hands on each change after it is drawn. */
@@ -49,7 +50,7 @@ beforeEach(() => {
   shell.given = [];
   root = createRoot(document.body.appendChild(document.createElement("main")));
 });
-afterEach(() => { act(() => root.unmount()); document.body.replaceChildren(); });
+afterEach(() => { act(() => root.unmount()); document.body.replaceChildren(); vi.restoreAllMocks(); });
 
 it("saves each letter, however fast they come, and the app around it is not drawn again for one", async () => {
   await show(opened(note("ノート")));
@@ -85,4 +86,28 @@ it("goes on with what was drawn here when the file changed elsewhere", async () 
   const ids = (doc: unknown) => inkShapes(doc as SigmaDocument).map(({ id }) => id);
   expect(ids(shell.given.at(-1))).toEqual(["there", "here"]);
   expect([sent.at(-1)!.session, ids(saves().at(-1))]).toEqual(["two", ["there", "here"]]);
+});
+
+it("a note whose screen stops says so in its place, and another one goes on. What was written is with the app, which opens it again", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const other = opened(note("ほか"), "two"), logo = () => document.querySelector(".note-loading");
+  const both = (one: Opened) => act(async () => root.render(<><App opened={other} front={false}/><App opened={one}/><AppLoading visible shown={false} giveUp={() => {}}/></>));
+  const screen = (session: string) => document.querySelector(`[data-note-session=${session}]`)!;
+  await both(opened(note("ノート")));
+  window.dispatchEvent(new Event("beforeinput"));
+  act(() => letter(1));
+  expect(saves().at(-1)!.metadata.tags).toEqual(["1"]);
+  act(() => setOpening(true));
+  expect(logo()).not.toBeNull();
+  sent = [];
+  act(() => change(() => { throw new Error("cannot be drawn"); }));
+  expect(screen("one").querySelector("[role=alert]")!.textContent).toContain("画面が止まりました");
+  expect(screen("two").textContent).toBe("ほか");
+  // Neither the logo nor the launch screen of the app stays over the words.
+  expect(logo()).toBeNull();
+  for (const button of screen("one").querySelectorAll("button")) act(() => button.click());
+  expect(sent).toEqual([{ action: "visible" }, { action: "restart" }, { action: "workspace" }]);
+  // Its file changed meanwhile, and it is read again: that is a new screen.
+  await both(opened(note("ノート"), "three", { again: true }));
+  expect(screen("three").textContent).toBe("ノート");
 });

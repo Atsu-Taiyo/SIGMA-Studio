@@ -6,6 +6,7 @@ import { closeJournal } from "@/components/editor/notebook/ink-journal";
 import type { SigmaDocument } from "@/features/document";
 import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { NoteMark } from "./NoteMark";
+import { ScreenGuard } from "./ScreenGuard";
 import { materials } from "./materials";
 import { copyText } from "./shared/native";
 import { newDocument, NEW_NOTE } from "./new-note";
@@ -148,8 +149,8 @@ export function OpenNote({ opened, front, covered, events, share }: { opened: Op
   const loadMembers = useCallback(async () => peopleInNotebook(screen.current?.comments), []);
   if (!read) return null;
   return <div inert={covered || !front} hidden={!front} className="tablet-editor" data-note-session={session}>
-    <Suspense>
-      <EditorShell key={session + read.docId} loadCommentMentionCandidates={loadMembers} embeddedHost={{
+    <ScreenGuard key={session + read.docId} library><Suspense>
+      <EditorShell loadCommentMentionCandidates={loadMembers} embeddedHost={{
         notebook: true, mark: <NoteMark size={32}/>, document: read, name, inkSession: session, background: !front,
         rename(name) {
           setName(name);
@@ -171,6 +172,6 @@ export function OpenNote({ opened, front, covered, events, share }: { opened: Op
         exportTex,
         materials: materials(),
       }}/>
-    </Suspense>
+    </Suspense></ScreenGuard>
   </div>;
 }

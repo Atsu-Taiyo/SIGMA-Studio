@@ -29,6 +29,7 @@ import type { Notice } from "./shared/material";
 import { OpenShared } from "./shared/OpenShared";
 import { SharedNotices } from "./shared/SharedNotices";
 import { SharingDialog } from "./shared/SharingDialog";
+import { ScreenGuard } from "./ScreenGuard";
 import type { NotePlace, SharingItem } from "./shared/sharing";
 import { forgetWaitingNote, noteOpenedAs } from "@/components/editor/notebook/reference-places";
 
@@ -309,5 +310,5 @@ try { setAppLocale(localStorage.getItem(UI_LOCALE_STORAGE_KEY) === "en" ? "en" :
 catch { setAppLocale("ja"); }
 if (splash) hydrateRoot(splash, <StartupSplash logo={NoteLogo} turnA={!!splash.querySelector(".startup-splash-mark")}/>);
 createRoot(document.getElementById("root")!).render(
-  <CommentAgentMentionsEnabled.Provider value={false}><NotebookPreferences.Provider value={props => <Settings {...props}/>}><App/></NotebookPreferences.Provider></CommentAgentMentionsEnabled.Provider>
+  <CommentAgentMentionsEnabled.Provider value={false}><NotebookPreferences.Provider value={props => <Settings {...props}/>}><ScreenGuard><App/></ScreenGuard></NotebookPreferences.Provider></CommentAgentMentionsEnabled.Provider>
 );

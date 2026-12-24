@@ -7,6 +7,8 @@ import { describeAppCrash, type AppCrashReport } from "@/components/app-crash-re
 
 interface AppErrorBoundaryProps {
   children: ReactNode;
+  /** 画面の一部だけを囲むとき、その場所に出すもの。無ければ全画面のエラー表示を出す。 */
+  fallback?: ReactNode;
 }
 
 interface AppErrorBoundaryState {
@@ -45,6 +47,9 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
     const { report } = this.state;
     if (!report) {
       return this.props.children;
+    }
+    if (this.props.fallback !== undefined) {
+      return this.props.fallback;
     }
     return (
       <AppCrashScreen

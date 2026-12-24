@@ -1,7 +1,8 @@
 import { blobToBase64, downloadGeneratedFile } from "@/lib/download-file";
 
 export type NotebookMessage = {
-  action: "ready" | "visible" | "open" | "folder" | "share" | "export" | "save" | "pageOutput" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink" | "dragmap" | "inkLog" | "photo" | "pull" | "reference" | "video" | "tabs" | "picture" | "field" | "file";
+  /** `restart`: the page cannot go on. The app loads it again, with the notes and the strokes as it has them. */
+  action: "ready" | "visible" | "restart" | "open" | "folder" | "share" | "export" | "save" | "pageOutput" | "pdf" | "imported" | "pick" | "question" | "questionAction" | "tool" | "straight" | "workspace" | "ink" | "dragmap" | "inkLog" | "photo" | "pull" | "reference" | "video" | "tabs" | "picture" | "field" | "file";
   operation?: "show" | "enter" | "local" | "default" | "create" | "bookmark" | "rename"
     /** The name typed so far for a note or folder of the library, kept until the dialog closes. Without a name, none is. */
     | "naming" | "duplicate" | "remove" | "move" | "share" | "close" | "answer" | "copy" | "add" | "taken" | "drop" | "undo" | "switch" | "new" | "order" | "others" | "shared" | "ended" | "refresh"
