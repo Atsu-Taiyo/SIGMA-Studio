@@ -1614,7 +1614,7 @@
 .startup-splash-logo-frame,
 .startup-splash-logo,
 .startup-splash-sweep,
-.startup-splash-sweep img,
+.startup-splash-sweep > *,
 .shape-menu,
 .color-popover,
 .find-widget,
