@@ -1,7 +1,27 @@
 import { PROBLEM_AREA_ORDER, type OverlayShape, type ProblemNode, type SigmaBlock } from "@/features/document";
 
 import { shouldShowProblemArea } from "./problem-area-visibility";
-import { isProblemDisplayFiltered, type ProblemDisplayFilter } from "./problem-display-filter";
+import {
+  FULL_PROBLEM_DISPLAY,
+  isProblemDisplayFiltered,
+  problemDisplayPartOf,
+  type ProblemDisplayFilter,
+  type ProblemDisplayPart,
+} from "./problem-display-filter";
+
+/** この教材の問題が持っている部分。無い部分は切り替えても何も変わらない。 */
+export function collectProblemDisplayParts(content: readonly SigmaBlock[]): ReadonlySet<ProblemDisplayPart> {
+  const parts = new Set<ProblemDisplayPart>();
+  forEachDrawnProblem(content, (problem) => {
+    for (const area of PROBLEM_AREA_ORDER) {
+      if (shouldShowProblemArea(problem, area, FULL_PROBLEM_DISPLAY)) {
+        parts.add(problemDisplayPartOf(area));
+      }
+    }
+    return true;
+  }, FULL_PROBLEM_DISPLAY);
+  return parts;
+}
 
 /**
  * 設定 > 表示 で絞っている間、編集面に描かれないブロック。隠した領域の中のすべてのブロック (入れ子も) と、

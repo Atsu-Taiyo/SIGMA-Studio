@@ -1,0 +1,19 @@
+.pane {
+  scrollbar-gutter: stable;
+}
+
+.pane[data-fitted] :global(:is(.paged-surface-pages, .print-paper-shimmer)) {
+  transform: scale(var(--paper-scale));
+  transform-origin: top center;
+}
+
+.pane[data-fitted] :global(.paged-surface-pages) {
+  margin-bottom: calc(-1 * var(--paper-slack));
+}
+
+@media print {
+  .pane[data-fitted] :global(.paged-surface-pages) {
+    margin-bottom: 0;
+    transform: none;
+  }
+}

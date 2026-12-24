@@ -2963,7 +2963,7 @@
   .editor-menubar,
   .workspace,
   .workspace-page-shell,
-  [data-modal-backdrop]:not([data-size="fullscreen"]),
+  [data-modal-backdrop]:not([data-size="paper"]),
   .file-access-backdrop,
   .preview-toolbar,
   .print-page-toolbar,

@@ -14,12 +14,12 @@ import styles from "./Modal.module.css";
 interface ModalFrameProps extends Omit<HTMLAttributes<HTMLDivElement>, "title"> {
   open: boolean;
   onDismiss: () => void;
-  /** `fullscreen` は画面全体を覆う面 (印刷プレビューなど)。背面の余白・枠・角丸・影を持たない。 */
-  size?: "sm" | "md" | "lg" | "xl" | "fullscreen";
+  /** `paper` は紙面の見本を載せる面 (出力する)。高さが決まっていて、開くときに縮めず、印刷では紙面だけを紙へ流す。 */
+  size?: "sm" | "md" | "lg" | "xl" | "paper";
   embedded?: boolean;
   /**
-   * false のときは body へ移さず、置いた場所に描く。印刷で紙面をアプリの中の位置に流す全画面の面
-   * (印刷プレビュー) だけが使う。背面の隔離は、面から body までの各段で面を含まない兄弟を対象にする。
+   * false のときは body へ移さず、置いた場所に描く。印刷で紙面をアプリの中の位置に流す面
+   * (出力する) だけが使う。背面の隔離は、面から body までの各段で面を含まない兄弟を対象にする。
    */
   portal?: boolean;
   layer?: "base" | "nested";

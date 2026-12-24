@@ -1,0 +1,124 @@
+/* 出力と取り込みの共通の配置。左の列で選んで押し、右にその物を見せる。 */
+.body {
+  flex: 1 1 auto;
+  container-type: inline-size;
+}
+
+.frame {
+  display: grid;
+  height: 100%;
+  min-height: 460px;
+  grid-template-columns: 264px minmax(0, 1fr);
+}
+
+.side {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  border-right: 1px solid var(--border-subtle);
+}
+
+.choices {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-md);
+}
+
+/* 設定・様子・ボタンの左端は、形式の絵の左端にそろえる。 */
+.settings {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: var(--space-lg);
+  padding: var(--space-sm) var(--space-xl) var(--space-lg);
+}
+
+.setting {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+
+.settingLabel {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 14px;
+}
+
+.action {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-xl) var(--space-xl);
+}
+
+.status {
+  min-height: 16px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.press {
+  width: 100%;
+}
+
+.pane {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface-muted);
+}
+
+/* 幅の狭い窓と画面では、選ぶ・設定する・見る・押すを縦に積む。 */
+@container (max-width: 639px) {
+  .frame {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+  }
+
+  .side {
+    display: contents;
+  }
+
+  .choices {
+    overflow: visible;
+  }
+
+  .pane {
+    order: 1;
+    border-block: 1px solid var(--border-subtle);
+  }
+
+  .action {
+    order: 2;
+    padding-block: var(--space-md) var(--space-lg);
+  }
+}
+
+@media (pointer: coarse) {
+  .press {
+    min-height: 44px;
+  }
+}
+
+@media print {
+  .frame,
+  .pane {
+    display: block;
+    height: auto;
+    overflow: visible;
+    background: none;
+  }
+
+  .side {
+    display: none;
+  }
+}

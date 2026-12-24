@@ -1,0 +1,45 @@
+.paper {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+/* ほかの形式を選んでいる間は、紙面を組んだまま隠す。`display: none` では寸法が消えて組み直しになる。 */
+.paper[data-covered] {
+  visibility: hidden;
+}
+
+.file {
+  position: absolute;
+  inset: 0;
+}
+
+.part {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.pageCountPending {
+  width: 56px;
+  height: 8px;
+  margin-block: var(--space-xs);
+  border-radius: var(--radius-control);
+  background: var(--surface-strong);
+}
+
+@media (pointer: coarse) {
+  .part {
+    min-height: 32px;
+  }
+}
+
+@media print {
+  .paper {
+    display: block;
+  }
+}

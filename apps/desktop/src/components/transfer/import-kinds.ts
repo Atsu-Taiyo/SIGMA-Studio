@@ -1,0 +1,104 @@
+import type { LucideIcon } from "lucide-react";
+
+import { EXTENSION_ICON_COMPONENTS } from "@/components/editor/extensions/extension-icons";
+import type { ChoiceGroupOption } from "@/components/ui/ChoiceGroup";
+import { ICONS } from "@/components/ui/icons";
+import type { ExtensionMenuGroup } from "@/lib/extension-contracts";
+import type { Translate } from "@/lib/i18n";
+import { isSupportedOverlayImageFile, OVERLAY_IMAGE_FILE_ACCEPT } from "@/lib/overlay-image-files";
+import { isPdfFilename, PDF_IMPORT_ACCEPT } from "@/lib/pdf-import/build-document";
+import { isPowerPointPptxFilename, POWERPOINT_IMPORT_ACCEPT } from "@/lib/powerpoint-import";
+import { isTexFilename } from "@/lib/tex-import";
+
+/** `here` は開いている教材、`fresh` は新しい教材。 */
+export type ImportPlace = "here" | "fresh";
+
+/** 「取り込む」に並べる1行。 */
+export interface ImportKind extends ChoiceGroupOption<string> {
+  icon: LucideIcon;
+  /** 入れられる先。先に書いた方を選んでおく。 */
+  places: readonly ImportPlace[];
+  /** ファイルで受け取るもの。無い行は、文字を貼る (`text`) か、選ぶ所から相手が行う (`run`)。 */
+  file?: {
+    /** `<input type="file">` の `accept`。 */
+    accept: string;
+    /** 落としたファイルがこの行のものか。 */
+    takes(file: File): boolean;
+    /** いくつもまとめて取り込める。 */
+    multiple?: true;
+  };
+  /** 選ぶ所から相手が行うもの (拡張機能)。 */
+  run?(): void;
+  /** `run` の行の説明。1行目が何をするか、残りは拡張機能がメニューに書いた文。 */
+  about?: readonly string[];
+}
+
+const FILES = {
+  pdf: { accept: PDF_IMPORT_ACCEPT, takes: (file) => isPdfFilename(file.name) },
+  powerPoint: { accept: POWERPOINT_IMPORT_ACCEPT, takes: (file) => isPowerPointPptxFilename(file.name) },
+  tex: { accept: ".tex,.latex,text/x-tex,application/x-tex", takes: (file) => isTexFilename(file.name) },
+  image: { accept: OVERLAY_IMAGE_FILE_ACCEPT, takes: isSupportedOverlayImageFile, multiple: true },
+  sigma: { accept: ".sigma,.json,application/json", takes: (file) => /\.(?:sigma|json)$/i.test(file.name) },
+} as const satisfies Record<string, NonNullable<ImportKind["file"]>>;
+
+const PICTURES = {
+  pdf: ICONS.formatPdf.picture,
+  powerPoint: ICONS.formatPowerPoint.picture,
+  tex: ICONS.formatTex.picture,
+  image: ICONS.formatImage.picture,
+  sigma: ICONS.formatSigma.picture,
+  text: ICONS.formatText.picture,
+} as const satisfies Record<keyof typeof FILES | "text", LucideIcon>;
+
+export interface ImportScope {
+  /** PDF を読めるか。読むのはデスクトップ版の主プロセスか、iPad の器。 */
+  readsPdf: boolean;
+  /** ほかのアプリに埋め込まれている。デスクトップ版の案内を出さない。 */
+  isEmbedded?: boolean;
+  /** 開いている教材に入れられるもの。ホームでは無し。 */
+  here?: {
+    /** 問題や本文。ホワイトボードと、紙面を写した教材 (PDF・PowerPoint) には、本文の並びが無い。 */
+    content: boolean;
+    image: boolean;
+  };
+  extensions?: readonly ExtensionMenuGroup[];
+  runExtension?(extensionId: string, itemId: string): void;
+}
+
+/** 「取り込む」に並べるもの。拡張機能が足したものは、その名前の見出しの下に続ける。 */
+export function listImportKinds(
+  { readsPdf, isEmbedded, here, extensions = [], runExtension }: ImportScope,
+  t: Translate<"chrome">,
+): readonly ImportKind[] {
+  const row = (value: keyof typeof PICTURES, places: readonly ImportPlace[]): ImportKind => ({
+    value,
+    label: t(`transfer.import.${value}`),
+    icon: PICTURES[value],
+    places,
+    ...(value !== "text" && { file: FILES[value] }),
+  });
+  const content: readonly ImportPlace[] = here?.content ? ["here", "fresh"] : ["fresh"];
+  const pdf = row("pdf", ["fresh"]);
+  return [
+    ...(readsPdf ? [pdf] : []),
+    row("powerPoint", ["fresh"]),
+    row("tex", content),
+    ...(here?.image ? [row("image", ["here"])] : []),
+    row("sigma", content),
+    row("text", content),
+    ...(readsPdf || isEmbedded ? [] : [{ ...pdf, disabled: true, note: t("transfer.output.desktopOnly") }]),
+    ...extensions.flatMap((group) => group.sections.flatMap((section, sectionIndex) => {
+      const texts = section.entries.flatMap((entry) => entry.type === "text" ? [entry.text] : []);
+      return section.entries.filter((entry) => entry.type === "button").map((entry, index): ImportKind => ({
+        value: `${group.extensionId}/${entry.id}`,
+        label: entry.label,
+        icon: entry.icon ? EXTENSION_ICON_COMPONENTS[entry.icon] : ICONS.formatExtension.picture,
+        places: ["fresh"],
+        // アプリ自身の行に見えないように、拡張機能の名前から始める。
+        ...(index === 0 && { heading: sectionIndex === 0 ? group.name : section.title }),
+        about: [entry.description ?? entry.label, ...texts],
+        run: () => runExtension?.(group.extensionId, entry.id),
+      }));
+    })),
+  ];
+}

@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
+import type { ImportPlace } from "@/components/transfer/import-kinds";
+import type { OutputFormat } from "@/components/transfer/output-formats";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { deliverHistoryShortcutToFocusedSurface } from "./command-shortcut-targets";
 
@@ -10,9 +12,9 @@ export interface DesktopMenuActionOptions {
   isImeCompositionActive(): boolean;
   runShortcutCommandRef: RefObject<(commandId: "edit.undo" | "edit.redo") => void>;
   createDocumentTab(): unknown;
-  openDocumentViaDesktop(): unknown;
-  exportJson(): unknown;
-  openPrintPreview(): unknown;
+  /** 「取り込む」「出力する」のダイアログ。メニューの項目は、その形式を選んだ状態で開く。 */
+  openImport(wanted: { kind: string; place: ImportPlace }): unknown;
+  openOutput(format: OutputFormat): unknown;
   setDesktopSettingsUpdateCheckRequest: Dispatch<SetStateAction<number>>;
   setDesktopSettingsOpen: Dispatch<SetStateAction<boolean>>;
 }
@@ -20,7 +22,7 @@ export interface DesktopMenuActionOptions {
 /** 購読は維持し、確定した最新 render のアクションをネイティブメニューへ配送する。 */
 export function useDesktopMenuActions({
   isDesktopApp, isModalSurfaceOpen, isImeCompositionActive, runShortcutCommandRef,
-  createDocumentTab, openDocumentViaDesktop, exportJson, openPrintPreview,
+  createDocumentTab, openImport, openOutput,
   setDesktopSettingsUpdateCheckRequest, setDesktopSettingsOpen,
 }: DesktopMenuActionOptions) {
 
@@ -64,9 +66,9 @@ export function useDesktopMenuActions({
   useEffect(() => {
     desktopMenuHandlersRef.current = {
       newDocument: createDocumentTab,
-      openDocument: openDocumentViaDesktop,
-      saveDocument: exportJson,
-      printDocument: openPrintPreview,
+      openDocument: () => openImport({ kind: "sigma", place: "fresh" }),
+      saveDocument: () => openOutput("sigma"),
+      printDocument: () => openOutput("pdf"),
       // Edit メニューの Undo / Redo は ⌘Z / ⇧⌘Z を持ったままで、**キー押下もクリックも
       // 同じ click ハンドラを通って**ここへ来る (ネイティブメニューが role: "undo" だった頃は
       // click が無視されて webContents.undo() が走っていた。electron/main.ts 参照)。

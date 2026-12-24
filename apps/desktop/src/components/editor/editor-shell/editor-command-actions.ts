@@ -86,7 +86,7 @@ export interface EditorCommandApplicationPorts {
   resetZoom(): void;
   setSettingsFocusEntryId(id: string | undefined): void;
   setCommandPaletteOpen(open: boolean): void;
-  openPrintPreview(): void;
+  openPrintPreview(format: "pdf"): void;
   toggleCommentsPanel(): void;
   /** アウトラインのカード (OutlineDock) を開く。 */
   openOutlineDock(): void;
@@ -300,7 +300,7 @@ export function createEditorCommandRunner(
       return;
     }
     if (commandId === "view.printPreview") {
-      openPrintPreview();
+      openPrintPreview("pdf");
       return;
     }
     if (commandId === "view.comments") {

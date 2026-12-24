@@ -1,5 +1,6 @@
 import {
-  ChartSpline, ClipboardCopy, Copy, FileQuestion, FolderInput, Minus, MinusCircle, Pencil, Plus, PlusCircle, RotateCcw, Rows3, SlidersHorizontal, Square,
+  ChartSpline, ClipboardCopy, ClipboardPaste, Copy, Download, FileCode, FilePen, FileQuestion, FileText, FolderInput, FolderOpen, Image as ImageIcon, Minus, MinusCircle, Pencil, Plus, PlusCircle,
+  Presentation, Printer, Puzzle, RotateCcw, Rows3, SlidersHorizontal, Square,
   type LucideIcon,
 } from "lucide-react";
 import type { ParseKeys } from "i18next";
@@ -14,7 +15,7 @@ type Word = { [Ns in AppNamespace]: readonly [namespace: Ns, key: ParseKeys<Ns>]
  * - 同じ意味の操作は、同じ名前の行を使う。別の絵を選ばない。場所によって違っていたものは、ツールバー・挿入のメニュー・
  *   右クリックの絵を正とした。
  * - `word` は画面での呼び名。`icons.test.ts` は、この言葉の付いた操作がどの画面でも同じ絵であることを確かめる。
- * - `word` の無い行は、向きや増減などの印。
+ * - `word` の無い行は、向きや増減などの印と、「出力する」「取り込む」の一覧に並ぶ形式の絵。
  */
 export const ICONS = {
   // 編集
@@ -29,6 +30,18 @@ export const ICONS = {
   problem: { picture: FileQuestion, word: ["chrome", "appMenu.insert.problem"] },
   graph: { picture: ChartSpline, word: ["chrome", "appMenu.insert.graph"] },
   table: { picture: Rows3, word: ["ai", "quickAction.label.table"] },
+
+  // 出力する・取り込む
+  import: { picture: FolderOpen, word: ["chrome", "transfer.import.title"] },
+  export: { picture: Download, word: ["chrome", "transfer.output.title"] },
+  formatPdf: { picture: FileText },
+  formatPrint: { picture: Printer },
+  formatTex: { picture: FileCode },
+  formatSigma: { picture: FilePen },
+  formatPowerPoint: { picture: Presentation },
+  formatImage: { picture: ImageIcon },
+  formatText: { picture: ClipboardPaste },
+  formatExtension: { picture: Puzzle },
 
   // 表示
   zoomOut: { picture: MinusCircle, word: ["chrome", "view.zoomOut"] },
