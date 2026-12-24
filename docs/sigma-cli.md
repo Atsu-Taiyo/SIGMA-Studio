@@ -255,7 +255,7 @@ node sigma.cjs local preview lesson.sigma --flow-width 360 --output-profile stud
 
 `fit` は教員用の確定紙面から本文に固定した図の座標を読み、連動する図の位置と一緒に保存します。本文に固定していない図の配置や、必要な余白は自動で決まりません。
 
-`check --paper` は確定紙面を測り、問題があれば終了コード 1 と `data.issues` を返します。`code` は形式・数式・空欄・切れ・はみ出し・重なり・画像・参照切れの種類、`page` は 1 から始まるページ番号、`id` は対象の ID、`otherId` は相手の ID です。描画前の形式エラーなど場所が分からない場合があります。図表の下に続く行が重なるとき、`additionalSpacePx` は固定先の段落の `spaceAfterPx` に足す量の目安です。検査は文字列や図の矩形に基づくため、意図した重なりや空行も指摘することがあります。図の内部の線や文字がすべて読めるかは PNG で確認してください。
+`check --paper` は確定紙面を測り、問題があれば終了コード 1 と `data.issues` を返します。`code` は形式・数式・空欄・切れ・はみ出し・重なり・画像・参照切れの種類、`page` は 1 から始まるページ番号、`id` は対象の ID、`otherId` は相手の ID です。描画前の形式エラーなど場所が分からない場合があります。図表の下に続く行が重なるとき、`additionalSpacePx` は固定先の段落の `spaceAfterPx` に足す量の目安です。次の段やページへ続く段落・囲みは、それぞれの段・ページに見えている行だけを検査します。検査は文字列や図の矩形に基づくため、意図した重なりや空行も指摘することがあります。図の内部の線や文字がすべて読めるかは PNG で確認してください。
 
 
 `local lint` は `.sigma`（またはディレクトリ内の `.sigma`）を読み取り専用で検査します。ログインも書き込みも行わず、各ファイルの `revisionBefore` と `revisionAfter` は同じ値、`unchanged` は true です（単一ファイルでは `data.revisionBefore`・`data.revisionAfter`・`data.unchanged` も同じ値を返します）。既定では用語6組・記号2組、見出し枠、問題枠の余白（2〜16px）、数式書体、方針の位置、空白参照、鉄則リンク、解答末尾の「■」を検査します。`--input-file rules.json` で `consistencyRules` 形式のルールを上書きでき、`exceptions` に `{"rule":"terms","problemId":"問題ID"}` や `{"rule":"solutionEndMarker","blockId":"ブロックID"}`（`rule` は `"*"` も可）を並べた除外を指定できます。結果は `data.rules`・`data.ruleSummary`（ルール設定）・`data.exceptions`・`data.issuesByRule`（ルールごとの違反件数）・各ファイルの `relativePath`/`readPath`/`revisionBefore`/`revisionAfter`/`unchanged`/`issueCount`/`issues`（`rule`・`expected`・`actual`）/`issuesByRule`、`data.counts`（`files`・`issues`・`filesWithIssues` と `skipped` の内訳）、`data.skipped` を返します。
