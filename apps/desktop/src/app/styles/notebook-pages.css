@@ -30,10 +30,10 @@
   padding:0 var(--space-lg) var(--bottom-room,var(--space-xl)); overflow:hidden auto; overscroll-behavior:contain; scrollbar-width:none;
 }
 .notebook-side .notebook-thumbs > button {
-  position:relative; min-width:0; border:0; color:var(--text-secondary); background:transparent; font-weight:500; line-height:1.4;
+  position:relative; min-width:0; border:0; color:var(--text-secondary); background:transparent; font-weight:400; line-height:1.4;
   touch-action:manipulation; -webkit-touch-callout:none;
 }
-.notebook-side .notebook-thumbs > button[aria-current=page] { color:var(--text-primary); font-weight:700; }
+.notebook-side .notebook-thumbs > button[aria-current=page] { color:var(--text-primary); font-weight:650; }
 /* The picture fills the button: under a mouse its frame tells, and not a face behind it. */
 .notebook-side .notebook-thumbs > button:hover:not(:disabled) { background:transparent; }
 .notebook-thumbs > button:hover:not([aria-current=page],[aria-pressed]) > .notebook-thumb { outline-color:var(--border-strong); }
@@ -69,12 +69,13 @@
 .notebook-lift[data-pulled] { scale:.6; }
 /* Several pages lie on one another, with their number at the corner. It is as large on the way as before. */
 .notebook-lift[data-count] {
+  /* eslint-disable-next-line design-system/shadow-token -- 影ではなく、後ろに重なっているページ2枚の縁を描く */
   box-shadow:5px 5px 0 var(--background), 5px 5px 0 1px var(--border), 10px 10px 0 var(--background), 10px 10px 0 1px var(--border), var(--shadow-floating);
 }
 .notebook-lift[data-count]::after {
   content:attr(data-count); position:absolute; z-index:3; top:-12px; right:-12px; display:grid; place-items:center; min-width:24px; height:24px;
   padding:0 var(--space-xs); border-radius:var(--radius-round); color:var(--background); background:var(--text-primary);
-  font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; transition:scale 140ms ease-out;
+  font-size:13px; font-weight:650; font-variant-numeric:tabular-nums; transition:scale 140ms ease-out;
 }
 .notebook-lift[data-count][data-pulled]::after { scale:1.6667; }
 @media (prefers-reduced-motion:reduce) { .notebook-lift, .notebook-lift::after { transition:none; } }
@@ -90,7 +91,7 @@
 
 /* The picture of a page is written in the type of the paper, not in that of the button around it. */
 :is(.notebook-side, .notebook-lift) .notebook-thumb-page {
-  color:var(--text-primary); white-space:normal; font-size:var(--editor-font-size,12pt); font-weight:400; font-variant-numeric:normal; line-height:normal;
+  color:var(--text-primary); white-space:normal; font-size:var(--editor-font-size,var(--doc-font-size)); font-weight:400; font-variant-numeric:normal; line-height:normal;
 }
 .notebook-page-pattern { position:absolute; inset:0; opacity:.55; }
 .notebook-page-text { position:absolute; inset:0; z-index:1; }

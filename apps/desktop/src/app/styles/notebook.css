@@ -66,7 +66,7 @@
 .notebook-tools button.notebook-kind { min-height: 40px; }
 /* "Write" shows the color of the kind in hand as a dot at its corner. */
 .notebook-tools button:has(> .notebook-tool-ink) { position: relative; }
-.notebook-tool-ink { position: absolute; right: 2px; bottom: 2px; width: 10px; height: 10px; border-radius: var(--radius-round); box-shadow: 0 0 0 2px var(--surface); }
+.notebook-tool-ink { position: absolute; right: 2px; bottom: 2px; width: 10px; height: 10px; border-radius: var(--radius-round); outline: 2px solid var(--surface); }
 .notebook-tools button.notebook-color, .notebook-tools button.notebook-size { width: 32px; }
 /* A dot below says which color and which width is chosen, and nothing else does: it is seen under a white ink as well. */
 :is(.notebook-tools,.notebook-pop:is([data-menu=options],[data-menu=inks])) button:is(.notebook-color,.notebook-size)[aria-pressed=true] { background: transparent; border-color: transparent; }
