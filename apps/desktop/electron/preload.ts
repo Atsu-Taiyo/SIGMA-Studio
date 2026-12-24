@@ -33,6 +33,18 @@ const desktopAPI = {
   },
   isDesktop: true as const,
   platform: process.platform,
+  /** Memory the system can still hand out, and all of it, in KB (null when it cannot be read). */
+  systemMemory() {
+    try {
+      const memory = process.getSystemMemoryInfo();
+      // macOS reports only unused pages as free; the file cache and purgeable memory are given back on demand.
+      const available = process.platform === "darwin" ? memory.free + (memory.fileBacked ?? 0) + (memory.purgeable ?? 0)
+        : process.platform === "linux" ? memory.available ?? memory.free : memory.free;
+      return { availableKB: available, totalKB: memory.total };
+    } catch {
+      return null;
+    }
+  },
   shareLinks: {
     pending: () => ipcRenderer.invoke("share-link:pending"),
     acknowledge: (id: string) => ipcRenderer.invoke("share-link:acknowledge", id),

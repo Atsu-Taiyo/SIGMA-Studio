@@ -96,8 +96,8 @@ export function useDocumentSaveBoundary({
   refuseSave,
 }: Dependencies) {
   /** Every save of this hook checks `refuseSave` first, so that a pane kept behind another tab never writes its file. */
-  const writeDocumentRecord = useCallback((write: Parameters<typeof saveDocumentRecord>[0], options?: Parameters<typeof saveDocumentRecord>[1]): Promise<StorageResult> =>
-    refuseSave?.() ? Promise.resolve({ ok: false, error: "parked" }) : saveDocumentRecord(write, options), [refuseSave]);
+  const writeDocumentRecord = useCallback((...args: Parameters<typeof saveDocumentRecord>): Promise<StorageResult> =>
+    refuseSave?.() ? Promise.resolve({ ok: false, error: "parked" }) : saveDocumentRecord(...args), [refuseSave]);
 
 
 

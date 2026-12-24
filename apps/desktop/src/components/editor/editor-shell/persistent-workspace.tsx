@@ -19,6 +19,8 @@ interface Pane {
   close?: (fileId: string) => Promise<void>;
   /** Whether this pane may stay mounted behind the visible one after its tab is left (a saved local material). */
   canPark?: () => boolean;
+  /** About how much memory keeping it behind takes, in MB (`estimateParkedMemoryMB`). */
+  parkCost?: () => number;
   grid?: WorkspaceTabGroupGridProps;
   /** Kept behind after its tab was left; nothing in it may write or save until it is shown again (`refuseParkedWrite`). */
   parked?: boolean;
@@ -26,6 +28,37 @@ interface Pane {
 
 /** Names of the counters for a parked pane thrown away (R3): `PersistentWorkspace.parkedDiscarded.<reason>`. */
 export const PARKED_DISCARD_COUNTER = "PersistentWorkspace.parkedDiscarded";
+type DiscardReason = "document-write" | "save" | "timeout" | "low-memory";
+
+/** A kept pane goes after this long behind: coming back later opens the material again, as before. */
+export const PARKED_LIFETIME_MS = 5 * 60_000;
+/** How often a kept pane checks its time and the system's memory. */
+export const PARKED_CHECK_MS = 30_000;
+/** Memory the system must still have to spare with a pane kept behind. */
+export const PARKED_MIN_AVAILABLE_MB = 1_024;
+/** Where the system's memory cannot be read, only machines with more than this keep a pane behind. */
+export const PARKED_MIN_TOTAL_MB = 8_192;
+/** A material that would take more than this kept behind is not kept. */
+export const PARKED_MAX_COST_MB = 450;
+
+/**
+ * About how much memory a material kept behind takes, in MB. Measured on the renderer of a material with figures spread
+ * over its pages: about 420 MB at 40 pages and 2,200 figures, about 290 MB at 20 pages and 1,100.
+ */
+export function estimateParkedMemoryMB({ pages, figures }: { pages: number; figures: number }): number {
+  return 160 + 3.25 * pages + 0.059 * figures;
+}
+
+export interface SystemMemory { availableMB: number | null; totalMB: number | null }
+function readSystemMemory(): SystemMemory {
+  const memory = typeof window === "undefined" ? null : window.desktopAPI?.systemMemory?.() ?? null;
+  return memory ? { availableMB: memory.availableKB / 1024, totalMB: memory.totalKB / 1024 } : { availableMB: null, totalMB: null };
+}
+/** Whether the system can spare `cost` MB more for a kept pane (0 for one already kept). */
+export function memoryAllowsParking(memory: SystemMemory, cost: number): boolean {
+  if (memory.availableMB !== null) return memory.availableMB - cost >= PARKED_MIN_AVAILABLE_MB;
+  return memory.totalMB !== null && memory.totalMB > PARKED_MIN_TOTAL_MB;
+}
 
 /** Mounted editors belong to visible documents, independently of the focused chrome. */
 export class PersistentWorkspace {
@@ -40,6 +73,8 @@ export class PersistentWorkspace {
   private paneListeners = new Set<() => void>();
   private gridListeners = new Set<() => void>();
   private gridRevision = 0;
+  private parkedCheck: ReturnType<typeof setInterval> | null = null;
+  constructor(private readonly systemMemory: () => SystemMemory = readSystemMemory) {}
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
   subscribePanes = (listener: () => void) => { this.paneListeners.add(listener); return () => this.paneListeners.delete(listener); };
   subscribeGrid = (listener: () => void) => { this.gridListeners.add(listener); return () => this.gridListeners.delete(listener); };
@@ -78,7 +113,7 @@ export class PersistentWorkspace {
     document.body.appendChild(this.frame);
     if (this.panes.length === 0) this.addPane();
   }
-  disposeFrame() { this.frame?.remove(); }
+  disposeFrame() { this.frame?.remove(); this.stopParkedCheck(); }
   placeGrid(slot: HTMLDivElement) {
     if (!this.gridRoot || !this.frame) return;
     const bounds = slot.getBoundingClientRect();
@@ -166,7 +201,13 @@ export class PersistentWorkspace {
     if (pane.canPark?.() && !pane.dirty?.()) {
       for (const other of this.panes) if (other.parked) this.drop(other);
       pane.parked = true;
+      if (!memoryAllowsParking(this.systemMemory(), pane.parkCost?.() ?? 0)) { this.discard(pane, "low-memory"); return; }
       this.paneListeners.forEach(listener => listener());
+      const since = Date.now();
+      this.parkedCheck = setInterval(() => {
+        if (Date.now() - since >= PARKED_LIFETIME_MS) this.discard(pane, "timeout");
+        else if (!memoryAllowsParking(this.systemMemory(), 0)) this.discard(pane, "low-memory");
+      }, PARKED_CHECK_MS);
       return;
     }
     this.drop(pane);
@@ -174,21 +215,30 @@ export class PersistentWorkspace {
   /** Throws a kept pane away without counting it: its tab is being closed. */
   discardParked(pane: Pane) { if (pane.parked) this.drop(pane); }
   /** Shows a kept pane again: its tab is visible. */
-  unpark(pane: Pane) { pane.parked = false; }
+  unpark(pane: Pane) { pane.parked = false; this.stopParkedCheck(); }
   /**
    * The one entrance every write and save of a pane goes through while it is kept behind: it refuses and throws the
    * pane away, so that its tab opens the material again from the file. Returns whether it refused.
    */
   refuseParkedWrite(pane: Pane, reason: "document-write" | "save"): boolean {
     if (!pane.parked) return false;
+    this.discard(pane, reason);
+    return true;
+  }
+  /** Throws a kept pane away and counts why. Every way a kept pane goes, but the closing of its tab, comes here. */
+  private discard(pane: Pane, reason: DiscardReason) {
     countPerformanceEvent(`${PARKED_DISCARD_COUNTER}.${reason}`);
-    // Also on the page in every build, for the e2e tests: `data-discarded-document-write` / `data-discarded-save`.
+    // Also on the page in every build, for the e2e tests: `data-discarded-<reason>`.
     const attribute = `data-discarded-${reason}`;
     this.holdRoot?.setAttribute(attribute, String(Number(this.holdRoot.getAttribute(attribute) ?? 0) + 1));
     this.drop(pane);
-    return true;
+  }
+  private stopParkedCheck() {
+    if (this.parkedCheck !== null) clearInterval(this.parkedCheck);
+    this.parkedCheck = null;
   }
   private drop(pane: Pane) {
+    if (pane.parked) this.stopParkedCheck();
     pane.parked = false;
     this.panes = this.panes.filter(candidate => candidate !== pane);
     this.paneListeners.forEach(listener => listener());
@@ -298,7 +348,7 @@ export function PersistentWorkspaceCanvas(props: WorkspaceTabGroupGridProps) {
   </>;
 }
 
-export function usePersistentPaneLifecycle(fileId: string, ready: boolean, ports: Pick<Pane, "save" | "dirty" | "cleanup" | "close" | "canPark">) {
+export function usePersistentPaneLifecycle(fileId: string, ready: boolean, ports: Pick<Pane, "save" | "dirty" | "cleanup" | "close" | "canPark" | "parkCost">) {
   const context = usePersistentWorkspacePane();
   useLayoutEffect(() => {
     if (!context) return;

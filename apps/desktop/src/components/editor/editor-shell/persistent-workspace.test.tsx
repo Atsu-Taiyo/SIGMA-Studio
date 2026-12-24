@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
-import { PersistentWorkspace } from "./persistent-workspace";
+import { estimateParkedMemoryMB, memoryAllowsParking, PARKED_LIFETIME_MS, PARKED_MAX_COST_MB, PersistentWorkspace, type SystemMemory } from "./persistent-workspace";
 
-function editors() {
-  const workspace = new PersistentWorkspace();
+function editors(memory: () => SystemMemory = () => ({ availableMB: 16_000, totalMB: 32_000 })) {
+  const workspace = new PersistentWorkspace(memory);
   const a = workspace.addPane("a");
   const b = workspace.addPane("b");
   a.ready = b.ready = true;
@@ -50,8 +50,8 @@ describe("mounted workspace document lifecycle", () => {
   });
 });
 describe("a saved local material kept behind its tab", () => {
-  function parkable() {
-    const { workspace, a, b } = editors();
+  function parkable(memory?: () => SystemMemory) {
+    const { workspace, a, b } = editors(memory);
     for (const pane of [a, b]) {
       pane.save = vi.fn(async () => ({ ok: true }));
       pane.dirty = () => false;
@@ -116,6 +116,74 @@ describe("a saved local material kept behind its tab", () => {
     expect(workspace.panes).toContain(b);
     workspace.discardParked(a);
     expect(workspace.panes).not.toContain(a);
+  });
+});
+describe("limits on a material kept behind", () => {
+  function kept(memory: () => SystemMemory) {
+    const workspace = new PersistentWorkspace(memory);
+    const pane = workspace.addPane("a");
+    Object.assign(pane, { ready: true, save: async () => ({ ok: true }), dirty: () => false, canPark: () => true, parkCost: () => 400 });
+    return { workspace, pane };
+  }
+  it("throws a kept pane away after five minutes behind, and counts it", async () => {
+    vi.useFakeTimers();
+    try {
+      const { workspace, pane } = kept(() => ({ availableMB: 16_000, totalMB: 32_000 }));
+      const counters = await import("@/lib/performance");
+      const count = vi.spyOn(counters, "countPerformanceEvent");
+      await workspace.release(pane, () => true);
+      vi.advanceTimersByTime(PARKED_LIFETIME_MS - 30_000);
+      expect(pane.parked).toBe(true);
+      vi.advanceTimersByTime(30_000);
+      expect(workspace.panes).not.toContain(pane);
+      expect(count).toHaveBeenCalledWith("PersistentWorkspace.parkedDiscarded.timeout");
+      count.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("stops the clock when the pane is shown again", async () => {
+    vi.useFakeTimers();
+    try {
+      const { workspace, pane } = kept(() => ({ availableMB: 16_000, totalMB: 32_000 }));
+      await workspace.release(pane, () => true);
+      workspace.unpark(pane);
+      vi.advanceTimersByTime(PARKED_LIFETIME_MS * 2);
+      expect(workspace.panes).toContain(pane);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("does not keep a pane the system's memory cannot spare, and lets one go when memory runs low", async () => {
+    vi.useFakeTimers();
+    try {
+      let available = 1_200;
+      const { workspace, pane } = kept(() => ({ availableMB: available, totalMB: 16_000 }));
+      await workspace.release(pane, () => true);
+      expect(workspace.panes).not.toContain(pane);
+      available = 8_000;
+      const next = kept(() => ({ availableMB: available, totalMB: 16_000 }));
+      await next.workspace.release(next.pane, () => true);
+      expect(next.pane.parked).toBe(true);
+      available = 900;
+      vi.advanceTimersByTime(30_000);
+      expect(next.workspace.panes).not.toContain(next.pane);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("keeps one only on machines with more than 8 GB where the free memory cannot be read", () => {
+    expect(memoryAllowsParking({ availableMB: null, totalMB: 8_192 }, 400)).toBe(false);
+    expect(memoryAllowsParking({ availableMB: null, totalMB: null }, 400)).toBe(false);
+    expect(memoryAllowsParking({ availableMB: null, totalMB: 16_384 }, 400)).toBe(true);
+    expect(memoryAllowsParking({ availableMB: 1_500, totalMB: 16_384 }, 400)).toBe(true);
+    expect(memoryAllowsParking({ availableMB: 1_300, totalMB: 16_384 }, 400)).toBe(false);
+  });
+  it("estimates the measured materials and leaves larger ones out", () => {
+    expect(estimateParkedMemoryMB({ pages: 40, figures: 2_200 })).toBeCloseTo(420, 0);
+    expect(estimateParkedMemoryMB({ pages: 20, figures: 1_100 })).toBeCloseTo(290, 0);
+    expect(estimateParkedMemoryMB({ pages: 40, figures: 2_200 })).toBeLessThanOrEqual(PARKED_MAX_COST_MB);
+    expect(estimateParkedMemoryMB({ pages: 50, figures: 2_500 })).toBeGreaterThan(PARKED_MAX_COST_MB);
   });
 });
 describe("body-level grid placement", () => {

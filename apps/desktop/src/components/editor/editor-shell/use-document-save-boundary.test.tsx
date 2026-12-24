@@ -169,6 +169,18 @@ it("skips writes, autosave and close history for a view missing unknown figures"
   expect(writes).toEqual([]);
 });
 
+it("writes nothing, by autosave, a save or a boundary save, while the pane refuses its saves (kept behind another tab)", async () => {
+  const refuseSave = vi.fn(() => true);
+  const { writes } = setup(documentWithBody("裏の教材"), documentWithBody("保存済み"), ports => { ports.refuseSave = refuseSave; });
+  await advanceTime(3000);
+  expect.soft(await boundary.saveCurrentDocumentRecord()).toMatchObject({ ok: false, error: "parked" });
+  expect.soft(await boundary.attemptBoundarySave("tab-switch")).toMatchObject({ ok: false });
+  expect(refuseSave).toHaveBeenCalled();
+  expect(storage.saveDocumentRecord).not.toHaveBeenCalled();
+  expect(storage.captureDocumentVersion).not.toHaveBeenCalled();
+  expect(writes).toEqual([]);
+});
+
 async function advanceTime(milliseconds: number) {
   await act(async () => { await vi.advanceTimersByTimeAsync(milliseconds); });
 }

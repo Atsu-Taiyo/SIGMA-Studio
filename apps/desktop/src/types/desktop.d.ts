@@ -1068,6 +1068,8 @@ export interface DesktopAPI {
   collaboration?: import("@/features/collaboration/model/bridge").CollaborationBridge;
   isDesktop: true;
   platform: NodeJS.Platform;
+  /** Memory the system can still hand out, and all of it, in KB (null when it cannot be read). */
+  systemMemory?(): { availableKB: number; totalKB: number } | null;
   app: DesktopAppAPI;
   updater?: DesktopUpdaterAPI;
   shell: DesktopShellAPI;

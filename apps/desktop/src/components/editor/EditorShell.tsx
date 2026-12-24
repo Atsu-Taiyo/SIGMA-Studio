@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline, Inset } from "@/components/ui/layout";
 
-import { PersistentWorkspaceEditors, PersistentWorkspaceCanvas, usePersistentWorkspacePane, usePersistentPaneLifecycle, workspacePersistenceState } from "./editor-shell/persistent-workspace";
+import { PersistentWorkspaceEditors, PersistentWorkspaceCanvas, usePersistentWorkspacePane, usePersistentPaneLifecycle, workspacePersistenceState, estimateParkedMemoryMB, PARKED_MAX_COST_MB } from "./editor-shell/persistent-workspace";
 import { EditorInputContext, OwnSurfacesContext } from "./editor-input-context";
 import { isTextPointerSelectionClick } from "@/components/editor/text-pointer-selection";
 import { findCommentThreadElement, scrollToCommentMark } from "./page-canvas/comment-geometry";
@@ -4672,10 +4672,13 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     zoomFor: readPaneZoom,
   }), [commentAuthor, commentsPanelOpen, isDesktopApp, isEmbedded, readPaneScroll, readPaneZoom, showResolvedComments, zoom]);
 
+  const parkedMemory = () => estimateParkedMemoryMB({ pages: editorPageCount, figures: document.pageLayout?.overlay?.overlaySnapshot?.shapes.length ?? 0 });
   usePersistentPaneLifecycle(activeFileId, workspaceReady, {
     save: attemptBoundarySave, dirty: isCurrentDocumentDirty, cleanup: cleanupUntouchedDraftsBeforeClose, close: closeDocumentTab,
     // Only a local material that opened without trouble is kept behind; a shared one stays connected to its session.
-    canPark: () => workspaceReady && !isEmbedded && !activeFileShared && !documentSessionRef.current && !figureWarning && !documentOpenFailureRef.current,
+    canPark: () => workspaceReady && !isEmbedded && !activeFileShared && !documentSessionRef.current && !figureWarning && !documentOpenFailureRef.current
+      && parkedMemory() <= PARKED_MAX_COST_MB,
+    parkCost: () => parkedMemory(),
   });
   const aiRoomTitles = useAiWorkspaceTabTitles();
   const workspaceTabsRow = isEmbedded ? null : (
