@@ -1393,7 +1393,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, tablet, file, b
   const contents: Record<Exclude<Menu,"comments">, ()=>ReactNode> = {
     options: () => tool === "shape" && <FigureOptions preferences={preferences} change={prefer} all={tablet}/>,
     eraser: () => <><h2>{menuTitle}</h2><EraserOptions preferences={preferences} change={prefer} show={setSizing} page={onPage && pageEraser(onPage)}/></>,
-    insert: () => inserts.map(entry => <Button key={entry.id} tone="ghost" onClick={()=>{setMenu(null);entry.run(inserting);}}>
+    // A part which is on its way ends as it is once something else is chosen.
+    insert: () => inserts.map(entry => <Button key={entry.id} tone="ghost" onClick={()=>{ setMenu(null); if (placing) act({ type: "placed" }); entry.run(inserting); }}>
       <entry.icon size={18}/>{entry.label(chrome as (key: string) => string, t as (key: string) => string)}</Button>),
     pages: () => canvas && <PageList canvas={canvas} doc={doc} shapes={resolved()} pageCount={pageCount} currentPage={currentPage}
       backgrounds={pageBackgrounds(canvas)} go={page=>{go(page);setMenu(null);}} act={actOnPage}

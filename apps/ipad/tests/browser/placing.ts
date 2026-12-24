@@ -16,10 +16,14 @@ export type Hand = "finger" | "pencil";
 export const asked = (page: Page, words: string) => page.locator("[data-toast]").filter({ hasText: words });
 export const idle = (page: Page) => expect(page.locator("[data-toast]")).toHaveCount(0);
 
-/** Takes a part from "挿入". The paper waits for its area then. */
-export async function take(page: Page, part: Part) {
+/** Chooses an entry of "挿入". */
+export async function choose(page: Page, entry: string) {
   await button(page, "挿入").tap();
-  await page.locator(".notebook-pop[data-menu=insert]").getByRole("button", { name: part, exact: true }).tap();
+  await page.locator(".notebook-pop[data-menu=insert]").getByRole("button", { name: entry, exact: true }).tap();
+}
+/** Takes a part from there. The paper waits for its area then. */
+export async function take(page: Page, part: Part) {
+  await choose(page, part);
   await expect(asked(page, PARTS[part])).toBeVisible();
 }
 /** Pulls the area from one corner to the other, which are places of the paper. */

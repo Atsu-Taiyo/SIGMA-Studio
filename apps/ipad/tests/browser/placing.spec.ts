@@ -3,7 +3,7 @@ import { openAgain, openInApp } from "./fixtures";
 import { pull, touch, zoomed } from "./fingers";
 import { action, kept, looks, material, note as noteIn, type Kept } from "./material";
 import { button, line, LONG, onScreen, pick, settled, stored, stylus, text, writeAt, type At } from "./notebook";
-import { area, asked, idle, ORIGIN, PARTS, press, put, take, type Hand, type Part } from "./placing";
+import { area, asked, choose, idle, ORIGIN, PARTS, press, put, take, type Hand, type Part } from "./placing";
 
 /**
  * A part of "挿入" goes to the paper in steps, by a finger as well as by the pencil: its area is pulled, and a graph is
@@ -244,6 +244,29 @@ test.describe("途中でやめる", () => {
     await press(page, [200, 600]);
     await expect.poll(async () => (await kept(page)).map(s => s.type).sort()).toEqual(["graph2dShape", "tableShape"]);
   });
+
+  for (const [waits, left, step] of [["範囲", 0, page => take(page, "グラフ")], ["原点", 1, asks]] as [string, number, (page: Page) => Promise<void>][])
+    test(`${waits}を待つ間に、写真や数式など範囲を引かない物を選ぶと、そこで終わる。その後の指1本は、また紙を動かす`, async ({ page }) => {
+      await openInApp(page, note());
+      const dialog = page.getByRole("dialog");
+      for (const [entry, opens] of [["写真から選ぶ", 0], ["数式", 0], ["構造式", 1], ["実験装置", 1], ["素材", 1], ["動画", 1]] as const) await test.step(entry, async () => {
+        await step(page);
+        await choose(page, entry);
+        await idle(page);
+        await expect.poll(() => draws(page)).toBe(false);
+        expect(await graphs(page)).toHaveLength(left);
+        if (left) await originAt(page, MIDDLE);
+        await expect(dialog).toHaveCount(opens);
+        if (opens) await dialog.getByRole("button", { name: "閉じる", exact: true }).tap();
+        await expect(dialog).toHaveCount(0);
+        while ((await kept(page)).length) { await button(page, "取り消す").tap(); await settled(page); }
+        await nothing(page);
+      });
+      const [, before] = await paper(page);
+      await pull(page, [400, 700], [0, -120]);
+      await expect.poll(async () => before - (await paper(page))[1]).toBeGreaterThan(80);
+      expect(await kept(page)).toEqual([]);
+    });
 
   test("原点を待つ間に取り消すと、範囲を引く前に戻る", async ({ page }) => {
     await openInApp(page, note());
