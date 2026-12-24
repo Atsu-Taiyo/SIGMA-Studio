@@ -55,7 +55,7 @@ function harness(strict: boolean) {
   const host = document.createElement("div");
   const root = createRoot(host);
 
-  function Harness({ source }: { source: PageOverlay }) {
+  function Harness({ source, bodyRevision }: { source: PageOverlay; bodyRevision: number }) {
     const state = useOverlaySnapshotState({
       overlay: source,
       canvasWidth: 800,
@@ -65,7 +65,7 @@ function harness(strict: boolean) {
       onChange: vi.fn(),
     });
     const { shapesRef, setShapes } = state;
-    // 編集面を開いたときのアンカー解決と同じ形: ref を先に進めてから setShapes する。
+    // 編集面を開いたとき・本文が動いたときのアンカー解決と同じ形: ref を先に進めてから setShapes する。
     useLayoutEffect(() => {
       if (!shapesRef.current.some((shape) => shape.anchor?.type === "block" && shape.y !== RESOLVED_Y)) {
         return;
@@ -73,15 +73,16 @@ function harness(strict: boolean) {
       const resolved = resolveAnchored(shapesRef.current);
       shapesRef.current = resolved;
       setShapes(resolved);
-    }, [setShapes, shapesRef]);
+    }, [bodyRevision, setShapes, shapesRef]);
     api = state;
     return null;
   }
 
   return {
     current: () => api,
-    render: async (source: PageOverlay) => {
-      await act(async () => root.render(strict ? <StrictMode><Harness source={source} /></StrictMode> : <Harness source={source} />));
+    render: async (source: PageOverlay, bodyRevision = 0) => {
+      const surface = <Harness source={source} bodyRevision={bodyRevision} />;
+      await act(async () => root.render(strict ? <StrictMode>{surface}</StrictMode> : surface));
     },
     unmount: async () => act(async () => root.unmount()),
   };
@@ -109,6 +110,24 @@ describe("useOverlaySnapshotState keeps a position resolved while the editor mou
       await h.unmount();
     });
   }
+
+  it("does not roll it back when the body moves as a later edit is drawn", async () => {
+    const h = harness(false);
+    const source = overlay([anchored]);
+    await h.render(source);
+    await act(async () => {
+      const edited = [anchored, graphNeedingLabels()];
+      h.current().shapesRef.current = edited;
+      h.current().setShapes(edited);
+      await h.render(source, 1);
+    });
+
+    const { shapes, shapesRef } = h.current();
+    expect(shapes.filter((shape) => shape.type === "text").length).toBeGreaterThan(0);
+    expect(shapes.find((shape) => shape.id === "anchored")?.y).toBe(RESOLVED_Y);
+    expect(shapesRef.current).toBe(shapes);
+    await h.unmount();
+  });
 
   it("still copies a committed state into the ref when nothing moved the ref ahead", async () => {
     const h = harness(false);
