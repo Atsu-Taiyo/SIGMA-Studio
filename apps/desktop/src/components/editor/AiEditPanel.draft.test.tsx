@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type * as AiConnectionModule from "@/lib/ai/ai-connection";
+import { aiChatRoomsStore } from "@/lib/ai/ai-run-controller";
 import { createBlankDocument } from "@/lib/blank-document";
 
 import { AiEditPanel } from "./AiEditPanel";
@@ -23,6 +24,7 @@ beforeEach(() => {
   root = createRoot(document.body.appendChild(document.createElement("div")));
 });
 afterEach(async () => {
+  vi.useRealTimers();
   connection.state = { kind: "loggedIn" };
   await act(async () => root.unmount());
   document.body.replaceChildren();
@@ -30,12 +32,13 @@ afterEach(async () => {
 });
 
 const sigmaDocument = createBlankDocument();
-/** Like the shell: the panel is made anew in the other place when the side chat is opened. */
-function show(variant: "inline" | "sidebar", documentIdentityKey = "file") {
+/** Like the shell: the panel is made anew when it goes to the side chat, and back above the page, unseen, when that is closed. */
+function show(place: "inline" | "sidebar" | "closed", documentIdentityKey = "file") {
+  const variant = place === "sidebar" ? "sidebar" : "inline";
   root.render(
     <StrictMode>
       <AiEditPanel
-        key={variant} variant={variant} inlineSessionId={1} inlineOpen={variant === "inline"} inlineAnchor={{ left: 0, top: 0 }}
+        key={variant} variant={variant} inlineSessionId={1} inlineOpen={place === "inline"} inlineAnchor={{ left: 0, top: 0 }}
         document={sigmaDocument} documentIdentityKey={documentIdentityKey} selectedId={null} selectedBlock={null}
         reference={null} overlaySelection={EMPTY_OVERLAY_SELECTION}
         staleProposalGroups={[]} onDiscardStaleProposals={() => undefined}
@@ -89,11 +92,24 @@ it("leaves the caret where the person has put it before the text field came", as
 it("keeps what is written as soon as the side chat is open", async () => {
   await act(async () => show("inline"));
   await settle();
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
   await openSideChat();
   await write("すぐに書いた文");
-  await settle();
+  await act(async () => { vi.runAllTimers(); });
 
   expect(field()!.value).toBe("すぐに書いた文");
+});
+
+it("keeps the conversation when the side chat is closed", async () => {
+  await act(async () => show("inline"));
+  await settle();
+  await openSideChat();
+  const active = () => [aiChatRoomsStore.getActiveRoomId("file"), aiChatRoomsStore.getRoomsForDocument("file").length];
+  const before = active();
+  await act(async () => show("closed"));
+  await settle();
+
+  expect(active()).toEqual(before);
 });
 
 it("starts empty in another material", async () => {

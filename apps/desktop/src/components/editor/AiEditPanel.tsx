@@ -358,7 +358,8 @@ export function AiEditPanel({
 
   const lastInlineChatSessionRef = useRef(0);
   useEffect(() => {
-    if (variant !== "inline" || inlineSessionId === 0 || inlineSessionId === lastInlineChatSessionRef.current) {
+    // サイドチャットを閉じたときも、この欄は (見えないまま) 作り直される。会話を始めるのは開いたときだけ。
+    if (variant !== "inline" || !inlineOpen || inlineSessionId === 0 || inlineSessionId === lastInlineChatSessionRef.current) {
       return;
     }
     lastInlineChatSessionRef.current = inlineSessionId;
@@ -370,7 +371,7 @@ export function AiEditPanel({
     activeRoomIdRef.current = nextRoom.id;
     // 表示時のフォーカスは下の effect に任せる。二重に予約すると次のキー操作から焦点を奪う。
     resetComposerState();
-  }, [documentIdentityKey, inlineSessionId, resetComposerState, variant]);
+  }, [documentIdentityKey, inlineOpen, inlineSessionId, resetComposerState, variant]);
 
   useEffect(() => {
     // Focus the inline composer when it is shown: on (re)open and after a run that

@@ -13,7 +13,7 @@
   position: absolute;
   z-index: var(--z-page-floating);
   top: calc(var(--editor-chrome-height) + var(--space-lg));
-  right: var(--space-xl);
+  right: calc(var(--right-dock-column, 0px) + var(--space-xl));
   background: var(--background);
   color: var(--accent);
   box-shadow: var(--shadow-floating);
