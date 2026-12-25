@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Icon, useIconName } from "@/components/ui/Icon";
 import type { NamedIcon } from "@/components/ui/icons";
@@ -6,12 +6,14 @@ import { useT } from "@/lib/i18n/react";
 import { formatFontSize } from "../editor-shell/toolbar-formatting";
 import { ToolbarPopover } from "../ToolbarPopover";
 import { barWidth, type BarWidth } from "./bar-items";
+import { islandsRoom } from "./bottom-room";
 import { EraserSettingsButton, EraserSizes, EraserSlider, type EraserSettingsControl } from "./EraserSettings";
 import { basicColors, colorsInSight, ERASABLE, INK_COLORS, ownColors, paletteOf, type InkKey, type InkPreferences } from "./ink-preferences";
 import { AddColorButton, ColorButton } from "./InkButtons";
 import { AddColor, InkPopover } from "./InkChoices";
 import { IslandInks } from "./IslandInks";
 import { FIRST_FIGURES } from "./figure-tools";
+import { Opens } from "./island-dock";
 import { foldedGroups, inkSight, menuTextSight, type InkSight } from "./island-room";
 import { onPaperPress } from "./page-panel";
 import { FigureChoices, type FigureListControl } from "./ToolOptions";
@@ -64,14 +66,14 @@ function Kinds<T>({ items, value, choose, named }: { items: readonly (readonly [
 
 /** Buttons which have no room: one with the picture of what is chosen, which opens them. */
 function Folded({ label, face, children }: { label: string; face: ReactNode; children(close: () => void): ReactNode }) {
-  const anchor = useRef<HTMLButtonElement>(null);
+  const anchor = useRef<HTMLButtonElement>(null), opens = useContext(Opens);
   const [open, setOpen] = useState(false);
   // Written on with this open, the paper takes the stroke, and this closes.
   useEffect(() => open ? onPaperPress(document.body, () => setOpen(false)) : undefined, [open]);
   return <>
     <Button tone="ghost" iconOnly ref={anchor} className="notebook-folded" aria-label={label} title={label} aria-expanded={open}
       onClick={() => setOpen(!open)}>{face}<Icon name="openDown" size={14}/></Button>
-    {open && <ToolbarPopover open anchorRef={anchor} onClose={() => setOpen(false)} ariaLabel={label} zIndex={250}>
+    {open && <ToolbarPopover open anchorRef={anchor} onClose={() => setOpen(false)} placement={opens} within={islandsRoom} ariaLabel={label} zIndex={250}>
       <div className="notebook-pop" data-menu="folded" data-notebook-control="">{children(() => setOpen(false))}</div>
     </ToolbarPopover>}
   </>;

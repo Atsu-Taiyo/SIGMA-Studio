@@ -6,6 +6,7 @@ import { TouchTools } from "../editor-shell/selection-toolbar/controls";
 import { EditorToolbarIconButton } from "../EditorToolbar";
 import type { Area } from "./figures";
 import { placeBar } from "./bar-place";
+import { besideDock, ISLANDS_AT_TOP } from "./bottom-room";
 
 /** After the page was moved under the actions, they are put right this much later. */
 export const SETTLED_MS = 120;
@@ -44,8 +45,9 @@ export function SelectionBar({ canvas, area, scale, label, bare = false, gap, pa
     if (!view) return;
     const place = () => {
       const paper = canvas.getBoundingClientRect(), chosen = onScreen(canvas, { left, top, width, height }, scale);
-      const taken = Array.from(document.querySelectorAll(".notebook-island"), other => other.getBoundingClientRect());
-      const at = placeBar(chosen, { width: el.offsetWidth, height: el.offsetHeight }, view.getBoundingClientRect(), taken, gap);
+      const taken = Array.from(document.querySelectorAll(ISLANDS_AT_TOP), other => other.getBoundingClientRect());
+      const { left: from, top: under, right, bottom } = besideDock(view.getBoundingClientRect());
+      const at = placeBar(chosen, { width: el.offsetWidth, height: el.offsetHeight }, new DOMRect(from, under, right - from, bottom - under), taken, gap);
       el.style.left = (at.left - paper.left) / scale + "px";
       el.style.top = (at.top - paper.top) / scale + "px";
       setSide(at.top + el.offsetHeight / 2 > chosen.top + chosen.height / 2 ? "bottom" : "top");

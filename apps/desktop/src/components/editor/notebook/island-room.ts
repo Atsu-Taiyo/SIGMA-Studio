@@ -8,8 +8,11 @@ const BUTTON = 44, LINE = 9;
 export const ISLANDS_REACH = 60;
 /** The edge of an island, the grip which moves it, and the button which folds it. */
 const EDGE = 4, GRIP = 28, FOLD = BUTTON;
-/** With less than this the grip is not worth its place. The button which folds the island moves it as well. */
-const GRIP_FROM = 360;
+/**
+ * With less than this the grip is not worth its place: any button of the island moves it as well. There is just as much
+ * at the bottom of a window 375 wide, where the grip takes the place of no color.
+ */
+const GRIP_FROM = 359;
 /** With this many added colors in sight the kinds and the widths still have all their buttons. More of them take the place of the widths. */
 const ADDED_FIRST = 2;
 

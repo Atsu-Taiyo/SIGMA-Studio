@@ -17,10 +17,14 @@ export type PinchDetail = { phase: "began" | "changed"; scale: number; x: number
 function pageWidth(canvas: HTMLElement) {
   return parseFloat(getComputedStyle(canvas).width) || canvas.offsetWidth;
 }
+/** Where the page has its place: between what floats at the sides of the paper, which says so with `scroll-padding`. */
+function roomOf(scroller: HTMLElement) {
+  const { scrollPaddingLeft, scrollPaddingRight } = getComputedStyle(scroller), left = parseFloat(scrollPaddingLeft) || 0;
+  return { left, width: scroller.clientWidth - left - (parseFloat(scrollPaddingRight) || 0) };
+}
 export function fitZoom(canvas: HTMLElement) {
-  const room = canvas.closest(".editor-canvas")?.clientWidth ?? 0;
-  const width = pageWidth(canvas);
-  return room && width ? Math.min(LARGEST_FIT, clampZoom(Math.floor((room - MARGIN_PX) / width * 100))) : 100;
+  const scroller = canvas.closest<HTMLElement>(".editor-canvas"), width = pageWidth(canvas);
+  return scroller?.clientWidth && width ? Math.min(LARGEST_FIT, clampZoom(Math.floor((roomOf(scroller).width - MARGIN_PX) / width * 100))) : 100;
 }
 
 /** A page drawn smaller for a moment would shorten the way to scroll, and lose the place. Returns what gives the room back. */
@@ -90,8 +94,8 @@ export function useNotebookView({ canvas, docId, zoom, magnify, enabled, inset }
       change();
       // A page with a size of its own stays where it is, as far as it can.
       if (!follow) scroller.scrollLeft += canvas.getBoundingClientRect().left - from.left;
-      const next = follow ? fitZoom(canvas) : zoom, page = canvas.getBoundingClientRect(), frame = stack.getBoundingClientRect(), line = top().clientY;
-      const to = follow ? { left: scroller.getBoundingClientRect().left + (scroller.clientWidth - pageWidth(canvas) * next / 100) / 2, top: line - (line - page.top) * next / zoom } : page;
+      const next = follow ? fitZoom(canvas) : zoom, page = canvas.getBoundingClientRect(), frame = stack.getBoundingClientRect(), line = top().clientY, room = roomOf(scroller);
+      const to = follow ? { left: scroller.getBoundingClientRect().left + room.left + (room.width - pageWidth(canvas) * next / 100) / 2, top: line - (line - page.top) * next / zoom } : page;
       const place = (left: number, top: number, size: number) => `translate(${left - frame.left - (page.left - frame.left) * size / zoom}px, ${
         top - frame.top - (page.top - frame.top) * size / zoom}px) scale(${size / 100})`;
       const free = keepRoom(scroller, stack);

@@ -1,16 +1,15 @@
-import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
-import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
+import { useContext, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { Icon, useIconName } from "@/components/ui/Icon";
+import { Menu, MenuContent, MenuItem } from "@/components/ui/Menu";
 import { useT } from "@/lib/i18n/react";
 import { LineDashRow } from "../editor-shell/selection-toolbar/StyleRows";
 import { basicColors, colorsInSight, dropColor, fineWidth, INK_COLORS, ownColors, paletteOf, takeColor, widthOf, type InkKey, type InkPreferences } from "./ink-preferences";
 import { AddColorButton, ColorButton, WidthButton } from "./InkButtons";
 import { FineWidth, InkPopover, MoreColors } from "./InkChoices";
+import { Opens, type Dock } from "./island-dock";
 import type { InkSight } from "./island-room";
 
 const HOLD_MS = 500, MOVED_PX = 10;
-/** A menu opens to the right of its point. It takes this much, and the edge of the window. */
-const MENU_PX = 196;
 
 /**
  * The widths and the colors of a kind in an island: the three widths, the basic colors, those someone added, and "＋".
@@ -28,8 +27,9 @@ export function IslandInks({ inkKey, preferences, change, sight }: { inkKey: Ink
   const [open, setOpen] = useState<"width" | "color">();
   /** The added color which the next one takes the place of. */
   const [instead, setInstead] = useState<string>();
-  const [menu, setMenu] = useState<{ color: string; x: number; y: number }>();
-  const widthAnchor = useRef<HTMLButtonElement>(null), colorAnchor = useRef<HTMLButtonElement>(null);
+  const [menu, setMenu] = useState<{ color: string; side: Dock }>();
+  const widthAnchor = useRef<HTMLButtonElement>(null), colorAnchor = useRef<HTMLButtonElement>(null), menuAnchor = useRef<HTMLElement>(null);
+  const opens = useContext(Opens);
   const press = useRef<{ x: number; y: number; timer: number; held?: boolean }>(undefined);
   useEffect(() => () => window.clearTimeout(press.current?.timer), []);
 
@@ -38,23 +38,23 @@ export function IslandInks({ inkKey, preferences, change, sight }: { inkKey: Ink
   const setAt = (at: number) => change({ [inkKey]: { ...current, at } });
   const colorName = (color: string) => t("notebook.color", { value: INK_COLORS[palette].indexOf(color) + 1 || color });
 
-  /** Below the color, which stays in sight. */
-  const openMenu = (color: string, on: Element) => { const { left, bottom } = on.getBoundingClientRect(); setMenu({ color, x: Math.max(0, Math.min(left, innerWidth - MENU_PX)), y: bottom }); };
+  /** Beside the color, which stays in sight: over the paper from the row of the settings, and below it in what opens from there. */
+  const openMenu = (color: string, on: Element) => { menuAnchor.current = on.querySelector("button"); setMenu({ color, side: on.closest(".notebook-pop") ? "bottom" : opens }); };
   const letGo = () => window.clearTimeout(press.current?.timer);
   /** Held down, an added color opens its menu. Letting go of it then is not a press. */
   const hold = (color: string) => ({
     onPointerDown(e: PointerEvent) {
       letGo();
-      const now: NonNullable<typeof press.current> = { x: e.clientX, y: e.clientY, timer: 0 }, on = e.currentTarget.firstElementChild!;
+      const now: NonNullable<typeof press.current> = { x: e.clientX, y: e.clientY, timer: 0 }, on = e.currentTarget;
       now.timer = window.setTimeout(() => { now.held = true; openMenu(color, on); }, HOLD_MS);
       press.current = now;
     },
     onPointerMove(e: PointerEvent) { const from = press.current; if (from && Math.hypot(e.clientX - from.x, e.clientY - from.y) > MOVED_PX) letGo(); },
     onPointerUp: letGo, onPointerCancel: letGo,
-    onContextMenu(e: MouseEvent) { e.preventDefault(); openMenu(color, e.currentTarget.firstElementChild!); },
+    onContextMenu(e: MouseEvent) { e.preventDefault(); openMenu(color, e.currentTarget); },
   });
   const swatch = (color: string, choose: () => void) => {
-    const button = <ColorButton key={color} value={color} label={colorName(color)} selected={color === current.color} choose={() => { if (press.current?.held) press.current = undefined; else choose(); }}/>;
+    const button = <ColorButton key={color} value={color} label={colorName(color)} selected={color === current.color} choose={() => { if (press.current?.held) press.current = undefined; else { setMenu(undefined); choose(); } }}/>;
     return basicColors(palette).includes(color) || !own.includes(color) ? button : <span key={color} className="notebook-held" {...hold(color)}>{button}</span>;
   };
 
@@ -83,9 +83,11 @@ export function IslandInks({ inkKey, preferences, change, sight }: { inkKey: Ink
         <div className="notebook-swatches">{all.map(color => swatch(color, () => take(color)))}</div>
       </MoreColors>
     </InkPopover>}
-    {menu && <ContextMenu point={menu} targetKey={menu.color} aria-label={colorName(menu.color)} onClose={() => setMenu(undefined)}>
-      <ContextMenuItem icon={<Icon name="swap"/>} onSelect={() => { setInstead(menu.color); setOpen("color"); }}>{t("notebook.replace")}</ContextMenuItem>
-      <ContextMenuItem danger icon={<Icon name="delete"/>} onSelect={() => change(dropColor(preferences, palette, menu.color))}>{nameOf("delete")}</ContextMenuItem>
-    </ContextMenu>}
+    {menu && <Menu key={menu.color} open onOpenChange={() => setMenu(undefined)} anchorRef={menuAnchor}>
+      <MenuContent aria-label={colorName(menu.color)} side={menu.side} className="notebook-menu" data-notebook-control="">
+        <MenuItem icon={<Icon name="swap"/>} onSelect={() => { setInstead(menu.color); setOpen("color"); }}>{t("notebook.replace")}</MenuItem>
+        <MenuItem danger icon={<Icon name="delete"/>} onSelect={() => change(dropColor(preferences, palette, menu.color))}>{nameOf("delete")}</MenuItem>
+      </MenuContent>
+    </Menu>}
   </>;
 }

@@ -3,6 +3,8 @@
 import { useT } from "@/lib/i18n/react";
 import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { INWARD, type Dock } from "./island-dock";
+import { islandsRoom } from "./bottom-room";
 import { ISLANDS_REACH } from "./island-room";
 import { Islands, type IslandsControl } from "./Islands";
 import { PenBar } from "./PenBar";
@@ -257,7 +259,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const [switched, setSwitched] = useState(0);
   /** The list of all figures opens from the last of the figures in sight, or from the tool while its settings are folded away. */
   const figuresAnchor = useRef<HTMLButtonElement>(null), shapeAnchor = useRef<HTMLButtonElement>(null);
-  /** The settings of the eraser open below their button in the island, or beside the place `eraserAt` where the arc had them. */
+  /** The settings of the eraser open from their button in the island, or beside the place `eraserAt` where the arc had them. */
   const eraserAnchor = useRef<HTMLButtonElement>(null), eraserSpot = useRef<HTMLSpanElement>(null);
   const [eraserAt, setEraserAt] = useState<ScreenPoint>();
   /** Where the slider is which sets the size of the eraser, while that is seen on the paper. */
@@ -372,7 +374,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     act({ type: "choose", tool: next });
   };
   const takeHand = (next: Hand) => act({ type: "hand", hand: next });
-  /** The settings of the eraser, with the eraser in hand: beside a place on the screen, or below their button in the island. */
+  /** The settings of the eraser, with the eraser in hand: beside a place on the screen, or from their button in the island. */
   const openEraser = (at?: ScreenPoint) => { if (at) act({ type: "choose", tool: "eraser" }); else choose("eraser"); setSpared(false); setEraserAt(at); setMenu("eraser"); };
   /** Once the eraser has taken something, someone who only borrowed it has the tool before it again. */
   const erased = () => { if (preferences.eraserReturns) act({ type: "erased" }); };
@@ -408,6 +410,13 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     const change = () => flushSync(() => showPages(!pagePanel.open));
     // Over the paper the list takes nothing from it.
     if (pageView && pagePanel.form === "beside") pageView.makeRoom(change); else change();
+  };
+  /** The settings of the tool go to another edge of the screen. The paper gives them the room it has there, and takes back what it had given. */
+  const dockAt = (dock: Dock) => {
+    const change = () => flushSync(() => setPreferences({ dock }));
+    if (pageView) pageView.makeRoom(change);
+    // A board has no edge to lie beside. What floats there beside a figure or a text goes out of the way, as after moving it.
+    else { change(); canvas?.closest(".editor-canvas")?.dispatchEvent(new Event("scroll")); }
   };
   const arc = useRef<PencilPaletteControl>(null), islands = useRef<IslandsControl>(null);
   const lastTap = useRef<ScreenPoint & { time: number }>(undefined);
@@ -1292,7 +1301,6 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     asked.current = { x: about.left, y: about.top, w: about.width, h: about.height };
     setRevealed(new Set());
     clear();
-    islands.current?.dock();
     if (notebookHost()) {
       await onlyThePage();
       sendToTablet({action:"question", rect, ...(polygon && {polygon})});
@@ -1456,7 +1464,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       exportRecord: () => void exportRecord(),
       preferences, change: prefer, showEraser: setSizing, zoom, zoomTo, fit: () => view ? view.fit() : magnify(100),
       paper, setPaper, firstPage: (settingsSheet?.page ?? 0) + 1, lastPage: lastPage ?? pageCount })}
-    <div ref={bar} className="notebook-tools" data-tablet={tablet || undefined} data-notebook-control="">
+    <div ref={bar} className="notebook-tools" data-tablet={tablet || undefined} data-dock={tablet ? preferences.dock : undefined} data-notebook-control="">
       {tablet ? <>
         <div className="notebook-top">
           <Button tone="ghost" iconOnly className="notebook-home" aria-label={t("notebook.home")} title={t("notebook.home")}
@@ -1475,7 +1483,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
         <Islands control={islands} history={historyButtons}
           back={back && <Button tone="ghost" onClick={goBack}><Icon name="back" size={14}/>{t("notebook.goBack")}</Button>} open={!preferences.folded} setOpen={open => setPreferences({ folded: !open })}
           settings={placing?.listed || (tool === "text" && !textTools) ? undefined : settings}
-          spare={spare}/>
+          spare={spare} dock={preferences.dock} setDock={dockAt} pulled={() => setMenu(null)}/>
       </> : <>
         <div className="notebook-file">
           {pagesButton}
@@ -1522,7 +1530,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       go={(page,behavior)=>{ go(page,behavior); if (narrow) showPages(false); }} outline={outline} went={()=>{ if (narrow) showPages(false); }}
       hidden={parts?.hidden} partial={partial} pc={tablet ? undefined : { splits: partedAt() }}/>}
     {menu==="eraser" && eraserAt && <span ref={eraserSpot} className="notebook-spot" style={{ left: eraserAt.x, top: eraserAt.y }}/>}
-    {tool === "shape" && <FigureList preferences={preferences} change={prefer} open={menu === "options"} anchorRef={tablet && preferences.folded ? shapeAnchor : figuresAnchor}
+    {tool === "shape" && <FigureList preferences={preferences} change={prefer} open={menu === "options"} {...(tablet && preferences.folded ? { anchorRef: shapeAnchor } : { anchorRef: figuresAnchor, side: INWARD[preferences.dock] })}
       // By a finger it closes after the button which was pressed has opened its own menu.
       close={() => setMenu(now => now === "options" ? null : now)}/>}
     {menu && menu !== "options" && <ToolbarPopover key={menu} open anchorRef={menu==="eraser" ? eraserAt ? eraserSpot : eraserAnchor : menu==="insert" && !folded("insert") ? insertAnchor : menu==="sheet" && !folded("sheet") ? sheetAnchor : menu==="search" && tablet ? searchAnchor : moreAnchor} onClose={event=>{
@@ -1530,7 +1538,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
         if (event?.target instanceof Element && event.target.closest(menu==="comments" ? "[data-comment-popover]" : ".ui-select-menu")) return;
         setMenu(null);
       }}
-      {...(menu==="eraser" && eraserAt && { placement: "right", gap: 30 })}
+      {...(menu==="eraser" && (eraserAt ? { placement: "right", gap: 30 } : { placement: INWARD[preferences.dock], within: islandsRoom }))}
       align={menu==="eraser" ? "left" : "right"} ariaLabel={menuTitle} zIndex={menu==="comments" ? 130 : 250}>
       {menu==="comments" ? <CommentDockPanel className="notebook-comments" data-notebook-control="" document={doc} onClose={()=>setMenu(null)}
         note={!discussion.currentUserId && peopleInNotebook(doc.comments).length ? t("notebook.fileMentionsHint") : undefined}

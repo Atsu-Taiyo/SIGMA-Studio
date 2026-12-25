@@ -303,6 +303,13 @@ export function scrollShownCaretIntoView(view: EditorView): void {
   }
 }
 
+/** 紙面の見えている範囲。上に浮くもの (iPad の道具の島) の下は数えない。どれだけかは、紙面の scroll-padding が言う。 */
+function shownRange(scroller: HTMLElement): { bottom: number; top: number } {
+  const { bottom, top } = scroller.getBoundingClientRect();
+  const { scrollPaddingBottom, scrollPaddingTop } = getComputedStyle(scroller);
+  return { bottom: bottom - (parseFloat(scrollPaddingBottom) || 0), top: top + (parseFloat(scrollPaddingTop) || 0) };
+}
+
 /**
  * 矩形をスクローラーの可視域へ入れる。**断片の viewport は決してスクローラーにしない** —
  * `translateY` で上へ押し出された内容は `scrollTop` では戻せないため。
@@ -315,8 +322,7 @@ function scrollRectIntoScroller(
   if (!scroller) {
     return;
   }
-  const view = scroller.getBoundingClientRect();
-  const viewport = { bottom: view.bottom, top: view.top };
+  const viewport = shownRange(scroller);
   // 余白は「実際にはみ出しているとき」だけ効かせる。常に効かせると、可視域の縁から 24px
   // 以内にキャレットがあるだけで紙面が動き、フォーカスの受け渡しのたびに小さく跳ねる。
   if (resolveScrollDelta(rect, viewport, 0) === 0) {
@@ -333,7 +339,7 @@ export function isPositionShown(view: EditorView, position: number): boolean {
   const scroller = findCaretScroller(view.dom as HTMLElement);
   try {
     return scroller !== null
-      && resolveScrollDelta(view.coordsAtPos(position), scroller.getBoundingClientRect(), 0) === 0;
+      && resolveScrollDelta(view.coordsAtPos(position), shownRange(scroller), 0) === 0;
   } catch {
     // 描き直しの途中で測れない位置。
     return false;

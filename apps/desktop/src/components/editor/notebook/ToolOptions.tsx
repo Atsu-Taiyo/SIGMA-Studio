@@ -1,4 +1,4 @@
-import { useMemo, type RefObject } from "react";
+import { useMemo, type ComponentProps, type RefObject } from "react";
 import { Button } from "@/components/ui/Button";
 import { Icon, useIconName } from "@/components/ui/Icon";
 import { useT } from "@/lib/i18n/react";
@@ -37,9 +37,10 @@ export function FigureChoices({ preferences: { shape }, change, list, folded }: 
   </>;
 }
 
-/** All figures the tool has, in the list of the editor of the material. It opens from `anchorRef`. */
-export function FigureList({ preferences: { shape }, change, open, anchorRef, close }: FigureProps & { open: boolean; anchorRef: RefObject<HTMLElement | null>; close(): void }) {
+/** All figures the tool has, in the list of the editor of the material. It opens from `anchorRef`, to its `side`, and stays where the islands are (`islandsRoom`). */
+export function FigureList({ preferences: { shape }, change, open, anchorRef, side, close }: FigureProps & Pick<ComponentProps<typeof ShapeGalleryMenu>, "open" | "anchorRef" | "side"> & { close(): void }) {
   const t = useT("editor"), { sections } = useFigures();
-  return <ShapeGalleryMenu open={open} anchorRef={anchorRef} label={t("notebook.moreFigures")} sections={sections} current={shape.command} iconSize={18}
+  return <ShapeGalleryMenu open={open} anchorRef={anchorRef} side={side} label={t("notebook.moreFigures")} sections={sections} current={shape.command} iconSize={18}
+    within={open ? document.querySelector(".notebook-islands") : undefined}
     onSelect={({ command }) => { if (isFigureCommand(command)) change({ shape: { ...shape, command } }); }} onClose={close}/>;
 }

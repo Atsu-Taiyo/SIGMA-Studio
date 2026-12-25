@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { useT } from "@/lib/i18n/react";
 import type { GraphSettingsPanelRect } from "../graph-settings-panel-placement";
 import { GraphSettingsPanelFrame } from "../GraphSettingsPanel";
-import { topRoom } from "./bottom-room";
+import { freeRoom } from "./bottom-room";
 import { EDGE_PX, makeRoom, MIN_WIDTH, WIDTH } from "./FormatPanel";
 import styles from "./FormatPanel.module.css";
 import { TextFormatRows, type TextPage } from "./TextFormatRows";
@@ -34,7 +34,8 @@ export function TextFormatPanel({ canvas, toolbar, send, cell, page, open, close
     const covers = text && panel && text.left < panel.right && text.right > panel.left && text.top < panel.bottom && text.bottom > panel.top;
     if (text && (!held.current || covers || height !== seen.current)) { held.current = text; seen.current = height; }
     // With nothing written it lies at the right edge.
-    return held.current ?? { left: window.innerWidth - WIDTH - EDGE_PX * 2, top: topRoom(), width: 0, height: 0 };
+    const { right, top } = freeRoom();
+    return held.current ?? { left: right - WIDTH - EDGE_PX * 2, top, width: 0, height: 0 };
   }, [canvas]);
   useEffect(() => { const text = writtenText(canvas); if (text) makeRoom(canvas, text); }, [canvas]);
   /** Only the body has parts. */
@@ -44,7 +45,7 @@ export function TextFormatPanel({ canvas, toolbar, send, cell, page, open, close
   } : undefined;
 
   return <GraphSettingsPanelFrame shapeId="notebook-text" title={t("notebook.format")} ariaLabel={t("notebook.format")} width={WIDTH} minWidth={MIN_WIDTH}
-    fitVisibleViewport keepFocus anchorRect={place} avoidRect={toolsRect} placementKey={at} viewportTop={topRoom()} onClose={close}>
+    fitVisibleViewport keepFocus anchorRect={place} avoidRect={toolsRect} placementKey={at} viewportRoom={freeRoom} onClose={close}>
     <div ref={content} className={styles.format} data-notebook-control="">
       <TextFormatRows format={format} page={page} open={open} paragraph={actOnParagraph}/>
     </div>

@@ -42,14 +42,23 @@ const FRICTION = .998;
 const THROW_MS = 80, REST_MS = 60;
 export const passed = (trail: readonly Passed[], at: Passed) => [...trail.filter(p => at.time - p.time < THROW_MS), at];
 /**
- * What fingers have thrown which left at `leftAt`. Each call tells how far it went since the last one, until it `rests`.
- * That time is the one of the event, as in the trail: a busy page hears of it later, and the fingers have not rested meanwhile.
+ * How far fingers went in each millisecond which left at `leftAt`, unless they had come to rest. That time is the one of
+ * the event, as in the trail: a busy page hears of it later, and the fingers have not rested meanwhile.
  */
-export function thrown(trail: readonly Passed[], leftAt: number) {
+function speed(trail: readonly Passed[], leftAt: number): ScreenPoint | undefined {
   const first = trail[0], end = trail[trail.length - 1], lasted = end ? end.time - first.time : 0;
-  if (still() || !lasted || leftAt - end.time > REST_MS) return;
-  let x = (end.x - first.x) / lasted, y = (end.y - first.y) / lasted, at = performance.now();
-  if (Math.hypot(x, y) < .15) return;
+  if (lasted && leftAt - end.time <= REST_MS) return { x: (end.x - first.x) / lasted, y: (end.y - first.y) / lasted };
+}
+/** Where what fingers have thrown comes to rest, or where they let go of it. */
+export function restOf(trail: readonly Passed[], leftAt: number): ScreenPoint {
+  const { x, y } = trail[trail.length - 1], by = speed(trail, leftAt) ?? { x: 0, y: 0 }, way = -1 / Math.log(FRICTION);
+  return { x: x + by.x * way, y: y + by.y * way };
+}
+/** What fingers have thrown which left at `leftAt` (`speed`). Each call tells how far it went since the last one, until it `rests`. */
+export function thrown(trail: readonly Passed[], leftAt: number) {
+  const began = still() ? undefined : speed(trail, leftAt);
+  if (!began || Math.hypot(began.x, began.y) < .15) return;
+  let { x, y } = began, at = performance.now();
   return () => {
     const time = performance.now() - at, left = FRICTION ** time, way = (left - 1) / Math.log(FRICTION), by = { x: x * way, y: y * way };
     at += time;

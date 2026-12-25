@@ -77,8 +77,10 @@ async function movePalette() {
   if(panel.getBoundingClientRect().top < innerHeight/2) throw Error("Palette did not move");
   await sleep(1200);
   grip.click();
-  if(panel.getBoundingClientRect().top>110) throw Error("Palette did not dock");
+  await sleep(430);
+  [...document.querySelectorAll('[role="menuitemradio"]')].find(b=>b.textContent.trim()==="上に置く").click();
   await sleep(750);
+  if(panel.getBoundingClientRect().top>110) throw Error("Palette did not dock");
 }
 
 // Run only with the seeded, standalone simulator workspace.

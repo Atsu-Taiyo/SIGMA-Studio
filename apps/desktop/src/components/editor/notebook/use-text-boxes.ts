@@ -10,6 +10,7 @@ import { commitInlineMathDrafts } from "@/components/tiptap/inline-math-draft-co
 import { beginBoxesWith, goOnWithColor, noteOpened } from "@/components/tiptap/remembered-typing-style";
 import { readRenderedTextFontSize } from "@/components/tiptap/text-format-font-size";
 import { findEditableTextShapeAtPoint } from "../overlay-canvas/double-click-target";
+import { seenLine } from "./bottom-room";
 import { isGraph } from "./graph-crop";
 import { canvasSpace, seenPaper } from "./ink-geometry";
 import { inMovingFrame } from "./use-ink-gestures";
@@ -33,7 +34,7 @@ type TextShape = Extract<OverlayShape, { type: "text" }>;
 const TAP_PX = 8;
 /** What a new box writes with where nothing names a size. */
 const BOX_SIZE_PT = getTextShapeFontSizePx("m") / CSS_PX_PER_PT;
-/** A box being written in is kept this far above the keyboard. */
+/** What is written is kept this far above the keyboard, and above the settings of the tool at the bottom of the screen (`seenLine`). */
 const KEYBOARD_GAP_PX = 24;
 /** Where the keyboard has not told by then that a conversion has ended, the caret goes on. */
 const CONVERSION_MS = 400;
@@ -185,13 +186,13 @@ function endConversion(go: (again: boolean, ended: boolean) => void, { away, dro
   return watch.signal;
 }
 
-/** The line being written in the body stays above the keyboard. */
-function keepLineInSight(canvas: HTMLElement, seenHeight: number) {
+/** The line being written stays above the keyboard. */
+function keepLineInSight(canvas: HTMLElement, lowest: number) {
   const active = document.activeElement, selection = window.getSelection();
   if (!active?.closest(".page-canvas .ProseMirror")) return;
   const range = selection?.rangeCount && active.contains(selection.anchorNode) ? selection.getRangeAt(0) : undefined;
   const at = range?.getClientRects()[0] ?? (range?.startContainer instanceof Element ? range.startContainer : active.closest("p, h1, h2, h3, h4, h5, h6, li, td, th"))?.getBoundingClientRect();
-  const under = at ? at.bottom + KEYBOARD_GAP_PX - seenHeight : 0;
+  const under = at ? at.bottom + KEYBOARD_GAP_PX - lowest : 0;
   if (under > 0) canvas.closest(".editor-canvas")?.scrollBy({ top: under, behavior: "instant" });
 }
 
@@ -460,10 +461,10 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
       window.cancelAnimationFrame(frame);
       frame = window.requestAnimationFrame(() => {
         const box = document.activeElement?.closest<HTMLElement>(".page-canvas [data-overlay-shape-id]");
-        const seenHeight = window.visualViewport?.height ?? window.innerHeight;
-        if (!box) keepLineInSight(canvas, seenHeight);
-        const rect = box?.getBoundingClientRect();
-        if (box && rect && (rect.bottom > seenHeight - KEYBOARD_GAP_PX || rect.top < 0)) box.scrollIntoView({ block: "nearest" });
+        const lowest = seenLine(), rect = box?.getBoundingClientRect();
+        // Of a box which is higher than what is seen of the paper only the line is brought there.
+        if (!box || !rect || rect.height > lowest - canvas.closest(".editor-canvas")!.getBoundingClientRect().top) keepLineInSight(canvas, lowest);
+        else if (rect.bottom > lowest - KEYBOARD_GAP_PX || rect.top < 0) box.scrollIntoView({ block: "nearest" });
       });
     };
     const focused = (e: FocusEvent) => {

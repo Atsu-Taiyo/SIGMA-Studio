@@ -3,6 +3,7 @@ import { colorsInSight, DEFAULT_INK_PREFERENCES, dropColor, ERASABLE, ERASER_RAN
 import type { InkStyle } from "@/features/document";
 import type { InkPoint } from "@/features/drawing";
 import { recognizeShape, shapePoints } from "./held-shape";
+import { DOCKS } from "./island-dock";
 
 describe("tools as they were left", () => {
   it("reads back what was chosen, for each kind on its own", () => {
@@ -32,6 +33,11 @@ describe("tools as they were left", () => {
     expect(readInkPreferences(JSON.stringify({ eraser: "highlight" }))).toMatchObject({ eraser: "stroke",
       erases: { pen: false, pencil: false, highlighter: true, tape: false, shape: false } });
     expect(readInkPreferences(JSON.stringify({ erases: "all" })).erases).toEqual(DEFAULT_INK_PREFERENCES.erases);
+  });
+  it("the settings lie at the top until somebody puts them at another edge, and stay there", () => {
+    expect(DEFAULT_INK_PREFERENCES.dock).toBe("top");
+    for (const dock of DOCKS) expect(readInkPreferences(JSON.stringify({ ...DEFAULT_INK_PREFERENCES, dock }))).toEqual({ ...DEFAULT_INK_PREFERENCES, dock });
+    for (const dock of [undefined, "middle", 1, null]) expect(readInkPreferences(JSON.stringify({ dock })).dock).toBe("top");
   });
   it("the eraser has three sizes, each set finely and kept on its own", () => {
     const { eraserSize: own } = DEFAULT_INK_PREFERENCES;

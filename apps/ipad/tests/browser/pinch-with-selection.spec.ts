@@ -173,6 +173,36 @@ for (const board of [false, true]) test.describe(board ? "ホワイトボード"
     expect(await kept(page, "filled")).toEqual(lay);
   });
 
+  test("道具の設定の島に先に触れた指にもう1本がすぐ加わると、島は動かず、紙だけが拡大される。しばらく引いた島は引き続けられ、紙は動かない", async ({ page }) => {
+    await open(page, everything({ board }));
+    await pick(page, "ボールペン");
+    const island = page.locator("[data-island=tool]"), [x, y] = await middle(island.getByRole("button", { name: "色 2", exact: true })), other = await place(page, "空いた紙"), lay = await island.boundingBox();
+    await page.evaluate(() => {
+      const seen = { far: 0 };
+      new MutationObserver(() => { if (document.querySelector(".notebook-berth[data-pulled]")) seen.far++; }).observe(document.body, { subtree: true, attributes: true });
+      Object.assign(window, { seen });
+    });
+    const { largest, expected } = await pinch(page, [x, y], other, { board });
+    expect(largest).toBeCloseTo(expected, 1);
+    expect(await strayed(page), "the island was pulled").toBe(0);
+    expect(await island.boundingBox()).toEqual(lay);
+
+    // The other finger lands while the first one is still above its button: this browser would give it to another one there.
+    const { scale } = await paper(page), held: At = [x, y + 60], end: At = [40, 560];
+    await touch(page, "touchStart", [x, y]);
+    for (let by = 15; by <= 60; by += 15) { await touch(page, "touchMove", [x, y + by]); await page.waitForTimeout(100); }
+    await touch(page, "touchStart", held, other);
+    if (!board) await tell(page, { phase: "began", scale: 1, x: 400, y: 500 });
+    for (let part = .2; part <= 1.01; part += .2) {
+      await touch(page, "touchMove", [x + (end[0] - x) * part, held[1] + (end[1] - held[1]) * part], other);
+      if (!board) await tell(page, { phase: "changed", scale: 1 + part / 2, x: 400, y: 500 });
+    }
+    expect((await paper(page)).scale, "the paper was zoomed").toBe(scale);
+    await touch(page, "touchEnd", end, other);
+    if (!board) await tell(page, { phase: "ended" });
+    await expect(page.locator(".notebook-islands")).toHaveAttribute("data-dock", "left");
+  });
+
   test("文字の道具で2本の指が紙をたたいても、箱はできず、入力も始まらない", async ({ page }) => {
     await open(page, everything({ board }));
     await pick(page, "テキスト・数式");

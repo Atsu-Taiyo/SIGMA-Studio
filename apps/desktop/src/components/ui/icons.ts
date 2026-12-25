@@ -5,7 +5,7 @@ import {
   ClipboardCopy, ClipboardPaste, Clock3, CloudDownload, Code, Columns3, Copy, Cpu, Crop, Crosshair, Cuboid, Download, Droplets, Ellipsis, Eraser, ExternalLink, Eye,
   FileCode, FileCog, FileDown, FileImage, FilePen, FilePlus, FileQuestion, FileText, FlaskConical, FlipHorizontal2, FlipVertical2, Folder, FolderInput, FolderOpen, FolderPlus, FolderSync, Funnel, Globe, Grid3x3, GripVertical, Group,
   Highlighter, Image as ImageIcon, Italic, Keyboard, Lasso, Layers, LayoutGrid, LayoutTemplate, Library, Link, Link2, List, ListChevronsUpDown, ListOrdered, ListPlus, Loader2, Lock, LockOpen, LogIn, LogOut,
-  MapPin, Maximize2, Merge, MessageSquare, MessageSquarePlus, MessagesSquare, Minus, MinusCircle, Move, MoveDown, MoveUp, NotebookPen, PackagePlus, PaintBucket, Palette, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelTop, PanelTopOpen,
+  MapPin, Maximize2, Merge, MessageSquare, MessageSquarePlus, MessagesSquare, Minus, MinusCircle, Move, MoveDown, MoveUp, NotebookPen, PackagePlus, PaintBucket, Palette, PanelBottom, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight, PanelTop, PanelTopOpen,
   Pencil, PenLine, PenTool, Pilcrow, Pin, Play, Plus, PlusCircle, Pointer, Presentation, Printer, Puzzle, Quote, RectangleVertical, Redo2, RefreshCw, Replace, RotateCcw, RotateCw, Rows3, Scan, ScanEye, ScanText, Search, SearchX, SendToBack, SeparatorHorizontal, Settings, Settings2,
   Shapes, Share, Share2, ShieldCheck, Sigma, Slash, SlidersHorizontal, Sparkles, Split, Square, SquareDashed, SquareFunction, SquarePlus, TableOfContents, Tablet, Trash2, TrendingUp, Type, Underline, Undo2, Ungroup, UserPen, Users, Video, X, Zap,
   createLucideIcon, type LucideIcon,
@@ -268,6 +268,12 @@ export const ICONS = {
   later: { picture: ArrowRight, word: ["editor", "notebook.later"] },
   split: { picture: Split, word: ["editor", "notebook.split"] },
   merge: { picture: Merge, word: ["editor", "notebook.merge"] },
+
+  // 紙の上に浮く道具の設定を置く所 (iPad)
+  dockTop: { picture: PanelTop, word: ["editor", "notebook.dock.top"] },
+  dockBottom: { picture: PanelBottom, word: ["editor", "notebook.dock.bottom"] },
+  dockLeft: { picture: PanelLeft, word: ["editor", "notebook.dock.left"] },
+  dockRight: { picture: PanelRight, word: ["editor", "notebook.dock.right"] },
 
   // 印
   check: { picture: Check },

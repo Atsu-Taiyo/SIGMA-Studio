@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 
-import { act, useRef, useState, type ComponentPropsWithoutRef } from "react";
+import { act, createRef, useRef, useState, type ComponentPropsWithoutRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NON_MODAL_KEYBOARD_SURFACE_SELECTOR } from "@/components/editor/overlay-canvas/selection-command-model";
 
@@ -181,6 +181,29 @@ describe("Menu opened from a button the caller owns (anchorRef)", () => {
     act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" })); field().focus(); });
     await settle();
     expect(menu()).toBeNull();
+  });
+
+  it("follows the button which is drawn anew as another element, and stays where it is when there is none any more", () => {
+    const places = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.isConnected ? new DOMRect(Number(this.dataset.left ?? 0), 10, 44, 44) : new DOMRect();
+    });
+    const anchorRef = createRef<HTMLButtonElement>();
+    const draw = (left?: number) => {
+      act(() => root.render(
+        <>
+          {left !== undefined && <button key={left} ref={anchorRef} type="button" data-left={left}>図形</button>}
+          <Menu key="menu" open anchorRef={anchorRef}>
+            <MenuContent aria-label="図形"><MenuItem>円</MenuItem></MenuContent>
+          </Menu>
+        </>,
+      ));
+      act(() => { window.dispatchEvent(new Event("resize")); });
+      return document.querySelector<HTMLElement>("[data-menu-anchor]")!.style.left;
+    };
+    expect([draw(100), draw(300)]).toEqual(["100px", "300px"]);
+    expect(anchorRef.current!.hasAttribute("data-toolbar-popover-anchor-open")).toBe(true);
+    expect(draw()).toBe("300px");
+    places.mockRestore();
   });
 
   it("does not take focus from the text being written when it opens on hover", async () => {

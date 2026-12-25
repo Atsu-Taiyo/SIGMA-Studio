@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useIconName } from "@/components/ui/Icon";
 import { keepTooltipOnScreen, placeTooltip, TooltipSurface } from "@/components/ui/Tooltip";
 import { useT } from "@/lib/i18n/react";
+import { INWARD, isUpright, type Dock } from "./island-dock";
 import { isLeftHanded } from "./PencilPalette";
 
 /** A tip above a button waits as long as the tips of the rest of the app (DESIGN.md, Tooltips). */
@@ -97,9 +98,12 @@ export function ToolHints({ on = TOOLS }: { on?: string }) {
 
   useLayoutEffect(() => {
     if (!button || !tip.current) return;
-    const box = button.getBoundingClientRect(), size = tip.current.getBoundingClientRect(), under = placeTooltip(box, size);
-    // The pencil and the hand cover what lies on their side.
-    setPosition(pen ? { ...under, ...keepTooltipOnScreen({ left: isLeftHanded() ? box.left : box.right - size.width, top: under.top }, size) } : under);
+    const box = button.getBoundingClientRect(), size = tip.current.getBoundingClientRect();
+    // From an island at an edge of the screen it goes over the paper, as what opens there.
+    const dock = button.closest(".notebook-berth")?.parentElement!.dataset.dock as Dock | undefined, beside = placeTooltip(box, size, dock && INWARD[dock]);
+    // The pencil and the hand cover what lies on their side, and below the tip.
+    const clear = dock && isUpright(dock) ? { left: beside.left, top: box.top - size.height } : { left: isLeftHanded() ? box.left : box.right - size.width, top: beside.top };
+    setPosition(pen ? { ...beside, ...keepTooltipOnScreen(clear, size) } : beside);
     button.setAttribute("aria-describedby", id);
     return () => button.removeAttribute("aria-describedby");
   }, [button, pen, id]);
