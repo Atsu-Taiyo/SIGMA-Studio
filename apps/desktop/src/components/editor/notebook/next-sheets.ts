@@ -1,7 +1,7 @@
 import type { OverlayShape, SigmaDocument } from "@/features/document";
-import { getRotatedShapeVisualBounds, inkPoint, isInk } from "@/features/drawing";
+import { getRotatedShapeVisualBounds, inkPoint, isBlankTextBox, isInk } from "@/features/drawing";
 import { allInkStrokes, inkShapes } from "@/lib/notebook-ink";
-import { blankSheet, isEmptyBox, pagesIn, putBack, takeSheets, whatIsOn, withSheets, type BlankSheet } from "@/lib/notebook-next-sheets";
+import { blankSheet, pagesIn, putBack, takeSheets, whatIsOn, withSheets, type BlankSheet } from "@/lib/notebook-next-sheets";
 import { pagesDownTo } from "@/lib/notebook-pages";
 
 /** The pages as they are laid out, with the sheets which are shown below the note. */
@@ -145,7 +145,7 @@ export class NextSheets {
   private whatIsOn(note: SigmaDocument, sheets: readonly BlankSheet[], before: SigmaDocument): ReturnType<typeof whatIsOn> | undefined {
     if (!sheets.length) return;
     const found = sheets.map(sheet => whatIsOn(note, sheet)), first = Math.min(...sheets.map(sheet => this.pageOf(sheet)));
-    if (found.includes("something") || this.reaches(note, before, first, shape => !isEmptyBox(shape))) return "something";
+    if (found.includes("something") || this.reaches(note, before, first, shape => !isBlankTextBox(shape))) return "something";
     return found.includes("box") || this.reaches(note, before, first) ? "box" : "nothing";
   }
 

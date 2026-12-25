@@ -16,6 +16,7 @@ const box = (id: string, value: string, paragraph?: string): OverlayShape => ({
   id, type: "text", x: 80, y: 2400, ...(paragraph && { anchor: { type: "block", blockId: paragraph, dx: 0, dy: 30 } }),
   props: { w: 100, h: 24, blocks: [text(id + "_p", value)] },
 } as unknown as OverlayShape);
+const framed = (shape: OverlayShape) => ({ ...shape, props: { ...shape.props, dash: "solid" } }) as OverlayShape;
 const withBox = (doc: SigmaDocument, shape: OverlayShape) => withBodyShapes(doc, [...doc.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [], shape]);
 const typed = (doc: SigmaDocument, id: string, value: string): SigmaDocument => ({ ...doc, content: doc.content.map(block => block.id === id ? text(id, value) as SigmaBlock : block) });
 const ids = (doc: SigmaDocument) => doc.content.map(block => block.id);
@@ -164,6 +165,8 @@ describe("sheets below the note", () => {
     expect(on(shown => typed(shown, sheet.paragraph, "書いた"))).toBe("something");
     expect(on(shown => addStroke(shown, stroke(sheet.section)))).toBe("something");
     expect(on(shown => withBox(shown, box("t", "", sheet.paragraph)))).toBe("box");
+    // Without a letter it can still be something to see, and stays.
+    expect(on(shown => withBox(shown, framed(box("t", "", sheet.paragraph))))).toBe("something");
     expect(on(shown => withBox(shown, box("t", "字", sheet.paragraph)))).toBe("something");
     // Only where it lies tells of a figure which hangs on nothing.
     expect(whatIsOn(edit(note, below, shown => withBox(shown, box("t", "字")), { reached: 1 }), sheet)).toBe("nothing");
