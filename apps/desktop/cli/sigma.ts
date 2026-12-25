@@ -51,6 +51,7 @@ import { listSharedFolder, searchShared } from "./shared-search";
 import { checkSharedPdfRevision } from "./shared-pdf-revision";
 import { sharedPdfExport, sharedTools } from "./shared-tools";
 import { exportAllSkills, exportNamedSkill, exportSkill, listBundledSkills, readBundledSkill, readSkill } from "./skill";
+import { runTemplateCommand, templateHelp } from "./templates";
 
 const BATCH_SYNTAX = "batch plan <input.json> <dir> | batch apply|resume|undo|status <manifest.json> [--document <fileId>] [--yes]";
 
@@ -71,6 +72,7 @@ const commands = [
   "skill show <id> [--json]",
   "skill print",
   "skill export <directory> [--skill <id> | --all]",
+  templateHelp.usage,
   "login < token-from-stdin",
   "account delete [--yes] [--delete-shared-materials] [--cancel-subscription]",
   "check-server",
@@ -142,6 +144,7 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
     ],
   },
   local: localHelp,
+  template: templateHelp,
   doctor: {
     usage: "node sigma.cjs doctor [--chromium-only] [--verify-chromium]",
     summary: "Node.js 24、Chromium、PDF 表示部品、同梱フォント、同梱スキル、認証設定の有無をローカルで確認します。",
@@ -380,6 +383,11 @@ const SIGMA_CLI_OPTIONS = {
   title: { type: "string" },
   "paper-size": { type: "string", multiple: true },
   template: { type: "string", multiple: true },
+  "templates-dir": { type: "string" },
+  source: { type: "string" },
+  query: { type: "string" },
+  "sample-blocks": { type: "string" },
+  update: { type: "string" },
   parent: { type: "string" },
   name: { type: "string" },
   organization: { type: "string" },
@@ -451,7 +459,15 @@ const LIST_FOLDER_OPTION_NAMES = new Set([
 ]);
 const SEARCH_PAGING_OPTION_NAMES = ["folder", "limit", "cursor", "exclude-file-id", "progress"] as const;
 const LOCAL_SEARCH_OPTION_NAMES = ["recursive", "scope"] as const;
-const CATALOG_ONLY_OPTION_NAMES = ["name", "organization", "plan"] as const;
+const CATALOG_ONLY_OPTION_NAMES = ["organization", "plan"] as const;
+const TEMPLATE_ONLY_OPTION_NAMES = ["source", "query", "sample-blocks", "update"] as const;
+const TEMPLATE_SUBCOMMAND_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
+  list: new Set(["help", "version", "source", "workspace", "query", "templates-dir", "json"]),
+  show: new Set(["help", "version", "full", "sample-blocks", "png-dir", "output-profile", "templates-dir", "json"]),
+  save: new Set(["help", "version", "name", "workspace", "update", "input-file", "dry-run", "allow-loss", "templates-dir", "json"]),
+  rename: new Set(["help", "version", "name", "templates-dir", "json"]),
+  delete: new Set(["help", "version", "dry-run", "yes", "templates-dir", "json"]),
+};
 const ORGANIZE_OPTION_NAMES = new Set([
   "help", "version", "profile", "state-dir", "parent", "name", "operation-id", "yes", "dry-run", "plan",
 ]);
@@ -521,8 +537,14 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
   if ((values["paper-size"] || values.template) && !(command === "local" && argument === "create")) {
     return failed("INVALID_INPUT", "--paper-size と --template は local create で指定してください。");
   }
-  if (values["allow-loss"] && command !== "local") {
-    return failed("INVALID_INPUT", "--allow-loss は手元の .sigma に書き込むときだけ使えます。共有教材には使えません。");
+  if (values["templates-dir"] !== undefined && command !== "template" && !(command === "local" && argument === "create")) {
+    return failed("INVALID_INPUT", "--templates-dir は template または local create でのみ使えます。");
+  }
+  if (values["templates-dir"] !== undefined && !values["templates-dir"].trim()) {
+    return failed("INVALID_INPUT", "--templates-dir に空でない保存先ディレクトリを指定してください。");
+  }
+  if (values["allow-loss"] && command !== "local" && !(command === "template" && argument === "save")) {
+    return failed("INVALID_INPUT", "--allow-loss は手元の .sigma への書き込みまたは template save のみ使えます。共有教材には使えません。");
   }
   const version = desktopPackage.version;
   if (values.version) return ok({ version });
@@ -627,6 +649,20 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
         });
       }
     }
+    if (values.name !== undefined && command !== "template") {
+      return failed("INVALID_INPUT", "--name は organize または template でのみ使えます。", {
+        nextAction: "`node sigma.cjs --help` で利用できるコマンドとオプションを確認してください。",
+      });
+    }
+  }
+  if (command !== "template") {
+    for (const name of TEMPLATE_ONLY_OPTION_NAMES) {
+      if (values[name] !== undefined) {
+        return failed("INVALID_INPUT", `--${name} は template でのみ使えます。`, {
+          nextAction: "`node sigma.cjs help template` で利用できるオプションを確認してください。",
+        });
+      }
+    }
   }
 
   if (values["no-clobber"] || values.overwrite) {
@@ -705,6 +741,21 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
       return ok({ file: await exportSkill(detail) });
     }
     return usage("skill list | show <id> [--json] | print | export <directory> [--skill <id> | --all]", "skill");
+  }
+
+  if (command === "template") {
+    if (!argument || argument === "help") return helpResponse(version, "template");
+    const allowed = TEMPLATE_SUBCOMMAND_OPTIONS[argument];
+    if (!allowed) {
+      return usage(templateHelp.usage, "template");
+    }
+    const unsupported = optionNames.filter((name) => !allowed.has(name));
+    if (unsupported.length > 0) {
+      return failed("INVALID_INPUT", `template ${argument} では ${[...new Set(unsupported)].map((name) => `--${name}`).join("、")} を使えません。`, {
+        nextAction: "`node sigma.cjs help template` で利用できるオプションを確認してください。",
+      });
+    }
+    return runTemplateCommand(positionals.slice(1), values);
   }
 
   if (command === "doctor") {

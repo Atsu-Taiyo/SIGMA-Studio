@@ -1,10 +1,18 @@
 # 手元の教材と共有教材を CLI（macOS / Linux）から操作する
 
-利用者向けの手順（`sigma.cjs` の入手、手元の教材の作成と検査、PDF の書き出し、共有教材の検索、コマンド一覧）は、Web の使い方ガイドの [「CLI の使い方とコマンド一覧」](https://sigma.chocoschools.com/docs/cli/) にあります。この文書はエージェントと開発者向けに、各コマンドの細かな使い方と、配布・互換の決まりをまとめます。
+利用者向けの手順（`sigma.cjs` の入手、手元の教材の作成と検査、PDF の書き出し、共有教材の検索、コマンド一覧）は、Web の使い方ガイドの [「CLI の使い方とコマンド一覧」](https://sigma.chocoschools.com/docs/cli/) にあります。AI エージェントへ URL 1 本で自動導入させたい場合はリポジトリ直下の **[`CLI.md`](../CLI.md)** を渡してください。この文書はエージェントと開発者向けに、各コマンドの細かな使い方と、配布・互換の決まりをまとめます。
 
 ## 配布版を導入・更新する
 
-CLI を**実行する環境**（Mac、Linux、エージェントの VM など）で、ガイドの [CLI の章](https://sigma.chocoschools.com/docs/cli/) の手順に沿って `sigma.cjs` を取得し、指定された SHA-256 を照合します。ガイドには最新版の URL と SHA-256 が載っています。別の版を使うときは、[公式 Releases](https://github.com/Atsu-Taiyo/SIGMA-Studio/releases) の **Assets** にある `sigma.cjs` と、同じ Assets の SHA-256 を使います（「Source code」は CLI の配布ファイルではありません）。`install-sigma.sh` はダウンロードした一時ファイルの SHA-256 が一致してから、既存の通常ファイル `sigma.cjs` を同じディレクトリ内で原子的に置き換えます。不一致や配置失敗なら旧版を残します。リンクやディレクトリは置き換えません。
+CLI を**実行する環境**（Mac、Linux、エージェントの VM など）では、[`apps/desktop/cli/install-sigma.sh`](../apps/desktop/cli/install-sigma.sh) に `--latest`（または `--tag <tag>`）を渡すだけで、GitHub Releases（`v*` と CLI 単独リリース `cli-v*` のうち最大バージョン）から `sigma.cjs` と SHA-256 を取得・照合して原子的に配置し、必要なヘッドレス Chromium まで整えられます。
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Atsu-Taiyo/SIGMA-Studio/main/apps/desktop/cli/install-sigma.sh | sh -s -- --latest ./sigma.cjs
+# 特定の版を指定する場合
+curl -fsSL https://raw.githubusercontent.com/Atsu-Taiyo/SIGMA-Studio/main/apps/desktop/cli/install-sigma.sh | sh -s -- --tag cli-v0.2026.941 ./sigma.cjs
+```
+
+手動で URL と SHA-256 を明示して導入する場合は、ガイドの [CLI の章](https://sigma.chocoschools.com/docs/cli/) または [公式 Releases](https://github.com/Atsu-Taiyo/SIGMA-Studio/releases) の **Assets** にある `sigma.cjs` と SHA-256 を使います（「Source code」は CLI の配布ファイルではありません）。`install-sigma.sh` はダウンロードした一時ファイルの SHA-256 が一致してから、既存の通常ファイル `sigma.cjs` を同じディレクトリ内で原子的に置き換えます。不一致や配置失敗なら旧版を残します。リンクやディレクトリは置き換えません。
 
 照合が済んだら、エージェントが使う前に次を確かめます。
 
@@ -161,7 +169,32 @@ node sigma.cjs local create custom.sigma --paper-size 170.5x241.7
 
 規格名は A3・A4・A5・B4・B5（B 系列は JIS、B5 は 182 × 257 mm）。A5 は既存のアプリでも開けるよう、148 × 210 mm（横なら 210 × 148 mm）の `custom` として保存します。別寸法は幅と高さを mm 単位で、`x` または `×` で区切ります。各辺 70～1000 mm。型を選ぶ場合は短辺 100 mm 以上・長辺 148 mm 以上で、その型と同じ向きにします。寸法を自動で入れ替えません。規格名と寸法の重複、向きの違い、`--input-file` との併用は保存前に止まります。
 
-この2つは `local create` 専用で、公式ギャラリーの ID を指定する機能ではありません。共有する場合は、手元で検品してから `create 教材名 --from exercise.sigma` を使います。
+`classroom-thirds` と `classroom-columns` は `--paper-size` に合わせて枠高さや段組みを動的生成します。これに加えて、`template list` に並ぶ**公式テンプレート9種**（ID `official_template_*` または短縮キー `guided_examples`・`stepped_examples`・`keypoint_examples`・`kyotsu_test`・`todai`・`kyodai`・`english_reading`・`english_grammar`・`english_writing`）と、**ユーザー登録テンプレート**（ID または一意な名前）も `--template` に指定できます。公式・ユーザーテンプレートは自身の用紙設計を使うため、`--paper-size` とは併用できません。共有する場合は、手元で検品してから `create 教材名 --from exercise.sigma` を使います。
+
+```sh
+node sigma.cjs local create exam.sigma --template todai --title 数学演習
+```
+
+### デザインテンプレートを一覧・参照・登録する（`template`）
+
+ログイン不要・オフラインで、公式テンプレート9種・ユーザー登録テンプレート・CLI 組込2種（`classroom-thirds` / `classroom-columns`）を横断参照し、手元の `.sigma` 教材をテンプレートとして登録・更新・改名・削除できます。
+
+```sh
+node sigma.cjs template list
+node sigma.cjs template list --source official
+node sigma.cjs template show guided_examples
+node sigma.cjs template show todai --png-dir ./tpl-preview
+node sigma.cjs template show kyotsu_test --full
+node sigma.cjs template save lesson.sigma --name 週テストB5 --dry-run
+node sigma.cjs template save lesson.sigma --name 週テストB5
+node sigma.cjs template save revised.sigma --update <templateId>
+node sigma.cjs template rename <templateId> --name 週テストB5改訂版
+node sigma.cjs template delete <templateId> --yes
+```
+
+- **参照出力（`template show`）**: 既定で AI がスタイルをそのまま参考にできる `data.design`（用紙・余白・段組・柱とノンブルの揃えと文字サイズ・使用フォントと文字サイズ分布・色パレット・問題枠・囲み枠の `styleId` と `frame`・リスト番号形式・余白リズム）、`data.outline`（トップレベル骨格）、`data.sampleBlocks`（代表ブロック JSON、`--sample-blocks <n>` で件数調整）、`data.usage.pageLayoutPatch`（`update_page_layout` 用パッチ。`preset:"custom"` 時は `customSizeMm` を使用）、公式部品一覧 `data.materialParts` を返します。`--full` で完全な `SigmaDocument` JSON、`--png-dir <dir>` で SIGMA の実レンダラーによる紙面プレビュー画像を書き出せます（`--output-profile` 省略時の既定は公式テンプレが `teacher`、ユーザー・CLI 組込テンプレが `student` で、デスクトップのテンプレートギャラリーと一致します）。
+- **保存先とデスクトップ版との共有**: `--templates-dir <dir>` ＞ 環境変数 `SIGMA_STUDIO_USER_DATA_DIR` ＞ デスクトップ版 `<userData>`（`data/library.json` または `data/templates.json` があるとき自動共有）＞ CLI 単体環境（Linux VM 等では `${XDG_CONFIG_HOME:-~/.config}/sigma`）の順に解決し、`<dir>/data/templates.json` を排他ロックつきで読み書きします。空の `--templates-dir`・シンボリックリンク・不正形式のテンプレート ID は拒否されます。デスクトップ版と共有している場合、`--workspace` を省くと `library.json` のアクティブなワークスペース ID を自動で選び、`library.json` に無い `--workspace` や `--update` と `--workspace` の併用は拒否します。サムネイルは `templates.json` には保存せず、アプリ側で自動描画されます。
+- **保護ルール**: 公式テンプレート（`official_template_*`）と CLI 組込2種は更新・改名・削除できません。`template delete` は `--yes` を付けるまで削除せず確認結果だけを返します。`template save` はスキーマ・未知図形・欠落・`getDocumentIssues` を検証します。未変更行や改名時の未知フィールドはそのまま保持され、重複 ID がある場合は何も書き換えずに拒否します。
 
 **編集と検品**：`local read exercise.sigma --full` で `data.document.content` の各問題の ID を調べます。`edit_problem` の `action:"update"` で見出しは `lead`、本文は `prompt` を別々に差し替えられます。省略した側は残ります。図表は本文を決めてから段落の ID に固定します。解答欄の記入指示と模範解答は別です。後者は生徒版に出ないよう `solution` に入れます。
 
@@ -608,6 +641,10 @@ node sigma.cjs local call lesson.sigma edit_text --input-file input.json --dry-r
 | `preflight [--profile <name> \| --task-profile <name>] [--document <fileId>] [--json] [--non-interactive]` | 必須スキル・権限（`--document` 指定時は対象教材の編集可否まで、未指定時はトークン権限のみ）・PDF レンダラー・同梱日本語フォントを非対話で事前確認する。必須条件が欠けると終了コード 1 で理由と対処を返す |
 | `skill list` / `skill show <id> [--json]` | リリースと同版の同梱公式スキル一覧と本文をオフラインで参照する |
 | `skill print` / `skill export <directory> [--skill <id> \| --all]` | CLI 用 `SKILL.md` または公式スキルを表示・書き出す |
+| `template list [--source all\|official\|user\|cli] [--workspace <id>] [--query <text>] [--templates-dir <dir>]` | 公式9種・ユーザー登録・CLI組込2種のデザインテンプレートを一覧する（オフライン） |
+| `template show <id\|key\|name> [--full] [--sample-blocks <n>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook] [--templates-dir <dir>]` | テンプレートの用紙・書体・枠・見本ブロック JSON と任意の紙面 PNG を取得する（オフライン） |
+| `template save <file.sigma> --name <テンプレ名> [--workspace <id>] [--update <templateId>] [--dry-run] [--allow-loss] [--templates-dir <dir>]` | `.sigma` 教材を検証してユーザーテンプレートとして登録・更新する（オフライン） |
+| `template rename <id> --name <新名称> [--templates-dir <dir>]` / `template delete <id> [--dry-run] [--yes] [--templates-dir <dir>]` | ユーザーテンプレートの名前変更・削除（`delete` は `--yes` 必須、公式は変更不可） |
 | `login` | 標準入力からトークンを受け取り、接続を確認して保存する |
 | `account delete [--yes] [--delete-shared-materials] [--cancel-subscription]` | アカウントを削除する（[アカウントを削除する](#アカウントを削除する)）。エージェント用トークンでは使えず、毎回ブラウザで Google にサインインする |
 | `check-server` | 接続先のサーバーとこの CLI に互換があるかを、公開の `/health` と `/contract` を読むだけで確かめる（トークン不要） |
@@ -835,9 +872,11 @@ env -u SIGMA_COLLABORATION_URL -u SIGMA_COLLABORATION_REVISION node dist-cli/sig
 
 アプリを出さずに CLI だけを配るときは、版を上げてマージしたコミットに `cli-v<版>` のタグを付け、`gh release create cli-v<版> --latest=false` で Release を作ります。`v*` のタグはアプリの Release と npm の公開を動かし、latest の Release はアプリの自動更新と Microsoft Store の配布が読むためです。
 
-配布先を決めたら、成果物の HTTPS URL と SHA-256 を添えて案内します。リポジトリの `apps/desktop/cli/install-sigma.sh` は、macOS / Linux のどちらでも検証済みの `sigma.cjs` を配置し、Chromium が無ければ `setup-chromium` でヘッドレスシェルまで整えます（Chromium 導入を省く場合は `--skip-chromium`、Linux 非 root で `sudo` を使って OS パッケージまで導入したい場合は `--with-deps`、root コンテナ等で OS パッケージ導入を省く場合は `--without-deps`）。
+配布先を決めたら、[`CLI.md`](../CLI.md) の導入リンク、または成果物の HTTPS URL と SHA-256 を添えて案内します。リポジトリの `apps/desktop/cli/install-sigma.sh` は、macOS / Linux のどちらでも `--latest`（`v*`・`cli-v*` から最大バージョンを自動選択）・`--tag <tag>`・従来の 3 引数（`<https-asset-url> <sha256> <destination>`）のすべてに対応し、検証済みの `sigma.cjs` を配置して Chromium が無ければ `setup-chromium` でヘッドレスシェルまで整えます（Chromium 導入を省く場合は `--skip-chromium`、Linux 非 root で `sudo` を使って OS パッケージまで導入したい場合は `--with-deps`、root コンテナ等で OS パッケージ導入を省く場合は `--without-deps`）。
 
 ```sh
+sh install-sigma.sh --latest ./sigma.cjs
+sh install-sigma.sh --tag cli-v0.2026.941 ./sigma.cjs
 sh install-sigma.sh "$SIGMA_CLI_ASSET_URL" "$SIGMA_CLI_SHA256" ./sigma.cjs
 ```
 
