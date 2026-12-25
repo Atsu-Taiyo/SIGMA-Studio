@@ -139,8 +139,9 @@ test("何も選ばれない余白を囲んでも画像にでき、赤シート�
   await action(page, "その他").click();
   await page.getByRole("menuitem", { name: "画像にする" }).click();
   await expect.poll(async () => (await sent(page, "picture")).length).toBe(2);
+  // At once: after a while the page comes back by itself.
+  expect(await lines.evaluateAll(all => all.map(line => getComputedStyle(line).visibility))).toEqual(["hidden", "hidden"]);
   expect(await color()).toBeLessThan(3);
-  for (const line of await lines.all()) await expect(line).toBeHidden();
   await taken();
   await expect.poll(color).toBeGreaterThan(50);
   await expect(lines.first()).toBeVisible();
