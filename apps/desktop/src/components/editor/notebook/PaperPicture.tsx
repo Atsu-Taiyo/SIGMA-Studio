@@ -11,7 +11,7 @@ export function paperPictureStyle(background: PageBackground | undefined, width:
   // A template drawn for a smaller sheet has fewer lines, and looks the same otherwise. The five lines of a staff are close together.
   const fewer = Math.max(1, Math.sqrt(sheet.width / width) / (background === "staff" ? .75 : 1.4)), small = { width: sheet.width / fewer, height: sheet.height / fewer };
   return getWhiteboardBackgroundStyle({ background, zoom: Math.max(62, 300 * width / sheet.width), panX: 0, panY: 0,
-    sheet: { ...small, stroke: Math.max(1, small.width / width * .7) } }) ?? undefined;
+    sheet: { ...small, stroke: Math.max(1, small.width / width * .7), margin: .4 } }) ?? undefined;
 }
 
 /** The same picture for one paper and width keeps the choices from being drawn anew. */

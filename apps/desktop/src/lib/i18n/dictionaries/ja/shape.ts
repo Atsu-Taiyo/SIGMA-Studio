@@ -230,9 +230,6 @@ export const shape = {
   },
   whiteboardBackground: {
     aria: "キャンバスの背景",
-    grid: "方眼",
-    dots: "点",
-    none: "背景なし",
   },
   /**
    * 検証エラー。**`features/document` と `lib/graph2d` はコードだけを返し、

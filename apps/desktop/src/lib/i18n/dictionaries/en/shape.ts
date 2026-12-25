@@ -227,9 +227,6 @@ export const shape = {
   },
   whiteboardBackground: {
     aria: "Canvas background",
-    grid: "Grid",
-    dots: "Dots",
-    none: "No background",
   },
   validation: {
     inlineFormatRange: "That formatting range is not valid.",

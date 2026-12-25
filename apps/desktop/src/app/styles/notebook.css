@@ -126,7 +126,7 @@
 .notebook-swatches { display:grid; grid-template-columns:repeat(5,44px); }
 .notebook-pop .notebook-swatches button[data-icon-only=true] { width:44px; height:44px; }
 .notebook-paper { display:block; flex:none; border:1px solid var(--border); border-radius:var(--radius-inner); background-color:var(--background); }
-[aria-checked=true] > .notebook-paper { outline:2px solid var(--accent); outline-offset:1px; }
+[aria-checked=true] > .notebook-paper { outline:2px solid var(--text-primary); outline-offset:1px; }
 .notebook-cover { position:fixed; left:0; top:0; z-index:var(--z-tooltip); background:var(--background); pointer-events:none; }
 .notebook-cover .notebook-thumb { outline:0; }
 .notebook-thumbs { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--space-sm); overflow-y:auto; min-height:0; }

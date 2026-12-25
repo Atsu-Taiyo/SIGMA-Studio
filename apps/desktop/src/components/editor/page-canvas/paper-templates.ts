@@ -11,6 +11,8 @@ export interface TemplateSheet {
   height: number;
   /** 小さな見本では、細い線が消えないように太くする。 */
   stroke?: number;
+  /** 小さな見本では、五線のまわりの余白を縮める。縮めないと、真ん中に1段だけ小さく残る。 */
+  margin?: number;
 }
 
 /** 横罫の間隔 (約8.5mm)。マス目より広く、手書きの1行に合わせる。 */
@@ -59,23 +61,19 @@ function checklist({ width, height }: TemplateSheet): Lines {
 }
 
 /** 五線を 1 段ずつ、書き込みの余白をはさんで並べる。 */
-function staff({ width, height }: TemplateSheet): Lines {
-  const gap = 9, part = gap * 4, step = part + 58, side = 48;
+function staff({ width, height, margin = 1 }: TemplateSheet): Lines {
+  const gap = 9, part = gap * 4, step = part + 58 * margin, side = 48 * margin;
   let dark = "";
-  for (let y = 78; y + part < height - 40; y += step) for (let i = 0; i < 5; i++) dark += across(y + i * gap, side, width - side);
+  for (let y = 78 * margin; y + part < height - 40 * margin; y += step) for (let i = 0; i < 5; i++) dark += across(y + i * gap, side, width - side);
   return { light: "", dark };
 }
 
 export function paperTemplateUrl(template: PageTemplate, sheet: TemplateSheet): string {
-  return 'url("' + paperTemplateImage(template, sheet) + '")';
-}
-
-export function paperTemplateImage(template: PageTemplate, sheet: TemplateSheet): string {
   // Custom pages have no upper limit. Bound the number of rules even for an oversized imported sheet.
   if (sheet.height > 32768) sheet = { ...sheet, height: 32768 };
   const { light, dark } = TEMPLATES[template](sheet);
   const { width, height, stroke = 1 } = sheet;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" fill="none" stroke="#555" stroke-width="${stroke}">`
     + `<path stroke-opacity=".24" d="${light}"/><path stroke-opacity=".5" d="${dark}"/></svg>`;
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 }

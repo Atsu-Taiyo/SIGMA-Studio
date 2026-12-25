@@ -15,6 +15,7 @@ import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
 import { ColumnRuleControls } from "./ColumnRuleControls";
+import { PaperChoice } from "./notebook/PaperPicture";
 import { PageSetupPreview, type PageSetupPreviewPart } from "./PageSetupPreview";
 import { SettingsNumberField } from "./SettingsNumberField";
 import { Button } from "@/components/ui/Button";
@@ -36,7 +37,6 @@ import {
   isWhiteboardPageLayout,
   MAX_PAGE_NUMBER_START,
   normalizePageLayout,
-  PAGE_BACKGROUNDS,
   PAGE_MARGIN_PRESETS_MM,
   setPageMarginMm,
   getRunningRegionPageRange,
@@ -116,7 +116,6 @@ export function PageSettingsDialog({
   previewBackground,
 }: PageSettingsDialogProps) {
   const t = useT("settings");
-  const tEditor = useT("editor");
   const tShape = useT("shape");
   const tCommon = useT("common");
   useSettingsEntryFocus(focusEntryId);
@@ -216,7 +215,7 @@ export function PageSettingsDialog({
           {!isWhiteboard ? (
             <aside className={styles.previewPane} aria-label={t("page.preview")}>
               <div className={styles.previewStage}>
-                <PageSetupPreview layout={nextLayout} background={previewBackground} highlight={highlight}
+                <PageSetupPreview layout={nextLayout} background={previewBackground ?? nextLayout.background} highlight={highlight}
                   onColumnRuleChange={inline ? undefined : columnRule => update(current => ({
                     ...current, flow: { ...current.flow, columnRule, pageColumnRules: undefined },
                   }))} />
@@ -260,13 +259,12 @@ export function PageSettingsDialog({
                 </div>
                 {inline === "paper" && extraFields}
                 {!inline && !isWhiteboard && (
-                  <SettingsField label={t("page.paperBackground")} htmlFor="page-background">
-                    <Select
-                      id="page-background"
-                      className={styles.select}
+                  <SettingsField label={t("page.paperBackground")}>
+                    <PaperChoice
+                      label={t("page.paperBackground")}
+                      width={44}
                       value={draft.background ?? "none"}
-                      options={PAGE_BACKGROUNDS.map(value => ({ value, label: tEditor(`notebook.papers.${value}`) }))}
-                      onChange={value => update(current => ({ ...current, background: PAGE_BACKGROUNDS.find(item => item === value) }))}
+                      change={background => update(current => ({ ...current, background }))}
                     />
                   </SettingsField>
                 )}
