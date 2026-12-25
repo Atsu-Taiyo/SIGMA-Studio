@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, useEffect } from "react";
+import { act, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { OverlayShape, SigmaBlock, SigmaDocument } from "@/features/document";
@@ -35,11 +35,11 @@ const show = (panel: React.ReactNode) => { act(() => root.render(panel)); return
 const press = (button: "next" | "previous" | "begin", times = 1) => { for (let i = 0; i < times; i++) act(() => search[button]()); return frames(); };
 
 /** The paper: each line is 20 high, and each letter 10 wide. */
-function paper() {
+function paper(lines = LINES) {
   const surface = document.body.appendChild(document.createElement("div")), canvas = surface.appendChild(document.createElement("div"));
   surface.className = "editor-canvas";
   surface.scrollBy = scrollBy;
-  canvas.append(...LINES.map(({ id, words }, i) => {
+  canvas.append(...lines.map(({ id, words }, i) => {
     const line = document.createElement("p");
     line.dataset.sigmaDocId = id;
     line.textContent = words;
@@ -138,4 +138,44 @@ it("replaces only what is shown, and leaves a note without figures without them"
   act(() => search.replaceAll("式"));
   expect(written()).toEqual(LINES.map(() => "式と式"));
   expect(replaced).toHaveBeenCalledWith(80);
+});
+
+/** A note which takes what is replaced in it, as the editor does. What it says then, line by line. */
+async function written(...words: string[]) {
+  const lines = words.map((words, i) => ({ id: "line-" + i, words })), canvas = paper(lines);
+  let now: SigmaDocument;
+  const keep = (note: SigmaDocument) => { now = note; };
+  function Note() {
+    const [note, setNote] = useState<SigmaDocument>(() => ({ ...createBlankDocument("needle"), content: lines.map(({ id, words }) => paragraph(id, words)) }));
+    useEffect(() => keep(note));
+    return <Panel canvas={canvas} tell={tell} doc={note} query="needle" commit={change => { setNote(change); return true; }}/>;
+  }
+  await show(<Note/>);
+  return {
+    replace: (by: string) => { act(() => search.replace(by)); return frames(); },
+    says: () => (now.content as unknown as { children: { text: string }[] }[]).map(({ children }) => children[0].text),
+  };
+}
+
+it("replaces the one which was found, not the first of the note, and goes on to the next", async () => {
+  const { replace, says } = await written("needle 1, needle 2", "-", "needle 3", "needle 4");
+  await press("next", 3);
+  await replace("pin");
+  expect(says()).toEqual(["needle 1, needle 2", "-", "pin 3", "needle 4"]);
+  expect([search.at, select.mock.lastCall]).toEqual([3, ["line-3"]]);
+  await replace("pin");
+  expect(says()).toEqual(["needle 1, needle 2", "-", "pin 3", "pin 4"]);
+  // After the last one it begins again with those which were left out.
+  expect([search.at, search.matches, select.mock.lastCall]).toEqual([1, 2, ["line-0"]]);
+});
+
+it("goes on behind the new words, also where the words which are looked for are in them", async () => {
+  const { replace, says } = await written("needle 1, needle 2", "-", "needle 3");
+  await press("begin");
+  await replace("needles");
+  expect([search.at, search.matches]).toEqual([2, 3]);
+  await replace("needles");
+  expect(says()).toEqual(["needles 1, needles 2", "-", "needle 3"]);
+  await replace("needles");
+  expect(says()).toEqual(["needles 1, needles 2", "-", "needles 3"]);
 });
