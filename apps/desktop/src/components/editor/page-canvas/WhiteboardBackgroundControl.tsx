@@ -1,9 +1,9 @@
 "use client";
 
-import { Ban, Grid3x3, Grip } from "lucide-react";
+import { AlignJustify, Ban, Grid3x3, Grip, type LucideIcon } from "lucide-react";
 import { useRef, type KeyboardEvent } from "react";
 
-import type { PageBackground } from "@/features/document";
+import { isPageTemplate, PAGE_BACKGROUNDS, type PageBackground, type PageTemplate } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
 
 /**
@@ -14,15 +14,9 @@ import { useT } from "@/lib/i18n/react";
  * 見た目は `.whiteboard-zoom-controls` と同じ規則を共有する (globals.css で両クラスを
  * 並べている)。新しい色トークン・影・角丸は作らない。
  */
-const OPTIONS = [
-  { value: "grid", labelKey: "whiteboardBackground.grid", Icon: Grid3x3 },
-  { value: "dots", labelKey: "whiteboardBackground.dots", Icon: Grip },
-  { value: "none", labelKey: "whiteboardBackground.none", Icon: Ban },
-] as const satisfies readonly {
-  value: PageBackground;
-  labelKey: "whiteboardBackground.grid" | "whiteboardBackground.dots" | "whiteboardBackground.none";
-  Icon: typeof Grid3x3;
-}[];
+const PICTURES: Record<Exclude<PageBackground, PageTemplate>, LucideIcon> = { none: Ban, lines: AlignJustify, grid: Grid3x3, dots: Grip };
+/** 端の無いキャンバスに敷ける下地。名前と順番は、用紙を選ぶ所 (`notebook/PaperPicture.tsx`) と同じ。 */
+const OPTIONS = PAGE_BACKGROUNDS.filter((value) => !isPageTemplate(value)).map((value) => ({ value, Icon: PICTURES[value] }));
 
 export interface WhiteboardBackgroundControlProps {
   value: PageBackground;
@@ -30,7 +24,7 @@ export interface WhiteboardBackgroundControlProps {
 }
 
 export function WhiteboardBackgroundControl({ value, onChange }: WhiteboardBackgroundControlProps) {
-  const t = useT("shape");
+  const t = useT("shape"), tEditor = useT("editor");
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const selectedIndex = Math.max(0, OPTIONS.findIndex((option) => option.value === value));
 
@@ -73,8 +67,8 @@ export function WhiteboardBackgroundControl({ value, onChange }: WhiteboardBackg
       aria-label={t("whiteboardBackground.aria")}
       onKeyDown={handleKeyDown}
     >
-      {OPTIONS.map(({ value: option, labelKey, Icon }, index) => {
-        const label = t(labelKey);
+      {OPTIONS.map(({ value: option, Icon }, index) => {
+        const label = tEditor(`notebook.papers.${option}`);
         return (
         <button
           key={option}

@@ -62,7 +62,7 @@ Object.assign(surfaceFiles, {
     t: "chrome", tChrome: "chrome", tShape: "shape", tSettings: "settings",
   },
   "src/components/editor/overlay-canvas/shapes/table-editor-model.ts": { t: "settings" },
-  "src/components/editor/page-canvas/WhiteboardBackgroundControl.tsx": { t: "shape" },
+  "src/components/editor/page-canvas/WhiteboardBackgroundControl.tsx": { t: "shape", tEditor: "editor" },
   // 本文の下余白つまみ (`pageCanvas.spaceAfter*`) と同じ文言を、編集中の図中テキストのつまみも引く。
   "src/components/editor/overlay-canvas/text-shape-space-after-handle.tsx": { tEditor: "editor" },
   // 図形のメニューの「ロック」「ロック解除」は、選択カードのロック解除のボタンと同じ文言 (`selectionToolbar.*`) を引く。

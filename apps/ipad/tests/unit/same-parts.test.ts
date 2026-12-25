@@ -59,6 +59,21 @@ describe("ページの小さな絵は、一覧とホームの表紙で1つの部
   });
 });
 
+/** A paper is chosen by its picture and its name, which one part has (`PaperPicture.tsx`): for a new note, a page and the whole material, on the iPad and on the PC. */
+describe("用紙の背景は、PC と iPad のどの画面でも、同じ絵と名前から選ぶ", () => {
+  const using = (pattern: RegExp) => everything.filter(({ text }) => pattern.test(text)).map(({ path }) => path).sort();
+  const EDITOR = "apps/desktop/src/components/editor/";
+  it("どの画面も同じ部品を出し、ページ設定の見本もその絵を敷く", () => {
+    expect(using(/<PaperChoice\b/)).toEqual([EDITOR + "PageSettingsDialog.tsx", NOTE + "NotebookTools.tsx", NOTE + "PageSidebar.tsx", "apps/ipad/CreateDialog.tsx", "apps/ipad/Settings.tsx"]);
+    expect(using(/\bpaperPictureStyle\(background,/)).toEqual([EDITOR + "PageSetupPreview.tsx", NOTE + "NoteCover.tsx", NOTE + "PaperPicture.tsx"]);
+  });
+
+  it("用紙を並べて名前を出すのは、その部品と、ホワイトボードの右下の帯だけ", () => {
+    expect(using(/\bnotebook\.papers\./)).toEqual([NOTE + "PaperPicture.tsx", EDITOR + "page-canvas/WhiteboardBackgroundControl.tsx"]);
+    expect(using(/\bPAGE_BACKGROUNDS\b/).filter(path => path.endsWith(".tsx"))).toEqual([NOTE + "PaperPicture.tsx", EDITOR + "page-canvas/WhiteboardBackgroundControl.tsx"]);
+  });
+});
+
 /**
  * A number which − and ＋ move is one part (`components/ui/Stepper.tsx`), in the ribbon, beside what is chosen, in the settings
  * and on the iPad. The iPad makes it larger for a finger, in one place, and draws none of its own.

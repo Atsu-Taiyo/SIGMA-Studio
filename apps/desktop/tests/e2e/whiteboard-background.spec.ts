@@ -6,7 +6,7 @@ import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 import { selectUiOption } from "./ui-select";
 
 /**
- * ホワイトボードの下地（方眼／点／なし）の回帰テスト。
+ * ホワイトボードの下地（無地／横罫／方眼／ドット）の回帰テスト。
  *
  * 「保存したのに開き直すと消える」は zod の strip・normalize の分岐・用紙設定ダイアログの
  * 再構築の 3 箇所で起きうる。それぞれ単体テストで固定してあるので、ここでは
@@ -85,15 +85,15 @@ test.describe("ホワイトボードの背景", () => {
     await page.setViewportSize({ width: 1400, height: 900 });
   });
 
-  test("背景タイプを持たない既存の教材は点で開く", async ({ page }) => {
+  test("背景タイプを持たない既存の教材はドットで開く", async ({ page }) => {
     await installDesktopRuntimeMock(page, whiteboardDocument());
     await openWhiteboard(page);
 
     expect(await backgroundImage(page)).toContain("radial-gradient");
-    await expect(groundControl(page).getByRole("radio", { name: "点" })).toHaveAttribute("aria-checked", "true");
+    await expect(groundControl(page).getByRole("radio", { name: "ドット" })).toHaveAttribute("aria-checked", "true");
   });
 
-  test("浮遊コントロールから方眼・なしへ即座に切り替わる", async ({ page }) => {
+  test("浮遊コントロールから方眼・無地へ即座に切り替わる", async ({ page }) => {
     await installDesktopRuntimeMock(page, whiteboardDocument());
     await openWhiteboard(page);
 
@@ -101,7 +101,7 @@ test.describe("ホワイトボードの背景", () => {
     await expect.poll(async () => backgroundImage(page)).toContain("linear-gradient");
     await expect(groundControl(page).getByRole("radio", { name: "方眼" })).toHaveAttribute("aria-checked", "true");
 
-    await groundControl(page).getByRole("radio", { name: "背景なし" }).click();
+    await groundControl(page).getByRole("radio", { name: "無地" }).click();
     await expect.poll(async () => backgroundImage(page)).toBe("none");
 
     // ダイアログは開かない。切り替えのたびにステータス行を書き換えることもしない。
@@ -153,7 +153,7 @@ test.describe("ホワイトボードの背景", () => {
     await expect.poll(async () => patternAlpha(page)).toBe(0.22);
   });
 
-  test("「なし」は倍率にかかわらず無地のまま", async ({ page }) => {
+  test("「無地」は倍率にかかわらず無地のまま", async ({ page }) => {
     await installDesktopRuntimeMock(page, whiteboardDocument("none"));
     await openWhiteboard(page);
 

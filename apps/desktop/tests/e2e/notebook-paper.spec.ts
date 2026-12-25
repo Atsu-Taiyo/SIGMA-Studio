@@ -21,8 +21,7 @@ test("choosing a notebook paper in Page setup saves a 2.2 material", async ({ pa
   await page.goto("/");
   await page.getByRole("button", { name: "設定", exact: true }).click();
   await page.getByRole("menuitem", { name: "ページ設定" }).click();
-  await page.locator("#page-background").click();
-  await page.getByRole("option", { name: "五線譜" }).click();
+  await page.getByRole("radiogroup", { name: "用紙の背景（既定）" }).getByRole("radio", { name: "五線譜" }).click();
   await page.getByRole("button", { name: "適用", exact: true }).click();
   await expect(page.locator(".page-backdrop .a4-page-sheet").first()).toHaveCSS("background-image", /data:image\/svg/);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("sigma-studio:e2e-document")!)))

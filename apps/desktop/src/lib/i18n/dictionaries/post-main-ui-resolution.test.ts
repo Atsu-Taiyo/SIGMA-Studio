@@ -21,7 +21,7 @@ describe("post-main block and whiteboard UI translations", () => {
 
     expect(jaSettings("page.whiteboard")).toBe("無限キャンバス");
     expect(enSettings("page.whiteboard")).toBe("Infinite canvas");
-    expect(jaShape("whiteboardBackground.none")).toBe("背景なし");
-    expect(enShape("whiteboardBackground.none")).toBe("No background");
+    expect(jaShape("whiteboardBackground.aria")).toBe("キャンバスの背景");
+    expect(enShape("whiteboardBackground.aria")).toBe("Canvas background");
   });
 });

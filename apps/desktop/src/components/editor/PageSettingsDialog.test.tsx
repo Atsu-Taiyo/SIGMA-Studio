@@ -28,12 +28,16 @@ afterEach(async () => {
 });
 
 describe("PageSettingsDialog", () => {
-  it.each(["cornell", "halves", "checklist", "staff"])("previews and applies %s as the default paper", async background => {
+  it.each([["lines", "横罫"], ["dots", "ドット"], ["cornell", "コーネル"], ["staff", "五線譜"]])("previews and applies %s as the default paper", async (background, name) => {
     const onChange = vi.fn();
     await act(async () => root.render(<PageSettingsDialog layout={getDefaultPageLayout("A4")} onClose={vi.fn()} onChange={onChange} />));
-    await act(async () => document.querySelector<HTMLButtonElement>("#page-background")!.click());
-    await act(async () => document.querySelector<HTMLElement>(`[role="option"][data-value="${background}"]`)!.click());
-    expect(document.querySelector('[data-testid="page-setup-preview"] image')?.getAttribute("href")).toMatch(/^data:image\/svg/);
+    const preview = () => document.querySelector<SVGElement>('[data-testid="page-setup-preview"]')!;
+    expect(preview().style.backgroundImage).toBe("");
+    const papers = Array.from(document.querySelectorAll<HTMLElement>('[role="radiogroup"][aria-label="用紙の背景（既定）"] [role="radio"]'));
+    expect(papers).toHaveLength(8);
+    await act(async () => papers.find((paper) => paper.textContent === name)!.click());
+    expect(preview().dataset.pattern).toBe(background);
+    expect(preview().style.backgroundImage).not.toBe("");
     expect(onChange).not.toHaveBeenCalled();
     await act(async () => findButton("適用").click());
     expect(onChange.mock.calls[0][0]).toMatchObject({ preset: "A4", background });
@@ -92,7 +96,7 @@ describe("PageSettingsDialog", () => {
     expect(html).toContain("すべてのオブジェクトが収まる1枚に切り出します。");
     expect(html).not.toContain("利用できません");
     expect(html).not.toContain("印刷タイルサイズ");
-    expect(html).not.toContain('id="page-background"');
+    expect(html).not.toContain("用紙の背景");
     expect(html).not.toContain('id="page-custom-width"');
     expect(html).not.toContain('id="margin-top"');
     expect(html).not.toContain('<option value="A4"');

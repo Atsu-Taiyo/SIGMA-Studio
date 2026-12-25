@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setAppLocale } from "@/lib/i18n/react";
+import { PaperChoice } from "../notebook/PaperPicture";
 import { WhiteboardBackgroundControl } from "./WhiteboardBackgroundControl";
 
 let container: HTMLDivElement;
@@ -37,27 +38,34 @@ async function press(key: string): Promise<void> {
   });
 }
 
-function markup(background: "grid" | "dots" | "none") {
+function markup(background: "none" | "lines" | "grid" | "dots") {
   return renderToStaticMarkup(
     <WhiteboardBackgroundControl value={background} onChange={vi.fn()} />,
   );
 }
 
 describe("WhiteboardBackgroundControl", () => {
-  it("offers the three grounds as one labelled radio group", () => {
+  it("offers the grounds without an end as one labelled radio group", () => {
     const html = markup("dots");
 
     expect(html).toContain('role="radiogroup"');
     expect(html).toContain('aria-label="キャンバスの背景"');
-    expect(html.match(/role="radio"/g)).toHaveLength(3);
+    expect(html.match(/role="radio"/g)).toHaveLength(4);
   });
 
-  it("labels every choice in Japanese", () => {
-    const html = markup("dots");
+  it("has the names and the order of the choice of paper", async () => {
+    await act(async () => {
+      root.render(<>
+        <WhiteboardBackgroundControl value="dots" onChange={vi.fn()} />
+        <PaperChoice board label="用紙" value="dots" change={vi.fn()} />
+      </>);
+    });
+    const [here, paper] = Array.from(container.querySelectorAll('[role="radiogroup"]'), (group) => (
+      Array.from(group.querySelectorAll('[role="radio"]'), (radio) => radio.getAttribute("aria-label") ?? radio.textContent)
+    ));
 
-    expect(html).toContain('aria-label="方眼"');
-    expect(html).toContain('aria-label="点"');
-    expect(html).toContain('aria-label="背景なし"');
+    expect(here).toEqual(["無地", "横罫", "方眼", "ドット"]);
+    expect(here).toEqual(paper);
   });
 
   it("switches every accessible label with the app locale", async () => {
@@ -67,14 +75,14 @@ describe("WhiteboardBackgroundControl", () => {
     await act(async () => setAppLocale("en"));
 
     expect(container.querySelector('[role="radiogroup"]')?.getAttribute("aria-label")).toBe("Canvas background");
-    expect(radios().map((radio) => radio.getAttribute("aria-label"))).toEqual(["Grid", "Dots", "No background"]);
+    expect(radios().map((radio) => radio.getAttribute("aria-label"))).toEqual(["Blank", "Ruled", "Grid", "Dots"]);
   });
 
   it("checks exactly the current ground", () => {
-    for (const value of ["grid", "dots", "none"] as const) {
+    for (const value of ["none", "lines", "grid", "dots"] as const) {
       const html = markup(value);
       expect(html.match(/aria-checked="true"/g), value).toHaveLength(1);
-      expect(html.match(/aria-checked="false"/g), value).toHaveLength(2);
+      expect(html.match(/aria-checked="false"/g), value).toHaveLength(3);
     }
   });
 
@@ -87,50 +95,50 @@ describe("WhiteboardBackgroundControl", () => {
   });
 
   it("keeps exactly one stop in the tab order", () => {
-    // radiogroup は「Tab で 1 回、あとは矢印」が約束。3 つとも Tab で拾えてはいけない。
+    // radiogroup は「Tab で 1 回、あとは矢印」が約束。どれも Tab で拾えてはいけない。
     const html = markup("dots");
 
     expect(html.match(/tabindex="0"/g)).toHaveLength(1);
-    expect(html.match(/tabindex="-1"/g)).toHaveLength(2);
+    expect(html.match(/tabindex="-1"/g)).toHaveLength(3);
   });
 
-  it("moves the selection with the arrow keys and wraps around", async () => {
+  it("moves the selection with the arrow keys", async () => {
     const onChange = vi.fn();
     await act(async () => {
-      root.render(<WhiteboardBackgroundControl value="dots" onChange={onChange} />);
+      root.render(<WhiteboardBackgroundControl value="grid" onChange={onChange} />);
     });
 
-    radios()[1].focus();
+    radios()[2].focus();
     await press("ArrowRight");
-    expect(onChange).toHaveBeenLastCalledWith("none");
+    expect(onChange).toHaveBeenLastCalledWith("dots");
 
     await press("ArrowLeft");
-    expect(onChange).toHaveBeenLastCalledWith("grid");
+    expect(onChange).toHaveBeenLastCalledWith("lines");
   });
 
   it("jumps to the ends with Home and End", async () => {
     const onChange = vi.fn();
     await act(async () => {
-      root.render(<WhiteboardBackgroundControl value="dots" onChange={onChange} />);
+      root.render(<WhiteboardBackgroundControl value="grid" onChange={onChange} />);
     });
 
-    radios()[1].focus();
+    radios()[2].focus();
     await press("End");
-    expect(onChange).toHaveBeenLastCalledWith("none");
+    expect(onChange).toHaveBeenLastCalledWith("dots");
 
     await press("Home");
-    expect(onChange).toHaveBeenLastCalledWith("grid");
+    expect(onChange).toHaveBeenLastCalledWith("none");
   });
 
   it("wraps from the last choice back to the first", async () => {
     const onChange = vi.fn();
     await act(async () => {
-      root.render(<WhiteboardBackgroundControl value="none" onChange={onChange} />);
+      root.render(<WhiteboardBackgroundControl value="dots" onChange={onChange} />);
     });
 
-    radios()[2].focus();
+    radios()[3].focus();
     await press("ArrowRight");
 
-    expect(onChange).toHaveBeenLastCalledWith("grid");
+    expect(onChange).toHaveBeenLastCalledWith("none");
   });
 });
