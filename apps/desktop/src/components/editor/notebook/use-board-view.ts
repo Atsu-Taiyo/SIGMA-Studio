@@ -8,6 +8,7 @@ import { getWhiteboardBackgroundStyle } from "../page-canvas/whiteboard-backgrou
 import type { NotebookTool } from "./ink-preferences";
 import { isShiftFinger } from "./second-finger";
 import { inMovingFrame } from "./use-ink-gestures";
+import { landsOnSheet } from "./use-sheet-touch";
 import { pullsFigure, tapWithText, type ChosenByTools } from "./use-text-boxes";
 import { passed, still, storedView, storeView, thrown, ZOOM_MS, type NotebookView, type Passed, type ScreenPoint } from "./views";
 
@@ -134,7 +135,7 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
     let camera: BoardCamera | undefined, start: ScreenPoint = { x: 0, y: 0 };
     let trail: Passed[] = [];
     let several = 0, dragged = false, busy = false, penDown = false, penAt = -Infinity;
-    /** One finger writes or moves the selection. Only a second one moves the board. */
+    /** One finger writes, or moves the selection or the colored sheet. Only a second one moves the board. */
     let taken = false;
     /** What the first finger landed on. */
     let under: Element | undefined;
@@ -176,7 +177,7 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
       const target = e.target instanceof Element ? e.target : undefined;
       // A finger on a grip of what is chosen is one of two which zoom the board.
       if (!target || !viewport.contains(target) || viewport.closest("[inert]") || target.closest("[data-notebook-control]:not(.notebook-grips)")) return;
-      const writing = tool === "text", framed = inMovingFrame(target);
+      const writing = tool === "text", framed = inMovingFrame(target) || landsOnSheet(e);
       // The page does not always hear how a finger has left the glass, but a primary one finds no other there.
       const first = !fingers.size || (touch && e.isPrimary);
       // With the text tool the box which is written in takes the touch, and what the editor of the boxes pulls. Anywhere else the board moves.

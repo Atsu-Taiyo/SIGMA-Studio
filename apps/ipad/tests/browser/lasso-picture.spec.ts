@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { button, line, LONG, pencil, sample, shape, stylus, stylusTap, text } from "./notebook";
+import { pull } from "./fingers";
 import { inkInApp, openInApp } from "./fixtures";
 
 /**
@@ -125,4 +126,22 @@ test("何も選ばれない余白を囲んでも画像にでき、赤シート�
   await taken();
   await expect.poll(color).toBeGreaterThan(50);
   await expect(page.locator(".notebook-tools")).toBeVisible();
+
+  // A part of the sheet lies on the paper itself. Neither its color nor its lines are in the picture.
+  await button(page, "赤シートの設定").click();
+  await button(page, "一部").click();
+  await stylus(page, around([100, 880, 360, 1010]));
+  // The hand beside the pencil does nothing for half a second. The sheet moves, and what the lasso went around stays chosen.
+  await page.waitForTimeout(600);
+  const { x, y, width, height } = (await layers.first().boundingBox())!, lines = page.locator("[data-part-sheet] > svg");
+  await pull(page, [x + width / 2, y + height / 2], [0, 850 - y]);
+  await expect.poll(color).toBeGreaterThan(50);
+  await action(page, "その他").click();
+  await page.getByRole("menuitem", { name: "画像にする" }).click();
+  await expect.poll(async () => (await sent(page, "picture")).length).toBe(2);
+  expect(await color()).toBeLessThan(3);
+  for (const line of await lines.all()) await expect(line).toBeHidden();
+  await taken();
+  await expect.poll(color).toBeGreaterThan(50);
+  await expect(lines.first()).toBeVisible();
 });

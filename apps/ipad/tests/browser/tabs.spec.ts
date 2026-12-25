@@ -248,7 +248,7 @@ test("the upper row has the logo, the tabs and the search, the lower one the too
     await expect.poll(async () => (await buttons(top)).map(b => b.name)).toEqual(["ホーム", "数学を閉じる", "英語を閉じる", "検索"]);
     const narrow = width < 600, slim = width < 360;
     await expect.poll(async () => (await buttons(tools)).map(b => b.name), { message: String(width) }).toEqual(["ページ一覧", "書く", "消しゴム", "なげなわ", "図形", "テキスト・数式",
-      ...(slim ? [] : ["挿入"]), ...(narrow ? [] : ["赤シート"]), "その他"]);
+      ...(slim ? [] : ["挿入"]), ...(narrow ? [] : ["赤シート", "赤シートの設定"]), "その他"]);
     const upper = await buttons(top), lower = await buttons(tools);
     // Only the number of the page is written out.
     expect([...upper, ...lower].filter(b => b.words && b.name !== "ページ一覧")).toEqual([]);

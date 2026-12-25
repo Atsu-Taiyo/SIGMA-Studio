@@ -17,6 +17,26 @@ function scrollsFrom(target: Element, scroller: Element) {
   return true;
 }
 
+/** The pages go on as far as fingers have thrown them which left at `leftAt`. Returns what stops them. */
+export function glide(scroller: HTMLElement, trail: readonly Passed[], leftAt: number): () => void {
+  const goesOn = thrown(trail, leftAt);
+  if (!goesOn) return () => {};
+  // The scroller rounds where it is put.
+  let { scrollLeft: left, scrollTop: top } = scroller, put = { left, top };
+  const step = () => {
+    // Something else has moved the page meanwhile.
+    if (Math.hypot(scroller.scrollLeft - put.left, scroller.scrollTop - put.top) > 2) return;
+    const { x, y, rests } = goesOn();
+    left = Math.min(Math.max(left - x, 0), scroller.scrollWidth - scroller.clientWidth);
+    top = Math.min(Math.max(top - y, 0), scroller.scrollHeight - scroller.clientHeight);
+    scroller.scrollTo({ left, top, behavior: "instant" });
+    put = { left: scroller.scrollLeft, top: scroller.scrollTop };
+    if (!rests) running = window.requestAnimationFrame(step);
+  };
+  let running = window.requestAnimationFrame(step);
+  return () => window.cancelAnimationFrame(running);
+}
+
 /**
  * One finger moves the pages of a note, wherever it starts. The scroll view of iPadOS does that, but for 0.35 s after
  * each tap it waits for what a second tap could be, and a finger which comes back in that time pulls at a page which
@@ -37,10 +57,10 @@ export function useFingerScroll(canvas: HTMLElement | null, enabled: boolean, wr
     if (!canvas || !scroller) return;
     /** `from`: where it had gone far enough. `follows`: the page goes with it. */
     let finger: { id: number; target: Element; trail: Passed[]; from?: Passed & { left: number; top: number }; follows?: boolean } | undefined;
-    let running = 0, cancelling = false;
+    let rest = () => {}, cancelling = false;
     /** The page followed the last finger, which has tapped nothing. */
     let followed = false;
-    const stop = () => { window.cancelAnimationFrame(running); finger = undefined; };
+    const stop = () => { rest(); finger = undefined; };
     const place = (e: PointerEvent): Passed => ({ x: e.clientX, y: e.clientY, time: e.timeStamp });
     /** Only with the text tool a finger selects something on the paper (`useInputMode`). */
     const selects = () => scroller.dataset.notebookTool === "text" && getSelection()?.type === "Range";
@@ -83,21 +103,7 @@ export function useFingerScroll(canvas: HTMLElement | null, enabled: boolean, wr
       const { trail } = finger;
       finger = undefined;
       e.stopImmediatePropagation();
-      const goesOn = e.type === "pointerup" ? thrown(trail, e.timeStamp) : undefined;
-      if (!goesOn) return;
-      // The scroller rounds where it is put.
-      let { scrollLeft: left, scrollTop: top } = scroller, put = { left, top };
-      const glide = () => {
-        // Something else has moved the page meanwhile.
-        if (Math.hypot(scroller.scrollLeft - put.left, scroller.scrollTop - put.top) > 2) return;
-        const { x, y, rests } = goesOn();
-        left = Math.min(Math.max(left - x, 0), scroller.scrollWidth - scroller.clientWidth);
-        top = Math.min(Math.max(top - y, 0), scroller.scrollHeight - scroller.clientHeight);
-        scroller.scrollTo({ left, top, behavior: "instant" });
-        put = { left: scroller.scrollLeft, top: scroller.scrollTop };
-        if (!rests) running = window.requestAnimationFrame(glide);
-      };
-      running = window.requestAnimationFrame(glide);
+      if (e.type === "pointerup") rest = glide(scroller, trail, e.timeStamp);
     };
     // A short pull can end with a click.
     const quiet = (e: MouseEvent) => {

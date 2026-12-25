@@ -80,10 +80,11 @@ function word(id: string, color: string, x: number, y: number, { brush = "pen", 
   return Array.from({ length: marker ? 1 : letters }, (_, k) => {
     const points = marker ? Array.from({ length: 12 }, (_, i) => ({ x: i * letters * 2.2, y: Math.sin(i) * .6 }))
       : Array.from({ length: 16 }, (_, i) => ({ x: i * 1.3 + Math.sin(i * 1.7 + k) * 2, y: Math.sin(i / 2.2 + k) * 9 + (i % 5) * 1.5 }));
+    const dx = x + (marker ? 0 : k * 24);
     return {
-      type: "line", id: id + "_" + k, x: x + (marker ? 0 : k * 24), y, stackLayer: "foreground",
+      type: "line", id: id + "_" + k, x: dx, y, stackLayer: "foreground",
       props: { kind: "freehand", closed: false, color, dash: "solid", size: "xl", strokeScale: width / 5, strokeOpacity: marker ? .37 : 1, points,
-        ink: { brush, width, pin: { type: "sheet", sectionId: "section_0", leaf: 0, dx: x, dy: y } } },
+        ink: { brush, width, pin: { type: "sheet", sectionId: "section_0", leaf: 0, dx, dy: y } } },
     };
   }).flat();
 }
