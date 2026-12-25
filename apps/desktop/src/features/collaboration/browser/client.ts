@@ -135,10 +135,11 @@ export class BrowserSharedClient {
     return pending;
   }
   private async acceptResponse(entry: Entry, run: () => Promise<void>): Promise<void> {
-    // Leave the journal tail usable for release(). An obsolete response is not
-    // a failed disk write, and must not strand the tab's exclusive lease.
+    // Leave the journal tail usable for release(). A response which is obsolete, or which cannot be taken here, is not
+    // a failed write of an edit: the service has it. It must not strand the tab's exclusive lease.
     requireCurrentRecord(entry);
-    await this.serial(entry, () => entry.stopped ? Promise.resolve() : run());
+    const failed = await this.serial(entry, () => entry.stopped ? Promise.resolve() : run().catch((error: unknown) => ({ error })));
+    if (failed) throw failed.error;
     requireCurrentRecord(entry);
   }
   async catalog(): Promise<CatalogNode[]> {
@@ -370,20 +371,41 @@ export class BrowserSharedClient {
     const socket = new WebSocket(url);
     entry.socket = socket;
     const current = () => !this.closed && entry.visible && entry.socket === socket && this.entries.get(file) === entry;
-    socket.onopen = async () => {
+    const catchUp = async () => {
       // HTTP need not wait for a socket. But the first diff may predate this
       // subscription. Joining a still-pending flush would reuse that stale diff.
       try { await entry.syncing; } catch { return; } // Preserve the normal retry/backoff on failure.
       if (!current() || !["saved", "local-saved"].includes(entry.info.status)) return;
       void this.flush(file).catch(() => {});
     };
+    const ended = (code: number) => {
+      if (!current()) return;
+      entry.socket = undefined;
+      if (code === 4409 || code === 4403) {
+        entry.stopped = code === 4409 ? "epoch-error" : "permission-error";
+        clearTimeout(entry.retry); entry.retry = undefined;
+      }
+      this.status(file, entry.stopped ?? "offline");
+      if (!entry.stopped) this.retry(file);
+    };
+    /** The service's first word on a connection (`ready`) says which epoch the connection is of. */
+    let greeted = false;
+    socket.onopen = catchUp;
     socket.onmessage = message => {
       if (!current()) return;
       try {
         if (typeof message.data !== "string" || message.data.length > MAX_DOCUMENT_BYTES * 1.4) throw new Error("PAYLOAD_LIMIT");
         const event = JSON.parse(message.data);
-        if (event.type === "update" && typeof event.update === "string" && typeof event.identity?.operationId === "string")
-          void this.receive(file, event.update, event.identity).catch(() => this.status(file, "save-error"));
+        if (event.type === "ready" && Number.isInteger(event.epoch)) {
+          if (event.epoch !== entry.record.epoch) { ended(4409); socket.close(); return; }
+          greeted = true;
+        }
+        if (event.type === "update" && typeof event.update === "string" && typeof event.identity?.operationId === "string") {
+          // What comes before `ready` is read with what else is new. It can be of the next epoch, and fits this one too: where it
+          // removes text, what was written there and not sent yet would go from the record, and so from the copy (`keepApart`).
+          if (greeted) void this.receive(file, event.update, event.identity).catch(() => this.status(file, "save-error"));
+          else void catchUp();
+        }
         if (event.type === "role" && ["owner", "admin", "editor", "viewer"].includes(event.role)) {
           void this.serial(entry, async () => {
             const next = { ...entry.record, role: event.role }; await this.store.put(next); entry.record = next; this.status(file, entry.info.status);
@@ -396,16 +418,7 @@ export class BrowserSharedClient {
         }
       } catch { socket.close(1002); }
     };
-    socket.onclose = event => {
-      if (!current()) return;
-      entry.socket = undefined;
-      if (event.code === 4409 || event.code === 4403) {
-        entry.stopped = event.code === 4409 ? "epoch-error" : "permission-error";
-        clearTimeout(entry.retry); entry.retry = undefined;
-      }
-      this.status(file, entry.stopped ?? "offline");
-      if (!entry.stopped) this.retry(file);
-    };
+    socket.onclose = event => ended(event.code);
     socket.onerror = () => { if (current()) this.status(file, "offline"); };
   }
   private retry(file: string, error?: unknown) {
