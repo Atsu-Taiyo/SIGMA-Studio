@@ -26,6 +26,7 @@ function rules(css: string): Array<{ selector: string; body: string }> {
 }
 
 const FEATURE_CSS = readCss("app/styles/graph-and-text-editing.css");
+const REDUCED_MOTION_CSS = readCss("app/styles/math-and-comments.css").split("@media (prefers-reduced-motion: reduce) {").slice(1).join("");
 const OVERLAY_CSS = readCss("app/styles/task-and-command-overlays.css");
 const CHAT_CSS = readCss("app/styles/ai-chat.css");
 const WORKSPACE_CSS = readCss("app/styles/workspace.css");
@@ -142,5 +143,13 @@ describe("apply feedback motion", () => {
     const [, name, duration] = animation!;
     expect(Number(duration)).toBe(ms);
     expect(FEATURE_CSS).toMatch(new RegExp(`@keyframes\\s+${name}\\s*\\{`));
+  });
+
+  it.each(cases)("$className stops when the user asks for less motion", ({ className }) => {
+    const moving = rules(FEATURE_CSS).find(({ selector, body }) => selector.endsWith(`.${className}`) && /animation\s*:/.test(body));
+    // クラスを 1 つ減らして書くと、動かす側の規則に負けて止まらない。
+    const stopped = rules(REDUCED_MOTION_CSS).filter(({ body }) => /animation\s*:\s*none/.test(body))
+      .flatMap(({ selector }) => selector.split(",").map((part) => part.trim()));
+    expect(stopped).toContain(moving?.selector);
   });
 });
