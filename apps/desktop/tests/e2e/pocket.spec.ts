@@ -534,6 +534,14 @@ function expectPaperFollowsBar(frames: PocketFrame[]): void {
   }
 }
 
+/**
+ * 一瞬で切り替わらず、途中の高さを通ったか。一瞬なら、開く前後の 0・1 (出た直後の枠)・88 しか無い。
+ * 動きは初めが速いので、遅い機械で1フレームが100ms を超えると、次のフレームはもう 80px を超えている。
+ */
+function passesThroughMiddle(heights: number[]): boolean {
+  return heights.some((height) => height > 1 && height < 88);
+}
+
 test("opens by growing from the top, and the page moves down with it frame by frame", async ({ page }) => {
   await openEditor(page);
   await enableMotion(page);
@@ -546,7 +554,7 @@ test("opens by growing from the top, and the page moves down with it frame by fr
   const final = heights[heights.length - 1]!;
   // 開き切ると 88px。途中の高さを通っていて (一瞬で切り替わらない)、縮まずに増え続ける。
   expect(final).toBe(88);
-  expect(heights.some((height) => height > 8 && height < 80)).toBe(true);
+  expect(passesThroughMiddle(heights)).toBe(true);
   for (let index = 1; index < heights.length; index += 1) {
     expect(heights[index]!).toBeGreaterThanOrEqual(heights[index - 1]! - 0.5);
   }
@@ -569,7 +577,7 @@ test("folds up when it is closed, then leaves only the chip", async ({ page }) =
 
   const heights = frames.map((frame) => frame.bar);
   expect(heights[heights.length - 1]).toBe(0);
-  expect(heights.some((height) => height > 8 && height < 80)).toBe(true);
+  expect(passesThroughMiddle(heights)).toBe(true);
   for (let index = 1; index < heights.length; index += 1) {
     expect(heights[index]!).toBeLessThanOrEqual(heights[index - 1]! + 0.5);
   }
