@@ -21,13 +21,20 @@ export function paperOf(scroller: HTMLElement) {
   return width ? { rect, width, scale: rect.width / width } : null;
 }
 
-/** 錨の指定が無いとき (±・％・キー) は、見えている範囲の中央を動かさない。 */
-export function centerOf(scroller: HTMLElement): ZoomAnchor {
-  const rect = scroller.getBoundingClientRect();
-  return { clientX: rect.left + scroller.clientWidth / 2, clientY: rect.top + scroller.clientHeight / 2 };
+/**
+ * 錨の指定が無いとき (±・％・キー) に動かさない所。見えている範囲の中央だが、教材の始まりでは紙の上の端。
+ * 中央のままだと、始まりで大きくするたびに最初の行が上へ隠れ、小さくして戻しても始まりに戻らない。
+ *
+ * 間は、紙の上から q の点を、窓の上から q/2 (中央まで) の高さに置く。倍率に依らない決め方なので、
+ * 次に変えるときも同じ点が錨になり、拡大して戻せば元の所に戻る (50% より大きい倍率の間)。
+ */
+export function viewAnchor(scroller: HTMLElement): ZoomAnchor {
+  const rect = scroller.getBoundingClientRect(), { rect: { top }, scale } = paperOf(scroller) ?? { rect, scale: 1 };
+  const down = (rect.top - top) / Math.max(scale - .5, .001) / 2;
+  return { clientX: rect.left + scroller.clientWidth / 2, clientY: Math.max(top, rect.top + Math.min(down, scroller.clientHeight / 2)) };
 }
 
-export function holdPaper(scroller: HTMLElement, anchor = centerOf(scroller)): Required<ZoomAnchor> | null {
+export function holdPaper(scroller: HTMLElement, anchor = viewAnchor(scroller)): Required<ZoomAnchor> | null {
   if (anchor.page) return anchor as Required<ZoomAnchor>;
   const paper = paperOf(scroller);
   if (!paper) return null;
