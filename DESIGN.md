@@ -605,6 +605,7 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 | 何も無いとき、読み込めなかったとき | `EmptyState` | |
 | 画面の左下に浮かべるお知らせ | `Toast` (kind: `progress`・`success`・`info`・`warning`・`error`) | `use-toast` |
 | 待ち時間 | `Shimmer`・`.shimmer-line`・`.shimmer-block` | |
+| どこまで進んだか、どれだけ使ったかの棒 | `ProgressBar` (tone: `neutral`・`warning`・`danger`) | |
 | 縦横の配置と余白 | `Stack`・`Inline`・`Inset`・`Center`・`Grid` | `spacing-token` |
 
 ### Buttons

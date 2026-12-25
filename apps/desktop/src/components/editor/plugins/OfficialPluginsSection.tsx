@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Download, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Inline, Stack } from "@/components/ui/layout";
+import { ProgressBar } from "@/components/ui/ProgressBar";
 import { SettingsRow, SettingsSection, SettingsStatus, Switch } from "@/components/ui/settings";
 import { formatBytes } from "@/features/right-dock/model/browser-format";
 import { useT } from "@/lib/i18n/react";
@@ -63,8 +64,7 @@ function PluginProgress({ progress, name }: { progress: OfficialPluginProgress; 
       ? t("plugins.progress.verifying", { completed: progress.completedFiles, total: progress.files })
       : t(`plugins.progress.${progress.stage}`);
   return <div className={styles.progress}>
-    {percent !== null && <div className={styles.bar} role="progressbar" aria-label={t("plugins.progress.aria", { name })}
-      aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${percent}%` }} /></div>}
+    {percent !== null && <ProgressBar label={t("plugins.progress.aria", { name })} percent={percent} />}
     <p className={styles.progressText}>{text}</p>
     {progress.stage !== "verifying" && progress.reusedFiles > 0 && <p className={styles.progressText}>{t("plugins.progress.reused", { count: progress.reusedFiles })}</p>}
   </div>;

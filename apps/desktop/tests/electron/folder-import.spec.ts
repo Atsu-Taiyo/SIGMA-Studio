@@ -41,7 +41,7 @@ test("folder progress and paged results cross the real preload without importing
     const running = page.getByRole("dialog", { name: "フォルダを変換中…" });
     await expect(running).toBeVisible();
     await expect(running).toContainText("数学/教材.smp");
-    await expect(running.getByRole("progressbar")).toHaveAttribute("value", "1");
+    await expect(running.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "33");
     await page.keyboard.press("Escape"); await expect(running).toBeVisible();
     await app.evaluate(() => {
       (globalThis as { finishFolder?: (result: unknown) => void }).finishFolder!({
