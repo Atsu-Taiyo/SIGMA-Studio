@@ -301,6 +301,35 @@ describe("design tokens", () => {
     }
   });
 
+  it("leaves the top right corner to the round button of the handwriting tools, and lets popovers cover it", () => {
+    // 丸いボタンが上に重なると、コメントの操作の「…」や、検索の「次へ」「閉じる」を押せない。
+    const root = rootCustomProperties();
+    const css = appCss();
+    const button = rulesOf(css, ".app-shell .notebook-activate")[0].body;
+    // 出力の紙面を開いている間に隠す決まり (印刷用) も同じ要素にあるので、重なりの順を書いた決まりから選ぶ。
+    const paper = rulesOf(css, ".workspace-persistent-grid").filter(({ body }) => body.includes("z-index:")).at(-1)!.body;
+    const buttonCss = readFileSync(new URL("./Button.module.css", import.meta.url), "utf8");
+    const railCss = readFileSync(new URL("../editor/CommentRail.module.css", import.meta.url), "utf8");
+    const popover = /\bzIndex = (\d+),/.exec(readFileSync(new URL("../editor/ToolbarPopover.tsx", import.meta.url), "utf8"))![1];
+    /** `top: calc(var(--editor-chrome-height) + …)` の、道具列の下端からの距離 (px)。 */
+    const below = (body: string) => [.../top:\s*calc\(var\(--editor-chrome-height\)([^;]*)\);/.exec(body)![1].matchAll(/\+ (?:var\((--[\w-]+)\)|(\d+)px)/g)]
+      .reduce((sum, [, token, length]) => sum + Number.parseInt(token ? root.get(token)! : length, 10), 0);
+    const size = Number(/width:\s*(\d+)px;/.exec(rulesOf(buttonCss, '.button[data-icon-only="true"]')[0].body)![1]);
+
+    const layer = (body: string) => resolveZIndex(/z-index:\s*([^;]+);/.exec(body)![1], root);
+    expect(layer(button)).toBeGreaterThan(layer(paper));
+    expect(layer(button)).toBeLessThan(Number(popover));
+    expect(below(rulesOf(railCss, ":global(.notebook-activate) ~ .rail")[0].body)).toBeGreaterThanOrEqual(below(button) + size);
+  });
+
+  it("keeps a chosen comment clear of the faded edge of the list", () => {
+    const railCss = readFileSync(new URL("../editor/CommentRail.module.css", import.meta.url), "utf8");
+    const list = rulesOf(railCss, ".list")[0].body;
+    const faded = rulesOf(railCss, '.list[data-more-below="true"]')[0].body;
+    const room = rootCustomProperties().get(/scroll-padding-bottom:\s*var\((--[\w-]+)\);/.exec(list)![1])!;
+    expect(Number.parseInt(room, 10)).toBeGreaterThanOrEqual(Number(/#000 calc\(100% - (\d+)px\)/.exec(faded)![1]));
+  });
+
   it("keeps the yellow adjustment handle a diamond over the round point handle", () => {
     // 調整ハンドルの要素には .overlay-point-handle も付く。調整ハンドル側で角丸を決めないと、
     // 点ハンドルの丸 (radius-round) が効いて、45度回したひし形が丸に見える。

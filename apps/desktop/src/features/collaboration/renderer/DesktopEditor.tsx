@@ -11,6 +11,7 @@ import { FLUSH_OVERLAY_CHANGES_EVENT } from "@/components/editor/page-overlay-ty
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { RendererDocumentSession } from "./session";
 import { SelectionLinkButton } from "./SelectionLinkButton";
+import { SharedInkStash } from "./SharedInkStash";
 import { SharingControls } from "./SharingControls";
 import { CollaborationAccountControl } from "./CollaborationAccountControl";
 import { commentMembers, commentPeople } from "./comment-people";
@@ -256,6 +257,7 @@ export function DesktopEditor() {
       refresh={refresh}
     />
   );
+  const renderInkNotice = (fileId: string) => <SharedInkStash key={fileId} session={sessions.current.get(fileId)} />;
   const user = info?.user;
   // Google のアイコンは CSP (img-src) が直接は読ませないので、ヘッダーのアイコンと同じく main の経路から読む。
   const commentIdentity = useMemo(() => user ? {
@@ -281,6 +283,7 @@ export function DesktopEditor() {
       loadCommentMentionCandidates={loadCommentMentionCandidates}
       loadCommentPeople={loadCommentPeople}
       renderDocumentActions={renderActions}
+      renderInkNotice={renderInkNotice}
       renderSelectionActions={({ fileId, document, metadata, anchor }) => metadata?.sharing?.state === "active" && metadata.sharing.capabilities.read
         ? <SelectionLinkButton key={`${fileId}:${JSON.stringify(anchor)}`} target={metadata.sharing.target} anchor={anchor} title={document.metadata.title} /> : null}
       accountAction={<CollaborationAccountControl info={info} refresh={refresh} />}

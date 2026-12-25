@@ -26,7 +26,8 @@ async function drag(page: Page, x: number, y: number, dx: number, dy: number) {
 async function drawPair(page: Page, whiteboard: boolean) {
   await tool(page, "四角形");
   const area = (await page.locator(whiteboard ? ".whiteboard-page-canvas" : ".overlay-canvas-editor.inserting").first().boundingBox())!;
-  const x = area.x + Math.min(150, area.width / 6);
+  // On a whiteboard the panel for the next shape lies over the left 250 px while a tool is held.
+  const x = area.x + (whiteboard ? 300 : Math.min(150, area.width / 6));
   const y = area.y + 180;
   await drag(page, x, y, 110, 80);
   const boxes = page.locator(".overlay-shape-geo");

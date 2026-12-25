@@ -125,7 +125,7 @@ test("選んだものだけを、SVGとPDFのファイルにしてアプリへ�
   await button(page, "なげなわ").tap();
   await around(page, [x - 16, y - 16, x + width + 16, y + height + 16]);
   const written = (await kept(page)).find((s: Kept) => s.props.ink)!;
-  await menu(page, "SVGで保存");
+  await menu(page, "SVGを出力する");
   await expect.poll(() => sent(page, "file"), { timeout: 20_000 }).toMatchObject({ name: "SIGMA.svg" });
   const { data } = (await sent(page, "file"))!;
   const source = Buffer.from(data, "base64").toString();
@@ -142,7 +142,7 @@ test("選んだものだけを、SVGとPDFのファイルにしてアプリへ�
   expect(size[0]).toBeGreaterThan(200); expect(size[0]).toBeLessThan(260);
   expect(size[1]).toBeGreaterThan(100); expect(size[1]).toBeLessThan(160);
 
-  await menu(page, "PDFを書き出す");
+  await menu(page, "PDFを出力する");
   await expect.poll(() => sent(page, "pageOutput"), { timeout: 20_000 }).toBeTruthy();
   const { surface, format, pages } = (await sent(page, "pageOutput"))!.output as { surface: string; format: string; pages: number[] };
   expect([format, pages]).toEqual(["pdf", [0]]);

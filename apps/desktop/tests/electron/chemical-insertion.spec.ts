@@ -9,6 +9,7 @@ import { checkMolecule } from "@/features/chemistry/check-molecule";
 import { hydride } from "@/features/chemistry/structures";
 import { isValidOverlaySnapshot, type SigmaDocument } from "@/features/document";
 import { grabShapeFromBody } from "../e2e/body-overlay-entry";
+import { openOutput, pressOutput } from "../e2e/paged-surface";
 import { exportFile } from "./export-file";
 import { chemistryParityMaterial } from "./pdf-parity-fixtures";
 import { openForParity } from "./pdf-parity-session";
@@ -207,9 +208,7 @@ test("build phenol and ammonium on screen and preserve the edited diagrams in Si
 
     const file = info.outputPath("chemistry-edited.sigma");
     await app.evaluate(({ dialog }, filePath) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath }); }, file);
-    await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "書き出す" }).hover();
-    await page.getByRole("menuitem", { name: "sigmaファイルを書き出す", exact: true }).click();
+    await pressOutput(await openOutput(page, "sigmaファイル"));
     await expect(page.getByText(/^保存しました: /)).toBeVisible();
     const saved = JSON.parse(readFileSync(file, "utf8")) as SigmaDocument;
     expect(isValidOverlaySnapshot(saved.pageLayout?.overlay?.overlaySnapshot)).toBe(true);

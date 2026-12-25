@@ -130,14 +130,14 @@ test("斜線の塗りと字の書き直しは消さない", async ({ page }) => 
   expect((await strokes(page)).length).toBe(total + 4);
 });
 
-test("書いた線の記録は入れた間だけ残り、書き出したファイルにはノートの名前も本文も入らない", async ({ page }) => {
+test("書いた線の記録は入れた間だけ残り、出力したファイルにはノートの名前も本文も入らない", async ({ page }) => {
   await open(page, note());
   await write(page, "7");
   await menu(page, "書いた線の記録");
   const before = (await strokes(page)).length, total = await write(page, "73");
   await over(page, X, Y, 56);
   await writingSettings(page);
-  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "書き出す" }).click()]);
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "出力する" }).click()]);
   expect(download.suggestedFilename()).toBe("ink-record.json");
   const file = JSON.parse(await readFile(await download.path(), "utf8"));
   expect(file.format).toBe("sigma-ink-record");
@@ -150,8 +150,8 @@ test("書いた線の記録は入れた間だけ残り、書き出したファ�
   expect(text).not.toContain("docId");
   // Turned off, the record is gone, and the button with it.
   await page.getByRole("switch", { name: "書いた線の記録" }).click();
-  await expect(page.getByRole("button", { name: "書き出す" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "出力する" })).toHaveCount(0);
   await page.getByRole("switch", { name: "書いた線の記録" }).click();
-  const [empty] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "書き出す" }).click()]);
+  const [empty] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "出力する" }).click()]);
   expect(JSON.parse(await readFile(await empty.path(), "utf8")).strokes).toHaveLength(0);
 });

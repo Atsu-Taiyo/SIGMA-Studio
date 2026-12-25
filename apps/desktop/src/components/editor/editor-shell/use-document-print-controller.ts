@@ -2,17 +2,21 @@
 
 import { suggestedPdfFileName } from "@/components/editor/editor-shell/formatting-icons";
 import { type ExportedFile } from "@/components/print/PdfExportSuccessDialog";
+import { chooseOutputFormat, type OutputFormat } from "@/components/transfer/output-formats";
+import type { ChoiceGroupOption } from "@/components/ui/ChoiceGroup";
 import { type PagedRenderStateSnapshot } from "@/components/print/paged-render/PagedRenderSurface";
 import { type SigmaDocument } from "@/features/document";
-import { getAppRouteHref } from "@/lib/app-navigation";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
+import { forTapeExport } from "@/lib/notebook-ink";
 import { ipcFailureReason } from "@/lib/ipc-failure-reason";
 import { resolveDocumentTitle } from "@/lib/document-title";
 import { areStructurallyEqual } from "@/lib/structural-equality";
+import { readLastTransfer, rememberTransfer } from "@/lib/transfer-preferences";
 import { useLayoutEffect, useRef, useState } from "react";
-import { tEditor } from "./editor-translations";
 import type { EmbeddedEditorHost } from "./document-lifecycle-types";
+import { tEditor } from "./editor-translations";
 import type { SaveState } from "./types";
+import type { OutputResult } from "./use-document-file-commands";
 
 import { useEditorOwnerLifetime } from "./use-editor-owner-lifetime";
 
@@ -21,11 +25,13 @@ const PAGES_WAIT_MS = 20_000;
 const PAGES_LOOK_MS = 100;
 
 interface PrintPorts {
-  figureWarning?: string | null;
-  isDesktopApp: boolean;
-  isEmbedded: boolean;
+  /** 「出力する」に並ぶ形式。 */
+  formats: readonly ChoiceGroupOption<OutputFormat>[];
+  /** 器 (iPad) が紙面を読んで PDF にする。終わりは知らされないので、ダイアログは開いたままにする。 */
+  hostPdf?: () => void;
   /** The app around the editor: the name it has for the document, and its way to write a TeX project. */
   host?: Pick<EmbeddedEditorHost, "name" | "exportTex">;
+  figureWarning?: string | null;
   getDocument: () => SigmaDocument;
   getActiveFileId: () => string;
   hasDocumentOpenFailed: () => boolean;
@@ -35,17 +41,18 @@ interface PrintPorts {
   setSaveState: (state: SaveState) => void;
   setStatusMessage: (message: string) => void;
 }
+/** 「出力する」のダイアログの開閉と、紙面を組む形式 (PDF・TeX・印刷) の出力。 */
 export function useDocumentPrintController({
-  figureWarning, isDesktopApp, isEmbedded, host, getDocument, getActiveFileId, hasDocumentOpenFailed,
+  formats, hostPdf, host, figureWarning, getDocument, getActiveFileId, hasDocumentOpenFailed,
   flushOverlayChanges, inFlightSavePromiseRef, saveCurrentDocumentRecord, setSaveState, setStatusMessage,
 }: PrintPorts) {
   const captureLifetime = useEditorOwnerLifetime();
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [format, setFormat] = useState<"pdf" | "tex">("pdf");
+  const [format, setChosenFormat] = useState<OutputFormat>("pdf");
   const [pdfExporting, setPdfExporting] = useState(false);
   const [exportedFile, setExportedFile] = useState<ExportedFile | null>(null);
-  // The reason the last export from the preview drawer produced no file. The status badge is under
-  // the drawer, so the drawer shows this itself (#549).
+  // The reason the last output from the dialog produced nothing. The status badge is under the
+  // dialog, so the dialog shows this itself (#549).
   const [pdfExportError, setPdfExportError] = useState<string | null>(null);
   const [renderState, setPrintPreviewRenderState] = useState<PagedRenderStateSnapshot>({
     state: "pending",
@@ -57,8 +64,11 @@ export function useDocumentPrintController({
     problems: [],
     hidesContent: false,
   });
-  const latest = useRef({ renderState, getDocument });
-  useLayoutEffect(() => { latest.current = { renderState, getDocument }; });
+  /** 紙面からテープを外す。教材は変えない。 */
+  const [withoutTape, setWithoutTape] = useState(false);
+  const getPaper = () => forTapeExport(getDocument(), withoutTape ? "omit" : "cover");
+  const latest = useRef({ renderState, getPaper });
+  useLayoutEffect(() => { latest.current = { renderState, getPaper }; });
   const printPreviewRenderState = figureWarning
     ? { ...renderState, problems: [figureWarning, ...renderState.problems] }
     : renderState;
@@ -81,10 +91,10 @@ export function useDocumentPrintController({
    */
   const pagesOfSaved = async (saved: SigmaDocument, until: number, pressed: number, isCurrent: () => boolean) => {
     for (;;) {
-      const { renderState: now, getDocument } = latest.current;
+      const { renderState: now, getPaper } = latest.current;
       if (!isCurrent()) return null;
       if (now.state === "ready" && (!now.document || areStructurallyEqual(now.document, saved))) return now;
-      if (!areStructurallyEqual(getDocument(), saved)) return "changed";
+      if (!areStructurallyEqual(getPaper(), saved)) return "changed";
       if (now.state === "stalled" || Date.now() >= until) {
         // 教材の中身は記録に入れない。
         console.warn("The pages of the saved document were not ready to be written", { pressed, revision: now.revision, state: now.state, otherDocument: now.state === "ready" });
@@ -94,15 +104,23 @@ export function useDocumentPrintController({
     }
   };
 
-  const openPrintPreview = (format: "pdf" | "tex" = "pdf") => {
+  /** 形式を選ぶ。前の形式で出せなかった理由は、もう当たらないので消す。 */
+  const setFormat = (next: OutputFormat) => {
+    setChosenFormat(next);
+    setPdfExportError(null);
+  };
+
+  /** 「出力する」を開く。形式を頼まれなければ、前に使ったものを選んでおく。`tapeOut`: テープを外した紙面から始める。 */
+  const openPrintPreview = (wanted?: OutputFormat, tapeOut = false) => {
     if (reportUnavailableDocument()) return;
     flushOverlayChanges();
-    setPdfExportError(null);
-    setFormat(format);
+    setWithoutTape(tapeOut);
+    setFormat(chooseOutputFormat(formats, wanted, readLastTransfer("output")));
     setPreviewOpen(true);
   };
 
-  const printEmbeddedPreview = async () => {
+  /** ダイアログの紙面を、ブラウザの印刷へ渡す。印刷したか取りやめたかは分からないので、開いたままにする。 */
+  const printPaper = async () => {
     const isCurrent = captureLifetime();
     if (!isCurrent()) return;
     try {
@@ -126,7 +144,7 @@ export function useDocumentPrintController({
     }
   };
 
-  const exportPdf = async () => {
+  const exportPaper = async () => {
     const alive = captureLifetime();
     const fileId = getActiveFileId();
     const isCurrent = () => alive() && getActiveFileId() === fileId;
@@ -137,18 +155,17 @@ export function useDocumentPrintController({
       return;
     }
     setPdfExporting(true);
-    const hostExportTex = format === "tex" ? host?.exportTex : undefined;
-    if (isEmbedded && !hostExportTex) {
-      await printEmbeddedPreview();
+    if (format === "print") {
+      await printPaper();
       if (alive()) setPdfExporting(false);
       return;
     }
 
     const bridge = getDesktopBridge();
+    const hostExportTex = format === "tex" ? host?.exportTex : undefined;
     const exportFile = hostExportTex ?? (format === "tex" ? bridge?.file.exportTex : bridge?.file.exportPdf);
-    if (!exportFile || !isDesktopApp && !hostExportTex) {
-      openPrintPreview();
-      setStatusMessage(tEditor("status.pdfDesktopOnly"));
+    if (!exportFile) {
+      setPdfExportError(tEditor("status.pdfDesktopOnly"));
       setPdfExporting(false);
       return;
     }
@@ -169,7 +186,7 @@ export function useDocumentPrintController({
       let pages: PagedRenderStateSnapshot = printPreviewRenderState;
       const until = Date.now() + PAGES_WAIT_MS;
       for (;;) {
-        const saved = latest.current.getDocument();
+        const saved = latest.current.getPaper();
         const saveResult = await saveCurrentDocumentRecord();
         if (!isCurrent()) return;
         if (reportUnavailableDocument(saveResult.skippedReason)) {
@@ -207,10 +224,12 @@ export function useDocumentPrintController({
       if (hostExportTex) {
         setSaveState("saved");
         setStatusMessage("");
+        setPreviewOpen(false);
       } else if (result) {
         setSaveState("saved");
         setStatusMessage(tEditor(format === "tex" ? "status.texExported" : "status.pdfExported", { path: result.filePath }));
-        setExportedFile({ filePath: result.filePath, problems: printPreviewRenderState.problems });
+        setPreviewOpen(false);
+        setExportedFile({ filePath: result.filePath, problems: printPreviewRenderState.problems, format: format === "tex" ? "tex" : "pdf" });
       } else {
         setSaveState("saved");
         setStatusMessage(tEditor(format === "tex" ? "status.texExportCancelled" : "status.pdfExportCancelled"));
@@ -223,32 +242,23 @@ export function useDocumentPrintController({
     }
   };
 
-  const openPrintWindow = async () => {
-    const isCurrent = captureLifetime();
-    const fileId = getActiveFileId();
-    if (!isCurrent() || reportUnavailableDocument()) return;
-    flushOverlayChanges();
-    if (isEmbedded) {
-      await printEmbeddedPreview();
-      return;
-    }
-
-    if (isDesktopApp) {
-      setPdfExportError(null);
-      setFormat("pdf");
-      setPreviewOpen(true);
-      setStatusMessage(tEditor("status.pdfPreviewOpened"));
-      return;
-    }
-    const saveResult = await saveCurrentDocumentRecord();
-    if (!isCurrent() || getActiveFileId() !== fileId) return;
-    if (reportUnavailableDocument(saveResult.skippedReason)) return;
-    window.open(
-      getAppRouteHref("/print", { fileId: getActiveFileId(), profile: "teacher" }),
-      "_blank",
-      "noopener,noreferrer",
-    );
+  /**
+   * 選んだ形式で出す。ファイルとテキストは `write` が行う。
+   * 出し終えたら閉じ、取りやめたときと出せなかったときは、選び直せるように開いたままにする。
+   */
+  const output = async (write: (format: "sigma" | "text") => Promise<OutputResult>) => {
+    rememberTransfer("output", format);
+    if (format === "pdf" && hostPdf) return hostPdf();
+    if (format !== "sigma" && format !== "text") return exportPaper();
+    const alive = captureLifetime();
+    setPdfExportError(null);
+    setPdfExporting(true);
+    const { done, error } = await write(format);
+    if (!alive()) return;
+    setPdfExporting(false);
+    if (done) setPreviewOpen(false);
+    else if (error) setPdfExportError(error);
   };
 
-  return { format, previewOpen, setPreviewOpen, pdfExporting, exportedFile, setExportedFile, pdfExportError, dismissPdfExportError: () => setPdfExportError(null), printPreviewRenderState, setPrintPreviewRenderState, openPrintPreview, exportPdf, openPrintWindow };
+  return { format, setFormat, previewOpen, setPreviewOpen, pdfExporting, exportedFile, setExportedFile, pdfExportError, printPreviewRenderState, setPrintPreviewRenderState, withoutTape, setWithoutTape, openPrintPreview, output };
 }

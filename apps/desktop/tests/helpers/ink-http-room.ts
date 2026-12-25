@@ -4,13 +4,17 @@ import { InkRoom, type RoomSocketEnd } from "./ink-room";
 
 /** 共有サーバーの役を HTTP と WebSocket でつなぐ。端末は Authorization の Bearer に入れた `actors` の 1 つで名乗る。 */
 export class HttpInkRoom extends InkRoom {
+  /** What a request is on its way for before the service takes it. */
+  way?: (index: number, action: string) => Promise<unknown> | undefined;
   endpoint = "";
   private readonly ws = new WebSocketServer({ noServer: true });
   private readonly from = (header: string | undefined) => this.actors.findIndex(id => header === "Bearer " + id);
   private readonly http = createServer(async (request, response) => {
     const parts: Buffer[] = [];
     for await (const part of request) parts.push(Buffer.from(part));
-    const answer = this.answer(this.from(request.headers.authorization), request.url ?? "", parts.length ? JSON.parse(Buffer.concat(parts).toString()) : undefined);
+    const index = this.from(request.headers.authorization), route = request.url ?? "";
+    await this.way?.(index, route.slice(("/documents/" + this.id + "/").length));
+    const answer = this.answer(index, route, parts.length ? JSON.parse(Buffer.concat(parts).toString()) : undefined);
     if (answer) response.writeHead(answer.status, { "Content-Type": "application/json" }).end(JSON.stringify(answer.body));
   });
 

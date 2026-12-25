@@ -74,10 +74,8 @@ export function useWindowCloseBoundary({ enabled = true, shouldWarnBeforeUnload,
         }),
       ]);
     } catch (error) {
-      saveResult = {
-        ok: false,
-        error: error instanceof Error ? error.message : tE("windowCloseSave.unknownError"),
-      };
+      console.error("Failed to save before the window closes.", error);
+      saveResult = { ok: false, error: tE("windowCloseSave.unknownError") };
     } finally {
       if (timeoutId !== undefined) { window.clearTimeout(timeoutId); closeTimeoutsRef.current.delete(timeoutId); }
     }

@@ -13,7 +13,7 @@
 import { SigmaMark } from "@/components/branding/SigmaMark";
 import { OrganizationMembershipBadge } from "@/components/editor/plugins/OrganizationMembershipBadge";
 import { ColorPalette } from "@/components/editor/ColorPalette";
-import { DocumentTabSaveDot, SaveStatusBadge, UnsharedTitleStatus } from "@/components/editor/editor-shell/SaveStatusIndicators";
+import { DocumentTabSaveDot, SaveStatusBadge, SetAsideStatus, UnsharedTitleStatus } from "@/components/editor/editor-shell/SaveStatusIndicators";
 import { InlineMathDetails } from "@/components/editor/EditorSettings";
 import { EDITOR_TOOLBAR_CARET_SIZE, EDITOR_TOOLBAR_ICON_SIZE, EDITOR_TOOLBAR_TEXT_ICON_SIZE, EditorToolbarColorButton, EditorToolbarGroup, EditorToolbarIconButton, EditorToolbarMenuButton, EditorToolbarSelect, EditorToolbarSeparator } from "@/components/editor/EditorToolbar";
 import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
@@ -51,9 +51,6 @@ import { DocumentTitleText } from "@/features/rendering/adapters/react";
 import { PROBLEM_DISPLAY_PARTS } from "@/features/rendering/core";
 import type { Translate } from "@/lib/i18n";
 import { OVERLAY_IMAGE_FILE_ACCEPT } from "@/lib/overlay-image-files";
-import { POWERPOINT_IMPORT_ACCEPT } from "@/lib/powerpoint-import";
-import { PDF_IMPORT_ACCEPT } from "@/lib/pdf-import/build-document";
-import { EXTENSION_ICON_COMPONENTS } from "@/components/editor/extensions/extension-icons";
 import { AlertTriangle, ArrowDownRight } from "lucide-react";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
@@ -62,7 +59,7 @@ import type { DesktopUpdateState } from "@/types/desktop";
 import { renderDocsComposition, renderRibbonComposition } from "./chrome-composition";
 import type { EditorChromeParts } from "./chrome-parts";
 import type { EditorChromeValue } from "./chrome-types";
-import { BACKSTAGE_SECTIONS, ribbonBackstagePanelId } from "./ribbon-backstage";
+import { BACKSTAGE_NAV, ribbonBackstagePanelId } from "./ribbon-backstage";
 import { getVisibleRibbonTabs, ribbonTabElementId } from "./ribbon-tabs";
 import type { RibbonPanelTabId } from "./ribbon-tabs";
 
@@ -89,7 +86,7 @@ interface RibbonGroupDefinition {
 // Closed popovers return no DOM. Guard their JSX here as well so typing does
 // not build invisible font/shape catalogs on every document render.
 export function renderEditorChrome(chrome: EditorChromeValue) {
-  const { activeDocumentOpenFailure, activeFileId, addBlock, aiMenuButtonRef, appUpdateState, closeDocumentTab, commentsPanelOpen, commitDocumentTitle, copyDocumentText, createDocumentTab, createDocumentTabInWorkspace, createWhiteboardDocumentTab, degradedWatcherScopes, deleteActiveDocument, documentTitle, duplicateActiveDocument, exportJson, fileMenuButtonRef, handleTitleUpdateAction, importDocumentFile, importInputRef, insertMenuButtonRef, loadingFileId, newDocButtonRef, newDocMenuOpen, newMaterialTargets, openCommandSettings, openDocumentInWorkspace, openDocumentListDialog, openDocumentTabs, openImportDialog, openNewDocMenu, openOtherImportDialog, extensionMenu = [], extensionsMenuButtonRef, runExtensionItem, openPrintPreview, openTextImportDialog, openVersionHistory, openWorkspaceScreen, otherImportInputRef, promoteAiToSidebar, reportIssue, requestOverlayImages, resolvedDocumentTitle, scheduleCloseNewDocMenu, setAiSettingsOpen, setDesktopSettingsOpen, setExtensionsOpen, setNewDocMenuOpen, setOverlayEditing, setPageSettingsOpen, setTemplateGalleryMode, setTexCommandReferenceOpen, setTexEnvironmentSettingsOpen, setTitleInputFocused, settingsMenuButtonRef, showRichTitle, showTitleUpdateButton, titleInputValue, titleRichNodes, titleUpdateButtonDisabled, toggleCommentsPanel, toggleProblemDisplayPart, problemDisplay, problemDisplayAvailable, uiLayoutPreference, updateDocumentTitle, versionHistoryOpen, workspaceTabsRow } = chrome.appMenu;
+  const { activeDocumentOpenFailure, activeFileId, addBlock, aiMenuButtonRef, appUpdateState, closeDocumentTab, commentsPanelOpen, commitDocumentTitle, createDocumentTab, createDocumentTabInWorkspace, createWhiteboardDocumentTab, degradedWatcherScopes, deleteActiveDocument, documentTitle, duplicateActiveDocument, fileMenuButtonRef, handleTitleUpdateAction, insertMenuButtonRef, loadingFileId, newDocButtonRef, newDocMenuOpen, newMaterialTargets, openCommandSettings, openDocumentInWorkspace, openDocumentListDialog, openDocumentTabs, openImport, openNewDocMenu, openOutput, openVersionHistory, openWorkspaceScreen, promoteAiToSidebar, reportIssue, requestOverlayImages, resolvedDocumentTitle, scheduleCloseNewDocMenu, setAiSettingsOpen, setDesktopSettingsOpen, setExtensionsOpen, setNewDocMenuOpen, setOverlayEditing, setPageSettingsOpen, setTemplateGalleryMode, setTexCommandReferenceOpen, setTexEnvironmentSettingsOpen, setTitleInputFocused, settingsMenuButtonRef, showRichTitle, showTitleUpdateButton, titleInputValue, titleRichNodes, titleUpdateButtonDisabled, toggleCommentsPanel, toggleProblemDisplayPart, problemDisplay, problemDisplayAvailable, uiLayoutPreference, updateDocumentTitle, versionHistoryOpen, workspaceTabsRow } = chrome.appMenu;
   const { commandTooltip, renderMenuShortcut } = chrome.commands;
   const { setMaterialLibraryOpen } = chrome.editing;
   const { activeFontFamilyLabel, activeTextAlignOption, activeTextFontSize, activeTextFontSizeMixed, applyBlockStructure, applyBoxedTextPaddingY, applyBoxedTextRoundness, applyInlineFormat, applyLineHeight, applyTextAlign, applyTextStyle, blockStyleState, boldActive, boxedTextActive, boxedTextButtonRef, boxedTextMenuOpen, boxedTextPaddingY, boxedTextRoundness, boxedTextVariant, canUseBlockStructure, canUseLineHeight, canUseTextAlign, canUseTextBlockStyle, canUseTextToolbar, textToolbarDisabledReason, fontFamily, fontFamilyButtonRef, fontFamilyIsMixed, fontFamilyMenuOpen, italicActive, lineHeight, lineHeightButtonRef, lineHeightCustomOpen, lineHeightInput, lineHeightInputError, lineHeightMenuOpen, moreBlocksMenuButtonRef, moreBlocksMenuOpen, orderedListMenuButtonRef, orderedListMenuOpen, setMoreBlocksMenuOpen, setOrderedListMenuOpen, selectBoxedTextVariant, selectedTextAlign, selectedTextStyle, setFontFamilyQuery, setLineHeightCustomOpen, setLineHeightInput, setLineHeightInputError, setTextBackgroundColor, setTextColor, setTextFontSize, textAlignButtonRef, textAlignMenuOpen, textBackgroundColor, textBackgroundColorButtonRef, textColor, textColorButtonRef, toggleBoxedText, underlineActive, blockStyleButtonRef, blockStyleMenuOpen, fontSizeInputRef, fontSizeSkipBlurRef, fontSizeInput, setFontSizeInput } = chrome.format;
@@ -172,34 +169,13 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           <MenuItem danger icon={<Icon name="delete" />} disabled={isEmbedded} onSelect={() => void deleteActiveDocument()}>
             {t("appMenu.file.delete")}
           </MenuItem>
-          <MenuItem icon={<Icon name="import" />} onSelect={openImportDialog}>
+          <MenuSeparator />
+          <MenuItem icon={<Icon name="import" />} onSelect={() => openImport()}>
             {t("appMenu.file.import")}
           </MenuItem>
-          <MenuItem icon={<Icon name="import" />} onSelect={openOtherImportDialog}>
-            {t("appMenu.file.importOther")}
+          <MenuItem icon={<Icon name="export" />} onSelect={() => openOutput()}>
+            {t("appMenu.file.export")}
           </MenuItem>
-          <MenuItem icon={<Icon name="importText" />} onSelect={openTextImportDialog}>
-            {t("appMenu.file.importText")}
-          </MenuItem>
-          <MenuSub>
-            <MenuSubTrigger icon={<Icon name="export" />}>{t("appMenu.file.export")}</MenuSubTrigger>
-            <MenuSubContent aria-label={t("appMenu.file.export")}>
-              <MenuItem icon={<Icon name="export" />} onSelect={() => void exportJson()}>
-                {t("appMenu.file.exportJson")}
-              </MenuItem>
-              <MenuItem icon={<Icon name="export" />} onSelect={() => openPrintPreview()}>
-                {t("appMenu.file.exportPdf")}
-              </MenuItem>
-              {isDesktopApp && !isEmbedded && (
-                <MenuItem icon={<Icon name="export" />} onSelect={() => openPrintPreview("tex")}>
-                  {t("appMenu.file.exportTex")}
-                </MenuItem>
-              )}
-              <MenuItem icon={<Icon name="copy" />} onSelect={() => void copyDocumentText()}>
-                {t("appMenu.file.copyText")}
-              </MenuItem>
-            </MenuSubContent>
-          </MenuSub>
         </MenuContent>
       </Menu>
     </div>
@@ -340,55 +316,6 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
     </div>
   );
 
-  // 拡張機能が足した項目。拡張機能は「何を並べるか」をデータで渡すだけで、描くのはここ。
-  // 項目を押したときに何が起きるか (action) は主プロセスだけが知っていて、ここは id を渡すだけ。
-  const pickExtensionItem = (extensionId: string, itemId: string) => {
-    setActiveMenu(null);
-    closeBackstage();
-    runExtensionItem?.(extensionId, itemId);
-  };
-  const renderExtensionItems = (variant: "menu" | "backstage") => extensionMenu.map((group) => (
-    <div className="extension-menu-group" role="group" aria-label={group.name} key={group.extensionId}>
-      <div className="extension-menu-group-name">{group.name}</div>
-      {group.sections.map((section, sectionIndex) => (
-        <div role="presentation" key={sectionIndex}>
-          {section.title && <div className="extension-menu-section-title">{section.title}</div>}
-          {section.entries.map((entry, entryIndex) => {
-            if (entry.type === "separator") return <div className="extension-menu-separator" role="separator" key={entryIndex} />;
-            if (entry.type === "text") return <p className="extension-menu-text" key={entryIndex}>{entry.text}</p>;
-            const picture = entry.icon ? EXTENSION_ICON_COMPONENTS[entry.icon] : null;
-            return variant === "menu" ? (
-              <MenuItem key={entry.id} title={entry.description} icon={picture ? <Icon picture={picture} /> : undefined} onSelect={() => pickExtensionItem(group.extensionId, entry.id)}>
-                {entry.label}
-              </MenuItem>
-            ) : (
-              <button type="button" className="ribbon-backstage-command" title={entry.description} key={entry.id} onClick={() => pickExtensionItem(group.extensionId, entry.id)}>
-                {picture && <Icon picture={picture} size={18} />}
-                <span>{entry.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      ))}
-    </div>
-  ));
-  const extensionsMenu = !isEmbedded && isDesktopApp && extensionMenu.length > 0 ? (
-    <div className="app-menu-anchor">
-      <button ref={extensionsMenuButtonRef} type="button" className={`app-menu-button ${activeMenu === "extensions" ? "active" : ""}`} aria-haspopup="menu" aria-expanded={activeMenu === "extensions"} onClick={() => toggleMenu("extensions")}>
-        {t("appMenu.extensions.label")}
-      </button>
-      <Menu open={activeMenu === "extensions"} anchorRef={extensionsMenuButtonRef} onOpenChange={() => setActiveMenu(null)}>
-        <MenuContent className="extension-menu" aria-label={t("appMenu.extensions.label")} sideOffset={3}>
-          {renderExtensionItems("menu")}
-          <MenuSeparator />
-          <MenuItem icon={<Icon name="extensions" />} onSelect={() => setExtensionsOpen(true)}>
-            {t("appMenu.extensions.manage")}
-          </MenuItem>
-        </MenuContent>
-      </Menu>
-    </div>
-  ) : null;
-
   const documentTabsRow = workspaceTabsRow ?? (
     <div className="document-tabs-row" aria-label={t("tabs.region")}>
       <div className="document-tabs-scroll" role="tablist" aria-label={t("tabs.list")}>
@@ -453,6 +380,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
       {/* 保存状態と状況メッセージは **この葉だけが購読する** (`SaveStatusIndicators`)。
           リボンや EditorShell 本体で受け取ると、打鍵のたびに動く値で画面全体が再描画される。 */}
       <SaveStatusBadge errorsOnly={chrome.shared.hasDocumentSession} />
+      <SetAsideStatus open={openDocumentInWorkspace} />
       <UnsharedTitleStatus />
     </div>
   );
@@ -2172,38 +2100,6 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
     </EditorToolbarGroup>
   );
 
-  const importInput = (
-    <input
-      ref={importInputRef}
-      type="file"
-      accept="application/json,.sigma,.json,.tex,.latex,text/x-tex,application/x-tex"
-      hidden
-      onChange={(event) => {
-        const file = event.target.files?.[0];
-        if (file) {
-          void importDocumentFile(file);
-        }
-        event.currentTarget.value = "";
-      }}
-    />
-  );
-
-  const otherImportInput = (
-    <input
-      ref={otherImportInputRef}
-      type="file"
-      accept={`${POWERPOINT_IMPORT_ACCEPT},${PDF_IMPORT_ACCEPT}`}
-      hidden
-      onChange={(event) => {
-        const file = event.target.files?.[0];
-        if (file) {
-          void importDocumentFile(file);
-        }
-        event.currentTarget.value = "";
-      }}
-    />
-  );
-
   const imageInput = (
     <input
       ref={imageInputRef}
@@ -2269,16 +2165,26 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         >
           <Icon name="back" size={18} />
         </button>
-        {BACKSTAGE_SECTIONS.map((sectionId) => (
+        {BACKSTAGE_NAV.map((item) => item === "import" || item === "export" ? (
           <button
-            key={sectionId}
+            key={item}
             type="button"
             className="ribbon-backstage-nav-item"
-            aria-label={t(`backstage.sections.${sectionId}`)}
-            aria-current={backstage.section === sectionId ? "page" : undefined}
-            onClick={() => selectBackstageSection(sectionId)}
+            aria-haspopup="dialog"
+            onClick={() => runBackstageCommand(item === "import" ? openImport : openOutput)}
           >
-            {t(`backstage.sections.${sectionId}`)}
+            {t(`appMenu.file.${item}`)}
+          </button>
+        ) : (
+          <button
+            key={item}
+            type="button"
+            className="ribbon-backstage-nav-item"
+            aria-label={t(`backstage.sections.${item}`)}
+            aria-current={backstage.section === item ? "page" : undefined}
+            onClick={() => selectBackstageSection(item)}
+          >
+            {t(`backstage.sections.${item}`)}
           </button>
         ))}
       </nav>
@@ -2363,20 +2269,6 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
                 <span>{t("actions.workspace")}</span>
               </button>
             )}
-            <button type="button" className="ribbon-backstage-command" title={t("appMenu.file.import")} aria-label={t("appMenu.file.import")} onClick={() => runBackstageCommand(openImportDialog)}>
-              <Icon name="import" size={18} />
-              <span>{t("appMenu.file.import")}</span>
-            </button>
-            {(
-              <button type="button" className="ribbon-backstage-command" title={t("appMenu.file.importOther")} aria-label={t("appMenu.file.importOther")} onClick={() => runBackstageCommand(openOtherImportDialog)}>
-                <Icon name="import" size={18} />
-                <span>{t("appMenu.file.importOther")}</span>
-              </button>
-            )}
-            <button type="button" className="ribbon-backstage-command" title={t("appMenu.file.importText")} aria-label={t("appMenu.file.importText")} onClick={() => runBackstageCommand(openTextImportDialog)}>
-              <Icon name="importText" size={18} />
-              <span>{t("appMenu.file.importText")}</span>
-            </button>
           </div>
         )}
 
@@ -2396,29 +2288,6 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
               </button>
             </div>
           </>
-        )}
-
-        {backstage.section === "export" && (
-          <div className="ribbon-backstage-group">
-            <button type="button" className="ribbon-backstage-command" title={t("appMenu.file.exportJson")} aria-label={t("appMenu.file.exportJson")} onClick={() => runBackstageCommand(() => void exportJson())}>
-              <Icon name="export" size={18} />
-              <span>{t("appMenu.file.exportJson")}</span>
-            </button>
-            <button type="button" className="ribbon-backstage-command" title={t("appMenu.file.exportPdf")} aria-label={t("appMenu.file.exportPdf")} onClick={() => runBackstageCommand(openPrintPreview)}>
-              <Icon name="export" size={18} />
-              <span>{t("appMenu.file.exportPdf")}</span>
-            </button>
-            {isDesktopApp && !isEmbedded && (
-              <button type="button" className="ribbon-backstage-command" onClick={() => runBackstageCommand(() => openPrintPreview("tex"))}>
-                <Icon name="export" size={18} />
-                <span>{t("appMenu.file.exportTex")}</span>
-              </button>
-            )}
-            <button type="button" className="ribbon-backstage-command" title={t("appMenu.file.copyText")} aria-label={t("appMenu.file.copyText")} onClick={() => runBackstageCommand(() => void copyDocumentText())}>
-              <Icon name="copy" size={18} />
-              <span>{t("appMenu.file.copyText")}</span>
-            </button>
-          </div>
         )}
 
         {backstage.section === "options" && (
@@ -2455,13 +2324,6 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
             </button>
           </div>
         )}
-        {backstage.section === "options" && !isEmbedded && isDesktopApp && extensionMenu.length > 0 && (
-          <div className="ribbon-backstage-group" role="group" aria-label={t("appMenu.extensions.label")}>
-            <h3 className="ribbon-backstage-group-label">{t("appMenu.extensions.label")}</h3>
-            {renderExtensionItems("backstage")}
-          </div>
-        )}
-
         {backstage.section === "help" && (
           <div className="ribbon-backstage-group">
             <button type="button" className="ribbon-backstage-command" title={t("actions.reportIssueTooltip")} aria-label={t("actions.reportIssue")} onClick={() => runBackstageCommand(reportIssue)}>
@@ -2833,7 +2695,6 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
     aiMenu,
     problemMenu,
     settingsMenu,
-    extensionsMenu,
     documentTabsRow,
     saveStateBadge,
     documentActions,
@@ -2846,8 +2707,6 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
     shapeStyleGroup,
     searchGroup,
     viewGroup,
-    importInput,
-    otherImportInput,
     imageInput,
     ribbonTabBar,
     ribbonBody,

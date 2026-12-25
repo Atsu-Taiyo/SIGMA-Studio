@@ -75,6 +75,7 @@ import { WorkspaceCreateDialog, type WorkspaceCreateDialogState, type WorkspaceC
 import { WorkspaceConfirmDialog } from "./WorkspaceConfirmDialog";
 import { WorkspaceDeleteDialog, type WorkspaceDeleteDialogState } from "./WorkspaceDeleteDialog";
 import type { WorkspaceEmptyVariant } from "./WorkspaceEmptyState";
+import { WorkspaceImport, type WorkspaceImportPlace } from "./WorkspaceImport";
 import { WorkspaceItemList } from "./WorkspaceItemList";
 import { canDeleteWorkspaceItem, canMutateWorkspaceItem } from "./workspace-sharing-permissions";
 import { editorOpenFileIdsSnapshot, readEditorOpenFileIds, rememberWorkspaceReturnLocation } from "@/lib/workspace-return-location";
@@ -184,6 +185,7 @@ export function WorkspaceManager() {
   const [workspaceNavContextMenu, setWorkspaceNavContextMenu] = useState<WorkspaceNavContextMenuState | null>(null);
   const menuKey = fileActionMenu ? `file:${fileActionMenu.fileId}` : workspaceNavContextMenu ? `workspace:${workspaceNavContextMenu.workspaceId}` : contextMenu?.folderId ? `folder:${contextMenu.folderId}` : null;
   const [createDialog, setCreateDialog] = useState<WorkspaceCreateDialogState | null>(null);
+  const [importPlace, setImportPlace] = useState<WorkspaceImportPlace | null>(null);
   const [deleteDialog, setDeleteDialog] = useState<WorkspaceDeleteDialogState | null>(null);
   const [pendingDeleteConfirmation, setPendingDeleteConfirmation] = useState<PendingDeleteConfirmation | null>(null);
   const [pendingDeleteSaving, setPendingDeleteSaving] = useState(false);
@@ -768,6 +770,23 @@ export function WorkspaceManager() {
       folderId,
       name: kind === "folder" ? t("newFolder") : kind === "workspace" ? t("newWorkspace") : t("untitledMaterial"),
     });
+  };
+
+  const showError = (error: string) => {
+    setStatus("error");
+    setMessage(error);
+  };
+  const openImport = (folderId: string | null, kind?: string) => {
+    if (!activeWorkspace) return;
+    if (!canCreateAt(folderId)) {
+      showError(t("error.creationNotAllowed"));
+      return;
+    }
+    setContextMenu(null);
+    setFileActionMenu(null);
+    setWorkspaceNavContextMenu(null);
+    const folder = folders.find((item) => item.id === folderId);
+    setImportPlace({ workspaceId: activeWorkspace.id, folderId, name: folder ? resolveFolderDisplayName(folder) : activeWorkspace.name, kind });
   };
 
   const openFolder = (folderId: string) => {
@@ -1672,6 +1691,7 @@ export function WorkspaceManager() {
             }}
             onCreateFolder={() => openCreateDialog("folder", null)}
             onCreateDocument={() => openCreateDialog("document", null)}
+            onImport={() => openImport(null)}
             onDelete={() => void openDeleteWorkspaceDialog(workspace)}
           />
         );
@@ -1724,6 +1744,7 @@ export function WorkspaceManager() {
           } : undefined}
           onCreateFolder={(folderId) => openCreateDialog("folder", folderId)}
           onCreateDocument={(folderId) => openCreateDialog("document", folderId)}
+          onImport={openImport}
           onCreateWorkspace={() => openCreateDialog("workspace", null)}
           onRenameFolder={(folderId) => {
             const folder = folders.find((candidate) => candidate.id === folderId);
@@ -1759,6 +1780,12 @@ export function WorkspaceManager() {
           onClose={() => setCreateDialog(null)}
         />
       )}
+      <WorkspaceImport
+        place={importPlace}
+        onAsk={(kind) => openImport(currentFolderContextId, kind)}
+        onClose={() => setImportPlace(null)}
+        onFail={showError}
+      />
       {deleteDialog && (
         <WorkspaceDeleteDialog
           dialog={deleteDialog}

@@ -3,7 +3,7 @@ import type { EditorShortcutBinding } from "@/lib/editor-command-shortcuts";
 /**
  * ⌘P の取り合いを決める 2 定数。**案 A / 案 C の切り替えはここだけで済む。**
  *
- * - 案 A (採用): ⌘P = コマンドパレット / ⌘⇧P = PDF プレビュー
+ * - 案 A (採用): ⌘P = コマンドパレット / ⌘⇧P = 出力する (PDF)
  * - 案 C: 2 つの値を入れ替えるだけ (VS Code の実際の割り当てに忠実な代替案)
  *
  * この 2 つは **3 箇所**で同じ値でなければならない:

@@ -144,6 +144,16 @@ async function enterCrop(page: Page, index = 0) {
   return box;
 }
 
+/** 右クリックの「グラフの設定…」で、設定パネルを開く。真ん中には原点の文字があるので、そこは避ける。 */
+async function openGraphSettings(page: Page, index = 0) {
+  const box = (await page.locator(".graph-shape").nth(index).boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.25, box.y + box.height * 0.25, { button: "right" });
+  await page.locator(".overlay-shape-context-menu").getByRole("menuitem", { name: "グラフの設定…" }).click();
+  const settings = page.getByRole("dialog", { name: "グラフの設定" });
+  await expect(settings).toBeVisible();
+  return settings;
+}
+
 async function dragHandle(page: Page, handle: "l" | "r" | "t" | "b", dx: number, dy: number, alt = false) {
   const order = ["tl", "tr", "bl", "br", "t", "b", "l", "r"];
   const grip = (await page.locator(".graph2d-container.cropping circle[fill='transparent']").nth(order.indexOf(handle)).boundingBox())!;
@@ -268,14 +278,23 @@ test.describe("graph crop in the desktop app", () => {
       }
 
       // 切り取り中に設定パネルの「表示領域をトリミング」を押しても、切り取りは終わらず、何も書かれない。
+      // 選択の札にも同じボタンがあるが、札は切り取りの間は出ない (ハンドルを隠すため)。
       const before = (await readSavedAll(page))[0];
-      await enterCrop(page, 0);
+      const settings = await openGraphSettings(page, 0);
+      const cropButton = settings.getByRole("button", { name: "表示領域をトリミング", exact: true });
+      await cropButton.click();
+      await expect(page.locator(".graph2d-container.cropping")).toHaveCount(1);
       await dragHandle(page, "r", -30, 0);
-      await page.getByRole("button", { name: "表示領域をトリミング", exact: true }).first().click();
+      await cropButton.click();
       await expect(page.locator(".graph2d-container.cropping")).toHaveCount(1);
       expect((await readSavedAll(page))[0].w).toBeCloseTo(before.w, 1);
 
       // そのまま確定すると、ボタンを押さなかったときと同じ結果になる (二重にも消えもしない)。
+      // 1回目の Escape は、焦点のあるパネルを閉じるだけ。紙面へ戻ってからの Escape が切り取りを終える。
+      await page.keyboard.press("Escape");
+      await expect(settings).toHaveCount(0);
+      await expect(page.locator(".graph2d-container.cropping")).toHaveCount(1);
+      await page.locator(".graph2d-container.cropping").click({ position: { x: 6, y: 6 } });
       await page.keyboard.press("Escape");
       await expect(page.locator(".graph2d-container.cropping")).toHaveCount(0);
       await expect.poll(async () => (await readSavedAll(page))[0].w).toBeCloseTo(before.w - 30, 0);

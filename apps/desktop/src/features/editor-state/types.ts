@@ -47,8 +47,12 @@ export interface EditorCommentSlice {
 export interface EditorSaveSlice {
   saveState: EditorSaveState;
   statusMessage: string;
+  /** 保存していなかった編集を退避した教材のうち、まだ開いていないもの。後ろほど新しい。 */
+  unopenedBackups: string[];
   setSaveState: (update: EditorStateUpdate<EditorSaveState>) => void;
   setStatusMessage: (update: EditorStateUpdate<string>) => void;
+  addUnopenedBackup: (fileId: string) => void;
+  forgetUnopenedBackups: (fileIds: readonly string[]) => void;
 }
 
 /** ホワイトボードのカメラのパン成分 (画面px)。倍率と組で 1 つのカメラを成す。 */

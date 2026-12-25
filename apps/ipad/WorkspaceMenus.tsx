@@ -16,7 +16,7 @@ export function CreateMenu({ create, folder, paste, destination, chosen, openCho
       <MenuItem icon={<Icon name="newFolder"/>} onSelect={folder}>{nameOf("newFolder")}</MenuItem>
       <MenuSeparator/>
       <MenuItem icon={<Icon name="import"/>} onSelect={()=>sendToTablet({action:"open"})}>読み込む</MenuItem>
-      <MenuItem icon={<Icon name="importText"/>} onSelect={paste}>{nameOf("importText")}</MenuItem>
+      <MenuItem icon={<Icon name="formatText"/>} onSelect={paste}>テキストから取り込む</MenuItem>
       {chosen && <MenuItem icon={<Icon name="folder"/>} onSelect={openChosen}>{chosen}を開く</MenuItem>}
       <MenuItem icon={<Icon name="location"/>} onSelect={()=>sendToTablet({action:"folder"})}>保存先を選ぶ</MenuItem>
     </MenuContent>

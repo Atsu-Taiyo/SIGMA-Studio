@@ -330,13 +330,14 @@ test("conflict: keep the concurrent stroke through layer removal, restart and re
   room.disconnect(0);
   await removePage(a);
   await expect.poll(() => a.pending()).toBe(1);
-  await exit(a);
   await draw(b, 300);
   await expect.poll(() => ids(room.document()).length).toBe(2);
   const added = allInkStrokes(room.document()).at(-1)!;
   room.offline.delete(0);
   await a.sync();
   await expect.poll(() => room.refused).toContain("INK_CHUNK_CHANGED");
+  // Asked while the handwriting screen is still open, and in the other one after the restart.
+  await expect(count(a)).toBeVisible();
   await expect(a.page.locator("[data-ink-stash]")).toBeVisible();
   await a.stop();
   await a.launch();

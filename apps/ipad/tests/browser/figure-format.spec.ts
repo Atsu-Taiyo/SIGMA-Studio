@@ -129,7 +129,7 @@ test("長押しのメニューにすべての操作が並び、順序・整列�
   const bar = await named(actions(page).locator(".notebook-action-row")), first = page.locator(".overlay-menu-format"), all = await page.getByRole("menuitem").allTextContents();
   // What the bar has for the line and the inside stands in the first row, as in the menu of PC.
   expect([...await named(first), ...all]).toEqual(expect.arrayContaining(bar.filter(name => name !== "その他")));
-  expect(all).toEqual(["SIGMA AI に質問", "書式", "コピー", "位置とサイズ", "図形の種類を変更", "順序", "回転", "ロック", "素材に追加", "PDFを書き出す", "SVGで保存", "複製", "削除", "小さくする", "大きくする", "画像にする", "参照先", "場所をコピー", "コメントを追加"]);
+  expect(all).toEqual(["SIGMA AI に質問", "書式", "コピー", "位置とサイズ", "図形の種類を変更", "順序", "回転", "ロック", "素材に追加", "PDFを出力する", "SVGを出力する", "複製", "削除", "小さくする", "大きくする", "画像にする", "参照先", "場所をコピー", "コメントを追加"]);
   const menu = (await page.getByRole("menu").boundingBox())!, chosen = await shape(page, "b");
   expect(apart(menu, chosen)).toBe(true);
   for (const { height } of await page.getByRole("menuitem").evaluateAll(items => items.map(i => i.getBoundingClientRect().toJSON()))) expect(height).toBeGreaterThanOrEqual(44);

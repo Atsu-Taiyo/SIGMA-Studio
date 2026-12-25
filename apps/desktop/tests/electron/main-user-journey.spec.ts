@@ -4,6 +4,7 @@ import path from "node:path";
 import { PDFDocument } from "pdf-lib";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { handleSessionPrompts } from "./session-prompts";
+import { openOutput, pressOutput } from "../e2e/paged-surface";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const PREPARED = existsSync(path.join(APP_ROOT, "dist-electron/main.cjs")) && existsSync(path.join(APP_ROOT, "out/index.html"));
@@ -60,12 +61,6 @@ async function answerSaveDialog(app: ElectronApplication, filePath: string): Pro
 async function lastProposedName(app: ElectronApplication): Promise<string> {
   const names = await app.evaluate(() => (globalThis as { __journeyProposedNames?: string[] }).__journeyProposedNames ?? []);
   return path.basename(names.at(-1) ?? "");
-}
-
-async function openExportMenu(page: Page, item: string): Promise<void> {
-  await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "書き出す" }).hover();
-  await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
 const body = (page: Page) => page.locator(".page-flow .ProseMirror").first();
@@ -130,9 +125,9 @@ test("a new material is written, survives a restart, is found again, and leaves 
     await expect(body(page)).toContainText(BODY, { timeout: 60_000 });
 
     // 5. Hand it on as a .sigma file. The app proposes the material's name.
-    const sigmaFile = path.join(output, "書き出した教材.sigma");
+    const sigmaFile = path.join(output, "出力した教材.sigma");
     await answerSaveDialog(app, sigmaFile);
-    await openExportMenu(page, "sigmaファイルを書き出す");
+    await pressOutput(await openOutput(page, "sigmaファイル"));
     await expect(page.getByText(/^保存しました: /)).toBeVisible({ timeout: 30_000 });
     expect(await lastProposedName(app)).toBe(`${TITLE}.sigma`);
     const exported = JSON.parse(readFileSync(sigmaFile, "utf8")) as SavedDocument;
@@ -140,20 +135,18 @@ test("a new material is written, survives a restart, is found again, and leaves 
     expect(textOf(exported.content)).toBe(BODY);
 
     // 6. Hand it on as a PDF: one page of the material's paper, saved where the user chose.
-    await openExportMenu(page, "PDFを書き出す");
-    const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
+    const preview = await openOutput(page, "PDF");
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 60_000 });
     await expect(preview).toContainText(BODY);
-    const pdfFile = path.join(output, "書き出した教材.pdf");
+    const pdfFile = path.join(output, "出力した教材.pdf");
     await answerSaveDialog(app, pdfFile);
-    await preview.getByRole("button", { name: "PDF保存", exact: true }).click();
+    await pressOutput(preview);
     const saved = page.getByRole("dialog", { name: "PDFを保存しました" });
     await expect(saved).toBeVisible({ timeout: 60_000 });
-    // The done dialog is a modal on top of the preview and hides it from the accessibility tree;
-    // closing it brings the preview back, without an error notice.
+    // Saving closed the output dialog, so closing the notice brings the material back, without an error.
     await saved.getByRole("button", { name: "閉じる", exact: true }).click();
-    await expect(preview).toBeVisible();
-    await expect(preview.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("alert").filter({ hasText: /PDF/ })).toHaveCount(0);
     expect(await lastProposedName(app)).toBe(`${TITLE}.pdf`);
     const pdf = await PDFDocument.load(readFileSync(pdfFile));
     expect(pdf.getPageCount()).toBe(1);
@@ -169,7 +162,7 @@ test("a new material is written, survives a restart, is found again, and leaves 
     const sigmaBytes = readFileSync(sigmaFile);
     session = await launch(otherPC, [sigmaFile]);
     ({ app, page } = session);
-    await expect(page.getByRole("tab", { name: "書き出した教材" })).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole("tab", { name: "出力した教材" })).toBeVisible({ timeout: 60_000 });
     await expect(body(page)).toContainText(BODY);
     await expect.poll(() => savedMaterials(otherPC).filter(({ document }) => textOf(document.content) === BODY).length, { timeout: 30_000 }).toBe(1);
     expect(readFileSync(sigmaFile).equals(sigmaBytes)).toBe(true);

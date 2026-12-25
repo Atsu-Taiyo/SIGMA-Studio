@@ -29,7 +29,6 @@ export const layoutScenes: Scenes = {
     await expect(two).toBeVisible();
     await session.shot("ed-columns-1.jpg", { marks: [{ target: columns, label: "① ここを段組にする", side: "left" }, { target: two, label: "② 2段組", side: "right" }] });
     await two.click();
-    await page.keyboard.press("End");
     await page.mouse.click(1400, 800);
     await scrollToTop(page);
     const section = page.locator("[data-sigma-doc-type='layoutSection']").first();

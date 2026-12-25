@@ -8,8 +8,8 @@ import { TabletApp, type Account } from "./tablet-app";
 
 /** A TeX project out of a note: what the desktop app writes as well, measured and printed on the iPad (`tex-output.ts`). */
 const alice: Account = { actorId: "00000000-0000-4000-8000-0000000000a1", email: "alice@example.test", displayName: "alice" };
-const preview = (page: Page) => page.getByRole("dialog", { name: "TeXプレビュー" });
-const save = (page: Page) => preview(page).getByRole("button", { name: "TeXを保存（ZIP）" });
+const preview = (page: Page) => page.getByRole("dialog", { name: "出力する", exact: true });
+const save = (page: Page) => preview(page).getByRole("button", { name: "出力する", exact: true });
 const surface = (page: Page) => preview(page).locator("[data-paged-surface-state]");
 
 async function start(page: Page) {
@@ -18,15 +18,21 @@ async function start(page: Page) {
   await tablet.start();
   await page.getByRole("button", { name: new RegExp(`^${SAMPLE_TITLE}(?!の操作)`) }).click();
   await ready(page);
-  await button(page, "その他").tap();
-  await button(page, "TeXを書き出す").tap();
-  await expect(surface(page)).toHaveAttribute("data-paged-surface-state", "ready");
+  await ask(page);
   return tablet;
+}
+async function ask(page: Page) {
+  await button(page, "その他").tap();
+  await button(page, "TeX").tap();
+  await expect(preview(page).getByRole("radio", { name: "TeX" })).toBeChecked();
+  await expect(surface(page)).toHaveAttribute("data-paged-surface-state", "ready");
 }
 async function exported(page: Page, tablet: TabletApp) {
   const before = tablet.tex.length;
   await save(page).tap();
   await expect.poll(() => tablet.tex.length > before && tablet.tex.at(-1)!.ended, { timeout: 40_000 }).toBe(true);
+  // What was asked for is done.
+  await expect(preview(page)).toHaveCount(0);
   const { sources, ...project } = tablet.tex.at(-1)!;
   return { ...project, sources: sources! };
 }
@@ -41,14 +47,15 @@ async function putAway(page: Page) {
   await expect(page.locator(".tablet-editor:not([hidden])")).toHaveCSS("opacity", "1");
 }
 
-test("TeX の書き出しは、本文と数式を直せる TeX と、元の紙面、図だけの紙面を、アプリに1枚ずつ渡す", async ({ page }) => {
+test("TeX の出力は、本文と数式を直せる TeX と、元の紙面、図だけの紙面を、アプリに1枚ずつ渡す", async ({ page }) => {
   test.setTimeout(90_000);
   const tablet = await start(page), heading = preview(page).locator(".paged-surface-page h1").first();
   const at = await heading.evaluate(el => {
     const paper = el.closest<HTMLElement>(".paged-surface-page")!, box = paper.getBoundingClientRect(), own = el.getBoundingClientRect(), points = .75 * paper.offsetWidth / box.width;
     return { x: (own.x - box.x) * points, top: (own.y - box.y) * points, bottom: (own.bottom - box.y) * points };
   });
-  const cut = await surface(page).getAttribute("data-paged-surface-revision");
+  let fontLoads: number | undefined;
+  tablet.before = async method => { if (method === "texEnd") fontLoads = await page.evaluate(() => (window as unknown as { fontLoads: number }).fontLoads); };
   await page.evaluate(() => {
     const counting = window as unknown as { fontLoads: number };
     counting.fontLoads = 0;
@@ -87,18 +94,16 @@ test("TeX の書き出しは、本文と数式を直せる TeX と、元の紙�
   expect(wholeNext.words).toContain("関数のグラフと立体");
   expect(figuresNext.words).not.toContain("関数のグラフと立体");
   await putAway(page);
-  // The preview stays, as on the desktop. It does not break its pages again, which a long note would not finish in time.
-  await expect(save(page)).toBeEnabled();
   await expect(page.getByRole("alert")).toHaveCount(0);
-  expect(await page.evaluate(() => (window as unknown as { fontLoads: number }).fontLoads)).toBe(0);
-  await expect(surface(page)).toHaveAttribute("data-paged-surface-revision", cut!);
+  // The pages were not broken again while they were printed, as a font which loads does. A long note would not finish in time.
+  expect(fontLoads).toBe(0);
 });
 
 test("画面より大きい紙も、横向きでも、文字は同じ所に入る", async ({ page }) => {
   test.setTimeout(120_000);
   const tablet = await start(page), upright = placed((await exported(page, tablet)).sources["pages/page-001.tex"]);
   await page.setViewportSize({ width: 1194, height: 834 });
-  await expect(surface(page)).toHaveAttribute("data-paged-surface-state", "ready");
+  await ask(page);
   const { sources, sheets } = await exported(page, tablet), across = placed(sources["pages/page-001.tex"]);
   for (const sheet of sheets) expect(sheet.scale).toBeCloseTo(834 / 1123, 2);
   // What keeps its look is cut out of the page by numbers, which are only nearly the same.
@@ -108,13 +113,13 @@ test("画面より大きい紙も、横向きでも、文字は同じ所に入�
   await putAway(page);
 });
 
-test("書き出せなかったときは理由を言い、画面は元のままで、もう一度書き出せる", async ({ page }) => {
+test("出力できなかったときは理由を言い、画面は元のままで、もう一度出力できる", async ({ page }) => {
   test.setTimeout(90_000);
   const tablet = await start(page);
   let failing = true;
   tablet.before = method => { if (failing && method === "texSheet" && tablet.tex.at(-1)!.sheets.length === 2) throw new Error("PRINT_FAILED"); };
   await save(page).tap();
-  await expect(preview(page).getByRole("alert")).toContainText("TeXを書き出せませんでした");
+  await expect(preview(page).getByRole("alert")).toContainText("TeXを出力できませんでした");
   await expect(preview(page)).not.toContainText("PRINT_FAILED");
   expect(tablet.tex).toMatchObject([{ ended: true }]);
   expect(tablet.tex[0].name).toBeUndefined();

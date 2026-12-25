@@ -249,7 +249,7 @@ import {
   reconcileRenderUnits,
   SIDE_NOTE_IN_COLUMN_GAP,
 } from "./page-canvas/render-units";
-import { RunningRegionControls, RunningRegionPageView } from "./page-canvas/running-region-view";
+import { RunningRegionControls, RunningRegionPageView, type RunningFigureSurface } from "./page-canvas/running-region-view";
 import { mergeSelectionExtensions } from "./page-canvas/selection-extension-merge";
 import { OverlayMenuExtras } from "./overlay-canvas/menu-slots";
 import { SelectionActionPopover, SelectionMenuExtras } from "./page-canvas/SelectionActionPopover";
@@ -1500,6 +1500,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   }, [blockAffordancesEnabled, blockDrag, resolveBlockAffordanceAtPoint]);
 
   const hoverShape = useMemo(() => createShapeHover(), []);
+  const runningFiguresRef = useRef<RunningFigureSurface>(null);
   const pickBodyShape = useCallback((event: ReactMouseEvent<HTMLElement> | ReactPointerEvent<HTMLElement>) => {
     const target = event.target instanceof Element ? event.target : null;
     if (isOverlayEditing || runningRegionEditKind || !visibleBodyHitShapes.length ||
@@ -1527,6 +1528,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     updateBlockAffordanceHover(event.clientX, event.clientY, event.target);
     const hit = event.buttons || isWhiteboard || toolTakesPress(event.currentTarget) ? undefined : pickBodyShape(event);
     hoverShape(event.currentTarget, hit?.route === "overlayShape" ? hit.shape : undefined, event.target);
+    runningFiguresRef.current?.hover(event);
   }, [getOverlayPointFromClient, updateBlockAffordanceHover, hoverShape, isWhiteboard, pickBodyShape]);
 
   /**
@@ -2664,9 +2666,11 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
 
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest(".page-column-rule-control")) return;
-    const canvas = canvasRef.current;
     // Asked for by the notebook (`requestPageMenu`), it is the menu of the body. No figure takes its place.
-    const hit = "nativeEvent" in event ? pickBodyShape(event) : undefined;
+    const pressed = "nativeEvent" in event ? event : undefined;
+    if (pressed && runningFiguresRef.current?.openMenu(pressed)) return;
+    const canvas = canvasRef.current;
+    const hit = pressed && pickBodyShape(pressed);
     const contextShape = hit?.route === "overlayShape" ? hit.shape : undefined;
     if (canvas && contextShape) {
       event.preventDefault();
@@ -2910,6 +2914,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     if ((event.ctrlKey || event.metaKey) && target?.closest(".page-running-editor-band")) {
       return;
     }
+    // 編集中のヘッダー/フッターの図で、帯の外へはみ出した部分。図に当たらない押下は本文へ通す。
+    if (runningFiguresRef.current?.press(event)) return;
 
     const targetIsLayoutControl = !!target?.closest(".page-margin-ruler, .page-running-edge");
     const point = getPagePointerContext({
@@ -3410,6 +3416,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           onPointerMove={updateLastPagePointerPoint}
           onPointerLeave={() => {
             hoverShape();
+            runningFiguresRef.current?.hover();
             if (!blockDrag.isDragging()) {
               lastAffordancePointRef.current = null;
               setBlockAffordance(EMPTY_BLOCK_AFFORDANCE_HOVER);
@@ -3521,6 +3528,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   mathFractionSizing={mathFractionSizing}
                   editingKind={runningRegionEditKind}
                   editingPageNumber={runningRegionEditPageNumber}
+                  figureSurfaceRef={runningFiguresRef}
                   resizing={runningRegionResize}
                   focusRequest={runningRegionFocusRequest}
                   historyRevision={historyRevision}

@@ -135,12 +135,12 @@ export const figureScenes: Scenes = {
     await (await chooser).setFiles(file);
     const image = page.locator("img.overlay-image-shape").first();
     await expect(image).toBeVisible({ timeout: 30_000 });
-    // It lands at the top of the page; move it below the text, as a user would.
+    // It lands in the middle of what is on screen; move it just below the text, as a user would.
     const placed = await boxOf(image);
     const center = { x: placed.x + placed.width / 2, y: placed.y + placed.height / 2 };
     await page.mouse.move(center.x, center.y);
     await page.mouse.down();
-    await page.mouse.move(center.x + 40, center.y + 340, { steps: 12 });
+    await page.mouse.move(center.x + 40, 660, { steps: 12 });
     await page.mouse.up();
     await page.mouse.click(1400, 800);
     await session.shot("ed-image-2.jpg", { marks: [{ target: image, label: "入れたSVG画像", side: "right", pad: 6 }] });
