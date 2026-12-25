@@ -3,6 +3,7 @@
 import { MoreHorizontal } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { IconButton } from "@/components/ui/Button";
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
 import { getGraphCardDetailsPlacement } from "./graph-settings-panel-placement";
 import { ToolbarPopover } from "./ToolbarPopover";
 import {
@@ -170,7 +171,8 @@ export function GraphItemActionsMenu({
     // パネルごと閉じてしまう。内側 (入れ子ポップオーバーを含む) は
     // ToolbarPopover に任せ、それ以外の発生元をここで引き取る。
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) {
+      // 変換を取り消す Esc は入力欄のもの。札は閉じない。
+      if (event.key !== "Escape" || event.defaultPrevented || isComposingKeyboardEvent(event)) {
         return;
       }
       const target = event.target instanceof Element ? event.target : null;

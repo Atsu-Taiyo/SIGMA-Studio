@@ -10,6 +10,7 @@ import { useCommentPeopleDirectory } from "@/components/editor/comment-people";
 import { useCommentRailLayout } from "@/components/editor/comment-rail/use-comment-rail-layout";
 import { IconButton } from "@/components/ui/Button";
 import type { SigmaCommentThread, SigmaDocument } from "@/features/document";
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
 import { useT } from "@/lib/i18n/react";
 import styles from "./CommentRail.module.css";
 
@@ -76,7 +77,8 @@ export function CommentRail({ document, panel, open, canvas, whiteboard, expande
       onExpandedChange(false);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onExpandedChange(false);
+      // 変換を取り消す Esc は入力欄のもの。札は閉じない。
+      if (event.key === "Escape" && !isComposingKeyboardEvent(event)) onExpandedChange(false);
     };
     window.addEventListener("mousedown", collapse);
     window.addEventListener("keydown", onKey);

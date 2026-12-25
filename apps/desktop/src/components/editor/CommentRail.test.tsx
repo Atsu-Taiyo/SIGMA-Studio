@@ -206,6 +206,10 @@ describe("CommentRail", () => {
       expect(onSelectThread).toHaveBeenCalledWith("t1");
       expect(host.querySelectorAll(".comment-thread-card")).toHaveLength(1);
       expect(onCompactChange).toHaveBeenLastCalledWith(false);
+      // 日本語の変換を取り消す Esc (変換中と、Safari が変換の後に送るもの) では畳まない。
+      act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, keyCode: 229 })));
+      act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", keyCode: 229 })));
+      expect(host.querySelectorAll(".comment-thread-card")).toHaveLength(1);
       act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
       expect(host.querySelectorAll(".comment-thread-card")).toHaveLength(0);
       expect(onCompactChange).toHaveBeenLastCalledWith(true);
