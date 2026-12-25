@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { auditPagination, EXCLUDED_SELECTOR, FRAGMENT_ROOT_SELECTOR } from "../e2e/pagination-audit";
+import { captureEditorPages, comparePageTextPositions, type EditorTextRun, type PdfTextItem } from "../electron/pdf-parity-metrics";
 import { measureBoxes } from "./box-measure";
 import { readScreenRules } from "./design-rules";
 import { MATERIAL_SELECTOR } from "./material";
@@ -92,4 +93,52 @@ test("pieces are cut where clip-path's max() and % put the cut, and the scroll a
   const audit = await auditPagination(page, { marginTopMm: 0, marginBottomMm: 0, pageHeightMm: 1000 * 25.4 / 96 });
   expect(audit.lines.map((line) => line.text)).toContain("画面の外の行");
   expect(audit.lines.map((line) => line.text)).not.toContain("行8");
+});
+
+/**
+ * Lists cut by a page break, as the editor draws them: the source on page 1 shows only its top through
+ * `--text-flow-box-fragment-visible-height` (and the `clip-path` the app writes from it, which also cuts a
+ * line wider than the list at its right edge), and page 2 shows the rest in a viewport over a copy moved
+ * up. The PDF holds each item once, on the page it is seen on, and nothing of what is cut at the side.
+ */
+const SPLIT = `
+  <style>body { margin: 0; font: 16px/20px sans-serif; } .editor-canvas { height: 400px; overflow: auto; }
+    .page-canvas { position: relative; width: 400px; height: 640px; }
+    .page-flow { position: absolute; inset: 0; }
+    ul, ol { position: absolute; left: 40px; margin: 0; padding-left: 24px; width: 300px; }
+    li { height: 20px; }
+    .text-flow-box-fragment-source { clip-path: inset(-300px 0 max(0px, 100% - var(--text-flow-box-fragment-visible-height, 100%)) 0); }
+    .page-flow-extension-fragment { position: absolute; left: 0; width: 400px; height: 40px; top: 340px; overflow: hidden; }
+  </style>
+  <section class="editor-canvas"><div class="page-canvas" data-page-count="2" data-page-height="300" data-page-stride="320"><div class="page-flow">
+    <ol class="text-flow-box-fragment-source" style="top: 60px; --text-flow-box-fragment-visible-height: 40px"><li>一の項目</li><li>二の項目</li><li>隠れた番号</li></ol>
+    <ul class="text-flow-box-fragment-source" style="top: 180px; --text-flow-box-fragment-visible-height: 40px"><li style="white-space: nowrap">見える項目${"の続き".repeat(10)}</li><li>次の項目</li><li>続きの項目</li><li>最後の項目</li></ul>
+    <div class="page-flow-extension-fragment"><ul style="top: -40px"><li>見える項目</li><li>次の項目</li><li>続きの項目</li><li>最後の項目</li></ul></div>
+  </div></div></section>`;
+
+const textOf = (runs: readonly EditorTextRun[] | undefined) => (runs ?? []).map((run) => run.str);
+
+test("the PDF comparison counts only the part of a cut list that its page shows", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 400 });
+  await page.setContent(SPLIT);
+  const { textRuns } = await captureEditorPages(page, [0, 1], { captureImages: false });
+  // Page 1: the first two items of each list and their numbers. The rest is drawn on page 2.
+  const [wide, ...others] = textRuns.get(0)!.splice(2, 1);
+  expect(others).toEqual([]);
+  expect(textOf(textRuns.get(0))).toEqual(["一の項目", "二の項目", "次の項目", "1.", "2."]);
+  // The wide line keeps only what shows left of the list's right edge (40 + 24 + 300 px).
+  expect(wide!.str.startsWith("見える項目の続き")).toBe(true);
+  expect(wide!.str.length).toBeLessThan(35);
+  expect(Math.max(...wide!.chars!.map((char) => char.x + char.width / 2))).toBeLessThanOrEqual(364);
+  expect(wide!.x + wide!.width).toBeGreaterThan(340);
+  expect(textOf(textRuns.get(1))).toEqual(["続きの項目", "最後の項目"]);
+
+  // With the PDF holding what page 1 shows, nothing is off; a character the PDF really lacks is still found.
+  const pdfOf = (runs: readonly EditorTextRun[]): PdfTextItem[] => runs.map((run) => ({
+    pageIndex: run.pageIndex, str: run.str, x: run.x, baselineY: run.baselineY, width: run.width, height: run.height, fontName: "f",
+  }));
+  const shown = [wide!, ...textRuns.get(0)!];
+  expect(comparePageTextPositions(0, shown, pdfOf(shown)).charCountMismatches).toEqual([]);
+  const missing = comparePageTextPositions(0, shown, pdfOf(shown.filter((run) => run.str !== "次の項目")));
+  expect(missing.charCountMismatches.map((entry) => entry.char)).toContain("次");
 });
