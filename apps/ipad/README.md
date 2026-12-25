@@ -196,13 +196,16 @@
 - それより後の読み込み（ノートを開く、共有の教材を開く、PDF などの取り込み、共有の一覧、AI の設定、拡張機能）は、1秒以内に終われば何も出しません。1秒を過ぎたら、同じ筆でロゴが現れます。3.5秒を過ぎたら、何を待っているかと「ノートの一覧へ」を添えます。取り込みには、名前と進み具合と「キャンセル」を付けます。失敗したときは、ロゴを消して理由を出します。
 - iPadOS の「視差効果を減らす」では、∀ も筆も出さず、ロゴだけを出します。
 - 動きは PC と同じ部品（`apps/desktop/src/components/StartupSplash.tsx`）です。ロゴの形と、どの筆がどこを描くかは `NoteMark.tsx` の `NoteLogo`、iPad での出し方は `Loading.tsx` にあります。待つ所を新しく作るときは、画面全体なら `setOpening`（アプリ側からは `sigma-loading`）、画面の一部なら `LoadingPart` を使い、回る輪や「読み込み中」の文だけにしません。開いたものが画面に出ると、PC と同じ知らせ（`APP_READY_EVENT`）で終わります。
-- `build-web.mjs` は同じ画面を3通りに作ります。`index.html` は起動（∀ とロゴ）、`again.html` は読み直し（ロゴだけ）、`cover.html` は一覧の表紙を描く裏の画面（ロゴなし）です。ロゴは HTML の中に描いてあり、`start.js` は最初のこまが出てから `notebook.js` を動かします。
+- `build-web.mjs` は同じ画面を3通りに作ります。`index.html` は起動（∀ とロゴ）、`again.html` は読み直し（ロゴだけ）、`cover.html` は一覧の表紙を描く裏の画面（ロゴなし）です。ロゴは HTML の中に描いてあり、`start.js` は最初のこまが出てから `notebook.js` を動かします。同じときに作る `note-text.js` は画面ではなく、検索のためにノートの文字を取り出すスクリプトです（下の「ワークスペース」）。
 - iPadOS の起動画面は、画面の地と同じ白（`Paper`）です。どの画面も明るい見た目なので、端末がダークモードのときもアプリは明るい見た目のままにします。
 
 ### ワークスペース
 
-左上のロゴ（ホーム）で一覧に戻ります。「最近」にはこの端末で開いた順に3件が並び、見出しを押すと続きを表示します。表紙とリストの表示を切り替えられます。「すべてを検索」はこのiPad内と選んだ保存先のサブフォルダ、ログイン中の共有教材を名前と場所で探します。共有教材も新しい順・名前順に並べ替えられ、表紙がないときは書類の印が出ます。端末内のノートは「…」から名前の変更、複製、移動、削除ができます。削除したノートは「ファイル」アプリの「最近削除した項目」に入り、そこから元に戻せます。
+左上のロゴ（ホーム）で一覧に戻ります。「最近」にはこの端末で開いた順に3件が並び、見出しを押すと続きを表示します。表紙とリストの表示を切り替えられます。「すべてを検索」は、このiPad内と選んだ保存先のサブフォルダ、ログイン中の共有教材を、名前と場所と、教材の中の文字で探します。共有教材も新しい順・名前順に並べ替えられ、表紙がないときは書類の印が出ます。端末内のノートは「…」から名前の変更、複製、移動、削除ができます。削除したノートは「ファイル」アプリの「最近削除した項目」に入り、そこから元に戻せます。
 
+- 検索の結果は、PC のワークスペースと同じ順に並びます。名前か場所に言葉があるものはすぐに出て、中だけで見つかった教材は、前後の文と一緒に後ろへ足されます。中で探すのは、本文・数式（TeX）・問題とタグ・枠・テキストボックス・表・ヘッダーとフッターです。手書きの文字は探しません。中で見つかった結果を押すと、その所が画面の中央に来て、数秒のあいだ印が付きます。
+- まだこのiPadに届いていない iCloud のノートは、名前だけを探します。検索のために取り寄せることはせず、何件あるかを結果の上に出します。
+- 検索のしくみ: 索引・言葉の当て方・抜粋は PC と同じ部品で、iPad は読み方だけを渡します（`body-search.ts`）。ノートの文字は `Notebook/NoteTexts.swift` が、PC と同じ取り出し方（`note-text.ts`）で、画面の外から1冊ずつ読みます。読んだ文字は端末の `Caches/NoteTexts` に置き、次からは更新日時が変わったノートだけを読み直します。いつ消えても作り直せる控えなので、ノートのファイル・バックアップ・iCloud・共有には入りません。開いているノートは、保存を待たずに今の中身を読みます。共有の教材の文字は端末に残さず、別の人がログインしたら捨てます。見つかった所へ動くのは `apps/desktop/src/components/editor/notebook/FoundPlace.tsx` です。
 - 表紙は1ページ目の全体を長辺384pxのJPEGにし、端末内のキャッシュに合計16MiBまで置きます。教材のファイルには含めません。ログアウト時は共有アイテムの表紙を消します。
 - ノートとフォルダは、指かペンで長押しして持ち上げ、ほかのフォルダや、上の道（パンくず）のフォルダに落とすと移ります。持ち上げたまま別の指でほかのノートを押すと、一緒に運べます。「選択」で選んだものは、どれか1つを運ぶとまとめて移り、「移動」からも動かせます。
 - 落とせる所は枠と灰色の面で示します。いまのフォルダや、フォルダ自身の中には落とせず、何も起きません。同じ名前があるときは上書きせず番号を付けます。移した後は「元のフォルダに戻す」、取り込んだ後は「取り込んだノートを消す」で元に戻ります（下の「閉じると保存」）。
@@ -388,6 +391,7 @@ TypeScript または CSS を変更したら再度 `build-web.mjs` を実行し�
 - `tests/PencilTraceTest.swift` は、線の終わりで止まったかを決める計算の検査です。`xcrun swiftc apps/ipad/Notebook/PencilTrace.swift apps/ipad/tests/PencilTraceTest.swift -o tmp/ipad/pencil-trace && tmp/ipad/pencil-trace` で実行します。
 - `tests/FieldPressTest.swift` は、押した後にキーボードを出すかを決める計算の検査です。`xcrun swiftc apps/ipad/Notebook/FieldPress.swift apps/ipad/tests/FieldPressTest.swift -o tmp/ipad/field-press && tmp/ipad/field-press` で実行します。画面では `NotebookUITests/KeyboardTests` が、指と Pencil の1回で出ること、手書きの道具・取り消し・閉じた後には出ないことを確かめます。シミュレータは Mac のキーボードをつないだ扱いになり、出ない不具合が隠れるので、`SIGMA_IN_HAND=yes` で、キーボードをつないでいない、スクリブルを入れた iPad と同じ動きにします。
 - `tests/browser/dialogs.spec.ts` は、×・外側・完了キーで閉じたときの名前の保存、空のとき、途中で落ちたとき、別のノートが前に来たとき、×と戻るの位置と押せる広さを、横向き・縦向き・Split View の幅で確かめます。共有の教材でサーバーへ送る回数は `shared-ink.spec.ts` です。
+- `tests/NoteTextsTest.swift` は、検索のためにノートから取り出した文字の控えの検査です。変わったノートだけを読み直すこと、開いているノートは控えないこと、無くなったノートと前の版の控えを残さないことを確かめます。`build-web.mjs` のあと `xcrun swiftc -parse-as-library apps/ipad/Notebook/NoteTexts.swift apps/ipad/Notebook/WebResources.swift apps/ipad/tests/NoteTextsTest.swift -o tmp/ipad/note-texts && tmp/ipad/note-texts apps/ipad/Web/note-text.js` で実行します。名前の結果が先に出ることと、押すと見つかった所が開くことは、`tests/browser/library.spec.ts` と `sharing.spec.ts` です。
 - `tests/PendingNameTest.swift` は、打ちかけの名前の控えの検査です。`xcrun swiftc -parse-as-library apps/ipad/Notebook/LastNote.swift apps/ipad/Notebook/PendingName.swift apps/ipad/tests/PendingNameTest.swift -o tmp/ipad/pending-name-test && tmp/ipad/pending-name-test` で実行します。
 - `tests/LastNoteTest.swift` は、次に開くノートを場所と id で見つけることの検査です。`xcrun swiftc -parse-as-library apps/ipad/Notebook/LastNote.swift apps/ipad/tests/LastNoteTest.swift -o tmp/ipad/last-note-test && tmp/ipad/last-note-test` で実行します。シミュレータでは `node --no-warnings apps/ipad/tests/reopen-sim.mjs <シミュレータ>` が、ふつうの終了、保存した後にファイル提供サービスが起動し直したとき、閉じている間に名前が変わったときに、同じノートへ戻ることを確かめます。
 - `node --no-warnings apps/ipad/tests/install-sim.mjs <シミュレータ> <SigmaNotebook.app> [前の版の SigmaNotebook.app]` は、更新ではログインが残り、アプリを消して入れ直すと消えることを確かめます。シミュレータのアプリとキーチェーンを消すので、専用のシミュレータで実行します。

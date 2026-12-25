@@ -12,6 +12,8 @@ final class NotebookLibrary {
     private var listed: (folder: URL, rows: Set<String>)?
     // Search results can be opened but must never be accepted as handles for a move or a deletion.
     private var lookups = [String: URL]()
+    /// Under these names the words of the notes in the listing are kept (`NoteTexts`).
+    private var bodies = Set<String>()
     private var localOnly = false
     /// The last note which the app wrote by itself (`keep`).
     private var kept: URL?
@@ -191,13 +193,16 @@ final class NotebookLibrary {
             lookups.removeAll()
             handles.removeAll(keepingCapacity:true)
             let path = LibraryIndex.trail(to: folder, from: base).map { ["id": token($0), "name": $0.shownName(folder: true)] }
-            let stars = bookmarks, visits = RecentNotes.read()
+            let stars = bookmarks, visits = RecentNotes.read(), open = openPaths(in: owner)
+            bodies = []
             let items: [[String:Any]] = rows.map { entry in
                 let opened = entry.url.path == owner.document?.fileURL.standardizedFileURL.path
-                let key = bookmarkKey(entry.url,local:owner.local)
+                let key = bookmarkKey(entry.url,local:owner.local), body = entry.folder ? "" : NoteTexts.name(for: key)
+                if !entry.folder { bodies.insert(body) }
                 return ["id":token(entry.url), "name":entry.name, "folder":entry.folder, "modified":entry.modified,
                         "cover":entry.folder ? "" : CoverCache.device.address(for: key, modified: entry.modified) ?? "",
-                        "opened":visits[key] ?? 0, "starred":stars.contains(key), "active":opened, "cloudOnly":entry.cloudOnly]
+                        "opened":visits[key] ?? 0, "starred":stars.contains(key), "active":opened, "cloudOnly":entry.cloudOnly,
+                        "body":body, "open":open.contains(entry.url.path)]
             }
             let chosen = owner.notebookDirectory
             let isCloud = chosen.map { FileManager.default.isUbiquitousItem(at:$0) } ?? false
@@ -218,19 +223,36 @@ final class NotebookLibrary {
             LibraryIndex.lookup(local: local, chosen: chosen, recent: visits, search: search, excluding: shown)
         }.value
         guard ticket == generation, handles[rootID] == root, chosen == owner.notesFolder else { return [] }
-        var results = [[String: Any]]()
+        var results = [[String: Any]](), kept = bodies
         var ids = Dictionary(uniqueKeysWithValues: lookups.map { ($0.value, $0.key) })
+        let open = openPaths(in: owner)
         for row in rows {
             let item = row.entry
             let id = ids[item.url] ?? UUID().uuidString
             ids[item.url] = id
             lookups[id] = item.url
-            let key = bookmarkKey(item.url, local: local)
+            let key = bookmarkKey(item.url, local: local), body = item.folder ? "" : NoteTexts.name(for: key)
+            if !item.folder { kept.insert(body) }
             results.append(["id": id, "name": item.name, "location": row.location, "folder": item.folder,
                             "modified": item.modified, "opened": visits[key] ?? 0, "cloudOnly": item.cloudOnly,
-                            "cover": item.folder ? "" : CoverCache.device.address(for: key, modified: item.modified) ?? ""])
+                            "cover": item.folder ? "" : CoverCache.device.address(for: key, modified: item.modified) ?? "",
+                            "body": body, "open": open.contains(item.url.path)])
         }
+        // A search has seen every note there is. The names do not wait for a note which is being read.
+        if search { Task { [kept] in await NoteTexts.device.keep(only: kept) } }
         return results
+    }
+    private func openPaths(in owner: NotebookController) -> Set<String> {
+        Set(owner.openDocuments.map { $0.fileURL.standardizedFileURL.path })
+    }
+    /// The words of a note of the listing or of the last lookup (`NoteTexts`). One which is open has them as it is on the screen.
+    /// A note which is still in the cloud has none here, and is not fetched for this.
+    func text(_ id: String, in owner: NotebookController) async -> String? {
+        guard let url = previewURL(id), let key = key(url, in: owner), let entry = LibraryIndex.entry(url), !entry.folder else { return nil }
+        if let note = owner.openDocuments.first(where: { $0.fileURL.standardizedFileURL.path == entry.url.path }) {
+            return await NoteTexts.device.text(in: note.latest)
+        }
+        return entry.cloudOnly ? nil : await NoteTexts.device.text(of: entry.url, key: key, modified: entry.modified)
     }
 
     func openLookup(_ id: String, in owner: NotebookController) {
@@ -438,6 +460,7 @@ final class NotebookLibrary {
         }.value
         let key = bookmarkKey(item, local: owner.local)
         CoverCache.device.remove(key)
+        Task { await NoteTexts.device.forget(key) }
         RecentNotes.move(key, to: nil)
         InkJournal.forget(key)
         bookmarks = bookmarks.filter { $0 != key && !$0.hasPrefix(key+"/") }

@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
+import { createContext, runInContext } from "node:vm";
 import type { ShareService } from "../../../desktop/tests/helpers/share-service";
 import type { SigmaDocument } from "../../../desktop/src/features/document";
 import { NativeSide } from "../native-side";
@@ -12,6 +13,8 @@ interface Sheet { sheets: "reference" | "artwork"; width: number; height: number
 interface Conversion { pick?: string[]; begin?: string; path?: string[]; json?: string }
 /** A TeX project of the page (`TexProject.swift`): its paper, its sheets, and what was saved of it. */
 export interface TexProject { width: number; height: number; sheets: Sheet[]; name?: string; sources?: Record<string, string>; ended?: boolean }
+/** The script with which the app reads the words of a note, without a page (`NoteTexts.swift`). */
+const reader = createContext({}) as { noteText?(json: string): string };
 type Host = Window & { nativeSide(message: object): Promise<{ value?: unknown; refused?: string }>; notebookSide(message: object): Promise<void>; convertSide(message: object): Promise<unknown>; sent: Message[] };
 export interface Account { actorId: string; email: string; displayName: string }
 
@@ -39,6 +42,8 @@ export class TabletApp {
   private made: string[] = [];
   /** Strokes which wait for the file of an open note. */
   private readonly waiting = new Map<string, Map<string, string>>();
+  /** The notes whose words the page asked for. */
+  readonly read: string[] = [];
   private handles = new Map<string, string>();
   private listings = 0;
   tabs: Tab[] = [];
@@ -98,8 +103,11 @@ export class TabletApp {
   list() {
     this.handles = new Map([...this.notes.keys()].map((name, i) => [`h${this.listings}_${i}`, name]));
     this.listings++;
-    return this.emit("sigma-workspace", { local: true, chosen: "", cloud: false, root: "root", path: [{ id: "root", name: "このiPad内" }],
-      items: [...this.handles].map(([id, name]) => ({ id, name, folder: false, modified: 1, active: this.tabs.some(tab => tab.name === name && tab.session === this.front) })) });
+    // Every handle holds for its own listing, also the one of the folder.
+    const root = "root" + this.listings;
+    return this.emit("sigma-workspace", { local: true, chosen: "", cloud: false, root, path: [{ id: root, name: "このiPad内" }],
+      items: [...this.handles].map(([id, name]) => ({ id, name, body: "body_" + name, folder: false, modified: 1,
+        open: this.tabs.some(tab => tab.name === name), active: this.tabs.some(tab => tab.name === name && tab.session === this.front) })) });
   }
   /** Nothing is ever written over: a second note of the same name gets a number. */
   private write(wanted: string, json: string) {
@@ -208,6 +216,15 @@ export class TabletApp {
         return { status: 200, type: "application/json", body: JSON.stringify(this.service.avatar(0).body) };
       case "request": if (String(message.route).startsWith("/profile") && message.httpMethod !== "GET") setTimeout(() => { void this.tellAccount(); }); break;
       case "sharedVisit": case "sharedPreviews": case "libraryIndex": case "libraryCover": case "libraryCoverStop": return null;
+      // Nothing is kept from earlier.
+      case "libraryTexts": return [];
+      case "libraryText": {
+        const name = this.handles.get(message.id as string), json = name && this.notes.get(name);
+        if (!json) return null;
+        this.read.push(name);
+        if (!reader.noteText) runInContext(await (await this.page.request.get("/note-text.js")).text(), reader);
+        return reader.noteText!(json);
+      }
       case "journalList": return [...this.side.files.keys()].flatMap(name => /^journal\/[^/]+\/([0-9a-f-]{36})$/.exec(name)?.[1] ?? []);
       case "copy": this.clipboard.push(message.text as string); return null;
       case "noteRead": {

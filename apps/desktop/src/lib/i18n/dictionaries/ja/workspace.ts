@@ -152,6 +152,9 @@ export const workspace = {
     bodyMatch: "本文の一致箇所",
     showMore_one: "さらに表示（残り {{count}} 件）",
     showMore_other: "さらに表示（残り {{count}} 件）",
+    /** iPad だけ: iCloud からまだ届いていないノートは、中を読めない。 */
+    notHere_one: "このiPadにまだ届いていないノート{{count}}件は、名前だけを探しました",
+    notHere_other: "このiPadにまだ届いていないノート{{count}}件は、名前だけを探しました",
   },
   action: {
     createOnly: "作成のみ",

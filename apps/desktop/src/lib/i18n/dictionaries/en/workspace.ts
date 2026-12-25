@@ -148,6 +148,8 @@ export const workspace = {
     bodyMatch: "Match in the material",
     showMore_one: "Show more ({{count}} left)",
     showMore_other: "Show more ({{count}} left)",
+    notHere_one: "{{count}} note is not on this iPad yet. Only its name was searched.",
+    notHere_other: "{{count}} notes are not on this iPad yet. Only their names were searched.",
   },
   action: {
     createOnly: "Create only",

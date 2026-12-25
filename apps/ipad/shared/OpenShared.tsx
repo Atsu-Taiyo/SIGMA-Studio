@@ -1,6 +1,7 @@
 import { lazy, Suspense, useMemo, useSyncExternalStore } from "react";
 import type { CollaborationProfile } from "@/features/collaboration/model/bridge";
 import { collaborationAvatarSource } from "@/features/collaboration/model/profile-avatar";
+import type { FoundIn } from "../body-search";
 import { materials } from "../materials";
 import { NoteMark } from "../NoteMark";
 import { ScreenGuard } from "../ScreenGuard";
@@ -16,7 +17,7 @@ const EditorShell = lazy(async () => ({ default: (await import("@/components/edi
  * One shared material which is open in a tab. Only the one in front is shown and takes input; the one behind keeps
  * its place, zoom and history of changes, as a note behind does.
  */
-export function OpenShared({ material, front, covered, user, share }: { material: SharedMaterial; front: boolean; covered: boolean;
+export function OpenShared({ material, front, covered, found, user, share }: { material: SharedMaterial; front: boolean; covered: boolean; found?: FoundIn;
   user: CollaborationProfile; share(name: string): void }) {
   const { info, renderer, session, waiting } = useSyncExternalStore(material.subscribe, () => material.view);
   const file = info.binding.localFileId;
@@ -30,7 +31,7 @@ export function OpenShared({ material, front, covered, user, share }: { material
       <EditorShell sessionHost={host} loadCommentMentionCandidates={material.members} loadCommentPeople={material.people}
         commentIdentity={{ userId: user.actorId, name: user.displayName || user.email || user.actorId, avatarUrl: collaborationAvatarSource(user) }}
         embeddedHost={{ notebook: true, mark: <NoteMark size={32}/>, document, inkSession: material.strokes, waiting,
-          background: !front, share, onChange: () => {}, onSave: () => renderer.flush(), copyText, exportPdf, exportTex, imports, materials: materials() }}/>
+          background: !front, found: front && !covered && found?.docId === document.docId ? found : undefined, share, onChange: () => {}, onSave: () => renderer.flush(), copyText, exportPdf, exportTex, imports, materials: materials() }}/>
     </Suspense></ScreenGuard>
   </div>;
 }

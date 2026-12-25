@@ -94,7 +94,12 @@ enum LibraryIndex {
         let name = url.shownName(folder: directory)
         return Entry(url:url.standardizedFileURL,name:name,folder:directory,
                      modified:(meta.contentModificationDate?.timeIntervalSince1970 ?? 0)*1000,
-                     cloudOnly:meta.ubiquitousItemDownloadingStatus == .notDownloaded)
+                     cloudOnly:meta.ubiquitousItemDownloadingStatus == .notDownloaded || !directory && isAway(url))
+    }
+    /// The file has its name and its date here, but not its contents. This is also so for clouds other than iCloud (TN3150).
+    private static func isAway(_ file: URL) -> Bool {
+        var meta = stat()
+        return stat(file.path, &meta) == 0 && meta.st_flags & UInt32(SF_DATALESS) != 0
     }
 }
 

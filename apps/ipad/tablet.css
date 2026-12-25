@@ -116,8 +116,12 @@
 .tablet-library nav div { display:flex; flex:none; align-items:center; color:var(--text-muted); }
 .tablet-library nav div button { padding:0 var(--space-xs); max-width:200px; font-size:14px; font-weight:400; }
 .tablet-library h1 { margin:0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:20px; font-weight:650; line-height:1.4; }
+.tablet-library nav .workspace-body-search-progress { margin-left:var(--space-md); }
 .tablet-find { display:flex; align-items:center; min-height:68px; padding-bottom:var(--space-sm); margin-right:calc(-1 * var(--space-sm)); }
 .tablet-find button { min-width:44px; padding-inline:var(--space-sm); }
+/* Which notes were not looked through. It stands over the results, for it says what may be missing in them. */
+.tablet-away { display:flex; align-items:center; gap:var(--space-xs); margin:0 0 var(--space-lg); font-size:12px; line-height:1.45; color:var(--text-secondary); }
+.tablet-away svg { flex:none; }
 .tablet-items { flex:1; min-height:0; overflow-y:auto; padding:0 var(--gutter) var(--space-4xl); overscroll-behavior:contain; }
 .tablet-folders, .tablet-notes, .tablet-mini { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--space-xl); }
 .tablet-folders { grid-template-columns:repeat(4,minmax(0,1fr)); row-gap:var(--space-xs); margin-bottom:var(--space-lg); }
@@ -137,6 +141,8 @@
 .tablet-cover > img { display:block; height:100%; width:100%; min-height:0; min-width:0; object-fit:contain; }
 [data-active=true] > button > .tablet-cover { outline:1px solid var(--border-strong); outline-offset:-1px; }
 .tablet-meta { min-width:0; display:flex; flex-direction:column; justify-content:center; min-height:44px; gap:var(--space-2xs); }
+/* One line more, with what was found in it. The name stays as high as those beside it. */
+.tablet-meta:has(.workspace-search-excerpt) { min-height:calc(44px + 18px); }
 .tablet-notes article:has(> :nth-child(2)) .tablet-meta { padding-right:calc(var(--space-2xl) + var(--space-md)); }
 .tablet-note-name, .tablet-details { display:flex; align-items:center; gap:var(--space-xs); line-height:1.45; color:var(--text-primary); }
 .tablet-note-name strong { font-size:14px; font-weight:650; }

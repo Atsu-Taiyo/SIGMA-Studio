@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openInApp } from "./fixtures";
 import { kept, library, make, material, note, one, touch, type Kept } from "./material";
-import { bodyOf, button, LONG, shape, text } from "./notebook";
+import { bodyOf, button, LONG, marked, shape, text } from "./notebook";
 
 /** Words in the body and in the boxes on the paper, replaced one by one or all at once. */
 const box = (id: string, y: number, lines: string[], more: object = {}, w = 74) => {
@@ -19,20 +19,6 @@ const search = async (page: Page, words: string) => {
   await page.getByRole("searchbox").fill(words);
 };
 const other = (page: Page) => opened(page).getByRole("textbox", { name: "置換", exact: true });
-/** What is marked on the paper, and the words which are drawn there: those of a box, if the body has some behind it. */
-const marked = (page: Page, now: boolean) => page.evaluate(now => Array.from(document.querySelectorAll(`.page-canvas > .notebook-found${now ? "[data-now]" : ":not([data-now])"}`), mark => {
-  const { x, y, width, height } = mark.getBoundingClientRect(), walker = document.createTreeWalker(mark.parentElement!, NodeFilter.SHOW_TEXT), range = document.createRange();
-  let words = "", at: Element | null = null, box: Element | null = null;
-  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) for (let i = 0; i < node.length; i++) {
-    range.setStart(node, i); range.setEnd(node, i + 1);
-    const glyph = range.getBoundingClientRect(), [cx, cy] = [glyph.x + glyph.width / 2, glyph.y + glyph.height / 2];
-    if (!glyph.width || cx <= x || cx >= x + width || cy <= y || cy >= y + height) continue;
-    const own = node.parentElement!.closest("[data-overlay-shape-id]");
-    if (own !== box) { words = ""; box = own; }
-    words += node.data[i]; at = node.parentElement;
-  }
-  return { words, box: box?.getAttribute("data-overlay-shape-id") ?? null, line: at?.closest("p")?.textContent, x, y, width, height };
-}), now);
 const now = async (page: Page) => { const at = await marked(page, true); return at[0] && [at.map(m => m.words).join(""), at[0].box ?? at[0].line]; };
 const lines = (blocks: { children: { text?: string; tex?: string }[] }[]) => blocks.map(b => b.children.map(c => c.text ?? c.tex).join("|"));
 const body = async (page: Page) => lines(bodyOf(await note(page)));

@@ -82,6 +82,29 @@ describe("ページの小さな絵は、一覧とホームの表紙で1つの部
   });
 });
 
+/** What is in the notes is found on the home screen as in the library of the PC: with its index and its rules, and shown by its parts. */
+describe("ホームの検索は、PC の一覧と同じ探し方・同じ部品で、教材の中も探す", () => {
+  it("索引と語の当て方は PC のもので、iPad は読み方だけを渡す", () => {
+    expect(having(/(?<!function )\buseWorkspaceBodySearch\(/)).toEqual(["apps/ipad/workspace-data.ts"]);
+    expect(having(/\bnew WorkspaceBodySearchSession\(/)).toEqual(["apps/ipad/body-search.ts"]);
+    // What is read of a note, by the page and by the app without it.
+    expect(having(/\bdocumentSearchText\(/)).toEqual(["apps/ipad/body-search.ts", "apps/ipad/note-text.ts"]);
+  });
+
+  it("前後の文・見つかった言葉・続き・探している間の表示は、PC の部品だけが出す", () => {
+    const screen = ["apps/ipad/Workspace.tsx"];
+    for (const part of [/<WorkspaceSearchExcerpt\b/, /<WorkspaceSearchMore\b/, /"workspace-body-search-progress"><Shimmer>/]) expect(having(part), String(part)).toEqual(screen);
+    expect(having(/\bexcerpt\??\.(before|match|after)\b|検索結果|本文も検索/)).toEqual([]);
+    const own = rules.filter(({ path, selector }) => path.startsWith("apps/ipad/") && /workspace-(body-search|search)-/.test(selector));
+    expect(own.flatMap(({ selector, sets }) => sets.filter(name => !ROOM.test(name) && name !== "margin-left").map(name => `${selector} { ${name} }`))).toEqual([]);
+  });
+
+  it("開いた教材で見つかった所の印は、教材の中の検索と同じ部品が付ける", () => {
+    expect(having(/<FoundMarks\b/)).toEqual([NOTE + "FoundPlace.tsx", NOTE + "NoteSearchPanel.tsx"]);
+    expect(having(/className=[^>]*\bnotebook-found\b/)).toEqual([NOTE + "found-marks.tsx"]);
+  });
+});
+
 /** A paper is chosen by its picture and its name, which one part has (`PaperPicture.tsx`): for a new note, a page and the whole material, on the iPad and on the PC. */
 describe("用紙の背景は、PC と iPad のどの画面でも、同じ絵と名前から選ぶ", () => {
   const using = (pattern: RegExp) => everything.filter(({ text }) => pattern.test(text)).map(({ path }) => path).sort();

@@ -1,7 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
+import "../../../desktop/tests/electron/node-mathlive";
 import { SPLASH_MAX_VISIBLE_MS } from "../../../desktop/src/components/StartupSplash";
+import { createTableShapeProps } from "../../../desktop/src/components/editor/overlay-canvas/shapes/table";
+import type { SigmaDocument } from "../../../desktop/src/features/document";
+import { ShareService } from "../../../desktop/tests/helpers/share-service";
 import { touch } from "./fingers";
-import { button, line, ready, sample, sheetsOf, stored, strokes, stylus, text, transfer } from "./notebook";
+import { make, material } from "./material";
+import { button, line, LONG, marked, ready, sample, sheetsOf, stored, strokes, stylus, text, transfer } from "./notebook";
+import { TabletApp } from "./tablet-app";
 
 /** The app side of the bridge: it records what the page asks for, and answers with a listing. */
 async function library(page: Page, items: object[] = [], more: object = {}, path = "/") {
@@ -334,6 +340,88 @@ test("notes are found, sorted, renamed, copied, moved and deleted", async ({ pag
   await button(page, "削除する").click();
   expect((await sent(page, "workspace")).filter(m => m.id === "力学" && m.operation !== "naming").map(({ operation, name, to }) => ({ operation, name, to })))
     .toEqual([{ operation: "rename", name: "運動量" }, { operation: "duplicate" }, { operation: "move", to: "数学" }, { operation: "remove" }]);
+});
+
+const searchField = (page: Page) => page.getByRole("searchbox", { name: "すべてを検索" });
+/** The results as they stand in the list: the name, and the words around what was found inside. */
+const results = (page: Page) => page.locator(".tablet-notes article").evaluateAll(all => all.map(item =>
+  [item.querySelector("strong")!.textContent, item.querySelector(".workspace-search-excerpt")?.getAttribute("title") ?? "", item.querySelector("mark")?.textContent ?? ""]));
+
+test("検索は、名前の結果をすぐ出し、本文で見つかったノートを前後の文と一緒にあとから足す。端末に無いノートは名前だけを探す", async ({ page }) => {
+  const words: Record<string, string> = { 演習: "はじめに\u001f正三角形の面積を求めよ", 力学: "三角台を滑る物体", 英語: "Triangle", 三角比: "三角" }, read: string[] = [];
+  let answer = () => {};
+  const answered = new Promise<void>(done => { answer = done; });
+  const inLibrary = (name: string, modified: number, more: object = {}) => note(name, { body: "body_" + name, modified, ...more });
+  await page.exposeFunction("preview", async ({ method, id, bodies, search }: { method: string; id: string; bodies: string[]; search: boolean }) => {
+    if (method === "account") return { configured: false, user: null };
+    if (method === "libraryIndex") return search ? [inLibrary("力学", 9, { location: "このiPad内 / 物理" })] : [];
+    // The words of one note were kept from the last time.
+    if (method === "libraryTexts") return bodies.includes("body_英語") ? [{ body: "body_英語", modified: 5, text: "doc_英語\n正三角形 equilateral triangle" }] : [];
+    if (method !== "libraryText") return null;
+    read.push(id);
+    await answered;
+    return `doc_${id}\n${words[id]}`;
+  });
+  await library(page, [note("物理", { folder: true }), inLibrary("演習", 7), inLibrary("三角比", 3), inLibrary("英語", 5), inLibrary("三角の復習", 1, { cloudOnly: true })]);
+  await searchField(page).fill("三角");
+  // Those with the words in their names are there at once, and what was kept. The rest is still being read.
+  await expect.poll(() => results(page)).toEqual([["三角比", "", ""], ["三角の復習", "", ""], ["英語", "正三角形 equilateral triangle", "三角"]]);
+  await expect(page.getByText("本文も検索中…")).toBeVisible();
+  await expect(page.getByText("このiPadにまだ届いていないノート1件は、名前だけを探しました")).toBeVisible();
+  answer();
+  await expect.poll(() => results(page)).toEqual([["三角比", "", ""], ["三角の復習", "", ""],
+    ["力学", "三角台を滑る物体", "三角"], ["演習", "正三角形の面積を求めよ", "三角"], ["英語", "正三角形 equilateral triangle", "三角"]]);
+  await expect(page.getByText("本文も検索中…")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "演習", exact: true })).toHaveAccessibleDescription(/正三角形の面積を求めよ$/);
+  // Nothing is fetched from the cloud for the search.
+  expect([...read].sort()).toEqual(["三角比", "演習", "力学"].sort());
+  await searchField(page).fill("四角");
+  await expect(page.getByText("「四角」は見つかりません")).toBeVisible();
+  expect(read).toHaveLength(3);
+});
+
+/** A note of several pages with words in each kind of place: far down in the text and over two formats, in a formula, a text box, a table, and the header from the second page on. */
+function everyPlace(): SigmaDocument {
+  const content: object[] = Array.from({ length: 90 }, (_, i) => text("p_" + i, LONG));
+  content[60] = { id: "mixed", type: "paragraph", children: [{ type: "text", text: "一辺が等しい正三" }, { type: "text", text: "角形の", marks: ["bold"] }, { type: "text", text: "面積を求めよ。" }] };
+  content[75] = { id: "formula", type: "paragraph", children: [{ type: "text", text: "次の関数" }, { type: "mathInline", id: "cosh", tex: "\\cosh x", display: "inline" }] };
+  const box = make("text", "box", 300, 2700, 200, 27), { w, h, table } = createTableShapeProps("plain", 300, 80), [cell] = table.cells;
+  Object.assign(box.props, { blocks: [text("box_p", "余白の注")] });
+  const cells = [{ ...cell, content: [text("cell_p", "合計点")] }, ...table.cells.slice(1)];
+  const doc = material([box, { id: "table", type: "tableShape", x: 200, y: 4000, rotation: 0, props: { w, h, table: { ...table, cells } } }], {}, content);
+  doc.pageLayout!.header = { enabled: true, heightMm: 12, offsetMm: 6, showOnFirstPage: false, blocks: [text("head", "期末考査の範囲")] } as never;
+  return { ...doc, docId: "doc_every_place", metadata: { ...doc.metadata, title: "演習" } };
+}
+
+test("本文で見つかった結果を押すと、その教材の見つかった所を開く", async ({ page }) => {
+  const actor = "00000000-0000-4000-8000-0000000000a1", tablet = new TabletApp(page, new ShareService([actor]), null, { actorId: actor, email: "alice@example.test", displayName: "alice" });
+  tablet.put(everyPlace());
+  tablet.put({ ...material([], {}, [text("only", "正三角形")]), docId: "doc_other", metadata: { title: "正三角形" } } as SigmaDocument);
+  const far = make("text", "far", 3000, 2600, 200, 27), board = material([{ ...far, props: { ...far.props, blocks: [text("far_p", "遠くの箱")] } }], {}, []);
+  tablet.put({ ...board, docId: "doc_board", metadata: { title: "板書" }, pageLayout: { ...board.pageLayout, preset: "whiteboard", canvas: { type: "whiteboard" } } } as SigmaDocument);
+  await tablet.start();
+  const seen = async () => (await marked(page, true)).map(({ words, box }) => [words, box]);
+  // It opens with the first one, and comes back to the front with the others.
+  for (const [words, place] of [["正三角形の面", ["正三角形の面", null]], ["cosh", ["coshx", null]], ["余白", ["余白", "box"]], ["合計点", ["合計点", "table"]], ["考査", ["考査", null]]] as const) {
+    await searchField(page).fill(words);
+    await page.getByRole("button", { name: "演習", exact: true }).click();
+    await expect.poll(seen, words).toEqual([place]);
+    await expect(page.locator(".notebook-found[data-now]"), words).toBeInViewport({ ratio: 1 });
+    await button(page, "ホーム").click();
+  }
+  // A board does not scroll: it is moved until they are in its middle.
+  await searchField(page).fill("遠くの箱");
+  await page.getByRole("button", { name: "板書", exact: true }).click();
+  await expect.poll(async () => {
+    const [mark, room] = await Promise.all([".whiteboard-canvas > .notebook-found[data-now]", ".whiteboard-page-canvas"].map(async at => (await page.locator(at).boundingBox({ timeout: 8_000 }))!));
+    return Math.round(Math.hypot(mark.x + mark.width / 2 - room.x - room.width / 2, mark.y + mark.height / 2 - room.y - room.height / 2));
+  }).toBeLessThanOrEqual(2);
+  await button(page, "ホーム").click();
+  // One which has the words in its name opens as it was left.
+  await searchField(page).fill("正三角形");
+  await page.getByRole("button", { name: "正三角形", exact: true }).click();
+  await ready(page);
+  expect(await seen()).toEqual([]);
 });
 
 test("the note and its file have one name, and it hands over a picture of its first page", async ({ page }) => {
