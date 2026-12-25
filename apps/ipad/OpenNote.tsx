@@ -118,7 +118,6 @@ export function OpenNote({ opened, front, covered, events, share }: { opened: Op
     // Reading it again is a new screen of the same note: the strokes of the old one are with the app.
     return () => closeJournal(session);
     // `front` is read when the note opens, not followed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened, contents]);
 
   // Only the note in front takes touches, messages about its file and the name it is saved under.

@@ -34,7 +34,9 @@
 .tablet-editor .app-shell[data-notebook] .editor-canvas { padding:0; }
 .tablet-editor .app-shell[data-notebook] .editor-canvas .page-stack:not(.whiteboard-page-stack) {
   min-width:calc(100% / var(--editor-zoom,1));
+  /* eslint-disable-next-line design-system/spacing-token -- 紙は拡大の倍率で描かれるので、紙の上の空きを倍率で割り、画面の上でいつも同じ高さにする。倍率で割った余白を表すトークンは無い */
   padding-top:calc((var(--space-lg) + 52px) / var(--editor-zoom,1) + var(--overlay-bleed-top,0px));
+  /* eslint-disable-next-line design-system/spacing-token -- 紙は拡大の倍率で描かれるので、紙の下の空きを倍率で割り、画面の上でいつも同じ高さにする。倍率で割った余白を表すトークンは無い */
   padding-bottom:calc(72px / var(--editor-zoom,1));
 }
 /* A notice stays over the paper until it is closed. A finger pulls the page through it, and only its buttons are pressed. */
@@ -54,7 +56,7 @@
 .tablet-editor, .tablet-create form { -webkit-tap-highlight-color:transparent; }
 .notebook-tools[data-tablet] .notebook-discussions { position:relative; }
 .notebook-discussions > span {
-  position:absolute; top:0; right:0; padding:2px 3px; min-width:16px;
+  position:absolute; top:0; right:0; padding:2px var(--space-xs); min-width:16px;
   border-radius:var(--radius-round); font-size:10px; font-weight:650; line-height:1.1;
   background:var(--background); color:var(--text-primary);
 }
@@ -95,14 +97,14 @@
 }
 .tablet-library[data-collapsed=true] > aside { padding-inline:0; border:0; }
 .tablet-brand { display:flex; flex:none; align-items:center; gap:var(--space-sm); height:80px; padding-left:var(--space-md); font-size:18px; white-space:nowrap; }
-.tablet-library aside > button { flex:none; justify-content:flex-start; gap:var(--space-md); padding:0 var(--space-md); font-size:14px; font-weight:500; color:var(--text-secondary); }
+.tablet-library aside > button { flex:none; justify-content:flex-start; gap:var(--space-md); padding:0 var(--space-md); font-size:14px; font-weight:650; color:var(--text-secondary); }
 .tablet-library aside svg { flex:none; }
 .tablet-library aside button span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.tablet-library aside button[aria-pressed=true] { color:var(--text-primary); border-color:transparent; box-shadow:none; background:var(--surface-muted); font-weight:650; }
+.tablet-library aside button[aria-pressed=true] { color:var(--text-primary); border-color:transparent; box-shadow:none; background:var(--surface-muted); }
 .tablet-library aside .tablet-profile { margin-top:auto; }
 .tablet-profile svg:last-child, .tablet-brand button { margin-left:auto; }
 /* A picture is wider than the marks above it. It stands on the same line with them, and the name with the other names. */
-.tablet-profile > :first-child:not(svg) { margin-inline:-5px; }
+.tablet-profile > :first-child:not(svg) { margin-inline:calc(var(--space-xs) * -1 - 1px); }
 .tablet-library [data-icon-only=true] { min-width:44px; padding:0; }
 .tablet-library main { grid-column:2; display:flex; flex-direction:column; min-width:0; min-height:0; container-type:inline-size; }
 .tablet-library main > header { display:flex; flex:none; align-items:center; gap:var(--space-sm); height:80px; padding:0 var(--gutter) 0 calc(var(--gutter) - var(--space-sm)); }
@@ -112,7 +114,7 @@
 .tablet-search button { margin-right:calc(-1 * var(--space-md)); }
 .tablet-library nav { display:flex; flex:1; align-items:center; min-width:0; overflow:auto hidden; scrollbar-width:none; }
 .tablet-library nav div { display:flex; flex:none; align-items:center; color:var(--text-muted); }
-.tablet-library nav div button { padding:0 var(--space-xs); max-width:200px; font-size:14px; font-weight:500; }
+.tablet-library nav div button { padding:0 var(--space-xs); max-width:200px; font-size:14px; font-weight:400; }
 .tablet-library h1 { margin:0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:20px; font-weight:650; line-height:1.4; }
 .tablet-find { display:flex; align-items:center; min-height:68px; padding-bottom:var(--space-sm); margin-right:calc(-1 * var(--space-sm)); }
 .tablet-find button { min-width:44px; padding-inline:var(--space-sm); }
@@ -120,7 +122,7 @@
 .tablet-folders, .tablet-notes, .tablet-mini { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--space-xl); }
 .tablet-folders { grid-template-columns:repeat(4,minmax(0,1fr)); row-gap:var(--space-xs); margin-bottom:var(--space-lg); }
 .tablet-folder { display:flex; align-items:center; border-bottom:1px solid var(--border-subtle); }
-.tablet-folder > button:first-child { flex:1; justify-content:flex-start; gap:var(--space-sm); min-width:0; min-height:52px; padding:0; font-size:14px; font-weight:600; color:var(--text-primary); }
+.tablet-folder > button:first-child { flex:1; justify-content:flex-start; gap:var(--space-sm); min-width:0; min-height:52px; padding:0; font-size:14px; font-weight:650; color:var(--text-primary); }
 .tablet-folder > button:first-child svg { flex:none; color:var(--text-muted); }
 .tablet-folder > button:first-child span, .tablet-meta strong, .tablet-details span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .tablet-items article { position:relative; min-width:0; }
@@ -137,7 +139,7 @@
 .tablet-meta { min-width:0; display:flex; flex-direction:column; justify-content:center; min-height:44px; gap:var(--space-2xs); }
 .tablet-notes article:has(> :nth-child(2)) .tablet-meta { padding-right:calc(var(--space-2xl) + var(--space-md)); }
 .tablet-note-name, .tablet-details { display:flex; align-items:center; gap:var(--space-xs); line-height:1.45; color:var(--text-primary); }
-.tablet-note-name strong { font-size:14px; font-weight:600; }
+.tablet-note-name strong { font-size:14px; font-weight:650; }
 .tablet-note-name svg { flex:none; }
 .tablet-details { color:var(--text-secondary); font-size:12px; font-variant-numeric:tabular-nums; overflow:hidden; }
 .tablet-details em { font-style:normal; flex:none; }
@@ -170,7 +172,7 @@
 .tablet-create [role=radio] { min-height:76px; touch-action:manipulation; }
 .tablet-create [role=radio] > span { font-size:13px; }
 .tablet-create-options { display:grid; align-content:start; gap:var(--space-md); min-height:452px; padding-top:var(--space-lg); border-top:1px solid var(--border-subtle); }
-.tablet-create-row { display:grid; grid-template-columns:72px minmax(0,1fr); align-items:center; justify-items:start; font-size:13px; font-weight:600; color:var(--text-secondary); }
+.tablet-create-row { display:grid; grid-template-columns:72px minmax(0,1fr); align-items:center; justify-items:start; font-size:13px; font-weight:650; color:var(--text-secondary); }
 .tablet-create-row [role=group] button { min-width:64px; min-height:38px; font-size:14px; touch-action:manipulation; }
 @media (max-width:480px) { .tablet-create-row [role=group] button { min-width:48px; } }
 .tablet-create-row input { width:100%; height:44px; font-size:16px; }
@@ -205,23 +207,23 @@
 .tablet-extensions { position:relative; min-height:200px; }
 .tablet-extensions > .note-wait { position:absolute; inset:0; z-index:1; place-items:start center; padding-top:var(--space-4xl); }
 .tablet-extensions > .note-wait::before { background:color-mix(in srgb,var(--background) 80%,transparent); }
-.tablet-report { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; font-size:15px; user-select:text; }
+.tablet-report { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; font-size:14px; user-select:text; }
 /* SIGMA AI beside the page: a panel on the right in landscape, a sheet from the bottom in portrait. The selected
    area stays in view, and the page stays usable. */
 .tablet-ask {
   position:fixed; z-index:var(--z-page-floating); display:flex; flex-direction:column; overflow:hidden;
   top:calc(var(--note-bar) + var(--space-sm)); right:var(--space-sm);
   bottom:var(--bottom-room); width:min(400px,42vw);
-  background:var(--surface); border:1px solid var(--border-subtle); border-radius:var(--radius-panel); box-shadow:var(--shadow-floating);
+  background:var(--surface); border:1px solid var(--border-subtle); border-radius:var(--radius-dialog); box-shadow:var(--shadow-floating);
 }
 /* Beside the panel, not under it, what floats over the paper. */
 @media (orientation:landscape) { body:has(.tablet-ask) .notebook-islands { right:calc(min(400px,42vw) + var(--space-sm)); } }
 @media (orientation:portrait) {
-  .tablet-ask { top:auto; left:var(--space-sm); width:auto; max-height:min(56dvh,560px); border-radius:var(--radius-dialog); }
+  .tablet-ask { top:auto; left:var(--space-sm); width:auto; max-height:min(56dvh,560px); }
 }
 .tablet-ask button[data-size] { min-width:44px; min-height:44px; }
 .tablet-ask-head { display:flex; align-items:center; gap:var(--space-sm); padding:var(--space-sm) var(--space-sm) var(--space-sm) var(--space-lg); border-bottom:1px solid var(--border-subtle); }
-.tablet-ask-head h2 { flex:1; margin:0; font-size:15px; font-weight:600; }
+.tablet-ask-head h2 { flex:1; margin:0; font-size:14px; font-weight:650; }
 .tablet-ask-body { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:var(--space-md); padding:var(--space-lg); }
 .tablet-ask-selection {
   align-self:flex-start; max-width:100%; min-height:48px; max-height:96px; object-fit:contain;
@@ -229,10 +231,10 @@
 }
 .tablet-ask-question {
   align-self:flex-end; max-width:85%; margin:0; padding:var(--space-sm) var(--space-md); border-radius:var(--radius-panel);
-  background:var(--surface-muted); font-size:15px; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere;
+  background:var(--surface-muted); font-size:14px; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere;
 }
-.tablet-ask-answer { display:flex; flex-direction:column; gap:var(--space-sm); font-size:15px; line-height:1.75; user-select:text; }
-.tablet-ask-answer h3 { margin:0; font-size:12px; font-weight:600; color:var(--text-secondary); }
+.tablet-ask-answer { display:flex; flex-direction:column; gap:var(--space-sm); font-size:14px; line-height:1.75; user-select:text; }
+.tablet-ask-answer h3 { margin:0; font-size:12px; font-weight:650; color:var(--text-secondary); }
 .tablet-ask-plain { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
 .tablet-ask-muted { margin:0; font-size:13px; line-height:1.6; color:var(--text-secondary); }
 .tablet-ask-actions { display:flex; flex-wrap:wrap; gap:var(--space-xs); }
@@ -242,11 +244,11 @@
   border:1px solid var(--border-subtle); border-radius:var(--radius-control); background:var(--background);
 }
 .tablet-ask-part figcaption { display:flex; flex-wrap:wrap; align-items:baseline; gap:var(--space-xs); font-size:13px; line-height:1.6; color:var(--text-secondary); }
-.tablet-ask-part-reading { padding:0 var(--space-xs); border-radius:var(--radius-control); background:var(--surface-muted); color:var(--text-primary); font-size:15px; }
+.tablet-ask-part-reading { padding:0 var(--space-xs); border-radius:var(--radius-control); background:var(--surface-muted); color:var(--text-primary); font-size:14px; }
 .tablet-ask-part-reading > *, .tablet-ask-part-reading p { display:inline; margin:0; }
 .tablet-ask-part-picture { position:relative; align-self:stretch; overflow:hidden; }
 .tablet-ask-part-figures { position:absolute; left:0; top:0; transform-origin:0 0; pointer-events:none; }
-.tablet-ask-part-text { align-self:stretch; font-size:15px; line-height:1.75; }
+.tablet-ask-part-text { align-self:stretch; font-size:14px; line-height:1.75; }
 .tablet-ask-problem { display:flex; flex-direction:column; align-items:flex-start; gap:var(--space-sm); padding:var(--space-md); border-radius:var(--radius-control); background:var(--surface-soft); font-size:14px; line-height:1.6; }
 .tablet-ask-problem p { margin:0; }
 .tablet-ask-compose { display:flex; flex-direction:column; gap:var(--space-sm); padding:var(--space-md) var(--space-lg) var(--space-lg); border-top:1px solid var(--border-subtle); }
@@ -291,8 +293,9 @@
 /* When the pencil changes the tool, the new one lights up once. */
 .notebook-primary-tools button[data-switched] { animation:notebook-switched 360ms ease-out; }
 @keyframes notebook-switched {
+  /* eslint-disable-next-line design-system/shadow-token -- 変わった所を一度だけ光らせて消える輪。焦点の輪や浮いた面の影ではない */
   from { box-shadow:0 0 0 5px color-mix(in srgb,var(--background) 70%,transparent); }
-  to { box-shadow:0 0 0 0 transparent; }
+  to { box-shadow:none; }
 }
 @media (prefers-reduced-motion: reduce) { .notebook-primary-tools button[data-switched] { animation:none; } }
 /* ドラッグ＆ドロップ。落とせる所だけを、灰色の枠と面で示す。持ち上げているものは薄くする。 */
@@ -300,7 +303,7 @@
 .tablet-items[data-drop] { outline-offset:-6px; border-radius:var(--radius-panel); }
 .tablet-library [data-lifted] { opacity:.4; }
 .tablet-library [data-drag-id] { -webkit-touch-callout:none; }
-.tablet-selecting > strong { flex:1; font-size:15px; font-weight:650; }
+.tablet-selecting > strong { flex:1; font-size:14px; font-weight:650; }
 .tablet-item-mark { display:grid; place-items:center; width:44px; height:44px; flex:none; color:var(--text-primary); pointer-events:none; }
 .tablet-notes .tablet-item-mark { position:absolute; right:-4px; bottom:-2px; }
 .tablet-notes article > button[aria-pressed=true] > .tablet-cover { outline:2px solid var(--text-primary); outline-offset:-2px; }
@@ -404,8 +407,7 @@
 .note-tab[data-pulled]::before { background:var(--background); box-shadow:var(--shadow-floating); }
 .note-tab > button { position:relative; }
 .note-tab > button:first-child { flex:1; min-width:0; height:100%; justify-content:flex-start; padding:0 0 0 var(--space-md); border:0; background:transparent;
-  color:inherit; font-size:13px; font-weight:500; touch-action:none; -webkit-touch-callout:none; user-select:none; }
-.note-tab[data-front] > button:first-child { font-weight:650; }
+  color:inherit; font-size:13px; font-weight:650; touch-action:none; -webkit-touch-callout:none; user-select:none; }
 /* The name itself, and not what a formula in it is made of: cut there, it loses its powers and fractions. */
 .note-tab > button:first-child > span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .note-tab > button:first-child svg { flex:none; color:var(--tab-inactive); }

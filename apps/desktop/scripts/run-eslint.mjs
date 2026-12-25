@@ -16,6 +16,7 @@ function configFingerprint() {
   const hash = createHash("sha256");
   const inputs = [
     "eslint.config.mjs",
+    "../ipad/eslint.config.mjs",
     "document-values.json",
     "eslint-suppressions.json",
     "package.json",
@@ -60,7 +61,8 @@ const eslintBin = path.join(
   process.platform === "win32" ? "eslint.cmd" : "eslint",
 );
 const extraArgs = process.argv.slice(2);
-const args = [".", "--max-warnings=0", ...extraArgs];
+// iPad の画面 (apps/ipad) も同じデザインの決まりで検査する。ESLint は、ファイルにいちばん近い eslint.config.mjs を読む。
+const args = [".", "../ipad", "--max-warnings=0", ...extraArgs];
 const disableCache =
   (process.env.CI && process.env.CI !== "0" && process.env.CI !== "false") ||
   process.env.SIGMA_ESLINT_NO_CACHE === "1" ||

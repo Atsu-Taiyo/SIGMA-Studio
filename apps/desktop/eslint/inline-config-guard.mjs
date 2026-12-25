@@ -113,9 +113,9 @@ export async function findInlineConfigBypasses({ cwd = DESKTOP, sources }) {
   return problems;
 }
 
-/** lint の対象になりうるファイル (git が追っているものと、まだ追っていない新しいもの)。 */
+/** lint の対象になりうる、PC (apps/desktop) と iPad (apps/ipad) のファイル (git が追っているものと、まだ追っていない新しいもの)。 */
 function sourceFiles(cwd) {
-  return execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+  return execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", ".", "../ipad"], { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
     .split("\0")
     .filter((file) => SOURCE_FILE.test(file));
 }

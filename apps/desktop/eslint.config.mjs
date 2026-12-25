@@ -3,7 +3,7 @@ import nextTypescript from "eslint-config-next/typescript";
 import { fixupConfigRules } from "@eslint/compat";
 import css from "@eslint/css";
 import { readFileSync } from "node:fs";
-import designSystem, { componentRules, errorRules, valueRules } from "./eslint/design-system.mjs";
+import designSystem, { componentRules, cssRules, errorRules, jsxValueRules } from "./eslint/design-system.mjs";
 
 // JS / TS だけに掛ける設定。CSS (@eslint/css) には JS のパーサーと規則を掛けない。
 const JS_FILES = ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"];
@@ -197,7 +197,7 @@ function designSystemConfigs() {
       ignores: documentContentFiles,
       language: "css/css",
       plugins: { css, "design-system": designSystem },
-      rules: { ...errorRules(valueRules), "design-system/closable-tab": "error", "design-system/floating-radius": "error", "design-system/focus-ring": "error", "design-system/explained-exception": "error" },
+      rules: cssRules,
     },
     {
       // 教材の紙面の値を定義するだけのファイル。値の規則のかわりに、:root の --doc-* の定義だけで、名前と値が記録にあるものだけかを見る。
@@ -226,7 +226,7 @@ function designSystemConfigs() {
       files: uiSourceFiles,
       ignores: [...testFiles, ...documentContentFiles],
       plugins: { "design-system": designSystem },
-      rules: { ...errorRules(valueRules), "design-system/icon-scale": "error" },
+      rules: jsxValueRules,
     },
     {
       // 共通部品で組むUI。components/ui/ は共通部品そのものなので対象にしない。
