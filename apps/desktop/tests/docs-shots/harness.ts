@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, type ElectronApplication, type Locator, type Page } from "@playwright/test";
+import "../electron/launch-defaults";
 import type { SigmaDocument } from "@/features/document";
 import { handleSessionPrompts } from "../electron/session-prompts";
 import { openMaterial } from "../electron/open-material";

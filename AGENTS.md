@@ -55,6 +55,8 @@
 - ホットリロード環境が未整備なら、デスクトップ開発環境を整える際に起動スクリプトと読み込み先の切り替えを実装する。既存サーバーのポートと対象リポジトリを確認し、起動したElectronがこのチェックアウトの画面を読み込んでいることを検証する。
 - 動作確認では、実際にソース変更がElectronの画面へ反映されることを確認する。main / preloadの監視を実装した場合は自動再ビルド・再起動も確認する。保存・AI・MCP等は変更に関係する機能を実アプリで検証し、未確認の項目を区別して報告する。
 
+- Mac 上の自動テスト・動作確認（Playwright Electron / ブラウザ E2E・`verify-sigma-studio`・`layout:audit`・配布版 `Sigma Studio.app`・iPad シミュレータ）は、実画面の GUI 操作自体が目的の場合を除き、すべてバックグラウンド非表示で実行し作業中のフォーカスを奪わない。配布版 `.app` の検証でも `open -a` は使わず `SIGMA_HEADLESS=1` / `--headless` で起動する（詳細: `docs/testing-strategy.md`・`CONTRIBUTING.md`）。
+
 `mise exec -- pnpm run electron:dev` でホットリロード対応のデスクトップ版を起動する。開発データは既定で `tmp/desktop-dev-profile` に分離する。静的ビルドの再現確認には `pnpm run electron:preview` と複製した `SIGMA_STUDIO_USER_DATA_DIR` を使う。手順と終了・再起動の扱いは `CONTRIBUTING.md` を参照し、作業開始時に現在の起動処理も確認する。
 
 共同編集の接続先は、要るコマンドにだけ環境変数で渡す。メインのチェックアウトにある参照ファイル (`.env*.op`) から目的の1つを選び、`envrun -f <参照ファイル> -- <コマンド>` (`op run --env-file` と同じ) で起動する。引数なしの `envrun` は参照ファイルをすべて読み、ローカルバックエンド用の値がクラウド用を上書きする。テスト・lint・型検査には渡さない。手順は `CONTRIBUTING.md` の「共同編集を有効にした開発起動」。

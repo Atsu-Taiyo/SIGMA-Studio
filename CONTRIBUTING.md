@@ -50,11 +50,19 @@ Node.js 24を既に使っている環境では `pnpm run electron:dev` だけで
 別の保存先は `SIGMA_STUDIO_USER_DATA_DIR` で指定できます。
 Next.jsの生成物は `.next-electron` に分け、通常のブラウザ開発サーバーと分離します。
 Ctrl+Cまたはアプリの終了で、管理している開発サーバーと監視処理も終了します。
-配布版以外の起動 (`electron:dev`・`electron:preview`・Electronのe2e) では、ウィンドウを表示しても
+配布版以外の通常起動 (`electron:dev`・`electron:preview`) では、ウィンドウを表示しても
 フォーカスは奪いません。操作するときはウィンドウをクリックしてください。
-macOSで `SIGMA_STUDIO_LAUNCH_HIDDEN=1` を渡すと、アプリを隠した状態 (⌘Hと同じ) で起動します。
-描画は続くのでPlaywrightの操作とスクリーンショットはそのまま使え、Dockのアイコンで表示できます。
-Electronのe2e (`playwright.electron.config.ts`) は既定でこの状態で起動します。
+自動テスト・検証（`playwright.electron.config.ts`・`playwright.config.ts`・`layout:audit`・
+`docs:shots`・`figma:record`・`verify-sigma-studio`）では、バックグラウンドモード
+(`SIGMA_HEADLESS=1` / `SIGMA_BACKGROUND_TEST=1` / `SIGMA_STUDIO_LAUNCH_HIDDEN=1` / `--headless` /
+`--background-test`。未パッケージ実行時は `PLAYWRIGHT=1` / `NODE_ENV=test` でも有効) で起動します。macOS では起動直後に
+`app.setActivationPolicy("accessory")` と Dock 非表示を行い、すべてのウィンドウを `show: false`・
+`paintWhenInitiallyHidden: true` のまま保つため、Dock アイコンもウィンドウも出ず作業中の
+フォーカスを奪いません。Playwright 側の CDP `Emulation.setFocusEmulationEnabled` で DOM フォーカスを
+維持するため、操作とスクリーンショットはそのまま通ります。配布版 `Sigma Studio.app` の直接検証でも
+`open -a` は使わず `SIGMA_HEADLESS=1` または `--headless` を付けて実行してください。
+画面を見ながらデバッグしたいときだけ `SIGMA_SHOW_WINDOW=1` または `SIGMA_STUDIO_LAUNCH_HIDDEN=0`
+（`sv launch --show`）を指定します。
 
 配布版と同じ静的ファイル読み込みを確認する場合は `pnpm run electron:preview` を使います。
 このコマンドは通常のアプリ保存先を使うため、調査時は `SIGMA_STUDIO_USER_DATA_DIR` で

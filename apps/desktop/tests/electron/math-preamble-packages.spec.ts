@@ -222,9 +222,7 @@ async function checkSettingsInvitation(invitationKind: "usage-guide" | "github-s
     await expect(page.locator("html")).toHaveAttribute("lang", "ja");
     await expect(page.locator(".startup-splash")).toBeHidden();
     await expect(page.getByRole("button", { name: "設定", exact: true })).toBeVisible();
-    // Unpackaged windows now show inactive; focus only after ready-to-show has displayed it.
-    await native.evaluate(win => win.focus());
-    await page.bringToFront();
+    // Background windows keep OS focus untouched while CDP focus emulation keeps DOM focus active.
     await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
     // This case forces the blocking invitation, independent of startup hydration and caret delivery.
     await page.getByRole("button", { name: "設定", exact: true }).focus();

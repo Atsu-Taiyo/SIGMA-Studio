@@ -892,6 +892,9 @@ async function runDriver(run, config) {
     Object.assign(env, {
       SIGMA_STUDIO_USER_DATA_DIR: paths.profile,
       SIGMA_STUDIO_LAUNCH_HIDDEN: config.show ? "0" : "1",
+      SIGMA_HEADLESS: config.show ? "0" : "1",
+      SIGMA_BACKGROUND_TEST: config.show ? "0" : "1",
+      SIGMA_SHOW_WINDOW: config.show ? "1" : "0",
       // No sign-in or sharing server unless the run says so: a verification must not touch real shared materials.
       SIGMA_COLLABORATION_URL: process.env.SIGMA_VERIFY_COLLABORATION_URL ?? "",
       SIGMA_SUPABASE_URL: process.env.SIGMA_VERIFY_SUPABASE_URL ?? "",
@@ -913,6 +916,19 @@ async function runDriver(run, config) {
     });
     await app.evaluate(({ app: electronApp }, folder) => electronApp.setPath("downloads", folder), downloads);
     page = await app.firstWindow();
+    if (!config.show) {
+      try {
+        const cdp = await page.context().newCDPSession(page);
+        const applyFocus = () => cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+        await applyFocus();
+        page.on("framenavigated", (frame) => {
+          if (frame === page.mainFrame()) void applyFocus();
+        });
+        page.once("close", () => {
+          void cdp.detach().catch(() => {});
+        });
+      } catch { /* best-effort focus emulation */ }
+    }
     watchPage(page);
     await (await app.browserWindow(page)).evaluate((win, size) => win.setContentSize(size.width, size.height), VIEWPORT);
     await handlePrompts(page);

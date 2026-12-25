@@ -27,6 +27,14 @@ pnpm run test:scripts
 
 E2E の試験ファイル（`apps/desktop/tests/e2e`・`apps/desktop/tests/electron`）を足した・変えたときは、そのファイルだけを手元で流す。通常 PR の CI は E2E を流さないので、手元で流さないと統合 PR まで誰も流さない。ブラウザの試験の流し方は [CONTRIBUTING.md](../CONTRIBUTING.md#ブラウザの試験を動かす) に置く。
 
+### Mac 上のバックグラウンド実行（フォーカス非奪取）
+
+手元の Mac で E2E テストや動作確認を実行する際は、作業中のアプリからフォーカスを奪わないようすべて非表示・バックグラウンドで実行する。
+
+- **Playwright（Electron / ブラウザ）**：すべての Playwright 設定は既定でバックグラウンド実行（ブラウザは `headless: true`、Electron は `SIGMA_BACKGROUND_TEST=1` + `show: false` + `paintWhenInitiallyHidden: true` + macOS `accessory` ポリシー & Dock 非表示 + CDP `Emulation.setFocusEmulationEnabled`）になる。画面を目視したいときだけ `SIGMA_SHOW_WINDOW=1`（または `SIGMA_STUDIO_LAUNCH_HIDDEN=0`）を明示する。
+- **配布版 `Sigma Studio.app` の動作確認**：`open -a` で前面起動せず、バイナリへ `--headless`（または `SIGMA_HEADLESS=1`）と `--remote-debugging-port=<port>` を渡して起動する。
+- **iPad シミュレータ実行**：`open -a Simulator` は使わず、`xcrun simctl boot <UDID>` でヘッドレス起動してから `xcodebuild test -destination "id=<UDID>"` または `xcrun simctl launch` を実行する。
+
 - 特定のファイルを狙い撃ちしたいときは `pnpm --filter @sigma-studio/desktop run test <path>` を使う。
 - 比較基準ブランチを変えたいときは `pnpm run test:changed --base origin/main` のように指定する（`--dry-run` で実行計画だけ確認できる）。
 - 全単体テストを明示的に回すときは `pnpm run test` または `pnpm run test:changed --all` を使う。
