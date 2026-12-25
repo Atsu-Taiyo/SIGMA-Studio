@@ -285,6 +285,17 @@ describe("connecting figures to the lines of the body", () => {
     expect(lineOf("loose")).toEqual({ index: 0, dy: 5 });
   });
 
+  it("measures at once what is left to measure when the text is about to be edited", async () => {
+    const press = () => act(async () => { editor.dispatchEvent(new Event("keydown", { bubbles: true })); });
+    await open();
+    load(); await press();
+    expect(commit).not.toHaveBeenCalled();
+    // 字体が載って行が動いた。知らせはまだ来ていない。
+    Object.assign(fonts, { status: "loaded", ready: Promise.resolve() }); line = 97; await press();
+    expect(commit).toHaveBeenCalledOnce();
+    expect(lineOf("fixed")).toEqual({ index: 0, dy: 8 });
+  });
+
   it("hangs no figure on the text of another page while the pages have changed places and are not measured yet", async () => {
     const page = inputs.geometry.metrics.page.heightPx + PAGE_GAP_PX;
     /** 本文と図形が、同じ一度の描画で変わる。 */
