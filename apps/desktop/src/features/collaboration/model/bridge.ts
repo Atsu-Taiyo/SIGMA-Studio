@@ -31,6 +31,11 @@ export interface SessionInfo {
 export interface SyncDetail {
   pendingOperations: number;
   pendingAssets: number;
+  /**
+   * The material went on to another version (`epoch-error`) and this device has, or may have, edits that it lacks: they are
+   * kept in a copy before it is opened. Without this the app opens it by itself (MISS.md R44).
+   */
+  held?: boolean;
   recovery?: SyncRecovery;
   refusal?: SyncRefusal;
 }
