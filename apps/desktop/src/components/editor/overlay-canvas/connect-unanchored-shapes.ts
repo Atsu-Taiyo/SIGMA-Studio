@@ -46,6 +46,9 @@ const EDGE_EPSILON_PX = 0.5;
 /** 帯に重なるとみなす横の重なり。隣の段とは段間で離れているので、接しているだけのものは外す。 */
 const LANE_OVERLAP_MIN_PX = 1;
 
+/** 本文と繋がっていない図形か (錨が無い・ページに固定)。手書きは繋がない。 */
+export const isUnconnected = (shape: OverlayShape) => !isInk(shape) && (shape.anchor === undefined || shape.anchor.type === "page");
+
 /**
  * 本文と繋がっていない図形 (錨が無い・ページに固定) を、紙面上でその図形がある高さの本文ブロックへ繋ぐ。
  * 教材を開いたときに 1 回だけ使う (`use-connect-unanchored-on-open.ts`)。図形は 1 px も動かさない: 錨のずれは
@@ -74,7 +77,6 @@ export function connectUnanchoredShapesToBody(
   }
   const groupById = new Map(shapes.filter((shape) => shape.type === "group").map((shape) => [shape.id, shape]));
   const isTopLevel = (shape: OverlayShape) => !shape.parentId || !groupById.has(shape.parentId);
-  const isUnconnected = (shape: OverlayShape) => !isInk(shape) && (shape.anchor === undefined || shape.anchor.type === "page");
   // 繋ぐ候補が無い (ほとんどの教材) ならここで降りる。グループのメンバーは、本文へ繋がったグループの中で
   // 繋がっていないものだけが候補 (グループの繋ぎ先を継ぐ)。
   const hasUnconnectedShape = shapes.some((shape) => isUnconnected(shape) && (
