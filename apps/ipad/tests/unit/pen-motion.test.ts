@@ -16,7 +16,7 @@ function motions(beginMs: number) {
     return { duration: Number(duration), looks };
   };
   const windows = [...parts.strokes, parts.line].map(({ edge, there, back }) => ({ edge, there: read(there), back: read(back) }));
-  return { windows, pen: read(parts.pen), writing: read(parts.writing), logo: read(parts.logo) };
+  return { windows, pen: read(parts.pen), reveal: read(parts.reveal), logo: read(parts.logo) };
 }
 /** In the units of the logo. */
 const moved = (css: string): Place => { const [, x, y] = css.match(/translate\((-?[\d.]+)%, (-?[\d.]+)%\)/)!; return [Number(x) * 10.24, Number(y) * 10.24]; };
@@ -52,7 +52,7 @@ describe("the pen of the logo", () => {
         [...moving].every(property => ["transform", "opacity", "animation-timing-function"].includes(property)));
     }
     // Nothing is quite transparent before: WebKit would not have drawn it when its turn comes.
-    for (const { looks } of [rest.pen, rest.logo, rest.writing]) expect(looks[0].css).not.toMatch(/opacity: 0(;|$)/);
+    for (const { looks } of [rest.pen, rest.logo, rest.reveal]) expect(looks[0].css).not.toMatch(/opacity: 0(;|$)/);
     // It has not begun yet.
     expect(rest.pen.looks.filter(({ ms }) => ms <= beginMs).every(({ css }) => css === rest.pen.looks[0].css)).toBe(true);
   });

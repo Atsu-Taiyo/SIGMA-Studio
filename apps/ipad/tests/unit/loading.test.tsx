@@ -26,7 +26,7 @@ const show = (on: boolean, children?: ReactNode) => act(async () => root.render(
 const tell = (name: string, detail?: unknown) => act(async () => { window.dispatchEvent(new CustomEvent(name, { detail })); });
 const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const cover = () => document.querySelector<HTMLElement>(".note-loading");
-const writing = () => cover()!.querySelector<HTMLElement>(".note-writing");
+const reveal = () => cover()!.querySelector<HTMLElement>(".note-reveal");
 
 it("a load which is over within a second has shown nothing, and leaves nothing", async () => {
   await show(true);
@@ -39,10 +39,10 @@ it("a load which is over within a second has shown nothing, and leaves nothing",
 it("after that the pen writes the logo, without ∀, and it fades over a note which can be touched already", async () => {
   await show(true);
   // The pen comes when the ground is there. What it takes until the logo is whole is told by `pen-motion.test.ts`.
-  expect(writing()!.style.animation).toContain("note-writing-1000 2580ms");
+  expect(reveal()!.style.animation).toContain("note-reveal-1000 2580ms");
   expect(cover()!.querySelector(".startup-splash-mark")).toBeNull();
   // The yellow line and the pen are there once in the finished logo, and once in what is written.
-  expect([".startup-splash-logo", ".note-writing"].map(part => cover()!.querySelectorAll(`${part} [fill="#FFDA45"]`).length)).toEqual([1, 1]);
+  expect([".startup-splash-logo", ".note-reveal"].map(part => cover()!.querySelectorAll(`${part} [fill="#FFDA45"]`).length)).toEqual([1, 1]);
   await wait(1500);
   await show(false);
   expect(cover()!.classList).toContain("is-leaving");
@@ -69,7 +69,7 @@ it("under the splash, which has shown the motion, the logo stands still from the
   splash.setAttribute(SPLASH_MARKER_ATTRIBUTE, "");
   document.body.append(splash);
   await show(true);
-  expect(writing()).toBeNull();
+  expect(reveal()).toBeNull();
   expect(cover()!.querySelector(".startup-splash-logo")).not.toBeNull();
   expect(cover()!.style.getPropertyValue("--quiet")).toBe("");
 });

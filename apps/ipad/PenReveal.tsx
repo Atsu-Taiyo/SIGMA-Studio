@@ -9,13 +9,13 @@ import { penMotion } from "./pen-motion";
  */
 export function PenReveal({ turnA = false, afterMs = 0 }: { turnA?: boolean; afterMs?: number }) {
   const beginMs = turnA ? TURN_A_MS - 120 : afterMs;
-  const { css, logo, writing, line, strokes, pen } = penMotion(beginMs);
+  const { css, logo, reveal, line, strokes, pen } = penMotion(beginMs);
   return <div className="startup-splash-stage" style={{ "--logo-in": logo } as CSSProperties}>
     <style href={`note-reveal-${beginMs}`} precedence="startup-splash">{css}</style>
     {turnA && <TurnA goesAt={beginMs + 60} goneAt={beginMs + 260}/>}
     <div className="startup-splash-logo-frame">
       <NoteLogo/>
-      <div className="note-writing" style={{ animation: writing }}>
+      <div className="note-reveal" style={{ animation: reveal }}>
         <span>
           <Window {...line}><Line/></Window>
           {strokes.map(stroke => <Window key={stroke.d} {...stroke}><Sigma d={stroke.d}/></Window>)}

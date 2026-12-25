@@ -125,6 +125,6 @@ export function penMotion(beginMs: number) {
   ]));
   // At the end the logo itself takes the place of what is written: it is there, under it, before that goes.
   const logo = motion("logo", [["opacity: .001", ALWAYS, END - 20], ["opacity: 1", END - 10, END]]);
-  const writing = motion("writing", [["opacity: 1", ALWAYS, END - 10], ["opacity: 0", END]]);
-  return { css: css.join("\n"), strokes, line, pen, writing, logo };
+  const reveal = motion("reveal", [["opacity: 1", ALWAYS, END - 10], ["opacity: 0", END]]);
+  return { css: css.join("\n"), strokes, line, pen, reveal, logo };
 }

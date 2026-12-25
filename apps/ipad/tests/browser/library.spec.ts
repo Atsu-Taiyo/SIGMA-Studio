@@ -110,7 +110,7 @@ async function at(page: Page, ms: number) {
   const parts = await page.locator(".note-loading").evaluate((cover, ms) => {
     for (const motion of cover.getAnimations({ subtree: true })) { motion.pause(); motion.currentTime = ms; }
     const seen = (part: string, pseudo?: string) => Math.round(Number(getComputedStyle(part ? cover.querySelector(part)! : cover, pseudo).opacity) * 100) / 100;
-    return { ground: seen("", "::before"), stage: seen(".startup-splash-stage"), logo: seen(".startup-splash-logo"), pen: seen(".note-writing") * seen(".note-writing > :last-child") };
+    return { ground: seen("", "::before"), stage: seen(".startup-splash-stage"), logo: seen(".startup-splash-logo"), pen: seen(".note-reveal") * seen(".note-reveal > :last-child") };
   }, ms);
   const { x, y, width, height } = (await page.locator(".note-loading .startup-splash-logo-frame").boundingBox())!;
   /** From a share of its height on. */
@@ -157,7 +157,7 @@ test("where less motion is asked for, the whole logo comes after the same second
   await page.emulateMedia({ reducedMotion: "reduce" });
   await library(page);
   await loading(page, true);
-  await expect(page.locator(".note-loading .note-writing")).toBeHidden();
+  await expect(page.locator(".note-loading .note-reveal")).toBeHidden();
   expect((await at(page, 800)).parts).toMatchObject({ ground: 0, stage: 0, logo: 1 });
   expect((await at(page, 1000)).parts).toMatchObject({ ground: 1, stage: 1, logo: 1 });
 });
