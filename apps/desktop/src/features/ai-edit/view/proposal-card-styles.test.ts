@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { AI_APPLY_ADD_FLASH_MS, AI_APPLY_REMOVE_ANIMATION_MS } from "../application/proposal-feedback";
+
 /**
  * 提案は「紙面内インライン」1 方式。紙面のカードは対象の段幅のまま、実際の組版で全体を見せる
  * (幅・高さの固定上限も内部スクロールも持たない)。図形の変更前/変更後は常に描き、時間や hover で
@@ -117,5 +119,28 @@ describe("proposal card styles", () => {
     expect(barRules.find(({ selector }) => selector === ".title")?.body).toMatch(/text-overflow\s*:\s*ellipsis/);
     // 行が増えるもの (参照元・失敗の理由) を入れる場所はバーの外。
     expect(barRules.some(({ selector }) => selector === ".details")).toBe(true);
+  });
+});
+
+/**
+ * 提案を入れた直後の動き。消える段落・図形は AI_APPLY_REMOVE_ANIMATION_MS だけ待ってから文書から消えるので、
+ * その間に動きが無いと「止まってから急に消える」。名前だけあって @keyframes が無い動きは何も起こさない。
+ */
+describe("apply feedback motion", () => {
+  // TextFlowEditor.tsx と AiPageCanvasEditor.tsx が付ける名前。
+  const cases = [
+    { className: "text-flow-change-removing", ms: AI_APPLY_REMOVE_ANIMATION_MS },
+    { className: "ai-apply-removing-shape", ms: AI_APPLY_REMOVE_ANIMATION_MS },
+    { className: "text-flow-change-added", ms: AI_APPLY_ADD_FLASH_MS },
+    { className: "ai-apply-added-shape", ms: AI_APPLY_ADD_FLASH_MS },
+  ];
+
+  it.each(cases)("$className runs a defined animation as long as the apply waits", ({ className, ms }) => {
+    const rule = rules(FEATURE_CSS).find(({ selector, body }) => selector.split(",").some((part) => part.trim().endsWith(`.${className}`)) && /animation\s*:/.test(body));
+    const animation = rule?.body.match(/animation\s*:\s*([\w-]+)\s+(\d+)ms/);
+    expect(animation, className).toBeTruthy();
+    const [, name, duration] = animation!;
+    expect(Number(duration)).toBe(ms);
+    expect(FEATURE_CSS).toMatch(new RegExp(`@keyframes\\s+${name}\\s*\\{`));
   });
 });

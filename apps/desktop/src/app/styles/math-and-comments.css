@@ -1639,6 +1639,7 @@
 .text-flow-change-removing,
 .text-flow-change-added,
 .ai-apply-removing,
+.ai-apply-removing-shape,
 .ai-apply-added,
 .ai-apply-added-shape {
     animation: none;

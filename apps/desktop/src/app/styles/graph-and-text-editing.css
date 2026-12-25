@@ -2013,6 +2013,21 @@ button.ai-source-ref-chip--document:focus-visible {
   }
 }
 
+/* 提案を入れたとき、消える段落は薄い赤を帯びて上へ縮みながら消える。待つ時間は
+   proposal-feedback.ts の AI_APPLY_REMOVE_ANIMATION_MS と同じ。 */
+@keyframes ai-apply-remove {
+  0% {
+    opacity: 1;
+    transform: none;
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleY(0.92);
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
+  }
+}
+
 /* AI編集中ブロックのロック: 実行中のAI run (preparing/waiting/running) がアンカーして
    いるブロックだけを編集不可にし、文字/数式アトム単位のshimmerで示す
    (ai-edit-lock-extension.ts / ai-editing-block-locks.ts の ProseMirror node/inline
@@ -2299,6 +2314,16 @@ button.ai-source-ref-chip--document:focus-visible {
 .overlay-shape.problem-display-hidden-shape * {
   visibility: hidden;
   pointer-events: none;
+}
+
+.overlay-shape.ai-apply-removing-shape {
+  animation: ai-apply-remove-shape 280ms ease-in forwards;
+}
+
+/* 図形は位置と回転を transform で持つので、薄くするだけにする。 */
+@keyframes ai-apply-remove-shape {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
 }
 
 .overlay-shape.ai-apply-added-shape {
