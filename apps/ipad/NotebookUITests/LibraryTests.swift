@@ -109,6 +109,33 @@ final class LibraryTests: UXMeasure {
         }
     }
 
+    /// Another app hands over a PDF, and the app starts with it. A long one takes longer to come in than a first screen may take: how
+    /// far it is stays in sight until the note is there, and nothing says that the app could not be opened.
+    func testALongPDFWhichStartsTheAppShowsHowFarItIs() throws {
+        let pdf = FileManager.default.temporaryDirectory.appending(path: "長い資料.pdf"), pages = 100
+        try UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595, height: 842)).writePDF(to: pdf) { context in
+            for page in 1...pages {
+                context.beginPage()
+                for line in 0..<40 { UIRectFill(CGRect(x: 50, y: 60 + line*18, width: 120 + (page*37 + line*61) % 370, height: 2)) }
+            }
+        }
+        // The folders of the app and of the test lie beside each other in a simulator.
+        app.launchEnvironment["SIGMA_UI_OPEN"] = "../../\(URL(filePath: NSHomeDirectory()).lastPathComponent)/tmp/\(pdf.lastPathComponent)"
+        start()
+        let began = Date(), failed = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "画面を開けませんでした")).firstMatch
+        XCTAssertTrue(control("キャンセル").waitForExistence(timeout: 15))
+        sleep(1); shot("l-04-pdf-comes-in")
+        while control("キャンセル").exists, Date().timeIntervalSince(began) < 180 {
+            guard !failed.exists else { shot("l-05-pdf-failed"); XCTFail("it is still coming in"); break }
+        }
+        let took = Date().timeIntervalSince(began)
+        XCTAssertGreaterThan(took, 17, "the first screen is due after 15 seconds")
+        XCTAssertTrue(control("書く").waitForExistence(timeout: 30))
+        XCTAssertFalse(failed.exists)
+        record("\(pages) ページの PDF で起動", Int(took), "秒")
+        sleep(2); shot("l-05-pdf-is-there")
+    }
+
     func testBoardGrowsAndZooms() throws {
         start()
         if !control("新しく作る").waitForExistence(timeout: 8) { tap("ホーム", timeout: 20) }
