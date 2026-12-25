@@ -3,7 +3,6 @@ import type { Editor } from "@tiptap/core";
 import type { TextAlign } from "@/features/document";
 import { useQuietState } from "@/lib/react/use-quiet-state";
 import { TEXT_ALIGN_OPTIONS } from "../editor-shell/constants";
-import { useRecentColors } from "./recent-colors";
 import { textFormatFor, type SendFormat, type TextFormat } from "./text-format";
 
 const BLOCK = ":is(p, h1, h2, h3, h4, h5, h6, li, td, th, pre)", BOX = ".notebook-shape-editor, [data-overlay-shape-id]";
@@ -109,7 +108,6 @@ export function useWrittenFormat({ canvas, toolbar, send, cell }: {
   /** As in the toolbar, a cell of a table has neither lists nor a height of its lines. */
   cell?: boolean;
 }) {
-  const [recent, colorUsed] = useRecentColors();
   const text = useRef<Editor>(undefined);
   /** The text goes on being written. */
   const back = () => { if (text.current && !text.current.isDestroyed) text.current.view.focus(); };
@@ -135,9 +133,7 @@ export function useWrittenFormat({ canvas, toolbar, send, cell }: {
 
   const known = send ? textFormatFor(toolbar, send, { canBlockStructure: !cell }) : toolbar;
   const look = { ...known.text, ...(align && { textAlign: align }) };
-  const format: TextFormat = { ...known, setLineHeight: cell ? undefined : known.setLineHeight, text: { ...look,
-    setTextColor: color => { colorUsed(color); look.setTextColor(color); },
-    setTextBackgroundColor: color => { if (color) colorUsed(color); look.setTextBackgroundColor(color); } } };
+  const format: TextFormat = { ...known, setLineHeight: cell ? undefined : known.setLineHeight, text: look };
   /** `body`: the text is a part of the body. */
-  return { format, recent, body: align === false, back };
+  return { format, body: align === false, back };
 }

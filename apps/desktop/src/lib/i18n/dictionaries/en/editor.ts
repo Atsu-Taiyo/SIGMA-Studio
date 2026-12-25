@@ -212,7 +212,6 @@ export const editor = {
     textFormat: "Text format",
     letters: "Text",
     arrangement: "Arrange",
-    recentColors: "Recent colors",
     moreColors: "More colors",
     copy: "Copy",
     paste: "Paste",

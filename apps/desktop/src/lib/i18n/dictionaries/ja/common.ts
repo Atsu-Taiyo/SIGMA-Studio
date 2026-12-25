@@ -28,6 +28,7 @@ export const common = {
   color: {
     paletteAria: "色を選択",
     standard: "標準カラー",
+    recent: "最近使った色",
     custom: "カスタム",
     customEmpty: "未登録",
     create: "色を作成",

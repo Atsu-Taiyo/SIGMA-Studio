@@ -12,6 +12,7 @@ import {
   COLOR_PICKER_DIALOG_WIDTH,
   ColorPickerDialog,
 } from "./ColorPickerDialog";
+import { readRecentColors, rememberColor } from "./recent-colors";
 import { Icon } from "@/components/ui/Icon";
 
 type ColorPaletteProps = {
@@ -144,6 +145,7 @@ export function ColorPalette({
   const t = useT("common");
   const normalizedValue = value ? normalizeColor(value) : null;
   const [customColors, setCustomColors] = useState<string[]>([]);
+  const [recentColors, setRecentColors] = useState<string[]>([]);
   const supportsOpacity = opacity !== undefined;
   const hasOpacitySlider = supportsOpacity && onOpacityChange !== undefined;
   const storedPercent = fillOpacityToPercent(opacity);
@@ -179,6 +181,8 @@ export function ColorPalette({
     // Hydrate from localStorage after mount to avoid SSR/CSR markup divergence.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setCustomColors(readCustomColors());
+    // 開いたときに読むだけにして、開いている間は並びを変えない。押そうとした色が、指やポインターの下で動かない。
+    setRecentColors(readRecentColors());
   }, []);
 
   // The dialog takes the keyboard when it opens, so closing it has to hand the keyboard back. Left
@@ -199,6 +203,13 @@ export function ColorPalette({
     setCustomColors(colors);
     writeCustomColors(colors);
   }, []);
+
+  /** 色を選んだとき。どのパレットで選んでも、次に開いたパレットの「最近使った色」に出る。 */
+  const choose = (color: string, newOpacity?: number) => {
+    rememberColor(color);
+    if (newOpacity === undefined) onChange(color);
+    else onChange(color, newOpacity);
+  };
 
   const closeDialog = () => {
     setCreating(null);
@@ -255,6 +266,8 @@ export function ColorPalette({
   }, [hasOpacitySlider]);
 
   const selectedSwatch = mixed ? null : normalizedValue;
+  // 先頭の段と「カスタム」にいつも見えている色は、繰り返さない。
+  const recentRow = recentColors.filter((color) => !presetColors.includes(color) && !customColors.includes(color));
   const createLabel = supportsOpacity ? t("color.createWithOpacity") : t("color.create");
   // 既定値は hook を呼べるここで解決する (引数のデフォルトには書けない)。
   const resolvedTransparentLabel = transparentLabel ?? t("color.transparent");
@@ -277,11 +290,29 @@ export function ColorPalette({
                 key={`simple-${color}`}
                 color={color}
                 selected={selectedSwatch === color}
-                onSelect={() => onChange(color)}
+                onSelect={() => choose(color)}
               />
             ))}
           </div>
         </div>
+
+        {recentRow.length > 0 && (
+          <div className="color-palette-section">
+            <div className="color-palette-section-head">
+              <span>{t("color.recent")}</span>
+            </div>
+            <div className="color-palette-row" role="listbox" aria-label={t("color.recent")}>
+              {recentRow.map((color) => (
+                <ColorSwatch
+                  key={`recent-${color}`}
+                  color={color}
+                  selected={selectedSwatch === color}
+                  onSelect={() => choose(color)}
+                />
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="color-palette-section">
           <div className="color-palette-section-head">
@@ -311,7 +342,7 @@ export function ColorPalette({
                   key={`custom-${color}`}
                   color={color}
                   selected={selectedSwatch === color}
-                  onSelect={() => onChange(color)}
+                  onSelect={() => choose(color)}
                 />
               ))
             )}
@@ -325,7 +356,7 @@ export function ColorPalette({
                 key={`grid-${rowIndex}-${color}`}
                 color={color}
                 selected={selectedSwatch === color}
-                onSelect={() => onChange(color)}
+                onSelect={() => choose(color)}
               />
             ))
           )}
@@ -412,7 +443,7 @@ export function ColorPalette({
             onPreview?.(null);
             persistCustom([color, ...customColors.filter((entry) => entry !== color)].slice(0, CUSTOM_MAX));
             setCreating(null);
-            onChange(color, nextOpacity);
+            choose(color, nextOpacity);
           }}
         />
       )}

@@ -12,7 +12,6 @@ import { BoxedTextIcon } from "../editor-shell/formatting-icons";
 import { FONT_SIZE_PRESETS, formatFontSize } from "../editor-shell/selection-toolbar/text-model";
 import { BoxedTextSettings } from "../editor-shell/selection-toolbar/BoxedTextSettings";
 import { textBlockItems } from "../editor-shell/selection-toolbar/TextSelectionTools";
-import { Recent } from "./RecentColors";
 import styles from "./FormatPanel.module.css";
 import type { TextFormat } from "./text-format";
 
@@ -29,8 +28,8 @@ export function FormatPageHeader({ title, back }: { title: string; back(): void 
  * What the toolbar of the editor of the material has for a text, for a finger. A page stays open after a choice, so
  * that another can be tried at once.
  */
-export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, page, open, recent, paragraph }: {
-  format: TextFormat; page: TextPage; open(page: TextPage): void; recent: readonly string[];
+export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, page, open, paragraph }: {
+  format: TextFormat; page: TextPage; open(page: TextPage): void;
   /** What else can be done with the part of the body which is written in: columns, a new page, its frame, to delete it. */
   paragraph?: () => void;
 }) {
@@ -52,10 +51,8 @@ export function TextFormatRows({ format: { text, lineHeight, setLineHeight }, pa
         <Button key={value} tone="ghost" aria-pressed={size === formatFontSize(value)} onClick={() => text.setFontSize(value)}>{value}</Button>)}</div>}
       {page === "lineHeight" && <div className={styles.values}>{LINE_HEIGHT_OPTIONS.map(({ value }) =>
         <Button key={value} tone="ghost" aria-pressed={value === lineHeight} onClick={() => setLineHeight?.(value)}>{value}</Button>)}</div>}
-      {(page === "color" || page === "background") && <>
-        <Recent colors={recent} current={current} choose={choose}/>
-        <ColorPalette value={current} className={styles.palette} allowTransparent={page === "background"} transparentLabel={chrome("format.backgroundColor.transparent")} onChange={choose}/>
-      </>}
+      {(page === "color" || page === "background") &&
+        <ColorPalette value={current} className={styles.palette} allowTransparent={page === "background"} transparentLabel={chrome("format.backgroundColor.transparent")} onChange={choose}/>}
     </section>;
   }
 

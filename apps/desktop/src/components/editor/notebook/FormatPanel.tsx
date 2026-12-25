@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Segmented } from "@/components/ui/Segmented";
 import { useT } from "@/lib/i18n/react";
-import { readSharedOpacity, readSharedStrokeColor, readSharedStrokeOpacity, strokeColorPatch } from "../editor-shell/selection-toolbar/model";
+import { readSharedOpacity } from "../editor-shell/selection-toolbar/model";
 import { ArrangeRows, FillPalette, LineEndpointRows, LineStyleRows, OpacityRow, StrokePalette } from "../editor-shell/selection-toolbar/StyleRows";
 import { GraphSettingsPanelFrame } from "../GraphSettingsPanel";
 import { SHAPE_MENU_ICONS, useShapeMenuLabels } from "../overlay-canvas/context-menu";
@@ -11,7 +11,6 @@ import type { placementArea } from "../overlay-canvas/figure-placement";
 import { FigurePlacementFields } from "../overlay-canvas/FigurePlacementFields";
 import { listShapeMenuItems, shapeMenuItemAction } from "../overlay-canvas/shape-action-menu";
 import { topRoom } from "./bottom-room";
-import { Recent } from "./RecentColors";
 import type { OverlayShape } from "@/features/document";
 import type { FigureFormat } from "./figure-format";
 import type { Area } from "./figures";
@@ -46,9 +45,9 @@ export function makeRoom(canvas: HTMLElement, { left, top, right, bottom }: Reco
  * All settings of the figures which are chosen, in the rows of the editor of the material. It floats beside them and
  * stays open while others are chosen, so that a change is seen at once.
  */
-export function FormatPanel({ format, canvas, area, scale, tab, page, show, sheetOf, recent, toolbar, close }: {
+export function FormatPanel({ format, canvas, area, scale, tab, page, show, sheetOf, toolbar, close }: {
   format: FigureFormat; canvas: HTMLElement; area: Area; scale: number;
-  tab: FormatTab; page: FormatPage; show(tab: FormatTab, page?: FormatPage): void; recent: readonly string[]; close(): void;
+  tab: FormatTab; page: FormatPage; show(tab: FormatTab, page?: FormatPage): void; close(): void;
   /** What the toolbar of the editor knows of a text, for the letters of a box. */
   toolbar?: TextFormat;
   /** The sheet on which figures lie. */
@@ -71,24 +70,17 @@ export function FormatPanel({ format, canvas, area, scale, tab, page, show, shee
   const written = useRef<Element>(null);
   const units = format.units.slice(), sheet = open === "arrange" && page === "numbers" && format.place ? sheetOf(units) : undefined;
   const items = listShapeMenuItems(entries).filter(({ id }) => /^(distribute\.|group|ungroup|lock|unlock)/.test(id));
-  const strokeOpacity = readSharedStrokeOpacity(selection.selectedShapes);
   return <GraphSettingsPanelFrame shapeId="notebook-format" title={t("notebook.format")} ariaLabel={t("notebook.format")} width={WIDTH} minWidth={MIN_WIDTH}
     fitVisibleViewport anchorElements={anchors} placementKey={place} viewportTop={topRoom()} onClose={close}>
     <div className={styles.format} data-notebook-control="">
       {tabs.length > 1 && <Segmented fill role="group" aria-label={t("notebook.format")}>{tabs.map(name =>
         <button key={name} type="button" aria-pressed={name === open} onClick={() => show(name)}>{names[name]}</button>)}</Segmented>}
-      {open === "text" && toolbar && <TextFormatRows format={format.text!(toolbar, size)} page={page === "numbers" ? "all" : page} open={next => show("text", next)} recent={recent}/>}
-      {open === "fill" && <>
-        <Recent colors={recent} current={shape.fillColor} choose={color => applyStyle(shape.fillColorPatch(color))}/>
-        <FillPalette shape={shape} className={styles.palette}/>
-      </>}
+      {open === "text" && toolbar && <TextFormatRows format={format.text!(toolbar, size)} page={page === "numbers" ? "all" : page} open={next => show("text", next)}/>}
+      {open === "fill" && <FillPalette shape={shape} className={styles.palette}/>}
       {open === "stroke" && <>
         {controls.has("lineStyle") && <LineStyleRows shape={shape} disabled={false}/>}
         {controls.has("lineEndpoints") && <LineEndpointRows all shape={shape} disabled={false}/>}
-        {controls.has("stroke") && <div className={styles.colors}>
-          <Recent colors={recent} current={readSharedStrokeColor(selection.selectedShapes)} choose={color => applyStyle(strokeColorPatch(color, strokeOpacity))}/>
-          <StrokePalette shape={shape} className={styles.palette}/>
-        </div>}
+        {controls.has("stroke") && <StrokePalette shape={shape} className={styles.palette}/>}
       </>}
       {sheet && <section className={styles.page} aria-label={labels.placement} onBlur={() => { written.current = null; }}>
         <FormatPageHeader title={labels.placement} back={() => show("arrange")}/>
