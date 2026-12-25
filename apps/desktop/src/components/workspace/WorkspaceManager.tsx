@@ -199,7 +199,13 @@ export function WorkspaceManager() {
   // 打った文字は検索欄にすぐ出し、一覧の絞り込み・並べ替え (数万件) はその後に回す。
   const listQuery = useDeferredValue(searchQuery);
   const [searchFocused, setSearchFocused] = useState(false);
-  const [status, setStatus] = useState<SaveStatus>("loading");
+  const [status, setSaveStatus] = useState<SaveStatus>("loading");
+  /** 「移動」の後の知らせ。iPad と同じく、閉じるか次の操作を始めるまで「元のフォルダに戻す」を出しておく。 */
+  const [undoableMove, setUndoableMove] = useState<{ message: string; undo: () => void } | null>(null);
+  const setStatus = useCallback((next: SaveStatus) => {
+    if (next === "saving") setUndoableMove(null);
+    setSaveStatus(next);
+  }, []);
   const [overviewLoadFailed, setOverviewLoadFailed] = useState(false);
   const [retryingOverview, setRetryingOverview] = useState(false);
   // 初期値は mount 時に確定するので、**言語を切り替えてもここだけ元の言語のまま**
@@ -217,11 +223,9 @@ export function WorkspaceManager() {
   const [pendingDeleteConfirmation, setPendingDeleteConfirmation] = useState<PendingDeleteConfirmation | null>(null);
   const [pendingDeleteSaving, setPendingDeleteSaving] = useState(false);
   const [templateGalleryOpen, setTemplateGalleryOpen] = useState(false);
-  /** 「移動」の後の知らせ。iPad と同じく、閉じるか次の操作をするまで「元のフォルダに戻す」を出しておく。 */
-  const [undoableMove, setUndoableMove] = useState<{ message: string; undo: () => void } | null>(null);
   /** 共有教材の複製が元と違う場所・このPCだけの教材になったときの知らせ (教材の画面の「複製」と同じ部品)。 */
   const [createdNotice, setCreatedNotice] = useState<CreatedMaterialNotice | null>(null);
-  const figureCopy = useFigureCompatibility("");
+  const { confirmIncompleteCopy, notice: figureCopyNotice } = useFigureCompatibility("");
   const tEditor = useT("editor");
   // This window's editor tabs. Empty when the editor has never been opened here
   // or its last tab was closed, so there is nothing to go back to.
@@ -262,7 +266,7 @@ export function WorkspaceManager() {
     setFolderParentDraft("");
     setStatus("idle");
     setMessage(nextMessage ?? t("status.ready"));
-  }, [t]);
+  }, [t, setStatus]);
 
   const handleLedgerSchemaError = useCallback((
     result: WorkspaceOverviewResult,
@@ -272,7 +276,7 @@ export function WorkspaceManager() {
     }
     setStatus("error");
     return true;
-  }, []);
+  }, [setStatus]);
 
   const loadOverview = useCallback(async (
     workspaceId?: string | null,
@@ -305,7 +309,7 @@ export function WorkspaceManager() {
     setMessage(result.state === "unavailable"
       ? t("error.unavailable")
       : result.error);
-  }, [applyOverview, handleLedgerSchemaError, t]);
+  }, [applyOverview, handleLedgerSchemaError, t, setStatus]);
 
   const retryOverview = async () => {
     if (retryingOverview) return;
@@ -701,17 +705,12 @@ export function WorkspaceManager() {
   }, [workspaceNavContextMenu]);
 
   useEffect(() => {
-    // 次の操作を始めたら、前の「元のフォルダに戻す」は出さない。
-    if (status === "saving") setUndoableMove(null);
-  }, [status]);
-
-  useEffect(() => {
     if (status !== "saved") {
       return;
     }
     const timeoutId = window.setTimeout(() => setStatus("idle"), 2600);
     return () => window.clearTimeout(timeoutId);
-  }, [status, message]);
+  }, [status, message, setStatus]);
 
   const runWorkspaceAction = async (
     action: () => Promise<Awaited<ReturnType<typeof listWorkspaceOverview>>>,
@@ -871,7 +870,7 @@ export function WorkspaceManager() {
       setStatus("error");
       setMessage(error instanceof Error && error.message.includes("FORBIDDEN") ? t("error.creationNotAllowed") : error instanceof Error ? error.message : t("error.createFromTemplateFailed"));
     }
-  }, [t, activeWorkspace, selectedFolder, currentFolderContextId, overview]);
+  }, [t, activeWorkspace, selectedFolder, currentFolderContextId, overview, setStatus]);
 
   const submitCreateDialog = async (event: FormEvent, openAfterCreate: boolean) => {
     event.preventDefault();
@@ -1202,7 +1201,7 @@ export function WorkspaceManager() {
     const wanted: WorkspaceFileSummary[] = [];
     for (const source of sources) {
       const loaded = await loadDocumentByFileIdWithRecovery(source.fileId).catch(() => null);
-      if (loaded?.ok && loaded.readOnlyReason && !(await figureCopy.confirmIncompleteCopy())) continue;
+      if (loaded?.ok && loaded.readOnlyReason && !(await confirmIncompleteCopy())) continue;
       wanted.push(source);
     }
     if (wanted.length === 0) return;
@@ -1238,6 +1237,14 @@ export function WorkspaceManager() {
     const file = item.type === "file" ? files.find((candidate) => candidate.fileId === item.fileId) : undefined;
     return file ? [file] : [];
   });
+  /** 開いているメニュー (教材の「…」か、フォルダのメニュー) の操作が及ぶ項目。 */
+  const menuSubjectsNow = (): WorkspaceDragItem[] => {
+    if (fileActionMenu) return menuSubjects({ type: "file", fileId: fileActionMenu.fileId }, selection.selectedKeys);
+    if (contextMenu?.folderId && !contextMenu.createOnly) return menuSubjects({ type: "folder", folderId: contextMenu.folderId }, selection.selectedKeys);
+    return [];
+  };
+  const duplicateFromMenu = () => { void duplicateFiles(filesOf(menuSubjectsNow())); };
+  const moveFromMenu = (destination: WorkspaceMoveTarget) => { void moveByMenu(menuSubjectsNow(), destination); };
 
   const addFileToTemplate = async (file: WorkspaceFileSummary) => {
     setFileActionMenu(null);
@@ -1832,7 +1839,7 @@ export function WorkspaceManager() {
         </Toast>
       )}
       <NewMaterialCreatedDialog notice={createdNotice} onClose={() => setCreatedNotice(null)} />
-      {figureCopy.notice}
+      {figureCopyNotice}
       {workspaceNavContextMenu && (() => {
         const workspace = visibleWorkspaces.find((candidate) => candidate.id === workspaceNavContextMenu.workspaceId);
         if (!workspace) {
@@ -1876,7 +1883,6 @@ export function WorkspaceManager() {
           return null;
         }
         const busy = savingFileId === file.fileId;
-        const subjects = menuSubjects({ type: "file", fileId: file.fileId }, selection.selectedKeys);
         return (
           <WorkspaceFileActionMenu
             menu={fileActionMenu}
@@ -1894,9 +1900,9 @@ export function WorkspaceManager() {
               setFileActionMenu(null);
               startRename({ type: "file", id: file.fileId }, resolveFileDisplayName(file, t), file.folderId);
             }}
-            onDuplicate={() => void duplicateFiles(filesOf(subjects))}
-            moveTargets={moveTargetsFor(subjects)}
-            onMove={(destination) => void moveByMenu(subjects, destination)}
+            onDuplicate={duplicateFromMenu}
+            moveTargets={moveTargetsFor(menuSubjectsNow())}
+            onMove={moveFromMenu}
             onAddToTemplate={() => void addFileToTemplate(file)}
             onDelete={() => void removeFile(file)}
           />
@@ -1938,17 +1944,10 @@ export function WorkspaceManager() {
               void removeFolder(folder);
             }
           }}
-          {...(() => {
-            if (!contextMenu.folderId || contextMenu.createOnly) return {};
-            const subjects = menuSubjects({ type: "folder", folderId: contextMenu.folderId }, selection.selectedKeys);
-            const selectedFiles = filesOf(subjects);
-            return {
-              // フォルダは複製しない (iPad と同じ)。選んだ中に教材があるときだけ、その教材を複製する。
-              onDuplicateSelection: selectedFiles.length > 0 ? () => void duplicateFiles(selectedFiles) : undefined,
-              moveTargets: moveTargetsFor(subjects),
-              onMove: (destination: WorkspaceMoveTarget) => void moveByMenu(subjects, destination),
-            };
-          })()}
+          // フォルダは複製しない (iPad と同じ)。選んだ中に教材があるときだけ、その教材を複製する。
+          onDuplicateSelection={filesOf(menuSubjectsNow()).length > 0 ? duplicateFromMenu : undefined}
+          moveTargets={moveTargetsFor(menuSubjectsNow())}
+          onMove={contextMenu.folderId && !contextMenu.createOnly ? moveFromMenu : undefined}
         />
       )}
       {joinOpen && <WorkspaceJoinDialog onClose={() => setJoinOpen(false)} onJoined={(result, location) => {
