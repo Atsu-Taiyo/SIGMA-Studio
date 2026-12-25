@@ -257,7 +257,7 @@ export function WorkspaceTabStrip(props: WorkspaceTabStripProps) {
           {props.onCloseOtherTabs && contextMenu.tab.kind === "document"
             && (props.layout.groups.find((group) => group.id === contextMenu.groupId)?.tabs.length ?? 0) > 1 && (
             <ContextMenuItem onSelect={() => props.onCloseOtherTabs?.(contextMenu.groupId, contextMenu.tab)}>
-              {tChrome("tabs.closeOthers")}
+              {t("tabGroups.closeOthers")}
             </ContextMenuItem>
           )}
         </ContextMenu>

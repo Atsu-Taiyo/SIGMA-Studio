@@ -591,6 +591,7 @@ export const editor = {
     tabMenu: "{{title}} のタブの操作",
     untitled: "無題の教材",
     aiEdit: "AI編集",
+    closeOthers: "ほかを閉じる",
     close: "{{title}}を閉じる",
     loading: "読み込み中",
     pane: "{{title}}（クリックして編集）",

@@ -380,7 +380,6 @@ export const chrome = {
     region: "開いている教材",
     list: "教材タブ",
     close: "タブを閉じる",
-    closeOthers: "ほかを閉じる",
     closeNamed: "{{title}} のタブを閉じる",
     actions: "教材操作",
     newDocument: "新規教材",
