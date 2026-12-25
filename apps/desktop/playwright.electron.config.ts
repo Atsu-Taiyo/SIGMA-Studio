@@ -40,6 +40,9 @@ export default defineConfig({
   expect: {
     timeout: 15_000,
   },
+  // CI の `electron-smoke` は、落ちた試験を1回だけ流し直す。通っても原因を追えるよう、落ちた回のフォルダだけを残す
+  // (docs/testing-strategy.md)。ほかの組は流し直さず、通った試験が書いた PDF や画像も使うので、全部を残す。
+  preserveOutput: process.env.CI && group === "electron-smoke" ? "failures-only" : "always",
   use: { trace: "retain-on-failure", screenshot: "only-on-failure" },
   // 手元で1件だけ流すための `test.only` が残っていると、ほかの試験が黙って流れない。
   forbidOnly: Boolean(process.env.CI),
