@@ -113,15 +113,14 @@ export class LocalTemplateStore {
         ...(document === undefined ? {} : { document }),
         updatedAt,
       };
-      if (document === undefined) {
-        const rawExisting = context.rawRowOf(existing);
-        if (isPlainRecord(rawExisting)) {
-          context.preserveRaw(template, {
-            ...rawExisting,
-            name: nextName,
-            updatedAt,
-          });
-        }
+      const rawExisting = context.rawRowOf(existing);
+      if (isPlainRecord(rawExisting)) {
+        context.preserveRaw(template, {
+          ...rawExisting,
+          name: nextName,
+          updatedAt,
+          ...(document === undefined ? {} : { document }),
+        });
       }
       return { items: templates.with(index, template), result: template };
     });
