@@ -31,6 +31,7 @@
   <a href="https://sigma.chocoschools.com/docs/"><strong>使い方ガイド</strong></a> ·
   <a href="#demo">動画で見る</a> ·
   <a href="#install">入手する</a> ·
+  <a href="CLI.md">CLI（AIエージェント）</a> ·
   <a href="#features">できること</a> ·
   <a href="#develop">開発する</a> ·
   <a href="https://discord.gg/BsbcBQXbT">Discord</a> ·
@@ -88,7 +89,7 @@
 | :--- | :--- |
 | **Windows** | [Microsoft Store](https://apps.microsoft.com/detail/9PLZ8T3XVQM1)から入手できます。アップデートもストアから届きます。 |
 | **macOS** | [最新リリース](https://github.com/Atsu-Taiyo/SIGMA-Studio/releases/latest)から、Apple Silicon / Intel に対応する `.dmg` をダウンロードしてください。 |
-| **CLI（`sigma.cjs`）** | macOS・Linux のターミナルやエージェントから、教材の作成・検査・PDF 出力ができます。[リリース](https://github.com/Atsu-Taiyo/SIGMA-Studio/releases/latest)の Assets にあります。入手と照合の手順は使い方ガイドの [CLI の章](https://sigma.chocoschools.com/docs/cli/)を見てください。 |
+| **CLI（`sigma.cjs`）** | macOS・Linux のターミナルや AI エージェント（Meta Muse・Claude Code・Codex 等）から、デザインテンプレート参照・教材の作成・検査・PDF 出力ができます。エージェントへ渡す自動導入ガイドは **[`CLI.md`](CLI.md)**、詳細な仕様は [CLI の章](https://sigma.chocoschools.com/docs/cli/)・[`docs/sigma-cli.md`](docs/sigma-cli.md) を見てください。 |
 | **npm** | 教材の編集・表示を別の React アプリに組み込む [`@sigma-studio/editor`](https://www.npmjs.com/package/@sigma-studio/editor) と [`@sigma-studio/viewer`](https://www.npmjs.com/package/@sigma-studio/viewer) を公開しています（[組み込み](#embed)）。 |
 | **ブラウザ** | [公式サイトのデモ](https://chocoschools.com/sigma-studio/#try)で、デスクトップ版と同じ編集画面を試せます（編集内容は保存されません）。 |
 
