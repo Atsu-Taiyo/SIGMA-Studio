@@ -48,6 +48,8 @@ export class InkRoom<Socket extends RoomSocketEnd = RoomSocketEnd> {
   readonly upgrading: string[][] = [];
   /** 移行の要求が届いたところで、決める前に起きること。 */
   beforeUpgrade?: () => void;
+  /** 端末の新しい接続で、サーバーが最初の言葉の前に待つもの。その間も、ほかの人が書いたものは届く。 */
+  greeting?: (index: number) => Promise<unknown> | undefined;
   creations = 0;
   initialized = false;
   error?: unknown;
@@ -204,13 +206,22 @@ export class InkRoom<Socket extends RoomSocketEnd = RoomSocketEnd> {
     for (const socket of [...this.sockets.keys()]) socket.end(4409);
   }
 
-  /** 端末がつながる・切れる・選ぶ所を変えるたびに、つながっている全員が、いま開いている全員を知る。付けた名前を返す。 */
-  join(socket: Socket, index: number): string {
+  /**
+   * 端末がつながる。最初の言葉 (`ready`) は、つながった時の世代を言う。
+   * 端末がつながる・切れる・選ぶ所を変えるたびに、つながっている全員が、いま開いている全員を知る。
+   */
+  join(socket: Socket, index: number) {
     const clientId = crypto.randomUUID();
+    const ready = JSON.stringify({ type: "ready", clientId, role: this.viewers.has(index) ? "viewer" : "editor", epoch: this.remote.epoch, protocol: 1 });
     this.sockets.set(socket, index);
     this.present.set(socket, { clientId, state: null });
-    this.tellRoster();
-    return clientId;
+    const greet = () => {
+      if (!this.sockets.has(socket)) return;
+      if (socket.readyState === 1) socket.send(ready);
+      this.tellRoster();
+    };
+    const waits = this.greeting?.(index);
+    if (waits) void waits.then(greet); else greet();
   }
   leave(socket: Socket) {
     if (!this.sockets.delete(socket)) return;

@@ -6,8 +6,6 @@ import { InkRoom, type RoomSocketEnd } from "./ink-room";
 export class HttpInkRoom extends InkRoom<WebSocket & RoomSocketEnd> {
   /** What a request is on its way for before the service takes it. */
   way?: (index: number, action: string) => Promise<unknown> | undefined;
-  /** What a new connection of a device waits for before the service's first word on it. What others write reaches it meanwhile. */
-  greeting?: (index: number) => Promise<unknown> | undefined;
   endpoint = "";
   private readonly ws = new WebSocketServer({ noServer: true });
   private readonly from = (header: string | undefined) => this.actors.findIndex(id => header === "Bearer " + id);
@@ -24,13 +22,11 @@ export class HttpInkRoom extends InkRoom<WebSocket & RoomSocketEnd> {
     this.http.on("upgrade", (request, socket, head) => {
       const index = this.from(request.headers.authorization);
       if (index < 0 || this.offline.has(index)) return socket.destroy();
-      this.ws.handleUpgrade(request, socket, head, async client => {
+      this.ws.handleUpgrade(request, socket, head, client => {
         const end = Object.assign(client, { end: (code: number) => { if (code === 1006) client.terminate(); else client.close(code); } });
         client.on("message", data => this.hear(end, String(data)));
         client.on("close", () => this.leave(end));
-        const ready = { type: "ready", clientId: this.join(end, index), role: this.viewers.has(index) ? "viewer" : "editor", epoch: this.remote.epoch, protocol: 1 };
-        await this.greeting?.(index);
-        if (client.readyState === 1) client.send(JSON.stringify(ready));
+        this.join(end, index);
       });
     });
     await new Promise<void>(resolve => this.http.listen(0, "127.0.0.1", resolve));

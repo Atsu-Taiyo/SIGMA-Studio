@@ -622,11 +622,14 @@ export class BrowserSharedClient {
     const entry = this.entry(file);
     const socket = entry.socket?.readyState === SOCKET_OPEN ? entry.socket : undefined;
     if (socket && entry.heard === socket) return;
-    if (entry.fromCopy) await ink.refresh();
-    else await ink.catchUp(body => this.request<InkChangesPage>(`/documents/${entry.record.sharedDocumentId}/chunks`, body));
-    requireCurrentRecord(entry);
-    entry.fromCopy = false;
+    // From here on: a stroke that `connect` cannot take while this is read takes it back, and is read with the next exchange.
     entry.heard = socket;
+    try {
+      if (entry.fromCopy) await ink.refresh();
+      else await ink.catchUp(body => this.request<InkChangesPage>(`/documents/${entry.record.sharedDocumentId}/chunks`, body));
+      requireCurrentRecord(entry);
+    } catch (error) { entry.heard = undefined; throw error; }
+    entry.fromCopy = false;
     this.emitInk(file);
   }
   /** Sends the handwriting whose edits before it are taken, in the order it was written (`InkSession.flush`). */
@@ -699,17 +702,37 @@ export class BrowserSharedClient {
       if (!current() || !["saved", "local-saved"].includes(entry.info.status)) return;
       void this.flush(file).catch(() => {});
     };
+    const ended = (code: number) => {
+      if (!current()) return;
+      entry.socket = undefined;
+      // Who else is there is not known until the next connection.
+      this.emit({ type: "roster", fileId: file, ownClientId: "", participants: [] });
+      this.keptInk(entry);
+      if (code === 4409 || code === 4403) {
+        entry.stopped = code === 4409 ? "epoch-error" : "permission-error";
+        clearTimeout(entry.retry); entry.retry = undefined;
+      }
+      this.status(file, entry.stopped ?? "offline");
+      if (!entry.stopped) this.retry(file);
+    };
+    /** The service's first word on a connection (`ready`) says which epoch the connection is of. */
+    let greeted = false;
     socket.onopen = catchUp;
     socket.onmessage = message => {
       if (!current()) return;
       try {
         if (typeof message.data !== "string" || message.data.length > MAX_DOCUMENT_BYTES * 1.4) throw new Error("PAYLOAD_LIMIT");
         const event = JSON.parse(message.data);
+        if (event.type === "ready" && Number.isInteger(event.epoch)) {
+          if (event.epoch !== entry.record.epoch) { ended(4409); socket.close(); return; }
+          greeted = true;
+        }
         if (event.type === "update" && typeof event.update === "string" && typeof event.identity?.operationId === "string")
           void this.receive(file, event.update, event.identity).catch(() => this.status(file, "save-error"));
         if (event.type === "inkUpdate" && entry.ink && typeof event.chunkId === "string" && typeof event.update === "string" && Number.isInteger(event.seq)) {
-          // A chunk this device does not know yet is read with what else is new.
-          if (entry.ink.applyChunk(event)) { this.emitInk(file); this.keepInk(entry); }
+          // A chunk this device does not know yet is read with what else is new. So is what comes before `ready`: a stroke of the
+          // next epoch takes the mark of this one away from its chunk, which then could not be read any more.
+          if (greeted && entry.ink.applyChunk(event)) { this.emitInk(file); this.keepInk(entry); }
           else { entry.heard = undefined; void catchUp(); }
         }
         if (event.type === "role" && ["owner", "admin", "editor", "viewer"].includes(event.role)) {
@@ -724,19 +747,7 @@ export class BrowserSharedClient {
         }
       } catch { socket.close(1002); }
     };
-    socket.onclose = event => {
-      if (!current()) return;
-      entry.socket = undefined;
-      // Who else is there is not known until the next connection.
-      this.emit({ type: "roster", fileId: file, ownClientId: "", participants: [] });
-      this.keptInk(entry);
-      if (event.code === 4409 || event.code === 4403) {
-        entry.stopped = event.code === 4409 ? "epoch-error" : "permission-error";
-        clearTimeout(entry.retry); entry.retry = undefined;
-      }
-      this.status(file, entry.stopped ?? "offline");
-      if (!entry.stopped) this.retry(file);
-    };
+    socket.onclose = event => ended(event.code);
     socket.onerror = () => { if (current()) this.status(file, "offline"); };
   }
   private retry(file: string, error?: unknown) {

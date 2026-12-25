@@ -73,8 +73,8 @@ async function device(room: InkRoom, index = 0, kept = memoryStore(), { request,
     close: () => client.close(),
   };
 }
-const opened = async (room: InkRoom, index = 0, kept?: ReturnType<typeof memoryStore>) => {
-  const made = await device(room, index, kept);
+const opened = async (room: InkRoom, index = 0, kept?: ReturnType<typeof memoryStore>, link?: ReturnType<typeof roomLink>) => {
+  const made = await device(room, index, kept, link);
   closing.push(() => made.close());
   return made;
 };
@@ -242,6 +242,24 @@ describe("handwriting on a shared material through the iPad's client", () => {
     const before = reads();
     ipad.draw("ipad4"); await ipad.sent(); ipad.draw("ipad5"); await ipad.sent();
     expect(reads()).toBe(before);
+  });
+
+  it("reads a stroke on a page nobody had written on, which came while it was reading the others", async () => {
+    const server = room(), link = roomLink(server, 0);
+    let arrives = () => {}, late = Promise.resolve();
+    const ipad = await opened(server, 0, undefined, { ...link, request: async <T>(route: string, body?: unknown) => {
+      const answer = await link.request<T>(route, body);
+      if (route.endsWith("/chunks")) await late;
+      return answer;
+    } }), pc = await opened(server, 1);
+    late = new Promise(resolve => { arrives = resolve; });
+    closing.push(() => arrives());
+    const before = server.asked.length;
+    ipad.client.visible(ipad.file);
+    await expect.poll(() => server.asked.slice(before)).toContainEqual([0, "chunks"]);
+    pc.draw("pc1"); await pc.sent();
+    arrives();
+    await expect.poll(() => ids(ipad.session.project())).toEqual(["pc1"]);
   });
 
   it.each([["with", ["pc1"]], ["without", []]])("sets aside the strokes that were written on a page someone else removed, %s strokes of theirs on it", async (_, theirs) => {
@@ -490,6 +508,42 @@ describe("a shared material whose version changes", () => {
     expect(ipad.session.project().version).toBe("2.2");
     ipad.draw("k3"); await ipad.sent();
     expect(ids(server.document())).toEqual(["k1", "k3"]);
+  });
+
+  // The service sends a new connection what others write from the start, also before its own first word, which says the epoch.
+  it.each([["no stroke", []], ["a stroke", ["pc1"]]])("leaves its handwriting of 2.1 as it is when it is back in 2.2, with %s before the service's first word", async (_, early) => {
+    const server = room(), link = roomLink(server, 0);
+    let answers = () => {}, greets = () => {}, late = Promise.resolve();
+    const ipad = await opened(server, 0, undefined, { ...link, request: async <T>(route: string, body?: unknown) => { await late; return link.request<T>(route, body); } });
+    const pc = await opened(server, 1);
+    ipad.client.visible(ipad.file); pc.client.visible(pc.file);
+    ipad.draw("k1"); await ipad.sent();
+    server.disconnect(0);
+    ipad.draw("k2");
+    await ipad.session.writesSaved();
+    await pc.client.upgrade(pc.file, "2.2");
+    await pc.follow();
+    pc.client.visible(pc.file);
+    // The connection is back, and no request of this device has been answered yet.
+    late = new Promise(resolve => { answers = resolve; });
+    const greeted = new Promise<void>(resolve => { greets = resolve; });
+    closing.push(() => { greets(); answers(); });
+    server.greeting = index => index === 0 ? greeted : undefined;
+    server.offline.clear();
+    ipad.client.visible(null); ipad.client.visible(ipad.file);
+    await expect.poll(() => [...server.sockets.values()]).toContain(0);
+    for (const stroke of early) { pc.draw(stroke); await pc.sent(); }
+    expect(ids(ipad.session.project())).toEqual(["k1", "k2"]);
+    greets();
+    await expect.poll(() => ipad.session.status).toBe("epoch-error");
+    pc.draw("pc2"); await pc.sent();
+    expect(ids(ipad.session.project())).toEqual(["k1", "k2"]);
+    answers();
+    await ipad.follow();
+    expect(ids(ipad.kept.copies[0]!)).toEqual(["k1", "k2"]);
+    ipad.client.visible(ipad.file);
+    ipad.draw("k3"); await ipad.sent();
+    expect(ids(server.document())).toEqual(["k1", "k3", ...early, "pc2"]);
   });
 
   /** 共有の過去の版に戻された: 同じ教材の、新しい世代。 */
