@@ -91,6 +91,16 @@ it.each([
   expect(dialog()).not.toBeNull();
 });
 
+it("is not held back by an alert inside a closed panel", async () => {
+  const panel = document.createElement("aside");
+  panel.style.display = "none";
+  panel.innerHTML = '<p role="alert"></p>';
+  document.body.append(panel);
+  await mount();
+  await advance(70_000);
+  expect(dialog()).not.toBeNull();
+});
+
 it("waits for composition and recent activity to finish", async () => {
   await mount();
   window.dispatchEvent(new Event("compositionstart"));
