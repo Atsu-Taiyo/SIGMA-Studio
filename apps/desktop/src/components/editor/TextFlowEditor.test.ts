@@ -6,7 +6,7 @@ import { readStylesheet as readFileSync } from "../../../tests/helpers/read-styl
 import { Editor, getSchema, type Editor as TiptapEditor } from "@tiptap/core";
 import { Fragment, Schema, Slice } from "@tiptap/pm/model";
 import { AllSelection, EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   SigmaDocTextIdentity,
@@ -1428,6 +1428,69 @@ describe("キャレット復元のフォーカス所有権", () => {
     focusTextFlowSurface(editor, marks);
 
     expect(editor.state.storedMarks).toBeNull();
+    editor.destroy();
+  });
+});
+
+describe("焦点のある面へ中身を入れ直すとき", () => {
+  /** 窓は 400px。本文はその 1000px 上から始まり、カーソルの行も窓より上にある。 */
+  function mountFocused(caretIn: string) {
+    const canvas = document.createElement("div");
+    canvas.className = "editor-canvas";
+    document.body.append(canvas);
+    const editor = new Editor({
+      element: canvas,
+      extensions: createRichTextEngineExtensions({ blockExtensions: [SigmaDocTextAttrs, SigmaDocTextIdentity] }),
+      content: textFlowToTiptap(BODY),
+    });
+    applyTextFlowSelectionBookmark(editor, caretBookmark(caretIn, 1));
+    editor.view.dom.focus();
+    canvas.scrollTop = 1000;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this === canvas ? new DOMRect(0, 0, 600, 400) : new DOMRect(0, -1000, 600, 900);
+    });
+    vi.spyOn(editor.view, "coordsAtPos").mockReturnValue({ top: -900, bottom: -880, left: 10, right: 10 });
+    return { canvas, editor };
+  }
+  const BODY = [paragraph("p_1", "一"), paragraph("p_2", "二"), paragraph("p_3", "三"), paragraph("p_4", "四")];
+  const caretOf = (editor: TiptapEditor) => {
+    const { head } = getTextFlowSelectionBookmark(editor, null)!;
+    return `${head.blockId}:${head.offset}`;
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.body.replaceChildren();
+  });
+
+  it("元に戻すなど (`reveal: false`) では、見えていないカーソルのために紙面を動かさない", () => {
+    const { canvas, editor } = mountFocused("p_1");
+    setTextFlowContentPreservingSelection(editor, [...BODY], { reveal: false });
+    expect(canvas.scrollTop).toBe(1000);
+    expect(editor.isFocused).toBe(true);
+    expect(caretOf(editor)).toBe("p_1:1");
+    editor.destroy();
+  });
+
+  it("ほかの入れ直しでは、これまでどおりカーソルを見せる", () => {
+    const { canvas, editor } = mountFocused("p_1");
+    setTextFlowContentPreservingSelection(editor, [...BODY]);
+    expect(canvas.scrollTop).toBeLessThan(1000);
+    editor.destroy();
+  });
+
+  it("カーソルのある段落が無くなったら、面の末尾ではなく、すぐ手前の段落の終わりへ移す", () => {
+    const { editor } = mountFocused("p_2");
+    setTextFlowContentPreservingSelection(editor, BODY.filter((block) => block.id !== "p_2"), { reveal: false });
+    expect(caretOf(editor)).toBe("p_1:1");
+    expect(editor.isFocused).toBe(true);
+    editor.destroy();
+  });
+
+  it("手前に何も残らなければ、すぐ後ろの段落の頭へ移す", () => {
+    const { editor } = mountFocused("p_1");
+    setTextFlowContentPreservingSelection(editor, BODY.filter((block) => block.id !== "p_1"), { reveal: false });
+    expect(caretOf(editor)).toBe("p_2:0");
     editor.destroy();
   });
 });

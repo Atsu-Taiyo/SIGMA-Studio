@@ -20,6 +20,7 @@ import {
   getCaretSurfacesForBox,
   getFocusedCaretSurfaceUnitIds,
   getTextRunSurfaces,
+  isCaretShown,
   keepCaretThroughChange,
   registerCaretSurface,
   requestCaret,
@@ -270,7 +271,7 @@ describe("キャレット面の registry", () => {
       anchor: expect.objectContaining({ blockId: "p_1", offset: currentPosition }),
       head: expect.objectContaining({ blockId: "p_1", offset: currentPosition }),
       preferredX: null,
-    });
+    }, true);
   });
 
   it("DOM focus が先に BODY へ落ちても直近の surface の選択を後継面へ再配送する", () => {
@@ -308,7 +309,7 @@ describe("キャレット面の registry", () => {
       anchor: expect.objectContaining({ blockId: "p_1" }),
       head: expect.objectContaining({ blockId: "p_1" }),
       preferredX: null,
-    });
+    }, true);
   });
 
   it("focused surface の解除前にある pending を古い選択で上書きしない", () => {
@@ -346,7 +347,7 @@ describe("キャレット面の registry", () => {
     });
 
     expect(applyCaret).toHaveBeenCalledTimes(1);
-    expect(applyCaret).toHaveBeenCalledWith(intendedSelection);
+    expect(applyCaret).toHaveBeenCalledWith(intendedSelection, true);
   });
 
   it("別の UI へ明示的に focus した後は stale な surface を再アームしない", () => {
@@ -576,7 +577,7 @@ describe("キャレットの配送", () => {
       anchor: expect.objectContaining({ blockId: "p_1", offset: currentPosition }),
       head: expect.objectContaining({ blockId: "p_1", offset: currentPosition }),
       preferredX: null,
-    });
+    }, true);
     expect(ensureCaretVisible).toHaveBeenCalledTimes(1);
 
     finishCaretKeeperWindow();
@@ -778,7 +779,7 @@ describe("キャレットの配送", () => {
     flushPendingCaret();
 
     expect(source.applyCaret).toHaveBeenCalledTimes(1);
-    expect(source.applyCaret).toHaveBeenCalledWith(caretInBox);
+    expect(source.applyCaret).toHaveBeenCalledWith(caretInBox, true);
   });
 
   it("宛先が断片の表から消えたら保留を捨てる", () => {
@@ -929,6 +930,124 @@ describe("キャレットの配送", () => {
   });
 });
 
+describe("カーソルの場所が窓に見えているか", () => {
+  /** 窓は 0〜400px。`rows` は面ごとの、カーソルの行の上端。 */
+  function mount(rows: Record<string, number>, options: Record<string, Partial<CaretSurfaceFacets>> = {}) {
+    const canvas = document.createElement("div");
+    canvas.className = "editor-canvas";
+    document.body.append(canvas);
+    cleanups.push(() => canvas.remove());
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 400));
+    const unmount: Record<string, () => void> = {};
+    for (const [unitId, top] of Object.entries(rows)) {
+      const editor = createEditor("本文");
+      canvas.append(editor.view.dom);
+      vi.spyOn(editor.view, "coordsAtPos").mockReturnValue({ top, bottom: top + 20, left: 10, right: 10 });
+      unmount[unitId] = register(editor, { unitId, ownsBlock: (id) => id === unitId, posFor: () => 1, ...options[unitId] });
+    }
+    return { canvas, unmount };
+  }
+  const at = (blockId: string): TextFlowSelectionBookmark => {
+    const address = { blockId, offset: 0, affinity: "after" as const, kind: "text" as const };
+    return { anchor: address, head: address, preferredX: null };
+  };
+
+  it("窓の中の行だけを、見えているとみなす", () => {
+    mount({ above: -900, inside: 100, cut: 390, below: 900 });
+    expect(["above", "inside", "cut", "below", "missing"].map((id) => isCaretShown(at(id)))).toEqual([false, true, false, false, false]);
+  });
+
+  it("ページを跨ぐ枠の中では、その行を見せている面で測る", () => {
+    const inBox = { boxIds: ["box"], fragmentBlockIdFor: () => "box", localYFor: () => 500, ownsBlock: (id: string) => id === "p_box" };
+    mount({ source: -900, replica: 100 }, {
+      source: inBox,
+      replica: { ...inBox, surface: { kind: "fragmentReplica", blockId: "box", fragmentIndex: 1 } },
+    });
+    setFragmentTables({ box: { visibleHeight: 300, totalHeight: 700 } }, { box: [{ fragmentIndex: 1, sourceOffsetY: 300, height: 400 }] });
+    expect(isCaretShown(at("p_box"))).toBe(true);
+  });
+
+  describe("紙面を動かした後", () => {
+    /** ページを跨ぐ枠の、本文側に見えている行に焦点がある。 */
+    function focusInSplitBox() {
+      const applyCaret = vi.fn(() => true);
+      const ensureCaretVisible = vi.fn();
+      const { canvas, unmount } = mount({ source: 100 }, {
+        source: {
+          addressAt: () => at("p_box").head,
+          applyCaret,
+          boxIds: ["box"],
+          ensureCaretVisible,
+          fragmentBlockIdFor: () => "box",
+          localYFor: () => 100,
+          ownsBlock: (id) => id === "p_box",
+        },
+      });
+      const { editor } = getCaretSurfaces()[0];
+      const isFocused = vi.spyOn(editor, "isFocused", "get").mockReturnValue(true);
+      // 焦点のあるまま面が外れると、そのカーソルが次の test の面へ渡る予約として残る。
+      cleanups.push(() => isFocused.mockReturnValue(false));
+      const scrollCaretTo = (top: number) => {
+        vi.mocked(editor.view.coordsAtPos).mockReturnValue({ top, bottom: top + 20, left: 10, right: 10 });
+        canvas.dispatchEvent(new Event("scroll"));
+      };
+      /** ページ割りが変わる。戻り値は、カーソルを追って紙面を動かした回数。 */
+      const relayout = () => {
+        ensureCaretVisible.mockClear();
+        setFragmentTables({ box: { visibleHeight: 300, totalHeight: 700 } }, { box: [{ fragmentIndex: 1, sourceOffsetY: 300, height: 400 }] });
+        return ensureCaretVisible.mock.calls.length;
+      };
+      return { applyCaret, editor, relayout, scrollCaretTo, unmount: unmount.source };
+    }
+
+    it("見えているカーソルは、ページ割りが変わっても追う", () => {
+      const { relayout, scrollCaretTo } = focusInSplitBox();
+      expect(relayout()).toBe(1);
+      scrollCaretTo(40);
+      expect(relayout()).toBe(1);
+    });
+
+    // 1 ページ目の枠にカーソルを残し、下のページで元に戻すと、紙面が 1 ページ目へ飛んでいた。
+    it("窓の外に残したカーソルは追わない。見える所へ戻せば、また追う", () => {
+      const { relayout, scrollCaretTo } = focusInSplitBox();
+      scrollCaretTo(-3000);
+      expect(relayout()).toBe(0);
+      scrollCaretTo(100);
+      expect(relayout()).toBe(1);
+    });
+
+    it("残したカーソルの所へ打つか、カーソルを置き直すと、また追う", () => {
+      const { editor, relayout, scrollCaretTo } = focusInSplitBox();
+      scrollCaretTo(-3000);
+      keepCaretThroughChange(["box"], [{ type: "paragraph", id: "box", children: [] }], { historyGroup: "typing", selection: at("p_box") });
+      expect(relayout()).toBe(1);
+
+      scrollCaretTo(-3000);
+      editor.view.dom.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      expect(relayout()).toBe(1);
+    });
+
+    // 大きな教材は窓の近くだけを面にする。離れて外れた面が、図形を引いた時などにまとめて戻る。
+    it.each([["窓の外に残したカーソル", -3000, false], ["見えているカーソル", 100, true]])("作り直された面へ渡す %s", (_label, top, reveal) => {
+      const { scrollCaretTo, unmount } = focusInSplitBox();
+      scrollCaretTo(top);
+      unmount();
+      const applyCaret = vi.fn(() => true);
+      register(createEditor("本文"), { unitId: "next", ownsBlock: (id) => id === "p_box", applyCaret });
+      expect(applyCaret.mock.calls).toEqual([[at("p_box"), reveal]]);
+    });
+
+    it("頼まれて配るカーソルは、届く前に紙面が動いても見せる", () => {
+      const { applyCaret, scrollCaretTo } = focusInSplitBox();
+      scrollCaretTo(-3000);
+      requestCaret(at("p_box"));
+      scrollCaretTo(-2900);
+      expect(flushPendingCaret()).toBe(true);
+      expect(applyCaret.mock.calls).toEqual([[at("p_box"), true]]);
+    });
+  });
+});
+
 describe("届く前と届いた後の入力", () => {
   const caretAt = (blockId: string, offset: number): TextFlowSelectionBookmark => {
     const address = { affinity: "after" as const, blockId, kind: "text" as const, offset };
@@ -958,7 +1077,7 @@ describe("届く前と届いた後の入力", () => {
     change(["p_1", "p_new"], ["p_1", "p_new"], caretAt("p_new", 2));
 
     expect(flushPendingCaret()).toBe(true);
-    expect(body.applyCaret.mock.calls).toEqual([[caretAt("p_new", 2)]]);
+    expect(body.applyCaret.mock.calls).toEqual([[caretAt("p_new", 2), true]]);
   });
 
   it("IME の変換が終わるまで待った予約は、確定した文字の後ろへ配る", () => {
@@ -971,7 +1090,7 @@ describe("届く前と届いた後の入力", () => {
     composing.mockReturnValue(false);
     body.editor.view.dom.dispatchEvent(new Event("compositionend"));
 
-    expect(body.applyCaret.mock.calls).toEqual([[caretAt("p_new", 3)]]);
+    expect(body.applyCaret.mock.calls).toEqual([[caretAt("p_new", 3), true]]);
   });
 
   it("ほかのブロックに打っても、予約の位置は変わらない", () => {
@@ -980,7 +1099,7 @@ describe("届く前と届いた後の入力", () => {
     change(["p_1", "p_2"], ["p_1", "p_2"], caretAt("p_1", 1));
 
     flushPendingCaret();
-    expect(body.applyCaret.mock.calls).toEqual([[caretAt("p_2", 4)]]);
+    expect(body.applyCaret.mock.calls).toEqual([[caretAt("p_2", 4), true]]);
   });
 
   it("予約が無いときの打鍵は、何も予約しない", () => {
@@ -1004,7 +1123,7 @@ describe("届く前と届いた後の入力", () => {
     const body = registerBody();
 
     expect(ensureCaretAddress(caretAt("p_new", 0).head)).toBe(true);
-    expect(body.applyCaret.mock.calls).toEqual([[caretAt("p_new", 0)]]);
+    expect(body.applyCaret.mock.calls).toEqual([[caretAt("p_new", 0), true]]);
   });
 });
 
