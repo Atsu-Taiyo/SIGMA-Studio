@@ -90,11 +90,14 @@ jobs:
           name: browser-report-${{ matrix.shard }}
           path: test-results/browser-report.json
           retention-days: 14
+      # What the screen showed when a test fell, also when it passed at its second try (playwright.config.ts): a folder for each
+      # try which fell, and nothing when none did. The number of the attempt keeps the earlier ones when a job is run again.
       - uses: actions/upload-artifact@v7
-        if: failure()
+        if: ${{ !cancelled() }}
         with:
-          name: browser-e2e-${{ matrix.shard }}
-          path: apps/desktop/test-results/
+          name: browser-e2e-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: apps/desktop/test-results/*/
+          if-no-files-found: ignore
           retention-days: 7
 
   # One result for all of it. This is the check to make required: skipped, as on an ordinary PR, counts as passed.
