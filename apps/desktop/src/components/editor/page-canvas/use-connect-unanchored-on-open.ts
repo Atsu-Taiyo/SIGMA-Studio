@@ -3,7 +3,7 @@ import { normalizeOverlaySnapshot, type OverlayShape, type OverlaySnapshot, type
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import type { MeasuredBlock } from "../overlay-canvas/anchor";
-import { connectUnanchoredShapesToBody, type BodyPageBand } from "../overlay-canvas/connect-unanchored-shapes";
+import { connectUnanchoredShapesToBody, isUnconnected, type BodyPageBand } from "../overlay-canvas/connect-unanchored-shapes";
 import { areOverlayAnchorsEqual, withAncestorGroupIds } from "../overlay-canvas/reanchor-model";
 import { isTextFlowMeasurementReady } from "../text-flow/measurement-revision";
 
@@ -31,6 +31,8 @@ interface ConnectUnanchoredOnOpenInputs {
   blocks: MeasuredBlock[];
   /** `blocks` の行が、いま描かれている位置にあるか。だめなら測り直され、新しい `blocks` が来る。 */
   linesAreSettled: () => boolean;
+  /** 残っている測り直しをその場で済ませて、いま描かれている位置の `blocks` を返す。まだ決まらなければ null。 */
+  settleLines: () => MeasuredBlock[] | null;
   band: BodyPageBand;
   overlayRef: RefObject<PageOverlay>;
   onReanchorOverlayRef: RefObject<(overlay: PageOverlay, base: OverlaySnapshot) => void>;
@@ -59,6 +61,7 @@ export function useConnectUnanchoredOnOpen({
   flowRef,
   blocks,
   linesAreSettled,
+  settleLines,
   band,
   overlayRef,
   onReanchorOverlayRef,
@@ -113,9 +116,9 @@ export function useConnectUnanchoredOnOpen({
       if (!linesAreSettled()) {
         return;
       }
-      connect();
+      connect(blocks);
     };
-    const connect = () => {
+    const connect = (measured: MeasuredBlock[]) => {
       pass.done = true;
       const overlay = overlayRef.current;
       const snapshot = overlay?.overlaySnapshot;
@@ -141,7 +144,7 @@ export function useConnectUnanchoredOnOpen({
         withAncestorGroupIds([...openingShapes.values()], untouchable));
       const shapes = connectUnanchoredShapesToBody(
         normalized.shapes,
-        blocks,
+        measured,
         { pageStridePx, contentTopPx, contentHeightPx },
         { untouchableShapeIds: protectedGroups },
       );
@@ -162,8 +165,13 @@ export function useConnectUnanchoredOnOpen({
     const flow = flowRef.current;
     // 描き終えてから入力を渡す: 図形の横の文字は、直す前の本文から控える (`useFiguresFollowText`)。
     const connectBeforeEdit = () => {
-      if (flow && !pass.done && !pass.gaveUp && isTextFlowMeasurementReady(flow) && linesAreSettled()) {
-        flushSync(connect);
+      if (!flow || pass.done || pass.gaveUp || !isTextFlowMeasurementReady(flow) ||
+        !overlayRef.current?.overlaySnapshot?.shapes.some(isUnconnected)) {
+        return;
+      }
+      const measured = settleLines();
+      if (measured) {
+        flushSync(() => connect(measured));
       }
     };
     EDITING_EVENTS.forEach((type) => flow?.addEventListener(type, connectBeforeEdit, true));
@@ -173,7 +181,7 @@ export function useConnectUnanchoredOnOpen({
       }
       EDITING_EVENTS.forEach((type) => flow?.removeEventListener(type, connectBeforeEdit, true));
     };
-  }, [blocks, contentHeightPx, contentTopPx, docId, enabled, flowRef, linesAreSettled, onReanchorOverlayRef, overlayRef, pageStridePx, paused, untouchableShapeIdsRef]);
+  }, [blocks, contentHeightPx, contentTopPx, docId, enabled, flowRef, linesAreSettled, onReanchorOverlayRef, overlayRef, pageStridePx, paused, settleLines, untouchableShapeIdsRef]);
 
   return useCallback(() => {
     const pass = passRef.current;
