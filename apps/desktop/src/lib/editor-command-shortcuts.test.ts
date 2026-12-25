@@ -15,6 +15,7 @@ import {
   formatCustomCommandDescription,
   formatShortcutText,
   getShortcutForCommand,
+  isRedoAliasShortcut,
   parseEditorCustomCommands,
   parseEditorShortcutOverrides,
   resolveEditorCommandCatalog,
@@ -136,6 +137,16 @@ describe("editor command shortcuts", () => {
     expect(findCommandByShortcut(keyEvent({ key: "d", metaKey: true }), {})?.commandId).toBe("overlay.duplicate");
     expect(findCommandByShortcut(keyEvent({ key: "ArrowUp", metaKey: true, shiftKey: true }), {})?.commandId)
       .toBe("overlay.arrange.front");
+  });
+
+  it("takes exactly Ctrl+Y as a second redo key, except on macOS where it is a math template", () => {
+    const ctrlY = keyEvent({ key: "y", ctrlKey: true });
+    expect(isRedoAliasShortcut(ctrlY, "windows")).toBe(true);
+    expect(isRedoAliasShortcut(ctrlY, "other")).toBe(true);
+    expect(isRedoAliasShortcut(ctrlY, "mac")).toBe(false);
+    for (const extra of [{ shiftKey: true }, { altKey: true }, { metaKey: true }, { ctrlKey: false }, { key: "z" }]) {
+      expect(isRedoAliasShortcut(keyEvent({ key: "y", ctrlKey: true, ...extra }), "windows")).toBe(false);
+    }
   });
 
   it("does not claim arrange shortcuts without an editable overlay selection", () => {

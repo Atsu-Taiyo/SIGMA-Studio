@@ -35,6 +35,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.restoreAllMocks();
 });
 
 function textOf(): string {
@@ -104,6 +105,25 @@ describe("CommentRichTextEditor", () => {
     // しかし文書 undo は要求していない。
     expect(events).toEqual([]);
     window.removeEventListener(NATIVE_HISTORY_COMMAND_EVENT, listener);
+  });
+
+  it("redoes its own draft with Ctrl+Y on Windows instead of inserting the simultaneous-equations template", () => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+    const onChange = vi.fn();
+    render([{ type: "text", text: "下書き" }], onChange);
+    const dom = container.querySelector<HTMLElement>(".ProseMirror")!;
+    const { editor } = dom as HTMLElement & { editor: Editor };
+    const press = (key: string) => act(() => {
+      dom.dispatchEvent(new KeyboardEvent("keydown", { key, code: `Key${key.toUpperCase()}`, ctrlKey: true, bubbles: true, cancelable: true }));
+    });
+    act(() => { editor.commands.insertContentAt(editor.state.doc.content.size - 1, "の続き"); });
+    expect(textOf()).toBe("下書きの続き");
+    press("z");
+    expect(textOf()).toBe("下書き");
+    press("y");
+    expect(textOf()).toBe("下書きの続き");
+    expect(container.querySelector("math-field, [data-math-inline]")).toBeNull();
+    expect(onChange.mock.lastCall?.[0]).toEqual([{ type: "text", text: "下書きの続き" }]);
   });
 
   it("sends with Enter, keeps Shift+Enter as a line break, and lets an open mention list take Enter", async () => {
