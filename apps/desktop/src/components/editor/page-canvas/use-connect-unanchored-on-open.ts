@@ -1,6 +1,7 @@
 "use client";
 import { normalizeOverlaySnapshot, type OverlayShape, type OverlaySnapshot, type PageOverlay } from "@/features/document";
 import { useCallback, useEffect, useRef, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import type { MeasuredBlock } from "../overlay-canvas/anchor";
 import { connectUnanchoredShapesToBody, type BodyPageBand } from "../overlay-canvas/connect-unanchored-shapes";
 import { areOverlayAnchorsEqual, withAncestorGroupIds } from "../overlay-canvas/reanchor-model";
@@ -13,6 +14,8 @@ import { isTextFlowMeasurementReady } from "../text-flow/measurement-revision";
 const OPEN_SETTLE_MS = 300;
 /** 本文の描き込みを待つ上限 (回数 × `OPEN_SETTLE_MS`)。越えたら今回は繋がない。 */
 const MAX_SETTLE_ATTEMPTS = 20;
+/** 本文を変える入力。改行や削除のキーは、エディタが `keydown` で処理し、`beforeinput` が来ない。 */
+const EDITING_EVENTS = ["keydown", "beforeinput", "paste", "cut", "drop"] as const;
 
 interface ConnectUnanchoredOnOpenInputs {
   docId: string;
@@ -38,6 +41,9 @@ interface ConnectUnanchoredOnOpenInputs {
 /**
  * 教材を開いたとき、本文と繋がっていない図形 (錨が無い・ページに固定) を、その図形がある高さの本文へ 1 回だけ
  * 繋ぐ。すでに繋がっている図形は変えない。どこへ繋ぐかは `connectUnanchoredShapesToBody`。
+ *
+ * 落ち着く前に本文を直し始めたら、直す前に、いま描かれている高さで繋ぐ。直した後の高さで繋ぐと、図形は横にあった
+ * 文字に付いていかず、元の場所に残る。
  *
  * 開いている間に後から入った図形には使わない: 貼り付けなど、その場で選んだ繋ぎ方を操作の途中で書き換えない。
  * 錨の無い図形は、これまでどおり計測のたびの補修 (`attachUnanchoredShapesToMeasuredBlocks`) が繋ぐ。
@@ -107,6 +113,9 @@ export function useConnectUnanchoredOnOpen({
       if (!linesAreSettled()) {
         return;
       }
+      connect();
+    };
+    const connect = () => {
       pass.done = true;
       const overlay = overlayRef.current;
       const snapshot = overlay?.overlaySnapshot;
@@ -149,10 +158,20 @@ export function useConnectUnanchoredOnOpen({
       onReanchorOverlayRef.current?.(nextOverlay, normalized);
     };
     timer = window.setTimeout(attempt, OPEN_SETTLE_MS);
+
+    const flow = flowRef.current;
+    // 描き終えてから入力を渡す: 図形の横の文字は、直す前の本文から控える (`useFiguresFollowText`)。
+    const connectBeforeEdit = () => {
+      if (flow && !pass.done && !pass.gaveUp && isTextFlowMeasurementReady(flow) && linesAreSettled()) {
+        flushSync(connect);
+      }
+    };
+    EDITING_EVENTS.forEach((type) => flow?.addEventListener(type, connectBeforeEdit, true));
     return () => {
       if (timer !== null) {
         window.clearTimeout(timer);
       }
+      EDITING_EVENTS.forEach((type) => flow?.removeEventListener(type, connectBeforeEdit, true));
     };
   }, [blocks, contentHeightPx, contentTopPx, docId, enabled, flowRef, linesAreSettled, onReanchorOverlayRef, overlayRef, pageStridePx, paused, untouchableShapeIdsRef]);
 
