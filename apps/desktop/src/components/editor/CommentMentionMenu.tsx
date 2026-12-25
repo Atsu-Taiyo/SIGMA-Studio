@@ -4,6 +4,7 @@ import type { Editor } from "@tiptap/core";
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { COMMENT_AI_MENTION_AGENTS } from "@/lib/comment-agent-mentions";
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
 import { useT } from "@/lib/i18n/react";
 import { CommentAuthorAvatar } from "./CommentAuthorAvatar";
 import { commentMentionQuery, insertCommentAgentMention, insertCommentMention, type CommentMentionCandidate, type LoadCommentMentionCandidates } from "./comment-mentions";
@@ -86,7 +87,7 @@ export function CommentMentionMenu({ editor, loadCandidates }: {
     dom.setAttribute("aria-expanded", "true");
     if (candidates[selected]) dom.setAttribute("aria-activedescendant", `${id}-${selected}`);
     const keydown = (event: KeyboardEvent) => {
-      if (event.isComposing || editor.view.composing || event.keyCode === 229) return;
+      if (isComposingKeyboardEvent(event) || editor.view.composing) return;
       if (!["ArrowUp", "ArrowDown", "Enter", "Tab", "Escape"].includes(event.key)) return;
       if ((event.key === "Enter" || event.key === "Tab") && !candidates[selected]) return;
       event.preventDefault();

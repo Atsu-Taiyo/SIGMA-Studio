@@ -21,6 +21,7 @@ import {
   normalizeAiImageAnnotations,
   type AiImageAnnotation,
 } from "@/lib/ai/ai-image-annotations";
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
 import { useT } from "@/lib/i18n/react";
 import type { AiEditShapeOnlyPreview } from "@/lib/ai/ai-edit-shape-preview";
 import { OverlayPreviewSvg } from "./AiChatPreviewImages";
@@ -256,7 +257,7 @@ export function AiImageAnnotationDialog({
   }, [draftShape, imageSize]);
 
   const handleTextareaKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing || event.keyCode === 229) {
+    if (isComposingKeyboardEvent(event.nativeEvent)) {
       return;
     }
     if (event.key === "Escape") {

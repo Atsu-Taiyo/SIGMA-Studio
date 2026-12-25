@@ -47,6 +47,7 @@ import { TextField } from "@/components/ui/TextField";
 import { LINE_HEIGHT_STEP, MAX_LINE_HEIGHT, MIN_LINE_HEIGHT, orderedListMarkerText, stepFontSize, type FontSizeStepDirection } from "@/features/document";
 import { DocumentTitleText } from "@/features/rendering/adapters/react";
 import { PROBLEM_DISPLAY_PARTS } from "@/features/rendering/core";
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
 import type { Translate } from "@/lib/i18n";
 import { OVERLAY_IMAGE_FILE_ACCEPT } from "@/lib/overlay-image-files";
 import { AlertTriangle, AppWindow, ArrowDownRight, ArrowLeft, Bold, BookOpen, Braces, BringToFront, Building2, ChartSpline, Check, ChevronDown, ChevronRight, ChevronUp, ClipboardPaste, Clock3, Code, Columns3, Copy, Cuboid, Download, Eye, FileCog, FilePlus, FileQuestion, FileText, Highlighter, ImageIcon, Italic, Keyboard, LayoutTemplate, Library, List, ListChevronsUpDown, ListOrdered, ListPlus, Loader2, MessageSquare, Minus, MinusCircle, MoreHorizontal, MoveDown, MoveUp, PaintBucket, PenLine, Plus, PlusCircle, Puzzle, Quote, RectangleVertical, Redo2, Replace, Rows3, Search, SendToBack, SeparatorHorizontal, Shapes, Share2, Sigma, SlidersHorizontal, Sparkles, Square, SquareFunction, Trash2, Type, Underline, Undo2, X } from "lucide-react";
@@ -897,7 +898,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         }}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
-            if (event.nativeEvent.isComposing) {
+            if (isComposingKeyboardEvent(event.nativeEvent)) {
               event.preventDefault();
               return;
             }

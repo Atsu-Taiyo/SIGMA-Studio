@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 
 import { IconButton } from "./Button";
 import { wasLastInputKey } from "./last-input";
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
 import { useT } from "@/lib/i18n/react";
 
 import styles from "./Modal.module.css";
@@ -433,7 +434,7 @@ function OpenModalFrame({
       }
       if (event.key === "Escape" && closeOnEscapeRef.current) {
         // 変換中の Esc は変換の取り消し。ダイアログは閉じない。
-        if (event.isComposing || event.keyCode === 229) {
+        if (isComposingKeyboardEvent(event)) {
           return;
         }
         // The open Select handles Escape at document capture too. Let it close

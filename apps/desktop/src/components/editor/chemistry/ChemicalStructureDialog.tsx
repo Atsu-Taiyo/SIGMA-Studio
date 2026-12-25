@@ -28,7 +28,7 @@ export default function ChemicalStructureDialog({ onInsert, onClose }: Props) {
   return (
     <ModalFrame open size="lg" onDismiss={onClose} closeOnEscape={!query}
       onKeyDown={event => {
-        if (event.key === "Escape" && query && !event.nativeEvent.isComposing) setQuery("");
+        if (event.key === "Escape" && query) setQuery("");
       }}>
       <ModalHeader title={t("insert.chemistry.title")} onClose={onClose}
         actions={<Button size="sm" onClick={() => setDrawing(true)}>{t("chemistryEditor.reset")}</Button>} />
@@ -40,7 +40,6 @@ export default function ChemicalStructureDialog({ onInsert, onClose }: Props) {
           value={query}
           onChange={setQuery}
           onKeyDown={event => {
-            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === "Enter" && choice) {
               event.preventDefault();
               onInsert(choice.spec);
