@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { OverlayShape, SigmaBlock, SigmaDocument } from "@/features/document";
 
-import { documentSearchText } from "./document-search-text";
+import { documentSearchLines, documentSearchText } from "./document-search-text";
 
 describe("documentSearchText", () => {
   it("reads every block that holds prose, in document order, one block per line", () => {
@@ -91,6 +91,57 @@ describe("documentSearchText", () => {
     expect(documentSearchText({
       chapters: [{ content: [{ type: "paragraph", id: "p", children: [{ type: "text", text: "旧形式" }] }] }],
     } as unknown as SigmaDocument)).toBe("旧形式");
+  });
+});
+
+describe("documentSearchLines", () => {
+  /** 行の文字と、それを描いているもの。 */
+  const drawnBy = (document: SigmaDocument) => documentSearchLines(document).map(({ children, ...line }) => ({
+    text: children.map((node) => node.type === "text" ? node.text : node.tex).join(""),
+    ...line,
+  }));
+
+  it("names what draws each line in the body: the block, the list item, the box and the problem", () => {
+    const paragraph = (id: string, text: string) => ({ type: "paragraph", id, children: [{ type: "text", text }] });
+    expect(drawnBy(documentWith([
+      { type: "section", id: "s", title: "章" },
+      { type: "list", id: "l", listType: "bullet", items: [{
+        type: "listItem",
+        id: "li",
+        children: [{ type: "text", text: "項目" }],
+        continuations: [paragraph("c", "続き")],
+        nested: [{ type: "list", id: "n", listType: "ordered", items: [{ type: "listItem", id: "ni", children: [{ type: "text", text: "入れ子" }] }] }],
+      }] },
+      { type: "boxBlock", id: "b", styleId: "plain", title: [{ type: "text", text: "枠の題" }], blocks: [paragraph("bp", "枠の中")] },
+      { type: "problem", id: "pr", tags: ["微分"], prompt: [paragraph("q", "問い")] },
+    ] as unknown as SigmaBlock[]))).toEqual([
+      { text: "章", id: "s" },
+      { text: "項目", id: "li" },
+      { text: "続き", id: "c" },
+      { text: "入れ子", id: "ni" },
+      { text: "枠の題", id: "b" },
+      { text: "枠の中", id: "bp" },
+      { text: "微分", id: "pr" },
+      { text: "問い", id: "q" },
+    ]);
+  });
+
+  it("names the shape, the cell, and the header or footer with the page its text is for", () => {
+    const document = documentWith([]);
+    const paragraph = (id: string, text: string) => ({ type: "paragraph", id, children: [{ type: "text", text }] });
+    document.pageLayout = {
+      header: { blocks: [paragraph("h", "頭")], pageContents: [{ page: 2, blocks: [paragraph("h2", "2頁の頭")] }] },
+      footer: { blocks: [paragraph("f", "足")] },
+      overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [textShape("t", "図の注記"), tableShape("tb", "表の中身")] } },
+    } as unknown as SigmaDocument["pageLayout"];
+
+    expect(drawnBy(document)).toEqual([
+      { text: "頭", id: "h", region: { kind: "header" } },
+      { text: "2頁の頭", id: "h2", region: { kind: "header", page: 2 } },
+      { text: "足", id: "f", region: { kind: "footer" } },
+      { text: "図の注記", id: "t", shape: {} },
+      { text: "表の中身", id: "tb", shape: { cellId: "cell" } },
+    ]);
   });
 });
 

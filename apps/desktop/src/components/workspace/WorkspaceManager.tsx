@@ -9,7 +9,7 @@ import { Button, IconButton } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useWorkspaceLibrary } from "./use-workspace-search";
 import { useWorkspaceBodySearch } from "./use-workspace-body-search";
-import { WorkspaceSearchMore } from "./WorkspaceSearchMore";
+import { SEARCH_RESULT_PAGE_SIZE, WorkspaceSearchMore } from "./WorkspaceSearchMore";
 import { useWorkspaceComments } from "./use-workspace-comments";
 import { WorkspaceJoinDialog } from "./WorkspaceJoinDialog";
 import { WorkspaceCommentsPanel } from "./WorkspaceCommentsPanel";
@@ -97,8 +97,6 @@ import type { Translate } from "@/lib/i18n/translator";
 import { WorkspaceCollaborationAccount } from "@/features/collaboration/renderer/CollaborationAccountControl";
 
 const ALL_FOLDERS = "all";
-/** 検索結果を一度に描く数。「さらに表示」1 回ごとにこれだけ足す。 */
-const SEARCH_RESULT_PAGE_SIZE = 100;
 
 type FolderFilter = typeof ALL_FOLDERS | string;
 type SaveStatus = "idle" | "loading" | "saving" | "error" | "saved";
