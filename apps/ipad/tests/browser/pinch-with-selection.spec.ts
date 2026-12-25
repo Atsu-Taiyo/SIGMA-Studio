@@ -119,9 +119,10 @@ for (const board of [false, true]) test.describe(board ? "ホワイトボード"
     await expect.poll(() => kept(page, "filled")).toEqual(lay);
   });
 
-  test("もう動き始めていた図形も、2本目の指がどこに付いても元の所へ戻る", async ({ page }) => {
+  test("もう動き始めていた図形も、2本目の指がどこに付いても元の所へ戻り、選んだままになる", async ({ page }) => {
     await open(page, everything({ board }));
-    await choose(page, "塗った図形");
+    // The tool which draws figures gives up what it was drawing as well. Here that is nothing.
+    await choose(page, "塗った図形", "図形");
     const lay = await kept(page, "filled");
     for (const [name, where] of Object.entries(SECOND)) {
       await watch(page, "filled");
@@ -129,6 +130,7 @@ for (const board of [false, true]) test.describe(board ? "ホワイトボード"
       expect(await strayed(page), `${name}: it had gone`).toBeGreaterThan(20);
       expect(await kept(page, "filled"), name).toEqual(lay);
       await expect(page.locator("[data-notebook-moving]"), name).toHaveCount(0);
+      await expect(page.locator(".notebook-selection"), name).toHaveCount(1);
     }
   });
 

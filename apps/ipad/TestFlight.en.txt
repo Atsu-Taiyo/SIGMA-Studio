@@ -8,18 +8,19 @@ Notes made with this version may not open in the next one. Please use it for tri
 • Formulas in the name of a note now appear as formulas in its tab and on the home screen.
 • The field for asking SIGMA AI and your own questions now look the same as on the computer. Formulas in your questions appear as formulas.
 • The home screen with nothing to show, the progress of imports and exports, and the weekly usage and the extensions in the settings now look the same as on the computer.
-• Fixed: zooming with two fingers while a figure or a text box was selected could move it.
+• Fixed: zooming with two fingers while a figure or a text box was selected could move it or deselect it.
 • Fixed: undo and redo could jump to the first page while you were looking at a later one.
 • Fixed: in a text box taller than the screen, the line you were writing stuck to the bottom edge.
 • Fixed: the list of shapes jumped to a corner when the window changed its width while the list was open.
 • Fixed: in a narrow window, the buttons of the island beside the text you are writing became too small, and the words of notices were cut off.
+• Fixed: a heading far away in the outline of the page list opened at the wrong place, and the first line of a note opened for the first time was partly hidden by the tools.
 • Fixed: pressing Zoom in or Zoom out several times could move the page away from where you were looking.
 • Fixed: using “Save as image” again right away could leave the red sheet or the marks of the selection in the image.
 
 Please try
 • Place the island of the pen at the top, bottom, left and right, and write. Is there a side that suits you? Does it ever move when you only meant to press a button?
 • Place the island at the bottom and write in the text with the on-screen keyboard. Can you always see the line you are writing?
-• Select a figure, put your first finger on it, and zoom with two fingers. Does the figure stay in place? When you move it with one finger, does it feel heavy at the start?
-• Search the home screen for words inside a material and tap a result. Does it open at those words?
+• Select a figure, put your first finger on it, and zoom with two fingers. Does the figure stay in place, and stay selected? When you move it with one finger, does it feel heavy at the start?
+• Search the home screen for words inside a material and tap a result. Does it open at those words, and does the paper stay still there?
 • Draw a line on one of the later pages, then undo and redo it. Does the paper stay where it is?
 • Close the app and open it again. Does the pen of the logo draw the Σ smoothly?

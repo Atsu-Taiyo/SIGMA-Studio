@@ -302,7 +302,8 @@ export function useInkGestures(options: {
       g.fading?.clear();
       g.erased?.shown.restore();
       g.erased?.rubbed?.restore();
-      if (tool === "shape") latest.current.sketch(g.points, "off", tapped(g));
+      // What was moved was not being drawn. To give up a drawing lets go of what is chosen.
+      if (tool === "shape" && g.mode === "draw") latest.current.sketch(g.points, "off", tapped(g));
     };
     /** What is left under a scribble. A marker and a tape go back and forth to cover, and a shape is meant to stay. */
     const scratched = (g: Gesture) => {

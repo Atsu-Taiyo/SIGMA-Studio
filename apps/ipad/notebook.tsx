@@ -1,3 +1,4 @@
+import "./scroll-by";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { OpenNote, type NoteEvents, type NoteFacts, type Opened } from "./OpenNote";
 import { NoteTabs, type Tab } from "./NoteTabs";

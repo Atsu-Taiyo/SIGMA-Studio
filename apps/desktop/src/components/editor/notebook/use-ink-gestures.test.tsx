@@ -87,11 +87,11 @@ it("does not take a stroke to another material", () => {
 });
 
 /** What a hand does on a figure which is chosen, so many ms after it has landed there at (200, 100). */
-function chosen(pointerType: string) {
+function chosen(pointerType: string, more?: Partial<Parameters<typeof useInkGestures>[0]>) {
   const canvas = page(), moveSelection = vi.fn(), tapChosen = vi.fn(), fingerMoved = vi.fn();
   canvas.innerHTML = '<div data-overlay-shape-id="figure"></div><div class="notebook-selection"></div>';
   const [figure, frame] = Array.from(canvas.children) as HTMLElement[];
-  act(() => root.render(<Tools canvas={canvas} note="note-a" more={{ selection: ["figure"], moveSelection, tapChosen, fingerMoved }}/>));
+  act(() => root.render(<Tools canvas={canvas} note="note-a" more={{ selection: ["figure"], moveSelection, tapChosen, fingerMoved, ...more }}/>));
   const hand = (type: string, x: number, ms: number, on = frame) => {
     const event = new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 2, pointerType, isPrimary: true, clientX: 200 + x, clientY: 100 });
     Object.defineProperty(event, "timeStamp", { value: 5000 + ms });
@@ -150,4 +150,12 @@ it("puts it back when the finger was the first of two, and says nothing of that:
   expect([moveSelection, tapChosen, fingerMoved].map(told => told.mock.calls.length)).toEqual([0, 0, 0]);
   hand("pointerdown", 0, 2000, canvas); hand("pointercancel", 0, 2010, canvas);
   expect(fingerMoved).toHaveBeenCalledOnce();
+});
+
+it("gives up no figure which nobody was drawing when the second finger lands beside one which was moved: that would let go of what is chosen", () => {
+  const sketch = vi.fn(), { frame, hand, seen } = chosen("touch", { tool: "shape", sketch });
+  hand("pointerdown", 0, 0); hand("pointermove", 40, 300);
+  callOff(frame, 2, { x: 240, y: 100 });
+  expect(seen()).toEqual(LIES);
+  expect(sketch).not.toHaveBeenCalled();
 });
