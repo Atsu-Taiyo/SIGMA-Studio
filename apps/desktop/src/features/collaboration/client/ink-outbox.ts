@@ -215,9 +215,18 @@ function parseStored(raw: string): StoredInkCommit | undefined {
   }
 }
 
-/** 送っていない手書きがあるか (教材は開かずに見る)。`stash` は、教材に戻せなかった線の控えも数える。 */
+/**
+ * 送っていない手書きがあるか (教材は開かずに見る)。書きかけで終わったものも数える。`stash` は、教材に戻せなかった線の控えも数える。
+ * 置き場所が読めなければ投げる。
+ */
 export async function hasUnsentInk(store: InkStore, { stash = false } = {}): Promise<boolean> {
-  return (await store.names()).some((name) => PENDING.test(name) || (stash && name === STASH));
+  return (await store.names()).some((name) => /^\d{12}-/.test(name) || (stash && name === STASH));
+}
+
+/** The strokes set aside are the person's, not the record's: the record in `to` gets just the ones of the record in `from`. */
+export async function carryInkStash(from: InkStore, to: InkStore): Promise<void> {
+  const strokes = await readList<InkStroke>(from, STASH);
+  await (strokes.length ? to.write(STASH, JSON.stringify(strokes)) : to.remove(STASH));
 }
 
 /** 送る先と、最新の取り直し。 */

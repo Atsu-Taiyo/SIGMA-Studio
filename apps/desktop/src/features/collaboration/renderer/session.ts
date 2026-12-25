@@ -227,6 +227,8 @@ export class RendererDocumentSession implements DocumentSession {
     readonly info: SessionInfo,
     private readonly bridge: CollaborationBridge,
     private readonly commitView: (notify: () => void) => void = notify => notify(),
+    /** What was on screen of the record that this one takes the place of. It stays until the strokes of this one are read. */
+    private before?: SigmaDocument,
   ) {
     this.replica = new SharedDocument(
       fromBase64(info.state, MAX_DOCUMENT_BYTES),
@@ -278,6 +280,14 @@ export class RendererDocumentSession implements DocumentSession {
       !["permission-error", "save-error", "epoch-error"].includes(this.status)
     );
   }
+  get replacing(): boolean {
+    return !this.writable && this.role !== "viewer" && !this.writeFailed && !this.syncDetail?.held
+      && !["permission-error", "save-error"].includes(this.status)
+      // A material that is being opened has not been written to yet.
+      && (!this.ink || this.ink.ready || Boolean(this.before));
+  }
+  /** The view of the document as it is now, when an editor has taken it. */
+  get shown(): SigmaDocument | undefined { return this.projectedVersion === this.projectionVersion ? this.projection : undefined; }
   /** Stops input while main switches the document's record, or gives it back. */
   setInputPaused(paused: boolean): void {
     if (this.inputPaused === paused) return;
@@ -304,7 +314,7 @@ export class RendererDocumentSession implements DocumentSession {
     return this.projection;
   }
   private readDocument(): SigmaDocument {
-    if (!this.ink?.ready) return parseSigmaDocument(this.shared.project());
+    if (!this.ink?.ready) return (this.ink && this.before) ?? parseSigmaDocument(this.shared.project());
     const whole = this.ink.project(this.shared);
     this.inkShown ||= Boolean(whole);
     // The body can come before a chunk that it places. The last whole view stays until both are here, or until an edit made here
@@ -384,7 +394,8 @@ export class RendererDocumentSession implements DocumentSession {
       const before = this.project();
       const ready = ink.ready;
       this.announceUpdate();
-      if (ink.replace(state)) this.projectionVersion++;
+      if (ink.replace(state) || this.before) this.projectionVersion++;
+      this.before = undefined;
       if (!ready || this.project() !== before) this.notifyDocument();
       this.notifyStatus();
     } catch {
@@ -765,12 +776,12 @@ export class RendererDocumentSession implements DocumentSession {
       return;
     }
     if (event.type === "status") {
-      const writable = this.writable;
+      const { writable, replacing } = this;
       this.status = this.writeFailed ? "save-error" : event.status;
       this.role = event.role;
       this.syncDetail = event.detail;
       this.notifyStatus();
-      if (writable !== this.writable)
+      if (writable !== this.writable || replacing !== this.replacing)
         this.notifyDocument();
       return;
     }

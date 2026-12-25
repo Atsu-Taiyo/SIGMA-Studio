@@ -421,6 +421,17 @@ export const workspace = {
     notConfigured: "The Web connection has not been configured. Contact your administrator.",
     actionFailed: "Could not complete the action. Check your connection and access, then try again.",
     alreadyOpen: "This material is open in another tab. Close it there, then try again.",
-    epochChanged: "This material was restored to an earlier version. Unsent browser edits have been retained. Check the restored material in the desktop app.",
+    noRoom: "Could not complete the action because the browser has no storage left. Free some space, then try again.",
+    kept: {
+      title: "Changes that could not be sent are kept here",
+      help: "These changes had not been sent from this browser when a shared material got a new version. The whole material as you were editing it is kept, in this browser only. Clearing the browser's data removes it, so save it to a file. You can open the file in the desktop app.",
+      withoutInk: "Without handwriting", save: "Save to file", remove: "Delete “{{title}}”",
+      removeTitle: "Delete changes that could not be sent", removeWarning: "This material is only in this browser. Once deleted, it cannot be brought back.", removeFailed: "Could not delete the changes",
+      unsentNote: "Changes not sent from this browser are not in the new version. They are kept in this browser before it opens.",
+      made: "Changes that could not be sent are kept as “{{title}}”. You can also save it to a file from the list of shared materials.",
+      noRoom: "The new version could not be opened because the browser has no storage left. Your unsent changes are still here. Save them to a file, free some space, then open the material again.",
+      failed: "The new version could not be opened because your unsent changes could not be kept as a copy. They are still here. Save them to a file, then open the material again.",
+      loadFailed: "Could not check for changes that could not be sent. Open this page again.",
+    },
   },
 } satisfies TranslationsOf<typeof ja>;

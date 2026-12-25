@@ -213,7 +213,9 @@ export class BrowserSharedClient {
     if (entry.stopped) state = entry.stopped;
     entry.info.status = state;
     entry.info.role = entry.record.role;
-    this.emit({ type: "status", fileId: file, status: state, role: entry.record.role });
+    this.emit({ type: "status", fileId: file, status: state, role: entry.record.role, detail: {
+      pendingOperations: entry.record.outbox.length, pendingAssets: Object.values(entry.record.assets).filter(asset => asset.pending).length,
+    } });
   }
   private serial<T>(entry: Entry, run: () => Promise<T>): Promise<T> {
     if (this.closed) return Promise.reject(new Error("ACCOUNT_CHANGED"));
@@ -322,7 +324,9 @@ export class BrowserSharedClient {
     };
     const document = settle(), file = document.docId;
     const record: BrowserSharedRecord = { actorId: this.user.actorId, sharedDocumentId: id, epoch, state: "", role,
-      outbox: kept?.outbox ?? [], assets: cached?.assets ?? {} };
+      outbox: kept?.outbox ?? [],
+      // An image that was never sent belongs to the edits that are kept apart.
+      assets: Object.fromEntries(Object.entries(cached?.assets ?? {}).filter(([, asset]) => kept || !asset.pending)) };
     const read = isNotebookVersion(document.version) && this.store.ink ? await this.readInk(record, Boolean(snapshot)) : undefined;
     if (cached && !kept) await this.keepApart(cached);
     const handwriting = read && { ...read, ink: await this.openInk(record, read.accepted) };
@@ -422,11 +426,12 @@ export class BrowserSharedClient {
   follow(file: string): Promise<SessionInfo> {
     const entry = this.entry(file);
     return entry.following ??= (async () => {
-      const { sharedDocumentId: id } = entry.record;
+      const { sharedDocumentId: id, epoch } = entry.record;
       const snapshot = await this.snapshot(id);
       this.disconnect(entry);
       await entry.syncing?.catch(() => {}); await entry.tail;
-      return this.openRecord(id, snapshot);
+      // The server can also end a connection to the version it still has. Then it takes the edits, and nothing has to be kept apart.
+      return this.openRecord(id, entry.stopped === "epoch-error" && snapshot.epoch === epoch ? undefined : snapshot);
     })().finally(() => { entry.following = undefined; });
   }
   /** The formats of materials which the service takes: 2.1 holds handwriting, and 2.2 the papers which are drawn for one sheet. */
@@ -465,7 +470,8 @@ export class BrowserSharedClient {
   }
   private async update(file: string, encoded: string, operationId: string, kind: "manual" | "undo" | "redo", epoch: number, pairedInk?: InkIntent): Promise<void> {
     const entry = this.entry(file);
-    requireCurrentRecord(entry);
+    // What was written in the moment the version changed is taken too: it is kept apart with the rest (`follow`).
+    if (entry.stopped !== "epoch-error" || entry.following) requireCurrentRecord(entry);
     await this.serial(entry, async () => {
       if (epoch !== entry.record.epoch) throw new Error("EPOCH_CHANGED");
       if (entry.record.role === "viewer") throw new Error("READ_ONLY");
@@ -549,7 +555,10 @@ export class BrowserSharedClient {
     await entry.tail;
     if (!entry.syncing) {
       entry.syncing = this.synchronize(file).catch(error => {
-        this.status(file, syncFailureStatus(error));
+        const status = syncFailureStatus(error);
+        // The server never goes back to an earlier version: asking it again gets the same answer.
+        if (status === "epoch-error") entry.stopped ??= status;
+        this.status(file, status);
         this.retry(file, error);
         throw error;
       }).finally(() => { entry.syncing = undefined; });
@@ -788,7 +797,11 @@ export class BrowserSharedClient {
     const cached = entry.record.assets[id];
     if (cached) return cached.source;
     const data = await this.links.getAsset(entry.record.sharedDocumentId, id);
-    await this.serial(entry, async () => { const next = { ...entry.record, assets: { ...entry.record.assets, [id]: { source: data, pending: false } } }; await this.store.put(next); entry.record = next; });
+    await this.serial(entry, async () => {
+      // The record can be another version's by now (`follow`). It is not written over with the one that this image was read for.
+      if (entry.following || this.entries.get(file) !== entry) return;
+      const next = { ...entry.record, assets: { ...entry.record.assets, [id]: { source: data, pending: false } } }; await this.store.put(next); entry.record = next;
+    });
     return data;
   }
   private disconnect(entry: Entry) {
