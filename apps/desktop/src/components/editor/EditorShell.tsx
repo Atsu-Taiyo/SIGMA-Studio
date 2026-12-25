@@ -1943,7 +1943,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       }
       await refreshDocumentMetadatas();
     };
-  }, [cleanupUntouchedDraftsBeforeClose, refreshDocumentMetadatas]);
+  }, [cleanupUntouchedDraftsBeforeClose, refreshDocumentMetadatas, setSaveState, setStatusMessage]);
 
   const isWorkspaceDirty = useCallback(() => isCurrentDocumentDirty() || Boolean(persistent?.workspace.panes.some(pane => pane.dirty?.())), [isCurrentDocumentDirty, persistent]);
   // ほかのペインを保存する間に、先に保存したペインへ変更が入ることもある。
