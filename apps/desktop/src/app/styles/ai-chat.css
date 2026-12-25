@@ -1455,7 +1455,7 @@
   justify-content: flex-end;
 }
 
-/* 指で押す画面 (iPad) の大きさ。ボタンは欄の右に並べて44px、書く文字は16px。 */
+/* 指で押す画面 (iPad)。ボタンは欄の右に並べ、書く文字は16px。ボタンの大きさは、ほかの IconButton と同じく画面の側が決める。 */
 .chat-prompt-field[data-size="touch"] {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
@@ -1466,11 +1466,6 @@
   padding: var(--space-sm) 0;
   font-size: 16px;
   line-height: 1.5;
-}
-
-.chat-prompt-field[data-size="touch"] .ai-chat-send-button {
-  width: 44px;
-  min-height: 44px;
 }
 
 .visually-hidden {

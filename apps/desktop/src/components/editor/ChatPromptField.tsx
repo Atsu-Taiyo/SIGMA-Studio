@@ -29,8 +29,8 @@ export interface ChatPromptFieldProps {
   /** 送ることだけを止める。書くことはでき、書いた文は残る(AIを使えるかを確かめている間など)。 */
   sendDisabled?: boolean;
   /**
-   * `touch` は指で押す画面(iPad)用。欄の右にボタンを並べて44pxにし、書く文字を16pxにする
-   * (それより小さいと、触れたときに iPadOS が画面を拡大する)。
+   * `touch` は指で押す画面(iPad)用。ボタンを欄の右に並べ、書く文字を16pxにする(それより小さいと、触れたときに
+   * iPadOS が画面を拡大する)。ボタンの大きさは、ほかの IconButton と同じく画面の側が決める。
    */
   size?: "md" | "touch";
   placeholder?: string;
