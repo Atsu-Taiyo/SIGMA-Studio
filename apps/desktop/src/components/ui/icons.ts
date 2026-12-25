@@ -1,6 +1,6 @@
 import {
   AlignCenter, AlignHorizontalDistributeCenter, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalJustifyStart, AlignJustify, AlignLeft, AlignRight,
-  AlignVerticalDistributeCenter, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, AppWindow, ArrowDownToLine, ArrowDownWideNarrow, ArrowLeft, ArrowRight, ArrowUp, AtSign,
+  AlignVerticalDistributeCenter, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, AppWindow, ArrowDown, ArrowDownToLine, ArrowDownWideNarrow, ArrowLeft, ArrowRight, ArrowUp, AtSign,
   Beaker, Bold, Bookmark, BookOpen, Braces, BringToFront, Building2, Camera, ChartColumnBig, ChartSpline, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, CircleCheck, CircleDashed,
   ClipboardCopy, ClipboardPaste, Clock3, CloudDownload, Code, Columns3, Copy, Cpu, Crop, Crosshair, Cuboid, Download, Droplets, Ellipsis, Eraser, ExternalLink, Eye, EyeOff,
   FileCode, FileCog, FileDown, FileImage, FilePen, FilePlus, FileQuestion, FileText, FlaskConical, FlipHorizontal2, FlipVertical2, Folder, FolderInput, FolderOpen, FolderPlus, FolderSync, Funnel, Globe, Grid3x3, GripHorizontal, GripVertical, Group,
@@ -45,6 +45,8 @@ export const ICONS = {
   edit: { picture: Pencil, word: ["common", "actions.edit"] },
   rename: { picture: Pencil, word: ["workspace", "action.rename"] },
   search: { picture: Search, word: ["chrome", "search.find"] },
+  findPrevious: { picture: ArrowUp, word: ["chrome", "search.previous"] },
+  findNext: { picture: ArrowDown, word: ["chrome", "search.next"] },
   replace: { picture: Replace, word: ["chrome", "search.replace"] },
   select: { picture: CircleCheck, word: ["editor", "notebook.selectPage"] },
   add: { picture: Plus, word: ["common", "actions.add"] },

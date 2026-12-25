@@ -734,10 +734,8 @@ export const chrome = {
     matchCount: "{{matches}} found",
     previous: "Find previous",
     next: "Find next",
-    close: "Close",
     replace: "Replace",
     replaceAll: "Replace all",
-    replaceAllShort: "All",
   },
   view: {
     zoom: "Zoom",

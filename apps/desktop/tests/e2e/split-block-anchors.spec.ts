@@ -183,10 +183,10 @@ for (const view of VIEWS) {
   test(`finding text scrolls to the line it is drawn on (${view.name})`, async ({ page }) => {
     await open(page, longDocument(columnCount), view);
     await page.keyboard.press("ControlOrMeta+f");
-    const input = page.locator(".find-input");
+    const search = page.locator(".find-widget"), input = search.getByRole("searchbox");
     for (const [direction, text] of [["次", "b3 の 1 行目"], ["次", "b2 の 40 行目"], ["前", "b1 の 44 行目"]] as const) {
       await input.fill(text);
-      await page.locator(".find-icon-button").nth(direction === "前" ? 0 : 1).click();
+      await search.getByRole("button", { name: `${direction}を検索`, exact: true }).click();
       await expect.poll(() => distanceFromCenter(page, text), { message: text }).toBeLessThanOrEqual(20);
     }
   });

@@ -42,6 +42,8 @@ const CHROME_SOURCES = [
   "src/components/editor/editor-shell/FontFamilyMenuContent.tsx",
   // 囲み文字の設定。上部ツールバーと選択の近くの帯が共有する。
   "src/components/editor/editor-shell/selection-toolbar/BoxedTextSettings.tsx",
+  // 検索と置換の欄。上部ツールバーと iPad の検索が共有する。
+  "src/components/editor/SearchPanel.tsx",
 ];
 
 type DictionaryValue = string | { readonly [key: string]: DictionaryValue };

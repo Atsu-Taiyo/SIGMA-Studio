@@ -46,6 +46,22 @@ describe.each(Object.entries(BOTH))("%s は、PC のペンの画面と iPad で1
   });
 });
 
+/** What is looked for in a material, and the words put in its place, are asked by one part (`SearchPanel.tsx`). Each screen brings what it has found. */
+describe("検索と置換の欄は、PC のツールバー・「手書きツール」・iPad で1つの部品", () => {
+  const using = (pattern: RegExp) => everything.filter(({ text }) => pattern.test(text)).map(({ path }) => path).sort();
+  const EDITOR = "apps/desktop/src/components/editor/";
+  it("どの画面もその部品を出し、欄・件数・前後のボタンを自分で並べない", () => {
+    expect(using(/<SearchPanel\b/)).toEqual([EDITOR + "editor-shell/chrome/editor-chrome.tsx", NOTE + "NoteSearchPanel.tsx", NOTE + "NotebookTools.tsx"]);
+    expect(using(/["']search\.(find|matchCount|previous|next|replace|replaceAll)["']\)|name="find(Previous|Next)"/)).toEqual([EDITOR + "SearchPanel.tsx"]);
+  });
+
+  it("iPad の CSS が決めるのは、指で押せる広さだけ", () => {
+    const own = rules.filter(({ path, selector }) => path.startsWith("apps/ipad/") && /data-menu=["']?search/.test(selector));
+    expect(own.length).toBeGreaterThan(0);
+    expect(own.flatMap(({ selector, sets }) => sets.filter(name => !ROOM.test(name)).map(name => `${selector} { ${name} }`))).toEqual([]);
+  });
+});
+
 /** The small picture of a page is made once, from what the paper shows: for the list, and for the cover of the note on the home screen. */
 describe("ページの小さな絵は、一覧とホームの表紙で1つの部品", () => {
   it("文・図形・手書き・段の線・ヘッダーは、その部品だけが並べる", () => {

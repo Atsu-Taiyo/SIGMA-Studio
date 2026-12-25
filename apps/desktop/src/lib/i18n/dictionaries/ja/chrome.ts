@@ -744,10 +744,8 @@ export const chrome = {
     matchCount: "{{matches}} 件",
     previous: "前を検索",
     next: "次を検索",
-    close: "閉じる",
     replace: "置換",
     replaceAll: "すべて置換",
-    replaceAllShort: "すべて",
   },
   view: {
     zoom: "ズーム",

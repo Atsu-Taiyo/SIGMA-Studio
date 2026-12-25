@@ -107,9 +107,7 @@
 }
 .notebook-pop[data-menu=more] { width:min(352px,calc(100vw - 16px)); }
 .notebook-pop[data-menu=photo] { width:max-content; }
-.notebook-pop[data-menu=search] { gap:var(--space-sm); padding:var(--space-md); }
-.notebook-pop[data-menu=search] p { margin:0; padding:0 var(--space-sm); color:var(--text-secondary); font-size:12px; }
-.notebook-replace { display:grid; grid-template-columns:1fr 1fr; gap:var(--space-sm); }
+.notebook-pop[data-menu=search] { width:min(420px,calc(100vw - 16px)); padding:var(--space-md); }
 /* What the search found in the boxes, as the editor marks it in the body, and the one which is shown now (`use-note-search.ts`). */
 .notebook-found { position:absolute; z-index:calc(var(--z-page-floating) - 1); pointer-events:none; mix-blend-mode:multiply; }
 .notebook-found[data-now] { border-radius:var(--radius-inner); background:color-mix(in srgb, var(--warning) 24%, transparent); outline:2px solid var(--warning); mix-blend-mode:normal; }

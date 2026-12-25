@@ -888,15 +888,14 @@ test("search does not find text in a folded block, and replacing cannot rewrite 
 
   await page.getByRole("button", { name: "検索置換", exact: true }).click();
   const widget = page.locator(".find-widget");
-  const query = widget.getByRole("textbox", { name: "検索", exact: true });
+  const query = widget.getByRole("searchbox", { name: "検索", exact: true });
   await query.fill("続きの本文 2");
-  await expect(widget.locator(".find-count")).toHaveText("0 件");
-  await query.press("Enter");
-  await expect(page.locator(".save-state").first()).toContainText("検索結果がありません");
+  await expect(widget.getByRole("status")).toHaveText("0 件");
+  await expect(widget.getByRole("button", { name: "次を検索", exact: true })).toBeDisabled();
 
   // 見える段落と畳んだ段落の両方に当たる置換は、畳んだ段落を見えないまま書き換えるので断る。
   await query.fill("続きの本文");
-  await expect(widget.locator(".find-count")).toHaveText("3 件");
+  await expect(widget.getByRole("status")).toHaveText("3 件");
   await widget.getByRole("button", { name: "置換を開く", exact: true }).click();
   await widget.getByRole("textbox", { name: "置換", exact: true }).fill("本文");
   await widget.getByRole("button", { name: "すべて置換", exact: true }).click();
@@ -909,7 +908,7 @@ test("search does not find text in a folded block, and replacing cannot rewrite 
   if (!(await widget.isVisible())) {
     await page.getByRole("button", { name: "検索置換", exact: true }).click();
   }
-  await expect(widget.locator(".find-count")).toHaveText("4 件");
+  await expect(widget.getByRole("status")).toHaveText("4 件");
 });
 
 test("Backspace inside the same editor after a folded block is refused, and the page shows what is saved", async ({ page }) => {

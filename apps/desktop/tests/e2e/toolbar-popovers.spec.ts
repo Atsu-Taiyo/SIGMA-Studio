@@ -31,9 +31,11 @@ test("search dialog opens fully inside the viewport (not clipped)", async ({ pag
   await page.mouse.click(viewport.width / 2, viewport.height - 40);
   await expect(findWidget).toHaveCount(0);
 
-  // 右上の「手書きツール」の丸いボタンに隠れず、右端の × まで押せる。
+  // 右上の「手書きツール」の丸いボタンに隠れず、右端の「次を検索」まで押せる。Esc で閉じる。
   await page.getByRole("button", { name: "検索置換" }).first().click();
-  await findWidget.getByRole("button", { name: "閉じる" }).click();
+  await findWidget.getByRole("searchbox", { name: "検索", exact: true }).fill("の");
+  await findWidget.getByRole("button", { name: "次を検索", exact: true }).click();
+  await page.keyboard.press("Escape");
   await expect(findWidget).toHaveCount(0);
 });
 
