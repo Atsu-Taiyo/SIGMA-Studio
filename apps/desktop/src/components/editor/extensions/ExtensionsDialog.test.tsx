@@ -46,6 +46,9 @@ async function render(props: Partial<Parameters<typeof ExtensionsDialog>[0]> = {
 }
 
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+/** 拡張機能のダイアログの上に重ねて開く、削除の確認。 */
+const confirmDialog = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]')]
+  .find((element) => element.textContent?.includes("別のフォントで表示されます")) ?? null;
 const fontsSection = () => document.getElementById("extensions-fonts");
 const tiles = () => [...(fontsSection()?.querySelectorAll<HTMLElement>("ul > li") ?? [])];
 const fontStatus = () => fontsSection()?.querySelector('[role="status"], [role="alert"]') ?? null;
@@ -111,12 +114,33 @@ describe("ExtensionsDialog", () => {
     expect(menu()?.querySelector('[role="menuitem"]')?.textContent).toBe("削除");
   });
 
-  it("deletes through the menu, closes it and tells the editor the fonts changed", async () => {
+  it("asks again before deleting and says that materials using the font will look different", async () => {
     const fonts = installFonts([serif, sans]);
     const { onFontsChanged } = await render();
     await act(async () => trigger("Example Serif")?.click());
     await act(async () => menu()?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.click());
+    expect(fonts.deleteFont).not.toHaveBeenCalled();
+    const confirm = confirmDialog();
+    expect(confirm?.textContent).toContain("フォントを削除");
+    expect(confirm?.textContent).toContain("Example Serif");
+    expect(confirm?.textContent).toContain("このフォントを使っている教材は、別のフォントで表示されます。");
+    // 開いたときの焦点は「キャンセル」。続けて押した Enter で消さない。
+    expect(document.activeElement?.textContent?.trim()).toBe("キャンセル");
+    await act(async () => buttonByText("キャンセル")?.click());
+    expect(confirmDialog()).toBeNull();
+    expect(fonts.deleteFont).not.toHaveBeenCalled();
+    expect(onFontsChanged).not.toHaveBeenCalled();
+    expect(tiles()).toHaveLength(2);
+  });
+
+  it("deletes through the menu after the confirmation, closes it and tells the editor the fonts changed", async () => {
+    const fonts = installFonts([serif, sans]);
+    const { onFontsChanged } = await render();
+    await act(async () => trigger("Example Serif")?.click());
+    await act(async () => menu()?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.click());
+    await act(async () => buttonByText("削除する")?.click());
     expect(fonts.deleteFont).toHaveBeenCalledWith("font-serif");
+    expect(confirmDialog()).toBeNull();
     expect(onFontsChanged).toHaveBeenCalledTimes(1);
     expect(menu()).toBeNull();
     expect(tiles().map((tile) => tile.textContent)).toEqual([expect.stringContaining("Example Sans")]);
@@ -175,6 +199,7 @@ describe("ExtensionsDialog", () => {
     await render();
     await act(async () => trigger("Example Serif")?.click());
     await act(async () => menu()?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.click());
+    await act(async () => buttonByText("削除する")?.click());
     expect(tiles()).toHaveLength(1);
     expect(fontStatus()?.textContent).toBe("削除できません");
   });
