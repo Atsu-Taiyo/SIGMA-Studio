@@ -91,7 +91,8 @@ jobs:
           path: test-results/browser-report.json
           retention-days: 14
       # What the screen showed when a test fell, also when it passed at its second try (playwright.config.ts): a folder for each
-      # try which fell, and nothing when none did. The number of the attempt keeps the earlier ones when a job is run again.
+      # try which fell, and nothing when none did. The number of the attempt is for a job which is run again: of two artifacts
+      # with the same name, `gh run download` only gets the newest.
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
