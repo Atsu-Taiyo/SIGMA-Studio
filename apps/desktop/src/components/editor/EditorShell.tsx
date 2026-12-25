@@ -444,7 +444,7 @@ import { useRequestedDocumentLocation } from "@/components/editor/editor-shell/u
 import { holdPaper, releasePaper, type ZoomAnchor } from "@/components/editor/editor-shell/paper-zoom";
 import { stepBetween, stepOfInk, type Direction, type Step } from "@/components/editor/notebook/next-step";
 import type { Board } from "@/components/editor/notebook/use-board-view";
-import { textBoxPastePoint, type TextBoxes } from "@/components/editor/notebook/use-text-boxes";
+import { endWriting, textBoxPastePoint, type TextBoxes } from "@/components/editor/notebook/use-text-boxes";
 import { framePasted } from "@/components/editor/notebook/Videos";
 import {
 panCamera,
@@ -3755,7 +3755,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     busy: () => overlaySelectionRef.current.selectedCount > 0
       || !!whiteboardViewportRef.current?.contains(window.document.activeElement?.closest("[contenteditable=true]") ?? null),
     release: () => {
-      (window.document.activeElement as HTMLElement | null)?.blur();
+      endWriting();
       requestOverlayAction({ type: "selectShapesForBlocks", blockIds: [] });
     },
     write: (point) => requestOverlayAction({ type: "writeTextAtPoint", point }),
@@ -3767,7 +3767,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     return {
       busy: () => !!window.document.activeElement?.closest(".page-canvas [data-overlay-shape-id] [contenteditable=true]"),
       release: () => {
-        (window.document.activeElement as HTMLElement | null)?.blur();
+        endWriting();
         letGo({ type: "selectShapesForBlocks", blockIds: [] });
       },
       body: () => letGo({ type: "backToBody" }),
