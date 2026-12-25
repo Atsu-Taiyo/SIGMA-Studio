@@ -10,6 +10,8 @@ import type {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
+
 /** Layout effects must not run during SSR; fall back to a no-op effect on the server. */
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 const POPOVER_FOCUSABLE_SELECTOR = [
@@ -180,7 +182,8 @@ export function ToolbarPopover({
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target as Node | null;
-      if (event.key !== "Escape" || !target) return;
+      // 変換を取り消す Esc は入力欄のもの。窓は閉じない。
+      if (event.key !== "Escape" || !target || isComposingKeyboardEvent(event)) return;
       if (!popoverRef.current?.contains(target) && !anchorRef.current?.contains(target)) return;
       event.preventDefault();
       event.stopPropagation();
