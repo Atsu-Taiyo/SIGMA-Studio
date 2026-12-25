@@ -11,7 +11,7 @@ import {
 } from "@/features/rendering/core";
 import type { CaretAddress, TextFlowBlock, TextFlowSelectionBookmark } from "@/features/text-editing";
 
-import { guardCaretAgainstForeignScroll } from "./caret-scroll";
+import { guardCaretAgainstForeignScroll, isPositionShown } from "./caret-scroll";
 import { shouldRestoreTextFlowSelectionAfterChange } from "./text-run-replacement";
 import type { TextRunEditorHandle } from "./text-run-span";
 import type { TextFlowChangeContext } from "./types";
@@ -64,9 +64,9 @@ export interface CaretSurfaceHandle {
    * この面へキャレットを適用してフォーカスを取る。適用できなければ false。
    *
    * 適用の仕方 (ProseMirror の選択の作り方・書式の張り直し) は面が知っている。ルーターは
-   * **どの面に配るか**だけを決める。
+   * **どの面に配るか**と、そこまで紙面を動かすか (`reveal`) だけを決める。
    */
-  applyCaret: (selection: TextFlowSelectionBookmark) => boolean;
+  applyCaret: (selection: TextFlowSelectionBookmark, reveal: boolean) => boolean;
   /**
    * 次の行までの送り (拡大前の紙面 px)。キャレット矩形の高さではなく**実測の送り**を返す
    * — 段落と段落の間には余白があり、矩形の高さで代用すると「次の行はまだ同じ断片」と誤る。
@@ -111,6 +111,14 @@ const caretKeeperTargetListeners = new Set<(blockId: string) => void>();
 
 let focusTraceInstalled = false;
 let lastFocusedSurfaceEditor: Editor | null = null;
+
+/**
+ * 紙面を動かした結果、キャレットが窓の外に残っているか。残っている間は、ページ割りが変わっても、
+ * 面が作り直されても、紙面はキャレットを追わない。追うと、下のページを見ながら図形を動かしたり
+ * 元に戻したりするだけで、紙面がキャレットの所 (先頭のページなど) まで飛ぶ。次に打つか、
+ * キャレットを置き直すと戻る。
+ */
+let caretLeftBehind = false;
 
 const CARET_KEEPER_MAX_REDELIVERIES = 3;
 
@@ -164,7 +172,14 @@ function installFocusTrace(): void {
       guardCaretVisibility(surface);
     }
   }, true);
-  window.addEventListener("pointerdown", cancelCaretKeeperForUserNavigation, true);
+  window.addEventListener("scroll", noteCaretLeftBehind, { capture: true, passive: true });
+  window.addEventListener("pointerdown", (event) => {
+    cancelCaretKeeperForUserNavigation();
+    // 本文を押すと、キャレットは押した所 (見えている所) へ移る。
+    if (surfaceForFocusTarget(event.target)) {
+      caretLeftBehind = false;
+    }
+  }, true);
   window.addEventListener("touchstart", cancelCaretKeeperForUserNavigation, true);
   window.addEventListener("wheel", cancelCaretKeeperForUserNavigation, { capture: true, passive: true });
   window.addEventListener("keydown", (event) => {
@@ -185,6 +200,18 @@ const CARET_KEEPER_NAVIGATION_KEYS = new Set([
   "PageUp",
   " ",
 ]);
+
+function focusedSurface(): CaretSurfaceHandle | undefined {
+  return getCaretSurfaces().find((handle) => handle.editor.isFocused);
+}
+
+function noteCaretLeftBehind(event: Event): void {
+  // 配る途中のキャレットは、まだ前の場所にある。そこが見えているかは関係ない。
+  const focused = pendingCaret ? undefined : focusedSurface();
+  if (focused && event.target instanceof Node && event.target.contains(focused.editor.view.dom)) {
+    caretLeftBehind = !isPositionShown(focused.editor.view, focused.editor.state.selection.head);
+  }
+}
 
 /** 利用者の操作ではないスクロールでこの面のキャレットが見えなくなったら、短い間だけ戻す。 */
 function guardCaretVisibility(handle: CaretSurfaceHandle): void {
@@ -430,6 +457,7 @@ export function registerCaretSurface(handle: CaretSurfaceHandle): () => void {
       const resolved = resolveInput(position);
       if (!resolved) return false;
       if (!resolved.selection || !resolved.target) return undefined;
+      caretLeftBehind = false;
       return applyToSurface(resolved.handle, resolved.selection, resolved.target);
     },
   });
@@ -620,8 +648,8 @@ export function setFragmentTables(
  * 前へ戻ることはない。
  */
 function rerouteFocusedCaret(): void {
-  const focused = getCaretSurfaces().find((handle) => handle.editor.isFocused);
-  if (!focused || !focused.editor.state.selection.empty) {
+  const focused = focusedSurface();
+  if (caretLeftBehind || !focused || !focused.editor.state.selection.empty) {
     return;
   }
   const address = focused.addressAt(focused.editor.state.selection.head);
@@ -658,6 +686,7 @@ function rerouteFocusedCaret(): void {
 
 /** 描き直しの後に配る予約。まだ配らない。 */
 export function requestCaret(selection: TextFlowSelectionBookmark): void {
+  caretLeftBehind = false;
   pendingCaret = {
     caretKeeperGeneration: null,
     requestedContainerId: null,
@@ -683,6 +712,7 @@ export function keepCaretThroughChange(
   if (!selection) {
     return;
   }
+  caretLeftBehind = false;
   if (shouldRestoreTextFlowSelectionAfterChange(previousIds, nextBlocks, selection, context)) {
     requestCaret(selection);
   } else if (pendingCaret?.selection.head.blockId === selection.head.blockId) {
@@ -720,6 +750,7 @@ export function flushPendingCaret(): boolean {
  * ここで宛先を 1 つに決め、他の面には dispatch しない。
  */
 export function deliverCaret(selection: TextFlowSelectionBookmark): boolean {
+  caretLeftBehind = false;
   return deliverCaretWithGeneration(selection, null);
 }
 
@@ -773,6 +804,14 @@ export function ensureCaretAddress(address: CaretAddress): boolean {
   }
   arrived.ensureCaretVisible();
   return true;
+}
+
+/** そのカーソルの場所が今の窓に見えているか。ページを跨ぐ枠の中なら、そこを見せている面で測る。 */
+export function isCaretShown(selection: TextFlowSelectionBookmark): boolean {
+  const owners = getCaretSurfaces().filter((handle) => handle.ownsBlock(selection.head.blockId));
+  const { handle } = resolveTargetSurface(owners, selection);
+  const position = handle?.posFor(selection.head) ?? null;
+  return handle !== null && position !== null && isPositionShown(handle.editor.view, position);
 }
 
 /**
@@ -989,11 +1028,11 @@ function applyToSurface(
     return false;
   }
   const previousFocus = typeof document === "undefined" ? null : document.activeElement;
-  const applied = handle.applyCaret(selection);
+  const applied = handle.applyCaret(selection, !caretLeftBehind);
   if (applied) {
     // 別の面から移ってきたときだけ、ブラウザ自身のキャレット追従スクロールを見張る。
     const previousSurface = surfaceForFocusTarget(previousFocus);
-    if (previousSurface && previousSurface !== handle) {
+    if (!caretLeftBehind && previousSurface && previousSurface !== handle) {
       guardCaretVisibility(handle);
     }
     const keeper = caretKeeper;
