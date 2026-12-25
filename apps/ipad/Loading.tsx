@@ -1,18 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
-import { APP_READY_EVENT, LogoReveal, SPLASH_FADE_OUT_MS, SPLASH_MARKER_ATTRIBUTE, SPLASH_MAX_VISIBLE_MS } from "@/components/StartupSplash";
+import { APP_READY_EVENT, SPLASH_FADE_OUT_MS, SPLASH_MARKER_ATTRIBUTE, SPLASH_MAX_VISIBLE_MS } from "@/components/StartupSplash";
 import { Button } from "@/components/ui/Button";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { sendToTablet } from "@/components/editor/notebook/host";
 import { howFar, type ImportProgress } from "./converter";
 import { NoteLogo } from "./NoteMark";
+import { PenReveal } from "./PenReveal";
 
-/** A wait of up to a second needs no sign. The ground comes in the last fifth of it (`note-quiet`), and then the strokes begin. */
+/** A wait of up to a second needs no sign. The ground comes in the last fifth of it (`note-quiet`), and then the pen. */
 const QUIET_MS = 1000;
 const quiet = { "--quiet": `${QUIET_MS}ms` } as CSSProperties;
-const logo = <LogoReveal logo={NoteLogo} afterMs={QUIET_MS}/>;
+const logo = <PenReveal afterMs={QUIET_MS}/>;
 /** Under the splash, which has shown the motion: the logo stays where it is when the splash goes. */
-const still = <div className="startup-splash-logo-frame"><NoteLogo className="startup-splash-logo"/></div>;
+const still = <div className="startup-splash-logo-frame"><NoteLogo/></div>;
 
 const splashed = () => !!document.querySelector(`[${SPLASH_MARKER_ATTRIBUTE}]`);
 

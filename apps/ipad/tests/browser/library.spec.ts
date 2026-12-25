@@ -30,7 +30,7 @@ const made = async (page: Page) => {
   return { name, doc: JSON.parse(json as string) };
 };
 
-for (const [name, path, turnA] of [["starts with ∀, which becomes its logo", "/index.html", true], ["shows its logo alone when its page is loaded once more", "/again.html", false]] as const) {
+for (const [name, path, turnA] of [["starts with ∀, and then writes its logo", "/index.html", true], ["writes its logo at once when its page is loaded once more", "/again.html", false]] as const) {
   test(`the app ${name}, until the library is there`, async ({ page, request }) => {
     const wrong: string[] = [];
     page.on("console", message => { if (message.type() === "error") wrong.push(message.text()); });
@@ -105,24 +105,39 @@ test("a pencil which lands on the splash before the app is there does not wait e
 });
 
 const loading = (page: Page, on: boolean) => page.evaluate(detail => window.dispatchEvent(new CustomEvent("sigma-loading", { detail })), on);
-/** What is seen of the logo over the app at a moment of its motion, however slow the machine is. */
-const at = (page: Page, ms: number) => page.locator(".note-loading").evaluate((cover, ms) => {
-  for (const motion of cover.getAnimations({ subtree: true })) { motion.pause(); motion.currentTime = ms; }
-  const seen = (part: string, pseudo?: string) => Number(getComputedStyle(part ? cover.querySelector(part)! : cover, pseudo).opacity);
-  const stroke = getComputedStyle(cover.querySelector(".is-first .startup-splash-sweep")!).transform;
-  return { ground: seen("", "::before"), stage: seen(".startup-splash-stage"), logo: seen(".startup-splash-logo"), stroked: stroke === "none" || new DOMMatrix(stroke).e === 0 };
-}, ms);
+/** What is seen of the logo over the app at a moment of its motion, however slow the machine is: how much of each part, and the picture. */
+async function at(page: Page, ms: number) {
+  const parts = await page.locator(".note-loading").evaluate((cover, ms) => {
+    for (const motion of cover.getAnimations({ subtree: true })) { motion.pause(); motion.currentTime = ms; }
+    const seen = (part: string, pseudo?: string) => Math.round(Number(getComputedStyle(part ? cover.querySelector(part)! : cover, pseudo).opacity) * 100) / 100;
+    return { ground: seen("", "::before"), stage: seen(".startup-splash-stage"), logo: seen(".startup-splash-logo"), pen: seen(".note-reveal") * seen(".note-reveal > :last-child") };
+  }, ms);
+  const { x, y, width, height } = (await page.locator(".note-loading .startup-splash-logo-frame").boundingBox())!;
+  /** From a share of its height on. */
+  const picture = (from = 0) => page.screenshot({ clip: { x, y: y + height * from, width, height: height * (1 - from) }, animations: "allow" });
+  return { parts, picture };
+}
 
 test("a note on its way shows nothing for a second, then the logo as when the app starts, and a way back when it takes long", async ({ page }) => {
   await library(page, [note("数学")]);
   const cover = page.locator(".note-loading");
   await loading(page, true);
-  // The stage is never transparent: WebKit would not have the strokes ready when the note keeps the page busy.
-  expect(await at(page, 0)).toEqual({ ground: 0, stage: 1, logo: 0, stroked: false });
-  expect(await at(page, 800)).toEqual({ ground: 0, stage: 1, logo: 0, stroked: false });
-  expect(await at(page, 1000)).toEqual({ ground: 1, stage: 1, logo: 0, stroked: false });
-  expect(await at(page, 1340)).toEqual({ ground: 1, stage: 1, logo: 0, stroked: true });
-  expect(await at(page, 1920)).toEqual({ ground: 1, stage: 1, logo: 1, stroked: true });
+  // The stage is never transparent: WebKit would not have its parts ready when the note keeps the page busy.
+  expect((await at(page, 0)).parts).toEqual({ ground: 0, stage: 1, logo: 0, pen: 0 });
+  expect((await at(page, 800)).parts).toEqual({ ground: 0, stage: 1, logo: 0, pen: 0 });
+  const begin = await at(page, 1000), empty = await begin.picture(.58);
+  expect(begin.parts).toEqual({ ground: 1, stage: 1, logo: 0, pen: 0 });
+  // The pen is in the middle of the Σ. Nothing is seen yet of what it writes after that.
+  const middle = await at(page, 1690);
+  expect(middle.parts).toEqual({ ground: 1, stage: 1, logo: 0, pen: 1 });
+  expect(empty.equals(await middle.picture(.58))).toBe(true);
+  const whole = await at(page, 2580), written = await whole.picture();
+  expect(whole.parts).toEqual({ ground: 1, stage: 1, logo: 1, pen: 0 });
+  expect(empty.equals(await whole.picture(.58))).toBe(false);
+  // What is written is the logo in every pixel, as it stands where less motion is asked for.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  expect(written.equals(await (await at(page, 2580)).picture())).toBe(true);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await expect(cover).toContainText("ノートを開いています");
   await button(page, "ノートの一覧へ").click();
   expect((await sent(page, "workspace")).at(-1)).toEqual({ action: "workspace" });
@@ -142,8 +157,9 @@ test("where less motion is asked for, the whole logo comes after the same second
   await page.emulateMedia({ reducedMotion: "reduce" });
   await library(page);
   await loading(page, true);
-  expect(await at(page, 800)).toEqual({ ground: 0, stage: 0, logo: 1, stroked: true });
-  expect(await at(page, 1000)).toEqual({ ground: 1, stage: 1, logo: 1, stroked: true });
+  await expect(page.locator(".note-loading .note-reveal")).toBeHidden();
+  expect((await at(page, 800)).parts).toMatchObject({ ground: 0, stage: 0, logo: 1 });
+  expect((await at(page, 1000)).parts).toMatchObject({ ground: 1, stage: 1, logo: 1 });
 });
 
 test("the root is a single heading and only child folders have a path back", async ({ page }) => {

@@ -48,8 +48,8 @@ const { outputFiles: [splash] } = await build({
   stdin: { loader: "tsx", resolveDir: import.meta.dirname, contents: `
     import { renderToString } from "react-dom/server.edge";
     import { StartupSplash } from "@/components/StartupSplash";
-    import { NoteLogo } from "./NoteMark";
-    export const draw = turnA => renderToString(<StartupSplash logo={NoteLogo} turnA={turnA}/>);` },
+    import { PenReveal } from "./PenReveal";
+    export const draw = turnA => renderToString(<StartupSplash><PenReveal turnA={turnA}/></StartupSplash>);` },
   write: false, external: [], banner: {}, logLevel: "warning",
 });
 const { draw } = await import("data:text/javascript;base64," + Buffer.from(splash.contents).toString("base64"));

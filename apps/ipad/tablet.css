@@ -192,9 +192,15 @@
 /* A touch which comes just as the splash begins to go was still meant for the splash (`start.js`). */
 @keyframes splash-held { from, to { pointer-events:auto; } }
 #splash > .is-leaving { animation:splash-held .15s; }
+/* The pen writes the logo (`PenReveal.tsx`), and at the end the logo itself takes the place of what it has written. The ink, which comes
+   first, is cut at the edge of the logo: its windows go further than that, and a list or a dialog around them could be scrolled there. */
+.note-reveal, .note-reveal span { position:absolute; inset:0; }
+.note-reveal { opacity:0; }
+.note-reveal > :first-child { overflow:hidden; }
+@media (prefers-reduced-motion:reduce) { .note-reveal { display:none; } }
 /* The logo while something is opened or read (`Loading.tsx`): over the app and its dialogs, where it stands when the app starts. What is
    said comes under it without moving it. Until `--quiet` is over nothing is seen: the ground and the words are transparent, and the
-   strokes have not begun. The stage itself is never transparent, for WebKit would not draw the strokes before the page gets busy. */
+   pen has not come. The stage itself is never transparent, for WebKit would not draw what is in it before the page gets busy. */
 @keyframes note-quiet { 0%, 80% { opacity:0; } 100% { opacity:1; } }
 .note-loading::before, .note-loading > :last-child, .note-wait::before { animation:note-quiet var(--quiet,0s) linear backwards; }
 @media (prefers-reduced-motion:reduce) { :is(.note-loading, .note-wait) > .startup-splash-stage { animation:note-quiet var(--quiet,0s) linear backwards; } }

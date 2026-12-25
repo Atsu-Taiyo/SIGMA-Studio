@@ -1,5 +1,5 @@
-// notebook.js keeps the page busy for about a second. It waits until the splash and its brushes have been drawn once; from
-// then on they move by themselves.
+// notebook.js keeps the page busy for about a second. It waits until the splash has been drawn once, with the pen and what it
+// is going to write; from then on they move by themselves.
 addEventListener("load", () => requestAnimationFrame(() => setTimeout(() => {
   const script = document.createElement("script");
   script.src = "notebook.js";
