@@ -109,6 +109,7 @@ function startRelay(viewer?: string): Promise<Relay> {
     sockets.handleUpgrade(request, socket, head, (client) => {
       owners.set(client, request.headers.authorization);
       client.on("close", () => owners.delete(client));
+      client.send(JSON.stringify({ type: "ready", clientId: crypto.randomUUID(), role: "editor", epoch: 1, protocol: 1 }));
     });
   });
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => {

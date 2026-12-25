@@ -87,7 +87,10 @@ class SharingServer {
     this.server.on("upgrade", (request, socket, head) => {
       const id = /^\/documents\/([0-9a-f-]{36})\/socket/.exec(request.url ?? "")?.[1];
       if (!id || this.down) { socket.destroy(); return; }
-      this.sockets.handleUpgrade(request, socket, head, (client) => { this.rooms.set(client, id); });
+      this.sockets.handleUpgrade(request, socket, head, (client) => {
+        this.rooms.set(client, id);
+        client.send(JSON.stringify({ type: "ready", clientId: randomUUID(), role: "editor", epoch: 1, protocol: 1 }));
+      });
     });
     await new Promise<void>((resolve) => this.server.listen(0, "127.0.0.1", resolve));
     const address = this.server.address();

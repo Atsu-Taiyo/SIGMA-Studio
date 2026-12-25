@@ -56,7 +56,21 @@ function fixture(content = [paragraph("paragraph", "Original")], version: SigmaD
   };
   /** Someone put an earlier version back: from now on the service refuses every request of the former one. */
   const restore = (text: string) => { server = start({ ...original, content: [paragraph("paragraph", text)] }, server.identity().epoch + 1); };
-  return { original, get server() { return server; }, request, restore, setOffline: (value: boolean) => { offline = value; }, setRole: (value: string) => { role = value; } };
+  /** Someone moved it to a later format. The text keeps its Yjs history, as it does when a version is put back: an edit of the new version fits the former one too. */
+  const moveOn = () => { server.doc.getMap("header").set("epoch", server.identity().epoch + 1); };
+  /** What another person writes. It returns what everyone who is connected is told of it. `whole`: with all that was ever deleted, as the desktop app sends a new name from its list. */
+  const elsewhere = (change: (document: ObjectValue) => void, whole = false) => {
+    const other = new SharedDocument(server.snapshot()), vector = other.vector(), before = other.project(), after = structuredClone(before);
+    let update: Uint8Array | undefined;
+    other.doc.on("update", (bytes: Uint8Array) => { update = bytes; });
+    change(after); other.change(before, after);
+    if (whole) update = other.difference(vector);
+    other.destroy(); server.applyUpdate(update!);
+    return { type: "update", update: toBase64(update!), identity: { operationId: crypto.randomUUID(), actorId: "bob", kind: "manual" } };
+  };
+  /** Its first word on a connection. */
+  const greeting = () => ({ type: "ready", clientId: "alice-1", role, epoch: server.identity().epoch, protocol: 1 });
+  return { original, get server() { return server; }, request, restore, moveOn, elsewhere, greeting, setOffline: (value: boolean) => { offline = value; }, setRole: (value: string) => { role = value; } };
 }
 function edit(session: RendererDocumentSession, text: string) {
   const before = session.project(), next = structuredClone(before);
@@ -420,9 +434,16 @@ describe("a shared material which goes on to another version", () => {
   } });
   /** The page of the Web: a client, and the editor's session of what it shows. */
   async function page(kept: Browser, remote: ReturnType<typeof fixture>, images?: Record<string, string>) {
-    const sockets: { closed: boolean; onopen?: () => void; onclose?: (event: { code: number }) => void }[] = [];
+    class Socket {
+      closed = false;
+      onopen?: () => void; onmessage?: (event: { data: string }) => void; onclose?: (event: { code: number }) => void;
+      constructor() { sockets.push(this); }
+      close() { this.closed = true; }
+      tell(...messages: object[]) { for (const message of messages) this.onmessage?.({ data: JSON.stringify(message) }); }
+    }
+    const sockets: Socket[] = [];
     vi.stubGlobal("location", { origin: "https://sigma.example.test" });
-    vi.stubGlobal("WebSocket", class { closed = false; onopen?: () => void; onclose?: (event: { code: number }) => void; close() { this.closed = true; } constructor() { sockets.push(this); } });
+    vi.stubGlobal("WebSocket", Socket);
     const client = new BrowserSharedClient({ actorId: "alice" }, kept, remote.request, links(images));
     const info = await client.open(id), file = info.binding.localFileId;
     let session = new RendererDocumentSession(info, client.bridge);
@@ -513,6 +534,44 @@ describe("a shared material which goes on to another version", () => {
     await web.close(); remote.server.destroy();
   });
 
+  it.each([
+    ["before the service's first word", false], ["before the service's first word", true], ["after it", false], ["after it", true],
+  ])("takes nothing of the new version into the former one when that comes %s (with all that was ever deleted: %s)", async (when, whole) => {
+    const remote = fixture([paragraph("paragraph", "First"), paragraph("second", "Second")]), kept = browser(), answer = Promise.withResolvers<void>();
+    let back = false;
+    const web = await page(kept, { ...remote, request: async <T>(route: string, body?: unknown) => {
+      if (back && route.endsWith("/sync")) await answer.promise;
+      return remote.request<T>(route, body);
+    } });
+    web.client.visible(web.file);
+    await web.client.flush(web.file, true);
+    remote.setOffline(true);
+    const before = web.session.project();
+    web.session.change(before, { ...before, content: [before.content[0]!, paragraph("second", "Second, and what was not sent")] });
+    await web.session.flush();
+    remote.setOffline(false); web.client.visible(null);
+    remote.moveOn(); back = true;
+    web.client.visible(web.file);
+    await vi.waitFor(() => expect(web.sockets).toHaveLength(2));
+    const socket = web.sockets[1]!, greeting = remote.greeting(), removed = remote.elsewhere(document => { (document.content as ObjectValue[]).pop(); }, whole);
+    socket.onopen?.();
+    for (const message of when === "after it" ? [greeting, removed] : [removed, greeting]) {
+      socket.tell(message);
+      // It has been dealt with when the next one comes.
+      await new Promise(resolve => setTimeout(resolve));
+    }
+    // It is over with that word: the answer to what the browser had asked for by then is not waited for.
+    expect([web.session.status, web.session.writable, socket.closed]).toEqual(["epoch-error", false, true]);
+    answer.resolve();
+    await web.client.flush(web.file);
+    expect(words(web.session.project())).toBe("First|Second, and what was not sent");
+    expect((await web.follow()).binding.epoch).toBe(2);
+    expect(kept.copies.map(words)).toEqual(["First|Second, and what was not sent"]);
+    expect(words(web.session.project())).toBe("First");
+    await web.client.release(web.file);
+    await web.close(); remote.server.destroy();
+  });
+
   it("waits for what is on its way into the journal, takes nothing after that, and is one step however often it is asked for", async () => {
     const remote = fixture(), kept = browser(), web = await page(kept, remote), { put } = kept, disk = Promise.withResolvers<void>();
     web.client.visible(web.file);
@@ -580,6 +639,38 @@ describe("a shared material which goes on to another version", () => {
     expect((await web.follow()).binding.epoch).toBe(1);
     await web.client.flush(web.file, true);
     expect([kept.copies, words(web.session.project()), words(remote.server.project())]).toEqual([[], "Not sent yet", "Not sent yet"]);
+    await web.close(); remote.server.destroy();
+  });
+
+  it("takes an edit as it comes once the service has said that the version is the one it has, and asks for what came before that", async () => {
+    const remote = fixture(), kept = browser(), asked: string[] = [];
+    const web = await page(kept, { ...remote, request: async <T>(route: string, body?: unknown) => { asked.push(route.split("/").at(-1)!); return remote.request<T>(route, body); } });
+    const written = (title: string) => remote.elsewhere(document => { (document.metadata as ObjectValue).title = title; });
+    web.client.visible(web.file);
+    await web.client.flush(web.file, true);
+    for (const [title, greeted] of [["Before it", false], ["After it", true]] as const) {
+      asked.length = 0;
+      if (greeted) web.sockets[0]!.tell(remote.greeting());
+      web.sockets[0]!.tell(written(title));
+      await vi.waitFor(() => expect(web.session.project().metadata.title).toBe(title));
+      await vi.waitFor(() => expect(web.session.status).toBe("saved"));
+      expect(asked).toEqual(greeted ? [] : ["sync"]);
+    }
+    await web.close(); remote.server.destroy();
+  });
+
+  it("goes on after an edit which it cannot read, and can be left", async () => {
+    const remote = fixture(), kept = browser(), web = await page(kept, remote);
+    web.client.visible(web.file);
+    await web.client.flush(web.file, true);
+    const unreadable = (title: string) => ({ ...remote.elsewhere(document => { (document.metadata as ObjectValue).title = title; }), update: "" });
+    web.sockets[0]!.tell(remote.greeting(), unreadable("Written there"));
+    await vi.waitFor(() => expect(web.session.status).toBe("save-error"));
+    await web.client.flush(web.file, true);
+    expect([web.session.project().metadata.title, web.session.status]).toEqual(["Written there", "saved"]);
+    web.sockets[0]!.tell(unreadable("Written once more"));
+    await vi.waitFor(() => expect(web.session.status).toBe("save-error"));
+    await web.client.release(web.file);
     await web.close(); remote.server.destroy();
   });
 

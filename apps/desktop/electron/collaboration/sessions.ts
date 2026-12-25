@@ -1909,11 +1909,17 @@ export class CollaborationSessions {
         if (event.type === "update" && event.update && event.identity) {
           // The server took this edit just now: the material changed now, whether or not it can be read here.
           this.contentChanged(fileId, "push", event.identity.operationId);
-          void this.receive(fileId, event.update, event.identity).catch(() => {
-            // Taken at the next retry (`needsRetry`) with the rest of the server's edits, not a minute later.
+          if (greeted) {
+            void this.receive(fileId, event.update, event.identity).catch(() => {
+              // Taken at the next retry (`needsRetry`) with the rest of the server's edits, not a minute later.
+              session.lastSynchronizedAt = 0;
+              this.status(fileId, "save-error");
+            });
+          } else {
+            // So is what comes before `ready`. It can be of the next epoch, and fits this one too: where it removes text, what was
+            // written there and not sent yet would go from the record, and so from the copy.
             session.lastSynchronizedAt = 0;
-            this.status(fileId, "save-error");
-          });
+          }
         }
         if (event.type === "inkUpdate" && session.ink) {
           const message = event as unknown as { chunkId?: unknown; update?: unknown; seq?: unknown };

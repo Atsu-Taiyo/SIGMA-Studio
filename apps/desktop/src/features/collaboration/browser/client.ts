@@ -245,10 +245,11 @@ export class BrowserSharedClient {
     return pending;
   }
   private async acceptResponse(entry: Entry, run: () => Promise<void>): Promise<void> {
-    // Leave the journal tail usable for release(). An obsolete response is not
-    // a failed disk write, and must not strand the tab's exclusive lease.
+    // Leave the journal tail usable for release(). A response which is obsolete, or which cannot be taken here, is not
+    // a failed write of an edit: the service has it. It must not strand the tab's exclusive lease.
     requireCurrentRecord(entry);
-    await this.serial(entry, () => entry.stopped ? Promise.resolve() : run());
+    const failed = await this.serial(entry, () => entry.stopped ? Promise.resolve() : run().catch((error: unknown) => ({ error })));
+    if (failed) throw failed.error;
     requireCurrentRecord(entry);
   }
   async catalog(): Promise<CatalogNode[]> {
@@ -767,8 +768,12 @@ export class BrowserSharedClient {
           if (event.epoch !== entry.record.epoch) { ended(4409); socket.close(); return; }
           greeted = true;
         }
-        if (event.type === "update" && typeof event.update === "string" && typeof event.identity?.operationId === "string")
-          void this.receive(file, event.update, event.identity).catch(() => this.status(file, "save-error"));
+        if (event.type === "update" && typeof event.update === "string" && typeof event.identity?.operationId === "string") {
+          // What comes before `ready` is read with what else is new. It can be of the next epoch, and fits this one too: where it
+          // removes text, what was written there and not sent yet would go from the record, and so from the copy (`keepApart`).
+          if (greeted) void this.receive(file, event.update, event.identity).catch(() => this.status(file, "save-error"));
+          else void catchUp();
+        }
         if (event.type === "inkUpdate" && entry.ink && typeof event.chunkId === "string" && typeof event.update === "string" && Number.isInteger(event.seq)) {
           // A chunk this device does not know yet is read with what else is new. So is what comes before `ready`: a stroke of the
           // next epoch takes the mark of this one away from its chunk, which then could not be read any more.

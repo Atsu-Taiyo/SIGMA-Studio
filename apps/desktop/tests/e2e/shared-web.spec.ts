@@ -108,6 +108,7 @@ test.beforeAll(async () => {
     if (request.headers.authorization !== `Bearer ${token}`) { socket.destroy(); return; }
     wss.handleUpgrade(request, socket, head, connection => {
       sockets.add(connection); connection.on("close", () => sockets.delete(connection));
+      connection.send(JSON.stringify({ type: "ready", clientId: crypto.randomUUID(), role, epoch: 1, protocol: 1 }));
       connection.send(JSON.stringify({ type: "roster", ownClientId: crypto.randomUUID(), participants: [] }));
     });
   });
