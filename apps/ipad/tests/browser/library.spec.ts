@@ -476,4 +476,7 @@ test("ほかのアプリから戻ると一覧を読み直し、メニューや�
   await expect(name).toHaveValue("力学の復習");
   await page.keyboard.press("Escape");
   await expect.poll(asked).toBe(2);
+  // The window of the other app lay over the page, which was seen all along: only the app knows that it is in front again.
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent("sigma-front",{detail:true})));
+  await expect.poll(asked).toBe(3);
 });

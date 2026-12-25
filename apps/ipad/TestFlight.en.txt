@@ -15,6 +15,7 @@ Notes made with this version may not open in the next one. Please use it for tri
 • Fixed: the Enter that confirms Japanese text could send an unfinished question to SIGMA AI.
 • Fixed: when you edited the text right after opening a material, the figures next to it could stay behind.
 • Fixed: a page flicked with a finger could stop at once instead of gliding.
+• Fixed: with the Files app in a window beside or over sigma note, a note that you put back might not appear in the list.
 
 Please try
 • Lay the red sheet over an answer with “Part”, then scroll and zoom. Does the answer stay hidden? Can you move the sheet to where you want with a finger?

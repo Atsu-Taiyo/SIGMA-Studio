@@ -200,7 +200,8 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
   useEffect(()=>{
     const seen = ()=>{ if (!document.hidden) setReturned(true); };
     document.addEventListener("visibilitychange",seen);
-    return ()=>document.removeEventListener("visibilitychange",seen);
+    window.addEventListener("sigma-front",seen);
+    return ()=>{ document.removeEventListener("visibilitychange",seen); window.removeEventListener("sigma-front",seen); };
   },[]);
   const busy = !!(asked || actionItem || lifted.length);
   useEffect(()=>{

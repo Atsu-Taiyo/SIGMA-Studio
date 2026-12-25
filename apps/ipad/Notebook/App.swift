@@ -148,6 +148,11 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
               name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(documentStateChanged(_:)),
               name: UIDocument.stateChangedNotification, object: nil)
+        // Beside or under the window of another app the page is seen all along, and the app may stay active as well. That it
+        // is in front again shows only in how its window looks.
+        registerForTraitChanges([UITraitActiveAppearance.self]) { (controller: NotebookController, _) in
+            if controller.traitCollection.activeAppearance == .active { controller.dispatch("sigma-front", true) }
+        }
     }
 
     // All windows lose the previous account immediately, even while the logout request is still pending.
