@@ -9,7 +9,7 @@
  * Undo and redo, and what belongs to the tool in hand, are not on the bar.
  *
  * A new button is one more name in `BAR_END`, and one entry of the same name in `NotebookTools` (`endButtons`). The
- * order here is the order on the screen.
+ * order here is the order on the screen. "sheet" is two buttons: the colored sheet, and the arrow which opens its settings.
  */
 export type BarEnd = "insert" | "sheet" | "comments";
 

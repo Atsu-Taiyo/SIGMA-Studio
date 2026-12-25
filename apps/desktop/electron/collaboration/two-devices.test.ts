@@ -842,10 +842,10 @@ describe("a material that moves on to another version", () => {
     expect([pc.session.info.journal, server.document().content.at(-1), detail(pc).held]).toEqual([journal, c, undefined]);
   });
 
-  it("does not take a stroke from there into the ink it has, when that comes before the service's first word", async () => {
+  it("takes nothing from there into what it has, when that comes before the service's first word", async () => {
     const { server, pcs, move, connection } = await opened(stroke("a1", "s0")), pc = pcs[0];
     server.disconnect(0);
-    pc.change(adds);
+    pc.change(typed("送れていない本文"));
     const before = pc.document;
     await move();
     let greet = () => {};
@@ -855,6 +855,7 @@ describe("a material that moves on to another version", () => {
     await pc.sessions.presence(file, null);
     await expect.poll(connection).toBeDefined();
     pcs[1].write(stroke("b1", "s0"));
+    pcs[1].change(document => ({ ...document, content: document.content.filter(block => block.id !== "a") as SigmaDocument["content"] }));
     await pcs[1].sent();
     // The answer to this comes after all that was sent before it is taken.
     await new Promise<void>(resolve => { const socket = connection()!; socket.once("pong", () => resolve()); socket.ping(); });

@@ -83,7 +83,10 @@ test("two people typing at the same spot at the same time keep their own charact
   const sockets = new WebSocketServer({ noServer: true });
   server.on("upgrade", (request, socket, head) => {
     if (request.url !== `/documents/${sharedId}/socket`) { socket.destroy(); return; }
-    sockets.handleUpgrade(request, socket, head, (client) => sockets.emit("connection", client, request));
+    sockets.handleUpgrade(request, socket, head, (client) => {
+      client.send(JSON.stringify({ type: "ready", clientId: crypto.randomUUID(), role: "editor", epoch, protocol: 1 }));
+      sockets.emit("connection", client, request);
+    });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
