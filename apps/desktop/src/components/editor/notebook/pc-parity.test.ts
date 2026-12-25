@@ -47,7 +47,8 @@ const PC: Record<string, string[]> = {
   tool: tools.map(tool => tool.command ?? "image"),
   box: [...boxActions],
   table: words(ja.shape.table, /^(formula\.|mixed|fontSizeAria|moveMenu|placeHint|dragHint)/),
-  body: words(ja.editor.pageMenu, /^$/),
+  // `hintsArea` is a name which goes into the words of `addArea` and `deleteArea`.
+  body: words(ja.editor.pageMenu, /^hintsArea$/),
   app: words(ja.chrome.appMenu, /(^aria$|\.label$|^insert\.shape$)/),
   output: listOutputFormats({ isDesktopApp: true, isEmbedded: false, isNotebook: false }, raw).map(format => format.value),
   import: listImportKinds({ readsPdf: true, here: { content: true, image: true } }, raw).map(kind => kind.value),
