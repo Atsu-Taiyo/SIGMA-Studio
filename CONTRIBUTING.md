@@ -125,8 +125,8 @@ CIの [Browser](.github/workflows/browser.yml) は、全件を4つに分けて�
 `pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --workers=4` を実行します (ファイル名や `ファイル名:行番号` を足すと絞れます)。
 計測つきのビルドを使うのは、描き直しや測り直しの回数を見るテストがあり、配布と同じビルドでは数が出ないからです。
 一部のファイルは、配布と同じビルドでも実行します (一覧は [Checks](.github/workflows/checks.yml) の「Editable TeX compiled with LuaLaTeX」ジョブの最後)。
-CIでは、落ちた試験を1回だけ流し直し、1回目に落ちたものの名前を「Browser tests」の要約に出します。扱い方と、流し直しをやめる条件は
-[まれに落ちる試験](apps/desktop/tests/e2e/unsteady.md) にあります。
+CIでは、落ちた試験を1回だけ流し直し、1回目に落ちたものの名前を「Browser tests」の要約に出します。扱い方と、落ちた回の画面の記録の見方、
+流し直しをやめる条件は [まれに落ちる試験](apps/desktop/tests/e2e/unsteady.md) にあります。
 
 ## 共有教材専用のWeb版
 

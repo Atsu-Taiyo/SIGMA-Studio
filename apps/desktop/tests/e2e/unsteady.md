@@ -10,6 +10,15 @@ CI の [Browser](../../../../.github/workflows/browser.yml) は、落ちた試�
 
 手元では流し直しません。
 
+**落ちた回の記録**: 流し直しで通っても、落ちた回の記録が、その実行に7日残ります。試験ごとのフォルダに、落ちたときの画面（`test-failed-1.png`）と、1回目の操作ごとの画面の状態・通信・コンソール（`trace.zip`）があります。1回目で全部通れば、何も残りません。
+
+```sh
+gh run download <実行の番号> --pattern 'browser-e2e-*' --dir tmp/browser-e2e
+pnpm --filter @sigma-studio/desktop exec playwright show-trace "$PWD"/tmp/browser-e2e/<組>/<試験>/trace.zip
+```
+
+窓を開かずに読むときは、`show-trace` の代わりに `trace open` を使い、`trace actions` や `trace console` で見ます。終わったら `trace close` で片付けます。
+
 **やめる条件**: 「まだ直していない」が空になり、main で20回続けて1回目で全部通ったら、`browser.yml` の流し直しと、この一覧を外します。直近の20回は次で見ます。
 
 ```sh
