@@ -148,6 +148,8 @@ export const settings = {
       fileName: "File name",
       addedOn: "Added",
       delete: "Delete",
+      deleteTitle: "Delete font",
+      deleteWarning: "Materials that use this font will be shown in another font.",
       unavailable: "Adding fonts is not available.",
       addFailed: "Could not add the font.",
       added: "Added the font.",

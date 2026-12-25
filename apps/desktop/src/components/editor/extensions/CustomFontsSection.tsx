@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Grid } from "@/components/ui/layout";
 import { SettingsSection, SettingsStatus } from "@/components/ui/settings";
+import { WorkspaceConfirmDialog } from "@/components/workspace/WorkspaceConfirmDialog";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { useAppLocale, useT } from "@/lib/i18n/react";
 import type { DesktopCustomFont } from "@/types/desktop";
@@ -40,6 +41,8 @@ export function CustomFontsSection({ id, onFontsChanged }: { id?: string; onFont
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<FontStatus | null>(null);
   const [menuFontId, setMenuFontId] = useState<string | null>(null);
+  /** 「削除」を押したフォント。消す前に、iPad と同じ確認のダイアログで確かめる。 */
+  const [removing, setRemoving] = useState<DesktopCustomFont | null>(null);
   const bridge = getDesktopBridge();
   const mounted = useRef(true);
   const changed = useRef(onFontsChanged);
@@ -141,7 +144,7 @@ export function CustomFontsSection({ id, onFontsChanged }: { id?: string; onFont
                       label: t("extensions.font.delete"),
                       icon: <Trash2 size={14} />,
                       tone: "danger",
-                      onSelect: () => deleteFont(font.id),
+                      onSelect: () => setRemoving(font),
                     }]}
                     onOpenChange={(open) => setMenuFontId((current) => (open ? font.id : current === font.id ? null : current))}
                   />
@@ -152,6 +155,16 @@ export function CustomFontsSection({ id, onFontsChanged }: { id?: string; onFont
         </Grid>
       )}
       {status && <SettingsStatus tone={status.kind}>{status.text}</SettingsStatus>}
+      {removing && (
+        <WorkspaceConfirmDialog
+          title={t("extensions.font.deleteTitle")}
+          itemLabel={removing.displayName}
+          warning={t("extensions.font.deleteWarning")}
+          saving={busy}
+          onClose={() => setRemoving(null)}
+          onConfirm={() => { setRemoving(null); deleteFont(removing.id); }}
+        />
+      )}
     </SettingsSection>
   );
 }
