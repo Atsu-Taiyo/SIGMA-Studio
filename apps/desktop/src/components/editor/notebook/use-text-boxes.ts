@@ -356,6 +356,9 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
     let converts = false;
     /** The last press was on the text of the body. */
     let onBody = false;
+    /** The boxes were told to let go, and none was written in since. One which is still open closes in a moment, and the caret would go with it. */
+    let closing = false;
+    const release = () => { closing = true; latest.current.boxes?.release(); };
     const converted = () => { converts = false; };
     const go = (there: (again?: boolean) => void) => {
       if (!converts) { there(); return; }
@@ -363,12 +366,15 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
       ending = endConversion(again => { moving = false; there(again); }, { away: () => { returns.current = true; } });
     };
     const down = (e: PointerEvent) => {
-      const target = e.target instanceof Element ? e.target : undefined;
+      // The page is also drawn between two listeners of a press. A box which closes with that takes away what was pressed:
+      // what lies there now is meant.
+      const at = e.target instanceof Element && !e.target.isConnected ? document.elementFromPoint(e.clientX, e.clientY) : e.target;
+      const target = at instanceof Element ? at : undefined;
       const { leave, doc, finger } = latest.current;
       start = undefined; taken = false; letGo = false; moving = false; onBody = false; returns.current = false; converts = converting() || !!waiting;
       if (!target || !canvas.contains(target) || target.closest("[data-notebook-control], button, input, textarea")) return;
       // The caret moves in the box being written in, and the body is edited where its text is.
-      if (target.closest("[data-overlay-shape-id] [contenteditable=true]")) return;
+      if (!closing && target.closest("[data-overlay-shape-id] [contenteditable=true]")) return;
       // What is chosen is moved by the tools (`useInkGestures`).
       if (inMovingFrame(target)) return;
       if (!leave && pullsFigure(target, e.pointerType === "touch" && !finger)) {
@@ -393,7 +399,7 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
       if (body && target.closest(".page-canvas .ProseMirror") && !converts) return;
       e.preventDefault();
       e.stopPropagation();
-      start = { id: e.pointerId, x: e.clientX, y: e.clientY, target: !body && box && element(canvas, box.id) || target, body };
+      start = { id: e.pointerId, x: e.clientX, y: e.clientY, target: !body && box && element(canvas, box.id) || target.closest("[data-overlay-shape-id]") || target, body };
     };
     const up = (e: PointerEvent) => {
       // A tap somewhere else ends the writing. A pull does not.
@@ -408,7 +414,7 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
       if (from.region) {
         // Beside what is written in or chosen, a tap only lets go here too.
         letGo = boxes.busy() || chosen.any();
-        if (letGo) { boxes.release(); chosen.clear(); }
+        if (letGo) { release(); chosen.clear(); }
         return;
       }
       if (from.body) {
@@ -417,7 +423,7 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
         // unless the body has it by then. The page may have moved until a conversion has ended: its place is taken now.
         const place = converts ? placeInBody(e.clientX, e.clientY) : undefined;
         go(() => {
-          boxes.release();
+          release();
           canvas.setAttribute(BODY_WRITING, "");
           taken = caretTo(place?.start.isConnected ? place : placeInBody(e.clientX, e.clientY));
           if (taken) boxes.body();
@@ -431,7 +437,7 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
         if (editor) { editor.view.focus(); return; }
         boxes.write(point);
       });
-      tapWithText({ target: from.target, point: canvasSpace(canvas).point(e.clientX, e.clientY), shapes, byFinger: e.pointerType === "touch", through: from.through, boxes: { ...boxes, write }, chosen,
+      tapWithText({ target: from.target, point: canvasSpace(canvas).point(e.clientX, e.clientY), shapes, byFinger: e.pointerType === "touch", through: from.through, boxes: { ...boxes, release, write }, chosen,
         begins: () => {
           known.current = new Set(shapes.filter(isText).map(s => s.id));
           beginBoxesWith(document, () => bodySizeAbove(canvas, e.clientY));
@@ -466,6 +472,7 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
       returns.current = false;
       const el = e.target as HTMLElement, { chosen } = latest.current;
       const id = el.closest("[data-overlay-shape-id]")?.getAttribute("data-overlay-shape-id");
+      if (id) closing = false;
       if (id && begun.current.has(id)) seen.current.add(id);
       // One thing is in hand: what the tools have chosen lets go when the body or a header is written in. Only undo, which gives
       // the caret back to the body by itself, leaves it chosen (`Selection.stay`).
@@ -477,7 +484,7 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
       if (!id && el.closest(".page-flow .ProseMirror")) {
         canvas.setAttribute(BODY_WRITING, "");
         // The keyboard may only end a conversion there, while the caret goes into a box.
-        if (!ending || ending.aborted) boxes.body();
+        if (!ending || ending.aborted) { closing = true; boxes.body(); }
       }
       setWriting(id ? "box" : nowWriting);
       if (id) keepInSight();

@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 
+import type { Editor } from "@tiptap/core";
+import { Selection } from "@tiptap/pm/state";
 import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -134,4 +136,31 @@ it("saves a request that is carried out just as the text moves the figure along"
 
   expect(onActionHandled.mock.calls).toEqual([[1]]);
   expect(savedFigure()).toMatchObject({ size: "xl" });
+});
+
+it("gives the caret back to a box which is to be written in again before it has closed", async () => {
+  const box = {
+    id: "box", type: "text", x: 100, y: 100, anchor: { type: "page" },
+    props: { w: 200, h: 30, size: "m", color: "#111111", blocks: [{ id: "line", type: "paragraph", children: [{ type: "text", text: "箱1" }] }] },
+  } as OverlayShape;
+  const page: Partial<Props> = { overlay: { overlaySnapshot: { version: 1, shapes: [box], assets: {} } } as PageOverlay };
+  const write = (id: number): OverlayActionRequest => ({ id, type: "writeTextAtPoint", point: { x: 150, y: 110 } });
+  const editor = () => document.querySelector<HTMLElement & { editor: Editor }>("[data-overlay-shape-id=box] .ProseMirror")!;
+  /** The box opens in one drawing, and its editor comes with the next. */
+  const opened = async () => { for (let i = 0; i < 4; i += 1) await settle(); };
+  render(write(1), null, page);
+  await opened();
+  expect(document.activeElement).toBe(editor());
+
+  // The body of the page takes the caret, and the box is pressed again before the page has let go of it.
+  act(() => { editor().editor.commands.setTextSelection(1); document.body.appendChild(document.createElement("input")).focus(); });
+  expect(document.activeElement).not.toBe(editor());
+  render({ id: 2, type: "backToBody" }, null, page);
+  render(write(3), null, page);
+  await opened();
+
+  expect(onActionHandled.mock.calls).toEqual([[1], [2], [3]]);
+  expect(document.activeElement).toBe(editor());
+  const { selection, doc } = editor().editor.state;
+  expect(selection.eq(Selection.atEnd(doc))).toBe(true);
 });
