@@ -276,7 +276,9 @@
 .tablet-ask button[data-size] { min-width:44px; min-height:44px; }
 .tablet-ask-head { display:flex; align-items:center; gap:var(--space-sm); padding:var(--space-sm) var(--space-sm) var(--space-sm) var(--space-lg); border-bottom:1px solid var(--border-subtle); }
 .tablet-ask-head h2 { flex:1; margin:0; font-size:14px; font-weight:650; }
-.tablet-ask-body { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:var(--space-md); padding:var(--space-lg); }
+/* The space above and below belongs to what is scrolled, so that this part can give way to the field as a whole. */
+.tablet-ask-body { flex:1 1000 0%; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:var(--space-md); padding:0 var(--space-lg); }
+.tablet-ask-body::before, .tablet-ask-body::after { content:""; flex:none; height:calc(var(--space-lg) - var(--space-md)); }
 .tablet-ask-selection {
   align-self:flex-start; max-width:100%; min-height:48px; max-height:96px; object-fit:contain;
   background:var(--background); border:1px solid var(--border-subtle); border-radius:var(--radius-control);
@@ -301,8 +303,12 @@
 .tablet-ask-part-text { align-self:stretch; font-size:14px; line-height:1.75; }
 .tablet-ask-problem { display:flex; flex-direction:column; align-items:flex-start; gap:var(--space-sm); padding:var(--space-md); border-radius:var(--radius-control); background:var(--surface-soft); font-size:14px; line-height:1.6; }
 .tablet-ask-problem p { margin:0; }
-.tablet-ask-compose { display:flex; flex-direction:column; gap:var(--space-sm); padding:var(--space-md) var(--space-lg) var(--space-lg); border-top:1px solid var(--border-subtle); }
-.tablet-ask-prompts { display:flex; gap:var(--space-sm); overflow-x:auto; }
+/* Where even this is too high, as above the keyboard in landscape, it scrolls, and rests at its end, from where it is laid out: the field
+   stays whole, however many lines it has. */
+.tablet-ask-compose { display:flex; flex-direction:column-reverse; gap:var(--space-sm); padding:var(--space-md) var(--space-lg) var(--space-lg); overflow-y:auto; border-top:1px solid var(--border-subtle); }
+.tablet-ask-compose > .chat-prompt-field { order:-1; }
+.tablet-ask-compose > .tablet-ask-muted { order:1; }
+.tablet-ask-prompts { flex:none; display:flex; gap:var(--space-sm); overflow-x:auto; }
 .tablet-ask-prompts button { flex:none; border-radius:var(--radius-round); }
 @container (max-width:800px) {
   .tablet-folders { grid-template-columns:repeat(2,minmax(0,1fr)); }

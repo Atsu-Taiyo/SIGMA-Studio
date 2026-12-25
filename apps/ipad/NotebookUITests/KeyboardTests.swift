@@ -247,6 +247,25 @@ final class KeyboardTests: UXMeasure {
         XCUIDevice.shared.orientation = .portrait
     }
 
+    /// The settings become lower some frames after the page does. A number which stands low in them is in sight then too.
+    func testANumberLowInTheSettingsStaysInSightAboveTheKeyboard() {
+        app.launchEnvironment["SIGMA_IN_HAND"] = "yes"
+        newNote()
+        for (way, part, name) in [(UIDeviceOrientation.landscapeLeft, "用紙と余白", "landscape"), (.portrait, "新規ノート", "portrait")] {
+            XCUIDevice.shared.orientation = way; sleep(3)
+            choose("その他"); choose("設定"); choose(part)
+            let field = app.textFields["左"].firstMatch, close = control("閉じる")
+            XCTAssertTrue(field.waitForExistence(timeout: 6)); sleep(1)
+            field.tap(); keeps("the number, \(name)"); sleep(1); shot("settings-\(name)")
+            XCTAssertGreaterThan(field.frame.minY, close.frame.maxY, "the field is below the head, \(name)")
+            XCTAssertLessThan(field.frame.maxY, keyboard.frame.minY, "and above the keyboard, \(name)")
+            app.typeText("25")
+            XCTAssertEqual(field.value as? String, "25", name)
+            close.tap(); gone("the settings are closed, \(name)")
+        }
+        XCUIDevice.shared.orientation = .portrait
+    }
+
     /// The field of a comment and that of an answer are written in at once, without another press.
     func testACommentIsWrittenAtOnce() {
         app.launchEnvironment["SIGMA_IN_HAND"] = "yes"
