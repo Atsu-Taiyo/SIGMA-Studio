@@ -83,7 +83,7 @@ export function useFingerScroll(canvas: HTMLElement | null, enabled: boolean, wr
       const { trail } = finger;
       finger = undefined;
       e.stopImmediatePropagation();
-      const goesOn = e.type === "pointerup" ? thrown(trail) : undefined;
+      const goesOn = e.type === "pointerup" ? thrown(trail, e.timeStamp) : undefined;
       if (!goesOn) return;
       // The scroller rounds where it is put.
       let { scrollLeft: left, scrollTop: top } = scroller, put = { left, top };

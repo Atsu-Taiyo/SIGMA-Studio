@@ -138,12 +138,12 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
       basis = all.length ? { camera: now(), center, spread: all.length > 1 ? Math.hypot(all[0].x - all[1].x, all[0].y - all[1].y) : 0 } : undefined;
       trail = [];
     };
-    const finish = () => {
+    const finish = (leftAt: number) => {
       if (!camera) return;
       const last = camera;
       camera = undefined;
       // Fingers which leave after a zoom do not throw the board.
-      const goesOn = performance.now() - several < 250 ? undefined : thrown(trail);
+      const goesOn = performance.now() - several < 250 ? undefined : thrown(trail, leftAt);
       if (!goesOn) { view.settle(last); return; }
       const glide = () => {
         const { x, y, rests } = goesOn(), from = camera ?? last;
@@ -209,7 +209,7 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
       if (!fingers.delete(e.pointerId)) return;
       if (fingers.size) { several = performance.now(); begin(); return; }
       basis = undefined;
-      if (dragged) { finish(); latest.current.moved(); return; }
+      if (dragged) { finish(e.timeStamp); latest.current.moved(); return; }
       const { board, tool, shapes, chosen } = latest.current;
       if (tool !== "text" || taken || e.type !== "pointerup" || !board || !under || performance.now() - several < 250) return;
       const at = board.camera();
