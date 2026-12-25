@@ -83,6 +83,15 @@ describe("「− 数 ＋」は、PC と iPad のどの画面でも1つの部品"
   });
 });
 
+/** The colors used last stand in the palette itself: whatever opens it, in the bar, in the panel or on the PC, shows the same row. */
+describe("「最近使った色」は、PC と iPad の色のパレットが持つ", () => {
+  it("覚えるのも出すのも ColorPalette だけで、画面は自分の行を足さない", () => {
+    expect(everything.filter(({ text }) => /\b(readRecentColors|rememberColor|withRecentColor)\b|color\.recent\b/.test(text)).map(({ path }) => path))
+      .toEqual(["apps/desktop/src/components/editor/ColorPalette.tsx", "apps/desktop/src/components/editor/recent-colors.ts"]);
+    expect(having(/最近使った色|recentColors/)).toEqual([]);
+  });
+});
+
 /** When a part gives way to a shared one, the rules which were made for it go with it. Those left over fall on the new part, or on nothing. */
 describe("iPad の CSS に、無くなった部品のための規則を残さない", () => {
   it("名前で指すクラス・id・data 属性は、どれも今の画面が書いている", () => {

@@ -25,6 +25,7 @@ export const common = {
   color: {
     paletteAria: "Choose a color",
     standard: "Standard colors",
+    recent: "Recent colors",
     custom: "Custom",
     customEmpty: "None yet",
     create: "Create a color",

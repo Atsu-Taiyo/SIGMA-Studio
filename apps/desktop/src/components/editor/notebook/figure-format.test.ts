@@ -9,8 +9,8 @@ import { formatTabs } from "./FormatPanel";
 
 const make = (command: string, id: string, x = 0) =>
   buildInsertShape({ kind: "insert", command } as Parameters<typeof buildInsertShape>[0], { x, y: 0 }, { x: x + 100, y: 80 }, id)!;
-const format = (chosen: OverlayShape[], { locked = false, act = vi.fn(), used = vi.fn() } = {}) =>
-  figureFormat({ chosen, chosenIds: new Set(chosen.map(s => s.id)), locked, assets: {}, act }, used);
+const format = (chosen: OverlayShape[], { locked = false, act = vi.fn() } = {}) =>
+  figureFormat({ chosen, chosenIds: new Set(chosen.map(s => s.id)), locked, assets: {}, act });
 const names = (entries: readonly ShapeMenuEntry[]) => entries.map(entry => entry.kind === "separator" ? "-" : entry.kind === "item" ? entry.id : entry.kind);
 
 describe("the format of figures on the tablet", () => {
@@ -35,15 +35,14 @@ describe("the format of figures on the tablet", () => {
   });
 
   it("makes a fill seen which cannot be seen, and remembers each color", () => {
-    const act = vi.fn(), used = vi.fn(), clear = make("rectangle", "a");
+    const act = vi.fn(), clear = make("rectangle", "a");
     Object.assign(clear.props, { fill: "solid", fillColor: "#112233", fillOpacity: 0 });
-    const { shape } = format([clear], { act, used })!;
+    const { shape } = format([clear], { act })!;
     shape.applyStyle(shape.fillColorPatch("#ff0000"));
     expect(act).toHaveBeenCalledWith({ type: "style", style: expect.objectContaining({ fill: "solid", fillColor: "#ff0000" }) });
     expect(act.mock.calls[0][0].style.fillOpacity).toBeGreaterThan(0);
     shape.applyStyle({ color: "#00ff00" });
     shape.applyStyle({ dash: "dashed" });
-    expect(used.mock.calls).toEqual([["#ff0000"], ["#00ff00"]]);
   });
 });
 

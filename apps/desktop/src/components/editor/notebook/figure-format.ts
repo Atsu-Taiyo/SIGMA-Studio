@@ -28,7 +28,7 @@ export interface FigureFormat {
 
 export function figureFormat({ chosen, chosenIds, locked, assets, edge, act }: {
   chosen: OverlayShape[]; chosenIds: ReadonlySet<string>; locked: boolean; assets: Record<string, OverlayAsset>; edge?: OverlaySolidEdgeSelection; act(request: FigureRequest): void;
-}, colorUsed: (color: string) => void, { board = false, app = false, shelf = false } = {}): FigureFormat | undefined {
+}, { board = false, app = false, shelf = false } = {}): FigureFormat | undefined {
   const units = chosenUnits(chosen, chosenIds);
   if (!units.length) return;
   /** With the members of a group. The settings go through it to them. */
@@ -45,10 +45,7 @@ export function figureFormat({ chosen, chosenIds, locked, assets, edge, act }: {
     controls: new Set(entries.flatMap(entry => entry.kind === "format" ? entry.controls : entry.kind === "opacity" ? ["opacity" as const] : [])),
     entries,
     ...(canPlace && { place: (shapes: OverlayShape[], more: boolean) => act({ type: "place", shapes, more }) }),
-    ...(box && { box, text: (toolbar, size) => textFormatFor(toolbar, (command, value) => {
-      if ((command === "color" || command === "backgroundColor") && value) colorUsed(value);
-      act({ type: "text", command, value });
-    }, { ...boxLook(box, toolbar.text.fontFamily), ...size, canBlockStructure: false }) }),
+    ...(box && { box, text: (toolbar, size) => textFormatFor(toolbar, (command, value) => act({ type: "text", command, value }), { ...boxLook(box, toolbar.text.fontFamily), ...size, canBlockStructure: false }) }),
     shape: {
       enabled: true,
       selection: {
@@ -63,11 +60,7 @@ export function figureFormat({ chosen, chosenIds, locked, assets, edge, act }: {
       fillOpacity: solid?.fillOpacity ?? DEFAULT_FILL_OPACITY,
       // As in the editor of the material: a color chosen for a fill which cannot be seen makes it seen.
       fillColorPatch: fillColor => ({ fill: "solid", fillColor, ...(solid?.fillOpacity === 0 && { fillOpacity: DEFAULT_FILL_OPACITY }) }),
-      applyStyle: style => {
-        const color = style.fillColor ?? style.color;
-        if (color) colorUsed(color);
-        act({ type: "style", style });
-      },
+      applyStyle: style => act({ type: "style", style }),
       request: request => { if (isFigureRequest(request)) act(request); },
     },
   };

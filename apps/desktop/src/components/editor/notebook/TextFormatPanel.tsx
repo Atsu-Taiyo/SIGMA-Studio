@@ -25,7 +25,7 @@ export function TextFormatPanel({ canvas, toolbar, send, cell, page, open, close
   send?: SendFormat; cell?: boolean;
 }) {
   const t = useT("editor");
-  const { format, recent, body } = useWrittenFormat({ canvas, toolbar, send, cell }), at = useWrittenPlace(canvas);
+  const { format, body } = useWrittenFormat({ canvas, toolbar, send, cell }), at = useWrittenPlace(canvas);
   const content = useRef<HTMLDivElement>(null);
   const held = useRef<GraphSettingsPanelRect | undefined>(undefined), seen = useRef(0);
   const place = useCallback(() => {
@@ -46,7 +46,7 @@ export function TextFormatPanel({ canvas, toolbar, send, cell, page, open, close
   return <GraphSettingsPanelFrame shapeId="notebook-text" title={t("notebook.format")} ariaLabel={t("notebook.format")} width={WIDTH} minWidth={MIN_WIDTH}
     fitVisibleViewport keepFocus anchorRect={place} avoidRect={toolsRect} placementKey={at} viewportTop={topRoom()} onClose={close}>
     <div ref={content} className={styles.format} data-notebook-control="">
-      <TextFormatRows format={format} page={page} open={open} recent={recent} paragraph={actOnParagraph}/>
+      <TextFormatRows format={format} page={page} open={open} paragraph={actOnParagraph}/>
     </div>
   </GraphSettingsPanelFrame>;
 }

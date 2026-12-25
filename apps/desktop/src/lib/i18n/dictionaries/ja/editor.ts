@@ -208,7 +208,6 @@ export const editor = {
     textFormat: "文字の書式",
     letters: "文字",
     arrangement: "配置",
-    recentColors: "最近使った色",
     moreColors: "ほかの色",
     copy: "コピー",
     paste: "ペースト",

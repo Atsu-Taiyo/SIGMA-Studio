@@ -16,7 +16,6 @@ import { isFigureRequest } from "./figure-actions";
 import { figureFormat, type FigureFormat } from "./figure-format";
 import { FigureMenu, menuPlace } from "./FigureMenu";
 import { FormatPanel, formatTabs, type FormatPage, type FormatTab } from "./FormatPanel";
-import { useRecentColors } from "./recent-colors";
 import { hasStyle, hasWidths, keyOf, paletteOf, sharedStyle, withColor, withWidth } from "./selection-style";
 import { ChosenInks, type OwnInks } from "./ChosenInks";
 import { BarButton, onScreen, SelectionBar } from "./SelectionBar";
@@ -89,13 +88,12 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
   const t = useT("editor"), nameOf = useIconName();
   const [coloring, setColoring] = useState(false);
   const [tab, setTab] = useState<FormatTab>(), [page, setPage] = useState<FormatPage>("all");
-  const [recent, colorUsed] = useRecentColors();
   const dots = useRef<HTMLButtonElement>(null);
   const { chosen, area, locked } = selection;
   if (!area) return null;
   const ink = chosen.filter(isInk), some = chosen.length > 0, free = some && !locked;
   const pictures = photos ? chosen.filter(isPhoto) : [];
-  const figures = tablet ? figureFormat(selection, colorUsed, { board, app: !!picture, shelf: !!keep }) : undefined;
+  const figures = tablet ? figureFormat(selection, { board, app: !!picture, shelf: !!keep }) : undefined;
   /** Figures alone, or one photo with lines on it, have the tools of the editor of the material. Handwriting has its own colors. */
   const tools = figures && (!ink.length || (photos && onePhoto(chosen))) ? figures : undefined;
   const palette = free && !tools && hasStyle(chosen) ? paletteOf(chosen) : undefined;
@@ -160,7 +158,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
   const paper = canvas.getBoundingClientRect(), edges = { left: paper.left + area.left * scale, right: paper.left + (area.left + area.width) * scale, top: Math.max(0, paper.top + area.top * scale) };
   return <>
     {figures && <StylePreview canvas={canvas} shapes={figures.shape.selection.selectedShapes} assets={selection.assets}/>}
-    {figures && tab ? <FormatPanel format={figures} canvas={canvas} area={area} scale={scale} tab={tab} page={page} show={format!} sheetOf={selection.sheetOf} recent={recent} toolbar={toolbar} close={() => setTab(undefined)}/>
+    {figures && tab ? <FormatPanel format={figures} canvas={canvas} area={area} scale={scale} tab={tab} page={page} show={format!} sheetOf={selection.sheetOf} toolbar={toolbar} close={() => setTab(undefined)}/>
       : <SelectionBar canvas={canvas} area={kept(laid, area, scale)} gap={BESIDE_GRIPS_PX} scale={scale} label={t("notebook.selection")} bare={tablet} panel={coloring && palette
         ? <ChosenInks {...inks} inkKey={keyOf(chosen, palette)} more={figures?.box && (() => format!("text", "color"))} {...style(palette)}/>
         : undefined}>

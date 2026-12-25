@@ -78,13 +78,21 @@ test("最近使った色が、どの図形にも、開き直した後にも出�
   await panel(page).getByRole("button", { name: "閉じる" }).tap();
   await tap(page, "b");
   await action(page, "書式").tap();
-  const recent = (n: number) => panel(page).getByRole("button", { name: `最近使った色 ${n}`, exact: true });
-  await recent(1).tap();
+  const recent = (open: Locator) => open.getByRole("listbox", { name: "最近使った色" }).getByRole("option");
+  await recent(panel(page)).first().tap();
   expect((await one(page, "b")).props).toMatchObject({ fill: "solid", fillColor });
+  // The ring around the chosen one is whole, also at the edge of the panel.
+  expect(await recent(panel(page)).first().evaluate(swatch => {
+    const { left } = swatch.getBoundingClientRect(), ring = parseFloat(getComputedStyle(swatch).outlineWidth) + parseFloat(getComputedStyle(swatch).outlineOffset);
+    let around = swatch.parentElement;
+    while (around && getComputedStyle(around).overflowX === "visible") around = around.parentElement;
+    return left - ring - around!.getBoundingClientRect().left;
+  })).toBeGreaterThanOrEqual(0);
   await panel(page).getByRole("button", { name: "閉じる" }).tap();
-  // One from the bar counts as well.
-  await paint(page, "内部塗りつぶし", "#1f7e7d");
+  // One from the bar counts as well, and the palette there has the same row.
+  await paint(page, "内部塗りつぶし", "#069041");
   await action(page, "内部塗りつぶし").tap();
+  await expect(recent(colors(page))).toHaveCount(2);
   await colors(page).getByRole("button", { name: "塗りなし" }).tap();
   expect((await one(page, "b")).props.fill).toBe("none");
   await page.reload();
@@ -94,9 +102,9 @@ test("最近使った色が、どの図形にも、開き直した後にも出�
   await tap(page, "a");
   await action(page, "書式").tap();
   await tab(page, "線");
-  await recent(1).tap();
-  expect((await one(page, "a")).props.color).toBe("#1f7e7d");
-  await recent(2).tap();
+  await recent(panel(page)).first().tap();
+  expect((await one(page, "a")).props.color).toBe("#069041");
+  await recent(panel(page)).nth(1).tap();
   expect((await one(page, "a")).props.color).toBe(fillColor);
 });
 
