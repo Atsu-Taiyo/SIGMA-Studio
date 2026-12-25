@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ComponentType, type CSSProperties, type Ref } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
 export const APP_READY_EVENT = "sigma-studio:app-ready";
@@ -17,7 +17,7 @@ export const SPLASH_MARKER_ATTRIBUTE = "data-startup-splash";
  * ∀ は Boost の起動画面と同じ字形。筆は傾き・太さ・速さが 1 本ずつ違い (細い・太い・細い)、3 本とも
  * ロゴの外から外まで通り抜けて、筆先がロゴの中に残らない。形は CSS の `.startup-splash-stroke.is-*` が持つ。
  * ここが持つのは時間だけ。
- * 区間の長さの出どころはここだけで、こま (`revealMotion`) にして CSS (`.startup-splash-*`) に渡す。
+ * 区間の長さの出どころはここだけで、こま (`keyframes`) にして CSS (`.startup-splash-*`) に渡す。
  *
  * 配布版は教材が開けるまで 0.1〜0.5 秒なので、表示時間はほぼこの演出の長さで決まる。
  * 全体 (現れる〜消え終わる) は約 2 秒までと決めて、それに収めている。
@@ -25,6 +25,8 @@ export const SPLASH_MARKER_ATTRIBUTE = "data-startup-splash";
  */
 const MARK_IN_MS = 260;
 const MARK_HOLD_MS = 300;
+/** ∀ を見せ終えて、ロゴを描き始める時刻。 */
+export const TURN_A_MS = MARK_IN_MS + MARK_HOLD_MS;
 /** 筆ごとの開始 (筆の開始時刻からの遅れ) と長さ。2 本目だけ右から左へ進み、太くて一番ゆっくり。 */
 const STROKES = [
   { name: "first", startMs: 0, durationMs: 340 },
@@ -43,86 +45,70 @@ const STATIC_VISIBLE_MS = 700;
 export const SPLASH_MAX_VISIBLE_MS = 3500;
 export const SPLASH_FADE_OUT_MS = 260;
 
-type Stroke = (typeof STROKES)[number]["name"];
+/** 見た目と、そう見える時刻 (ms)。時刻が 2 つなら、その間は止まっている。 */
+export type Frame = [css: string, ...atMs: number[]];
 
 /**
- * 現れるロゴ。どの絵でも同じ動きで現れるよう、受け取った `className` と `ref` を 1 つの要素に付ける。
- * `stroke` を受け取ったら、その筆が通り終えたところまでの絵を描く (どの筆が何を描くかを絵の側で決められる)。
- * `lifts` は、描く物に合わせて筆の通る所を上へずらす量 (ロゴの 1 辺を 1 とする)。傾き・太さ・速さは変わらない。
- */
-export type SplashLogo = ComponentType<{ className?: string; ref?: Ref<HTMLElement>; stroke?: Stroke }> & { lifts?: Partial<Record<Stroke, number>> };
-
-function StudioLogo({ className, ref }: { className?: string; ref?: Ref<HTMLElement> }) {
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img ref={ref as Ref<HTMLImageElement>} className={className} src="./brand/sigma-studio-splash.png" alt="" draggable={false} />;
-}
-
-/**
- * ロゴが現れるまでの動き。`beginMs` は最初の筆が動き始める時刻。
- *
- * どの要素の動きも時刻 0 に始まる 1 本で、順番が来るまでは止まったこまで待つ。`animation-delay` で待つと、
- * WebKit (iPad) は動き始める瞬間に main thread を要る。起動や教材を開く処理でそこが詰まっていると筆が止まり、
+ * 1 つの要素の動き。どの要素の動きも時刻 0 に始まる 1 本で、順番が来るまでは止まったこまで待つ。`animation-delay` で待つと、
+ * WebKit (iPad) は動き始める瞬間に main thread を要る。起動や教材を開く処理でそこが詰まっていると動きが止まり、
  * 空いたときに途中のこまを飛ばして現れる。
  */
-function revealMotion(beginMs: number, turnA: boolean) {
-  const rules: string[] = [];
-  const kind = `${beginMs}${turnA ? "-turn-a" : ""}`;
-  const animation = (part: string, endMs: number, ...frames: [css: string, ...atMs: number[]][]) => {
-    const name = `startup-${part}-${kind}`;
-    const at = (ms: number) => `${(ms / endMs) * 100}%`;
-    rules.push(`@keyframes ${name} { ${frames.map(([css, ...times]) => `${times.map(at).join(", ")} { ${css} }`).join(" ")} }`);
-    return `${name} ${endMs}ms linear`;
+export function keyframes(name: string, endMs: number, ...frames: Frame[]) {
+  const at = (ms: number) => `${(ms / endMs) * 100}%`;
+  return {
+    animation: `${name} ${endMs}ms linear`,
+    css: `@keyframes ${name} { ${frames.map(([css, ...times]) => `${times.map(at).join(", ")} { ${css} }`).join(" ")} }`,
   };
-  const strokes = STROKES.map(({ name, startMs, durationMs }) => {
-    const startsAt = beginMs + startMs;
-    return animation(`stroke-${name}`, startsAt + durationMs,
-      // --sx / --sy: 筆の跡の初期位置。中のロゴは逆向き (--side: -1) に同じ量だけ動く。
-      ["transform: translate(calc(var(--logo-size) * var(--sx) * var(--side)), calc(var(--logo-size) * var(--sy) * var(--side))); animation-timing-function: cubic-bezier(0.3, 0.3, 0.6, 0.9)", 0, startsAt],
-      ["transform: translate(0, 0)", startsAt + durationMs]);
-  });
-  const settlesAt = beginMs + STROKES_MS - LOGO_IN_BEFORE_MS;
-  const logo = animation("logo", settlesAt + LOGO_IN_MS,
-    ["opacity: 0; animation-timing-function: ease-out", 0, settlesAt],
-    ["opacity: 1", settlesAt + LOGO_IN_MS]);
-  // ∀ は 2 本目の筆が上を通る間に消える。
-  const goesAt = beginMs + STROKES[1].startMs;
-  const mark = turnA ? animation("mark", goesAt + STROKES[1].durationMs,
-    ["opacity: 0; transform: scale(0.9); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1)", 0],
-    ["opacity: 1; transform: scale(1)", MARK_IN_MS, goesAt],
-    ["opacity: 0; transform: scale(1)", goesAt + STROKES[1].durationMs]) : undefined;
-  return { id: `startup-splash-${kind}`, css: rules.join("\n"), mark, logo, strokes };
 }
 
-/**
- * 斜めの筆 3 本でロゴが現れる。`turnA` なら先に ∀ が現れ、筆がそれをロゴに変える (起動のときだけ)。
- * `afterMs` は ∀ を出さないときに、筆が動き始めるまで待つ時間。
- */
-export function LogoReveal({ logo: Logo = StudioLogo, logoRef, turnA = false, afterMs = 0 }: {
-  logo?: SplashLogo;
-  logoRef?: Ref<HTMLElement>;
-  turnA?: boolean;
-  afterMs?: number;
-}) {
-  const motion = revealMotion(turnA ? MARK_IN_MS + MARK_HOLD_MS : afterMs, turnA);
+/** Turn A (∀)。Boost の起動画面と同じ字形を、フォントに依らないよう輪郭で持つ。`goesAt` から `goneAt` までの間に消える。 */
+export function TurnA({ goesAt, goneAt }: { goesAt: number; goneAt: number }) {
+  const mark = keyframes("startup-mark", goneAt,
+    ["opacity: 0; transform: scale(0.9); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1)", 0],
+    ["opacity: 1; transform: scale(1)", MARK_IN_MS, goesAt],
+    ["opacity: 0; transform: scale(1)", goneAt]);
   return (
-    <div className="startup-splash-stage" style={{ "--logo-in": motion.logo, "--mark-in-out": motion.mark } as CSSProperties}>
-      {/* `precedence` があると React は <head> に 1 つだけ置き、消さない。出し入れするたびに画面全体のスタイルを計算し直さずに済む。 */}
-      <style href={motion.id} precedence="startup-splash">{motion.css}</style>
-      {/* Turn A (∀)。Boost の起動画面と同じ字形を、フォントに依らないよう輪郭で持つ。 */}
-      {turnA && <svg className="startup-splash-mark" viewBox="0 0 771 840" focusable="false">
+    <>
+      <style href="startup-mark" precedence="startup-splash">{mark.css}</style>
+      <svg className="startup-splash-mark" style={{ "--mark-in-out": mark.animation } as CSSProperties} viewBox="0 0 771 840" focusable="false">
         <path
           fill="currentColor"
           fillRule="evenodd"
           d="M110 0 217.5 227H553.5L661 0 771 50.5 385.5 840 0 50.5ZM268.5 334 385.5 589 503 334Z"
         />
-      </svg>}
+      </svg>
+    </>
+  );
+}
+
+const strokes = STROKES.map(({ name, startMs, durationMs }) => {
+  const startsAt = TURN_A_MS + startMs;
+  return { name, ...keyframes(`startup-stroke-${name}`, startsAt + durationMs,
+    // --sx / --sy: 筆の跡の初期位置。中のロゴは逆向き (--side: -1) に同じ量だけ動く。
+    ["transform: translate(calc(var(--logo-size) * var(--sx) * var(--side)), calc(var(--logo-size) * var(--sy) * var(--side))); animation-timing-function: cubic-bezier(0.3, 0.3, 0.6, 0.9)", 0, startsAt],
+    ["transform: translate(0, 0)", startsAt + durationMs]) };
+});
+const LOGO_SETTLES_AT = TURN_A_MS + STROKES_MS - LOGO_IN_BEFORE_MS;
+const logoIn = keyframes("startup-logo", LOGO_SETTLES_AT + LOGO_IN_MS,
+  ["opacity: 0; animation-timing-function: ease-out", 0, LOGO_SETTLES_AT],
+  ["opacity: 1", LOGO_SETTLES_AT + LOGO_IN_MS]);
+const revealCss = [...strokes, logoIn].map(({ css }) => css).join("\n");
+
+/** ∀ が現れ、斜めの筆 3 本がそれを Sigma Studio のロゴに変える。 */
+function LogoReveal() {
+  // eslint-disable-next-line @next/next/no-img-element
+  const logo = (className?: string) => <img className={className} src="./brand/sigma-studio-splash.png" alt="" draggable={false} />;
+  return (
+    <div className="startup-splash-stage" style={{ "--logo-in": logoIn.animation } as CSSProperties}>
+      {/* `precedence` があると React は <head> に 1 つだけ置き、消さない。出し入れするたびに画面全体のスタイルを計算し直さずに済む。 */}
+      <style href="startup-reveal" precedence="startup-splash">{revealCss}</style>
+      {/* ∀ は 2 本目の筆が上を通る間に消える。 */}
+      <TurnA goesAt={TURN_A_MS + STROKES[1].startMs} goneAt={TURN_A_MS + STROKES[1].startMs + STROKES[1].durationMs} />
       <div className="startup-splash-logo-frame">
-        <Logo ref={logoRef} className="startup-splash-logo" />
-        {STROKES.map(({ name }, index) => (
-          <span key={name} className={`startup-splash-stroke is-${name}`} style={{ "--stroke": motion.strokes[index], "--lift": Logo.lifts?.[name] } as CSSProperties}>
-            <span className="startup-splash-sweep">
-              <Logo stroke={name} />
-            </span>
+        {logo("startup-splash-logo")}
+        {strokes.map(({ name, animation }) => (
+          <span key={name} className={`startup-splash-stroke is-${name}`} style={{ "--stroke": animation } as CSSProperties}>
+            <span className="startup-splash-sweep">{logo()}</span>
           </span>
         ))}
       </div>
@@ -150,14 +136,16 @@ async function introEndsAt(logo: HTMLElement | null): Promise<number> {
 }
 
 /**
- * `logo` はほかのアプリが自分のロゴにするため。`turnA={false}` は、同じ起動の中で画面だけを読み直したとき。
+ * `children` は、ほかのアプリが自分のロゴを自分の動きで出すため。描き終わったロゴの要素に `startup-splash-logo` を付け、
+ * その要素の動きが終わる時刻を、ロゴが完成する時刻にする。
  * `hurried` は待ちきれない人がいるか (iPad で画面に触れた)。こまごとに尋ね、そうなら描き終わりを待たず、用意ができしだい退く。
  */
-export function StartupSplash({ logo, turnA = true, hurried }: { logo?: SplashLogo; turnA?: boolean; hurried?: () => boolean }) {
+export function StartupSplash({ children = <LogoReveal />, hurried }: { children?: ReactNode; hurried?: () => boolean }) {
   const [phase, setPhase] = useState<"visible" | "leaving" | "hidden">("visible");
-  const logoRef = useRef<HTMLElement>(null);
+  const splashRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const logo = splashRef.current?.querySelector<HTMLElement>(".startup-splash-logo") ?? null;
     let appReady = false;
     let introEnd = Infinity;
     let frameId = 0;
@@ -184,8 +172,8 @@ export function StartupSplash({ logo, turnA = true, hurried }: { logo?: SplashLo
     };
 
     // 入れ替わりの途中でロゴを描き直すと一瞬欠けるので、先にデコードしておく。
-    if (logoRef.current instanceof HTMLImageElement) logoRef.current.decode().catch(() => undefined);
-    void introEndsAt(logoRef.current).then((at) => {
+    if (logo instanceof HTMLImageElement) logo.decode().catch(() => undefined);
+    void introEndsAt(logo).then((at) => {
       introEnd = at;
     });
     window.addEventListener(APP_READY_EVENT, handleAppReady);
@@ -203,12 +191,13 @@ export function StartupSplash({ logo, turnA = true, hurried }: { logo?: SplashLo
 
   return (
     <div
+      ref={splashRef}
       className={`startup-splash ${phase === "leaving" ? "is-leaving" : ""}`}
       style={{ "--splash-fade-out": `${SPLASH_FADE_OUT_MS}ms` } as CSSProperties}
       aria-hidden="true"
       {...{ [SPLASH_MARKER_ATTRIBUTE]: "" }}
     >
-      <LogoReveal logo={logo} logoRef={logoRef} turnA={turnA} />
+      {children}
     </div>
   );
 }

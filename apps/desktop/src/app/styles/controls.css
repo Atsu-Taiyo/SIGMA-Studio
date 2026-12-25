@@ -170,7 +170,7 @@ button:disabled {
 
 /*
  * ∀ とロゴは同じセルに重ね、同じ中心に置く。
- * 動き (こまと長さ) は StartupSplash.tsx の `revealMotion` が、`--mark-in-out`・`--logo-in`・`--stroke` で渡す。
+ * 動き (こまと長さ) は StartupSplash.tsx が、`--mark-in-out`・`--logo-in`・`--stroke` で渡す。
  */
 .startup-splash-stage {
   display: grid;
@@ -240,7 +240,7 @@ button:disabled {
 
 .startup-splash-sweep {
   position: absolute;
-  top: calc(var(--logo-size) * (-0.7 - var(--lift, 0)));
+  top: calc(var(--logo-size) * -0.7);
   left: calc(var(--logo-size) * -1.5);
   width: calc(var(--logo-size) * 4);
   height: calc(var(--logo-size) * 2.4);
@@ -252,9 +252,9 @@ button:disabled {
   animation: var(--stroke) backwards;
 }
 
-.startup-splash-sweep > * {
+.startup-splash-sweep img {
   position: absolute;
-  top: calc(var(--logo-size) * (0.7 + var(--lift, 0)));
+  top: calc(var(--logo-size) * 0.7);
   left: calc(var(--logo-size) * 1.5);
   display: block;
   width: var(--logo-size);
@@ -263,11 +263,6 @@ button:disabled {
   will-change: transform;
   --side: -1;
   animation: var(--stroke) backwards;
-}
-
-/* 筆は ∀ を塗りつぶしながら進む。地のないロゴでも下の ∀ が透けないよう、画面の色を敷く。 */
-.startup-splash-mark + .startup-splash-logo-frame .startup-splash-sweep > * {
-  background: var(--background);
 }
 
 /* --sx / --sy: 筆の跡の初期位置 (ロゴの 1 辺を 1 とした、描き終わった位置からのずれ)。 */

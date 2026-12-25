@@ -2,7 +2,7 @@ import Foundation
 
 /// Restrict both the normal loader and the offline recovery path to Web inside this app.
 struct WebResources {
-    /// The page of the app. It starts with ∀, which becomes the logo.
+    /// The page of the app. It starts with ∀, and then the pen of the logo writes it.
     static let entry = URL(string: "sigma-app://local/index.html")!
     /// The same page when it has to be loaded once more: the logo alone.
     static let again = URL(string: "sigma-app://local/again.html")!

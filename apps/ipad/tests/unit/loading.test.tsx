@@ -26,7 +26,7 @@ const show = (on: boolean, children?: ReactNode) => act(async () => root.render(
 const tell = (name: string, detail?: unknown) => act(async () => { window.dispatchEvent(new CustomEvent(name, { detail })); });
 const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const cover = () => document.querySelector<HTMLElement>(".note-loading");
-const strokes = () => cover()!.querySelectorAll(".startup-splash-stroke").length;
+const writing = () => cover()!.querySelector<HTMLElement>(".note-writing");
 
 it("a load which is over within a second has shown nothing, and leaves nothing", async () => {
   await show(true);
@@ -36,14 +36,13 @@ it("a load which is over within a second has shown nothing, and leaves nothing",
   expect(cover()).toBeNull();
 });
 
-it("after that the logo comes with the strokes of the splash and without ∀, and fades over a note which can be touched already", async () => {
+it("after that the pen writes the logo, without ∀, and it fades over a note which can be touched already", async () => {
   await show(true);
-  expect(strokes()).toBe(3);
+  // The pen comes when the ground is there. What it takes until the logo is whole is told by `pen-motion.test.ts`.
+  expect(writing()!.style.animation).toContain("note-writing-1000 2580ms");
   expect(cover()!.querySelector(".startup-splash-mark")).toBeNull();
-  // The yellow line is in the finished logo, which comes last, and otherwise only under the third stroke.
-  expect([...cover()!.querySelectorAll(".startup-splash-logo, .startup-splash-stroke")].map(part => !!part.querySelector("[fill='#FFDA45']"))).toEqual([true, false, false, true]);
-  // The first stroke, which takes 340 ms, begins when the ground is there.
-  expect(cover()!.querySelector<HTMLElement>(".is-first")!.style.getPropertyValue("--stroke")).toContain("1340ms");
+  // The yellow line and the pen are there once in the finished logo, and once in what is written.
+  expect([".startup-splash-logo", ".note-writing"].map(part => cover()!.querySelectorAll(`${part} [fill="#FFDA45"]`).length)).toEqual([1, 1]);
   await wait(1500);
   await show(false);
   expect(cover()!.classList).toContain("is-leaving");
@@ -70,7 +69,7 @@ it("under the splash, which has shown the motion, the logo stands still from the
   splash.setAttribute(SPLASH_MARKER_ATTRIBUTE, "");
   document.body.append(splash);
   await show(true);
-  expect(strokes()).toBe(0);
+  expect(writing()).toBeNull();
   expect(cover()!.querySelector(".startup-splash-logo")).not.toBeNull();
   expect(cover()!.style.getPropertyValue("--quiet")).toBe("");
 });

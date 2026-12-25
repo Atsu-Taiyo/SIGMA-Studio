@@ -5,12 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   APP_READY_EVENT,
-  LogoReveal,
   SPLASH_FADE_OUT_MS,
   SPLASH_MARKER_ATTRIBUTE,
   SPLASH_MAX_VISIBLE_MS,
   StartupSplash,
-  type SplashLogo,
 } from "./StartupSplash";
 
 let root: Root;
@@ -112,34 +110,23 @@ describe("StartupSplash", () => {
     // ざっ・ざっ・ざっ の拍が機械的にならないよう、長さは 3 本とも違い (340・420・300)、始まりは順に遅れる。
     expect(strokeTimes()).toEqual([[0, 560, 900], [0, 800, 1220], [0, 1060, 1360]]);
     // ∀ は現れて止まり、2 本目の筆が通る間に消える。
-    expect(times(".startup-splash-stage", "--mark-in-out")).toEqual([0, 260, 800, 1220]);
+    expect(times(".startup-splash-mark", "--mark-in-out")).toEqual([0, 260, 800, 1220]);
     // 全面のロゴは、最後の筆が終わる少し前から現れる。
     expect(times(".startup-splash-stage", "--logo-in")).toEqual([0, 1280, 1480]);
   });
 
-  it("shows the logo of another app with the same strokes, and at once without Turn A", async () => {
-    await mount(<StartupSplash logo={({ className }) => <b className={className}>N</b>} turnA={false} />);
+  it("shows another app the logo it brings along, and waits in the same way until that one is complete", async () => {
+    motionPreference(false);
+    introRunning(900);
+    await mount(<StartupSplash><b className="startup-splash-logo">N</b></StartupSplash>);
+    ready();
 
-    expect(splash()?.querySelector(".startup-splash-mark")).toBeNull();
-    expect(splash()?.querySelector("img")).toBeNull();
-    expect(splash()?.querySelectorAll("b.startup-splash-logo, .startup-splash-sweep > b")).toHaveLength(4);
-    expect(strokeTimes()).toEqual([[0, 0, 340], [0, 240, 660], [0, 500, 800]]);
-    expect(times(".startup-splash-stage", "--logo-in")).toEqual([0, 720, 920]);
-  });
-
-  it("lets a logo say what each stroke draws, and how far up it passes", async () => {
-    const Logo: SplashLogo = ({ className, stroke = "whole" }) => <b className={className}>{stroke}</b>;
-    Logo.lifts = { third: 0.08 };
-    await mount(<StartupSplash logo={Logo} />);
-
-    expect([...document.querySelectorAll("b")].map((part) => part.textContent)).toEqual(["whole", "first", "second", "third"]);
-    expect([...document.querySelectorAll<HTMLElement>(".startup-splash-stroke")].map((stroke) => stroke.style.getPropertyValue("--lift"))).toEqual(["", "", "0.08"]);
-  });
-
-  it("can wait before the first stroke", async () => {
-    await mount(<LogoReveal afterMs={700} />);
-
-    expect(strokeTimes()).toEqual([[0, 700, 1040], [0, 940, 1360], [0, 1200, 1500]]);
+    expect(splash()?.textContent).toBe("N");
+    expect(splash()?.querySelector("img, svg, .startup-splash-stroke")).toBeNull();
+    await advance(900 + 210);
+    expect(isLeaving()).toBe(false);
+    await advance(10 + FRAME_MS);
+    expect(isLeaving()).toBe(true);
   });
 
   it("stays until the strokes are done even when the app is already ready, then leaves once the logo has settled", async () => {
