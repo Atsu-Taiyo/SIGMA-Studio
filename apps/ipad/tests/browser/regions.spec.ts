@@ -182,6 +182,8 @@ test("箱を閉じた後は、下の余白を1回押しても、設定から選�
     await page.keyboard.insertText("下" + by);
     await page.touchscreen.tap(x, box.y + 700);
     await expect(band(page, "footer")).toHaveCount(0);
+    // The island for its letters goes with it. It would lie where the next box is let go.
+    await expect(page.locator(".notebook-actions[data-text]")).toHaveCount(0);
     await expect.poll(async () => JSON.stringify((await saved(page)).pageLayout.footer.blocks)).toContain("下" + by);
   }
   expect(shapesOf(await saved(page)).filter(shape => shape.type === "text")).toHaveLength(2);
