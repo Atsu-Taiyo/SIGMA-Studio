@@ -145,6 +145,7 @@ Web版の一覧には、ログイン中の本人が読み取れる共有済み�
 編集とUndoは既存の `RendererDocumentSession` へ接続し、JSON全体をクラウドへ上書きしません。
 未送信編集のYjs journalは `sigma-studio-shared` IndexedDBにアカウント別に保持し、保存済みの文書全体とは分けます。
 通信中に閉じた場合の再送に同じ操作IDを使い、復元で世代が変わった文書へ古い未送信編集を自動送信しません。
+その未送信編集は、教材まるごとのコピーとして `sigma-studio-shared-copies` IndexedDBに残し、読み直せたことを確かめてから、journalを新しい世代で置き換えます。
 
 `pnpm run web:test` は認証と中継の境界を確認します。`pnpm run electron:build` と `pnpm run web:build` の後、
 `pnpm run test:e2e:web` で実Workerランタイム・ブラウザ・Electronを同じローカル検証用サーバーへ接続し、
