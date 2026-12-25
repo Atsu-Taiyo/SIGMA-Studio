@@ -1,11 +1,13 @@
-import { useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { flushSync } from "react-dom";
+import { FingerPull } from "@/features/drawing";
 import { dockAt, dockThrown, isUpright, type Dock, type Region } from "./island-dock";
 import { paperPressed } from "./page-panel";
 import { besidePencil } from "./pencil-down";
+import { holdsHandle, isShiftFinger, SecondFinger } from "./second-finger";
 import { passed, restOf, still, type Passed, type ScreenPoint } from "./views";
 
-/** The grip and the button which folds the island are pulled at once. On the others a finger which presses may slip as far as anywhere. */
+/** The pencil and a mouse pull the grip and the button which folds the island at once. On the others a press may slip this far. */
 const PULLED_PX = { grip: 4, button: 12 };
 /** A finger which rested so long on a button does not pull: it reads its name (`ToolHints`), or has the menu of a color (`IslandInks`). */
 const HOLD_MS = 500;
@@ -20,6 +22,9 @@ const middle = (el: Element): ScreenPoint => { const { left, top, width, height 
  *
  * What the island shows stays as it was while it is pulled. The pressed button is one of its parts, and iPadOS tells
  * nobody else where the finger is.
+ *
+ * A finger pulls it as it pulls what lies on the paper (`FingerPull`). Two fingers are for the paper here as well
+ * (`useTwoFingers`): the island goes back, unless one has pulled it for a moment before the other came. The paper then stays.
  */
 export function useIslandPull({ region, spaces, dock, setDock, begins }: {
   /** Where the island can be. */
@@ -35,8 +40,9 @@ export function useIslandPull({ region, spaces, dock, setDock, begins }: {
   const berth = useRef<HTMLDivElement>(null), island = useRef<HTMLDivElement>(null);
   /** The edge where it would land now, and how long it could be where it was taken. */
   const [pull, setPull] = useState<{ to: Dock; space: number }>();
-  const hold = useRef<{ touch: boolean; giveUp(): void }>(undefined);
+  const hold = useRef<{ touch: boolean; leave(): void; giveUp(): void }>(undefined);
   const pulled = useRef(false);
+  useEffect(() => () => hold.current?.leave(), []);
 
   /** `change` puts it to its place, and it glides there from where it is seen. */
   const land = (change: () => void) => {
@@ -53,18 +59,23 @@ export function useIslandPull({ region, spaces, dock, setDock, begins }: {
   };
 
   const take = (e: PointerEvent<HTMLElement>) => {
-    const el = island.current!, pressed = e.target as Element;
+    const el = island.current!, pressed = e.target as Element, touch = e.pointerType === "touch";
     pulled.current = false;
     // React tells of the presses in what opens from the island as well.
-    if (!e.isPrimary || e.button !== 0 || !el.contains(pressed) || (e.pointerType === "touch" && besidePencil())) return;
+    if (!e.isPrimary || e.button !== 0 || !el.contains(pressed) || (touch && besidePencil())) return;
     hold.current?.giveUp();
     const on = pressed.closest("button") ?? pressed, grip = on.matches(".notebook-grip, .notebook-fold"), { pointerId } = e;
     const began: Passed = { x: e.clientX, y: e.clientY, time: e.timeStamp }, space = spaces[dock];
+    const finger = touch ? new FingerPull(began, e.timeStamp) : undefined, second = touch ? new SecondFinger(began) : undefined;
     let trail: Passed[] = [began], to = dock, held: { along: number; across: number } | undefined;
     const listening = new AbortController();
-    const end = (at: Dock) => {
+    const leave = () => {
       listening.abort();
       hold.current = undefined;
+      if (second) holdsHandle(undefined);
+    };
+    const end = (at: Dock) => {
+      leave();
       if (!held) return;
       pulled.current = true;
       land(() => { flushSync(() => setPull(undefined)); if (at !== dock) setDock(at); });
@@ -90,9 +101,11 @@ export function useIslandPull({ region, spaces, dock, setDock, begins }: {
     const move = (e: globalThis.PointerEvent) => {
       // A mouse which was let go beyond the window.
       if (e.pointerType === "mouse" && !e.buttons) { end(dock); return; }
-      const at = { x: e.clientX, y: e.clientY };
+      const hand = { x: e.clientX, y: e.clientY }, far = Math.hypot(hand.x - began.x, hand.y - began.y) >= (grip ? PULLED_PX.grip : PULLED_PX.button);
+      second?.pulls(hand);
+      const at = finger ? finger.to(hand, e.timeStamp) : held || far ? hand : undefined;
+      if (!at) return;
       if (!held) {
-        if (Math.hypot(at.x - began.x, at.y - began.y) < (grip ? PULLED_PX.grip : PULLED_PX.button)) return;
         if (!grip && e.timeStamp - began.time > HOLD_MS) { end(dock); return; }
         const { left, top } = el.getBoundingClientRect(), taken = { x: began.x - left, y: began.y - top };
         // In the middle of a glide it is taken where it is seen.
@@ -103,7 +116,7 @@ export function useIslandPull({ region, spaces, dock, setDock, begins }: {
         draw(dock);
         held = isUpright(dock) ? { along: taken.y, across: taken.x } : { along: taken.x, across: taken.y };
       }
-      trail = passed(trail, { ...at, time: e.timeStamp });
+      trail = passed(trail, { ...hand, time: e.timeStamp });
       const next = dockAt(region(), at, to);
       if (next !== to) draw(next);
       lay(at);
@@ -116,7 +129,11 @@ export function useIslandPull({ region, spaces, dock, setDock, begins }: {
     listen("pointerup", letGo);
     listen("pointercancel", () => end(dock));
     listen("lostpointercapture", () => end(dock));
-    hold.current = { touch: e.pointerType === "touch", giveUp: () => end(dock) };
+    hold.current = { touch, leave, giveUp: () => end(dock) };
+    if (second) {
+      holdsHandle(second);
+      window.addEventListener("touchstart", e => { if (e.touches.length > 1 && !isShiftFinger()) end(dock); }, { capture: true, passive: true, signal: listening.signal });
+    }
     if (e.isTrusted) on.setPointerCapture(pointerId);
   };
 
