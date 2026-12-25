@@ -19,12 +19,9 @@ test("usage guide opens the manual through Electron and remembers opt-out after 
   const launch = async () => {
     app = await electron.launch({ args: [root], cwd: root, env });
     const page = await app.firstWindow();
-    await app.evaluate(({ BrowserWindow, shell }) => {
+    await app.evaluate(({ shell }) => {
       // Exercise the real external-link handler without opening the user's browser.
       shell.openExternal = async (url) => { process.env.SIGMA_TEST_EXTERNAL_URL = url; };
-      const win = BrowserWindow.getAllWindows()[0];
-      win.show();
-      win.focus();
     });
     return page;
   };

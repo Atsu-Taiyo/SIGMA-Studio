@@ -21,7 +21,7 @@ test("workspace and editor feedback flows persist through the real desktop bridg
     app = await electron.launch({ args: [root], cwd: root, env });
     expect(await app.evaluate(({ app }) => app.getPath("userData"))).toBe(profile);
     const page = await app.firstWindow();
-    await app.evaluate(({ BrowserWindow }) => { const win = BrowserWindow.getAllWindows()[0]; win.setContentSize(1440, 1000); win.show(); win.focus(); });
+    await app.evaluate(({ BrowserWindow }) => { const win = BrowserWindow.getAllWindows()[0]; win.setContentSize(1440, 1000); });
     await page.waitForFunction(() => Boolean(window.desktopAPI?.storage));
     const seed = await page.evaluate(async () => {
       localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true }));

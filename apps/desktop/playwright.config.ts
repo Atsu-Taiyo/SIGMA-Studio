@@ -1,5 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
+import "./tests/electron/launch-defaults";
 import { testPort } from "./tests/helpers/test-port";
+
+if (process.env.SIGMA_SHOW_WINDOW !== "1" && process.env.SIGMA_STUDIO_LAUNCH_HIDDEN !== "0") {
+  process.env.SIGMA_BACKGROUND_TEST ??= "1";
+  process.env.SIGMA_STUDIO_LAUNCH_HIDDEN ??= "1";
+}
 
 const externalBaseURL = process.env.SIGMA_STUDIO_E2E_BASE_URL;
 const port = Number(process.env.SIGMA_STUDIO_E2E_PORT ?? testPort("desktop-e2e"));
