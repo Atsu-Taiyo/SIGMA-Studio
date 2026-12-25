@@ -326,9 +326,8 @@ describe("an iPad and a PC with the same shared material", () => {
     expect(it.ipad.view.move).toBe("asked");
     expect(server.document().version).toBe("2.0");
     await it.ipad.open.move();
-    // The PC says that the material was replaced, and opens it when told to.
-    await expect.poll(() => it.pc.session.status).toBe("epoch-error");
-    await it.pc.bridge.reload(file);
+    // The PC has sent all that it had, and opens the new version by itself (MISS.md R44).
+    await expect.poll(() => it.pc.session.info.binding.epoch).toBe(2);
     await it.agree();
     expect(server.document().version).toBe("2.1");
     expect(names(it.pc.document)).toEqual(["ipad1"]);
@@ -349,8 +348,7 @@ describe("an iPad and a PC with the same shared material", () => {
       it.ipad.change(cornell);
       expect(it.ipad.view).toMatchObject({ move: "asked", moveFor: "paper" });
       await it.ipad.open.move();
-      await expect.poll(() => it.pc.session.status).toBe("epoch-error");
-      await it.pc.bridge.reload(file);
+      await expect.poll(() => it.pc.session.info.binding.epoch).toBe(2);
     } else {
       expect(() => it.pc.change(cornell)).toThrow();
       await it.pc.bridge.upgradePaper!(file);
