@@ -26,20 +26,28 @@ export type Session = { app: ElectronApplication; page: Page; profile: string; s
 export async function launch(onShot: (file: string) => void, options: { bypassCSP?: boolean; args?: string[] } = {}): Promise<Session> {
   const profile = mkdtempSync(path.join(tmpdir(), "sigma-docs-shots-"));
   mkdirSync(path.join(profile, "data"), { recursive: true });
-  // The AI CLIs point at a file that is not there, so this PC's own CLIs and accounts never show.
-  const noCli = path.join(profile, "no-cli");
-  writeFileSync(path.join(profile, "data/settings.json"), JSON.stringify({
-    uiLocale: "ja", codexBin: `${noCli}/codex`, claudeBin: `${noCli}/claude`, antigravityBin: `${noCli}/antigravity`,
-  }));
+  writeFileSync(path.join(profile, "data/settings.json"), JSON.stringify({ uiLocale: "ja" }));
   const env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.SIGMA_STUDIO_DEV_SERVER_URL;
   // No sharing service: nothing leaves this PC. The account is stubbed below instead.
   Object.assign(env, { SIGMA_STUDIO_USER_DATA_DIR: profile, SIGMA_COLLABORATION_URL: "", SIGMA_SUPABASE_URL: "", SIGMA_SUPABASE_ANON_KEY: "" });
+  // No AI: the CLIs are files that are not there, and SIGMA AI has no gateway. Only these variables keep this
+  // PC's own CLIs out: the app ignores a missing file in settings.json and looks for the installed CLI.
+  const noCli = path.join(profile, "no-cli");
+  Object.assign(env, {
+    SIGMA_STUDIO_CODEX_BIN: path.join(noCli, "codex"), SIGMA_STUDIO_CLAUDE_BIN: path.join(noCli, "claude"),
+    SIGMA_STUDIO_ANTIGRAVITY_BIN: path.join(noCli, "antigravity"), SIGMA_AI_GATEWAY_URL: "", SIGMA_AI_GATEWAY_TOKEN: "",
+  });
   const app = await electron.launch({ args: [APP_ROOT, ...(options.args ?? [])], cwd: APP_ROOT, env, bypassCSP: options.bypassCSP });
   const page = await app.firstWindow({ timeout: 60_000 });
   await handleSessionPrompts(page);
   await page.waitForFunction(() => Boolean(window.desktopAPI?.storage));
+  const own = await usesOwnCli(page, noCli);
+  if (own) {
+    await close({ app, profile });
+    throw new Error(`the app did not take the missing file as the CLI of ${own}: it would start this PC's own`);
+  }
   await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
   await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setContentSize(size.width, size.height), WINDOW);
   await page.setViewportSize(WINDOW);
@@ -61,6 +69,20 @@ export async function launch(onShot: (file: string) => void, options: { bypassCS
   };
   await resetClock(session);
   return session;
+}
+
+/**
+ * The first AI whose CLI the app does not look for in `folder`. One is asked after the other, because an app
+ * which did not take the files looks for the real CLI to answer. Ask before {@link stubAgents}.
+ */
+async function usesOwnCli(page: Page, folder: string): Promise<string | null> {
+  return page.evaluate(async (folder) => {
+    const { codex, claude, gemini } = window.desktopAPI!;
+    if (!(await claude!.getStatus()).configuredClaudeBin?.startsWith(folder)) return "Claude";
+    if (!(await codex.getStatus()).configuredCodexBin?.startsWith(folder)) return "ChatGPT";
+    if (!(await gemini!.getStatus()).configuredGeminiBin?.startsWith(folder)) return "Antigravity";
+    return null;
+  }, folder);
 }
 
 export type Account = { actorId: string; displayName: string; email?: string };
@@ -169,7 +191,7 @@ export async function stubAgents(app: ElectronApplication, loggedIn: boolean): P
   }, loggedIn);
 }
 
-export async function close(session: Session | undefined): Promise<void> {
+export async function close(session: Pick<Session, "app" | "profile"> | undefined): Promise<void> {
   if (!session) return;
   await session.app.close().catch(() => undefined);
   rmSync(session.profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
