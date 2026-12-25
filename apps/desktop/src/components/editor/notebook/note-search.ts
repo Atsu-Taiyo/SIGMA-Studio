@@ -2,6 +2,7 @@ import type { OverlayShape, OverlayTextBlock, SigmaBlock, SigmaDocument } from "
 import { isOverlayRichTextShape } from "@/features/drawing";
 import { findInlineTextMatches, replaceInBlocks, replaceInDocument, searchableLines } from "@/features/text-editing";
 import { withBodyShapes } from "@/lib/notebook-ink";
+import type { HiddenDocumentTargets } from "../editor-shell/types";
 import { isShapeLockedInTree } from "../overlay-canvas/grouping";
 
 /** One place where the words which are looked for stand: in the body, or in a box with text on the paper. */
@@ -15,47 +16,74 @@ export interface Hit {
   /** It can be shown, but not changed: a formula, or a locked box. */
   fixed: boolean;
 }
-/** What is not on the paper now, with parts of the problems hidden. */
-export interface HiddenParts { blocks: ReadonlySet<string>; shapes?: ReadonlySet<string> }
+/** What is not on the paper now, and is not looked for. */
+export interface HiddenParts {
+  /** The parts of the problems which are not shown. They stay as they are, whatever is replaced. */
+  blocks: ReadonlySet<string>; shapes: ReadonlySet<string>;
+  /** What was there before a proposal of which only the result is shown. The note itself refuses a change of it, and says why. */
+  before?: HiddenDocumentTargets;
+}
 
 const shapesOf = (doc: SigmaDocument) => doc.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
 export const sameHit = (a: Hit, b: Hit) => a.blockId === b.blockId && a.offset === b.offset && a.box === b.box;
 
 /** All of them: those of the body in the order of its lines, and then those of the boxes. */
-export function findInNote(doc: SigmaDocument, query: string, hidden: HiddenParts): Hit[] {
+export function findInNote(doc: SigmaDocument, query: string, { blocks, shapes: notShown, before }: HiddenParts): Hit[] {
   if (!query) return [];
-  const find = (blocks: SigmaBlock[], box?: string, locked = false): Hit[] => searchableLines(blocks, box ? undefined : hidden.blocks)
+  const away = new Set([...blocks, ...before?.blockIds ?? []]), boxesAway = new Set([...notShown, ...before?.shapeIds ?? []]);
+  const find = (blocks: SigmaBlock[], box?: string, locked = false): Hit[] => searchableLines(blocks, box ? undefined : away)
     .flatMap(({ id, children }, line) => findInlineTextMatches(children, query)
       .map(({ offset }) => ({ blockId: id, offset, box, line, fixed: locked || offset === undefined })));
   const shapes = shapesOf(doc);
-  return [...find(doc.content), ...shapes.flatMap(shape => isOverlayRichTextShape(shape) && !hidden.shapes?.has(shape.id)
+  return [...find(doc.content), ...shapes.flatMap(shape => isOverlayRichTextShape(shape) && !boxesAway.has(shape.id)
     ? find(shape.props.blocks as SigmaBlock[], shape.id, isShapeLockedInTree(shapes, shape)) : [])];
 }
 
-/** As they lie on the paper: a box comes before the first line of the body which is below its upper edge. */
-export function asOnPaper(hits: readonly Hit[], place: (hit: Hit) => { top: number; left: number } | undefined): Hit[] {
-  const body = hits.filter(hit => !hit.box);
+type Place = (hit: Hit) => { top: number; left: number } | null | undefined;
+
+/** As they lie on the paper: a box comes before the first line of the body which is below its upper edge. `page`: how far down the next page begins. */
+export function asOnPaper(hits: readonly Hit[], place: Place, page = Infinity): Hit[] {
+  const body = hits.filter(hit => !hit.box), order: Hit[] = [];
   const boxes = hits.filter(hit => hit.box).map(hit => { const { top = Infinity, left = 0 } = place(hit) ?? {}; return { hit, top, left }; }).sort((a, b) => a.top - b.top || a.left - b.left);
-  if (!boxes.length || !body.length) return [...body, ...boxes.map(({ hit }) => hit)];
-  const order: Hit[] = [];
-  for (const hit of body) {
-    const top = place(hit)?.top ?? -Infinity;
-    while (boxes.length && boxes[0].top <= top) order.push(boxes.shift()!.hit);
-    order.push(hit);
+  /** Only the lines of one page stand side by side: what is more than a page above is before it, with all which comes before that. There may be thousands, and each look at the paper takes time. */
+  const firstBelow = (top: number, from: number) => {
+    let at = from, end = body.length;
+    while (at < end) {
+      const middle = (at + end) >> 1;
+      if ((place(body[middle])?.top ?? Infinity) < top - page) at = middle + 1; else end = middle;
+    }
+    while (at < body.length && (place(body[at])?.top ?? -Infinity) < top) at++;
+    return at;
+  };
+  let next = 0;
+  for (const { hit, top } of boxes) {
+    const at = firstBelow(top, next);
+    order.push(...body.slice(next, at), hit);
+    next = at;
   }
-  return [...order, ...boxes.map(({ hit }) => hit)];
+  return [...order, ...body.slice(next)];
+}
+
+/** Which of them comes first in the block `from` or below it. After the last one it begins again at the top. */
+export function firstFrom(order: readonly Hit[], doc: SigmaDocument, from: string | null, place: Place): number {
+  if (!from) return 0;
+  const lines = searchableLines(doc.content).map(({ id }) => id), others = new Set(searchableLines(doc.content, new Set([from])).map(({ id }) => id));
+  const at = lines.findIndex(id => !others.has(id));
+  if (at < 0) return 0;
+  const above = new Set(lines.slice(0, at)), top = place({ blockId: lines[at], line: 0, fixed: true })?.top ?? -Infinity;
+  return Math.max(0, order.findIndex(hit => hit.box ? (place(hit)?.top ?? Infinity) >= top : !above.has(hit.blockId)));
 }
 
 /** Other words in the place of one of them (`only`), or of all which can be changed. What is hidden stays as it is. */
 export function replaceInNote(doc: SigmaDocument, query: string, by: string, { only, hidden }: { only?: Hit; hidden?: HiddenParts } = {}): SigmaDocument {
   if (only && (only.fixed || only.offset === undefined)) return doc;
   const one = only && { blockId: only.blockId, offset: only.offset! };
-  const next = only?.box ? doc : replaceInDocument(doc, query, by, !only, { only: one, skipBlockIds: hidden?.blocks });
+  const next = only?.box ? doc : replaceInDocument(doc, query, by, { only: one, skipBlockIds: hidden?.blocks });
   if (only && !only.box) return next;
   const shapes = shapesOf(doc);
   const changed = shapes.map((shape): OverlayShape => {
-    if (!isOverlayRichTextShape(shape) || (only && only.box !== shape.id) || hidden?.shapes?.has(shape.id) || isShapeLockedInTree(shapes, shape)) return shape;
-    const before = shape.props.blocks as SigmaBlock[], blocks = replaceInBlocks(before, query, by, !only, { only: one });
+    if (!isOverlayRichTextShape(shape) || (only && only.box !== shape.id) || hidden?.shapes.has(shape.id) || isShapeLockedInTree(shapes, shape)) return shape;
+    const before = shape.props.blocks as SigmaBlock[], blocks = replaceInBlocks(before, query, by, { only: one });
     return blocks === before ? shape : { ...shape, props: { ...shape.props, blocks: blocks as OverlayTextBlock[] } } as OverlayShape;
   });
   return changed.some((shape, i) => shape !== shapes[i]) ? withBodyShapes(next, changed) : next;

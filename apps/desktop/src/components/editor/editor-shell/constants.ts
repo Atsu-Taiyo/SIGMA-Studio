@@ -44,7 +44,6 @@ export const ZOOM_PRESETS = [10, 15, 25, 33, 50, 67, 75, 90, 100, 125, 150, 200,
 export const MAX_EXPORT_FILE_STEM_LENGTH = 80;
 export const KEYBOARD_ZOOM_STEP = 10;
 export const WHEEL_ZOOM_SENSITIVITY = 0.008;
-export const SEARCH_QUERY_EVENT = "sigma-studio:search-query";
 export const DEFAULT_OUTLINE_WIDTH = 288;
 export const MIN_OUTLINE_WIDTH = 160;
 export const MAX_OUTLINE_WIDTH = 520;

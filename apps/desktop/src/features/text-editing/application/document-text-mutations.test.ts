@@ -7,12 +7,14 @@ import type {
   SigmaDocument,
 } from "@/features/document";
 import {
-  countTextMatches,
   findInlineTextMatches,
   replaceInDocument,
   searchableLines,
   updateInlineMathTexInDocument,
 } from "@/features/text-editing";
+
+const count = (blocks: SigmaBlock[], query: string, hidden?: ReadonlySet<string>): number => searchableLines(blocks, hidden)
+  .reduce((sum, { children }) => sum + findInlineTextMatches(children, query).length, 0);
 
 function paragraph(id: string, children: InlineNode[]): ParagraphNode {
   return {
@@ -122,37 +124,6 @@ describe("document text mutations", () => {
     expect(JSON.stringify(original)).toContain('"id":"nested-math","type":"mathInline","tex":"old_tex"');
   });
 
-  it("replaces only the first text occurrence while preserving math TeX", () => {
-    const original = documentWith([
-      paragraph("first", [
-        { type: "text", text: "target target" },
-        { id: "math", type: "mathInline", tex: "target", display: "inline" },
-      ]),
-      paragraph("second", [{ type: "text", text: "target" }]),
-    ]);
-
-    const result = replaceInDocument(
-      original,
-      "target",
-      "done",
-      false,
-      { now: () => "2026-07-25T02:00:00.000Z" },
-    );
-
-    expect(result.content[0]).toMatchObject({
-      type: "paragraph",
-      children: [
-        { type: "text", text: "done target" },
-        { id: "math", type: "mathInline", tex: "target" },
-      ],
-    });
-    expect(result.content[1]).toMatchObject({
-      type: "paragraph",
-      children: [{ type: "text", text: "target" }],
-    });
-    expect(result.updatedAt).toBe("2026-07-25T02:00:00.000Z");
-  });
-
   it("replaces all text across top-level, problem, layout, box, and list content", () => {
     const original = nestedMutationDocument();
 
@@ -160,13 +131,12 @@ describe("document text mutations", () => {
       original,
       "target",
       "done",
-      true,
       { now: () => "2026-07-25T03:00:00.000Z" },
     );
 
-    expect(countTextMatches(original.content, "target")).toBe(9);
-    expect(countTextMatches(result.content, "target")).toBe(1);
-    expect(countTextMatches(result.content, "done")).toBe(8);
+    expect(count(original.content, "target")).toBe(9);
+    expect(count(result.content, "target")).toBe(1);
+    expect(count(result.content, "done")).toBe(8);
     expect(JSON.stringify(result)).toContain('"id":"top-math","type":"mathInline","tex":"target"');
     expect(result.updatedAt).toBe("2026-07-25T03:00:00.000Z");
   });
@@ -195,24 +165,17 @@ describe("document text mutations", () => {
     // 「解答だけ」: q1 の問題文・コメントと、解答を持たない q2 はまるごと描かれない。
     const hidden = new Set(["q1_prompt", "q1_hint", "q2", "q2_prompt"]);
 
-    const result = replaceInDocument(original, "target", "done", true, { skipBlockIds: hidden });
+    const result = replaceInDocument(original, "target", "done", { skipBlockIds: hidden });
 
-    expect(countTextMatches(original.content, "target", hidden)).toBe(2);
-    expect(countTextMatches(result.content, "done")).toBe(2);
-    expect(countTextMatches(result.content, "target")).toBe(3);
+    expect(count(original.content, "target", hidden)).toBe(2);
+    expect(count(result.content, "done")).toBe(2);
+    expect(count(result.content, "target")).toBe(3);
     expect(result.content[0]).toMatchObject({
       prompt: [{ children: [{ text: "target" }] }],
       hints: [{ children: [{ text: "target" }] }],
       solution: [{ children: [{ text: "done done" }] }],
     });
     expect(result.content[1]).toBe(original.content[1]);
-
-    const first = replaceInDocument(original, "target", "done", false, { skipBlockIds: hidden });
-    // 1 件だけの置換も、文書の先頭にある見えない問題文ではなく、見えている解答を書き換える。
-    expect(first.content[0]).toMatchObject({
-      prompt: [{ children: [{ text: "target" }] }],
-      solution: [{ children: [{ text: "done target" }] }],
-    });
   });
 
   it("replaces a word whose format changes in the middle, with the format it begins with", () => {
@@ -225,8 +188,8 @@ describe("document text mutations", () => {
       ]),
     ]);
 
-    expect(countTextMatches(original.content, "target")).toBe(2);
-    expect(replaceInDocument(original, "target", "goal", true).content[0]).toMatchObject({
+    expect(count(original.content, "target")).toBe(2);
+    expect(replaceInDocument(original, "target", "goal").content[0]).toMatchObject({
       children: [
         { type: "text", text: "a goal", marks: ["bold"] },
         { type: "text", text: ", goal" },
@@ -236,16 +199,12 @@ describe("document text mutations", () => {
     expect(replaceInDocument(documentWith([paragraph("only", [
       { type: "text", text: "tar", fontSize: 20 },
       { type: "text", text: "get" },
-    ])]), "target", "", true).content[0]).toMatchObject({ children: [{ type: "text", text: "", fontSize: 20 }] });
+    ])]), "target", "").content[0]).toMatchObject({ children: [{ type: "text", text: "", fontSize: 20 }] });
   });
 
   it("writes the replacement as it is, also with the signs of a pattern", () => {
     const original = documentWith([paragraph("price", [{ type: "text", text: "cost cost" }])]);
-    for (const all of [true, false]) {
-      expect(replaceInDocument(original, "cost", "$& $$1", all).content[0]).toMatchObject({
-        children: [{ text: all ? "$& $$1 $& $$1" : "$& $$1 cost" }],
-      });
-    }
+    expect(replaceInDocument(original, "cost", "$& $$1").content[0]).toMatchObject({ children: [{ text: "$& $$1 $& $$1" }] });
   });
 
   it("replaces only the one it is told, and leaves what lies next to a formula alone", () => {
@@ -261,10 +220,10 @@ describe("document text mutations", () => {
     // 改行と数式は数えない。
     expect(findInlineTextMatches((original.content[1] as ParagraphNode).children, "x").map((match) => match.offset))
       .toEqual([0, 1, undefined, 2]);
-    const next = replaceInDocument(original, "x", "y", false, { only: { blockId: "second", offset: 2 } });
+    const next = replaceInDocument(original, "x", "y", { only: { blockId: "second", offset: 2 } });
     expect(next.content[0]).toBe(original.content[0]);
     expect(next.content[1]).toMatchObject({ children: [{ text: "x\nx" }, { tex: "x" }, { text: "y" }] });
-    expect(replaceInDocument(original, "x", "y", false, { only: { blockId: "second", offset: 3 } })).toBe(original);
+    expect(replaceInDocument(original, "x", "y", { only: { blockId: "second", offset: 3 } })).toBe(original);
     expect(findInlineTextMatches([{ type: "text", text: "si" }, { id: "n", type: "mathInline", tex: "n", display: "inline" }], "sin"))
       .toEqual([{ from: 0, to: 3, offset: undefined }]);
   });
@@ -281,9 +240,9 @@ describe("document text mutations", () => {
     ]);
 
     expect(searchableLines(original.content).map((line) => line.id)).toEqual(["quoted", "code", "comment", "answer"]);
-    expect(countTextMatches(original.content, "target")).toBe(5);
-    const done = replaceInDocument(original, "target", "done", true);
-    expect(countTextMatches(done.content, "target")).toBe(0);
+    expect(count(original.content, "target")).toBe(5);
+    const done = replaceInDocument(original, "target", "done");
+    expect(count(done.content, "target")).toBe(0);
     expect(done.content[1]).toMatchObject({ children: [{ text: "let done;\ndone()" }] });
   });
 
@@ -309,14 +268,12 @@ describe("document text mutations", () => {
       original,
       "missing",
       "done",
-      true,
       { now },
     )).toBe(original);
     expect(replaceInDocument(
       original,
       "  ",
       "done",
-      true,
       { now },
     )).toBe(original);
   });

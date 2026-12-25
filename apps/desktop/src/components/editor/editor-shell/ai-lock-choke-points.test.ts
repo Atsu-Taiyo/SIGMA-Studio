@@ -102,7 +102,7 @@ describe("AI lock reads at both document choke points", () => {
     // 人が書き換えない。紙面の拡張が決めた 1 つの集合を、ロックの集合と検索の両方に渡す。
     expect(shellSource).toMatch(/withAiResultOnlyTargets\([^\n]*aiResultOnlyTargets\)/);
     expect(shellSource).toContain("onAiResultOnlyTargetsChange={setAiResultOnlyTargets}");
-    expect(shellSource).toContain("hiddenBlockIds: aiResultOnlyTargets.blockIds");
+    expect(shellSource).toContain("before: aiResultOnlyTargets }");
   });
 
   it("refuses a shared session's undo/redo that may change what is hidden, before the session restores", () => {

@@ -39,6 +39,43 @@ test("search dialog opens fully inside the viewport (not clipped)", async ({ pag
   await expect(findWidget).toHaveCount(0);
 });
 
+test("search frames the one it shows, also in a text box, and replaces only that one", async ({ page }) => {
+  const line = (id: string, text: string) => ({ type: "paragraph" as const, id, children: [{ type: "text" as const, text }] });
+  const doc = structuredClone(sampleDocument);
+  doc.content = [line("p_first", "数列の極限を調べる。"), line("p_last", "極限はただ1つに決まる。")];
+  doc.pageLayout = { ...doc.pageLayout!, overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [
+    { id: "note", type: "text", x: 200, y: 500, props: { w: 160, h: 16, color: "#111111", size: "m", blocks: [line("in_note", "極限の例")] } },
+  ] } } };
+  await installDesktopRuntimeMock(page, doc);
+  await page.goto("/");
+  await page.locator(".startup-splash").waitFor({ state: "hidden", timeout: 10_000 });
+  await page.keyboard.press("ControlOrMeta+f");
+  const widget = page.locator(".find-widget"), found = widget.getByRole("status"), frame = page.locator(".notebook-found[data-now]");
+  await widget.getByRole("searchbox", { name: "検索", exact: true }).fill("極限");
+  await expect(found).toHaveText("3 件");
+  await expect(frame).toHaveCount(0);
+  for (const at of [1, 2, 3]) {
+    await page.keyboard.press("Enter");
+    await expect(found).toHaveText(`${at} / 3 件`);
+    await expect(frame).toHaveCount(1);
+  }
+  // 3つ目は、本文より下にあるテキストボックスの中。
+  const note = page.locator('[data-overlay-shape-id="note"]');
+  await expect.poll(async () => {
+    const box = (await note.boundingBox())!, words = (await frame.boundingBox())!, middle = words.y + words.height / 2;
+    return words.x >= box.x - 1 && words.x + words.width < box.x + box.width / 2 && middle > box.y && middle < box.y + box.height;
+  }).toBe(true);
+  await widget.getByRole("button", { name: "置換を開く", exact: true }).click();
+  await widget.getByRole("textbox", { name: "置換", exact: true }).fill("上限");
+  await widget.getByRole("button", { name: "置換", exact: true }).click();
+  await expect(note).toHaveText("上限の例");
+  await expect(found).toHaveText("1 / 2 件");
+  await expect.poll(() => page.evaluate(() => {
+    const saved = JSON.parse(window.localStorage.getItem("sigma-studio:e2e-document") ?? "null");
+    return [...saved.content, ...saved.pageLayout.overlay.overlaySnapshot.shapes[0].props.blocks].map((block: { children: { text: string }[] }) => block.children[0].text);
+  })).toEqual(["数列の極限を調べる。", "極限はただ1つに決まる。", "上限の例"]);
+});
+
 test("text color button is not stuck in the selected state", async ({ page }) => {
   await page.locator(".startup-splash").waitFor({ state: "hidden", timeout: 10_000 });
   const paragraph = page.locator(".text-flow-editor p[data-sigma-doc-id]").filter({ hasText: /\S/ }).first();

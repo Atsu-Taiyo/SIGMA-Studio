@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { kept, library, make, note, one, touch, type Kept } from "./material";
+import { openInApp } from "./fixtures";
+import { kept, library, make, material, note, one, touch, type Kept } from "./material";
 import { bodyOf, button, LONG, shape, text } from "./notebook";
 
 /** Words in the body and in the boxes on the paper, replaced one by one or all at once. */
@@ -152,4 +153,29 @@ test("隠している解答の文字は、置き換えても変わらない", as
   await expect(page.getByText("2件を置き換えました")).toBeVisible();
   const [problem, last] = bodyOf(await note(page)) as { prompt: never; solution: never }[];
   expect([...lines(problem.prompt), ...lines(problem.solution), ...lines([last as never])]).toEqual(["函数を求めよ。", "関数は次の通り。", "函数"]);
+});
+
+test("ホワイトボードでも箱の文字を探し、見つけた箱を画面の中央へ運んで、その1つだけを置き換える", async ({ page }) => {
+  const doc = material([box("here", 80, ["関数"]), box("away", 2600, ["遠い関数"], { x: 3000 })], {}, []);
+  await openInApp(page, { ...doc, pageLayout: { ...doc.pageLayout, preset: "whiteboard", canvas: { type: "whiteboard" } } });
+  await search(page, "関数");
+  await expect(count(page)).toHaveText("2 件");
+  const field = page.getByRole("searchbox"), now = page.locator(".whiteboard-canvas > .notebook-found[data-now]");
+  /** How far the words lie from the middle of the board. */
+  const off = async () => {
+    const [mark, board] = await Promise.all([now, page.locator(".whiteboard-page-canvas")].map(async at => (await at.boundingBox())!));
+    return Math.round(Math.hypot(mark.x + mark.width / 2 - board.x - board.width / 2, mark.y + mark.height / 2 - board.y - board.height / 2));
+  };
+  for (const at of [1, 2]) {
+    await field.press("Enter");
+    await expect(count(page)).toHaveText(`${at} / 2 件`);
+    await expect.poll(off).toBeLessThanOrEqual(2);
+  }
+  await press(page, "置換を開く");
+  await other(page).fill("函数");
+  await press(page, "置換");
+  await expect.poll(() => words(page, "away")).toEqual(["遠い函数"]);
+  expect(await words(page, "here")).toEqual(["関数"]);
+  await expect(count(page)).toHaveText("1 / 1 件");
+  await expect.poll(off).toBeLessThanOrEqual(2);
 });

@@ -50,13 +50,13 @@ export function scrollBack(canvas: HTMLElement, point: BackPoint) {
   scrollerOf(canvas)?.scrollTo({ top: point.top, left: point.left, behavior: "smooth" });
 }
 /** Bring `area` to the middle of the screen. */
-export function scrollToArea(canvas: HTMLElement, area: Area) {
+export function scrollToArea(canvas: HTMLElement, area: Area, behavior: ScrollBehavior = "smooth") {
   const scroller = scrollerOf(canvas);
   if (!scroller) return;
   const { screen, scale } = canvasSpace(canvas), view = scroller.getBoundingClientRect();
   const at = screen({ x: area.left + area.width / 2, y: area.top });
   const top = at.y - view.top - Math.min(view.height / 3, Math.max(0, view.height / 2 - area.height * scale / 2));
-  scroller.scrollBy({ top, left: at.x - view.left - view.width / 2, behavior: "smooth" });
+  scroller.scrollBy({ top, left: at.x - view.left - view.width / 2, behavior });
 }
 
 /** Another note is opened first. When it is open, it shows the place, or goes back to where it was. */

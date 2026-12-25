@@ -250,10 +250,10 @@ export function updateInlineMathTexInDocument(
 export interface ReplaceTextOptions {
   /**
    * 紙面に描かれていないブロック (設定 > 表示 で隠した問題の領域など)。そのブロックと中は置き換えない:
-   * 検索の件数 (`countTextMatches` の `hiddenBlockIds`) に入らない箇所を、見えないまま書き換えない。
+   * 検索 (`searchableLines` の `hiddenBlockIds`) が数えない箇所を、見えないまま書き換えない。
    */
   skipBlockIds?: ReadonlySet<string>;
-  /** 換えるのはこの 1 つだけ (`findInlineTextMatches` が返した位置)。`replaceAll` より強い。 */
+  /** 換えるのはこの 1 つだけ (`findInlineTextMatches` が返した位置)。無ければ全部を換える。 */
   only?: { blockId: string; offset: number };
 }
 
@@ -263,10 +263,9 @@ export function replaceInDocument(
   document: SigmaDocument,
   query: string,
   replacement: string,
-  replaceAll: boolean,
   options: ReplaceInDocumentOptions = {},
 ): SigmaDocument {
-  const content = replaceInBlocks(document.content, query, replacement, replaceAll, options);
+  const content = replaceInBlocks(document.content, query, replacement, options);
   return content === document.content
     ? document
     : { ...document, content, updatedAt: (options.now ?? defaultDocumentTextClock)() };
@@ -280,7 +279,6 @@ export function replaceInBlocks(
   blocks: SigmaBlock[],
   query: string,
   replacement: string,
-  replaceAll: boolean,
   { skipBlockIds, only }: ReplaceTextOptions = {},
 ): SigmaBlock[] {
   const normalizedQuery = query.trim();
@@ -288,18 +286,16 @@ export function replaceInBlocks(
     return blocks;
   }
   let replaced = 0;
-  const shouldReplace = () => replaceAll || only !== undefined || replaced === 0;
 
   const replaceInline = (children: InlineNode[], blockId: string): InlineNode[] => {
-    if (!shouldReplace() || (only && only.blockId !== blockId)) {
+    if (only && only.blockId !== blockId) {
       return children;
     }
     const matches = findInlineTextMatches(children, normalizedQuery).filter((match) => match.offset !== undefined);
-    const chosen = only ? matches.filter((match) => match.offset === only.offset) : replaceAll ? matches : matches.slice(0, 1);
+    const chosen = only ? matches.filter((match) => match.offset === only.offset) : matches;
     replaced += chosen.length;
     return replaceMatches(children, chosen, replacement);
   };
-  // 「最初の 1 つだけ換える」は紙に描く順で数える (`searchableLines` と同じ順に辿る)。
   const replaceContent = (block: SigmaBlock): SigmaBlock => {
     switch (block.type) {
       case "section":

@@ -125,7 +125,7 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
   "ノートの扱い": [
     { name: "コメント", pc: ["command:view.comments", "app:settings.comments"], change: "yes", at: ["<CommentDockPanel"], note: "PC のコメントの欄をそのまま使う" },
     { name: "検索", pc: ["command:edit.search", "find:find", "find:previous", "find:next"], change: "yes", at: ["useNoteSearch("] },
-    { name: "置換", pc: ["find:replace", "find:replaceAll"], change: "yes", at: ["replaceInNote("], note: "テキストボックスの文字も置き換わる。ホワイトボードには無い" },
+    { name: "置換", pc: ["find:replace", "find:replaceAll"], change: "yes", at: ["replaceInNote("] },
     { name: "取り消す・やり直す", pc: ["command:edit.undo", "command:edit.redo"], change: "yes", at: ["notebook.undo", "notebook.redo"] },
     { name: "PDF・TeX・.sigma・テキストのコピーに出力する", pc: ["app:file.export", "command:view.printPreview", "output:pdf", "output:tex", "output:sigma", "output:text"], change: "yes", at: ['item("export",openOutput', "<OutputDialog"], note: "PC と同じ「出力する」。TeX の ZIP も PC と同じ" },
     { name: "PDF・PowerPoint・TeX・画像・.sigma・テキストを取り込む", pc: ["app:file.import", "command:document.import", "import:pdf", "import:powerPoint", "import:tex", "import:image", "import:sigma", "import:text"], change: "yes", at: ['item("import",()=>openImport(', "<ImportDialog"], note: "PC と同じ「取り込む」。PDF は文字と図に分けず、上から書ける紙になる" },

@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import type { SigmaBlock } from "@/features/document";
-import {
-  countTextMatches,
-  findFirstBlockWithText,
-} from "@/features/text-editing";
+import { findInlineTextMatches, searchableLines } from "@/features/text-editing";
+
+/** 見つけた所のブロックを、見つけた順に。 */
+const found = (query: string, hidden?: ReadonlySet<string>): string[] => searchableLines(searchableContent(), hidden)
+  .flatMap(({ id, children }) => findInlineTextMatches(children, query).map(() => id));
 
 function searchableContent(): SigmaBlock[] {
   return [
@@ -102,64 +103,29 @@ function paragraph(
 }
 
 describe("document search model", () => {
-  it("finds text through top-level, problem, layout, box, and nested list blocks", () => {
-    const content = searchableContent();
-
-    expect(findFirstBlockWithText(content, "top needle", null, "next")?.id)
-      .toBe("top-section");
-    expect(findFirstBlockWithText(content, "problem needle", null, "next")?.id)
-      .toBe("problem-lead");
-    expect(findFirstBlockWithText(content, "layout needle", null, "next")?.id)
-      .toBe("problem-layout-section");
-    expect(findFirstBlockWithText(content, "box needle", null, "next")?.id)
-      .toBe("problem-box");
-    expect(findFirstBlockWithText(content, "list needle", null, "next")?.id)
-      .toBe("problem-item");
-    expect(findFirstBlockWithText(content, "nested needle", null, "next")?.id)
-      .toBe("problem-nested-item");
-    expect(findFirstBlockWithText(content, "top layout needle", null, "next")?.id)
-      .toBe("top-layout-paragraph");
-    expect(findFirstBlockWithText(content, "box body needle", null, "next")?.id)
-      .toBe("top-box-paragraph");
+  it("finds text through top-level, problem, layout, box, and nested list blocks, in the order of the paper", () => {
+    expect(found("needle")).toEqual([
+      "top-section", "problem-lead", "problem-layout-section", "problem-box", "problem-item", "problem-nested-item",
+      "top-layout-paragraph", "top-box", "top-box-paragraph", "top-list-item",
+    ]);
+    expect(found("top needle")).toEqual(["top-section"]);
+    expect(found("nested needle")).toEqual(["problem-nested-item"]);
   });
 
-  it("includes inline math TeX in search text and match counts", () => {
-    const content = searchableContent();
-
-    expect(findFirstBlockWithText(content, "needle_tex", null, "next")?.id)
-      .toBe("top-list-item");
-    expect(countTextMatches(content, "needle")).toBe(10);
-  });
-
-  it("wraps next and previous search around the flattened document order", () => {
-    const content = searchableContent();
-
-    expect(findFirstBlockWithText(content, "needle", "top-list-item", "next")?.id)
-      .toBe("top-section");
-    expect(findFirstBlockWithText(content, "needle", "top-section", "previous")?.id)
-      .toBe("top-list-item");
+  it("includes inline math TeX in the text it looks through", () => {
+    expect(found("needle_tex")).toEqual(["top-list-item"]);
   });
 
   it("leaves out blocks the page does not show, with everything inside them", () => {
-    const content = searchableContent();
     // 紙面から畳んだブロック (適用後だけを見せている提案の変更前など) は、見えないので探さない。
-    const hidden = new Set(["top-box", "top-section"]);
-
-    expect(findFirstBlockWithText(content, "box body needle", null, "next", hidden)).toBeNull();
-    expect(findFirstBlockWithText(content, "top box needle", null, "next", hidden)).toBeNull();
-    expect(findFirstBlockWithText(content, "needle", "top-list-item", "next", hidden)?.id).toBe("problem-lead");
-    expect(findFirstBlockWithText(content, "needle", "problem-lead", "previous", hidden)?.id).toBe("top-list-item");
-    // top needle / top box needle / box body needle の 3 つが数えられない。
-    expect(countTextMatches(content, "needle", hidden)).toBe(7);
-    expect(countTextMatches(content, "needle", new Set())).toBe(10);
+    expect(found("needle", new Set(["top-box", "top-section"]))).toEqual([
+      "problem-lead", "problem-layout-section", "problem-box", "problem-item", "problem-nested-item", "top-layout-paragraph", "top-list-item",
+    ]);
+    expect(found("needle", new Set())).toHaveLength(10);
   });
 
-  it("treats blank and missing queries as no matches", () => {
-    const content = searchableContent();
-
-    expect(findFirstBlockWithText(content, "  ", null, "next")).toBeNull();
-    expect(findFirstBlockWithText(content, "missing", null, "next")).toBeNull();
-    expect(countTextMatches(content, "  ")).toBe(0);
-    expect(countTextMatches(content, "missing")).toBe(0);
+  it("finds nothing for an empty or missing query", () => {
+    expect(found("")).toEqual([]);
+    expect(found("missing")).toEqual([]);
   });
 });

@@ -8,19 +8,21 @@ const SEARCH_QUERY_EVENT = "sigma-studio:search-query";
 const searchHighlightKey = new PluginKey<{ query: string }>("searchHighlight");
 
 /**
- * いま画面に効いている検索語。**書き手は検索欄を持つシェルだけ** (`setLatestSearchQuery`)。
- *
- * 通知はイベント 1 本なので、通知より後に生まれたエディタ (タブ切替やページ増加で新しく載った
- * 本文ユニット) はそのままだと検索語を知らないまま始まる。通知側は打鍵のたびに送り直さない
- * (それが本文ユニット数分の transaction になる) ので、現在値をここに置いて新しいエディタの
- * 初期 state にする。イベント受信側では書かない — 受信側だけが書き手だと、エディタが 1 つも
- * 載っていない間の変更を取りこぼし、シェルが入れ替わっても前の値が残る。
+ * いま本文に印を付けている検索語。書くのは `markSearchQuery` だけ。通知はイベント 1 本なので、通知より後に
+ * 生まれたエディタ (タブ切替やページ増加で新しく載った本文ユニット) は、この値で始まる。
  */
-let latestSearchQuery = "";
+let markedQuery = "";
 
-/** シェルが現在の検索語を宣言する (マウント時の「検索していない」も含めて必ず通る)。 */
-export function setLatestSearchQuery(query: string): void {
-  latestSearchQuery = query;
+/**
+ * 本文にある `query` に印を付ける (空なら消す)。検索の欄が、開いている間だけ使う。印は各エディタの文字から毎回
+ * 導かれるので、教材が変わっただけでは呼ばなくてよい (呼ぶと、本文ユニットの数だけ transaction が増える)。
+ */
+export function markSearchQuery(query: string): void {
+  if (query === markedQuery) {
+    return;
+  }
+  markedQuery = query;
+  window.dispatchEvent(new CustomEvent(SEARCH_QUERY_EVENT, { detail: { query } }));
 }
 
 export const SearchHighlightExtension = Extension.create({
@@ -31,7 +33,7 @@ export const SearchHighlightExtension = Extension.create({
       new Plugin({
         key: searchHighlightKey,
         state: {
-          init: () => ({ query: latestSearchQuery }),
+          init: () => ({ query: markedQuery }),
           apply(transaction, previous) {
             const query = transaction.getMeta(searchHighlightKey);
             if (typeof query === "string") {

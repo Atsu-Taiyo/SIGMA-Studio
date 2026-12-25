@@ -180,7 +180,7 @@ const longDocument = (columnCount: number) => documentOf([paragraph("before", 4)
 
 for (const view of VIEWS) {
   const { columnCount } = view;
-  test(`finding text scrolls to the line it is drawn on (${view.name})`, async ({ page }) => {
+  test(`finding text scrolls to the line it is drawn on, and frames it there (${view.name})`, async ({ page }) => {
     await open(page, longDocument(columnCount), view);
     await page.keyboard.press("ControlOrMeta+f");
     const search = page.locator(".find-widget"), input = search.getByRole("searchbox");
@@ -188,6 +188,8 @@ for (const view of VIEWS) {
       await input.fill(text);
       await search.getByRole("button", { name: `${direction}を検索`, exact: true }).click();
       await expect.poll(() => distanceFromCenter(page, text), { message: text }).toBeLessThanOrEqual(20);
+      const [line] = await shownText(page, text), frame = (await page.locator(".notebook-found[data-now]").boundingBox())!;
+      expect(Math.max(Math.abs(frame.x - line.left), Math.abs(frame.y - line.top), Math.abs(frame.x + frame.width - line.right)), text).toBeLessThanOrEqual(2);
     }
   });
 

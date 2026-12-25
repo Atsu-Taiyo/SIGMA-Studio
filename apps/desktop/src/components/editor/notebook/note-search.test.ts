@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InlineNode, OverlayShape, SigmaBlock, SigmaDocument } from "@/features/document";
-import { afterReplacing, asOnPaper, findInNote, replaceInNote, type Hit } from "./note-search";
+import { afterReplacing, asOnPaper, findInNote, firstFrom, replaceInNote, type HiddenParts, type Hit } from "./note-search";
 
 const line = (id: string, ...children: (string | InlineNode)[]) => ({ id, type: "paragraph",
   children: children.map(child => typeof child === "string" ? { type: "text", text: child } : child) }) as SigmaBlock;
@@ -12,7 +12,7 @@ const note = (content: SigmaBlock[], shapes: OverlayShape[] = []) => ({
 const shapes = (doc: SigmaDocument) => doc.pageLayout!.overlay!.overlaySnapshot!.shapes;
 const words = (blocks: unknown) => (blocks as { children: { text?: string; tex?: string }[] }[]).map(b => b.children.map(c => c.text ?? c.tex).join("|"));
 const said = (hits: readonly Hit[]) => hits.map(hit => `${hit.box ?? ""}/${hit.blockId}@${hit.offset}${hit.fixed ? " fixed" : ""}`);
-const nothing = { blocks: new Set<string>() };
+const nothing: HiddenParts = { blocks: new Set(), shapes: new Set() };
 
 const doc = note([line("a", "word and word"), line("b", "a ", formula, " word")], [
   box("free", [line("p1", "none"), line("p2", "one word")]), box("locked", [line("p3", "word")], { locked: true }), box("member", [line("p4", "word")], { parentId: "locked" }),
@@ -26,8 +26,11 @@ describe("what is found in a note", () => {
     expect(findInNote(doc, "", nothing)).toEqual([]);
   });
 
-  it("leaves out what is hidden", () => {
-    expect(said(findInNote(doc, "word", { blocks: new Set(["a"]), shapes: new Set(["locked", "member"]) }))).toEqual(["/b@undefined fixed", "/b@3", "free/p2@4"]);
+  it("leaves out what is hidden, and what a proposal has before of which only the result is shown", () => {
+    const parts = { blocks: new Set(["a"]), shapes: new Set(["locked", "member"]) };
+    expect(said(findInNote(doc, "word", parts))).toEqual(["/b@undefined fixed", "/b@3", "free/p2@4"]);
+    expect(said(findInNote(doc, "word", { ...nothing, before: { blockIds: new Set(["b"]), shapeIds: new Set(["free"]) } })))
+      .toEqual(["/a@0", "/a@9", "locked/p3@0 fixed", "member/p4@0 fixed"]);
   });
 
   it("is gone through as it lies on the paper, a box before the lines which begin below it", () => {
@@ -38,6 +41,39 @@ describe("what is found in a note", () => {
     // The second column of the body begins higher up. Its lines stay behind those of the first.
     top.b = 40;
     expect(asOnPaper(hits, place).map(hit => hit.box ?? hit.blockId)).toEqual(["a", "a", "b", "b", "locked", "free", "member"]);
+  });
+
+  it("lies in the same order when only few of thousands are looked at", () => {
+    // Twenty pages with two columns of fifty lines each, and here and there a line which is not drawn.
+    const long = note(Array.from({ length: 2000 }, (_, i) => line(`l${i}`, "word")), [box("beside", [line("p", "word")])]), hits = findInNote(long, "word", nothing);
+    let beside = 0, looks = 0;
+    const place = ({ blockId, box }: Hit) => {
+      looks++;
+      const i = Number(blockId.slice(1));
+      return box ? { top: beside, left: 0 } : i % 7 === 3 ? null : { top: Math.floor(i / 100) * 1000 + i % 50 * 20, left: 0 };
+    };
+    const at = (page?: number) => { looks = 0; return { index: asOnPaper(hits, place, page).findIndex(hit => hit.box), looks }; };
+    let slowly = 0, quickly = 0;
+    for (beside = -10; beside < 20_100; beside += 130) {
+      const all = at(), few = at(1000);
+      expect(few.index).toBe(all.index);
+      slowly += all.looks;
+      quickly += few.looks;
+    }
+    expect(quickly).toBeLessThan(slowly / 5);
+  });
+
+  it("goes on from the block which is selected, and from the top again when nothing comes after it", () => {
+    const frame = { id: "frame", type: "boxBlock", blocks: [line("in", "none"), line("d", "word")] } as unknown as SigmaBlock;
+    const long = note([line("a", "word"), line("b", "none"), frame, line("z", "none")], [box("beside", [line("p1", "word")]), box("low", [line("p2", "word")])]);
+    const top: Record<string, number> = { a: 100, b: 200, in: 300, d: 400, z: 600, beside: 200, low: 500 };
+    const place = (hit: Hit) => ({ top: top[hit.box ?? hit.blockId], left: 0 }), order = asOnPaper(findInNote(long, "word", nothing), place);
+    expect(order.map(hit => hit.box ?? hit.blockId)).toEqual(["a", "beside", "d", "low"]);
+    const from = (block: string | null) => { const hit = order[firstFrom(order, long, block, place)]; return hit.box ?? hit.blockId; };
+    expect([from(null), from("a"), from("b"), from("in"), from("d"), from("z")]).toEqual(["a", "a", "beside", "d", "d", "a"]);
+    // A frame begins with its first line, and what is not in the body is no place to go on from.
+    expect([from("frame"), from("p1"), from("gone")]).toEqual(["d", "a", "a"]);
+    expect(firstFrom([], long, "a", place)).toBe(0);
   });
 });
 
