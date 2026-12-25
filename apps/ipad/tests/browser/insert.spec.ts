@@ -19,6 +19,14 @@ async function insertGraph(page: Page) {
   await page.locator(".notebook-actions").getByRole("button", { name: "グラフの設定", exact: true }).click();
   await expect(panel(page)).toBeVisible();
 }
+/** What a finger can hardly press or write in (a switch and a tick are pressed around), and pictures which a button squeezes. */
+const tooSmall = (page: Page, root: string) => page.locator(root).locator("button:not([role=switch]), input:not([type=checkbox]), [role=combobox], [role=option]").locator("visible=true").evaluateAll(list =>
+  list.filter(el => {
+    const { width, height } = el.getBoundingClientRect();
+    return width < 44 || height < 44 || [...el.querySelectorAll("svg[width]")].some(s => s.getBoundingClientRect().width < Number(s.getAttribute("width")) - .5);
+  }).map(el => el.getAttribute("aria-label") ?? el.textContent));
+/** The card which a line, a point or a solid of the panel opens beside it. */
+const CARD = ".graph-item-actions-menu";
 /** It lies on the screen where the area was pulled. */
 async function lies(page: Page, id: string) {
   const box = await shape(page, id), [a, b] = await onScreen(page, [FROM, TO]);
@@ -42,9 +50,7 @@ test("グラフは引いた範囲に、本文に入れずに置かれ、選ん�
   await lies(page, graph.id);
   await expect(page.locator(".notebook-selection")).toBeVisible();
   // The parts of the panel of the Mac, each as large as a finger needs.
-  const small = await page.locator("[data-graph-settings-panel] button:visible:not([role=switch])").evaluateAll(list =>
-    list.map(b => b.getBoundingClientRect()).filter(r => r.width < 44 || r.height < 44).length);
-  expect(small).toBe(0);
+  expect(await tooSmall(page, "[data-graph-settings-panel]")).toEqual([]);
   // A switch looks as on the Mac, and is pressed 44pt around.
   const switches = await page.locator("[data-graph-settings-panel] [role=switch]:visible").evaluateAll(list =>
     list.map(b => {
@@ -59,6 +65,10 @@ test("グラフは引いた範囲に、本文に入れずに置かれ、選ん�
     }));
   expect(switches.length).toBeGreaterThan(0);
   for (const s of switches) expect(s).toEqual({ width: 34, height: 20, hit: true });
+  await panel(page).getByRole("button", { name: "点を追加" }).tap();
+  await panel(page).getByRole("button", { name: "点 1 の操作" }).tap();
+  await expect(page.locator(CARD)).toBeVisible();
+  await expect.poll(() => tooSmall(page, CARD)).toEqual([]);
 });
 
 test("設定で足した関数は紙と保存に入る。取り消し1回で設定の分が戻り、もう1回でグラフが消え、やり直すと開き直しても残る", async ({ page }) => {
@@ -147,10 +157,16 @@ test("3D教材は引いた範囲にパソコンと同じ形で置かれ、同じ
   // Its picture is written to the figure, for the paper, the PDF and the Mac.
   await expect.poll(async () => (await figures(page))[0].props.previewAssetId, { timeout: 15_000 }).toBeTruthy();
   // The panel of the Mac, each part as large as a finger needs; a video cannot be saved here yet.
-  const small = await panel3D(page).locator("button:visible:not([role=switch])").evaluateAll(list =>
-    list.map(b => b.getBoundingClientRect()).filter(r => r.width < 44 || r.height < 44).length);
-  expect(small).toBe(0);
+  expect(await tooSmall(page, "[data-graph-settings-panel]")).toEqual([]);
   await expect(panel3D(page).getByRole("button", { name: /動画/ })).toHaveCount(0);
+  // A solid opens the rest of its settings beside it, and a choice there a list.
+  await panel3D(page).locator(".graph-curve-editor", { hasText: "平面" }).first().tap();
+  await expect(page.locator(CARD)).toBeVisible();
+  await expect.poll(() => tooSmall(page, CARD)).toEqual([]);
+  await page.locator(CARD).getByRole("combobox").first().tap();
+  await expect.poll(() => tooSmall(page, "[role=listbox]")).toEqual([]);
+  await page.keyboard.press("Escape"); await page.keyboard.press("Escape");
+  await expect(page.locator(CARD)).toHaveCount(0);
   await panel3D(page).getByRole("button", { name: "閉じる" }).first().click();
   await expect(panel3D(page)).toBeHidden();
   await expect(page.getByTestId("notebook-graph3d-live")).toHaveCount(0);
