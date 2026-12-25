@@ -5,16 +5,15 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setAppLocale } from "@/lib/i18n/react";
-import { SearchPanel, type Found, type Replacing } from "./SearchPanel";
+import { NO_WORDS, SearchPanel, type Found, type Replace } from "./SearchPanel";
 
 let container: HTMLDivElement, root: Root;
-const found = { matches: 4, next: vi.fn(), previous: vi.fn() }, replacing = { can: true, begin: vi.fn(), one: vi.fn(), all: vi.fn() };
+const found = { matches: 4, next: vi.fn(), previous: vi.fn() }, replace = { can: true, begin: vi.fn(), one: vi.fn(), all: vi.fn() };
 
-/** The panel with the state its callers hold. */
-function Panel({ start = "関数", ...given }: { start?: string } & Partial<Found> & Partial<Pick<Replacing, "can">>) {
-  const [query, change] = useState(start), [open, setOpen] = useState(false), [by, setBy] = useState("");
-  const { can = replacing.can, ...more } = given;
-  return <SearchPanel query={query} change={change} found={{ ...found, ...more }} replacing={{ ...replacing, can, open, setOpen, by, setBy }} />;
+/** The panel with the words its callers keep. */
+function Panel({ can = true, ...more }: Partial<Found> & Partial<Pick<Replace, "can">>) {
+  const [words, setWords] = useState({ ...NO_WORDS, query: "関数" });
+  return <SearchPanel words={words} change={(some) => setWords((now) => ({ ...now, ...some }))} found={{ ...found, ...more }} replace={{ ...replace, can }} />;
 }
 const show = (panel: React.ReactNode) => act(async () => root.render(panel));
 const button = (name: string) => Array.from(container.querySelectorAll("button")).find((el) => (el.getAttribute("aria-label") ?? el.textContent) === name)!;
@@ -68,10 +67,10 @@ describe("SearchPanel", () => {
     await show(<Panel />);
     await press(button("置換を開く"));
     expect(document.activeElement).toBe(field("置換"));
-    expect(replacing.begin).toHaveBeenCalled();
+    expect(replace.begin).toHaveBeenCalled();
     await enter(field("置換"));
     await press(button("すべて置換"));
-    expect([replacing.one.mock.calls.length, replacing.all.mock.calls.length]).toEqual([1, 1]);
+    expect([replace.one.mock.calls.length, replace.all.mock.calls.length]).toEqual([1, 1]);
     await press(button("置換を閉じる"));
     expect(field("置換")).toBeNull();
   });
@@ -82,6 +81,6 @@ describe("SearchPanel", () => {
     expect([button("置換").disabled, button("すべて置換").disabled]).toEqual([true, true]);
     expect(container.textContent).toContain("数式の中と、ロックしたテキストボックスの文字は置き換えられません");
     await enter(field("置換"));
-    expect(replacing.one).not.toHaveBeenCalled();
+    expect(replace.one).not.toHaveBeenCalled();
   });
 });

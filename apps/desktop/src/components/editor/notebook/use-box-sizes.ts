@@ -87,6 +87,7 @@ export function useBoxSizes(canvas: HTMLElement | null, commit: Commit) {
     /** Changes the text of these boxes. */
     changeText(boxes: readonly TextBox[], change: Change): boolean {
       early.current?.();
+      if (!boxes.length) return commit(change);
       followed.current = new Map(boxes.flatMap(({ id }) => {
         const text = canvas && textOfBox(canvas, id);
         if (!text) return [];

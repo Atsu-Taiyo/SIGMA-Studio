@@ -47,18 +47,26 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
   const active = !!board;
   const running = useRef(0);
   const stopped = useRef(false);
+  /** The note whose board was put in its place last. */
+  const opened = useRef<string>(undefined);
 
   const view = useMemo(() => {
     const viewport = canvas?.closest<HTMLElement>(".page-canvas");
     if (!active || !canvas || !viewport) return;
+    /** Where it is drawn on its way. The editor only learns where it comes to rest. */
+    let way: BoardCamera | undefined;
+    const now = () => way ?? latest.current.board!.camera();
     const paint = (camera: BoardCamera) => {
+      way = camera;
       canvas.style.setProperty("transform", `translate(${camera.panX}px, ${camera.panY}px) scale(${camera.zoom / 100})`);
       const paper = viewport.querySelector<HTMLElement>(".whiteboard-background");
       if (paper) Object.assign(paper.style, getWhiteboardBackgroundStyle({ background: latest.current.background, ...camera })
         ?? { backgroundImage: "none" });
     };
     const settle = (camera: BoardCamera) => {
-      flushSync(() => latest.current.board?.place(camera));
+      way = undefined;
+      // Another note may have come to the screen while this one was on its way.
+      if (opened.current === docId) flushSync(() => latest.current.board?.place(camera));
       canvas.style.removeProperty("transform");
       storeView(docId, { left: camera.panX, top: camera.panY, zoom: camera.zoom });
       // What floats beside a figure or a text follows, as on the pages (`useNotebookView`).
@@ -67,7 +75,7 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
     const stop = () => cancelAnimationFrame(running.current);
     const go = (to: BoardCamera) => {
       stop();
-      const from = latest.current.board!.camera();
+      const from = now();
       const began = performance.now();
       const step = () => {
         const part = still() ? 1 : Math.min(1, (performance.now() - began) / ZOOM_MS);
@@ -85,7 +93,7 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
       const rect = viewport.getBoundingClientRect();
       return at ? { x: at.x - rect.left, y: at.y - rect.top } : { x: rect.width / 2, y: rect.height / 2 };
     };
-    const zoomTo = (zoom: number, at?: ScreenPoint) => go(zoomedAt(latest.current.board!.camera(), clamp(zoom), local(at)));
+    const zoomTo = (zoom: number, at?: ScreenPoint) => go(zoomedAt(now(), clamp(zoom), local(at)));
     const everything = (): BoardCamera => {
       const all = latest.current.shapes();
       const box = getShapesVisualBounds(all, all);
@@ -96,16 +104,21 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
       return { zoom, panX: width / 2 - (box.x + box.w / 2) * zoom / 100, panY: height / 2 - (box.y + box.h / 2) * zoom / 100 };
     };
     return {
-      viewport, paint, settle, stop, everything, zoomTo, stopped: () => stopped.current,
+      viewport, now, paint, settle, stop, everything, zoomTo, stopped: () => stopped.current,
+      /** It stays where it is drawn. */
+      rest: () => { if (way) settle(way); },
       fit: () => go(everything()),
+      bring: ({ left, top, width, height }: DOMRect) => {
+        const camera = now(), room = viewport.getBoundingClientRect();
+        go({ ...camera, panX: camera.panX + room.left + room.width / 2 - left - width / 2, panY: camera.panY + room.top + room.height / 2 - top - height / 2 });
+      },
       zoomIn: (at: ScreenPoint) => {
-        const { zoom } = latest.current.board!.camera();
+        const { zoom } = now();
         zoomTo(zoom < 95 ? 100 : zoom < 195 ? 200 : 100, at);
       },
     };
   }, [active, canvas, docId]);
 
-  const opened = useRef<string>(undefined);
   useLayoutEffect(() => {
     if (!view || opened.current === docId) return;
     opened.current = docId;
@@ -130,12 +143,11 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
       const rect = viewport.getBoundingClientRect();
       return { x: e.clientX - rect.left, y: e.clientY - rect.top };
     };
-    const now = () => camera ?? latest.current.board!.camera();
     /** The fingers now on the glass are the new starting point. Nothing jumps when one comes or goes. */
     const begin = () => {
       const all = Array.from(fingers.values());
       const center = { x: all.reduce((sum, p) => sum + p.x, 0) / all.length, y: all.reduce((sum, p) => sum + p.y, 0) / all.length };
-      basis = all.length ? { camera: now(), center, spread: all.length > 1 ? Math.hypot(all[0].x - all[1].x, all[0].y - all[1].y) : 0 } : undefined;
+      basis = all.length ? { camera: view.now(), center, spread: all.length > 1 ? Math.hypot(all[0].x - all[1].x, all[0].y - all[1].y) : 0 } : undefined;
       trail = [];
     };
     const finish = (leftAt: number) => {
@@ -156,7 +168,7 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
     };
     const release = () => {
       view.stop();
-      if (camera && !fingers.size) { const done = camera; camera = undefined; view.settle(done); }
+      if (!fingers.size) { camera = undefined; view.rest(); }
     };
 
     const down = (e: PointerEvent) => {

@@ -1,4 +1,5 @@
 import type {
+  ComponentProps,
   Dispatch,
   ReactElement,
   ReactNode,
@@ -6,6 +7,7 @@ import type {
   SetStateAction,
 } from "react";
 import type { SelectedInlineMath } from "@/components/editor/EditorSettings";
+import type { NoteSearchPanel } from "@/components/editor/notebook/NoteSearchPanel";
 import type { PageArrangementPreference } from "@/lib/page-arrangement-preference";
 import type { FontFamilyGroup } from "@/components/editor/editor-shell/constants";
 import type { DocumentOpenFailure } from "@/components/editor/editor-shell/document-open-failure";
@@ -254,21 +256,12 @@ export interface EditorChromeShapeStyle {
 
 /** 検索置換グループ。 */
 export interface EditorChromeSearch {
-  findNext: () => void;
-  findPrevious: () => void;
   overlayEditing: boolean;
-  replaceAll: () => void;
-  replaceNext: () => void;
-  replaceOpen: boolean;
-  replaceText: string;
   searchButtonRef: RefObject<HTMLButtonElement | null>;
-  searchMatchCount: number;
   searchOpen: boolean;
-  searchQuery: string;
-  setReplaceOpen: Dispatch<SetStateAction<boolean>>;
-  setReplaceText: Dispatch<SetStateAction<string>>;
   setSearchOpen: Dispatch<SetStateAction<boolean>>;
-  setSearchQuery: Dispatch<SetStateAction<string>>;
+  /** 欄の中身。 */
+  searchPanel: ComponentProps<typeof NoteSearchPanel>;
 }
 
 /** 表示と出力グループ。 */

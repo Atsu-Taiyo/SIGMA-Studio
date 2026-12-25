@@ -1,47 +1,6 @@
 import { listItemBodyBlocks, PROBLEM_AREA_ORDER } from "@/features/document";
 import type { InlineNode, SigmaBlock } from "@/features/document";
 
-/**
- * `hiddenBlockIds`: 紙面に描かれていないブロック (畳んだ表示など)。そのブロックと中のすべてを探さず、
- * 数えない (見えない場所へ選択を動かさない・件数に入れない)。
- */
-export function findFirstBlockWithText(
-  blocks: SigmaBlock[],
-  query: string,
-  selectedId: string | null,
-  direction: "next" | "previous",
-  hiddenBlockIds?: ReadonlySet<string>,
-): { id: string } | null {
-  const normalizedQuery = query.trim();
-  if (!normalizedQuery) {
-    return null;
-  }
-
-  const flat = searchableLines(blocks, hiddenBlockIds);
-  const selectedIndex = flat.findIndex((item) => item.id === selectedId);
-  const startIndex =
-    direction === "next"
-      ? Math.max(0, selectedIndex + 1)
-      : selectedIndex > 0
-        ? selectedIndex - 1
-        : flat.length - 1;
-  const ordered =
-    direction === "next"
-      ? [...flat.slice(startIndex), ...flat.slice(0, startIndex)]
-      : [...flat.slice(0, startIndex + 1).reverse(), ...flat.slice(startIndex + 1).reverse()];
-  return ordered.find((item) => item.text.includes(normalizedQuery)) ?? null;
-}
-
-export function countTextMatches(blocks: SigmaBlock[], query: string, hiddenBlockIds?: ReadonlySet<string>): number {
-  const normalizedQuery = query.trim();
-  if (!normalizedQuery) {
-    return 0;
-  }
-
-  return searchableLines(blocks, hiddenBlockIds)
-    .reduce((count, item) => count + item.text.split(normalizedQuery).length - 1, 0);
-}
-
 /** 探す文字を持つ 1 つの段落・見出し・リストの項目・題。題は 1 つの文字として扱う。 */
 export interface SearchableLine {
   id: string;
@@ -50,7 +9,10 @@ export interface SearchableLine {
   text: string;
 }
 
-/** 文書の中の、探す文字を持つブロックを、紙に描かれる順に返す。`hiddenBlockIds` は `findFirstBlockWithText` と同じ。 */
+/**
+ * 文書の中の、探す文字を持つブロックを、紙に描かれる順に返す。
+ * `hiddenBlockIds`: 紙面に描かれていないブロック (畳んだ表示など)。そのブロックと中のすべてを除く。
+ */
 export function searchableLines(blocks: SigmaBlock[], hiddenBlockIds?: ReadonlySet<string>): SearchableLine[] {
   const flat = flattenSearchableBlocks(blocks);
   if (!hiddenBlockIds || hiddenBlockIds.size === 0) {
