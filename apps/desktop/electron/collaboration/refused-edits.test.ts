@@ -791,7 +791,8 @@ describe("a reference two people moved to different places at once", () => {
       // Each edit keeps its own id, except the one that went with its marks.
       expect(app.pendingIds.map((id) => server.receipts.has(id))).toEqual([!conflicts, true, true]);
       expect((await app.ledger()).filter(({ event }) => String(event).startsWith("shared-document-"))).toEqual(conflicts
-        ? [expect.objectContaining({ event: "shared-document-edit-separated", fileId: "file", pending: 4, code: "INVALID_REQUEST", reason: "DUPLICATE_ID" })] : []);
+        ? [expect.objectContaining({ event: "shared-document-merge-settled", fileId: "file", during: "receive", reason: "DUPLICATE_ID" }),
+          expect.objectContaining({ event: "shared-document-edit-separated", fileId: "file", pending: 4, code: "INVALID_REQUEST", reason: "DUPLICATE_ID" })] : []);
     });
 
     it("is saved when the move was made in the middle, and the reference was typed on later", async () => {
@@ -1088,8 +1089,8 @@ describe("a reference two people moved to different places at once", () => {
       expect(app.lastStatus()).toMatchObject({ status: "sync-rejected", detail: { refusal: { reason: "DUPLICATE_ID" } } });
       expect(server.receipts.size).toBe(0);
       expect(server.text()).not.toContain("p_mine");
-      const updates = repeatReference ? 2 : 1;
-      expect(server.updateCount()).toBe(updates);
+      // Marks for the reference alone would not help: the two are not sent once more with them.
+      expect(server.updateCount()).toBe(1);
       for (const text of ["書き足し", "さらに書き足し"]) {
         server.remote.applyUpdate(other((document) => withParagraph(document, "p_other", text)));
         await expect(app.sessions.flush("file", true)).rejects.toThrow("INVALID_REQUEST");
@@ -1098,7 +1099,7 @@ describe("a reference two people moved to different places at once", () => {
       await app.close();
       const restarted = await start(server, { directory: app.directory });
       await expect(restarted.sessions.flush("file", true)).rejects.toThrow("INVALID_REQUEST");
-      expect(server.updateCount()).toBe(updates);
+      expect(server.updateCount()).toBe(1);
     });
 
     it("leaves undo, the other person's app and the saved versions as they were", async () => {

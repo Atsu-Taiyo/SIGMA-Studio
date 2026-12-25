@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { InkStroke, OverlayShape, SigmaDocument } from "@/features/document";
+import { getPageMetrics, PAGE_GAP_PX, type InkStroke, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { derivedSectionId } from "@/features/document/model/page-section";
 import type { InkLine } from "@/features/drawing";
 import type { CollaborationBridge, CollaborationEvent } from "@/features/collaboration/model/bridge";
@@ -10,6 +10,7 @@ import { RendererDocumentSession } from "@/features/collaboration/renderer/sessi
 import { createBlankDocument } from "@/lib/blank-document";
 import { appendSheet, notebookSections, removeSheet, settleNotebookEdit } from "@/lib/notebook";
 import { allInkStrokes, createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
+import { carryFigures } from "@/lib/notebook-pages";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { HttpInkRoom } from "../../tests/helpers/ink-http-room";
 import { LocalSigmaDocStore } from "../local-sigma-doc-store";
@@ -57,8 +58,8 @@ async function start(server: HttpInkRoom, index: number, directory: string, hear
   await sessions.initialize();
   return { local, sessions, saved: async (fileId: string) => (await local.loadDocument(fileId))! };
 }
-/** One launch of the app, with the material in its window. */
-async function launch(server: HttpInkRoom, index: number, directory: string) {
+/** One launch of the app, with the material in its window. `opened`: when the window is there to be used. */
+async function launch(server: HttpInkRoom, index: number, directory: string, opened = (session: RendererDocumentSession) => session.writable) {
   const held: CollaborationEvent[] = [];
   let over = false, hear = (event: CollaborationEvent) => { held.push(event); };
   const { sessions, saved } = await start(server, index, directory, event => { if (!over) hear(structuredClone(event)); });
@@ -70,10 +71,13 @@ async function launch(server: HttpInkRoom, index: number, directory: string) {
   const info = (await sessions.info()).sessions.find(item => item.binding.localFileId === file)!;
   const session = new RendererDocumentSession(structuredClone(info), bridge);
   session.setActive(true);
-  hear = event => session.receive(event);
-  held.forEach(hear);
+  const heard = () => {
+    hear = event => session.receive(event);
+    held.splice(0).forEach(hear);
+  };
+  heard();
   await bridge.view(file);
-  await expect.poll(() => session.writable).toBe(true);
+  await expect.poll(() => opened(session)).toBe(true);
   const change = (edit: (document: SigmaDocument) => SigmaDocument) => {
     const before = session.project();
     session.change(before, settleNotebookEdit(edit(before), before));
@@ -85,6 +89,9 @@ async function launch(server: HttpInkRoom, index: number, directory: string) {
     write: (...lines: OverlayShape[]) => shapes(now => [...now, ...lines]),
     erase: (...gone: string[]) => shapes(now => now.filter(shape => !gone.includes(shape.id))),
     async sent() { await session.writesSaved(); await sessions.flush(file, true, true); },
+    /** What main tells the window from now on is on its way until `heard`. */
+    hold() { hear = event => { held.push(event); }; },
+    heard,
     async close() {
       if (over) return;
       await session.writesSaved();
@@ -97,9 +104,9 @@ async function launch(server: HttpInkRoom, index: number, directory: string) {
 type Pc = Awaited<ReturnType<typeof launch>>;
 
 /** Two PCs in the same material, both connected. */
-async function both() {
+async function both(document = material()) {
   vi.stubEnv("SIGMA_COLLABORATION_URL", "");
-  const server = new HttpInkRoom(material(), id, actors);
+  const server = new HttpInkRoom(document, id, actors);
   await server.listen();
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sigma-two-devices-"));
   closing.push(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }), () => server.close());
@@ -114,12 +121,12 @@ async function both() {
   return {
     server, pcs, root,
     /** The app is closed, and opened again. */
-    async again(index: number) {
+    async again(index: number, opened?: Parameters<typeof launch>[3]) {
       await pcs[index].close();
       // A process ends here: what the closed one still does must not reach the files of the next.
       const left = places[index];
       await fs.rename(left, places[index] = path.join(root, `${index}-${launches++}`));
-      pcs[index] = await launch(server, index, places[index]);
+      pcs[index] = await launch(server, index, places[index], opened);
     },
     /** Both have sent all they have, and both show what the service has. */
     async agree() {
@@ -348,5 +355,280 @@ describe("two PCs with the same shared material", () => {
       const known = left.includes(line) || aside.includes(line) || (removed.has(sheet) && seenOnRemoved.has(line));
       expect([line, erased.has(line) ? left.includes(line) : removed.has(sheet) || standsIn(sheet) ? known : left.includes(line)], log.join("\n")).toEqual([line, !erased.has(line)]);
     }
+  });
+});
+
+// MISS.md R43: nobody can read the two together. A PC was "offline" from then on, also after a restart.
+describe("text on the first page, which the other PC removes at that moment", () => {
+  const writes = (document: SigmaDocument): SigmaDocument =>
+    ({ ...document, content: document.content.flatMap(block => block.id === "a" ? [block, p("x")] : [block]) as SigmaDocument["content"] });
+  const removes = (document: SigmaDocument) => removeSheet(document, "s0");
+  /** The body with a bar behind each page. `+` is a page that was supplied, for the text or by an app that found the note empty. */
+  const body = ({ content }: SigmaDocument) => content.map(block => block.type !== "pageSection" ? block.id : block.id.startsWith("s") ? `${block.id}|` : "+|").join(" ");
+  /** The first PC writes, and the second one removes the page. */
+  const act = (pcs: Pc[], index: number) => pcs[index].change([writes, removes][index]);
+
+  it.each([0, 1])("is on a page of its own in the end, when PC %i had no connection", async away => {
+    const { server, pcs, agree } = await both();
+    server.disconnect(away);
+    act(pcs, away);
+    act(pcs, 1 - away);
+    await pcs[1 - away].sent();
+    await agree();
+    expect(body(server.document())).toBe("+| x s1| b");
+  });
+
+  it.each([[0, 1], [1, 0]])("is on a page of its own in the end, when both are connected and PC %i is the first", async (first, second) => {
+    const { server, pcs, agree } = await both();
+    const left = new Set<number>(), taken = Promise.withResolvers<void>();
+    server.way = (index, action) => {
+      if (action !== "updates" || left.has(index)) return;
+      left.add(index);
+      if (index === second) return taken.promise;
+      return expect.poll(() => left.size).toBe(2);
+    };
+    act(pcs, 0); act(pcs, 1);
+    await expect.poll(() => server.remote.bodySeq).toBe(1);
+    taken.resolve();
+    await agree();
+    expect(body(server.document())).toBe("+| x s1| b");
+    // The second one's edit went with the page. If it heard of the first one's before that, the page goes once more, and that is all.
+    expect(server.remote.bodySeq).toBeLessThanOrEqual(3);
+  });
+
+  it("is sent once the app is opened again, with the strokes, when an earlier version was left with no way on", async () => {
+    const { server, pcs, agree, again, stashed } = await both();
+    server.disconnect(0);
+    act(pcs, 0);
+    pcs[0].write(stroke("a1", "s0"), stroke("a2", "s1"));
+    pcs[0].change(typed("直した本文"));
+    expect(await pcs[0].session.writesSaved()).toBe(true);
+    act(pcs, 1);
+    await pcs[1].sent();
+    // It could keep neither the removal nor the page that the two need. A refusal which it kept is for this version to try again.
+    const { journal } = (pcs[0].sessions as unknown as { sessions: Map<string, { journal: { directory: string; outbox(): { identity: { operationId: string } }[] } }> }).sessions.get(file)!;
+    const unsent = journal.outbox().map(({ identity }) => identity.operationId);
+    await fs.writeFile(path.join(journal.directory, "refused.json"), JSON.stringify({ version: 1, key: unsent.join(), appVersion: "0.2026.1186", serverRevisionHash: null,
+      code: "INVALID_REQUEST", status: 400, reason: "custom@content.#", operationId: unsent[0], position: 1, at: new Date().toISOString() }));
+    await again(0);
+    await agree();
+    expect(body(server.document())).toBe("+| x s1| b");
+    expect(names(server.document())).toEqual(["a2"]);
+    // The stroke on the removed page is kept for the one who drew it, as ever.
+    await expect.poll(() => stashed(0)).toEqual(["a1"]);
+  });
+
+  it.each([0, 1])("goes back to the page when its removal is taken back, and leaves no empty page: PC %i had no connection", async away => {
+    // Fixed to the paper of the second page. The editor moves it with the pages.
+    const stride = getPageMetrics().page.heightPx + PAGE_GAP_PX, place = stride + 20;
+    const { server, pcs, agree } = await both(withInkShapes(material(), [{ ...box("figure"), y: place, anchor: { type: "page" } } as OverlayShape]));
+    const expectBody = async (expected: string) => {
+      await agree();
+      expect(body(server.document())).toBe(expected);
+      expect(inkShapes(server.document()).map(({ y }) => y)).toEqual([expect.closeTo(place)]);
+    };
+    server.disconnect(away);
+    act(pcs, 0);
+    pcs[1].change(document => carryFigures(removes(document), document, { pages: new Map([["s0", 0], ["s1", 1]]), count: 2, stride }));
+    expect(inkShapes(pcs[1].document)[0].y).toBeCloseTo(20);
+    await pcs[1 - away].sent();
+    await expectBody("+| x s1| b");
+    pcs[1].session.restore("undo");
+    await expectBody("s0| a x s1| b");
+    pcs[1].session.restore("redo");
+    await expectBody("+| x s1| b");
+    pcs[0].session.restore("undo");
+    await expectBody("+| s1| b");
+  });
+
+  it("keeps the page that was supplied when someone has drawn on it", async () => {
+    const { server, pcs, agree } = await both();
+    server.disconnect(1);
+    act(pcs, 0); act(pcs, 1);
+    await agree();
+    pcs[0].write(stroke("a1", pages(pcs[0].document)[0]));
+    await agree();
+    pcs[1].session.restore("undo");
+    await agree();
+    expect(body(server.document())).toBe("+| s0| a x s1| b");
+    expect(names(server.document())).toEqual(["a1"]);
+  });
+
+  it("does not keep a PC that may no longer write from what the others do", async () => {
+    const { server, pcs, agree } = await both();
+    server.disconnect(0);
+    act(pcs, 0);
+    expect(await pcs[0].session.writesSaved()).toBe(true);
+    server.viewers.add(0);
+    act(pcs, 1);
+    await pcs[1].sent();
+    server.offline.clear();
+    await expect(pcs[0].sent()).rejects.toThrow("READ_ONLY");
+    pcs[1].change(document => ({ ...document, content: [...document.content, p("c")] as SigmaDocument["content"] }));
+    await expect.poll(() => body(pcs[0].document)).toBe("+| x s1| b c");
+    expect(body(server.document())).toBe("s1| b c");
+    // What it could not send goes once it may again.
+    server.viewers.clear();
+    await agree();
+    expect(body(server.document())).toBe("+| x s1| b c");
+  });
+});
+
+// MISS.md R44: the PC asked with the epoch it had for hours, and what it held could not be taken out of it.
+describe("a material that the other PC moves to a later format", () => {
+  /** Two PCs with a stroke in the material. The timer that syncs, and the date it goes by, are this test's. */
+  const opened = async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"], now: Date.now() });
+    const all = await both(), { server, pcs, agree, again } = all;
+    server.versions = ["2.0", "2.1", "2.2"];
+    pcs[0].write(stroke("a1", "s0"));
+    await agree();
+    return {
+      ...all,
+      async minutes(count: number) {
+        for (let step = 0; step < count * 12; step++) {
+          vi.advanceTimersByTime(5000);
+          await new Promise(resolve => setTimeout(resolve, 3));
+        }
+      },
+      /** The second PC moves the material, and is in its next epoch. */
+      async move() {
+        await pcs[1].sessions.upgradePaper(file);
+        await again(1);
+        expect(pcs[1].document.version).toBe("2.2");
+      },
+      /** What the first PC has asked for since then. */
+      asked: (since: number) => server.asked.slice(since).filter(([index]) => index === 0).map(([, action]) => action),
+      /** The first PC's connection. */
+      connection: () => [...server.sockets].find(([, index]) => index === 0)?.[0],
+    };
+  };
+  const state = (pc: Pc) => [pc.session.status, pc.session.writable, pc.sessions.describe(file).status];
+  const over = ["epoch-error", false, "epoch-error"];
+  const pending = (pc: Pc) => pc.sessions.describe(file).detail!.pendingOperations;
+  const copied = async (pc: Pc) => pc.saved((await pc.sessions.copy(file)).fileId);
+
+  // How it hears of it, and what it has asked for until then.
+  it.each([
+    ["by its connection", ["sync"]],
+    ["when it is back", []],
+    ["by the answer to a request", ["sync"]],
+    ["when it is opened again", ["sync"]],
+  ])("asks for nothing more, and stays as it is for a copy (told %s)", async (told, until) => {
+    const { server, pcs, move, again, minutes, asked, agree, connection } = await opened();
+    if (told === "when it is opened again") await pcs[0].close();
+    else if (told !== "by its connection") server.disconnect(0);
+    await move();
+    const moved = server.asked.length;
+    server.offline.clear();
+    if (told === "when it is opened again") await again(0, session => session.status === "epoch-error");
+    if (told === "when it is back") await pcs[0].sessions.presence(file, null);
+    if (told === "by the answer to a request") {
+      server.greeting = index => index === 0 ? new Promise(() => {}) : undefined;
+      vi.advanceTimersByTime(60_000);
+    }
+    const pc = pcs[0], before = pc.document, states: unknown[] = [];
+    await expect.poll(() => state(pc)).toEqual(over);
+    pc.session.subscribeStatus(() => states.push(state(pc)));
+    await minutes(1);
+    pcs[1].write(stroke("b1", "s0")); pcs[1].change(typed("移したあとの本文"));
+    await pcs[1].sent();
+    await minutes(5);
+    await pc.sessions.view(null); await pc.sessions.view(file); await pc.sessions.presence(file, null);
+    expect(asked(moved)).toEqual(until);
+    await expect.poll(connection).toBeUndefined();
+    // Not even for a moment did it take what it could not send.
+    for (const each of states) expect(each).toEqual(over);
+    expect(pc.document).toEqual(before);
+    const copy = await copied(pc);
+    expect([names(copy), copy.content]).toEqual([["a1"], before.content]);
+    await expect(pc.sessions.retitle(file, before.metadata.title, "共有の一覧での名前", () => {})).rejects.toThrow("READ_ONLY");
+    expect(pending(pc)).toBe(0);
+
+    // The person goes on to the material as it is now, and it syncs again.
+    server.greeting = undefined;
+    await pc.sessions.reload(file);
+    const next = server.asked.length;
+    await minutes(3);
+    expect(asked(next)).toContain("sync");
+    await again(0);
+    pcs[0].write(stroke("a2", "s1")); pcs[0].change(document => ({ ...document, content: [...document.content, p("c")] as SigmaDocument["content"] }));
+    await agree();
+    expect([names(server.document()), text(server.document()), server.document().content.at(-1)!.id]).toEqual([["a1", "a2", "b1"], text(pcs[1].document), "c"]);
+  });
+
+  it("goes on when only its connection was closed as if it had moved", async () => {
+    const { server, pcs, agree, minutes, connection } = await opened(), pc = pcs[0];
+    connection()!.close(4409, "EPOCH_CHANGED");
+    await expect.poll(() => state(pc)).toEqual(over);
+    await minutes(1);
+    await expect.poll(() => state(pc)).toEqual(["saved", true, "saved"]);
+    pc.change(typed("つなぎ直したあとの本文"));
+    await agree();
+    // Should the service ever be back in the epoch that it had left, the way on is this way back.
+    server.remote.epoch++;
+    await expect(pc.sessions.flush(file, true)).rejects.toThrow("EPOCH_CHANGED");
+    server.remote.epoch--;
+    await pc.sessions.reload(file);
+    await agree();
+  });
+
+  it("does not take a stroke from there into the ink it has, when that comes before the service's first word", async () => {
+    const { server, pcs, move, connection } = await opened(), pc = pcs[0], before = pc.document;
+    server.disconnect(0);
+    await move();
+    let greet = () => {};
+    const greeted = new Promise<void>(resolve => { greet = resolve; });
+    server.greeting = index => index === 0 ? greeted : undefined;
+    server.offline.clear();
+    await pc.sessions.presence(file, null);
+    await expect.poll(connection).toBeDefined();
+    pcs[1].write(stroke("b1", "s0"));
+    await pcs[1].sent();
+    // The answer to this comes after all that was sent before it is taken.
+    await new Promise<void>(resolve => { const socket = connection()!; socket.once("pong", () => resolve()); socket.ping(); });
+    greet();
+    await expect.poll(() => state(pc)).toEqual(over);
+    const copy = await copied(pc);
+    expect([names(copy), copy.content]).toEqual([["a1"], before.content]);
+  });
+
+  it("puts in the copy what could not be sent, and what was written as the window heard of it", async () => {
+    const { server, pcs, move, minutes, again, agree } = await opened(), pc = pcs[0];
+    // One edit is on its way as the material moves.
+    let gone = false, moved = () => {};
+    const switched = new Promise<void>(resolve => { moved = resolve; });
+    server.way = (index, action) => {
+      if (index !== 0 || action !== "updates") return;
+      gone = true;
+      return switched;
+    };
+    pc.change(typed("送っている途中の本文"));
+    await expect.poll(() => gone).toBe(true);
+    pc.hold();
+    await move();
+    moved();
+    server.way = undefined;
+    await expect(pc.sessions.flush(file, true)).rejects.toThrow("EPOCH_CHANGED");
+    // The window has not heard yet, and the person writes on.
+    pc.write(stroke("a2", "s1"));
+    pc.change(document => ({ ...document, content: [...document.content, p("c", "そのあとの本文")] as SigmaDocument["content"] }));
+    expect(await pc.session.writesSaved()).toBe(true);
+    pc.heard();
+    await minutes(1);
+    expect(state(pc)).toEqual(over);
+    expect(pending(pc)).toBe(3);
+    const mine = pc.document;
+
+    const { fileId, title } = await pc.sessions.keepCopyAndFollowServer(file, "手書きのコピー");
+    const copy = await pc.saved(fileId);
+    expect([title, names(copy), copy.content]).toEqual(["手書きのコピー", ["a1", "a2"], mine.content]);
+    expect(text(copy)).toContain("送っている途中の本文");
+    // The material is as the other one has it, and nothing of this is waiting for it.
+    expect(pending(pc)).toBe(0);
+    await again(0);
+    await agree();
+    expect(server.document().content).toEqual(material().content);
+    expect(names(server.document())).toEqual(["a1"]);
   });
 });

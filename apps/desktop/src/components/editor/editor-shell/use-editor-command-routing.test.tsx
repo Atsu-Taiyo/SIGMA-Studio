@@ -348,6 +348,58 @@ describe("mounted command routing", () => {
     expect(f.calls).toEqual([["close-transient"], ["undo"]]);
   });
 
+  describe("Ctrl+Y", () => {
+    const ctrlY = { key: "y", code: "KeyY" };
+    const on = (platform: string) => vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+
+    it.each(["Win32", "Linux x86_64"])("redoes on %s, in the body as well as on the canvas", (platform) => {
+      on(platform);
+      const f = fixture();
+      render(f.options);
+      const body = document.createElement("div");
+      body.contentEditable = "true";
+      container.appendChild(body);
+      expect(press(ctrlY).defaultPrevented).toBe(true);
+      expect(press(ctrlY, body).defaultPrevented).toBe(true);
+      expect(f.calls).toEqual([["close-transient"], ["redo"], ["close-transient"], ["redo"]]);
+    });
+
+    it.each(["math-field", "input", "comment draft"])("stays with a focused %s", (kind) => {
+      on("Win32");
+      const f = fixture();
+      render(f.options);
+      const field = document.createElement(kind === "comment draft" ? "div" : kind);
+      if (kind === "comment draft") field.setAttribute("data-local-edit-history", "true");
+      container.appendChild(field);
+      expect(press(ctrlY, field).defaultPrevented).toBe(false);
+      expect(f.calls).toEqual([]);
+    });
+
+    it("yields to a command that was given the key, and to a changed or removed redo key", () => {
+      on("Win32");
+      const f = fixture();
+      const withOverrides = (shortcutOverrides: EditorCommandRoutingOptions["configuration"]["shortcutOverrides"]) => (
+        render({ ...f.options, configuration: { ...f.options.configuration, shortcutOverrides } })
+      );
+      withOverrides({ "edit.undo": { key: "y", ctrl: true } });
+      press(ctrlY);
+      expect(f.calls).toEqual([["close-transient"], ["undo"]]);
+      for (const redoKey of [null, { key: "j", ctrl: true }]) {
+        withOverrides({ "edit.redo": redoKey });
+        expect(press(ctrlY).defaultPrevented).toBe(false);
+      }
+      expect(f.calls).toHaveLength(2);
+    });
+
+    it("leaves the key to the math template on macOS", () => {
+      on("MacIntel");
+      const f = fixture();
+      render(f.options);
+      expect(press(ctrlY).defaultPrevented).toBe(false);
+      expect(f.calls).toEqual([]);
+    });
+  });
+
   it("honours a DOM modal even when the host flag is false", () => {
     const f = fixture();
     render(f.options);

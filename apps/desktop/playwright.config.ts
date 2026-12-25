@@ -11,6 +11,8 @@ export default defineConfig({
   expect: {
     timeout: 10_000,
   },
+  // 手元で1件だけ流すための `test.only` が残っていると、ほかの試験が黙って流れない。
+  forbidOnly: Boolean(process.env.CI),
   fullyParallel: false,
   workers: 1,
   reporter: "list",
