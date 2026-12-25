@@ -14,6 +14,7 @@ import { isDocumentWritable } from "@/features/document-session/writable";
 import { DocumentSessionContext,DocumentWritableContext,DocumentWriteReport,DocumentWriteReportContext } from "./document-session-context";
 import { DOCUMENT_BLOCK_OPERATION_PORTS } from "./editor-shell/document-operation-ports";
 import { useProblemLibraryInsert } from "./editor-shell/use-problem-library-insert";
+import { movesSelectedBlock } from "./editor-shell/body-selection";
 import { scheduleEditorBlockFocus } from "./editor-shell/editor-focus";
 import { useEditorHost } from "./editor-shell/editor-host";
 import type { AiEditAttachment,AiEditPreviewState,AiEditReference,AiEditShapeOnlyPreview,AiProposalApplyOutcome } from "./editor-shell/editor-host-contracts";
@@ -4790,8 +4791,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   };
   const stableApplyVisibleAiEditPreviewGroup = useStableCallback(applyVisibleAiEditPreviewGroup);
   const stableDismissVisibleAiEditPreviewGroup = useStableCallback(dismissVisibleAiEditPreviewGroup);
-  const handleCanvasSelect = useCallback((blockId: string | null) => {
+  const handleCanvasSelect = useCallback((blockId: string | null, takenIn = false) => {
     setSelectedInlineMath(null);
+    if (!movesSelectedBlock(takenIn, editorStore.getState().selectedId, documentRef.current)) return;
     if (blockId !== selectedIdRef.current) {
       setAiEditReference(null);
     }
@@ -4800,7 +4802,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       materialBlockSelectionRef.current = blockId;
     }
     setSelectedId(blockId);
-  }, [setAiEditReference, setSelectedId, setSelectedInlineMath]);
+  }, [editorStore, setAiEditReference, setSelectedId, setSelectedInlineMath]);
   const getWebMcpDocument = useCallback(() => documentRef.current, []);
   const getWebMcpRevision = useCallback(() => documentDirtyRevisionRef.current, []);
   const getWebMcpSelectedBlockId = useCallback(() => selectedIdRef.current, []);
