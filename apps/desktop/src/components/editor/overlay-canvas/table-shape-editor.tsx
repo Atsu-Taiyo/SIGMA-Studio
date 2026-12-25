@@ -22,6 +22,7 @@ import type { TextAlign } from "@/features/document";
 
 import type { SigmaTableFormulaErrorCode } from "@/features/document";
 import { getTableCellFormulaResult } from "@/features/document";
+import { FingerPull } from "@/features/drawing";
 import type { Translate } from "@/lib/i18n";
 import { useT } from "@/lib/i18n/react";
 import  {
@@ -33,7 +34,7 @@ import  {
   type OverlayTextAlignOption,
 } from "../overlay-line-style-menus";
 import { clamp } from "./math";
-import type { TableShapeResizePatch } from "./shape-editor-types";
+import type { TablePull, TableShapeResizePatch } from "./shape-editor-types";
 import  {
   DEFAULT_TABLE_COLUMN_WIDTH,
   DEFAULT_TABLE_ROW_HEIGHT,
@@ -107,6 +108,7 @@ import  {
 import { OverlayTableCellContentEditor } from "./table-cell-content-editor";
 import { OverlayTableRenderedLines } from "./table-rendered-lines";
 import type  {
+  OverlayPoint,
   OverlayShape,
   OverlayShapeId,
   OverlayTextSize,
@@ -261,8 +263,8 @@ export function OverlayTableShapeEditor({
   shape: Extract<OverlayShape, { type: "tableShape" }>;
   editing: boolean;
   onFocus: (editor: TiptapEditor, shapeId: OverlayShapeId) => void;
-  onChange: (shapeId: OverlayShapeId, table: SigmaTableSpec) => void;
-  onResize: (shapeId: OverlayShapeId, patch: TableShapeResizePatch) => void;
+  onChange: (shapeId: OverlayShapeId, table: SigmaTableSpec, pull?: TablePull) => void;
+  onResize: (shapeId: OverlayShapeId, patch: TableShapeResizePatch, pull?: TablePull) => void;
   /** A way to reach the same cell menu without a secondary click. */
   touchControls?: { menu: string; finish: string; close(): void; /** The format of the text in the cell. */ format?: { label: string; open(): void } };
   /** Called only once its first paragraph editor can receive focus. */
@@ -282,6 +284,8 @@ export function OverlayTableShapeEditor({
   const columnOffsets = useMemo(() => getCumulativeOffsets(columnWidths), [columnWidths]);
   const rowOffsets = useMemo(() => getCumulativeOffsets(rowHeights), [rowHeights]);
   const [resizeDrag, setResizeDrag] = useState<TableResizeDrag | null>(null);
+  /** つかんだときの表と、指で始めたドラッグの遊び (ペンとマウスには無い)。`changed` は、もう大きさを変えたか。 */
+  const pressRef = useRef<{ shape: typeof shape; finger?: FingerPull; changed?: boolean } | null>(null);
   const [selectedLines, setSelectedLines] = useState<SigmaTableGridLineKey[]>([]);
   const [cellSelection, setCellSelection] = useState<TableCellSelection | null>(null);
   const [cellSelectionDrag, setCellSelectionDrag] = useState<TableCellSelectionDrag | null>(null);
@@ -551,6 +555,13 @@ export function OverlayTableShapeEditor({
     setDeletePreview(null);
   };
 
+  const press = (event: ReactPointerEvent<HTMLElement>) => {
+    pressRef.current = {
+      shape,
+      ...(event.pointerType === "touch" && { finger: new FingerPull({ x: event.clientX, y: event.clientY }, event.timeStamp) }),
+    };
+  };
+
   const handleCellPointerDownCapture = (
     event: ReactPointerEvent<HTMLTableCellElement>,
     rowIndex: number,
@@ -560,6 +571,7 @@ export function OverlayTableShapeEditor({
       return;
     }
 
+    press(event);
     const anchor = { rowIndex, columnIndex };
     const clickedCell = getTableCellAtGridPosition(table, rowIndex, columnIndex);
     const clickedContentId = getTableContentIdFromClientPoint(event.currentTarget, event.clientX, event.clientY);
@@ -664,6 +676,7 @@ export function OverlayTableShapeEditor({
   ) => {
     event.preventDefault();
     event.stopPropagation();
+    press(event);
     setResizeDrag({
       type: "columnBoundary",
       boundaryIndex,
@@ -684,6 +697,7 @@ export function OverlayTableShapeEditor({
 
     event.preventDefault();
     event.stopPropagation();
+    press(event);
     setResizeDrag({
       type: "columnEdge",
       edge,
@@ -700,6 +714,7 @@ export function OverlayTableShapeEditor({
   ) => {
     event.preventDefault();
     event.stopPropagation();
+    press(event);
     setResizeDrag({
       type: "rowBoundary",
       boundaryIndex,
@@ -720,6 +735,7 @@ export function OverlayTableShapeEditor({
 
     event.preventDefault();
     event.stopPropagation();
+    press(event);
     setResizeDrag({
       type: "rowEdge",
       edge,
@@ -795,8 +811,10 @@ export function OverlayTableShapeEditor({
         return;
       }
 
-      const active = cellSelectionDrag.active ||
-        Math.hypot(event.clientX - cellSelectionDrag.startClientX, event.clientY - cellSelectionDrag.startClientY) >= 3;
+      const finger = pressRef.current?.finger;
+      const active = cellSelectionDrag.active || (finger
+        ? finger.part({ x: event.clientX, y: event.clientY }, event.timeStamp) > 0
+        : Math.hypot(event.clientX - cellSelectionDrag.startClientX, event.clientY - cellSelectionDrag.startClientY) >= 3);
       if (!active) {
         return;
       }
@@ -832,12 +850,19 @@ export function OverlayTableShapeEditor({
     const handlePointerUp = () => {
       setCellSelectionDrag(null);
     };
+    // 2 本目の指が触れて紙の拡大になったときなど。広げた範囲は、押したセルへ戻す。
+    const handlePointerCancel = () => {
+      setCellSelection({ anchor: cellSelectionDrag.anchor, focus: cellSelectionDrag.anchor });
+      setCellSelectionDrag(null);
+    };
 
     window.addEventListener("pointermove", handlePointerMove);
     window.addEventListener("pointerup", handlePointerUp, { once: true });
+    window.addEventListener("pointercancel", handlePointerCancel, { once: true });
     return () => {
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerCancel);
     };
   }, [cellSelectionDrag, columnOffsets, rowOffsets, shape.props.h, tableLayoutWidth]);
 
@@ -875,11 +900,13 @@ export function OverlayTableShapeEditor({
       return;
     }
 
-    const handlePointerMove = (event: PointerEvent) => {
+    /** 境目を、画面のその位置まで引いた大きさにする。 */
+    const resizeTo = (to: OverlayPoint, pull?: TablePull) => {
       const resizeScale = Math.max(0.01, getTableResizeScale());
+      if (pressRef.current) pressRef.current.changed = true;
 
       if (resizeDrag.type === "columnBoundary") {
-        const dx = (event.clientX - resizeDrag.startClientX) / resizeScale;
+        const dx = (to.x - resizeDrag.startClientX) / resizeScale;
         const boundedDx = clamp(
           dx,
           MIN_TABLE_COLUMN_WIDTH - resizeDrag.leftWidth,
@@ -890,14 +917,14 @@ export function OverlayTableShapeEditor({
           resizeDrag.boundaryIndex,
           resizeDrag.leftWidth + boundedDx,
           resizeDrag.rightWidth - boundedDx,
-        ));
+        ), pull);
         return;
       }
 
       if (resizeDrag.type === "columnEdge") {
         const rawDelta = resizeDrag.edge === "left"
-          ? (resizeDrag.startClientX - event.clientX) / resizeScale
-          : (event.clientX - resizeDrag.startClientX) / resizeScale;
+          ? (resizeDrag.startClientX - to.x) / resizeScale
+          : (to.x - resizeDrag.startClientX) / resizeScale;
         const boundedDelta = Math.max(MIN_TABLE_COLUMN_WIDTH - resizeDrag.edgeWidth, rawDelta);
         const nextWidth = resizeDrag.edgeWidth + boundedDelta;
         const nextShapeW = Math.max(MIN_TABLE_COLUMN_WIDTH, resizeDrag.startShapeW + boundedDelta);
@@ -906,12 +933,12 @@ export function OverlayTableShapeEditor({
           w: nextShapeW,
           h: shape.props.h,
           table: resizeTableColumnEdge(table, resizeDrag.edge, nextWidth),
-        });
+        }, pull);
         return;
       }
 
       if (resizeDrag.type === "rowBoundary") {
-        const dy = (event.clientY - resizeDrag.startClientY) / resizeScale;
+        const dy = (to.y - resizeDrag.startClientY) / resizeScale;
         const boundedDy = clamp(
           dy,
           MIN_TABLE_ROW_HEIGHT - resizeDrag.topHeight,
@@ -922,13 +949,13 @@ export function OverlayTableShapeEditor({
           resizeDrag.boundaryIndex,
           resizeDrag.topHeight + boundedDy,
           resizeDrag.bottomHeight - boundedDy,
-        ));
+        ), pull);
         return;
       }
 
       const rawDelta = resizeDrag.edge === "top"
-        ? (resizeDrag.startClientY - event.clientY) / resizeScale
-        : (event.clientY - resizeDrag.startClientY) / resizeScale;
+        ? (resizeDrag.startClientY - to.y) / resizeScale
+        : (to.y - resizeDrag.startClientY) / resizeScale;
       const boundedDelta = Math.max(MIN_TABLE_ROW_HEIGHT - resizeDrag.edgeHeight, rawDelta);
       const nextHeight = resizeDrag.edgeHeight + boundedDelta;
       const nextShapeH = Math.max(MIN_TABLE_ROW_HEIGHT, resizeDrag.startShapeH + boundedDelta);
@@ -937,18 +964,37 @@ export function OverlayTableShapeEditor({
         w: shape.props.w,
         h: nextShapeH,
         table: resizeTableRowEdge(table, resizeDrag.edge, nextHeight),
-      });
+      }, pull);
     };
 
-    const handlePointerUp = () => {
+    const handlePointerMove = (event: PointerEvent) => {
+      const at = { x: event.clientX, y: event.clientY };
+      const finger = pressRef.current?.finger;
+      const to = finger ? finger.to(at, event.timeStamp) : at;
+      if (to) resizeTo(to, finger && "held");
+    };
+    const handlePointerUp = (event: PointerEvent) => {
+      const to = pressRef.current?.finger?.to({ x: event.clientX, y: event.clientY });
+      if (to) resizeTo(to);
+      setResizeDrag(null);
+    };
+    // 2 本目の指が触れて紙の拡大になったときなど。つかむ前の大きさへ戻す。
+    const handlePointerCancel = () => {
+      const before = pressRef.current;
+      if (before?.changed) {
+        const { x, y, props } = before.shape;
+        onResize(shape.id, { x, y, w: props.w, h: props.h, table: props.table }, before.finger && "back");
+      }
       setResizeDrag(null);
     };
 
     window.addEventListener("pointermove", handlePointerMove);
     window.addEventListener("pointerup", handlePointerUp, { once: true });
+    window.addEventListener("pointercancel", handlePointerCancel, { once: true });
     return () => {
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerCancel);
     };
   }, [getTableResizeScale, onChange, onResize, resizeDrag, shape.id, shape.props.h, shape.props.w, table]);
 

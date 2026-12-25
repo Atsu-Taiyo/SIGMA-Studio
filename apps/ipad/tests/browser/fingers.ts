@@ -12,6 +12,16 @@ export async function touch(page: Page, type: "touchStart" | "touchMove" | "touc
   const session = (page as unknown as Inner)._connection.toImpl(page).touchscreen._raw._pageProxySession;
   await session.send("Input.dispatchTouchEvent", { type, touchPoints: at.map(([x, y], i) => ({ x: Math.round(x), y: Math.round(y), id: i + FIRST })) });
 }
+/**
+ * When another finger lands, this browser tells of those which are there already that they land once more. iPadOS does not: what
+ * the first of two has begun goes on, until the page calls it off. Called before the note is opened. What is made up, as the
+ * pencil of the tests, is left alone.
+ */
+export const landOnce = (page: Page) => page.addInitScript(() => {
+  const down = new Set<number>();
+  window.addEventListener("pointerdown", e => { if (!e.isTrusted) return; if (down.has(e.pointerId)) e.stopImmediatePropagation(); else down.add(e.pointerId); }, true);
+  for (const type of ["pointerup", "pointercancel"] as const) window.addEventListener(type, e => { if (e.isTrusted) down.delete(e.pointerId); }, true);
+});
 /** The hand beside the pencil touches the glass the moment after the pencil has left it, however long that touch takes to get here. */
 export async function palm(page: Page, at: At) {
   await page.evaluate(() => {

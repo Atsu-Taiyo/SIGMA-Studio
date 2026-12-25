@@ -129,6 +129,7 @@ import { useRemoved } from "./use-removed";
 import { linesEndAt } from "./use-box-sizes";
 import { usePaper } from "./use-paper";
 import { insertFormula, useTextBoxes, type ChosenByTools, type TextBoxes } from "./use-text-boxes";
+import { useTwoFingers } from "./use-two-fingers";
 import type { ScreenPoint } from "./views";
 import { captureRegionImage, waitForNextPaint } from "../region-capture/region-capture-client";
 import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
@@ -401,6 +402,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const byTools: ChosenByTools = { any: () => !!selection.area, clear: () => clear(), take: (id, byFinger) => { clear(); selection.choose([id], undefined, byFinger); } };
   const boardView = useBoardView({ board, canvas, docId: doc.docId, background: doc.pageLayout?.background, shapes: () => inkShapes(doc), tool, finger, chosen: byTools, moved: showHint });
   useFingerScroll(canvas, !!tablet && !board, finger);
+  useTwoFingers(canvas);
   useSheetTouch({ canvas, note: doc.docId, view: sheetView, pressed: () => { setMenu(null); setPasteAt(undefined); } });
   const view = board ? boardView : pageView;
   const togglePages = () => {

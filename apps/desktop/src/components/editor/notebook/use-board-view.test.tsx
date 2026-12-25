@@ -2,6 +2,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
+import type { NotebookTool } from "./ink-preferences";
+import { callOff, TOGETHER_MS } from "./second-finger";
 import { useBoardView, type Board, type BoardCamera } from "./use-board-view";
 import type { NotebookView } from "./views";
 
@@ -9,7 +11,7 @@ let root: Root;
 afterEach(() => { act(() => root.unmount()); vi.useRealTimers(); vi.restoreAllMocks(); document.body.replaceChildren(); localStorage.clear(); });
 
 /** A board, and each place it has been told of: the new one, or what floats would be put beside the old one. */
-function open() {
+function open(tool: NotebookTool = "pen") {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   document.body.innerHTML = '<div class="editor-canvas"><div class="page-canvas"><div></div></div></div>';
   const surface = document.querySelector(".editor-canvas")!, viewport = document.querySelector(".page-canvas")!, canvas = viewport.firstElementChild as HTMLElement;
@@ -17,7 +19,7 @@ function open() {
   const board: Board = { camera: () => camera, place: to => { camera = to; }, busy: () => false, release() {}, write() {} };
   const told: BoardCamera[] = [], tell = (now?: NotebookView) => { view = now; };
   function View({ tell }: { tell(view?: NotebookView): void }) {
-    tell(useBoardView({ board, canvas, docId: "board", shapes: () => [], tool: "pen", finger: false, chosen: { any: () => false, clear() {}, take() {} }, moved() {} }));
+    tell(useBoardView({ board, canvas, docId: "board", shapes: () => [], tool, finger: false, chosen: { any: () => false, clear() {}, take() {} }, moved() {} }));
     return null;
   }
   root = createRoot(document.createElement("div"));
@@ -90,4 +92,51 @@ it("goes on from where it is drawn when it is sent, or taken by a finger, before
   act(() => { viewport.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, pointerType: "touch", isPrimary: true, clientX: 300, clientY: 300 })); });
   expect(told.at(-1)).toEqual({ zoom: 100, panX: second, panY: 0 });
   expect(canvas.style.transform).toBe("");
+});
+
+/** A board with what a hand finds there, and fingers on it. How it is drawn then: where, and how large. */
+function touched(tool: NotebookTool = "pen") {
+  const board = open(tool), { viewport, canvas } = board;
+  canvas.innerHTML = '<div class="notebook-selection"></div><div class="notebook-graph-crop" data-notebook-control></div><div class="notebook-shape-editor" data-notebook-control><p contenteditable="true"></p></div>';
+  document.body.insertAdjacentHTML("beforeend", "<nav data-notebook-control><button></button></nav>");
+  const [figure, crop, words, bar] = [".notebook-selection", ".notebook-graph-crop", "p", "nav button"].map(name => document.querySelector(name)!);
+  const finger = (type: string, id: number, on: Element, x: number, at: number) => act(() => {
+    const event = new PointerEvent("pointer" + type, { bubbles: true, cancelable: true, pointerId: id, pointerType: "touch", isPrimary: id === 1, clientX: x, clientY: 300 });
+    Object.defineProperty(event, "timeStamp", { value: 5000 + at });
+    on.dispatchEvent(event);
+  });
+  const drawn = () => /translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([\d.]+)\)/.exec(canvas.style.transform)?.slice(1).map(Number);
+  return { ...board, board: viewport, figure, crop, words, bar, finger, drawn };
+}
+
+it("zooms with two fingers wherever each of them has landed, though the first alone would move what lies there", () => {
+  for (const tool of ["pen", "text"] as const) for (const [on, second] of [["figure", "board"], ["figure", "bar"], ["crop", "board"], ["crop", "bar"], ["words", "board"], ["board", "words"]] as const) {
+    const paper = touched(tool), { finger, drawn } = paper;
+    finger("down", 1, paper[on], 300, 0);
+    if (on !== "board") finger("move", 1, paper[on], 290, 40);
+    expect(drawn(), `${tool}, ${on}: one finger`).toBeUndefined();
+    // The tools let go of it, but it is still there.
+    const from = on === "board" ? 300 : 290;
+    act(() => callOff(paper[on], 1, { x: from, y: 300 }));
+    finger("down", 2, paper[second], from + 100, 60);
+    finger("move", 1, paper[on], from - 50, 80);
+    finger("move", 2, paper[second], from + 150, 80);
+    expect(drawn(), `${tool}, ${on} and ${second}`).toEqual([-from - 50, -300, 2]);
+    if (paper !== undefined) act(() => root.unmount());
+  }
+  open();
+});
+
+it("counts a finger which has landed on a bar just before the other one, and not a thumb which rests there", () => {
+  for (const [after, zoom] of [[TOGETHER_MS - 1, 2], [TOGETHER_MS, 1]]) {
+    const { board, bar, finger, drawn } = touched();
+    finger("down", 1, bar, 300, 0);
+    finger("move", 1, bar, 320, 20);
+    expect(drawn()).toBeUndefined();
+    finger("down", 2, board, 420, after);
+    finger("move", 2, board, 520, after + 20);
+    expect(drawn()?.[2]).toBe(zoom);
+    act(() => root.unmount());
+  }
+  open();
 });

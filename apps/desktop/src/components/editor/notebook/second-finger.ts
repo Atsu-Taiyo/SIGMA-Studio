@@ -38,6 +38,20 @@ export class SecondFinger {
   }
 }
 
+/** Two fingers which come to move or zoom the paper never land at once, but within this time of each other. */
+export const TOGETHER_MS = 300;
+const calledOff = new WeakSet<Event>();
+/**
+ * Everyone who hears of this finger lets go of what it has begun, as when iPadOS scrolls with it. Nothing of that stays. The
+ * finger is still on the glass (`isCalledOff`), as one of two which move or zoom the paper (`useTwoFingers`).
+ */
+export function callOff(on: EventTarget, pointerId: number, { x, y }: ScreenPoint) {
+  const event = new PointerEvent("pointercancel", { bubbles: true, pointerId, pointerType: "touch", clientX: x, clientY: y });
+  calledOff.add(event);
+  on.dispatchEvent(event);
+}
+export const isCalledOff = (e: Event) => calledOff.has(e);
+
 let holding: SecondFinger | undefined;
 /** The finger which holds a handle now, for the page around it. There is one page, and one hand on it. */
 export const holdsHandle = (finger: SecondFinger | undefined) => { holding = finger; };

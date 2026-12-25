@@ -764,6 +764,7 @@ export default function OverlayCanvasEditorClient({
     graph3DPictureRequests,
     modeRef,
     mode,
+    dragPointerRef,
   });
 
   const syncAnchoredShapesToRects = useCallback((
