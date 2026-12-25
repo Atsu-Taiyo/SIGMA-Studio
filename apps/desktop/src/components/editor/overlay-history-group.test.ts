@@ -169,7 +169,7 @@ describe("body-side history group carrier", () => {
     // session の reset 後に同じ sequence を再利用しても古いキーが復活しないことは
     // clipboard-transactions.test.ts が実行で確認する。ここでは復元経路との接続順を守る。
     const reset = restore.indexOf("clipboardSession.resetHistory();");
-    const syncContent = restore.indexOf("setTextFlowContentPreservingSelection(editor, blocks);");
+    const syncContent = restore.indexOf("setTextFlowContentPreservingSelection(editor, blocks, { reveal: false });");
     expect(reset).toBeGreaterThan(0);
     expect(syncContent).toBeGreaterThan(reset);
   });

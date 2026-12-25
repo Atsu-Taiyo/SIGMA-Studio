@@ -76,10 +76,23 @@ export function blockPieceRects(root: ParentNode, blockId: string): DOMRect[] {
   const areas = sourceElements(root, `[data-problem-id="${id}"]`);
   if (areas.length > 0) return flowUnitPieces(areas).map(({ rect }) => rect);
   const element = sourceElements(root, `#${id}, [data-sigma-doc-id="${id}"]`)[0];
-  if (!element) return [];
+  return element ? elementPieceRects(element) : [];
+}
+
+function elementPieceRects(element: HTMLElement): DOMRect[] {
   return element.hasAttribute("data-flow-unit-id")
     ? flowUnitPieces([element]).map(({ rect }) => rect)
     : shownClientRects(element);
+}
+
+/** ブロックのどれかが、本文の窓 (`scroller`) に少しでも見えているか。 */
+export function isAnyBlockShown(scroller: HTMLElement, blockIds: ReadonlySet<string>): boolean {
+  if (blockIds.size === 0) return false;
+  const view = scroller.getBoundingClientRect();
+  return sourceElements(scroller, "[data-problem-id], [data-sigma-doc-id]").some((element) => (
+    blockIds.has(element.dataset.sigmaDocId ?? element.dataset.problemId ?? "")
+    && elementPieceRects(element).some((rect) => rect.bottom > view.top && rect.top < view.bottom)
+  ));
 }
 
 /**
@@ -93,7 +106,7 @@ export function scrollToShownElement(element: HTMLElement, behavior: ScrollBehav
     element.scrollIntoView({ block: "center", inline: "nearest", behavior });
     return;
   }
-  const shown = element.hasAttribute("data-flow-unit-id") ? flowUnitPieces([element])[0].rect : shownClientRects(element)[0];
+  const shown = elementPieceRects(element)[0];
   const view = scroller.getBoundingClientRect();
   const left = shown.left < view.left ? shown.left - view.left : Math.max(0, Math.min(shown.right - view.right, shown.left - view.left));
   const top = shown.height > view.height ? shown.top - view.top : (shown.top + shown.bottom - view.top - view.bottom) / 2;
