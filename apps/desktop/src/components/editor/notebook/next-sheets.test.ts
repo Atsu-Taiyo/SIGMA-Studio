@@ -237,6 +237,18 @@ describe("sheets pulled up below a note", () => {
     expect(e.note.content).toEqual([text("a", "直した"), text("b", "続き")]);
   });
 
+  it("stay with a text box without a letter which has a frame, wherever that hangs", () => {
+    for (const hangs of [(paragraph: string) => ({ anchor: { type: "block", blockId: paragraph, dx: 0, dy: 20 } }), () => ({})]) {
+      const e = editor(old());
+      e.pull();
+      const [sheet] = e.sheets.get(), empty = box(STRIDE + 60, "", hangs(sheet.paragraph));
+      e.change(shown => withBox(shown, empty));
+      e.change(shown => withBodyShapes(shown, [{ ...empty, props: { ...empty.props, dash: "solid" } } as OverlayShape]));
+      e.change(noBox);
+      expect(starts(e.note).slice(1)).toEqual([sheet.section]);
+    }
+  });
+
   it("are pages of the note when the user asks for them", () => {
     const e = editor(old());
     e.pull(); e.pull();
