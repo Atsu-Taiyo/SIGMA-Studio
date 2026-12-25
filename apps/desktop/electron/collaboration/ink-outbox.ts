@@ -221,6 +221,23 @@ function parseStored(raw: string): StoredInkCommit | undefined {
   }
 }
 
+/** 送っていない手書きがあるか (`ink/` を開かずに見る)。書きかけで終わったものも数える。フォルダが読めなければ投げる。 */
+export async function hasUnsentInk(directory: string): Promise<boolean> {
+  const names = await fs.readdir(directory).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  return names.some((name) => /^\d{12}-/.test(name));
+}
+
+/** The strokes set aside are the person's, not the record's: the record in `to` gets just the ones of the record in `from`. */
+export async function carryInkStash(from: string, to: string): Promise<void> {
+  const strokes = await readList<InkStroke>(path.join(from, STASH));
+  if (!strokes.length) return fs.rm(path.join(to, STASH), { force: true });
+  await fs.mkdir(to, { recursive: true, mode: 0o700 });
+  await durableWrite(path.join(to, STASH), JSON.stringify(strokes));
+}
+
 /** 送る先と、最新の取り直し。 */
 export interface InkCommitTransport {
   post(request: InkCommitRequest): Promise<InkCommitResponse>;

@@ -18,6 +18,8 @@ export class HttpInkRoom {
   readonly remote: InkServer;
   readonly offline = new Set<number>();
   readonly viewers = new Set<number>();
+  /** 共有から外された人の端末。 */
+  readonly removed = new Set<number>();
   readonly sockets = new Map<WebSocket, number>();
   readonly refused: string[] = [];
   readonly received: string[] = [];
@@ -85,6 +87,7 @@ export class HttpInkRoom {
       return reply({});
     }
     this.asked.push([index, action]);
+    if (this.removed.has(index)) return reply({ error: "MEMBERSHIP_REQUIRED" }, 403);
     if (["sync", "updates", "chunks", "ink/commit"].includes(action) && body.epoch !== room.epoch) return reply({ error: "EPOCH_CHANGED" }, 409);
     if (action === "sync") return reply({ update: toBase64(room.body.difference(fromBase64(String(body.vector)))), role, epoch: room.epoch, protocol: 1 });
     if (action === "snapshot") return reply({ state: toBase64(room.body.snapshot()), role, epoch: room.epoch, revision: room.bodySeq, protocol: 1 });
@@ -96,7 +99,7 @@ export class HttpInkRoom {
     if (action === "upgrade") {
       if (body.epoch !== room.epoch + 1) return reply({ error: "EPOCH_CHANGED" }, 409);
       room.upgrade();
-      for (const socket of this.sockets.keys()) socket.close(4409, "EPOCH_CHANGED");
+      this.leaveEpoch();
       return reply({ epoch: room.epoch, revision: 0 });
     }
     if (action === "updates") {
@@ -158,6 +161,23 @@ export class HttpInkRoom {
     const address = this.http.address();
     if (!address || typeof address === "string") throw new Error("FIXTURE_PORT_REQUIRED");
     this.endpoint = "http://127.0.0.1:" + address.port;
+  }
+
+  private leaveEpoch() {
+    for (const socket of this.sockets.keys()) socket.close(4409, "EPOCH_CHANGED");
+  }
+
+  /** Someone who is on none of the devices here takes the material back to an earlier version. */
+  restore(version: ReturnType<InkServer["version"]>) {
+    this.remote.restore(version);
+    this.leaveEpoch();
+  }
+
+  /** The material is moved to a format that the apps here cannot read. */
+  newerFormat(version: string) {
+    this.remote.upgrade();
+    this.remote.body.doc.getMap("document").set("version", version);
+    this.leaveEpoch();
   }
 
   disconnect(peer: number) {
