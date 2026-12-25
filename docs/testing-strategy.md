@@ -64,6 +64,7 @@ E2E の試験ファイル（`apps/desktop/tests/e2e`・`apps/desktop/tests/elect
 - **まれに落ちる試験（1 回だけの流し直し）**：
   - `checks.yml` の Electron 煙テストと `browser.yml` のブラウザ E2E は、落ちた試験だけを同じ Run の中で 1 回だけ流し直し、1 回目に落ちた試験の名前と理由を要約へ毎回出す（`scripts/ci-summarize-playwright.mjs`）。
   - 流し直しで通っても赤にするのは、その PR で足した・変えた試験ファイルが 1 回目に落ちたときと、1 回目に 4 件以上落ちたとき。
+  - どちらも、落ちた回の記録をその Run に 7 日残す。流し直しで通っても残り、1 回目で全部通れば何も残らない。Electron 煙テストの記録は `gh run download <Run の番号> --pattern 'electron-smoke-failure-*' --dir tmp/electron-smoke` で取り出す。試験ごとのフォルダに、落ちたときの画面（`test-failed-1.png`）、そのとき画面にあった部品と文字（`error-context.md`）、操作と時刻（`trace.zip`）がある。操作ごとの画面の状態・通信・コンソールは入らない。
   - ブラウザ E2E の一覧（まだ直していない試験・直した試験）、落ちた回の画面の記録の見方、流し直しをやめる条件は [`apps/desktop/tests/e2e/unsteady.md`](../apps/desktop/tests/e2e/unsteady.md) に置く。
 - **連続 `push` の最新優先（`concurrency`）**：
   - `checks.yml`・`browser.yml`・`ipad.yml` は、`pull_request` に加えて `push` でも古い Run をキャンセルして最新の `push` Run だけ完走させる。
