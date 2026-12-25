@@ -150,8 +150,12 @@ export const chrome = {
     details: "Details",
     backup: "Save backup",
     backupsInHistory: "Check and restore saved versions in Version history.",
-    reload: "Open restored document",
-    epochDescription: "The document was restored from a backup. Unsent changes on this device will not be uploaded automatically. Save a local copy if needed.",
+    reload: "Open new version",
+    epochDescription: "Opening the new version. If nothing changes after a while, press the button below.",
+    epochHeldDescription: "Changes not sent from this device are not in the new version. Keep this device's version as a copy first.",
+    epochKeepCopy: "Keep this device's version as a copy and open the new version",
+    epochKeptCopy: "Kept this device's version as “{{title}}” and opened the new version.",
+    epochNeedsUpdate: "The new version was saved in the format of a newer Sigma Studio. Update Sigma Studio to open it.",
     revokeInvitation: "Revoke invitation",
     share: "Share", start: "Start sharing", title: "Share material", unconfigured: "Sharing is not configured for this app.",
     description: "Edit this material together with people you invite.", signInWithGoogle: "Sign in with Google", login: "Sign in", waitingForGoogle: "Continue in your browser…", signOut: "Sign out",
@@ -243,7 +247,7 @@ export const chrome = {
     owner: "Owner", admin: "Admin", editor: "Can edit", viewer: "View only", me: "You", members: "People", remove: "Remove access", retry: "Reconnect", localCopy: "Save a local copy",
     stop: "Stop sharing", leave: "Leave shared material", delete: "Delete from server", confirmEnd: "End collaboration?", endDescription: "Previously saved content remains on each device. Save a local copy first if you need one.", cancel: "Cancel",
     error: "The action could not be completed. Check your connection and access, then try again.", working: "Preparing", ready: "Joined. Open the material from your library.",
-    status: { "epoch-error": "Shared document restored", "local-saving": "Saving on device", "local-saved": "Saved on device · Not synced", syncing: "Syncing", saved: "Saved to cloud", offline: "Offline", "sync-rejected": "Saved on device · Server refused changes", "needs-recovery": "Saved on device · Images need attention", "permission-error": "Check sharing access", "save-error": "Save failed" },
+    status: { "epoch-error": "Shared document has a new version", "local-saving": "Saving on device", "local-saved": "Saved on device · Not synced", syncing: "Syncing", saved: "Saved to cloud", offline: "Offline", "sync-rejected": "Saved on device · Server refused changes", "needs-recovery": "Saved on device · Images need attention", "permission-error": "Check sharing access", "save-error": "Save failed" },
     /** What waits on this device (#251): unsent edits, images not sent yet, and images that stop syncing. */
     sync: {
       pendingOperations: "{{count}} unsynced edits (saved on this device)",

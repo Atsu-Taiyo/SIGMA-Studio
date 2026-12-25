@@ -184,6 +184,23 @@ describe("document replacement gate", () => {
     second!.finish();
     expect(write).toHaveBeenCalledTimes(2);
   });
+
+  it("takes over a stop that the material has made already: at once, also during a conversion, with refused input told and strokes kept (MISS.md R44)", () => {
+    const h = harness([{ from: 0, to: Infinity }]);
+    const hold = h.gate.hold("outsideChange");
+    expect(h.gate.lockReason()).toBe("outsideChange");
+    h.gate.noteRefusedInput();
+    h.gate.keepUntilAccepting(() => { h.events.push(`1本目:${h.gate.lockReason() ?? "none"}`); });
+    // 続けて止まったら、新しいほうが終わるまで断る。
+    const next = h.gate.hold("outsideChange");
+    hold.landed();
+    hold.finish();
+    expect(h.gate.lockReason()).toBe("outsideChange");
+    next.landed();
+    next.finish();
+    expect(h.gate.lockReason()).toBeNull();
+    expect(h.events).toEqual(["lock:outsideChange@0(変換中)", "announce:outsideChange@0(変換中)", "lock:none@0(変換中)", "1本目:none"]);
+  });
 });
 
 describe("document replacement lock extension", () => {

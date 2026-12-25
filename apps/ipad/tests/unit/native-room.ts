@@ -60,8 +60,16 @@ export async function page(side: NativeSide) {
       if (inkShapes(open.view.session.project()).some(shape => shape.id === line.id)) { taken.push(line.id); continue; }
       if (change(document => withInkShapes(document, [...inkShapes(document), line]))) taken.push(line.id); else journal.refused(line);
     }
+    taken.forEach(name => journal.held.add(name));
     journal.taken(taken);
   };
+  /** They let those go which the document that they draw does not have any more. */
+  const draw = () => {
+    const there = new Set(inkShapes(open.view.session.project()).map(shape => shape.id)), gone = [...journal.held].filter(name => !there.has(name));
+    gone.forEach(name => journal.held.delete(name));
+    journal.dropped(gone);
+  };
+  open.subscribe(draw);
   let tools = receiveKept(open.strokes, take, () => {});
   let leave = open.front();
   return {

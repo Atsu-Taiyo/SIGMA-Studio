@@ -14,6 +14,9 @@ export class NativeSide<Service extends InkRoom | ShareService = InkRoom> {
   private readonly sockets = new Map<string, { close(): void; send(data: string): void }>();
   /** Strokes of a material which the app holds, as `InkJournal.swift` does. */
   readonly strokes = new Map<string, string>();
+  /** What the app cannot do for now, by the method: a disk without room fails to write. */
+  readonly fails = new Set<string>();
+  private readonly waits = new Map<string, Promise<unknown>>();
   /** `room`: one material, or a service with many. `emit`: an event for the page. */
   constructor(readonly room: Service, private readonly emit: (name: string, detail: object) => void, readonly actor: string, private readonly index = 0) {}
   /** What the page sends to the app without an answer (`sendToTablet`). */
@@ -22,9 +25,21 @@ export class NativeSide<Service extends InkRoom | ShareService = InkRoom> {
     if (message.operation === "add") this.strokes.set(message.id!, message.json!);
     if (message.operation === "drop") message.ids!.forEach(name => this.strokes.delete(name));
   }
+  /** From here on the method waits for its answer, until what comes back is called: then the app does it, or fails with the error. */
+  hold(method: string) {
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    promise.catch(() => {});
+    this.waits.set(method, promise);
+    return (error?: Error) => { this.waits.delete(method); if (error) reject(error); else resolve(); };
+  }
   answer(method: string, message: Record<string, unknown>): unknown {
-    const { files } = this, material = `${message.actorId}/${message.id}`, folder = `ink/${material}/${message.epoch}/`;
     this.called.push(method);
+    if (this.fails.has(method)) throw new Error("JOURNAL_UNAVAILABLE");
+    const waits = this.waits.get(method);
+    return waits ? waits.then(() => this.does(method, message)) : this.does(method, message);
+  }
+  private does(method: string, message: Record<string, unknown>): unknown {
+    const { files } = this, material = `${message.actorId}/${message.id}`, folder = `ink/${material}/${message.epoch}/`;
     switch (method) {
       case "request": {
         if (this.room.offline.has(this.index)) throw new Error("NETWORK_UNAVAILABLE");

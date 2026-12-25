@@ -67,7 +67,8 @@ export function createSharedBrowserStore(): SharedBrowserStore {
         const transaction = db.transaction("journals", "readwrite");
         transaction.objectStore("journals").put(record, key(record.actorId, record.sharedDocumentId));
         transaction.oncomplete = () => resolve();
-        transaction.onabort = transaction.onerror = () => reject(new Error("BROWSER_JOURNAL_UNAVAILABLE"));
+        // A write that fails aborts its transaction, which then tells why.
+        transaction.onabort = () => reject(new Error("BROWSER_JOURNAL_UNAVAILABLE", { cause: transaction.error }));
       });
     },
   };

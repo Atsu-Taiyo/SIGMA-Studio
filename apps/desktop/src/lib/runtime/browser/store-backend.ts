@@ -20,24 +20,33 @@ export const BROWSER_STORE_NAMES = [
 
 export type BrowserStoreName = (typeof BROWSER_STORE_NAMES)[number];
 
-export interface BrowserStoreTransaction {
-  get<T>(store: BrowserStoreName, key: string): Promise<T | undefined>;
-  getAll<T>(store: BrowserStoreName): Promise<T[]>;
-  put(store: BrowserStoreName, key: string, value: unknown): Promise<void>;
-  delete(store: BrowserStoreName, key: string): Promise<void>;
+/** 開く IndexedDB。教材のライブラリとは用途の違うデータを、別の場所に置くときに渡す。 */
+export interface BrowserDatabase<Store extends string> {
+  name: string;
+  version: number;
+  stores: readonly Store[];
+  /** `strict` なら、書き込みがディスクに届くまで `write()` が待つ。既定はブラウザまかせで、Chrome は待たない。 */
+  durability?: IDBTransactionDurability;
 }
 
-export interface BrowserStoreBackend {
+export interface BrowserStoreTransaction<Store extends string = BrowserStoreName> {
+  get<T>(store: Store, key: string): Promise<T | undefined>;
+  getAll<T>(store: Store): Promise<T[]>;
+  put(store: Store, key: string, value: unknown): Promise<void>;
+  delete(store: Store, key: string): Promise<void>;
+}
+
+export interface BrowserStoreBackend<Store extends string = BrowserStoreName> {
   read<T>(
-    stores: readonly BrowserStoreName[],
-    run: (tx: BrowserStoreTransaction) => Promise<T>,
+    stores: readonly Store[],
+    run: (tx: BrowserStoreTransaction<Store>) => Promise<T>,
   ): Promise<T>;
   /**
    * 読み書きトランザクション。`run` の中で **IndexedDB 以外の Promise を await しない**こと。
    * IndexedDB のトランザクションは、保留中の要求が無いまま制御が戻ると自動で閉じる。
    */
   write<T>(
-    stores: readonly BrowserStoreName[],
-    run: (tx: BrowserStoreTransaction) => Promise<T>,
+    stores: readonly Store[],
+    run: (tx: BrowserStoreTransaction<Store>) => Promise<T>,
   ): Promise<T>;
 }

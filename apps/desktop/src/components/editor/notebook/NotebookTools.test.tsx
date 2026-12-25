@@ -7,7 +7,7 @@ import { createEditorStore, EditorStoreProvider } from "@/features/editor-state"
 import { createBlankDocument } from "@/lib/blank-document";
 import { allInkStrokes } from "@/lib/notebook-ink";
 import { OwnSurfacesContext } from "../editor-input-context";
-import { FLUSH_OVERLAY_CHANGES_EVENT } from "../page-overlay-types";
+import { FLUSH_OVERLAY_CHANGES_EVENT, type FlushOverlayChangesDetail } from "../page-overlay-types";
 import { NotebookTools } from "./NotebookTools";
 import { SETTLE_MS } from "./pending-ink";
 
@@ -51,6 +51,14 @@ it.each([["the window", () => window], ["the owner of this note", () => own]])("
   expect(allInkStrokes(note)).toHaveLength(0);
   act(() => { sender().dispatchEvent(new Event(FLUSH_OVERLAY_CHANGES_EVENT)); });
   expect(allInkStrokes(note)).toHaveLength(1);
+  act(() => { vi.advanceTimersByTime(SETTLE_MS * 2); });
+  expect(allInkStrokes(note)).toHaveLength(1);
+});
+
+it("leaves the stroke just written in waiting where it is to go into another version of the material", () => {
+  write();
+  act(() => { window.dispatchEvent(new CustomEvent<FlushOverlayChangesDetail>(FLUSH_OVERLAY_CHANGES_EVENT, { detail: { strokesWait: true } })); });
+  expect(allInkStrokes(note)).toHaveLength(0);
   act(() => { vi.advanceTimersByTime(SETTLE_MS * 2); });
   expect(allInkStrokes(note)).toHaveLength(1);
 });
