@@ -344,7 +344,7 @@
   },
   "src/features/collaboration/browser/SharedWebApp.module.css": {
     "design-system/spacing-token": {
-      "count": 12
+      "count": 9
     }
   },
   "src/features/collaboration/browser/SharedWebApp.tsx": {

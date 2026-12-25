@@ -9,6 +9,7 @@ import { SharedDocument } from "../model/shared-document";
 import { fromBase64, toBase64, MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES, type MemberRole, type OperationIdentity, type SaveState } from "../model/protocol";
 import { ASSET_ID, CollaborationHttpError, readResponseJson, readResponseBytes, responseError, syncFailureStatus, retryDelay } from "../client/transport";
 import { validateAcknowledgements, validateCatalogDelta, validateSnapshot, validateSync } from "../client/response-validation";
+import { withAssets } from "../model/shared-images";
 import { deleteAccount, previewAccountDeletion, readAccountDeletionFetchResponse, type AccountDeletionTransport } from "../model/account-deletion";
 import { createSharedBrowserStore, type BrowserSharedRecord, type SharedBrowserStore } from "./journal";
 
@@ -19,13 +20,22 @@ export async function webRequest<T>(path: string, body?: unknown, actorId?: stri
   if (actorId && response.headers.get("x-sigma-actor") !== actorId) { await response.body?.cancel(); throw new Error("ACCOUNT_CHANGED"); }
   return readResponseJson<T>(response, 24 * 1024 * 1024);
 }
+/**
+ * How the client reaches the service besides JSON requests: images. The web site goes through its own server (`webLinks`).
+ */
+export interface SharedLinks {
+  /** The image as a data URL. */
+  getAsset(sharedDocumentId: string, id: string): Promise<string>;
+}
 type Unsent = BrowserSharedRecord["outbox"][number];
 type Entry = {
   shared: SharedDocument; record: BrowserSharedRecord; info: SessionInfo;
   tail: Promise<unknown>; syncing?: Promise<void>; socket?: WebSocket;
   visible: boolean; retry?: ReturnType<typeof setTimeout>; failures: number;
   stopped?: "epoch-error" | "permission-error";
+  following?: Promise<SessionInfo>;
 };
+type Snapshot = { state: string; role: MemberRole; epoch: number };
 // A restored document or revoked subscription invalidates this open record.
 // Late HTTP responses must not promote the old epoch to a writable "saved" state.
 function requireCurrentRecord(entry: Entry) {
@@ -40,6 +50,26 @@ const accountTransport = (actorId: string): AccountDeletionTransport => async ({
     body: body === undefined ? undefined : JSON.stringify(body),
   }));
 
+/** The web site's own server forwards these with this browser's session. */
+export function webLinks(actorId: string): SharedLinks {
+  const base = (shared: string) => `/api/collaboration/documents/${shared}`;
+  const checked = async (response: Response) => {
+    if (!response.ok) throw await responseError(response);
+    if (response.headers.get("x-sigma-actor") !== actorId) { await response.body?.cancel(); throw new Error("ACCOUNT_CHANGED"); }
+    return response;
+  };
+  return {
+    async getAsset(shared, id) {
+      const response = await checked(await fetch(`${base(shared)}/assets/${id}`, { headers: { "X-Sigma-Actor": actorId }, credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout(30_000) }));
+      const bytes = await readResponseBytes(response, 20 * 1024 * 1024);
+      return new Promise<string>((resolve, reject) => {
+        const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = reject;
+        reader.readAsDataURL(new Blob([bytes as BlobPart], { type: response.headers.get("content-type") ?? "application/octet-stream" }));
+      });
+    },
+  };
+}
+
 export class BrowserSharedClient {
   readonly bridge: CollaborationBridge;
   private entries = new Map<string, Entry>();
@@ -48,7 +78,8 @@ export class BrowserSharedClient {
   private leases = new Map<string, () => void>();
   private request: <T>(route: string, body?: unknown) => Promise<T>;
   constructor(readonly user: CollaborationProfile, private readonly store: SharedBrowserStore = createSharedBrowserStore(),
-    request = <T>(route: string, body?: unknown) => webRequest<T>(`/api/collaboration${route}`, body, user.actorId)) {
+    request = <T>(route: string, body?: unknown) => webRequest<T>(`/api/collaboration${route}`, body, user.actorId),
+    private readonly links: SharedLinks = webLinks(user.actorId)) {
     this.request = request;
     this.bridge = {
       info: async () => ({ configured: true, user, sessions: [...this.entries.values()].map(entry => entry.info), restrictedFileIds: [...this.entries.keys()] }),
@@ -92,7 +123,9 @@ export class BrowserSharedClient {
     if (entry.stopped) state = entry.stopped;
     entry.info.status = state;
     entry.info.role = entry.record.role;
-    this.emit({ type: "status", fileId: file, status: state, role: entry.record.role });
+    this.emit({ type: "status", fileId: file, status: state, role: entry.record.role, detail: {
+      pendingOperations: entry.record.outbox.length, pendingAssets: Object.values(entry.record.assets).filter(asset => asset.pending).length,
+    } });
   }
   private serial<T>(entry: Entry, run: () => Promise<T>): Promise<T> {
     if (this.closed) return Promise.reject(new Error("ACCOUNT_CHANGED"));
@@ -128,24 +161,30 @@ export class BrowserSharedClient {
       return info;
     } catch (error) { release?.(); throw error; }
   }
-  private async openRecord(id: string): Promise<SessionInfo> {
-    const cached = await this.store.get(this.user.actorId, id);
-    const snapshot = await this.request<{ state: string; role: MemberRole; epoch: number }>(`/documents/${id}/snapshot`);
+  private async snapshot(id: string): Promise<Snapshot> {
+    const snapshot = await this.request<Snapshot>(`/documents/${id}/snapshot`);
     if (this.closed) throw new Error("ACCOUNT_CHANGED");
     validateSnapshot(snapshot, id);
+    return snapshot;
+  }
+  /** `from`: the server's version, to go on with whatever this device has of the material. */
+  private async openRecord(id: string, from?: Snapshot): Promise<SessionInfo> {
+    const cached = await this.store.get(this.user.actorId, id);
     if (cached && (cached.actorId !== this.user.actorId || cached.sharedDocumentId !== id)) throw new Error("ACCOUNT_CHANGED");
-    if (cached && cached.epoch !== snapshot.epoch && cached.outbox.length) throw new Error("EPOCH_CHANGED");
-    const shared = new SharedDocument(fromBase64(snapshot.state, MAX_DOCUMENT_BYTES));
-    const kept = cached?.epoch === snapshot.epoch ? fromBase64(cached.state, MAX_DOCUMENT_BYTES) : undefined;
-    if (kept) shared.applyUpdate(kept);
-    if (shared.identity().sharedDocumentId !== id || shared.identity().epoch !== snapshot.epoch) { shared.destroy(); throw new Error("INVALID_SNAPSHOT_RESPONSE"); }
+    const { epoch, role, state } = from ?? await this.snapshot(id);
+    const kept = !from && cached?.epoch === epoch ? cached : undefined;
+    const shared = new SharedDocument(fromBase64(state, MAX_DOCUMENT_BYTES));
+    const own = kept && fromBase64(kept.state, MAX_DOCUMENT_BYTES);
+    if (own) shared.applyUpdate(own);
+    if (shared.identity().sharedDocumentId !== id || shared.identity().epoch !== epoch) { shared.destroy(); throw new Error("INVALID_SNAPSHOT_RESPONSE"); }
     // What this device never sent can be such that it needs something beside what the others wrote since.
-    const { document, settled } = readMerged(shared, kept && isWrittenAfter(Y.encodeStateVectorFromUpdate(kept)));
+    const { document, settled } = readMerged(shared, own && isWrittenAfter(Y.encodeStateVectorFromUpdate(own)));
     const file = document.docId;
-    const record: BrowserSharedRecord = {
-      actorId: this.user.actorId, sharedDocumentId: id, epoch: snapshot.epoch, state: toBase64(shared.snapshot()), role: snapshot.role,
-      outbox: [...(kept ? cached!.outbox : []), ...(settled ? [this.ownEdit(settled.update)] : [])], assets: cached?.assets ?? {},
-    };
+    const record: BrowserSharedRecord = { actorId: this.user.actorId, sharedDocumentId: id, epoch, state: toBase64(shared.snapshot()), role,
+      outbox: [...(kept?.outbox ?? []), ...(settled ? [this.ownEdit(settled.update)] : [])],
+      // An image that was never sent belongs to the edits that are kept apart.
+      assets: Object.fromEntries(Object.entries(cached?.assets ?? {}).filter(([, asset]) => kept || !asset.pending)) };
+    if (cached && !kept) await this.keepApart(cached);
     await this.store.put(record);
     if (this.closed) { shared.destroy(); throw new Error("ACCOUNT_CHANGED"); }
     const info: SessionInfo = { binding: { sharedDocumentId: id, localFileId: file, docId: document.docId, epoch: record.epoch, protocol: 1 }, state: record.state, role: record.role,
@@ -154,12 +193,43 @@ export class BrowserSharedClient {
     this.entries.set(file, { shared, record, info, tail: Promise.resolve(), visible: false, failures: 0 });
     return info;
   }
+  /**
+   * What a record of another version holds that was never sent goes into a document of the person's own, with its images. The server
+   * goes on without it: the edits were made on a version which it no longer has, or it refuses them.
+   */
+  private async keepApart(record: BrowserSharedRecord) {
+    const { sharedDocumentId: id } = record;
+    if (record.outbox.length) {
+      if (!this.store.keepCopy) throw new Error("EPOCH_CHANGED");
+      const shared = new SharedDocument(fromBase64(record.state, MAX_DOCUMENT_BYTES));
+      try {
+        const document = parseSigmaDocument(shared.project());
+        await this.store.keepCopy(await withAssets(document, asset => record.assets[asset]?.source ?? this.links.getAsset(id, asset)));
+      } finally { shared.destroy(); }
+    }
+  }
+  /**
+   * Goes on with the server's version: someone put an earlier one back or moved the material to a later format, or the server refuses what this
+   * device sends. What it has not taken is kept apart (`keepApart`). The host stops input first, and shows the session which comes back.
+   */
+  follow(file: string): Promise<SessionInfo> {
+    const entry = this.entry(file);
+    return entry.following ??= (async () => {
+      const { sharedDocumentId: id, epoch } = entry.record;
+      const snapshot = await this.snapshot(id);
+      this.disconnect(entry);
+      await entry.syncing?.catch(() => {}); await entry.tail;
+      // The server can also end a connection to the version it still has. Then it takes the edits, and nothing has to be kept apart.
+      return this.openRecord(id, entry.stopped === "epoch-error" && snapshot.epoch === epoch ? undefined : snapshot);
+    })().finally(() => { entry.following = undefined; });
+  }
   private ownEdit(update: Uint8Array): Unsent {
     return { update: toBase64(update), identity: { actorId: this.user.actorId, operationId: crypto.randomUUID(), kind: "manual" } };
   }
   private async update(file: string, encoded: string, operationId: string, kind: "manual" | "undo" | "redo", epoch: number): Promise<void> {
     const entry = this.entry(file);
-    requireCurrentRecord(entry);
+    // What was written in the moment the version changed is taken too: it is kept apart with the rest (`follow`).
+    if (entry.stopped !== "epoch-error" || entry.following) requireCurrentRecord(entry);
     await this.serial(entry, async () => {
       if (epoch !== entry.record.epoch) throw new Error("EPOCH_CHANGED");
       if (entry.record.role === "viewer") throw new Error("READ_ONLY");
@@ -205,7 +275,10 @@ export class BrowserSharedClient {
     await entry.tail;
     if (!entry.syncing) {
       entry.syncing = this.synchronize(file).catch(error => {
-        this.status(file, syncFailureStatus(error));
+        const status = syncFailureStatus(error);
+        // The server never goes back to an earlier version: asking it again gets the same answer.
+        if (status === "epoch-error") entry.stopped ??= status;
+        this.status(file, status);
         this.retry(file, error);
         throw error;
       }).finally(() => { entry.syncing = undefined; });
@@ -278,9 +351,7 @@ export class BrowserSharedClient {
           return error;
         });
       if (!refusal) return theirs;
-      const snapshot = await this.request<{ state: string; role: MemberRole; epoch: number }>(`${prefix}/snapshot`);
-      validateSnapshot(snapshot, record.sharedDocumentId);
-      const document = new SharedDocument(fromBase64(snapshot.state, MAX_DOCUMENT_BYTES));
+      const document = new SharedDocument(fromBase64((await this.snapshot(record.sharedDocumentId)).state, MAX_DOCUMENT_BYTES));
       try {
         sent = { ...identity, operationId: crypto.randomUUID(), update: toBase64(readWithEdit(document, fromBase64(update, MAX_UPDATE_BYTES)).update) };
         theirs = document.difference(shared.vector());
@@ -344,11 +415,9 @@ export class BrowserSharedClient {
   }
   visible(file: string | null) {
     for (const [id, entry] of this.entries) {
-      entry.visible = file === id && !this.closed;
-      if (!entry.visible) {
-        clearTimeout(entry.retry); entry.retry = undefined;
-        const socket = entry.socket; entry.socket = undefined; socket?.close();
-      } else void this.flush(id).catch(() => {});
+      if (file !== id || this.closed) { this.disconnect(entry); continue; }
+      entry.visible = true;
+      void this.flush(id).catch(() => {});
     }
   }
   private async asset(file: string, id: string, source?: string): Promise<string> {
@@ -365,16 +434,18 @@ export class BrowserSharedClient {
     }
     const cached = entry.record.assets[id];
     if (cached) return cached.source;
-    const response = await fetch(`/api/collaboration/documents/${entry.record.sharedDocumentId}/assets/${id}`, { headers: { "X-Sigma-Actor": this.user.actorId }, credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout(30_000) });
-    if (!response.ok) throw await responseError(response);
-    if (response.headers.get("x-sigma-actor") !== this.user.actorId) { await response.body?.cancel(); throw new Error("ACCOUNT_CHANGED"); }
-    const bytes = await readResponseBytes(response, 20 * 1024 * 1024);
-    const data = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = reject;
-      reader.readAsDataURL(new Blob([bytes as BlobPart], { type: response.headers.get("content-type") ?? "application/octet-stream" }));
+    const data = await this.links.getAsset(entry.record.sharedDocumentId, id);
+    await this.serial(entry, async () => {
+      // The record can be another version's by now (`follow`). It is not written over with the one that this image was read for.
+      if (entry.following || this.entries.get(file) !== entry) return;
+      const next = { ...entry.record, assets: { ...entry.record.assets, [id]: { source: data, pending: false } } }; await this.store.put(next); entry.record = next;
     });
-    await this.serial(entry, async () => { const next = { ...entry.record, assets: { ...entry.record.assets, [id]: { source: data, pending: false } } }; await this.store.put(next); entry.record = next; });
     return data;
+  }
+  private disconnect(entry: Entry) {
+    entry.visible = false;
+    clearTimeout(entry.retry); entry.retry = undefined;
+    const socket = entry.socket; entry.socket = undefined; socket?.close();
   }
   async close(): Promise<void> {
     this.closed = true;
@@ -387,8 +458,7 @@ export class BrowserSharedClient {
   }
   async release(file: string): Promise<void> {
     const entry = this.entry(file);
-    entry.visible = false; clearTimeout(entry.retry);
-    const socket = entry.socket; entry.socket = undefined; socket?.close();
+    this.disconnect(entry);
     await entry.syncing?.catch(() => {}); await entry.tail;
     this.entries.delete(file); entry.shared.destroy();
     this.leases.get(entry.record.sharedDocumentId)?.(); this.leases.delete(entry.record.sharedDocumentId);
