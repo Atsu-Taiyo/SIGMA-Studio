@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { having, read, rules, sources } from "./screens";
+import { everything, having, read, rules, sources } from "./screens";
 
 /**
  * Parts of the editor of the material which the iPad shows as they are. Its screens draw them with that part and make
@@ -78,7 +78,21 @@ describe("「− 数 ＋」は、PC と iPad のどの画面でも1つの部品"
 
   it("iPad の CSS は、指で押せる大きさを1か所で決めるだけで、箱を描かない", () => {
     expect(rules.filter(({ sets }) => sets.includes("--number-field-step")).map(({ path, selector }) => `${path} ${selector}`)).toEqual(["apps/ipad/tablet.css :root"]);
-    expect(rules.filter(({ selector }) => /stepper/i.test(selector)).map(({ path, selector }) => `${path} ${selector}`)).toEqual([]);
+    // Nor does it reach for what is inside, by the field or its name: whatever is there today would be laid out like the box of yesterday.
+    expect(rules.filter(({ selector }) => /stepper|type=["']?number|:has\(> ?(input|#)/i.test(selector)).map(({ path, selector }) => `${path} ${selector}`)).toEqual([]);
+  });
+});
+
+/** When a part gives way to a shared one, the rules which were made for it go with it. Those left over fall on the new part, or on nothing. */
+describe("iPad の CSS に、無くなった部品のための規則を残さない", () => {
+  it("名前で指すクラス・id・data 属性は、どれも今の画面が書いている", () => {
+    const attribute = (name: string) => "data-" + name.replace(/[A-Z]/g, letter => "-" + letter.toLowerCase());
+    const written = new Set(everything.flatMap(({ text }) => [...text.match(/[A-Za-z][\w-]*/g) ?? [], ...Array.from(text.matchAll(/dataset\.(\w+)/g), ([, name]) => attribute(name))]));
+    written.add("is-editor-empty"); // By Tiptap, on a paragraph which shows its placeholder.
+    const named = rules.flatMap(({ path, selector }) => Array.from(selector.matchAll(/([.#]|\[(?=data-))([A-Za-z][\w-]*)/g), ([, kind, name]) => ({ path, selector, name, kind })));
+    const gone = named.filter(({ name }) => !written.has(name));
+    expect(named.length).toBeGreaterThan(400);
+    expect(gone.map(({ path, selector, kind, name }) => `${path}: ${kind}${name} in ${selector}`)).toEqual([]);
   });
 });
 

@@ -17,9 +17,6 @@
 .note-settings [role=radio] > span { font-size:14px; }
 .note-settings [data-has-control=true] { grid-template-columns:minmax(0,1fr) auto; min-height:44px; }
 .note-settings [data-inline] section p { display:none; }
-.note-settings [data-inline] :has(> input[type=number]) { grid-template-columns:44px minmax(0,1fr) auto 44px; padding:0; }
-.note-settings [data-inline] [data-unitless]:has(> input) { grid-template-columns:44px minmax(0,1fr) 44px; }
-.note-settings [data-inline] button:has(> svg:only-child) { width:auto; }
 @media(max-width:680px) {
   .note-settings-layout { grid-template-columns:minmax(0,1fr); }
   .note-settings-layout[data-detail=false] .note-settings-detail, .note-settings-layout[data-detail=true] nav { display:none; }
@@ -45,7 +42,7 @@
 .note-writing .notebook-eraser { margin-top:var(--space-sm); }
 .note-writing .notebook-eraser header h3 { font-size:14px; }
 .note-writing .notebook-eraser header button:not([data-icon-only=true]) { min-height:30px; font-size:12px; }
-.note-writing :has(> #note-zoom) { grid-template-columns:44px minmax(0,1fr) auto 44px; max-width:260px; }
+.note-zoom { max-width:260px; }
 @media(max-width:365px) {
   .tablet-font > div:last-child { margin-left:auto; }
 }
