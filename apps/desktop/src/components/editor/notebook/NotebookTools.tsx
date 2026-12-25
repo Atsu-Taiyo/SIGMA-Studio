@@ -123,6 +123,7 @@ import { useBoardView, type Board } from "./use-board-view";
 import { useHeldMenu } from "./use-held-menu";
 import { inkMark, useHoverMark } from "./use-hover-mark";
 import { useInkGestures, type StrokeRequest } from "./use-ink-gestures";
+import { onlyThePage } from "./only-the-page";
 import { useNotebookView } from "./use-notebook-view";
 import { usePlacement } from "./use-placement";
 import { useRemoved } from "./use-removed";
@@ -1277,20 +1278,6 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     return () => { observer.disconnect(); window.removeEventListener("resize",send); };
   }, [canvas, finger, tablet, mode.scribble, visit, board]);
   useEffect(() => () => sendToTablet({action:"tool"}), []);
-
-  /**
-   * While the app takes a picture of the page, only the page is seen: the marks of the selection, the bars, the menus
-   * and the colored sheet, which is not part of the note, are out of sight until it says it has taken it.
-   */
-  async function onlyThePage() {
-    const root = document.documentElement;
-    root.setAttribute("data-notebook-picture", "");
-    const shown = () => { root.removeAttribute("data-notebook-picture"); window.removeEventListener("sigma-picture-taken", shown); };
-    window.addEventListener("sigma-picture-taken", shown);
-    window.setTimeout(shown, 5000);
-    await waitForNextPaint();
-    await waitForNextPaint();
-  }
 
   async function query() {
     if (!about || !canvas) return;

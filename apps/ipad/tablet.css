@@ -33,7 +33,9 @@
    that the page stays where it is. Under the last page the end of the note shows, and the next sheet comes up from there. Only here:
    the pages of a PDF are copied out of their preview (`Output.swift`) and must not depend on where they are. */
 .tablet-editor .app-shell[data-notebook] { --editor-chrome-height:var(--note-bar); }
-.tablet-editor .app-shell[data-notebook] .editor-canvas { padding:0; }
+/* The app keeps the place in the paper itself, when it is zoomed and when pages come and go. WebKit does so as well since iPadOS 27,
+   and the two of them would move it twice. */
+.tablet-editor .app-shell[data-notebook] .editor-canvas { padding:0; overflow-anchor:none; }
 .tablet-editor .app-shell[data-notebook] .editor-canvas .page-stack:not(.whiteboard-page-stack) {
   min-width:calc(100% / var(--editor-zoom,1));
   /* eslint-disable-next-line design-system/spacing-token -- 紙は拡大の倍率で描かれるので、紙の上の空きを倍率で割り、画面の上でいつも同じ高さにする。倍率で割った余白を表すトークンは無い */
@@ -72,10 +74,11 @@
 .tablet-editor:not([inert]):has(> .app-shell > :is([data-dock=left],[data-dock=right])) [data-toast], .tablet-editor:not([inert]):has(> .app-shell > :is([data-dock=left],[data-dock=right])) ~ [data-toast] {
   max-width:min(440px, calc(100vw - var(--dock-room) - var(--space-2xl)));
 }
-/* In a narrow window little is left there: the words go over as many lines as they need, and what can be done has a line of its own below them. */
-@media (max-width:425px) {
-  .tablet-editor:not([inert]):has(> .app-shell > :is([data-dock=left],[data-dock=right])) [data-toast-message], .tablet-editor:not([inert]):has(> .app-shell > :is([data-dock=left],[data-dock=right])) ~ [data-toast] [data-toast-message] { flex-basis:calc(100% - var(--space-xl)); white-space:normal; }
-  .tablet-editor:not([inert]):has(> .app-shell > :is([data-dock=left],[data-dock=right])) [data-toast]:has(> button), .tablet-editor:not([inert]):has(> .app-shell > :is([data-dock=left],[data-dock=right])) ~ [data-toast]:has(> button) { flex-wrap:wrap; }
+/* In a window narrower than half of one there is no room for all of it in one line, least of all in English: the words go over as
+   many lines as they need, and what can be done has a line of its own below them. */
+@media (max-width:506px) {
+  [data-toast][role] > div[data-toast-message] { flex-basis:calc(100% - var(--space-xl)); white-space:normal; }
+  [data-toast]:has(> button) { flex-wrap:wrap; }
   [data-toast] > [data-tooltip-trigger] { margin-inline-start:auto; }
 }
 /* Which parts of the problems are shown is said below the paper, where nothing of the tools lies. What else floats there goes above it. */

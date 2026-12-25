@@ -88,7 +88,8 @@ async function chooseBox(page: Page) {
   await pick(page, "テキスト・数式");
   await page.waitForTimeout(550);
   await page.touchscreen.tap(...await place(page, "文字の箱") as [number, number]);
-  await expect(page.locator('[data-overlay-shape-id="words"] [contenteditable=true]')).toHaveCount(1);
+  // Only a box which has the focus takes the key.
+  await expect(page.locator('[data-overlay-shape-id="words"] [contenteditable=true]')).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.locator('.overlay-shape.selected[data-overlay-shape-id="words"]:not(:has([contenteditable=true]))')).toHaveCount(1);
   await settled(page);
