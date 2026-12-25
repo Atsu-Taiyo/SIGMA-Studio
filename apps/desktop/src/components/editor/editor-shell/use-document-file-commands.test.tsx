@@ -12,6 +12,7 @@ import { leaveImportNotes } from "@/lib/import-notes";
 import * as storage from "@/lib/storage";
 import * as workspaceRepository from "@/lib/workspace-repository";
 import { ExtensionImportLoading } from "../ExtensionImportLoading";
+import type { EmbeddedEditorHost } from "./document-lifecycle-types";
 import { useDocumentFileCommands, type DocumentFileCommandOptions } from "./use-document-file-commands";
 
 let root: Root;
@@ -386,6 +387,55 @@ describe("document file commands", () => {
     // The dialog shows the reason itself, so the save badge does not turn red.
     expect(f.options.setSaveState).not.toHaveBeenCalled();
     expect(f.create).not.toHaveBeenCalled();
+  });
+
+  describe("inside the app of a note", () => {
+    const sent = vi.fn(), told = vi.fn();
+    const tell = (event: Event) => told((event as CustomEvent).detail);
+    beforeEach(() => {
+      Object.assign(window, { webkit: { messageHandlers: { notebook: { postMessage: sent } } } });
+      window.addEventListener("sigma-status", tell);
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(window, "webkit");
+      window.removeEventListener("sigma-status", tell);
+      sent.mockClear();
+      told.mockClear();
+    });
+    const inNote = (host: Partial<EmbeddedEditorHost>) => {
+      const f = fixture();
+      f.options.embeddedHostRef.current = { notebook: true, document: sigma(), name: "ノート 2", onChange: vi.fn(), contents: (document) => `中身: ${document.docId}`, ...host };
+      vi.spyOn(desktop, "getDesktopBridge").mockReturnValue(null);
+      render(f.options);
+      return f;
+    };
+
+    it("hands the file to the app, under its name for the note and as it keeps the note", async () => {
+      inNote({});
+      await act(async () => { expect(await actions.exportJson()).toEqual({ done: true }); });
+      const [[{ data, ...message }]] = sent.mock.calls;
+      expect(message).toEqual({ action: "file", name: "ノート 2.sigma" });
+      expect(new TextDecoder().decode(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)))).toBe("中身: source");
+    });
+
+    it("copies the text by way of the app, which tells it, and shows the text where that is refused", async () => {
+      const copyText = vi.fn<(text: string) => Promise<void>>().mockResolvedValueOnce().mockRejectedValueOnce(new Error("refused"));
+      inNote({ copyText });
+      await act(async () => { await actions.copyDocumentText(); });
+      expect(copyText).toHaveBeenLastCalledWith("中身: source");
+      expect(told.mock.calls).toEqual([["テキストでコピーしました"]]);
+      expect(actions.documentTextCopyFallback).toBeNull();
+      await act(async () => { await actions.copyDocumentText(); });
+      expect(told).toHaveBeenCalledOnce();
+      expect(actions.documentTextCopyFallback).toBe("中身: source");
+    });
+
+    it("calls it a note when a file does not fit into it", async () => {
+      const f = inNote({});
+      vi.mocked(f.options.insertIntoDocument).mockResolvedValueOnce("figures");
+      expect(await actions.importFile(new File([JSON.stringify(sigma())], "教材.sigma"), "here", vi.fn(), signal))
+        .toEqual({ error: "このノートには入れられない内容です。新しいノートに取り込みます。", freshOnly: true });
+    });
   });
 
   describe("extension menu items", () => {

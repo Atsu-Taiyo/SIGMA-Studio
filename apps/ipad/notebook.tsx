@@ -16,6 +16,7 @@ import { NoteLogo } from "./NoteMark";
 import "../../packages/editor/src/styles.css";
 import "./tablet.css";
 import { CreateDialog } from "./CreateDialog";
+import { ImportNotes } from "./ImportNotes";
 import type { NewKind } from "./new-note";
 import { setAppLocale, UI_LOCALE_STORAGE_KEY } from "@/lib/i18n";
 import { CommentAgentMentionsEnabled } from "@/components/editor/CommentMentionMenu";
@@ -60,6 +61,7 @@ function App() {
   const [apart, setApart] = useState<{ from: string; to: string }>();
   const [renaming, setRenaming] = useState<{ name: string; typed?: string }>();
   const [creating, create] = useState<{ kind?: NewKind }>();
+  const [importing, takeIn] = useState(false);
   const [notice, setNotice] = useState<Notice>();
   /** What the sharing dialog is open for, and the material whose sharing has ended while it has a tab. */
   const [sharing, setSharing] = useState<SharingItem>();
@@ -96,7 +98,7 @@ function App() {
     const timer = window.setTimeout(() => setUndoable(undefined), 8000);
     return () => window.clearTimeout(timer);
   }, [undoable]);
-  const t = useT("workspace");
+  const t = useT("workspace"), chrome = useT("chrome");
   const visible = !!(library || notes.length || error);
   useEffect(() => {
     if (visible) sendToTablet({ action: "visible" });
@@ -267,7 +269,7 @@ function App() {
   return <AiAccount.Provider value={sigma.account}><BarTabs.Provider value={barTabs}>
     {error && !library && <div className="tablet-empty" role="alert">{error}
       <Button onClick={()=>sendToTablet({action:"workspace"})}>ノートの一覧へ</Button>
-      <Button onClick={()=>sendToTablet({action:"open"})}>別のファイルを開く</Button>
+      <Button onClick={()=>takeIn(true)}>{chrome("appMenu.file.import")}</Button>
     </div>}
     {/* Only the materials of the account signed in now: in the moment after another signs in, the last one's are not drawn. */}
     {user && sigma.materials.filter(material => material.actorId === user.actorId).map(material => <OpenShared key={material.id} material={material} user={user}
@@ -297,6 +299,7 @@ function App() {
       }}>{undoable.undo}</Button>}>{undoable.message}</Toast>}
     {status && !apart && <Toast kind="info" onClose={()=>setStatus("")}>{status}</Toast>}
     {creating && <CreateDialog kind={creating.kind} close={()=>create(undefined)}/>}
+    {importing && <ImportNotes close={()=>takeIn(false)}/>}
     {renaming && frontDoc && <RenameDialog {...renaming} keep={name => keepTypedName(frontDoc, name)} submit={renameFront} close={() => setRenaming(undefined)}/>}
     {sharing && <SharingDialog item={sharing} shared={sigma} place={placeOf} close={() => setSharing(undefined)}
       moved={() => { showShared(true); sendToTablet({ action: "workspace" }); }}/>}

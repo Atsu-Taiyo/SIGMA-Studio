@@ -49,7 +49,7 @@ async function printPages({ pages, width, height }: ReturnType<typeof pagesOf>) 
   return runs;
 }
 
-/** Writes the preview as a TeX project, the same as the desktop app does (`electron/tex-project.ts`). The person chooses where it goes. */
+/** Writes the preview as a TeX project, the same as the desktop app does (`electron/tex-project.ts`). The person chooses where it goes, or calls it off. */
 export async function exportTex({ surfaceId, revision, pageWidthMm, pageHeightMm, texPreamble = "", texExpandMacros, suggestedName }: DesktopPageExportPayload) {
   const surfaces = Array.from(document.querySelectorAll<HTMLElement>(".preview-drawer [data-paged-surface-id]"));
   const surface = surfaces.find(({ dataset }) =>
@@ -65,7 +65,7 @@ export async function exportTex({ surfaceId, revision, pageWidthMm, pageHeightMm
     await callNative("texBegin", { width: pageWidthMm / 25.4 * 72, height: pageHeightMm / 25.4 * 72 });
     const sources = await texProjectSources(await printPages(preview), { pageWidthMm, pageHeightMm }, texPreamble,
       { characters, md5: text => callNative<string>("md5", { text }), expandMacros: texExpandMacros });
-    await callNative("texSave", { name: suggestedName, sources: Object.fromEntries(sources) });
+    return await callNative<boolean>("texSave", { name: suggestedName, sources: Object.fromEntries(sources) });
   } catch (cause) {
     // The editor has words for it. The app's codes are not for people.
     throw new Error("", { cause });

@@ -183,7 +183,7 @@ for (const [view, size] of Object.entries({ 横向き: FRONT, 縦向き: UPRIGHT
     await page.getByRole("menuitem", { name, exact: true }).click();
     await check();
   }
-  await emit(page, "sigma-notice", { title: "読み込めませんでした", message: "別のファイルを選んでください。" });
+  await emit(page, "sigma-notice", { title: "取り込めませんでした", message: "別のファイルを選んでください。" });
   await check();
 });
 

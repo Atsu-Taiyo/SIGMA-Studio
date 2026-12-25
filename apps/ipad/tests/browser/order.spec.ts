@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { chance, scribble, written } from "../../../desktop/tests/fixtures/scribbles";
-import { addPage, button, givePen, line, LONG, open, reopen, sample, saved, shape, strokes, stylus, text } from "./notebook";
+import { addPage, button, givePen, line, LONG, open, openTransfer, reopen, sample, saved, shape, strokes, stylus, text } from "./notebook";
 
 /**
  * Strokes stay on the page for a moment before they become part of the note. Whatever comes right after them
@@ -121,11 +121,10 @@ test("書いた直後に途中へページを足しても、次のページの�
   }).toBeLessThan(2);
 });
 
-test("書いた直後にPDFの画面を開いても、書いたばかりの線がある", async ({ page }) => {
+test("書いた直後に「出力する」を開いても、書いたばかりの線がある", async ({ page }) => {
   await open(page, note());
   expect(await dash(page, three)).toBe(0);
-  await button(page, "その他").click();
-  await page.locator(".notebook-pop").getByRole("button", { name: "PDFにする" }).click();
+  await openTransfer(page, "出力する");
   await expect(page.locator(".preview-drawer .paged-surface-pages [data-ink-brush]")).toHaveCount(3);
 });
 

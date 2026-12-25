@@ -55,7 +55,7 @@ test("copies the material to the clipboard as text", async ({ page }) => {
   const output = await openOutput(page, "テキストでコピー");
   await pressOutput(output);
 
-  await expect(page.getByText("教材をテキストでコピーしました")).toBeVisible();
+  await expect(page.getByText("テキストでコピーしました")).toBeVisible();
   await expect(output).toHaveCount(0);
 
   const copied = await page.evaluate(() => navigator.clipboard.readText());

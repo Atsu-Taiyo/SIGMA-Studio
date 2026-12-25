@@ -3,9 +3,11 @@ import { createPortal } from "react-dom";
 import { Button, IconButton, type ButtonProps } from "@/components/ui/Button";
 import { Icon, useIconName } from "@/components/ui/Icon";
 import { ContextMenu, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator } from "@/components/ui/ContextMenu";
+import { SwitchField } from "@/components/ui/settings";
 import { Toast } from "@/components/ui/Toast";
 import type { PageBackground, SigmaDocument } from "@/features/document";
 import { useT } from "@/lib/i18n/react";
+import { allInkStrokes } from "@/lib/notebook-ink";
 import type { OutlineNavigationItem } from "@/lib/outline-navigation";
 import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { ToolbarPopover } from "../ToolbarPopover";
@@ -38,7 +40,6 @@ interface Pages {
   /** The same note with sections (`convertToSections`). */
   paged: SigmaDocument;
   count: number; current: number;
-  omitTape: boolean;
   go(page: number, behavior?: ScrollBehavior): void;
   /** Its headings and problems. A note without any has only pages to list. */
   outline?: readonly OutlineNavigationItem[];
@@ -114,8 +115,8 @@ const Cell = memo(function Cell({ index, count, entry, current, chosen, look, pa
 /** The sheets of these pages, each once. */
 const sheetsOf = (pages: readonly PageEntry[]) => [...new Set(pages.flatMap(({ id }) => id ? [id] : []))];
 
-function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, omitTape, go, outline, pc, went, add, spent, edit, undo }: Pages & { open: boolean }) {
-  const t = useT("editor"), nameOf = useIconName();
+function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, go, outline, pc, went, add, spent, edit, undo }: Pages & { open: boolean }) {
+  const t = useT("editor"), chrome = useT("chrome"), nameOf = useIconName();
   const list = useRef<HTMLDivElement>(null);
   const [pictures, renew] = useState(() => new PagePictures(canvas, { doc, paged, count, partial, hidden }));
   if (pictures.canvas !== canvas) renew(new PagePictures(canvas, { doc, paged, count, partial, hidden }));
@@ -132,6 +133,8 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, o
   const [papers, showPapers] = useState<ReadonlySet<string>>();
   const anchor = useRef<HTMLElement>(null);
   const [output, exportPages] = useState<PaperOutput>();
+  /** Taped words stay hidden on the pages which go out, or the tape is left out of them. */
+  const [withoutTape, leaveTapeOut] = useState(false);
   const [failed, fail] = useState(false);
   /** How often pages went to another place. */
   const [moves, setMoves] = useState(0);
@@ -238,6 +241,8 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, o
 
   const total = paper.layout?.header?.enabled || paper.layout?.footer?.enabled ? pages.length : 0;
   const inApp = !!notebookHost(), none = !chosen.length;
+  const tape = inApp && (selecting || menu) && allInkStrokes(doc).some(({ brush }) => brush === "tape")
+    && <SwitchField className="notebook-tape" label={chrome("transfer.output.withoutTape")} checked={withoutTape} disabled={!!output} onCheckedChange={leaveTapeOut}/>;
   const held = menu ? pages.flatMap(({ id }, i) => id === menu.id ? [i + 1] : []) : [];
   const heldLabel = held.length > 1 ? t("notebook.pageRange", { from: held[0], to: held[held.length - 1] }) : t("notebook.page", { value: held[0] ?? 0 });
   /** The sheets in their order, and where the one is whose menu is open. */
@@ -264,6 +269,7 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, o
     </div>
     {moves > 0 && !selecting && !listing && <UndoPageOrder key={moves} doc={doc} undo={undo}/>}
     {output && <progress/>}
+    {selecting && tape}
     {selecting && <footer inert={!!output}>
       <Button tone="ghost" disabled={none} onClick={() => duplicate(chosen)}><Icon name="duplicate" size={18}/>{nameOf("duplicate")}</Button>
       <Button tone="ghost" disabled={none} onClick={e => { anchor.current = e.currentTarget; showPapers(new Set(chosen)); }}><Icon name="background" size={18}/>{nameOf("background")}</Button>
@@ -279,6 +285,7 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, o
       <ContextMenuItem icon={<Icon name="background"/>} onSelect={() => { anchor.current = cellOf(menu.id); showPapers(new Set([menu.id])); }}>{nameOf("background")}</ContextMenuItem>
       {inApp && <ContextMenuItem icon={<Icon name="exportImage"/>} onSelect={() => send([menu.id], "png")}>{t("notebook.pageImage")}</ContextMenuItem>}
       {inApp && <ContextMenuItem icon={<Icon name="exportPdf"/>} onSelect={() => send([menu.id], "pdf")}>PDF</ContextMenuItem>}
+      {tape}
       <ContextMenuItem icon={<Icon name="select"/>} onSelect={() => choose(new Set([menu.id]))}>{nameOf("select")}</ContextMenuItem>
       {pc && <ContextMenuItem icon={<Icon name="earlier"/>} disabled={at < 1} onSelect={() => move(new Set([menu.id]), order[at - 1])}>{nameOf("earlier")}</ContextMenuItem>}
       {pc && <ContextMenuItem icon={<Icon name="later"/>} disabled={at > order.length - 2} onSelect={() => move(new Set([menu.id]), order[at + 2])}>{nameOf("later")}</ContextMenuItem>}
@@ -294,7 +301,7 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, o
         change={background => edit({ kind: "paper", ids: papers, background })}/></div>
     </ToolbarPopover>}
     {(output || failed) && createPortal(<>
-      {output && <PageOutput output={output} omitTape={omitTape} done={error => { exportPages(undefined); fail(error); }}/>}
+      {output && <PageOutput output={output} omitTape={withoutTape} done={error => { exportPages(undefined); fail(error); }}/>}
       {failed && <Toast kind="error" onClose={() => fail(false)}>{t("notebook.pageOutputFailed")}</Toast>}
     </>, canvas.closest(".app-shell")!)}
   </>;

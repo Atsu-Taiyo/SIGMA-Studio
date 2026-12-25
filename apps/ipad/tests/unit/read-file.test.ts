@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import type { SigmaDocument } from "@/features/document";
 import { classifyPastedDocumentText, pastedDocumentFile } from "@/lib/document-text-transfer";
 import { allInkStrokes, createInkLine, inkShapes } from "@/lib/notebook-ink";
 import { addStroke } from "@/lib/notebook-pages";
 import { importPowerPointPptxBuffer } from "@/lib/powerpoint-import";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
-import { isDocumentFile, readDocumentFile, takeText } from "../../read-file";
+import { readDocumentFile } from "../../read-file";
 import { deck } from "../deck";
 
 const types = (doc: SigmaDocument) => doc.content.map(block => block.type);
@@ -25,13 +25,6 @@ const material: SigmaDocument = {
   content: [{ type: "paragraph", id: "p_1", children: [{ type: "text", text: "頂点を求めよ。" }] }],
   outputProfiles: { student: {}, teacher: {}, answerBook: {} },
 };
-
-afterEach(() => { Reflect.deleteProperty(window, "webkit"); });
-
-it("knows the files which the PC turns into a material", () => {
-  expect(["授業.pptx", "授業.PPTX", "問題.tex", "問題.latex"].filter(isDocumentFile)).toHaveLength(4);
-  expect(["授業.ppt", "授業.pdf", "ノート.zip", "教材.sigma", "写真.png"].filter(isDocumentFile)).toEqual([]);
-});
 
 it("makes a sheet of each slide, with the figures which the PC makes of it", async () => {
   const bytes = await deck(["はじめに", "例題", "まとめ"]);
@@ -79,19 +72,4 @@ it("keeps the figures of a later version to the letter", async () => {
 it("says why a file cannot be read", async () => {
   await expect(readDocumentFile(new File(["broken"], "授業.pptx"))).rejects.toThrow("PowerPointのファイルを開けませんでした。");
   await expect(readDocumentFile(new File(["% only a comment"], "問題.tex"))).rejects.toThrow("取り込める本文が見つかりませんでした");
-});
-
-it("makes a note of pasted text in the folder shown, and says what of it was mended", async () => {
-  const sent: object[] = [], notices: object[] = [];
-  Object.assign(window, { webkit: { messageHandlers: { notebook: { postMessage: (message: object) => sent.push(message) } } } });
-  const notice = (event: Event) => notices.push((event as CustomEvent<object>).detail);
-  window.addEventListener("sigma-notice", notice);
-  await takeText(pasted(JSON.stringify(material)));
-  expect(sent).toMatchObject([{ action: "workspace", operation: "create", folder: false, name: "二次関数" }]);
-  expect(notices).toEqual([]);
-
-  await takeText(pasted(JSON.stringify({ ...material, pageLayout: { overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [{ id: "bad", type: "geo", x: "a" }] } } } })));
-  expect(sent).toHaveLength(2);
-  expect(notices).toMatchObject([{ title: "読み込みました", message: expect.stringContaining("元") }]);
-  window.removeEventListener("sigma-notice", notice);
 });

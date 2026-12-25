@@ -15,6 +15,12 @@ const PICTURES = {
   text: ICONS.copy.picture,
 } as const satisfies Record<OutputFormat, unknown>;
 
+/** 「出力する」に並べる1行。 */
+export interface OutputFormatRow extends ChoiceGroupOption<OutputFormat> {
+  /** 紙面の無い形式で、出した物がどう使えるか。 */
+  about?: string;
+}
+
 export function isPaperFormat(format: OutputFormat): format is PaperFormat {
   return format === "pdf" || format === "print" || format === "tex";
 }
@@ -22,7 +28,7 @@ export function isPaperFormat(format: OutputFormat): format is PaperFormat {
 export interface OutputPlace {
   isDesktopApp: boolean;
   isEmbedded: boolean;
-  /** 手書きのノートの器 (iPad)。PDF と TeX は器が書く。ファイルとテキストは、ノートの道具のメニューから出す。 */
+  /** 手書きのノートの器 (iPad)。PDF と TeX は器が書く。 */
   isNotebook: boolean;
 }
 
@@ -34,14 +40,18 @@ export interface OutputPlace {
 export function listOutputFormats(
   { isDesktopApp, isEmbedded, isNotebook }: OutputPlace,
   t: Translate<"chrome">,
-): readonly ChoiceGroupOption<OutputFormat>[] {
-  const row = (format: OutputFormat): ChoiceGroupOption<OutputFormat> => ({
+): readonly OutputFormatRow[] {
+  const about: Partial<Record<OutputFormat, string>> = {
+    sigma: t(isNotebook ? "transfer.output.sigmaOnIpadNote" : "transfer.output.sigmaNote"),
+    text: t("transfer.output.textNote"),
+  };
+  const row = (format: OutputFormat): OutputFormatRow => ({
     value: format,
     label: t(`transfer.output.${format}`),
     icon: PICTURES[format],
+    about: about[format],
   });
-  if (isNotebook) return [row("pdf"), row("tex")];
-  if (isDesktopApp && !isEmbedded) return [row("pdf"), row("tex"), row("sigma"), row("text")];
+  if (isNotebook || (isDesktopApp && !isEmbedded)) return [row("pdf"), row("tex"), row("sigma"), row("text")];
   const inBrowser = [row("print"), row("sigma"), row("text")];
   if (isEmbedded) return inBrowser;
   const desktopOnly = { disabled: true, note: t("transfer.output.desktopOnly") };

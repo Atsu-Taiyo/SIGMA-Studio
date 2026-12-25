@@ -4,6 +4,7 @@ import { EXTENSION_ICON_COMPONENTS } from "@/components/editor/extensions/extens
 import type { ChoiceGroupOption } from "@/components/ui/ChoiceGroup";
 import { ICONS } from "@/components/ui/icons";
 import type { ExtensionMenuGroup } from "@/lib/extension-contracts";
+import type { PdfRoom } from "@/lib/goodnotes/pdf-room";
 import type { Translate } from "@/lib/i18n";
 import { isSupportedOverlayImageFile, OVERLAY_IMAGE_FILE_ACCEPT } from "@/lib/overlay-image-files";
 import { isPdfFilename, PDF_IMPORT_ACCEPT } from "@/lib/pdf-import/build-document";
@@ -29,6 +30,8 @@ export interface ImportKind extends ChoiceGroupOption<string> {
     /** 選んだ後に見せる中身の絵。同じ関数を渡し続ける (替わると描き直す)。絵にできなければ null。 */
     picture?(file: File): Promise<Blob | null>;
   };
+  /** PDF に付けられる、書き込む余白。開いたときに選んでおくもの。付けられない行には無い。 */
+  room?: PdfRoom;
   /** 選ぶ所から相手が行うもの (拡張機能)。 */
   run?(): void;
   /** `run` の行の説明。1行目が何をするか、残りは拡張機能がメニューに書いた文。 */
@@ -41,7 +44,12 @@ const FILES = {
   tex: { accept: ".tex,.latex,text/x-tex,application/x-tex", takes: (file) => isTexFilename(file.name) },
   image: { accept: OVERLAY_IMAGE_FILE_ACCEPT, takes: isSupportedOverlayImageFile, multiple: true, picture: async (file) => file },
   sigma: { accept: ".sigma,.json,application/json", takes: (file) => /\.(?:sigma|json)$/i.test(file.name) },
+  goodnotes: { accept: ".goodnotes,.zip", takes: (file) => /\.(?:goodnotes|zip)$/i.test(file.name) },
 } as const satisfies Record<string, NonNullable<ImportKind["file"]>>;
+
+/** 種類のファイルの拡張子。ほかの所にある、ファイルを選ぶ画面へ渡す。 */
+export const importExtensions = (kind: string) =>
+  FILES[kind as keyof typeof FILES].accept.split(",").filter((part) => part.startsWith(".")).map((part) => part.slice(1));
 
 const PICTURES = {
   pdf: ICONS.formatPdf.picture,
@@ -49,6 +57,7 @@ const PICTURES = {
   tex: ICONS.formatTex.picture,
   image: ICONS.formatImage.picture,
   sigma: ICONS.formatSigma.picture,
+  goodnotes: ICONS.note.picture,
   text: ICONS.formatText.picture,
 } as const satisfies Record<keyof typeof FILES | "text", LucideIcon>;
 
@@ -59,6 +68,11 @@ export interface ImportScope {
   drawPdf?(file: File): Promise<Blob | null>;
   /** ほかのアプリに埋め込まれている。デスクトップ版の案内を出さない。 */
   isEmbedded?: boolean;
+  /** 手書きのノートの器 (iPad)。画像と Goodnotes のノートも、新しいノートにできる。 */
+  notebook?: {
+    /** PDF の「書き込む余白」で、前に選んだもの。 */
+    readonly pdfRoom: PdfRoom;
+  };
   /** 開いている教材に入れられるもの。ホームでは無し。 */
   here?: {
     /** 問題や本文。ホワイトボードと、紙面を写した教材 (PDF・PowerPoint) には、本文の並びが無い。 */
@@ -71,7 +85,7 @@ export interface ImportScope {
 
 /** 「取り込む」に並べるもの。拡張機能が足したものは、その名前の見出しの下に続ける。 */
 export function listImportKinds(
-  { readsPdf, drawPdf, isEmbedded, here, extensions = [], runExtension }: ImportScope,
+  { readsPdf, drawPdf, isEmbedded, notebook, here, extensions = [], runExtension }: ImportScope,
   t: Translate<"chrome">,
 ): readonly ImportKind[] {
   const row = (value: keyof typeof PICTURES, places: readonly ImportPlace[]): ImportKind => ({
@@ -82,12 +96,19 @@ export function listImportKinds(
     ...(value !== "text" && { file: FILES[value] }),
   });
   const content: readonly ImportPlace[] = here?.content ? ["here", "fresh"] : ["fresh"];
-  const pdf: ImportKind = { ...row("pdf", ["fresh"]), file: { ...FILES.pdf, picture: drawPdf } };
+  const pdf: ImportKind = { ...row("pdf", ["fresh"]), file: { ...FILES.pdf, picture: drawPdf }, room: notebook?.pdfRoom };
+  const imagePlaces: readonly ImportPlace[] = [...(here?.image ? ["here" as const] : []), ...(notebook ? ["fresh" as const] : [])];
+  // ノートは写真を JPEG に描き直して置く。HEIC など、端末が読めるものは何でも選べる。
+  const image: ImportKind = {
+    ...row("image", imagePlaces),
+    ...(notebook && { file: { ...FILES.image, accept: "image/*", takes: (file) => file.type.startsWith("image/") } }),
+  };
   return [
     ...(readsPdf ? [pdf] : []),
+    ...(notebook ? [row("goodnotes", ["fresh"])] : []),
     row("powerPoint", ["fresh"]),
     row("tex", content),
-    ...(here?.image ? [row("image", ["here"])] : []),
+    ...(imagePlaces.length > 0 ? [image] : []),
     row("sigma", content),
     row("text", content),
     ...(readsPdf || isEmbedded ? [] : [{ ...pdf, disabled: true, note: t("transfer.output.desktopOnly") }]),

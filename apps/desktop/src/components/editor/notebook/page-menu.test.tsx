@@ -3,6 +3,7 @@ import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SigmaDocument } from "@/features/document";
+import { addInkStrokes, createInkStroke } from "@/lib/notebook-ink";
 import { notebookSections } from "@/lib/notebook";
 import { moveSheets } from "@/lib/notebook-pages";
 import { PageSidebar, type PageEdit } from "./PageSidebar";
@@ -12,6 +13,13 @@ vi.mock("./ink-geometry", async actual => ({ ...await actual<typeof import("./in
   sheetPlaces: (_: HTMLElement, doc: SigmaDocument, count: number) =>
     ({ count, stride: 100, drawn: () => undefined, pages: new Map(notebookSections(doc).map(({ id }, i) => [id, i])) }) }));
 
+// The pages which go out, with or without their tape.
+const wentOut = vi.fn();
+vi.mock("./PageOutput", () => ({ PageOutput: ({ output, omitTape }: { output: { format: string; pages: number[] }; omitTape: boolean }) => {
+  wentOut(output.format, output.pages, omitTape);
+  return null;
+} }));
+
 /**
  * On the PC a page goes one place on from its menu as well, which the keyboard opens: the browser sends the event of the
  * second button to the page with the focus (Control+Return on a Mac, the menu key or Shift+F10 elsewhere). The iPad has no such items.
@@ -20,21 +28,23 @@ const ignore = () => {}, told = vi.fn(), PANEL = { form: "beside", open: true } 
 const NOTE = { type: "doc", version: "2.1", metadata: { title: "ノート" },
   content: ["a", "b", "c"].flatMap(id => [{ type: "pageSection", id }, { type: "paragraph", id: "p_" + id, children: [] }]) } as unknown as SigmaDocument;
 let root: Root, canvas: HTMLElement;
-function Note({ pc }: { pc: boolean }) {
-  const [doc, change] = useState(NOTE);
+function Note({ pc, note = NOTE }: { pc: boolean; note?: SigmaDocument }) {
+  const [doc, change] = useState(note);
   function edit(edit: PageEdit) {
     told(edit);
     if (edit.kind === "move") change(moveSheets(doc, edit.ids, edit.before));
     return true;
   }
-  return <PageSidebar panel={PANEL} canvas={canvas} doc={doc} paged={doc} count={3} current={1} omitTape={false} pc={pc ? {} : undefined}
+  return <PageSidebar panel={PANEL} canvas={canvas} doc={doc} paged={doc} count={3} current={1} pc={pc ? {} : undefined}
     go={ignore} went={ignore} add={ignore} spent={ignore} undo={ignore} edit={edit}/>;
 }
 const show = (pc: boolean) => act(() => root.render(<Note pc={pc}/>));
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  canvas = document.body.appendChild(document.createElement("div"));
+  const shell = document.body.appendChild(document.createElement("div"));
+  shell.className = "app-shell";
+  canvas = shell.appendChild(document.createElement("div"));
   Object.assign(canvas.style, { width: "700px" });
   canvas.dataset.pageHeight = "990";
   root = createRoot(document.body.appendChild(document.createElement("div")));
@@ -88,4 +98,34 @@ it("is without them on the iPad, where a finger pulls the page", async () => {
   const names = items().map(item => item.textContent);
   expect(names).toContain("複製");
   expect(names.filter(name => ["前へ", "後ろへ", "前と結合", "分ける"].includes(name!))).toEqual([]);
+});
+
+it("leaves the tape out of the pages which go out from the iPad, where it is asked to", async () => {
+  Object.assign(window, { webkit: { messageHandlers: { notebook: { postMessage: ignore } } } });
+  try {
+    const TAPED = addInkStrokes(NOTE, [createInkStroke([{ x: 1, y: 1 }, { x: 9, y: 1 }], "tape", "#ccc", 9)]);
+    const tape = () => document.querySelector<HTMLElement>("[role=switch][aria-label=テープを外す]");
+    const menuOf = (page: number) => send(pages()[page], new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    const pick = (name: string) => act(async () => items().find(item => item.textContent === name)!.click());
+    show(false);
+    await menuOf(1);
+    expect(tape(), "a note without tape has nothing to leave out").toBeNull();
+    await press("Escape");
+
+    act(() => root.render(<Note key="taped" pc={false} note={TAPED}/>));
+    await menuOf(1);
+    await pick("PDF");
+    expect(wentOut).toHaveBeenLastCalledWith("pdf", [1], false);
+    act(() => root.render(<Note key="again" pc={false} note={TAPED}/>));
+    await menuOf(2);
+    act(() => tape()!.click());
+    expect(items(), "the menu stays for the row which is pressed next").not.toEqual([]);
+    await pick("選ぶ");
+    expect(tape()!.getAttribute("aria-checked"), "it is the same above the buttons of chosen pages").toBe("true");
+    const button = Array.from(document.querySelectorAll<HTMLElement>("footer button")).find(({ textContent }) => textContent === "PDF")!;
+    await act(async () => button.click());
+    expect(wentOut).toHaveBeenLastCalledWith("pdf", [2], true);
+  } finally {
+    Reflect.deleteProperty(window, "webkit");
+  }
 });

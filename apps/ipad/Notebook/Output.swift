@@ -47,10 +47,14 @@ extension NotebookController {
         return message
     }
 
-    /// A TeX project begins (`tex-output.ts`). The screen stays as it is, and nothing on it can be pressed, while the page shows its sheets.
+    /// A TeX project begins (`tex-output.ts`).
     func beginTex(paper: CGSize) async throws {
         endTex()
         texProject = try TexProject(paper: paper)
+        await holdScreen()
+    }
+    /// The screen stays as it is, and nothing on it can be pressed, while the page shows its sheets.
+    private func holdScreen() async {
         guard let picture = try? await web.takeSnapshot(configuration: nil) else { return }
         let view = UIImageView(image: picture)
         view.frame = web.frame
@@ -59,13 +63,13 @@ extension NotebookController {
         stage.addSubview(view)
         heldScreen = view
     }
-    /// All sheets are printed. The person chooses where the ZIP goes.
-    func saveTex(_ sources: [String: String], name: String) async throws {
+    /// All sheets are printed. The person chooses where the ZIP goes, or calls it off (`false`).
+    func saveTex(_ sources: [String: String], name: String) async throws -> Bool {
         guard let texProject else { throw CocoaError(.fileNoSuchFile) }
         releaseScreen()
         let url = try temporaryFile(name)
         try await texProject.pack(sources, fonts: WebResources.bundled.directory.appendingPathComponent("tex-fonts", isDirectory: true), to: url)
-        present(UIDocumentPickerViewController(forExporting: [url], asCopy: false), animated: true)
+        return await picker.place([url], over: self)
     }
     func endTex() {
         texProject?.remove()
@@ -77,24 +81,47 @@ extension NotebookController {
         heldScreen = nil
     }
 
+    /// The pages of 「出力する」 as a PDF, under the name the page gives it. The person chooses where it goes, or calls it off (`false`).
+    func savePDF(surface: String, revision: Int, name: String) async throws -> Bool {
+        guard !switching, web.isUserInteractionEnabled else { throw CocoaError(.fileReadUnknown) }
+        let files: [URL]
+        do {
+            await holdScreen()
+            defer { releaseScreen() }
+            files = try await printPages(nil, of: surface, revision: revision, format: "pdf", to: temporaryFile(name))
+        }
+        return await picker.place(files, over: self)
+    }
+
+    /// Pages of the list, or what was selected on the paper.
+    func saveOutput(_ selected: PageOutput) async {
+        defer { dispatch("sigma-page-output", selected.surface) }
+        guard !switching, web.isUserInteractionEnabled else { return }
+        do {
+            let files = try await printPages(selected.pages, of: selected.surface, revision: selected.revision, format: selected.format, to: copyURL(selected.format))
+            present(UIDocumentPickerViewController(forExporting: files, asCopy: false), animated: true)
+        } catch {
+            #if DEBUG
+            let reason = "\((error as NSError).domain) \((error as NSError).code) \((error as NSError).userInfo["WKJavaScriptExceptionMessage"] ?? error.localizedDescription)"
+            #else
+            let reason = "ページの読み込み後にもう一度お試しください。"
+            #endif
+            notice(selected.format == "png" ? "画像を作成できませんでした" : "PDFを作成できませんでした", reason)
+        }
+    }
+
     // Render the public print surface one page at a time, including its own
     // pagination and visible layers. Rasterize to keep masked text out of PDF extraction.
-    func saveOutput(_ selected: PageOutput? = nil) async {
-        defer {
-            if let selected { dispatch("sigma-page-output", selected.surface) }
-        }
-        guard !switching, web.isUserInteractionEnabled else { return }
+    private func printPages(_ wanted: [Int]?, of surface: String, revision: Int, format: String, to url: URL) async throws -> [URL] {
         web.isUserInteractionEnabled = false
         defer { web.isUserInteractionEnabled = true }
         do {
-            let format = selected?.format ?? "pdf"
-            let url = try copyURL(format)
-            var arguments: [String:Any] = ["surface":selected?.surface ?? "", "revision":selected?.revision ?? 0]
+            var arguments: [String:Any] = ["surface":surface, "revision":revision]
             let setup = """
                 await document.fonts.ready;
-                const root = surface ? [...document.querySelectorAll('.notebook-page-output [data-paged-surface-id]')]
+                const root = [...document.querySelectorAll(':is(.notebook-page-output, .preview-drawer) [data-paged-surface-id]')]
                   .find(el => el.dataset.pagedSurfaceId === surface && el.dataset.pagedSurfaceState === 'ready'
-                    && Number(el.dataset.pagedSurfaceRevision) === revision) : document.querySelector('.preview-drawer');
+                    && Number(el.dataset.pagedSurfaceRevision) === revision);
                 if (!root) throw Error('No print surface');
                 const pages = root.querySelectorAll('.paged-surface-pages .paged-surface-page');
                 const p = pages[0];
@@ -115,7 +142,7 @@ extension NotebookController {
             let writer = format == "pdf" ? CGContext(url as CFURL,mediaBox:&mediaBox,nil) : nil
             guard format == "png" || writer != nil else { throw CocoaError(.fileWriteUnknown) }
             let scale = min(web.bounds.width/info[1],web.bounds.height/info[2],1)
-            let indices = selected?.pages ?? Array(0..<Int(info[0]))
+            let indices = wanted ?? Array(0..<Int(info[0]))
             guard indices.allSatisfy({ $0 < Int(info[0]) }) else { throw CocoaError(.fileReadCorruptFile) }
             var files = [URL]()
             for index in indices {
@@ -157,16 +184,10 @@ extension NotebookController {
                 files.append(url)
             }
             _ = try await web.evaluateJavaScript("document.getElementById('sigma-output-page')?.remove(); true")
-            let picker = UIDocumentPickerViewController(forExporting:files,asCopy:false)
-            present(picker,animated:true)
+            return files
         } catch {
             _ = try? await web.evaluateJavaScript("document.getElementById('sigma-output-page')?.remove(); true")
-            #if DEBUG
-            let reason = "\((error as NSError).domain) \((error as NSError).code) \((error as NSError).userInfo["WKJavaScriptExceptionMessage"] ?? error.localizedDescription)"
-            #else
-            let reason = "ページの読み込み後にもう一度お試しください。"
-            #endif
-            notice(selected?.format == "png" ? "画像を作成できませんでした" : "PDFを作成できませんでした", reason)
+            throw error
         }
     }
 }

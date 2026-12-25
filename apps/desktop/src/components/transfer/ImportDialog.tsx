@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
 
+import { paperPictureStyle } from "@/components/editor/notebook/PaperPicture";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Segmented } from "@/components/ui/Segmented";
 import { TextArea } from "@/components/ui/TextField";
 import { classifyPastedDocumentText, pastedDocumentFile } from "@/lib/document-text-transfer";
+import { PDF_ROOM_SIZES, PDF_ROOMS, type PdfRoom } from "@/lib/goodnotes/pdf-room";
 import { useT } from "@/lib/i18n/react";
 import { recoverSigmaDocument } from "@/lib/sigma-doc-schema";
 import { readLastTransfer, rememberTransfer } from "@/lib/transfer-preferences";
@@ -19,6 +21,8 @@ export interface ImportRequest {
   kind: string;
   place: ImportPlace;
   files: readonly File[];
+  /** 書き込む余白。付けられる種類だけにある。 */
+  room?: PdfRoom;
 }
 
 /** `freshOnly`: 開いている教材には入れられない中身だった。新しい教材を選び直して、もう一度押せる。 */
@@ -60,6 +64,8 @@ export function ImportDialog({ kinds, wanted, placeLabels, pickFile, onImport, o
   const kind = kinds.find((candidate) => candidate.value === kindId && !candidate.disabled) ?? chooseKind(kinds);
   const [wantedPlace, setWantedPlace] = useState(wanted?.place);
   const place = wantedPlace && kind.places.includes(wantedPlace) ? wantedPlace : kind.places[0];
+  const [wantedRoom, setWantedRoom] = useState<PdfRoom>();
+  const room = kind.room && (wantedRoom ?? kind.room);
   const [files, setFiles] = useState<readonly File[]>([]);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -73,6 +79,7 @@ export function ImportDialog({ kinds, wanted, placeLabels, pickFile, onImport, o
   const busy = progress !== null;
   const pastes = !kind.file && !kind.run;
   const ready = kind.run ? true : pastes ? text.trim() !== "" : files.length > 0;
+  const pictured = files.length > 0 && kind.file?.picture !== undefined;
 
   // ファイルが決まったら、次に押すのは「取り込む」。そのまま Enter で進める。縦に積む狭い窓では、選んだものを見える所へ送る。
   useEffect(() => {
@@ -122,7 +129,7 @@ export function ImportDialog({ kinds, wanted, placeLabels, pickFile, onImport, o
     setError(null);
     setProgress("");
     const { signal } = runningRef.current = new AbortController();
-    const outcome = await onImport({ kind: kind.value, place, files: chosen }, setProgress, signal);
+    const outcome = await onImport({ kind: kind.value, place, files: chosen, room }, setProgress, signal);
     if (signal.aborted) return;
     setProgress(null);
     if (outcome === "imported") {
@@ -170,6 +177,14 @@ export function ImportDialog({ kinds, wanted, placeLabels, pickFile, onImport, o
   };
 
   const placeLabel = (candidate: ImportPlace) => placeLabels?.[candidate] ?? t(`transfer.import.${candidate}`);
+  /** 横に並べて1つを選ぶ設定。取り込んでいる間は変えられない。 */
+  const choice = <T extends string>(values: readonly T[], current: T | undefined, name: (value: T) => string, change: (value: T) => void) => (
+    <Segmented fill>
+      {values.map((value) => (
+        <button key={value} type="button" aria-pressed={value === current} disabled={busy} onClick={() => change(value)}>{name(value)}</button>
+      ))}
+    </Segmented>
+  );
   const chooseFile = kind.file ? (
     <Button disabled={busy} onClick={() => void pick()}>
       {t(files.length > 0 ? "transfer.import.chooseOther" : "transfer.import.choose")}
@@ -178,23 +193,25 @@ export function ImportDialog({ kinds, wanted, placeLabels, pickFile, onImport, o
   return (
     <TransferDialog
       size="lg"
+      surfaceClassName={pictured ? styles.pictured : undefined}
       title={t("transfer.import.title")}
       choicesLabel={t("transfer.import.kinds")}
       choices={kinds}
       value={kind.value}
       onChange={choose}
       settings={(
-        <TransferSetting label={t("transfer.import.place")}>
-          {kind.places.length > 1 ? (
-            <Segmented fill>
-              {kind.places.map((candidate) => (
-                <button key={candidate} type="button" aria-pressed={candidate === place} disabled={busy} onClick={() => { setWantedPlace(candidate); setError(null); }}>
-                  {placeLabel(candidate)}
-                </button>
-              ))}
-            </Segmented>
-          ) : <span className={styles.place}>{placeLabel(place)}</span>}
-        </TransferSetting>
+        <>
+          {room && (
+            <TransferSetting label={t("transfer.import.room")}>
+              {choice(PDF_ROOMS, room, (candidate) => t(`transfer.import.rooms.${candidate}`), setWantedRoom)}
+            </TransferSetting>
+          )}
+          <TransferSetting label={t("transfer.import.place")}>
+            {kind.places.length > 1
+              ? choice(kind.places, place, placeLabel, (candidate) => { setWantedPlace(candidate); setError(null); })
+              : <span className={styles.place}>{placeLabel(place)}</span>}
+          </TransferSetting>
+        </>
       )}
       status={progress || undefined}
       error={error}
@@ -230,10 +247,10 @@ export function ImportDialog({ kinds, wanted, placeLabels, pickFile, onImport, o
             value={text}
             onChange={(event) => { setText(event.target.value); setError(null); }}
           />
-        ) : files.length > 0 && kind.file?.picture ? (
+        ) : pictured ? (
           <div className={styles.chosen}>
             <div className={styles.files} data-many={files.length > 1 || undefined}>
-              {files.map((file, index) => <ChosenFile key={index} file={file} kind={kind} />)}
+              {files.map((file, index) => <ChosenFile key={index} file={file} kind={kind} room={room} />)}
             </div>
             {chooseFile}
           </div>
@@ -262,10 +279,17 @@ export function ImportDialog({ kinds, wanted, placeLabels, pickFile, onImport, o
   );
 }
 
-/** 選んだファイルの中身の絵 (画像と、PDF の1ページ目) と名前。描けるまでと描けないときは、種類の絵を出す。 */
-function ChosenFile({ file, kind }: { file: File; kind: ImportKind }) {
+/** 書き込む余白の罫線。紙を選ぶ所の見本と同じく、間を広げて描く。 */
+const RULED = paperPictureStyle("lines", 200);
+
+/**
+ * 選んだファイルの中身の絵 (画像と、PDF の1ページ目) と名前。描けるまでと描けないときは、種類の絵を出す。
+ * 書き込む余白を付けるときは、取り込んだ後の紙と同じだけ広げて見せる。
+ */
+function ChosenFile({ file, kind, room = "none" }: { file: File; kind: ImportKind; room?: PdfRoom }) {
   const Icon = kind.icon;
   const picture = kind.file?.picture;
+  const { right, below } = PDF_ROOM_SIZES[room];
   const [shown, setShown] = useState<{ file: File; url: string } | null>(null);
   useEffect(() => {
     let left = false;
@@ -284,8 +308,13 @@ function ChosenFile({ file, kind }: { file: File; kind: ImportKind }) {
     <figure className={styles.chosenFile}>
       <span className={styles.picture}>
         {shown?.file === file ? (
-          // eslint-disable-next-line @next/next/no-img-element -- object URL of the chosen file; Next Image cannot load it.
-          <img src={shown.url} alt="" onError={() => setShown(null)} />
+          <span
+            className={styles.paper}
+            style={{ ...(room !== "none" && RULED), gridTemplate: `1fr ${below}fr / 1fr ${right}fr`, "--wide": 1 + right, "--tall": 1 + below } as CSSProperties}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element -- object URL of the chosen file; Next Image cannot load it. */}
+            <img src={shown.url} alt="" onError={() => setShown(null)} />
+          </span>
         ) : <Icon size={24} aria-hidden="true" />}
       </span>
       <figcaption>{file.name}</figcaption>

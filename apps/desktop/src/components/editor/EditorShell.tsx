@@ -337,13 +337,13 @@ getAppLocale
 } from "@/lib/i18n";
 import { useT } from "@/lib/i18n/react";
 import { createId } from "@/lib/id";
-import { notebookHost, sendToTablet } from "./notebook/host";
 import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { settleNotebookEdit } from "@/lib/notebook";
 import { withSheets, type BlankSheet } from "@/lib/notebook-next-sheets";
 import { noteLocalEdit, noteRestoredBody } from "@/components/editor/page-canvas/use-figures-follow-text";
 import { foldFigureLayer } from "./notebook/figures";
 import { KeptPagesNotice } from "./notebook/KeptPagesNotice";
+import { noticeInApp } from "./notebook/host";
 import { NextSheet } from "./notebook/NextSheet";
 import { NextSheets } from "./notebook/next-sheets";
 import { openInkOverlay } from "./overlay-canvas/ink-overlay";
@@ -786,7 +786,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     }
     setSaveState("warning");
     setStatusMessage(message);
-  }, [setSaveState, setStatusMessage, tE]);
+    // ノートの道具には、保存の状態を出す所が無い。
+    if (embeddedHostRef.current?.notebook) noticeInApp(t("transfer.import.done"), message);
+  }, [setSaveState, setStatusMessage, t, tE]);
   const { recentFontFamilies, textFontSize, setTextFontSize, textFontSizeMixed, setTextFontSizeMixed, fontSizeInput, setFontSizeInput, boxedTextPaddingY: reportedBoxedTextPaddingY, setBoxedTextPaddingY, boxedTextActive: reportedBoxedTextActive, boldActive: reportedBoldActive, italicActive: reportedItalicActive, underlineActive: reportedUnderlineActive, blockStyleState, documentTextFormatTarget, hasMultiEditorTextRunSpan, boxedTextVariant: reportedBoxedTextVariant, setBoxedTextVariant, boxedTextRoundness: reportedBoxedTextRoundness, setBoxedTextRoundness, textColor, setTextColor, textBackgroundColor, setTextBackgroundColor, strokeColor, setStrokeColor, fontFamily, setFontFamily, preferredFontFamily, getPreferredFontFamily, defaultFontFamily, startDocumentFont, lineHeight, setLineHeight, lineHeightInput, setLineHeightInput, lineHeightInputError, setLineHeightInputError, lineHeightCustomOpen, setLineHeightCustomOpen, getLastBoxedFormat, rememberBoxedFormat, saveEditorFontFamilyPreference } = useTextFormattingState(ownsWorkspaceInput, !isEmbedded);
   // ツールバーの入力欄へフォーカスが移っても、本文の選択を見せ続ける (`HeldBodySelectionOverlay`)。
   const chromeHeldBodyEditor = useChromeHeldBodySelection();
@@ -1231,9 +1233,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const fileMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const insertMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const [problemLibraryOpen, setProblemLibraryOpen] = useState(false);
-  // 「取り込む」を開いている間だけ入る。中身は、ショートカットが決めた種類と入る先。
-  const [importWanted, setImportWanted] = useState<{ kind?: string; place?: ImportPlace } | null>(null);
-  const openImport = (wanted: { kind?: string; place?: ImportPlace } = {}) => setImportWanted(wanted);
+  // 「取り込む」を開いている間だけ入る。中身は、ショートカットが決めた種類と入る先。ノートでは、本文のどのブロックの下に入れるか (見えている所)。
+  const [importWanted, setImportWanted] = useState<{ kind?: string; place?: ImportPlace; below?: string | null } | null>(null);
+  const openImport = (wanted: { kind?: string; place?: ImportPlace; below?: string | null } = {}) => setImportWanted(wanted);
   const [chemicalFileId, setChemicalFileId] = useState<string | null>(null);
   const aiMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const newDocButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -3369,7 +3371,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const outputFormats = useMemo(() => listOutputFormats({ isDesktopApp, isEmbedded, isNotebook: Boolean(embeddedHost?.notebook) }, t), [embeddedHost, isDesktopApp, isEmbedded, t]);
   const { format: outputFormat, setFormat: setOutputFormat, previewOpen, setPreviewOpen, pdfExporting, exportedFile, setExportedFile, pdfExportError, printPreviewRenderState, setPrintPreviewRenderState, withoutTape, setWithoutTape, openPrintPreview, output } = useDocumentPrintController({
     formats: outputFormats,
-    hostPdf: notebookHost() ? () => sendToTablet({ action: "pdf" }) : undefined,
     figureWarning: figureWarning ? tEditor("figureCopy.exportWarning") : null,
     host: embeddedHost,
     getDocument: getCurrentSessionDocument,
@@ -4186,9 +4187,13 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     tEditor,
     tChrome: t,
   });
-  const importFiles = async ({ kind, place, files }: ImportRequest, report: (progress: string) => void, signal: AbortSignal): Promise<ImportOutcome> => {
+  const importFiles = async (request: ImportRequest, report: (progress: string) => void, signal: AbortSignal): Promise<ImportOutcome> => {
+    const { kind, place, files } = request;
+    if (place === "fresh" && embeddedHost?.imports) return embeddedHost.imports.importFresh(request, report, signal);
     if (kind !== "image") return importFile(files[0], place, report, signal);
-    requestOverlayImages(files);
+    // The tools of a note place the pictures, as they do those which are dropped on it.
+    if (notebookActive && embeddedHost?.notebook) window.dispatchEvent(new CustomEvent("sigma-photo-files", { detail: files }));
+    else requestOverlayImages(files);
     return "imported";
   };
 
@@ -4704,7 +4709,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const resolvedDocumentTitle = documentTitle.text;
   // 問題ライブラリの問題を、いま開いている教材の選んだ位置へ入れる (新しい教材として開く経路は従来どおり)。
   const problemLibraryInsert = useProblemLibraryInsert({
-    active: problemLibraryOpen || importWanted !== null, document, title: resolvedDocumentTitle, selectedId, writable: sessionWritable,
+    active: problemLibraryOpen || importWanted !== null, document, title: resolvedDocumentTitle, selectedId: importWanted?.below ?? selectedId, writable: sessionWritable,
     commitDocumentChange, selectedIdRef, setSelectedId, setSelectedInlineMath, setStatusMessage,
     clock: DOCUMENT_BLOCK_OPERATION_PORTS, tRender: tE, tEditor,
   });
@@ -5479,11 +5484,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         <NotebookTools surface={editorCanvasElement} doc={shownDocument} commit={commitDocumentChange} nextSheets={addsSheets ? nextSheets : undefined}
           discussion={commentPanelProps}
           search={{ query: searchQuery, change: setSearchQuery, next: findNext, previous: findPrevious, matches: searchMatchCount, hidden: problemDisplayEditing.hiddenBlockIds, select: setSelectedId }}
-          tablet={!!embeddedHost?.notebook} file={embeddedHost} whole={exportWholeDocument} board={isWhiteboardDocument ? notebookBoard : undefined} textBoxes={isWhiteboardDocument ? undefined : notebookTextBoxes} undo={undoDocumentChange} redo={redoDocumentChange} nextStep={nextHistoryStep} undoStep={undoStep}
+          tablet={!!embeddedHost?.notebook} file={embeddedHost} board={isWhiteboardDocument ? notebookBoard : undefined} textBoxes={isWhiteboardDocument ? undefined : notebookTextBoxes} undo={undoDocumentChange} redo={redoDocumentChange} nextStep={nextHistoryStep} undoStep={undoStep}
           currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
           figureSelected={overlaySelection.selectedCount > 0} releaseFigures={releaseFigures}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
-          openImport={() => openImport()} openOutput={openPrintPreview} ask={requestAiEditWithScreenshot}
+          openImport={(below) => openImport({ below })} openOutput={() => openPrintPreview()} ask={requestAiEditWithScreenshot}
           close={() => openInkTools(false)} openFile={openDocumentInWorkspace} addBlock={addBlock} outline={embeddedHost?.notebook ? outlineItems : undefined} materials={embeddedHost?.notebook ? materialLibrary : undefined}
           parts={problemDisplayAvailable ? { filter: problemDisplay, toggle: toggleProblemDisplay, hidden: problemDisplayEditing.hiddenShapeIds, blocks: measuredBlocksNow } : undefined}
           textTools={{ text: selectionToolbarBinding.text, lineHeight, setLineHeight: canUseLineHeight ? applyLineHeight : undefined,
@@ -6046,17 +6051,19 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       {importWanted && (
         <ImportDialog
           kinds={listImportKinds({
-            readsPdf: Boolean(getDesktopBridge()?.file.importPdf),
-            drawPdf: drawPdfFirstPage,
+            readsPdf: Boolean(getDesktopBridge()?.file.importPdf || embeddedHost?.imports),
+            drawPdf: embeddedHost?.imports?.drawPdf ?? drawPdfFirstPage,
             isEmbedded,
+            notebook: embeddedHost?.imports,
             here: { content: Boolean(problemLibraryInsert.destination), image: sessionWritable },
             extensions: extensionMenu,
             runExtension: runExtensionItem,
           }, t)}
           wanted={importWanted}
-          // 埋め込み先に教材の一覧は無い。取り込むと、いまの教材と入れ替わる。
-          placeLabels={isEmbedded ? { fresh: t("transfer.import.replace") } : undefined}
-          pickFile={pickImportFile}
+          // 埋め込み先に教材の一覧は無い。取り込むと、いまの教材と入れ替わる。ノートの器は一覧を持つ。
+          placeLabels={embeddedHost?.imports ? { here: t("transfer.import.note.here"), fresh: t("transfer.import.note.fresh") }
+            : isEmbedded ? { fresh: t("transfer.import.replace") } : undefined}
+          pickFile={embeddedHost?.imports?.pickFile ?? pickImportFile}
           onImport={importFiles}
           onClose={() => setImportWanted(null)}
         />
@@ -6086,7 +6093,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       {previewOpen && (
         <OutputDialog
           document={document}
-          fileName={sigmaFileName(document)}
+          fileName={sigmaFileName(document, embeddedHost?.name)}
           formats={outputFormats}
           format={outputFormat}
           onFormatChange={setOutputFormat}

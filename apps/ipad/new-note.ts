@@ -1,14 +1,13 @@
 import { createBlankDocument } from "@/lib/blank-document";
 import { applyNewDocumentPageSetup, getPageLayoutIssues, normalizeNewDocumentPageSetup, type NewDocumentPageSetup, getDefaultPageLayout, normalizePageLayout, PAGE_BACKGROUNDS, type PageBackground, type PageOrientation, type PageSizePreset, type SigmaDocument } from "@/features/document";
 import { isPageTemplate } from "@/components/editor/page-canvas/paper-templates";
+import { PDF_ROOMS, type PdfRoom } from "@/lib/goodnotes/pdf-room";
 import { convertToSections } from "@/lib/notebook";
 
 export const NEW_NOTE = "無題のノート";
 export const NEW_BOARD = "無題のボード";
 
-export type NewKind = "note" | "board" | "pdf";
-/** Where a PDF leaves room to write: on the page itself, below it, or beside it. */
-export type PdfRoom = "none" | "below" | "beside";
+export type NewKind = "note" | "board";
 export const NOTE_SIZES = ["A4", "B5", "A3", "B4"] as const satisfies readonly PageSizePreset[];
 
 export interface NewChoices {
@@ -33,12 +32,12 @@ export function storedChoices(): NewChoices {
   const valid = setup && !getPageLayoutIssues(setup.pageLayout).length ? setup : undefined;
   return {
     setup: valid,
-    kind: one("kind", ["note", "board", "pdf"]),
+    kind: one("kind", ["note", "board"]),
     paper: one("paper", PAGE_BACKGROUNDS),
     size: valid && stored.size === "custom" ? "custom" : one("size", NOTE_SIZES),
     orientation: one("orientation", ["portrait", "landscape"]),
     board: one("board", PAGE_BACKGROUNDS.filter(paper => !isPageTemplate(paper))),
-    room: one("room", ["none", "below", "beside"]),
+    room: one("room", PDF_ROOMS),
   };
 }
 export function storeChoices(choices: NewChoices) {

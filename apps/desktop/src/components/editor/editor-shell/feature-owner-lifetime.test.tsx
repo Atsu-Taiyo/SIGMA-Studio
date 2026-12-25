@@ -151,7 +151,7 @@ describe("print/export owner", () => {
   });
   it("has the app around the editor write the TeX project, under its name for the document, once that is saved", async () => {
     const order: string[] = [];
-    const exportTex = vi.fn<(payload: DesktopPageExportPayload) => Promise<void>>(async () => { order.push("export"); });
+    const exportTex = vi.fn<(payload: DesktopPageExportPayload) => Promise<boolean>>(async () => { order.push("export"); return true; });
     const f = fixture(async () => { order.push("save"); return { ok: true }; }, { host: { name: "ノート 2", exportTex } });
     act(() => current.openPrintPreview("tex"));
     expect(current.previewOpen).toBe(true);
@@ -173,7 +173,7 @@ describe("print/export owner", () => {
       act(() => current.setPrintPreviewRenderState(now => ({ ...now, state, revision, pageCount: revision, document: state === "ready" ? of : undefined })));
     function texFixture(first: ReturnType<typeof doc>) {
       const now = { document: first }, saved: string[] = [], pending: ReturnType<typeof deferred<void>>[] = [];
-      const exportTex = vi.fn<(payload: DesktopPageExportPayload) => Promise<void>>(async () => {});
+      const exportTex = vi.fn<(payload: DesktopPageExportPayload) => Promise<boolean>>(async () => true);
       fixture(async () => {
         const wait = deferred<void>(); pending.push(wait); saved.push(now.document.metadata.title);
         await wait.promise;
@@ -293,14 +293,26 @@ describe("print/export owner", () => {
     act(() => current.openPrintPreview());
     expect(current.withoutTape).toBe(false);
   });
-  it("stays open while the shell that carries the editor writes the PDF", async () => {
-    const hostPdf = vi.fn();
-    const f = fixture(async () => ({ ok: true }), { hostPdf });
+  it("has the app around the editor write the PDF by the rule of its TeX project", async () => {
+    const order: string[] = [];
+    const exportPdf = vi.fn<(payload: DesktopPageExportPayload) => Promise<boolean>>(async () => { order.push("export"); return true; });
+    const f = fixture(async () => { order.push("save"); return { ok: true }; }, { host: { name: "ノート 2", exportPdf } });
     act(() => current.openPrintPreview("pdf"));
     await act(async () => current.output(write));
-    expect(hostPdf).toHaveBeenCalledOnce();
+    expect(order).toEqual(["save", "export"]);
+    expect(exportPdf).toHaveBeenCalledWith({ suggestedName: "ノート 2.pdf", surfaceId: "surface", revision: 2, pageCount: 1, pageWidthMm: 210, pageHeightMm: 297 });
+    expect(current).toMatchObject({ previewOpen: false, exportedFile: null, pdfExportError: null, pdfExporting: false });
     expect(f.exportPdf).not.toHaveBeenCalled();
-    expect(current.previewOpen).toBe(true);
+
+    // Called off at the question where it goes: the dialog is still there with its settings, as on the desktop.
+    act(() => current.openPrintPreview("pdf"));
+    exportPdf.mockResolvedValueOnce(false);
+    await act(async () => current.output(write));
+    expect(current).toMatchObject({ previewOpen: true, format: "pdf", pdfExportError: null, pdfExporting: false });
+
+    exportPdf.mockRejectedValueOnce(new Error(""));
+    await act(async () => current.output(write));
+    expect(current).toMatchObject({ previewOpen: true, pdfExportError: "PDFを出力できませんでした", pdfExporting: false });
   });
 });
 

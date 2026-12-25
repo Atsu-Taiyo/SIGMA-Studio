@@ -6,19 +6,21 @@ import type { ImportPlace } from "@/components/transfer/import-kinds";
 import { normalizeNewFileName } from "@/lib/file-name";
 
 import { useEffect, useState, type RefObject } from "react";
-import { ensurePageLayout, type DocumentBlockClock, type DocumentBlockIdFactory, type SigmaDocument } from "@/features/document";
+import { ensurePageLayout, pruneUnusedDocumentOverlayAssets, type DocumentBlockClock, type DocumentBlockIdFactory, type SigmaDocument } from "@/features/document";
 import type { EditorSaveState } from "@/features/editor-state/types";
 import { writeTextToClipboard } from "@/lib/clipboard-text";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { ipcFailureReason } from "@/lib/ipc-failure-reason";
 import { serializeDocumentText } from "@/lib/document-text-transfer";
-import { downloadBlobInBrowser } from "@/lib/download-file";
 import { resolveDocumentTitle } from "@/lib/document-title";
+import { withoutLostReferences } from "@/lib/object-references";
+import { withoutLostVideos } from "@/lib/notebook-video";
 import type { Translate } from "@/lib/i18n";
 import { takeImportNotes } from "@/lib/import-notes";
 import type { SigmaDocumentRecoveryIssue } from "@/lib/sigma-doc-schema";
 import { createDocumentFromSigmaDocument, type DocumentFileRecord } from "@/lib/storage";
 import { useExtensionImport } from "../extensions/use-extension-import";
+import { shareFile, tellApp } from "../notebook/host";
 import type { PreparedDocumentImport } from "./document-file-import";
 import type { EmbeddedEditorHost } from "./document-lifecycle-types";
 import type { RunDocumentReplacement } from "./document-replacement-gate";
@@ -29,9 +31,9 @@ import { canInsertProblemsInto } from "@/lib/problem-library-insert";
 import type { ProblemInsertResult } from "../ProblemLibraryDialog";
 import { loadCreatedMaterialNotice, type CreatedMaterialNotice } from "./new-material-destination";
 
-/** sigma ファイルに付ける名前。教材に題名が無ければ、中身から決めた題名を使う。 */
-export function sigmaFileName(document: SigmaDocument): string {
-  return `${normalizeNewFileName(resolveDocumentTitle(document, "lesson"))}.sigma`;
+/** sigma ファイルに付ける名前。`name` は、器が教材に付けている名前。どちらも無ければ、中身から決めた題名を使う。 */
+export function sigmaFileName(document: SigmaDocument, name?: string): string {
+  return `${normalizeNewFileName(name || resolveDocumentTitle(document, "lesson"))}.sigma`;
 }
 
 /** 出力の結果。取りやめたときは `done` も `error` も無い。 */
@@ -103,11 +105,16 @@ export function useDocumentFileCommands({
   // テキストはクリップボードへ直接入れ、拒否されたときだけ手で選ぶ面 (テキストを保持) を出す。
   const [documentTextCopyFallback, setDocumentTextCopyFallback] = useState<string | null>(null);
 
-  /** 出力する教材のテキスト。欠けたままの複製を利用者が断ったときは null。 */
+  /**
+   * 出力する教材のテキスト。もう無い物の参照と動画は外す (教材そのものでは、元に戻すと要るので残す)。
+   * 欠けたままの複製を利用者が断ったときは null。
+   */
   const readDocumentText = async (): Promise<string | null> => {
     if (confirmIncompleteCopy && !(await confirmIncompleteCopy())) return null;
     flushOverlayChanges();
-    return serializeDocumentText(exportDocument ? await exportDocument() : documentRef.current);
+    const copy = withoutLostVideos(withoutLostReferences(exportDocument ? await exportDocument() : documentRef.current));
+    const contents = embeddedHostRef.current?.contents;
+    return contents ? contents(pruneUnusedDocumentOverlayAssets(ensurePageLayout(copy))) : serializeDocumentText(copy);
   };
 
   /** 教材を sigma ファイルにする。 */
@@ -115,10 +122,10 @@ export function useDocumentFileCommands({
     try {
       const data = await readDocumentText();
       if (data === null) return {};
-      const suggestedName = sigmaFileName(documentRef.current);
+      const suggestedName = sigmaFileName(documentRef.current, embeddedHostRef.current?.name);
       const bridge = getDesktopBridge();
       if (!bridge) {
-        downloadBlobInBrowser(new Blob([data], { type: "application/json" }), suggestedName);
+        await shareFile(new Blob([data], { type: "application/json" }), suggestedName);
         return { done: true };
       }
       const saved = await bridge.file.saveSigmaDoc({ suggestedName, data });
@@ -135,7 +142,13 @@ export function useDocumentFileCommands({
     try {
       const text = await readDocumentText();
       if (text === null) return {};
-      if (await writeTextToClipboard(text)) setStatusMessage(tEditor("status.documentTextCopied"));
+      const copyText = embeddedHostRef.current?.copyText;
+      const copied = copyText ? await copyText(text).then(() => true, () => false) : await writeTextToClipboard(text);
+      if (copied) {
+        const message = tEditor("status.documentTextCopied");
+        setStatusMessage(message);
+        if (embeddedHostRef.current?.notebook) tellApp(message);
+      }
       // 権限で書けなかったときは行き止まりにせず、手で選べる面に同じテキストを出す。
       else setDocumentTextCopyFallback(text);
       return { done: true };
@@ -181,13 +194,14 @@ export function useDocumentFileCommands({
       const prepared = await convertImportFile(file, DOCUMENT_BLOCK_OPERATION_PORTS, tEditor, report);
       if (signal.aborted) return "cancelled";
       if (place === "fresh") return await completeImport(prepared);
+      const words = embeddedHostRef.current?.notebook ? "transfer.import.note" : "transfer.import";
       // 読み取り専用で開く教材と、紙面の座標が正本の教材は、本文へ混ぜると元の形が壊れる。
       if (prepared.unsupportedSource || !canInsertProblemsInto(prepared.document)) {
-        return { error: tChrome("transfer.import.freshOnly"), freshOnly: true };
+        return { error: tChrome(`${words}.freshOnly`), freshOnly: true };
       }
       const inserted = await insertIntoDocument(prepared.document);
-      if (inserted === "figures") return { error: tChrome("transfer.import.freshOnly"), freshOnly: true };
-      if (inserted === "failed") return { error: tChrome("transfer.import.hereFailed") };
+      if (inserted === "figures") return { error: tChrome(`${words}.freshOnly`), freshOnly: true };
+      if (inserted === "failed") return { error: tChrome(`${words}.hereFailed`) };
       setStatusMessage(tEditor(prepared.successMessageKey));
       announceRecovery(prepared.recoveryIssues);
       return "imported";

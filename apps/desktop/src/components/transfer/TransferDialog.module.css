@@ -75,6 +75,8 @@
   overflow: auto;
   color: var(--danger);
   overflow-wrap: anywhere;
+  /* いくつもの問題は、1行に1つ。 */
+  white-space: pre-line;
 }
 
 .press {
@@ -91,12 +93,13 @@
   background: var(--surface-muted);
 }
 
-/* 幅の狭い窓と画面では、選ぶ・設定する・見る・押すを縦に積む。入りきらないときは全体を送り、ボタンは下に残す。 */
+/* 幅の狭い窓と画面では、選ぶ・設定する・見る・押すを縦に積む。入りきらないときは全体を送り、ボタンは下に残す。
+   見る所の高さは、中身に合わせて置く側が `--pane-min` で変えられる。 */
 @container (max-width: 639px) {
   .frame {
     overflow: auto;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto minmax(200px, 1fr) auto;
+    grid-template-rows: auto auto minmax(var(--pane-min, 200px), 1fr) auto;
     scroll-padding-bottom: 88px;
   }
 

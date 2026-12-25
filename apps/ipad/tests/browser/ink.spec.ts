@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, ERASED, eraserSettings, line, LONG, open, openEraser, pick as choose, reopen, sample, setEraser, strokes, stylus, stylusTap, text } from "./notebook";
+import { button, ERASED, eraserSettings, line, LONG, open, openEraser, openTransfer, pick as choose, reopen, sample, setEraser, strokes, stylus, stylusTap, text } from "./notebook";
 
 const note = () => sample([text("p_a", LONG), text("p_b", LONG), text("p_c", LONG)], [], "2.1");
 const wave = (x: number, y: number, width = 200, height = 9) => Array.from({ length: 40 }, (_, i): [number, number] =>
@@ -265,7 +265,7 @@ test("着いた瞬間にまだ測れていない筆圧は、測れた最初の�
   for (const pressure of never) expect(pressure).toBeCloseTo(.5, 2);
 });
 
-test("PDFにする紙面でも、すべての道具の線が編集画面と同じ形で描かれる", async ({ page }) => {
+test("PDFに出力する紙面でも、すべての道具の線が編集画面と同じ形で描かれる", async ({ page }) => {
   await open(page, note());
   await stylus(page, wave(120, 440));
   for (const [kind, y] of [["万年筆", 500], ["鉛筆", 560]] as const) {
@@ -276,8 +276,7 @@ test("PDFにする紙面でも、すべての道具の線が編集画面と同�
     await choose(page, tool);
     await stylus(page, wave(120, y));
   }
-  await button(page, "その他").click();
-  await page.getByRole("button", { name: "PDFにする" }).click();
+  await openTransfer(page, "出力する");
   // The two are measured on their own: the place of a line on the text may differ by a rounding of the browser.
   const drawn = (place: string) => page.evaluate(selector => Array.from(document.querySelectorAll(selector + " [data-ink]"),
     el => el.innerHTML.replace(/translate\(([^)]*)\)/g, (_, at: string) => "translate(" + at.split(" ").map(v => Math.round(Number(v))).join(" ") + ")")), place);

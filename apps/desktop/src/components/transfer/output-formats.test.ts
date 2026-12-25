@@ -12,12 +12,18 @@ describe("listOutputFormats", () => {
   it("lists what this place can write, and greys out what only the desktop app can", () => {
     expect(list({ isDesktopApp: true })).toEqual(["pdf", "tex", "sigma", "text"]);
     expect(list()).toEqual(["print", "sigma", "text", "(pdf)", "(tex)"]);
-    expect(list({ isNotebook: true, isEmbedded: true })).toEqual(["pdf", "tex"]);
+    expect(list({ isNotebook: true, isEmbedded: true })).toEqual(["pdf", "tex", "sigma", "text"]);
   });
 
   it("does not talk about the desktop app inside another app", () => {
     expect(list({ isEmbedded: true })).toEqual(["print", "sigma", "text"]);
     expect(list({ isEmbedded: true, isDesktopApp: true })).toEqual(["print", "sigma", "text"]);
+  });
+
+  it("says where a sigma file opens: on the iPad in its own app as well", () => {
+    const about = (over: Partial<OutputPlace>) => listOutputFormats(place(over), t).find(({ value }) => value === "sigma")?.about;
+    expect(about({ isNotebook: true, isEmbedded: true })).toBe("Sigma Note と、PC の Sigma Studio で開いて、そのまま編集できます。");
+    expect([about({ isDesktopApp: true }), about({})]).toEqual(Array(2).fill("Sigma Studio で開いて、そのまま編集できます。"));
   });
 
   it("says why a format cannot be taken", () => {

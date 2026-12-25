@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { action, around, kept, library, note, touch } from "./material";
-import { bodyOf, button, glyph, line, LONG, shape, stylus, text } from "./notebook";
+import { bodyOf, button, glyph, line, LONG, openTransfer, shape, stylus, text, transfer } from "./notebook";
 import { press, take } from "./placing";
 
 /** The parts of the problems which a note shows, as under 「設定 > 表示」 of the editor of the material: what was written and drawn there goes with them. */
@@ -170,7 +170,7 @@ test("解答を隠している間のPDFのプレビューにも、解答とそ�
   await stylus(page, line(answer.x, answer.y + answer.height + 2, answer.x + 90, answer.y + answer.height + 2));
   await expect.poll(() => strokes(page)).toHaveLength(2);
   const paper = page.locator(".preview-drawer .paged-surface-page").first();
-  const preview = async () => { await button(page, "その他").tap(); await button(page, "PDFにする").tap(); await expect(paper).toContainText("おわり"); };
+  const preview = async () => { await openTransfer(page, "出力する"); await expect(paper).toContainText("おわり"); };
   const drawn = () => paper.evaluate(el => ["[data-ink-brush]", '[data-overlay-shape-id="by-ask"]', '[data-overlay-shape-id="by-answer"]'].map(one => [...el.querySelectorAll(one)].filter(node => getComputedStyle(node).visibility === "visible").length > 0));
   const written = () => paper.locator("[data-ink-brush]").count();
 
@@ -183,7 +183,7 @@ test("解答を隠している間のPDFのプレビューにも、解答とそ�
   await expect.poll(drawn).toEqual([true, true, false]);
   expect(await written()).toBe(1);
 
-  await page.getByRole("dialog", { name: "出力する", exact: true }).getByRole("button", { name: "閉じる" }).tap();
+  await transfer(page, "出力する").getByRole("button", { name: "閉じる" }).tap();
   await chip(page).getByRole("button", { name: "すべて表示に戻す" }).tap();
   await preview();
   await expect(paper).toContainText("答え1");
@@ -194,6 +194,6 @@ test("解答を隠している間のPDFのプレビューにも、解答とそ�
 test("解答もコメントも無いノートには、入り口を出さない", async ({ page }, info) => {
   await library(page, info, [], undefined, [text("top", "はじめに"), { ...problem(1), solution: [] }]);
   await button(page, "その他").tap();
-  await expect(button(page, "コピーを送る")).toBeVisible();
+  await expect(button(page, "出力する…")).toBeVisible();
   await expect(button(page, "問題と解答の表示")).toHaveCount(0);
 });

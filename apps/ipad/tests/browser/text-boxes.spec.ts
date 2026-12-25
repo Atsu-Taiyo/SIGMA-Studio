@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { make, type Kept } from "./material";
-import { atRest, bodyOf, button, formula, glyph, line as across, LONG, open, pencil, reopen, sample, saved, strokes, text, writeAt } from "./notebook";
+import { atRest, bodyOf, button, formula, glyph, line as across, LONG, open, openTransfer, pencil, reopen, sample, saved, strokes, text, writeAt } from "./notebook";
 
 const note = () => sample([text("p_a", LONG), text("p_b", "")], [], "2.1");
 const boxes = async (page: Page) => ((await saved(page)).pageLayout?.overlay?.overlaySnapshot?.shapes ?? [])
@@ -259,7 +259,7 @@ test("箱は、テキストの道具のまま動かせる", async ({ page }) => 
   expect(await boxes(page)).toHaveLength(1);
 });
 
-test("PDFにする紙面でも、箱は同じ所に同じ幅と折り返しで描かれる", async ({ page }) => {
+test("PDFに出力する紙面でも、箱は同じ所に同じ幅と折り返しで描かれる", async ({ page }) => {
   await open(page, note());
   await button(page, "テキスト・数式").click();
   await writeAt(page, 420, 700, "abcdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyz");
@@ -278,8 +278,7 @@ test("PDFにする紙面でも、箱は同じ所に同じ幅と折り返しで�
   }, [root, box.id] as const);
   const shown = await place(".editor-canvas");
   expect(shown.lines).toBeGreaterThan(1);
-  await button(page, "その他").click();
-  await page.getByRole("button", { name: "PDFにする" }).click();
+  await openTransfer(page, "出力する");
   await expect(page.locator(`.paged-surface-page-slot .page-canvas [data-overlay-shape-id="${box.id}"]`).first()).toBeAttached();
   const printed = await atRest(page, () => place(".paged-surface-page-slot"));
   expect(Math.abs(printed.x - shown.x) + Math.abs(printed.y - shown.y) + Math.abs(printed.w - shown.w)).toBeLessThanOrEqual(2);

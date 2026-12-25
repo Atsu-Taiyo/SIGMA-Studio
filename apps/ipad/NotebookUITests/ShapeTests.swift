@@ -184,13 +184,13 @@ final class ShapeTests: UXMeasure {
         }
         newNote()
         openRecord()
-        XCTAssertFalse(control("書き出す").exists)
+        XCTAssertFalse(control("出力する").exists)
         XCTAssertTrue(tap("書いた線の記録"))
         XCTAssertTrue(tap("閉じる"))
         pencil([seven(CGPoint(x: 200, y: 400))])
         sleep(2)
         openRecord()
-        XCTAssertTrue(tap("書き出す"))
+        XCTAssertTrue(tap("出力する"))
         let sheet = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", "ActivityListView")).firstMatch
         let shown = sheet.waitForExistence(timeout: 10) || app.otherElements["UIActivityContentView"].waitForExistence(timeout: 2)
         shot("record-share-sheet")

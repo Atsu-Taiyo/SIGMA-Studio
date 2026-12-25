@@ -136,6 +136,33 @@ describe("ImportDialog", () => {
     expect(dialog().querySelector('[role="group"][aria-label="取り込み先"]')?.textContent).toContain("「数学」の新しい教材");
   });
 
+  it("asks where a PDF leaves room to write, and shows the first page on the paper it will be on", async () => {
+    await open({ ...INSIDE, notebook: { pdfRoom: "below" } });
+    const rooms = () => dialog().querySelector('[role="group"][aria-label="書き込む余白"]');
+    const paper = () => (dialog().querySelector("figure img")!.parentElement as HTMLElement).style.gridTemplate;
+    expect(rooms()?.nextElementSibling?.getAttribute("aria-label")).toBe("取り込み先");
+    await click(row("goodnotes"));
+    expect(rooms()).toBeNull();
+    await drop(named("教材.pdf"));
+    expect(button("下").getAttribute("aria-pressed")).toBe("true");
+    expect(paper()).toBe("1fr 0.5fr / 1fr 0fr");
+    await click(button("右"));
+    expect(paper()).toBe("1fr 0fr / 1fr 0.6fr");
+    onImport.mockReturnValueOnce(new Promise(() => {}));
+    await click(main());
+    expect(onImport.mock.calls[0][0]).toMatchObject({ kind: "pdf", room: "beside" });
+    expect(button("なし").disabled).toBe(true);
+  });
+
+  it("neither asks nor adds room where a PDF is taken apart into a material", async () => {
+    await open();
+    await drop(named("教材.pdf"));
+    expect(dialog().querySelector('[role="group"][aria-label="書き込む余白"]')).toBeNull();
+    expect((dialog().querySelector("figure img")!.parentElement as HTMLElement).style.gridTemplate).toBe("1fr 0fr / 1fr 0fr");
+    await click(main());
+    expect(onImport.mock.calls[0][0].room).toBeUndefined();
+  });
+
   it("starts from the asked kind and place, then from the one used last", async () => {
     window.localStorage.setItem("sigma-studio:last-import-kind", "tex");
     await open(INSIDE, { wanted: { kind: "sigma", place: "fresh" } });

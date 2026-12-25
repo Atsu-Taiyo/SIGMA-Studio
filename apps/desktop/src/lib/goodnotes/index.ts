@@ -7,6 +7,7 @@ import { withImportedInk } from "@/lib/notebook-ink-import";
 import { archive, archiveBudget, contents, sources, type ArchiveBudget } from "./archive";
 import { Message } from "./binary";
 import { element, image, stackTexts, type Sheet } from "./elements";
+import { PDF_ROOM_SIZES, type PdfRoom } from "./pdf-room";
 
 const t=createCurrentLocaleTranslator("editor");
 
@@ -25,11 +26,10 @@ export interface ImportResult {
 }
 export interface ImportOptions {
   /** A PDF fills its pages, or leaves ruled room to write below or beside it. */
-  room?:"none"|"below"|"beside";
+  room?:PdfRoom;
   /** Reads a note of this app in the archive, where one of an earlier form has to be read as well. */
   note?:(json:unknown)=>SigmaDocument;
 }
-const ROOM_BELOW=.5, ROOM_BESIDE=.6;
 /** Text without a place of its own starts this far inside the top left of its page. */
 const LEGACY_INSET_PX=24;
 /** Files which are not read are named one by one, up to this many. */
@@ -107,7 +107,8 @@ async function convert(path: string[], bytes: Uint8Array, budget: ArchiveBudget,
     if (ref) {
       const raw=await attachment(ref.attachment);
       const key = ref.attachment+"/"+ref.page;
-      if (raw && raw[0]===37 && render) {
+      // An attachment of Goodnotes can be something else. The pages of a PDF have been drawn above.
+      if (raw && (isPdf || raw[0]===37) && render) {
         paper=backgrounds.get(key);
         if (!paper) {
           try {
@@ -120,7 +121,7 @@ async function convert(path: string[], bytes: Uint8Array, budget: ArchiveBudget,
     }
     const w=paper ? paper.width*UNITS/72 : 1091.35;
     const h=paper ? paper.height*UNITS/72 : 1543.5;
-    const wider=isPdf && room==="beside" ? 1+ROOM_BESIDE : 1, taller=isPdf && room==="below" ? 1+ROOM_BELOW : 1;
+    const {right,below}=PDF_ROOM_SIZES[isPdf ? room : "none"], wider=1+right, taller=1+below;
     const sheetW=w*wider, sheetH=h*taller;
     const model=usual ?? paper;
     if (!i && model) {

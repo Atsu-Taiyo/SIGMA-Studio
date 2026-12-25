@@ -1,7 +1,17 @@
 import type { ReactNode } from "react";
+import type { ImportOutcome, ImportRequest } from "@/components/transfer/ImportDialog";
+import type { ImportScope } from "@/components/transfer/import-kinds";
 import type { SigmaDocument } from "@/features/document";
 import type { MaterialRepository } from "@/lib/runtime/types";
 import type { DesktopPageExportPayload, DesktopStorageChangeEvent } from "@/types/desktop";
+/** What the app around a note does for 「取り込む」: it has the picker of files, and makes the notes. */
+export interface NotebookImports extends NonNullable<ImportScope["notebook"]> {
+  drawPdf(file: File): Promise<Blob | null>;
+  /** Null where the page has a picker of its own for that kind. */
+  pickFile(kind: string): Promise<File | null> | null;
+  /** Makes a new note of the files, which comes to the front. */
+  importFresh(request: ImportRequest, report: (progress: string) => void, signal: AbortSignal): Promise<ImportOutcome>;
+}
 export interface EmbeddedEditorHost {
   notebook?: boolean;
   /** The mark of the app around the editor, in place of the one of SIGMA Studio. */
@@ -30,8 +40,14 @@ export interface EmbeddedEditorHost {
   contents?: (document: SigmaDocument) => string;
   /** Puts text on the clipboard, where the page itself may not. */
   copyText?: (text: string) => Promise<unknown>;
-  /** Writes the print preview as a TeX project, where the app around the editor can. The person chooses there where it goes. */
-  exportTex?: (output: DesktopPageExportPayload) => Promise<void>;
+  /**
+   * Write the pages of the export dialog as a PDF or a TeX project, where the app around the editor can. The person chooses there
+   * where it goes, or calls it off (`false`).
+   */
+  exportPdf?: (output: DesktopPageExportPayload) => Promise<boolean>;
+  exportTex?: (output: DesktopPageExportPayload) => Promise<boolean>;
+  /** The part of the import dialog which belongs to the app around a note. */
+  imports?: NotebookImports;
   /** Where the app keeps the materials of its shelf. Without it they are in the store of the browser. */
   materials?: MaterialRepository;
 }

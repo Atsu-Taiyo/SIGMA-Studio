@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { button, LONG, sample, text } from "./notebook";
+import { button, LONG, openTransfer, sample, text } from "./notebook";
 import { openInApp } from "./fixtures";
 
 /** The app copies one page after the other out of the preview, shows it alone and photographs it. These are its own scripts. */
@@ -21,6 +21,8 @@ const written = (page: Page, sheet: string, at = 0) => page.evaluate(([sheet, at
   return all;
 }, [sheet, at] as const);
 
+/** What the page tells the app of the pages it is to copy (`pdf-output.ts`). */
+interface Asked { surface: string; revision: number; name: string }
 const running = (id: string, words: string) => ({ enabled: true, heightMm: 8, offsetMm: 5, showOnFirstPage: true, blocks: [text(id, words)] });
 const note = () => {
   const doc = sample([text("first", "はじめの行"), ...Array.from({ length: 24 }, (_, i) => text("p" + i, LONG))], [{ id: "box", type: "geo", x: 300, y: 500, rotation: 0,
@@ -30,10 +32,15 @@ const note = () => {
 };
 
 for (const [name, sheets, start] of [
-  ["PDFにする紙", ".preview-drawer", async (page: Page) => {
-    await button(page, "その他").tap();
-    await button(page, "PDFにする").tap();
-    return { surface: "", revision: 0 };
+  ["PDFに出力する紙", ".preview-drawer", async (page: Page, asked: Asked[]) => {
+    const dialog = await openTransfer(page, "出力する");
+    await dialog.getByRole("button", { name: "出力する", exact: true }).tap();
+    await expect.poll(() => asked.length, { timeout: 15_000 }).toBe(1);
+    // The paper stays until the app has the pages, under the name which the note has in the library.
+    await expect(dialog.getByRole("button", { name: "出力しています" })).toBeDisabled();
+    const { surface, revision, name } = asked[0];
+    expect(name).toBe("速さ.pdf");
+    return { surface, revision };
   }],
   ["選んだ紙の画像", ".notebook-page-output", async (page: Page) => {
     await button(page, "ページ一覧").tap();
@@ -47,8 +54,9 @@ for (const [name, sheets, start] of [
   }],
 ] as const) {
   test(`${name}は、アプリが写し取っても、見えているとおりの所にある`, async ({ page }) => {
-    await openInApp(page, note());
-    const which = await start(page), of = `${sheets} [data-paged-surface-state=ready] .paged-surface-page`;
+    const asked: Asked[] = [];
+    await openInApp(page, note(), [], message => message.method === "pdf" ? new Promise(() => { asked.push(message as unknown as Asked); }) : { configured: false, user: null });
+    const which = await start(page, asked), of = `${sheets} [data-paged-surface-state=ready] .paged-surface-page`;
     await expect(page.locator(of)).toHaveCount(2);
     const [count, width] = await run(page, "setup", which) as number[];
     expect([count, width]).toEqual([2, 794]);

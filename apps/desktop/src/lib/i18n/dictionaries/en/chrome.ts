@@ -815,6 +815,7 @@ export const chrome = {
       withoutTape: "Leave out tape",
       waitForPaper: "You can export when the pages are ready",
       sigmaNote: "Opens in Sigma Studio, ready to edit.",
+      sigmaOnIpadNote: "Opens in Sigma Note, and in Sigma Studio on a computer, ready to edit.",
       textNote: "Paste it straight into a chat or an email.",
     },
     import: {
@@ -823,6 +824,7 @@ export const chrome = {
       kinds: "What to import",
       sigma: "sigma file",
       pdf: "PDF",
+      goodnotes: "Goodnotes",
       powerPoint: "PowerPoint",
       tex: "TeX",
       image: "Image",
@@ -837,7 +839,18 @@ export const chrome = {
       freshIn: "A new material in “{{name}}”",
       replace: "Replace this material",
       freshOnly: "This content cannot go into the open material. It will be imported as a new one.",
+      done: "Imported",
       hereFailed: "It could not be added to this material. Check that you can edit it, then try again.",
+      // On the iPad a material is called a note.
+      note: {
+        here: "This note",
+        fresh: "A new note",
+        freshIn: "A new note in “{{name}}”",
+        freshOnly: "This content cannot go into the open note. It will be imported as a new one.",
+        hereFailed: "It could not be added to this note. Check that you can edit it, then try again.",
+      },
+      room: "Room to write",
+      rooms: { none: "None", below: "Below", beside: "Right" },
     },
   },
   problemDisplay: {

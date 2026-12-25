@@ -9,12 +9,7 @@ import { Stack } from "@/components/ui/layout";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { TextArea } from "@/components/ui/TextField";
 import { writeTextToClipboard } from "@/lib/clipboard-text";
-import {
-  classifyPastedDocumentText,
-  pastedDocumentFile,
-} from "@/lib/document-text-transfer";
 import { useT } from "@/lib/i18n/react";
-import { recoverSigmaDocument } from "@/lib/sigma-doc-schema";
 
 import styles from "./DocumentTextTransferDialog.module.css";
 
@@ -79,89 +74,6 @@ export function DocumentTextCopyDialog({ text, onClose }: DocumentTextCopyDialog
             <Button tone="primary" onClick={() => void copy()}>
               {copied ? <Check size={14} aria-hidden="true" /> : <Icon name="copy" size={14} />}
               {t("textTransfer.copyButton")}
-            </Button>
-          </div>
-        </Stack>
-      </ModalBody>
-    </ModalFrame>
-  );
-}
-
-interface DocumentTextImportDialogProps {
-  /** 検証済みのテキストをファイルとして取り込み経路へ渡す。失敗を投げると、面を閉じずに理由を出す。 */
-  onImport: (file: File) => Promise<void>;
-  onClose: () => void;
-  /** 指で使う面。キーボードを勝手に出さず、閉じるのは × だけにする。 */
-  touch?: boolean;
-}
-
-/** SigmaDoc JSON / TeX ソースを貼り付けて教材として開く面。iPad の一覧が使う。 */
-export function DocumentTextImportDialog({ onImport, onClose, touch = false }: DocumentTextImportDialogProps) {
-  const t = useT("editor");
-  const [value, setValue] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [importing, setImporting] = useState(false);
-
-  const submit = async () => {
-    if (importing) {
-      return;
-    }
-    const pasted = classifyPastedDocumentText(value);
-    if (pasted.kind === "empty") {
-      setError(t("textTransfer.emptyError"));
-      return;
-    }
-    if (pasted.kind === "invalidJson") {
-      setError(t("textTransfer.invalidJsonError"));
-      return;
-    }
-    if (pasted.kind === "sigmadoc") {
-      // スキーマ違反はステータスバーへ流さず、貼り直せるこの場で理由を出す。
-      const recovered = recoverSigmaDocument(pasted.value);
-      if (!recovered.ok) {
-        setError(recovered.error);
-        return;
-      }
-    }
-    setImporting(true);
-    try {
-      await onImport(pastedDocumentFile(pasted, t("textTransfer.pastedTitle")));
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
-      return;
-    } finally {
-      setImporting(false);
-    }
-    onClose();
-  };
-
-  return (
-    <ModalFrame open onDismiss={onClose} size="lg" ariaLabel={t("textTransfer.importTitle")}>
-      <ModalHeader
-        title={t("textTransfer.importTitle")}
-        onClose={onClose}
-      />
-      <ModalBody padding="xl">
-        <Stack gap="md">
-          <TextArea
-            className={styles.textArea}
-            data-modal-initial-focus={touch ? undefined : ""}
-            spellCheck={false}
-            disabled={importing}
-            placeholder={t("textTransfer.importPlaceholder")}
-            aria-label={t("textTransfer.importTextAria")}
-            value={value}
-            onChange={(event) => {
-              setValue(event.target.value);
-              setError(null);
-            }}
-          />
-          {error ? <p className={styles.error} role="alert">{error}</p> : null}
-          <div className={styles.actions}>
-            <span className={styles.status} />
-            {!touch && <Button onClick={onClose} disabled={importing}>{t("common.cancel")}</Button>}
-            <Button tone="primary" disabled={importing} onClick={() => void submit()}>
-              {importing ? t("textTransfer.importing") : t("textTransfer.importButton")}
             </Button>
           </div>
         </Stack>
