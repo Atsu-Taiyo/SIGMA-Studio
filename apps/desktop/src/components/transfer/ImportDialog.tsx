@@ -291,6 +291,7 @@ function ChosenFile({ file, kind, room = "none" }: { file: File; kind: ImportKin
   const picture = kind.file?.picture;
   const { right, below } = PDF_ROOM_SIZES[room];
   const [shown, setShown] = useState<{ file: File; url: string } | null>(null);
+  const [size, setSize] = useState({ w: 1, h: 1 });
   useEffect(() => {
     let left = false;
     let url: string | null = null;
@@ -310,10 +311,15 @@ function ChosenFile({ file, kind, room = "none" }: { file: File; kind: ImportKin
         {shown?.file === file ? (
           <span
             className={styles.paper}
-            style={{ ...(room !== "none" && RULED), gridTemplate: `1fr ${below}fr / 1fr ${right}fr`, "--wide": 1 + right, "--tall": 1 + below } as CSSProperties}
+            style={{ ...(room !== "none" && RULED), "--w": size.w, "--h": size.h, "--wide": 1 + right, "--tall": 1 + below } as CSSProperties}
           >
             {/* eslint-disable-next-line @next/next/no-img-element -- object URL of the chosen file; Next Image cannot load it. */}
-            <img src={shown.url} alt="" onError={() => setShown(null)} />
+            <img
+              src={shown.url}
+              alt=""
+              onLoad={({ currentTarget: { naturalWidth: w, naturalHeight: h } }) => setSize(w && h ? { w, h } : { w: 300, h: 300 })}
+              onError={() => setShown(null)}
+            />
           </span>
         ) : <Icon size={24} aria-hidden="true" />}
       </span>
