@@ -4,9 +4,10 @@ import { createRoot } from "react-dom/client";
 import { Editor } from "@tiptap/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRichTextEngineExtensions } from "@/components/tiptap/rich-text-engine";
+import type { OverlayShape, SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import { commitInlineMathDrafts, registerInlineMathDraftCommit } from "@/components/tiptap/inline-math-draft-commit";
-import { withInkShapes } from "@/lib/notebook-ink";
+import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
 import { BODY_WRITING, endWriting, insertFormula, onceConverted, useTextBoxes } from "./use-text-boxes";
 
@@ -95,6 +96,20 @@ describe("what was chosen before, when a text gets the caret", () => {
   });
 });
 
+/** Whatever is open there: only the paper is under a press. */
+function onPaper() {
+  const flow = document.querySelector(".page-flow");
+  for (const [name, under] of [["elementFromPoint", flow], ["elementsFromPoint", [flow]]] as const) Object.defineProperty(document, name, { configurable: true, value: () => under });
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 794, 1123));
+}
+/** Whether the tool took it. The finger leaves where the paper is by then. */
+function tap(target: Element, at: { clientX: number; clientY: number }) {
+  const finger = { bubbles: true, cancelable: true, pointerId: 1, pointerType: "touch", isPrimary: true, ...at }, down = new PointerEvent("pointerdown", finger);
+  act(() => { target.dispatchEvent(down); });
+  act(() => { (target.isConnected ? target : document.querySelector(".page-flow")!).dispatchEvent(new PointerEvent("pointerup", finger)); });
+  return down.defaultPrevented;
+}
+
 /** The page is drawn a moment after a press. A box which was let go is open until then, and may close in the middle of the next press. */
 describe("a tap on a box which was written in just before", () => {
   const AT = { clientX: 330, clientY: 46 }, BESIDE = { clientX: 400, clientY: 700 };
@@ -111,17 +126,8 @@ describe("a tap on a box which was written in just before", () => {
     act(() => root.render(<Tool/>));
     editors.push({ destroy: () => { heard.abort(); act(() => root.unmount()); } } as Editor);
     act(() => box.focus());
-    // Whatever is open there: only the paper is under it.
-    for (const [name, under] of [["elementFromPoint", flow], ["elementsFromPoint", [flow]]] as const) Object.defineProperty(document, name, { configurable: true, value: () => under });
-    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 794, 1123));
-    /** Whether the tool took it. The finger leaves where the paper is by then. */
-    const tap = (target: Element, at = AT) => {
-      const finger = { bubbles: true, cancelable: true, pointerId: 1, pointerType: "touch", isPrimary: true, ...at }, down = new PointerEvent("pointerdown", finger);
-      act(() => { target.dispatchEvent(down); });
-      act(() => { (target.isConnected ? target : flow).dispatchEvent(new PointerEvent("pointerup", finger)); });
-      return down.defaultPrevented;
-    };
-    return { boxes, box, line, flow, earlier, tap };
+    onPaper();
+    return { boxes, box, line, flow, earlier, tap: (target: Element, at = AT) => tap(target, at) };
   }
 
   it.each([
@@ -149,6 +155,43 @@ describe("a tap on a box which was written in just before", () => {
     act(() => box.focus());
     expect(tap(line)).toBe(false);
     expect(boxes.write).not.toHaveBeenCalled();
+  });
+});
+
+/** As on the PC (`isBlankTextBox`): what can be seen without a letter is kept. */
+describe("a new box which is left without a letter", () => {
+  /** What is in the note once a box was begun with a tap on free paper, got this look, and was left again. */
+  async function left(look: Partial<Extract<OverlayShape, { type: "text" }>["props"]>) {
+    const begun = buildInsertShape({ kind: "insert", command: "text" }, { x: 300, y: 500 }, { x: 500, y: 500 }, "b")!, root = createRoot(document.createElement("div"));
+    const boxes = { busy: () => false, release: vi.fn(), body: vi.fn(), write: vi.fn() }, chosen = { any: () => false, clear: vi.fn(), take: vi.fn() };
+    let doc = createBlankDocument();
+    const commit = (change: (doc: SigmaDocument) => SigmaDocument) => { doc = change(doc); return true; };
+    function Tool({ doc }: { doc: SigmaDocument }) { useTextBoxes({ canvas, doc, active: true, finger: false, boxes, chosen, commit }); return null; }
+    const show = (shapes: OverlayShape[]) => act(() => { doc = withInkShapes(doc, shapes); root.render(<Tool doc={doc}/>); });
+    editors.push({ destroy: () => act(() => root.unmount()) } as Editor);
+    show([]);
+    onPaper();
+    tap(document.querySelector(".page-flow")!, { clientX: 300, clientY: 500 });
+    expect(boxes.write).toHaveBeenCalledOnce();
+    canvas.insertAdjacentHTML("beforeend", `<div data-overlay-shape-id="b"><div class="box"></div></div>`);
+    const box = write(".box", "<p></p>").view.dom;
+    show([begun]);
+    act(() => box.focus());
+    show([{ ...begun, props: { ...begun.props, ...look } } as OverlayShape]);
+    expect(inkShapes(doc)).toHaveLength(1);
+    act(() => box.blur());
+    await act(() => new Promise<void>(resolve => { setTimeout(resolve); }));
+    return inkShapes(doc);
+  }
+  it("goes when there is nothing to see", async () => {
+    expect(await left({})).toEqual([]);
+  });
+  it.each<[string, Parameters<typeof left>[0]]>([
+    ["a frame", { dash: "solid" }],
+    ["a fill", { fill: "solid" }],
+    ["underlined blanks, to write on", { blocks: [{ type: "paragraph", id: "line", children: [{ type: "text", text: "\u3000\u3000", marks: ["underline"] }] }] }],
+  ])("stays with %s", async (_, look) => {
+    expect(await left(look)).toMatchObject([{ id: "b", props: look }]);
   });
 });
 

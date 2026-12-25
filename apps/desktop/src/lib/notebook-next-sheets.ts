@@ -1,7 +1,8 @@
 import { createId } from "./id";
-import { inlineNodesToPlainText, type OverlayShape, type PageBackground, type PageSectionBlock, type SigmaBlock, type SigmaDocument } from "@/features/document";
+import type { PageBackground, PageSectionBlock, SigmaBlock, SigmaDocument } from "@/features/document";
 import { hasPageSections, isPageSection, sectionsOf, type SectionRun } from "@/features/document/model/page-section";
 import { requiredSigmaDocVersion } from "@/features/document/model/version";
+import { isBlankTextBox } from "@/features/drawing";
 import { convertToSections } from "./notebook";
 import { areStructurallyEqual } from "./structural-equality";
 import { areWholeDocumentsEquivalent } from "./whole-document-equivalence";
@@ -127,18 +128,16 @@ function untimed(note: SigmaDocument): SigmaDocument {
   return { ...note, pageLayout: overlay.overlaySnapshot?.shapes.length ? { ...layout, overlay: { ...overlay, updatedAt: undefined } } : layout };
 }
 
-/** What is written on a sheet of the note, or hangs on it. Where a figure lies which does not is not known here. */
+/**
+ * What is written on a sheet of the note, or hangs on it. Where a figure lies which does not is not known here. `box`: only a
+ * text box which waits for its first letter, and goes when none comes (`use-text-boxes.ts`).
+ */
 export function whatIsOn(note: SigmaDocument, sheet: BlankSheet): "nothing" | "box" | "something" {
   if (isWrittenOn(runsOf(note).get(sheet.section) ?? sectionsOf(convertToSections(note).content).find(({ blocks }) => blocks[0]?.id === sheet.paragraph), sheet)) return "something";
   const ids = new Set([sheet.section, sheet.paragraph]), names = (value: unknown) => namedBy(value, undefined, ids).size > 0;
   if (names(note.comments) || names(note.ink)) return "something";
   const there = (note.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).filter(shape => shape.type !== "inkLayer" && names(shape));
-  return !there.length ? "nothing" : there.every(isEmptyBox) ? "box" : "something";
-}
-
-/** An empty text box is there while its first letter is awaited, and goes when none comes (`use-text-boxes.ts`). */
-export function isEmptyBox(shape: OverlayShape): boolean {
-  return shape.type === "text" && shape.props.blocks.every(block => "children" in block && Array.isArray(block.children) && !inlineNodesToPlainText(block.children).trim());
+  return !there.length ? "nothing" : there.every(isBlankTextBox) ? "box" : "something";
 }
 
 const runsOf = (doc: SigmaDocument) => new Map(sectionsOf(doc.content).map(run => [run.section.id, run]));
