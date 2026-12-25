@@ -22,6 +22,7 @@ import { figuresForMaterial, NotebookMaterials } from "./NotebookMaterials";
 import { CommentDockPanel, type CommentDockProps } from "../CommentDock";
 import { commentPlace, peopleInNotebook } from "./comments";
 import { countCommentThreads, type CommentView } from "@/lib/comments";
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
 import { useFlushRequests } from "../editor-input-context";
 import { ToolbarPopover } from "../ToolbarPopover";
 import { SwitchField } from "@/components/ui/settings";
@@ -1413,7 +1414,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     if (tablet) window.dispatchEvent(new CustomEvent("sigma-renamed", { detail: { from: name, to: value } }));
   };
   const title = rename ? <input autoFocus defaultValue={name} aria-label={t("notebook.title")} onKeyDown={e => {
-      if (e.nativeEvent.isComposing) return;
+      if (isComposingKeyboardEvent(e.nativeEvent)) return;
       if (e.key === "Enter") e.currentTarget.blur();
       if (e.key === "Escape") setRename(false);
     }}

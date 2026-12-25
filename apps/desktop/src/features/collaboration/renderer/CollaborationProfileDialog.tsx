@@ -213,7 +213,7 @@ export function CollaborationProfileDialog({ user, onClose, onSaved, services }:
               disabled={busy || name === null}
               onChange={(event) => setName(event.currentTarget.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.nativeEvent.isComposing) void save();
+                if (event.key === "Enter") void save();
               }}
             />
             <small className={styles.profileHint}>{t("collaboration.profile.nameHint")}</small>

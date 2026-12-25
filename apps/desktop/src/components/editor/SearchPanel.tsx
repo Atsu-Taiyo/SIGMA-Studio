@@ -37,8 +37,7 @@ export interface Replace {
   all(): void;
 }
 
-/** 変換を確定する Enter は、次へ進む操作ではない。 */
-const entered = (event: KeyboardEvent) => event.key === "Enter" && !event.nativeEvent.isComposing;
+const entered = (event: KeyboardEvent) => event.key === "Enter";
 
 /**
  * 教材の中の検索と置換の欄。欄とボタンは1行に並び、幅が足りない所ではボタンが次の行へ折り返す。
