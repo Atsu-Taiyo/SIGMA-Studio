@@ -122,9 +122,6 @@ export function WorkspaceCreateContextMenu({
           <ContextMenuItem icon={<Pencil size={ICON_SIZE} />} disabled={!canRename} onSelect={() => onRenameFolder(folderId)}>
             {t("action.rename")}
           </ContextMenuItem>
-          <ContextMenuItem icon={<Trash2 size={ICON_SIZE} />} danger disabled={!canDelete} onSelect={() => onDeleteFolder(folderId)}>
-            {t("action.deleteShort")}
-          </ContextMenuItem>
         </>
       )}
       <CreateItems
@@ -136,6 +133,12 @@ export function WorkspaceCreateContextMenu({
       <ContextMenuItem icon={<Building2 size={ICON_SIZE} />} onSelect={onCreateWorkspace}>
         {t("newWorkspace")}
       </ContextMenuItem>
+      {/* 消す操作は、教材・ワークスペースのメニューと同じく一番下に置く。 */}
+      {folderId !== null && (
+        <ContextMenuItem icon={<Trash2 size={ICON_SIZE} />} danger disabled={!canDelete} onSelect={() => onDeleteFolder(folderId)}>
+          {t("action.deleteShort")}
+        </ContextMenuItem>
+      )}
     </ContextMenu>
   );
 }
