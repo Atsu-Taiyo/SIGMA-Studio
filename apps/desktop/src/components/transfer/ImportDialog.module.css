@@ -79,13 +79,16 @@
   color: var(--text-muted);
 }
 
-/* 絵を載せる紙。大きさは絵から決まり、書き込む余白の分だけ右か下へ広がる。広げても `.picture` に収まるように、絵のほうを縮める。 */
+/* 絵を載せる紙。絵 (`--w`・`--h`) を、書き込む余白の分だけ右か下へ広げた大きさで、`.picture` に収まるまで縮める。
+   大きさは比から決める。中身に合わせる指定 (max-content) だと、iPad を回したときに紙の高さだけが前のまま残る。 */
 .paper {
+  --paper-w: calc(var(--w) * var(--wide));
+  --paper-h: calc(var(--h) * var(--tall));
+
   position: absolute;
   inset: 0;
-  display: grid;
-  width: max-content;
-  height: max-content;
+  width: min(var(--paper-w) * 1px, 100cqw, 100cqh * var(--paper-w) / var(--paper-h));
+  aspect-ratio: var(--paper-w) / var(--paper-h);
   margin: auto;
   background-color: var(--background);
   outline: 1px solid var(--border-subtle);
@@ -93,8 +96,9 @@
 }
 
 .paper img {
-  max-width: calc(100cqw / var(--wide));
-  max-height: calc(100cqh / var(--tall));
+  display: block;
+  width: calc(100% / var(--wide));
+  height: calc(100% / var(--tall));
   /* PDF の紙の色は、描く側によっては透けたまま届く。 */
   background: var(--background);
 }

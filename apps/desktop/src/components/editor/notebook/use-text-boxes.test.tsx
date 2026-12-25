@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRichTextEngineExtensions } from "@/components/tiptap/rich-text-engine";
 import { createBlankDocument } from "@/lib/blank-document";
 import { commitInlineMathDrafts, registerInlineMathDraftCommit } from "@/components/tiptap/inline-math-draft-commit";
-import { BODY_WRITING, insertFormula, onceConverted, useTextBoxes } from "./use-text-boxes";
+import { BODY_WRITING, endWriting, insertFormula, onceConverted, useTextBoxes } from "./use-text-boxes";
 
 /** What the text tool does with the focus. The keyboard and the presses themselves are tried in WebKit (`apps/ipad/tests/browser/`). */
 const editors: Editor[] = [];
@@ -28,6 +28,28 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   document.body.replaceChildren();
+});
+
+describe("a box which was let go while it still opened", () => {
+  const open = () => {
+    canvas.insertAdjacentHTML("beforeend", `<div data-overlay-shape-id="b"><div class="box"></div></div>`);
+    const box = write(".box", "<p></p>").view.dom;
+    box.focus();
+    endWriting();
+    return box;
+  };
+  it("does not take the focus which Tiptap gives it once more", () => {
+    const box = open();
+    expect(document.activeElement).toBe(document.body);
+    box.focus();
+    expect(document.activeElement).toBe(document.body);
+  });
+  it("is written in again once it is pressed", () => {
+    const box = open();
+    box.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    box.focus();
+    expect(document.activeElement).toBe(box);
+  });
 });
 
 describe("what was chosen before, when a text gets the caret", () => {

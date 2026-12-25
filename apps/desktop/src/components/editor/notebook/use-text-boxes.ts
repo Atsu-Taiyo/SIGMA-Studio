@@ -218,6 +218,22 @@ export function textBoxPastePoint(canvas: HTMLElement | null, target: EventTarge
   return { x: (left + right) / 2, y: (top + bottom) / 2 };
 }
 
+/** Tiptap gives an editor which opens the focus twice: at once, and with the next frame. That frame has come by then. */
+const OPENED_MS = 1000;
+/**
+ * Ends the writing. A box which was let go while it still opened stays let go when its focus comes for the second time: it is on
+ * its way out, and WebKit does not tell when what has the focus is taken away. The format of the text would stay on the paper.
+ */
+export function endWriting() {
+  const text = document.activeElement as HTMLElement | null, box = text?.closest("[data-overlay-shape-id]");
+  text?.blur();
+  if (!box) return;
+  const watch = new AbortController(), over = () => watch.abort(), heard = { capture: true, signal: watch.signal };
+  window.addEventListener("focusin", e => { if (e.target instanceof HTMLElement && box.contains(e.target)) e.target.blur(); }, heard);
+  for (const type of ["pointerdown", "keydown"]) window.addEventListener(type, over, heard);
+  window.setTimeout(over, OPENED_MS);
+}
+
 const focusedEditor = (within: string) => (document.activeElement?.closest(within) as (Element & { editor?: Editor }) | null)?.editor;
 const boxEditor = () => focusedEditor(".page-canvas [data-overlay-shape-id] .ProseMirror");
 /** Japanese is being converted, in a box or in the body. */

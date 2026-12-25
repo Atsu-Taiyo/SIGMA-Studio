@@ -103,7 +103,9 @@ final class LibraryTests: UXMeasure {
             sleep(4); shot("p-\(kind)-place")
             app.terminate()
             app.launch()
+            // The first touch takes only the logo of the start away, if that still lies over the note.
             tap("ホーム", timeout: 20)
+            if !control("新しく作る").waitForExistence(timeout: 5) { tap("ホーム") }
         }
     }
 
