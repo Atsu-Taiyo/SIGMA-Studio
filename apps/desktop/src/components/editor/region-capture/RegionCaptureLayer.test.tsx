@@ -89,7 +89,7 @@ beforeEach(() => {
     file: { saveToDownloads: vi.fn(async () => ({ filePath: "/tmp/screenshot.png" })) },
   };
   vi.stubGlobal("ClipboardItem", FakeClipboardItem);
-  // 2 フレーム待ちを時間に頼らず進める。
+  // フレームの待ちを時間に頼らず進める。
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => window.setTimeout(() => callback(0), 0));
   Object.defineProperty(navigator, "clipboard", { value: { write: clipboardWrite }, configurable: true });
 
@@ -206,6 +206,30 @@ describe("RegionCaptureLayer", () => {
     // 撮り終えたら隠していた層は元に戻る (結果を見せてから閉じる)。
     expect((document.querySelector(".region-capture-root") as HTMLElement).style.visibility).toBe("");
     expect(document.documentElement.hasAttribute("data-region-capturing")).toBe(false);
+  });
+
+  it("waits until the screen without the frame has been drawn, however many frames that takes", async () => {
+    // 紙面が重いと、フレームの合図は、枠の残った画面を描いている間にも来る。描けたことは、目印のアニメーションが始まって分かる。
+    let finishDrawing!: () => void;
+    const drawn = new Promise<void>((resolve) => { finishDrawing = resolve; });
+    const animate = vi.spyOn(Element.prototype, "animate").mockImplementation(() => ({ ready: drawn }) as unknown as Animation);
+    try {
+      render();
+      drag([200, 100], [400, 260]);
+      act(() => button("スクリーンショットをコピー").click());
+      await flush();
+      expect(document.querySelector<HTMLElement>(".region-capture-root")?.style.visibility).toBe("hidden");
+      expect(captureRegion).not.toHaveBeenCalled();
+      const waiting = document.body.childElementCount;
+
+      finishDrawing();
+      await flush();
+      expect(hiddenAtCapture).toEqual(["hidden"]);
+      // 目印は片付ける。
+      expect(document.body.childElementCount).toBe(waiting - 1);
+    } finally {
+      animate.mockRestore();
+    }
   });
 
   it("saves the range to the downloads folder", async () => {
