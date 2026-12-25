@@ -26,6 +26,7 @@ function buildLaunchEnv(optionsEnv: Record<string, string> | undefined, explicit
       Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
     );
   if (!explicitShow) {
+    env.SIGMA_HEADLESS ??= "1";
     env.SIGMA_BACKGROUND_TEST ??= "1";
     env.SIGMA_STUDIO_LAUNCH_HIDDEN ??= "1";
     env.PLAYWRIGHT ??= "1";

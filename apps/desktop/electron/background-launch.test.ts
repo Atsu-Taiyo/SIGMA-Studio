@@ -40,15 +40,45 @@ describe("resolveBackgroundLaunchPolicy", () => {
     ["SIGMA_HEADLESS=1", { SIGMA_HEADLESS: "1" }, []],
     ["SIGMA_BACKGROUND_TEST=1", { SIGMA_BACKGROUND_TEST: "1" }, []],
     ["SIGMA_STUDIO_LAUNCH_HIDDEN=1", { SIGMA_STUDIO_LAUNCH_HIDDEN: "1" }, []],
-    ["PLAYWRIGHT=1", { PLAYWRIGHT: "1" }, []],
-    ["NODE_ENV=test", { NODE_ENV: "test" }, []],
     ["--headless flag", {}, ["--headless"]],
     ["--background-test flag", {}, ["--background-test"]],
-  ])("enables full background mode for packaged macOS builds via %s", (_label, env, argv) => {
+  ])("enables full background mode for packaged macOS builds via explicit SIGMA %s", (_label, env, argv) => {
     expect(resolveBackgroundLaunchPolicy({
       env,
       argv: ["/Applications/Sigma Studio.app/Contents/MacOS/Sigma Studio", ...argv],
       isPackaged: true,
+      platform: "darwin",
+    })).toEqual({
+      background: true,
+      openWindowsInactive: true,
+      hideFromDock: true,
+    });
+  });
+
+  it.each([
+    ["PLAYWRIGHT=1", { PLAYWRIGHT: "1" }],
+    ["NODE_ENV=test", { NODE_ENV: "test" }],
+  ])("ignores generic %s for packaged builds so user apps stay visible", (_label, env) => {
+    expect(resolveBackgroundLaunchPolicy({
+      env,
+      argv: ["/Applications/Sigma Studio.app/Contents/MacOS/Sigma Studio"],
+      isPackaged: true,
+      platform: "darwin",
+    })).toEqual({
+      background: false,
+      openWindowsInactive: false,
+      hideFromDock: false,
+    });
+  });
+
+  it.each([
+    ["PLAYWRIGHT=1", { PLAYWRIGHT: "1" }],
+    ["NODE_ENV=test", { NODE_ENV: "test" }],
+  ])("enables background mode via %s when unpackaged", (_label, env) => {
+    expect(resolveBackgroundLaunchPolicy({
+      env,
+      argv: ["electron", "."],
+      isPackaged: false,
       platform: "darwin",
     })).toEqual({
       background: true,

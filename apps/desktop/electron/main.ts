@@ -140,9 +140,10 @@ const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 app.setName(APP_NAME);
 loadElectronEnvFiles();
 const DEV_SERVER_URL = resolveDevServerUrl(app.isPackaged, process.env.SIGMA_STUDIO_DEV_SERVER_URL);
-// Background test mode (SIGMA_HEADLESS=1 / SIGMA_BACKGROUND_TEST=1 / SIGMA_STUDIO_LAUNCH_HIDDEN=1 /
-// PLAYWRIGHT=1 / NODE_ENV=test / --headless / --background-test, unless explicitly overridden by
-// SIGMA_SHOW_WINDOW=1 or SIGMA_STUDIO_LAUNCH_HIDDEN=0) applies to BOTH unpackaged and packaged builds.
+// Background test mode: explicit SIGMA env/flags (SIGMA_HEADLESS=1 / SIGMA_BACKGROUND_TEST=1 /
+// SIGMA_STUDIO_LAUNCH_HIDDEN=1 / --headless / --background-test) apply to both unpackaged and
+// packaged builds; generic PLAYWRIGHT=1 / NODE_ENV=test apply only to unpackaged builds (explicitly
+// overridden by SIGMA_SHOW_WINDOW=1 / SIGMA_STUDIO_LAUNCH_HIDDEN=0 / --show-window).
 // Must run synchronously before `app.whenReady()` so macOS never activates or flashes a Dock icon.
 const BACKGROUND_LAUNCH = resolveBackgroundLaunchPolicy({
   env: process.env,

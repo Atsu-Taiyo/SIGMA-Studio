@@ -58,15 +58,21 @@ export function resolveBackgroundLaunchPolicy({
     || env.SIGMA_STUDIO_LAUNCH_HIDDEN === "0"
     || hasArgFlag(argv, "--show-window");
 
-  const requestedBackground = !explicitShow && (
-    env.SIGMA_HEADLESS === "1"
+  const explicitSigmaBackground = env.SIGMA_HEADLESS === "1"
     || env.SIGMA_BACKGROUND_TEST === "1"
     || env.SIGMA_STUDIO_LAUNCH_HIDDEN === "1"
-    || env.PLAYWRIGHT === "1"
-    || env.NODE_ENV === "test"
     || hasArgFlag(argv, "--headless")
-    || hasArgFlag(argv, "--background-test")
+    || hasArgFlag(argv, "--background-test");
+
+  // Generic test-runner env vars (PLAYWRIGHT=1 / NODE_ENV=test) only activate background mode for
+  // unpackaged builds so an installed user app is never hidden unexpectedly when those vars exist
+  // in the user's shell environment.
+  const unpackagedTestEnv = !isPackaged && (
+    env.PLAYWRIGHT === "1"
+    || env.NODE_ENV === "test"
   );
+
+  const requestedBackground = !explicitShow && (explicitSigmaBackground || unpackagedTestEnv);
 
   return {
     background: requestedBackground,

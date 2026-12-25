@@ -54,8 +54,8 @@ Ctrl+Cまたはアプリの終了で、管理している開発サーバーと�
 フォーカスは奪いません。操作するときはウィンドウをクリックしてください。
 自動テスト・検証（`playwright.electron.config.ts`・`playwright.config.ts`・`layout:audit`・
 `docs:shots`・`figma:record`・`verify-sigma-studio`）では、バックグラウンドモード
-(`SIGMA_BACKGROUND_TEST=1` / `SIGMA_HEADLESS=1` / `SIGMA_STUDIO_LAUNCH_HIDDEN=1` / `PLAYWRIGHT=1` /
-`--headless` / `--background-test`) で起動します。macOS では起動直後に
+(`SIGMA_HEADLESS=1` / `SIGMA_BACKGROUND_TEST=1` / `SIGMA_STUDIO_LAUNCH_HIDDEN=1` / `--headless` /
+`--background-test`。未パッケージ実行時は `PLAYWRIGHT=1` / `NODE_ENV=test` でも有効) で起動します。macOS では起動直後に
 `app.setActivationPolicy("accessory")` と Dock 非表示を行い、すべてのウィンドウを `show: false`・
 `paintWhenInitiallyHidden: true` のまま保つため、Dock アイコンもウィンドウも出ず作業中の
 フォーカスを奪いません。Playwright 側の CDP `Emulation.setFocusEmulationEnabled` で DOM フォーカスを

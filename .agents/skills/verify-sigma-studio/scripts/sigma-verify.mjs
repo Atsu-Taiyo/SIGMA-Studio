@@ -892,6 +892,7 @@ async function runDriver(run, config) {
     Object.assign(env, {
       SIGMA_STUDIO_USER_DATA_DIR: paths.profile,
       SIGMA_STUDIO_LAUNCH_HIDDEN: config.show ? "0" : "1",
+      SIGMA_HEADLESS: config.show ? "0" : "1",
       SIGMA_BACKGROUND_TEST: config.show ? "0" : "1",
       SIGMA_SHOW_WINDOW: config.show ? "1" : "0",
       // No sign-in or sharing server unless the run says so: a verification must not touch real shared materials.
