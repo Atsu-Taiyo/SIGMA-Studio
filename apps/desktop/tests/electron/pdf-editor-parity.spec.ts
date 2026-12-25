@@ -318,7 +318,7 @@ app.whenReady().then(() => {
   const win = new BrowserWindow({
     width: 900,
     height: 920,
-    show: false,
+    show: process.platform !== "darwin",
     paintWhenInitiallyHidden: true,
     webPreferences: { sandbox: false, backgroundThrottling: false },
   });

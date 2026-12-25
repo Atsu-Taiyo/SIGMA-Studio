@@ -4,28 +4,32 @@ import { _electron, type ElectronApplication, type Page } from "@playwright/test
  * Shared Electron launch defaults for Playwright test suites.
  * Loaded by `playwright.electron.config.ts`, `playwright.config.ts`, and capture/audit configs.
  *
- * - Forces background/non-focusing execution by default so macOS never activates Electron, shows a
- *   Dock icon, or steals focus from the user's active window (pass `SIGMA_SHOW_WINDOW=1` or
- *   `SIGMA_STUDIO_LAUNCH_HIDDEN=0` to explicitly display the window).
- * - Enables Chromium CDP `Emulation.setFocusEmulationEnabled` on every Electron window so DOM focus
+ * - On a Mac the app starts in the background, so it never shows a window or a Dock icon and never takes the focus from
+ *   the user's work (pass `SIGMA_SHOW_WINDOW=1` or `SIGMA_STUDIO_LAUNCH_HIDDEN=0` to show the window). Only on a Mac: on
+ *   Linux and Windows a hidden window draws several times more slowly, and the tests of CI ran out of time.
+ * - Enables Chromium CDP `Emulation.setFocusEmulationEnabled` on every window of a hidden app so DOM focus
  *   (`document.hasFocus()`, `:focus`, focus events) works identically without OS window activation.
  */
 const INSTALLED_KEY = Symbol.for("sigma.electron.launchDefaultsInstalled");
 
-function isExplicitShowRequested(optionsEnv?: Record<string, string>): boolean {
-  return optionsEnv?.SIGMA_SHOW_WINDOW === "1"
-    || optionsEnv?.SIGMA_STUDIO_LAUNCH_HIDDEN === "0"
-    || process.env.SIGMA_SHOW_WINDOW === "1"
-    || process.env.SIGMA_STUDIO_LAUNCH_HIDDEN === "0";
+function startsInBackground(optionsEnv?: Record<string, string>): boolean {
+  return process.platform === "darwin"
+    && [optionsEnv, process.env].every((env) => env?.SIGMA_SHOW_WINDOW !== "1" && env?.SIGMA_STUDIO_LAUNCH_HIDDEN !== "0");
 }
 
-function buildLaunchEnv(optionsEnv: Record<string, string> | undefined, explicitShow: boolean): Record<string, string> {
+// Also for an app which a test starts without `_electron.launch`: it takes the environment of the test.
+if (startsInBackground()) {
+  process.env.SIGMA_BACKGROUND_TEST ??= "1";
+  process.env.SIGMA_STUDIO_LAUNCH_HIDDEN ??= "1";
+}
+
+function buildLaunchEnv(optionsEnv: Record<string, string> | undefined, background: boolean): Record<string, string> {
   const env: Record<string, string> = optionsEnv
     ? { ...optionsEnv }
     : Object.fromEntries(
       Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
     );
-  if (!explicitShow) {
+  if (background) {
     env.SIGMA_HEADLESS ??= "1";
     env.SIGMA_BACKGROUND_TEST ??= "1";
     env.SIGMA_STUDIO_LAUNCH_HIDDEN ??= "1";
@@ -100,10 +104,10 @@ if (!launcherRecord[INSTALLED_KEY]) {
 
   _electron.launch = async (options) => {
     const args = options?.args ?? [];
-    const explicitShow = isExplicitShowRequested(options?.env);
+    const background = startsInBackground(options?.env);
     const app = await launch({
       ...options,
-      env: buildLaunchEnv(options?.env, explicitShow),
+      env: buildLaunchEnv(options?.env, background),
       args: [
         // First, because a test may start a small program of its own that reads its arguments by their place.
         ...args,
@@ -116,7 +120,7 @@ if (!launcherRecord[INSTALLED_KEY]) {
         ...(process.platform === "linux" ? ["--enable-unsafe-swiftshader"] : []),
       ],
     });
-    if (!explicitShow) {
+    if (background) {
       attachBackgroundFocusEmulation(app);
     }
     return app;

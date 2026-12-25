@@ -31,7 +31,7 @@ E2E の試験ファイル（`apps/desktop/tests/e2e`・`apps/desktop/tests/elect
 
 手元の Mac で E2E テストや動作確認を実行する際は、作業中のアプリからフォーカスを奪わないようすべて非表示・バックグラウンドで実行する。
 
-- **Playwright（Electron / ブラウザ）**：すべての Playwright 設定は既定でバックグラウンド実行（ブラウザは `headless: true`、Electron は `SIGMA_BACKGROUND_TEST=1` + `show: false` + `paintWhenInitiallyHidden: true` + macOS `accessory` ポリシー & Dock 非表示 + CDP `Emulation.setFocusEmulationEnabled`）になる。画面を目視したいときだけ `SIGMA_SHOW_WINDOW=1`（または `SIGMA_STUDIO_LAUNCH_HIDDEN=0`）を明示する。
+- **Playwright（Electron / ブラウザ）**：すべての Playwright 設定は既定でバックグラウンド実行（ブラウザは `headless: true`、Electron は `SIGMA_BACKGROUND_TEST=1` + `show: false` + `paintWhenInitiallyHidden: true` + macOS `accessory` ポリシー & Dock 非表示 + CDP `Emulation.setFocusEmulationEnabled`）になる。画面を目視したいときだけ `SIGMA_SHOW_WINDOW=1`（または `SIGMA_STUDIO_LAUNCH_HIDDEN=0`）を明示する。Linux と Windows では窓を隠さない。隠した窓の描画が何倍も遅く、CI の実アプリの試験が時間切れになる。
 - **配布版 `Sigma Studio.app` の動作確認**：`open -a` で前面起動せず、バイナリへ `--headless`（または `SIGMA_HEADLESS=1`）と `--remote-debugging-port=<port>` を渡して起動する。
 - **iPad シミュレータ実行**：`open -a Simulator` は使わず、`xcrun simctl boot <UDID>` でヘッドレス起動してから `xcodebuild test -destination "id=<UDID>"` または `xcrun simctl launch` を実行する。
 

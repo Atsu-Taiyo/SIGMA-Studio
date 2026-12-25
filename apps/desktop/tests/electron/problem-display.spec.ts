@@ -818,7 +818,9 @@ test("解答を隠している間に問題文が伸びたら、解答を戻し�
     const scroller = page.locator(".editor-canvas");
     // 位置は紙面の座標で比べる (スクロールしても変わらない値にする)。
     const pageTop = async (blockId: string) => (await topOf(page, `.text-flow-editor [data-sigma-doc-id="${blockId}"]`))! + await scroller.evaluate((element) => element.scrollTop);
-    await expect.poll(async () => Object.values(await figureOffsets(page, ".page-mode")).every((offset) => offset !== null)).toBe(true);
+    // 開いた直後の図は、保存してある y に描かれる。本文を測って段落に付くまで待つ (付いた後の位置は、錨の dy)。
+    await expect.poll(async () => Object.entries(await figureOffsets(page, ".page-mode"))
+      .every(([id, offset]) => offset !== null && Math.abs(offset - (id === "fig_group_bottom" ? 46 : 6)) <= 1)).toBe(true);
     const offsetsBefore = await figureOffsets(page, ".page-mode");
     const solutionTopBefore = await pageTop("q1_solution");
     const initialAnchors = anchorsOf(await saved());

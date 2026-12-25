@@ -18,18 +18,13 @@ import "./tests/electron/launch-defaults";
  * 既定の `pnpm test` / `pnpm run test:e2e` には**入れない** — 実ビルドを前提にするため。
  * CI に載せるなら Linux では `xvfb-run` が要る。
  *
- * 起動したアプリはバックグラウンド非表示 (`show: false` + macOS accessory policy + Dock 非表示) で
+ * Mac では、起動したアプリはバックグラウンド非表示 (`show: false` + macOS accessory policy + Dock 非表示) で
  * 始める。作業中のアプリの上に窓が出ず、フォーカスも奪わない。DOM フォーカスは CDP の
  * `Emulation.setFocusEmulationEnabled` で維持するため、操作とスクリーンショットはそのまま通る。
  * 様子を見たいときは `SIGMA_SHOW_WINDOW=1` または `SIGMA_STUDIO_LAUNCH_HIDDEN=0` で実行する。
  *
  * CI の組 (`tests/electron/groups.ts`) は `SIGMA_ELECTRON_GROUP` で選ぶ。無ければ、名前を付けたファイルを流す。
  */
-if (process.env.SIGMA_SHOW_WINDOW !== "1" && process.env.SIGMA_STUDIO_LAUNCH_HIDDEN !== "0") {
-  process.env.SIGMA_BACKGROUND_TEST ??= "1";
-  process.env.SIGMA_STUDIO_LAUNCH_HIDDEN ??= "1";
-}
-
 const group = process.env.SIGMA_ELECTRON_GROUP;
 
 export default defineConfig({

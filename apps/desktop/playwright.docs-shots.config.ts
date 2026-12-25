@@ -8,11 +8,6 @@ import "./tests/electron/launch-defaults";
  * 実行前に `pnpm run electron:prepare` が要る (配布版と同じ静的ビルドを撮る)。
  * 写真はリポジトリ直下の `tmp/docs-shots/` に出る (git の対象外)。
  */
-if (process.env.SIGMA_SHOW_WINDOW !== "1" && process.env.SIGMA_STUDIO_LAUNCH_HIDDEN !== "0") {
-  process.env.SIGMA_BACKGROUND_TEST ??= "1";
-  process.env.SIGMA_STUDIO_LAUNCH_HIDDEN ??= "1";
-}
-
 export default defineConfig({
   testDir: "./tests/docs-shots",
   testMatch: "*.shots.ts",

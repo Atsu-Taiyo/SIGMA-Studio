@@ -87,7 +87,7 @@ test("shared selections copy rich links, paste, and reopen the exact range witho
     // Paste into an independent native window with an ordinary rich-text field.
     const newWindow = app.waitForEvent("window");
     const pastedWindow = await app.evaluateHandle(async ({ BrowserWindow }) => {
-      // Keep the secondary paste window hidden so it never steals OS focus during tests.
+      // On a Mac, keep the secondary paste window hidden so it never steals OS focus during tests.
       const window = new BrowserWindow({
         show: false,
         paintWhenInitiallyHidden: true,
@@ -96,6 +96,7 @@ test("shared selections copy rich links, paste, and reopen the exact range witho
         webPreferences: { contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
       });
       await window.loadURL('data:text/html,<div contenteditable="true" id="paste" style="height:200px"></div>');
+      if (process.platform !== "darwin") window.showInactive();
       return window;
     });
     const external = await newWindow;
