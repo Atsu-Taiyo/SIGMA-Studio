@@ -1,4 +1,4 @@
-import { useMemo, useState, type PointerEvent } from "react";
+import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { GRAPH_FILL_UNRESOLVED_EVENT, type SelectedOverlayGraph } from "@/components/editor/EditorSettings";
 import { GraphSettingsPanel } from "@/components/editor/GraphSettingsPanel";
@@ -32,6 +32,8 @@ export function NotebookGraphSettings({ doc, shapeId, drawn, canvas, commit, clo
   canvas: HTMLElement; commit: Change; close(): void;
 }) {
   const [picking, setPicking] = useState<Pick>();
+  /** Who presses where a region is picked, and at which place. */
+  const pressed = useRef<{ id: number; x: number; y: number }>(undefined);
   /** All changes made while the panel is open are one step of undo. */
   const group = useMemo(() => createId("graph_settings"), []);
   const shapes = inkShapes(doc);
@@ -52,13 +54,21 @@ export function NotebookGraphSettings({ doc, shapeId, drawn, canvas, commit, clo
     onStartFillPick: () => setPicking(picking === "fill" ? undefined : "fill"),
     onClose: close,
   };
-  const fill = (event: PointerEvent<HTMLDivElement>) => {
+  const press = (event: PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     event.stopPropagation();
+    pressed.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    if (event.isTrusted) event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  // Once it is let go: the first of two fingers which zoom the paper picks nothing (`useTwoFingers`).
+  const fill = (event: PointerEvent) => {
+    const at = pressed.current;
+    if (at?.id !== event.pointerId) return;
+    pressed.current = undefined;
     const shown = drawn();
     if (!isGraph(shown)) return;
     const space = canvasSpace(canvas);
-    const point = graphSvgPointFromClient(shown, event.clientX, event.clientY, space.point);
+    const point = graphSvgPointFromClient(shown, at.x, at.y, space.point);
     const spec = point ? fillPickSpec(shown, point) : null;
     if (spec) change(s => setGraphSpec(s, shapeId, spec));
     else window.dispatchEvent(new CustomEvent(GRAPH_FILL_UNRESOLVED_EVENT, { detail: { shapeId } }));
@@ -69,6 +79,6 @@ export function NotebookGraphSettings({ doc, shapeId, drawn, canvas, commit, clo
     {isGraph(shown) && box && createPortal(picking === "origin"
       ? <GraphOrigin graph={shown} canvas={canvas} pick={spec => { change(s => setGraphSpec(s, shapeId, spec)); setPicking(undefined); }}/>
       : <div className="notebook-graph-pick" data-notebook-control="" data-picking="fill"
-        style={{ left: box.x, top: box.y, width: box.w, height: box.h }} onPointerDown={fill}/>, canvas)}
+        style={{ left: box.x, top: box.y, width: box.w, height: box.h }} onPointerDown={press} onPointerUp={fill} onPointerCancel={() => { pressed.current = undefined; }}/>, canvas)}
   </>;
 }

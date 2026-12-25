@@ -26,6 +26,7 @@ import type { MeasuredBlock } from "./anchor";
 import { requestGraph3DPictures, type Graph3DPictureRequests } from "./graph3d-picture";
 import { keepPreservedShapes } from "./reanchor-model";
 import { reanchorShapesAgainstCanvas } from "./snapshot-anchors";
+import type { OverlayPointerSession } from "./use-pointer-session";
 import type {
   OverlayAsset,
   OverlayShape,
@@ -63,6 +64,8 @@ export interface Dependencies {
   /** The mode now (a drag is saved as one step of undo), and the mode of the last render. */
   modeRef: RefObject<OverlayInteractionMode>;
   mode: OverlayInteractionMode;
+  /** What drags. Nothing of the drag of a finger is saved before it has left. */
+  dragPointerRef: OverlayPointerSession["dragPointerRef"];
 }
 
 export function useOverlaySaveController({
@@ -92,10 +95,11 @@ export function useOverlaySaveController({
   graph3DPictureRequests,
   modeRef,
   mode,
+  dragPointerRef,
 }: Dependencies) {
   const documentWriteReport = useDocumentWriteReport();
   const getShapeDrag = useCallback(() => getShapeDragStart(modeRef.current), [modeRef]);
-  // A drag saves on its way whenever the pointer rests (the 250ms below). Every save of one drag carries the same
+  // A drag of the pencil or a mouse saves on its way whenever it rests (the 250ms below). Every save of one drag carries the same
   // history group, so undo takes back the whole drag at once. The group stays for what the drag changed last, which
   // can be queued after it ended, until the next save is written.
   const dragHistoryRef = useRef<{ drag: object; group: string } | null>(null);
@@ -235,7 +239,12 @@ export function useOverlaySaveController({
       window.clearTimeout(saveTimeoutRef.current);
     }
 
-    saveTimeoutRef.current = window.setTimeout(() => {
+    const save = () => {
+      // Another finger can still make it one of two which zoom the page. The shapes go back then, and leave nothing to undo.
+      if (getShapeDrag() && dragPointerRef.current?.finger) {
+        saveTimeoutRef.current = window.setTimeout(save, 250);
+        return;
+      }
       saveTimeoutRef.current = undefined;
       const pending = pendingOverlayHistoryRef.current;
       pendingOverlayHistoryRef.current = null;
@@ -243,8 +252,9 @@ export function useOverlaySaveController({
         history: pending?.history ?? "record",
         ...(pending?.historyGroup ? { historyGroup: pending.historyGroup } : {}),
       });
-    }, 250);
-  }, [dragHistoryGroup, emitOverlayChange, pendingOverlayHistoryRef, saveTimeoutRef]);
+    };
+    saveTimeoutRef.current = window.setTimeout(save, 250);
+  }, [dragHistoryGroup, dragPointerRef, emitOverlayChange, getShapeDrag, pendingOverlayHistoryRef, saveTimeoutRef]);
 
   /**
    * After a drag, the save that writes its end. Without it, the group of a drag that ended

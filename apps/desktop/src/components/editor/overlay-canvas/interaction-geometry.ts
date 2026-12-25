@@ -58,6 +58,17 @@ export function isDragAutoScrollInteraction(mode: OverlayInteractionMode): boole
     mode.id === "overlay.anchor";
 }
 
+/** 置いてある図形をつかんで動かす・変える操作。描く・囲む操作は、指でも触れた所から始まる。 */
+export function isShapePullInteraction(mode: OverlayInteractionMode): boolean {
+  return mode.id === "overlay.move" ||
+    mode.id === "overlay.resize" ||
+    mode.id === "overlay.rotate" ||
+    mode.id === "overlay.point" ||
+    mode.id === "overlay.anchor" ||
+    mode.id === "overlay.imageCropResize" ||
+    mode.id === "overlay.imageCropPan";
+}
+
 export function getAnchorDragPosition(mode: Extract<OverlayInteractionMode, { id: "overlay.anchor" }>): OverlayPoint {
   return {
     x: mode.origin.x + mode.current.x - mode.start.x,

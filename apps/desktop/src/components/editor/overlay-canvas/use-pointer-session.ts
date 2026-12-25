@@ -1,5 +1,5 @@
 "use client";
-import { ZERO_BOUNDS_PADDING } from "@/features/drawing";
+import { FingerPull, ZERO_BOUNDS_PADDING } from "@/features/drawing";
 import { useCallback, useLayoutEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import type { DragAutoScroller } from "../drag-auto-scroll";
 import type { OverlayInteractionAction, OverlayInteractionMode } from "./interaction-mode";
@@ -13,15 +13,19 @@ export function useOverlayPointerSession({ documentId, modeRef, transitionMode, 
   bleedSurfaceRef: RefObject<HTMLDivElement | null>;
 }) {
   const lastInteractionPointRef = useRef<OverlayPoint | null>(null);
-  const dragPointerRef = useRef<{ pointerId: number; startClientX: number; startClientY: number; autoScrollArmed: boolean } | null>(null);
+  /** `finger`: 指で始めたドラッグの遊び。ペンとマウスには無い。 */
+  const dragPointerRef = useRef<{ pointerId: number; startClientX: number; startClientY: number; autoScrollArmed: boolean; finger?: FingerPull } | null>(null);
   const dragCanvasRectRef = useRef<{ left: number; top: number; width: number; height: number } | null>(null);
   const lastPointerModifiersRef = useRef({ ctrlKey: false, shiftKey: false });
   const advanceInteractionFromClientRef = useRef<(clientX: number, clientY: number, modifiers: { ctrlKey: boolean; shiftKey: boolean }, rect?: { left: number; top: number; width: number; height: number } | null) => void>(() => { });
   const resizePaddingRef = useRef(ZERO_BOUNDS_PADDING);
   const suppressNextShapeDoubleClickRef = useRef(0);
   const dragAutoScrollerRef = useRef<DragAutoScroller | null>(null);
-  const capturePointer = useCallback((event: Pick<ReactPointerEvent<Element>, "pointerId" | "clientX" | "clientY">) => {
-    dragPointerRef.current = { pointerId: event.pointerId, startClientX: event.clientX, startClientY: event.clientY, autoScrollArmed: false };
+  const capturePointer = useCallback((event: Pick<ReactPointerEvent<Element>, "pointerId" | "clientX" | "clientY"> & Partial<Pick<ReactPointerEvent<Element>, "pointerType" | "timeStamp">>) => {
+    dragPointerRef.current = {
+      pointerId: event.pointerId, startClientX: event.clientX, startClientY: event.clientY, autoScrollArmed: false,
+      ...(event.pointerType === "touch" && { finger: new FingerPull({ x: event.clientX, y: event.clientY }, event.timeStamp ?? performance.now()) }),
+    };
     bleedSurfaceRef.current?.setPointerCapture(event.pointerId);
   }, [bleedSurfaceRef]);
   const releasePointer = useCallback(() => {

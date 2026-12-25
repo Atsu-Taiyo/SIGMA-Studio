@@ -2,7 +2,7 @@
 import type { MeasuredBlock } from "./anchor";
 import { createResolvedOverlayView } from "./view-cache";
 import { DocumentHistoryController, mergeOverlaySnapshot, type PageOverlay } from "@/features/document";
-import { createGraph3DSpecPreset } from "@/features/drawing";
+import { createGraph3DSpecPreset, FingerPull } from "@/features/drawing";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createTranslator } from "@/lib/i18n";
 import type { Editor } from "@tiptap/core";
@@ -20,20 +20,21 @@ import { useDocumentSnapshotSync } from "./use-document-snapshot-sync";
 import { useOverlayMutations } from "./use-overlay-mutations";
 import { useOverlaySaveController } from "./use-overlay-save-controller";
 import { useOverlaySaveEffects } from "./use-overlay-save-effects";
+import type { OverlayPointerSession } from "./use-pointer-session";
 import { useOverlaySnapshotState } from "./use-snapshot-state";
 
 const shape: OverlayShape = { id: "text", type: "text", x: 10, y: 20, props: { w: 220, h: 16, color: "black", size: "m", blocks: [{ id: "paragraph", type: "paragraph", children: [{ type: "text", text: "A" }] }] } };
 function overlay(shapes: OverlayShape[]): PageOverlay { return { overlaySnapshot: { version: 1, shapes, assets: {} } }; }
 function harness(preservedShapeIds?: ReadonlySet<string>, blocks: MeasuredBlock[] = [], report = new DocumentWriteReport()) {
   let api!: ReturnType<typeof useOverlaySnapshotState> & ReturnType<typeof useOverlaySaveController> & ReturnType<typeof useOverlayMutations> & { mode: OverlayInteractionMode; transitionMode(action: OverlayInteractionAction): void };
-  const requests: Graph3DPictureRequests = new Map(); const ownSurfaces = new EventTarget();
+  const requests: Graph3DPictureRequests = new Map(); const ownSurfaces = new EventTarget(); const dragPointerRef: OverlayPointerSession["dragPointerRef"] = { current: null };
   const host = document.createElement("div"); const root = createRoot(host); const changed = vi.fn<(overlay: PageOverlay, options?: OverlayChangeOptions) => void>();
   function Harness({ source, revision = 0 }: { source: PageOverlay; revision?: number }) {
     const state = useOverlaySnapshotState({ overlay: source, canvasWidth: 800, canvasHeight: 600, documentId: "doc", externalRevision: revision, onChange: changed });
     const canvasRef = useRef<HTMLDivElement | null>(null);
     const [mode, setMode] = useState(createInitialOverlayInteractionMode); const modeRef = useRef(mode);
     const transitionMode = useCallback((action: OverlayInteractionAction) => { modeRef.current = overlayInteractionModeReducer(modeRef.current, action); setMode(modeRef.current); }, []);
-    const save = useOverlaySaveController({ ...state, graph3DPictureRequests: requests, canvasRef, syncBlockAnchors: false, getBlockAnchorScope: useCallback(() => null, []), getLastDrawnBlockRects: useCallback(() => null, []), bodyLinesAreSettled: useCallback(() => true, []), getPreservedShapeIds: useCallback(() => preservedShapeIds, []), modeRef, mode });
+    const save = useOverlaySaveController({ ...state, graph3DPictureRequests: requests, canvasRef, syncBlockAnchors: false, getBlockAnchorScope: useCallback(() => null, []), getLastDrawnBlockRects: useCallback(() => null, []), bodyLinesAreSettled: useCallback(() => true, []), getPreservedShapeIds: useCallback(() => preservedShapeIds, []), modeRef, mode, dragPointerRef });
     const [selectedIds, setSelectedIds] = useState<string[]>([]); const selectedIdsRef = useRef(selectedIds);
     const [, setPreview] = useState<{ style: OverlaySelectionStylePatch; targetIds: Set<string> } | null>(null);
     const [, setAppliedSnapshotRevision] = useState(0); const [, setRegionSelection] = useState<{ documentId: string | undefined; revision: number; bounds: { x: number; y: number; w: number; h: number } } | null>(null);
@@ -44,7 +45,7 @@ function harness(preservedShapeIds?: ReadonlySet<string>, blocks: MeasuredBlock[
     api = { ...state, ...save, ...mutations, mode, transitionMode };
     return <div data-shapes={JSON.stringify(state.shapes)} />;
   }
-  return { root, host, changed, requests, ownSurfaces, current: () => api, render: async (source: PageOverlay, revision = 0, key = "mounted") => { await act(async () => root.render(<DocumentWriteReportContext.Provider value={report}><OwnSurfacesContext.Provider value={ownSurfaces}><Harness key={key} source={source} revision={revision} /></OwnSurfacesContext.Provider></DocumentWriteReportContext.Provider>)); } };
+  return { root, host, changed, requests, ownSurfaces, dragPointerRef, current: () => api, render: async (source: PageOverlay, revision = 0, key = "mounted") => { await act(async () => root.render(<DocumentWriteReportContext.Provider value={report}><OwnSurfacesContext.Provider value={ownSurfaces}><Harness key={key} source={source} revision={revision} /></OwnSurfacesContext.Provider></DocumentWriteReportContext.Provider>)); } };
 }
 /** The save options without `base` (what the layer's copy was made from; checked on its own). */
 function historyOptions(options: OverlayChangeOptions | undefined) { const rest = { ...options }; delete rest.base; return rest; }
@@ -174,6 +175,31 @@ describe("a drag that rests on its way (item 404)", () => {
     await act(async () => h.current().transitionMode({ type: "select" }));
     await act(async () => vi.advanceTimersByTime(500));
     expect(undoOnce(h, overlay([shape]))?.overlaySnapshot?.shapes).toEqual([moved]);
+    await act(async () => h.root.unmount());
+  });
+
+  it("is not saved while a finger rests, which can still be one of two: they put it back, and nothing is left to undo", async () => {
+    const h = harness(); await h.render(overlay([shape]));
+    const pull = async (w: number) => {
+      h.dragPointerRef.current = { pointerId: 2, startClientX: 0, startClientY: 0, autoScrollArmed: false, finger: new FingerPull({ x: 0, y: 0 }, 0) };
+      await act(async () => h.current().transitionMode(startResize()));
+      await edit(h, [resized(w)]);
+      await act(async () => vi.advanceTimersByTime(1000));
+      expect(h.changed).not.toHaveBeenCalled();
+      h.dragPointerRef.current = null;
+    };
+    await pull(260);
+    await edit(h, [shape]);
+    await act(async () => h.current().transitionMode({ type: "select" }));
+    await act(async () => vi.advanceTimersByTime(1000));
+    expect(h.changed).not.toHaveBeenCalled();
+    // One which leaves has moved it, in one step of undo.
+    await pull(300);
+    await act(async () => h.current().transitionMode({ type: "select" }));
+    await act(async () => vi.advanceTimersByTime(500));
+    expect(h.changed).toHaveBeenCalledOnce();
+    expect(h.changed.mock.calls[0][0].overlaySnapshot?.shapes).toEqual([resized(300)]);
+    expect(undoOnce(h, overlay([shape]))?.overlaySnapshot?.shapes).toEqual([shape]);
     await act(async () => h.root.unmount());
   });
 

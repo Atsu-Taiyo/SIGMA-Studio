@@ -6,10 +6,11 @@ import { MAX_ZOOM, MIN_ZOOM } from "../editor-shell/constants";
 import { getWhiteboardPanForZoom } from "../page-canvas/pointer-model";
 import { getWhiteboardBackgroundStyle } from "../page-canvas/whiteboard-background";
 import type { NotebookTool } from "./ink-preferences";
-import { isShiftFinger } from "./second-finger";
+import { isCalledOff, isShiftFinger, TOGETHER_MS } from "./second-finger";
 import { inMovingFrame } from "./use-ink-gestures";
 import { landsOnSheet } from "./use-sheet-touch";
 import { pullsFigure, tapWithText, type ChosenByTools } from "./use-text-boxes";
+import { isOverPaper } from "./use-two-fingers";
 import { passed, still, storedView, storeView, thrown, ZOOM_MS, type NotebookView, type Passed, type ScreenPoint } from "./views";
 
 /** Zoom in percent. The pan is where the origin of the board lies in the visible part, in screen pixels. */
@@ -33,11 +34,11 @@ function zoomedAt(camera: BoardCamera, zoom: number, at: ScreenPoint): BoardCame
 }
 
 /**
- * One finger moves the board and two zoom it at the place between them. The picture follows the
+ * One finger moves the board and two zoom it at the place between them, whatever lies under them. The picture follows the
  * fingers directly, and the editor learns the new place once, when they have left the glass.
  *
  * Its listeners have to be in place before those of the tools (`useInkGestures`), which keep the events
- * from everything behind them.
+ * from everything behind them, and before those which keep two fingers from the tools (`useTwoFingers`).
  */
 export function useBoardView({ board, canvas, docId, background, shapes, tool, finger, chosen, moved }: {
   board?: Board; canvas: HTMLElement | null; docId: string; background?: PageBackground; shapes(): OverlayShape[];
@@ -131,11 +132,13 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
     if (!view) return;
     const { viewport } = view;
     const fingers = new Map<number, ScreenPoint>();
+    /** Fingers which landed on a bar while no other was on the board, and when. */
+    const aside = new Map<number, ScreenPoint & { since: number }>();
     let basis: { camera: BoardCamera; center: ScreenPoint; spread: number } | undefined;
     let camera: BoardCamera | undefined, start: ScreenPoint = { x: 0, y: 0 };
     let trail: Passed[] = [];
     let several = 0, dragged = false, busy = false, penDown = false, penAt = -Infinity;
-    /** One finger writes, or moves the selection or the colored sheet. Only a second one moves the board. */
+    /** One finger writes, or works on something which lies on the board. Only a second one moves the board. */
     let taken = false;
     /** What the first finger landed on. */
     let under: Element | undefined;
@@ -175,32 +178,42 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
     const down = (e: PointerEvent) => {
       const { tool, board, finger } = latest.current, touch = e.pointerType === "touch";
       const target = e.target instanceof Element ? e.target : undefined;
-      // A finger on a grip of what is chosen is one of two which zoom the board.
-      if (!target || !viewport.contains(target) || viewport.closest("[inert]") || target.closest("[data-notebook-control]:not(.notebook-grips)")) return;
-      const writing = tool === "text", framed = inMovingFrame(target) || landsOnSheet(e);
+      if (!target || viewport.closest("[inert]")) return;
+      const writing = tool === "text", framed = inMovingFrame(target) || landsOnSheet(e), control = !!target.closest("[data-notebook-control]:not(.notebook-grips)");
+      const paper = viewport.contains(target) && !isOverPaper(target);
       // The page does not always hear how a finger has left the glass, but a primary one finds no other there.
       const first = !fingers.size || (touch && e.isPrimary);
-      // With the text tool the box which is written in takes the touch, and what the editor of the boxes pulls. Anywhere else the board moves.
-      if (writing && first && (target.closest("button,input,textarea,[contenteditable=true]") || pullsFigure(target, touch && !finger))) return;
+      // A tool which lies on the board takes the press, and with the text tool the box which is written in and what the editor of the boxes
+      // pulls do so. Anywhere else the board moves.
+      const works = first && (control || (writing && (!!target.closest("button,input,textarea,[contenteditable=true]") || pullsFigure(target, touch && !finger))));
+      if (!touch && (!paper || control || works)) return;
       if (!touch && !writing) { release(); return; }
       if (e.button !== 0 || (touch && (penDown || performance.now() - penAt < PALM_MS)) || isShiftFinger()) return;
-      if (first) { fingers.clear(); stopped.current = !!camera; }
+      if (touch && e.isPrimary) aside.clear();
+      if (first) fingers.clear();
+      // A finger on a bar is for the bar, unless it is one of two: they do not land at once.
+      if (first && !paper) { aside.set(e.pointerId, { ...place(e), since: e.timeStamp }); return; }
+      if (first) stopped.current = !!camera;
       release();
       // The editor of the material hears nothing of it. The tools move what is chosen, and open a menu where a finger rests.
-      if (writing && !framed) e.stopPropagation();
+      if (writing && paper && !framed && !works) e.stopPropagation();
       if (first) {
         dragged = false;
         start = place(e);
         under = target;
         busy = !!board?.busy();
-        taken = (finger && !writing) || framed;
-        if (writing && !framed && !busy) e.preventDefault();
+        taken = (finger && !writing) || framed || works;
+        if (writing && !framed && !works && !busy) e.preventDefault();
+        for (const [id, { x, y, since }] of aside) if (e.timeStamp - since < TOGETHER_MS) fingers.set(id, { x, y });
+        aside.clear();
       }
       fingers.set(e.pointerId, place(e));
       if (fingers.size > 1) several = performance.now();
       begin();
     };
     const move = (e: PointerEvent) => {
+      const beside = aside.get(e.pointerId);
+      if (beside) Object.assign(beside, place(e));
       if (!fingers.has(e.pointerId) || !basis) return;
       const p = place(e);
       fingers.set(e.pointerId, p);
@@ -219,6 +232,9 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
     };
     const up = (e: PointerEvent) => {
       if (e.pointerType === "pen") penAt = performance.now();
+      // One which only the tools have to let go of is still there.
+      if (isCalledOff(e)) return;
+      aside.delete(e.pointerId);
       if (!fingers.delete(e.pointerId)) return;
       if (fingers.size) { several = performance.now(); begin(); return; }
       basis = undefined;
@@ -232,6 +248,7 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
     const writing = (e: Event) => {
       penDown = (e as CustomEvent<boolean>).detail;
       penAt = performance.now();
+      aside.clear();
       // A palm which has already begun to move the board lets go of it.
       if (penDown && fingers.size) { fingers.clear(); basis = undefined; release(); }
     };

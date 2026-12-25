@@ -7,13 +7,17 @@ const PULL_PX = 10;
 /** Then it cancels the pointer at once. When it has not done so after this long, it does not scroll with this finger. */
 const WAIT_MS = 50;
 
+/** What a finger landed on, or something around that, keeps it from iPadOS, which then scrolls the pages with no finger at all. */
+export function keepsFinger(target: Element, scroller: Element) {
+  for (let at: Element | null = target; at && at !== scroller; at = at.parentElement)
+    if (!/auto|manipulation|pan-y/.test(getComputedStyle(at).touchAction)) return true;
+  return false;
+}
 /** Nothing on the way to the scroller keeps the finger to itself, or scrolls on its own. */
 function scrollsFrom(target: Element, scroller: Element) {
-  for (let at: Element | null = target; at && at !== scroller; at = at.parentElement) {
-    const { touchAction, overflowY } = getComputedStyle(at);
-    if (!/auto|manipulation|pan-y/.test(touchAction)) return false;
-    if (/auto|scroll/.test(overflowY) && at.scrollHeight > at.clientHeight) return false;
-  }
+  if (keepsFinger(target, scroller)) return false;
+  for (let at: Element | null = target; at && at !== scroller; at = at.parentElement)
+    if (/auto|scroll/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight) return false;
   return true;
 }
 

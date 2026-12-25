@@ -48,8 +48,8 @@ afterEach(async () => {
 });
 
 const sumCell = () => document.querySelector<HTMLElement>('[data-table-cell-id="cell_sum"]')!;
-const pointer = (target: EventTarget, type: string, clientY: number) => {
-  target.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientX: width / 2, clientY }));
+const pointer = (target: EventTarget, type: string, clientY: number, pointerType?: string) => {
+  target.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientX: width / 2, clientY, pointerType }));
 };
 const nextFrame = () => frames.splice(0).forEach((frame) => frame(0));
 
@@ -73,4 +73,21 @@ it("keeps showing the value when a quick drag makes the press a range before the
   await act(async () => pointer(window, "pointerup", 5));
 
   expect(sumCell().textContent).toBe("30");
+});
+
+it("takes a finger which rolls a little for a tap, and puts a range back when the finger was the first of two", async () => {
+  const chosen = () => Array.from(document.querySelectorAll<HTMLElement>("[data-table-cell-id]")).filter((cell) => cell.className.includes("selected")).length;
+  const touch = (target: EventTarget, type: string, clientY: number) => act(async () => pointer(target, type, clientY, "touch"));
+  await touch(sumCell(), "pointerdown", height - 5);
+  const pressed = chosen();
+  // Into the cell above.
+  await touch(window, "pointermove", height - 13);
+  expect(chosen()).toBe(pressed);
+  await touch(window, "pointermove", 5);
+  expect(chosen()).toBe(3);
+  await touch(window, "pointercancel", 5);
+  expect(chosen()).toBe(pressed);
+  // The finger is still there, and moves the paper from here on.
+  await touch(window, "pointermove", 40);
+  expect(chosen()).toBe(pressed);
 });
