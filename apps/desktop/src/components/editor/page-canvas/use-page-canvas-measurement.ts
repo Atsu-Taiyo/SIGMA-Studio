@@ -393,14 +393,17 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     untouchableShapeIdsRef.current = untouchableShapeIds;
   }, [preservedShapeIds, untouchableShapeIds]);
 
-  /** 描いている紙面が、いちばん新しい計測で組まれ、その計測が、いまの字体で測ったものか。違えば、測り直しが届く。 */
-  const isDrawnAsMeasured = useCallback(() => {
+  /**
+   * 描いている紙面が、いちばん新しい計測で組まれ、その計測が、いまの字体で測ったものか。違えば、測り直しが届く。
+   * `beforeEdit` なら、字体が揃ってから測った紙面は、その後に始まった読み込みを待たない (`settleLines`)。
+   */
+  const isDrawnAsMeasured = useCallback((beforeEdit = false) => {
     const measured = layoutViewStateRef.current;
     if (drawnViewStateRef.current !== measured) return false;
     const fonts = readMeasuredFonts();
     if (measuredFontsHold(measured.fonts, fonts)) return true;
     remeasureWithFonts(fonts);
-    return false;
+    return beforeEdit && measured.fonts.loaded && !fonts.loaded;
   }, [remeasureWithFonts]);
 
   /**
@@ -418,9 +421,9 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
    * 遅れて走る。どれだけ遅れるかは決まっていないので、時間では待たない。だめなら新しい計測が届き、もう一度聞かれる。
    * 錨の無い図形を繋ぐ所 (開いたときの 1 回・計測のたびの補修・図形の編集面) は、どれもここで確かめる。
    */
-  const linesAreSettled = useCallback(() => {
+  const linesAreSettled = useCallback((beforeEdit = false) => {
     const flow = flowRef.current;
-    if (!flow || !isDrawnAsMeasured()) return false;
+    if (!flow || !isDrawnAsMeasured(beforeEdit)) return false;
     if (recomputeFrameRef.current === null && layoutViewStateRef.current.drawnOffsets === readFlowDisplacementSignature(flow)) return true;
     publishNextMeasureRef.current = true;
     return false;
@@ -428,11 +431,12 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
 
   /**
    * 本文が変わる直前に、図形を繋いでよい行を読む。残っている測り直しは、次の描画を待たずに済ませる (待つと、測る前に
-   * 本文が変わる)。字体を読み込んでいるなど、まだ決まらなければ null。
+   * 本文が変わる)。字体が揃ってから測った行は、また読み込みが始まっていても使う: 本文は同じなので、読んでいるのは、
+   * 本文を押して出た書式の島など、ほかの字の字体。字体が揃う前に測った行しか無いなど、まだ決まらなければ null。
    */
   const settleLines = useCallback(() => {
     for (let round = 0; round < MAX_SETTLE_ROUNDS; round += 1) {
-      if (linesAreSettled()) return layoutViewStateRef.current.blockAnchorable;
+      if (linesAreSettled(true)) return layoutViewStateRef.current.blockAnchorable;
       const frame = recomputeFrameRef.current;
       if (frame !== null) window.cancelAnimationFrame(frame);
       flushSync(() => { if (frame !== null) scheduledRecomputeRef.current(); });

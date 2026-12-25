@@ -19,6 +19,7 @@ Notes made with this version may not open in the next one. Please use it for tri
 • Fixed: the on-screen keyboard could hide the number you were typing in the settings, such as a margin, and in landscape the lower edge of the field for asking SIGMA AI.
 • Fixed: pressing Zoom in or Zoom out several times could move the page away from where you were looking.
 • Fixed: using “Save as image” again right away could leave the red sheet or the marks of the selection in the image.
+• Fixed: figures and lines could come away from the words beside them when you edited the text while the next blank sheet was showing below it, or undid a new line at once and redid it.
 
 Please try
 • Place the island of the pen at the top, bottom, left and right, and write. Is there a side that suits you? Does it ever move when you only meant to press a button?
