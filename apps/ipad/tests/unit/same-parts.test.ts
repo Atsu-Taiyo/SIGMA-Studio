@@ -130,6 +130,32 @@ describe("「最近使った色」は、PC と iPad の色のパレットが持�
   });
 });
 
+/** What the PC has a part or a word for is drawn and said with it on the screens which only the iPad has: the tabs, the home screen, the settings and the question. */
+describe("タブ・ホーム・設定・質問の画面も、PC にある部品と言葉で出す", () => {
+  const screen = (name: string) => read(`apps/ipad/${name}`).text;
+  it("ノートの名前に入れた数式は、PC のタブや一覧と同じく、数式の形で出す", () => {
+    expect(having(/<DocumentTitleText\b/)).toEqual(["apps/ipad/NoteTabs.tsx", "apps/ipad/Workspace.tsx"]);
+    for (const name of ["NoteTabs.tsx", "Workspace.tsx"]) expect(screen(name), name).not.toMatch(/<(span|strong)\b[^>]*>\{(tab\.)?name\}</);
+  });
+
+  it("答えを待つ言葉は、光が流れる", () => {
+    expect(Array.from(screen("ai/AskPanel.tsx").matchAll(/(<\w+\b[^<>]*>)\{t\("ipadAi\.(thinking|building)"\)\}/g), ([, around]) => around)).toEqual(["<Shimmer>", "<Shimmer>", "<Shimmer>"]);
+  });
+
+  it("AI の使用量は、割合・戻る時刻・使い切ったときの言葉を持つ PC の部品で出す", () => {
+    expect(having(/<AiUsageWindows\b/)).toEqual(["apps/ipad/ai/AiSettings.tsx"]);
+    expect(having(/\busedRatio\b/)).toEqual([]);
+  });
+
+  it("拡張機能は、設定の行で並べる", () => {
+    expect(screen("Extensions.tsx")).toMatch(/return <SettingsRow key=\{row\.id\}/);
+  });
+
+  it("名前を付け直す・閉じる・戻る・「…」は、PC の言葉で呼ぶ", () => {
+    expect(having(/名前を変え|編集に戻る|\+ ?"(を閉じる|の操作)"/)).toEqual([]);
+  });
+});
+
 /** When a part gives way to a shared one, the rules which were made for it go with it. Those left over fall on the new part, or on nothing. */
 describe("iPad の CSS に、無くなった部品のための規則を残さない", () => {
   it("名前で指すクラス・id・data 属性は、どれも今の画面が書いている", () => {

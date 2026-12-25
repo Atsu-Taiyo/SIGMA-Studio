@@ -321,12 +321,12 @@ test("notes are found, sorted, renamed, copied, moved and deleted", async ({ pag
   await page.getByRole("searchbox", { name: "すべてを検索" }).fill("数");
   await expect.poll(names).toEqual(["数列"]);
   await page.getByRole("searchbox", { name: "すべてを検索" }).fill("");
-  const pick = async (item: string) => { await button(page, "力学の操作").click(); await page.getByRole("menuitem", { name: item }).click(); };
-  await pick("名前を変える");
+  const pick = async (item: string) => { await button(page, "力学 の操作").click(); await page.getByRole("menuitem", { name: item }).click(); };
+  await pick("名前を変更");
   await page.getByRole("textbox", { name: "名前" }).fill("運動量");
   await button(page, "閉じる").click();
   await pick("複製");
-  await button(page, "力学の操作").click();
+  await button(page, "力学 の操作").click();
   await page.getByRole("menuitem", { name: "移動" }).click();
   await page.getByRole("menuitem", { name: "数学" }).click();
   await pick("削除");
@@ -353,9 +353,9 @@ test("the note and its file have one name, and it hands over a picture of its fi
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-cover-done")));
   await expect(page.locator(".notebook-cover")).toHaveCount(0);
   await button(page, "その他").click();
-  await button(page, "名前を変える").click();
+  await button(page, "名前を変更").click();
   await page.getByRole("textbox", { name: "名前" }).fill("極限");
-  await page.getByRole("dialog", { name: "名前を変える" }).getByRole("button", { name: "閉じる" }).click();
+  await page.getByRole("dialog", { name: "名前を変更" }).getByRole("button", { name: "閉じる" }).click();
   await expect.poll(async () => (await sent(page, "workspace")).at(-1)).toEqual({ action: "workspace", operation: "rename", name: "極限" });
   // A new note can be started from here as well.
   await button(page, "その他").click();
@@ -463,11 +463,11 @@ test("ほかのアプリから戻ると一覧を読み直し、メニューや�
   await list(page,[note("力学"),note("戻したノート")]);
   await expect(page.locator(".tablet-notes strong")).toHaveText(["戻したノート","力学"]);
 
-  await button(page,"力学の操作").click();
+  await button(page,"力学 の操作").click();
   await away();
   await page.waitForTimeout(200);
   expect(await asked()).toBe(1);
-  await page.getByRole("menuitem",{name:"名前を変える"}).click();
+  await page.getByRole("menuitem",{name:"名前を変更"}).click();
   const name = page.getByRole("textbox",{name:"名前"}).or(page.getByRole("dialog").getByRole("textbox")).first();
   await name.fill("力学の復習");
   await away();

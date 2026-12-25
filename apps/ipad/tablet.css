@@ -406,7 +406,8 @@
 .note-tab > button:first-child { flex:1; min-width:0; height:100%; justify-content:flex-start; padding:0 0 0 var(--space-md); border:0; background:transparent;
   color:inherit; font-size:13px; font-weight:500; touch-action:none; -webkit-touch-callout:none; user-select:none; }
 .note-tab[data-front] > button:first-child { font-weight:650; }
-.note-tab > button:first-child span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* The name itself, and not what a formula in it is made of: cut there, it loses its powers and fractions. */
+.note-tab > button:first-child > span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .note-tab > button:first-child svg { flex:none; color:var(--tab-inactive); }
 .notebook-tools[data-tablet] .note-tab > button[data-icon-only=true] { flex:none; width:44px; height:44px; }
 
@@ -430,17 +431,9 @@
 :where(.overlay-canvas-editor [data-ink-brush]:not([data-ink-brush=highlighter])) { outline:2px solid transparent; outline-offset:var(--ink-spread, 0px); }
 .ink-wipe > div { position:absolute; pointer-events:none; outline:1px solid transparent; }
 
-.tablet-extensions p { margin:0; font-size:13px; line-height:1.6; color:var(--text-secondary); }
-.tablet-extensions button:not([role=switch]), .tablet-font-switch {
-  min-width:44px; min-height:44px; touch-action:manipulation;
-}
-.tablet-font-switch { display:grid; place-items:center; }
-.tablet-font {
-  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
-  gap:var(--space-sm); border-top:1px solid var(--border-subtle); padding-top:var(--space-md);
-}
-.tablet-font > div:first-child { display:grid; gap:var(--space-xs); min-width:0; overflow-wrap:anywhere; }
-.tablet-font span { color:var(--text-secondary); }
+.tablet-extensions > p { margin:0; font-size:13px; line-height:1.6; color:var(--text-secondary); }
+/* A font is named as its file is, which may be one long word. */
+.tablet-extensions [role=group] { overflow-wrap:anywhere; }
 
 /* Beside a sheet of a TeX project (`tex-output.ts`) nothing is seen: what lies under it would be in its PDF as well, letter by letter.
    Clipped, it is also not searched for each text of the sheet, all of which are to be found under a point (`extractTexPageRuns`).

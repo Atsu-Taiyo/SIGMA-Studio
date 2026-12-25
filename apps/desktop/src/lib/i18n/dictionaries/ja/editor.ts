@@ -184,7 +184,6 @@ export const editor = {
     finger: "指で書く",
     pin: "紙面に固定",
     create: "新しく作る",
-    rename: "名前を変える",
     page: "{{value}} ページ",
     split: "分ける",
     earlier: "前へ",

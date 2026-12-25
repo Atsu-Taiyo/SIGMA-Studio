@@ -4,6 +4,8 @@ import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
 import { Icon, useIconName } from "@/components/ui/Icon";
 import { sendToTablet } from "@/components/editor/notebook/host";
 import { CollaborationRoster } from "@/features/collaboration/renderer/CollaborationRoster";
+import { DocumentTitleText } from "@/features/rendering/adapters/react";
+import { useT } from "@/lib/i18n/react";
 import type { SharedMaterial } from "./shared/material";
 
 /**
@@ -29,7 +31,7 @@ function Others({ material }: { material: SharedMaterial }) {
  * from the library, in a tab of its own.
  */
 export function NoteTabs({ tabs, front, materials }: { tabs: Tab[]; front: string; materials: SharedMaterial[] }) {
-  const row = useRef<HTMLDivElement>(null), nameOf = useIconName();
+  const row = useRef<HTMLDivElement>(null), nameOf = useIconName(), t = useT("chrome");
   /** The tab being pulled, how far, and where it would go. */
   const [pulled, setPulled] = useState<{ id: string; dx: number; to: number }>();
   const press = useRef<{ id: string; x: number; pointer: number; moved: boolean; held?: boolean; timer?: number; to?: number }>(undefined);
@@ -98,16 +100,17 @@ export function NoteTabs({ tabs, front, materials }: { tabs: Tab[]; front: strin
           onContextMenu={event => { event.preventDefault(); setMenu({ id: tab.id, x: event.clientX, y: event.clientY }); }}
           onKeyDown={event => { if ((event.key === "Enter" || event.key === " ") && !shown) { event.preventDefault(); send("switch", { id: tab.id }); } }}>
           {material ? <Others material={material}/> : tab.shared && <Icon name="shared" size={14}/>}
-          <span>{tab.name}</span>
+          {/* A formula is not read out: who hears the name gets it as it is written. */}
+          <span aria-label={tab.name}><DocumentTitleText title={tab.name}/></span>
         </Button>
-        <IconButton tone="tab-close" size="sm" label={tab.name + "を閉じる"} onClick={() => send("close", { id: tab.id })}><Icon name="close" size={14}/></IconButton>
+        <IconButton tone="tab-close" size="sm" label={t("tabs.closeNamed", { title: tab.name })} onClick={() => send("close", { id: tab.id })}><Icon name="close" size={14}/></IconButton>
       </div>;
     })}
     {menu && <ContextMenu className="tablet-menu" aria-label={(tabs.find(tab => tab.id === menu.id)?.name ?? "") + "のメニュー"}
       point={menu} onClose={() => setMenu(undefined)}>
       {/* The name of the note is on its tab only, so the one in front gets another name here. */}
       {menu.id === frontTab && <ContextMenuItem icon={<Icon name="rename"/>} onSelect={() =>
-        window.dispatchEvent(new CustomEvent("sigma-rename", { detail: tabs.find(tab => tab.id === menu.id)?.name ?? "" }))}>名前を変える</ContextMenuItem>}
+        window.dispatchEvent(new CustomEvent("sigma-rename", { detail: tabs.find(tab => tab.id === menu.id)?.name ?? "" }))}>{nameOf("rename")}</ContextMenuItem>}
       <ContextMenuItem icon={<Icon name="close"/>} onSelect={() => send("close", { id: menu.id })}>{nameOf("close")}</ContextMenuItem>
       {tabs.length > 1 && <ContextMenuItem onSelect={() => send("others", { id: menu.id })}>ほかを閉じる</ContextMenuItem>}
     </ContextMenu>}

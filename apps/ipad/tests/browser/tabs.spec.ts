@@ -145,7 +145,7 @@ test("a note behind is read again when its file changes, and stays behind", asyn
 test("tabs close by their ×, move along the row, and a note without a screen is let go", async ({ page }) => {
   await twoNotes(page);
   const row = page.locator(".note-tabs");
-  await row.getByRole("button", { name: "英語を閉じる" }).click();
+  await row.getByRole("button", { name: "英語 のタブを閉じる" }).click();
   // Pulled sideways past the other one, by a finger.
   const from = (await row.getByRole("tab", { name: "数学" }).boundingBox())!, to = (await row.getByRole("tab", { name: "英語" }).boundingBox())!;
   await page.mouse.move(from.x + 40, from.y + from.height / 2);
@@ -231,11 +231,11 @@ test("one tab looks like one of two, and its × closes it", async ({ page }) => 
     else expect({ x, y, h, ...rest }, String(width)).toEqual({ x: single.boxes[0][0], y: single.boxes[0][1], h: single.boxes[0][3], background: single.background, border: single.border, fontSize: single.fontSize, fontWeight: single.fontWeight, color: single.color });
   }
   await tabs(page, one, "a1");
-  await row.getByRole("button", { name: "数学を閉じる" }).click();
+  await row.getByRole("button", { name: "数学 のタブを閉じる" }).click();
   expect(await tabMessages(page)).toEqual([{ action: "tabs", operation: "close", id: "A" }]);
   // Held, it offers another name and to close it. There are no others to close.
   await row.getByRole("tab", { name: "数学" }).click({ button: "right" });
-  await expect(page.getByRole("menuitem")).toHaveText(["名前を変える", "閉じる"]);
+  await expect(page.getByRole("menuitem")).toHaveText(["名前を変更", "閉じる"]);
 });
 
 test("the upper row has the logo, the tabs and the search, the lower one the tools as pictures", async ({ page }) => {
@@ -245,7 +245,7 @@ test("the upper row has the logo, the tabs and the search, the lower one the too
     await page.setViewportSize({ width, height });
     // The name is on the tab, and nowhere else on the bar.
     await expect(bar.locator(".notebook-title")).toHaveCount(0);
-    await expect.poll(async () => (await buttons(top)).map(b => b.name)).toEqual(["ホーム", "数学を閉じる", "英語を閉じる", "検索"]);
+    await expect.poll(async () => (await buttons(top)).map(b => b.name)).toEqual(["ホーム", "数学 のタブを閉じる", "英語 のタブを閉じる", "検索"]);
     const narrow = width < 600, slim = width < 360;
     await expect.poll(async () => (await buttons(tools)).map(b => b.name), { message: String(width) }).toEqual(["ページ一覧", "書く", "消しゴム", "なげなわ", "図形", "テキスト・数式",
       ...(slim ? [] : ["挿入"]), ...(narrow ? [] : ["赤シート"]), "その他"]);
@@ -284,9 +284,9 @@ test("the logo leads home, the search opens under its button, and the note gets 
   await expect(field).toHaveCount(0);
   // Another name, from the menu of the tab in front.
   await row.getByRole("tab", { name: "英語" }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "名前を変える" }).click();
+  await page.getByRole("menuitem", { name: "名前を変更" }).click();
   await page.getByRole("textbox", { name: "名前" }).fill("英文法");
-  await page.getByRole("dialog", { name: "名前を変える" }).getByRole("button", { name: "閉じる" }).click();
+  await page.getByRole("dialog", { name: "名前を変更" }).getByRole("button", { name: "閉じる" }).click();
   await expect.poll(() => page.evaluate(() => window.app.sent.filter(m => m.operation === "rename"))).toEqual([{ action: "workspace", operation: "rename", name: "英文法" }]);
   await expect.poll(() => page.evaluate(() => JSON.parse(window.app.saves["b1"] ?? "{}").metadata?.title)).toBe("英文法");
 });

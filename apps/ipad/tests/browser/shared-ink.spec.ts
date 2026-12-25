@@ -135,9 +135,9 @@ test("共有の教材の名前は、打っている間はサーバーへ送ら�
   await page.setViewportSize({ width: 375, height: 834 });
   const server = room(material("2.1")), { launch } = await app(page, server), pc = await other(server);
   await launch();
-  const field = page.getByRole("dialog", { name: "名前を変える" }).getByRole("textbox", { name: "名前" });
+  const field = page.getByRole("dialog", { name: "名前を変更" }).getByRole("textbox", { name: "名前" });
   const title = () => server.document()?.metadata.title, sent = () => server.asked.filter(([from, what]) => from === 0 && what === "updates").length, before = sent();
-  const rename = async () => { await button(page, "その他").click(); await button(page, "名前を変える").click(); await expect(field).toBeFocused(); };
+  const rename = async () => { await button(page, "その他").click(); await button(page, "名前を変更").click(); await expect(field).toBeFocused(); };
   await rename();
   // Slower than the pause after which a change of the paper is sent.
   for (const name of ["数", "数列", "数列と", "数列と極限"]) { await field.fill(name); await page.waitForTimeout(700); }

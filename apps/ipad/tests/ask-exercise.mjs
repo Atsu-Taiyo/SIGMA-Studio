@@ -51,7 +51,7 @@ async function run() {
       await sleep(600);
       await tap("ログアウト", 1500);
     }
-    await tap("編集に戻る", 2500);
+    await tap("編集画面に戻る", 2500);
   }
   // The note of the last run opens again by itself: its strokes are where this run writes them.
   if (!canvas()) {

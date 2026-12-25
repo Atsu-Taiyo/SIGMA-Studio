@@ -12,7 +12,7 @@ const FRONT = { width: 1194, height: 834 }, UPRIGHT = { width: 834, height: 1194
 const emit = (page: Page, name: string, detail: unknown) => page.evaluate(([name, detail]) => window.dispatchEvent(new CustomEvent(name as string, { detail })), [name, detail] as const);
 /** What the page told the app about names, in order. */
 const heard = (page: Page) => page.evaluate(() => window.heard.filter(m => m.action === "workspace").map(({ action, ...rest }) => rest));
-const dialog = (page: Page) => page.getByRole("dialog", { name: "名前を変える" });
+const dialog = (page: Page) => page.getByRole("dialog", { name: "名前を変更" });
 const field = (page: Page) => dialog(page).getByRole("textbox", { name: "名前" });
 const toast = (page: Page) => page.locator("[data-toast]:not([data-toast=empty])");
 /** The ways out of a dialog. */
@@ -36,8 +36,8 @@ async function library(page: Page) {
   await emit(page, "sigma-workspace", { local: true, chosen: "", cloud: false, root: "root", path: [], items });
 }
 const rename = async (page: Page) => {
-  await button(page, "力学の操作").click();
-  await page.getByRole("menuitem", { name: "名前を変える" }).click();
+  await button(page, "力学 の操作").click();
+  await page.getByRole("menuitem", { name: "名前を変更" }).click();
   await expect(field(page)).toBeFocused();
 };
 const note = (id: string) => JSON.stringify({ ...filledNote(1, 0), docId: id });
@@ -53,7 +53,7 @@ async function switchTo(page: Page, front: "a" | "b") {
 }
 const renameTab = async (page: Page) => {
   await page.locator(".note-tabs").getByRole("tab", { name: "力学" }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "名前を変える" }).click();
+  await page.getByRole("menuitem", { name: "名前を変更" }).click();
   await expect(field(page)).toBeFocused();
 };
 
@@ -84,8 +84,8 @@ test("名前を空にして閉じても、変えずに閉じても、元の名�
 
 test("一覧でした操作の直後に、何が戻るかを書いたボタンが出る", async ({ page }) => {
   await library(page);
-  await emit(page, "sigma-undoable", { message: "名前を変えました", undo: "前の名前に戻す", token: "t1" });
-  await expect(toast(page)).toContainText("名前を変えました");
+  await emit(page, "sigma-undoable", { message: "名前を変更しました", undo: "前の名前に戻す", token: "t1" });
+  await expect(toast(page)).toContainText("名前を変更しました");
   await button(page, "前の名前に戻す").click();
   expect(await heard(page)).toEqual([{ operation: "undo", token: "t1" }]);
   await expect(toast(page)).toHaveCount(0);
@@ -99,7 +99,7 @@ test("開いているノートの名前も閉じたときに保存され、直�
   await field(page).fill("運動量");
   expect(await heard(page)).toEqual([]);
   await LEAVE["×"](page);
-  await expect(toast(page)).toContainText("名前を変えました");
+  await expect(toast(page)).toContainText("名前を変更しました");
   expect(await heard(page)).toEqual([{ operation: "rename", name: "運動量" }]);
   await button(page, "前の名前に戻す").click();
   await expect(toast(page)).toHaveCount(0);

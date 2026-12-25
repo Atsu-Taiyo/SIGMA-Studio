@@ -130,7 +130,7 @@ async function together(page: Page, content: object = { content: [text("p_a", LO
   const tablet = new TabletApp(page, service, me);
   await tablet.start();
   await button(page, "共有アイテム").click();
-  await page.getByRole("button", { name: /^線形代数(?!の操作)/ }).click();
+  await page.getByRole("button", { name: /^線形代数(?! の操作)/ }).click();
   await ready(page);
   return { service, tablet, room: material.room };
 }

@@ -1390,7 +1390,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       {folded("insert") && inserts.length > 0 && item("insert",()=>setMenu("insert"))}
       {folded("sheet") && item("colorSheet",()=>setSheet(on=>!on))}
       {tablet && !board && !partial && item("addPage",()=>addPage())}
-      {tablet && item("rename",()=>window.dispatchEvent(new CustomEvent("sigma-rename",{detail:name})),t("notebook.rename"))}
+      {tablet && item("rename",()=>window.dispatchEvent(new CustomEvent("sigma-rename",{detail:name})))}
       {file?.share && item("share",()=>file.share!(name))}
       {tablet && item("newDocument",()=>window.dispatchEvent(new Event("sigma-create")),t("notebook.create"))}
       {!tablet && item("video",()=>setAskVideo(true))}

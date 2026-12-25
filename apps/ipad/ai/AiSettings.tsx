@@ -3,10 +3,10 @@ import { ChoiceGroup } from "@/components/ui/ChoiceGroup";
 import { ICONS } from "@/components/ui/icons";
 import { SettingsRow, SettingsSection } from "@/components/ui/settings";
 import { TextArea } from "@/components/ui/TextField";
-import { formatUsageResetTime } from "@/features/ai-edit/view/ai-usage-format";
+import { AiUsageWindows } from "@/features/ai-edit/view/AiUsageWindows";
 import { AI_PROVIDER_LABELS } from "@/lib/ai/ai-providers";
 import type { AiAccountUsage } from "@/lib/ai/ai-usage";
-import { useAppLocale, useT } from "@/lib/i18n/react";
+import { useT } from "@/lib/i18n/react";
 import type { AccountState } from "../shared/native";
 import { LoadingPart } from "../Loading";
 import { readAccess, type Access } from "./ask";
@@ -22,7 +22,6 @@ export function AiSettings() {
 function AccountSettings({ account }: { account: AccountState }) {
   const [state, set] = useState<{ access: Access; usage?: AiAccountUsage }>({ access: { state: "checking" } });
   const [value, change] = useAiPreferences(account.user?.actorId);
-  const locale = useAppLocale();
   const t = useT("workspace");
   useEffect(() => {
     let active = true;
@@ -33,15 +32,11 @@ function AccountSettings({ account }: { account: AccountState }) {
     return () => { active = false; };
   }, [account]);
   const { access, usage } = state;
-  const week = usage?.windows[0];
   if (access.state === "checking") return <LoadingPart>確認中…</LoadingPart>;
   if (access.state === "blocked" && access.problem !== "limit") return <section role="status">{t(`ipadAi.${access.problem}`)}</section>;
   return <section className="note-ai">
     <SettingsSection title="今週の使用量">
-      {week && <div className="note-ai-usage"><progress value={week.usedRatio} max={1} aria-label="今週の使用量"/>
-        <strong>{Math.round(week.usedRatio * 100)}%</strong></div>}
-      {access.state === "blocked" && <span role="status">{t("ipadAi.limitNoReset")}</span>}
-      {week?.resetsAt && <SettingsRow label="リセット" control={formatUsageResetTime(week.resetsAt, locale)}/>}
+      {usage ? <AiUsageWindows usage={usage}/> : <span role="status">{t("ipadAi.limitNoReset")}</span>}
       <SettingsRow label="モデル" control={AI_PROVIDER_LABELS.sigma}/>
     </SettingsSection>
     <SettingsSection title="図・表・数式の挿入">

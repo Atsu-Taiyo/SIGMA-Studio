@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { useIconName } from "@/components/ui/Icon";
 import { Inline, Stack } from "@/components/ui/layout";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { TextField } from "@/components/ui/TextField";
@@ -27,7 +28,7 @@ export function RenameDialog({ name: initial, typed, keep, submit, close }: {
   typed?: string;
   keep(name?: string): void; submit(name: string): void; close(): void;
 }) {
-  const [name, setName] = useState(typed ?? initial);
+  const [name, setName] = useState(typed ?? initial), nameOf = useIconName();
   const finish = () => {
     const next = name.trim();
     if (next && next !== initial) submit(next);
@@ -35,7 +36,7 @@ export function RenameDialog({ name: initial, typed, keep, submit, close }: {
     close();
   };
   return <ModalFrame open size="sm" onDismiss={finish}>
-    <ModalHeader title="名前を変える" onClose={finish}/>
+    <ModalHeader title={nameOf("rename")} onClose={finish}/>
     <ModalBody><form onSubmit={event => { event.preventDefault(); finish(); }}>
       <TextField data-modal-initial-focus aria-label="名前" enterKeyHint="done" value={name} onFocus={event => event.target.select()}
         onChange={event => { setName(event.target.value); keep(event.target.value); }}/>

@@ -31,7 +31,7 @@ const shared = (page: Page) => page.locator("[data-shared-screen]:not([hidden])"
 const drawn = (page: Page) => page.locator(".tablet-editor:not([hidden]) .editor-canvas [data-ink-brush]");
 /** The menu of a card in the library, or the one of the open note. */
 async function share(page: Page, title?: string) {
-  await button(page, title ? title + "の操作" : "その他").click();
+  await button(page, title ? title + " の操作" : "その他").click();
   if (title) await page.getByRole("menuitem", { name: "共有する" }).click(); else await button(page, "共有する").click();
 }
 /** Something of the service which another person made. */
@@ -79,7 +79,7 @@ test("一覧のノートを共有すると、PC と同じ画面で招待でき�
 
 test("開いているノートを共有すると、書いたものごとその場で共有の教材になり、止めると同じ所で自分のノートに戻る", async ({ page }) => {
   const { tablet, service } = await app(page, [note("極限", ["a"])]);
-  await page.getByRole("button", { name: /^極限(?!の操作)/ }).click();
+  await page.getByRole("button", { name: /^極限(?! の操作)/ }).click();
   await ready(page);
   // Written a moment before, and not in the file yet.
   await button(page, "書く").click();
@@ -238,7 +238,7 @@ test("招待された教材からは、同じ画面で退出できる。ほか�
   theirs(service, "線形代数", "viewer");
   const { tablet } = await app(page, [], { service });
   await button(page, "共有アイテム").click();
-  await page.getByRole("button", { name: /^線形代数(?!の操作)/ }).click();
+  await page.getByRole("button", { name: /^線形代数(?! の操作)/ }).click();
   await expect(shared(page)).toHaveCount(1);
   await ready(page);
   await share(page);

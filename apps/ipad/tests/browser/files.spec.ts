@@ -34,7 +34,7 @@ async function app(page: Page, notes: SigmaDocument[] = []) {
   await tablet.start();
   return tablet;
 }
-const open = async (page: Page, name: string) => { await page.getByRole("button", { name: new RegExp(`^${name}(?!の操作)`) }).click(); await ready(page); };
+const open = async (page: Page, name: string) => { await page.getByRole("button", { name: new RegExp(`^${name}(?! の操作)`) }).click(); await ready(page); };
 /** Opens 「取り込む」 from the library, on one of its rows. */
 async function takeIn(page: Page, row: string) {
   await button(page, "新しく作る").click();

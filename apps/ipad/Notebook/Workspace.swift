@@ -271,7 +271,7 @@ final class NotebookLibrary {
         guard next.standardizedFileURL.path != item.path else { return }
         try await move(item, to: next, in: owner)
         guard takesBack else { return }
-        undoable("「\(next.shownName(folder: isFolder))」に名前を変えました", undo: "前の名前に戻す", in: owner) { [weak self, weak owner] in
+        undoable("「\(next.shownName(folder: isFolder))」に名前を変更しました", undo: "前の名前に戻す", in: owner) { [weak self, weak owner] in
             guard let self, let owner else { return }
             await relocateBack(next, as: item, in: owner)
         }
@@ -279,7 +279,7 @@ final class NotebookLibrary {
     /// The name which was being typed when the app went away is given now.
     func finishNaming(in owner: NotebookController) async {
         guard let left = PendingName.take(in: owner.roots) else { return }
-        do { try await rename(left.url, to: left.name, in: owner, takesBack: true) } catch { owner.status("名前を変えられませんでした") }
+        do { try await rename(left.url, to: left.name, in: owner, takesBack: true) } catch { owner.status("名前を変更できませんでした") }
     }
     /// What was deleted comes back from the trash to its folder, with its bookmark.
     private func bringBack(_ gone: URL, as old: URL, marks: Set<String>, in owner: NotebookController) async {

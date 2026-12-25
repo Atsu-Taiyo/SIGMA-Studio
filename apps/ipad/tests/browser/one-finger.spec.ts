@@ -229,7 +229,7 @@ test.describe("開き方が違っても、指1本で紙が動く", () => {
   test("共有の教材を編集できるとき", async ({ page }) => {
     await inTabs(page, "editor");
     await button(page, "共有アイテム").click();
-    await page.getByRole("button", { name: /^共有の数学(?!の操作)/ }).click();
+    await page.getByRole("button", { name: /^共有の数学(?! の操作)/ }).click();
     await ready(page);
     for (const tool of ["ボールペン", "なげなわ", "テキスト・数式"]) {
       await pick(page, tool);
@@ -241,7 +241,7 @@ test.describe("開き方が違っても、指1本で紙が動く", () => {
   test("共有の教材を見るだけのとき", async ({ page }) => {
     await inTabs(page, "viewer");
     await button(page, "共有アイテム").click();
-    await page.getByRole("button", { name: /^共有の数学(?!の操作)/ }).click();
+    await page.getByRole("button", { name: /^共有の数学(?! の操作)/ }).click();
     await ready(page);
     await page.screenshot({ path: test.info().outputPath("viewer.png") });
     expect(await page.evaluate(stops)).toEqual([]);

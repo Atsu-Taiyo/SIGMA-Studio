@@ -184,7 +184,6 @@ export const editor = {
     finger: "Draw with finger",
     pin: "Pin to page",
     create: "New",
-    rename: "Rename",
     page: "Page {{value}}",
     split: "Split",
     earlier: "Earlier",

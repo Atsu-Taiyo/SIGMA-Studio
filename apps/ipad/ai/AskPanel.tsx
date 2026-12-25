@@ -4,6 +4,7 @@ import type { SigmaDocument } from "@/features/document";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Icon, useIconName } from "@/components/ui/Icon";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/Menu";
+import { Shimmer } from "@/components/ui/Shimmer";
 import { AiChatTextInput } from "@/components/editor/AiChatTextInput";
 import { SigmaAiMark } from "@/components/branding/provider-logos";
 import { AiStreamRenderer } from "@/features/ai-edit/view/AiStreamRenderer";
@@ -176,8 +177,8 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
       {turns.map((turn, index) => turn.role === "user"
         ? <p key={index} className="tablet-ask-question">{turn.text}</p>
         : <section key={index} className="tablet-ask-answer" aria-label={t("ipadAi.answer")} aria-busy={turn.status === "streaming"}>
-          {turn.text ? <AiStreamRenderer text={turn.text}/> : !turn.calls?.length && <p role="status" className="tablet-ask-muted">{t("ipadAi.thinking")}</p>}
-          {(turn.building || built.get(turn) === "building") && <p role="status" className="tablet-ask-muted">{t("ipadAi.building")}</p>}
+          {turn.text ? <AiStreamRenderer text={turn.text}/> : !turn.calls?.length && <p role="status" className="tablet-ask-muted"><Shimmer>{t("ipadAi.thinking")}</Shimmer></p>}
+          {(turn.building || built.get(turn) === "building") && <p role="status" className="tablet-ask-muted"><Shimmer>{t("ipadAi.building")}</Shimmer></p>}
           {(() => {
             const made = built.get(turn);
             if (!canInsert || !made || made === "building") return null;
@@ -210,7 +211,7 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
         </section>)}
       {device && <section className="tablet-ask-answer" aria-label={t("ipadAi.deviceAnswer")}>
         <h3>{t("ipadAi.deviceAnswer")}</h3>
-        {device.pending ? <p role="status" className="tablet-ask-muted">{t("ipadAi.thinking")}</p> : <p className="tablet-ask-plain">{device.answer}</p>}
+        {device.pending ? <p role="status" className="tablet-ask-muted"><Shimmer>{t("ipadAi.thinking")}</Shimmer></p> : <p className="tablet-ask-plain">{device.answer}</p>}
       </section>}
       {problem && <div className="tablet-ask-problem" role="status" data-problem={problem.problem}>
         <p>{line(problem)}</p>

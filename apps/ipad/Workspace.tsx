@@ -8,6 +8,7 @@ import { WorkspaceConfirmDialog } from "@/components/workspace/WorkspaceConfirmD
 import { useWorkspaceViewPreference } from "@/lib/workspace-view-preferences";
 import { formatDateTime } from "@/components/workspace/workspace-format";
 import type { SigmaDocument } from "@/features/document";
+import { DocumentTitleText } from "@/features/rendering/adapters/react";
 import { countCommentThreads, type CommentView } from "@/lib/comments";
 import { sendToTablet } from "@/components/editor/notebook/host";
 import { KINDS } from "./CreateDialog";
@@ -208,7 +209,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
     setReturned(false);
     send("refresh");
   },[returned,busy]);
-  const actions = (item:Entry) => <IconButton className="tablet-item-more" tone="ghost" label={item.name+"の操作"} aria-haspopup="menu"
+  const actions = (item:Entry) => <IconButton className="tablet-item-more" tone="ghost" label={t("action.itemMenu",{name:item.name})} aria-haspopup="menu"
     onClick={event=>{ anchor.current = event.currentTarget; setActionItem(item); }}><Icon name="more" size={14}/></IconButton>;
   // A single, anchored menu avoids constructing hundreds of identical trees before a note can open.
   const actionMenu = (item:Entry) => {
@@ -218,16 +219,17 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
         {!item.folder && shared?.account.configured && <MenuItem icon={<Icon name="share"/>}
           onSelect={()=>share?.(node ? {name,shared:node.sharedDocumentId!} : {name,note:item.id})}>{nameOf("share")}</MenuItem>}
         {!node && <>
-          <MenuItem icon={<Icon name="rename"/>} onSelect={()=>ask({kind:"rename",item})}>名前を変える</MenuItem>
+          <MenuItem icon={<Icon name="rename"/>} onSelect={()=>ask({kind:"rename",item})}>{nameOf("rename")}</MenuItem>
           {!item.folder && <MenuItem icon={<Icon name="duplicate"/>} onSelect={()=>send("duplicate",{id:item.id})}>{nameOf("duplicate")}</MenuItem>}
           {others.length>0 && <MenuSub>
-            <MenuSubTrigger icon={<Icon name="moveTo"/>}>移動</MenuSubTrigger>
+            {/* The word of the PC is that of a folder: it has no such item for a material. */}
+            <MenuSubTrigger icon={<Icon name="moveTo"/>}>{item.folder ? nameOf("moveTo") : "移動"}</MenuSubTrigger>
             <MenuSubContent className="tablet-menu">
               {others.map(target=><MenuItem key={target.id} icon={<Icon name="folder"/>} onSelect={()=>send("move",{id:item.id,to:target.id})}>{target.name}</MenuItem>)}
             </MenuSubContent>
           </MenuSub>}
           <MenuItem icon={<Icon name="bookmark" filled={item.starred}/>} onSelect={()=>send("bookmark",{id:item.id})}>
-            {item.starred ? "ブックマークを外す" : "ブックマークに追加"}</MenuItem>
+            {t(item.starred ? "bookmarks.menuRemove" : "bookmarks.menuAdd")}</MenuItem>
           <MenuSeparator/>
           <MenuItem danger icon={<Icon name="delete"/>} onSelect={()=>ask({kind:"remove",item})}>{nameOf("delete")}</MenuItem>
         </>}
@@ -255,7 +257,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
         <WorkspaceCover key={item.cover} item={item}/>
         <span className="tablet-meta">
           <span className="tablet-note-name">{item.starred && <Icon name="bookmark" size={14} filled/>}
-            <strong>{name}</strong>{node && <Icon name="shared" size={14} aria-label={t("sharedItems")}/>}{item.cloudOnly && <Icon name="inCloud" size={14}/>}</span>
+            <strong><DocumentTitleText title={name}/></strong>{node && <Icon name="shared" size={14} aria-label={t("sharedItems")}/>}{item.cloudOnly && <Icon name="inCloud" size={14}/>}</span>
           <span className="tablet-details">{viewer && <em>{t("webShared.viewer")}</em>}
             {showLocation && item.location && <span>{item.location}</span>}<time>{active ? "編集中" : date}</time></span>
         </span>
@@ -275,7 +277,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
     </aside>
     <main inert={compact && drawer}>
       <header>
-        {back && <Button tone="ghost" aria-label="編集に戻る" className="tablet-back" onClick={back}><Icon name="backToEditor" size={14}/><span>編集に戻る</span></Button>}
+        {back && <Button tone="ghost" aria-label={nameOf("backToEditor")} className="tablet-back" onClick={back}><Icon name="backToEditor" size={14}/><span>{nameOf("backToEditor")}</span></Button>}
         <IconButton label={nameOf(collapsed ? "openSidebar" : "closeSidebar")} tone="ghost"
           onClick={()=>compact ? setDrawer(!drawer) : setView({sidebarCollapsed:!collapsed})}><Icon name={collapsed ? "openSidebar" : "closeSidebar"} size={18}/></IconButton>
         <SearchField className="tablet-search" size="lg" aria-label="すべてを検索" placeholder="すべてを検索" value={query}

@@ -240,12 +240,12 @@ function App() {
       const { from, to } = (event as CustomEvent<{ from: string; to: string }>).detail;
       // The app names the tab of a note after its file. A shared material has none here.
       if (openedShared && actor) sendToTablet({ action: "tabs", operation: "shared", shared: openedShared.id, actor, name: to });
-      setUndoable(takingBack.current || !frontDoc ? undefined : { message: "名前を変えました", undo: "前の名前に戻す", name: from, doc: frontDoc });
+      setUndoable(takingBack.current || !frontDoc ? undefined : { message: t("status.renamed"), undo: "前の名前に戻す", name: from, doc: frontDoc });
     };
     window.addEventListener("sigma-undoable", done);
     window.addEventListener("sigma-renamed", renamed);
     return () => { window.removeEventListener("sigma-undoable", done); window.removeEventListener("sigma-renamed", renamed); };
-  }, [frontDoc, openedShared, actor]);
+  }, [frontDoc, openedShared, actor, t]);
   // The note in front gets another name, from the menu of its tab or from "…". Another note in front ends the dialog without
   // a word of it going there. The app or this page went away while a name was typed: the dialog comes back with it when the
   // note is in front again.

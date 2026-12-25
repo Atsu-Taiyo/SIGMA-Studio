@@ -5,7 +5,7 @@ import XCTest
 final class LibraryTests: UXMeasure {
     func note(_ name: String) -> XCUIElement { control(name) }
     func pick(_ item: String, of name: String) {
-        choose(name + "の操作")
+        choose(name + " の操作")
         choose(item)
     }
 
@@ -42,7 +42,7 @@ final class LibraryTests: UXMeasure {
             let half = { (x: CGFloat) in self.dark(CGRect(x: x, y: card.minY + 8, width: card.width*0.22, height: card.height*0.5), below: 246) }
             XCTAssertEqual(Double(half(card.midX - card.width*0.22)), Double(half(card.midX)), accuracy: 120, name)
         }
-        pick("名前を変える", of: "無題のノート")
+        pick("名前を変更", of: "無題のノート")
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeText("Physics")
