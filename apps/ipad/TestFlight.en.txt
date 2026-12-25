@@ -14,6 +14,7 @@ Notes made with this version may not open in the next one. Please use it for tri
 • Fixed: the list of shapes jumped to a corner when the window changed its width while the list was open.
 • Fixed: in a narrow window, the buttons of the island beside the text you are writing became too small, and the words of notices were cut off.
 • Fixed: a heading far away in the outline of the page list opened at the wrong place, and the first line of a note opened for the first time was partly hidden by the tools.
+• Fixed: when you typed a name with the on-screen keyboard, the window for a new note was pushed off the top of the screen, together with its close button.
 • Fixed: pressing Zoom in or Zoom out several times could move the page away from where you were looking.
 • Fixed: using “Save as image” again right away could leave the red sheet or the marks of the selection in the image.
 

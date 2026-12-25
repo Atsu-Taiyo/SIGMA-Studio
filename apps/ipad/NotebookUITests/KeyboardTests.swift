@@ -223,6 +223,30 @@ final class KeyboardTests: UXMeasure {
     func testOnePressOfAFingerBringsTheKeyboard() { onePressOpens(pencil: false) }
     func testOnePressOfThePencilBringsTheKeyboard() { onePressOpens(pencil: true) }
 
+    /// The name of a new note stands low in its dialog. With the keyboard on the screen the whole dialog is above it: the way
+    /// out at its top, and the field. The page is not pushed up on top of that.
+    func testTheDialogOfANewNoteStaysWholeAboveTheKeyboard() {
+        app.launchEnvironment["SIGMA_IN_HAND"] = "yes"
+        start()
+        for (way, name) in [(UIDeviceOrientation.portrait, "portrait"), (.landscapeLeft, "landscape")] {
+            XCUIDevice.shared.orientation = way
+            XCTAssertTrue(control("新しく作る").waitForExistence(timeout: 30)); sleep(2)
+            choose("新しく作る"); choose("ノート")
+            let field = app.textFields.firstMatch, close = control("閉じる")
+            XCTAssertTrue(field.waitForExistence(timeout: 6)); sleep(1)
+            field.tap(); keeps("the name, \(name)"); sleep(1); shot("dialog-\(name)")
+            let keys = keyboard.frame.minY
+            XCTAssertGreaterThan(close.frame.minY, 0, "the way out is on the screen, \(name)")
+            XCTAssertGreaterThan(field.frame.minY, close.frame.maxY, "the field is below the head, \(name)")
+            XCTAssertLessThan(field.frame.maxY, keys, "and above the keyboard, \(name)")
+            app.typeText("abc")
+            XCTAssertEqual(field.value as? String, "abc", name)
+            XCTAssertTrue(close.isHittable, "the way out can be pressed, \(name)")
+            close.tap(); gone("the dialog is closed, \(name)"); shot("dialog-\(name)-closed")
+        }
+        XCUIDevice.shared.orientation = .portrait
+    }
+
     /// The field of a comment and that of an answer are written in at once, without another press.
     func testACommentIsWrittenAtOnce() {
         app.launchEnvironment["SIGMA_IN_HAND"] = "yes"

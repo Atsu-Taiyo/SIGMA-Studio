@@ -223,6 +223,22 @@ test("on an iPad on its side, what makes the note is in sight without moving the
   expect((await made(page)).name).toBe("横向き");
 });
 
+test("above the keyboard of the screen the dialog is lower, and the name which is written stays in sight", async ({ page }) => {
+  await page.setViewportSize({ width: 1194, height: 810 });
+  await library(page);
+  await button(page, "ノート").click();
+  const name = page.getByRole("textbox", { name: "名前" }), make = button(page, "作成"), leave = button(page, "閉じる");
+  await name.click();
+  // The app makes the page as high as the keyboard leaves it (`App.swift`).
+  await page.setViewportSize({ width: 1194, height: 420 });
+  for (const way of [make, leave]) await expect(way).toBeInViewport({ ratio: 1 });
+  await expect.poll(async () => {
+    const [field, above, below] = await Promise.all([name, leave, make].map(async item => (await item.boundingBox())!));
+    return field.y > above.y + above.height && field.y + field.height < below.y;
+  }).toBe(true);
+  await expect(name).toBeFocused();
+});
+
 test("a whiteboard is made with its background, and opens with the pens", async ({ page }) => {
   await library(page);
   await button(page, "ホワイトボード").click();

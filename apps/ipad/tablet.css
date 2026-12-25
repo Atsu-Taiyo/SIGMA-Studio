@@ -221,7 +221,8 @@
 .tablet-create-row { display:grid; grid-template-columns:72px minmax(0,1fr); align-items:center; justify-items:start; font-size:13px; font-weight:650; color:var(--text-secondary); }
 .tablet-create-row [role=group] button { min-width:64px; min-height:38px; font-size:14px; touch-action:manipulation; }
 @media (max-width:480px) { .tablet-create-row [role=group] button { min-width:48px; } }
-.tablet-create-row input { width:100%; height:44px; font-size:16px; }
+/* Brought into sight, the name stands above the way out, which lies over the lower end of what scrolls. */
+.tablet-create-row input { width:100%; height:44px; font-size:16px; scroll-margin-bottom:88px; }
 /* The way out stays at the bottom edge of the dialog: on its side an iPad is lower than the choices. */
 .tablet-create form > :last-child {
   position:sticky; bottom:calc(-1 * var(--space-xl)); z-index:1; margin:var(--space-lg) calc(-1 * var(--space-xl)) calc(-1 * var(--space-xl));
