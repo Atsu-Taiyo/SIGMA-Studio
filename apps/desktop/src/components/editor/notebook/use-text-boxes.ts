@@ -13,7 +13,7 @@ import { findEditableTextShapeAtPoint } from "../overlay-canvas/double-click-tar
 import { isGraph } from "./graph-crop";
 import { canvasSpace, seenPaper } from "./ink-geometry";
 import { inMovingFrame } from "./use-ink-gestures";
-import { notebookRegionAt } from "./use-notebook-regions";
+import { notebookRegionAt, REGION_CLOSED } from "./use-notebook-regions";
 import { besideText } from "./written-text";
 
 /** What the editor offers for the text boxes on the paper. */
@@ -512,6 +512,7 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
     canvas.setAttribute(TEXT_BOXES, "");
     canvas.addEventListener("focusin", focused);
     canvas.addEventListener("focusout", left);
+    canvas.addEventListener(REGION_CLOSED, left);
     return () => {
       for (const [type, handler] of events) window.removeEventListener(type, handler, true);
       window.removeEventListener("mousedown", pressed, true);
@@ -519,6 +520,7 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
       window.removeEventListener("compositionend", converted, true);
       canvas.removeEventListener("focusin", focused);
       canvas.removeEventListener("focusout", left);
+      canvas.removeEventListener(REGION_CLOSED, left);
       window.removeEventListener("focusout", besideLeft);
       window.clearTimeout(timer);
       window.cancelAnimationFrame(frame);
