@@ -148,3 +148,27 @@ PC リリース統合（`Atsu-Taiyo/integrate-*` / `Atsu-Taiyo/release-*` / `ful
 - [ ] **iPad WebKit E2E 全件**：`full-ci` ラベル・`Atsu-Taiyo/ipad` への `push`・または `workflow_dispatch` で `iPad WebKit` 全 6 シャードを実行し、`iPad tests`（フレーク集計 `falls.mjs` 含む）が緑
 - [ ] **iPad シミュレータ／実機確認**：`apps/ipad/README.md` の起動時確認・操作再現手順、および `release-handoff.ja.md` の引き継ぎ項目（実機での筆圧・遅延・パームリジェクション・iCloud / 共有同期・更新インストール挙動）を確認
 - [ ] **統合ブランチでの微調整**：シミュレータ／実機・WebKit E2E で出た差分を統合ブランチ上で修正し、再確認してから TestFlight へ配信
+
+---
+
+## 配布後のクリーンアップ（毎回必須）
+
+ローカルでのリリースビルド・配布物検証・iPad TestFlight ビルドは、展開済み `.app`・一時プロファイル・Next.js キャッシュ（`.next`）・Xcode `DerivedData` 等で 1 回あたり 1〜3 GB の一時出力を残す。実行ごとに専用の一時ディレクトリ（PC は `tmp/release-build-<version>`、iPad は `tmp/ipad-build-<build>`）を使い、**配信先（GitHub Releases / TestFlight 等）での成功確認と後続処理がすべて完了し、再利用の予定がないことを確認した最終ステップ**で、毎回クリーンアップを実行する。
+
+- [ ] **ビルド前の確認**：実行前にディスク空き容量（`df -h`）と既存出力先を確認し、進行中ジョブと出力先を分ける
+- [ ] **削除対象の下見（`--dry-run`）**：配信成功確認後に次を実行し、削除対象・保護対象・保留対象を確認する
+  ```sh
+  # PC リリース検証後（例: 0.2026.1238）
+  pnpm run release:clean-scratch --version 0.2026.1238 --scope pc --dry-run
+  # iPad TestFlight 配信後（例: ビルド 18）
+  pnpm run release:clean-scratch --version 18 --scope ipad --dry-run
+  ```
+- [ ] **再生成可能な一時ビルドの削除と報告**：`--dry-run` を外して実行し、出力された削除対象と概算容量・前後のディスク空き容量・保護／保留対象と理由を完了報告に記載する
+  ```sh
+  pnpm run release:clean-scratch --version 0.2026.1238 --scope pc
+  ```
+- **自動保護・保留ルール（`scripts/clean-release-scratch.mjs` が強制）**：
+  - ワークツリー外・シンボリックリンク・共有キャッシュ（`pnpm/store`・`node_modules`・`.git` 等）は辿らず削除しない。
+  - `*.xcarchive`・`*.dSYM`・署名済み配布物（`*.dmg` / `*.ipa` / `*.exe` / `*.appx` / `export-*` / `Sigma-Studio-*.zip`）・検証レポート（`*.md`）および証跡画像（`shots/`・`*.png` 等）・`*.xcresult`・Git 追跡ファイル・`.release-keep` 配下は既定で保護する。
+  - `lsof` / `ps` でプロセス使用中のディレクトリ、または所有不明のファイルは削除せず保留する（失敗・中断・確認待ちの回は実行しない）。
+  - 過去の署名済みアーカイブ／書き出し控えが多数蓄積した場合は、既定では保護したまま世代一覧を報告する。オーナー確認の上で古い世代を整理するときだけ明示オプション `--prune-old-archives --keep-generations 2`（最新＋切り戻し 1 世代の最低 2 世代を強制保持）を使う。
