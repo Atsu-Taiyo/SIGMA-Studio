@@ -177,6 +177,18 @@ describe("タブ・ホーム・設定・質問の画面も、PC にある部品�
     expect(having(/\busedRatio\b/)).toEqual([]);
   });
 
+  it("進み具合の棒は、取り込みもページの書き出しも、PC と同じ部品で出す", () => {
+    expect(having(/<ProgressBar\b/)).toEqual(["apps/ipad/Loading.tsx", NOTE + "PageSidebar.tsx"]);
+    expect(having(/<progress\b|role="progressbar"/)).toEqual([]);
+    expect(rules.filter(({ selector }) => /(^|[\s>])progress\b|progressbar/.test(selector)).map(({ path, selector }) => `${path} ${selector}`)).toEqual([]);
+  });
+
+  it("ホームで見つからないとき・ブックマークや最近や共有が無いときは、PC の一覧と同じ形で出し、CSS は高さだけを決める", () => {
+    expect(Array.from(screen("Workspace.tsx").matchAll(/<EmptyState className="tablet-empty" icon=\{([^}]+)\}/g), ([, icon]) => icon))
+      .toEqual(["ICONS.shared.picture", "ICONS.recent.picture", "needle ? ICONS.notFound.picture : ICONS.bookmark.picture"]);
+    expect(rules.filter(({ selector }) => selector === ".tablet-empty").map(({ sets }) => sets)).toEqual([["min-height"]]);
+  });
+
   it("拡張機能は、設定の行で並べる", () => {
     expect(screen("Extensions.tsx")).toMatch(/return <SettingsRow key=\{row\.id\}/);
   });

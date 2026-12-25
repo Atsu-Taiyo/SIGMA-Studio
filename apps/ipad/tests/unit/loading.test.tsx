@@ -115,7 +115,12 @@ it("an import is cancelled in the page and in the app, which has the file until 
   const cancelled = vi.fn();
   window.addEventListener("sigma-import-cancel", cancelled, { once: true });
   await act(async () => root.render(<AppLoading visible shown giveUp={() => {}}/>));
+  // How far it has come: not known until the pages are counted.
+  const bar = () => ["aria-label", "aria-valuenow"].map(name => cover()!.querySelector("[role=progressbar]")!.getAttribute(name));
+  await tell("sigma-import-progress", { name: "教科書" });
+  expect(bar()).toEqual(["取り込み", null]);
   await tell("sigma-import-progress", { name: "教科書", done: 3, total: 40 });
+  expect(bar()).toEqual(["取り込み", "8"]);
   expect(cover()!.textContent).toContain("教科書");
   expect(cover()!.textContent).toContain("3 / 40 ページ");
   await act(async () => cover()!.querySelector("button")!.click());

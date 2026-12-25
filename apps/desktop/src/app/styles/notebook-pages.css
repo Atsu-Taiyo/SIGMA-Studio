@@ -23,7 +23,6 @@
 .notebook-side > header > :last-child { margin-left:auto; }
 .notebook-side > header strong { padding-left:var(--space-md); font-size:14px; font-weight:650; }
 .notebook-side :is(header, footer) button { min-width:44px; min-height:44px; font-size:14px; touch-action:manipulation; }
-.notebook-side > progress { flex:none; width:100%; height:4px; accent-color:var(--text-primary); }
 
 .notebook-side > .notebook-thumbs {
   position:relative; flex:1; grid-template-columns:repeat(2,116px); grid-auto-rows:max-content; align-content:start; gap:0 var(--between);

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { APP_READY_EVENT, LogoReveal, SPLASH_FADE_OUT_MS, SPLASH_MARKER_ATTRIBUTE, SPLASH_MAX_VISIBLE_MS } from "@/components/StartupSplash";
 import { Button } from "@/components/ui/Button";
+import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { sendToTablet } from "@/components/editor/notebook/host";
 import { howFar, type ImportProgress } from "./converter";
@@ -55,7 +56,7 @@ function Importing({ name, ...progress }: ImportProgress) {
   const [stopping, stop] = useState(false);
   return <>
     <strong>{name}</strong>
-    <progress className="tablet-progress" aria-label="取り込み" {...(progress.total && { value: progress.done, max: progress.total })}/>
+    <ProgressBar label="取り込み" percent={progress.total ? (progress.done ?? 0) / progress.total * 100 : undefined}/>
     <span>{stopping ? "やめています…" : howFar(progress)}</span>
     <Button tone="secondary" disabled={stopping} onClick={() => {
       stop(true);

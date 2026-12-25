@@ -378,6 +378,9 @@ test("検索は、名前の結果をすぐ出し、本文で見つかったノ�
   await searchField(page).fill("四角");
   await expect(page.getByText("「四角」は見つかりません")).toBeVisible();
   expect(read).toHaveLength(3);
+  await button(page, "すべて表示").click();
+  await expect(searchField(page)).toHaveValue("");
+  await expect(page.locator(".tablet-notes article")).toHaveCount(4);
 });
 
 /** A note of several pages with words in each kind of place: far down in the text and over two formats, in a formula, a text box, a table, and the header from the second page on. */

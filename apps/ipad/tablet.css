@@ -163,8 +163,9 @@
 [data-list=true] .tablet-notes :is(.tablet-item-more,.tablet-item-mark) { bottom:16px; }
 .tablet-menu { min-width:200px; }
 .tablet-menu [role^=menuitem] { min-height:44px; font-size:14px; }
-.tablet-empty { display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:60vh; gap:var(--space-xl); color:var(--text-secondary); text-align:center; }
-.tablet-empty strong { font-size:18px; font-weight:650; color:var(--text-primary); }
+.tablet-empty { min-height:60vh; }
+.tablet-start, .tablet-empty[role=alert] { display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:60vh; gap:var(--space-xl); color:var(--text-secondary); text-align:center; }
+.tablet-start strong { font-size:18px; font-weight:650; color:var(--text-primary); }
 /* In the place of a note there is no library around it which keeps the words off the edge. */
 .tablet-empty[role=alert] { padding:0 var(--space-xl); }
 .renderer-crash-card button { min-height:44px; touch-action:manipulation; }
@@ -188,7 +189,6 @@
   padding:var(--space-md) var(--space-xl) var(--space-lg); border-top:1px solid var(--border-subtle); background:var(--background);
 }
 .tablet-create form > :last-child button { min-height:44px; min-width:112px; font-size:14px; }
-.tablet-progress { width:100%; height:6px; }
 /* A touch which comes just as the splash begins to go was still meant for the splash (`start.js`). */
 @keyframes splash-held { from, to { pointer-events:auto; } }
 #splash > .is-leaving { animation:splash-held .15s; }

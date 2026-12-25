@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { Button, IconButton } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon, useIconName } from "@/components/ui/Icon";
+import { ICONS } from "@/components/ui/icons";
 import { SearchField } from "@/components/ui/SearchField";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@/components/ui/Menu";
@@ -351,14 +353,13 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
         {/* The words may still be found inside a note. */}
         {!shown.length && !library.pending && (sharing && !needle
           ? !shared?.nodes ? !shared?.error && <LoadingPart>{t("webShared.loading")}</LoadingPart>
-            : <div className="tablet-empty">{t("webShared.empty")}</div>
-          : recent && !needle ? <div className="tablet-empty">最近開いたノートはありません</div>
+            : <EmptyState className="tablet-empty" icon={ICONS.shared.picture} message={t("webShared.empty")}/>
+          : recent && !needle ? <EmptyState className="tablet-empty" icon={ICONS.recent.picture} message="最近開いたノートはありません"/>
           : needle || bookmarks
-          ? <div className="tablet-empty">
-              <strong>{needle ? "「"+query.trim()+"」は見つかりません" : "このフォルダにブックマークはありません"}</strong>
-              <Button tone="secondary" onClick={()=>{go("folder");}}><Icon name="close" size={14}/>すべて表示</Button>
-            </div>
-          : <div className="tablet-empty tablet-start">
+          ? <EmptyState className="tablet-empty" icon={needle ? ICONS.notFound.picture : ICONS.bookmark.picture}
+              message={needle ? "「"+query.trim()+"」は見つかりません" : "このフォルダにブックマークはありません"}
+              action={<Button tone="secondary" onClick={()=>{go("folder");}}><Icon name="close" size={14}/>すべて表示</Button>}/>
+          : <div className="tablet-start">
               <strong>最初のノートを作りましょう</strong>
               <div>{[...KINDS.map(({value,...shown})=>({...shown,start:()=>create(value)})),{...WRITE_ON_PDF,start:()=>takeIn("pdf")}].map(({label,icon,start})=>
                 <Button key={label} tone="secondary" aria-label={label} onClick={start}><Icon name={icon} size={18}/><b>{label}</b></Button>)}</div>
