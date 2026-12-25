@@ -48,7 +48,7 @@ const MODAL_SURFACE_SELECTOR = "[data-modal-backdrop], [aria-modal='true'], dial
 const BLOCKING_SURFACE_SELECTOR =
   MODAL_SURFACE_SELECTOR
   + ", .find-widget, .command-settings-dialog, .page-settings-dialog,"
-  + " .document-library-dialog, .file-access-dialog, .preview-drawer";
+  + " .document-library-dialog, .preview-drawer";
 
 /**
  * `documentSurface` のコマンド (太字・削除・矢印など) を止める面。**WI-5 以前のまま。**
@@ -60,7 +60,7 @@ const BLOCKING_SURFACE_SELECTOR =
  */
 const DOCUMENT_SURFACE_BLOCKING_SELECTOR =
   "[role='dialog'], .find-widget, .command-settings-dialog, .page-settings-dialog,"
-  + " .document-library-dialog, .file-access-dialog, .preview-drawer";
+  + " .document-library-dialog, .preview-drawer";
 
 /**
  * `execCommand("undo")` が効かない `<input>` の type。

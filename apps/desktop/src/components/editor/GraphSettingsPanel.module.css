@@ -46,7 +46,3 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
-
-.body .overlay-graph-inspector {
-  width: 100%;
-}
