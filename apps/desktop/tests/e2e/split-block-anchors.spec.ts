@@ -188,8 +188,11 @@ for (const view of VIEWS) {
       await input.fill(text);
       await search.getByRole("button", { name: `${direction}を検索`, exact: true }).click();
       await expect.poll(() => distanceFromCenter(page, text), { message: text }).toBeLessThanOrEqual(20);
-      const [line] = await shownText(page, text), frame = (await page.locator(".notebook-found[data-now]").boundingBox())!;
-      expect(Math.max(Math.abs(frame.x - line.left), Math.abs(frame.y - line.top), Math.abs(frame.x + frame.width - line.right)), text).toBeLessThanOrEqual(2);
+      // なめらかに送っている間は、行と枠を測る時点の差がそのままずれに見える。
+      await expect.poll(async () => {
+        const [line] = await shownText(page, text), frame = (await page.locator(".notebook-found[data-now]").boundingBox())!;
+        return Math.max(Math.abs(frame.x - line.left), Math.abs(frame.y - line.top), Math.abs(frame.x + frame.width - line.right));
+      }, { message: text }).toBeLessThanOrEqual(2);
     }
   });
 

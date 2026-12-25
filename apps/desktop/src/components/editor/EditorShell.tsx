@@ -2109,7 +2109,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
    *
    * ホワイトボードは transform のカメラ、紙はスクロール位置で錨を取る。「どちらの錨か」の分岐は
    * この 1 箇所だけに置く。入口ごとに実装を持つと、片方だけ左上原点で拡大する破綻に戻る。
-   * 錨を渡さない入口では、どちらも見えている範囲の中央が動かない。
+   * 錨を渡さない入口では、どちらも見えている範囲の中央が動かない (紙の始まりだけは、上の端。`viewAnchor`)。
    */
   const heldPaperRef = useRef<Required<ZoomAnchor> | null>(null);
   const applyZoom = useCallback((

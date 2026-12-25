@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { flushSync } from "react-dom";
-import { centerOf, holdPaper, paperOf, releasePaper, type ZoomAnchor } from "../editor-shell/paper-zoom";
+import { holdPaper, paperOf, releasePaper, viewAnchor, type ZoomAnchor } from "../editor-shell/paper-zoom";
 import { clampZoom } from "../editor-shell/zoom";
 import { isWriting } from "./pencil-down";
 import { isShiftFinger } from "./second-finger";
@@ -73,11 +73,11 @@ export function useNotebookView({ canvas, docId, zoom, magnify, enabled, inset }
     };
     const zoomTo = (next: number, at?: ScreenPoint) => {
       gliding.current?.();
-      settle(clampZoom(next), holdPaper(scroller, at ? { clientX: at.x, clientY: at.y } : centerOf(scroller)), ZOOM_MS);
+      settle(clampZoom(next), holdPaper(scroller, at && { clientX: at.x, clientY: at.y }), ZOOM_MS);
     };
     const fits = () => Math.abs(latest.current.zoom - fitted.current) <= 1;
     /** Without a place of its own the page keeps the line at the top of the screen. The space above the first page keeps its height. */
-    const top = (): ZoomAnchor => ({ clientX: centerOf(scroller).clientX,
+    const top = (): ZoomAnchor => ({ clientX: viewAnchor(scroller).clientX,
       clientY: Math.max(scroller.getBoundingClientRect().top, canvas.getBoundingClientRect().top) });
     /**
      * `change` takes room beside the paper, or gives it back. The paper glides along as a picture, as while fingers
