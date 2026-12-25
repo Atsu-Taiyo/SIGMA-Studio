@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { WebSocketServer, type WebSocket } from "ws";
+import * as Y from "yjs";
 import type { SigmaDocument } from "../../src/features/document";
 import { prepareInkCommit, readSharedNotebook, type InkCommitRequest } from "../../src/features/collaboration/model/ink-commit";
 import { withoutStrokesOfRemovedPages } from "../../src/features/collaboration/model/ink-pages";
@@ -86,14 +88,21 @@ export class HttpInkRoom {
     if (action === "members") return reply(this.actors.map(user_id => ({ user_id, role })));
     if (role === "viewer") return reply({ error: "READ_ONLY" }, 403);
     if (action === "updates") {
-      const acks = [];
-      for (const operation of body.operations as { operationId: string; update: string; kind: string }[]) {
-        const refusal = room.updates(fromBase64(operation.update, MAX_DOCUMENT_BYTES));
+      const operations = body.operations as { operationId: string; update: string; kind: string }[], acks: { operationId: string; seq: number }[] = [];
+      const take = (update: string, identity: { operationId: string; kind: string }) => {
+        const refusal = room.updates(fromBase64(update, MAX_DOCUMENT_BYTES));
+        if (!refusal) this.broadcast(index, { type: "update", update, identity: { actorId: this.actors[index], operationId: identity.operationId, kind: identity.kind } });
+        return refusal;
+      };
+      // 続けて送られた書き込みは、最後まで足した本文だけを検査してまとめて入れ、1 つの更新として新しい ID で配る。
+      // それが読めなければ 1 つずつ入れる。前から順に、入れられた所まで残る。
+      const together = operations.length > 1 && toBase64(Y.mergeUpdates(operations.map(({ update }) => fromBase64(update, MAX_DOCUMENT_BYTES))));
+      if (together && !take(together, { operationId: randomUUID(), kind: "manual" }))
+        return reply({ acks: operations.map(({ operationId }) => ({ operationId, seq: room.bodySeq })) });
+      for (const operation of operations) {
+        const refusal = take(operation.update, operation);
         if (refusal) return reply({ error: "INVALID_REQUEST", reason: refusal.error, operationId: operation.operationId }, 400);
         acks.push({ operationId: operation.operationId, seq: room.bodySeq });
-        this.broadcast(index, { type: "update", update: operation.update, identity: {
-          actorId: this.actors[index], operationId: operation.operationId, kind: operation.kind,
-        } });
       }
       return reply({ acks });
     }

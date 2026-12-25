@@ -1,10 +1,13 @@
+import * as Y from "yjs";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import type { SigmaDocument } from "@/features/document";
 import type { CollaborationBridge, CollaborationEvent, CollaborationProfile, PresenceParticipant, SessionInfo, SharedBackup, SharedVersion } from "../model/bridge";
 import type { CatalogDelta, CatalogNode } from "../model/catalog";
+import { isMergeReason, readMerged, readWithEdit, SETTLE_ATTEMPTS } from "../model/merged-document";
+import { isWrittenAfter } from "../model/repeated-references";
 import { SharedDocument } from "../model/shared-document";
 import { fromBase64, toBase64, MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES, type MemberRole, type OperationIdentity, type SaveState } from "../model/protocol";
-import { ASSET_ID, readResponseJson, readResponseBytes, responseError, syncFailureStatus, retryDelay } from "../client/transport";
+import { ASSET_ID, CollaborationHttpError, readResponseJson, readResponseBytes, responseError, syncFailureStatus, retryDelay } from "../client/transport";
 import { validateAcknowledgements, validateCatalogDelta, validateSnapshot, validateSync } from "../client/response-validation";
 import { deleteAccount, previewAccountDeletion, readAccountDeletionFetchResponse, type AccountDeletionTransport } from "../model/account-deletion";
 import { createSharedBrowserStore, type BrowserSharedRecord, type SharedBrowserStore } from "./journal";
@@ -16,6 +19,7 @@ export async function webRequest<T>(path: string, body?: unknown, actorId?: stri
   if (actorId && response.headers.get("x-sigma-actor") !== actorId) { await response.body?.cancel(); throw new Error("ACCOUNT_CHANGED"); }
   return readResponseJson<T>(response, 24 * 1024 * 1024);
 }
+type Unsent = BrowserSharedRecord["outbox"][number];
 type Entry = {
   shared: SharedDocument; record: BrowserSharedRecord; info: SessionInfo;
   tail: Promise<unknown>; syncing?: Promise<void>; socket?: WebSocket;
@@ -132,13 +136,15 @@ export class BrowserSharedClient {
     if (cached && (cached.actorId !== this.user.actorId || cached.sharedDocumentId !== id)) throw new Error("ACCOUNT_CHANGED");
     if (cached && cached.epoch !== snapshot.epoch && cached.outbox.length) throw new Error("EPOCH_CHANGED");
     const shared = new SharedDocument(fromBase64(snapshot.state, MAX_DOCUMENT_BYTES));
-    if (cached?.epoch === snapshot.epoch) shared.applyUpdate(fromBase64(cached.state, MAX_DOCUMENT_BYTES));
+    const kept = cached?.epoch === snapshot.epoch ? fromBase64(cached.state, MAX_DOCUMENT_BYTES) : undefined;
+    if (kept) shared.applyUpdate(kept);
     if (shared.identity().sharedDocumentId !== id || shared.identity().epoch !== snapshot.epoch) { shared.destroy(); throw new Error("INVALID_SNAPSHOT_RESPONSE"); }
-    const document = parseSigmaDocument(shared.project());
+    // What this device never sent can be such that it needs something beside what the others wrote since.
+    const { document, settled } = readMerged(shared, kept && isWrittenAfter(Y.encodeStateVectorFromUpdate(kept)));
     const file = document.docId;
     const record: BrowserSharedRecord = {
       actorId: this.user.actorId, sharedDocumentId: id, epoch: snapshot.epoch, state: toBase64(shared.snapshot()), role: snapshot.role,
-      outbox: cached?.epoch === snapshot.epoch ? cached.outbox : [], assets: cached?.assets ?? {},
+      outbox: [...(kept ? cached!.outbox : []), ...(settled ? [this.ownEdit(settled.update)] : [])], assets: cached?.assets ?? {},
     };
     await this.store.put(record);
     if (this.closed) { shared.destroy(); throw new Error("ACCOUNT_CHANGED"); }
@@ -148,6 +154,9 @@ export class BrowserSharedClient {
     this.entries.set(file, { shared, record, info, tail: Promise.resolve(), visible: false, failures: 0 });
     return info;
   }
+  private ownEdit(update: Uint8Array): Unsent {
+    return { update: toBase64(update), identity: { actorId: this.user.actorId, operationId: crypto.randomUUID(), kind: "manual" } };
+  }
   private async update(file: string, encoded: string, operationId: string, kind: "manual" | "undo" | "redo", epoch: number): Promise<void> {
     const entry = this.entry(file);
     requireCurrentRecord(entry);
@@ -156,13 +165,14 @@ export class BrowserSharedClient {
       if (entry.record.role === "viewer") throw new Error("READ_ONLY");
       const candidate = new SharedDocument(entry.shared.snapshot());
       try {
-        candidate.applyUpdate(fromBase64(encoded, MAX_UPDATE_BYTES));
-        parseSigmaDocument(candidate.project());
+        // The screen may not have what others wrote since: it hears of what the edit needs beside that.
+        const { settled, update } = readWithEdit(candidate, fromBase64(encoded, MAX_UPDATE_BYTES));
         const identity = { actorId: this.user.actorId, operationId, kind };
-        const next = { ...entry.record, state: toBase64(candidate.snapshot()), outbox: [...entry.record.outbox, { update: encoded, identity }] };
+        const next = { ...entry.record, state: toBase64(candidate.snapshot()), outbox: [...entry.record.outbox, { update: settled ? toBase64(update) : encoded, identity }] };
         await this.store.put(next);
         entry.record = next;
-        entry.shared.applyUpdate(fromBase64(encoded, MAX_UPDATE_BYTES));
+        entry.shared.applyUpdate(update);
+        if (settled) this.emit({ type: "update", fileId: file, epoch, update: encoded, marks: toBase64(settled.update), identity });
         this.status(file, "local-saved");
       } finally { candidate.destroy(); }
     });
@@ -170,20 +180,25 @@ export class BrowserSharedClient {
   }
   private async receive(file: string, update: string, identity: OperationIdentity): Promise<void> {
     const entry = this.entry(file);
+    let isSettled = false;
     await this.acceptResponse(entry, async () => {
       const bytes = fromBase64(update, MAX_DOCUMENT_BYTES);
       const candidate = new SharedDocument(entry.shared.snapshot());
       try {
         candidate.applyUpdate(bytes);
-        parseSigmaDocument(candidate.project());
+        // The server's document can always be read: what cannot is an edit waiting on this device beside it.
+        const { settled } = readMerged(candidate, isWrittenAfter(entry.shared.vector()));
         if (candidate.identity().epoch !== entry.record.epoch || candidate.identity().sharedDocumentId !== entry.record.sharedDocumentId) throw new Error("EPOCH_CHANGED");
-        const next = { ...entry.record, state: toBase64(candidate.snapshot()) };
+        const next = { ...entry.record, state: toBase64(candidate.snapshot()), outbox: settled ? [...entry.record.outbox, this.ownEdit(settled.update)] : entry.record.outbox };
         await this.store.put(next);
         entry.record = next;
         entry.shared.applyUpdate(bytes);
-        this.emit({ type: "update", fileId: file, epoch: entry.record.epoch, update, identity });
+        if (settled) entry.shared.applyUpdate(settled.update);
+        this.emit({ type: "update", fileId: file, epoch: entry.record.epoch, update, ...(settled && { marks: toBase64(settled.update) }), identity });
+        isSettled = Boolean(settled);
       } finally { candidate.destroy(); }
     });
+    if (isSettled) void this.flush(file).catch(() => {});
   }
   async flush(file: string, online = false): Promise<void> {
     const entry = this.entry(file);
@@ -237,9 +252,8 @@ export class BrowserSharedClient {
       for (const operation of round.outbox) {
         requireCurrentRecord(entry);
         const operationId = operation.identity.operationId;
-        const result = await this.request(`${prefix}/updates`, { protocol: 1, epoch: entry.record.epoch,
-          operations: [{ ...operation.identity, update: operation.update }] });
-        validateAcknowledgements(result, [operationId]);
+        const theirs = await this.sendEdit(entry, operation);
+        if (theirs) await this.receive(file, toBase64(theirs), { operationId: crypto.randomUUID(), actorId: "remote", kind: "manual" });
         await this.acceptResponse(entry, async () => {
           const next = { ...entry.record, outbox: entry.record.outbox.filter(item => item.identity.operationId !== operationId) };
           await this.store.put(next); entry.record = next;
@@ -249,6 +263,32 @@ export class BrowserSharedClient {
     requireCurrentRecord(entry);
     entry.failures = 0;
     this.status(file, entry.record.outbox.length ? "local-saved" : "saved");
+  }
+  /**
+   * Sends an edit. One that the server refuses for what it makes together with another writer's (`settleMerge`) goes with what the
+   * two need, made on the server's document, under an id of its own. Returns what this device lacks of the document then.
+   */
+  private async sendEdit({ record, shared }: Entry, { identity, update }: Unsent): Promise<Uint8Array | undefined> {
+    const prefix = `/documents/${record.sharedDocumentId}`;
+    let sent = { ...identity, update }, theirs: Uint8Array | undefined;
+    for (let attempt = 0; ; attempt++) {
+      const refusal = await this.request(`${prefix}/updates`, { protocol: 1, epoch: record.epoch, operations: [sent] })
+        .then(result => validateAcknowledgements(result, [sent.operationId]), (error: unknown) => {
+          if (attempt === SETTLE_ATTEMPTS || !(error instanceof CollaborationHttpError) || !isMergeReason(error.details.reason)) throw error;
+          return error;
+        });
+      if (!refusal) return theirs;
+      const snapshot = await this.request<{ state: string; role: MemberRole; epoch: number }>(`${prefix}/snapshot`);
+      validateSnapshot(snapshot, record.sharedDocumentId);
+      const document = new SharedDocument(fromBase64(snapshot.state, MAX_DOCUMENT_BYTES));
+      try {
+        sent = { ...identity, operationId: crypto.randomUUID(), update: toBase64(readWithEdit(document, fromBase64(update, MAX_UPDATE_BYTES)).update) };
+        theirs = document.difference(shared.vector());
+      } catch {
+        // The two cannot be read together with that either: the server means something else.
+        throw refusal;
+      } finally { document.destroy(); }
+    }
   }
   private connect(file: string) {
     const entry = this.entry(file);

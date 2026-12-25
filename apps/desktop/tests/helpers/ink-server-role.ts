@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { ZodError } from "zod";
 
 import type { SigmaDocument } from "../../src/features/document";
 import { readSharedNotebook, type InkCommitAccepted, type InkCommitRequest, type InkCommitResponse, type SharedNotebook } from "../../src/features/collaboration/model/ink-commit";
@@ -7,6 +8,7 @@ import { fromBase64, MAX_DOCUMENT_BYTES, toBase64 } from "../../src/features/col
 import { SharedDocument } from "../../src/features/collaboration/model/shared-document";
 import type { ObjectValue } from "../../src/features/collaboration/model/value";
 import { allInkStrokes } from "../../src/lib/notebook-ink";
+import { parseSigmaDocument } from "../../src/lib/sigma-doc-schema";
 
 /**
  * 共有サーバーの手書きのまとめた書き込み (ink/commit、Internal #107) の役。端末の試験に要る決まりだけを持つ:
@@ -81,13 +83,15 @@ export class InkServer {
     return placedChunkIds(this.body.project() as unknown as SigmaDocument);
   }
 
-  /** `POST updates` (本文だけ): 層を足せない。線のあるまとまりの層は外せない。 */
+  /** `POST updates` (本文だけ): 層を足せない。線のあるまとまりの層は外せない。読めない本文になる更新は断る。 */
   updates(update: Uint8Array): Refusal | undefined {
     if (this.refuseUpdates) return { error: this.refuseUpdates };
     const candidate = new SharedDocument(this.body.snapshot());
     candidate.applyUpdate(update);
     if (missesEarlier(candidate)) return { error: MISSING_EARLIER };
     if (this.body.changesOverlayContainer(update)) return { error: "OVERLAY_CONTAINER_CHANGED" };
+    const unreadable = whyUnreadable(candidate);
+    if (unreadable) return { error: unreadable };
     const before = new Set(this.placed());
     const after = placedChunkIds(candidate.project() as unknown as SigmaDocument);
     if (after.some((id) => !before.has(id))) return { error: "INK_CHUNK_REQUIRED" };
@@ -123,6 +127,8 @@ export class InkServer {
     if (request.body) body.applyUpdate(fromBase64(request.body, MAX_DOCUMENT_BYTES));
     if (missesEarlier(body)) return refuse(MISSING_EARLIER);
     if (request.body && this.body.changesOverlayContainer(fromBase64(request.body, MAX_DOCUMENT_BYTES))) return refuse("OVERLAY_CONTAINER_CHANGED");
+    const unreadable = whyUnreadable(body);
+    if (unreadable) return refuse(unreadable);
     const before = new Set(this.placed());
     const after = placedChunkIds(body.project() as unknown as SigmaDocument);
     if (new Set(after).size !== after.length) return refuse("INK_LAYER_DUPLICATE");
@@ -186,6 +192,17 @@ export class InkServer {
  * 前の差分が届いていない更新。サーバーは 409 で受け付けない (#107)。
  */
 export const MISSING_EARLIER = "EARLIER_UPDATE_MISSING";
+
+/** 読めない本文を断る理由。サーバーと同じく、最初の 3 つの検査の名前と場所 (`#` は並びの中のどれか) だけを言う。 */
+function whyUnreadable(document: SharedDocument): string | undefined {
+  try {
+    parseSigmaDocument(document.project());
+    return undefined;
+  } catch (error) {
+    if (!(error instanceof ZodError)) return (error as Error).message;
+    return error.issues.slice(0, 3).map(({ code, path }) => `${code}@${path.map((key) => typeof key === "number" ? "#" : key).join(".")}`).join(" ");
+  }
+}
 
 function missesEarlier(document: SharedDocument): boolean {
   return document.doc.store.pendingStructs !== null || document.doc.store.pendingDs !== null;
