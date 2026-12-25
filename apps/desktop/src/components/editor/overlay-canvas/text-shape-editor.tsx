@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { Editor as TiptapEditor } from "@tiptap/core";
+import { Selection } from "@tiptap/pm/state";
 
 import { useDefaultFontChange, usePreferredFontSeed } from "../text-flow/preferred-font-context";
 import { createRichTextEngineExtensions } from "@/components/tiptap/rich-text-engine";
@@ -233,9 +234,17 @@ export function OverlayTextShapeEditor({
   }, [editing, editor, externalRevision, shape.props.blocks]);
 
   useEffect(() => {
-    if (editing && editor && !editor.isFocused) {
-      window.setTimeout(() => editor.commands.focus("end"), 0);
+    if (!editing || !editor || editor.isFocused) {
+      return;
     }
+    // Not `commands.focus("end")`: on the iPad it takes the focus at once, and in the next frame again. A press beside the
+    // box in between has let it go by then, and the second focus would open it once more.
+    const timer = window.setTimeout(() => {
+      editor.view.dispatch(editor.state.tr.setSelection(Selection.atEnd(editor.state.doc)));
+      editor.view.focus();
+      editor.commands.scrollIntoView();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [editing, editor]);
 
   const isCallout = shape.type === "callout";
