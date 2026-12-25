@@ -8,6 +8,7 @@ Notes made with this version may not open in the next one. Please use it for tri
 • Page thumbnails and covers now show problem numbers, frames and figures just as they are on the paper. The page list also moves smoothly in notes with a lot of handwriting.
 • After Replace All changes thousands of places, you can still go back to the text before it, and it comes back at once.
 • In the settings, the number between − and + now sits next to its unit.
+• Fixed: tapping text boxes in quick succession could leave the format bar on the paper.
 
 Please try
 • In “Import”, choose a PDF from iCloud Drive. Does the paper of the new note look the same as the picture on the right?
