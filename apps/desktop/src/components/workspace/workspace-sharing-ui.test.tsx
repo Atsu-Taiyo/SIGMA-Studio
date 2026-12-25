@@ -124,7 +124,8 @@ describe("workspace menu targets", () => {
 
     act(() => root.render(folderMenu(false)));
     expect(menu().getAttribute("aria-label")).toBe("数学 の操作");
-    expect(rows()).toEqual(["共有する", "ブックマークに追加", "名前を変更", "削除", ...making, "新しいワークスペース"]);
+    // 消す操作は、教材・ワークスペースのメニューと同じく一番下。
+    expect(rows()).toEqual(["共有する", "ブックマークに追加", "名前を変更", ...making, "新しいワークスペース", "削除"]);
 
     act(() => root.render(
       <WorkspaceNavContextMenu
