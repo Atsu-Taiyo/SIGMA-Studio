@@ -28,6 +28,8 @@ export class InkRoom<Socket extends RoomSocketEnd = RoomSocketEnd> {
   readonly remote: InkServer;
   readonly offline = new Set<number>();
   readonly viewers = new Set<number>();
+  /** 共有から外された人の端末。 */
+  readonly removed = new Set<number>();
   readonly sockets = new Map<Socket, number>();
   /** いまつながっている socket ごとの、サーバーが付けた名前と、選んでいる所。 */
   private readonly present = new Map<Socket, { clientId: string; state: unknown }>();
@@ -99,6 +101,7 @@ export class InkRoom<Socket extends RoomSocketEnd = RoomSocketEnd> {
       }
       return reply({});
     }
+    if (this.removed.has(from)) return reply({ error: "MEMBERSHIP_REQUIRED" }, 403);
     if (action === "snapshot") return reply({ ...now, state: toBase64(room.body.snapshot()) });
     if (action === "backups") return reply([]);
     if (action === "members") return reply(this.actors.map(user_id => ({ user_id, role })));
@@ -196,6 +199,19 @@ export class InkRoom<Socket extends RoomSocketEnd = RoomSocketEnd> {
     room.body = body;
     for (const kept of [room.units, room.owner, room.receipts, room.accepted, room.erased]) kept.clear();
     room.epoch = Number(body.identity().epoch);
+    this.started();
+  }
+
+  /** Someone who is on none of the devices here takes the material back to an earlier version, its ink too. */
+  restore(version: ReturnType<InkServer["version"]>) {
+    this.remote.restore(version);
+    this.started();
+  }
+
+  /** The material is moved to a format that the apps here cannot read. */
+  newerFormat(version: string) {
+    this.remote.upgrade();
+    this.remote.body.doc.getMap("document").set("version", version);
     this.started();
   }
 

@@ -5,6 +5,7 @@ import { appendSheet, convertToSections, notebookSections, removeSheet, setSheet
 import { addInkStrokes, allInkStrokes, createInkStroke, mapInkStrokes } from "@/lib/notebook-ink";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { InkRoom, memoryStore, roomLink } from "../../../../tests/helpers/ink-room";
+import { inkIntentOf } from "../model/ink-commit";
 import { SharedDocument } from "../model/shared-document";
 import { RendererDocumentSession } from "../renderer/session";
 import { BrowserSharedClient } from "./client";
@@ -578,6 +579,51 @@ describe("a shared material whose version changes", () => {
     now.draw("k3"); await now.sent();
     expect(ids(server.document())).toEqual(["k3"]);
     expect([...kept.texts.keys()].filter(name => name.includes("/1/"))).toEqual([]);
+  });
+
+  it.each(["an earlier version was put back", "the server refuses an edit"])("takes what is written until it goes on with the server's version, and nothing after that: %s", async (why) => {
+    const server = room(), ipad = await opened(server), page = ipad.session.project();
+    const write = (stroke: string) => ipad.client.bridge.queueInk!(ipad.file, inkIntentOf(page, addInkStrokes(page, [at(stroke, "s0")])));
+    const draw = (picture: string) => ipad.client.bridge.asset(ipad.file, picture, "data:image/png;base64,AAAA");
+    await ipad.sent();
+    if (why === "an earlier version was put back") {
+      restore(server, material());
+      await expect(ipad.client.flush(ipad.file, true)).rejects.toThrow("EPOCH_CHANGED");
+    } else {
+      server.remote.refuseUpdates = "SHARED_DOCUMENT_INVALID";
+      ipad.type("refused");
+      await ipad.session.writesSaved();
+      await expect(ipad.client.flush(ipad.file, true)).rejects.toThrow();
+    }
+    await write("k1"); await draw("00000000-0000-4000-8000-00000000000a");
+    const next = ipad.client.follow(ipad.file);
+    // It would be in neither the copy nor the server's version, or bring the former record back into the journal.
+    for (const late of [write("k2"), draw("00000000-0000-4000-8000-00000000000b"), ipad.client.bridge.update(ipad.file, "", crypto.randomUUID(), "manual", 1)])
+      await expect(late).rejects.toThrow("EPOCH_CHANGED");
+    await next;
+    expect(ipad.kept.copies.map(ids)).toEqual([["k1"]]);
+    expect(ipad.kept.records.get(`ipad/${id}`)).toMatchObject({ epoch: server.remote.epoch, outbox: [], assets: {} });
+  });
+
+  it("keeps what the screen has when the journal could not take it, with the strokes that wait for a page", async () => {
+    const server = room(), ipad = await opened(server), pc = await opened(server, 1);
+    await ipad.sent();
+    server.disconnect(0);
+    ipad.draw("k1", "s1"); await ipad.session.writesSaved();
+    pc.edit(document => removeSheet(document, "s1")); await pc.sent();
+    server.offline.clear();
+    await ipad.client.flush(ipad.file, true);
+    await expect.poll(() => ipad.session.stashCount).toBe(1);
+    restore(server, material());
+    ipad.kept.crash.at = "record";
+    ipad.type("on the screen only");
+    expect(await ipad.session.writesSaved()).toBe(false);
+    ipad.kept.crash.at = undefined;
+    const document = ipad.session.project();
+    expect(ids(document)).toEqual([]);
+    await ipad.client.follow(ipad.file, { shown: { document, assets: {} } });
+    expect(ipad.kept.copies.map(ids)).toEqual([["k1"]]);
+    expect(ipad.kept.copies[0]!.content).toContainEqual(p("a", "on the screen only"));
   });
 
   it("goes on with the server's version when the server refuses an edit, and keeps this device's", async () => {

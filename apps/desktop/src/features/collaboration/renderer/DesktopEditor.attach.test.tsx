@@ -10,6 +10,7 @@ import type { ObjectValue } from "../model/value";
 import type { CollaborationBridge, SessionInfo } from "../model/bridge";
 import { DesktopEditor } from "./DesktopEditor";
 import { FLUSH_OVERLAY_CHANGES_EVENT } from "@/components/editor/page-overlay-types";
+import { registerInlineMathDraftCommit } from "@/components/tiptap/inline-math-draft-commit";
 
 let host: DocumentSessionHost;
 let bridge: CollaborationBridge;
@@ -153,6 +154,79 @@ it("stops input while main switches the record, and answers once the edits it to
     await act(async () => { writes[1]!.reject(new Error("LOCAL_SAVE_FAILED")); });
     expect(bridge.inputPaused).toHaveBeenLastCalledWith("file-a", "pause-2", false);
   } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+// MISS.md R44: when the material goes on to another version, the session takes no more input. A stroke that was being drawn
+// then, and a formula in an open field, were refused as they were done.
+it("writes what is being made in the window before the material goes on to another version", async () => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const a = snapshot("file-a");
+  let receive!: Parameters<CollaborationBridge["onEvent"]>[0];
+  const saved: (() => void)[] = [];
+  bridge = {
+    info: vi.fn(async () => ({ configured: true, user: null, sessions: [a], restrictedFileIds: ["file-a"] })),
+    view: vi.fn(async () => {}), presence: vi.fn(async () => {}), visibleFiles: vi.fn(async () => {}),
+    update: vi.fn(() => new Promise<void>((resolve) => { saved.push(resolve); })),
+    flush: vi.fn(async () => {}),
+    inputPaused: vi.fn(async () => {}),
+    onEvent: vi.fn((listener) => { receive = listener; return () => {}; }),
+  } as unknown as CollaborationBridge;
+  const root = createRoot(document.createElement("div"));
+  const page = document.createElement("div");
+  page.className = "page-canvas";
+  document.body.append(page);
+  const pointer = (type: string) => page.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1 }));
+  const status = (status: "epoch-error" | "saved") => act(async () => receive({ type: "status", fileId: "file-a", status, role: "editor" }));
+  try {
+    await act(async () => root.render(<DesktopEditor />));
+    await host.attachSession!("file-a", true);
+    const session = host.get("file-a")!;
+    const write = (id: string) => {
+      const before = session.project();
+      session.change(before, { ...before, content: [...before.content, { type: "paragraph", id, children: [{ type: "text", text: id }] }] } as typeof before);
+    };
+    const [first] = session.project().content;
+    const later = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+
+    // Only its connection was closed as if it had moved: when the stroke is done, there is nothing to stop for any more.
+    pointer("pointerdown");
+    await status("epoch-error");
+    await status("saved");
+    pointer("pointerup");
+    await later();
+    expect(session.writable).toBe(true);
+
+    pointer("pointerdown");
+    await status("epoch-error");
+    await act(async () => receive({ type: "input", fileId: "file-a", pauseId: "pause-1", paused: true }));
+    expect(session.writable).toBe(true);
+    // The canvas writes the stroke as the pointer goes up.
+    page.addEventListener("pointerup", () => write("p_stroke"), { once: true });
+    pointer("pointerup");
+    const field = {} as Parameters<typeof registerInlineMathDraftCommit>[0];
+    const closed = registerInlineMathDraftCommit(field, () => { write("p_formula"); closed(); });
+    const release = host.retainVisibleFile!("file-a");
+    await later();
+    expect(session.writable).toBe(false);
+    expect(session.project().content.map(({ id }) => id)).toEqual([first!.id, "p_stroke", "p_formula"]);
+    // Main goes on when it has both.
+    expect(bridge.inputPaused).not.toHaveBeenCalled();
+    for (let index = 0; index < 2; index++) await act(async () => { saved[index]!(); });
+    expect(bridge.inputPaused).toHaveBeenCalledWith("file-a", "pause-1", true);
+
+    // A formula stays open when it is another material, not on screen, that goes on.
+    release();
+    await act(async () => receive({ type: "input", fileId: "file-a", pauseId: "pause-1", paused: false }));
+    await status("saved");
+    expect(session.writable).toBe(true);
+    const open = vi.fn(), close = registerInlineMathDraftCommit(field, open);
+    await status("epoch-error");
+    close();
+    expect([session.writable, open.mock.calls]).toEqual([false, []]);
+  } finally {
+    page.remove();
     await act(async () => root.unmount());
   }
 });

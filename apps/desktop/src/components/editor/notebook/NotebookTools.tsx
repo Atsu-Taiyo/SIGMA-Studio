@@ -24,6 +24,7 @@ import { commentPlace, peopleInNotebook } from "./comments";
 import { countCommentThreads, type CommentView } from "@/lib/comments";
 import { isComposingKeyboardEvent } from "@/lib/composing-key";
 import { useFlushRequests } from "../editor-input-context";
+import type { FlushOverlayChangesDetail } from "../page-overlay-types";
 import { ToolbarPopover } from "../ToolbarPopover";
 import { SwitchField } from "@/components/ui/settings";
 import { Toast } from "@/components/ui/Toast";
@@ -952,7 +953,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const finishRef = useRef<() => void>(() => {});
   useLayoutEffect(() => { takeInRef.current = takeIn; finishRef.current = figure.finish; });
   // The strokes in waiting go in with the figures of the paper (`useFlushRequests`), or the last one would miss the file.
-  useFlushRequests(useCallback(() => pendingRef.current?.flush(), []));
+  useFlushRequests(useCallback((request: Event) => { if (!(request as CustomEvent<FlushOverlayChangesDetail>).detail?.strokesWait) pendingRef.current?.flush(); }, []));
   // The pencil on the glass holds the strokes back. When the tools go away, what was written is taken in.
   useEffect(() => {
     const writing = (e: Event) => pending().writing((e as CustomEvent<boolean>).detail);

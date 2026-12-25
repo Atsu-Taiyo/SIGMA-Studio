@@ -22,9 +22,12 @@ function store() {
 const paragraph = (id: string, text = id): SigmaBlock => ({ id, type: "paragraph", children: [{ type: "text", text }] });
 function fixture(content = [paragraph("paragraph", "Original")], version: SigmaDocument["version"] = "2.0") {
   const original = { ...createBlankDocument("Shared fixture"), version, content };
-  const server = new SharedDocument();
-  server.initialize(JSON.parse(JSON.stringify(original)) as ObjectValue, { sharedDocumentId: id, epoch: 1 });
-  let offline = false, role = "editor", seq = 0;
+  const start = (document: SigmaDocument, epoch: number) => {
+    const shared = new SharedDocument();
+    shared.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: id, epoch });
+    return shared;
+  };
+  let server = start(original, 1), offline = false, role = "editor", seq = 0;
   const acknowledged = new Map<string, number>();
   /** The service refuses an edit after which it could not read the document. */
   const check = ({ operationId, update }: { operationId: string; update: string }) => {
@@ -39,6 +42,7 @@ function fixture(content = [paragraph("paragraph", "Original")], version: SigmaD
   const request = async <T>(route: string, body?: unknown): Promise<T> => {
     if (offline) throw new Error("offline");
     const input = body as { epoch: number; vector: string; operations: { update: string; operationId: string }[] };
+    if (input && input.epoch !== server.identity().epoch) throw new CollaborationHttpError("EPOCH_CHANGED", 409);
     if (route.endsWith("/snapshot")) return { state: toBase64(server.snapshot()), epoch: server.identity().epoch, role } as T;
     if (route.endsWith("/sync")) return { update: toBase64(server.difference(fromBase64(input.vector))), role, epoch: server.identity().epoch } as T;
     if (route.endsWith("/updates")) {
@@ -50,7 +54,9 @@ function fixture(content = [paragraph("paragraph", "Original")], version: SigmaD
     }
     throw new Error("Unexpected route");
   };
-  return { original, server, request, setOffline: (value: boolean) => { offline = value; }, setRole: (value: string) => { role = value; } };
+  /** Someone put an earlier version back: from now on the service refuses every request of the former one. */
+  const restore = (text: string) => { server = start({ ...original, content: [paragraph("paragraph", text)] }, server.identity().epoch + 1); };
+  return { original, get server() { return server; }, request, restore, setOffline: (value: boolean) => { offline = value; }, setRole: (value: string) => { role = value; } };
 }
 function edit(session: RendererDocumentSession, text: string) {
   const before = session.project(), next = structuredClone(before);
@@ -149,6 +155,20 @@ describe("Web connection to the existing shared-document protocol", () => {
     expect(journal.records.get(`alice/${id}`)!.outbox[0].identity.operationId).toBe(operation);
     await client.flush(info.binding.localFileId, true);
     expect(remote.server.project()).toMatchObject({ content: [{ children: [{ text: "Offline edit" }] }] });
+    renderer.destroy(); await client.close(); remote.server.destroy();
+  });
+  it("goes on with the exchange once the journal can be written again, without an edit made here", async () => {
+    const remote = fixture(), journal = store(), { put } = journal, client = new BrowserSharedClient({ actorId: "alice" }, journal, remote.request);
+    const info = await client.open(id), file = info.binding.localFileId, renderer = new RendererDocumentSession(info, client.bridge);
+    client.bridge.onEvent(event => renderer.receive(event));
+    const before = remote.server.project(), changed = structuredClone(before);
+    (changed.metadata as ObjectValue).title = "Edited by Electron";
+    remote.server.change(before, changed);
+    journal.put = async () => { throw new Error("BROWSER_JOURNAL_UNAVAILABLE"); };
+    await expect(client.flush(file, true)).rejects.toThrow("BROWSER_JOURNAL_UNAVAILABLE");
+    journal.put = put;
+    await client.flush(file, true);
+    expect([renderer.project().metadata.title, renderer.status]).toEqual(["Edited by Electron", "saved"]);
     renderer.destroy(); await client.close(); remote.server.destroy();
   });
   it("keeps viewer sessions read-only and refuses a direct write as well", async () => {
@@ -370,5 +390,251 @@ describe("Web socket catch-up", () => {
     } finally {
       resume.resolve(); unsubscribe(); renderer.destroy(); await client.close(); remote.server.destroy();
     }
+  });
+});
+
+describe("a shared material which goes on to another version", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const words = (document: unknown) => (document as SigmaDocument).content.map(block => "children" in block ? (block.children as { text?: string }[]).map(child => child.text).join("") : "").join("|");
+  /** A browser whose copies are in a list. `full`: it has no room for another one. */
+  function browser() {
+    const journal = store(), copies: SigmaDocument[] = [], room = { full: false };
+    return { ...journal, copies, room, record: () => journal.records.get(`alice/${id}`)!, keepCopy: async (document: SigmaDocument) => {
+      if (room.full) throw new DOMException("No room", "QuotaExceededError");
+      copies.push(structuredClone(document));
+    } };
+  }
+  type Browser = ReturnType<typeof browser>;
+  /** What the Web before this version leaves of an edit that was not sent. It could not open the material from then on. */
+  function leaveUnsent(kept: Browser, remote: ReturnType<typeof fixture>, text: string, assets: BrowserSharedRecord["assets"] = {}, change = (document: SigmaDocument) => document) {
+    const shared = new SharedDocument(remote.server.snapshot()), vector = shared.vector(), before = shared.project();
+    const after = change({ ...structuredClone(before) as unknown as SigmaDocument, content: [paragraph("paragraph", text)] });
+    shared.change(before, JSON.parse(JSON.stringify(after)) as ObjectValue);
+    kept.records.set(`alice/${id}`, { actorId: "alice", sharedDocumentId: id, epoch: 1, state: toBase64(shared.snapshot()), role: "editor", assets,
+      outbox: [{ update: toBase64(shared.difference(vector)), identity: { actorId: "alice", operationId: crypto.randomUUID(), kind: "manual" } }] });
+    shared.destroy();
+  }
+  const links = (images: Record<string, string> = {}) => ({ ...webLinks("alice"), getAsset: async (_: string, asset: string) => {
+    if (!images[asset]) throw new CollaborationHttpError("ASSET_NOT_FOUND", 404);
+    return images[asset];
+  } });
+  /** The page of the Web: a client, and the editor's session of what it shows. */
+  async function page(kept: Browser, remote: ReturnType<typeof fixture>, images?: Record<string, string>) {
+    const sockets: { closed: boolean; onopen?: () => void; onclose?: (event: { code: number }) => void }[] = [];
+    vi.stubGlobal("location", { origin: "https://sigma.example.test" });
+    vi.stubGlobal("WebSocket", class { closed = false; onopen?: () => void; onclose?: (event: { code: number }) => void; close() { this.closed = true; } constructor() { sockets.push(this); } });
+    const client = new BrowserSharedClient({ actorId: "alice" }, kept, remote.request, links(images));
+    const info = await client.open(id), file = info.binding.localFileId;
+    let session = new RendererDocumentSession(info, client.bridge);
+    client.bridge.onEvent(event => session.receive(event));
+    return {
+      client, file, get session() { return session; }, sockets,
+      async follow() {
+        const next = await client.follow(file);
+        session.destroy(); session = new RendererDocumentSession(next, client.bridge);
+        client.visible(file);
+        return next;
+      },
+      close: async () => { session.destroy(); await client.close(); },
+    };
+  }
+
+  it("opens in a browser which could not open it any more, with what was not sent in a copy", async () => {
+    const remote = fixture(), kept = browser();
+    leaveUnsent(kept, remote, "Never sent");
+    remote.restore("Put back");
+    for (const visit of [1, 2]) {
+      const web = await page(kept, remote);
+      expect(words(web.session.project()), `${visit}`).toBe("Put back");
+      expect(web.session.writable).toBe(true);
+      expect(kept.copies.map(words)).toEqual(["Never sent"]);
+      expect(kept.record()).toMatchObject({ epoch: 2, outbox: [] });
+      await web.close();
+    }
+    const web = await page(kept, remote);
+    edit(web.session, "Written on");
+    await web.session.flush(); await web.client.flush(web.file, true);
+    expect(words(remote.server.project())).toBe("Written on");
+    await web.close(); remote.server.destroy();
+  });
+
+  it.each(["the copy", "the new version"])("leaves what was not sent as it is when the browser cannot store %s", async what => {
+    const remote = fixture(), kept = browser(), { put } = kept;
+    leaveUnsent(kept, remote, "Never sent");
+    remote.restore("Put back");
+    const before = structuredClone(kept.record());
+    if (what === "the copy") kept.room.full = true;
+    else kept.put = async () => { throw new Error("BROWSER_JOURNAL_UNAVAILABLE"); };
+    await expect(page(kept, remote)).rejects.toThrow(what === "the copy" ? "No room" : "BROWSER_JOURNAL_UNAVAILABLE");
+    expect(kept.record()).toEqual(before);
+    kept.room.full = false; kept.put = put;
+    const web = await page(kept, remote);
+    expect(words(web.session.project())).toBe("Put back");
+    expect(new Set(kept.copies.map(words))).toEqual(new Set(["Never sent"]));
+    await web.close(); remote.server.destroy();
+  });
+
+  it("does not open on a host which has no place for a copy", async () => {
+    const remote = fixture(), kept = browser();
+    leaveUnsent(kept, remote, "Never sent");
+    remote.restore("Put back");
+    await expect(page({ ...kept, keepCopy: undefined } as unknown as Browser, remote)).rejects.toThrow("EPOCH_CHANGED");
+    expect(kept.record()).toMatchObject({ epoch: 1, outbox: [{}] });
+    remote.server.destroy();
+  });
+
+  it.each(["is told by the connection", "is refused"])("keeps what was written until the version changed, also in that very moment: the browser %s", async how => {
+    const remote = fixture(), kept = browser(), web = await page(kept, remote);
+    web.client.visible(web.file);
+    await web.client.flush(web.file, true);
+    remote.setOffline(true);
+    edit(web.session, "Without a connection"); await web.session.flush();
+    remote.setOffline(false); remote.restore("Put back");
+    // The write of this one is on its way when the news comes.
+    edit(web.session, "Without a connection, and in that moment");
+    if (how === "is refused") await expect(web.client.flush(web.file, true)).rejects.toThrow("EPOCH_CHANGED");
+    else web.sockets.at(-1)!.onclose?.({ code: 4409 });
+    expect(web.session.writable).toBe(false);
+    expect(await web.session.writesSaved()).toBe(true);
+    expect(web.session.status).toBe("epoch-error");
+    expect(web.session.syncDetail).toMatchObject({ pendingOperations: 2 });
+    // Showing the page again asks for nothing more, and tells nothing else.
+    const states: string[] = [], stop = web.session.subscribeStatus(() => { states.push(web.session.status); });
+    web.client.visible(null); web.client.visible(web.file);
+    await web.client.flush(web.file);
+    expect(new Set(states)).toEqual(new Set(["epoch-error"])); stop();
+    expect((await web.follow()).binding.epoch).toBe(2);
+    expect(kept.copies.map(words)).toEqual(["Without a connection, and in that moment"]);
+    expect(words(web.session.project())).toBe("Put back");
+    edit(web.session, "Written on");
+    await web.session.flush(); await web.client.flush(web.file, true);
+    expect(words(remote.server.project())).toBe("Written on");
+    expect(web.session.status).toBe("saved");
+    await web.close(); remote.server.destroy();
+  });
+
+  it("waits for what is on its way into the journal, takes nothing after that, and is one step however often it is asked for", async () => {
+    const remote = fixture(), kept = browser(), web = await page(kept, remote), { put } = kept, disk = Promise.withResolvers<void>();
+    web.client.visible(web.file);
+    await web.client.flush(web.file, true);
+    kept.put = async record => { await disk.promise; await put(record); };
+    edit(web.session, "On its way");
+    remote.restore("Put back");
+    web.sockets.at(-1)!.onclose?.({ code: 4409 });
+    const following = [web.client.follow(web.file), web.client.follow(web.file)];
+    // It would be in neither the copy nor the new version.
+    await expect(web.client.bridge.update(web.file, "", crypto.randomUUID(), "manual", 1)).rejects.toThrow("EPOCH_CHANGED");
+    disk.resolve();
+    const [first, second] = await Promise.all(following);
+    expect(second).toBe(first);
+    expect(kept.copies.map(words)).toEqual(["On its way"]);
+    expect(kept.record()).toMatchObject({ epoch: 2, outbox: [] });
+    await web.close(); remote.server.destroy();
+  });
+
+  it("stays as it was when the new version cannot be had, and goes on at the next try", async () => {
+    const remote = fixture(), kept = browser(), web = await page(kept, remote);
+    remote.setOffline(true);
+    edit(web.session, "Never sent"); await web.session.flush();
+    remote.restore("Put back"); remote.setOffline(false);
+    await expect(web.client.flush(web.file, true)).rejects.toThrow("EPOCH_CHANGED");
+    remote.setOffline(true);
+    await expect(web.follow()).rejects.toThrow("offline");
+    expect([kept.copies, words(web.session.project()), web.session.status]).toEqual([[], "Never sent", "epoch-error"]);
+    expect(kept.record()).toMatchObject({ epoch: 1, outbox: [{}] });
+    remote.setOffline(false);
+    await web.follow();
+    expect([kept.copies.map(words), words(web.session.project())]).toEqual([["Never sent"], "Put back"]);
+    await web.close(); remote.server.destroy();
+  });
+
+  // The page of the Web waits for the person, and says why. The app of the iPad tries again and again.
+  it.each([false, true])("goes on without a place for the new version only on a host which would keep the same again each time (%s)", async repeats => {
+    const remote = fixture(), kept = browser(), web = await page(kept, remote);
+    remote.setOffline(true);
+    edit(web.session, "Never sent"); await web.session.flush();
+    remote.restore("Put back"); remote.setOffline(false);
+    await expect(web.client.flush(web.file, true)).rejects.toThrow("EPOCH_CHANGED");
+    const { put } = kept;
+    kept.put = async () => { throw new Error("BROWSER_JOURNAL_UNAVAILABLE"); };
+    const going = web.client.follow(web.file, { repeats });
+    if (repeats) await expect(going).resolves.toMatchObject({ binding: { epoch: 2 } });
+    else await expect(going).rejects.toThrow("BROWSER_JOURNAL_UNAVAILABLE");
+    expect(kept.copies.map(words)).toEqual(["Never sent"]);
+    expect(kept.record()).toMatchObject({ epoch: 1, outbox: [{}] });
+    kept.put = put;
+    if (repeats) await web.client.flush(web.file, true); else await web.follow();
+    expect(kept.record()).toMatchObject({ epoch: 2, outbox: [] });
+    await web.close(); remote.server.destroy();
+  });
+
+  it("sends what it has when the connection was ended without another version", async () => {
+    const remote = fixture(), kept = browser(), web = await page(kept, remote);
+    web.client.visible(web.file);
+    await web.client.flush(web.file, true);
+    remote.setOffline(true);
+    edit(web.session, "Not sent yet"); await web.session.flush();
+    remote.setOffline(false);
+    web.sockets.at(-1)!.onclose?.({ code: 4409 });
+    expect(web.session.status).toBe("epoch-error");
+    expect((await web.follow()).binding.epoch).toBe(1);
+    await web.client.flush(web.file, true);
+    expect([kept.copies, words(web.session.project()), words(remote.server.project())]).toEqual([[], "Not sent yet", "Not sent yet"]);
+    await web.close(); remote.server.destroy();
+  });
+
+  it("puts the images into the copy, and does not send one which belongs to it", async () => {
+    const remote = fixture(), kept = browser(), picture = (name: string) => `data:image/png;base64,${btoa(name)}`;
+    const image = (name: string, src: string) => ({ id: name, type: "image", props: { w: 20, h: 10, name, isAnimated: false, mimeType: "image/png", fileSize: 8, src } });
+    leaveUnsent(kept, remote, "Never sent", { mine: { source: picture("mine"), pending: true }, seen: { source: picture("seen"), pending: false } }, document => {
+      const overlay = document.pageLayout!.overlay ??= { overlaySnapshot: { version: 1, shapes: [], assets: {} } };
+      for (const name of ["mine", "seen", "theirs", "gone"]) {
+        overlay.overlaySnapshot!.shapes.push({ id: `shape-${name}`, type: "image", x: 10, y: 20, props: { assetId: name, w: 20, h: 10 } } as never);
+        overlay.overlaySnapshot!.assets[name] = image(name, `sigma-doc-storage://${name}`) as never;
+      }
+      return document;
+    });
+    // The person may only look at it from now on: an image that is sent would be refused, and stop everything else.
+    remote.restore("Put back"); remote.setRole("viewer");
+    const sent: string[] = [];
+    vi.stubGlobal("fetch", async (address: string) => { sent.push(address); return new Response("{}", { status: 403 }); });
+    const web = await page(kept, remote, { theirs: picture("theirs") });
+    const assets = kept.copies[0]!.pageLayout!.overlay!.overlaySnapshot!.assets;
+    expect(Object.fromEntries(Object.entries(assets).map(([name, asset]) => [name, (asset.props as { src: string }).src]))).toEqual({
+      mine: picture("mine"), seen: picture("seen"), theirs: picture("theirs"), gone: "sigma-doc-storage://gone",
+    });
+    expect(Object.keys(kept.record().assets)).toEqual(["seen"]);
+    await web.client.flush(web.file, true);
+    expect([sent, web.session.status]).toEqual([[], "saved"]);
+    await web.close(); remote.server.destroy();
+  });
+
+  it.each(["while the new one is stored", "after that"])("does not bring the former version back into the journal with an image which arrives %s", async when => {
+    const remote = fixture(), kept = browser(), late = Promise.withResolvers<string>(), web = await page(kept, remote), picture = "data:image/png;base64,AAAA";
+    web.client.visible(web.file);
+    await web.client.flush(web.file, true);
+    vi.spyOn((web.client as unknown as { links: ReturnType<typeof links> }).links, "getAsset").mockReturnValueOnce(late.promise);
+    const image = web.client.bridge.asset(web.file, "picture");
+    remote.restore("Put back");
+    await expect(web.client.flush(web.file, true)).rejects.toThrow("EPOCH_CHANGED");
+    // The browser writes in the order in which it was asked to.
+    const { put } = kept, disk = Promise.withResolvers<void>(), asked: number[] = [];
+    let writes = disk.promise;
+    kept.put = record => { asked.push(record.epoch); return writes = writes.then(() => put(record)); };
+    const following = web.follow();
+    await vi.waitFor(() => expect(asked).toEqual([2]));
+    if (when === "after that") {
+      disk.resolve(); await following;
+      // The connection is another one too, and what the new version writes by itself is written.
+      expect(web.sockets.map(socket => socket.closed)).toEqual([true, false]);
+      await web.client.flush(web.file, true);
+    }
+    late.resolve(picture);
+    await new Promise(resolve => setTimeout(resolve));
+    disk.resolve(); await following;
+    await expect(image).resolves.toBe(picture);
+    expect(new Set(asked)).toEqual(new Set([2]));
+    expect(kept.record()).toMatchObject({ epoch: 2, outbox: [] });
+    await web.close(); remote.server.destroy();
   });
 });

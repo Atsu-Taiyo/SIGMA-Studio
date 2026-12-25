@@ -6,7 +6,7 @@ import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import type { InkStroke, OverlayShape, SigmaDocument } from "@/features/document";
 import type { CollaborationBridge, SharedInkState } from "../model/bridge";
 import { inkIntentOf, prepareInkCommit, readSharedNotebook, type InkIntent } from "../model/ink-commit";
-import { fromBase64, toBase64 } from "../model/protocol";
+import { fromBase64, toBase64, type MemberRole, type SaveState } from "../model/protocol";
 import { InkServer } from "../../../../tests/helpers/ink-server-role";
 import { RendererDocumentSession } from "./session";
 
@@ -116,6 +116,50 @@ describe("shared notebook in the editor", () => {
     await refresh();
     expect(ids(session.project()).sort()).toEqual(["a1", "b1", "local"]);
     expect(session.project().content[1]).toMatchObject({ children: [{ text: "typed" }] });
+  });
+
+  // MISS.md R44: the material goes on to another version, and this device opens it by itself.
+  it("shows the record it takes the place of until its own strokes are read, and says that input stops for a moment only", async () => {
+    const { session: previous } = await open(true);
+    const heard = vi.fn();
+    previous.subscribe(heard);
+    const input = (session: RendererDocumentSession) => session.writable ? "open" : session.replacing ? "stopped for a moment" : "closed";
+    const hear = (status: SaveState, role: MemberRole = "editor", held?: boolean) => {
+      heard.mockClear();
+      previous.receive({ type: "status", fileId: "f", status, role, detail: { pendingOperations: 0, pendingAssets: 0, ...(held && { held }) } });
+      return [input(previous), heard.mock.calls.length];
+    };
+    expect(hear("epoch-error")).toEqual(["stopped for a moment", 1]);
+    // The person has to choose first: nothing more goes on by itself.
+    expect(hear("epoch-error", "editor", true)).toEqual(["closed", 1]);
+    expect(hear("saved")).toEqual(["open", 1]);
+    expect(hear("epoch-error", "viewer")).toEqual(["closed", 1]);
+    expect(hear("permission-error")).toEqual(["closed", 0]);
+    expect(hear("saved")).toEqual(["open", 1]);
+    previous.setInputPaused(true);
+    expect(input(previous)).toBe("stopped for a moment");
+
+    const now = base(), server = new InkServer(now);
+    expect(server.commit(prepareInkCommit(server.fetch(), now, addInkStrokes(now, [line("n1")])).request).status).toBe("ok");
+    const read: ((state: SharedInkState) => void)[] = [];
+    const bridge = { inkState: () => new Promise<SharedInkState>(resolve => { read.push(resolve); }), queueInk: vi.fn() } as unknown as CollaborationBridge;
+    const record = (before?: SigmaDocument) => {
+      const session = new RendererDocumentSession({ ...previous.info, state: toBase64(server.body.snapshot()) }, bridge, undefined, before);
+      clean.push(() => session.destroy());
+      return session;
+    };
+    // No editor has taken the view with the strokes yet.
+    expect(previous.shown).toBeUndefined();
+    const view = previous.project();
+    expect(previous.shown).toBe(view);
+    // A material that is being opened has not been written to: it is not held for its strokes.
+    const opened = record(), next = record(view);
+    expect([input(opened), ids(opened.project())]).toEqual(["closed", []]);
+    expect([input(next), ids(next.project())]).toEqual(["stopped for a moment", ["a1"]]);
+    const chunks = [...server.units].map(([id, unit]) => ({ id, state: toBase64(unit.doc.snapshot()), revision: unit.seq }));
+    read.splice(0).forEach(answer => answer({ chunks, pending: [], stash: [] }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    for (const session of [opened, next]) expect([input(session), ids(session.project())]).toEqual(["open", ["n1"]]);
   });
 
   it("defers ink while composing or drawing and retains the caret and typed text", async () => {
