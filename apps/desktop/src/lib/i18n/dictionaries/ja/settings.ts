@@ -148,7 +148,7 @@ export const settings = {
       addedOn: "追加日",
       delete: "削除",
       deleteTitle: "フォントを削除",
-      deleteWarning: "このフォントを使っている教材は、別のフォントで表示されます。",
+      deleteNote: "このフォントを使っている教材は、別のフォントで表示されます。",
       unavailable: "フォント追加機能を利用できません",
       addFailed: "フォントを追加できませんでした",
       added: "フォントを追加しました",

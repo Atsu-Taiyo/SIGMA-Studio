@@ -159,7 +159,7 @@ export function CustomFontsSection({ id, onFontsChanged }: { id?: string; onFont
         <WorkspaceConfirmDialog
           title={t("extensions.font.deleteTitle")}
           itemLabel={removing.displayName}
-          warning={t("extensions.font.deleteWarning")}
+          warning={t("extensions.font.deleteNote")}
           saving={busy}
           onClose={() => setRemoving(null)}
           onConfirm={() => { setRemoving(null); deleteFont(removing.id); }}
