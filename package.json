@@ -25,6 +25,7 @@
     "test:changed": "node scripts/run-affected-unit-tests.mjs",
     "test:scripts": "node --test scripts/*.test.mjs .agents/skills/*/feature-map/*.test.mjs",
     "release:check-ci": "node scripts/check-release-full-ci.mjs",
+    "release:clean-scratch": "node scripts/clean-release-scratch.mjs",
     "verify:pstack": "node scripts/verify-pstack-save.mjs",
     "skills:upstream:check": "node scripts/sync-upstream-skills.mjs check",
     "skills:upstream:update": "node scripts/sync-upstream-skills.mjs update",
