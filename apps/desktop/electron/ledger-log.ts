@@ -50,8 +50,11 @@ export type LedgerEvent =
   | "shared-asset-repair-attempted"
   | "shared-document-sync-failed"
   // 教材が次の世代に移り (過去の版への復元、形式の更新)、この端末の記録はもう送れない (MISS R44)。送れずに残った編集の数つき。
-  // 利用者が今の教材を開くまで何も送らないので、サーバーの側の記録には残らない。
+  // ended の後は、今の教材を開いた (followed。アプリが自分で開いたか、利用者が開いたか) か、利用者が選ぶまで待つ (held。
+  // 送れなかった編集がある unsent、有無を確かめられなかった unsure)。待つ間は何も送らないので、サーバーの側の記録には残らない。
   | "shared-document-epoch-ended"
+  | "shared-document-epoch-followed"
+  | "shared-document-epoch-held"
   // 共有教材のAI提案の承認の失敗。断られた段階 (承認前の同期・承認の送信)、サーバーのコードと理由。
   | "shared-proposal-approval-failed"
   // 画像以外の理由で断られた未同期の編集 (MISS R21)。1つにまとめて送り直して通ったもの (merged)、

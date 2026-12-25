@@ -11,6 +11,11 @@ import type { OverlayArrowhead, OverlayAsset, OverlayDash, OverlayPoint, Overlay
  * it, for undo as well, so what concerns one document is sent to its surfaces alone (`settleOwnSurfaces`).
  */
 export const FLUSH_OVERLAY_CHANGES_EVENT = "sigma-studio:flush-overlay-changes";
+/**
+ * Its `detail`, if it has one. `strokesWait`: strokes which are not in the document yet stay in waiting (`PendingInk`), as another
+ * version of it comes. They go into that one together with those which the hand goes on with.
+ */
+export type FlushOverlayChangesDetail = { strokesWait?: boolean } | null;
 
 /**
  * Follows `FLUSH_OVERLAY_CHANGES_EVENT` when the document may be closed or replaced next, or its editing

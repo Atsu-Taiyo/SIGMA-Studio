@@ -1,12 +1,14 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { SigmaDocument } from "@/features/document";
+import { useLasting } from "@/lib/use-lasting";
 
 import type { EditorExtensionContextValue } from "../editor-extension-context";
 import { tEditor } from "./editor-translations";
 import {
   createDocumentReplacementGate,
   type DocumentReplacementGate,
+  type DocumentReplacementHold,
   type DocumentReplacementReason,
 } from "./document-replacement-gate";
 
@@ -40,6 +42,32 @@ export function useDocumentReplacementGate(ports: DocumentReplacementGateHostPor
     announceAbandoned: (reason) => portsRef.current.announceAbandoned(reason),
   }));
   return { gate, lockReason };
+}
+
+/** 共有教材の記録の切り替えを、短い停止として扱う上限。過ぎたら、終わるまで閲覧だけの教材として見せる。 */
+export const SESSION_REPLACEMENT_LIMIT_MS = 3000;
+
+/**
+ * 共有教材の記録を切り替える間 (`DocumentSession.replacing`)、入口のロックを握る。握っている間は true。
+ * 預かった線は放したその場で教材へ書かれて描かれるので、放すのは React の描画が終わってからにする。
+ */
+export function useSessionReplacementHold(gate: DocumentReplacementGate<SigmaDocument>, replacing: boolean): boolean {
+  const lasting = useLasting(replacing, SESSION_REPLACEMENT_LIMIT_MS);
+  const held = replacing && !lasting;
+  const holdRef = useRef<DocumentReplacementHold | null>(null);
+  useLayoutEffect(() => {
+    if (held) {
+      holdRef.current ??= gate.hold("outsideChange");
+      return;
+    }
+    const hold = holdRef.current;
+    holdRef.current = null;
+    if (hold) queueMicrotask(() => {
+      hold.landed();
+      hold.finish();
+    });
+  }, [gate, held]);
+  return held;
 }
 
 /** AI 以外の差し替えで断った入力の案内 (AI の承認・取り消しの文は AI の機能が持つ)。 */

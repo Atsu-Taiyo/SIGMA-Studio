@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
+import type { Editor } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
+import { FLUSH_OVERLAY_CHANGES_EVENT } from "@/components/editor/page-overlay-types";
+import { registerInlineMathDraftCommit } from "@/components/tiptap/inline-math-draft-commit";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import { BrowserSharedClient } from "@/features/collaboration/browser/client";
@@ -13,11 +16,13 @@ import { id, ipadActor, material, nativeSide, p, page, pcActor, stroke } from ".
 
 const room = (document = material("2.1")) => new InkRoom(document, id, [ipadActor, pcActor]);
 const names = (document?: SigmaDocument) => document && allInkStrokes(document).map(line => line.id).sort();
+const typed = (text: string, block = "a") => (document: SigmaDocument) =>
+  ({ ...document, content: document.content.map(one => one.id === block ? p(block, text) : one) as SigmaDocument["content"] });
 const closing: (() => unknown)[] = [];
 afterEach(async () => { for (const close of closing.splice(0).reverse()) await close(); });
 async function launch(side: NativeSide) {
   const made = await page(side);
-  closing.push(() => made.close());
+  closing.push(() => { side.fails.clear(); return made.close(); });
   return made;
 }
 /** The material on the service is another version of it, as after someone put an earlier one back. */
@@ -286,6 +291,22 @@ describe("a shared material of version 2.0", () => {
     expect(names(server.document())).toEqual(["k1"]);
   });
 
+  it("does not move while something is not on the disk, and writes that again when it is asked to move again", async () => {
+    const server = room(material("2.0")), side = nativeSide(server), ipad = await launch(side);
+    await heard(side);
+    ipad.write(stroke("k1"));
+    side.fails.add("journalPut");
+    ipad.change(typed("written before"));
+    await ipad.open.move();
+    expect(ipad.view).toMatchObject({ move: "failed", waiting: false });
+    expect(server.remote.epoch).toBe(1);
+    side.fails.clear();
+    await ipad.open.move();
+    await settled(ipad, side);
+    expect(server.document()).toMatchObject({ version: "2.1", content: expect.arrayContaining([p("a", "written before")]) });
+    expect(names(server.document())).toEqual(["k1"]); expect(side.notes).toEqual([]);
+  });
+
   it("goes on by itself when someone else moves it, and the question goes away", async () => {
     const server = room(material("2.0")), side = nativeSide(server), ipad = await launch(side);
     await expect.poll(() => server.sockets.size).toBe(1);
@@ -371,6 +392,186 @@ describe("the draft of an earlier time", () => {
 });
 
 describe("a shared material whose version changes under the iPad", () => {
+  const picture = "data:image/png;base64,AAAA";
+  /** The person puts a picture on the paper. */
+  const pictured = (document: SigmaDocument) => {
+    const { shapes, assets } = document.pageLayout?.overlay?.overlaySnapshot ?? { shapes: [], assets: {} };
+    return { ...document, pageLayout: { ...document.pageLayout!, overlay: { ...document.pageLayout?.overlay, overlaySnapshot: { version: 1,
+      shapes: [...shapes, { id: "shape_mine", type: "image", x: 10, y: 20, props: { assetId: "mine", w: 20, h: 10 } }],
+      assets: { ...assets, mine: { id: "mine", type: "image", props: { w: 20, h: 10, name: "mine", isAnimated: false, mimeType: "image/png", fileSize: 3, src: picture } } },
+    } } } } as SigmaDocument;
+  };
+  const read = (document: SigmaDocument) => ({
+    words: document.content.flatMap(block => "children" in block ? (block.children as { text?: string }[]).map(({ text }) => text) : []), strokes: names(document),
+    pictures: Object.values(document.pageLayout?.overlay?.overlaySnapshot?.assets ?? {}).map(({ props }) => (props as { src?: string }).src),
+  });
+  const notes = (side: NativeSide) => side.notes.map(({ note }) => read(note));
+  /** What one goes on with after the last version: the page as it is on the service, without anything of the note. */
+  const untouched = { words: ["a", "b"], strokes: [], pictures: [] };
+  async function connected() {
+    const server = room(), side = nativeSide(server), ipad = await launch(side);
+    await expect.poll(() => server.sockets.size).toBe(1);
+    await settled(ipad, side);
+    return { server, side, ipad };
+  }
+
+  it("keeps all that is written until that moment in one note, however long the disk takes", async () => {
+    const { server, side, ipad } = await connected(), { renderer } = ipad.view, states = new Set<string>();
+    renderer.subscribeStatus(() => { states.add(renderer.status); });
+    const written = side.hold("journalPut");
+    ipad.change(typed("first")); ipad.write(stroke("k1", "s1")); ipad.change(pictured); ipad.change(typed("last", "b"));
+    restore(server, material("2.1"));
+    await expect.poll(() => ipad.view.waiting).toBe(true);
+    written();
+    await expect.poll(() => ipad.view.info.binding.epoch).toBe(2);
+    expect(notes(side)).toEqual([{ words: ["first", "last"], strokes: ["k1"], pictures: [picture] }]);
+    expect(states).not.toContain("save-error"); expect(ipad.notices).toEqual([]);
+    expect(read(ipad.document)).toEqual(untouched);
+    ipad.write(stroke("k2", "s0"));
+    await settled(ipad, side);
+    expect(names(server.document())).toEqual(["k2"]);
+  });
+
+  it("sends what it has when only the connection was ended", async () => {
+    const { server, side, ipad } = await connected(), answered = side.hold("request");
+    ipad.change(typed("not sent yet")); ipad.write(stroke("k1", "s0"));
+    await ipad.view.renderer.writesSaved();
+    for (const socket of [...server.sockets.keys()]) socket.end(4409);
+    await expect.poll(() => ipad.view.waiting).toBe(true);
+    answered();
+    await expect.poll(() => ipad.view.waiting).toBe(false);
+    await settled(ipad, side);
+    expect(read(server.document())).toEqual({ words: ["not sent yet", "b"], strokes: ["k1"], pictures: [] });
+    expect(side.notes).toEqual([]);
+  });
+
+  /** The disk of the iPad takes nothing for a while, or no more. What was written is on the screen only. */
+  it.each([
+    ["until then", "another version", ["journalPut"]],
+    ["at that moment", "another version", []],
+    ["any more", "another version", ["journalPut", "journalGet"]],
+    ["any more, nor handwriting", "another version", ["journalPut", "inkWrite", "inkRemove"]],
+    ["any more", "the same version", ["journalPut"]],
+  ])("keeps what the screen has in one note when the app could not write %s, and goes on with %s", async (when, version, fails) => {
+    const { server, side, ipad } = await connected();
+    fails.forEach(method => side.fails.add(method));
+    const written = when === "at that moment" ? side.hold("journalPut") : undefined;
+    ipad.change(typed("first")); ipad.write(stroke("k1", "s1")); ipad.change(pictured); ipad.change(typed("last", "b"));
+    if (when === "until then") {
+      expect(await ipad.view.renderer.writesSaved()).toBe(false);
+      side.fails.clear();
+    }
+    if (version === "another version") restore(server, material("2.1"));
+    else for (const socket of [...server.sockets.keys()]) socket.end(4409);
+    if (written) {
+      await expect.poll(() => ipad.view.waiting).toBe(true);
+      written(new Error("JOURNAL_UNAVAILABLE"));
+    }
+    await expect.poll(() => side.notes.length && !ipad.view.waiting).toBe(true);
+    expect(ipad.view.info.binding.epoch).toBe(server.remote.epoch);
+    expect(notes(side)).toEqual([{ words: ["first", "last"], strokes: ["k1"], pictures: [picture] }]);
+    expect(read(ipad.document)).toEqual(untouched);
+    side.fails.clear();
+    ipad.write(stroke("k2", "s0")); ipad.change(typed("written on"));
+    await settled(ipad, side);
+    expect(read(server.document())).toEqual({ words: ["written on", "b"], strokes: ["k2"], pictures: [] });
+    expect(side.notes).toHaveLength(1);
+  });
+
+  it("stays on the screen with what was written while it cannot go on, says once why, and goes on by itself later", async () => {
+    const { server, side, ipad } = await connected();
+    const offline = expect.stringContaining("共有教材を取得できませんでした"), full = "このiPadに保存できません。書いた分はこの画面に残っています。空き容量を確かめてください。";
+    for (const method of ["journalPut", "inkWrite", "noteKeep"]) side.fails.add(method);
+    ipad.change(typed("on the screen only"));
+    server.offline.add(0);
+    restore(server, material("2.1"));
+    // Without a connection, and then without a place for the note.
+    for (const [method, told] of [["request", [offline]], ["noteKeep", [offline, full]], ["noteKeep", [offline, full]]] as const) {
+      await expect.poll(() => side.called).toContain(method);
+      await expect.poll(() => ipad.view.waiting).toBe(false);
+      expect(read(ipad.document).words).toEqual(["on the screen only", "b"]);
+      // What would be written now could be lost as well.
+      expect(ipad.view.session.writable).toBe(false);
+      expect(ipad.notices.map(({ message }) => message)).toEqual(told);
+      side.called.length = 0; server.offline.clear();
+      window.dispatchEvent(new Event("online"));
+    }
+    side.fails.clear();
+    await expect.poll(() => ipad.view.waiting).toBe(false);
+    window.dispatchEvent(new Event("online"));
+    await expect.poll(() => ipad.view.info.binding.epoch).toBe(2);
+    expect(notes(side).map(({ words }) => words)).toEqual([["on the screen only", "b"]]);
+    expect(read(ipad.document)).toEqual(untouched);
+    expect(ipad.view.session.writable).toBe(true); expect(ipad.notices).toHaveLength(2);
+  });
+
+  it("says each time why the person cannot go on without what the service refuses", async () => {
+    const { server, side, ipad } = await connected();
+    server.remote.refuseUpdates = "SHARED_DOCUMENT_INVALID";
+    ipad.change(typed("refused"));
+    await expect.poll(() => ipad.view.refused).toBe(true);
+    side.fails.add("noteKeep");
+    for (const time of [1, 2]) {
+      await ipad.open.leaveRefused();
+      expect(ipad.notices.map(({ message }) => message)).toEqual(Array(time).fill(expect.stringContaining("このiPadに保存できません")));
+      expect(ipad.view).toMatchObject({ refused: true, waiting: false });
+      expect(read(ipad.document).words).toEqual(["refused", "b"]);
+    }
+  });
+
+  it("goes on when the material could not be moved either, as something was not on the disk", async () => {
+    const server = room(material("2.0")), side = nativeSide(server), ipad = await launch(side);
+    await expect.poll(() => server.sockets.size).toBe(1);
+    await heard(side);
+    ipad.write(stroke("k1"));
+    const written = side.hold("journalPut");
+    ipad.change(typed("on the screen only"));
+    const moving = ipad.open.move();
+    restore(server, material("2.1"));
+    await expect.poll(() => ipad.view.info.status).toBe("epoch-error");
+    side.fails.add("journalPut"); written(new Error("JOURNAL_UNAVAILABLE"));
+    await moving;
+    await expect.poll(() => ipad.view.info.binding.epoch).toBe(2);
+    expect(notes(side).map(({ words }) => words)).toEqual([["on the screen only", "b"]]);
+    side.fails.clear();
+    await settled(ipad, side);
+    // The stroke waited with the app for a version which takes it.
+    expect(names(server.document())).toEqual(["k1"]); expect(ipad.view.move).toBeUndefined();
+  });
+
+  it.each(["another version comes", "the person goes on without what the service refuses"])("takes what the window still holds along when %s", async how => {
+    const { server, side, ipad } = await connected();
+    // A formula in an open field, and a figure which was moved a moment ago. The tools keep the strokes for the version which comes.
+    const asked: unknown[] = [], moved = (event: Event) => { asked.push((event as CustomEvent).detail); ipad.change(typed("figure", "b")); };
+    closing.push(registerInlineMathDraftCommit({} as Editor, () => { ipad.change(typed("formula")); }), () => window.removeEventListener(FLUSH_OVERLAY_CHANGES_EVENT, moved));
+    window.addEventListener(FLUSH_OVERLAY_CHANGES_EVENT, moved);
+    if (how === "another version comes") {
+      restore(server, material("2.1"));
+      await expect.poll(() => ipad.view.info.binding.epoch).toBe(2);
+    } else {
+      server.remote.refuseUpdates = "SHARED_DOCUMENT_INVALID";
+      ipad.change(typed("refused"));
+      await expect.poll(() => ipad.view.refused).toBe(true);
+      await ipad.open.leaveRefused();
+      server.remote.refuseUpdates = undefined;
+    }
+    expect(notes(side).map(({ words }) => words)).toEqual([["formula", "figure"]]);
+    expect(read(ipad.document)).toEqual(untouched);
+    expect(asked).toEqual([{ strokesWait: true }]);
+  });
+
+  it("leaves an open field of another material alone when it is behind that one", async () => {
+    const { server, ipad } = await connected();
+    let closed = 0;
+    closing.push(registerInlineMathDraftCommit({} as Editor, () => { closed++; }));
+    ipad.behind();
+    restore(server, material("2.1"));
+    await expect(ipad.client.flush(ipad.view.info.binding.localFileId, true)).rejects.toThrow("EPOCH_CHANGED");
+    expect([ipad.view.renderer.status, closed]).toEqual(["epoch-error", 0]);
+    ipad.inFront();
+    await expect.poll(() => ipad.view.info.binding.epoch).toBe(2);
+  });
+
   it("follows it, and keeps what was not sent as a note", async () => {
     const server = room(), side = nativeSide(server), ipad = await launch(side);
     await expect.poll(() => server.sockets.size).toBe(1);

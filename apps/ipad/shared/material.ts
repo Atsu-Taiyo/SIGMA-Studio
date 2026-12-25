@@ -1,6 +1,9 @@
+import { flushSync } from "react-dom";
 import { closeJournal, offerKept, openJournal, type StrokeKeeper } from "@/components/editor/notebook/ink-journal";
 import { SETTLE_MS } from "@/components/editor/notebook/pending-ink";
-import type { BrowserSharedClient } from "@/features/collaboration/browser/client";
+import { FLUSH_OVERLAY_CHANGES_EVENT, type FlushOverlayChangesDetail } from "@/components/editor/page-overlay-types";
+import { commitAllInlineMathDrafts } from "@/components/tiptap/inline-math-draft-commit";
+import type { BrowserSharedClient, ShownMaterial } from "@/features/collaboration/browser/client";
 import { hasAllOf } from "@/features/collaboration/client/has-all-of";
 import type { SessionInfo } from "@/features/collaboration/model/bridge";
 import { commentMembers, commentPeople } from "@/features/collaboration/renderer/comment-people";
@@ -68,8 +71,8 @@ export class SharedMaterial {
   private stays = false;
   private draftStays = false;
   private following?: Promise<void>;
-  /** The person was told that its new version cannot be had. */
-  private told = false;
+  /** What the person was told of why its new version is not here yet. */
+  private told?: string;
   private inFront = false;
   private again?: ReturnType<typeof setTimeout>;
 
@@ -79,7 +82,10 @@ export class SharedMaterial {
     this.file = info.binding.localFileId;
     this.strokes = `shared:${this.actorId}/${this.id}`;
     this.current = this.viewOf(info);
-    this.unsubscribe = client.bridge.onEvent(event => this.current.renderer.receive(event));
+    this.unsubscribe = client.bridge.onEvent(event => {
+      try { if (event.type === "status" && event.fileId === this.file && event.status === "epoch-error") this.writeOut(); }
+      finally { this.current.renderer.receive(event); }
+    });
     this.draft = draftKeeper({
       read: () => this.native<string | null>("draftGet"),
       write: json => this.native("draftPut", { json }),
@@ -184,7 +190,7 @@ export class SharedMaterial {
     this.set({ move: "moving", waiting: true });
     renderer.setInputPaused(true);
     try {
-      if (!await renderer.writesSaved()) throw new Error("JOURNAL_UNAVAILABLE");
+      if (await this.unsaved()) throw new Error("JOURNAL_UNAVAILABLE");
       // An earlier try, or someone else, may have moved it already.
       await this.client.upgrade(this.file, target).catch((error: unknown) => { if (!/EPOCH/.test(codeOf(error))) throw error; });
       if (this.current.info.binding.epoch === epoch) await this.follow();
@@ -192,13 +198,19 @@ export class SharedMaterial {
       console.warn("The shared material could not be moved to version " + target, codeOf(error));
       renderer.setInputPaused(false);
       this.set({ move: "failed", waiting: false });
+      // Someone else may have moved it meanwhile, or put an earlier version back.
+      this.heard();
     }
   }
 
   // ---- Another version on the service
   private heard() {
-    const { renderer: { status, role }, refused, move } = this.current;
-    if (status === "epoch-error") { if (this.inFront && move !== "moving") void this.follow().catch(() => {}); return; }
+    const { renderer: { status, role }, info, refused, move } = this.current;
+    // Where a write has failed too, the screen says that instead. The client knows of the version.
+    if (status === "epoch-error" || status === "save-error" && info.status === "epoch-error") {
+      if (this.inFront && move !== "moving") void this.follow().catch(() => {});
+      return;
+    }
     if (status === "saved") { if (refused) this.set({ refused: false }); return; }
     if (refused || this.following) return;
     if (status === "sync-rejected") this.set({ refused: true });
@@ -212,26 +224,43 @@ export class SharedMaterial {
   }
   private async goOn() {
     const { renderer } = this.current;
+    this.writeOut();
     this.set({ waiting: true });
     renderer.setInputPaused(true);
     try {
-      await renderer.writesSaved();
-      const next = this.viewOf(await this.client.follow(this.file));
+      const next = this.viewOf(await this.client.follow(this.file, { shown: await this.unsaved(), repeats: true }));
       await next.renderer.firstInk;
-      this.told = false;
+      this.told = undefined;
       this.set({ ...next, waiting: false, move: undefined, refused: false });
     } catch (error) {
-      console.warn("The new version of the shared material waits for the next try", codeOf(error));
+      const code = codeOf(error), message = t(code === "JOURNAL_UNAVAILABLE" ? "ipadShared.notKept" : "webShared.loadFailed");
+      console.warn("The new version of the shared material waits for the next try", code);
       renderer.setInputPaused(false);
       this.set({ waiting: false });
-      if (!this.told && this.current.move !== "moving") this.app.notice({ message: t("webShared.loadFailed") });
-      this.told = true;
+      if (this.told !== message && this.current.move !== "moving") this.app.notice({ message });
+      this.told = message;
       if (this.inFront) this.again = setTimeout(() => this.heard(), AGAIN_MS);
       throw error;
     }
     renderer.destroy();
     if (this.inFront) this.visible();
     this.putIn();
+  }
+  /**
+   * What the window still holds goes into the version it was made on, before that takes no more: a formula in an open field, a figure which
+   * has just been moved. Strokes wait, as those do which are written meanwhile (`keeper`): a letter would be torn in two.
+   */
+  private writeOut() {
+    if (!this.inFront || !this.current.renderer.writable) return;
+    flushSync(commitAllInlineMathDrafts);
+    window.dispatchEvent(new CustomEvent<FlushOverlayChangesDetail>(FLUSH_OVERLAY_CHANGES_EVENT, { detail: { strokesWait: true } }));
+  }
+  /** What the screen has, when not all of it is in the journal: a write has failed, and does again. */
+  private async unsaved(): Promise<ShownMaterial | undefined> {
+    const { renderer, info: { assets } } = this.current;
+    if (await renderer.writesSaved()) return undefined;
+    await renderer.flush().catch(() => {});
+    return await renderer.writesSaved() ? undefined : { document: renderer.project(), assets };
   }
   /** What waited for this version goes in. */
   private putIn() {
@@ -242,7 +271,9 @@ export class SharedMaterial {
 
   /** What the service does not take becomes a note, and the screen goes on with what it has. */
   async leaveRefused() {
-    try { await this.follow(); } catch { this.app.notice({ message: t("webShared.actionFailed") }); }
+    // The person asked for it, and hears each time why it did not work.
+    this.told = undefined;
+    await this.follow().catch(() => {});
   }
 
   // ---- The draft of an earlier time

@@ -16,7 +16,7 @@ export const OwnSurfacesContext = createContext<EventTarget | null>(null);
  * Runs `flush` whenever what is still held back has to be in the document (`FLUSH_OVERLAY_CHANGES_EVENT`):
  * before it is saved as the window closes, replaced, printed, given to AI, or taken back by a step with the keyboard.
  */
-export function useFlushRequests(flush: () => void) {
+export function useFlushRequests(flush: (request: Event) => void) {
   const ownSurfaces = useContext(OwnSurfacesContext);
   useEffect(() => {
     const senders = [window, ownSurfaces];

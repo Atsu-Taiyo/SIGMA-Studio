@@ -149,6 +149,13 @@ describe("AI lock reads at both document choke points", () => {
     expect(shellSource).toContain("const documentWriteBlocked = documentReplacementLock !== null || !sessionWritable;");
     expect(shellSource).toContain("beginDocumentWrite: beginAiDocumentWrite,");
     expect(shellSource).toContain("endDocumentWrite: endAiDocumentWrite,");
+    // 共有教材の記録の切り替えも同じ入口で断る。変更口は、閲覧だけかどうかより先に入口を見る (先に閲覧だけと
+    // 見ると、手書きの線を預からず、断ったことも知らせない)。その間、編集面とペンの画面は閉じない (MISS.md R44)。
+    const commit = bodyOf("  const commitDocumentChange = useCallback((change: DocumentChange", "    const current = documentRef.current;");
+    expect(commit).toContain("if (!sessionWritableRef.current && !documentReplacementInProgress) {");
+    expect(shellSource).toContain("const sessionEditable = useSessionReplacementHold(documentReplacementGate, sessionReplacing) || sessionWritable;");
+    expect(shellSource).toContain("<DocumentWritableContext.Provider value={sessionEditable}>");
+    expect(shellSource).toMatch(/const notebookActive = writing && [^;]*\bsessionEditable\b/);
     // 共有教材では、承認した変更がセッションに当たった時点で放す (承認の IPC の返答を待たない)。
     expect(shellSource).toContain("subscribeSessionApprovals: (listener) => documentSessionRef.current?.subscribeApprovals?.(listener),");
   });
