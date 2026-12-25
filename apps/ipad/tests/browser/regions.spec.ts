@@ -1,7 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { recordFalls } from "./fall-record";
 import { bodyOf, button, formula, line, open, pick, reopen, sample, saved, shapesOf, strokes, stylus, text } from "./notebook";
 
 const note = () => ({ ...sample([text("p1", "三角形の面積")], [], "2.1"), metadata: { title: "図形と計量" } });
+recordFalls();
 const band = (page: Page, kind: string) => page.locator(".page-running-direct-editor." + kind + " .ProseMirror");
 async function picture(page: Page, name: string) {
   if (process.env.NOTE_SETTINGS_IMAGES) {

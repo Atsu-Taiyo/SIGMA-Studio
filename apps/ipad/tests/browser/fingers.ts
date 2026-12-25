@@ -45,15 +45,28 @@ export async function stopPaper(page: Page, at: At, by: number, turns = false) {
   await page.touchscreen.tap(...at);
   await paper.evaluate(paper => { paper.glides = false; });
 }
-/** One finger, at the speed of a hand. It rests before it leaves, so that nothing goes on without it. */
+/** One finger, at the speed of a hand. It rests before it leaves, so that nothing goes on without it, or throws the page (`rest: 0`). */
 export async function pull(page: Page, [x, y]: At, [byX, byY]: At, { steps = 12, rest = 100 } = {}) {
+  const goes = (i: number) => touch(page, "touchMove", [x + byX * i / steps, y + byY * i / steps]);
+  const leaves = () => touch(page, "touchEnd", [x + byX, y + byY]);
   await touch(page, "touchStart", [x, y]);
+  if (!rest) {
+    // Such a finger does not wait for what the page answers: on a busy machine it would seem to rest between two of its ways, and
+    // to throw nothing. For the same reason it leaves together with the last one.
+    const sent: Promise<void>[] = [];
+    for (let i = 1; i < steps; i++) {
+      sent.push(goes(i));
+      await page.waitForTimeout(8);
+    }
+    await Promise.all([...sent, goes(steps), leaves()]);
+    return;
+  }
   for (let i = 1; i <= steps; i++) {
-    await touch(page, "touchMove", [x + byX * i / steps, y + byY * i / steps]);
+    await goes(i);
     await page.waitForTimeout(8);
   }
   await page.waitForTimeout(rest);
-  await touch(page, "touchEnd", [x + byX, y + byY]);
+  await leaves();
 }
 /** Two fingers of the app zoom the page around the middle of the window. */
 export const zoomed = (page: Page, scale: number) => page.evaluate(async scale => {
