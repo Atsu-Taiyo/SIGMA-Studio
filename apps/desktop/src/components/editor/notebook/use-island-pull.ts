@@ -123,12 +123,13 @@ export function useIslandPull({ region, spaces, dock, setDock, begins }: {
     };
     const letGo = (e: globalThis.PointerEvent) => end(held ? dockThrown(region(), trail[trail.length - 1], restOf(trail, e.timeStamp), to) : dock);
     // Heard on the button itself, and only from the finger which took it.
-    const listen = (type: "pointermove" | "pointerup" | "pointercancel" | "lostpointercapture", act: (e: globalThis.PointerEvent) => void) =>
+    const listen = (type: "pointermove" | "pointerup" | "pointercancel", act: (e: globalThis.PointerEvent) => void) =>
       (on as HTMLElement).addEventListener(type, e => { if (e.pointerId === pointerId) act(e); }, { signal: listening.signal });
     listen("pointermove", move);
     listen("pointerup", letGo);
     listen("pointercancel", () => end(dock));
-    listen("lostpointercapture", () => end(dock));
+    // With the settings of another tool the button may go. Only the page is told that.
+    window.addEventListener("lostpointercapture", e => { if (e.pointerId === pointerId) end(dock); }, { capture: true, signal: listening.signal });
     hold.current = { touch, leave, giveUp: () => end(dock) };
     if (second) {
       holdsHandle(second);

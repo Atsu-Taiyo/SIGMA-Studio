@@ -166,7 +166,15 @@ test("the settings are pulled to another edge by their grip or by any button, or
   await button(page, "設定を閉じる").click();
   await finger(button(page, "設定を開く"), there.top);
   await landed("top");
-  await expect(button(page, "設定を開く")).toBeVisible();
+  // The color which a mouse has hold of goes when the pencil takes the eraser: they go back to their edge.
+  await button(page, "設定を開く").click();
+  await page.mouse.move(...await middle(island(page).getByRole("button", { name: "色 3", exact: true })));
+  await page.mouse.down();
+  await page.mouse.move(width / 2, height / 2, { steps: 8 });
+  await expect(page.locator(".notebook-berth[data-pulled]")).toBeVisible();
+  await page.evaluate(() => { window.dispatchEvent(new CustomEvent("sigma-pencil-action", { detail: { gesture: "tap", system: "eraser" } })); });
+  await landed("top");
+  await page.mouse.up();
 });
 
 test("a press which slips a little, a slider which has opened from them and a finger which rests on a button pull nothing", async ({ page }) => {
