@@ -10,6 +10,8 @@ import { NotebookPreferences } from "./NotebookPreferences";
 import { toolStore } from "./tool-state";
 
 const EDIT_REGION = "notebook-edit-region";
+/** A header or a footer has closed. The caret goes with it, and WebKit tells nobody (`focusout`) when what has the focus is taken out of the page. */
+export const REGION_CLOSED = "notebook-region-closed";
 
 export function notebookRegionAt(canvas: HTMLDivElement, { clientX, clientY }: { clientX: number; clientY: number }, layout: PageLayout, metrics: PageMetrics, pageCount: number) {
   const point = getPagePointerContext({ canvas, clientX, clientY, metrics, pageCount, pageHeightPx: metrics.page.heightPx });
@@ -69,6 +71,7 @@ export function useNotebookRegions({ canvasRef, writable, metrics, pageCount, la
       leave?.();
       canvas.ownerDocument.removeEventListener("pointerdown", beforeBody, true);
       canvas.removeEventListener(EDIT_REGION, request);
+      if (editing) canvas.dispatchEvent(new Event(REGION_CLOSED));
     };
   }, [canvasRef, edit, editing, open, tablet, writable]);
 
