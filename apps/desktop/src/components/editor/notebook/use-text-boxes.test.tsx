@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRichTextEngineExtensions } from "@/components/tiptap/rich-text-engine";
 import { createBlankDocument } from "@/lib/blank-document";
 import { commitInlineMathDrafts, registerInlineMathDraftCommit } from "@/components/tiptap/inline-math-draft-commit";
+import { withInkShapes } from "@/lib/notebook-ink";
+import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
 import { BODY_WRITING, endWriting, insertFormula, onceConverted, useTextBoxes } from "./use-text-boxes";
 
 /** What the text tool does with the focus. The keyboard and the presses themselves are tried in WebKit (`apps/ipad/tests/browser/`). */
@@ -90,6 +92,63 @@ describe("what was chosen before, when a text gets the caret", () => {
     act(() => header.view.dom.focus());
     expect(chosen.clear).toHaveBeenCalledOnce();
     expect(document.activeElement).toBe(header.view.dom);
+  });
+});
+
+/** The page is drawn a moment after a press. A box which was let go is open until then, and may close in the middle of the next press. */
+describe("a tap on a box which was written in just before", () => {
+  const AT = { clientX: 330, clientY: 46 }, BESIDE = { clientX: 400, clientY: 700 };
+  /** The text tool with the caret in a box. `earlier` hears a press before the tool does. */
+  function written() {
+    const shape = buildInsertShape({ kind: "insert", command: "text" }, { x: 300, y: 30 }, { x: 500, y: 30 }, "b")!;
+    canvas.insertAdjacentHTML("beforeend", `<div data-overlay-shape-id="b"><div class="box"></div></div>`);
+    const box = write(".box", "<p>箱</p>").view.dom, line = box.querySelector("p")!, flow = document.querySelector<HTMLElement>(".page-flow")!;
+    const heard = new AbortController(), earlier = vi.fn();
+    window.addEventListener("pointerdown", earlier, { capture: true, signal: heard.signal });
+    const boxes = { busy: () => box.contains(document.activeElement), release: vi.fn(() => box.blur()), body: vi.fn(), write: vi.fn() };
+    const chosen = { any: () => false, clear: vi.fn(), take: vi.fn() }, doc = withInkShapes(createBlankDocument(), [shape]), root = createRoot(document.createElement("div"));
+    function Tool() { useTextBoxes({ canvas, doc, active: true, finger: false, boxes, chosen, commit: () => true }); return null; }
+    act(() => root.render(<Tool/>));
+    editors.push({ destroy: () => { heard.abort(); act(() => root.unmount()); } } as Editor);
+    act(() => box.focus());
+    // Whatever is open there: only the paper is under it.
+    for (const [name, under] of [["elementFromPoint", flow], ["elementsFromPoint", [flow]]] as const) Object.defineProperty(document, name, { configurable: true, value: () => under });
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 794, 1123));
+    /** Whether the tool took it. The finger leaves where the paper is by then. */
+    const tap = (target: Element, at = AT) => {
+      const finger = { bubbles: true, cancelable: true, pointerId: 1, pointerType: "touch", isPrimary: true, ...at }, down = new PointerEvent("pointerdown", finger);
+      act(() => { target.dispatchEvent(down); });
+      act(() => { (target.isConnected ? target : flow).dispatchEvent(new PointerEvent("pointerup", finger)); });
+      return down.defaultPrevented;
+    };
+    return { boxes, box, line, flow, earlier, tap };
+  }
+
+  it.each([
+    ["the body", ({ boxes }: ReturnType<typeof written>) => { act(() => body.view.dom.focus()); expect(boxes.body).toHaveBeenCalled(); }],
+    ["the free paper", ({ boxes, flow, tap }: ReturnType<typeof written>) => { tap(flow, BESIDE); expect(boxes.release).toHaveBeenCalledOnce(); }],
+  ])("opens it anew while it is still open, after a press on %s: the caret would go when it closes", (_, leave) => {
+    const page = written();
+    leave(page);
+    expect(page.tap(page.line)).toBe(true);
+    expect(page.boxes.write.mock.calls).toEqual([[{ x: AT.clientX, y: AT.clientY }]]);
+  });
+  it("opens it as well when it closes in the middle of the press, and what was pressed is gone", () => {
+    const { boxes, box, line, earlier, tap } = written();
+    act(() => body.view.dom.focus());
+    earlier.mockImplementation(() => { line.remove(); box.closest("[data-overlay-shape-id]")!.remove(); });
+    expect(tap(line)).toBe(true);
+    expect(boxes.write.mock.calls).toEqual([[{ x: AT.clientX, y: AT.clientY }]]);
+  });
+  it("moves the caret in a box which is written in, also after the keyboard was put away, and once it is written in again", () => {
+    const { boxes, box, line, tap } = written();
+    expect(tap(line)).toBe(false);
+    act(() => box.blur());
+    expect(tap(line)).toBe(false);
+    act(() => body.view.dom.focus());
+    act(() => box.focus());
+    expect(tap(line)).toBe(false);
+    expect(boxes.write).not.toHaveBeenCalled();
   });
 });
 
