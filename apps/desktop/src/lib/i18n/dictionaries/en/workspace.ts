@@ -389,6 +389,7 @@ export const workspace = {
     paperNotShared: "This paper is not available in shared materials yet",
     refused: "What you wrote on this iPad could not be added to the shared material",
     keptCopy: "What could not be added to the shared material is in the note “{{title}}”", openNote: "Open note",
+    notKept: "This iPad cannot save. What you wrote is still on this screen. Check how much storage is left.",
   },
   ipadAi: {
     title: "Ask SIGMA AI", close: "Close", selection: "Selected area",

@@ -278,12 +278,14 @@ test("書いている途中に相手が過去の版へ戻しても、道具は�
     }).observe(document.body, { subtree: true, childList: true, attributes: true });
     (window as unknown as { seen: string[] }).seen = seen;
   });
+  // The second part of a letter is being written. The first one is not taken in yet.
+  await pencil(page, line(200, 450, 360, 450));
   await stylus(page, line(200, 480, 360, 480), { lift: false });
   restore(server, material("2.1", [S("s0"), text("p_a", "戻した版の本文。")]));
   await expect(page.locator("[data-shared-screen]").getByText("戻した版の本文。")).toBeVisible();
   await stylus(page, line(360, 480, 420, 480), { down: false });
-  await expect(drawn(page)).toHaveCount(1);
-  await expect.poll(() => names(server.document())).toHaveLength(1);
+  await expect(drawn(page)).toHaveCount(2);
+  await expect.poll(() => names(server.document())).toHaveLength(2);
   expect(server.remote.epoch).toBe(2);
   expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([]);
   expect(side.notes).toEqual([]);

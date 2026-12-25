@@ -157,6 +157,20 @@ describe("Web connection to the existing shared-document protocol", () => {
     expect(remote.server.project()).toMatchObject({ content: [{ children: [{ text: "Offline edit" }] }] });
     renderer.destroy(); await client.close(); remote.server.destroy();
   });
+  it("goes on with the exchange once the journal can be written again, without an edit made here", async () => {
+    const remote = fixture(), journal = store(), { put } = journal, client = new BrowserSharedClient({ actorId: "alice" }, journal, remote.request);
+    const info = await client.open(id), file = info.binding.localFileId, renderer = new RendererDocumentSession(info, client.bridge);
+    client.bridge.onEvent(event => renderer.receive(event));
+    const before = remote.server.project(), changed = structuredClone(before);
+    (changed.metadata as ObjectValue).title = "Edited by Electron";
+    remote.server.change(before, changed);
+    journal.put = async () => { throw new Error("BROWSER_JOURNAL_UNAVAILABLE"); };
+    await expect(client.flush(file, true)).rejects.toThrow("BROWSER_JOURNAL_UNAVAILABLE");
+    journal.put = put;
+    await client.flush(file, true);
+    expect([renderer.project().metadata.title, renderer.status]).toEqual(["Edited by Electron", "saved"]);
+    renderer.destroy(); await client.close(); remote.server.destroy();
+  });
   it("keeps viewer sessions read-only and refuses a direct write as well", async () => {
     const remote = fixture(); remote.setRole("viewer");
     const client = new BrowserSharedClient({ actorId: "viewer" }, store(), remote.request);
@@ -531,6 +545,26 @@ describe("a shared material which goes on to another version", () => {
     remote.setOffline(false);
     await web.follow();
     expect([kept.copies.map(words), words(web.session.project())]).toEqual([["Never sent"], "Put back"]);
+    await web.close(); remote.server.destroy();
+  });
+
+  // The page of the Web waits for the person, and says why. The app of the iPad tries again and again.
+  it.each([false, true])("goes on without a place for the new version only on a host which would keep the same again each time (%s)", async repeats => {
+    const remote = fixture(), kept = browser(), web = await page(kept, remote);
+    remote.setOffline(true);
+    edit(web.session, "Never sent"); await web.session.flush();
+    remote.restore("Put back"); remote.setOffline(false);
+    await expect(web.client.flush(web.file, true)).rejects.toThrow("EPOCH_CHANGED");
+    const { put } = kept;
+    kept.put = async () => { throw new Error("BROWSER_JOURNAL_UNAVAILABLE"); };
+    const going = web.client.follow(web.file, { repeats });
+    if (repeats) await expect(going).resolves.toMatchObject({ binding: { epoch: 2 } });
+    else await expect(going).rejects.toThrow("BROWSER_JOURNAL_UNAVAILABLE");
+    expect(kept.copies.map(words)).toEqual(["Never sent"]);
+    expect(kept.record()).toMatchObject({ epoch: 1, outbox: [{}] });
+    kept.put = put;
+    if (repeats) await web.client.flush(web.file, true); else await web.follow();
+    expect(kept.record()).toMatchObject({ epoch: 2, outbox: [] });
     await web.close(); remote.server.destroy();
   });
 

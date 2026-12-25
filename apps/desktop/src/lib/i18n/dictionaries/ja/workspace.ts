@@ -400,6 +400,7 @@ export const workspace = {
     paperNotShared: "この用紙は、共有の教材ではまだ使えません",
     refused: "このiPadで書いた分を、共有の教材に入れられませんでした",
     keptCopy: "共有の教材に入れられなかった分を「{{title}}」に残しました", openNote: "ノートを開く",
+    notKept: "このiPadに保存できません。書いた分はこの画面に残っています。空き容量を確かめてください。",
   },
   ipadAi: {
     title: "SIGMA AI に質問", close: "閉じる", selection: "囲んだ範囲",

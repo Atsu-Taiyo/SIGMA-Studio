@@ -13,6 +13,7 @@ import { ASSET_ID, CollaborationHttpError, isServerRejection, readResponseJson, 
 import { validateAcknowledgements, validateCatalogDelta, validateSnapshot, validateSync } from "../client/response-validation";
 import { encodedState, InkCopy } from "../client/ink-copy";
 import { hasUnsentInk, type InkCommitTransport } from "../client/ink-outbox";
+import type { InkStore } from "../client/ink-store";
 import { InkSession, inkChoiceOf } from "../client/ink-session";
 import { readLatestNotebook, type InkChangesPage, type InkChunksPage } from "../client/ink-sync";
 import { serverVersions } from "../client/notebook-start";
@@ -82,10 +83,29 @@ type Entry = {
   following?: Promise<SessionInfo>;
 };
 type Snapshot = { state: string; role: MemberRole; epoch: number };
+/** What a screen has of a material, with the images which were put in on it. */
+export interface ShownMaterial { document: SigmaDocument; assets: Record<string, string> }
+export interface FollowOptions {
+  /** What the screen has, when the journal could not take all of it. Then that is kept apart: it holds what the journal has too. */
+  shown?: ShownMaterial;
+  /**
+   * The host tries again by itself until this has worked, and each try would keep the same apart once more. So once that is done, the new
+   * version is shown even if the journal cannot take it. The next edit or exchange writes the whole record.
+   */
+  repeats?: boolean;
+}
 // A restored document or revoked subscription invalidates this open record.
 // Late HTTP responses must not promote the old epoch to a writable "saved" state.
 function requireCurrentRecord(entry: Entry) {
   if (entry.stopped) throw new Error(entry.stopped === "epoch-error" ? "EPOCH_CHANGED" : "READ_ONLY");
+}
+/**
+ * An edit goes into the version it was made on, also in the moment in which that one ends: it is kept apart with the rest (`follow`).
+ * Once that has begun nothing more is taken. The record of the old version would be written over that of the new one.
+ */
+function requireOwnVersion(entry: Entry) {
+  if (entry.following) throw new Error("EPOCH_CHANGED");
+  if (entry.stopped !== "epoch-error") requireCurrentRecord(entry);
 }
 const unavailable = (): never => { throw new Error("WEB_SHARED_ONLY"); };
 /** No answer, or none of the material's own: what this device keeps of it stands in. A refusal is an answer. */
@@ -301,9 +321,9 @@ export class BrowserSharedClient {
     validateSnapshot(snapshot, id);
     return snapshot;
   }
-  /** `from`: the server's version, to go on with whatever this device has of the material. */
-  private async openRecord(id: string, from?: Snapshot): Promise<SessionInfo> {
-    const cached = await this.store.get(this.user.actorId, id);
+  /** `from`: the server's version, to go on with whatever this device has of the material. `held`: that, where the material is open. */
+  private async openRecord(id: string, from?: Snapshot, held?: FollowOptions & { record: BrowserSharedRecord }): Promise<SessionInfo> {
+    const cached = held?.record ?? await this.store.get(this.user.actorId, id);
     if (cached && (cached.actorId !== this.user.actorId || cached.sharedDocumentId !== id)) throw new Error("ACCOUNT_CHANGED");
     const snapshot = from ?? await this.snapshot(id).catch((error: unknown) => {
       if (this.store.ink && cached && unreachable(error)) return undefined;
@@ -328,13 +348,13 @@ export class BrowserSharedClient {
       // An image that was never sent belongs to the edits that are kept apart.
       assets: Object.fromEntries(Object.entries(cached?.assets ?? {}).filter(([, asset]) => kept || !asset.pending)) };
     const read = isNotebookVersion(document.version) && this.store.ink ? await this.readInk(record, Boolean(snapshot)) : undefined;
-    if (cached && !kept) await this.keepApart(cached);
+    const apart = Boolean(cached && !kept) && await this.keepApart(cached!, held?.shown);
     const handwriting = read && { ...read, ink: await this.openInk(record, read.accepted) };
     // The strokes are read after the body: what the body has since goes with them.
     if (read && !read.fromCopy) { shared.applyUpdate(read.accepted.body.snapshot()); settle(); }
     record.outbox = [...record.outbox, ...needs];
     record.state = toBase64(shared.snapshot());
-    await this.store.put(record);
+    await this.store.put(record).catch((error: unknown) => { if (!apart || !held?.repeats) throw error; });
     if (this.closed) { shared.destroy(); throw new Error("ACCOUNT_CHANGED"); }
     const info: SessionInfo = { binding: { sharedDocumentId: id, localFileId: file, docId: document.docId, epoch: record.epoch, protocol: 1 }, state: record.state, role: record.role,
       status: record.outbox.length || handwriting?.ink.list().length ? "local-saved" : snapshot ? "saved" : "offline",
@@ -348,26 +368,34 @@ export class BrowserSharedClient {
   }
   /**
    * What a record of another version holds that was never sent goes into a document of the person's own, with its images. The server
-   * goes on without it: the edits were made on a version which it no longer has, or it refuses them.
+   * goes on without it: the edits were made on a version which it no longer has, or it refuses them. False: there was nothing.
    */
-  private async keepApart(record: BrowserSharedRecord) {
-    const { actorId, sharedDocumentId: id, epoch } = record;
+  private async keepApart(record: BrowserSharedRecord, shown?: ShownMaterial): Promise<boolean> {
+    const { actorId, sharedDocumentId: id, epoch, assets } = record;
     const store = this.store.ink?.(actorId, id, epoch);
-    if (record.outbox.length || store && await hasUnsentInk(store, { stash: true })) {
+    const unsent = Boolean(shown) || record.outbox.length > 0 || Boolean(store && await hasUnsentInk(store, { stash: true }));
+    if (unsent) {
       if (!this.store.keepCopy) throw new Error("EPOCH_CHANGED");
-      const shared = new SharedDocument(fromBase64(record.state, MAX_DOCUMENT_BYTES));
-      try {
-        let document = parseSigmaDocument(shared.project());
-        if (store && isNotebookVersion(document.version)) {
-          const accepted = await new InkCopy(store).read(id, epoch)
-            ?? { sharedDocumentId: id, epoch, body: new SharedDocument(shared.snapshot()), units: new Map(), revisions: new Map() };
-          const ink = await this.openInk(record, accepted);
-          document = placeStrokesOnNewSheet(ink.project(shared, true), ink.stash());
-        }
-        await this.store.keepCopy(await withAssets(document, asset => record.assets[asset]?.source ?? this.links.getAsset(id, asset)));
-      } finally { shared.destroy(); }
+      await this.store.keepCopy(await withAssets(shown?.document ?? await this.readRecord(record, store),
+        asset => shown?.assets[asset] ?? assets[asset]?.source ?? this.links.getAsset(id, asset)));
     }
-    for (const name of await store?.names() ?? []) await store!.remove(name);
+    try { for (const name of await store?.names() ?? []) await store!.remove(name); }
+    // What stays there is in the document too. To begin again would keep it twice.
+    catch (error) { if (!unsent) throw error; }
+    return unsent;
+  }
+  /** The material as a record has it: with the handwriting that was never sent, and the strokes set aside on a page of their own. */
+  private async readRecord(record: BrowserSharedRecord, store: InkStore | undefined): Promise<SigmaDocument> {
+    const { sharedDocumentId: id, epoch } = record;
+    const shared = new SharedDocument(fromBase64(record.state, MAX_DOCUMENT_BYTES));
+    try {
+      const document = parseSigmaDocument(shared.project());
+      if (!store || !isNotebookVersion(document.version)) return document;
+      const accepted = await new InkCopy(store).read(id, epoch)
+        ?? { sharedDocumentId: id, epoch, body: new SharedDocument(shared.snapshot()), units: new Map(), revisions: new Map() };
+      const ink = await this.openInk(record, accepted);
+      return placeStrokesOnNewSheet(ink.project(shared, true), ink.stash());
+    } finally { shared.destroy(); }
   }
   private async hasUnsent({ actorId, sharedDocumentId, epoch, outbox }: BrowserSharedRecord): Promise<boolean> {
     return outbox.length > 0 || Boolean(this.store.ink && await hasUnsentInk(this.store.ink(actorId, sharedDocumentId, epoch)));
@@ -423,15 +451,18 @@ export class BrowserSharedClient {
    * Goes on with the server's version: someone put an earlier one back or moved the material to a later format, or the server refuses what this
    * device sends. What it has not taken is kept apart (`keepApart`). The host stops input first, and shows the session which comes back.
    */
-  follow(file: string): Promise<SessionInfo> {
+  follow(file: string, { shown, repeats }: FollowOptions = {}): Promise<SessionInfo> {
     const entry = this.entry(file);
     return entry.following ??= (async () => {
       const { sharedDocumentId: id, epoch } = entry.record;
       const snapshot = await this.snapshot(id);
       this.disconnect(entry);
-      await entry.syncing?.catch(() => {}); await entry.tail;
+      // The host has what a failed write was to keep (`shown`), and none comes after it.
+      await entry.syncing?.catch(() => {}); await entry.tail.catch(() => {});
+      const { record, ink } = entry;
       // The server can also end a connection to the version it still has. Then it takes the edits, and nothing has to be kept apart.
-      return this.openRecord(id, entry.stopped === "epoch-error" && snapshot.epoch === epoch ? undefined : snapshot);
+      return this.openRecord(id, entry.stopped === "epoch-error" && snapshot.epoch === epoch && !shown ? undefined : snapshot,
+        { record, repeats, shown: shown && { ...shown, document: placeStrokesOnNewSheet(shown.document, ink?.stash() ?? []) } });
     })().finally(() => { entry.following = undefined; });
   }
   /** The formats of materials which the service takes: 2.1 holds handwriting, and 2.2 the papers which are drawn for one sheet. */
@@ -470,8 +501,7 @@ export class BrowserSharedClient {
   }
   private async update(file: string, encoded: string, operationId: string, kind: "manual" | "undo" | "redo", epoch: number, pairedInk?: InkIntent): Promise<void> {
     const entry = this.entry(file);
-    // What was written in the moment the version changed is taken too: it is kept apart with the rest (`follow`).
-    if (entry.stopped !== "epoch-error" || entry.following) requireCurrentRecord(entry);
+    requireOwnVersion(entry);
     await this.serial(entry, async () => {
       if (epoch !== entry.record.epoch) throw new Error("EPOCH_CHANGED");
       if (entry.record.role === "viewer") throw new Error("READ_ONLY");
@@ -513,7 +543,7 @@ export class BrowserSharedClient {
   }
   private async queueInk(file: string, intent: InkIntent, options: InkOptions = {}): Promise<void> {
     const entry = this.entry(file);
-    requireCurrentRecord(entry);
+    requireOwnVersion(entry);
     await this.serial(entry, async () => {
       const { ink, record: { role, outbox } } = entry;
       if (!ink) throw new Error("INK_UNAVAILABLE");
@@ -552,7 +582,8 @@ export class BrowserSharedClient {
   }
   async flush(file: string, online = false): Promise<void> {
     const entry = this.entry(file);
-    await entry.tail;
+    try { await entry.tail; }
+    catch { /* Who wrote what could not be stored has heard of that. The exchange tries the journal again: it must not stop for good. */ }
     if (!entry.syncing) {
       entry.syncing = this.synchronize(file).catch(error => {
         const status = syncFailureStatus(error);
@@ -786,6 +817,7 @@ export class BrowserSharedClient {
     if (!ASSET_ID.test(id)) throw new Error("INVALID_ASSET_ID");
     const entry = this.entry(file);
     if (source) {
+      requireOwnVersion(entry);
       if (entry.record.role === "viewer") throw new Error("READ_ONLY");
       if (!/^data:image\/(png|jpeg|webp|gif|svg\+xml)[;,]/i.test(source) || source.length > 28 * 1024 * 1024) throw new Error("INVALID_ASSET");
       await this.serial(entry, async () => {
