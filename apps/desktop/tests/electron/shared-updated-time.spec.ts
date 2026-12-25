@@ -71,6 +71,7 @@ class SharingServer {
       this.sockets.handleUpgrade(request, socket, head, (client) => {
         this.owners.set(client, account);
         client.on("close", () => this.owners.delete(client));
+        client.send(JSON.stringify({ type: "ready", clientId: randomUUID(), role: "editor", epoch: 1, protocol: 1 }));
       });
     });
     await new Promise<void>((resolve) => this.server.listen(0, "127.0.0.1", resolve));
