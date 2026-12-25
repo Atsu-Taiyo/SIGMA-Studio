@@ -66,6 +66,10 @@ test.describe("コマンドパレット (日本語 UI)", () => {
     await page.keyboard.type("PDF");
     const first = palette.getByRole("option").first();
     await expect(first).toContainText("出力する");
+    // 説明が長くても、名前は切れない。縮むのは説明の側だけ。
+    await expect.poll(() => first.locator(".command-palette-entry-label").evaluate(
+      (label) => label.scrollWidth - label.clientWidth,
+    )).toBeLessThanOrEqual(0);
     // 割り当て直したショートカットがそのまま候補に出る (表記は OS で変わるので、
     // 「Shift 相当が入っていること」だけを見る)。
     await expect(first.locator("kbd")).toHaveText(/⇧|Shift/u);

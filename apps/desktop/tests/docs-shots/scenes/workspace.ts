@@ -61,6 +61,8 @@ export const workspaceScenes: Scenes = {
     await session.shot("ws-open-1.jpg", { marks: [{ target: sample.getByRole("cell").first(), label: "ダブルクリックで開く" }] });
     await sample.dblclick();
     await expect(body(page)).toContainText("二次関数のグラフは放物線");
+    // The text is there before the editor is: the start-up screen covers it for a moment.
+    await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
     await page.mouse.move(800, 900);
     await session.shot("ws-open-2.jpg");
     await session.shot("ed-to-ws.jpg", { marks: [{ target: workspaceButton(page), label: "教材の一覧へ", side: "bottom" }] });
@@ -240,6 +242,8 @@ export const workspaceScenes: Scenes = {
     const gallery = page.getByRole("dialog");
     await expect(gallery).toBeVisible();
     await expect(gallery).toContainText(SAMPLE_TITLE);
+    // The small picture of the page is grey until it is drawn.
+    await expect(gallery.locator("img").first()).toBeVisible({ timeout: 60_000 });
     await session.shot("ws-template-2.jpg");
   },
 };

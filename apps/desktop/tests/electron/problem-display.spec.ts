@@ -11,7 +11,7 @@ import { ensurePageLayout, type Graph3DSpec, type OverlayShape, type SigmaDocume
 import { getGraph3DPreviewSourceHash } from "@/features/drawing/graph3d-preview";
 import { createGraph3DSpecPreset } from "@/features/drawing/graph3d-presets";
 import { grabShapeFromBody } from "../e2e/body-overlay-entry";
-import { openOutput, pressOutput, waitForPagedSurfaceSettled } from "../e2e/paged-surface";
+import { openOutput, pressOutput, showPaperAtFullSize, waitForPagedSurfaceSettled } from "../e2e/paged-surface";
 import { readPdf, readPdfStrings } from "../helpers/pdf-file";
 import { openMaterial } from "./open-material";
 import { openForParity } from "./pdf-parity-session";
@@ -878,6 +878,7 @@ test("解答を隠している間に問題文が伸びたら、解答を戻し�
     // PDF プレビューでも、解答の図は解答の横に付いたまま。
     // (箱の中の問題に錨を下ろした図は、PDF では絞り込みと関係なく描かれない既存の制約があるので外す。)
     await openOutput(page, "PDF");
+    await showPaperAtFullSize(page);
     const pdfFigures = FOLLOWING_FIGURES.filter(([figureId]) => figureId !== "fig_boxed_solution");
     const pdfOffsetsBefore = Object.fromEntries(pdfFigures.map(([figureId]) => [figureId, offsetsBefore[figureId]]));
     await expect.poll(async () => figureOffsets(page, ".preview-drawer .paged-surface-pages", pdfFigures), { timeout: 30_000 })
