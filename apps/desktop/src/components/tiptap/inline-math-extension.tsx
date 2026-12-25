@@ -9,10 +9,10 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { NodeView, ViewMutationRecord } from "@tiptap/pm/view";
 import type { NodeViewProps } from "@tiptap/react";
 import * as React from "react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { flushSync } from "react-dom";
-import type { ChangeEvent, KeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent } from "react";
+import type { ChangeEvent, KeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent, RefObject } from "react";
 
 import {
   createInlineMathBodyElement,
@@ -46,7 +46,7 @@ import { readEditorClipboardPayload } from "@/lib/editor-clipboard";
 import { isRedoAliasShortcut } from "@/lib/editor-command-shortcuts";
 import { createId } from "@/lib/id";
 import { countPerformanceEvent } from "@/lib/performance";
-import { getInlineMathInputMode, useInlineMathInputMode } from "@/lib/inline-math-mode";
+import { getInlineMathInputMode, subscribeInlineMathInputMode, type InlineMathInputMode } from "@/lib/inline-math-mode";
 import { boxCommandToInlineNodes, parseTexBoxCommand } from "@/lib/tex-box-command";
 import { inlineNodesToTiptapNodes } from "@/lib/tiptap-adapter";
 import { MathEnvironmentValueProvider } from "@/features/rendering/adapters/react";
@@ -802,6 +802,7 @@ export class InlineMathNodeView implements NodeView {
         initialLatexCommandTrigger={this.initialLatexCommandTrigger}
         initialPlaceholderIndex={this.initialPlaceholderIndex}
         onInitialFocus={(field) => replayInlineMathTypeAhead(this.id, field)}
+        onSwitchField={() => holdInlineMathTypeAhead(this.id)}
         onInput={(nextTex, cursor) => this.handleEditingInput(nextTex, cursor)}
         onCancel={() => this.finishEditing()}
         onCommit={(nextTex) => this.commitMath(nextTex)}
@@ -1045,6 +1046,14 @@ function convertInlineMathToBoxedRun(
   return editor.chain().focus().insertContentAt({ from, to }, content).run();
 }
 
+/**
+ * MathLive treats a whole reaction as one immutable atom. It is written as its source, and stays in that field even while
+ * the command is incomplete.
+ */
+function opensLiveMathField(mode: InlineMathInputMode, tex: string): boolean {
+  return mode === "mathlive" && !/\\ce\s*\{/.test(tex);
+}
+
 export function InlineMathField({
   ariaDescribedBy,
   ariaLabel,
@@ -1058,6 +1067,7 @@ export function InlineMathField({
   initialLatexCommandTrigger,
   initialPlaceholderIndex,
   onInitialFocus,
+  onSwitchField,
   onInput,
   onCancel,
   onCommit,
@@ -1081,8 +1091,10 @@ export function InlineMathField({
   initialPlaceholderIndex: number | null;
   initialCursorPosition: InlineMathCursorPosition;
   initialLatexCommandTrigger: InlineMathLatexCommandTrigger | null;
-  /** 開いた入力欄へ最初に焦点を渡し、キャレットを置いた直後に 1 回呼ぶ。 */
+  /** 開いた入力欄へ最初に焦点を渡し、キャレットを置いた直後に 1 回呼ぶ。入力の形を切り替えたときも呼ぶ。 */
   onInitialFocus?: (field: HTMLElement) => void;
+  /** 書いている途中で入力の形を切り替えるとき、入力欄を取り替える直前に呼ぶ。 */
+  onSwitchField?: () => void;
   onInput: (tex: string, cursor?: number) => void;
   onCancel: () => void;
   onCommit: (tex: string) => void;
@@ -1098,25 +1110,49 @@ export function InlineMathField({
   onMouseDown: (event: ReactMouseEvent) => void;
   onKeyDown: (event: KeyboardEvent) => void;
 }) {
-  const [inputMode] = useInlineMathInputMode();
+  // The open field keeps what is being written. It is only taken out to go on writing in the other kind of field.
+  const takeDraftRef = useRef<(() => string) | null>(null);
+  const [field, setField] = useState(() => ({
+    live: opensLiveMathField(getInlineMathInputMode(), tex),
+    switched: false,
+    tex,
+    texProp: tex,
+  }));
+  if (field.texProp !== tex) {
+    setField({ ...field, tex, texProp: tex });
+  }
 
-  // MathLive treats a whole reaction as one immutable atom. Open it as editable
-  // source, keeping the same field mounted even while the command is incomplete.
-  const [editReaction] = useState(() => /\\ce\s*\{/.test(tex));
-  if (inputMode === "mathlive" && !editReaction) {
+  useEffect(() => subscribeInlineMathInputMode((mode) => {
+    if (field.live === (mode === "mathlive")) {
+      return;
+    }
+    const draft = takeDraftRef.current?.() ?? field.tex;
+    if (!field.live && !opensLiveMathField(mode, draft)) {
+      return;
+    }
+    if (!locked) {
+      onSwitchField?.();
+      onInput(draft);
+    }
+    setField({ ...field, live: !field.live, switched: true, tex: draft });
+  }), [field, locked, onInput, onSwitchField]);
+
+  const cursorPosition = field.switched ? "end" : initialCursorPosition;
+  if (field.live) {
     return (
       <InlineMathLiveField
+        takeDraftRef={takeDraftRef}
         ariaDescribedBy={ariaDescribedBy}
         ariaLabel={ariaLabel}
         className={className}
         dataTestId={dataTestId}
         invalid={invalid}
         locked={locked}
-        tex={tex}
+        tex={field.tex}
         mathEnvironment={mathEnvironment}
-        initialCursorPosition={initialCursorPosition}
-        initialPlaceholderIndex={initialPlaceholderIndex}
-        initialLatexCommandTrigger={initialLatexCommandTrigger}
+        initialCursorPosition={cursorPosition}
+        initialPlaceholderIndex={field.switched ? null : initialPlaceholderIndex}
+        initialLatexCommandTrigger={field.switched ? null : initialLatexCommandTrigger}
         onInitialFocus={onInitialFocus}
         onInput={onInput}
         onCancel={onCancel}
@@ -1133,13 +1169,14 @@ export function InlineMathField({
 
   return (
     <InlineMathTexField
+      takeDraftRef={takeDraftRef}
       ariaDescribedBy={ariaDescribedBy}
       ariaLabel={ariaLabel}
       dataTestId={dataTestId}
       invalid={invalid}
       locked={locked}
-      tex={tex}
-      initialCursorPosition={initialCursorPosition}
+      tex={field.tex}
+      initialCursorPosition={cursorPosition}
       onInitialFocus={onInitialFocus}
       onInput={onInput}
       onCancel={onCancel}
@@ -1155,6 +1192,7 @@ export function InlineMathField({
 }
 
 function InlineMathTexField({
+  takeDraftRef,
   ariaDescribedBy,
   ariaLabel,
   dataTestId,
@@ -1173,6 +1211,7 @@ function InlineMathTexField({
   onMouseDown,
   onKeyDown,
 }: {
+  takeDraftRef: RefObject<(() => string) | null>;
   ariaDescribedBy?: string;
   ariaLabel?: string;
   dataTestId?: string;
@@ -1356,6 +1395,11 @@ function InlineMathTexField({
     return () => document.removeEventListener(INSERT_INLINE_MATH_TEMPLATE_EVENT, handleTemplate);
   }, [applyInlineMathTexChange, locked, markUserInteraction]);
 
+  const readDraft = useCallback((input: HTMLTextAreaElement | null) => (
+    normalizeInlineMathTexLiteralInput(input?.value ?? draftTexRef.current)
+  ), []);
+  useImperativeHandle(takeDraftRef, () => () => readDraft(inputRef.current), [readDraft]);
+
   const commit = (element: EventTarget | null, action: "after" | "backspace" | "before" | "commit" = "commit") => {
     if (locked) {
       onCancel();
@@ -1365,8 +1409,7 @@ function InlineMathTexField({
       return;
     }
     committedRef.current = true;
-    const input = element instanceof HTMLTextAreaElement ? element : inputRef.current;
-    const nextTex = normalizeInlineMathTexLiteralInput(input?.value ?? draftTexRef.current);
+    const nextTex = readDraft(element instanceof HTMLTextAreaElement ? element : inputRef.current);
     if (action === "after") {
       onReturnToTextAfter(nextTex);
     } else if (action === "before") {
@@ -1510,6 +1553,7 @@ function InlineMathTexField({
 }
 
 function InlineMathLiveField({
+  takeDraftRef,
   ariaDescribedBy,
   ariaLabel,
   className,
@@ -1532,6 +1576,7 @@ function InlineMathLiveField({
   onMouseDown,
   onKeyDown,
 }: {
+  takeDraftRef: RefObject<(() => string) | null>;
   ariaDescribedBy?: string;
   ariaLabel?: string;
   className?: string;
@@ -1557,6 +1602,8 @@ function InlineMathLiveField({
   onKeyDown: (event: KeyboardEvent) => void;
 }) {
   const fieldId = useId();
+  /** MathLive が受け持ってからの入力欄。 */
+  const mathFieldRef = useRef<InlineMathFieldElement | null>(null);
   const onInputRef = useRef(onInput);
   const onInitialFocusRef = useRef(onInitialFocus);
   const pendingLatexCommandRef = useRef<PendingInlineMathLatexCommand | null>(null);
@@ -1682,6 +1729,15 @@ function InlineMathLiveField({
   useEffect(() => {
     return () => clearPendingLatexCommand();
   }, [clearPendingLatexCommand]);
+
+  useImperativeHandle(takeDraftRef, () => () => {
+    const mathField = mathFieldRef.current;
+    if (!mathField) {
+      return tex;
+    }
+    flushPendingLatexCommand(mathField);
+    return readInlineMathLiveTex(mathField);
+  }, [flushPendingLatexCommand, tex]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1851,6 +1907,7 @@ function InlineMathLiveField({
       }
       mathField.readOnly = locked;
       mathField.value = normalizeMathTextRuns(tex);
+      mathFieldRef.current = mathField;
       mathField.addEventListener("input", handleMathFieldInput);
       mathField.addEventListener("blur", handleMathFieldBlur);
       mathField.addEventListener(INSERT_INLINE_MATH_TEMPLATE_EVENT, handleMathFieldTemplate);
@@ -1879,6 +1936,7 @@ function InlineMathLiveField({
 
     return () => {
       cancelled = true;
+      mathFieldRef.current = null;
       if (focusFrame) {
         window.cancelAnimationFrame(focusFrame);
       }
@@ -1918,13 +1976,7 @@ function InlineMathLiveField({
       return;
     }
     committedRef.current = true;
-    const mathField = element as InlineMathFieldElement | null;
-    // クリックで入るために振った一時 id は、確定時に必ず落とす (文書に残さない)。
-    const nextTex = removeInlineMathClickPlaceholderIds(
-      normalizeInlineMathLineBreakInput(mathField ? getMathfieldLatex(mathField) : "", {
-        forceLatexCommands: true,
-      }),
-    );
+    const nextTex = element ? readInlineMathLiveTex(element as InlineMathFieldElement) : "";
     if (action === "after") {
       onReturnToTextAfter(nextTex);
     } else if (action === "before") {
@@ -2181,6 +2233,14 @@ function resolveInlineMathRawTexAlias(input: string): string | null {
   }
 
   return command;
+}
+
+/** What a live field writes into the document. */
+function readInlineMathLiveTex(mathField: InlineMathFieldElement): string {
+  // クリックで入るために振った一時 id は、必ず落とす (文書に残さない)。
+  return removeInlineMathClickPlaceholderIds(
+    normalizeInlineMathLineBreakInput(getMathfieldLatex(mathField), { forceLatexCommands: true }),
+  );
 }
 
 function syncInlineMathFieldLineBreaks(mathField: InlineMathFieldElement): string {

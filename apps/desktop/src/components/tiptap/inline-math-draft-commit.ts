@@ -21,6 +21,11 @@ export function hasInlineMathDraft(editor: Editor): boolean {
   return pendingCommits.has(editor);
 }
 
+/** A formula is being written in some text of this window. Its field may have no focus yet, or stand outside the text. */
+export function isWritingInlineMath(): boolean {
+  return [...pendingCommits.keys()].some((editor) => !editor.isDestroyed);
+}
+
 /** Commit before building a mark transaction, which can replace its NodeView. */
 export function commitInlineMathDrafts(editor: Editor): void {
   for (const commit of [...(pendingCommits.get(editor) ?? [])]) commit();

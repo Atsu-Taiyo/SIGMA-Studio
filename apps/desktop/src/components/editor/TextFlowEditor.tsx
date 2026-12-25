@@ -94,6 +94,7 @@ import  {
 } from "@/components/tiptap/edit-guard-extension";
 import { ExternalTextRangeHighlightExtension, getPlainTextBlockLength, getTextRangeForBlock } from "@/components/tiptap/external-text-range-highlight-extension";
 import { registerAtomPointerSelectionStarter } from "@/components/tiptap/atom-pointer-selection";
+import { isWritingInlineMath } from "@/components/tiptap/inline-math-draft-commit";
 import { requestInlineMathEdit } from "@/components/tiptap/inline-math-extension";
 // `refreshPageBreakGaps` (個別 dispatch) は使わない: 装飾の更新は 1 本の transaction に
 // まとめてあるので、meta キー (`paginationGapKey`) だけを取る。
@@ -1748,7 +1749,7 @@ function TextFlowEditorImpl({
       if (transaction.getMeta(SELECTION_MIRROR_META)) return;
       // 数式を書いている人は、本文を選び直していない。教材を入れ直して動いた選択を知らせると、数式が選ばれていないことに
       // なり、ポインタを乗せたままの数式パレットが閉じる。入力欄はこの面に無いこともある (下の段落が次の面へ移ったとき)。
-      if (editorsTakingDocument.has(activeEditor) && isInlineMathFieldFocused(activeEditor)) return;
+      if (editorsTakingDocument.has(activeEditor) && isWritingInlineMath()) return;
       if (caretKeyPressedRef.current && !transaction.docChanged) {
         caretKeyPressedRef.current = false;
         // ProseMirror は、打鍵から 50 ミリ秒を過ぎて知った動きをキーによるものと見なさず、スクロールを頼まない。重い教材や
@@ -4874,10 +4875,6 @@ function takeDocument(editor: TiptapEditor, write: () => void): void {
   } finally {
     editorsTakingDocument.delete(editor);
   }
-}
-
-function isInlineMathFieldFocused(editor: TiptapEditor): boolean {
-  return Boolean(readMountedEditorDom(editor)?.ownerDocument.activeElement?.closest(".inline-math-node.editing"));
 }
 
 export function setTextFlowContentPreservingSelection(

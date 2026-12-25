@@ -24,30 +24,29 @@ export function setInlineMathInputMode(mode: InlineMathInputMode): void {
   window.dispatchEvent(new CustomEvent<InlineMathInputMode>(CHANGE_EVENT, { detail: mode }));
 }
 
+/** Also calls back when the mode already in use is chosen again, and when another window changes it. */
+export function subscribeInlineMathInputMode(onChoose: (mode: InlineMathInputMode) => void): () => void {
+  const handleChange = (event: Event) => {
+    const detail = (event as CustomEvent<InlineMathInputMode>).detail;
+    onChoose(detail && VALID_MODES.has(detail) ? detail : getInlineMathInputMode());
+  };
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key === STORAGE_KEY) {
+      onChoose(getInlineMathInputMode());
+    }
+  };
+  window.addEventListener(CHANGE_EVENT, handleChange);
+  window.addEventListener("storage", handleStorage);
+  return () => {
+    window.removeEventListener(CHANGE_EVENT, handleChange);
+    window.removeEventListener("storage", handleStorage);
+  };
+}
+
 export function useInlineMathInputMode(): [InlineMathInputMode, (mode: InlineMathInputMode) => void] {
   const [mode, setMode] = useState<InlineMathInputMode>(() => getInlineMathInputMode());
 
-  useEffect(() => {
-    const handleChange = (event: Event) => {
-      const detail = (event as CustomEvent<InlineMathInputMode>).detail;
-      if (detail && VALID_MODES.has(detail)) {
-        setMode(detail);
-      } else {
-        setMode(getInlineMathInputMode());
-      }
-    };
-    const handleStorage = (event: StorageEvent) => {
-      if (event.key === STORAGE_KEY) {
-        setMode(getInlineMathInputMode());
-      }
-    };
-    window.addEventListener(CHANGE_EVENT, handleChange);
-    window.addEventListener("storage", handleStorage);
-    return () => {
-      window.removeEventListener(CHANGE_EVENT, handleChange);
-      window.removeEventListener("storage", handleStorage);
-    };
-  }, []);
+  useEffect(() => subscribeInlineMathInputMode(setMode), []);
 
   return [mode, (next: InlineMathInputMode) => setInlineMathInputMode(next)];
 }

@@ -255,7 +255,8 @@ export function InlineMathDetails({
   };
 
   return (
-    <div className="editor-settings-section">
+    // 押しても、書いている数式の入力欄から焦点を奪わない。奪うと数式が確定し、選ぶ相手を失ったこのパレットも閉じる。
+    <div className="editor-settings-section" onMouseDown={(event) => event.preventDefault()}>
       <MathInputModeControl />
       {selectedInlineMath || onInsertTemplate ? (
         <div className="inline-math-template-palette" aria-label={tShape("math.templates")}>
@@ -270,7 +271,6 @@ export function InlineMathDetails({
                     key={template.id}
                     title={getMathTemplateButtonTitle(template, tShape)}
                     aria-label={getMathTemplateButtonTitle(template, tShape)}
-                    onMouseDown={(event) => event.preventDefault()}
                     onClick={() => insertTemplate(template.tex)}
                     dangerouslySetInnerHTML={{ __html: renderMathTemplateButtonHtml(template.tex, mathEnvironment) }}
                   />

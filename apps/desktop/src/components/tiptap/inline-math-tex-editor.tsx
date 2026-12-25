@@ -139,8 +139,9 @@ export const InlineMathTexEditor = forwardRef<HTMLTextAreaElement, InlineMathTex
           onClose={(event) => {
             // The formatting action commits this draft in the same editor turn.
             // Closing on pointer-down would publish the old selection first.
+            // The formula palette acts on the draft and leaves it open.
             if (event?.type === "pointerdown" && event.target instanceof Element
-              && event.target.closest(".selection-action-popover")) return;
+              && event.target.closest(".selection-action-popover, .inline-math-toolbar-popover")) return;
             if (!commandReferenceOpen) {
               onClose();
             }
