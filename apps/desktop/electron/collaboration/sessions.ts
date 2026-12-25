@@ -94,6 +94,8 @@ interface Session {
   assets: Record<string, string>;
   stopped?: boolean;
   failed?: boolean;
+  /** The material is in a later epoch than this record (`leaveEpoch`). */
+  outdated?: boolean;
   viewing?: boolean;
   clientId?: string;
   connectionGeneration?: number;
@@ -452,7 +454,7 @@ export class CollaborationSessions {
   private needsRetry(fileId: string, session: Session): boolean {
     const entry = this.registry.files[fileId];
     if (Date.now() < (session.retryAt ?? 0)) return false;
-    if (session.stopped || session.failed || entry.staged || entry.actorId !== this.auth?.user()?.id) return false;
+    if (session.stopped || session.failed || session.outdated || entry.staged || entry.actorId !== this.auth?.user()?.id) return false;
     if (!entry.initialized || session.journal.outbox().length || session.ink?.pending().length || session.repair ||
       (session.pendingAssetRevision ?? 0) !== (session.uploadedAssetRevision ?? 0)) return true;
     // Closed, clean documents catch up when viewed again. Only mounted views
@@ -1210,8 +1212,7 @@ export class CollaborationSessions {
         session.role === "viewer" ||
         session.stopped ||
         session.failed ||
-        session.status === "permission-error" ||
-        session.status === "epoch-error"
+        session.status === "permission-error"
       )
         throw new Error("READ_ONLY");
       this.status(fileId, "local-saving");
@@ -1302,6 +1303,7 @@ export class CollaborationSessions {
     check();
     if (session.journal.document.title() !== from) return false;
     if (to === from) return true;
+    if (session.outdated) throw new Error("READ_ONLY");
     const writer = new SharedDocument(session.journal.document.snapshot());
     let update: Uint8Array;
     try {
@@ -1349,6 +1351,7 @@ export class CollaborationSessions {
       return;
     }
     if (session.stopped) throw new Error("DOCUMENT_UNAVAILABLE");
+    if (session.outdated) throw new Error("EPOCH_CHANGED");
     if (session.syncing && !manual) return session.syncing;
     if (manual) {
       await session.syncing?.catch(() => {});
@@ -1368,7 +1371,9 @@ export class CollaborationSessions {
         session.retryFailures = (session.retryFailures ?? 0) + 1;
         session.retryAt = Date.now() + retryDelay(session.retryFailures, error);
         const refusedInk = session.role === "viewer" && session.refusal?.code === "READ_ONLY" && session.ink?.pending().length;
-        this.status(fileId, refusedInk ? "sync-rejected" : session.recovery && isAssetRefusal(error) ? "needs-recovery" : syncFailureStatus(error));
+        const status = syncFailureStatus(error);
+        if (status === "epoch-error") this.leaveEpoch(fileId, session);
+        else this.status(fileId, refusedInk ? "sync-rejected" : session.recovery && isAssetRefusal(error) ? "needs-recovery" : status);
         throw error;
       })
       .finally(() => {
@@ -1383,8 +1388,8 @@ export class CollaborationSessions {
       throw new Error("AUTH_REQUIRED");
     const prefix = `/documents/${entry.sharedDocumentId}`;
     session.refusedSettled = 0;
-    // Edits waiting for the user's repair keep saying so while remote changes are pulled (#251).
-    if ((session.status !== "saved" || session.journal.pendingCount()) && !session.recovery && !session.refusal)
+    // Edits waiting for the user's repair keep saying so while remote changes are pulled (#251). After 4409, input stays stopped.
+    if ((session.status !== "saved" || session.journal.pendingCount()) && !session.recovery && !session.refusal && session.status !== "epoch-error")
       this.status(fileId, "syncing");
     await session.tail;
     await this.uploadCachedAssets(fileId);
@@ -1690,7 +1695,7 @@ export class CollaborationSessions {
   async queueInk(fileId: string, intent: InkIntent, options: { kind?: "manual" | "undo" | "redo"; pairedBody?: string } = {}): Promise<void> {
     const session = this.require(fileId);
     if (!session.ink) throw new Error("INK_UNAVAILABLE");
-    if (session.role === "viewer" || session.stopped || session.failed || session.status === "epoch-error") throw new Error("READ_ONLY");
+    if (session.role === "viewer" || session.stopped || session.failed) throw new Error("READ_ONLY");
     const outbox = session.journal.outbox();
     if (options.pairedBody && (session.ink.paired(options.pairedBody) || !outbox.some(item => item.identity.operationId === options.pairedBody))) return;
     const after = outbox.filter((item) => item.identity.operationId !== options.pairedBody).at(-1)?.identity.operationId ?? null;
@@ -1867,7 +1872,7 @@ export class CollaborationSessions {
       session.socket?.readyState === WebSocket.CONNECTING
     )
       return;
-    if (!session.viewing) return;
+    if (!session.viewing || session.outdated) return;
     const generation = (session.connectionGeneration ?? 0) + 1;
     session.connectionGeneration = generation;
     const url = new URL(
@@ -1887,6 +1892,8 @@ export class CollaborationSessions {
       handshakeTimeout: 10_000,
     });
     session.socket = socket;
+    /** The server's first word on a connection (`ready`) says which epoch the connection is of. */
+    let greeted = false;
     socket.on("message", (data) => {
       if (this.sessions.get(fileId) !== session || session.stopped || session.socket !== socket) return;
       try {
@@ -1901,6 +1908,10 @@ export class CollaborationSessions {
           participants?: PresenceParticipant[];
           state?: unknown;
         };
+        if (event.type === "ready" && Number.isInteger(event.epoch)) {
+          if (event.epoch !== session.journal.binding.epoch) return this.leaveEpoch(fileId, session);
+          greeted = true;
+        }
         if (event.type === "update" && event.update && event.identity) {
           // The server took this edit just now: the material changed now, whether or not it can be read here.
           this.contentChanged(fileId, "push", event.identity.operationId);
@@ -1913,8 +1924,9 @@ export class CollaborationSessions {
         if (event.type === "inkUpdate" && session.ink) {
           const message = event as unknown as { chunkId?: unknown; update?: unknown; seq?: unknown };
           if (typeof message.chunkId === "string" && typeof message.update === "string" && Number.isInteger(message.seq)) {
-            // A chunk this device has not read yet is read with the rest at the next sync.
-            const applied = session.ink.applyChunk({ chunkId: message.chunkId, update: message.update, seq: message.seq as number });
+            // A chunk this device has not read yet is read with the rest at the next sync. So is what comes before `ready`: a
+            // stroke of the next epoch takes the mark of this one away from its chunk, which then could not be read any more.
+            const applied = greeted && session.ink.applyChunk({ chunkId: message.chunkId, update: message.update, seq: message.seq as number });
             void (applied ? Promise.resolve() : session.ink.refresh()).then(() => this.cacheInk(session))
               .then(() => this.emitInk(fileId), () => { session.lastSynchronizedAt = 0; });
           }
@@ -1960,6 +1972,8 @@ export class CollaborationSessions {
       if (this.sessions.get(fileId) === session && !session.stopped && session.socket === socket) {
         session.socket = undefined;
         if (session.clientId) this.emit({ type: "roster", fileId, ownClientId: session.clientId, participants: [] });
+        // 4409 only stops the input, and the next request tells whether the epoch is over (`leaveEpoch`). The server can close
+        // a connection of the present epoch like this, for a request that it let in before the switch and comes to after it.
         this.status(
           fileId,
           code === 4409
@@ -1974,6 +1988,32 @@ export class CollaborationSessions {
       socket.once("open", resolve);
       socket.once("error", reject);
     });
+  }
+  /**
+   * The server has said that it is in another epoch than this record (`EPOCH_CHANGED` to a request, or `ready` on a new
+   * connection): the material was restored to an earlier version, or moved to a later format. The server takes nothing of the
+   * record any more, and what it sends is not for it. So nothing more is asked, and the record stays as it is, with its unsent
+   * edits, until the person goes on to the server's version (`reload`, `keepCopyAndFollowServer`). A window can still write for
+   * the moment until it hears of this: that is kept with the unsent edits.
+   */
+  private leaveEpoch(fileId: string, session: Session): void {
+    if (this.sessions.get(fileId) !== session) return;
+    // The server hears nothing more of this record. Since when it waits, and with what, is known here only.
+    if (!session.outdated) {
+      logLedgerEvent(path.join(path.dirname(this.directory), "data"), "shared-document-epoch-ended", {
+        fileId, epoch: session.journal.binding.epoch, pending: this.syncDetail(session).pendingOperations,
+      });
+    }
+    session.outdated = true;
+    session.connectionGeneration = (session.connectionGeneration ?? 0) + 1;
+    const { socket } = session;
+    if (socket) {
+      this.traced("disconnect", fileId);
+      session.socket = undefined;
+      socket.close(1000, "EPOCH_CHANGED");
+      if (session.clientId) this.emit({ type: "roster", fileId, ownClientId: session.clientId, participants: [] });
+    }
+    this.status(fileId, "epoch-error");
   }
   async approve(fileId: string, approval: SharedApproval, approvalIds?: string[]): Promise<{ seq: number }> {
     const session = await this.session(fileId);
@@ -2233,6 +2273,7 @@ export class CollaborationSessions {
     }>(fileId, "snapshot");
     validateSnapshot(snapshot, previous.journal.binding.sharedDocumentId);
     if (snapshot.epoch === previous.journal.binding.epoch) {
+      previous.outdated = false;
       await this.flush(fileId, true);
       return;
     }
@@ -3345,7 +3386,7 @@ export class CollaborationSessions {
   }
   private status(fileId: string, status: SaveState): void {
     const session = this.require(fileId);
-    session.status = session.failed ? "save-error" : status;
+    session.status = session.failed ? "save-error" : session.outdated && status !== "permission-error" ? "epoch-error" : status;
     if (status === "permission-error") this.invalidateCachedVersions(fileId);
     this.emit({
       type: "status",

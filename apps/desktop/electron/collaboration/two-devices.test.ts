@@ -58,8 +58,8 @@ async function start(server: HttpInkRoom, index: number, directory: string, hear
   await sessions.initialize();
   return { local, sessions, saved: async (fileId: string) => (await local.loadDocument(fileId))! };
 }
-/** One launch of the app, with the material in its window. */
-async function launch(server: HttpInkRoom, index: number, directory: string) {
+/** One launch of the app, with the material in its window. `opened`: when the window is there to be used. */
+async function launch(server: HttpInkRoom, index: number, directory: string, opened = (session: RendererDocumentSession) => session.writable) {
   const held: CollaborationEvent[] = [];
   let over = false, hear = (event: CollaborationEvent) => { held.push(event); };
   const { sessions, saved } = await start(server, index, directory, event => { if (!over) hear(structuredClone(event)); });
@@ -71,10 +71,13 @@ async function launch(server: HttpInkRoom, index: number, directory: string) {
   const info = (await sessions.info()).sessions.find(item => item.binding.localFileId === file)!;
   const session = new RendererDocumentSession(structuredClone(info), bridge);
   session.setActive(true);
-  hear = event => session.receive(event);
-  held.forEach(hear);
+  const heard = () => {
+    hear = event => session.receive(event);
+    held.splice(0).forEach(hear);
+  };
+  heard();
   await bridge.view(file);
-  await expect.poll(() => session.writable).toBe(true);
+  await expect.poll(() => opened(session)).toBe(true);
   const change = (edit: (document: SigmaDocument) => SigmaDocument) => {
     const before = session.project();
     session.change(before, settleNotebookEdit(edit(before), before));
@@ -86,6 +89,9 @@ async function launch(server: HttpInkRoom, index: number, directory: string) {
     write: (...lines: OverlayShape[]) => shapes(now => [...now, ...lines]),
     erase: (...gone: string[]) => shapes(now => now.filter(shape => !gone.includes(shape.id))),
     async sent() { await session.writesSaved(); await sessions.flush(file, true, true); },
+    /** What main tells the window from now on is on its way until `heard`. */
+    hold() { hear = event => { held.push(event); }; },
+    heard,
     async close() {
       if (over) return;
       await session.writesSaved();
@@ -115,12 +121,12 @@ async function both(document = material()) {
   return {
     server, pcs, root,
     /** The app is closed, and opened again. */
-    async again(index: number) {
+    async again(index: number, opened?: Parameters<typeof launch>[3]) {
       await pcs[index].close();
       // A process ends here: what the closed one still does must not reach the files of the next.
       const left = places[index];
       await fs.rename(left, places[index] = path.join(root, `${index}-${launches++}`));
-      pcs[index] = await launch(server, index, places[index]);
+      pcs[index] = await launch(server, index, places[index], opened);
     },
     /** Both have sent all they have, and both show what the service has. */
     async agree() {
@@ -465,5 +471,164 @@ describe("text on the first page, which the other PC removes at that moment", ()
     server.viewers.clear();
     await agree();
     expect(body(server.document())).toBe("+| x s1| b c");
+  });
+});
+
+// MISS.md R44: the PC asked with the epoch it had for hours, and what it held could not be taken out of it.
+describe("a material that the other PC moves to a later format", () => {
+  /** Two PCs with a stroke in the material. The timer that syncs, and the date it goes by, are this test's. */
+  const opened = async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"], now: Date.now() });
+    const all = await both(), { server, pcs, agree, again } = all;
+    server.versions = ["2.0", "2.1", "2.2"];
+    pcs[0].write(stroke("a1", "s0"));
+    await agree();
+    return {
+      ...all,
+      async minutes(count: number) {
+        for (let step = 0; step < count * 12; step++) {
+          vi.advanceTimersByTime(5000);
+          await new Promise(resolve => setTimeout(resolve, 3));
+        }
+      },
+      /** The second PC moves the material, and is in its next epoch. */
+      async move() {
+        await pcs[1].sessions.upgradePaper(file);
+        await again(1);
+        expect(pcs[1].document.version).toBe("2.2");
+      },
+      /** What the first PC has asked for since then. */
+      asked: (since: number) => server.asked.slice(since).filter(([index]) => index === 0).map(([, action]) => action),
+      /** The first PC's connection. */
+      connection: () => [...server.sockets].find(([, index]) => index === 0)?.[0],
+    };
+  };
+  const state = (pc: Pc) => [pc.session.status, pc.session.writable, pc.sessions.describe(file).status];
+  const over = ["epoch-error", false, "epoch-error"];
+  const pending = (pc: Pc) => pc.sessions.describe(file).detail!.pendingOperations;
+  const copied = async (pc: Pc) => pc.saved((await pc.sessions.copy(file)).fileId);
+
+  // How it hears of it, and what it has asked for until then.
+  it.each([
+    ["by its connection", ["sync"]],
+    ["when it is back", []],
+    ["by the answer to a request", ["sync"]],
+    ["when it is opened again", ["sync"]],
+  ])("asks for nothing more, and stays as it is for a copy (told %s)", async (told, until) => {
+    const { server, pcs, move, again, minutes, asked, agree, connection } = await opened();
+    if (told === "when it is opened again") await pcs[0].close();
+    else if (told !== "by its connection") server.disconnect(0);
+    await move();
+    const moved = server.asked.length;
+    server.offline.clear();
+    if (told === "when it is opened again") await again(0, session => session.status === "epoch-error");
+    if (told === "when it is back") await pcs[0].sessions.presence(file, null);
+    if (told === "by the answer to a request") {
+      server.greeting = index => index === 0 ? new Promise(() => {}) : undefined;
+      vi.advanceTimersByTime(60_000);
+    }
+    const pc = pcs[0], before = pc.document, states: unknown[] = [];
+    await expect.poll(() => state(pc)).toEqual(over);
+    pc.session.subscribeStatus(() => states.push(state(pc)));
+    await minutes(1);
+    pcs[1].write(stroke("b1", "s0")); pcs[1].change(typed("移したあとの本文"));
+    await pcs[1].sent();
+    await minutes(5);
+    await pc.sessions.view(null); await pc.sessions.view(file); await pc.sessions.presence(file, null);
+    expect(asked(moved)).toEqual(until);
+    await expect.poll(connection).toBeUndefined();
+    // Not even for a moment did it take what it could not send.
+    for (const each of states) expect(each).toEqual(over);
+    expect(pc.document).toEqual(before);
+    const copy = await copied(pc);
+    expect([names(copy), copy.content]).toEqual([["a1"], before.content]);
+    await expect(pc.sessions.retitle(file, before.metadata.title, "共有の一覧での名前", () => {})).rejects.toThrow("READ_ONLY");
+    expect(pending(pc)).toBe(0);
+
+    // The person goes on to the material as it is now, and it syncs again.
+    server.greeting = undefined;
+    await pc.sessions.reload(file);
+    const next = server.asked.length;
+    await minutes(3);
+    expect(asked(next)).toContain("sync");
+    await again(0);
+    pcs[0].write(stroke("a2", "s1")); pcs[0].change(document => ({ ...document, content: [...document.content, p("c")] as SigmaDocument["content"] }));
+    await agree();
+    expect([names(server.document()), text(server.document()), server.document().content.at(-1)!.id]).toEqual([["a1", "a2", "b1"], text(pcs[1].document), "c"]);
+  });
+
+  it("goes on when only its connection was closed as if it had moved", async () => {
+    const { server, pcs, agree, minutes, connection } = await opened(), pc = pcs[0];
+    connection()!.close(4409, "EPOCH_CHANGED");
+    await expect.poll(() => state(pc)).toEqual(over);
+    await minutes(1);
+    await expect.poll(() => state(pc)).toEqual(["saved", true, "saved"]);
+    pc.change(typed("つなぎ直したあとの本文"));
+    await agree();
+    // Should the service ever be back in the epoch that it had left, the way on is this way back.
+    server.remote.epoch++;
+    await expect(pc.sessions.flush(file, true)).rejects.toThrow("EPOCH_CHANGED");
+    server.remote.epoch--;
+    await pc.sessions.reload(file);
+    await agree();
+  });
+
+  it("does not take a stroke from there into the ink it has, when that comes before the service's first word", async () => {
+    const { server, pcs, move, connection } = await opened(), pc = pcs[0], before = pc.document;
+    server.disconnect(0);
+    await move();
+    let greet = () => {};
+    const greeted = new Promise<void>(resolve => { greet = resolve; });
+    server.greeting = index => index === 0 ? greeted : undefined;
+    server.offline.clear();
+    await pc.sessions.presence(file, null);
+    await expect.poll(connection).toBeDefined();
+    pcs[1].write(stroke("b1", "s0"));
+    await pcs[1].sent();
+    // The answer to this comes after all that was sent before it is taken.
+    await new Promise<void>(resolve => { const socket = connection()!; socket.once("pong", () => resolve()); socket.ping(); });
+    greet();
+    await expect.poll(() => state(pc)).toEqual(over);
+    const copy = await copied(pc);
+    expect([names(copy), copy.content]).toEqual([["a1"], before.content]);
+  });
+
+  it("puts in the copy what could not be sent, and what was written as the window heard of it", async () => {
+    const { server, pcs, move, minutes, again, agree } = await opened(), pc = pcs[0];
+    // One edit is on its way as the material moves.
+    let gone = false, moved = () => {};
+    const switched = new Promise<void>(resolve => { moved = resolve; });
+    server.way = (index, action) => {
+      if (index !== 0 || action !== "updates") return;
+      gone = true;
+      return switched;
+    };
+    pc.change(typed("送っている途中の本文"));
+    await expect.poll(() => gone).toBe(true);
+    pc.hold();
+    await move();
+    moved();
+    server.way = undefined;
+    await expect(pc.sessions.flush(file, true)).rejects.toThrow("EPOCH_CHANGED");
+    // The window has not heard yet, and the person writes on.
+    pc.write(stroke("a2", "s1"));
+    pc.change(document => ({ ...document, content: [...document.content, p("c", "そのあとの本文")] as SigmaDocument["content"] }));
+    expect(await pc.session.writesSaved()).toBe(true);
+    pc.heard();
+    await minutes(1);
+    expect(state(pc)).toEqual(over);
+    expect(pending(pc)).toBe(3);
+    const mine = pc.document;
+
+    const { fileId, title } = await pc.sessions.keepCopyAndFollowServer(file, "手書きのコピー");
+    const copy = await pc.saved(fileId);
+    expect([title, names(copy), copy.content]).toEqual(["手書きのコピー", ["a1", "a2"], mine.content]);
+    expect(text(copy)).toContain("送っている途中の本文");
+    // The material is as the other one has it, and nothing of this is waiting for it.
+    expect(pending(pc)).toBe(0);
+    await again(0);
+    await agree();
+    expect(server.document().content).toEqual(material().content);
+    expect(names(server.document())).toEqual(["a1"]);
   });
 });
