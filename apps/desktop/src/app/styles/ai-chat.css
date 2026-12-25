@@ -2196,32 +2196,6 @@
   color: var(--danger);
 }
 
-.ai-usage-meter {
-  height: 6px;
-  overflow: hidden;
-  border-radius: var(--radius-round);
-  background: var(--surface-muted);
-}
-
-.ai-usage-meter-fill {
-  height: 100%;
-  min-width: 2px;
-  border-radius: inherit;
-  background: var(--text-secondary);
-}
-
-.ai-usage-meter[aria-valuenow="0"] .ai-usage-meter-fill {
-  min-width: 0;
-}
-
-.ai-usage-window[data-level="warning"] .ai-usage-meter-fill {
-  background: var(--warning);
-}
-
-.ai-usage-window[data-level="reached"] .ai-usage-meter-fill {
-  background: var(--danger);
-}
-
 .ai-usage-window-reset,
 .ai-usage-state {
   margin: 0;
