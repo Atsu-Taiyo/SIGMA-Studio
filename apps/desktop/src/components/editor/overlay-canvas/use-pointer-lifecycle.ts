@@ -35,7 +35,7 @@ import {
 } from "./grouping";
 import { filterSelectableShapeIds } from "./edit-policy";
 import { isInsertDragTooShort } from "./insert-from-drag";
-import { getAnchorDragPosition, isDragAutoScrollInteraction, pickAnchorForHandleDrop } from "./interaction-geometry";
+import { getAnchorDragPosition, isDragAutoScrollInteraction, isShapePullInteraction, pickAnchorForHandleDrop } from "./interaction-geometry";
 import {
   isInteractionMode,
   resolveMovePointerUp,
@@ -331,6 +331,12 @@ export function useOverlayPointerLifecycle({
     dragAutoScrollerRef.current.update(clientX, clientY);
   }, [advanceInteractionFromClientRef, autoScrollPanBy, autoScrollViewportElement, bleedSurfaceRef, canvasRef, dragAutoScrollerRef, dragCanvasRectRef, lastPointerModifiersRef, modeRef, stopDragAutoScroll]);
 
+  /** 置いてある図形を引いている指。少し動くまでは何も引かない。ペンとマウス、描く・囲む操作では undefined で、ポインタの位置がそのまま使われる。 */
+  const pullingFinger = useCallback((pointerId: number) => {
+    const drag = dragPointerRef.current;
+    return drag?.pointerId === pointerId && isShapePullInteraction(modeRef.current) ? drag.finger : undefined;
+  }, [dragPointerRef, modeRef]);
+
   const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (originPickShapeId) {
       updateOriginPickPreviewFromEvent(event);
@@ -363,7 +369,11 @@ export function useOverlayPointerLifecycle({
     } else {
       setHoverSolidEdge((current) => (current === null ? current : null));
     }
-    advanceInteractionFromClient(event.clientX, event.clientY, lastPointerModifiersRef.current);
+    const at = { x: event.clientX, y: event.clientY };
+    const finger = pullingFinger(event.pointerId);
+    const to = finger ? finger.to(at, event.timeStamp) : at;
+    if (!to) return;
+    advanceInteractionFromClient(to.x, to.y, lastPointerModifiersRef.current);
     const dragPointer = dragPointerRef.current;
     if (event.buttons !== 0 && dragPointer?.pointerId === event.pointerId) {
       if (!dragPointer.autoScrollArmed) {
@@ -373,14 +383,14 @@ export function useOverlayPointerLifecycle({
         ) > DRAG_AUTO_SCROLL_SLOP_PX;
       }
       if (dragPointer.autoScrollArmed) {
-        updateDragAutoScroll(event.clientX, event.clientY);
+        updateDragAutoScroll(to.x, to.y);
       } else {
         stopDragAutoScroll();
       }
     } else {
       stopDragAutoScroll();
     }
-  }, [advanceInteractionFromClient, dragPointerRef, getOverlaySnapThreshold, getShapeAtPoint, hoverShape, lastPointerModifiersRef, modeRef, originPickShapeId, pagePointFromClient, selectedIdsRef, setHoverSolidEdge, shapesRef, stopDragAutoScroll, updateDragAutoScroll, updateOriginPickPreviewFromEvent]);
+  }, [advanceInteractionFromClient, dragPointerRef, getOverlaySnapThreshold, getShapeAtPoint, hoverShape, lastPointerModifiersRef, modeRef, originPickShapeId, pagePointFromClient, pullingFinger, selectedIdsRef, setHoverSolidEdge, shapesRef, stopDragAutoScroll, updateDragAutoScroll, updateOriginPickPreviewFromEvent]);
 
   useEffect(() => {
     if (!isDragAutoScrollInteraction(mode)) {
@@ -445,6 +455,12 @@ export function useOverlayPointerLifecycle({
   }, [mode.tool, cancelTablePlacement, clientPointFromPage, createShapeFromInsertDrag, pagePointFromClient, stopDragAutoScroll, transitionMode, handledCommandRequestIdRef, modeRef, dragPointerRef, bleedSurfaceRef]);
 
   const handlePointerUp = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    const at = { x: event.clientX, y: event.clientY };
+    // 指で引いたものは、離した所まで進めてから確定する。何も引かないうちに離した指は、触れた所を押しただけ。
+    const finger = pullingFinger(event.pointerId);
+    const pulledTo = finger?.to(at);
+    if (pulledTo) advanceInteractionFromClient(pulledTo.x, pulledTo.y, lastPointerModifiersRef.current);
+    const released = finger ? pulledTo ?? finger.from : at;
     dragPointerRef.current = null;
     stopDragAutoScroll();
     const interaction = modeRef.current;
@@ -460,7 +476,7 @@ export function useOverlayPointerLifecycle({
       ? resolveMovePointerUp(
         // Only click slop uses client pixels. The committed offset stays in model coordinates.
         { ...interaction, start: clientPointFromPage(interaction.start) },
-        { x: event.clientX, y: event.clientY },
+        released,
       )
       : null;
     if (moveResolution?.kind === "edit") {
@@ -477,7 +493,7 @@ export function useOverlayPointerLifecycle({
     }
 
     if (interaction.id === "overlay.anchor") {
-      const point = pagePointFromClient(event.clientX, event.clientY);
+      const point = pagePointFromClient(released.x, released.y);
       const dropPoint = getAnchorDragPosition({ ...interaction, current: point });
       // A click that never moved is not a rebind: the rule snaps to boundaries,
       // so re-picking one from the resting position could shift it by a line.
@@ -519,7 +535,7 @@ export function useOverlayPointerLifecycle({
 
     if (interaction.id === "overlay.move") {
       const tapped = interaction.shapes.length === 1 ? interaction.shapes[0] : null;
-      const release = pagePointFromClient(event.clientX, event.clientY);
+      const release = pagePointFromClient(released.x, released.y);
       if (moveResolution?.kind === "noop" && tapped?.type === "image" && tapped.props.tikz &&
         !tapped.locked && !editPolicyLockedShapeIdsRef.current.has(tapped.id) &&
         !event.shiftKey && !event.metaKey && !event.ctrlKey &&
@@ -646,7 +662,7 @@ export function useOverlayPointerLifecycle({
     } else if (shouldSaveOverlay) {
       queueOverlaySave();
     }
-  }, [dragPointerRef, stopDragAutoScroll, modeRef, pagePointFromClient, clearSnapGuides, bleedSurfaceRef, transitionMode, refreshAnchorMeasurements, shapesRef, setShapes, queueOverlaySave, editPolicyLockedShapeIdsRef, editPolicyUnselectableShapeIdsRef, documentId, getShapeAtPoint, selectShape, setSelectedShapeIds, onRequestTextMode, focusedGroupIdRef, selectedIdsRef, retainEmptySelection, setRegionSelection, externalRevision, onRequestTextSelection, clientPointFromPage, getSnappedInsertDragPoint, createShapeFromInsertDrag, queueDirtyImageCropSave]);
+  }, [dragPointerRef, pullingFinger, advanceInteractionFromClient, lastPointerModifiersRef, stopDragAutoScroll, modeRef, pagePointFromClient, clearSnapGuides, bleedSurfaceRef, transitionMode, refreshAnchorMeasurements, shapesRef, setShapes, queueOverlaySave, editPolicyLockedShapeIdsRef, editPolicyUnselectableShapeIdsRef, documentId, getShapeAtPoint, selectShape, setSelectedShapeIds, onRequestTextMode, focusedGroupIdRef, selectedIdsRef, retainEmptySelection, setRegionSelection, externalRevision, onRequestTextSelection, clientPointFromPage, getSnappedInsertDragPoint, createShapeFromInsertDrag, queueDirtyImageCropSave]);
   // Layout cleanup restores a transient preview before passive save cleanup can flush it.
   // External snapshot adoption remains the owner of the next document's shapes/selection.
   useLayoutEffect(() => {

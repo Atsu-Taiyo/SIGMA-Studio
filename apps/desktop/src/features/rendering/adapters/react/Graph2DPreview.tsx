@@ -1,5 +1,6 @@
 import { resolveGraph2DParameters } from "@/features/rendering/core";
 import { useGraphParameterPreview } from "./use-graph-parameter-preview";
+import { FingerPull } from "@/features/drawing/finger-pull";
 import { axisX, axisY, intersectGraphRanges } from "@/features/drawing/graph-coordinate-label";
 import katex from "katex";
 import "katex/contrib/mhchem";
@@ -348,6 +349,8 @@ function Graph2DPreviewComponent({
     y: number;
     box: GraphSvgCropBox;
     handle: string;
+    /** 指で始めたドラッグの遊び。ペンとマウスには無い。 */
+    finger?: FingerPull;
   } | null>(null);
   const cropBoxRef = useRef<GraphSvgCropBox | null>(null);
   const originalSpecRef = useRef<Graph2DSpec | null>(null);
@@ -573,21 +576,21 @@ function Graph2DPreviewComponent({
       y: e.clientY,
       box: { ...cropBox },
       handle,
+      ...(e.pointerType === "touch" && { finger: new FingerPull({ x: e.clientX, y: e.clientY }, e.timeStamp) }),
     };
   };
 
-  const handlePointerMove = (e: React.PointerEvent) => {
-    if (!isCropping || !cropBox || dragStartRef.current?.pointerId !== e.pointerId) return;
-    e.preventDefault();
-    e.stopPropagation();
-
+  /** つかんだ枠を、画面のその位置まで引く。`leaves` は指を離すとき。 */
+  const pullCrop = (e: React.PointerEvent, leaves = false) => {
     const start = dragStartRef.current;
-
     const svg = svgRef.current;
-    if (!svg) return;
+    if (!start || !svg) return;
+    const at = { x: e.clientX, y: e.clientY };
+    const to = start.finger ? start.finger.to(at, leaves ? undefined : e.timeStamp) : at;
+    if (!to) return;
     // 画面の移動量を図の座標へ。回転・拡大縮小は変換行列で受ける (要素の大きさで割るだけでは、
     // 回転した図形で向きも縮尺も狂う)。行列が取れない環境では、要素の大きさの比へ戻る。
-    const delta = getSvgPointerDelta(svg, spec, e.clientX - start.x, e.clientY - start.y);
+    const delta = getSvgPointerDelta(svg, spec, to.x - start.x, to.y - start.y);
     if (!delta) return;
     const { x: dx, y: dy } = delta;
 
@@ -609,12 +612,20 @@ function Graph2DPreviewComponent({
     setCropBox(newBox);
   };
 
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (!isCropping || !cropBox || dragStartRef.current?.pointerId !== e.pointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    pullCrop(e);
+  };
+
   const handlePointerUp = (e: React.PointerEvent) => {
     const start = dragStartRef.current;
     if (!isCropping || start?.pointerId !== e.pointerId) return;
     e.preventDefault();
     e.stopPropagation();
 
+    if (start.finger) pullCrop(e, true);
     (e.target as HTMLElement).releasePointerCapture(e.pointerId);
     dragStartRef.current = null;
     if (cropByTouch && cropBoxRef.current && !sameCropBox(cropBoxRef.current, start.box)) {

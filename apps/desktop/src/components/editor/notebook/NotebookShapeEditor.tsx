@@ -12,6 +12,7 @@ import { createId } from "@/lib/id";
 import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { FloatingEditorToolbar } from "../overlay-canvas/floating-editor-toolbar";
 import { composeShapeTransform } from "../overlay-canvas/shape-renderer";
+import type { TablePull } from "../overlay-canvas/shape-editor-types";
 import { OverlayTableShapeEditor } from "../overlay-canvas/table-shape-editor";
 import { formatTextEditor } from "../overlay-canvas/text-format";
 import { OverlayTextShapeEditor } from "../overlay-canvas/text-shape-editor";
@@ -56,7 +57,10 @@ export function NotebookShapeEditor({ shape: noted, paper, canvas, scale, commit
   const composing = useRef(false);
   /** What a formula makes of the box while it is being written. The note does not have it yet, nor that size. */
   const [shown, show] = useState<BoxSize & { of: Part["props"] }>();
-  const shape = useMemo(() => shown?.of === noted.props && isOverlayRichTextShape(noted) ? sizedBox(noted, shown) : noted, [noted, shown]);
+  /** The table as a finger has pulled it so far. The note hears of it when that has left: two which zoom the paper leave nothing to undo. */
+  const [pulled, setPulled] = useState<{ of: Part["props"]; table: Part }>();
+  const shape = useMemo(() => pulled?.of === noted.props ? pulled.table : shown?.of === noted.props && isOverlayRichTextShape(noted) ? sizedBox(noted, shown) : noted,
+    [noted, pulled, shown]);
   /** The box after a change which is not drawn yet: more may be written before that. */
   const ahead = useRef<{ of: Part; box: Part }>(undefined);
   const now = () => ahead.current?.of === shape ? ahead.current.box : shape;
@@ -143,6 +147,10 @@ export function NotebookShapeEditor({ shape: noted, paper, canvas, scale, commit
     // A chart keeps the data of its table, for the time when the table is gone.
     return withInkShapes(doc, next.type === "tableShape" ? syncChartDataSnapshots(changed) : changed);
   }, measured ? { coalesce: true } : { historyGroup });
+  const resize = (by: (table: Part) => Part, pull?: TablePull) => {
+    setPulled(pull === "held" ? { of: noted.props, table: by(noted) } : undefined);
+    if (!pull) change(by);
+  };
   /** The text needs a box of this size: that in the note, or with a formula which is still being written (`preview`). */
   const measured = (size: (box: TextBox) => BoxSize, preview?: boolean) => {
     if (!preview) { show(undefined); change(s => isOverlayRichTextShape(s) ? sizedBox(s, size(s)) : s, true); return; }
@@ -184,11 +192,11 @@ export function NotebookShapeEditor({ shape: noted, paper, canvas, scale, commit
       {shape.type === "tableShape" ? (
         <OverlayTableShapeEditor shape={shape} editing onFocus={focus} onCreateChart={chart}
           touchControls={{ finish: common("actions.close"), menu: t("notebook.tableActions"), close: finish, format: { label: t("notebook.format"), open: () => setPage("all") } }}
-          onChange={(_, table) => change(s => s.type === "tableShape" ? { ...s, props: { ...s.props, table } } : s)}
-          onResize={(_, { x, y, w, h, table }) => change(s => s.type === "tableShape" ? reshaped(s, {
-            ...s, x: x === undefined ? s.x : s.x + x - shape.x, y: y === undefined ? s.y : s.y + y - shape.y,
+          onChange={(_, table, pull) => resize(s => s.type === "tableShape" ? { ...s, props: { ...s.props, table } } : s, pull)}
+          onResize={(_, { x, y, w, h, table }, pull) => resize(s => s.type === "tableShape" ? reshaped(s, {
+            ...s, x: x === undefined ? s.x : s.x + x - noted.x, y: y === undefined ? s.y : s.y + y - noted.y,
             props: { ...s.props, w, h, table },
-          }) : s)}/>
+          }) : s, pull)}/>
       ) : <>
         <OverlayTextShapeEditor shape={shape} editing showSpaceHandle={false} externalRevision={0} onFocus={focus} onCancel={finish}
           getTextBoxSpan={() => textBoxSpan(now(), paper)}

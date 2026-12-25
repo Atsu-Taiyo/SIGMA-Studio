@@ -698,6 +698,34 @@ describe("cropping with the finger and the pencil", () => {
     expect(isCropping(m)).toBe(true);
   });
 
+  it("stays as it is under a finger which strays a little, and is under it again soon after. The pencil pulls at once", async () => {
+    const m = await mount({ autoStartCrop: true, cropTouchRadius: 30 });
+    const finger = (type: string, x: number, pointerType = "touch") => fire(handleEl(m, "r"), type, { pointerType, clientX: 200 + x, clientY: 120 });
+    const pulled = () => PLOT_WIDTH - box(m).width;
+    await finger("pointerdown", 0);
+    await finger("pointermove", -9);
+    expect(pulled()).toBe(0);
+    await finger("pointermove", -60);
+    expect(pulled()).toBeCloseTo(60, 6);
+    await finger("pointerup", -64);
+    expect(committed(m).spec.width).toBeCloseTo(SPEC_WIDTH - 64, 6);
+
+    // One which was so quick that it could still have been the first of two gets the way it has gone.
+    await finger("pointerdown", 0);
+    await finger("pointermove", 11);
+    expect(pulled()).toBeCloseTo(64, 6);
+    await finger("pointerup", 30);
+    expect((m.onSpecChange.mock.calls[1] as [Graph2DSpec])[0].width).toBeCloseTo(SPEC_WIDTH - 34, 6);
+
+    await finger("pointerdown", 0);
+    await finger("pointerup", 8);
+    expect(m.onSpecChange).toHaveBeenCalledTimes(2);
+
+    await finger("pointerdown", 0, "pen");
+    await finger("pointermove", -5, "pen");
+    expect(pulled()).toBeCloseTo(39, 6);
+  });
+
   it("leaves the frame with the finger which took it first", async () => {
     const m = await mount({ autoStartCrop: true, cropTouchRadius: 30 });
     await dragTo(m, "r", -150, 0);

@@ -4,19 +4,20 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { createInkLine } from "@/lib/notebook-ink";
+import { callOff } from "./second-finger";
 import { useInkGestures, type StrokeRequest } from "./use-ink-gestures";
 
 // ほかのアプリの変更を取り込むと、紙の要素は作り直される。そのとき書いていた線は、次の紙で最後まで書ける (MISS.md R41)。
 let root: Root;
 const write = vi.fn<(request: StrokeRequest) => string>(() => "stroke");
 
-function Tools({ canvas, note }: { canvas: HTMLElement; note: string }) {
+function Tools({ canvas, note, more }: { canvas: HTMLElement; note: string; more?: Partial<Parameters<typeof useInkGestures>[0]> }) {
   const loop = useRef(null), ring = useRef(null), rubbed = useRef(null);
   useInkGestures({
     canvas, note, loop, ring, rubbed, tool: "pen", brush: "pen", eraser: "partial", eraserSize: 8, erases: { pen: true, pencil: true, highlighter: true, tape: true, shape: true },
     rectangle: false, finger: false, scratchOut: false, shapeDelay: 1, selection: [], loose: false,
     strokes: () => [], figures: () => [], begin: () => {}, stroke: ({ points }) => createInkLine(points, "pen", "#222222", 2), write, straightened: () => {}, erase: () => true,
-    sketch: () => {}, lasso: () => {}, moveSelection: () => {}, slide: () => undefined, tapChosen: () => {}, tap: () => {}, fingerMoved: () => {},
+    sketch: () => {}, lasso: () => {}, moveSelection: () => {}, slide: () => undefined, tapChosen: () => {}, tap: () => {}, fingerMoved: () => {}, ...more,
   });
   return null;
 }
@@ -83,4 +84,70 @@ it("does not take a stroke to another material", () => {
   pen("pointermove", after, 40);
   pen("pointerup", after, 40);
   expect(written()).toEqual([]);
+});
+
+/** What a hand does on a figure which is chosen, so many ms after it has landed there at (200, 100). */
+function chosen(pointerType: string) {
+  const canvas = page(), moveSelection = vi.fn(), tapChosen = vi.fn(), fingerMoved = vi.fn();
+  canvas.innerHTML = '<div data-overlay-shape-id="figure"></div><div class="notebook-selection"></div>';
+  const [figure, frame] = Array.from(canvas.children) as HTMLElement[];
+  act(() => root.render(<Tools canvas={canvas} note="note-a" more={{ selection: ["figure"], moveSelection, tapChosen, fingerMoved }}/>));
+  const hand = (type: string, x: number, ms: number, on = frame) => {
+    const event = new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 2, pointerType, isPrimary: true, clientX: 200 + x, clientY: 100 });
+    Object.defineProperty(event, "timeStamp", { value: 5000 + ms });
+    on.dispatchEvent(event);
+  };
+  return { canvas, frame, hand, moveSelection, tapChosen, fingerMoved, seen: () => [figure.style.translate, frame.style.translate, canvas.hasAttribute("data-notebook-moving")] };
+}
+const LIES = ["", "", false];
+
+it("moves what is chosen with a finger once it has gone a little way, and brings it under the finger again", () => {
+  const { hand, seen, moveSelection, tapChosen } = chosen("touch");
+  hand("pointerdown", 0, 0);
+  hand("pointermove", 8, 300);
+  expect(seen()).toEqual(LIES);
+  hand("pointermove", 15, 320);
+  expect(parseFloat(seen()[0] as string)).toBeCloseTo(10);
+  hand("pointermove", 40, 340);
+  expect(seen()).toEqual(["40px 0px", "40px 0px", true]);
+  hand("pointerup", 40, 350);
+  expect(moveSelection.mock.calls).toEqual([[40, 0]]);
+  expect(tapChosen).not.toHaveBeenCalled();
+  expect(seen()).toEqual(LIES);
+});
+
+it("takes a finger which has strayed a little for a tap, and gives one which was quick the way it has gone", () => {
+  const { hand, seen, moveSelection, tapChosen } = chosen("touch");
+  hand("pointerdown", 0, 0); hand("pointermove", 9, 60); hand("pointerup", 9, 80);
+  expect([tapChosen.mock.calls.length, moveSelection.mock.calls.length]).toEqual([1, 0]);
+  // Until now it could still have been the first of two.
+  hand("pointerdown", 0, 1000); hand("pointermove", 20, 1010);
+  expect(seen()).toEqual(LIES);
+  hand("pointerup", 20, 1020);
+  expect([tapChosen.mock.calls.length, moveSelection.mock.calls]).toEqual([1, [[20, 0]]]);
+});
+
+it("moves it with the pencil and a mouse from the first point on", () => {
+  for (const pointerType of ["pen", "mouse"]) {
+    const { hand, seen, moveSelection } = chosen(pointerType);
+    hand("pointerdown", 0, 0); hand("pointermove", 2, 5);
+    expect(seen()).toEqual(["2px 0px", "2px 0px", true]);
+    hand("pointermove", 9, 10); hand("pointerup", 9, 15);
+    expect(moveSelection.mock.calls).toEqual([[9, 0]]);
+  }
+});
+
+it("puts it back when the finger was the first of two, and says nothing of that: neither that it moved nor that the page did", () => {
+  const { canvas, frame, hand, seen, moveSelection, tapChosen, fingerMoved } = chosen("touch");
+  hand("pointerdown", 0, 0); hand("pointermove", 40, 300);
+  expect(seen()[0]).toBe("40px 0px");
+  callOff(frame, 2, { x: 240, y: 100 });
+  expect(seen()).toEqual(LIES);
+  hand("pointermove", 60, 320); hand("pointerup", 60, 340);
+  expect(seen()).toEqual(LIES);
+  // One which began nothing on the paper, and one with which iPadOS scrolls.
+  hand("pointerdown", 0, 1000, canvas); callOff(canvas, 2, { x: 200, y: 100 });
+  expect([moveSelection, tapChosen, fingerMoved].map(told => told.mock.calls.length)).toEqual([0, 0, 0]);
+  hand("pointerdown", 0, 2000, canvas); hand("pointercancel", 0, 2010, canvas);
+  expect(fingerMoved).toHaveBeenCalledOnce();
 });

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { OverlayPoint, OverlayShape } from "@/features/document";
-import { canBoxResize, isInk, strokeBounds, turnedStrokeBounds } from "@/features/drawing";
+import { canBoxResize, FingerPull, isInk, strokeBounds, turnedStrokeBounds } from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
 import { OverlayShapeReadOnlyView } from "../OverlayCanvasEditorClient";
 import { adjustmentReadoutText } from "../overlay-canvas/insertion-preview";
@@ -72,7 +72,8 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
   const hoverEdge = useHoverEdge(canvas, held ? undefined : edgeUnder);
   /** The lines which are joined to what is chosen, as they run now. */
   const [lines, setLines] = useState<readonly OverlayShape[]>(NONE);
-  const drag = useRef<{ id: number; grip: LaidGrip; pull: Pull; change?: Reshaping; second?: SecondFinger }>(undefined);
+  /** `finger`: how far a finger pulls, and what another one beside it is. */
+  const drag = useRef<{ id: number; grip: LaidGrip; pull: Pull; change?: Reshaping; finger?: FingerPull; second?: SecondFinger }>(undefined);
   /** The grips lie where what is chosen was when one of them was taken hold of, also while it is pulled. */
   const { lies, frame, grips } = useMemo(() => {
     const laid = laidGrips(chosen, area, scale, { free });
@@ -161,28 +162,32 @@ export function SelectionFrame({ canvas, chosen, assets, area, polygon, scale, r
     };
   }, [held, free]);
 
-  const at = (e: ReactPointerEvent) => canvasSpace(canvas).point(e.clientX, e.clientY);
+  const place = (e: ReactPointerEvent): ScreenPoint => ({ x: e.clientX, y: e.clientY }), at = ({ x, y }: ScreenPoint) => canvasSpace(canvas).point(x, y);
   const start = (e: ReactPointerEvent<HTMLElement>) => {
     if (e.button !== 0 || drag.current || landsOn(canvas, e.nativeEvent) !== "grip") return;
     e.preventDefault(); e.stopPropagation();
     if (e.isTrusted) e.currentTarget.setPointerCapture(e.pointerId);
-    const from = at(e), finger = e.pointerType === "touch";
+    const hand = place(e), from = at(hand), finger = e.pointerType === "touch";
     drag.current = { id: e.pointerId, grip: nearestGrip(grips, inFrame(from, frame, scale, lies), finger), pull: { from, to: from, snap: snap?.() },
-      ...(finger && { second: new SecondFinger({ x: e.clientX, y: e.clientY }) }) };
+      ...(finger && { finger: new FingerPull(hand, e.timeStamp), second: new SecondFinger(hand) }) };
     setHeld(true);
   };
   const move = (e: ReactPointerEvent) => {
     const d = drag.current;
     if (!d || e.pointerId !== d.id) return;
-    d.second?.pulls({ x: e.clientX, y: e.clientY });
-    pull({ to: at(e), shift: e.shiftKey, ctrl: e.ctrlKey });
+    const hand = place(e), to = d.finger ? d.finger.to(hand, e.timeStamp) : hand;
+    d.second?.pulls(hand);
+    if (to) pull({ to: at(to), shift: e.shiftKey, ctrl: e.ctrlKey });
   };
   const end = (e: ReactPointerEvent) => {
     const d = drag.current;
     if (!d || e.pointerId !== d.id) return;
+    // A finger which leaves is none of two any more, however quick it was.
+    const to = e.type === "pointerup" ? d.finger?.to(place(e)) : undefined;
+    if (to) pull({ to: at(to) });
     callOff();
     if (e.type !== "pointerup") return;
-    if (d.change) reshape(d.change); else if (e.pointerType === "touch") tap?.({ x: e.clientX, y: e.clientY });
+    if (d.change) reshape(d.change); else if (e.pointerType === "touch") tap?.(place(e));
   };
 
   /** What is said of what is pulled: how it lies while it is turned, above it in every position, and how round or how large a part of it is, above the hand. */

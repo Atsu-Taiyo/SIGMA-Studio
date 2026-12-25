@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
-import { hitsInk, readScratchOut, scratchOut, strokeBounds, type InkLine, type InkPoint } from "@/features/drawing";
+import { FINGER_SLACK_PX, FingerPull, hitsInk, readScratchOut, scratchOut, strokeBounds, type InkLine, type InkPoint } from "@/features/drawing";
 import type { InkStyle } from "@/features/document";
 import type { Area, Figure } from "./figures";
 import { cutFigure, takeFigure, type FigureCut, type FigureRest } from "./cut-figure";
@@ -12,6 +12,7 @@ import { erasableOf, type Erasable, type EraserMode, type NotebookTool } from ".
 import { Fading, LiveInk, Rubbed } from "./live-ink";
 import type { ScreenPoint } from "./views";
 import { recordStroke } from "./ink-record";
+import { isCalledOff } from "./second-finger";
 import { HOLD_MS, holdFor, recognizeShape, resizeShape, Stillness, STILL_MM, type HeldShape } from "./held-shape";
 import { notebookHost } from "./host";
 
@@ -28,9 +29,8 @@ const sliver = (piece: InkLine) => {
   for (let i = 1; i < points.length && length < SLIVER; i++) length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
   return length < SLIVER;
 };
-/** A pencil which stays within this many points of the screen has tapped, and a finger, which rolls, within these. */
+/** A pencil which stays within this many points of the screen has tapped. A finger rolls (`FINGER_SLACK_PX`). */
 export const TAP_PX = 6;
-const FINGER_TAP_PX = 10;
 /** How far a marker goes before the page is asked again whether a picture lies under it. */
 const LOOK_PX = 12;
 /** How often a stroke which may be a scribble asks what it would take away. */
@@ -47,6 +47,8 @@ export interface StrokeRequest {
 interface Gesture extends StrokeRequest {
   id: number; type: string; mode: "move" | "draw"; heard: PointerEvent[]; felt: boolean; timer: number; live?: LiveInk; looked?: InkPoint; erased?: Erased;
   still: Stillness; fading?: Fading; fadedAt?: number;
+  /** A finger which moves what is chosen. */
+  pull?: FingerPull;
 }
 interface Erased {
   all: { stroke: InkLine; box: ReturnType<typeof strokeBounds> }[]; rest: Map<string, InkLine[]>; shown: Rubbed;
@@ -228,12 +230,17 @@ export function useInkGestures(options: {
     };
     const onPage = (target: EventTarget | null): target is Element => isPaper(canvas, target);
     const tapped = ({ type, points: [first, ...others] }: Gesture) => {
-      const reach = (type === "touch" ? FINGER_TAP_PX : TAP_PX) / canvasSpace(canvas).scale;
+      const reach = (type === "touch" ? FINGER_SLACK_PX : TAP_PX) / canvasSpace(canvas).scale;
       return others.every(p => Math.hypot(p.x - first.x, p.y - first.y) < reach);
     };
-    /** How far the selection goes. A hand which has not moved yet pulls it nowhere. */
-    const way = (g: Gesture) => {
-      const [first] = g.points, p = g.points[g.points.length - 1], by = { x: p.x - first.x, y: p.y - first.y };
+    /**
+     * How far the selection goes. A hand which has not moved yet pulls it nowhere. Nothing: a finger could still tap, or be the
+     * first of two. `time` is left out when it leaves.
+     */
+    const way = (g: Gesture, e: PointerEvent, time?: number) => {
+      const [first] = g.points, p = g.points[g.points.length - 1], part = g.pull?.part({ x: e.clientX, y: e.clientY }, time) ?? 1;
+      if (!part) return;
+      const by = { x: (p.x - first.x) * part, y: (p.y - first.y) * part };
       return tapped(g) ? by : latest.current.slide(by) ?? by;
     };
     const shift = (dx?: number, dy = 0) => {
@@ -376,7 +383,8 @@ export function useInkGestures(options: {
       // A pencil carried over from the screen before may have left the glass already.
       try { surface.setPointerCapture(e.pointerId); } catch { /* nothing to capture */ }
       gesture = { id: e.pointerId, type: e.pointerType, mode: held ? "move" : "draw", heard: [e], points: [position(e)],
-        felt: !!e.pressure, over: false, pen: e.pointerType === "pen", timer: 0, still: new Stillness(STILL_MM, canvasSpace(canvas).scale) };
+        felt: !!e.pressure, over: false, pen: e.pointerType === "pen", timer: 0, still: new Stillness(STILL_MM, canvasSpace(canvas).scale),
+        pull: held && touch ? new FingerPull({ x: e.clientX, y: e.clientY }, e.timeStamp) : undefined };
       gesture.still.add(gesture.points);
       latest.current.works?.({ x: e.clientX, y: e.clientY });
       if (tool === "eraser" && !held) rub(gesture, gesture.points); else if (!held) rest(gesture);
@@ -401,7 +409,7 @@ export function useInkGestures(options: {
       if (!added.length) return;
       feel(g, added);
       const p = g.points[g.points.length - 1];
-      if (g.mode === "move") { const { x, y } = way(g); shift(x, y); return; }
+      if (g.mode === "move") { const by = way(g, e, e.timeStamp); if (by) shift(by.x, by.y); return; }
       if (tool === "eraser") { rub(g, added); return; }
       if (tool === "shape") { latest.current.sketch(g.points, "drawn", tapped(g)); return; }
       // Moving on changes the size of the shape, or where a line ends.
@@ -422,7 +430,7 @@ export function useInkGestures(options: {
       if (resting?.id === e.pointerId) unrest();
       if (e.pointerType === "pen") penAt = performance.now();
       const g = gesture;
-      if (e.type === "pointercancel" && e.pointerType === "touch" && !g && onPage(e.target)) latest.current.fingerMoved();
+      if (e.type === "pointercancel" && e.pointerType === "touch" && !g && onPage(e.target) && !isCalledOff(e)) latest.current.fingerMoved();
       if (!g || e.pointerId !== g.id) return;
       e.stopImmediatePropagation();
       workedAt = performance.now();
@@ -431,10 +439,10 @@ export function useInkGestures(options: {
       window.clearTimeout(g.timer);
       clean();
       if (g.mode === "move") {
-        const { x, y } = way(g);
+        const by = way(g, e);
         shift(); latest.current.slide();
-        if (tapped(g)) latest.current.tapChosen(g.points[0], e.target as Element, { x: e.clientX, y: e.clientY }, g.type === "touch");
-        else latest.current.moveSelection(x, y);
+        if (!by || tapped(g)) latest.current.tapChosen(g.points[0], e.target as Element, { x: e.clientX, y: e.clientY }, g.type === "touch");
+        else latest.current.moveSelection(by.x, by.y);
       } else if (g.erased) {
         const { rest, cuts, shown, rubbed } = g.erased;
         if (!rest.size && !cuts.size) return;

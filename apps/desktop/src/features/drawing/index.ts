@@ -7,6 +7,7 @@ export * from "./arrowhead-trim";
 export * from "./block-arrow-geometry";
 export * from "./callout-geometry";
 export * from "./curve-drawing";
+export * from "./finger-pull";
 export * from "./connector";
 export * from "./connector-snap";
 export * from "./graph-label-layout";
