@@ -31,6 +31,7 @@ export const editor = {
     referenceRemove: "参照先を外す",
     referenceMissing: "見つかりません",
     referenceHidden: "参照先は、いま隠している部分にあります",
+    foundHidden: "見つかった所は、いま隠している部分にあります",
     referenceThisNote: "このノート",
     referenceOtherNote: "「{{title}}」",
     referenceAnotherNote: "別のノート",

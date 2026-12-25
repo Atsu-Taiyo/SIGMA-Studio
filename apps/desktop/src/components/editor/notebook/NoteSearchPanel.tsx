@@ -1,7 +1,7 @@
 import { useEffect } from "react";
-import { createPortal } from "react-dom";
 import { markSearchQuery } from "@/components/tiptap/search-highlight-extension";
 import { SearchPanel, type SearchWords } from "../SearchPanel";
+import { FoundMarks } from "./found-marks";
 import { useNoteSearch, type SearchedNote } from "./use-note-search";
 import { usePaper } from "./use-paper";
 
@@ -36,7 +36,6 @@ function SearchedPaper({ words, change, looking, ...note }: Props & { canvas: HT
   }, [looking]);
   return <>
     <SearchPanel words={words} change={change} found={found} replace={{ begin, can, one: () => replace(words.by), all: () => replaceAll(words.by) }}/>
-    {createPortal(marks.map(({ x, y, w, h, now }, i) =>
-      <span key={i} className={now ? "notebook-found" : "notebook-found search-match-highlight"} data-now={now || undefined} style={{ left: x, top: y, width: w, height: h }}/>), note.canvas)}
+    <FoundMarks canvas={note.canvas} marks={marks}/>
   </>;
 }

@@ -33,6 +33,7 @@ export const editor = {
     referenceRemove: "Remove reference",
     referenceMissing: "Not found",
     referenceHidden: "That place is in a part that is hidden now",
+    foundHidden: "The match is in a part that is hidden now",
     referenceThisNote: "This note",
     referenceOtherNote: "“{{title}}”",
     referenceAnotherNote: "Another note",

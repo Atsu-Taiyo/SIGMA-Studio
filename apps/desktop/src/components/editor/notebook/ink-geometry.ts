@@ -287,7 +287,7 @@ function sharePin(canvas: HTMLElement, space: CanvasSpace, stroke: InkLine, p: O
   return box?.w && box.h ? { ...pin, rx: pin.rx+dx/box.w, ry: pin.ry+dy/box.h } : undefined;
 }
 
-function findFormula(canvas: HTMLElement, id: string) {
+export function findFormula(canvas: HTMLElement, id: string) {
   const name = '[data-id="'+CSS.escape(id)+'"]';
   return canvas.querySelector<HTMLElement>(".inline-math-node"+name+",[data-sigma-doc-math-inline]"+name) ?? undefined;
 }
