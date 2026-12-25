@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 
+import type { EditorView } from "@tiptap/pm/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { guardCaretAgainstForeignScroll, scrollElementIntoCanvasView } from "./caret-scroll";
+import { guardCaretAgainstForeignScroll, isPositionShown, scrollElementIntoCanvasView } from "./caret-scroll";
 
 function mountCanvas(): { canvas: HTMLElement; surface: HTMLElement } {
   const canvas = document.createElement("div");
@@ -78,5 +79,18 @@ describe("scrollElementIntoCanvasView", () => {
     expect(moved(510, { scrollPaddingBottom: "80px" })).toBe(0);
     expect(moved(560, { scrollPaddingBottom: "80px" })).toBe(64);
     expect(moved(560, { scrollPaddingTop: "80px" })).toBe(0);
+  });
+});
+
+describe("isPositionShown", () => {
+  afterEach(() => document.body.replaceChildren());
+
+  it("紙面の上に浮くものの陰にあるカーソルは、見えていない", () => {
+    const { canvas, surface } = mountCanvas();
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600);
+    const view = { dom: surface, coordsAtPos: () => new DOMRect(0, 540, 0, 20) } as unknown as EditorView;
+    expect(isPositionShown(view, 1)).toBe(true);
+    canvas.style.scrollPaddingBottom = "80px";
+    expect(isPositionShown(view, 1)).toBe(false);
   });
 });

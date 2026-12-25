@@ -339,7 +339,7 @@ export function isPositionShown(view: EditorView, position: number): boolean {
   const scroller = findCaretScroller(view.dom as HTMLElement);
   try {
     return scroller !== null
-      && resolveScrollDelta(view.coordsAtPos(position), scroller.getBoundingClientRect(), 0) === 0;
+      && resolveScrollDelta(view.coordsAtPos(position), shownRange(scroller), 0) === 0;
   } catch {
     // 描き直しの途中で測れない位置。
     return false;
