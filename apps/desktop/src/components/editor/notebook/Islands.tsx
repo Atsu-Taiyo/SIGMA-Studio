@@ -58,6 +58,8 @@ export function Islands({ control, history, back, settings, spare, open, setOpen
   const { berth, island, pull, land, handlers, letGoOfHand } = useIslandPull({ region, spaces, dock, setDock, begins: () => { setChoosing(false); pulled?.(); } });
   /** Where they are shown. While they are pulled they keep what they had room for where they were taken. */
   const edge = pull?.to ?? dock, upright = isUpright(edge), { grip: gripped, room } = islandRoom(pull?.space ?? spaces[dock]);
+  // In a window which got too narrow for the grip its menu has nothing to be beside.
+  if (choosing && !gripped) setChoosing(false);
 
   const shown = !!settings, returns = !!back;
   useLayoutEffect(() => {

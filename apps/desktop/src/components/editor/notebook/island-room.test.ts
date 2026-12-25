@@ -42,6 +42,13 @@ describe("the room of an island", () => {
     expect(foldedGroups(roomIn(320), [2, 3, 5])).toEqual([true, true, true]);
   });
 
+  it("has its grip where that takes the place of nothing: at the bottom of a window 375 wide as well, but not beside undo and redo there", () => {
+    const atBottom = (window: number) => islandRoom(window - 16);
+    expect([507, 375, 320].map(window => atBottom(window).grip)).toEqual([true, true, false]);
+    expect([507, 375, 320].map(window => islandRoom(window - 116).grip)).toEqual([true, false, false]);
+    expect(inkSight(atBottom(375).room, pen())).toEqual(inkSight(atBottom(375).room + 28, pen()));
+  });
+
   it("has the three sizes of the eraser beside the button of its settings, and folds them in the narrowest window only", () => {
     for (const window of WINDOWS) {
       const [sizes] = foldedGroups(roomIn(window), [3, 1]);

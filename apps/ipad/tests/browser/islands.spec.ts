@@ -120,7 +120,7 @@ test("the settings fold to one button and stay so, for every tool and the next t
 for (const dock of ["bottom", "left", "right"] as const) test(`${dock}: the settings of every tool fit there in every window, and begin at the same place for every kind of pen`, async ({ page }) => {
   await docked(page, dock);
   await open(page, note());
-  for (const [width, height] of [[1133, 720], [834, 1194], [320, 834]]) {
+  for (const [width, height] of [[1133, 720], [834, 1194], [375, 834], [320, 834]]) {
     await page.setViewportSize({ width, height });
     await pick(page, "書く");
     await expect.poll(() => faults(page), `${width}×${height}`).toEqual([]);
@@ -198,18 +198,19 @@ test("a press which slips a little, a slider which has opened from them and a fi
 for (const dock of docks) test(`${dock}: what opens from the settings lies over the paper beside them, inside the window`, async ({ page }) => {
   await docked(page, dock);
   await open(page, note());
+  const lies = async (what: string) => {
+    const opened = page.locator(".notebook-pop, [role=menu]").last(), { width, height } = page.viewportSize()!;
+    await expect(opened).toBeVisible();
+    await expect.poll(async () => {
+      const at = await box(opened), own = await box(island(page)), bar = await box(page.locator(".notebook-file"));
+      const beside = { top: at.y - own.y - own.height, bottom: own.y - at.y - at.height, left: at.x - own.x - own.width, right: own.x - at.x - at.width }[dock];
+      return beside >= 0 && at.x >= 8 && at.y >= bar.y + bar.height && at.x + at.width <= width - 7.5 && at.y + at.height <= height - 7.5;
+    }, `${what}, ${width}`).toBe(true);
+  };
+  const press = async (of: Locator, what: string) => { await of.click(); await lies(what); await of.click(); };
+  const figures = island(page).locator("[aria-haspopup=menu]:not(.notebook-grip)");
   for (const [width, height] of [[1194, 834], [375, 834], [320, 834]]) {
     await page.setViewportSize({ width, height });
-    const lies = async (what: string) => {
-      const opened = page.locator(".notebook-pop, [role=menu]").last();
-      await expect(opened).toBeVisible();
-      await expect.poll(async () => {
-        const at = await box(opened), own = await box(island(page)), bar = await box(page.locator(".notebook-file"));
-        const beside = { top: at.y - own.y - own.height, bottom: own.y - at.y - at.height, left: at.x - own.x - own.width, right: own.x - at.x - at.width }[dock];
-        return beside >= 0 && at.x >= 8 && at.y >= bar.y + bar.height && at.x + at.width <= width - 7.5 && at.y + at.height <= height - 7.5;
-      }, `${what}, ${width}`).toBe(true);
-    };
-    const press = async (of: Locator, what: string) => { await of.click(); await lies(what); await of.click(); };
     await pick(page, "書く");
     await press(button(page, "色を追加"), "colors");
     for (const [one, what] of [[island(page).locator(".notebook-size[aria-pressed=true]"), "widths"], [island(page).locator(".notebook-folded"), "kinds"], [page.locator(".notebook-grip"), "edges"]] as const) if (await one.count()) await press(one, what);
@@ -217,8 +218,25 @@ for (const dock of docks) test(`${dock}: what opens from the settings lies over 
     await lies("eraser");
     await eraserButton(page).click();
     await pick(page, "図形");
-    await press(island(page).locator("[aria-haspopup=menu]:not(.notebook-grip)"), "figures");
+    await press(figures, "figures");
   }
+  // While they are open the window gets wider and narrower again. With more room or less their button is drawn anew.
+  await figures.click();
+  for (const [width, height] of [[834, 1194], [320, 834]]) { await page.setViewportSize({ width, height }); await lies("open figures"); }
+});
+
+test("the menu of the edges closes when the window gets too narrow for the grip", async ({ page }) => {
+  await page.setViewportSize({ width: 834, height: 1194 });
+  await open(page, note());
+  const grip = page.locator(".notebook-grip"), edges = page.getByRole("menuitemradio");
+  await grip.click();
+  await expect(edges).toHaveCount(4);
+  await page.setViewportSize({ width: 375, height: 834 });
+  await expect(grip).toHaveCount(0);
+  await expect(edges).toHaveCount(0);
+  await page.setViewportSize({ width: 834, height: 1194 });
+  await expect(grip).toBeVisible();
+  await expect(edges).toHaveCount(0);
 });
 
 test("at a side the page fits beside the settings, and a larger one is pulled out from under them; so is its end where they are at the bottom", async ({ page }) => {

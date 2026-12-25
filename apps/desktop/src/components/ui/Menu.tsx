@@ -90,20 +90,31 @@ function readAnchorStyle(anchor: HTMLElement | null): CSSProperties {
 function AnchorOverlay({ anchorRef, returnFocusRef, returnFocusToAnchor, host }: MenuAnchor & { returnFocusToAnchor: boolean; host: HTMLElement | null }) {
   const [style, setStyle] = useState<CSSProperties>(() => readAnchorStyle(null));
   useLayoutEffect(() => {
-    const anchor = anchorRef.current;
+    let anchor: HTMLElement | null = null;
     const active = document.activeElement;
-    returnFocusRef.current = !returnFocusToAnchor && active instanceof HTMLElement && active !== document.body ? active : anchor;
-    // ダイアログとグラフの設定は、この印のあるボタンの Esc と焦点をメニューに譲る (`ToolbarPopover` と同じ)。
-    anchor?.setAttribute("data-toolbar-popover-anchor-open", "");
-    const update = () => setStyle(readAnchorStyle(anchor));
+    returnFocusRef.current = !returnFocusToAnchor && active instanceof HTMLElement && active !== document.body ? active : anchorRef.current;
+    const leave = () => {
+      anchor?.removeAttribute("data-toolbar-popover-anchor-open");
+      observer?.disconnect();
+    };
+    const update = () => {
+      // 窓の幅が変わると、同じボタンが別の要素に描き直されることがある。今あるほうへ付け替え、もう無ければ動かない。
+      if (!anchorRef.current?.isConnected) return;
+      if (anchor !== anchorRef.current) {
+        leave();
+        anchor = anchorRef.current;
+        // ダイアログとグラフの設定は、この印のあるボタンの Esc と焦点をメニューに譲る (`ToolbarPopover` と同じ)。
+        anchor.setAttribute("data-toolbar-popover-anchor-open", "");
+        observer?.observe(anchor);
+      }
+      setStyle(readAnchorStyle(anchor));
+    };
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
     update();
-    const observer = typeof ResizeObserver === "undefined" || !anchor ? null : new ResizeObserver(update);
-    if (anchor) observer?.observe(anchor);
     window.addEventListener("scroll", update, true);
     window.addEventListener("resize", update);
     return () => {
-      anchor?.removeAttribute("data-toolbar-popover-anchor-open");
-      observer?.disconnect();
+      leave();
       window.removeEventListener("scroll", update, true);
       window.removeEventListener("resize", update);
     };
