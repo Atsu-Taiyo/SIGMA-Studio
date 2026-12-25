@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
+import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Shimmer } from "@/components/ui/Shimmer";
+import { Stack } from "@/components/ui/layout";
 import { getExtensionBridge, type FolderImportProgress, type FolderImportResult } from "@/lib/extension-contracts";
 import { useT } from "@/lib/i18n/react";
 import styles from "./FolderImportDialog.module.css";
@@ -32,9 +34,11 @@ export function FolderImportDialog({ progress, result, onClose }: {
           <p>{t("extensions.folder.summary", counts)}</p>
           {busy && <>
             <Shimmer variant="surface" className={styles.loading} />
-            <p>{progress?.phase === "scanning" ? t("extensions.folder.scanning") : t("extensions.folder.progress", { completed: progress?.completed ?? 0, total: progress?.total ?? 0 })}</p>
-            {progress?.phase === "converting" && <progress aria-label={title} value={progress.completed} max={Math.max(1, progress.total)} />}
-            <p className={styles.path}>{progress?.currentPath}</p>
+            <Stack gap="xs">
+              <p>{progress?.phase === "scanning" ? t("extensions.folder.scanning") : t("extensions.folder.progress", { completed: progress?.completed ?? 0, total: progress?.total ?? 0 })}</p>
+              {progress?.phase === "converting" && <ProgressBar label={title} percent={progress.completed / Math.max(1, progress.total) * 100} />}
+              <p className={styles.path}>{progress?.currentPath}</p>
+            </Stack>
           </>}
         </div>
         {result && <>

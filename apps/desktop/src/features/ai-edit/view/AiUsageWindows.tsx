@@ -1,7 +1,8 @@
 "use client";
+import { ProgressBar } from "@/components/ui/ProgressBar";
 import { usageLevel, usagePercent, type AiAccountUsage } from "@/lib/ai/ai-usage";
 import { useAppLocale, useT } from "@/lib/i18n/react";
-import { formatUsageResetTime, formatUsageWindowLabel } from "./ai-usage-format";
+import { formatUsageResetTime, formatUsageWindowLabel, USAGE_TONES } from "./ai-usage-format";
 
 /**
  * 1 つの AI の利用枠。窓ごとに「呼び名・使用率・リセットの時刻」を並べる。
@@ -37,17 +38,7 @@ export function AiUsageWindows({ usage }: { usage: AiAccountUsage }) {
               <span className="ai-usage-window-label">{label}</span>
               <span className="ai-usage-window-value">{value}</span>
             </div>
-            <div
-              className="ai-usage-meter"
-              role="progressbar"
-              aria-label={label}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={percent}
-              aria-valuetext={value}
-            >
-              <div className="ai-usage-meter-fill" style={{ width: `${percent}%` }} />
-            </div>
+            <ProgressBar label={label} percent={percent} valueText={value} tone={USAGE_TONES[level]} />
             {reset && <div className="ai-usage-window-reset">{reset}</div>}
           </li>
         );
