@@ -11,7 +11,10 @@ import { hangPlaced, seenNote, type ShownParts } from "./shown-parts";
 import { collectProblemDisplayParts, isProblemDisplayFiltered } from "@/features/rendering/core";
 import { PencilPalette, type PencilPaletteControl, type PencilPose } from "./PencilPalette";
 import type { SqueezePhase } from "./pencil-palette";
-import { ColorSheet } from "./ColorSheet";
+import { ColorSheet, type SheetView } from "./ColorSheet";
+import { putAwaySheet, takeOutSheet, useSheetOut } from "./sheet-preferences";
+import { SheetButtons, SheetSettings } from "./SheetControls";
+import { sheetSight, useSheetTouch } from "./use-sheet-touch";
 import { INSERT_ITEMS, newFormula, underText, withoutBlankFormula, type InsertContext } from "./insert-items";
 import { NotebookChartSettings } from "./NotebookChartSettings";
 import { NotebookGraph3DSettings } from "./NotebookGraph3DSettings";
@@ -134,7 +137,7 @@ import { SaveStatusBadge, SetAsideStatus } from "../editor-shell/SaveStatusIndic
 
 const NotebookChemistry = lazy(() => import("./NotebookChemistry"));
 
-type Menu = "options" | "eraser" | "more" | "search" | "comments" | "insert" | "parts";
+type Menu = "options" | "eraser" | "more" | "search" | "comments" | "insert" | "parts" | "sheet";
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string; coalesce?: boolean; settled?: boolean; stored?: boolean; pages?: number }) => boolean;
 
 /** The parts whose settings open from the paper, as a double click opens them in the editor of the material. */
@@ -295,7 +298,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const { removed, canComeBack, letGo } = useRemoved(doc, undoStep);
   const pageRemoved = () => tablet ? canComeBack(t("notebook.pageGone"), t("notebook.bringPageBack")) : setStatus(t("notebook.pageRemoved"));
   const [hint, setHint] = useState(false);
-  const [sheet, setSheet] = useState(false);
+  /** The colored sheet: whether it is out on this note, what is done with it while a hand does it, and the button of its settings. */
+  const sheetOut = useSheetOut(doc.docId), sheetView = useRef<SheetView>(null), sheetAnchor = useRef<HTMLButtonElement>(null);
   const [rename, setRename] = useState(false);
   const [cover, setCover] = useState<(size: CoverSize) => void>();
   /** The address of a video is being asked for. */
@@ -395,6 +399,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const byTools: ChosenByTools = { any: () => !!selection.area, clear: () => clear(), take: (id, byFinger) => { clear(); selection.choose([id], undefined, byFinger); } };
   const boardView = useBoardView({ board, canvas, docId: doc.docId, background: doc.pageLayout?.background, shapes: () => inkShapes(doc), tool, finger, chosen: byTools, moved: showHint });
   useFingerScroll(canvas, !!tablet && !board, finger);
+  useSheetTouch({ canvas, note: doc.docId, view: sheetView, pressed: () => { setMenu(null); setPasteAt(undefined); } });
   const view = board ? boardView : pageView;
   const togglePages = () => {
     setMenu(null);
@@ -1351,12 +1356,17 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     eraser={{ anchor: eraserAnchor, open: menu === "eraser" && !eraserAt, toggle: () => { setSpared(false); setEraserAt(undefined); toggle("eraser"); }, show: setSizing }}/>;
   /** How much wider the settings of "write" get with another of its kinds. */
   const spare = isWriteKind(hand) ? (room: number) => { const sight = sightOf(hand, preferences, room, tapeButton?.wide); return sight.widest - sight.width; } : undefined;
+  /** Takes the sheet out. A part of it comes to where it is seen, if it is not there. */
+  const showSheet = () => { if (canvas) takeOutSheet(doc.docId, ...sheetSight(canvas, barBottom() + (tablet ? ISLANDS_REACH : 0))); };
+  const sheetControl = { out: sheetOut, view: sheetView, turn: () => { if (sheetOut) putAwaySheet(doc.docId); else showSheet(); },
+    // What is set there is seen on the page.
+    anchor: sheetAnchor, open: menu === "sheet", settings: () => { if (!sheetOut) showSheet(); toggle("sheet"); } };
   /** The buttons at the right end of the tools, in the order of `BAR_END` (`bar-items.ts`). */
   const inserts = INSERT_ITEMS.filter(entry => entry.shown?.(inserting) ?? true);
   const endButtons: Record<BarEnd, ReactNode> = {
     insert: inserts.length > 0 && <ToolButton key="insert" label={nameOf("insert")} icon="insert" action={()=>toggle("insert")}
       active={menu==="insert" || !!placing?.listed} expanded={menu==="insert"} ref={insertAnchor}/>,
-    sheet: <ToolButton key="sheet" label={nameOf("colorSheet")} icon="colorSheet" action={()=>setSheet(on=>!on)} active={sheet}/>,
+    sheet: <SheetButtons key="sheet" {...sheetControl}/>,
     comments: counts.open>0 && <Button key="comments" className="notebook-discussions" tone="ghost" iconOnly aria-label={t("comment.toggle")}
       aria-expanded={menu==="comments"} aria-pressed={menu==="comments"} onClick={()=>menu==="comments" ? setMenu(null) : openComments()}>
       <Icon name="comments" size={18}/><span>{counts.mentions ? "@"+counts.mentions : counts.open}</span>
@@ -1366,7 +1376,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const item = (name:NamedIcon, action:()=>void, label = nameOf(name)) =>
     <Button key={label} tone="ghost" onClick={()=>{setMenu(null);action();}}><Icon name={name}/>{label}</Button>;
   const paper = (board ? undefined : activeSection(shownSheets)?.background) ?? doc.pageLayout?.background ?? "none";
-  const menuTitle = menu==="eraser" ? nameOf("eraserSettings")
+  const menuTitle = menu==="eraser" ? nameOf("eraserSettings") : menu==="sheet" ? t("notebook.sheetSettings")
     : menu==="comments" ? t("comment.dockPanel") : nameOf(menu==="parts" ? "problemParts" : !menu || menu==="options" ? "more" : menu);
 
   const zoomTo = view?.zoomTo ?? magnify;
@@ -1375,6 +1385,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
 
   const contents: Record<Exclude<Menu,"comments"|"options">, ()=>ReactNode> = {
     eraser: () => <><h2>{menuTitle}</h2><EraserOptions preferences={preferences} change={prefer} show={setSizing} page={onPage && pageEraser(onPage)}/></>,
+    sheet: () => <><h2>{menuTitle}</h2><SheetSettings show={showSheet} view={sheetView}/></>,
     // A part which is on its way ends as it is once something else is chosen.
     insert: () => inserts.map(({ icon, run }) => item(icon, () => { if (placing) act({ type: "placed" }); run(inserting); })),
     search: () => <NoteSearchPanel {...search} surface={surface} commit={commit} bring={boardView?.bring}
@@ -1389,7 +1400,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       <PaperChoice label={nameOf("background")} value={paper} change={setPaper} board={!!board}/>
       <hr/>
       {folded("insert") && inserts.length > 0 && item("insert",()=>setMenu("insert"))}
-      {folded("sheet") && item("colorSheet",()=>setSheet(on=>!on))}
+      {folded("sheet") && <SheetButtons named {...sheetControl} turn={() => { setMenu(null); sheetControl.turn(); }}/>}
       {tablet && !board && !partial && item("addPage",()=>addPage())}
       {tablet && item("rename",()=>window.dispatchEvent(new CustomEvent("sigma-rename",{detail:name})),t("notebook.rename"))}
       {file?.share && item("share",()=>file.share!(name))}
@@ -1479,7 +1490,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     {tablet && <PencilPalette control={arc} hand={placing?.before.hand ?? hand} preferences={preferences} change={prefer} choose={choose} takeHand={takeHand} setEraser={openEraser}
       undo={undoNow} redo={redoNow} steps={steps} looks={barLooks}/>}
     {tablet && <ToolHints/>}
-    {sheet && canvas && <ColorSheet host={canvas.closest(".tablet-editor") ?? document.body}/>}
+    {sheetOut && canvas && <ColorSheet ref={sheetView} note={doc.docId} canvas={canvas} board={!!board} scale={scale}/>}
     {scans && <ModalFrame open size="sm" onDismiss={()=>setScans(undefined)}>
       <ModalHeader title={t("notebook.scanned",{count:scans.length})} onClose={()=>setScans(undefined)}/>
       <ModalBody><Stack gap="lg"><Inline justify="end">
@@ -1512,7 +1523,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     {tool === "shape" && <FigureList preferences={preferences} change={prefer} open={menu === "options"} anchorRef={tablet && preferences.folded ? shapeAnchor : figuresAnchor}
       // By a finger it closes after the button which was pressed has opened its own menu.
       close={() => setMenu(now => now === "options" ? null : now)}/>}
-    {menu && menu !== "options" && <ToolbarPopover key={menu} open anchorRef={menu==="eraser" ? eraserAt ? eraserSpot : eraserAnchor : menu==="insert" && !folded("insert") ? insertAnchor : menu==="search" && tablet ? searchAnchor : moreAnchor} onClose={event=>{
+    {menu && menu !== "options" && <ToolbarPopover key={menu} open anchorRef={menu==="eraser" ? eraserAt ? eraserSpot : eraserAnchor : menu==="insert" && !folded("insert") ? insertAnchor : menu==="sheet" && !folded("sheet") ? sheetAnchor : menu==="search" && tablet ? searchAnchor : moreAnchor} onClose={event=>{
         // A list which was opened from here lies outside of it.
         if (event?.target instanceof Element && event.target.closest(menu==="comments" ? "[data-comment-popover]" : ".ui-select-menu")) return;
         setMenu(null);

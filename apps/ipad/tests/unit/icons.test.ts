@@ -15,6 +15,7 @@ describe("iPad の画面の絵", () => {
 
   it("自分で描く svg は、紙の上の線と、アプリの印だけ", () => {
     expect(having(/<svg\b|createElementNS\(/).sort()).toEqual([
+      "apps/desktop/src/components/editor/notebook/ColorSheet.tsx", // 赤シートの縁
       "apps/desktop/src/components/editor/notebook/LassoMark.tsx", // 囲んでいる線
       "apps/desktop/src/components/editor/notebook/PageThumb.tsx", // 小さな絵の手書き
       "apps/desktop/src/components/editor/notebook/PencilPalette.tsx", // 色と太さの弧

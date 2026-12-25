@@ -2,8 +2,8 @@ import {
   AlignCenter, AlignHorizontalDistributeCenter, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalJustifyStart, AlignJustify, AlignLeft, AlignRight,
   AlignVerticalDistributeCenter, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, AppWindow, ArrowDown, ArrowDownToLine, ArrowDownWideNarrow, ArrowLeft, ArrowRight, ArrowUp, AtSign,
   Beaker, Bold, Bookmark, BookOpen, Braces, BringToFront, Building2, Camera, ChartColumnBig, ChartSpline, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, CircleCheck, CircleDashed,
-  ClipboardCopy, ClipboardPaste, Clock3, CloudDownload, Code, Columns3, Copy, Cpu, Crop, Crosshair, Cuboid, Download, Droplets, Ellipsis, Eraser, ExternalLink, Eye, EyeOff,
-  FileCode, FileCog, FileDown, FileImage, FilePen, FilePlus, FileQuestion, FileText, FlaskConical, FlipHorizontal2, FlipVertical2, Folder, FolderInput, FolderOpen, FolderPlus, FolderSync, Funnel, Globe, Grid3x3, GripHorizontal, GripVertical, Group,
+  ClipboardCopy, ClipboardPaste, Clock3, CloudDownload, Code, Columns3, Copy, Cpu, Crop, Crosshair, Cuboid, Download, Droplets, Ellipsis, Eraser, ExternalLink, Eye,
+  FileCode, FileCog, FileDown, FileImage, FilePen, FilePlus, FileQuestion, FileText, FlaskConical, FlipHorizontal2, FlipVertical2, Folder, FolderInput, FolderOpen, FolderPlus, FolderSync, Funnel, Globe, Grid3x3, GripVertical, Group,
   Highlighter, Image as ImageIcon, Italic, Keyboard, Lasso, Layers, LayoutGrid, LayoutTemplate, Library, Link, Link2, List, ListChevronsUpDown, ListOrdered, ListPlus, Loader2, Lock, LockOpen, LogIn, LogOut,
   MapPin, Maximize2, Merge, MessageSquare, MessageSquarePlus, MessagesSquare, Minus, MinusCircle, Move, MoveDown, MoveUp, NotebookPen, PackagePlus, PaintBucket, Palette, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelTop, PanelTopOpen,
   Pencil, PenLine, PenTool, Pilcrow, Pin, Play, Plus, PlusCircle, Pointer, Presentation, Printer, Puzzle, Quote, RectangleVertical, Redo2, RefreshCw, Replace, RotateCcw, RotateCw, Rows3, Scan, ScanEye, ScanText, Search, SendToBack, SeparatorHorizontal, Settings, Settings2,
@@ -21,6 +21,15 @@ const TapeRoll = createLucideIcon("tape-roll", [
   ["circle", { cx: "10", cy: "11", r: "8", key: "tape-roll" }],
   ["circle", { cx: "10", cy: "11", r: "3", key: "tape-core" }],
   ["path", { d: "M10 19h12l-2-2.5 2-2.5h-4.6", key: "tape-end" }],
+]);
+/**
+ * 赤シート。罫線のある紙の下半分に、透けるシートがかぶさっている。Lucide に無いので、同じ描き方で描く。
+ * シートは文字の色を薄くして塗る。出している間は、ボタンが `--sheet-face` に選んだシートの色を入れる (`SheetControls.tsx`)。
+ */
+const ColoredSheet = createLucideIcon("colored-sheet", [
+  ["path", { d: "M4 13V4a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9", key: "sheet-paper" }],
+  ["path", { d: "M8 6h8M8 9.5h8", key: "sheet-lines" }],
+  ["path", { d: "M4 13h16v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z", fill: "var(--sheet-face, color-mix(in srgb, currentColor 28%, transparent))", key: "sheet-face" }],
 ]);
 
 /**
@@ -234,7 +243,7 @@ export const ICONS = {
   lasso: { picture: Lasso, word: ["editor", "notebook.lasso"] },
   freehand: { picture: Lasso, word: ["editor", "notebook.freehand"] },
   rectangle: { picture: SquareDashed, word: ["editor", "notebook.rectangle"] },
-  colorSheet: { picture: EyeOff, word: ["editor", "notebook.sheet"] },
+  colorSheet: { picture: ColoredSheet, word: ["editor", "notebook.sheet"] },
   finger: { picture: Pointer, word: ["editor", "notebook.finger"] },
   color: { picture: Palette, word: ["editor", "notebook.style"] },
   pin: { picture: Pin, word: ["editor", "notebook.pin"] },
@@ -270,7 +279,6 @@ export const ICONS = {
   next: { picture: ChevronRight },
   previous: { picture: ChevronLeft },
   grip: { picture: GripVertical },
-  gripAcross: { picture: GripHorizontal },
   loading: { picture: Loader2 },
   elsewhere: { picture: ExternalLink },
   play: { picture: Play },

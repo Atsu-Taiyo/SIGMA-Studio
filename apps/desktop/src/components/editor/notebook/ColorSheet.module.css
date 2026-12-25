@@ -1,57 +1,49 @@
-/* The colored sheet. Its layers lie over the page, the stroke being written included, and under the bar
-   (`--z-page-floating` - 2), the list of pages (- 3) and the menus. They take no touches. */
-.layer, .frame {
-  position: fixed;
-  pointer-events: none;
-}
-.layer { z-index: calc(var(--z-page-floating) - 4); }
-.frame { z-index: var(--z-page-floating); }
-.frame[data-part] { outline: 1px solid var(--border-strong); }
-.frame[data-part][data-peek] { outline-style: dashed; }
+/* The colored sheet lies over the page, the stroke being written included, and under what is chosen there
+   (`--z-page-floating` - 3), the bar (- 2) and the menus. */
+.whole, .part > * { z-index: calc(var(--z-page-floating) - 4); pointer-events: none; }
+.whole { position: fixed; inset: 0; }
 
-/* The one place to touch the sheet: drag it, hold it to look under it, tap it for the choices. */
-.frame > .grip {
-  position: absolute;
-  left: 50%;
-  bottom: var(--bottom-room, var(--space-md));
-  width: 64px;
-  height: 28px;
-  transform: translateX(-50%);
-  pointer-events: auto;
-  touch-action: none;
-  color: var(--text-secondary);
-  background: var(--background);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-round);
-  box-shadow: var(--shadow-floating);
-  -webkit-tap-highlight-color: transparent;
+/* A part of it lies on the paper, and stays whole on it when the pages get fewer. All its lengths are those of the paper,
+   its round corners as well: at every zoom it covers the same. Only its lines, and the room in which a hand takes hold of
+   its sides, are as large on the screen as ever. It is no box itself, so that its layers blend with the page. */
+.part {
+  display: contents;
+  --sheet-start: 0px;
+  --sheet-wide: min(var(--sheet-width), 100%);
+  --sheet-high: min(var(--sheet-height), 100%);
+  --sheet-left: clamp(var(--sheet-start), var(--sheet-x), 100% - var(--sheet-wide));
+  --sheet-top: clamp(var(--sheet-start), var(--sheet-y), 100% - var(--sheet-high));
+  --sheet-line: calc(1px / var(--sheet-scale));
+  --sheet-reach: calc(22px / var(--sheet-scale));
 }
-.frame[data-part] > .grip { top: -32px; bottom: auto; }
-
-.corner {
-  position: absolute;
-  width: 28px;
-  height: 28px;
-  pointer-events: auto;
-  touch-action: none;
+/* A board goes on beyond its first corner. */
+.part[data-board] { --sheet-start: -100%; }
+/* A mouse takes hold of the side itself. */
+@media not all and (any-pointer: coarse) { .part { --sheet-reach: calc(8px / var(--sheet-scale)); } }
+.part > * {
+  position: absolute; left: var(--sheet-left); top: var(--sheet-top); width: var(--sheet-wide); height: var(--sheet-high);
+  box-sizing: border-box; border-radius: var(--radius-panel);
 }
-.corner::after {
-  content: "";
-  position: absolute;
-  inset: 9px;
-  background: var(--background);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-round);
+.part > .ground { z-index: -1; background: var(--surface); }
+/* Its edge, and at the corners, which can be pulled, a stronger line: a line only, and nothing which looks like a button.
+   Both are strokes along the end of the color, half of them outside of it. A border would be rounded to whole pixels before
+   the paper is zoomed, and come apart from the corners; a radius of the picture itself would cut off the outer half.
+   Lifted, only they are left, and the edge is dashed. */
+.part > svg { overflow: visible; border-radius: 0; fill: none; stroke: var(--border-strong); stroke-width: var(--sheet-line); }
+.part > svg > rect { width: 100%; height: 100%; rx: var(--radius-panel); }
+.part[data-part-sheet=lifted] > .edge { stroke-dasharray: calc(4px / var(--sheet-scale)) calc(3px / var(--sheet-scale)); }
+.part > .corners {
+  --near: calc(-4 * var(--sheet-line)); --far: calc(100% + 4 * var(--sheet-line));
+  --first: calc(var(--radius-panel) + 8px / var(--sheet-scale)); --last: calc(100% - var(--first));
+  stroke: var(--text-muted); stroke-width: calc(2 * var(--sheet-line));
+  /* The four corners in one go. It crosses the middle as well, where there is no line. */
+  clip-path: polygon(var(--near) var(--near), var(--first) var(--near), var(--first) var(--far), var(--near) var(--far),
+    var(--near) var(--last), var(--far) var(--last), var(--far) var(--far), var(--last) var(--far),
+    var(--last) var(--near), var(--far) var(--near), var(--far) var(--first), var(--near) var(--first));
 }
-.corner[data-corner=nw] { left: -14px; top: -14px; }
-.corner[data-corner=ne] { right: -14px; top: -14px; }
-.corner[data-corner=sw] { left: -14px; bottom: -14px; }
-.corner[data-corner=se] { right: -14px; bottom: -14px; }
-
-.choices { display: flex; flex-direction: column; gap: var(--space-sm); width: 296px; padding: var(--space-md); }
-.row { display: flex; align-items: center; gap: var(--space-xs); }
-.density { display: flex; align-items: center; gap: var(--space-md); font-size: 12px; color: var(--text-secondary); }
-.density > input { flex: 1; }
-/* Above the grip of the whole sheet, which lies at the bottom in the middle. */
-/* Centered by its margins: the toast moves itself in with a transform. */
-.hint { position: fixed; inset-inline: 0; bottom: calc(var(--bottom-room, var(--space-md)) + 60px); width: max-content; margin-inline: auto; z-index: var(--z-page-floating); }
+/* Where a hand moves the sheet and pulls its sides. It ends with the paper: beyond it, it would give the page more to scroll. */
+.part > .touch {
+  left: max(var(--sheet-start), var(--sheet-left) - var(--sheet-reach)); right: max(var(--sheet-start), 100% - var(--sheet-left) - var(--sheet-wide) - var(--sheet-reach));
+  top: max(var(--sheet-start), var(--sheet-top) - var(--sheet-reach)); bottom: max(var(--sheet-start), 100% - var(--sheet-top) - var(--sheet-high) - var(--sheet-reach));
+  width: auto; height: auto; border-radius: 0; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
