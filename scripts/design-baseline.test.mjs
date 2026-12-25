@@ -212,6 +212,23 @@ test("the design rules reach every JS and TS file under src the same way", async
   assert.deepEqual([values.every((id) => shared.has(id)), components.filter((id) => id !== "design-system/no-os-picker").some((id) => shared.has(id))], [true, false]);
 });
 
+// iPad の画面のコード (apps/ipad) にも、PC と同じ規則が掛かる。掛けないのはビルドの出力と試験だけ。
+test("the design rules reach the iPad app the same way", async () => {
+  const ESLint = await desktopESLint();
+  const eslint = new ESLint({ cwd: DESKTOP });
+  const { componentRules, cssRules, errorRules, jsxValueRules } = await import(pathToFileURL(path.join(DESKTOP, "eslint/design-system.mjs")).href);
+  const inIpad = (file) => path.join(DESKTOP, "../ipad", file);
+  const enabled = async (file) =>
+    Object.entries((await eslint.calculateConfigForFile(inIpad(file))).rules)
+      .filter(([id, [severity]]) => id.startsWith("design-system/") && severity === 2)
+      .map(([id]) => id)
+      .sort();
+  for (const file of ["tablet.css", "settings.css", "shared/design-scope-probe.css"]) assert.deepEqual(await enabled(file), Object.keys(cssRules).sort(), file);
+  const code = Object.keys({ ...jsxValueRules, ...errorRules(componentRules), "design-system/explained-exception": "error" }).sort();
+  for (const file of ["Workspace.tsx", "ai/DesignScopeProbe.tsx", "shared/design-scope-probe.ts", "design-scope-probe.mjs"]) assert.deepEqual(await enabled(file), code, file);
+  for (const file of ["Web/notebook.css", "tests/browser/design-scope-probe.ts"]) assert.equal(await eslint.isPathIgnored(inIpad(file)), true, file);
+});
+
 // ---------------------------------------------------------------------------
 // Files left out of the value rules
 // ---------------------------------------------------------------------------
@@ -659,6 +676,29 @@ test("renaming a file with a Japanese name keeps its recorded violations", async
     const changes = changesSince(base, { cwd: directory });
     assert.deepEqual(changes.map(({ file, baseText }) => ({ file, baseText })), [{ file: renamed, baseText: text }]);
     assert.deepEqual(await addedIn(changes), []);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+// iPad の画面のファイルは `../ipad/…` で扱い、一覧にはリポジトリのルートからのパスで出す。
+test("a change to the iPad app is checked and listed under its own path", async () => {
+  const { directory, base } = repositoryWith({ "apps/ipad/tablet.css": ".title {\n  color: var(--text-primary);\n}\n" });
+  try {
+    const exception = `  ${cssException("見本の色そのものを見せる")}\n  color: #ff0000;\n`;
+    writeFileSync(path.join(directory, "apps/ipad/tablet.css"), `.title {\n  color: var(--text-primary);\n}\n.note {\n  color: #000000;\n}\n.swatch {\n${exception}}\n`);
+    writeFileSync(path.join(directory, "apps/ipad/new.css"), ".new {\n  color: #ffffff;\n}\n");
+    const changes = changesSince(base, { cwd: directory });
+    assert.deepEqual(await addedIn(changes), [
+      { file: "../ipad/tablet.css", line: 5, rule: COLOR },
+      { file: "../ipad/new.css", line: 2, rule: COLOR },
+    ]);
+    const exceptions = await exceptionsIn(changes);
+    assert.deepEqual(exceptions, [{ file: "../ipad/tablet.css", line: 9, rule: COLOR, reason: "見本の色そのものを見せる" }]);
+    const lines = [];
+    reportAddedExceptions(exceptions, "origin/main", { log: (line) => lines.push(line), summaryPath: undefined });
+    assert.match(lines.join("\n"), /^ {2}apps\/ipad\/tablet\.css:9 /m);
+    assert.ok(addedExceptionsMarkdown(exceptions, "origin/main").includes("| apps/ipad/tablet.css | 9 |"));
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

@@ -1706,4 +1706,16 @@ export function errorRules(rules) {
   return Object.fromEntries(Object.keys(rules).map((name) => [`design-system/${name}`, "error"]));
 }
 
+/** 画面の CSS に掛ける規則の設定値。PC (`apps/desktop/eslint.config.mjs`) と iPad (`apps/ipad/eslint.config.mjs`) が同じものを使う。 */
+export const cssRules = {
+  ...errorRules(valueRules),
+  "design-system/closable-tab": "error",
+  "design-system/floating-radius": "error",
+  "design-system/focus-ring": "error",
+  "design-system/explained-exception": "error",
+};
+
+/** 画面の JS・TS の値 (JSX の `style={{…}}`、`CSS.registerProperty`、アイコンの大きさ) に掛ける規則の設定値。PC と iPad が同じものを使う。 */
+export const jsxValueRules = { ...errorRules(valueRules), "design-system/icon-scale": "error" };
+
 export default designSystem;

@@ -6,7 +6,7 @@ import {
   FileCode, FileCog, FileDown, FileImage, FilePen, FilePlus, FileQuestion, FileText, FlaskConical, FlipHorizontal2, FlipVertical2, Folder, FolderInput, FolderOpen, FolderPlus, FolderSync, Funnel, Globe, Grid3x3, GripVertical, Group,
   Highlighter, Image as ImageIcon, Italic, Keyboard, Lasso, Layers, LayoutGrid, LayoutTemplate, Library, Link, Link2, List, ListChevronsUpDown, ListOrdered, ListPlus, Loader2, Lock, LockOpen, LogIn, LogOut,
   MapPin, Maximize2, Merge, MessageSquare, MessageSquarePlus, MessagesSquare, Minus, MinusCircle, Move, MoveDown, MoveUp, NotebookPen, PackagePlus, PaintBucket, Palette, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelTop, PanelTopOpen,
-  Pencil, PenLine, PenTool, Pilcrow, Pin, Play, Plus, PlusCircle, Pointer, Presentation, Printer, Puzzle, Quote, RectangleVertical, Redo2, RefreshCw, Replace, RotateCcw, RotateCw, Rows3, Scan, ScanEye, ScanText, Search, SendToBack, SeparatorHorizontal, Settings, Settings2,
+  Pencil, PenLine, PenTool, Pilcrow, Pin, Play, Plus, PlusCircle, Pointer, Presentation, Printer, Puzzle, Quote, RectangleVertical, Redo2, RefreshCw, Replace, RotateCcw, RotateCw, Rows3, Scan, ScanEye, ScanText, Search, SearchX, SendToBack, SeparatorHorizontal, Settings, Settings2,
   Shapes, Share, Share2, ShieldCheck, Sigma, Slash, SlidersHorizontal, Sparkles, Split, Square, SquareDashed, SquareFunction, SquarePlus, TableOfContents, Tablet, Trash2, TrendingUp, Type, Underline, Undo2, Ungroup, UserPen, Users, Video, X, Zap,
   createLucideIcon, type LucideIcon,
 } from "lucide-react";
@@ -54,6 +54,7 @@ export const ICONS = {
   edit: { picture: Pencil, word: ["common", "actions.edit"] },
   rename: { picture: Pencil, word: ["workspace", "action.rename"] },
   search: { picture: Search, word: ["chrome", "search.find"] },
+  notFound: { picture: SearchX },
   findPrevious: { picture: ArrowUp, word: ["chrome", "search.previous"] },
   findNext: { picture: ArrowDown, word: ["chrome", "search.next"] },
   replace: { picture: Replace, word: ["chrome", "search.replace"] },

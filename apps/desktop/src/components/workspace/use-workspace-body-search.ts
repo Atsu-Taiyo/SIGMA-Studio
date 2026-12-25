@@ -29,6 +29,9 @@ interface OpenSession {
   nextQueryId: number;
 }
 
+/** 本文検索の開き方。結果は `onUpdate` に差分で届く。 */
+export type OpenWorkspaceBodySearch = (onUpdate: (update: WorkspaceBodySearchUpdate) => void) => WorkspaceBodySearchHandle | null;
+
 export interface WorkspaceBodySearchState {
   /** 本文で一致した教材と、その抜粋。 */
   hits: ReadonlyMap<string, WorkspaceBodySearchExcerpt>;
@@ -40,19 +43,22 @@ export interface WorkspaceBodySearchState {
  * 検索欄の語で全教材の本文を探す。題名の絞り込みとは別に同時に始め、見つかったものから届く。
  * `warm` (検索欄に入った) の間は語が空でも開いておき、教材の一覧を先に取らせて最初の 1 文字で待たせない。
  * 検索欄を離れて語も空なら閉じる (main の索引は残るので、次に開いたときもすぐ答えられる)。
+ * `open` は、教材の置き場がアプリの側にあるとき (iPad) の開き方。関数が替わると開き直す。教材の一覧がまだ
+ * 揃わず開けない間は null。
  */
-export function useWorkspaceBodySearch(query: string, options: { warm?: boolean } = {}): WorkspaceBodySearchState {
+export function useWorkspaceBodySearch(query: string, options: { warm?: boolean; open?: OpenWorkspaceBodySearch | null } = {}): WorkspaceBodySearchState {
   const trimmed = query.trim();
   const active = trimmed.length > 0;
-  const open = active || Boolean(options.warm);
-  const available = useMemo(() => open && canSearchWorkspaceBodies(), [open]);
+  const wanted = active || Boolean(options.warm);
+  const open = options.open;
+  const available = useMemo(() => wanted && (open === undefined ? canSearchWorkspaceBodies() : open !== null), [wanted, open]);
   const sessionRef = useRef<OpenSession | null>(null);
   const [result, setResult] = useState<BodySearchResult | null>(null);
 
   useEffect(() => {
     if (!available) return;
     let session: OpenSession | null = null;
-    const handle = openWorkspaceBodySearch((update) => {
+    const handle = (open ?? openWorkspaceBodySearch)((update) => {
       const latest = session?.latest;
       if (!latest || update.queryId !== latest.queryId) return;
       // 届いた結果で一覧を組み直すのは、打鍵より後でよい。
@@ -65,7 +71,7 @@ export function useWorkspaceBodySearch(query: string, options: { warm?: boolean 
       handle.close();
       if (sessionRef.current === session) sessionRef.current = null;
     };
-  }, [available]);
+  }, [available, open]);
 
   useEffect(() => {
     const session = sessionRef.current;
@@ -82,7 +88,7 @@ export function useWorkspaceBodySearch(query: string, options: { warm?: boolean 
     }
     const timer = window.setTimeout(send, QUERY_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [available, trimmed]);
+  }, [available, open, trimmed]);
 
   if (!available || !active) return { hits: NO_HITS, pending: false };
   if (result?.query === trimmed) return { hits: result.hits, pending: result.pending !== 0 };

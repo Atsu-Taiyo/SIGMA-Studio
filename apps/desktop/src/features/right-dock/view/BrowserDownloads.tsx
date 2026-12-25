@@ -4,6 +4,7 @@ import { Download, FileText, FolderOpen, Trash2, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import { IconButton } from "@/components/ui/Button";
+import { ProgressBar } from "@/components/ui/ProgressBar";
 import type { DesktopBrowserAPI, InAppBrowserDownload } from "@/lib/browser/in-app-browser-contract";
 import { useT } from "@/lib/i18n/react";
 import { downloadFraction, formatBytes } from "../model/browser-format";
@@ -88,9 +89,7 @@ function DownloadRow({ download, bridge }: { download: InAppBrowserDownload; bri
       <div className={styles.downloadMain}>
         <span className={styles.downloadName} title={download.filename}>{download.filename}</span>
         {running && fraction !== null ? (
-          <div className={styles.downloadBar} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction * 100)}>
-            <span style={{ width: `${Math.round(fraction * 100)}%` }} />
-          </div>
+          <ProgressBar label={download.filename} percent={fraction * 100} />
         ) : null}
         <span className={styles.downloadMeta}>{status}</span>
       </div>

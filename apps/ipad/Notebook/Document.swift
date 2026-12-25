@@ -9,6 +9,8 @@ final class NotebookDocument: UIDocument {
     var separated = false
     /// Written while the file was being moved or read by someone else. It goes in when that is over.
     var waiting: Data?
+    /// What the page has written, also what the file does not have yet.
+    var latest: Data { waiting ?? bytes }
     /// The file was read again, and the page does not show that yet. What it saves meanwhile is out of date.
     var stale = false
     /// Strokes the page has taken into the note, which `InkJournal` keeps until a saved file has them.
@@ -442,7 +444,7 @@ extension NotebookController: UIDocumentPickerDelegate {
             return
         }
         let data = Data(json.utf8)
-        guard (document.waiting ?? document.bytes) != data else { return }
+        guard document.latest != data else { return }
         if front { dispatch("sigma-saved","") }
         document.waiting = data
         if !document.documentState.contains(.editingDisabled) { write(document) }

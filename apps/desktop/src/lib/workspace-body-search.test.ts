@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  compileTerms,
   createMemoryBodyTextStore,
+  firstTermMatch,
   matchesSearchTerms,
   searchTerms,
   toIndexedText,
@@ -23,6 +25,14 @@ describe("search terms", () => {
     expect(matchesSearchTerms("２次関数の最大値", searchTerms("2次 最大"))).toBe(true);
     expect(matchesSearchTerms("２次関数の最大値", searchTerms("2次 最小"))).toBe(false);
     expect(matchesSearchTerms("何でも", [])).toBe(false);
+  });
+
+  it("finds the first place of any term, and asks elsewhere for the ones it does not have", () => {
+    const terms = compileTerms(searchTerms("最大 SINE"));
+    expect(firstTermMatch("Sine Rule と最大値", terms)).toEqual({ index: 0, length: 4 });
+    expect(firstTermMatch("最大値", terms)).toEqual({ index: 0, length: 2 });
+    expect(firstTermMatch("最大値", terms, () => false)).toBeNull();
+    expect(firstTermMatch("最小値", terms)).toBeNull();
   });
 });
 

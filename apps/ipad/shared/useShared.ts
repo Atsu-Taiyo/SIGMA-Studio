@@ -119,7 +119,7 @@ export function useShared({ notice, shown, ended }: { notice(notice: Notice): vo
         await next.close();
       })();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- A new client for another account only, not for a new name.
+    // A new client for another account only, not for a new name.
   }, [actor]);
 
   /** `tell`: the list of shared materials shows its own errors. What starts elsewhere says so where the person is. */

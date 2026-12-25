@@ -343,6 +343,7 @@ import { withSheets, type BlankSheet } from "@/lib/notebook-next-sheets";
 import { noteLocalEdit, noteRestoredBody } from "@/components/editor/page-canvas/use-figures-follow-text";
 import { foldFigureLayer } from "./notebook/figures";
 import { KeptPagesNotice } from "./notebook/KeptPagesNotice";
+import { FoundPlace } from "./notebook/FoundPlace";
 import { noticeInApp } from "./notebook/host";
 import { NextSheet } from "./notebook/NextSheet";
 import { NextSheets } from "./notebook/next-sheets";
@@ -5517,6 +5518,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         && (embeddedHost?.notebook || (!isEmbedded && !isWhiteboardDocument)) &&
         <NotebookButton className="notebook-activate" iconOnly aria-label={tE("notebook.openInk")} title={tE("notebook.openInk")}
           onClick={() => openInkTools(true)}><Icon name="pen" size={18}/></NotebookButton>}
+
+      {pageEditorMounted && embeddedHost?.found && <FoundPlace surface={editorCanvasElement} doc={shownDocument} found={embeddedHost.found}
+        pan={isWhiteboardDocument ? panWhiteboardBy : undefined}/>}
 
       <KeptPagesNotice key={activeFileId}/>
 

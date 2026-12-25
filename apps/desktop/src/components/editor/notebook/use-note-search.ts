@@ -5,6 +5,7 @@ import { textRuns } from "../page-canvas/block-text-dom";
 import { blockElementFinder, findOverlayShapeElement } from "../page-canvas/comment-geometry";
 import { shownClientRects } from "../page-canvas/layout-snapshot";
 import { scrollToShownElement } from "../page-canvas/visible-block-pieces";
+import { markOver, piecesOf, sameMarks, type FoundMark } from "./found-marks";
 import { canvasSpace } from "./ink-geometry";
 import { afterReplacing, asOnPaper, findInNote, firstFrom, replaceInNote, sameHit, type HiddenParts, type Hit } from "./note-search";
 import { pageFigureBounds } from "./page-view";
@@ -33,20 +34,6 @@ function lettersIn(line: HTMLElement, { offset, box }: Hit, query: string, range
   return text === query ? range : undefined;
 }
 
-/** Where they are drawn on the screen, one piece for each line of the paper. */
-function piecesOf(line: HTMLElement, letters: Range): DOMRect[] {
-  const pieces: DOMRect[] = [];
-  for (const rect of Array.from(letters.getClientRects()).filter(rect => rect.width > 0)) {
-    const last = pieces.at(-1);
-    // The format may change in the middle of the words.
-    if (last && Math.abs(last.top - rect.top) < rect.height / 2) {
-      const left = Math.min(last.left, rect.left), top = Math.min(last.top, rect.top);
-      pieces[pieces.length - 1] = new DOMRect(left, top, Math.max(last.right, rect.right) - left, Math.max(last.bottom, rect.bottom) - top);
-    } else pieces.push(rect);
-  }
-  return pieces.flatMap(piece => shownClientRects(line, piece));
-}
-
 /** The paper as it is drawn now. Its lines are looked up once, and one range measures all of them. */
 function readPaper(canvas: HTMLElement, query: string) {
   const space = canvasSpace(canvas), range = document.createRange(), blockOf = blockElementFinder(canvas);
@@ -69,10 +56,6 @@ function readPaper(canvas: HTMLElement, query: string) {
 }
 
 interface Shown { hit: Hit; index: number; query: string }
-/** The words are marked here, in the space of the paper. `now`: the one which is shown, and replaced next. */
-export interface FoundMark { x: number; y: number; w: number; h: number; now: boolean }
-const sameMarks = (a: readonly FoundMark[], b: readonly FoundMark[]) => a.length === b.length && a.every((mark, i) => mark.now === b[i].now
-  && (["x", "y", "w", "h"] as const).every(side => Math.abs(mark[side] - b[i][side]) < .1));
 
 /** The material which is looked through. */
 export interface SearchedNote {
@@ -122,8 +105,7 @@ export function useNoteSearch({ canvas, doc, query: typed, hidden: { blocks, sha
       // In the body the editor marks all of them (`search-highlight-extension.ts`).
       const next = hits.filter(hit => hit.box || hit === now).flatMap(hit => {
         const line = lineOf(hit), letters = line && lettersOf(line, hit);
-        return letters ? piecesOf(line, letters).map(({ left, top, width, height }) =>
-          ({ x: (left - space.rect.left) / space.scale, y: (top - space.rect.top) / space.scale, w: width / space.scale, h: height / space.scale, now: hit === now })) : [];
+        return letters ? piecesOf(line, letters).map(piece => markOver(piece, space, hit === now)) : [];
       });
       setMarks(before => sameMarks(before, next) ? before : next);
       if (!goThere.current || !now) return;

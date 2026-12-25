@@ -51,7 +51,7 @@ async function run() {
       await sleep(600);
       await tap("ログアウト", 1500);
     }
-    await tap("編集に戻る", 2500);
+    await tap("編集画面に戻る", 2500);
   }
   // The note of the last run opens again by itself: its strokes are where this run writes them.
   if (!canvas()) {
@@ -100,7 +100,7 @@ async function run() {
     set.call(box, "なぜ因数分解するの？");
     box.dispatchEvent(new Event("input", { bubbles: true }));
     await sleep(400);
-    await tap("送る", 300);
+    await tap("送信", 300);
     await until(() => answered() >= 2, 30000);
     await sleep(2500);
     report("follow-up answered");

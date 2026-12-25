@@ -118,7 +118,7 @@ async function material(page: Page, note?: (page: Page) => Promise<void>, accoun
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-workspace", { detail:
     { local: true, chosen: "", cloud: false, root: "root", path: [{ id: "root", name: "このiPad内" }], items: [] } })));
   await button(page, "共有アイテム").click();
-  await page.getByRole("button", { name: /^極限(?!の操作)/ }).click();
+  await page.getByRole("button", { name: /^極限(?! の操作)/ }).click();
   await ready(page);
   // The bar carries the mark of this app, as over a note of the iPad.
   return { files, called, server };

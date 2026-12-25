@@ -6,6 +6,9 @@ import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { useT } from "@/lib/i18n/react";
 
+/** 検索結果を一度に描く数。「さらに表示」1 回ごとにこれだけ足す。 */
+export const SEARCH_RESULT_PAGE_SIZE = 100;
+
 /**
  * 検索結果の続きを出すボタン。スクロールして見えたら自分で押されたことにするので、普段は意識せずに
  * 続きが出てくる。キーボードやスクロールしない場面では、そのまま押して足せる。

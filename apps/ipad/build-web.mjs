@@ -34,6 +34,12 @@ const standalone = await transform(await readFile(script, "utf8"), {
   define: { "import.meta.url": "document.baseURI" },
 });
 await writeFile(script, standalone.code);
+// The app reads the words of the notes with it by itself, without a page (`NoteTexts.swift`).
+await build({
+  ...options,
+  entryPoints: { "note-text": resolve(import.meta.dirname, "note-text.ts") },
+  outdir, format: "iife", external: [], banner: {}, target: ["safari18"],
+});
 // The splash is drawn into the page, so that it moves while notebook.js is still on its way. React's browser build for
 // this (`react-dom/server`) opens a MessageChannel, with which Node never ends.
 const { outputFiles: [splash] } = await build({

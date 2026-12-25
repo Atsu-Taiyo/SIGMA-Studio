@@ -17,7 +17,7 @@ for (const [orientation, viewport] of [["landscape", { width: 1194, height: 834 
     expect(await face(row.first())).toEqual({ press: [44, 44], painted: [40, 40], round: true, color: "rgb(17, 17, 17)" });
     const panel = await askChosen(page);
     await panel.getByRole("textbox").fill("この式は？");
-    expect(await face(panel.getByRole("button", { name: "送る" }))).toEqual({ press: [44, 44], painted: [44, 44], round: true, color: "rgb(17, 17, 17)" });
+    expect(await face(panel.getByRole("button", { name: "送信" }))).toEqual({ press: [44, 44], painted: [44, 44], round: true, color: "rgb(17, 17, 17)" });
     // Everything in the panel can be pressed with a finger, and no button with a picture alone is an ellipse.
     const small = await panel.getByRole("button").evaluateAll(all => all.map(el => ({ name: el.getAttribute("aria-label") ?? el.textContent, box: el.getBoundingClientRect(), alone: el.getAttribute("data-icon-only") === "true" }))
       .filter(({ box, alone }) => box.height < 44 || box.width < 44 || alone && box.width !== box.height).map(({ name, box }) => `${name} ${box.width}×${box.height}`));
@@ -48,7 +48,7 @@ for (const [orientation, viewport] of [["landscape", { width: 1194, height: 834 
     const ink = page.locator(".editor-canvas [data-ink-brush]"), written = await ink.count();
     expect(written).toBeGreaterThan(0);
     await stylusTap(page, panel.getByRole("button", { name: "解き方を教えて" }));
-    await expect(panel.getByRole("button", { name: "止める" })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "生成を中止" })).toBeVisible();
     expect(await ink.count()).toBe(written);
     await expect(panel.locator(".tablet-ask-answer[aria-busy=true]")).toContainText("この式は");
     if (shots) await page.screenshot({ path: `${shots}/${orientation}-2-answering.png` });
@@ -157,7 +157,7 @@ test("offers the requests that fit what was written, and puts a graph near it, w
   await expect.poll(words).toEqual(expect.arrayContaining(["O", "2", "(1,−1)"]));
   // A follow-up tells SIGMA AI that it was added.
   await panel.getByRole("textbox", { name: "続けて質問する…" }).fill("頂点は？");
-  await panel.getByRole("button", { name: "送る" }).click();
+  await panel.getByRole("button", { name: "送信" }).click();
   await expect.poll(async () => (await sent(page, "method", "aiAsk")).length).toBe(2);
   const turns = (await sent(page, "method", "aiAsk"))[1].turns as { calls?: unknown[]; results?: { text: string }[] }[];
   expect(turns[1]).toMatchObject({ calls: [{ id: "call_1", name: "insert_graph" }], results: [{ id: "call_1", text: "Added to the note by the person." }] });

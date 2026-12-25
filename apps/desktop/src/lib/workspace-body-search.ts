@@ -40,16 +40,21 @@ export function toIndexedText(documentText: string): string {
   return normalizeSearchText(documentText).replace(/[\t\r]/g, " ").replace(/\n/g, BLOCK_SEPARATOR);
 }
 
-interface TermMatcher {
+interface TextMatch {
+  index: number;
+  length: number;
+}
+
+export interface TermMatcher {
   term: string;
-  find(text: string): { index: number; length: number } | null;
+  find(text: string): TextMatch | null;
 }
 
 /**
  * 索引の文字列は大文字小文字を残したまま持つ (抜粋をそのまま見せるため)。大文字小文字の無い語
  * (日本語・数字) はそのまま、ある語だけ大文字小文字を無視して探す。
  */
-function compileTerms(terms: readonly string[]): TermMatcher[] {
+export function compileTerms(terms: readonly string[]): TermMatcher[] {
   return terms.map((term) => {
     if (term.toUpperCase() === term) {
       return { term, find: (text) => { const index = text.indexOf(term); return index < 0 ? null : { index, length: term.length }; } };
@@ -57,6 +62,23 @@ function compileTerms(terms: readonly string[]): TermMatcher[] {
     const pattern = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu");
     return { term, find: (text) => { const found = pattern.exec(text); return found ? { index: found.index, length: found[0].length } : null; } };
   });
+}
+
+/**
+ * 語のどれかが最初に当たる所。一覧の抜粋も、開いた教材で見せる所 (`search-place.ts`) も、これで決める。
+ * 当たらない語は `elsewhere` (題名など) に聞き、そこにも無ければ一致ではない (null)。
+ */
+export function firstTermMatch(text: string, matchers: readonly TermMatcher[], elsewhere: (term: string) => boolean = () => true): TextMatch | null {
+  let best: TextMatch | null = null;
+  for (const matcher of matchers) {
+    const found = matcher.find(text);
+    if (found) {
+      if (!best || found.index < best.index) best = found;
+    } else if (!elsewhere(matcher.term)) {
+      return null;
+    }
+  }
+  return best;
 }
 
 const EXCERPT_BEFORE = 16;
@@ -68,15 +90,7 @@ const EXCERPT_AFTER = 120;
  * 薄れて消えるので、ブロックが続く限り長めに渡しておく。
  */
 function matchBody(titleKey: string, text: string, matchers: readonly TermMatcher[]): WorkspaceBodySearchExcerpt | null {
-  let best: { index: number; length: number } | null = null;
-  for (const matcher of matchers) {
-    const found = matcher.find(text);
-    if (found) {
-      if (!best || found.index < best.index) best = found;
-    } else if (!titleKey.includes(matcher.term)) {
-      return null;
-    }
-  }
+  const best = firstTermMatch(text, matchers, (term) => titleKey.includes(term));
   if (!best) return null;
   const { index, length } = best;
   const blockStart = text.lastIndexOf(BLOCK_SEPARATOR, index - 1) + 1;

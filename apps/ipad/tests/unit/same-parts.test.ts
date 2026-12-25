@@ -82,6 +82,29 @@ describe("ページの小さな絵は、一覧とホームの表紙で1つの部
   });
 });
 
+/** What is in the notes is found on the home screen as in the library of the PC: with its index and its rules, and shown by its parts. */
+describe("ホームの検索は、PC の一覧と同じ探し方・同じ部品で、教材の中も探す", () => {
+  it("索引と語の当て方は PC のもので、iPad は読み方だけを渡す", () => {
+    expect(having(/(?<!function )\buseWorkspaceBodySearch\(/)).toEqual(["apps/ipad/workspace-data.ts"]);
+    expect(having(/\bnew WorkspaceBodySearchSession\(/)).toEqual(["apps/ipad/body-search.ts"]);
+    // What is read of a note, by the page and by the app without it.
+    expect(having(/\bdocumentSearchText\(/)).toEqual(["apps/ipad/body-search.ts", "apps/ipad/note-text.ts"]);
+  });
+
+  it("前後の文・見つかった言葉・続き・探している間の表示は、PC の部品だけが出す", () => {
+    const screen = ["apps/ipad/Workspace.tsx"];
+    for (const part of [/<WorkspaceSearchExcerpt\b/, /<WorkspaceSearchMore\b/, /"workspace-body-search-progress"><Shimmer>/]) expect(having(part), String(part)).toEqual(screen);
+    expect(having(/\bexcerpt\??\.(before|match|after)\b|検索結果|本文も検索/)).toEqual([]);
+    const own = rules.filter(({ path, selector }) => path.startsWith("apps/ipad/") && /workspace-(body-search|search)-/.test(selector));
+    expect(own.flatMap(({ selector, sets }) => sets.filter(name => !ROOM.test(name) && name !== "margin-left").map(name => `${selector} { ${name} }`))).toEqual([]);
+  });
+
+  it("開いた教材で見つかった所の印は、教材の中の検索と同じ部品が付ける", () => {
+    expect(having(/<FoundMarks\b/)).toEqual([NOTE + "FoundPlace.tsx", NOTE + "NoteSearchPanel.tsx"]);
+    expect(having(/className=[^>]*\bnotebook-found\b/)).toEqual([NOTE + "found-marks.tsx"]);
+  });
+});
+
 /** A paper is chosen by its picture and its name, which one part has (`PaperPicture.tsx`): for a new note, a page and the whole material, on the iPad and on the PC. */
 describe("用紙の背景は、PC と iPad のどの画面でも、同じ絵と名前から選ぶ", () => {
   const using = (pattern: RegExp) => everything.filter(({ text }) => pattern.test(text)).map(({ path }) => path).sort();
@@ -127,6 +150,51 @@ describe("「最近使った色」は、PC と iPad の色のパレットが持�
     expect(everything.filter(({ text }) => /\b(readRecentColors|rememberColor|withRecentColor)\b|color\.recent\b/.test(text)).map(({ path }) => path))
       .toEqual(["apps/desktop/src/components/editor/ColorPalette.tsx", "apps/desktop/src/components/editor/recent-colors.ts"]);
     expect(having(/最近使った色|recentColors/)).toEqual([]);
+  });
+});
+
+/** What the PC has a part or a word for is drawn and said with it on the screens which only the iPad has: the tabs, the home screen, the settings and the question. */
+describe("タブ・ホーム・設定・質問の画面も、PC にある部品と言葉で出す", () => {
+  const screen = (name: string) => read(`apps/ipad/${name}`).text;
+  it("ノートの名前に入れた数式は、PC のタブや一覧と同じく、数式の形で出す", () => {
+    expect(having(/<DocumentTitleText\b/)).toEqual(["apps/ipad/NoteTabs.tsx", "apps/ipad/Workspace.tsx"]);
+    for (const name of ["NoteTabs.tsx", "Workspace.tsx"]) expect(screen(name), name).not.toMatch(/<(span|strong)\b[^>]*>\{(tab\.)?name\}</);
+  });
+
+  it("答えを待つ言葉は、光が流れる", () => {
+    expect(Array.from(screen("ai/AskPanel.tsx").matchAll(/(<\w+\b[^<>]*>)\{t\("ipadAi\.(thinking|building)"\)\}/g), ([, around]) => around)).toEqual(["<Shimmer>", "<Shimmer>", "<Shimmer>"]);
+  });
+
+  it("質問を打つ欄と、自分の質問の吹き出しは、PC の部品で出す", () => {
+    expect(having(/<ChatPromptField\b/)).toEqual(["apps/ipad/ai/AskPanel.tsx"]);
+    expect(having(/<AiUserBubble\b/)).toEqual(["apps/ipad/ai/AskPanel.tsx"]);
+    expect(everything.filter(({ text }) => /\bai-chat-user-bubble\b/.test(text)).map(({ path }) => path)).toEqual(["apps/desktop/src/features/ai-edit/view/AiUserBubble.tsx"]);
+    expect(having(/<AiChatTextInput\b|<textarea\b/)).toEqual([]);
+  });
+
+  it("AI の使用量は、割合・戻る時刻・使い切ったときの言葉を持つ PC の部品で出す", () => {
+    expect(having(/<AiUsageWindows\b/)).toEqual(["apps/ipad/ai/AiSettings.tsx"]);
+    expect(having(/\busedRatio\b/)).toEqual([]);
+  });
+
+  it("進み具合の棒は、取り込みもページの書き出しも、PC と同じ部品で出す", () => {
+    expect(having(/<ProgressBar\b/)).toEqual(["apps/ipad/Loading.tsx", NOTE + "PageSidebar.tsx"]);
+    expect(having(/<progress\b|role="progressbar"/)).toEqual([]);
+    expect(rules.filter(({ selector }) => /(^|[\s>])progress\b|progressbar/.test(selector)).map(({ path, selector }) => `${path} ${selector}`)).toEqual([]);
+  });
+
+  it("ホームで見つからないとき・ブックマークや最近や共有が無いときは、PC の一覧と同じ形で出し、CSS は高さだけを決める", () => {
+    expect(Array.from(screen("Workspace.tsx").matchAll(/<EmptyState className="tablet-empty" icon=\{([^}]+)\}/g), ([, icon]) => icon))
+      .toEqual(["ICONS.shared.picture", "ICONS.recent.picture", "needle ? ICONS.notFound.picture : ICONS.bookmark.picture"]);
+    expect(rules.filter(({ selector }) => selector === ".tablet-empty").map(({ sets }) => sets)).toEqual([["min-height"]]);
+  });
+
+  it("拡張機能は、設定の行で並べる", () => {
+    expect(screen("Extensions.tsx")).toMatch(/return <SettingsRow key=\{row\.id\}/);
+  });
+
+  it("名前を付け直す・閉じる・戻る・「…」は、PC の言葉で呼ぶ", () => {
+    expect(having(/名前を変え|編集に戻る|\+ ?"(を閉じる|の操作)"/)).toEqual([]);
   });
 });
 

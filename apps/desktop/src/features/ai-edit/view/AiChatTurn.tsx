@@ -34,6 +34,7 @@ import { useT } from "@/lib/i18n/react";
 import type { DesktopAiSourceReference } from "@/types/desktop";
 import { buildStoredOverlaySelectionPreview, isImageAttachment } from "../application/ai-chat-attachments";
 import { UserAttachmentImage, UserOverlaySelectionImage } from "./AiChatPreviewImages";
+import { AiUserBubble } from "./AiUserBubble";
 import { AssistantActivity } from "./AiChatActivity";
 import { AiProposalDiffStats } from "./AiAppliedDocumentDiff";
 import { AiProposalMergeNotice, getAiProposalTitle } from "./AiEditInlinePreviewCard";
@@ -83,76 +84,73 @@ export function UserTurnView({
       ? t("chat.mentionsOnly")
       : "";
   return (
-    <div className="ai-chat-turn user" ref={turnRef}>
-      <div className="ai-chat-user-bubble">
-        {turn.queued && (
-          <span className="ai-chat-queued-pill" role="status">{t("chat.queued")}</span>
-        )}
-        {turn.queueFailed && (
-          <span className="ai-chat-queued-pill ai-chat-queued-pill--failed" role="status">
-            <span>{t("chat.unsent")}</span>
-            {onResend && (
-              <button type="button" className="ai-chat-queued-resend" onClick={() => onResend(turn)}>
-                {t("chat.resend")}
-              </button>
-            )}
-          </span>
-        )}
-        {hasMeta && (
-          <div className="ai-chat-user-meta">
-            {turn.references.map((turnReference) => (
-              <span
-                key={getAiEditReferenceKey(turnReference)}
-                className="ai-chat-user-ref"
-                data-reference-kind={turnReference.kind}
-              >
-                @{getReferenceDisplayLabel(turnReference, t, tEditor)}
-              </span>
-            ))}
-            {turn.references.some((turnReference) => turnReference.overlaySelection) && (
-              <span className="ai-chat-user-ref" data-reference-kind="overlay">
-                {t("reference.shapeCount", { replace: {
-                  count: turn.references.reduce((count, turnReference) => count + (turnReference.overlaySelection?.shapes.length ?? 0), 0),
-                } })}
-              </span>
-            )}
-            {turn.attachments.map((attachment) => (
-              isImageAttachment(attachment)
-                ? null
-                : (
-                  <span key={attachment.id} className="ai-chat-user-ref">
-                    <FileIcon size={14} />
-                    {attachment.name}
-                  </span>
-                )
-            ))}
-            {turn.mentionedDocuments.map((item) => (
-              <span key={item.id} className="ai-chat-user-ref">
-                <FileText size={14} />
-                {item.title}
-              </span>
-            ))}
-          </div>
-        )}
-        {(turn.attachments.some(isImageAttachment) || storedOverlayPreviews.length > 0) && (
-          <div className="ai-chat-user-attachments" aria-label={t("attachment.image")}>
-            {turn.attachments.map((attachment) => (
-              isImageAttachment(attachment)
-                ? <UserAttachmentImage key={attachment.id} attachment={attachment} />
-                : null
-            ))}
-            {storedOverlayPreviews.map((storedOverlayPreview) => (
-              <UserOverlaySelectionImage
-                key={storedOverlayPreview.key}
-                preview={storedOverlayPreview.preview}
-                shapeCount={storedOverlayPreview.shapeCount}
-              />
-            ))}
-          </div>
-        )}
-        <AiStreamRenderer className="ai-chat-user-text" text={turn.instruction || fallbackText} />
-      </div>
-    </div>
+    <AiUserBubble turnRef={turnRef} text={turn.instruction || fallbackText}>
+      {turn.queued && (
+        <span className="ai-chat-queued-pill" role="status">{t("chat.queued")}</span>
+      )}
+      {turn.queueFailed && (
+        <span className="ai-chat-queued-pill ai-chat-queued-pill--failed" role="status">
+          <span>{t("chat.unsent")}</span>
+          {onResend && (
+            <button type="button" className="ai-chat-queued-resend" onClick={() => onResend(turn)}>
+              {t("chat.resend")}
+            </button>
+          )}
+        </span>
+      )}
+      {hasMeta && (
+        <div className="ai-chat-user-meta">
+          {turn.references.map((turnReference) => (
+            <span
+              key={getAiEditReferenceKey(turnReference)}
+              className="ai-chat-user-ref"
+              data-reference-kind={turnReference.kind}
+            >
+              @{getReferenceDisplayLabel(turnReference, t, tEditor)}
+            </span>
+          ))}
+          {turn.references.some((turnReference) => turnReference.overlaySelection) && (
+            <span className="ai-chat-user-ref" data-reference-kind="overlay">
+              {t("reference.shapeCount", { replace: {
+                count: turn.references.reduce((count, turnReference) => count + (turnReference.overlaySelection?.shapes.length ?? 0), 0),
+              } })}
+            </span>
+          )}
+          {turn.attachments.map((attachment) => (
+            isImageAttachment(attachment)
+              ? null
+              : (
+                <span key={attachment.id} className="ai-chat-user-ref">
+                  <FileIcon size={14} />
+                  {attachment.name}
+                </span>
+              )
+          ))}
+          {turn.mentionedDocuments.map((item) => (
+            <span key={item.id} className="ai-chat-user-ref">
+              <FileText size={14} />
+              {item.title}
+            </span>
+          ))}
+        </div>
+      )}
+      {(turn.attachments.some(isImageAttachment) || storedOverlayPreviews.length > 0) && (
+        <div className="ai-chat-user-attachments" aria-label={t("attachment.image")}>
+          {turn.attachments.map((attachment) => (
+            isImageAttachment(attachment)
+              ? <UserAttachmentImage key={attachment.id} attachment={attachment} />
+              : null
+          ))}
+          {storedOverlayPreviews.map((storedOverlayPreview) => (
+            <UserOverlaySelectionImage
+              key={storedOverlayPreview.key}
+              preview={storedOverlayPreview.preview}
+              shapeCount={storedOverlayPreview.shapeCount}
+            />
+          ))}
+        </div>
+      )}
+    </AiUserBubble>
   );
 }
 

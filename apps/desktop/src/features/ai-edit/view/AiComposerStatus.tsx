@@ -4,6 +4,7 @@ import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
 import { IconButton } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Menu, MenuContent, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@/components/ui/Menu";
+import { ProgressBar } from "@/components/ui/ProgressBar";
 import { AI_PERMISSION_MODES, type AiPermissionMode } from "@/lib/ai/ai-permission-mode";
 import { aiProviderLabel, type AiProvider } from "@/lib/ai/ai-providers";
 import {
@@ -23,7 +24,7 @@ import {
 } from "../application/ai-permission-mode-store";
 import { refreshAiUsage, syncAiUsage, useAiUsage } from "../application/ai-usage-store";
 import { AI_PERMISSION_COPY } from "./ai-permission-copy";
-import { formatUsageResetTime } from "./ai-usage-format";
+import { formatUsageResetTime, USAGE_TONES } from "./ai-usage-format";
 import { AiUsageWindows } from "./AiUsageWindows";
 
 const POPOVER_Z_INDEX = 4900;
@@ -226,17 +227,7 @@ function AiContextUsageSummary({ provider, contextUsage }: Pick<AiUsageButtonPro
       <div className="ai-usage-window-head">
         <span className="ai-usage-window-label">{summary}</span>
       </div>
-      <div
-        className="ai-usage-meter"
-        role="progressbar"
-        aria-label={t("usage.contextTitle")}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={percent}
-        aria-valuetext={summary}
-      >
-        <div className="ai-usage-meter-fill" style={{ width: `${percent}%` }} />
-      </div>
+      <ProgressBar label={t("usage.contextTitle")} percent={percent} valueText={summary} tone={USAGE_TONES[usageLevel(ratio)]} />
       <div className="ai-usage-window-reset">{t("usage.contextEstimated")}</div>
     </div>
   );

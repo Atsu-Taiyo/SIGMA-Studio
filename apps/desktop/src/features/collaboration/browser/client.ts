@@ -322,6 +322,11 @@ export class BrowserSharedClient {
     validateSnapshot(snapshot, id);
     return snapshot;
   }
+  /** The material as the service has it now, only to look into it: it is not opened, and nothing of it is kept on this device. */
+  async preview(id: string): Promise<SigmaDocument> {
+    const shared = new SharedDocument(fromBase64((await this.snapshot(id)).state, MAX_DOCUMENT_BYTES));
+    try { return shared.project() as unknown as SigmaDocument; } finally { shared.destroy(); }
+  }
   /** `from`: the server's version, to go on with whatever this device has of the material. `held`: that, where the material is open. */
   private async openRecord(id: string, from?: Snapshot, held?: FollowOptions & { record: BrowserSharedRecord }): Promise<SessionInfo> {
     const cached = held?.record ?? await this.store.get(this.user.actorId, id);

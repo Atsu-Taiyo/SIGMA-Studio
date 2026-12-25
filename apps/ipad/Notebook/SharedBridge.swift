@@ -29,10 +29,17 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
     private func handle(_ method: String, _ body: [String: Any]) async throws -> Any {
         let actor = body["actorId"] as? String ?? ""
         switch method {
-        // Local metadata only. Never send the index, visits or thumbnails over the network.
+        // What is on this iPad only. Never send the index, the words of the notes, visits or thumbnails over the network.
         case "libraryIndex":
             guard let owner, let root = body["root"] as? String else { throw SharedFailure("INVALID_REQUEST") }
             return await owner.library.lookup(rootID: root, search: body["search"] as? Bool == true, in: owner)
+        // The words of the notes for the search: those which are kept, and those of one note, read again if it has changed.
+        case "libraryTexts":
+            guard let names = body["bodies"] as? [String] else { throw SharedFailure("INVALID_REQUEST") }
+            return await NoteTexts.device.kept(names).map { ["body": $0.key, "modified": $0.value.modified, "text": $0.value.read] as [String: Any] }
+        case "libraryText":
+            guard let owner, let id = body["id"] as? String else { throw SharedFailure("INVALID_REQUEST") }
+            return await owner.library.text(id, in: owner) as Any? ?? NSNull()
         case "libraryCoverStop":
             owner?.coverRenderer.stop()
             return NSNull()

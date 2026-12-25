@@ -1447,12 +1447,25 @@
 }
 
 /* ChatPromptField.tsx: メンション/添付/モデル選択なしの最小構成コンポーザー
-   (AI設定ダイアログのスキル「AIに下書きさせる」用)。テキストエリアの下に
+   (AI設定ダイアログのスキル「AIに下書きさせる」と、iPad の「SIGMA AI に質問」)。テキストエリアの下に
    送信/停止ボタンだけの行を出す、ai-run-card-composer-actions と同じ配置。 */
 .chat-prompt-field-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+}
+
+/* 指で押す画面 (iPad)。ボタンは欄の右に並べ、書く文字は16px。ボタンの大きさは、ほかの IconButton と同じく画面の側が決める。 */
+.chat-prompt-field[data-size="touch"] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md);
+}
+
+.chat-prompt-field[data-size="touch"] .ai-chat-input {
+  padding: var(--space-sm) 0;
+  font-size: 16px;
+  line-height: 1.5;
 }
 
 .visually-hidden {
@@ -2194,32 +2207,6 @@
 
 .ai-usage-window[data-level="reached"] .ai-usage-window-value {
   color: var(--danger);
-}
-
-.ai-usage-meter {
-  height: 6px;
-  overflow: hidden;
-  border-radius: var(--radius-round);
-  background: var(--surface-muted);
-}
-
-.ai-usage-meter-fill {
-  height: 100%;
-  min-width: 2px;
-  border-radius: inherit;
-  background: var(--text-secondary);
-}
-
-.ai-usage-meter[aria-valuenow="0"] .ai-usage-meter-fill {
-  min-width: 0;
-}
-
-.ai-usage-window[data-level="warning"] .ai-usage-meter-fill {
-  background: var(--warning);
-}
-
-.ai-usage-window[data-level="reached"] .ai-usage-meter-fill {
-  background: var(--danger);
 }
 
 .ai-usage-window-reset,

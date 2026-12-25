@@ -8,9 +8,9 @@
 .note-settings-layout nav span { padding:var(--space-md); font-size:14px; color:var(--text-secondary); }
 .note-settings-detail { min-height:0; display:flex; flex-direction:column; overflow:auto; }
 .note-settings-detail > section { padding:var(--space-xl); }
-.note-settings-title { display:flex; align-items:center; gap:var(--space-md); min-height:56px; padding:0 var(--space-xl); font-size:17px; }
+.note-settings-title { display:flex; align-items:center; gap:var(--space-md); min-height:56px; padding:0 var(--space-xl); font-size:18px; }
 .note-settings-title > span { color:var(--text-secondary); font-size:13px; }
-.note-settings-layout button:not([role=switch]), .note-settings-layout input:not([type=radio]) { min-height:44px; min-width:44px; font-size:15px; touch-action:manipulation; }
+.note-settings-layout button:not([role=switch]), .note-settings-layout input:not([type=radio]) { min-height:44px; min-width:44px; font-size:14px; touch-action:manipulation; }
 .note-settings [role=switch]::after { content:""; position:absolute; inset:-13px -6px; }
 .note-settings section > header { align-items:center; flex-wrap:wrap; gap:var(--space-sm); }
 .note-settings section > header h3 { font-size:16px; }
@@ -25,8 +25,6 @@
 }
 .note-ai { display:grid; gap:var(--space-xl); }
 .note-ai textarea { width:100%; font-size:16px; }
-.note-ai-usage { display:flex; align-items:center; gap:var(--space-md); }
-.note-ai-usage progress { flex:1; height:8px; }
 .note-ai [role=radio] > span { white-space:normal; }
 .note-writing { display:grid; gap:var(--space-md); padding:var(--space-sm) var(--space-xl) var(--space-xl); }
 .note-writing > section { gap:var(--space-xs); }
@@ -44,7 +42,8 @@
 .note-writing .notebook-eraser header button:not([data-icon-only=true]) { min-height:30px; font-size:12px; }
 .note-zoom { max-width:260px; }
 @media(max-width:365px) {
-  .tablet-font > div:last-child { margin-left:auto; }
+  /* Beside the buttons of a font there is no room left for its name. */
+  .tablet-extensions [data-has-control=true] { grid-template-columns:minmax(0,1fr); }
 }
 @media(max-width:600px) {
   .note-writing { padding:var(--space-md); }

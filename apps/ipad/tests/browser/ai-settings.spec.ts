@@ -24,7 +24,7 @@ test("使用量・指示と履歴の範囲を質問に反映する", async ({ pa
   await expect(panel.locator(".tablet-ask-answer[aria-busy=false]")).toHaveCount(1);
   await expect(panel.getByRole("button", { name: "ノートに貼る" })).toHaveCount(0);
   await panel.getByRole("textbox").fill("次の式は？");
-  await panel.getByRole("button", { name: "送る" }).click();
+  await panel.getByRole("button", { name: "送信" }).click();
   const request = (await sent(page, "method", "aiAsk"))[1];
   expect(request.system).toContain("最後に検算する");
   expect(request.turns).toEqual([{ role: "user", text: "次の式は？" }]);

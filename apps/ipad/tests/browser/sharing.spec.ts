@@ -5,7 +5,7 @@ import type { SigmaDocument } from "../../../desktop/src/features/document";
 import { createBlankDocument } from "../../../desktop/src/lib/blank-document";
 import { addInkStrokes, allInkStrokes, createInkStroke } from "../../../desktop/src/lib/notebook-ink";
 import { parseSigmaDocument } from "../../../desktop/src/lib/sigma-doc-schema";
-import { button, line, LONG, pencil, ready, text } from "./notebook";
+import { button, line, LONG, marked, pencil, ready, text } from "./notebook";
 import { TabletApp, type Account } from "./tablet-app";
 
 /** A note of the iPad becomes a shared material and a note again, over the shared service of the desktop app's tests. */
@@ -31,14 +31,14 @@ const shared = (page: Page) => page.locator("[data-shared-screen]:not([hidden])"
 const drawn = (page: Page) => page.locator(".tablet-editor:not([hidden]) .editor-canvas [data-ink-brush]");
 /** The menu of a card in the library, or the one of the open note. */
 async function share(page: Page, title?: string) {
-  await button(page, title ? title + "の操作" : "その他").click();
+  await button(page, title ? title + " の操作" : "その他").click();
   if (title) await page.getByRole("menuitem", { name: "共有する" }).click(); else await button(page, "共有する").click();
 }
 /** Something of the service which another person made. */
-function theirs(service: ShareService, title: string, member: string) {
+function theirs(service: ShareService, title: string, member: string, content?: object[]) {
   service.answer(1, "/documents", { operationId: "theirs" });
-  const material = service.materials.at(-1)!, room = material.room;
-  room.remote.body.change(room.remote.body.project(), { ...room.remote.body.project(), metadata: { ...room.remote.body.project().metadata, title } });
+  const material = service.materials.at(-1)!, { body } = material.room.remote, blank = body.project();
+  body.change(blank, { ...blank, metadata: { ...blank.metadata, title }, ...(content && { content: content as SigmaDocument["content"] }) });
   material.state = "active";
   service.members.set(material.id, [{ userId: alice.actorId, role: member }]);
   return material;
@@ -79,7 +79,7 @@ test("一覧のノートを共有すると、PC と同じ画面で招待でき�
 
 test("開いているノートを共有すると、書いたものごとその場で共有の教材になり、止めると同じ所で自分のノートに戻る", async ({ page }) => {
   const { tablet, service } = await app(page, [note("極限", ["a"])]);
-  await page.getByRole("button", { name: /^極限(?!の操作)/ }).click();
+  await page.getByRole("button", { name: /^極限(?! の操作)/ }).click();
   await ready(page);
   // Written a moment before, and not in the file yet.
   await button(page, "書く").click();
@@ -238,7 +238,7 @@ test("招待された教材からは、同じ画面で退出できる。ほか�
   theirs(service, "線形代数", "viewer");
   const { tablet } = await app(page, [], { service });
   await button(page, "共有アイテム").click();
-  await page.getByRole("button", { name: /^線形代数(?!の操作)/ }).click();
+  await page.getByRole("button", { name: /^線形代数(?! の操作)/ }).click();
   await expect(shared(page)).toHaveCount(1);
   await ready(page);
   await share(page);
@@ -253,4 +253,22 @@ test("招待された教材からは、同じ画面で退出できる。ほか�
   await expect(page.locator(".tablet-notes article")).toHaveCount(0);
   expect(service.members.get(service.materials[0].id)).toEqual([]);
   expect(tablet.notes.size).toBe(0);
+});
+
+test("共有アイテムの中も、開かずに探す。押すと、見つかった所を開く", async ({ page }) => {
+  const service = new ShareService([alice.actorId, bob]);
+  const { room } = theirs(service, "線形代数", "viewer", [...Array.from({ length: 60 }, (_, i) => text("p_" + i, LONG)), text("found", "次の行列の固有値を求めよ。")]);
+  const { tablet } = await app(page, [note("メモ")], { service });
+  await page.getByRole("searchbox", { name: "すべてを検索" }).fill("固有値");
+  const result = page.locator(".tablet-notes article");
+  await expect(result.locator("mark")).toHaveText("固有値");
+  await expect(result).toContainText("線形代数");
+  // Nobody sees this device in the material, and nothing of it is kept here.
+  expect(room.sockets.size).toBe(0);
+  expect([...tablet.side.files.keys()].filter(name => name.includes(room.id))).toEqual([]);
+  await shot(page, "sharing-search");
+  await button(page, "線形代数、閲覧のみ").click();
+  await expect(shared(page)).toHaveCount(1);
+  await expect.poll(async () => (await marked(page, true)).map(({ words }) => words)).toEqual(["固有値"]);
+  await expect(page.locator(".notebook-found[data-now]")).toBeInViewport({ ratio: 1 });
 });

@@ -206,6 +206,19 @@ describe("Web connection to the existing shared-document protocol", () => {
     expect(journal.records.get(`alice/${id}`)!.outbox).toHaveLength(1);
     await bob.close(); remote.server.destroy();
   });
+  it("looks into a material without opening it or keeping anything of it", async () => {
+    const remote = fixture(), journal = store();
+    remote.setRole("viewer");
+    const client = new BrowserSharedClient({ actorId: "alice" }, journal, remote.request);
+    expect(await client.preview(id)).toMatchObject({ docId: remote.original.docId, content: [{ children: [{ text: "Original" }] }] });
+    expect(journal.records.size).toBe(0);
+    // It can be opened after that as any other.
+    const info = await client.open(id);
+    expect(client.document(info).docId).toBe(remote.original.docId);
+    await client.close();
+    await expect(client.preview(id)).rejects.toThrow("ACCOUNT_CHANGED");
+    remote.server.destroy();
+  });
   it("asks for an image whichever way it is named: by its content when the share began with it, or by a UUID when it was added later", async () => {
     const remote = fixture(), asked: string[] = [];
     vi.stubGlobal("fetch", async (address: string) => { asked.push(address); return new Response("{}", { status: 404 }); });

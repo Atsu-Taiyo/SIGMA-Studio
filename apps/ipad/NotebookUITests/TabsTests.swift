@@ -16,11 +16,11 @@ final class TabsTests: UXMeasure {
         tap("新しく作る"); choose("ノート"); tap("作成", timeout: 10)
         XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         // One note has its tab as well.
-        XCTAssertTrue(control("無題のノートを閉じる").exists)
+        XCTAssertTrue(control("無題のノート のタブを閉じる").exists)
         tap("ホーム", timeout: 10)
         tap("新しく作る"); choose("ノート"); tap("作成", timeout: 10)
-        XCTAssertTrue(control("無題のノート 2を閉じる").waitForExistence(timeout: 20))
-        XCTAssertTrue(control("無題のノートを閉じる").exists)
+        XCTAssertTrue(control("無題のノート 2 のタブを閉じる").waitForExistence(timeout: 20))
+        XCTAssertTrue(control("無題のノート のタブを閉じる").exists)
         shot("t-00-two-tabs")
         // Back to the first one, as it was.
         let began = Date()
@@ -33,16 +33,16 @@ final class TabsTests: UXMeasure {
         app.launchEnvironment["SIGMA_UI_WORKSPACE_FRESH"] = "no"
         app.launchEnvironment["SIGMA_UI_TABS"] = "yes"
         start()
-        XCTAssertTrue(control("無題のノート 2を閉じる").waitForExistence(timeout: 30))
-        XCTAssertTrue(control("無題のノートを閉じる").exists)
+        XCTAssertTrue(control("無題のノート 2 のタブを閉じる").waitForExistence(timeout: 30))
+        XCTAssertTrue(control("無題のノート のタブを閉じる").exists)
         shot("t-02-restarted")
         // Closing one leaves the other, and closing that one leads home.
-        tap("無題のノート 2を閉じる")
-        XCTAssertTrue(control("無題のノート 2を閉じる").waitForNonExistence(timeout: 10))
-        XCTAssertTrue(control("無題のノートを閉じる").exists)
+        tap("無題のノート 2 のタブを閉じる")
+        XCTAssertTrue(control("無題のノート 2 のタブを閉じる").waitForNonExistence(timeout: 10))
+        XCTAssertTrue(control("無題のノート のタブを閉じる").exists)
         XCTAssertTrue(control("書く").exists)
         shot("t-03-closed")
-        tap("無題のノートを閉じる")
+        tap("無題のノート のタブを閉じる")
         XCTAssertTrue(control("新しく作る").waitForExistence(timeout: 10))
         shot("t-03-home")
     }
@@ -72,7 +72,7 @@ final class TabsTests: UXMeasure {
         app.launchEnvironment["SIGMA_UI_WORKSPACE_FRESH"] = "no"
         app.launchEnvironment["SIGMA_UI_TABS"] = "yes"
         start()
-        XCTAssertTrue(control("無題のノート 2を閉じる").waitForExistence(timeout: 30))
+        XCTAssertTrue(control("無題のノート 2 のタブを閉じる").waitForExistence(timeout: 30))
         sleep(3); shot("t-04-second-after-the-end")
         XCTAssertEqual(written(), [0, 1, 2, 6, 7])
         tab("無題のノート").tap()

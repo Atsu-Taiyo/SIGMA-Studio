@@ -1,9 +1,10 @@
 "use client";
 
-import { FileText, SearchX } from "lucide-react";
+import { FileText } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon } from "@/components/ui/Icon";
+import { ICONS } from "@/components/ui/icons";
 import { useT } from "@/lib/i18n/react";
 
 export type WorkspaceEmptyVariant = "root" | "folder" | "search";
@@ -42,7 +43,7 @@ export function WorkspaceEmptyState({
     <EmptyState
       className="workspace-empty-state"
       data-empty-variant={variant}
-      icon={isSearch ? SearchX : FileText}
+      icon={isSearch ? ICONS.notFound.picture : FileText}
       message={t(copy.message)}
       action={
         <Button

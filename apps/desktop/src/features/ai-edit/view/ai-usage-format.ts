@@ -1,6 +1,9 @@
 import type { AppLocale } from "@/lib/i18n";
 import type { Translate } from "@/lib/i18n";
-import type { AiAccountUsage, AiUsageWindow } from "@/lib/ai/ai-usage";
+import type { AiAccountUsage, AiUsageLevel, AiUsageWindow } from "@/lib/ai/ai-usage";
+
+/** 使用量の段階ごとの、棒 (`ProgressBar`) の色。 */
+export const USAGE_TONES = { normal: "neutral", warning: "warning", reached: "danger" } as const satisfies Record<AiUsageLevel, string>;
 
 const MINUTES_PER_HOUR = 60;
 const MINUTES_PER_DAY = 24 * 60;

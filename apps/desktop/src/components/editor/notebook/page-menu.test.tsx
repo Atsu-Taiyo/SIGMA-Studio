@@ -116,6 +116,8 @@ it("leaves the tape out of the pages which go out from the iPad, where it is ask
     await menuOf(1);
     await pick("PDF");
     expect(wentOut).toHaveBeenLastCalledWith("pdf", [1], false);
+    const bar = document.querySelector("[role=progressbar]")!;
+    expect(["aria-label", "aria-valuenow"].map(name => bar.getAttribute(name)), "how far they have come is not known").toEqual(["出力しています", null]);
     act(() => root.render(<Note key="again" pc={false} note={TAPED}/>));
     await menuOf(2);
     act(() => tape()!.click());

@@ -218,7 +218,7 @@ final class KeyboardTests: UXMeasure {
         tap("入力した文字を戻す"); gone("undo brings no keyboard")
         tap("テキスト・数式"); opens("a new box", pencil: by, CGPoint(x: 300, y: 560)); app.typeText("box"); leave()
         tap("テキスト・数式"); opens("the box again", pencil: by, CGPoint(x: 310, y: 572)); leave()
-        choose("その他"); opens("名前を変える", pencil: by); choose("閉じる"); gone("the dialog is closed")
+        choose("その他"); opens("名前を変更", pencil: by); choose("閉じる"); gone("the dialog is closed")
     }
     func testOnePressOfAFingerBringsTheKeyboard() { onePressOpens(pencil: false) }
     func testOnePressOfThePencilBringsTheKeyboard() { onePressOpens(pencil: true) }

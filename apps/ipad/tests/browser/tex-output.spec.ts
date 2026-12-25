@@ -16,7 +16,7 @@ async function start(page: Page) {
   const tablet = new TabletApp(page, new ShareService([alice.actorId]), alice);
   tablet.put(texExportSampleMaterial());
   await tablet.start();
-  await page.getByRole("button", { name: new RegExp(`^${SAMPLE_TITLE}(?!の操作)`) }).click();
+  await page.getByRole("button", { name: new RegExp(`^${SAMPLE_TITLE}(?! の操作)`) }).click();
   await ready(page);
   await openTransfer(page, "出力する", "TeX");
   await expect(surface(page)).toHaveAttribute("data-paged-surface-state", "ready");

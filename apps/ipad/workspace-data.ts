@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
+import { useWorkspaceBodySearch } from "@/components/workspace/use-workspace-body-search";
 import type { CatalogNode } from "@/features/collaboration/model/catalog";
+import { matchesSearchTerms, searchTerms } from "@/lib/workspace-body-search";
+import type { WorkspaceBodySearchExcerpt } from "@/lib/workspace-body-search-contract";
 import type { WorkspaceSortKey } from "@/lib/workspace-view-preferences";
+import { bodySearch, type SearchedFile } from "./body-search";
 import type { Listing } from "./Workspace";
 import { callNative } from "./shared/native";
 import type { Shared } from "./shared/useShared";
@@ -14,13 +18,21 @@ export interface Item extends Preview {
   location?: string;
   active?: boolean;
   starred?: boolean;
+  /** It is still in the cloud: what is in it is not looked through, and it is not fetched for that. */
   cloudOnly?: boolean;
+  /** The name of its words in the index of the search. A shared material has its shared id. */
+  body?: string;
+  /** Open on a screen here, in front or behind. */
+  open?: boolean;
+  /** Where the words were found in it, when they are not in its name. */
+  excerpt?: WorkspaceBodySearchExcerpt;
   node?: CatalogNode;
   /** Open-only handles outside the displayed folder are never used for drag or file changes. */
   lookup?: boolean;
 }
 
-const normalize = (text: string) => text.normalize("NFKC").toLocaleLowerCase("ja");
+export const bodyOf = (item: Item) => item.node?.sharedDocumentId ?? item.body ?? "";
+const nameOf = (item: Item) => item.name + " " + (item.location ?? "");
 const names = new Intl.Collator("ja", { numeric: true, sensitivity: "base" });
 export function sorted<T extends Pick<Item, "folder" | "name" | "modified">>(items: T[], sortKey: WorkspaceSortKey) {
   return items.sort((a,b) => Number(b.folder) - Number(a.folder)
@@ -46,32 +58,52 @@ export function sharedItems(nodes: CatalogNode[], previews: Record<string, Previ
   });
 }
 
-/** Only actual visits count. Modifying a note on another device must not move it into Recents. */
-export function libraryItems(items: Item[], query: string, sortKey: WorkspaceSortKey) {
-  const terms = normalize(query.trim()).split(/\s+/);
-  const matches = items.filter(item => {
-    const text = normalize(item.name + " " + (item.location ?? ""));
-    return terms.every(term => text.includes(term));
+type Hits = ReadonlyMap<string, WorkspaceBodySearchExcerpt>;
+/**
+ * `matches`: as on the desktop, those with the words in their names come before those which have them only inside (`hits`).
+ * `recent`: only actual visits count. Modifying a note on another device must not move it into Recents.
+ */
+export function libraryItems(items: Item[], query: string, sortKey: WorkspaceSortKey, hits: Hits = new Map()) {
+  const terms = searchTerms(query);
+  const named = items.filter(item => matchesSearchTerms(nameOf(item), terms)), known = new Set(named);
+  const inside = items.flatMap(item => {
+    const excerpt = known.has(item) ? undefined : hits.get(bodyOf(item));
+    return excerpt ? [{ ...item, excerpt }] : [];
   });
   const recent = items.filter(item => !item.folder && item.opened).sort((a,b) => b.opened! - a.opened!);
-  return { matches: sorted(matches, sortKey), recent };
+  return { matches: [...sorted(named, sortKey), ...sorted(inside, sortKey)], recent };
 }
 
-export function useWorkspaceData(data: Listing, shared: Shared | undefined, query: string, sortKey: WorkspaceSortKey) {
-  const { client, nodes, refresh } = shared ?? {};
-  const [index, setIndex] = useState<{ root: string; complete: boolean; items: Item[] }>();
+/** What of an item is looked through besides its name. */
+function searched(item: Item, open = item.open): SearchedFile[] {
+  const fileId = bodyOf(item);
+  return item.folder || item.cloudOnly || !fileId ? [] : [{ fileId, title: nameOf(item), documentPath: item.id, stamp: String(item.modified),
+    shared: !!item.node, open: !!open, updatedAt: new Date(item.modified).toISOString() }];
+}
+
+/** The items of the folder which is shown, as those found elsewhere are: with the way to them. */
+function itemsHere(data: Listing): Item[] {
+  const location = [data.local ? "このiPad内" : data.chosen, ...data.path.map(folder => folder.name)].join(" / ");
+  return data.items.map(item => ({ ...item, location }));
+}
+
+/** `warm`: the field of the search is in use, though nothing is in it yet. */
+export function useWorkspaceData(data: Listing, shared: Shared | undefined, query: string, sortKey: WorkspaceSortKey, warm = false) {
+  const { client, nodes, refresh, materials } = shared ?? {};
+  /** `here`: what the listing showed when the rest was looked up. */
+  const [index, setIndex] = useState<{ root: string; complete: boolean; here: Item[]; items: Item[] }>();
   const [cache, setCache] = useState<{ client: Shared["client"]; previews: Record<string, Preview> }>();
-  const search = !!query.trim();
+  const needle = !!query.trim(), search = needle || warm;
   const root = data.root;
   const complete = index?.root === root && index.complete;
   useEffect(() => {
     if (complete) return;
     let current = true;
-    void callNative<Item[]>("libraryIndex", { root, search }).then(items => {
-      if (current) setIndex({ root, complete: search, items: (items ?? []).map(item => ({ ...item, lookup: true })) });
-    }, () => {});
+    void callNative<Item[]>("libraryIndex", { root: data.root, search }).catch(() => []).then(items => {
+      if (current) setIndex({ root: data.root, complete: search, here: itemsHere(data), items: (items ?? []).map(item => ({ ...item, lookup: true })) });
+    });
     return () => { current = false; };
-  }, [root, search, complete]);
+  }, [data, search, complete]);
   useEffect(() => {
     if (client) void refresh?.();
   }, [client, refresh]);
@@ -85,10 +117,20 @@ export function useWorkspaceData(data: Listing, shared: Shared | undefined, quer
     return () => { current = false; };
   }, [client, nodes, root]);
   const files = useMemo(() => sharedItems(nodes ?? [], cache && cache.client === client ? cache.previews : {}), [client, nodes, cache]);
-  return useMemo(() => {
-    const here = [data.local ? "このiPad内" : data.chosen, ...data.path.map(f => f.name)].join(" / ");
-    const current = data.items.map(item => ({ ...item, location: here }));
-    const others = index?.root === root ? index.items : [];
-    return { ...libraryItems([...current, ...others, ...files], query, sortKey), files: sorted([...files], sortKey) };
-  }, [data, files, index, query, root, sortKey]);
+  // All of the notes have to be known first. While a new listing is looked up, the search goes on in the last one.
+  const open = useMemo(() => {
+    if (!index?.complete) return null;
+    const screen = (id: string) => materials?.find(material => material.id === id);
+    return bodySearch.open({ account: client?.user.actorId ?? null,
+      files: [...[...index.here, ...index.items].flatMap(item => searched(item)), ...files.flatMap(item => searched(item, !!screen(bodyOf(item))))],
+      material: async id => screen(id)?.view.renderer.project() ?? client!.preview(id) });
+  }, [index, files, client, materials]);
+  const { hits, pending } = useWorkspaceBodySearch(query, { warm, open });
+  const lists = useMemo(() => {
+    const items = [...itemsHere(data), ...index?.root === root ? index.items : []];
+    return { ...libraryItems([...items, ...files], query, sortKey, hits), files: sorted([...files], sortKey), away: items.filter(item => item.cloudOnly && !item.folder).length };
+  }, [data, files, index, query, root, sortKey, hits]);
+  return { ...lists,
+    /** More may come: not every note is known yet, or not all of them have been looked through. */
+    pending: needle && (!complete || pending || !!client && !nodes && !shared?.error) };
 }

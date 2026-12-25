@@ -1,15 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { Button, IconButton } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { Icon, useIconName } from "@/components/ui/Icon";
+import { ICONS } from "@/components/ui/icons";
 import { SearchField } from "@/components/ui/SearchField";
+import { Shimmer } from "@/components/ui/Shimmer";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "@/components/ui/Menu";
 import { NoteMark } from "./NoteMark";
 import { WorkspaceConfirmDialog } from "@/components/workspace/WorkspaceConfirmDialog";
+import { WorkspaceSearchExcerpt } from "@/components/workspace/WorkspaceSearchExcerpt";
+import { SEARCH_RESULT_PAGE_SIZE, WorkspaceSearchMore } from "@/components/workspace/WorkspaceSearchMore";
 import { useWorkspaceViewPreference } from "@/lib/workspace-view-preferences";
 import { formatDateTime } from "@/components/workspace/workspace-format";
 import type { SigmaDocument } from "@/features/document";
+import { DocumentTitleText } from "@/features/rendering/adapters/react";
 import { countCommentThreads, type CommentView } from "@/lib/comments";
 import { sendToTablet } from "@/components/editor/notebook/host";
+import { bodySearch, type FoundIn } from "./body-search";
 import { KINDS } from "./CreateDialog";
 import { ImportNotes } from "./ImportNotes";
 import { NewFolderDialog, RenameDialog } from "./NameDialogs";
@@ -20,7 +27,7 @@ import { AccountMenu } from "./shared/SharedWorkspace";
 import type { SharingItem } from "./shared/sharing";
 import type { Shared } from "./shared/useShared";
 import { callNative } from "./shared/native";
-import { sorted, useWorkspaceData, type Item } from "./workspace-data";
+import { bodyOf, sorted, useWorkspaceData, type Item } from "./workspace-data";
 import { LoadingPart } from "./Loading";
 import { CreateMenu, SortMenu, WRITE_ON_PDF } from "./WorkspaceMenus";
 import { useNarrow } from "./use-narrow";
@@ -112,8 +119,10 @@ function useDragState() {
   return {lifted,target,taps};
 }
 
-export function Workspace({ data, back, note, create, shared, sharedView=false, showShared, share }: {data:Listing; back?():void; note?:Pick<SigmaDocument, "comments">; create(kind?:NewKind):void;
-  shared?:Shared; sharedView?:boolean; showShared?(shown:boolean):void; share?(item:SharingItem):void}) {
+export function Workspace({ data, back, note, create, shared, sharedView=false, showShared, share, find }: {data:Listing; back?():void; note?:Pick<SigmaDocument, "comments">; create(kind?:NewKind):void;
+  shared?:Shared; sharedView?:boolean; showShared?(shown:boolean):void; share?(item:SharingItem):void;
+  /** Said before anything opens: what is to be shown in it, when it is a result with the words inside. */
+  find?(found?:FoundIn):void}) {
   const counts = countCommentThreads(note?.comments);
   function openDiscussion(filter: CommentView) {
     if (!back) return;
@@ -122,6 +131,8 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
   }
   useEffect(()=>()=>{ void callNative("libraryCoverStop").catch(()=>{}); },[]);
   const [query, search] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [more, showMore] = useState({needle:"",count:SEARCH_RESULT_PAGE_SIZE});
   const t = useT("workspace"), nameOf = useIconName();
   const [section, setSection] = useState<"folder"|"bookmarks"|"recent">("folder");
   const [list, setList] = useState(false);
@@ -139,12 +150,13 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
   const path = [{id:data.root,name:rootName},...data.path];
   const place = path[path.length-1];
   const needle = query.trim();
-  const library = useWorkspaceData(data,shared,query,view.sortKey);
+  const library = useWorkspaceData(data,shared,query,view.sortKey,searching);
+  const limit = more.needle===needle ? more.count : SEARCH_RESULT_PAGE_SIZE;
   const sharing = !!(sharedView && shared?.account.user);
   const bookmarks = !sharing && section==="bookmarks";
   const recent = !sharing && section==="recent";
   const folderView = !needle && !sharing && section==="folder";
-  const shown = needle ? library.matches : sharing ? library.files : recent ? library.recent
+  const shown = needle ? library.matches.slice(0,limit) : sharing ? library.files : recent ? library.recent
     : sorted(data.items.filter(item=>!bookmarks || item.starred),view.sortKey);
   const folders = shown.filter(item=>item.folder), notes = shown.filter(item=>!item.folder);
   const resume = folderView && !data.path.length && !selecting ? library.recent.slice(0,3) : [];
@@ -173,6 +185,8 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
   const writable = (item:Item)=>!item.node && !item.lookup;
   const open = (item:Item) => {
     if (selecting && writable(item)) { choose(item); return; }
+    const docId = item.excerpt && bodySearch.docId(bodyOf(item));
+    find?.(docId === undefined ? undefined : {docId,query:needle});
     if (item.node) {
       if (item.node.sharedDocumentId === shared?.opened?.id && back) back();
       else void shared?.open(item.node);
@@ -209,7 +223,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
     setReturned(false);
     send("refresh");
   },[returned,busy]);
-  const actions = (item:Entry) => <IconButton className="tablet-item-more" tone="ghost" label={item.name+"の操作"} aria-haspopup="menu"
+  const actions = (item:Entry) => <IconButton className="tablet-item-more" tone="ghost" label={t("action.itemMenu",{name:item.name})} aria-haspopup="menu"
     onClick={event=>{ anchor.current = event.currentTarget; setActionItem(item); }}><Icon name="more" size={14}/></IconButton>;
   // A single, anchored menu avoids constructing hundreds of identical trees before a note can open.
   const actionMenu = (item:Entry) => {
@@ -219,16 +233,17 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
         {!item.folder && shared?.account.configured && <MenuItem icon={<Icon name="share"/>}
           onSelect={()=>share?.(node ? {name,shared:node.sharedDocumentId!} : {name,note:item.id})}>{nameOf("share")}</MenuItem>}
         {!node && <>
-          <MenuItem icon={<Icon name="rename"/>} onSelect={()=>ask({kind:"rename",item})}>名前を変える</MenuItem>
+          <MenuItem icon={<Icon name="rename"/>} onSelect={()=>ask({kind:"rename",item})}>{nameOf("rename")}</MenuItem>
           {!item.folder && <MenuItem icon={<Icon name="duplicate"/>} onSelect={()=>send("duplicate",{id:item.id})}>{nameOf("duplicate")}</MenuItem>}
           {others.length>0 && <MenuSub>
-            <MenuSubTrigger icon={<Icon name="moveTo"/>}>移動</MenuSubTrigger>
+            {/* The word of the PC is that of a folder: it has no such item for a material. */}
+            <MenuSubTrigger icon={<Icon name="moveTo"/>}>{item.folder ? nameOf("moveTo") : "移動"}</MenuSubTrigger>
             <MenuSubContent className="tablet-menu">
               {others.map(target=><MenuItem key={target.id} icon={<Icon name="folder"/>} onSelect={()=>send("move",{id:item.id,to:target.id})}>{target.name}</MenuItem>)}
             </MenuSubContent>
           </MenuSub>}
           <MenuItem icon={<Icon name="bookmark" filled={item.starred}/>} onSelect={()=>send("bookmark",{id:item.id})}>
-            {item.starred ? "ブックマークを外す" : "ブックマークに追加"}</MenuItem>
+            {t(item.starred ? "bookmarks.menuRemove" : "bookmarks.menuAdd")}</MenuItem>
           <MenuSeparator/>
           <MenuItem danger icon={<Icon name="delete"/>} onSelect={()=>ask({kind:"remove",item})}>{nameOf("delete")}</MenuItem>
         </>}
@@ -239,7 +254,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
   const chosen = data.items.filter(item=>selected.has(item.id));
   const moveTargets = targets.filter(target=>!selected.has(target.id));
   const collapsed = compact ? !drawer : view.sidebarCollapsed;
-  const title = needle ? "検索結果" : sharing ? t("sharedItems") : recent ? "最近" : bookmarks ? "ブックマーク" : place.name;
+  const title = needle ? t("search.results") : sharing ? t("sharedItems") : recent ? "最近" : bookmarks ? "ブックマーク" : place.name;
   const showLocation = !!needle || recent || sharing;
   const card = (item: Item, mini=false) => {
     const {node,name,modified} = item;
@@ -249,14 +264,16 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
     const stamp = mini || recent ? item.opened : modified;
     const date = stamp ? formatDateTime(new Date(stamp).toISOString(),"ja") : "";
     const key = node ? shared?.account.user?.actorId+":"+node.id : item.id;
+    const excerpt = item.excerpt && "found-"+bodyOf(item);
     return <article key={key} data-active={active} data-drag-id={canEdit ? item.id : undefined} data-drag-kind="note" data-drag-name={name}
       data-drag-cover={item.cover} data-lifted={canEdit && lifted.includes(item.id) || undefined}>
-      <Button tone="ghost" aria-label={name+(viewer ? "、"+t("webShared.viewer") : "")} disabled={!!node && shared?.busy}
+      <Button tone="ghost" aria-label={name+(viewer ? "、"+t("webShared.viewer") : "")} disabled={!!node && shared?.busy} aria-describedby={excerpt}
         aria-pressed={canEdit && selecting ? selected.has(item.id) : undefined} onClick={()=>open(item)}>
         <WorkspaceCover key={item.cover} item={item}/>
         <span className="tablet-meta">
           <span className="tablet-note-name">{item.starred && <Icon name="bookmark" size={14} filled/>}
-            <strong>{name}</strong>{node && <Icon name="shared" size={14} aria-label={t("sharedItems")}/>}{item.cloudOnly && <Icon name="inCloud" size={14}/>}</span>
+            <strong><DocumentTitleText title={name}/></strong>{node && <Icon name="shared" size={14} aria-label={t("sharedItems")}/>}{item.cloudOnly && <Icon name="inCloud" size={14}/>}</span>
+          {item.excerpt && <span id={excerpt}><WorkspaceSearchExcerpt excerpt={item.excerpt}/></span>}
           <span className="tablet-details">{viewer && <em>{t("webShared.viewer")}</em>}
             {showLocation && item.location && <span>{item.location}</span>}<time>{active ? "編集中" : date}</time></span>
         </span>
@@ -276,11 +293,11 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
     </aside>
     <main inert={compact && drawer}>
       <header>
-        {back && <Button tone="ghost" aria-label="編集に戻る" className="tablet-back" onClick={back}><Icon name="backToEditor" size={14}/><span>編集に戻る</span></Button>}
+        {back && <Button tone="ghost" aria-label={nameOf("backToEditor")} className="tablet-back" onClick={back}><Icon name="backToEditor" size={14}/><span>{nameOf("backToEditor")}</span></Button>}
         <IconButton label={nameOf(collapsed ? "openSidebar" : "closeSidebar")} tone="ghost"
           onClick={()=>compact ? setDrawer(!drawer) : setView({sidebarCollapsed:!collapsed})}><Icon name={collapsed ? "openSidebar" : "closeSidebar"} size={18}/></IconButton>
         <SearchField className="tablet-search" size="lg" aria-label="すべてを検索" placeholder="すべてを検索" value={query}
-          onChange={value=>{ search(value); setSelecting(false); }}/>
+          onFocus={()=>setSearching(true)} onBlur={()=>setSearching(false)} onChange={value=>{ search(value); setSelecting(false); }}/>
         {back && counts.open>0 && <Menu>
           <MenuTrigger asChild><IconButton tone="ghost" label={nameOf("comments")}><Icon name="comments" size={18}/></IconButton></MenuTrigger>
           <MenuContent className="tablet-menu">
@@ -290,7 +307,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
         </Menu>}
         {menu}
       </header>
-      <div className="tablet-items" onScroll={event=>scrollCovers(event.currentTarget.scrollTop)} key={[place.id,section,sharing,!!needle].join("|")} data-list={list}
+      <div className="tablet-items" onScroll={event=>scrollCovers(event.currentTarget.scrollTop)} key={[place.id,section,sharing,!!needle].join("|")} data-list={list} aria-busy={library.pending || undefined}
         data-drop={target!=="" && target===place.id || undefined} {...taps}>
       {!!resume.length && <section className="tablet-resume">
         <Button tone="ghost" onClick={()=>go("recent")}>最近<Icon name="next"/></Button>
@@ -312,6 +329,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
               onClick={()=>send("enter",{id:folder.id})}>{folder.name}</Button><Icon name="next" size={14}/>
           </div>)}
           <h1>{title}</h1>
+          {library.pending && <span className="workspace-body-search-progress"><Shimmer>{t("search.searchingBody")}</Shimmer></span>}
         </nav>
         {sharing && shared && <IconButton tone="ghost" label={nameOf("refresh")} onClick={()=>void shared.refresh()} disabled={shared.busy}><Icon name="refresh" size={18}/></IconButton>}
         {shown.some(writable) && <Button tone="ghost" onClick={()=>setSelecting(true)}>選択</Button>}
@@ -321,6 +339,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
         </IconButton>
       </div>}
       {(sharing || needle || recent) && shared?.error && <p role="alert" className="tablet-shared-error">{shared.error}</p>}
+      {!!needle && library.away>0 && <p className="tablet-away"><Icon name="inCloud" size={14}/>{t("search.notHere",{count:library.away})}</p>}
         {folders.length>0 && <div className="tablet-folders">
           {folders.map(item=><div key={item.id} className="tablet-folder" data-drag-id={writable(item) ? item.id : undefined} data-drag-kind="folder" data-drag-name={item.name}
             data-drop={target===item.id || undefined} data-lifted={lifted.includes(item.id) || undefined}>
@@ -330,16 +349,18 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
           </div>)}
         </div>}
         {notes.length>0 && <div className="tablet-notes">{notes.map(item=>card(item))}</div>}
-        {!shown.length && (sharing && !needle
+        {!!needle && library.matches.length>limit && <WorkspaceSearchMore remaining={library.matches.length-limit}
+          onShowMore={()=>showMore({needle,count:limit+SEARCH_RESULT_PAGE_SIZE})}/>}
+        {/* The words may still be found inside a note. */}
+        {!shown.length && !library.pending && (sharing && !needle
           ? !shared?.nodes ? !shared?.error && <LoadingPart>{t("webShared.loading")}</LoadingPart>
-            : <div className="tablet-empty">{t("webShared.empty")}</div>
-          : recent && !needle ? <div className="tablet-empty">最近開いたノートはありません</div>
+            : <EmptyState className="tablet-empty" icon={ICONS.shared.picture} message={t("webShared.empty")}/>
+          : recent && !needle ? <EmptyState className="tablet-empty" icon={ICONS.recent.picture} message="最近開いたノートはありません"/>
           : needle || bookmarks
-          ? <div className="tablet-empty">
-              <strong>{needle ? "「"+query.trim()+"」は見つかりません" : "このフォルダにブックマークはありません"}</strong>
-              <Button tone="secondary" onClick={()=>{go("folder");}}><Icon name="close" size={14}/>すべて表示</Button>
-            </div>
-          : <div className="tablet-empty tablet-start">
+          ? <EmptyState className="tablet-empty" icon={needle ? ICONS.notFound.picture : ICONS.bookmark.picture}
+              message={needle ? "「"+query.trim()+"」は見つかりません" : "このフォルダにブックマークはありません"}
+              action={<Button tone="secondary" onClick={()=>{go("folder");}}><Icon name="close" size={14}/>すべて表示</Button>}/>
+          : <div className="tablet-start">
               <strong>最初のノートを作りましょう</strong>
               <div>{[...KINDS.map(({value,...shown})=>({...shown,start:()=>create(value)})),{...WRITE_ON_PDF,start:()=>takeIn("pdf")}].map(({label,icon,start})=>
                 <Button key={label} tone="secondary" aria-label={label} onClick={start}><Icon name={icon} size={18}/><b>{label}</b></Button>)}</div>

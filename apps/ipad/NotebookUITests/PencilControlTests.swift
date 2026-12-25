@@ -61,19 +61,19 @@ final class PencilControlTests: UXMeasure {
         field.typeText("Physics")
         press("閉じる"); gone("作成", after: "閉じる")
         note()
-        press("ホーム"); expect("編集に戻る", after: "ホーム")
+        press("ホーム"); expect("編集画面に戻る", after: "ホーム")
         press("サイドバーを閉じる"); expect("サイドバーを開く", after: "サイドバーを閉じる"); press("サイドバーを開く")
         press("新しい順"); press("名前順"); expect("名前順", after: "並べ替え")
         press("新しく作る"); press("新しいフォルダ"); expect("作成", after: "新しいフォルダ"); press("作成"); gone("作成", after: "作成")
-        press("無題のノートの操作"); press("ブックマークに追加")
+        press("無題のノート の操作"); press("ブックマークに追加")
         press("ブックマーク"); expect("無題のノート", after: "ブックマーク"); press("このiPad内")
-        press("無題のノートの操作"); press("名前を変える"); expect("閉じる", after: "名前を変える"); press("閉じる"); gone("閉じる", after: "閉じる")
-        press("無題のノートの操作"); press("複製"); expect("無題のノート のコピー", after: "複製")
-        press("無題のノート のコピーの操作"); press("移動"); expect("新しいフォルダ", after: "移動"); press("新しいフォルダ")
+        press("無題のノート の操作"); press("名前を変更"); expect("閉じる", after: "名前を変更"); press("閉じる"); gone("閉じる", after: "閉じる")
+        press("無題のノート の操作"); press("複製"); expect("無題のノート のコピー", after: "複製")
+        press("無題のノート のコピー の操作"); press("移動"); expect("新しいフォルダ", after: "移動"); press("新しいフォルダ")
         gone("無題のノート のコピー", after: "移動")
-        press("無題のノートの操作"); press("削除"); expect("削除する", after: "削除"); press("キャンセル"); gone("削除する", after: "キャンセル")
+        press("無題のノート の操作"); press("削除"); expect("削除する", after: "削除"); press("キャンセル"); gone("削除する", after: "キャンセル")
         shot("k-library")
-        press("編集に戻る"); sleep(1)
+        press("編集画面に戻る"); sleep(1)
         XCTAssertEqual(ink(paper), 0, "nothing was drawn on the paper under the dialogs")
     }
 
@@ -125,7 +125,7 @@ final class PencilControlTests: UXMeasure {
         for i in 1...5 {
             let y = 260+CGFloat(i)*90
             pencil([(0...30).map { CGPoint(x: 200+CGFloat($0)*8, y: y+20*sin(CGFloat($0)/3)) }])
-            press("その他"); press("名前を変える"); expect("閉じる", after: "名前を変える")
+            press("その他"); press("名前を変更"); expect("閉じる", after: "名前を変更")
             // The name is chosen as a whole, so that typing replaces it.
             name += "\(i)"; app.typeText(name); press("閉じる")
             XCTAssertFalse(any("同期に競合があります。別名で保存してください").firstMatch.waitForExistence(timeout: 2), "rename \(i)")
@@ -158,7 +158,7 @@ final class PencilControlTests: UXMeasure {
         start()
         XCTAssertNotNil(shown("新しく作る", within: 30))
         note()
-        press("その他"); press("名前を変える"); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3), "the name")
+        press("その他"); press("名前を変更"); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3), "the name")
         // Closed in the middle of the name: what was typed is the name.
         app.typeText("Limits"); press("閉じる"); expect("Limits", after: "the name")
         press("テキスト・数式"); press(at: CGPoint(x: 300, y: 218))

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Switch } from "@/components/ui/settings";
-import { Button } from "@/components/ui/Button";
+import { SettingsRow, Switch } from "@/components/ui/settings";
+import { Button, IconButton } from "@/components/ui/Button";
 import { Icon, useIconName } from "@/components/ui/Icon";
 import { Inline, Stack } from "@/components/ui/layout";
 import type { LocalFontBridge } from "@/lib/local-font-contracts";
@@ -149,28 +149,22 @@ export function ExtensionsPanel() {
       const font = fonts.find(face => face.id === row.id);
       const action = !row.version ? "差し替え" : !row.installed ? "入れる"
         : row.update ? "更新" : row.repair ? "入れ直す" : null;
-      return <div key={row.id} className="tablet-font" role="group" aria-label={row.name}>
-        <div><strong>{row.name}</strong>
-          {row.version ? <span>フォント · {row.version}</span> :
-            font && <span style={{ fontFamily: family(font) }}>あいう ABC 123</span>}
-        </div>
-        <Inline gap="xs">
+      return <SettingsRow key={row.id} role="group" aria-label={row.name} label={row.name}
+        description={row.version ? <>フォント · {row.version}</> : font && <span style={{ fontFamily: family(font) }}>あいう ABC 123</span>}
+        control={<Inline gap="md">
           {removing === row.id ? <>
-            <Button tone="ghost" onClick={() => setRemoving("")}>キャンセル</Button>
-            <Button tone="secondary" disabled={busy} onClick={() => { setRemoving(""); perform("remove", row.id); }}>削除する</Button>
+            <Button tone="secondary" onClick={() => setRemoving("")}>キャンセル</Button>
+            <Button tone="danger-solid" disabled={busy} onClick={() => { setRemoving(""); perform("remove", row.id); }}>削除する</Button>
           </> : <>
             {action && <Button tone="secondary" disabled={busy}
               onClick={() => row.version ? perform("install", row.id) : choose(row.id)}>{action}</Button>}
             {row.installed && <>
-              <label className="tablet-font-switch">
-                <Switch label={row.name} checked={row.enabled} disabled={busy}
-                  onCheckedChange={enabled => perform(enabled ? "enable" : "disable", row.id)}/>
-              </label>
-              <Button tone="ghost" iconOnly disabled={busy} aria-label={row.name + "を削除"} onClick={() => setRemoving(row.id)}><Icon name="delete" size={14}/></Button>
+              <Switch label={row.name} checked={row.enabled} disabled={busy}
+                onCheckedChange={enabled => perform(enabled ? "enable" : "disable", row.id)}/>
+              <IconButton tone="danger" label={row.name + "を削除"} disabled={busy} onClick={() => setRemoving(row.id)}><Icon name="delete" size={14}/></IconButton>
             </>}
           </>}
-        </Inline>
-      </div>;
+        </Inline>}/>;
     })}
     <p>ファイルを教材に変換する拡張機能は、PC の SIGMA Studio で使えます。変換した教材は iPad で開けます。</p>
   </Stack>;

@@ -22,6 +22,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const DESKTOP = "apps/desktop";
+/** 検査するアプリ。iPad の画面のコード (apps/ipad) にも、PC と同じ規則を掛ける。 */
+const APPS = [DESKTOP, "apps/ipad"];
+/** apps/desktop からの相対パスを、リポジトリのルートからのパスにする (iPad のファイルは `../ipad/…`)。 */
+const fromRoot = (file) => path.posix.join(DESKTOP, file);
 export const SUPPRESSIONS = `${DESKTOP}/eslint-suppressions.json`;
 export const DOCUMENT_VALUES = `${DESKTOP}/document-values.json`;
 const DOCUMENT_VALUE_RULE = "design-system/document-value";
@@ -286,7 +290,7 @@ export function addedExceptionsMarkdown(exceptions, baseRef) {
     "",
     "| ファイル | 行 | 規則 | 理由 |",
     "| --- | --- | --- | --- |",
-    ...exceptions.map(({ file, line, rule, reason }) => `| ${cell(`${DESKTOP}/${file}`)} | ${line} | ${cell(rule)} | ${cell(reason) || "(理由なし)"} |`),
+    ...exceptions.map(({ file, line, rule, reason }) => `| ${cell(fromRoot(file))} | ${line} | ${cell(rule)} | ${cell(reason) || "(理由なし)"} |`),
     "",
   ].join("\n");
 }
@@ -302,7 +306,7 @@ export function reportAddedExceptions(exceptions, baseRef, { log = console.log, 
     log(`${baseRef} から足したデザインの例外はありません。`);
   } else {
     log(`${baseRef} から足したデザインの例外 (${exceptions.length} 件。理由は PR のレビューで確かめる):`);
-    for (const { file, line, rule, reason } of exceptions) log(`  ${DESKTOP}/${file}:${line}  ${rule}  -- ${reason || "(理由なし)"}`);
+    for (const { file, line, rule, reason } of exceptions) log(`  ${fromRoot(file)}:${line}  ${rule}  -- ${reason || "(理由なし)"}`);
   }
   if (summaryPath) appendFileSync(summaryPath, `${addedExceptionsMarkdown(exceptions, baseRef)}\n`);
 }
@@ -450,14 +454,14 @@ export async function rulesAtRef(ref) {
 const SOURCE_FILE = /\.(?:css|[cm]?[jt]sx?)$/;
 
 /**
- * base から apps/desktop の中で変わったファイル (作業ツリーの中身と、まだ git に伝えていない新しいファイルを含む)。
+ * base から検査するアプリ (APPS) の中で変わったファイル (作業ツリーの中身と、まだ git に伝えていない新しいファイルを含む)。
  * git の一覧は -z で取る。-z が無いと、日本語などの名前は引用符とエスケープ (`"\347\224\273..."`) で返ってくる。
  * @param {string} ref
  * @param {{cwd?: string}} [options] リポジトリのルート
  * @returns {Array<{status: string, basePath?: string, headPath?: string}>} パスはリポジトリのルートから
  */
 export function fileChangesSince(ref, { cwd = root } = {}) {
-  const fields = git(["diff", "--name-status", "-z", "-M", ref, "--", DESKTOP], cwd).split("\0");
+  const fields = git(["diff", "--name-status", "-z", "-M", ref, "--", ...APPS], cwd).split("\0");
   const changes = [];
   for (let index = 0; index < fields.length; ) {
     const status = fields[index++];
@@ -469,7 +473,7 @@ export function fileChangesSince(ref, { cwd = root } = {}) {
     const file = fields[index++];
     changes.push({ status, basePath: status.startsWith("A") ? undefined : file, headPath: status.startsWith("D") ? undefined : file });
   }
-  for (const file of git(["ls-files", "--others", "--exclude-standard", "-z", "--", DESKTOP], cwd).split("\0")) {
+  for (const file of git(["ls-files", "--others", "--exclude-standard", "-z", "--", ...APPS], cwd).split("\0")) {
     if (file) changes.push({ status: "A", headPath: file });
   }
   return changes;
@@ -576,7 +580,7 @@ async function check(baseRef) {
     }
     if (added.length > 0) {
       report(`${baseRef} から足した行・書き換えた行にデザインの決まりの違反があります (件数が記録の内でも落とします):`);
-      for (const { file, line, column, rule } of added) report(`  ${DESKTOP}/${file}:${line}:${column}  ${rule}`);
+      for (const { file, line, column, rule } of added) report(`  ${fromRoot(file)}:${line}:${column}  ${rule}`);
     }
     if (allowed) {
       console.log(`PR に ${ALLOW_INCREASE_LABEL} ラベルが付いているので通します。`);

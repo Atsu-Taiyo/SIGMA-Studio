@@ -36,6 +36,8 @@ export interface EmbeddedEditorHost {
    * takes no input, like an unfocused pane of the desktop app. Its pencil tools are put away.
    */
   background?: boolean;
+  /** The words with which the search of the library found it: the place comes to the middle of the screen, once for each object. */
+  found?: { readonly query: string };
   /** What a file handed to someone else contains. Without it, the document as it is. */
   contents?: (document: SigmaDocument) => string;
   /** Puts text on the clipboard, where the page itself may not. */

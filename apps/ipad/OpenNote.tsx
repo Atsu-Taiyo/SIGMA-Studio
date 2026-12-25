@@ -5,6 +5,7 @@ import { notebookHost, sendToTablet } from "@/components/editor/notebook/host";
 import { closeJournal } from "@/components/editor/notebook/ink-journal";
 import type { SigmaDocument } from "@/features/document";
 import { requiredSigmaDocVersion } from "@/features/document/model/version";
+import type { FoundIn } from "./body-search";
 import { NoteMark } from "./NoteMark";
 import { ScreenGuard } from "./ScreenGuard";
 import { materials } from "./materials";
@@ -52,7 +53,9 @@ export interface NoteEvents {
  * One note which is open in a tab. Only the one in front is shown and takes input; the one behind keeps its pages,
  * place, zoom and history of changes as they were, and goes on saving to its own file under its own session.
  */
-export function OpenNote({ opened, front, covered, events, share }: { opened: Opened; front: boolean; covered: boolean; events: NoteEvents;
+export function OpenNote({ opened, front, covered, found, events, share }: { opened: Opened; front: boolean; covered: boolean; events: NoteEvents;
+  /** The result of the search for which a note came to the front. */
+  found?: FoundIn;
   /** For a note of the library, where the app can share. */
   share?(name: string): void }) {
   /** The note as it was opened. What is written since then is in its editor, and here in `screen`: a letter does not draw this again. */
@@ -118,7 +121,6 @@ export function OpenNote({ opened, front, covered, events, share }: { opened: Op
     // Reading it again is a new screen of the same note: the strokes of the old one are with the app.
     return () => closeJournal(session);
     // `front` is read when the note opens, not followed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened, contents]);
 
   // Only the note in front takes touches, messages about its file and the name it is saved under.
@@ -154,6 +156,7 @@ export function OpenNote({ opened, front, covered, events, share }: { opened: Op
     <ScreenGuard key={session + read.docId} library><Suspense>
       <EditorShell loadCommentMentionCandidates={loadMembers} embeddedHost={{
         notebook: true, mark: <NoteMark size={32}/>, document: read, name, inkSession: session, background: !front,
+        found: front && !covered && found?.docId === read.docId ? found : undefined,
         rename(name) {
           setName(name);
           sendToTablet({ action: "workspace", operation: "rename", name });

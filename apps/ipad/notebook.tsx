@@ -4,6 +4,7 @@ import { NoteTabs, type Tab } from "./NoteTabs";
 import { Button } from "@/components/ui/Button";
 import { Toast } from "@/components/ui/Toast";
 import { Workspace, type Listing } from "./Workspace";
+import type { FoundIn } from "./body-search";
 import { keepTypedName, RenameDialog, typedName } from "./NameDialogs";
 import { NotebookPreferences } from "@/components/editor/notebook/NotebookPreferences";
 import { AiAccount } from "./ai/AiSettings";
@@ -48,6 +49,14 @@ const renameFront = (name: string) => window.dispatchEvent(new CustomEvent("sigm
 
 function App() {
   const [library, setLibrary] = useState<Listing>();
+  /** What the result of the search which was pressed last is to show in its note. It waits in `wanted` until the library has gone. */
+  const [found, setFound] = useState<FoundIn>();
+  const wanted = useRef<{ found?: FoundIn }>(undefined);
+  const leaveLibrary = useCallback(() => {
+    setLibrary(undefined);
+    if (wanted.current) setFound(wanted.current.found);
+    wanted.current = undefined;
+  }, []);
   const [status, setStatus] = useState("");
   /** The notes open in tabs which have a screen: the one in front and the one shown before it. */
   const [notes, setNotes] = useState<{ key: string; opened: Opened }[]>([]);
@@ -68,7 +77,7 @@ function App() {
   const [ended, setEnded] = useState<string>();
   const sigma = useShared({ notice: setNotice,
     // A shared material which was opened is shown at once, in front of the notes.
-    shown: (id: string) => { setFront(sharedScreen(id)); setLibrary(undefined); },
+    shown: (id: string) => { setFront(sharedScreen(id)); leaveLibrary(); },
     ended(id, note) {
       const tab = tabs.find(tab => tab.shared === id);
       if (library) { showShared(sharedView && !note); sendToTablet({ action: "workspace" }); }
@@ -117,7 +126,7 @@ function App() {
       // At once: what the app sends next for this screen may come before the screen is drawn.
       openJournal(detail.session, detail.ink);
       // The open note was changed on another device. That does not take the library off the screen.
-      if (!detail.again) setLibrary(undefined);
+      if (!detail.again) leaveLibrary();
       setStatus("");
       setError("");
       // Read again: the same screen goes on with what the file has now. Without a word which one, the one in front.
@@ -145,7 +154,7 @@ function App() {
       setLibrary(detail.path[0]?.id === detail.root ? { ...detail, path: detail.path.slice(1) } : detail);
     };
     // The note asked for is the one in front.
-    const back = ()=>{ setLibrary(undefined); setOpening(false); };
+    const back = ()=>{ leaveLibrary(); setOpening(false); };
     const message = (e:Event)=>setStatus((e as CustomEvent<string>).detail);
     const saved = ()=>setStatus("");
     const start = ()=>create({});
@@ -179,7 +188,7 @@ function App() {
       window.removeEventListener("sigma-open", load);
       window.removeEventListener("sigma-import",openArchive);
     };
-  }, []);
+  }, [leaveLibrary]);
   useEffect(()=>{
     const changed=()=>{ if(library) sendToTablet({action:"workspace",operation:"default"}); };
     window.addEventListener("sigma-location",changed);
@@ -240,12 +249,12 @@ function App() {
       const { from, to } = (event as CustomEvent<{ from: string; to: string }>).detail;
       // The app names the tab of a note after its file. A shared material has none here.
       if (openedShared && actor) sendToTablet({ action: "tabs", operation: "shared", shared: openedShared.id, actor, name: to });
-      setUndoable(takingBack.current || !frontDoc ? undefined : { message: "名前を変えました", undo: "前の名前に戻す", name: from, doc: frontDoc });
+      setUndoable(takingBack.current || !frontDoc ? undefined : { message: t("status.renamed"), undo: "前の名前に戻す", name: from, doc: frontDoc });
     };
     window.addEventListener("sigma-undoable", done);
     window.addEventListener("sigma-renamed", renamed);
     return () => { window.removeEventListener("sigma-undoable", done); window.removeEventListener("sigma-renamed", renamed); };
-  }, [frontDoc, openedShared, actor]);
+  }, [frontDoc, openedShared, actor, t]);
   // The note in front gets another name, from the menu of its tab or from "…". Another note in front ends the dialog without
   // a word of it going there. The app or this page went away while a name was typed: the dialog comes back with it when the
   // note is in front again.
@@ -273,12 +282,12 @@ function App() {
     </div>}
     {/* Only the materials of the account signed in now: in the moment after another signs in, the last one's are not drawn. */}
     {user && sigma.materials.filter(material => material.actorId === user.actorId).map(material => <OpenShared key={material.id} material={material} user={user}
-      front={!error && material === openedShared} covered={!!library} share={name => setSharing({ name, shared: material.id })}/>)}
+      front={!error && material === openedShared} covered={!!library} found={found} share={name => setSharing({ name, shared: material.id })}/>)}
     {/* Behind a shared material or a message, the notes keep their screens: coming back shows them as they were left. */}
     {notes.map(note => <OpenNote key={note.key} opened={note.opened} front={!error && !sharedFront && note.opened.session === front}
-      covered={!!library} events={events} share={sigma.account.configured ? name => setSharing({ name, screen: note.key }) : undefined}/>)}
+      covered={!!library} found={found} events={events} share={sigma.account.configured ? name => setSharing({ name, screen: note.key }) : undefined}/>)}
     {library && <Workspace data={library} create={kind=>create({kind})} note={openedShared ? sharedDocument : error ? undefined : facts}
-      back={openedShared || editing ? ()=>{setLibrary(undefined);setStatus("");} : undefined}
+      back={openedShared || editing ? ()=>{leaveLibrary();setStatus("");} : undefined} find={found=>{ wanted.current = {found}; }}
       shared={sigma} sharedView={sharedView} showShared={showShared} share={setSharing}/>}
     {library && <ToolHints on={LIBRARY_BUTTONS}/>}
     {/* What was drawn is kept: nothing went wrong, but what to do next is one press away. */}

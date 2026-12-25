@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Button, IconButton, type ButtonProps } from "@/components/ui/Button";
 import { Icon, useIconName } from "@/components/ui/Icon";
 import { ContextMenu, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator } from "@/components/ui/ContextMenu";
+import { ProgressBar } from "@/components/ui/ProgressBar";
 import { SwitchField } from "@/components/ui/settings";
 import { Toast } from "@/components/ui/Toast";
 import type { PageBackground, SigmaDocument } from "@/features/document";
@@ -268,7 +269,7 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, g
         chosen={selecting ? choice.has(entry.id!) : undefined} look={looks.get(entry.key)} paper={paper}/>)}
     </div>
     {moves > 0 && !selecting && !listing && <UndoPageOrder key={moves} doc={doc} undo={undo}/>}
-    {output && <progress/>}
+    {output && <ProgressBar label={chrome("transfer.output.busy")}/>}
     {selecting && tape}
     {selecting && <footer inert={!!output}>
       <Button tone="ghost" disabled={none} onClick={() => duplicate(chosen)}><Icon name="duplicate" size={18}/>{nameOf("duplicate")}</Button>
