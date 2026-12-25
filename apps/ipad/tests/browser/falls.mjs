@@ -16,6 +16,8 @@ function reason({ error, errors }) {
   const values = lines.slice(1).filter(line => /^(Locator|Expected|Received|Error):/.test(line)), changes = lines.filter(line => /^[-+] (?! *(Expected|Received))/.test(line));
   return [lines[0], ...values.length ? values : changes.slice(0, 2)].join(" / ").replace(/\s+/g, " ").slice(0, 240);
 }
+/** What a test has written down about its fall (`fall-record.ts`). Nobody would look for it in the reports of a run which came out green. */
+const records = ({ attachments }) => attachments.filter(({ contentType, body }) => contentType === "text/plain" && body).map(({ body }) => Buffer.from(body, "base64").toString());
 const reports = existsSync(folder) ? readdirSync(folder, { recursive: true }).filter(name => name.endsWith(".json")).map(name => JSON.parse(readFileSync(join(folder, name), "utf8"))) : [];
 const fallen = [];
 let ran = 0;
@@ -23,7 +25,7 @@ function read({ specs = [], suites = [] }, names) {
   for (const { title, file, line, tests } of specs) for (const { results } of tests) {
     if (results.some(({ status }) => status !== "skipped")) ran++;
     if (!["failed", "timedOut", "interrupted"].includes(results[0]?.status)) continue;
-    fallen.push({ title, name: `${file}:${line} ${[...names, title].join(" › ")}`, why: reason(results[0]), then: results.length < 2 ? "していない" : results.at(-1).status === "passed" ? "通った" : "また落ちた" });
+    fallen.push({ title, name: `${file}:${line} ${[...names, title].join(" › ")}`, why: reason(results[0]), records: records(results[0]), then: results.length < 2 ? "していない" : results.at(-1).status === "passed" ? "通った" : "また落ちた" });
   }
   for (const suite of suites) read(suite, [...names, suite.title]);
 }
@@ -35,6 +37,7 @@ const told = !reports.length ? ["### 試験の結果がありません"] : !fall
   "| 試験 | 落ちた理由 | 流し直し | [一覧](unsteady.md) |".replace("unsteady.md", `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/blob/${process.env.GITHUB_SHA}/apps/ipad/tests/browser/unsteady.md`), "|---|---|---|---|",
   ...fallen.map(({ title, name, why, then }) => `| ${cell(name)} | ${cell(why)} | ${then} | ${waiting.includes(title) ? "まだ直していない" : mended.includes(title) ? "**直したのに落ちた**" : "**載っていない**"} |`),
   ...fallen.length < MANY ? [] : ["", `${MANY}件以上落ちたので、流し直しで通っていても赤にします。`],
+  ...fallen.flatMap(({ name, records }) => records.flatMap(record => ["", `${cell(name)} が落ちたときの記録:`, "", "```text", record, "```"])),
 ];
 console.log(told.join("\n"));
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, told.join("\n") + "\n");
