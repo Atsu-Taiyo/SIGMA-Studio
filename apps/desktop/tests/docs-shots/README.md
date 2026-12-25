@@ -28,7 +28,8 @@ pnpm --filter @sigma-studio/desktop run docs:shots --grep sharing   # グルー�
 ## 外へ出ないようにしていること
 
 - 共同編集のサーバーの設定は空にして起動する。ログイン状態・共有の詳細・招待・参加者・共有中の教材は、メインプロセスの IPC の答えを差し替えて見せる（`stubAccount`・`decorateOverview`、`scenes/sharing.ts`）。「Googleでログイン」は待ち続けるだけで、ブラウザは開かない。
-- AI の CLI（ChatGPT・Claude・Antigravity）は存在しないパスを指させ、状態とモデル一覧も差し替える（`stubAgents`）。この PC にあるアカウントは写らない。
+- AI の CLI（ChatGPT・Claude・Antigravity）は、環境変数（`SIGMA_STUDIO_CODEX_BIN` など）で存在しないパスを指させる。この PC の CLI は動かず、「送信」を押しても AI には届かない。アプリがそのパスを使っていなければ、`launch` が始めに止まる。
+- AI の状態とモデル一覧は差し替える（`stubAgents`）。この PC にあるアカウントは写らない。
 - AI の提案は、AI を呼ばずにアプリのローカル MCP サーバー（`dist-electron/sigma-doc-mcp-server.cjs`）の道具を直接呼んで作る（`scenes/ai.ts`）。
 - アプリ内ブラウザのおすすめのサイトなど、外のページは開かない。
 

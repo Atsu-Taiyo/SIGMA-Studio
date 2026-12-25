@@ -137,6 +137,15 @@ describe("the usage button", () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it.each([[0.42, "neutral", "42% 使用"], [0.8, "warning", "80% 使用"], [1, "danger", "上限に達しています"]])(
+    "colors the bar and says the same in words at %s of the allowance", async (used, tone, words) => {
+      usage({ sigma: weekly(used) });
+      await act(async () => root.render(<AiUsageButton provider="sigma" contextUsage={null} />));
+      await act(async () => button(/^使用状況/).click());
+      const bar = document.querySelector('[role="dialog"] [role="progressbar"][aria-label="1週間"]')!;
+      expect([bar.getAttribute("data-tone"), bar.getAttribute("aria-valuetext")]).toEqual([tone, words]);
+    });
+
   it("refreshes once per opening under React Strict Mode", async () => {
     const api = usage({ sigma: weekly(0.42) });
     await act(async () => root.render(

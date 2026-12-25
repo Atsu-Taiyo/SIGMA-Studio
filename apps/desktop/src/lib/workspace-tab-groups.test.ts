@@ -7,6 +7,7 @@ import {
   resolveWorkspaceDropIntent,
   workspaceGroupPosition,
   workspaceTabInsertionIndex,
+  closeOtherWorkspaceTabsInLayout,
   closeWorkspaceTabInLayout,
   createSingleGroupWorkspaceLayout,
   documentWorkspaceTab,
@@ -58,6 +59,28 @@ describe("workspace tab groups", () => {
     layout = closeWorkspaceTabInLayout(layout, "document:b");
     expect(layout.groups).toHaveLength(1);
     expect(closeWorkspaceTabInLayout(layout, "document:a")).toBe(layout);
+  });
+
+  it("closes the other tabs of one group, brings the kept one to the front and leaves other groups alone", () => {
+    let layout = createSingleGroupWorkspaceLayout(["a", "b", "c", "d"], "b");
+    layout = splitWorkspaceGroupWithTab(layout, "document:d", "group-1", "right", "group-2", "split-1");
+    layout = { ...layout, groups: layout.groups.map((group) => group.id === "group-1"
+      ? { ...group, tabs: [...group.tabs, aiWorkspaceTab("room", "a")] } : group) };
+    const closed = closeOtherWorkspaceTabsInLayout(layout, "group-1", "document:c");
+    expect(closed.groups.map((group) => group.tabs.map((tab) => tab.id))).toEqual([["document:c"], ["document:d"]]);
+    expect(closed.groups[0].activeTabId).toBe("document:c");
+    expect(closed.focusedGroupId).toBe("group-1");
+    expect(closed.lastDocumentFileId).toBe("c");
+    expect(closed.root).toEqual(layout.root);
+    expect(workspaceLayoutOpenFileIds(closed)).toEqual(["c", "d"]);
+  });
+
+  it("changes nothing when there is nothing else to close or the tab is not in that group", () => {
+    const single = createSingleGroupWorkspaceLayout(["a"], "a");
+    expect(closeOtherWorkspaceTabsInLayout(single, "group-1", "document:a")).toBe(single);
+    const two = createSingleGroupWorkspaceLayout(["a", "b"], "a");
+    expect(closeOtherWorkspaceTabsInLayout(two, "group-1", "document:x")).toBe(two);
+    expect(closeOtherWorkspaceTabsInLayout(two, "group-9", "document:a")).toBe(two);
   });
 
   it("keeps the menu target when focusing AI and clamps divider ratios", () => {

@@ -88,6 +88,7 @@ test("extensions dialog lists added fonts as a grid of samples and names, keeps 
     await expect(dialog.locator("ul > li")).toHaveCount(1);
     await dialog.locator("ul > li").first().getByRole("button", { name: /のその他の操作$/ }).click();
     await page.getByRole("menuitem", { name: "削除" }).click();
+    await page.getByRole("button", { name: "削除する", exact: true }).click();
     await expect(dialog.getByText("追加済みフォントはありません")).toBeVisible();
     await expect(dialog.getByText("フォントを削除しました")).toBeVisible();
     expect(readdirSync(path.join(profile, "data/fonts"))).toEqual([]);

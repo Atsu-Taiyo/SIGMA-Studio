@@ -64,7 +64,11 @@
   cursor: default;
 }
 
-/* 種類は名前だけでは見分けが付かない。押すと出てくる形そのものを並べる。 */
+/*
+ * 種類は名前だけでは見分けが付かない。押すと出てくる形そのものを並べる。
+ * ToolbarPopover は地を持たないので、ほかの札 (.shape-menu) と同じ地・枠・影を与える。
+ * 無いと後ろの設定の文字と重なって読めない。
+ */
 .choicePopover {
   width: min(430px, calc(100vw - 24px));
   max-width: calc(100vw - 24px);
@@ -72,6 +76,10 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding: var(--space-sm);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--background);
+  box-shadow: var(--shadow-floating);
 }
 
 .choiceGroupTitle {
@@ -416,7 +424,12 @@
   min-width: 3.4em;
 }
 
+/*
+ * 押せる所は欄 (.math-expression-input) の枠いっぱい。幅を中身に合わせたままだと、欄が広くても
+ * 数字の上の 20px ほどしか押せない。
+ */
 .compactExpression :global(.math-expression-input-button) {
+  flex: 1 1 auto;
   width: auto;
 }
 
@@ -481,8 +494,12 @@
   font-weight: 650;
 }
 
-/* 色は見本とシェブロンだけ。色コードは読み上げても意味がなく、幅だけ食う。 */
-.colorButton {
+/*
+ * 色は見本とシェブロンだけ。色コードは読み上げても意味がなく、幅だけ食う。
+ * 詳しい設定の札 (.shape-menu) の中では `.shape-menu button` (クラス1つ＋要素) が枠を消し、
+ * シェブロンを縮める。クラスを2つ重ねて、どこに置いても同じ形にする。
+ */
+.colorField > .colorButton {
   box-sizing: border-box;
   display: grid;
   grid-template-columns: minmax(22px, 1fr) auto;
@@ -499,10 +516,11 @@
   cursor: pointer;
 }
 
-.colorButton:hover,
-.colorButton:focus-visible,
-.colorButton[aria-expanded="true"] {
+.colorField > .colorButton:hover,
+.colorField > .colorButton:focus-visible,
+.colorField > .colorButton[aria-expanded="true"] {
   border-color: var(--accent);
+  background: var(--background);
   outline: none;
   box-shadow: var(--shadow-focus-ring);
 }

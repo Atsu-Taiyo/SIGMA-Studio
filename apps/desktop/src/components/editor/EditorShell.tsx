@@ -15,6 +15,7 @@ import { DocumentSessionContext,DocumentWritableContext,DocumentWriteReport,Docu
 import { DOCUMENT_BLOCK_OPERATION_PORTS } from "./editor-shell/document-operation-ports";
 import { useProblemLibraryInsert } from "./editor-shell/use-problem-library-insert";
 import { movesSelectedBlock } from "./editor-shell/body-selection";
+import { resolveHistoryCaret, type EditorHistorySelection } from "./editor-shell/history-caret";
 import { scheduleEditorBlockFocus } from "./editor-shell/editor-focus";
 import { useEditorHost } from "./editor-shell/editor-host";
 import type { AiEditAttachment,AiEditPreviewState,AiEditReference,AiEditShapeOnlyPreview,AiProposalApplyOutcome } from "./editor-shell/editor-host-contracts";
@@ -202,7 +203,7 @@ BODY_SELECTION_SHAPES_REQUEST_EVENT,
 type BodySelectionShapesRequestDetail,
 } from "@/components/editor/text-flow/body-shape-selection";
 import { TEXT_FLOW_CHANGE_START_EVENT,TEXT_FLOW_SELECTION_BOOKMARK_EVENT } from "@/components/editor/text-flow/caret-bookmark-events";
-import { deliverCaret,requestCaret } from "@/components/editor/text-flow/caret-router";
+import { deliverCaret,isCaretShown,requestCaret } from "@/components/editor/text-flow/caret-router";
 import { OVERLAY_SHAPES_PASTE_REQUEST_EVENT,type OverlayShapesPasteRequestDetail } from "@/components/editor/text-flow/text-and-shapes-clipboard";
 import type { TextFlowChangeContext,TextFlowReplaceOptions } from "@/components/editor/text-flow/types";
 import { WebMcpBridge,type WebMcpBridgeHandle } from "@/components/editor/webmcp/WebMcpBridge";
@@ -385,6 +386,7 @@ import { useStore } from "zustand";
 
 import {
 deliverHistoryShortcutToFocusedSurface,
+isTextEntryTarget,
 } from "@/components/editor/editor-shell/command-shortcut-targets";
 import type { DocumentReplacementHold, DocumentReplacementReason, DocumentReplacementSteps } from "@/components/editor/editor-shell/document-replacement-gate";
 import {
@@ -458,7 +460,7 @@ uniqueStringIds,
 type DegradedWatcherScope
 } from "@/components/editor/editor-shell/workspace-request";
 import { createBlockCommentAnchor } from "@/components/editor/page-canvas/popover-anchors";
-import { scrollToShownElement } from "@/components/editor/page-canvas/visible-block-pieces";
+import { isAnyBlockShown, scrollToShownElement } from "@/components/editor/page-canvas/visible-block-pieces";
 import type {
 TextFlowBodyBlockCommandRequest,
 TextFlowHeadingCommandRequest,
@@ -523,11 +525,6 @@ export interface EditorShellProps {
   renderInkNotice?: (fileId: string) => ReactNode;
   /** Host-owned account chrome; public Editor remains authentication agnostic. */
   accountAction?: ReactNode;
-}
-
-interface EditorHistorySelection {
-  selectedId: string | null;
-  textSelection: TextFlowSelectionBookmark | null;
 }
 
 /**
@@ -870,13 +867,15 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   }, []);
   const preparePaneReplacementRef = useRef<() => Promise<boolean>>(async () => true);
   const preparePaneReplacement = useCallback(() => preparePaneReplacementRef.current(), []);
+  const discardClosedDraftsRef = useRef<(fileIds: string[]) => Promise<void>>(async () => {});
+  const discardClosedDrafts = useCallback((fileIds: string[]) => discardClosedDraftsRef.current(fileIds), []);
   // 画面の教材とタブを変えた回数 (表示する教材の差し替えと、タブの並び・選択の書き換えのたびに進む)。
   // 起動の処理は、教材を読み込むあいだに利用者がタブを操作したか (AI のタブを選んだだけでも) をこれで知り、
   // 操作していたら自分の結果を出さない。
   const screenChangesRef = useRef(0);
   const getScreenChanges = useCallback(() => screenChangesRef.current, []);
   const noteScreenChange = useCallback(() => { screenChangesRef.current += 1; }, []);
-  const { workspaceLayout, getWorkspaceLayout, setWorkspaceLayout, activateWorkspaceGroupTab, moveWorkspaceGroupTab, splitWorkspaceGroupTab, closeWorkspaceGroupTab, resizeWorkspaceGroupSplit, focusWorkspaceGroup } = useWorkspaceTabCoordination({ initialDocumentId: initialDocument.docId, getActiveFileId: getActiveWorkspaceFileId, setOpenFileIds: installOpenWorkspaceFileIds, openDocumentInWorkspace: requestOpenWorkspaceDocument, closeDocumentTab: requestCloseWorkspaceDocument, rememberPaneHandoff: rememberWorkspacePaneHandoff, prepareDocumentReplacement: preparePaneReplacement, noteLayoutChange: noteScreenChange });
+  const { workspaceLayout, getWorkspaceLayout, setWorkspaceLayout, activateWorkspaceGroupTab, moveWorkspaceGroupTab, splitWorkspaceGroupTab, closeWorkspaceGroupTab, closeOtherWorkspaceGroupTabs, resizeWorkspaceGroupSplit, focusWorkspaceGroup } = useWorkspaceTabCoordination({ initialDocumentId: initialDocument.docId, getActiveFileId: getActiveWorkspaceFileId, setOpenFileIds: installOpenWorkspaceFileIds, openDocumentInWorkspace: requestOpenWorkspaceDocument, closeDocumentTab: requestCloseWorkspaceDocument, rememberPaneHandoff: rememberWorkspacePaneHandoff, prepareDocumentReplacement: preparePaneReplacement, noteLayoutChange: noteScreenChange, discardClosedDrafts });
   const { shortcutOverrides, setShortcutOverrides, customCommands, setCustomCommands, commandSettingsLoaded, commandSettingsError, openCommandSettings } = useCommandSettingsController(setCommandSettingsOpen, setStatusMessage);
   const { customFonts, systemFonts, reloadCustomFonts, browserFontAccess, requestSystemFonts } = useCustomFonts();
   const { searchOpen, setSearchOpen, replaceOpen, setReplaceOpen, searchQuery, setSearchQuery, replaceText, setReplaceText } = useDocumentSearchState();
@@ -1911,8 +1910,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     preparePaneReplacementRef.current = async () => (await runDocumentReplacement("open", ({ save }) => save())) ?? false;
   }, [runDocumentReplacement]);
 
-  const cleanupUntouchedDraftsBeforeClose = useCallback(async (isCurrent: () => boolean): Promise<{ ok: boolean; error?: string }> => {
-    const candidates = Array.from(untouchedNewDocumentsRef.current.entries());
+  const cleanupUntouchedDraftsBeforeClose = useCallback(async (isCurrent: () => boolean, only?: ReadonlySet<string>): Promise<{ ok: boolean; error?: string }> => {
+    const candidates = Array.from(untouchedNewDocumentsRef.current.entries()).filter(([fileId]) => !only || only.has(fileId));
     for (const [fileId, initialDraft] of candidates) {
       const loaded = await loadDocumentByFileIdWithRecovery(fileId);
       if (!loaded.ok || loaded.readOnlyReason || !isUntouchedNewDocument(initialDraft, loaded.document)) continue;
@@ -1936,6 +1935,19 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     }
     return { ok: true };
   }, [deleteAiDataForDocument, sessionHost]);
+
+  // 「ほかを閉じる」で並びから外れた、作ったまま何も書いていない教材を消す。また開かれた教材は消さない。
+  useLayoutEffect(() => {
+    discardClosedDraftsRef.current = async (fileIds) => {
+      const closed = new Set(fileIds);
+      const result = await cleanupUntouchedDraftsBeforeClose(() => !openFileIdsRef.current.some((id) => closed.has(id)), closed);
+      if (!result.ok) {
+        setSaveState("error");
+        setStatusMessage(result.error ?? tEditor("status.deleteFailed"));
+      }
+      await refreshDocumentMetadatas();
+    };
+  }, [cleanupUntouchedDraftsBeforeClose, refreshDocumentMetadatas, setSaveState, setStatusMessage]);
 
   const isWorkspaceDirty = useCallback(() => isCurrentDocumentDirty() || Boolean(persistent?.workspace.panes.some(pane => pane.dirty?.())), [isCurrentDocumentDirty, persistent]);
   // ほかのペインを保存する間に、先に保存したペインへ変更が入ることもある。
@@ -2672,46 +2684,46 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         return;
       }
     }
+    const before = documentRef.current;
+    const current = { selectedId: selectedIdRef.current, textSelection: textSelectionBookmarkRef.current };
     const entry = direction === "undo"
-      ? documentHistory.undo({
-          document: documentRef.current,
-          selection: {
-            selectedId: selectedIdRef.current,
-            textSelection: textSelectionBookmarkRef.current,
-          },
-        })
-      : documentHistory.redo({
-          document: documentRef.current,
-          selection: {
-            selectedId: selectedIdRef.current,
-            textSelection: textSelectionBookmarkRef.current,
-          },
-        });
+      ? documentHistory.undo({ document: before, selection: current })
+      : documentHistory.redo({ document: before, selection: current });
 
     if (!entry) {
       setStatusMessage(direction === "undo" ? tEditor("status.nothingToUndo") : tEditor("status.nothingToRedo"));
       return;
     }
 
+    // 見えているかは、描き直す前の紙面で測る。
+    const { caret, selection } = resolveHistoryCaret({
+      before,
+      restored: entry.document,
+      recorded: entry.selection,
+      current,
+      typing: isTextEntryTarget(window.document.activeElement),
+      isCaretShown,
+      isAnyBlockShown: (blockIds) => !!editorCanvasRef.current && isAnyBlockShown(editorCanvasRef.current, blockIds),
+    });
     documentRef.current = entry.document;
     noteRestoredBody(entry.document.content);
     documentDirtyRevisionRef.current += 1;
     const nextDocumentStateStamp = documentDirtyRevisionRef.current;
-    selectedIdRef.current = entry.selection.selectedId;
-    textSelectionBookmarkRef.current = entry.selection.textSelection;
+    selectedIdRef.current = selection.selectedId;
+    textSelectionBookmarkRef.current = selection.textSelection;
     pendingTextHistorySelectionRef.current = undefined;
     setDocument(entry.document);
     setDocumentStateStamp(nextDocumentStateStamp);
-    setSelectedId(entry.selection.selectedId);
+    setSelectedId(selection.selectedId);
     setSelectedInlineMath(null);
     setCommentAnchorCandidate(null);
     setPendingCommentAnchor(null);
     setActiveCommentThreadId(null);
     setHistoryRevision((current) => current + 1);
-    if (entry.selection.textSelection) {
+    if (caret) {
       // 予約にする。同期で配ると `setDocument` が反映される前の ProseMirror doc に当たり、
       // 巻き戻し後の長さで clamp された選択がそのまま保存される。
-      requestCaret(entry.selection.textSelection);
+      requestCaret(caret);
     }
 
     // AI適用エントリ: document の巻き戻し/やり直しに合わせて提案ストアの status も遷移させる
@@ -4720,6 +4732,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       activeDocumentTitleNodes={documentTitle.nodes}
       onActivateTab={activateWorkspaceGroupTab}
       onCloseTab={closeWorkspaceGroupTab}
+      onCloseOtherTabs={closeOtherWorkspaceGroupTabs}
       onMoveTab={moveWorkspaceGroupTab}
       onSplitTab={splitWorkspaceGroupTab}
       onFocusGroup={focusWorkspaceGroup}

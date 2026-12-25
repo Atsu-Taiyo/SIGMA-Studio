@@ -1608,9 +1608,10 @@
 .ai-sidebar-panel,
 .editor-canvas,
 .workspace,
-.text-flow-change-removing,
-.text-flow-change-added,
-.ai-apply-added-shape {
+.text-flow-editor .text-flow-change-removing,
+.text-flow-editor .text-flow-change-added,
+.overlay-shape.ai-apply-removing-shape,
+.overlay-shape.ai-apply-added-shape {
     animation: none;
     transition: none;
   }

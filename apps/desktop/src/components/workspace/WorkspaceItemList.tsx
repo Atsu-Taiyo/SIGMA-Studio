@@ -243,7 +243,7 @@ export function WorkspaceItemList({
                       openRow(row);
                     }}
                     onKeyDown={editing ? undefined : (event) => onItemKeyDown(event, row.key)}
-                    onContextMenu={editing ? undefined : (event) => row.kind === "folder" && onFolderContextMenu(event, row.id)}
+                    onContextMenu={editing ? undefined : (event) => row.kind === "folder" ? onFolderContextMenu(event, row.id) : onOpenFileActionMenu(event, row.file)}
                   >
                     <td className="workspace-list-cell-name">
                       {/* td 自身を flex にすると table-cell でなくなり行の高さ計算から外れる。
