@@ -2,9 +2,9 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react"
 import type { Editor } from "@tiptap/core";
 import type { Mark } from "@tiptap/pm/model";
 import { createId } from "@/lib/id";
-import { inlineNodesToPlainText, removeShapes, type OverlayShape, type SigmaDocument } from "@/features/document";
+import { removeShapes, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { getDefaultPageLayout, getPageMetrics } from "@/features/document/application/page-layout";
-import { isOverlayRichTextShape } from "@/features/drawing";
+import { isBlankTextBox, isOverlayRichTextShape } from "@/features/drawing";
 import { CSS_PX_PER_PT, getTextShapeFontSizePx } from "@/features/drawing/text-shape-font";
 import { commitInlineMathDrafts } from "@/components/tiptap/inline-math-draft-commit";
 import { beginBoxesWith, goOnWithColor, noteOpened } from "@/components/tiptap/remembered-typing-style";
@@ -47,8 +47,6 @@ export const FINGER_REACH = { x: 16, y: 8 };
 
 const shapesOf = (doc: SigmaDocument) => doc.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
 const isText = (shape: OverlayShape): shape is TextShape => shape.type === "text";
-const blank = (shape: TextShape) => shape.props.blocks.every(block =>
-  "children" in block && Array.isArray(block.children) && !inlineNodesToPlainText(block.children).trim());
 const element = (canvas: HTMLElement, id: string) => canvas.querySelector<HTMLElement>(`[data-overlay-shape-id="${CSS.escape(id)}"]`);
 const FIGURE = "[data-overlay-shape-id], .overlay-selection-box", HANDLE = "[class*='overlay-'][class*='-handle']";
 /** What the editor of the boxes has chosen, and does not write in. */
@@ -573,7 +571,8 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
     for (const shape of added) begun.current.add(shape.id);
   }, [doc]);
 
-  // A box left empty goes away, in the step of undo before it, so that it never costs a step of its own. Not while its format is chosen.
+  // A box left with nothing to see goes away, as on the PC (`useNewTextBoxes`): in the step of undo before it, so that it never
+  // costs a step of its own. Not while its format is chosen.
   useEffect(() => {
     if (!canvas || waiting || besideText(document.activeElement)) return;
     for (const shape of shapesOf(doc)) {
@@ -581,7 +580,7 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
       if ((!seen.current.has(shape.id) || returns.current) && active) continue;
       begun.current.delete(shape.id);
       seen.current.delete(shape.id);
-      if (blank(shape)) commit(d => withShapes(d, all => removeShapes(all, [shape.id])), { coalesce: true });
+      if (isBlankTextBox(shape)) commit(d => withShapes(d, all => removeShapes(all, [shape.id])), { coalesce: true });
     }
   });
   return writing;
