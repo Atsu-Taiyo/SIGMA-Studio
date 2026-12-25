@@ -28,8 +28,7 @@ afterEach(async () => {
   for (const close of closing.splice(0).reverse()) await close();
 });
 
-async function device(room: InkRoom, index = 0, kept = memoryStore()) {
-  const { request, links } = roomLink(room, index);
+async function device(room: InkRoom, index = 0, kept = memoryStore(), { request, links }: ReturnType<typeof roomLink> = roomLink(room, index)) {
   const client = new BrowserSharedClient({ actorId: actors[index] }, kept.store, request, links);
   const info = await client.open(id);
   const file = info.binding.localFileId;
@@ -236,7 +235,7 @@ describe("handwriting on a shared material through the iPad's client", () => {
     await ipad.sent(); await pc.sent();
     expect(ids(server.document())).toEqual(["ipad2", "ipad3", "pc2", "pc3"]);
     // While one socket stays open, nothing is read again for a stroke.
-    const reads = () => server.asked.filter(line => line.endsWith(" chunks")).length;
+    const reads = () => server.asked.filter(([, what]) => what === "chunks").length;
     ipad.client.visible(ipad.file);
     await expect.poll(() => server.sockets.size).toBe(2);
     await ipad.sent();
@@ -295,6 +294,37 @@ describe("handwriting on a shared material through the iPad's client", () => {
     expect(ipad.session.project()).toEqual(server.document());
   });
 
+  // MISS.md R43. The strokes are read after the body, so the removal can also come with them.
+  it.each(["while it was away", "while it was closed", "as it opens"])("goes on when someone removed the first page from the text that was written on it here, %s", async (when) => {
+    const server = room(), kept = memoryStore(), pc = await opened(server, 1);
+    let ipad = await device(server, 0, kept);
+    ipad.draw("k1", "s0"); ipad.draw("k2", "s1"); await ipad.sent(); await pc.sent();
+    server.disconnect(0);
+    ipad.edit(document => ({ ...document, content: [document.content[0], p("mine"), ...document.content.slice(1)] as SigmaDocument["content"] }));
+    ipad.draw("k3", "s1");
+    await ipad.session.writesSaved();
+    const remove = async () => { pc.edit(document => removeSheet(document, "s0")); await pc.sent(); };
+    if (when !== "as it opens") await remove();
+    server.offline.clear();
+    if (when !== "while it was away") {
+      ipad.dies();
+      const { request, links } = roomLink(server, 0);
+      let gone = when !== "as it opens";
+      ipad = await device(server, 0, kept, { links, request: async (route, body) => {
+        if (!gone && route.endsWith("/chunks")) { gone = true; await remove(); }
+        return request(route, body);
+      } });
+    }
+    const last = ipad;
+    closing.push(() => last.close());
+    await ipad.client.flush(ipad.file, true);
+    await ipad.sent(); await pc.sent();
+    const shared = server.document(), [first, mine] = shared.content;
+    expect([first.type, mine.id, pages(shared).at(-1), pages(shared).length]).toEqual(["pageSection", "mine", "s1", 2]);
+    expect(ids(shared)).toEqual(["k2", "k3"]);
+    expect(pc.session.project()).toEqual(ipad.session.project());
+  });
+
   it("does not send for a person who may only look any more, and keeps it", async () => {
     const server = room(), ipad = await opened(server);
     await ipad.sent();
@@ -317,7 +347,7 @@ describe("handwriting on a shared material through the iPad's client", () => {
     const info = await client.open(id);
     expect(client.bridge.inkState).toBeUndefined();
     await client.flush(info.binding.localFileId, true);
-    expect(server.asked.filter(line => line.startsWith("1 "))).toEqual(["1 snapshot", "1 sync"]);
+    expect(server.asked.filter(([from]) => from === 1)).toEqual([[1, "snapshot"], [1, "sync"]]);
   });
 });
 

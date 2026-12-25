@@ -43,6 +43,7 @@ export { requestInlineMathEdit, type InlineMathCursorPosition } from "./inline-m
 import { InlineMathTexEditor } from "@/components/tiptap/inline-math-tex-editor";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { readEditorClipboardPayload } from "@/lib/editor-clipboard";
+import { isRedoAliasShortcut } from "@/lib/editor-command-shortcuts";
 import { createId } from "@/lib/id";
 import { countPerformanceEvent } from "@/lib/performance";
 import { getInlineMathInputMode, useInlineMathInputMode } from "@/lib/inline-math-mode";
@@ -2364,7 +2365,8 @@ export const InlineMathExtension = Node.create<MathNodeOptions>({
               return true;
             }
 
-            const shortcut = getMathKeyboardMathShortcut(event);
+            // 文の中の Ctrl+Y は、Windows・Linux では「やり直す」。自前の履歴を持つ欄 (コメントなど) も、型に先取りさせない。
+            const shortcut = isRedoAliasShortcut(event) ? null : getMathKeyboardMathShortcut(event);
             if (shortcut && insertMathKeyboardShortcutInlineMathAtSelection(
               view.state,
               this.type,

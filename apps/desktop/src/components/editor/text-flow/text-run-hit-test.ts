@@ -6,6 +6,7 @@ import { visibleBlockClientRect } from "@/components/editor/page-canvas/visible-
 
 import { fragmentReplicasOf } from "./box-fragment-selection";
 import { getCaretSurface, type CaretSurfaceHandle } from "./caret-router";
+import { getCaretZoomScale } from "./caret-scroll";
 import { localColumnAtPoint, localColumnForCaret } from "./local-column-dom";
 import { posAtClientPoint } from "./pos-at-client-point";
 import type { TextRunEditorHandle } from "./text-run-span";
@@ -30,6 +31,8 @@ interface DrawnBlock {
 /** 見えている行。文字の無い段落は、段落そのものを 1 行と数える。 */
 interface DrawnLine {
   block: DrawnBlock;
+  /** 行のある段落。 */
+  element: HTMLElement;
   /** 行のある段落の左右の端と、行の上下の端。 */
   rect: DrawnRect;
 }
@@ -55,11 +58,10 @@ export function textRunTargetAtPoint(
 ): TextRunPointerTarget | null {
   const line = nearestDrawnLine(runEditors, x, y);
   if (!line) return null;
-  const { block, rect } = line;
-  const lineX = clampInside(x, rect.left, rect.right);
-  const lineY = clampInside(y, rect.top, rect.bottom);
+  const { block } = line;
+  const inLine = nearestPointInLine(line, x, y);
   // 行の左右から寄せた点が数式に重なっても、指したのは行の端。
-  const drawn = hitRangeAtPoint(block.editor, lineX, lineY, lineX === x);
+  const drawn = hitRangeAtPoint(block.editor, inLine.x, inLine.y, inLine.x === x);
   const hit = drawn && toOwnerRange(block, drawn);
   return hit ? { unitId: block.handle.unitId, handle: block.handle, editor: block.editor, ...hit } : null;
 }
@@ -164,9 +166,21 @@ function drawnLines(block: DrawnBlock, x: number, y: number): DrawnLine[] {
     const bottom = Math.min(rect.bottom, block.rect.bottom);
     const cut = bottom - top < rect.height;
     if (rect.width <= 0 || bottom - top <= (cut ? CUT_OVERHANG_PX : 0)) return [];
-    return [{ block, rect: { left: rect.left, right: rect.right, top, bottom } }];
+    return [{ block, element, rect: { left: rect.left, right: rect.right, top, bottom } }];
   });
-  return lines.length > 0 ? lines : [{ block, rect: block.rect }];
+  return lines.length > 0 ? lines : [{ block, element: block.element, rect: block.rect }];
+}
+
+/**
+ * 行の中で、点に一番近い所。段落の角は丸く、角の外は段落に当たらない。編集面が 1 ページ目の上端に潰れている段組みでは、
+ * そこを指すと何も選べないので、左右の端では、角の丸みのぶん上下の内側を指す。
+ */
+function nearestPointInLine({ element, rect }: DrawnLine, x: number, y: number): { x: number; y: number } {
+  const inX = clampInside(x, rect.left, rect.right);
+  const radii = getComputedStyle(element).borderRadius.split(/[\s/]+/u).map((radius) => Number.parseFloat(radius) || 0);
+  const corner = Math.max(...radii) * getCaretZoomScale(element, element.getBoundingClientRect());
+  const inset = Math.min(inX - rect.left, rect.right - inX) < corner ? Math.min(corner, (rect.bottom - rect.top) / 2) : 0;
+  return { x: inX, y: clampInside(y, rect.top + inset, rect.bottom - inset) };
 }
 
 /** 段組みの中の点なら、その段のブロックだけ。段ごとに編集面が分かれていても、空きの持ち主は同じ決まりにする。 */

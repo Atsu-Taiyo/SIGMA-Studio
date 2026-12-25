@@ -40,8 +40,10 @@ export default defineConfig({
     timeout: 15_000,
   },
   use: { trace: "retain-on-failure", screenshot: "only-on-failure" },
+  // 手元で1件だけ流すための `test.only` が残っていると、ほかの試験が黙って流れない。
+  forbidOnly: Boolean(process.env.CI),
   fullyParallel: false,
   workers: 1,
-  // CI は、どの試験が本当に動いたかを、この記録で確かめる (scripts/check-electron-tests-ran.mjs)。
+  // CI は、どの試験が本当に動いたかを、この記録と `--list` の一覧で確かめる (scripts/check-electron-tests-ran.mjs)。
   reporter: process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? [["list"], ["json"]] : "list",
 });

@@ -76,6 +76,31 @@ it("waits while input is focused, a drag is held, or another modal is open", asy
   expect(dialog()).not.toBeNull();
 });
 
+it.each([
+  ["a recovery screen is shown", "role", "alert"],
+  ["a tool is in hand", "data-overlay-insert-command", "rectangle"],
+])("waits while %s", async (_, attribute, value) => {
+  const shown = document.createElement("section");
+  shown.setAttribute(attribute, value);
+  document.body.append(shown);
+  await mount();
+  await advance(70_000);
+  expect(dialog()).toBeNull();
+  shown.remove();
+  await advance(1000);
+  expect(dialog()).not.toBeNull();
+});
+
+it("is not held back by an alert inside a closed panel", async () => {
+  const panel = document.createElement("aside");
+  panel.style.display = "none";
+  panel.innerHTML = '<p role="alert"></p>';
+  document.body.append(panel);
+  await mount();
+  await advance(70_000);
+  expect(dialog()).not.toBeNull();
+});
+
 it("waits for composition and recent activity to finish", async () => {
   await mount();
   window.dispatchEvent(new Event("compositionstart"));

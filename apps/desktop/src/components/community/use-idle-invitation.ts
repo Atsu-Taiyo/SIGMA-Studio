@@ -35,6 +35,10 @@ export function useIdleInvitation(id: string, delayMs: number, shouldInvite = al
       if (readyAt === null || Date.now() - readyAt < delayMs || Date.now() - lastActivityAt < INVITATION_IDLE_MS) return;
       if (document.visibilityState !== "visible" || !document.hasFocus() || composing || pointerDown || keysDown.size) return;
       if (document.querySelector(`[${SPLASH_MARKER_ATTRIBUTE}], [data-modal-backdrop], [role="dialog"], [role="alertdialog"], [role="menu"]`)) return;
+      // The recovery screens are alerts, not dialogs, and a tool in hand waits for its next point or Escape.
+      if (document.querySelector("[data-overlay-insert-command]")) return;
+      // Only an alert in sight: the closed AI panel keeps the one which says that no AI is connected.
+      if (Array.from(document.querySelectorAll('[role="alert"]')).some((alert) => alert.checkVisibility())) return;
       if (document.activeElement?.closest('input, textarea, select, [contenteditable="true"], math-field')) return;
       if (activeInvitation || !shouldInvite()) return;
       activeInvitation = reservation;

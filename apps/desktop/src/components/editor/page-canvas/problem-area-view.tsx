@@ -433,7 +433,7 @@ export function ProblemAreaFrameFragmentPieces({
 }
 
 /** 区分の呼び名は `editor.block.problem*` が唯一の出典。ここはそれを引くだけ。 */
-export function problemAreaLabel(area: ProblemAreaKind, t: Translate<"editor">): string {
+function problemAreaLabel(area: ProblemAreaKind, t: Translate<"editor">): string {
   if (area === "lead") {
     return t("block.problemLead");
   }
@@ -447,6 +447,14 @@ export function problemAreaLabel(area: ProblemAreaKind, t: Translate<"editor">):
   }
 
   return t("block.problemPrompt");
+}
+
+/**
+ * 右クリックのメニューの「〜を追加」「〜を削除」で使う呼び名。コメントの区分だけは欄と呼ぶ。同じメニューに、
+ * 選んだ所へ意見を付ける「コメントを追加」も並び、区分の名前のままだと同じ文が2つになる。
+ */
+export function problemAreaMenuLabel(area: ProblemAreaKind, t: Translate<"editor">): string {
+  return area === "hints" ? t("pageMenu.hintsArea") : problemAreaLabel(area, t);
 }
 
 /** compact: 段の間に縦書きで出すとき。高さが限られるので、問題文は何問目かだけにする。 */

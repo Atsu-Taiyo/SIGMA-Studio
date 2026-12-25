@@ -1,9 +1,12 @@
+import * as Y from "yjs";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import type { SigmaDocument } from "@/features/document";
 import { isNotebookVersion } from "@/features/document/model/version";
 import { placeStrokesOnNewSheet } from "@/lib/ink-stash";
 import type { CollaborationBridge, CollaborationEvent, CollaborationProfile, PresenceParticipant, SessionInfo, SharedBackup, SharedInkState, SharedVersion } from "../model/bridge";
 import type { CatalogDelta, CatalogNode } from "../model/catalog";
+import { isMergeReason, readMerged, readWithEdit, SETTLE_ATTEMPTS } from "../model/merged-document";
+import { isWrittenAfter } from "../model/repeated-references";
 import { SharedDocument } from "../model/shared-document";
 import { fromBase64, toBase64, MAX_DOCUMENT_BYTES, MAX_UPDATE_BYTES, type MemberRole, type OperationIdentity, type SaveState } from "../model/protocol";
 import { ASSET_ID, CollaborationHttpError, isServerRejection, readResponseJson, readResponseBytes, responseError, syncFailureStatus, retryDelay } from "../client/transport";
@@ -60,6 +63,7 @@ export interface SharedLinks {
 }
 export type SharedPeople = Required<Pick<CollaborationBridge, "profile" | "updateProfile" | "setAvatar" | "clearAvatar" | "profiles">>;
 type InkOptions = { kind?: "manual" | "undo" | "redo"; pairedBody?: string };
+type Unsent = BrowserSharedRecord["outbox"][number];
 type Entry = {
   shared: SharedDocument; record: BrowserSharedRecord; info: SessionInfo;
   tail: Promise<unknown>; syncing?: Promise<void>; socket?: SharedSocketLike;
@@ -306,17 +310,25 @@ export class BrowserSharedClient {
     const { epoch, role, state } = snapshot ?? cached!;
     const kept = !from && cached?.epoch === epoch ? cached : undefined;
     const shared = new SharedDocument(fromBase64(state, MAX_DOCUMENT_BYTES));
-    if (snapshot && kept) shared.applyUpdate(fromBase64(kept.state, MAX_DOCUMENT_BYTES));
+    const own = kept && fromBase64(kept.state, MAX_DOCUMENT_BYTES);
+    if (snapshot && own) shared.applyUpdate(own);
     if (shared.identity().sharedDocumentId !== id || shared.identity().epoch !== epoch) { shared.destroy(); throw new Error("INVALID_SNAPSHOT_RESPONSE"); }
-    const document = parseSigmaDocument(shared.project());
-    const file = document.docId;
+    // What this device never sent can be such that it needs something beside what the others wrote since.
+    const isOthers = own && isWrittenAfter(Y.encodeStateVectorFromUpdate(own)), needs: Unsent[] = [];
+    const settle = () => {
+      const { document, settled } = readMerged(shared, isOthers);
+      if (settled) needs.push(this.ownEdit(settled.update));
+      return document;
+    };
+    const document = settle(), file = document.docId;
     const record: BrowserSharedRecord = { actorId: this.user.actorId, sharedDocumentId: id, epoch, state: "", role,
       outbox: kept?.outbox ?? [], assets: cached?.assets ?? {} };
     const read = isNotebookVersion(document.version) && this.store.ink ? await this.readInk(record, Boolean(snapshot)) : undefined;
     if (cached && !kept) await this.keepApart(cached);
     const handwriting = read && { ...read, ink: await this.openInk(record, read.accepted) };
     // The strokes are read after the body: what the body has since goes with them.
-    if (read && !read.fromCopy) shared.applyUpdate(read.accepted.body.snapshot());
+    if (read && !read.fromCopy) { shared.applyUpdate(read.accepted.body.snapshot()); settle(); }
+    record.outbox = [...record.outbox, ...needs];
     record.state = toBase64(shared.snapshot());
     await this.store.put(record);
     if (this.closed) { shared.destroy(); throw new Error("ACCOUNT_CHANGED"); }
@@ -448,6 +460,9 @@ export class BrowserSharedClient {
     const before = outbox[outbox.findIndex(item => item.identity.operationId === operationId) - 1]?.identity.operationId;
     await ink.queue(intent!, before ?? null, { kind: kind === "ai" ? "manual" : kind, pairedBody: operationId });
   }
+  private ownEdit(update: Uint8Array): Unsent {
+    return { update: toBase64(update), identity: { actorId: this.user.actorId, operationId: crypto.randomUUID(), kind: "manual" } };
+  }
   private async update(file: string, encoded: string, operationId: string, kind: "manual" | "undo" | "redo", epoch: number, pairedInk?: InkIntent): Promise<void> {
     const entry = this.entry(file);
     requireCurrentRecord(entry);
@@ -457,9 +472,10 @@ export class BrowserSharedClient {
       if (pairedInk && !entry.ink) throw new Error("INK_UNAVAILABLE");
       const candidate = new SharedDocument(entry.shared.snapshot());
       try {
-        candidate.applyUpdate(fromBase64(encoded, MAX_UPDATE_BYTES));
-        parseSigmaDocument(candidate.project());
-        const item = { update: encoded, identity: { actorId: this.user.actorId, operationId, kind } };
+        // The screen may not have what others wrote since: it hears of what the edit needs beside that.
+        const { settled, update } = readWithEdit(candidate, fromBase64(encoded, MAX_UPDATE_BYTES));
+        const identity = { actorId: this.user.actorId, operationId, kind };
+        const item = { update: settled ? toBase64(update) : encoded, identity };
         const next = { ...entry.record, state: toBase64(candidate.snapshot()), outbox: [...entry.record.outbox, item] };
         if (pairedInk) {
           // One write keeps both. Until the handwriting is queued to go first, a sync under way does not see the edit.
@@ -469,7 +485,8 @@ export class BrowserSharedClient {
         }
         await this.store.put(next);
         entry.record = next;
-        entry.shared.applyUpdate(fromBase64(encoded, MAX_UPDATE_BYTES));
+        entry.shared.applyUpdate(update);
+        if (settled) this.emit({ type: "update", fileId: file, epoch, update: encoded, marks: toBase64(settled.update), identity });
         this.status(file, "local-saved");
       } finally { candidate.destroy(); }
     });
@@ -506,21 +523,26 @@ export class BrowserSharedClient {
   }
   private async receive(file: string, update: string, identity: OperationIdentity): Promise<void> {
     const entry = this.entry(file);
+    let isSettled = false;
     await this.acceptResponse(entry, async () => {
       const bytes = fromBase64(update, MAX_DOCUMENT_BYTES);
       const candidate = new SharedDocument(entry.shared.snapshot());
       try {
         candidate.applyUpdate(bytes);
-        parseSigmaDocument(candidate.project());
+        // The server's document can always be read: what cannot is an edit waiting on this device beside it.
+        const { settled } = readMerged(candidate, isWrittenAfter(entry.shared.vector()));
         if (candidate.identity().epoch !== entry.record.epoch || candidate.identity().sharedDocumentId !== entry.record.sharedDocumentId) throw new Error("EPOCH_CHANGED");
-        const next = { ...entry.record, state: toBase64(candidate.snapshot()) };
+        const next = { ...entry.record, state: toBase64(candidate.snapshot()), outbox: settled ? [...entry.record.outbox, this.ownEdit(settled.update)] : entry.record.outbox };
         await this.store.put(next);
         entry.record = next;
         entry.shared.applyUpdate(bytes);
         entry.ink?.applyBody(bytes);
-        this.emit({ type: "update", fileId: file, epoch: entry.record.epoch, update, identity });
+        if (settled) entry.shared.applyUpdate(settled.update);
+        this.emit({ type: "update", fileId: file, epoch: entry.record.epoch, update, ...(settled && { marks: toBase64(settled.update) }), identity });
+        isSettled = Boolean(settled);
       } finally { candidate.destroy(); }
     });
+    if (isSettled) void this.flush(file).catch(() => {});
   }
   async flush(file: string, online = false): Promise<void> {
     const entry = this.entry(file);
@@ -577,12 +599,11 @@ export class BrowserSharedClient {
       for (const operation of sendable(round.outbox, entry.ink)) {
         requireCurrentRecord(entry);
         const operationId = operation.identity.operationId;
-        const result = await this.request(`${prefix}/updates`, { protocol: 1, epoch: entry.record.epoch,
-          operations: [{ ...operation.identity, update: operation.update }] }).catch(async (error: unknown) => {
+        const theirs = await this.sendEdit(entry, operation).catch(async (error: unknown) => {
           if (entry.ink && await this.returnInk(file, entry.ink, operationId, error)) await this.sendInk(file, entry.ink).catch(() => {});
           throw error;
         });
-        validateAcknowledgements(result, [operationId]);
+        if (theirs) await this.receive(file, toBase64(theirs), { operationId: crypto.randomUUID(), actorId: "remote", kind: "manual" });
         await this.acceptResponse(entry, async () => {
           const next = { ...entry.record, outbox: entry.record.outbox.filter(item => item.identity.operationId !== operationId) };
           await this.store.put(next); entry.record = next;
@@ -639,6 +660,30 @@ export class BrowserSharedClient {
     const { keeping } = entry;
     clearTimeout(keeping?.timer); entry.keeping = undefined;
     if (keeping?.behind) this.keepInk(entry);
+  }
+  /**
+   * Sends an edit. One that the server refuses for what it makes together with another writer's (`settleMerge`) goes with what the
+   * two need, made on the server's document, under an id of its own. Returns what this device lacks of the document then.
+   */
+  private async sendEdit({ record, shared }: Entry, { identity, update }: Unsent): Promise<Uint8Array | undefined> {
+    const prefix = `/documents/${record.sharedDocumentId}`;
+    let sent = { ...identity, update }, theirs: Uint8Array | undefined;
+    for (let attempt = 0; ; attempt++) {
+      const refusal = await this.request(`${prefix}/updates`, { protocol: 1, epoch: record.epoch, operations: [sent] })
+        .then(result => validateAcknowledgements(result, [sent.operationId]), (error: unknown) => {
+          if (attempt === SETTLE_ATTEMPTS || !(error instanceof CollaborationHttpError) || !isMergeReason(error.details.reason)) throw error;
+          return error;
+        });
+      if (!refusal) return theirs;
+      const document = new SharedDocument(fromBase64((await this.snapshot(record.sharedDocumentId)).state, MAX_DOCUMENT_BYTES));
+      try {
+        sent = { ...identity, operationId: crypto.randomUUID(), update: toBase64(readWithEdit(document, fromBase64(update, MAX_UPDATE_BYTES)).update) };
+        theirs = document.difference(shared.vector());
+      } catch {
+        // The two cannot be read together with that either: the server means something else.
+        throw refusal;
+      } finally { document.destroy(); }
+    }
   }
   private connect(file: string) {
     const entry = this.entry(file);

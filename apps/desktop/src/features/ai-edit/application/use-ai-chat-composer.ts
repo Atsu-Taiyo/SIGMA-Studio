@@ -65,7 +65,12 @@ import {
 import { MAX_AI_EDIT_PDF_BYTES } from "@/lib/ai/ai-edit-attachment-limits";
 import type { AiEditPanelProps } from "@/features/ai-edit/application/ai-chat-panel-contracts";
 import { withAttachmentAnnotations } from "@/features/ai-edit/application/use-ai-pending-attachments";
-export type AiChatComposerOptions = Pick<AiEditPanelProps, "document" | "documentIdentityKey" | "documentWorkspaceId" | "selectedId" | "reference" | "pinnedReferences" | "pinnedReferencePreviews" | "pendingAttachments" | "onRemovePendingAttachment" | "onSetPendingAttachmentAnnotations" | "onPendingAttachmentsSent" | "overlaySelection"> & { provider: AiProvider; refreshRuntimeModels: ReturnType<typeof useAiChatModelController>["refreshRuntimeModels"] };
+export type AiChatComposerOptions = Pick<AiEditPanelProps, "document" | "documentIdentityKey" | "documentWorkspaceId" | "selectedId" | "reference" | "pinnedReferences" | "pinnedReferencePreviews" | "pendingAttachments" | "onRemovePendingAttachment" | "onSetPendingAttachmentAnnotations" | "onPendingAttachmentsSent" | "overlaySelection"> & {
+  provider: AiProvider;
+  refreshRuntimeModels: ReturnType<typeof useAiChatModelController>["refreshRuntimeModels"];
+  /** 書きかけを覚えておくチャット。その場の入力欄は、開くたびに空から始めるので渡さない。 */
+  chatKey?: string;
+};
 const EMPTY_PINNED_REFERENCES: AiEditReference[]=[];
 const EMPTY_PENDING_ATTACHMENTS: AiEditAttachment[]=[];
 const EMPTY_PINNED_REFERENCE_PREVIEWS: ReadonlyMap<string, AiEditShapeOnlyPreview>=new Map();
@@ -120,15 +125,23 @@ interface HandedOverDraft {
   writing: boolean;
 }
 let draftForNextComposer: HandedOverDraft | null = null;
+/** 閉じたチャットに残した、送っていない書きかけ。開き直したら続きから書ける。アプリを終えるまで覚える。 */
+const unsentDrafts = new Map<string, HandedOverDraft>();
+
+function holdsWriting(draft: HandedOverDraft): boolean {
+  return draft.instruction.trim() !== "" || draft.ownAttachments.length > 0
+    || draft.mentionedDocuments.length > 0 || draft.selectedAiResourceIds.length > 0;
+}
 
 /** Owns one unsent draft, references, picker IO and its lifetime; runs stay in the global controller. */
-export function useAiChatComposer({document,documentIdentityKey,documentWorkspaceId=null,selectedId,reference,pinnedReferences=EMPTY_PINNED_REFERENCES,pinnedReferencePreviews=EMPTY_PINNED_REFERENCE_PREVIEWS,pendingAttachments=EMPTY_PENDING_ATTACHMENTS,onRemovePendingAttachment,onSetPendingAttachmentAnnotations,onPendingAttachmentsSent,overlaySelection,provider,refreshRuntimeModels}: AiChatComposerOptions) {
+export function useAiChatComposer({document,documentIdentityKey,documentWorkspaceId=null,selectedId,reference,pinnedReferences=EMPTY_PINNED_REFERENCES,pinnedReferencePreviews=EMPTY_PINNED_REFERENCE_PREVIEWS,pendingAttachments=EMPTY_PENDING_ATTACHMENTS,onRemovePendingAttachment,onSetPendingAttachmentAnnotations,onPendingAttachmentsSent,overlaySelection,provider,refreshRuntimeModels,chatKey}: AiChatComposerOptions) {
   const t=useT("ai");
   const { invalidate, capture, defer } = useAiComposerLifetime(documentIdentityKey);
   // 描く間は読むだけにし、置き場は下の effect で空ける。
-  const [handedOver] = useState(() => (
-    draftForNextComposer?.documentIdentityKey === documentIdentityKey ? draftForNextComposer : null
-  ));
+  const [handedOver] = useState(() => {
+    const promoted = draftForNextComposer?.documentIdentityKey === documentIdentityKey ? draftForNextComposer : null;
+    return promoted && holdsWriting(promoted) ? promoted : unsentDrafts.get(chatKey ?? "") ?? promoted;
+  });
   const [instruction, setInstruction] = useState(handedOver?.instruction ?? "");
   const [composerError, setComposerError] = useState<string | null>(null);
   const [ownAttachments, setAttachments] = useState<AiEditAttachment[]>(handedOver?.ownAttachments ?? []);
@@ -179,12 +192,40 @@ export function useAiChatComposer({document,documentIdentityKey,documentWorkspac
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
   }, []);
+  const unsentDraft = useMemo<HandedOverDraft>(() => ({
+    documentIdentityKey, instruction, ownAttachments, mentionedDocuments, selectedAiResourceIds, dismissedReferenceKey, overlayAnnotations,
+    writing: false,
+  }), [dismissedReferenceKey, documentIdentityKey, instruction, mentionedDocuments, overlayAnnotations, ownAttachments, selectedAiResourceIds]);
   const handOverDraft = useCallback(() => {
-    draftForNextComposer = {
-      documentIdentityKey, instruction, ownAttachments, mentionedDocuments, selectedAiResourceIds, dismissedReferenceKey, overlayAnnotations,
-      writing: composerRef.current !== null,
-    };
-  }, [dismissedReferenceKey, documentIdentityKey, instruction, mentionedDocuments, overlayAnnotations, ownAttachments, selectedAiResourceIds]);
+    draftForNextComposer = { ...unsentDraft, writing: composerRef.current !== null };
+  }, [unsentDraft]);
+  // チャットを離れるとき (閉じる・教材を替える) に書きかけを覚える。送るか消すかしてあれば、出した分を忘れる。
+  const unsentDraftRef = useRef(unsentDraft);
+  const shownDraftRef = useRef(handedOver);
+  useEffect(() => () => {
+    if (chatKey === undefined) return;
+    if (holdsWriting(unsentDraftRef.current)) {
+      shownDraftRef.current = unsentDraftRef.current;
+      unsentDrafts.set(chatKey, unsentDraftRef.current);
+    } else if (unsentDrafts.get(chatKey) === shownDraftRef.current) {
+      unsentDrafts.delete(chatKey);
+    }
+  }, [chatKey]);
+  useEffect(() => {
+    unsentDraftRef.current = unsentDraft;
+  }, [unsentDraft]);
+  /** 教材を替えて空にした欄に、その教材で覚えていた書きかけを出す。 */
+  const resumeDraft = useCallback(() => {
+    const draft = unsentDrafts.get(chatKey ?? "");
+    if (!draft) return;
+    shownDraftRef.current = draft;
+    setInstruction(draft.instruction);
+    setAttachments(draft.ownAttachments);
+    setMentionedDocuments(draft.mentionedDocuments);
+    setSelectedAiResourceIds(draft.selectedAiResourceIds);
+    setDismissedReferenceKey(draft.dismissedReferenceKey);
+    setOverlayAnnotations(draft.overlayAnnotations);
+  }, [chatKey]);
   const resetComposerState = useCallback((options: { focusComposer?: boolean } = {}) => {
     invalidate();
     setComposerError(null);
@@ -843,7 +884,7 @@ export function useAiChatComposer({document,documentIdentityKey,documentWorkspac
 
   return {
     draft: { instruction, attachments, mentionedDocuments, selectedAiResourceIds, aiResources, overlayComposerPreviews, overlayAnnotations: visibleOverlayAnnotations, activeReferenceKey, hasAttachableSelectedImages, turnReferences, aiTargetId, overlaySelectionContext },
-    actions: { focus, capture, handOverDraft, resetComposerState, clearComposerAfterSubmit, setInstruction, setComposerError, applyActionPreset },
+    actions: { focus, capture, handOverDraft, resumeDraft, resetComposerState, clearComposerAfterSubmit, setInstruction, setComposerError, applyActionPreset },
     view: { continueWriting, instruction, setInstruction, attachments, mentionedDocuments, mentionQuery, setMentionQuery, mentionCandidates, setMentionCandidates, mentionLoading, mentionActiveIndex, setMentionActiveIndex, selectedAiResourceIds, slashQuery, setSlashQuery, slashActiveIndex, setSlashActiveIndex, contextMenuOpen, setContextMenuOpen, contextPickerQuery, setContextPickerQuery, contextPickerDocLoading, contextPickerActiveIndex, setContextPickerActiveIndex, modelMenuOpen, mediaInputRef, contextPickerRef, contextPickerSearchRef, contextPickerToggleRef, composerRef, referenceKey, showReferenceChip, activeReference, selectedOverlayImageCount, selectedOverlayNonImageShapeCount, overlayComposerPreviews, overlayAnnotations: visibleOverlayAnnotations, setAttachmentAnnotations, setOverlayPreviewAnnotations, handleAttachmentFiles, handleInstructionPaste, removeAttachment, removeMentionedDocument, removeSelectedAiResource, updateMentionQueryFromInput, handleInstructionChange, handleMentionCandidateSelect, handleAiResourceSelect, selectContextPickerItem, dismissReferenceChip, toggleContextMenu, changeModelMenuOpen, mentionPopoverOpen, slashCandidates, slashPopoverOpen, contextPickerDocCandidates, contextPickerSkillCandidates, contextPickerItems, selectedAiResources },
     composerRef,
     composerError,

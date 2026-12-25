@@ -5697,6 +5697,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             // （どちらも「window より下」しか止められない）ので、フラグで渡すしかない。
             shortcutsSuppressed={ribbonBackstageOpen || !paneFocused}
             document={shownDocument}
+            getDocument={getShownDocument}
             renderBelowPages={addsSheets ? renderNextSheet : undefined}
             selectedId={selectedId}
             selectedInlineMath={selectedInlineMath}

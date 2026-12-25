@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InkPin, OverlayShape, SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
-import { notebookSections, settleNotebookEdit, splitSheet } from "@/lib/notebook";
+import { notebookSections, removeSheet, settleNotebookEdit, splitSheet } from "@/lib/notebook";
 import { addInkStrokes, allInkStrokes, createInkStroke, withBodyShapes } from "@/lib/notebook-ink";
 import { addSheet, carryFigures, duplicateSheets } from "@/lib/notebook-pages";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
@@ -33,8 +33,8 @@ const lastLine = (doc: SigmaDocument) => doc.content.at(-1)!.id;
 /** The texts of the note, with a bar where a page begins. */
 const read = (doc: SigmaDocument) => doc.content.map(block => block.type !== "paragraph" ? "|" : block.children.map(child => child.type === "text" ? child.text : "").join("")).join(" ");
 
-/** Two people in one shared note, over a server which checks what they send. */
-async function open(initial = note()) {
+/** Two people in one shared note, over a server which checks what they send. `hasInk`: the Web knows no strokes. */
+async function open(initial = note(), hasInk = true) {
   const server = new InkServer(initial);
   const sessions: RendererDocumentSession[] = [];
   const hear = (from: number, update: string, operationId: string) => sessions.forEach((session, i) => {
@@ -69,7 +69,7 @@ async function open(initial = note()) {
     const session = new RendererDocumentSession({
       binding: { protocol: 1, epoch: 1, sharedDocumentId: server.id, docId: initial.docId, localFileId: "f" },
       state: toBase64(server.body.snapshot()), role: "editor", status: "saved", actorId: `person${i}`, assets: {},
-    }, { inkState, queueInk, update } as unknown as CollaborationBridge);
+    }, { ...(hasInk && { inkState, queueInk }), update } as unknown as CollaborationBridge);
     sessions.push(session);
     clean.push(() => session.destroy());
   }
@@ -312,5 +312,22 @@ describe("undo of a page that someone else has written on", () => {
     // The text behind the beginning of a page that stays is on that page.
     expect(read(await settled())).toBe("| 一 | 二 AIの文の続き");
     expect(kept).toHaveBeenCalledOnce();
+  });
+});
+
+// MISS.md R43: with the text before the first page, nobody could read the note, and the window took no more edits.
+describe("undo of text whose page someone else has removed", () => {
+  const two = () => note([line("a", "はじめ"), line("x", "あと"), { type: "pageSection", id: "s1" }, line("b", "つぎ")]);
+  const without = (id: string): Write => doc => ({ ...doc, content: doc.content.filter(block => block.id !== id) });
+
+  it.each([["the app", true], ["the Web", false]])("puts it back on a page of its own, which goes with it again: %s", async (_where, hasInk) => {
+    const { mine, theirs, write, restore } = await open(two(), hasInk);
+    await write(mine, without("x"));
+    expect(read(await write(theirs, doc => removeSheet(doc, "s")))).toBe("| つぎ");
+    for (let i = 0; i < 2; i++) {
+      expect(read(await restore("undo"))).toBe("| あと | つぎ");
+      expect(read(await restore("redo"))).toBe("| つぎ");
+    }
+    expect(mine.writable).toBe(true);
   });
 });

@@ -105,6 +105,16 @@ export function SharingControls({ context, info, session, refresh }: Props) {
         .catch(() => setError("collaboration.error"));
   }, [open, session, context.fileId, bridge]);
   if (!bridge) return null;
+  const followServer = bridge.keepCopyAndFollowServer ? () => void run(async () => {
+    // The editor's last edits reach this device's record first, so the copy has them.
+    const saved = await context.flush();
+    if (saved && typeof saved === "object" && "ok" in saved && saved.ok === false) throw new Error("SAVE_FAILED");
+    const copy = await bridge.keepCopyAndFollowServer!(context.fileId, tw("duplicatedTitle", { title: resolveDocumentTitle(context.document) }));
+    setKept(copy.title);
+  }) : undefined;
+  const ended = status === "epoch-error";
+  // Edits that could not be sent are out of sight once the material is open as it is now. A copy with them comes first.
+  const keepsCopy = Boolean(ended && followServer && detail && (detail.pendingOperations || detail.pendingAssets));
   const roleOptions = [
     { value: "editor", label: t("collaboration.editor") },
     { value: "viewer", label: t("collaboration.viewer") },
@@ -277,12 +287,17 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                     <Icon name="refresh" size={14} />
                   </IconButton>
                 </Inline>
-                {status === "epoch-error" && (
+                {ended && (
                   // The way out of the stopped editor, so it comes first and is the main action here.
                   <Stack gap="sm">
                     <p>{t("collaboration.epochDescription")}</p>
+                    {keepsCopy && (
+                      <Button tone="primary" disabled={busy} onClick={followServer}>
+                        {t("collaboration.sync.keepCopyAndFollowServer")}
+                      </Button>
+                    )}
                     <Button
-                      tone="primary"
+                      tone={keepsCopy ? "secondary" : "primary"}
                       disabled={busy}
                       onClick={() =>
                         void run(() => bridge.reload(context.fileId))
@@ -294,16 +309,11 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                 )}
                 {detail && (detail.pendingOperations > 0 || detail.pendingAssets > 0 || detail.recovery || detail.refusal) && (
                   <SyncDetailSection
-                    detail={detail}
+                    // Nothing of it can be sent any more, so why it was not is of no use.
+                    detail={ended ? { pendingOperations: detail.pendingOperations, pendingAssets: detail.pendingAssets } : detail}
                     busy={busy}
                     onReplace={bridge.replaceMissingImages ? () => void run(() => bridge.replaceMissingImages!(context.fileId)) : undefined}
-                    onFollowServer={bridge.keepCopyAndFollowServer ? () => void run(async () => {
-                      // The editor's last edits reach this device's record first, so the copy has them.
-                      const saved = await context.flush();
-                      if (saved && typeof saved === "object" && "ok" in saved && saved.ok === false) throw new Error("SAVE_FAILED");
-                      const copy = await bridge.keepCopyAndFollowServer!(context.fileId, tw("duplicatedTitle", { title: resolveDocumentTitle(context.document) }));
-                      setKept(copy.title);
-                    }) : undefined}
+                    onFollowServer={followServer}
                   />
                 )}
                 {kept && (

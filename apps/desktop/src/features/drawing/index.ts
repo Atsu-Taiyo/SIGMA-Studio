@@ -33,6 +33,7 @@ export * from "./interaction-mode";
 export * from "./line-geometry";
 export * from "./math";
 export * from "./math-expression";
+export { isBlankTextBox } from "./overlay-text-box";
 export type * from "./overlay-tool";
 export * from "./point-edit";
 export * from "./point-handles";

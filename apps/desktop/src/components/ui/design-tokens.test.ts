@@ -322,6 +322,43 @@ describe("design tokens", () => {
     expect(below(rulesOf(railCss, ":global(.notebook-activate) ~ .rail")[0].body)).toBeGreaterThanOrEqual(below(button) + size);
   });
 
+  it("keeps what floats at the top right clear of the opened pocket, and of the history beside the paper", () => {
+    // 避けないと、「ポケットを閉じる」と、過去の版の「×」に丸いボタンが重なって、どちらも押せない。
+    const css = appCss();
+    const railCss = readFileSync(new URL("../editor/CommentRail.module.css", import.meta.url), "utf8");
+    const button = rulesOf(css, ".app-shell .notebook-activate")[0].body;
+    const rail = rulesOf(railCss, ".rail")[0].body;
+    const belowButton = rulesOf(railCss, ":global(.notebook-activate) ~ .rail")[0].body;
+    for (const body of [button, rail, belowButton]) {
+      expect(body).toMatch(/top:\s*calc\(var\(--editor-chrome-height\) \+ var\(--editor-pocket-height\) \+ /);
+    }
+    for (const body of [button, rail]) expect(body).toMatch(/right:\s*calc\(var\(--right-dock-column, 0px\) \+ /);
+    // 過去の版は本文の中の列なので、サイドバーと同じ名前で、その列の幅を伝える。
+    const history = rulesOf(css, ".app-shell:has(> .workspace.ai-sidebar-open)")[0].body;
+    const [, least, width] = /minmax\((\d+px), (var\(--ai-sidebar-width\))\);/.exec(rulesOf(css, ".workspace.ai-sidebar-open")[0].body)!;
+    expect(history).toContain(`--right-dock-column: max(${least}, ${width});`);
+    // 畳んだポケットのチップも、残った紙面の真ん中に置く。
+    expect(rulesOf(css, '.app-shell:has(> .workspace.ai-sidebar-open) > [data-pocket-root][data-phase="collapsed"]')[0].body)
+      .toContain("margin-right: var(--right-dock-column);");
+  });
+
+  it("ends the chip of the display filter before the round button, however narrow the paper is", () => {
+    const root = rootCustomProperties();
+    const css = appCss();
+    /** `calc(… - var(--x) - 34px)` の、引いている長さの合計 (px)。 */
+    const lengths = (value: string) => [...value.matchAll(/(?:var\((--space-[\w-]+)\)|\b(\d+)px)/g)]
+      .reduce((sum, [, token, length]) => sum + Number.parseInt(token ? root.get(token)! : length, 10), 0);
+    const chip = rulesOf(css, '.app-shell[data-pocket="collapsed"] .problem-display-chip')[0].body;
+    const fromMiddle = lengths(/translate:\s*calc\(50% \+ ([^;]+)\);/.exec(chip)![1]);
+    const room = lengths(/max-width:\s*calc\(50% - ([^;]+)\);/.exec(chip)![1]);
+    const button = rulesOf(css, ".app-shell .notebook-activate")[0].body;
+    const inset = lengths(/right:\s*calc\(var\(--right-dock-column, 0px\) \+ ([^;]+)\);/.exec(button)![1]);
+    const buttonCss = readFileSync(new URL("./Button.module.css", import.meta.url), "utf8");
+    const size = Number(/width:\s*(\d+)px;/.exec(rulesOf(buttonCss, '.button[data-icon-only="true"]')[0].body)![1]);
+    // チップは真ん中の線から始まり、右端は、紙面の右端から (room - fromMiddle) だけ手前になる。
+    expect(room - fromMiddle).toBeGreaterThan(inset + size);
+  });
+
   it("keeps a chosen comment clear of the faded edge of the list", () => {
     const railCss = readFileSync(new URL("../editor/CommentRail.module.css", import.meta.url), "utf8");
     const list = rulesOf(railCss, ".list")[0].body;

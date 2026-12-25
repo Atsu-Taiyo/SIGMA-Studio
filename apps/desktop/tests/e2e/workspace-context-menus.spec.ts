@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { commitCompositionWithEnter, startComposition } from "./dialog-checks";
 import {
   createDefaultWorkspaceMockSeed,
   installWorkspaceRuntimeMock,
@@ -7,6 +8,8 @@ import {
   MOCK_FILE_K2_TITLE,
   MOCK_FOLDER_A_ID,
   MOCK_FOLDER_A_NAME,
+  MOCK_FOLDER_EMPTY_ID,
+  MOCK_FOLDER_EMPTY_NAME,
   MOCK_WORKSPACE_1_NAME,
 } from "./workspace-runtime-mock";
 
@@ -86,14 +89,48 @@ test("the folder menu ignores right-button releases over its items, gives focus 
   await expect(folderInput).toBeFocused();
 });
 
+test("renames the open folder in its heading, and an item chosen in the tree in its own row", async ({ page }) => {
+  await gotoWorkspace(page);
+  const nameInput = page.getByLabel("フォルダ名");
+  const heading = page.locator(".workspace-breadcrumb [data-current]");
+  const rename = page.getByRole("menuitem", { name: "名前を変更" });
+
+  // 開いているフォルダは一覧に行が無いので、見出しの名前を直す。変換を確定する Enter では決めない。
+  await page.locator(`tr[data-item-key="folder:${MOCK_FOLDER_A_ID}"]`).dblclick();
+  await expect(heading).toHaveText(MOCK_FOLDER_A_NAME);
+  await heading.click({ button: "right" });
+  await rename.click();
+  await expect(nameInput).toBeFocused();
+  await commitCompositionWithEnter(await startComposition(page, ["か", "かき"]), "柿");
+  await expect(nameInput).toHaveValue("柿");
+  await page.keyboard.type("の問題");
+  await page.keyboard.press("Enter");
+  await expect(heading).toHaveText("柿の問題");
+
+  // 左のツリーで選んだ物の行が一覧に無ければ、入っている場所を開いて、その行で直す。
+  await page.locator(".workspace-nav-entry .workspace-nav-item").first().click();
+  const treeItem = page.locator(".workspace-tree-item").filter({ hasText: MOCK_FOLDER_EMPTY_NAME });
+  await treeItem.click({ button: "right" });
+  await rename.click();
+  await expect(page.locator(`tr[data-item-key="folder:${MOCK_FOLDER_EMPTY_ID}"]`).getByLabel("フォルダ名")).toBeFocused();
+  await page.keyboard.type("確認テスト");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".workspace-tree-item").filter({ hasText: "確認テスト" })).toBeVisible();
+  await expect(treeItem).toHaveCount(0);
+});
+
 test("the new menu opens from the 新規 button, runs an item from the keyboard, and gives focus back to the button on Escape", async ({ page }) => {
   await gotoWorkspace(page);
   const newButton = page.getByRole("button", { name: "新規", exact: true }).first();
   const menu = page.getByRole("menu", { name: "新規" });
 
+  // フォルダを開いていても、並ぶのは作る操作だけ (そのフォルダの操作は、フォルダのメニューにある)。
+  await page.locator(`tr[data-item-key="folder:${MOCK_FOLDER_A_ID}"]`).dblclick();
+  await expect(page.locator(".workspace-breadcrumb [data-current]")).toHaveText(MOCK_FOLDER_A_NAME);
   await newButton.click();
   await expect(menu).toBeVisible();
   await expect(menu).toBeFocused();
+  await expect(menu.getByRole("menuitem")).toHaveText(["新しい教材", "取り込む…", "新しいフォルダ", "新しいワークスペース"]);
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   await expect(newButton).toBeFocused();
@@ -102,12 +139,12 @@ test("the new menu opens from the 新規 button, runs an item from the keyboard,
   await newButton.press("Enter");
   await expect(menu).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(menu.getByRole("menuitem", { name: "新しいフォルダ" })).toBeFocused();
-  await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitem", { name: "新しい教材" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "取り込む…" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(menu).toHaveCount(0);
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "取り込む", exact: true })).toContainText(`「${MOCK_FOLDER_A_NAME}」の新しい教材`);
 });
 
 test("the file menu ignores the release of the opening right button, gives focus back on Escape, and bookmarks from a click", async ({ page }) => {

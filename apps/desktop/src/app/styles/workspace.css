@@ -1509,6 +1509,10 @@ nav.app-menu-list[inert] *,
   animation: problem-display-chip-in 160ms ease both;
 }
 
+.problem-display-chip > svg {
+  flex: 0 0 auto;
+}
+
 .problem-display-chip-text {
   min-width: 0;
   overflow: hidden;
@@ -1546,7 +1550,9 @@ nav.app-menu-list[inert] *,
   --editor-pocket-chip-shift: calc(-50% - var(--space-xs));
 }
 
+/* 狭い紙面では、絞り込みの中身を省いて、右上の「手書きツール」の丸いボタン (34px) の手前で止める。 */
 .app-shell[data-pocket="collapsed"] .problem-display-chip {
+  max-width: calc(50% - var(--space-xs) - var(--space-xl) - 34px - var(--space-sm));
   translate: calc(50% + var(--space-xs));
 }
 
@@ -1652,6 +1658,16 @@ nav.app-menu-list[inert] *,
        キャンバス右上に浮かぶカード (CommentRail) と手書きのボタンも、この幅だけ左へ避ける。 */
     --right-dock-column: clamp(320px, var(--ai-sidebar-width), max(320px, calc(100vw - 540px)));
     grid-template-columns: minmax(0, 1fr) var(--right-dock-column);
+  }
+
+  /* 過去の版は、本文の中の右の列に出る (上の .workspace.ai-sidebar-open と同じ幅)。サイドバーとは同時に開かない。 */
+  .app-shell:has(> .workspace.ai-sidebar-open) {
+    --right-dock-column: max(320px, var(--ai-sidebar-width));
+  }
+
+  /* 畳んだポケットのチップは、窓ではなく紙面の真ん中に置く (絞り込みのチップや、左へ避けた丸いボタンに重ねない)。 */
+  .app-shell:has(> .workspace.ai-sidebar-open) > [data-pocket-root][data-phase="collapsed"] {
+    margin-right: var(--right-dock-column);
   }
 
   /* 列を明示しないと、行ごとの自動配置で本文が右の列へ回り込む。 */
