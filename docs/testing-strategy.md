@@ -27,6 +27,14 @@ pnpm run test:scripts
 
 E2E の試験ファイル（`apps/desktop/tests/e2e`・`apps/desktop/tests/electron`）を足した・変えたときは、そのファイルだけを手元で流す。通常 PR の CI は E2E を流さないので、手元で流さないと統合 PR まで誰も流さない。ブラウザの試験の流し方は [CONTRIBUTING.md](../CONTRIBUTING.md#ブラウザの試験を動かす) に置く。
 
+### Mac 上のバックグラウンド実行（フォーカス非奪取）
+
+手元の Mac で E2E テストや動作確認を実行する際は、作業中のアプリからフォーカスを奪わないようすべて非表示・バックグラウンドで実行する。
+
+- **Playwright（Electron / ブラウザ）**：すべての Playwright 設定は既定でバックグラウンド実行（ブラウザは `headless: true`、Electron は `SIGMA_BACKGROUND_TEST=1` + `show: false` + `paintWhenInitiallyHidden: true` + macOS `accessory` ポリシー & Dock 非表示 + CDP `Emulation.setFocusEmulationEnabled`）になる。画面を目視したいときだけ `SIGMA_SHOW_WINDOW=1`（または `SIGMA_STUDIO_LAUNCH_HIDDEN=0`）を明示する。Linux と Windows では窓を隠さない。隠した窓の描画が何倍も遅く、CI の実アプリの試験が時間切れになる。
+- **配布版 `Sigma Studio.app` の動作確認**：`open -a` で前面起動せず、バイナリへ `--headless`（または `SIGMA_HEADLESS=1`）と `--remote-debugging-port=<port>` を渡して起動する。
+- **iPad シミュレータ実行**：`open -a Simulator` は使わず、`xcrun simctl boot <UDID>` でヘッドレス起動してから `xcodebuild test -destination "id=<UDID>"` または `xcrun simctl launch` を実行する。
+
 - 特定のファイルを狙い撃ちしたいときは `pnpm --filter @sigma-studio/desktop run test <path>` を使う。
 - 比較基準ブランチを変えたいときは `pnpm run test:changed --base origin/main` のように指定する（`--dry-run` で実行計画だけ確認できる）。
 - 全単体テストを明示的に回すときは `pnpm run test` または `pnpm run test:changed --all` を使う。
@@ -64,7 +72,8 @@ E2E の試験ファイル（`apps/desktop/tests/e2e`・`apps/desktop/tests/elect
 - **まれに落ちる試験（1 回だけの流し直し）**：
   - `checks.yml` の Electron 煙テストと `browser.yml` のブラウザ E2E は、落ちた試験だけを同じ Run の中で 1 回だけ流し直し、1 回目に落ちた試験の名前と理由を要約へ毎回出す（`scripts/ci-summarize-playwright.mjs`）。
   - 流し直しで通っても赤にするのは、その PR で足した・変えた試験ファイルが 1 回目に落ちたときと、1 回目に 4 件以上落ちたとき。
-  - ブラウザ E2E の一覧（まだ直していない試験・直した試験）と、流し直しをやめる条件は [`apps/desktop/tests/e2e/unsteady.md`](../apps/desktop/tests/e2e/unsteady.md) に置く。
+  - どちらも、落ちた回の記録をその Run に 7 日残す。流し直しで通っても残り、1 回目で全部通れば何も残らない。Electron 煙テストの記録は `gh run download <Run の番号> --pattern 'electron-smoke-failure-*' --dir tmp/electron-smoke` で取り出す。試験ごとのフォルダに、落ちたときの画面（`test-failed-1.png`）、そのとき画面にあった部品と文字（`error-context.md`）、操作と時刻（`trace.zip`）がある。操作ごとの画面の状態・通信・コンソールは入らない。
+  - ブラウザ E2E の一覧（まだ直していない試験・直した試験）、落ちた回の画面の記録の見方、流し直しをやめる条件は [`apps/desktop/tests/e2e/unsteady.md`](../apps/desktop/tests/e2e/unsteady.md) に置く。
 - **連続 `push` の最新優先（`concurrency`）**：
   - `checks.yml`・`browser.yml`・`ipad.yml` は、`pull_request` に加えて `push` でも古い Run をキャンセルして最新の `push` Run だけ完走させる。
   - `workflow_call` および `workflow_dispatch` は別の `concurrency.group` と `cancel-in-progress: false` を使い、リリース検証や手動フル実行が途中で打ち切られないようにする。
@@ -148,3 +157,27 @@ PC リリース統合（`Atsu-Taiyo/integrate-*` / `Atsu-Taiyo/release-*` / `ful
 - [ ] **iPad WebKit E2E 全件**：`full-ci` ラベル・`Atsu-Taiyo/ipad` への `push`・または `workflow_dispatch` で `iPad WebKit` 全 6 シャードを実行し、`iPad tests`（フレーク集計 `falls.mjs` 含む）が緑
 - [ ] **iPad シミュレータ／実機確認**：`apps/ipad/README.md` の起動時確認・操作再現手順、および `release-handoff.ja.md` の引き継ぎ項目（実機での筆圧・遅延・パームリジェクション・iCloud / 共有同期・更新インストール挙動）を確認
 - [ ] **統合ブランチでの微調整**：シミュレータ／実機・WebKit E2E で出た差分を統合ブランチ上で修正し、再確認してから TestFlight へ配信
+
+---
+
+## 配布後のクリーンアップ（毎回必須）
+
+ローカルでのリリースビルド・配布物検証・iPad TestFlight ビルドは、展開済み `.app`・一時プロファイル・Next.js キャッシュ（`.next`）・Xcode `DerivedData` 等で 1 回あたり 1〜3 GB の一時出力を残す。実行ごとに専用の一時ディレクトリ（PC は `tmp/release-build-<version>`、iPad は `tmp/ipad-build-<build>`）を使い、**配信先（GitHub Releases / TestFlight 等）での成功確認と後続処理がすべて完了し、再利用の予定がないことを確認した最終ステップ**で、毎回クリーンアップを実行する。
+
+- [ ] **ビルド前の確認**：実行前にディスク空き容量（`df -h`）と既存出力先を確認し、進行中ジョブと出力先を分ける
+- [ ] **削除対象の下見（`--dry-run`）**：配信成功確認後に次を実行し、削除対象・保護対象・保留対象を確認する
+  ```sh
+  # PC リリース検証後（例: 0.2026.1238）
+  pnpm run release:clean-scratch --version 0.2026.1238 --scope pc --dry-run
+  # iPad TestFlight 配信後（例: ビルド 18）
+  pnpm run release:clean-scratch --version 18 --scope ipad --dry-run
+  ```
+- [ ] **再生成可能な一時ビルドの削除と報告**：`--dry-run` を外して実行し、出力された削除対象と概算容量・前後のディスク空き容量・保護／保留対象と理由を完了報告に記載する
+  ```sh
+  pnpm run release:clean-scratch --version 0.2026.1238 --scope pc
+  ```
+- **自動保護・保留ルール（`scripts/clean-release-scratch.mjs` が強制）**：
+  - ワークツリー外・シンボリックリンク・共有キャッシュ（`pnpm/store`・`node_modules`・`.git` 等）は辿らず削除しない。
+  - `*.xcarchive`・`*.dSYM`・署名済み配布物（`*.dmg` / `*.ipa` / `*.exe` / `*.appx` / `export-*` / `Sigma-Studio-*.zip`）・検証レポート（`*.md`）および証跡画像（`shots/`・`*.png` 等）・`*.xcresult`・Git 追跡ファイル・`.release-keep` 配下は既定で保護する。
+  - `lsof` / `ps` でプロセス使用中のディレクトリ、または所有不明のファイルは削除せず保留する（失敗・中断・確認待ちの回は実行しない）。
+  - 過去の署名済みアーカイブ／書き出し控えが多数蓄積した場合は、既定では保護したまま世代一覧を報告する。オーナー確認の上で古い世代を整理するときだけ明示オプション `--prune-old-archives --keep-generations 2`（最新＋切り戻し 1 世代の最低 2 世代を強制保持）を使う。

@@ -62,8 +62,7 @@
   padding-top: var(--space-sm);
 }
 
-.code,
-.prompt {
+.code {
   min-height: 120px;
   font-size: 12px;
   line-height: 1.5;
@@ -71,12 +70,6 @@
 
 .code {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-}
-
-.prompt {
-  min-height: 72px;
-  font-family: inherit;
-  font-size: 13px;
 }
 
 .row {

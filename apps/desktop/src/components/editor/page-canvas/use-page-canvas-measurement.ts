@@ -23,6 +23,7 @@ import { collectBlocksById } from "@/lib/document-tree";
 import { countPerformanceEvent,measurePerformance } from "@/lib/performance";
 import type { Dispatch,RefObject,SetStateAction } from "react";
 import { useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState } from "react";
+import { flushSync } from "react-dom";
 import {
   resolveShapesPosition,
   type BlockExtent,
@@ -87,6 +88,8 @@ import type {
 
 const NO_PREVIOUS_EXTENTS: ReadonlyMap<string, BlockExtent> = new Map();
 const NO_PRESERVED_SHAPE_IDS: ReadonlySet<string> = new Set();
+/** 測り直しでページ割りが動いたら、動いた先でもう一度測る。それでも決まらなければやめる。 */
+const MAX_SETTLE_ROUNDS = 3;
 
 interface MeasurementDocument {
   pageDocument: SigmaDocument;
@@ -276,6 +279,8 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
   const previousBleedRef = useRef(bleed);
 
   const recomputeFrameRef = useRef<number | null>(null);
+  /** 次の描画に予約した測り直し。 */
+  const scheduledRecomputeRef = useRef<() => void>(() => {});
 
   /**
    * 次の recompute で測り直す範囲。
@@ -419,6 +424,20 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     return false;
   }, [flowRef, isDrawnAsMeasured]);
 
+  /**
+   * 本文が変わる直前に、図形を繋いでよい行を読む。残っている測り直しは、次の描画を待たずに済ませる (待つと、測る前に
+   * 本文が変わる)。字体を読み込んでいるなど、まだ決まらなければ null。
+   */
+  const settleLines = useCallback(() => {
+    for (let round = 0; round < MAX_SETTLE_ROUNDS; round += 1) {
+      if (linesAreSettled()) return layoutViewStateRef.current.blockAnchorable;
+      const frame = recomputeFrameRef.current;
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      flushSync(() => { if (frame !== null) scheduledRecomputeRef.current(); });
+    }
+    return null;
+  }, [linesAreSettled]);
+
   /** いま描かれている字体で、行の折り返しが決まるか。まだなら、載ったところで新しい計測が届く。 */
   const fontsAreLoaded = useCallback(() => {
     const fonts = readMeasuredFonts();
@@ -435,6 +454,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     flowRef,
     blocks: layoutViewState.blockAnchorable,
     linesAreSettled,
+    settleLines,
     band: { pageStridePx: pageHeightPx + PAGE_GAP_PX, contentTopPx: marginTopPx, contentHeightPx },
     overlayRef,
     onReanchorOverlayRef,
@@ -925,7 +945,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     if (recomputeFrameRef.current !== null) {
       window.cancelAnimationFrame(recomputeFrameRef.current);
     }
-    recomputeFrameRef.current = window.requestAnimationFrame(() => {
+    scheduledRecomputeRef.current = () => {
       recomputeFrameRef.current = null;
       countPerformanceEvent("PageCanvasEditor.deferredRecompute");
       // A skipped (stale) measurement leaves the baseline alone too — updating it from a
@@ -937,7 +957,8 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
         const measured = previousMeasurementRef.current;
         if (measured) prevMeasureRef.current = { docId: measured.docId, extents: latestMeasureRef.current };
       }
-    });
+    };
+    recomputeFrameRef.current = window.requestAnimationFrame(scheduledRecomputeRef.current);
   }, [spaceAfterSessionRef]);
 
   useLayoutEffect(() => {

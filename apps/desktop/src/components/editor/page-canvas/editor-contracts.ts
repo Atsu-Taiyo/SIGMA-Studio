@@ -111,7 +111,8 @@ export interface PageCanvasEditorProps {
   onWhiteboardZoomRequest?: (nextZoom: number | ((current: number) => number)) => void;
   onWhiteboardCameraReset?: () => void;
   historyRevision: number;
-  onSelect: (blockId: string | null) => void;
+  /** `takenIn` は `TextFlowEditorProps.onSelect` と同じ。 */
+  onSelect: (blockId: string | null, takenIn?: boolean) => void;
   onChange: (
     blockId: string,
     updater: (block: SigmaBlock | ProblemAreaBlock) => SigmaBlock | ProblemAreaBlock,

@@ -1,6 +1,11 @@
 import { authorizePreviewSender, configureTrustedIpc, holdTrustedIpcUntil, ipcMain, isTrustedRendererUrl } from "./trusted-ipc";
 import { fetchProblemSearch } from "./problem-search-client";
 import { app, BrowserWindow, crashReporter, dialog, Menu, nativeImage, shell, protocol } from "electron";
+import {
+  applyEarlyBackgroundLaunchSetup,
+  applyReadyBackgroundLaunchSetup,
+  resolveBackgroundLaunchPolicy,
+} from "./background-launch";
 import crypto from "node:crypto";
 import { fetchProblemSolution } from "./problem-solution-client";
 import { fetchLibraryAccess, fetchLibraryCounts, fetchLibraryPage, fetchLibraryFacets, fetchLibraryProblem, fetchLibrarySearch } from "./problem-library-client";
@@ -135,14 +140,18 @@ const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 app.setName(APP_NAME);
 loadElectronEnvFiles();
 const DEV_SERVER_URL = resolveDevServerUrl(app.isPackaged, process.env.SIGMA_STUDIO_DEV_SERVER_URL);
-// Unpackaged launches (electron:dev restarts, electron:preview, Playwright specs and manual
-// verification) must not take focus from the editor or terminal the developer is typing in.
-// Windows appear without activating the app; Playwright's focus emulation keeps the page focused.
-const OPEN_WINDOWS_INACTIVE = !app.isPackaged;
-// Automated runs can also keep the window out of the way: the app starts hidden like ⌘H, keeps
-// rendering for Playwright, and its Dock icon brings it back for watching.
-let hideOnFirstWindow = OPEN_WINDOWS_INACTIVE && process.platform === "darwin"
-  && process.env.SIGMA_STUDIO_LAUNCH_HIDDEN === "1";
+// Background test mode: explicit SIGMA env/flags (SIGMA_HEADLESS=1 / SIGMA_BACKGROUND_TEST=1 /
+// SIGMA_STUDIO_LAUNCH_HIDDEN=1 / --headless / --background-test) apply to both unpackaged and
+// packaged builds; generic PLAYWRIGHT=1 / NODE_ENV=test apply only to unpackaged builds (explicitly
+// overridden by SIGMA_SHOW_WINDOW=1 / SIGMA_STUDIO_LAUNCH_HIDDEN=0 / --show-window).
+// Must run synchronously before `app.whenReady()` so macOS never activates or flashes a Dock icon.
+const BACKGROUND_LAUNCH = resolveBackgroundLaunchPolicy({
+  env: process.env,
+  argv: process.argv,
+  isPackaged: app.isPackaged,
+  platform: process.platform,
+});
+applyEarlyBackgroundLaunchSetup(app, BACKGROUND_LAUNCH);
 if (DEV_SERVER_URL) {
   createInterface({ input: process.stdin }).on("line", (line) => {
     if (line === "sigma:quit") app.quit();
@@ -229,9 +238,9 @@ app.on("second-instance", (_event, argv, workingDirectory, additionalData) => {
 function focusDocumentWindow(): void {
   if (!app.isReady()) return;
   if (!mainWindow || mainWindow.isDestroyed()) createWindow();
+  // In background test mode windows stay hidden; in unpackaged dev mode they appear inactive without stealing focus.
+  if (BACKGROUND_LAUNCH.background || BACKGROUND_LAUNCH.openWindowsInactive) return;
   if (mainWindow?.isMinimized()) mainWindow.restore();
-  // A new window reveals itself on ready-to-show; an existing one is left where it is.
-  if (OPEN_WINDOWS_INACTIVE) return;
   mainWindow?.show();
   mainWindow?.focus();
 }
@@ -586,6 +595,7 @@ function getAppIconPath(): string | undefined {
 }
 
 function applyDockIcon(): void {
+  if (BACKGROUND_LAUNCH.hideFromDock) return;
   const iconPath = getAppIconPath();
   if (process.platform === "darwin" && iconPath) {
     app.dock?.setIcon(iconPath);
@@ -613,12 +623,14 @@ function createWindow() {
     minHeight: 600,
     title: APP_NAME,
     icon: iconPath,
-    show: !OPEN_WINDOWS_INACTIVE,
+    show: !BACKGROUND_LAUNCH.openWindowsInactive,
+    paintWhenInitiallyHidden: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
+      ...(BACKGROUND_LAUNCH.background ? { backgroundThrottling: false } : {}),
     },
   });
   mainWindow = win;
@@ -626,12 +638,11 @@ function createWindow() {
     if (event.isMainFrame && !event.isSameDocument) linkConfirmation.cancel();
   });
   win.once("closed", () => linkConfirmation.cancel());
-  if (OPEN_WINDOWS_INACTIVE) {
+  // Interactive unpackaged dev runs show the window without activating it. Background test runs keep
+  // `show: false` permanently so macOS never activates the app or steals focus.
+  if (!BACKGROUND_LAUNCH.background && BACKGROUND_LAUNCH.openWindowsInactive) {
     win.once("ready-to-show", () => {
       win.showInactive();
-      if (!hideOnFirstWindow) return;
-      hideOnFirstWindow = false;
-      app.hide();
     });
   }
   activeWindowCloseHandshake = createWindowCloseHandshake({
@@ -1949,6 +1960,7 @@ function registerIpc() {
     getMainWindow: () => mainWindow,
     confirmLink: (url, signal) => linkConfirmation.confirm(url, "browser", signal),
     openSharedLink: openAppLink,
+    suppressDockNotifications: BACKGROUND_LAUNCH.hideFromDock,
   });
 
   registerSettingsIpc({
@@ -2083,6 +2095,7 @@ app.whenReady().then(async () => {
   });
   registerIpc();
   buildMenu();
+  applyReadyBackgroundLaunchSetup(app, BACKGROUND_LAUNCH);
   applyDockIcon();
   createWindow();
   app.on("activate", () => {

@@ -1236,18 +1236,6 @@ button:disabled {
   text-align: center;
 }
 
-.editor-mode-switch {
-  grid-template-columns: repeat(2, 1fr);
-  width: 126px;
-  margin-left: 8px;
-}
-
-.editor-mode-switch button,
-.page-mode-segment button {
-  font-size: 12px;
-  font-weight: 650;
-}
-
 .toolbar-group {
   display: inline-flex;
   align-items: center;
@@ -1664,11 +1652,6 @@ button:disabled {
   stroke-linejoin: miter;
 }
 
-.line-endpoint-preview-menu line,
-.line-endpoint-preview-menu path {
-  stroke-width: 2.4;
-}
-
 .line-endpoint-preview circle,
 .line-endpoint-preview .endpoint-mark-filled {
   fill: currentColor;
@@ -1760,10 +1743,6 @@ button:disabled {
   margin-left: 2px;
   padding-left: var(--space-xs);
   border-left: 1px solid var(--border-subtle);
-}
-
-.align-tip-button {
-  width: 30px;
 }
 
 .line-height-menu {
@@ -2190,8 +2169,7 @@ button:disabled {
   color: var(--text-primary);
 }
 
-.toolbar-icon-color:disabled,
-.toolbar-icon-color.disabled {
+.toolbar-icon-color:disabled {
   color: var(--text-disabled);
   cursor: default;
 }

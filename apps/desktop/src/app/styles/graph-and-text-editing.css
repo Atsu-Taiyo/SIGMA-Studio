@@ -1700,12 +1700,6 @@ body.page-block-dragging .layout-section-column-resize-knob {
   opacity: 0;
 }
 
-.layout-section-paper-body.with-layout-column-flow .text-flow-shell.column-flow-positioned .text-flow-editor {
-  position: relative;
-  height: var(--layout-section-column-flow-height, auto);
-  min-height: 0;
-}
-
 .problem-area-resize-handle {
   position: absolute;
   left: -17px;
@@ -1978,8 +1972,7 @@ button.ai-source-ref-chip--document:focus-visible {
 /* Body text flow: pending-diff background + apply-animation decorations.
    The AI feature projects these states into the generic text-flow change
    decoration contract, keyed by SigmaDoc block id. */
-.text-flow-editor .text-flow-change-before,
-.text-flow-editor .ai-diff-removed {
+.text-flow-editor .text-flow-change-before {
   background: color-mix(in srgb, var(--danger) 10%, transparent);
   border-radius: var(--radius-inner);
 }
@@ -1991,15 +1984,13 @@ button.ai-source-ref-chip--document:focus-visible {
   display: none;
 }
 
-.text-flow-editor .text-flow-change-removing,
-.text-flow-editor .ai-apply-removing {
+.text-flow-editor .text-flow-change-removing {
   animation: ai-apply-remove 280ms ease-in forwards;
   transform-origin: top center;
   border-radius: var(--radius-inner);
 }
 
-.text-flow-editor .text-flow-change-added,
-.text-flow-editor .ai-apply-added {
+.text-flow-editor .text-flow-change-added {
   animation: ai-apply-add-flash 1200ms ease-out forwards;
   border-radius: var(--radius-inner);
 }
@@ -2100,8 +2091,7 @@ button.ai-source-ref-chip--document:focus-visible {
   opacity: 0.75;
 }
 
-.text-flow-edit-guard-notice,
-.text-flow-ai-lock-notice {
+.text-flow-edit-guard-notice {
   margin: 2px 0 0;
   color: var(--text-muted);
   font-size: 11px;
@@ -2556,21 +2546,6 @@ button.ai-source-ref-chip--document:focus-visible {
   font-size: 12px;
 }
 
-.problem-meta {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-}
-
-.problem-meta span {
-  padding: 2px 7px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-round);
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-
 .field-label {
   display: block;
   margin: 12px 0 5px;
@@ -2676,18 +2651,6 @@ button.ai-source-ref-chip--document:focus-visible {
   object-fit: contain;
 }
 
-.problem-number-size-field {
-  display: flex;
-  min-height: 34px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 12px 0 4px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 650;
-}
-
 .semantic-block-header {
   display: flex;
   align-items: center;
@@ -2710,24 +2673,12 @@ button.ai-source-ref-chip--document:focus-visible {
   flex-wrap: wrap;
 }
 
-.section-title-input,
-.image-block input,
-.graph2d-block input,
-.print-page-toolbar select,
-.preview-toolbar select {
+.section-title-input {
   width: 100%;
   border: 1px solid var(--border);
   border-radius: var(--radius-tool);
   background: var(--background);
   color: var(--text-primary);
-}
-
-.image-block input,
-.graph2d-block input,
-.print-page-toolbar select,
-.preview-toolbar select {
-  min-height: 34px;
-  padding: 6px 8px;
 }
 
 .problem-tag-input-shell {
@@ -2835,172 +2786,9 @@ button.ai-source-ref-chip--document:focus-visible {
   gap: 2px;
 }
 
-.image-block {
-  margin: 0;
-  width: 100%;
-}
-
-.image-block img {
-  display: block;
-  width: var(--image-width);
-  max-width: 100%;
-  height: auto;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-tool);
-  background: var(--surface);
-}
-
-.image-block.align-left img {
-  margin-right: auto;
-}
-
-.image-block.align-center img {
-  margin-inline: auto;
-}
-
-.image-block.align-right img {
-  margin-left: auto;
-}
-
-.image-block figcaption {
-  margin-top: 8px;
-}
-
-.asset-placeholder {
-  display: grid;
-  place-items: center;
-  gap: 8px;
-  min-height: 160px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-tool);
-  background: var(--surface);
-  color: var(--text-muted);
-  font-size: 13px;
-}
-
-.graph2d-block {
-  width: 100%;
-  margin: 6px 0;
-}
-
-.graph2d-preview-button {
-  display: block;
-  width: var(--graph-width);
-  max-width: 100%;
-  padding: 0;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-tool-sm);
-  background: var(--background);
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
-.graph2d-preview-button:hover,
-.graph2d-preview-button:focus-visible {
-  border-color: var(--accent);
-  outline: none;
-}
-
-.graph2d-block.align-left .graph2d-preview-button {
-  margin-right: auto;
-}
-
-.graph2d-block.align-center .graph2d-preview-button {
-  margin-inline: auto;
-}
-
-.graph2d-block.align-right .graph2d-preview-button {
-  margin-left: auto;
-}
-
-.graph2d-block figcaption {
-  margin-top: 8px;
-}
-
 .editor-settings-section {
   padding: 12px;
   border-bottom: 1px solid var(--border-subtle);
-}
-
-.problem-area-layout-controls {
-  margin-top: 12px;
-}
-
-.layout-section-controls {
-  display: grid;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.layout-section-column-count-segmented {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding: 2px;
-  border-radius: var(--radius-tool);
-}
-
-.layout-section-column-count-segmented button {
-  min-height: 28px;
-  font-size: 12px;
-}
-
-.problem-area-layout-list {
-  display: grid;
-  gap: 8px;
-}
-
-.problem-area-layout-row {
-  display: grid;
-  grid-template-columns: minmax(54px, 0.42fr) minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-}
-
-.problem-area-layout-label {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.problem-area-layout-row.selected .problem-area-layout-label {
-  color: var(--text-primary);
-  font-weight: 650;
-}
-
-.section-caption {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 10px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 650;
-}
-
-.meta-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-height: 26px;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.empty-panel {
-  display: grid;
-  place-items: center;
-  gap: 8px;
-  min-height: 160px;
-  color: var(--text-muted);
-  font-size: 13px;
-}
-
-.empty-panel.compact {
-  min-height: 86px;
 }
 
 .ai-edit-panel {
@@ -3011,11 +2799,6 @@ button.ai-source-ref-chip--document:focus-visible {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-}
-
-.ai-edit-scroll {
-  min-height: 0;
-  overflow-y: auto;
 }
 
 .ai-chat-thread {

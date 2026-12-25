@@ -147,8 +147,13 @@ export const chrome = {
     details: "詳細",
     backup: "バックアップを保存",
     backupsInHistory: "保存した版は「過去の版」で確認して戻せます。",
-    reload: "復元後の教材を開く",
-    epochDescription: "教材がバックアップから復元されました。この端末の未同期編集は自動送信されません。必要ならローカルコピーを保存してください。",
+    /** 共有教材が別の版 (過去の版への復元、形式の更新) に変わったとき (MISS.md R44)。送れていない編集が無ければ、アプリが自分で開く。 */
+    reload: "新しい版を開く",
+    epochDescription: "新しい版を開いています。しばらく待っても変わらないときは、下のボタンを押してください。",
+    epochHeldDescription: "この端末から送れていない編集は、新しい版には入りません。先に、この端末の版をコピーに残してください。",
+    epochKeepCopy: "この端末の版をコピーに残して、新しい版を開く",
+    epochKeptCopy: "この端末の版を「{{title}}」に残し、新しい版を開きました",
+    epochNeedsUpdate: "新しい版は、新しい Sigma Studio の形式で保存されています。開くには Sigma Studio を最新の版に更新してください。",
     revokeInvitation: "招待コードを無効にする",
     share: "共有", start: "共有を開始", title: "教材を共有", unconfigured: "このアプリでは共有が設定されていません",
     description: "この教材を招待した人と共同編集します。", signInWithGoogle: "Googleでログイン", login: "ログイン", waitingForGoogle: "ブラウザでログイン中…", signOut: "ログアウト",
@@ -241,7 +246,7 @@ export const chrome = {
     owner: "所有者", admin: "管理者", editor: "編集者", viewer: "閲覧者", me: "自分", members: "参加者", remove: "共有を解除", retry: "もう一度接続", localCopy: "ローカルコピーを保存",
     stop: "共有を停止", leave: "共有から退出", delete: "サーバーから削除", confirmEnd: "共同編集を終了しますか？", endDescription: "端末に保存済みの内容は残ります。必要なら先にローカルコピーを保存してください。", cancel: "キャンセル",
     error: "操作を完了できませんでした。接続と権限を確認して、もう一度お試しください。", working: "準備中", ready: "参加しました。教材一覧から開けます。",
-    status: { "epoch-error": "共有教材が復元されました", "local-saving": "端末に保存中", "local-saved": "端末保存済み・未同期", syncing: "同期中", saved: "クラウド保存済み", offline: "オフライン", "sync-rejected": "端末保存済み・サーバーが受け付けません", "needs-recovery": "端末保存済み・画像の確認が必要です", "permission-error": "共有権限を確認してください", "save-error": "保存に失敗しました" },
+    status: { "epoch-error": "共有教材が新しい版に変わりました", "local-saving": "端末に保存中", "local-saved": "端末保存済み・未同期", syncing: "同期中", saved: "クラウド保存済み", offline: "オフライン", "sync-rejected": "端末保存済み・サーバーが受け付けません", "needs-recovery": "端末保存済み・画像の確認が必要です", "permission-error": "共有権限を確認してください", "save-error": "保存に失敗しました" },
     /** 端末に残っているもの (#251)。未同期の編集・送信待ちの画像・同期を止めている画像を分けて示す。 */
     sync: {
       pendingOperations: "未同期の編集 {{count}}件（この端末に保存済み）",

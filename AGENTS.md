@@ -34,6 +34,7 @@
 4. **配布直前の全体検証（TODO チェックリスト＆機械保証）**:
    - PC リリース統合（`Atsu-Taiyo/integrate-*`・`Atsu-Taiyo/release-*`・`full-ci` ラベル・`push` to `main`・`workflow_dispatch`）と iPad TestFlight 配信直前の全体回帰 E2E・実機／シミュレータ確認は [`docs/testing-strategy.md`](docs/testing-strategy.md#配布直前の-todo-チェックリスト) に集約して一括 1 回で通し、出た差分は統合ブランチ上で微調整する。
    - 配布タグ作成時は `release.yml` の `full-ci-gate`（`scripts/check-release-full-ci.mjs`・手元確認は `pnpm run release:check-ci`）が対象コミットのフル CI（`Required CI`・`Browser tests`）通過を機械検証する。
+   - **配布後の一時ビルド削除（毎回実行）**：配信先（GitHub Releases / TestFlight 等）での公開・配信成功確認と後続検証がすべて完了した後、最終ステップとして `pnpm run release:clean-scratch --version <版またはビルド番号> --dry-run` で対象を確認し、問題なければ `--dry-run` を外して今回作った再生成可能な一時ビルド（`tmp/release-build-<版>` / `tmp/ipad-build-<番号>` 内の展開済み `.app`・`profiles`・`cli`・`DerivedData`・`.next` 等）を削除する。アーカイブ（`*.xcarchive`）・`*.dSYM`・署名済み配布物・検証レポート／証跡画像・Git 追跡ファイル・使用中ディレクトリは自動保護される。実行結果の削除対象・概算容量・前後空き容量・保留理由を報告する（詳細は [`docs/testing-strategy.md`](docs/testing-strategy.md#配布後のクリーンアップ毎回必須)）。
 
 ## AIスキルと図・イラストの方針
 
@@ -53,6 +54,8 @@
 - 開発サーバーへの接続とファイル監視は開発時に限定し、配布版の静的ファイル読み込み・ビルド処理・セキュリティ境界を維持する。
 - ホットリロード環境が未整備なら、デスクトップ開発環境を整える際に起動スクリプトと読み込み先の切り替えを実装する。既存サーバーのポートと対象リポジトリを確認し、起動したElectronがこのチェックアウトの画面を読み込んでいることを検証する。
 - 動作確認では、実際にソース変更がElectronの画面へ反映されることを確認する。main / preloadの監視を実装した場合は自動再ビルド・再起動も確認する。保存・AI・MCP等は変更に関係する機能を実アプリで検証し、未確認の項目を区別して報告する。
+
+- Mac 上の自動テスト・動作確認（Playwright Electron / ブラウザ E2E・`verify-sigma-studio`・`layout:audit`・配布版 `Sigma Studio.app`・iPad シミュレータ）は、実画面の GUI 操作自体が目的の場合を除き、すべてバックグラウンド非表示で実行し作業中のフォーカスを奪わない。配布版 `.app` の検証でも `open -a` は使わず `SIGMA_HEADLESS=1` / `--headless` で起動する（詳細: `docs/testing-strategy.md`・`CONTRIBUTING.md`）。
 
 `mise exec -- pnpm run electron:dev` でホットリロード対応のデスクトップ版を起動する。開発データは既定で `tmp/desktop-dev-profile` に分離する。静的ビルドの再現確認には `pnpm run electron:preview` と複製した `SIGMA_STUDIO_USER_DATA_DIR` を使う。手順と終了・再起動の扱いは `CONTRIBUTING.md` を参照し、作業開始時に現在の起動処理も確認する。
 

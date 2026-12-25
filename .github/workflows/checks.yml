@@ -717,11 +717,15 @@ jobs:
           path: ${{ runner.temp }}/real-app-report.json
           overwrite: true
           retention-days: 1
+      # What the app showed when a test fell, also when it passed at its second try (playwright.electron.config.ts): a folder for
+      # each try which fell, and nothing when none did. The number of the attempt is for a job which is run again: of two
+      # artifacts with the same name, `gh run download` only gets the newest.
       - uses: actions/upload-artifact@v7
-        if: failure()
+        if: ${{ !cancelled() }}
         with:
-          name: electron-smoke-failure-${{ matrix.shard }}
-          path: apps/desktop/test-results/
+          name: electron-smoke-failure-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: apps/desktop/test-results/*/
+          if-no-files-found: ignore
           retention-days: 7
 
   # The TeX export's own checks run in the smoke above; the ones that compile the exported project

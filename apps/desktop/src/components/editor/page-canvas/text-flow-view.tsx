@@ -262,7 +262,7 @@ function EditableTextFlow({
     activeBlockId?: string | null,
     selection?: TextFlowSelectionBookmark | null,
   ) => void;
-  onSelect: (blockId: string | null) => void;
+  onSelect: (blockId: string | null, takenIn?: boolean) => void;
   onCommentThreadSelect?: (threadId: string) => void;
   onChange: (
     previousIds: string[],
@@ -572,7 +572,7 @@ export function EditorBoxBlockFragmentPreview({
   typesetting: FragmentTypesetting | undefined;
   historyRevision: number;
   selectedId: string | null;
-  onSelect: (blockId: string | null) => void;
+  onSelect: (blockId: string | null, takenIn?: boolean) => void;
   changeDecorationState?: TextFlowChangeDecorationState;
   pagedRender: boolean;
   fragmentPageIndex: number;

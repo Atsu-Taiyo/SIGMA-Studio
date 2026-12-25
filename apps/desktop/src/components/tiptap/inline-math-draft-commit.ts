@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 
-// Only active input views register a callback; the draft stays owned by its view.
-const pendingCommits = new WeakMap<Editor, Set<() => void>>();
+// Only active input views register a callback, until they are destroyed; the draft stays owned by its view.
+const pendingCommits = new Map<Editor, Set<() => void>>();
 
 export function registerInlineMathDraftCommit(editor: Editor, commit: () => void): () => void {
   let commits = pendingCommits.get(editor);
@@ -21,7 +21,17 @@ export function hasInlineMathDraft(editor: Editor): boolean {
   return pendingCommits.has(editor);
 }
 
+/** A formula is being written in some text of this window. Its field may have no focus yet, or stand outside the text. */
+export function isWritingInlineMath(): boolean {
+  return [...pendingCommits.keys()].some((editor) => !editor.isDestroyed);
+}
+
 /** Commit before building a mark transaction, which can replace its NodeView. */
 export function commitInlineMathDrafts(editor: Editor): void {
   for (const commit of [...(pendingCommits.get(editor) ?? [])]) commit();
+}
+
+/** Before input stops in the whole window: a field drops its draft once its editor takes no more input. */
+export function commitAllInlineMathDrafts(): void {
+  [...pendingCommits.keys()].forEach(commitInlineMathDrafts);
 }

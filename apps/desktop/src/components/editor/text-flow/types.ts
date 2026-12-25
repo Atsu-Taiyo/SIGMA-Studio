@@ -162,7 +162,8 @@ export interface TextFlowEditorProps {
     activeBlockId?: string | null,
     selection?: TextFlowSelectionBookmark | null,
   ) => void;
-  onSelect: (blockId: string) => void;
+  /** `takenIn`: 焦点の無い面が、外から変わった教材を入れ直しただけ。人が選び直したのではない。 */
+  onSelect: (blockId: string, takenIn?: boolean) => void;
   onChange: (
     previousIds: string[],
     nextBlocks: TextFlowBlock[],

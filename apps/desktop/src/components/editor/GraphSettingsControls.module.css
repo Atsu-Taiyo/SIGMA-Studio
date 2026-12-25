@@ -570,32 +570,6 @@
   width: 72px;
 }
 
-.section2d {
-  display: block;
-  width: min(100%, 228px);
-  height: auto;
-  margin: 0 auto;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  background: var(--background);
-}
-
-.sectionSummary {
-  min-width: 0;
-}
-
-.section2dActions {
-  min-height: 30px;
-}
-
-.sectionStatus {
-  min-width: 0;
-  color: var(--text-muted);
-  font-size: 10px;
-  line-height: 1.35;
-  text-align: right;
-}
-
 .axisHint {
   margin: 0;
   color: var(--text-muted);

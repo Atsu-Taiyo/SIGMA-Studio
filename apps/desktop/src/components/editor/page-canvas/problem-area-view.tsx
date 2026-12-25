@@ -115,7 +115,7 @@ export function ProblemAreaFlowUnit({
   spaceAfterFollowerClass: string;
   draftMinHeightMm: number | undefined;
   pageContentHeightPx: number;
-  onSelect: (blockId: string | null) => void;
+  onSelect: (blockId: string | null, takenIn?: boolean) => void;
   onChange: (
     problemId: string,
     area: ProblemAreaKind,

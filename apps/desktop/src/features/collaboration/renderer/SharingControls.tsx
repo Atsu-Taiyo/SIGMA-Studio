@@ -22,6 +22,7 @@ import { Shimmer } from "@/components/ui/Shimmer";
 import { TextField } from "@/components/ui/TextField";
 import { ipcFailureReason } from "@/lib/ipc-failure-reason";
 import { useT } from "@/lib/i18n/react";
+import { useLasting } from "@/lib/use-lasting";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { resolveDocumentTitle } from "@/lib/document-title";
 import type { EditorShellProps } from "@/components/editor/EditorShell";
@@ -35,6 +36,14 @@ import { CollaborationProfileAvatar, collaborationProfileLabel } from "./Collabo
 import { SharedInkStash } from "./SharedInkStash";
 
 const EMPTY_ROSTER: ReturnType<RendererDocumentSession["roster"]> = [];
+/** How long the app may take to open a new version of the material by itself before that is said. */
+const NEW_VERSION_NOTICE_MS = 1000;
+/** What an action failed for, where that can be said. */
+const FAILURES = {
+  // 接続先がこの教材の形式に対応していないとき。
+  NEWER_FORMAT_NOT_SHAREABLE: "collaboration.newerFormatNotShareable",
+  NEWER_FORMAT_REQUIRES_UPDATE: "collaboration.epochNeedsUpdate",
+} as const;
 
 interface Props {
   context: Parameters<
@@ -54,13 +63,13 @@ export function SharingControls({ context, info, session, refresh }: Props) {
   const [open, setOpen] = useState(false);
   const [confirmUpgrade, setConfirmUpgrade] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<"collaboration.error" | "collaboration.newerFormatNotShareable" | null>(null);
+  const [error, setError] = useState<"collaboration.error" | (typeof FAILURES)[keyof typeof FAILURES] | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [invite, setInvite] = useState("");
   const [inviteHash, setInviteHash] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [copied, setCopied] = useState(false);
-  /** The copy this device's version was kept in, after following the server's version. */
+  /** What was said of the copy this device's version was kept in, after following the server's version. */
   const [kept, setKept] = useState<string | null>(null);
   const [joined, setJoined] = useState(false);
   const [role, setRole] = useState<"editor" | "viewer">("editor");
@@ -84,6 +93,11 @@ export function SharingControls({ context, info, session, refresh }: Props) {
     () => session?.syncDetail,
     () => undefined,
   );
+  // The material went on to another version, and the app opens it by itself in a moment. Words are for when that takes
+  // longer, and for when this device has edits that are not in it (MISS.md R44).
+  const moved = status === "epoch-error", held = Boolean(detail?.held);
+  const ended = useLasting(moved, NEW_VERSION_NOTICE_MS) || (moved && held);
+  const shown = moved && !ended ? "syncing" : status;
   const roster = useSyncExternalStore(
     (listener) => session?.subscribePresence(listener) ?? (() => {}),
     () => session?.roster() ?? EMPTY_ROSTER,
@@ -98,8 +112,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
     } catch (cause) {
       const code = ipcFailureReason(cause);
       if (code === "AUTH_CANCELLED") return;
-      // 接続先がこの教材の形式に対応していないときは、理由を表示する。
-      setError(code === "NEWER_FORMAT_NOT_SHAREABLE" ? "collaboration.newerFormatNotShareable" : "collaboration.error");
+      setError(FAILURES[code as keyof typeof FAILURES] ?? "collaboration.error");
     } finally {
       setBusy(false);
     }
@@ -120,12 +133,12 @@ export function SharingControls({ context, info, session, refresh }: Props) {
     // The editor's last edits reach this device's record first, so the copy has them.
     const saved = await context.flush();
     if (saved && typeof saved === "object" && "ok" in saved && saved.ok === false) throw new Error("SAVE_FAILED");
-    const copy = await bridge.keepCopyAndFollowServer!(context.fileId, tw("duplicatedTitle", { title: resolveDocumentTitle(context.document) }));
-    setKept(copy.title);
+    const { title } = await bridge.keepCopyAndFollowServer!(context.fileId, tw("duplicatedTitle", { title: resolveDocumentTitle(context.document) }));
+    setKept(t(ended ? "collaboration.epochKeptCopy" : "collaboration.sync.keptCopy", { title }));
   }) : undefined;
-  const ended = status === "epoch-error";
-  // Edits that could not be sent are out of sight once the material is open as it is now. A copy with them comes first.
-  const keepsCopy = Boolean(ended && followServer && detail && (detail.pendingOperations || detail.pendingAssets));
+  // Edits that could not be sent are out of sight once the material is open as it is now. A copy with them comes first,
+  // also while the app has not found out yet that it is there.
+  const keepsCopy = ended && Boolean(followServer && (held || detail?.pendingOperations || detail?.pendingAssets));
   const roleOptions = [
     { value: "editor", label: t("collaboration.editor") },
     { value: "viewer", label: t("collaboration.viewer") },
@@ -161,27 +174,27 @@ export function SharingControls({ context, info, session, refresh }: Props) {
           const indicator = (
             <span
               className={styles.status}
-              title={t(`collaboration.status.${status}`)}
-              aria-label={t(`collaboration.status.${status}`)}
+              title={t(`collaboration.status.${shown}`)}
+              aria-label={t(`collaboration.status.${shown}`)}
               role="status"
             >
-              {status === "saved" ? (
+              {shown === "saved" ? (
                 <Cloud size={16} />
-              ) : status === "offline" ||
-                status === "sync-rejected" ||
-                status === "needs-recovery" ||
-                status === "permission-error" ||
-                status === "save-error" ||
-                status === "epoch-error" ? (
+              ) : shown === "offline" ||
+                shown === "sync-rejected" ||
+                shown === "needs-recovery" ||
+                shown === "permission-error" ||
+                shown === "save-error" ||
+                shown === "epoch-error" ? (
                 <CloudOff size={16} />
               ) : (
                 <Shimmer>{<Cloud size={16} />}</Shimmer>
               )}
             </span>
           );
-          // Someone else restored the material: editing stops here until it is reopened. Say so in words
-          // where the status is, and open the details that hold "復元後の教材を開く" and the local copy.
-          if (status === "epoch-error") return (
+          // Editing stops here until the new version is open. Say so in words where the status is, and open the
+          // details that hold "新しい版を開く" and the copy.
+          if (ended) return (
             <button type="button" className={styles.statusAlert} onClick={() => setOpen(true)}>
               {indicator}
               <span aria-hidden="true">{t("collaboration.status.epoch-error")}</span>
@@ -298,7 +311,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
               <>
                 <Inline gap="sm" className={styles.syncRow}>
                   <Cloud size={16} aria-hidden="true" />
-                  <span className={styles.member}>{t(`collaboration.status.${status}`)}</span>
+                  <span className={styles.member}>{t(`collaboration.status.${shown}`)}</span>
                   <IconButton
                     label={t("collaboration.retry")}
                     tone="ghost"
@@ -314,10 +327,10 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                 {ended && (
                   // The way out of the stopped editor, so it comes first and is the main action here.
                   <Stack gap="sm">
-                    <p>{t("collaboration.epochDescription")}</p>
+                    <p>{t(keepsCopy ? "collaboration.epochHeldDescription" : "collaboration.epochDescription")}</p>
                     {keepsCopy && (
                       <Button tone="primary" disabled={busy} onClick={followServer}>
-                        {t("collaboration.sync.keepCopyAndFollowServer")}
+                        {t("collaboration.epochKeepCopy")}
                       </Button>
                     )}
                     <Button
@@ -341,7 +354,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                   />
                 )}
                 {kept && (
-                  <p className={styles.caption} role="status" data-kept-copy="">{t("collaboration.sync.keptCopy", { title: kept })}</p>
+                  <p className={styles.caption} role="status" data-kept-copy="">{kept}</p>
                 )}
                 {!catalog && <Stack gap="sm">
                   <span className={styles.caption}>

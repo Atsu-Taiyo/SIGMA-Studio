@@ -67,11 +67,12 @@ import {
 import type { DeviceProtocolAction, DeviceProtocolMove } from "@/features/collaboration/model/sync-protocol";
 import type { InkStroke } from "@/features/document";
 import type { SharedInkState } from "@/features/collaboration/model/bridge";
-import { isNotebookVersion, isSigmaDocVersion, requiredSigmaDocVersion } from "@/features/document/model/version";
+import { isNewerSigmaDocVersion, isNotebookVersion, isSigmaDocVersion, requiredSigmaDocVersion } from "@/features/document/model/version";
 import { afterUpgrade, prepareUpgrade, type UpgradeRequest } from "@/features/collaboration/model/upgrade";
 import { notebookSharingEnabled, serverVersions } from "./notebook-start";
-import { acceptInkCommit, initialNotebookBody, nextStartInkCommit, type InkCommitAccepted, type InkIntent, type SharedNotebook } from "@/features/collaboration/model/ink-commit";
+import { acceptInkCommit, initialNotebookBody, nextStartInkCommit, withMissingChunks, type InkCommitAccepted, type InkIntent, type SharedNotebook } from "@/features/collaboration/model/ink-commit";
 import { InkSession, inkChoiceOf } from "./ink-session";
+import { carryInkStash, hasUnsentInk } from "./ink-outbox";
 import { readLatestNotebook, type InkChunksPage } from "./ink-sync";
 import {
   inkChunkSharedId, joinInkFromSharing, matchesInkSet, placedChunkIds, sharedTextPositions, type InkSet, type SharedInkChunk,
@@ -96,6 +97,12 @@ interface Session {
   failed?: boolean;
   /** The material is in a later epoch than this record (`leaveEpoch`). */
   outdated?: boolean;
+  /** This device has, or may have, what the material lacks: only the person goes on from this record (`followEpoch`). */
+  held?: boolean;
+  /** The material as it is now is being opened in place of this record (`openEpoch`). */
+  opening?: Promise<void>;
+  /** When the server was last asked at once whether the epoch is over (`askEpoch`). */
+  askedAt?: number;
   viewing?: boolean;
   clientId?: string;
   connectionGeneration?: number;
@@ -158,6 +165,8 @@ interface InputPause {
 }
 /** How long windows get to stop input and save what they took before a switch of a record is given up. */
 const INPUT_PAUSE_TIMEOUT_MS = 15_000;
+/** The material went on to a format that only a newer app reads. */
+const NEWER_FORMAT = "NEWER_FORMAT_REQUIRES_UPDATE";
 /** Whether a saved document is `device`, its strokes too (its id and title aside, which a copy has its own of). */
 function holdsVersion(saved: SigmaDocument | null | undefined, device: SigmaDocument): boolean {
   return Boolean(saved && areWholeDocumentsEquivalent(saved, { ...device, docId: saved.docId, metadata: { ...device.metadata, title: saved.metadata.title } }));
@@ -445,7 +454,8 @@ export class CollaborationSessions {
       this.retry = setInterval(() => {
         if (this.auth?.user())
           for (const [fileId, session] of this.sessions)
-            if (this.needsRetry(fileId, session))
+            if (session.outdated) this.followEpoch(fileId, session);
+            else if (this.needsRetry(fileId, session))
               void this.backgroundFlush(fileId);
       }, 5000);
       this.retry.unref();
@@ -478,8 +488,7 @@ export class CollaborationSessions {
   }
   private async mayHavePendingWork(entry: Registry["files"][string], summary: JournalSummary): Promise<boolean> {
     if (!entry.initialized || entry.staged || summary.pending > 0) return true;
-    const inkFolder = path.join(this.directory, "documents", entry.journalDirectory ?? entry.sharedDocumentId, "ink");
-    if ((await fs.readdir(inkFolder).catch(() => [])).some(name => /^\d{12}-/.test(name))) return true;
+    if (await hasUnsentInk(path.join(this.directory, "documents", entry.journalDirectory ?? entry.sharedDocumentId, "ink")).catch(() => true)) return true;
     const folder = path.join(this.directory, "assets", summary.binding.sharedDocumentId);
     const files = await fs.readdir(folder).catch(() => []);
     for (const file of files.filter((name) => name.endsWith(".json"))) {
@@ -519,7 +528,7 @@ export class CollaborationSessions {
     if (session.status === "permission-error") this.invalidateCachedVersions(fileId);
     else if (entry.initialized && entry.actorId === this.actorId() && isSharedNotebook(journal.document)) {
       const cached = await this.cachedInk(journal);
-      if (cached) await this.openInk(fileId, `/documents/${entry.sharedDocumentId}`, cached);
+      if (cached) await this.openInk(fileId, session, cached);
     }
     this.dormant.delete(fileId);
     try {
@@ -1447,7 +1456,7 @@ export class CollaborationSessions {
     // A shared 2.1 material: the ink's accepted state is read now, and its unsent writes go with the body edits.
     if (isSharedNotebook(session.journal.document)) {
       if (session.ink) await session.ink.refresh();
-      else await this.openInk(fileId, prefix);
+      else await this.openInk(fileId, session);
       await this.cacheInk(session);
       if (session.startingNotebook) {
         session.startingNotebook = undefined;
@@ -1581,10 +1590,10 @@ export class CollaborationSessions {
    * Opens the ink of a shared 2.1 material: the accepted state read from the server (`POST chunks`) and the unsent
    * combined writes kept beside the journal (`ink/`).
    */
-  private async openInk(fileId: string, prefix: string, cached?: SharedNotebook): Promise<InkSession> {
-    const session = this.require(fileId);
+  private async openInk(fileId: string, session: Session, cached?: SharedNotebook): Promise<InkSession> {
     if (session.ink) return session.ink;
     const { sharedDocumentId, epoch } = session.journal.binding;
+    const prefix = `/documents/${sharedDocumentId}`;
     const latest = () => readLatestNotebook(sharedDocumentId, epoch, (body) => this.ownRequest<InkChunksPage>(fileId, `${prefix}/chunks`, body));
     const ink = await InkSession.open(path.join(session.journal.directory, "ink"), cached ?? await latest(), {
       post: async (request) => {
@@ -1654,14 +1663,16 @@ export class CollaborationSessions {
       await durableWrite(path.join(session.journal.directory, "ink", "accepted.json"), JSON.stringify(page));
     });
   }
-  private async cachedInk(journal: SharedDocumentJournal) {
+  /** The ink as it was last read. `whole`: only when it has every layer that the body places. A missing one is empty. */
+  private async cachedInk(journal: SharedDocumentJournal, whole = true) {
     const { sharedDocumentId, epoch } = journal.binding;
     try {
       const page = JSON.parse(await fs.readFile(path.join(journal.directory, "ink", "accepted.json"), "utf8")) as InkChunksPage;
       if (page.next) return;
       const known = new Set(page.chunks.map(chunk => chunk.id));
-      if (placedChunkIds(journal.document.project() as unknown as SigmaDocument).some(id => !known.has(id))) return;
-      return await readLatestNotebook(sharedDocumentId, epoch, async () => page);
+      if (whole && placedChunkIds(journal.document.project() as unknown as SigmaDocument).some(id => !known.has(id))) return;
+      const read = await readLatestNotebook(sharedDocumentId, epoch, async () => page);
+      return { ...read, units: withMissingChunks({ body: journal.document, units: read.units }).units };
     } catch {
       // A missing or incomplete cache must be fetched again. The outbox remains intact.
       return;
@@ -1982,6 +1993,7 @@ export class CollaborationSessions {
               ? "permission-error"
               : "offline",
         );
+        if (code === 4409) void this.askEpoch(fileId, session);
       }
     });
     await new Promise<void>((resolve, reject) => {
@@ -1989,20 +2001,29 @@ export class CollaborationSessions {
       socket.once("error", reject);
     });
   }
+  /** Asks at once whether the epoch is over (4409), also while a failed request waits for its next try: input is stopped until the answer. */
+  private async askEpoch(fileId: string, session: Session): Promise<void> {
+    // A server that closes every connection like this is asked at the usual pace. Whoever has stopped input opens the server's version next.
+    if (session.inputPause || Date.now() - (session.askedAt ?? 0) < 5000) return;
+    session.askedAt = Date.now();
+    await session.syncing?.catch(() => {});
+    if (this.sessions.get(fileId) === session) await this.flush(fileId, true).catch(() => {});
+  }
   /**
    * The server has said that it is in another epoch than this record (`EPOCH_CHANGED` to a request, or `ready` on a new
    * connection): the material was restored to an earlier version, or moved to a later format. The server takes nothing of the
-   * record any more, and what it sends is not for it. So nothing more is asked, and the record stays as it is, with its unsent
-   * edits, until the person goes on to the server's version (`reload`, `keepCopyAndFollowServer`). A window can still write for
-   * the moment until it hears of this: that is kept with the unsent edits.
+   * record any more, and what it sends is not for it. So nothing more is asked of it, and it takes no input. A window can still
+   * write for the moment until it hears of this: that is kept with the unsent edits. The material as it is now takes its place
+   * at once when nothing is unsent (`followEpoch`), and otherwise when the person wants it (`reload`, `keepCopyAndFollowServer`).
    */
   private leaveEpoch(fileId: string, session: Session): void {
     if (this.sessions.get(fileId) !== session) return;
     // The server hears nothing more of this record. Since when it waits, and with what, is known here only.
     if (!session.outdated) {
-      logLedgerEvent(path.join(path.dirname(this.directory), "data"), "shared-document-epoch-ended", {
-        fileId, epoch: session.journal.binding.epoch, pending: this.syncDetail(session).pendingOperations,
-      });
+      this.logEpoch("shared-document-epoch-ended", fileId, session);
+      // What was refused is the record, not the way on from it.
+      session.retryFailures = 0;
+      session.retryAt = 0;
     }
     session.outdated = true;
     session.connectionGeneration = (session.connectionGeneration ?? 0) + 1;
@@ -2014,6 +2035,52 @@ export class CollaborationSessions {
       if (session.clientId) this.emit({ type: "roster", fileId, ownClientId: session.clientId, participants: [] });
     }
     this.status(fileId, "epoch-error");
+    this.followEpoch(fileId, session);
+  }
+  /**
+   * Opens the material as it is now in place of a record whose epoch is over, without asking the person: only when it is
+   * certain that this device has nothing which the material lacks (`openEpoch`). Tried again later when the server cannot be reached.
+   */
+  private followEpoch(fileId: string, session: Session): void {
+    if (
+      this.sessions.get(fileId) !== session || !session.outdated || session.held || session.opening || session.inputPause ||
+      session.stopped || session.failed || Date.now() < (session.retryAt ?? 0) || this.registry.files[fileId]?.actorId !== this.actorId()
+    )
+      return;
+    void this.openEpoch(fileId, session, true).catch((error: unknown) => {
+      // Once the material is open, only its first exchange has failed: that is tried again as always.
+      if (this.sessions.get(fileId) !== session || this.lifetime.signal.aborted) return;
+      this.logSaveFailure("shared-document-sync-failed", fileId, error, { step: "next-epoch" });
+      session.retryFailures = (session.retryFailures ?? 0) + 1;
+      // A newer app reads it. Until then the person can still ask, and is told so.
+      session.retryAt = String(error).includes(NEWER_FORMAT) ? Infinity : Date.now() + retryDelay(session.retryFailures, error);
+      if (syncFailureStatus(error) === "permission-error") this.status(fileId, "permission-error");
+    });
+  }
+  /** The record stays until the person has chosen: `unsent`, this device has what the material lacks; `unsure`, that could not be found out. */
+  private holdEpoch(fileId: string, session: Session, cause: "unsent" | "unsure"): void {
+    session.held = true;
+    this.logEpoch("shared-document-epoch-held", fileId, session, { cause });
+    this.status(fileId, "epoch-error");
+    this.emitInk(fileId);
+  }
+  /** Whether a record whose epoch is over has edits, strokes or images that the server does not. */
+  private async hasUnsent(fileId: string, session: Session): Promise<boolean> {
+    const entry = this.registry.files[fileId];
+    if (!entry.initialized || entry.staged) return true;
+    // The app was closed before all strokes of others had come. The server does not give them for this epoch any more, so the
+    // record is shown, and copied, with the ones that are here.
+    if (!session.ink && isSharedNotebook(session.journal.document)) {
+      const cached = await this.cachedInk(session.journal, false);
+      if (cached) await this.openInk(fileId, session, cached);
+    }
+    const { pendingOperations, pendingAssets } = this.syncDetail(session);
+    return pendingOperations + pendingAssets > 0 || (!session.ink && await hasUnsentInk(path.join(session.journal.directory, "ink")));
+  }
+  private logEpoch(event: "shared-document-epoch-ended" | "shared-document-epoch-held" | "shared-document-epoch-followed", fileId: string, session: Session, fields: Record<string, unknown> = {}): void {
+    logLedgerEvent(path.join(path.dirname(this.directory), "data"), event, {
+      fileId, epoch: session.journal.binding.epoch, pending: this.syncDetail(session).pendingOperations, ...fields,
+    });
   }
   async approve(fileId: string, approval: SharedApproval, approvalIds?: string[]): Promise<{ seq: number }> {
     const session = await this.session(fileId);
@@ -2263,9 +2330,29 @@ export class CollaborationSessions {
     }
   }
   async reload(fileId: string): Promise<void> {
-    const previous = await this.session(fileId);
+    await this.openEpoch(fileId, await this.session(fileId));
+  }
+  /**
+   * Opens the material as it is now in place of `previous`. `unattended`: by the app itself, and only when this device has
+   * nothing that the material lacks (`followEpoch`). One at a time, as two would open the same new record: the second one
+   * finds the material open.
+   */
+  private openEpoch(fileId: string, previous: Session, unattended = false): Promise<void> {
+    const opening = (previous.opening ?? Promise.resolve()).catch(() => {}).then(async () => {
+      if (this.sessions.get(fileId) === previous) await this.openServerEpoch(fileId, previous, unattended);
+    }).finally(() => { if (previous.opening === opening) previous.opening = undefined; });
+    return previous.opening = opening;
+  }
+  private async openServerEpoch(fileId: string, previous: Session, unattended: boolean): Promise<void> {
+    const stays = async () => {
+      if (!unattended) return false;
+      const cause = await this.hasUnsent(fileId, previous).then((unsent) => unsent && "unsent" as const, () => "unsure" as const);
+      if (cause) this.holdEpoch(fileId, previous, cause);
+      return Boolean(cause);
+    };
     await previous.syncing?.catch(() => {});
     await previous.tail;
+    if (await stays()) return;
     const snapshot = await this.action<{
       state: string;
       role: MemberRole;
@@ -2273,20 +2360,49 @@ export class CollaborationSessions {
     }>(fileId, "snapshot");
     validateSnapshot(snapshot, previous.journal.binding.sharedDocumentId);
     if (snapshot.epoch === previous.journal.binding.epoch) {
-      previous.outdated = false;
+      previous.outdated = previous.held = false;
+      previous.retryAt = 0;
       await this.flush(fileId, true);
       return;
     }
     const { journal, journalDirectory } = await this.snapshotJournal(previous, snapshot, `${previous.journal.binding.sharedDocumentId}-epoch-${snapshot.epoch}`);
-    // The old epoch, including unsent edits, remains on disk for explicit local recovery.
-    await previous.journal.compact();
-    await this.commitRegistry((draft) => {
-      const entry = draft.files[fileId];
-      if (!entry) throw new Error("SHARED_SESSION_REQUIRED");
-      draft.files[fileId] = { ...entry, journalDirectory, role: snapshot.role, initialized: true };
-    });
-    this.replaceSession(fileId, previous, journal, snapshot.role);
-    await this.flush(fileId, true);
+    const next = nextSession(previous, journal, snapshot.role);
+    let resume = () => {};
+    let opened = false;
+    try {
+      await carryInkStash(path.join(previous.journal.directory, "ink"), path.join(journal.directory, "ink"));
+      // With its strokes, so that the windows can draw them as soon as they have the material.
+      if (isSharedNotebook(journal.document)) {
+        await this.openInk(fileId, next);
+        await this.cacheInk(next);
+      }
+      // The old epoch, including unsent edits, remains on disk for explicit local recovery.
+      await previous.journal.compact();
+      if (unattended) {
+        const paused = await this.pauseInput(fileId, previous).catch((error: Error) => {
+          // The person is on the way there already.
+          if (error.message !== "DOCUMENT_BUSY" && !this.lifetime.signal.aborted) this.holdEpoch(fileId, previous, "unsure");
+        });
+        if (!paused) return;
+        resume = paused;
+      }
+      // One step in the record's queue: nothing is written into it between the last look at it and the switch.
+      opened = await this.serial(previous, async () => {
+        if (this.sessions.get(fileId) !== previous || await stays()) return false;
+        await this.commitRegistry((draft) => {
+          const entry = draft.files[fileId];
+          if (!entry) throw new Error("SHARED_SESSION_REQUIRED");
+          draft.files[fileId] = { ...entry, journalDirectory, role: snapshot.role, initialized: true };
+        });
+        this.logEpoch("shared-document-epoch-followed", fileId, previous, { to: snapshot.epoch, unattended });
+        this.replaceSession(fileId, previous, next);
+        return true;
+      });
+    } finally {
+      resume();
+      if (!opened) journal.document.destroy();
+    }
+    if (opened) await this.flush(fileId, true);
   }
   /**
    * A journal of the server's `snapshot`, in `journalDirectory`. A journal an earlier attempt prepared there
@@ -2300,12 +2416,19 @@ export class CollaborationSessions {
       fromBase64(snapshot.state, MAX_DOCUMENT_BYTES),
     );
     const binding = { ...previous.journal.binding, epoch: snapshot.epoch };
-    if (
-      shared.identity().sharedDocumentId !== binding.sharedDocumentId ||
-      shared.identity().epoch !== binding.epoch
-    ) {
+    try {
+      if (
+        shared.identity().sharedDocumentId !== binding.sharedDocumentId ||
+        shared.identity().epoch !== binding.epoch
+      )
+        throw new Error("SESSION_IDENTITY_MISMATCH");
+      // A later format is for a newer app. This one keeps the record that it can show.
+      const value = shared.project();
+      if (isNewerSigmaDocVersion(value.version)) throw new Error(NEWER_FORMAT);
+      parseSigmaDocument(value);
+    } catch (error) {
       shared.destroy();
-      throw new Error("SESSION_IDENTITY_MISMATCH");
+      throw error;
     }
     for (let name = journalDirectory; ; name = `${journalDirectory}-${randomUUID().slice(0, 8)}`) {
       const directory = path.join(this.directory, "documents", name);
@@ -2332,19 +2455,12 @@ export class CollaborationSessions {
           .catch(() => console.error("[collaboration] a superseded prepared journal is left unmarked"));
     }
   }
-  /** The file's session continues with `journal`; open editors take it from `reset`. */
-  private replaceSession(fileId: string, previous: Session, journal: SharedDocumentJournal, role: MemberRole, followedFrom?: Session): void {
+  /** The file's session continues with `next`; open editors take it from `reset`. */
+  private replaceSession(fileId: string, previous: Session, next: Session): void {
     previous.stopped = true;
     previous.socket?.close();
-    this.sessions.set(fileId, {
-      journal,
-      role,
-      status: "syncing",
-      tail: Promise.resolve(),
-      assets: previous.assets,
-      viewing: previous.viewing,
-      ...(followedFrom ? { followedFrom } : {}),
-    });
+    next.viewing = previous.viewing;
+    this.sessions.set(fileId, next);
     this.emit({ type: "reset", fileId });
   }
   /** A window that can reach the shared sessions, and so may write to them: `pauseInput` waits for it. */
@@ -2484,6 +2600,7 @@ export class CollaborationSessions {
     }
     let switched: boolean;
     try {
+      await carryInkStash(path.join(previous.journal.directory, "ink"), path.join(journal.directory, "ink"));
       // One step, in the record's queue (no edit lands between the check and the switch: one that came
       // after the copy was made changed the unsent edits, so the next call makes a copy that has it) and
       // in the copy's queue of local saves (no save of the copy lands between them either).
@@ -2504,7 +2621,7 @@ export class CollaborationSessions {
           fileId, copyFileId, pending, retiredJournal: from, journal: intent.journalDirectory,
         });
         previous.followed = { copyFileId, device, title };
-        this.replaceSession(fileId, previous, journal, snapshot.role, previous);
+        this.replaceSession(fileId, previous, { ...nextSession(previous, journal, snapshot.role), followedFrom: previous });
         return true;
       }));
     } catch (error) {
@@ -2966,6 +3083,7 @@ export class CollaborationSessions {
     return {
       pendingOperations: session.journal.pendingCount() + (session.ink?.pending().length ?? 0),
       pendingAssets: [...session.unsentAssets ?? []].filter((id) => !session.refusedAssets?.has(id)).length,
+      ...(session.held ? { held: true } : {}),
       ...(session.recovery ? { recovery: { images: session.recovery.images.map((image) => ({ ...image })) } } : {}),
       ...(session.refusal ? { refusal: {
         code: session.refusal.code,
@@ -3566,6 +3684,10 @@ export class CollaborationSessions {
     this.lifetime.abort();
     this.auth?.cancelSignIn();
     if (this.retry) clearInterval(this.retry);
+    for (const session of [...this.sessions.values()]) {
+      session.inputPause?.settle(new Error("APP_CLOSED"));
+      await session.opening?.catch(() => {});
+    }
     for (const session of this.sessions.values()) {
       session.socket?.close();
       await session.syncing?.catch(() => {});
@@ -3576,6 +3698,10 @@ export class CollaborationSessions {
   }
 }
 
+/** The session that goes on with another record of the file (`replaceSession`). */
+function nextSession(previous: Session, journal: SharedDocumentJournal, role: MemberRole): Session {
+  return { journal, role, status: "syncing", tail: Promise.resolve(), assets: previous.assets };
+}
 /** A shared 2.1 material: its ink is synchronized apart from the body (`InkSession`). */
 function isSharedNotebook(shared: SharedDocument): boolean {
   return isNotebookVersion(shared.project().version);

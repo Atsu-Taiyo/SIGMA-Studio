@@ -14,6 +14,7 @@ import { isDocumentWritable } from "@/features/document-session/writable";
 import { DocumentSessionContext,DocumentWritableContext,DocumentWriteReport,DocumentWriteReportContext } from "./document-session-context";
 import { DOCUMENT_BLOCK_OPERATION_PORTS } from "./editor-shell/document-operation-ports";
 import { useProblemLibraryInsert } from "./editor-shell/use-problem-library-insert";
+import { movesSelectedBlock } from "./editor-shell/body-selection";
 import { scheduleEditorBlockFocus } from "./editor-shell/editor-focus";
 import { useEditorHost } from "./editor-shell/editor-host";
 import type { AiEditAttachment,AiEditPreviewState,AiEditReference,AiEditShapeOnlyPreview,AiProposalApplyOutcome } from "./editor-shell/editor-host-contracts";
@@ -392,6 +393,7 @@ documentReplacementInProgressText,
 documentReplacementInputRefusedText,
 useDocumentReplacementGate,
 useDocumentReplacementLockExtensions,
+useSessionReplacementHold,
 } from "@/components/editor/editor-shell/use-document-replacement-gate";
 import { useImeCompositionTracking } from "@/components/editor/editor-shell/use-ime-composition-tracking";
 import {
@@ -835,15 +837,17 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   );
   const awaitingSharedSession = activeFileShared && !documentSession;
   const { warning: figureWarning, recordUnsupportedFile, isUnsupportedFile, confirmIncompleteCopy, notice: figureNotice, confirming: confirmingCopy } = useFigureCompatibility(activeFileId);
+  const subscribeWritable = (listener: () => void) => {
+    const unsubscribeSession = documentSession?.subscribe(listener) ?? (() => {});
+    const unsubscribeAuthority = sessionHost?.subscribeAuthority?.(listener) ?? (() => {});
+    return () => { unsubscribeSession(); unsubscribeAuthority(); };
+  };
   const sessionWritable = useSyncExternalStore(
-    listener => {
-      const unsubscribeSession = documentSession?.subscribe(listener) ?? (() => {});
-      const unsubscribeAuthority = sessionHost?.subscribeAuthority?.(listener) ?? (() => {});
-      return () => { unsubscribeSession(); unsubscribeAuthority(); };
-    },
+    subscribeWritable,
     () => isDocumentWritable(sessionHost, activeFileId, activeFileShared),
     () => isDocumentWritable(sessionHost, activeFileId, activeFileShared),
   ) && !figureWarning;
+  const sessionReplacing = useSyncExternalStore(subscribeWritable, () => Boolean(documentSession?.replacing), () => false) && !figureWarning;
   useEffect(() => {
     if (!awaitingSharedSession || !workspaceReady) return;
     void sessionHost?.attachSession?.(activeFileId, true);
@@ -1079,9 +1083,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     aiDocumentWriteHoldRef.current = null;
     hold?.finish();
   }, []);
+  // 共有教材の記録の切り替え (版の復元・形式の更新) は、教材の側が入力を止める。短い間なので閲覧だけの教材としては
+  // 見せず、ほかの差し替えと同じく入口が断る (MISS.md R36・R44)。
+  const sessionEditable = useSessionReplacementHold(documentReplacementGate, sessionReplacing) || sessionWritable;
   const documentWriteBlocked = documentReplacementLock !== null || !sessionWritable;
-  const sessionEditExtensions = useMemo(() => sessionWritable ? undefined
-    : sessionReadOnlyExtensions(figureWarning ?? t(awaitingSharedSession ? "collaboration.sessionOpening" : "collaboration.readOnlyDocument")), [figureWarning, awaitingSharedSession, sessionWritable, t]);
+  const sessionEditExtensions = useMemo(() => sessionEditable ? undefined
+    : sessionReadOnlyExtensions(figureWarning ?? t(awaitingSharedSession ? "collaboration.sessionOpening" : "collaboration.readOnlyDocument")), [figureWarning, awaitingSharedSession, sessionEditable, t]);
   const replacementLockExtensions = useDocumentReplacementLockExtensions(
     documentReplacementLock,
     replacementInputRefusedMessage,
@@ -2331,20 +2338,20 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   useInsertionEffect(() => documentWriteReport.markDrawn(documentStateStamp), [documentStateStamp, documentWriteReport]);
   const commitDocumentChange = useCallback((change: DocumentChange, options?: DocumentChangeOptions) => measurePerformance("EditorShell.commitDocumentChange", function commit(): boolean {
     const session = documentSessionRef.current;
-    if (!sessionWritableRef.current) {
-      documentWriteReport.markUnsettled();
-      return false;
-    }
     // AI 側の状態は ref から読む (上の `aiLockedTargetsRef` のコメント参照)。差し替え中は
     // state のミラーではなく、入口が入力を断り始めると同時に立つ `documentReplacementGate.lockReason()` を直接見る。
     const documentReplacementInProgress = documentReplacementGate.lockReason();
+    if (!sessionWritableRef.current && !documentReplacementInProgress) {
+      documentWriteReport.markUnsettled();
+      return false;
+    }
     const aiLockedTargets = aiLockedTargetsForOrigin(aiLockedTargetsRef.current, options?.origin ?? "human-edit");
     if (documentReplacementInProgress) {
       if (options?.appendedStroke) {
         // 手書きの 1 本は断らずに預かり、差し替えが終わったら同じ教材へ入れる (MISS.md R41)。
         const { docId } = documentRef.current;
         documentReplacementGate.keepUntilAccepting(() => {
-          if (documentRef.current.docId === docId) commit();
+          if (documentRef.current.docId === docId && sessionWritableRef.current) commit();
           else documentReplacementGate.noteRefusedInput();
         });
         return true;
@@ -2353,9 +2360,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       // The refused input is not kept anywhere: say so, so it can be entered again (MISS.md R35). The gate
       // says it again once the replacement is done, as the editor that showed the notice may be gone (R36).
       if ((options?.origin ?? "human-edit") === "human-edit") documentReplacementGate.noteRefusedInput();
-      setStatusMessage(sessionWritableRef.current
-        ? replacementInputRefusedMessage(documentReplacementInProgress)
-        : t("collaboration.readOnlyDocument"));
+      setStatusMessage(replacementInputRefusedMessage(documentReplacementInProgress));
       return false;
     }
     const current = documentRef.current;
@@ -2464,7 +2469,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       publish();
     }
     return true;
-  }), [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, replacementInputRefusedMessage, setSaveState, setStatusMessage, t]);
+  }), [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, replacementInputRefusedMessage, setSaveState, setStatusMessage]);
 
   const materialLibrary = useMaterialLibraryController({
     documentRef,
@@ -2608,7 +2613,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   });
 
   const restoreDocumentHistory = useCallback((direction: "undo" | "redo") => {
-    if (!sessionWritableRef.current) return;
+    if (!sessionWritableRef.current) {
+      const replacing = documentReplacementGate.lockReason();
+      if (replacing) setStatusMessage(replacementInProgressMessage(replacing));
+      return;
+    }
     const session = documentSessionRef.current;
     if (session) {
       // 共有セッションの巻き戻しは結果を先に覗けない。人が見えないもの (「適用後だけ」で隠した変更前) を
@@ -3010,10 +3019,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const aiLockedBodySelection = isAiLockedBlock(aiLockedTargets, selectedId);
   const aiLockedOverlaySelection = isAiLockedShapeSelection(aiLockedTargets, overlaySelection.selectedShapeIds);
   const bodyTextToolbarLockReason = resolveTextToolbarLockReason({
-    writable: sessionWritable, awaitingSession: awaitingSharedSession, previewBusy: documentReplacementLock === "aiEdit", aiLocked: aiLockedBodySelection,
+    writable: sessionEditable, awaitingSession: awaitingSharedSession, previewBusy: documentReplacementLock === "aiEdit", aiLocked: aiLockedBodySelection,
   });
   const overlayTextToolbarLockReason = resolveTextToolbarLockReason({
-    writable: sessionWritable, awaitingSession: awaitingSharedSession, previewBusy: documentReplacementLock === "aiEdit", aiLocked: aiLockedOverlaySelection,
+    writable: sessionEditable, awaitingSession: awaitingSharedSession, previewBusy: documentReplacementLock === "aiEdit", aiLocked: aiLockedOverlaySelection,
   });
   const bodyToolbarLockedByAi = bodyTextToolbarLockReason !== null;
   const overlayToolbarLockedByAi = overlayTextToolbarLockReason !== null;
@@ -3565,7 +3574,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // 選択内容まで見て一律禁止する必要はない。
   const runOverlayCommand = (command: OverlayCommand, graphPreset?: Graph2DPreset) => {
     if (documentWriteBlocked) {
-      setStatusMessage(sessionWritableRef.current && documentReplacementLock
+      setStatusMessage(documentReplacementLock
         ? replacementInProgressMessage(documentReplacementLock)
         : t("collaboration.readOnlyDocument"));
       return;
@@ -4632,7 +4641,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // （描かれていないのに前の教材のページ数を出さないため。onPageCountChange は
   // アンマウントでは呼ばれない）。
   // 差し替えの間もペンの画面は閉じない。閉じると、その間に書いた線を受け取れない (MISS.md R41)。
-  const notebookActive = writing && !isWhiteboardDocument && sessionWritable && !versionHistoryPreviewActive;
+  const notebookActive = writing && !isWhiteboardDocument && sessionEditable && !versionHistoryPreviewActive;
   const pageEditorMounted = workspaceReady && !activeDocumentOpenFailure && !versionHistoryPreviewActive;
   /** 手書きの道具とページの操作は、縦に1列に並んだ紙で働く。2列で見ていたら、開いている間は1列にして、同じページを見せる。 */
   const openInkTools = (open: boolean) => {
@@ -4782,8 +4791,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   };
   const stableApplyVisibleAiEditPreviewGroup = useStableCallback(applyVisibleAiEditPreviewGroup);
   const stableDismissVisibleAiEditPreviewGroup = useStableCallback(dismissVisibleAiEditPreviewGroup);
-  const handleCanvasSelect = useCallback((blockId: string | null) => {
+  const handleCanvasSelect = useCallback((blockId: string | null, takenIn = false) => {
     setSelectedInlineMath(null);
+    if (!movesSelectedBlock(takenIn, editorStore.getState().selectedId, documentRef.current)) return;
     if (blockId !== selectedIdRef.current) {
       setAiEditReference(null);
     }
@@ -4792,7 +4802,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       materialBlockSelectionRef.current = blockId;
     }
     setSelectedId(blockId);
-  }, [setAiEditReference, setSelectedId, setSelectedInlineMath]);
+  }, [editorStore, setAiEditReference, setSelectedId, setSelectedInlineMath]);
   const getWebMcpDocument = useCallback(() => documentRef.current, []);
   const getWebMcpRevision = useCallback(() => documentDirtyRevisionRef.current, []);
   const getWebMcpSelectedBlockId = useCallback(() => selectedIdRef.current, []);
@@ -5267,7 +5277,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     <OwnSurfacesContext.Provider value={ownSurfaces}>
     <PreferredFontContext.Provider value={preferredFont}>
     <DocumentSessionContext.Provider value={documentSession}>
-    <DocumentWritableContext.Provider value={sessionWritable}>
+    <DocumentWritableContext.Provider value={sessionEditable}>
     <DocumentWriteReportContext.Provider value={documentWriteReport}>
     <MathEnvironmentProvider
       mathFractionSizing={document.metadata.mathFractionSizing}

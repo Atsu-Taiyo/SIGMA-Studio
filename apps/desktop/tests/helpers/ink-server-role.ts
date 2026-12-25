@@ -128,6 +128,27 @@ export class InkServer {
     this.receipts.clear();
   }
 
+  /** What the service keeps as a version: the body as it is, and the material with its ink in it. */
+  version() {
+    return { state: this.body.snapshot(), document: this.check() };
+  }
+
+  /** `POST restore`: in a new epoch, the body is the version's with its Yjs history, and its ink is shared again as new chunks. */
+  restore({ state, document }: ReturnType<InkServer["version"]>): void {
+    this.epoch++;
+    this.body = new SharedDocument(state);
+    this.body.doc.getMap("header").set("epoch", this.epoch);
+    const { units } = splitInkForSharing(document);
+    this.units = new Map(units.map((unit) => {
+      const doc = new SharedDocument();
+      doc.initialize(json(unit), { sharedDocumentId: inkChunkSharedId(this.id, unit.id), epoch: this.epoch });
+      return [unit.id, { doc, seq: 1 }];
+    }));
+    this.owner = new Map(units.flatMap(({ id, strokes }) => strokes.map((stroke) => [stroke.id, id] as const)));
+    this.accepted = new Map([...this.owner].map(([stroke, chunk]) => [stroke, { chunk, seq: 1 }]));
+    this.receipts.clear();
+  }
+
   strokesOf(id: string): string[] {
     const unit = this.units.get(id);
     return unit ? (unit.doc.project() as unknown as SharedInkChunk).strokes.map((stroke) => stroke.id) : [];

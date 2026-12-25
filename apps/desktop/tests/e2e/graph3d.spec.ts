@@ -27,7 +27,7 @@ const GRAPH3D_E2E_DOCUMENT: SigmaDocument = {
 };
 
 // 図を入れた直後の Escape で直接操作を抜けられないことが、CI で一度だけあった (手元の約290回では起きず、原因は
-// 分かっていない)。また起きたときに追えるよう、この spec だけは落ちたときの記録を残す。
+// 分かっていない)。立体の絵は画面の状態の記録には写らないので、この spec だけは、落ちたときに動画も残す。
 test.use({ trace: "retain-on-failure" });
 
 test.beforeEach(async ({ page }) => {

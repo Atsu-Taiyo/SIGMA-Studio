@@ -323,7 +323,7 @@ export function TemplateGallery({
             aria-label={t("template.searchPlaceholder")}
             onChange={setSearch}
             onKeyDown={(event) => {
-              if (event.key === "Escape" && search && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+              if (event.key === "Escape" && search) {
                 event.stopPropagation();
                 setSearch("");
               }
@@ -386,7 +386,7 @@ export function TemplateGallery({
 
                   {editingId === template.id && (
                     <div className="template-gallery-card-rename">
-                      {/* Esc は名前の変更だけを取り消す (ダイアログは閉じない)。変換を確定する Enter では保存しない。 */}
+                      {/* Esc は名前の変更だけを取り消す (ダイアログは閉じない)。 */}
                       <TextField size="sm"
                         type="text"
                         value={editingName}
@@ -395,9 +395,6 @@ export function TemplateGallery({
                         data-owns-escape=""
                         onChange={(event) => setEditingName(event.target.value)}
                         onKeyDown={(event) => {
-                          if (event.nativeEvent.isComposing || event.keyCode === 229) {
-                            return;
-                          }
                           if (event.key === "Enter") {
                             event.preventDefault();
                             void renameTemplate(template);
