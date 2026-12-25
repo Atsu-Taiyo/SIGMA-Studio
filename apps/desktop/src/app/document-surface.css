@@ -1588,13 +1588,6 @@ li[data-list-marker-typography]::marker {
   font-style: var(--sigma-doc-list-marker-font-style, inherit);
 }
 
-.print-problem {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  break-inside: auto;
-}
-
 .print-problem-area {
   position: relative;
   margin: 2px 0;

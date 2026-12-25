@@ -9,7 +9,7 @@
       "count": 1
     },
     "design-system/spacing-token": {
-      "count": 30
+      "count": 22
     },
     "design-system/z-index-token": {
       "count": 1
@@ -26,7 +26,7 @@
       "count": 1
     },
     "design-system/spacing-token": {
-      "count": 23
+      "count": 22
     },
     "design-system/z-index-token": {
       "count": 4
@@ -46,7 +46,7 @@
       "count": 3
     },
     "design-system/spacing-token": {
-      "count": 77
+      "count": 59
     },
     "design-system/z-index-token": {
       "count": 10
@@ -54,7 +54,7 @@
   },
   "src/app/styles/materials-and-dialogs.css": {
     "design-system/spacing-token": {
-      "count": 40
+      "count": 35
     }
   },
   "src/app/styles/math-and-comments.css": {
@@ -65,7 +65,7 @@
       "count": 2
     },
     "design-system/spacing-token": {
-      "count": 68
+      "count": 66
     },
     "design-system/z-index-token": {
       "count": 10
@@ -112,16 +112,16 @@
   },
   "src/app/styles/workspace.css": {
     "design-system/color-token": {
-      "count": 3
+      "count": 2
     },
     "design-system/shadow-token": {
       "count": 1
     },
     "design-system/spacing-token": {
-      "count": 55
+      "count": 31
     },
     "design-system/z-index-token": {
-      "count": 7
+      "count": 6
     }
   },
   "src/components/branding/SigmaMark.module.css": {

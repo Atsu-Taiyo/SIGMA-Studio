@@ -92,11 +92,9 @@ const EDITOR_CHROME_CLASSES = new Set([
   "boxed-text-style-preview-thick",
   "boxed-text-toggle-button",
   "boxed-text-toolbar-control",
-  "graph2d-block",
   "graph2d-container",
   // 切り取り中だけ図の下に出す一時的なガイド (編集専用。viewer の文書面には出ない)。
   "graph2d-crop-hint",
-  "graph2d-preview-button",
   // 範囲外の注意書きを印刷・PDF の paged-render でだけ隠す規則 (編集用の注意なので viewer の文書面の規則にはしない)。
   "graph2d-visibility-warning",
   "page-running-direct-editor",
@@ -124,7 +122,6 @@ const EDITOR_CHROME_CLASSES = new Set([
   "print-page",
   "print-page-nav-stack",
   "print-page-stack",
-  "print-page-toolbar",
   "print-preview-toolbar",
   "print-preview-toolbar-actions",
   "print-preview-toolbar-heading",
@@ -137,14 +134,12 @@ const EDITOR_CHROME_CLASSES = new Set([
   "print-preview-page-nav-scaler",
   "print-preview-page-nav-viewport",
   "print-preview-page-navigator",
-  "print-sheet",
   "sigma-doc-box-action-button",
   "sigma-doc-box-split-handle",
   "sigma-doc-box-content",
   // `.text-flow-editor` itself is shared (the body typography the viewer needs); everything else in
   // the family is editing chrome — selection, comments, AI diff/lock states, column and box
   // fragment plumbing.
-  "text-flow-ai-lock-notice",
   "text-flow-box-fragment-source",
   "text-flow-change-added",
   "text-flow-change-before",
