@@ -1,18 +1,25 @@
-sigma note 1.0 (18)
+sigma note 1.0 (19)
 
 Notes made with this version may not open in the next one. Please use it for trial writing only.
 
-• PDF, TeX, file and text output are now together under “Export” in the “…” menu. It opens with the format you used last.
-• PDFs, photos, Goodnotes, PowerPoint, TeX and other files now come in through “Import”. You can choose between this note and a new one.
-• The room for writing next to a PDF is shown on the picture before you import it.
-• Page thumbnails and covers now show problem numbers, frames and figures just as they are on the paper. The page list also moves smoothly in notes with a lot of handwriting.
-• After Replace All changes thousands of places, you can still go back to the text before it, and it comes back at once.
-• In the settings, the number between − and + now sits next to its unit.
-• Fixed: tapping text boxes in quick succession could leave the format bar on the paper.
+• When the red sheet covers a part of the page, it now stays on the paper instead of the screen. It keeps covering the same place when you scroll or zoom. Slide it with a finger, pull a corner or side to resize it, or hold it to look underneath until you let go.
+• Choose the area, color and density of the red sheet with the “▾” next to its icon.
+• Search can now move to text boxes on pages far away. On a whiteboard, it also finds and replaces the text inside boxes. Going to the next match is faster, too.
+• Recent colors now appear in every color palette, for text, lines, fills and more.
+• The detailed settings of graphs and 3D figures are now large enough to press with a finger.
+• Boxes with only underlined or highlighted spaces, and boxes with a border or a fill, now stay when you leave them without writing.
+• Fixed: in a shared material, what you wrote at the moment someone restored an earlier version or updated its format could be lost.
+• Fixed: in a shared material, syncing could stop for good after the first page was removed.
+• Fixed: tapping the body and a text box in quick succession could leave you unable to write.
+• Fixed: the format bar stayed on the paper after you finished the header or footer.
+• Fixed: the Enter that confirms Japanese text could send an unfinished question to SIGMA AI.
+• Fixed: when you edited the text right after opening a material, the figures next to it could stay behind.
+• Fixed: a page flicked with a finger could stop at once instead of gliding.
+• Fixed: with the Files app in a window beside or over sigma note, a note that you put back might not appear in the list.
 
 Please try
-• In “Import”, choose a PDF from iCloud Drive. Does the paper of the new note look the same as the picture on the right?
-• Import a PDF with room for writing on the right or at the bottom, and write there. Is there enough room?
-• Swipe down to close the screen where you choose a file or a place to save. Do you come back to where you were, and can you choose again?
-• Can you add pictures from Photos and from the camera?
-• Can you save a PDF and a sigma file from “Export” to the Files app?
+• Lay the red sheet over an answer with “Part”, then scroll and zoom. Does the answer stay hidden? Can you move the sheet to where you want with a finger?
+• With the red sheet out, can you write on the paper with Apple Pencil? Does the sheet stay where it is?
+• With a hardware keyboard, write a question to SIGMA AI in Japanese. Does the Enter that confirms the text send nothing, and the next Enter send it?
+• Move back and forth between text boxes and the body with a finger. Does the keyboard always come up, and does what you type go where you tapped?
+• Can Search take you to a text box on a page far away?
