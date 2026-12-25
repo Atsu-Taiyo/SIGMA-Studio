@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { guardCaretAgainstForeignScroll } from "./caret-scroll";
+import { guardCaretAgainstForeignScroll, scrollElementIntoCanvasView } from "./caret-scroll";
 
 function mountCanvas(): { canvas: HTMLElement; surface: HTMLElement } {
   const canvas = document.createElement("div");
@@ -56,5 +56,27 @@ describe("guardCaretAgainstForeignScroll", () => {
     vi.advanceTimersByTime(1_000);
     canvas.dispatchEvent(new Event("scroll"));
     expect(second).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("scrollElementIntoCanvasView", () => {
+  afterEach(() => document.body.replaceChildren());
+
+  it("紙面の上に浮くものの分 (scroll-padding) は、見えている範囲に数えない", () => {
+    /** 高さ 600 の紙面で、下端が `bottom` の行 (高さ 20) を見せたときに動く量。 */
+    const moved = (bottom: number, padding?: Partial<Record<"scrollPaddingTop" | "scrollPaddingBottom", string>>) => {
+      const { canvas, surface } = mountCanvas();
+      Object.assign(canvas.style, padding);
+      canvas.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600);
+      surface.getBoundingClientRect = () => new DOMRect(0, bottom - 20, 800, 20);
+      surface.getClientRects = () => [surface.getBoundingClientRect()] as unknown as DOMRectList;
+      scrollElementIntoCanvasView(surface);
+      return canvas.scrollTop;
+    };
+    expect(moved(560)).toBe(0);
+    expect(moved(610)).toBe(34);
+    expect(moved(510, { scrollPaddingBottom: "80px" })).toBe(0);
+    expect(moved(560, { scrollPaddingBottom: "80px" })).toBe(64);
+    expect(moved(560, { scrollPaddingTop: "80px" })).toBe(0);
   });
 });

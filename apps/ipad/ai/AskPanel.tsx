@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { SigmaDocument } from "@/features/document";
 import { Button, IconButton } from "@/components/ui/Button";
@@ -10,6 +10,7 @@ import { SigmaAiMark } from "@/components/branding/provider-logos";
 import { AiStreamRenderer } from "@/features/ai-edit/view/AiStreamRenderer";
 import { AiUserBubble } from "@/features/ai-edit/view/AiUserBubble";
 import { formatUsageResetTime } from "@/features/ai-edit/view/ai-usage-format";
+import { setBottomSheet } from "@/components/editor/notebook/bottom-room";
 import { sendToTablet } from "@/components/editor/notebook/host";
 import { useAppLocale, useT } from "@/lib/i18n/react";
 import type { AccountState } from "../shared/native";
@@ -49,7 +50,7 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
   const [picture, setPicture] = useState(true);
   const [device, setDevice] = useState<{ pending: boolean; answer?: string }>();
   const [notice] = useState(() => { try { return !localStorage.getItem(NOTICE_KEY); } catch { return true; } });
-  const body = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null);
   /** A whiteboard has no body text to paste into. */
   const [board] = useState(() => !!document.querySelector(".editor-canvas .whiteboard-canvas"));
   const [settings] = useAiPreferences(actorId);
@@ -153,7 +154,16 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
     ? blocked.resetsAt ? t("ipadAi.limit", { replace: { when: formatUsageResetTime(blocked.resetsAt, locale) } }) : t("ipadAi.limitNoReset")
     : t(`ipadAi.${blocked.problem}`);
 
-  return createPortal(<aside className="tablet-ask" role="dialog" aria-modal="false" aria-labelledby="tablet-ask-title">
+  useLayoutEffect(() => {
+    const sheet = window.matchMedia("(orientation:portrait)");
+    const tell = () => setBottomSheet(sheet.matches ? window.innerHeight - panel.current!.getBoundingClientRect().top : 0);
+    tell();
+    const observer = new ResizeObserver(tell);
+    observer.observe(panel.current!);
+    return () => { observer.disconnect(); setBottomSheet(0); };
+  }, []);
+
+  return createPortal(<aside ref={panel} className="tablet-ask" role="dialog" aria-modal="false" aria-labelledby="tablet-ask-title">
     <header className="tablet-ask-head">
       <SigmaAiMark size={18}/>
       <h2 id="tablet-ask-title">{t("ipadAi.title")}</h2>

@@ -316,7 +316,9 @@ function scrollRectIntoScroller(
     return;
   }
   const view = scroller.getBoundingClientRect();
-  const viewport = { bottom: view.bottom, top: view.top };
+  // 紙面の上に浮くもの (iPad の道具の島) の下は、見えている範囲に数えない。どれだけかは、紙面の scroll-padding が言う。
+  const { scrollPaddingBottom, scrollPaddingTop } = getComputedStyle(scroller);
+  const viewport = { bottom: view.bottom - (parseFloat(scrollPaddingBottom) || 0), top: view.top + (parseFloat(scrollPaddingTop) || 0) };
   // 余白は「実際にはみ出しているとき」だけ効かせる。常に効かせると、可視域の縁から 24px
   // 以内にキャレットがあるだけで紙面が動き、フォーカスの受け渡しのたびに小さく跳ねる。
   if (resolveScrollDelta(rect, viewport, 0) === 0) {

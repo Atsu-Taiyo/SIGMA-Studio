@@ -23,11 +23,15 @@ import {
   type GraphSettingsPanelOffset,
   type GraphSettingsPanelPlacement,
   type GraphSettingsPanelRect,
+  type GraphSettingsPanelViewport,
 } from "@/components/editor/graph-settings-panel-placement";
 import { IconButton } from "@/components/ui/Button";
 
 import styles from "./GraphSettingsPanel.module.css";
 import { useT } from "@/lib/i18n/react";
+
+/** 画面の上で、パネルが道具に重ならない範囲 (描画ごとに作り直さない)。 */
+type GraphSettingsPanelRoom = () => Omit<GraphSettingsPanelViewport, "width" | "height">;
 
 const FALLBACK_PANEL_HEIGHT_PX = 520;
 /** 打っている欄の枠まで見せるための、欄の上下のゆとり。 */
@@ -102,7 +106,7 @@ function clampManualOffset(
   panelWidth: number,
   panelMinWidth: number,
   panelHeight: number | undefined,
-  top: number | undefined,
+  viewportRoom: GraphSettingsPanelRoom | undefined,
 ): GraphSettingsPanelOffset {
   const graphRect = anchor
     ?? { left: GRAPH_SETTINGS_PANEL_MARGIN_PX, top: GRAPH_SETTINGS_PANEL_MARGIN_PX, width: 0, height: 0 };
@@ -111,7 +115,7 @@ function clampManualOffset(
     minWidth: panelMinWidth,
     height: panelHeight || FALLBACK_PANEL_HEIGHT_PX,
   };
-  const viewport = { width: window.innerWidth, height: window.innerHeight, top };
+  const viewport = { width: window.innerWidth, height: window.innerHeight, ...viewportRoom?.() };
   const base = getGraphSettingsPanelPlacement(graphRect, panelSize, viewport, null);
   const moved = getGraphSettingsPanelPlacement(graphRect, panelSize, viewport, offset);
 
@@ -170,7 +174,7 @@ export function GraphSettingsPanelFrame({
   anchorRect,
   avoidRect,
   placementKey,
-  viewportTop,
+  viewportRoom,
   keepFocus = false,
   onClose,
 }: {
@@ -197,8 +201,8 @@ export function GraphSettingsPanelFrame({
   avoidRect?: () => GraphSettingsPanelRect | null;
   /** 覆ってはいけないものの場所を表す値。変わったら置き直す (場所だけの変化は大きさの監視では分からない)。 */
   placementKey?: string;
-  /** 上にある道具の帯の下端 (`GraphSettingsPanelViewport.top`)。省略すると、帯にも重なる。 */
-  viewportTop?: number;
+  /** 道具に重ならない範囲。置くたびに測る。省略すると、道具にも重なる。 */
+  viewportRoom?: GraphSettingsPanelRoom;
   /** 書いている文字のキャレットを残す。開いてもフォーカスを取らず、入力欄のほかを押しても文字の側から奪わない。 */
   keepFocus?: boolean;
   onClose: () => void;
@@ -239,7 +243,7 @@ export function GraphSettingsPanelFrame({
       ?? { left: GRAPH_SETTINGS_PANEL_MARGIN_PX, top: GRAPH_SETTINGS_PANEL_MARGIN_PX, width: 0, height: 0 };
 
     const panelSize = { width, minWidth, height: panelBox?.height || FALLBACK_PANEL_HEIGHT_PX };
-    const viewport = { ...visibleViewportSize(fitVisibleViewport), top: viewportTop };
+    const viewport = { ...visibleViewportSize(fitVisibleViewport), ...viewportRoom?.() };
     const next = getGraphSettingsPanelPlacement(
       getGraphSettingsPanelAnchor(graphRect, avoidRect?.(), panelSize, viewport),
       panelSize,
@@ -257,7 +261,7 @@ export function GraphSettingsPanelFrame({
         ? current
         : next
     ));
-  }, [avoidRect, fitVisibleViewport, minWidth, readAnchor, viewportTop, width]);
+  }, [avoidRect, fitVisibleViewport, minWidth, readAnchor, viewportRoom, width]);
 
   useEffect(() => {
     const viewport = fitVisibleViewport ? window.visualViewport : null;
@@ -435,10 +439,10 @@ export function GraphSettingsPanelFrame({
       width,
       minWidth,
       panelRef.current?.getBoundingClientRect().height,
-      viewportTop,
+      viewportRoom,
     );
     updatePlacement();
-  }, [minWidth, readAnchor, updatePlacement, viewportTop, width]);
+  }, [minWidth, readAnchor, updatePlacement, viewportRoom, width]);
 
   const handleDragEnd = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     const drag = dragStateRef.current;

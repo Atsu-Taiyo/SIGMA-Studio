@@ -3,6 +3,7 @@ import type { OverlayDash } from "@/features/document";
 import type { OverlayInsertCommand } from "@/features/drawing";
 import { isFigureCommand } from "./figure-tools";
 import { FIGURE_SIZES, type FigureSize } from "./figures";
+import { DOCKS, type Dock } from "./island-dock";
 
 import type { DrawingTool, PencilAction, WriteKind } from "./tool-state";
 
@@ -62,6 +63,8 @@ export interface InkPreferences extends Record<WriteKind, InkChoices> {
   squeeze: PencilChoice;
   /** The settings of the tool are out of sight, but for the button which brings them back (`Islands.tsx`). */
   folded: boolean;
+  /** The edge of the screen of this iPad at which they lie. */
+  dock: Dock;
 }
 const PENCIL_CHOICES = ["system", "palette", "eraser", "previous", "options", "nothing"] as const;
 
@@ -114,7 +117,7 @@ export const DEFAULT_INK_PREFERENCES: InkPreferences = {
   shape: { ...choices("shape"), command: "line", dash: "solid" },
   added: { pen: [], highlighter: [], tape: [] },
   eraser: "stroke", eraserSize: { widths: ERASER_SIZES, at: 1 }, erases: { pen: true, pencil: true, highlighter: true, tape: true, shape: true }, eraserReturns: false, shapeDelay: "normal", rectangle: false, finger: false, scratchOut: true, recordInk: false, paperOnly: false, tap: "system", squeeze: "palette",
-  folded: false,
+  folded: false, dock: "top",
 };
 
 const STORAGE_KEY = "sigma-notebook-inks";
@@ -169,7 +172,7 @@ export function readInkPreferences(json: string | null): InkPreferences {
     shapeDelay: one(stored.shapeDelay, Object.keys(SHAPE_DELAY) as (keyof typeof SHAPE_DELAY)[], base.shapeDelay),
     scratchOut: stored.scratchOut !== false, recordInk: stored.recordInk === true,
     tap: one(stored.tap, PENCIL_CHOICES, base.tap), squeeze: one(stored.squeeze, PENCIL_CHOICES, base.squeeze),
-    folded: stored.folded === true,
+    folded: stored.folded === true, dock: one(stored.dock, DOCKS, base.dock),
   };
 }
 

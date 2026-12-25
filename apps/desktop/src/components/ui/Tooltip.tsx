@@ -38,27 +38,27 @@ interface TooltipProps extends TooltipContent {
 
 interface TooltipPosition {
   left: number;
-  side: "top" | "bottom";
+  side: TooltipSide;
   top: number;
 }
 
-/** 対象の下 (または上) の中央。入らない側には出さず、画面の端では内側へ寄せる。 */
-export function placeTooltip(anchor: DOMRect, tooltip: DOMRect, placement: "top" | "bottom" = "bottom"): TooltipPosition {
-  const availableAbove = anchor.top - VIEWPORT_MARGIN;
-  const availableBelow = window.innerHeight - anchor.bottom - VIEWPORT_MARGIN;
-  const preferredFits = placement === "bottom"
-    ? availableBelow >= tooltip.height + TOOLTIP_GAP
-    : availableAbove >= tooltip.height + TOOLTIP_GAP;
-  const fallbackFits = placement === "bottom"
-    ? availableAbove >= tooltip.height + TOOLTIP_GAP
-    : availableBelow >= tooltip.height + TOOLTIP_GAP;
-  const side = preferredFits || !fallbackFits
-    ? placement
-    : placement === "bottom" ? "top" : "bottom";
-  const top = side === "bottom"
-    ? anchor.bottom + TOOLTIP_GAP
-    : anchor.top - tooltip.height - TOOLTIP_GAP;
-  return { ...keepTooltipOnScreen({ left: anchor.left + (anchor.width - tooltip.width) / 2, top }, tooltip), side };
+type TooltipSide = "top" | "bottom" | "left" | "right";
+const OTHER_SIDE = { top: "bottom", bottom: "top", left: "right", right: "left" } as const satisfies Record<TooltipSide, TooltipSide>;
+
+/** 対象の下 (または上・左・右) の中央。入らない側には出さず、画面の端では内側へ寄せる。 */
+export function placeTooltip(anchor: DOMRect, tooltip: DOMRect, placement: TooltipSide = "bottom"): TooltipPosition {
+  const available = { top: anchor.top, bottom: window.innerHeight - anchor.bottom, left: anchor.left, right: window.innerWidth - anchor.right };
+  const fits = (side: TooltipSide) =>
+    available[side] - VIEWPORT_MARGIN >= (side === "top" || side === "bottom" ? tooltip.height : tooltip.width) + TOOLTIP_GAP;
+  const side = fits(placement) || !fits(OTHER_SIDE[placement]) ? placement : OTHER_SIDE[placement];
+  const middle = { left: anchor.left + (anchor.width - tooltip.width) / 2, top: anchor.top + (anchor.height - tooltip.height) / 2 };
+  const beside = {
+    top: { ...middle, top: anchor.top - tooltip.height - TOOLTIP_GAP },
+    bottom: { ...middle, top: anchor.bottom + TOOLTIP_GAP },
+    left: { ...middle, left: anchor.left - tooltip.width - TOOLTIP_GAP },
+    right: { ...middle, left: anchor.right + TOOLTIP_GAP },
+  };
+  return { ...keepTooltipOnScreen(beside[side], tooltip), side };
 }
 
 /** 画面の外へ出る分だけ内側へ寄せる。 */
@@ -76,7 +76,7 @@ interface TooltipSurfaceProps extends TooltipContent {
   id?: string;
   /** 名前だけでは分からない操作の、一行の補足。 */
   detail?: string;
-  side?: "top" | "bottom";
+  side?: TooltipSide;
   /** 位置が決まるまでは画面の外で大きさを測る。 */
   position?: { left: number; top: number } | null;
 }

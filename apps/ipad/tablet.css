@@ -5,6 +5,8 @@
   --bottom-room:calc(var(--safe-bottom) + var(--space-xl));
   /* The row of the tabs and the row of the tools. */
   --note-bar:92px;
+  /* What the settings of the tool take of an edge of the screen (`Islands.tsx`): their place there, and as much as lies around it. */
+  --dock-room:calc(48px + var(--space-sm));
   --primary:var(--text-primary);
   --accent:var(--text-primary);
   --primary-600:var(--text-primary);
@@ -39,9 +41,43 @@
   /* eslint-disable-next-line design-system/spacing-token -- 紙は拡大の倍率で描かれるので、紙の下の空きを倍率で割り、画面の上でいつも同じ高さにする。倍率で割った余白を表すトークンは無い */
   padding-bottom:calc(72px / var(--editor-zoom,1));
 }
+/* At the sides of the screen the settings of the tool cover no paper: the page fits beside them (`use-notebook-view.ts`), and a
+   larger one is pulled out from under them. Where they lie at the bottom, the end of the note is pulled out above them, and what
+   is brought into sight, such as the line which is written, comes to lie there as well. */
+.app-shell:has(> .notebook-tools[data-dock=left]) .editor-canvas { scroll-padding-left:var(--dock-room); }
+.app-shell:has(> .notebook-tools[data-dock=right]) .editor-canvas { scroll-padding-right:var(--dock-room); }
+.app-shell:has(> .notebook-tools[data-dock=bottom]) .editor-canvas { scroll-padding-bottom:calc(var(--bottom-room) + var(--dock-room)); }
+.tablet-editor .app-shell[data-notebook]:has(> .notebook-tools[data-dock=left]) .page-stack:not(.whiteboard-page-stack) {
+  /* eslint-disable-next-line design-system/spacing-token -- 紙は拡大の倍率で描かれるので、左の島の幅も倍率で割り、画面の上でいつも同じ幅を空ける。倍率で割った余白を表すトークンは無い */
+  padding-left:calc(var(--dock-room) / var(--editor-zoom,1) + var(--overlay-bleed-x,0px));
+}
+.tablet-editor .app-shell[data-notebook]:has(> .notebook-tools[data-dock=right]) .page-stack:not(.whiteboard-page-stack) {
+  /* eslint-disable-next-line design-system/spacing-token -- 紙は拡大の倍率で描かれるので、右の島の幅も倍率で割り、画面の上でいつも同じ幅を空ける。倍率で割った余白を表すトークンは無い */
+  padding-right:calc(var(--dock-room) / var(--editor-zoom,1) + var(--overlay-bleed-x,0px));
+}
+.tablet-editor .app-shell[data-notebook]:has(> .notebook-tools[data-dock=bottom]) .page-stack:not(.whiteboard-page-stack) {
+  /* eslint-disable-next-line design-system/spacing-token -- 紙は拡大の倍率で描かれるので、下の島の高さも倍率で割り、最後の行を島の上まで引き出せるようにする。倍率で割った余白を表すトークンは無い */
+  padding-bottom:calc((var(--bottom-room) + var(--dock-room)) / var(--editor-zoom,1));
+}
+/* What is beside a selection or a text being written stays beside them as well. The letters of a text then have two rows a little earlier. */
+.app-shell:has(> .notebook-tools:is([data-dock=left],[data-dock=right])) .notebook-actions { --beside:var(--dock-room); }
+@media (max-width:786px) { .app-shell:has(> .notebook-tools:is([data-dock=left],[data-dock=right])) .notebook-actions[data-text] .notebook-action-row { flex-direction:column; align-items:stretch; } }
 /* A notice stays over the paper until it is closed. A finger pulls the page through it, and only its buttons are pressed. */
 [data-toast] { pointer-events:none; }
 [data-toast] button { pointer-events:auto; }
+/* It lies above the settings of the tool at the bottom of the screen, and beside them at a side. So does one of the app, which stands after the notes. */
+[data-toast][role] { bottom:calc(var(--bottom-room) + var(--above, 0px)); inset-inline-start:calc(var(--beside, 0px) + var(--space-lg)); }
+.tablet-editor:not([inert]):has(> .app-shell > [data-dock=bottom]) [data-toast], .tablet-editor:not([inert]):has(> .app-shell > [data-dock=bottom]) ~ [data-toast] { --above:var(--dock-room); }
+.tablet-editor:not([inert]):has(> .app-shell > [data-dock=left]) [data-toast], .tablet-editor:not([inert]):has(> .app-shell > [data-dock=left]) ~ [data-toast] { --beside:var(--dock-room); }
+.tablet-editor:not([inert]):has(> .app-shell > :is([data-dock=left],[data-dock=right])) [data-toast], .tablet-editor:not([inert]):has(> .app-shell > :is([data-dock=left],[data-dock=right])) ~ [data-toast] {
+  max-width:min(440px, calc(100vw - var(--dock-room) - var(--space-2xl)));
+}
+/* In a narrow window little is left there: the words go over as many lines as they need, and what can be done has a line of its own below them. */
+@media (max-width:425px) {
+  .tablet-editor:not([inert]):has(> .app-shell > :is([data-dock=left],[data-dock=right])) [data-toast-message], .tablet-editor:not([inert]):has(> .app-shell > :is([data-dock=left],[data-dock=right])) ~ [data-toast] [data-toast-message] { flex-basis:calc(100% - var(--space-xl)); white-space:normal; }
+  .tablet-editor:not([inert]):has(> .app-shell > :is([data-dock=left],[data-dock=right])) [data-toast]:has(> button), .tablet-editor:not([inert]):has(> .app-shell > :is([data-dock=left],[data-dock=right])) ~ [data-toast]:has(> button) { flex-wrap:wrap; }
+  [data-toast] > [data-tooltip-trigger] { margin-inline-start:auto; }
+}
 /* Which parts of the problems are shown is said below the paper, where nothing of the tools lies. What else floats there goes above it. */
 .tablet-editor .app-shell[data-problem-display=filtered] { --bottom-room:calc(var(--safe-bottom) + var(--space-xl) + 44px + var(--space-sm)); }
 .tablet-editor .problem-display-chip-root { position:fixed; inset:auto 0 calc(var(--safe-bottom) + var(--space-xl)); z-index:var(--z-page-floating); height:44px; pointer-events:none; }
@@ -363,9 +399,17 @@
 :is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) button:where(:not(.sketch-options *)) { width:44px; min-width:44px; height:44px; margin:0; padding:2px; border-radius:var(--radius-control); background-clip:content-box; }
 :is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) .selection-toolbar-font { width:auto; max-width:160px; padding:2px var(--space-sm); font-size:14px; }
 :is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) .selection-toolbar-size-value { border:0; font-size:14px; }
-/* Beside the text being written no button goes elsewhere when the font has a longer name. In the narrowest window all of them are a little closer. */
+/* Beside the text being written no button goes elsewhere when the font has a longer name. */
 .notebook-actions[data-text] .notebook-action-row .selection-toolbar-font { width:124px; min-width:0; flex-shrink:1; }
-@media (max-width:340px) { .notebook-actions[data-text] .notebook-action-row button { width:auto; min-width:0; flex:1 1 41px; } }
+/* Where two rows have no room for them, all follow one another in as many as they need. */
+@media (max-width:369px) {
+  .notebook-actions[data-text] .notebook-action-row { flex-direction:row; }
+  .notebook-actions[data-text] .selection-toolbar-row { display:contents; }
+}
+@media (max-width:425px) {
+  .app-shell:has(> .notebook-tools:is([data-dock=left],[data-dock=right])) .notebook-actions[data-text] .notebook-action-row { flex-direction:row; }
+  .app-shell:has(> .notebook-tools:is([data-dock=left],[data-dock=right])) .notebook-actions[data-text] .selection-toolbar-row { display:contents; }
+}
 :is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) .toolbar-icon-color-glyph { font-size:16px; }
 :is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) .toolbar-icon-color-stripe { right:13px; bottom:9px; left:13px; }
 /* A finger leaves no pointer above what it has pressed. */
@@ -383,8 +427,9 @@
 .overlay-shape-context-menu .overlay-shape-type-grid { grid-template-columns:repeat(5,44px); }
 [role=menu]:has(.endpoint-size-grid) [role=menuitemradio] { min-height:44px; }
 .notebook-pop [data-fill] > button { min-height:44px; }
-/* The list of all figures (`ShapeGalleryMenu`), as on the PC but for the place which a finger needs for each. */
-.shape-gallery-grid { grid-template-columns:repeat(6,44px); gap:0; }
+/* The list of all figures (`ShapeGalleryMenu`), as on the PC but for the place which a finger needs for each, and with five in a row where
+   the narrowest window has no more room beside the island it opens from. */
+.shape-gallery-grid { grid-template-columns:repeat(auto-fill,44px); gap:0; width:min(264px, var(--radix-dropdown-menu-content-available-width, 100vw) - 2 * var(--space-xs) - 2px); }
 .shape-gallery-grid > [role=menuitem] { width:44px; min-height:44px; }
 /*
  * 開いているノートのタブ。上の帯のいちばん上の列に、ロゴと検索の間へ並べる。1冊だけのときも同じ見た目にする。

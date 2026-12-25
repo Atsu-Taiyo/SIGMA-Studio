@@ -1,124 +1,77 @@
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode, type Ref } from "react";
-import { flushSync } from "react-dom";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { Button } from "@/components/ui/Button";
-import { Icon } from "@/components/ui/Icon";
+import { Icon, useIconName } from "@/components/ui/Icon";
+import type { NamedIcon } from "@/components/ui/icons";
+import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem } from "@/components/ui/Menu";
 import { useT } from "@/lib/i18n/react";
-import { bottomRoom } from "./bottom-room";
+import { useBottomSheet } from "./bottom-room";
+import { DOCKS, INWARD, isUpright, Opens, type Dock, type Region } from "./island-dock";
 import { inTheWay, islandRoom } from "./island-room";
 import { isLeftHanded } from "./PencilPalette";
+import { useIslandPull } from "./use-island-pull";
 
 /** From the edges of the screen, from the bar and from one island to the next. */
 const GAP = 8;
-/** Let go this close to its place below the bar, the island returns there. */
-const HOME = { x: 72, y: 32 };
-const MOVED_PX = 4;
 /** An island which gave way comes back when the pencil has been elsewhere for this long, not between two strokes. */
 const BACK_MS = 500;
+const PLACES = { top: "dockTop", bottom: "dockBottom", left: "dockLeft", right: "dockRight" } as const satisfies Record<Dock, NamedIcon>;
 
 export interface IslandsControl {
   /** Where the pencil draws on the screen. Without a place it has left the paper. */
   draws(at?: { x: number; y: number }): void;
-  /** Back to the place below the bar. */
-  dock(): void;
 }
 
 /**
  * What floats over the paper below the bar of the iPad: undo and redo at the left, with a sign beside them while a
- * finger writes, and the settings of the tool in hand in the middle. The settings can be folded, and dragged anywhere by
- * their grip or by the button which folds them. Where they lie is not kept with the note, and moving them does not draw
- * the page again.
+ * finger writes, and the settings of the tool in hand in the middle of an edge of the screen: in a row at the top and at
+ * the bottom, one below the other at the sides. They are pulled to another edge by any of their buttons, or go there from
+ * the menu of their grip, and can be folded. The page is drawn again only where another edge leaves it more or less room.
  *
  * While the pencil writes, no island takes a touch, and one which is in the way turns faint until it has gone on.
  */
-export function Islands({ control, history, back, settings, spare, open, setOpen }: {
+export function Islands({ control, history, back, settings, spare, open, setOpen, dock, setDock, pulled }: {
   control: Ref<IslandsControl>; history: ReactNode;
   /** Back to where a reference was followed from, for as long as there is a way back: an island of its own below undo and redo. */
   back?: ReactNode;
-  /** The settings of the tool in the room there is, if it has any. */
+  /** The settings of the tool in the room there is along its edge, if it has any. */
   settings?(room: number): ReactNode;
-  /** How much wider they get with another kind of the same tool. What they begin with then stays in its place. */
+  /** How much longer they get with another kind of the same tool. What they begin with then stays in its place. */
   spare?(room: number): number;
   open: boolean; setOpen(open: boolean): void;
+  dock: Dock;
+  /** Puts them at another edge, at once. */
+  setDock(dock: Dock): void;
+  /** They are on their way to another edge. */
+  pulled?(): void;
 }) {
-  const t = useT("editor");
-  const root = useRef<HTMLDivElement>(null), undo = useRef<HTMLDivElement>(null), island = useRef<HTMLDivElement>(null);
-  const [space, setSpace] = useState(0);
-  const { grip, room } = islandRoom(space);
-  /** Where it was dragged to. */
-  const place = useRef<{ left: number; top: number }>(undefined);
-  const drag = useRef<{ id: number; dx: number; dy: number; x: number; y: number }>(undefined), moved = useRef(false);
+  const t = useT("editor"), nameOf = useIconName(), sheet = useBottomSheet();
+  const root = useRef<HTMLDivElement>(null), undo = useRef<HTMLDivElement>(null), way = useRef<HTMLDivElement>(null), grip = useRef<HTMLButtonElement>(null);
+  /** How long the settings can be at each edge. */
+  const [spaces, setSpaces] = useState<Readonly<Record<Dock, number>>>({ top: 0, bottom: 0, left: 0, right: 0 });
+  /** The menu with the four edges is open. */
+  const [choosing, setChoosing] = useState(false);
 
-  const dock = () => {
-    place.current = undefined;
-    island.current?.removeAttribute("data-moved");
-    island.current?.style.removeProperty("left");
-    island.current?.style.removeProperty("top");
+  const region = (): Region => {
+    const { left, top, right, bottom } = root.current!.getBoundingClientRect(), { paddingBottom } = getComputedStyle(root.current!);
+    return { left: left + GAP, top: top + GAP, right: right - GAP, bottom: bottom - parseFloat(paddingBottom) };
   };
-  const put = (left: number, top: number) => {
-    const el = island.current;
-    if (!el) return;
-    const x = Math.max(GAP, Math.min(innerWidth - el.offsetWidth - GAP, left));
-    // Below the bar, and below the islands at the left where it reaches over them.
-    const others = Array.from(root.current!.children, other => other.getBoundingClientRect()).filter((other, i) => root.current!.children[i] !== el && x < other.right + GAP - 1);
-    const highest = Math.max(root.current!.getBoundingClientRect().top, ...others.map(other => other.bottom)) + GAP;
-    const y = Math.max(highest, Math.min(innerHeight - el.offsetHeight - Math.max(12, bottomRoom()), top));
-    place.current = { left: x, top: y };
-    el.setAttribute("data-moved", "");
-    el.style.left = x + "px";
-    el.style.top = y + "px";
-  };
-  const fit = useRef(() => {});
-  useLayoutEffect(() => { fit.current = () => { if (place.current) put(place.current.left, place.current.top); }; });
+  const { berth, island, pull, land, handlers, letGoOfHand } = useIslandPull({ region, spaces, dock, setDock, begins: () => { setChoosing(false); pulled?.(); } });
+  /** Where they are shown. While they are pulled they keep what they had room for where they were taken. */
+  const edge = pull?.to ?? dock, upright = isUpright(edge), { grip: gripped, room } = islandRoom(pull?.space ?? spaces[dock]);
 
-  const shown = !!settings;
+  const shown = !!settings, returns = !!back;
   useLayoutEffect(() => {
     const measure = () => {
-      setSpace(root.current!.clientWidth - undo.current!.offsetWidth - 3 * GAP);
-      fit.current();
+      const { left, top, right, bottom } = region(), corner = undo.current!, below = way.current ? way.current.offsetHeight + GAP : 0;
+      const next: typeof spaces = { top: right - left - corner.offsetWidth - GAP, bottom: right - left, left: bottom - top - corner.offsetHeight - below - GAP, right: bottom - top };
+      setSpaces(now => DOCKS.every(dock => now[dock] === next[dock]) ? now : next);
     };
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(root.current!);
-    observer.observe(undo.current!);
-    if (island.current) observer.observe(island.current);
+    for (const el of [root, undo, way]) if (el.current) observer.observe(el.current);
     window.addEventListener("resize", measure);
     return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
-  }, [shown]);
-
-  /** Let go near its place, it goes there. */
-  const land = () => {
-    if (drag.current && moved.current && place.current) {
-      const { left, top, width } = root.current!.getBoundingClientRect(), own = island.current!.offsetWidth;
-      const home = Math.max(undo.current!.getBoundingClientRect().right + GAP, left + (width - own) / 2);
-      if (place.current.top < top + GAP + HOME.y && Math.abs(place.current.left - home) < HOME.x) dock();
-    }
-    drag.current = undefined;
-  };
-  const handle = {
-    onPointerDown(e: PointerEvent<HTMLButtonElement>) {
-      moved.current = false;
-      if (!e.isPrimary || e.button !== 0) return;
-      const { left, top } = island.current!.getBoundingClientRect();
-      drag.current = { id: e.pointerId, dx: e.clientX - left, dy: e.clientY - top, x: e.clientX, y: e.clientY };
-      if (e.isTrusted) e.currentTarget.setPointerCapture(e.pointerId);
-    },
-    onPointerMove(e: PointerEvent) {
-      const from = drag.current;
-      if (!from || e.pointerId !== from.id) return;
-      if (!moved.current && Math.hypot(e.clientX - from.x, e.clientY - from.y) < MOVED_PX) return;
-      moved.current = true;
-      put(e.clientX - from.dx, e.clientY - from.dy);
-    },
-    onPointerUp: land, onPointerCancel: land, onLostPointerCapture: land,
-  };
-  /** The click which ends a drag is none. */
-  const press = (act: () => void) => { if (moved.current) moved.current = false; else act(); };
-  const fold = () => {
-    const end = island.current!.getBoundingClientRect().right;
-    flushSync(() => setOpen(!open));
-    // Dragged away, its end stays under the finger.
-    if (place.current) put(end - island.current!.offsetWidth, place.current.top);
-  };
+  }, [shown, returns]);
 
   /** Only while the pencil is on the paper: where the islands are, and the hand which writes. */
   const writing = useRef<{ islands: { el: Element; box: DOMRect }[]; leftHanded: boolean }>(undefined);
@@ -128,25 +81,26 @@ export function Islands({ control, history, back, settings, spare, open, setOpen
     waiting.current.set(el, window.setTimeout(() => { waiting.current.delete(el); el.removeAttribute("data-away"); }, BACK_MS));
   };
   useImperativeHandle(control, () => ({
-    dock,
     draws(at) {
       const el = root.current;
       if (!el) return;
+      const islands = () => Array.from(el.querySelectorAll(".notebook-island"));
       if (!at) {
         writing.current = undefined;
         el.removeAttribute("data-writing");
-        for (const child of el.children) comeBack(child);
+        for (const one of islands()) comeBack(one);
         return;
       }
       if (!writing.current) {
+        letGoOfHand();
         el.setAttribute("data-writing", "");
-        writing.current = { islands: Array.from(el.children, child => ({ el: child, box: child.getBoundingClientRect() })), leftHanded: isLeftHanded() };
+        writing.current = { islands: islands().map(one => ({ el: one, box: one.getBoundingClientRect() })), leftHanded: isLeftHanded() };
       }
-      for (const { el: child, box } of writing.current.islands) {
-        if (!inTheWay(box, at, writing.current.leftHanded)) { comeBack(child); continue; }
-        window.clearTimeout(waiting.current.get(child));
-        waiting.current.delete(child);
-        child.setAttribute("data-away", "");
+      for (const { el: one, box } of writing.current.islands) {
+        if (!inTheWay(box, at, writing.current.leftHanded)) { comeBack(one); continue; }
+        window.clearTimeout(waiting.current.get(one));
+        waiting.current.delete(one);
+        one.setAttribute("data-away", "");
       }
     },
   }));
@@ -156,16 +110,28 @@ export function Islands({ control, history, back, settings, spare, open, setOpen
   }, []);
 
   const foldLabel = t(open ? "notebook.foldSettings" : "notebook.unfoldSettings");
-  return <div ref={root} className="notebook-islands">
+  const beyond = open && spare?.(room) || undefined;
+  return <div ref={root} className="notebook-islands" data-dock={edge} style={{ paddingBottom: sheet ? sheet + GAP : undefined }}>
     <div ref={undo} className="notebook-island" data-island="history" role="group" aria-label={t("notebook.history")}>{history}</div>
-    {back && <div className="notebook-island" data-island="back">{back}</div>}
-    {settings && <div ref={island} className="notebook-island" data-island="tool" data-folded={open ? undefined : ""} role="group" aria-label={t("notebook.palette")}
-      style={{ marginRight: open && spare?.(room) || undefined }}>
-      {open && grip && <Button iconOnly tone="ghost" className="notebook-grip" aria-label={t("notebook.movePalette")} title={t("notebook.movePalette")}
-        {...handle} onClick={() => press(dock)}><Icon name="grip" size={18}/></Button>}
-      {open && settings(room)}
-      <Button iconOnly tone="ghost" className="notebook-fold" aria-label={foldLabel} title={foldLabel} aria-expanded={open}
-        {...handle} onClick={() => press(fold)}><Icon name={open ? "openUp" : "openDown"} size={18}/></Button>
+    {back && <div ref={way} className="notebook-island" data-island="back">{back}</div>}
+    {settings && <div ref={berth} className="notebook-berth" data-upright={upright ? "" : undefined} data-pulled={pull && ""}
+      style={{ [upright ? "marginBottom" : "marginRight"]: beyond, ...(pull && { "--longest": spaces[edge] + "px" }) } as CSSProperties}>
+      <div ref={island} className="notebook-island" data-island="tool" data-folded={open ? undefined : ""} role="group" aria-label={t("notebook.palette")} {...handlers}>
+        <Opens value={INWARD[edge]}>
+          {open && gripped && <Button ref={grip} iconOnly tone="ghost" className="notebook-grip" aria-label={t("notebook.movePalette")} title={t("notebook.movePalette")}
+            aria-haspopup="menu" aria-expanded={choosing} onClick={() => setChoosing(!choosing)}><Icon name="grip" size={18}/></Button>}
+          {open && settings(room)}
+          <Button iconOnly tone="ghost" className="notebook-fold" aria-label={foldLabel} title={foldLabel} aria-expanded={open}
+            onClick={() => setOpen(!open)}><Icon name={open ? "openUp" : "openDown"} size={18}/></Button>
+        </Opens>
+      </div>
     </div>}
+    {choosing && <Menu open onOpenChange={setChoosing} anchorRef={grip}>
+      <MenuContent aria-label={t("notebook.movePalette")} side={INWARD[dock]} align="start" className="notebook-menu" data-notebook-control="">
+        <MenuRadioGroup value={dock} onValueChange={to => land(() => setDock(to as Dock))}>
+          {DOCKS.map(to => <MenuRadioItem key={to} value={to} icon={<Icon name={PLACES[to]}/>}>{nameOf(PLACES[to])}</MenuRadioItem>)}
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>}
   </div>;
 }

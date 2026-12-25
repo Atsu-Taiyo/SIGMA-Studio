@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
 
-import { act, useRef } from "react";
+import { act, useRef, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToolbarPopover } from "./ToolbarPopover";
 
-/** Where a popover goes in a window of 800 × 800. It is as high as its list, or as the room it is told (`--toolbar-popover-room`). */
+/**
+ * Where a popover goes in a window of 800 × 800. It is as high as its list, or as the room it is told (`--toolbar-popover-room`), and
+ * beside its button no wider than it is told there (`--toolbar-popover-across`).
+ */
 const WINDOW = 800;
 let root: Root, opened = 0;
 beforeEach(() => {
@@ -22,11 +25,13 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function Popover({ button, placement, clear }: { button: DOMRect; placement?: "top" | "bottom"; clear?: DOMRect }) {
+function Popover({ button, placement, within, clear }: Pick<ComponentProps<typeof ToolbarPopover>, "placement"> & {
+  button: DOMRect; within?: { left: number; top: number; right: number; bottom: number }; clear?: DOMRect;
+}) {
   const anchor = useRef<HTMLButtonElement>(null);
   return <>
     <button type="button" ref={(el) => { anchor.current = el; if (el) el.getBoundingClientRect = () => button; }}/>
-    <ToolbarPopover open anchorRef={anchor} onClose={() => {}} placement={placement} clearOf={clear && (() => clear)}>list</ToolbarPopover>
+    <ToolbarPopover open anchorRef={anchor} onClose={() => {}} placement={placement} within={() => within} clearOf={clear && (() => clear)}>list</ToolbarPopover>
   </>;
 }
 
@@ -34,17 +39,17 @@ function Popover({ button, placement, clear }: { button: DOMRect; placement?: "t
 function place({ width = 200, height, keyboard, zoomed, ...props }: Parameters<typeof Popover>[0] & { width?: number; height: number; keyboard?: number; zoomed?: number }) {
   const seen = Object.assign(new EventTarget(), { scale: zoomed ?? 1, offsetTop: 0, height: (WINDOW - (keyboard ?? 0)) / (zoomed ?? 1) });
   vi.stubGlobal("visualViewport", seen);
-  const room = (el: HTMLElement) => parseFloat(el.style.getPropertyValue("--toolbar-popover-room")) || Infinity;
-  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(width);
+  const told = (el: HTMLElement, what: "room" | "across") => parseFloat(el.style.getPropertyValue(`--toolbar-popover-${what}`)) || Infinity, room = (el: HTMLElement) => told(el, "room");
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) { return Math.min(width, told(this, "across")); });
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) { return Math.min(height, room(this)); });
   act(() => root.render(<Popover key={++opened} {...props}/>));
   // The list takes the room it was told, and is put right for that.
   act(() => { window.dispatchEvent(new Event("resize")); });
-  const popover = document.querySelector<HTMLElement>("[data-toolbar-popover]")!, top = parseFloat(popover.style.top);
-  return { left: parseFloat(popover.style.left), top, bottom: top + popover.offsetHeight, room: room(popover) };
+  const popover = document.querySelector<HTMLElement>("[data-toolbar-popover]")!, top = parseFloat(popover.style.top), left = parseFloat(popover.style.left);
+  return { left, top, right: left + popover.offsetWidth, bottom: top + popover.offsetHeight, room: room(popover) };
 }
 
-const button = (top: number) => new DOMRect(300, top, 40, 40);
+const button = (top: number, left = 300) => new DOMRect(left, top, 40, 40);
 
 describe("a popover of a toolbar", () => {
   it("opens on its side of the button, and on the other one where there is no room", () => {
@@ -57,6 +62,32 @@ describe("a popover of a toolbar", () => {
   it("tells a long list how high it may be, on the side with more room", () => {
     expect(place({ button: button(100), height: 5000 })).toMatchObject({ top: 147, bottom: 792, room: 645 });
     expect(place({ button: button(600), height: 5000 })).toMatchObject({ top: 8, bottom: 593, room: 585 });
+  });
+
+  it("opens beside its button, and on the other side of it where there is no room", () => {
+    expect(place({ button: button(100), height: 300, placement: "right" })).toMatchObject({ left: 347, top: 100 });
+    expect(place({ button: button(100), height: 300, placement: "left" })).toMatchObject({ right: 293, top: 100 });
+    expect(place({ button: button(100, 740), height: 300, placement: "right" })).toMatchObject({ right: 733, top: 100 });
+    expect(place({ button: button(100, 20), height: 300, placement: "left" })).toMatchObject({ left: 67, top: 100 });
+  });
+
+  it("has the height of the window beside its button, and gets narrower there rather than to lie over it", () => {
+    expect(place({ button: button(600), height: 300, placement: "right" })).toMatchObject({ top: 492, bottom: 792 });
+    expect(place({ button: button(600), height: 5000, placement: "right" })).toMatchObject({ top: 8, bottom: 792 });
+    expect(place({ button: button(100), width: 700, height: 300, placement: "right" })).toMatchObject({ left: 347, right: 792 });
+    // Where too little would be left of it, it keeps its width.
+    expect(place({ button: new DOMRect(200, 100, 400, 40), width: 500, height: 300, placement: "right" })).toMatchObject({ left: 8, right: 508 });
+  });
+
+  it("stays in the part of the window it is given, on every side", () => {
+    const within = { left: 100, top: 92, right: 700, bottom: 600 };
+    expect(place({ button: button(100, 90), height: 5000, within })).toMatchObject({ left: 108, top: 147, bottom: 592 });
+    expect(place({ button: button(500, 660), height: 5000, placement: "top", within })).toMatchObject({ right: 692, top: 100, bottom: 493 });
+    expect(place({ button: button(540), height: 300, placement: "right", within })).toMatchObject({ left: 347, bottom: 592 });
+    expect(place({ button: button(540), height: 5000, placement: "right", within })).toMatchObject({ top: 100, bottom: 592 });
+    expect(place({ button: button(100, 560), height: 300, placement: "right", within })).toMatchObject({ right: 553 });
+    // A keyboard on the screen covers more of it.
+    expect(place({ button: button(100), height: 5000, within, keyboard: 300 })).toMatchObject({ top: 147, bottom: 492 });
   });
 
   it("stays above a keyboard on the screen", () => {

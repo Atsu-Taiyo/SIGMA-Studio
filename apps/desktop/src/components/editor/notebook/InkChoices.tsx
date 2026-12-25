@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Slider } from "@/components/ui/Slider";
@@ -7,8 +7,10 @@ import type { OverlayDash } from "@/features/document";
 import { ColorPickerDialog } from "../ColorPickerDialog";
 import { dashToStrokeDasharray } from "../overlay-canvas/render-attrs";
 import { ToolbarPopover } from "../ToolbarPopover";
+import { islandsRoom } from "./bottom-room";
 import { addColor, INK_COLORS, INK_WIDTHS, ownColors, WIDTH_RANGE, type DrawingTool, type InkPreferences } from "./ink-preferences";
 import { ColorButton } from "./InkButtons";
+import { Opens } from "./island-dock";
 import { onToolPress } from "./page-panel";
 
 /** What opens from a button for the inks and the eraser: from the settings of a tool, and from the bar of what is chosen. */
@@ -17,7 +19,7 @@ export function InkPopover({ anchorRef, label, right, close, children }: { ancho
   useLayoutEffect(() => { closing.current = close; });
   // Written on with this open, the paper takes the stroke, and this closes.
   useEffect(() => onToolPress(() => closing.current()), []);
-  return <ToolbarPopover open anchorRef={anchorRef} onClose={close} align={right ? "right" : undefined} ariaLabel={label} zIndex={250}>
+  return <ToolbarPopover open anchorRef={anchorRef} onClose={close} placement={useContext(Opens)} within={islandsRoom} align={right ? "right" : undefined} ariaLabel={label} zIndex={250}>
     <div className="notebook-pop" data-menu="inks" data-notebook-control="">{children}</div>
   </ToolbarPopover>;
 }

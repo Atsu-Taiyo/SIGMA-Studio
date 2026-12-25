@@ -10,7 +10,7 @@ import { SHAPE_MENU_ICONS, useShapeMenuLabels } from "../overlay-canvas/context-
 import type { placementArea } from "../overlay-canvas/figure-placement";
 import { FigurePlacementFields } from "../overlay-canvas/FigurePlacementFields";
 import { listShapeMenuItems, shapeMenuItemAction } from "../overlay-canvas/shape-action-menu";
-import { topRoom } from "./bottom-room";
+import { freeRoom } from "./bottom-room";
 import type { OverlayShape } from "@/features/document";
 import type { FigureFormat } from "./figure-format";
 import type { Area } from "./figures";
@@ -36,8 +36,8 @@ export const formatTabs = ({ box, controls, shape: { selection: { locked } } }: 
 export function makeRoom(canvas: HTMLElement, { left, top, right, bottom }: Record<"left" | "top" | "right" | "bottom", number>) {
   const view = canvas.closest<HTMLElement>(".editor-canvas");
   if (!view) return;
-  const beside = Math.max(left, window.innerWidth - right) >= MIN_WIDTH + 2 * EDGE_PX;
-  const over = Math.min(bottom + ROOM_PX - (window.visualViewport?.height ?? window.innerHeight), top - topRoom() - EDGE_PX);
+  const free = freeRoom(), beside = Math.max(left - free.left, free.right - right) >= MIN_WIDTH + 2 * EDGE_PX;
+  const over = Math.min(bottom + ROOM_PX - Math.min(free.bottom, window.visualViewport?.height ?? window.innerHeight), top - free.top - EDGE_PX);
   if (!beside && over > 0) view.scrollBy({ top: over });
 }
 
@@ -71,7 +71,7 @@ export function FormatPanel({ format, canvas, area, scale, tab, page, show, shee
   const units = format.units.slice(), sheet = open === "arrange" && page === "numbers" && format.place ? sheetOf(units) : undefined;
   const items = listShapeMenuItems(entries).filter(({ id }) => /^(distribute\.|group|ungroup|lock|unlock)/.test(id));
   return <GraphSettingsPanelFrame shapeId="notebook-format" title={t("notebook.format")} ariaLabel={t("notebook.format")} width={WIDTH} minWidth={MIN_WIDTH}
-    fitVisibleViewport anchorElements={anchors} placementKey={place} viewportTop={topRoom()} onClose={close}>
+    fitVisibleViewport anchorElements={anchors} placementKey={place} viewportRoom={freeRoom} onClose={close}>
     <div className={styles.format} data-notebook-control="">
       {tabs.length > 1 && <Segmented fill role="group" aria-label={t("notebook.format")}>{tabs.map(name =>
         <button key={name} type="button" aria-pressed={name === open} onClick={() => show(name)}>{names[name]}</button>)}</Segmented>}

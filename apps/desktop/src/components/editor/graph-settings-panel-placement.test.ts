@@ -168,6 +168,21 @@ describe("縮められる幅を持つパネル", () => {
     expect(place(1194, 300).top).toBe(300);
     expect(place(480, 2000)).toMatchObject({ top: 8, maxHeight: 480 - 16 });
   });
+
+  it("左右と下に置いた道具の内側に収める。間にパネルが入らないときは重ねる", () => {
+    const place = (room: object, left: number, height = 300, width = 834) => getGraphSettingsPanelPlacement(
+      { left, top: 300, width: 300, height: 120 }, { width: 340, minWidth: 280, height }, { width, height: 1194, top: 92, ...room }, null,
+    );
+    // 図の左に出るとき。道具が無ければ 340px のまま、あれば道具の端から 8px 空くまで縮む。
+    expect(place({}, 420)).toMatchObject({ side: "left", left: 68, width: 340 });
+    expect(place({ left: 80 }, 420)).toMatchObject({ side: "left", left: 88, width: 320 });
+    // 右に出るとき。
+    expect(place({}, 100)).toMatchObject({ side: "right", left: 412, width: 340 });
+    expect(place({ right: 738 }, 100)).toMatchObject({ side: "right", left: 412, width: 318 });
+    expect(place({ bottom: 1100 }, 100, 2000)).toMatchObject({ top: 100, maxHeight: 1100 - 92 - 16 });
+    // 幅 320px の窓では、道具の横に下限の幅も残らない。
+    expect(place({ left: 56 }, 10, 300, 320)).toMatchObject({ left: 8, width: 304 });
+  });
 });
 
 describe("道具の帯", () => {

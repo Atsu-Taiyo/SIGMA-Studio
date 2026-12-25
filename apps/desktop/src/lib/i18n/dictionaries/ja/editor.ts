@@ -70,7 +70,9 @@ export const editor = {
     ballpoint: "ボールペン",
     home: "ホーム",
     history: "取り消しとやり直し",
-    movePalette: "ドラッグして移動、タップで元の場所に戻す",
+    movePalette: "ドラッグして上下左右へ移動、タップで場所を選ぶ",
+    /** 道具の設定の島を置く、画面の端。 */
+    dock: { top: "上に置く", bottom: "下に置く", left: "左に置く", right: "右に置く" },
     freehand: "自由に囲む",
     openInk: "手書きツール",
     location: "保存先",

@@ -16,6 +16,8 @@ const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffec
 const BEYOND_PX = 120;
 /** A list which is at least this high can be used: it scrolls there rather than to lie over what should stay in sight. */
 const ENOUGH_PX = 160;
+/** Settings of this width can be used: they get narrower beside their button rather than to lie over it. */
+const WIDE_ENOUGH_PX = 240;
 /** How much of the window is seen above a keyboard on the screen. A page which fingers have zoomed counts as a whole. */
 const seenHeight = () => {
   const view = window.visualViewport;
@@ -41,8 +43,10 @@ interface ToolbarPopoverProps {
   align?: "left" | "right";
   /** Vertical gap between the anchor and the popover, in px. */
   gap?: number;
-  /** Preferred side of the anchor. Top popovers flip below when space is insufficient. */
+  /** Preferred side of the anchor. It flips to the other one when space is insufficient. */
   placement?: "bottom" | "top" | "left" | "right";
+  /** The part of the window it stays in, such as the paper below its bar. Without it that is the whole window. */
+  within?: () => { left: number; top: number; right: number; bottom: number } | undefined;
   /** What should stay in sight, such as the figure whose color is chosen here: a popover which would cover it goes beside it, or beyond it, where there is room. */
   clearOf?: () => DOMRect;
   /** Places the popover by the caller's own rule instead, given the height of all its content. `null` keeps the default. */
@@ -69,6 +73,7 @@ export function ToolbarPopover({
   align = "left",
   gap = 7,
   placement = "bottom",
+  within,
   clearOf,
   place,
   zIndex = 200,
@@ -80,16 +85,17 @@ export function ToolbarPopover({
   children,
 }: ToolbarPopoverProps) {
   const popoverRef = useRef<HTMLDivElement>(null);
-  const onCloseRef = useRef(onClose), clearOfRef = useRef(clearOf), placeRef = useRef(place);
+  const onCloseRef = useRef(onClose), withinRef = useRef(within), clearOfRef = useRef(clearOf), placeRef = useRef(place);
   const restoreFocusOnCleanupRef = useRef(false);
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
   const [style, setStyle] = useState<CSSProperties | null>(null);
 
   useIsomorphicLayoutEffect(() => {
     onCloseRef.current = onClose;
+    withinRef.current = within;
     clearOfRef.current = clearOf;
     placeRef.current = place;
-  }, [onClose, clearOf, place]);
+  }, [onClose, within, clearOf, place]);
 
   useIsomorphicLayoutEffect(() => {
     if (!open) {
@@ -121,34 +127,39 @@ export function ToolbarPopover({
       const rect = anchor.getBoundingClientRect();
       const popoverWidth = popover?.offsetWidth ?? 0;
       const popoverHeight = popover?.offsetHeight ?? 0;
-      const margin = 8, height = seenHeight();
-      const above = rect.top - gap - margin, below = height - margin - rect.bottom - gap;
+      const margin = 8, part = withinRef.current?.();
+      /** As far as it may go to each side, and not under a keyboard on the screen. */
+      const first = { left: (part?.left ?? 0) + margin, top: (part?.top ?? 0) + margin };
+      const last = { right: (part?.right ?? window.innerWidth) - margin, bottom: Math.min(part?.bottom ?? Infinity, seenHeight()) - margin };
+      const above = rect.top - gap - first.top, below = last.bottom - rect.bottom - gap;
       /** The room where the popover covers nothing which should stay in sight. */
       let free = 0;
       const horizontalPlacement = placement === "left" || placement === "right";
+      /** How wide it may be beside its anchor. */
+      const across = Math.floor(Math.max(rect.left - first.left, last.right - rect.right) - gap);
       let top: number;
       let left: number;
       if (horizontalPlacement) {
         const preferredLeft = placement === "right" ? rect.right + gap : rect.left - gap - popoverWidth;
         const fallbackLeft = placement === "right" ? rect.left - gap - popoverWidth : rect.right + gap;
-        const preferredFits = preferredLeft >= margin && preferredLeft + popoverWidth <= window.innerWidth - margin;
+        const preferredFits = preferredLeft >= first.left && preferredLeft + popoverWidth <= last.right;
         left = preferredFits ? preferredLeft : fallbackLeft;
-        left = Math.max(margin, Math.min(left, Math.max(margin, window.innerWidth - margin - popoverWidth)));
-        top = Math.max(margin, Math.min(rect.top, height - margin - popoverHeight));
+        left = Math.max(first.left, Math.min(left, last.right - popoverWidth));
+        top = Math.max(first.top, Math.min(rect.top, last.bottom - popoverHeight));
       } else {
         const preferredTop = placement === "top" ? rect.top - gap - popoverHeight : rect.bottom + gap;
         const fallbackTop = placement === "top" ? rect.bottom + gap : rect.top - gap - popoverHeight;
-        top = preferredTop >= margin && preferredTop + popoverHeight <= height - margin
+        top = preferredTop >= first.top && preferredTop + popoverHeight <= last.bottom
           ? preferredTop
-          : Math.max(margin, Math.min(fallbackTop, height - margin - popoverHeight));
+          : Math.max(first.top, Math.min(fallbackTop, last.bottom - popoverHeight));
         left = align === "right" ? rect.right - popoverWidth : rect.left;
-        const maxLeft = window.innerWidth - margin - popoverWidth;
-        left = Math.max(margin, Math.min(left, Math.max(margin, maxLeft)));
+        const maxLeft = last.right - popoverWidth;
+        left = Math.max(first.left, Math.min(left, maxLeft));
         const clear = clearOfRef.current?.();
         if (clear) {
-          const beside = [clear.right + gap, clear.left - gap - popoverWidth].filter((at) => at >= margin && at <= maxLeft);
+          const beside = [clear.right + gap, clear.left - gap - popoverWidth].filter((at) => at >= first.left && at <= maxLeft);
           const under = clear.top >= rect.bottom, near = Math.max(clear.bottom - rect.bottom, rect.top - clear.top) <= BEYOND_PX;
-          const beyond = !near ? 0 : under ? height - margin - clear.bottom - gap : clear.top - gap - margin;
+          const beyond = !near ? 0 : under ? last.bottom - clear.bottom - gap : clear.top - gap - first.top;
           if (!beside.length) free = Math.max(under ? above : below, beyond);
           if (left < clear.right && left + popoverWidth > clear.left && top < clear.bottom && top + popoverHeight > clear.top) {
             if (beside.length) left = beside.toSorted((a, b) => Math.abs(a - rect.left) - Math.abs(b - rect.left))[0];
@@ -157,8 +168,9 @@ export function ToolbarPopover({
         }
       }
       // A long list can be given this height, so that it scrolls instead of lying over its anchor.
-      const room = Math.floor(free >= ENOUGH_PX ? free : Math.max(above, below));
-      setStyle({ position: "fixed", top, left, zIndex: layer, "--toolbar-popover-room": `${room}px` } as CSSProperties);
+      const room = Math.floor(horizontalPlacement ? last.bottom - first.top : free >= ENOUGH_PX ? free : Math.max(above, below));
+      setStyle({ position: "fixed", top, left, zIndex: layer, "--toolbar-popover-room": `${room}px`,
+        ...(horizontalPlacement && across >= WIDE_ENOUGH_PX && { "--toolbar-popover-across": `${across}px` }) } as CSSProperties);
     };
 
     update();

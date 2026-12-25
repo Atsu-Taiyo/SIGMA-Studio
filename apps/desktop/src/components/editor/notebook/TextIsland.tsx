@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type
 import { createPortal } from "react-dom";
 import { useT } from "@/lib/i18n/react";
 import { TextSelectionTools } from "../editor-shell/selection-toolbar/TextSelectionTools";
-import { bottomRoom } from "./bottom-room";
+import { besideDock, bottomRoom, ISLANDS_AT_TOP } from "./bottom-room";
 import { placeBeside, type Rect } from "./bar-place";
 import { keyboardOnScreen, seenBottom } from "./screen-keyboard";
 import { BarButton, BarFrame, SETTLED_MS } from "./SelectionBar";
@@ -12,15 +12,15 @@ import type { TextPage } from "./TextFormatRows";
 import { onceConverted } from "./use-text-boxes";
 import { linesAround, useWrittenFormat, writtenAreas } from "./written-text";
 
-/** What lies over the paper already: the islands of the tools, the tools of a table, and the settings of a header. */
-const OTHERS = ".notebook-island, .overlay-table-floating-toolbar, .page-running-options-card";
+/** What lies over the paper already: the islands below the bar, the tools of a table, and the settings of a header. */
+const OTHERS = `${ISLANDS_AT_TOP}, .overlay-table-floating-toolbar, .page-running-options-card`;
 const meets = (a: Rect, b: Rect) => a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
 
-/** The paper which is seen above the keyboard. */
+/** The paper which is seen above the keyboard, beside the settings of the tool. */
 function paperInSight(view: HTMLElement): Rect {
-  const { left, top, width, bottom } = view.getBoundingClientRect();
+  const { left, top, right, bottom } = besideDock(view.getBoundingClientRect());
   // Its place at the edge of the screen (`bottomRoom`) counts from there, and 8 of it are kept by `placeBeside`.
-  return { left, top, width, height: Math.min(bottom, seenBottom(), window.innerHeight - bottomRoom() + 8) - top };
+  return { left, top, width: right - left, height: Math.min(bottom, seenBottom(), window.innerHeight - bottomRoom() + 8) - top };
 }
 
 /**

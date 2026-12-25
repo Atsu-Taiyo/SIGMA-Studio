@@ -17,6 +17,7 @@ import { formatTextEditor } from "../overlay-canvas/text-format";
 import { OverlayTextShapeEditor } from "../overlay-canvas/text-shape-editor";
 import { measuredShapeHeight } from "../overlay-canvas/text-shape-measure";
 import { findOverlayShapeElement } from "../page-canvas/comment-geometry";
+import { seenLine } from "./bottom-room";
 import { figureArea, reshaped } from "./figures";
 import { onScreen } from "./SelectionBar";
 import { SelectionChrome } from "./SelectionFrame";
@@ -81,7 +82,7 @@ export function NotebookShapeEditor({ shape: noted, paper, canvas, scale, commit
         if (!focused || !root.contains(focused)) return;
         const cell = (focused.closest("td") ?? focused).getBoundingClientRect();
         const top = Math.max(viewport?.offsetTop ?? 0, view.getBoundingClientRect().top) + 80;
-        const bottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight) - 24;
+        const bottom = seenLine() - 24;
         if (cell.bottom > bottom) view.scrollTop += cell.bottom - bottom;
         else if (cell.top < top) view.scrollTop += cell.top - top;
       });

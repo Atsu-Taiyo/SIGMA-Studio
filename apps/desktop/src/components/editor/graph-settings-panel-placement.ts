@@ -31,6 +31,10 @@ export interface GraphSettingsPanelViewport {
   height: number;
   /** 上にある道具の帯の下端。パネルはここより上に出ない。その下が狭いとき (キーボードが出ている間など) は守らない。 */
   top?: number;
+  /** 左右と下に置いた道具の、内側の端。パネルはその外へも出ない。間にパネルが入らないほど狭いときは守らない。 */
+  left?: number;
+  right?: number;
+  bottom?: number;
 }
 
 export interface GraphSettingsPanelOffset {
@@ -63,22 +67,24 @@ export function getGraphSettingsPanelPlacement(
 ): GraphSettingsPanelPlacement {
   const margin = GRAPH_SETTINGS_PANEL_MARGIN_PX;
   const gap = GRAPH_SETTINGS_PANEL_GAP_PX;
-  const viewportWidth = Math.max(1, viewport.width - margin * 2);
-  const preferredWidth = Math.min(
-    Math.max(1, panelSize.width || GRAPH_SETTINGS_PANEL_WIDTH_PX),
-    viewportWidth,
-  );
+  const widest = Math.max(1, panelSize.width || GRAPH_SETTINGS_PANEL_WIDTH_PX);
+  const least = Math.min(widest, panelSize.minWidth ?? widest) + margin * 2;
+  const between = { left: viewport.left ?? 0, right: Math.min(viewport.width, viewport.right ?? viewport.width) };
+  const { left: start, right: end } = between.right - between.left >= least ? between : { left: 0, right: viewport.width };
+  const lowest = Math.min(viewport.height, viewport.bottom ?? viewport.height);
+  const ceiling = viewport.top !== undefined && lowest - viewport.top >= MIN_HEIGHT_UNDER_TOP_PX ? viewport.top : 0;
+  const floor = lowest - ceiling >= MIN_HEIGHT_UNDER_TOP_PX ? lowest : viewport.height;
+  const preferredWidth = Math.min(widest, Math.max(1, end - start - margin * 2));
   const minWidth = Math.min(Math.max(1, panelSize.minWidth ?? preferredWidth), preferredWidth);
-  const ceiling = viewport.top !== undefined && viewport.height - viewport.top >= MIN_HEIGHT_UNDER_TOP_PX ? viewport.top : 0;
-  let maxHeight = Math.max(1, viewport.height - ceiling - margin * 2);
+  let maxHeight = Math.max(1, floor - ceiling - margin * 2);
   let height = Math.min(Math.max(1, panelSize.height), maxHeight);
   const graphRight = graphRect.left + graphRect.width;
   const graphBottom = graphRect.top + graphRect.height;
 
   // 横に置ける幅。希望幅に足りなくても下限まで縮めば置けるなら、覆うより縮むほうがよい。
-  const roomOnRight = viewport.width - margin - (graphRight + gap);
-  const roomOnLeft = graphRect.left - gap - margin;
-  const roomBelow = viewport.height - margin - (graphBottom + gap);
+  const roomOnRight = end - margin - (graphRight + gap);
+  const roomOnLeft = graphRect.left - gap - margin - start;
+  const roomBelow = floor - margin - (graphBottom + gap);
 
   let side: GraphSettingsPanelSide;
   let width: number;
@@ -101,9 +107,9 @@ export function getGraphSettingsPanelPlacement(
   }
 
   const clampLeft = (value: number): number =>
-    Math.max(margin, Math.min(value, viewport.width - margin - width));
+    Math.max(start + margin, Math.min(value, end - margin - width));
   const clampTop = (value: number): number =>
-    Math.max(ceiling + margin, Math.min(value, viewport.height - margin - height));
+    Math.max(ceiling + margin, Math.min(value, floor - margin - height));
 
   let left: number;
   let top: number;
@@ -120,7 +126,7 @@ export function getGraphSettingsPanelPlacement(
   } else {
     // どの側にも収まらない狭い viewport。グラフに重なるが、画面外へ出すよりはよい。
     side = "clamped";
-    left = clampLeft(viewport.width - margin - width);
+    left = clampLeft(end - margin - width);
     top = clampTop(graphRect.top);
   }
 
