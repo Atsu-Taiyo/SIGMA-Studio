@@ -96,8 +96,6 @@ export {
   type TextFlowCommandTriggerQuery,
 } from "./command-query";
 export {
-  countTextMatches,
-  findFirstBlockWithText,
   findInlineTextMatches,
   searchableLines,
   type InlineTextMatch,

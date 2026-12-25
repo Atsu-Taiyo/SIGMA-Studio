@@ -33,7 +33,6 @@ import { useDocumentPrintController } from "./editor-shell/use-document-print-co
 import { useShapeSelectionPdfExport } from "./editor-shell/shape-selection-pdf-export";
 import { useFigureCompatibility } from "./editor-shell/use-figure-compatibility";
 import { useDocumentRecovery } from "./editor-shell/use-document-recovery";
-import { useDocumentSearchCommands,useDocumentSearchState } from "./editor-shell/use-document-search";
 import { useProblemDisplayEditing } from "./editor-shell/use-problem-display-editing";
 import { OutlineDock } from "./OutlineDock";
 import { AI_USAGE_SETTINGS_ENTRY_ID } from "./settings-catalog";
@@ -72,6 +71,7 @@ import type { CreatedMaterialNotice } from "./editor-shell/new-material-destinat
 import { NewMaterialCreatedDialog } from "./NewMaterialCreatedDialog";
 import { MaterialLinkFailureDialog } from "./MaterialLinkFailureDialog";
 import { ReferenceFailureDialog } from "./ReferenceFailureDialog";
+import { NO_WORDS, type SearchWords } from "./SearchPanel";
 import { useDocumentReferences } from "./editor-shell/use-document-references";
 import type { MaterialLinkFailureNotice } from "./editor-shell/use-document-file-commands";
 export type { EmbeddedEditorHost } from "./editor-shell/document-lifecycle-types";
@@ -348,6 +348,7 @@ import { NextSheet } from "./notebook/NextSheet";
 import { NextSheets } from "./notebook/next-sheets";
 import { openInkOverlay } from "./overlay-canvas/ink-overlay";
 import { NotebookTools } from "./notebook/NotebookTools";
+import type { NoteSearch } from "./notebook/NoteSearchPanel";
 import { announceReceived } from "./notebook/received";
 import { Button as NotebookButton } from "@/components/ui/Button";
 import { availableDocumentTitle } from "@/lib/library-ledger";
@@ -892,7 +893,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const { workspaceLayout, getWorkspaceLayout, setWorkspaceLayout, activateWorkspaceGroupTab, moveWorkspaceGroupTab, splitWorkspaceGroupTab, closeWorkspaceGroupTab, resizeWorkspaceGroupSplit, focusWorkspaceGroup } = useWorkspaceTabCoordination({ initialDocumentId: initialDocument.docId, getActiveFileId: getActiveWorkspaceFileId, setOpenFileIds: installOpenWorkspaceFileIds, openDocumentInWorkspace: requestOpenWorkspaceDocument, closeDocumentTab: requestCloseWorkspaceDocument, rememberPaneHandoff: rememberWorkspacePaneHandoff, prepareDocumentReplacement: preparePaneReplacement, noteLayoutChange: noteScreenChange });
   const { shortcutOverrides, setShortcutOverrides, customCommands, setCustomCommands, commandSettingsLoaded, commandSettingsError, openCommandSettings } = useCommandSettingsController(setCommandSettingsOpen, setStatusMessage);
   const { customFonts, systemFonts, reloadCustomFonts, browserFontAccess, requestSystemFonts } = useCustomFonts();
-  const { searchOpen, setSearchOpen, replaceOpen, setReplaceOpen, searchQuery, setSearchQuery, replaceText, setReplaceText } = useDocumentSearchState();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchWords, setSearchWords] = useState(NO_WORDS);
+  const changeSearchWords = useCallback((words: Partial<SearchWords>) => setSearchWords((current) => ({ ...current, ...words })), []);
+  /** 検索の欄が開いている (ツールバーか「手書きツール」)。紙面には本文の全部が要る。 */
+  const [searching, setSearching] = useState(false);
   // 開いているテンプレートギャラリーの用途 (閉じているときは null)。"use" は新規作成、"insert" は開いている教材へ挿入。
   const [templateGalleryMode, setTemplateGalleryMode] = useState<TemplateGalleryMode | null>(null);
   const closeTemplateGallery = useCallback(() => setTemplateGalleryMode(null), []);
@@ -4055,7 +4060,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     applyInlineFormat("boxedVariant", nextVariant);
   };
 
-  const { findNext, findPrevious, replaceNext, replaceAll, searchMatchCount } = useDocumentSearchCommands({ document, selectedId, searchQuery, replaceText, hiddenBlockIds: aiResultOnlyTargets.blockIds, skippedBlockIds: problemDisplayEditing.hiddenBlockIds, setSelectedId, setStatusMessage, commitDocumentChange });
+  const noteSearch: NoteSearch = {
+    words: searchWords, change: changeSearchWords, looking: setSearching, doc: shownDocument, selected: selectedId, select: setSelectedId,
+    hidden: { blocks: problemDisplayEditing.hiddenBlockIds, shapes: problemDisplayEditing.hiddenShapeIds, before: aiResultOnlyTargets },
+  };
   const replaceTextFlow = useCallback((
     previousIds: string[],
     nextBlocks: TextFlowBlock[],
@@ -5272,9 +5280,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       setStrokeColor, strokeColor, strokeColorButtonRef,
     },
     search: {
-      findNext, findPrevious, overlayEditing, replaceAll, replaceNext, replaceOpen, replaceText,
-      searchButtonRef, searchMatchCount, searchOpen, searchQuery, setReplaceOpen, setReplaceText,
-      setSearchOpen, setSearchQuery,
+      overlayEditing, searchButtonRef, searchOpen, setSearchOpen,
+      searchPanel: {
+        ...noteSearch, surface: editorCanvasElement, commit: commitDocumentChange,
+        replaced: (matches) => setStatusMessage(tEditor("status.replacedMany", { matches })),
+      },
     },
     view: {
       activePageNumber,
@@ -5483,7 +5493,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       {paneFocused && (notebookActive ?
         <NotebookTools surface={editorCanvasElement} doc={shownDocument} commit={commitDocumentChange} nextSheets={addsSheets ? nextSheets : undefined}
           discussion={commentPanelProps}
-          search={{ query: searchQuery, change: setSearchQuery, next: findNext, previous: findPrevious, matches: searchMatchCount, hidden: problemDisplayEditing.hiddenBlockIds, select: setSelectedId }}
+          search={noteSearch}
           tablet={!!embeddedHost?.notebook} file={embeddedHost} board={isWhiteboardDocument ? notebookBoard : undefined} textBoxes={isWhiteboardDocument ? undefined : notebookTextBoxes} undo={undoDocumentChange} redo={redoDocumentChange} nextStep={nextHistoryStep} undoStep={undoStep}
           currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
           figureSelected={overlaySelection.selectedCount > 0} releaseFigures={releaseFigures}
@@ -5689,7 +5699,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             key={`${activeFileId}:${documentInstanceRevision}`}
             publishesSessionPresence={paneFocused}
             aiEnabled={!isEmbedded}
-            progressiveOpen={!isEmbedded && !searchOpen && !replaceOpen && !previewOpen && !visibleAiEditPreviewGroups.length}
+            progressiveOpen={!isEmbedded && !searching && !previewOpen && !visibleAiEditPreviewGroups.length}
             onPageCountChange={showPageCounts}
             onMeasuredBlockRectsChange={captureMeasuredBodyBlockRects}
             // Backstage は本文を覆うので、その間は本文側の window ショートカットも降ろす。

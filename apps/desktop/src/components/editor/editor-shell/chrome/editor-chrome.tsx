@@ -20,7 +20,7 @@ import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
 import { BLOCK_STRUCTURE_OPTIONS, BLOCK_STYLE_OPTIONS, KEYBOARD_ZOOM_STEP, LINE_HEIGHT_OPTIONS, TEXT_ALIGN_OPTIONS, type BlockStructureOptionValue } from "@/components/editor/editor-shell/constants";
 import { BoxedTextIcon, LineEndpointMenuButton } from "@/components/editor/editor-shell/formatting-icons";
 import { BoxedTextSettings } from "@/components/editor/editor-shell/selection-toolbar/BoxedTextSettings";
-import { SearchPanel } from "@/components/editor/SearchPanel";
+import { NoteSearchPanel } from "@/components/editor/notebook/NoteSearchPanel";
 import {
   fillPreviewPatch,
   readSharedStrokeColor,
@@ -92,7 +92,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
   const { setMaterialLibraryOpen } = chrome.editing;
   const { activeFontFamilyLabel, activeTextAlignOption, activeTextFontSize, activeTextFontSizeMixed, applyBlockStructure, applyBoxedTextPaddingY, applyBoxedTextRoundness, applyInlineFormat, applyLineHeight, applyTextAlign, applyTextStyle, blockStyleState, boldActive, boxedTextActive, boxedTextButtonRef, boxedTextMenuOpen, boxedTextPaddingY, boxedTextRoundness, boxedTextVariant, canUseBlockStructure, canUseLineHeight, canUseTextAlign, canUseTextBlockStyle, canUseTextToolbar, textToolbarDisabledReason, fontFamily, fontFamilyButtonRef, fontFamilyIsMixed, fontFamilyMenuOpen, italicActive, lineHeight, lineHeightButtonRef, lineHeightCustomOpen, lineHeightInput, lineHeightInputError, lineHeightMenuOpen, moreBlocksMenuButtonRef, moreBlocksMenuOpen, orderedListMenuButtonRef, orderedListMenuOpen, setMoreBlocksMenuOpen, setOrderedListMenuOpen, selectBoxedTextVariant, selectedTextAlign, selectedTextStyle, setFontFamilyQuery, setLineHeightCustomOpen, setLineHeightInput, setLineHeightInputError, setTextBackgroundColor, setTextColor, setTextFontSize, textAlignButtonRef, textAlignMenuOpen, textBackgroundColor, textBackgroundColorButtonRef, textColor, textColorButtonRef, toggleBoxedText, underlineActive, blockStyleButtonRef, blockStyleMenuOpen, fontSizeInputRef, fontSizeSkipBlurRef, fontSizeInput, setFontSizeInput } = chrome.format;
   const { activeLineToolItem, activeOverlayTool, bodyToolbarLockedByAi, cancelInlineMathMenuClose, inlineMathButtonRef, inlineMathMenuOpen, lineToolMenuButtonRef, lineToolMenuOpen, openInlineMathMenu, scheduleInlineMathMenuClose, selectedInlineMath, selectedInlineMathDetails, setInlineMathMenuOpen, shapeMenuButtonRef, shapeMenuOpen, startInlineMathFromToolbar } = chrome.insert;
-  const { findNext, findPrevious, overlayEditing, replaceAll, replaceNext, replaceOpen, replaceText, searchButtonRef, searchMatchCount, searchOpen, searchQuery, setReplaceOpen, setReplaceText, setSearchOpen, setSearchQuery } = chrome.search;
+  const { overlayEditing, searchButtonRef, searchOpen, searchPanel, setSearchOpen } = chrome.search;
   const { applyOverlayStyle, arrangeOverlayShapes, canChangeOverlayShapeType, changeOverlayShapeType, canArrangeOverlayShapes, canUseFillStyleControls, canUseLineEndpointControls, canUseLineStyleControls, canUseStrokeStyleControls, effectiveLineDashMenuOpen, effectiveLineEndpointMenu, effectiveLineWidthMenuOpen, fillColorButtonRef, fillColorPatch, lineDashButtonRef, lineWidthButtonRef, overlaySelection, selectedOverlayLineDash, selectedOverlayLineSize, selectionFill, selectionFillColor, selectionFillOpacity, setStrokeColor, strokeColor, strokeColorButtonRef } = chrome.shapeStyle;
   const { activeMenu, aiDocumentWriteInProgress, colorStylePanel, getActiveTextTarget, imageInputRef, insertInlineMath, isDesktopApp, isEmbedded, hostMark, runEditCommand, runOverlayCommand, setStatusMessage, shapeGallerySections, lineToolItems, t, toggleMenu, versionHistoryPreviewActive } = chrome.shared;
   const { setActiveMenu, setBoxedTextMenuOpen, setColorStylePanel, setFontFamilyMenuOpen, setBlockStyleMenuOpen, setLineDashMenuOpen, setLineEndpointMenu, setLineHeightMenuOpen, setLineToolMenuOpen, setLineWidthMenuOpen, setShapeMenuOpen, setTextAlignMenuOpen } = chrome.toolbarMenus;
@@ -1958,14 +1958,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           className="find-widget"
           ariaLabel={t("search.label")}
         >
-          {searchOpen && (
-            <SearchPanel
-              query={searchQuery}
-              change={setSearchQuery}
-              found={{ matches: searchMatchCount, next: findNext, previous: findPrevious }}
-              replacing={{ open: replaceOpen, setOpen: setReplaceOpen, by: replaceText, setBy: setReplaceText, can: searchMatchCount > 0, one: replaceNext, all: replaceAll }}
-            />
-          )}
+          {searchOpen && <NoteSearchPanel {...searchPanel} />}
         </ToolbarPopover>
         </EditorToolbarGroup>
   );

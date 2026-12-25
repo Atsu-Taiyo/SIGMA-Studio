@@ -101,8 +101,8 @@ import type { Area } from "./figures";
 import { placeLabel, ReferenceMarks, ReferencesDialog } from "./References";
 import { areaOfPlace, copiedPlaceFor, copyPlace, hereNow, openNote, openWebPage, scrollBack, scrollToArea, takeWaitingPlace, type BackPoint } from "./reference-places";
 import { addReference, findPlace, followShapes, followStrokes, ownerOfChoice, referencesOf, removeReference, withInkGroup, type Reference, type ReferenceOwner, type ReferencePlace } from "@/lib/object-references";
-import { SearchPanel, type Found } from "../SearchPanel";
-import { NoteSearchPanel } from "./NoteSearchPanel";
+import { NO_WORDS } from "../SearchPanel";
+import { NoteSearchPanel, type NoteSearch } from "./NoteSearchPanel";
 import { SelectionFrame } from "./SelectionFrame";
 import { framePasted, siteName, VideoDialog, VideoFrames, type ScreenRect, type VideoPlaying } from "./Videos";
 import { stepName, type Direction, type Step } from "./next-step";
@@ -120,6 +120,7 @@ import { useNotebookView } from "./use-notebook-view";
 import { usePlacement } from "./use-placement";
 import { useRemoved } from "./use-removed";
 import { linesEndAt } from "./use-box-sizes";
+import { usePaper } from "./use-paper";
 import { insertFormula, useTextBoxes, type ChosenByTools, type TextBoxes } from "./use-text-boxes";
 import type { ScreenPoint } from "./views";
 import { captureRegionImage, waitForNextPaint } from "../region-capture/region-capture-client";
@@ -162,11 +163,7 @@ interface Props {
   /** The text boxes on the pages of a note (`use-text-boxes.ts`). */
   textBoxes?: TextBoxes;
   discussion: CommentDockProps["panel"];
-  search: Omit<Found, "at"> & {
-    query: string; change(query: string): void;
-    /** The blocks which are not on the paper now, and what happens to one in which something was found. */
-    hidden: ReadonlySet<string>; select(blockId: string): void;
-  };
+  search: NoteSearch;
   zoom: number;
   /** `covered`: how far down something floats over the paper. */
   go(page: number, behavior?: ScrollBehavior, covered?: number): void;
@@ -231,10 +228,6 @@ function blockAt(canvas: HTMLElement, doc: SigmaDocument, area: { left: number; 
   })?.id;
 }
 
-function canvasIn(surface: HTMLElement | null) {
-  return surface?.querySelector<HTMLElement>(".whiteboard-canvas") ?? surface?.querySelector<HTMLElement>(".page-canvas") ?? null;
-}
-
 export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, figureSelected, releaseFigures, magnify, zoom, undo, redo, close, openFile, openImport, openOutput, ask, addBlock, outline, parts, textTools, materials, nextStep, undoStep }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome"), common=useT("common");
@@ -295,7 +288,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
   /** Where the lasso tapped on free paper: what was copied can be put there. */
   const [pasteAt, setPasteAt] = useState<OverlayPoint>();
-  const [canvas, setCanvas] = useState<HTMLElement | null>(null);
+  const canvas = usePaper(surface);
   const [status, setStatus] = useState("");
   const { removed, canComeBack, letGo } = useRemoved(doc, undoStep);
   const pageRemoved = () => tablet ? canComeBack(t("notebook.pageGone"), t("notebook.bringPageBack")) : setStatus(t("notebook.pageRemoved"));
@@ -381,10 +374,10 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   useInputMode(surface, mode, finger && !notebookHost());
   // A tool that works on the paper lets go of the figures. Their handles would lie over the strokes, and ⌫ would delete them.
   useEffect(() => { if (figureSelected && tool !== "text") releaseFigures(); }, [figureSelected, tool, releaseFigures]);
-  const changeQuery = search.change;
+  const changeWords = search.change;
   useEffect(()=>{
-    if (menu === "search") return ()=>changeQuery("");
-  },[menu, changeQuery]);
+    if (menu === "search") return ()=>changeWords(NO_WORDS);
+  },[menu, changeWords]);
 
   const showHint = () => {
     if (!tablet || finger || !drawing) return;
@@ -576,16 +569,6 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   /** The graph which is asked for its origin, where it is drawn now. */
   const waiting = placing?.origin ? selection.figures().find(s => s.id === placing.origin) : undefined;
 
-  useEffect(() => {
-    const sync = () => setCanvas(canvasIn(surface));
-    if (!surface) { sync(); return; }
-    sync();
-    const observer = new MutationObserver(() => {
-      if (!canvas?.isConnected) sync();
-    });
-    observer.observe(surface, { childList: true, subtree: true });
-    return () => observer.disconnect();
-  }, [surface, canvas]);
   useLayoutEffect(() => {
     if (!canvas) return;
     const TAPE = '[data-ink-brush="tape"]';
@@ -1392,10 +1375,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     eraser: () => <><h2>{menuTitle}</h2><EraserOptions preferences={preferences} change={prefer} show={setSizing} page={onPage && pageEraser(onPage)}/></>,
     // A part which is on its way ends as it is once something else is chosen.
     insert: () => inserts.map(({ icon, run }) => item(icon, () => { if (placing) act({ type: "placed" }); run(inserting); })),
-    search: () => tablet && !board && canvas
-      ? <NoteSearchPanel query={search.query} change={search.change} canvas={canvas} doc={doc} hidden={{ blocks: search.hidden, shapes: parts?.hidden }} commit={commit} select={search.select}
-        replaced={count => canComeBack(t("notebook.replacedAll", { count }), t("notebook.bringWordsBack"))}/>
-      : <SearchPanel query={search.query} change={search.change} found={search}/>,
+    search: () => <NoteSearchPanel {...search} surface={surface} commit={commit} bring={boardView?.bring}
+      replaced={count => tablet ? canComeBack(t("notebook.replacedAll", { count }), t("notebook.bringWordsBack")) : setStatus(t("notebook.replacedAll", { count }))}/>,
     parts: () => parts && <ProblemParts filter={parts.filter} parts={problemParts()} toggle={part => { pending().flush(); clear(); parts.toggle(part); }}/>,
     more: () => <>
       {renderSettings && item("settings", () => showSettings(true))}

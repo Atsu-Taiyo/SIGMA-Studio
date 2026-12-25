@@ -83,7 +83,7 @@ const AREAS = [
     "dlg-material-created": ["教材を作成しました", "components/editor/NewMaterialCreatedDialog.tsx"],
     "dlg-import": ["取り込む", "components/transfer/ImportDialog.tsx", "components/transfer/TransferDialog.tsx"],
     "ed-palette": ["コマンドパレット", "components/editor/CommandPalette.tsx"],
-    "ed-search": ["検索と置換", "components/editor/editor-shell/use-document-search.ts"],
+    "ed-search": ["検索と置換", "components/editor/SearchPanel.tsx", "components/editor/notebook/NoteSearchPanel.tsx"],
   }],
   ["設定", [], {
     "ed-shortcuts": ["ショートカット設定", "components/editor/CommandSettingsDialog.tsx"],
