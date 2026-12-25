@@ -50,6 +50,7 @@ import { TextField } from "@/components/ui/TextField";
 import { LINE_HEIGHT_STEP, MAX_LINE_HEIGHT, MIN_LINE_HEIGHT, orderedListMarkerText, stepFontSize, stepLineHeight, type FontSizeStepDirection } from "@/features/document";
 import { DocumentTitleText } from "@/features/rendering/adapters/react";
 import { PROBLEM_DISPLAY_PARTS } from "@/features/rendering/core";
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
 import type { Translate } from "@/lib/i18n";
 import { OVERLAY_IMAGE_FILE_ACCEPT } from "@/lib/overlay-image-files";
 import { AlertTriangle, ArrowDownRight } from "lucide-react";
@@ -900,7 +901,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         }}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
-            if (event.nativeEvent.isComposing) {
+            if (isComposingKeyboardEvent(event.nativeEvent)) {
               event.preventDefault();
               return;
             }

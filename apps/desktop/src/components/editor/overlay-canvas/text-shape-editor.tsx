@@ -3,7 +3,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { Editor as TiptapEditor } from "@tiptap/core";
-import { Selection } from "@tiptap/pm/state";
 
 import { useDefaultFontChange, usePreferredFontSeed } from "../text-flow/preferred-font-context";
 import { createRichTextEngineExtensions } from "@/components/tiptap/rich-text-engine";
@@ -33,6 +32,7 @@ import {
 import type { TiptapDoc } from "@/lib/tiptap-adapter";
 import { onceFontsAreLoaded } from "../text-flow/measured-fonts";
 
+import { focusTextShapeEnd } from "./focus-text-shape";
 import { OverlayTextBlockAttrs } from "./overlay-text-block-attrs";
 import { OverlayTextShapeSpaceHandle } from "./text-shape-space-after-handle";
 import {
@@ -237,13 +237,7 @@ export function OverlayTextShapeEditor({
     if (!editing || !editor || editor.isFocused) {
       return;
     }
-    // Not `commands.focus("end")`: on the iPad it takes the focus at once, and in the next frame again. A press beside the
-    // box in between has let it go by then, and the second focus would open it once more.
-    const timer = window.setTimeout(() => {
-      editor.view.dispatch(editor.state.tr.setSelection(Selection.atEnd(editor.state.doc)));
-      editor.view.focus();
-      editor.commands.scrollIntoView();
-    }, 0);
+    const timer = window.setTimeout(() => focusTextShapeEnd(editor), 0);
     return () => window.clearTimeout(timer);
   }, [editing, editor]);
 

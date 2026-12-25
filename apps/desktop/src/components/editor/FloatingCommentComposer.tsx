@@ -7,6 +7,7 @@ import { CommentAuthorAvatar } from "@/components/editor/CommentAuthorAvatar";
 import { PendingCommentComposer, type CommentPanelAuthor } from "@/components/editor/CommentThreadsPanel";
 import type { InlineNode, SigmaCommentAnchor, SigmaDocument } from "@/features/document";
 import { isInlineBodyEmpty } from "@/lib/comments";
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
 import { useT } from "@/lib/i18n/react";
 
 import type { LoadCommentMentionCandidates } from "./comment-mentions";
@@ -93,7 +94,7 @@ export function FloatingCommentComposer({
       onDock();
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || !rootRef.current?.contains(event.target as Node | null)) {
+      if (event.key !== "Escape" || event.defaultPrevented || isComposingKeyboardEvent(event) || !rootRef.current?.contains(event.target as Node | null)) {
         return;
       }
       event.preventDefault();

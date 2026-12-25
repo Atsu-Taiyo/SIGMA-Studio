@@ -12,6 +12,7 @@ import type { ProblemAreaKind, ProblemNode } from "@/features/document";
 import { isSafeCssFontFamily } from "@/features/document/css-safety";
 import { isProblemLeadBlank, isProblemLeadFolded } from "@/features/rendering/core";
 import { getProblemNumberFontSize } from "@/features/text-editing";
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
 import { localFontMenuGroups } from "@/lib/local-font-menu";
 import { useCustomFonts } from "@/lib/use-custom-fonts";
 import {
@@ -493,7 +494,7 @@ function ProblemTagsInput({
           // and writes the confirmed text into the field after this keydown. Committing here made the
           // chip and then had the same word written back into the emptied field, behind the chip.
           // A Backspace that edits the composition belongs to the IME too, not to the last chip.
-          if (event.nativeEvent.isComposing || event.keyCode === 229) {
+          if (isComposingKeyboardEvent(event.nativeEvent)) {
             return;
           }
           if (event.key === "Enter") {

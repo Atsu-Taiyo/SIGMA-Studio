@@ -27,6 +27,7 @@ import {
 import { getAllSelectableShapeIds, getShapeIdsAnchoredToBlocks } from "./anchored-shape-selection";
 import { resolveDoubleClickTarget } from "./double-click-target";
 import { filterSelectableShapeIds, isOverlayShapeUnselectable } from "./edit-policy";
+import { focusTextShapeEnd } from "./focus-text-shape";
 import {
   getSelectedShapesInStackOrder,
   getShapeSelectionIds,
@@ -240,11 +241,15 @@ export function useOverlayExternalRequests({
       // The text there is written in where it is. Only on free paper a new box begins.
       const there = getEditableTextShapeAtPoint(request.point);
       // The editor of a box written in before may be gone already.
-      const previous = activeTextEditorRef.current;
-      if (previous && !previous.isDestroyed) previous.commands.blur();
+      const previous = activeTextEditorRef.current, written = previous && !previous.isDestroyed ? previous : null;
+      // Or it is that of the box there, which had not closed yet when the caret went somewhere else. Nothing opens it anew,
+      // so the caret is given back here.
+      const open = there && written?.view.dom.closest("[data-overlay-shape-id]")?.getAttribute("data-overlay-shape-id") === there.id;
+      if (!open) written?.commands.blur();
       if (there && !isShapeLockedInTree(shapesRef.current, there)) {
         selectShape(there.id);
         transitionMode({ type: "editText", shapeId: there.id });
+        if (open && written) focusTextShapeEnd(written);
       } else if (!there) {
         const { x, y } = request.point;
         createShapeFromInsertDrag({ kind: "insert", command: "text" }, { x, y }, { x: x + (request.width ?? 0), y });

@@ -4,6 +4,7 @@ import { Search, X } from "lucide-react";
 import { forwardRef, useImperativeHandle, useRef } from "react";
 import type { InputHTMLAttributes, ReactNode } from "react";
 
+import { withoutComposingKeys } from "@/lib/composing-key";
 import { useT } from "@/lib/i18n/react";
 
 import styles from "./SearchField.module.css";
@@ -37,7 +38,7 @@ export interface SearchFieldProps extends Omit<InputHTMLAttributes<HTMLInputElem
  * フォーカスで白へ変わる状態までを持つ。何を絞るか、いつ検索するかは持たず、値は呼び出し側が所有する。
  */
 export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(function SearchField(
-  { value, onChange, clearLabel, onClear, alwaysShowClear = false, trailing, size = "md", className, ...inputProps },
+  { value, onChange, clearLabel, onClear, alwaysShowClear = false, trailing, size = "md", className, onKeyDown, ...inputProps },
   ref,
 ) {
   const t = useT("common");
@@ -54,6 +55,7 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(functi
         className={styles.input}
         value={value}
         onChange={(event) => onChange(event.target.value)}
+        onKeyDown={withoutComposingKeys(onKeyDown)}
       />
       {trailing != null && <span className={styles.trailing}>{trailing}</span>}
       {(alwaysShowClear || value.trim().length > 0) && (
