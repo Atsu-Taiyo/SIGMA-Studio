@@ -35,6 +35,8 @@ export interface UseWorkspaceDragAndDropOptions {
 
 export interface UseWorkspaceDragAndDropResult {
   dragItem: WorkspaceDragItem | null;
+  /** その項目をそこへ動かせるか。ドラッグと同じ決まりで、メニューの「移動」の行き先もこれで絞る。 */
+  canDrop: (item: WorkspaceDragItem, target: WorkspaceDropTarget) => boolean;
   dropTarget: WorkspaceDropTarget;
   dragProps: (item: WorkspaceDragItem) => {
     onDragStart: (event: ReactDragEvent) => void;
@@ -180,6 +182,7 @@ export function useWorkspaceDragAndDrop(options: UseWorkspaceDragAndDropOptions)
 
   return {
     dragItem,
+    canDrop: evaluateDrop,
     dropTarget,
     dragProps: (item: WorkspaceDragItem) => ({
       onDragStart: (event: ReactDragEvent) => startDragItem(event, item),
