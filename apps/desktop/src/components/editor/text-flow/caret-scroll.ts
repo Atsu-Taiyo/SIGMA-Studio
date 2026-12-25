@@ -334,6 +334,18 @@ function scrollRectIntoScroller(
   }
 }
 
+/** その位置が今の窓に見えているか。見えていれば `scrollCaretIntoView` は紙面を動かさない。 */
+export function isPositionShown(view: EditorView, position: number): boolean {
+  const scroller = findCaretScroller(view.dom as HTMLElement);
+  try {
+    return scroller !== null
+      && resolveScrollDelta(view.coordsAtPos(position), scroller.getBoundingClientRect(), 0) === 0;
+  } catch {
+    // 描き直しの途中で測れない位置。
+    return false;
+  }
+}
+
 /**
  * この面を載せているスクローラー。紙面 (`.editor-canvas`) が基本だが、素材編集ダイアログの
  * ように別のスクローラーの中で開く面もあるので、見つからなければ祖先を辿る。

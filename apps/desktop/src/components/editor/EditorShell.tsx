@@ -15,6 +15,7 @@ import { isDocumentWritable } from "@/features/document-session/writable";
 import { DocumentSessionContext,DocumentWritableContext,DocumentWriteReport,DocumentWriteReportContext } from "./document-session-context";
 import { DOCUMENT_BLOCK_OPERATION_PORTS } from "./editor-shell/document-operation-ports";
 import { useProblemLibraryInsert } from "./editor-shell/use-problem-library-insert";
+import { resolveHistoryCaret, type EditorHistorySelection } from "./editor-shell/history-caret";
 import { scheduleEditorBlockFocus } from "./editor-shell/editor-focus";
 import { useEditorHost } from "./editor-shell/editor-host";
 import type { AiEditAttachment,AiEditPreviewState,AiEditReference,AiEditShapeOnlyPreview,AiProposalApplyOutcome } from "./editor-shell/editor-host-contracts";
@@ -193,7 +194,7 @@ BODY_SELECTION_SHAPES_REQUEST_EVENT,
 type BodySelectionShapesRequestDetail,
 } from "@/components/editor/text-flow/body-shape-selection";
 import { TEXT_FLOW_CHANGE_START_EVENT,TEXT_FLOW_SELECTION_BOOKMARK_EVENT } from "@/components/editor/text-flow/caret-bookmark-events";
-import { deliverCaret,requestCaret } from "@/components/editor/text-flow/caret-router";
+import { deliverCaret,isCaretShown,requestCaret } from "@/components/editor/text-flow/caret-router";
 import { OVERLAY_SHAPES_PASTE_REQUEST_EVENT,type OverlayShapesPasteRequestDetail } from "@/components/editor/text-flow/text-and-shapes-clipboard";
 import type { TextFlowChangeContext,TextFlowReplaceOptions } from "@/components/editor/text-flow/types";
 import { WebMcpBridge,type WebMcpBridgeHandle } from "@/components/editor/webmcp/WebMcpBridge";
@@ -386,6 +387,7 @@ import { useStore } from "zustand";
 
 import {
 deliverHistoryShortcutToFocusedSurface,
+isTextEntryTarget,
 } from "@/components/editor/editor-shell/command-shortcut-targets";
 import type { DocumentReplacementHold, DocumentReplacementReason, DocumentReplacementSteps } from "@/components/editor/editor-shell/document-replacement-gate";
 import {
@@ -463,7 +465,7 @@ uniqueStringIds,
 type DegradedWatcherScope
 } from "@/components/editor/editor-shell/workspace-request";
 import { createBlockCommentAnchor } from "@/components/editor/page-canvas/popover-anchors";
-import { scrollToShownElement } from "@/components/editor/page-canvas/visible-block-pieces";
+import { isAnyBlockShown, scrollToShownElement } from "@/components/editor/page-canvas/visible-block-pieces";
 import type {
 TextFlowBodyBlockCommandRequest,
 TextFlowHeadingCommandRequest,
@@ -528,11 +530,6 @@ export interface EditorShellProps {
   renderInkNotice?: (fileId: string) => ReactNode;
   /** Host-owned account chrome; public Editor remains authentication agnostic. */
   accountAction?: ReactNode;
-}
-
-interface EditorHistorySelection {
-  selectedId: string | null;
-  textSelection: TextFlowSelectionBookmark | null;
 }
 
 /**
@@ -2714,46 +2711,46 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         return;
       }
     }
+    const before = documentRef.current;
+    const current = { selectedId: selectedIdRef.current, textSelection: textSelectionBookmarkRef.current };
     const entry = direction === "undo"
-      ? documentHistory.undo({
-          document: documentRef.current,
-          selection: {
-            selectedId: selectedIdRef.current,
-            textSelection: textSelectionBookmarkRef.current,
-          },
-        })
-      : documentHistory.redo({
-          document: documentRef.current,
-          selection: {
-            selectedId: selectedIdRef.current,
-            textSelection: textSelectionBookmarkRef.current,
-          },
-        });
+      ? documentHistory.undo({ document: before, selection: current })
+      : documentHistory.redo({ document: before, selection: current });
 
     if (!entry) {
       setStatusMessage(direction === "undo" ? tEditor("status.nothingToUndo") : tEditor("status.nothingToRedo"));
       return;
     }
 
+    // 見えているかは、描き直す前の紙面で測る。
+    const { caret, selection } = resolveHistoryCaret({
+      before,
+      restored: entry.document,
+      recorded: entry.selection,
+      current,
+      typing: isTextEntryTarget(window.document.activeElement),
+      isCaretShown,
+      isAnyBlockShown: (blockIds) => !!editorCanvasRef.current && isAnyBlockShown(editorCanvasRef.current, blockIds),
+    });
     documentRef.current = entry.document;
     noteRestoredBody(entry.document.content);
     documentDirtyRevisionRef.current += 1;
     const nextDocumentStateStamp = documentDirtyRevisionRef.current;
-    selectedIdRef.current = entry.selection.selectedId;
-    textSelectionBookmarkRef.current = entry.selection.textSelection;
+    selectedIdRef.current = selection.selectedId;
+    textSelectionBookmarkRef.current = selection.textSelection;
     pendingTextHistorySelectionRef.current = undefined;
     setDocument(entry.document);
     setDocumentStateStamp(nextDocumentStateStamp);
-    setSelectedId(entry.selection.selectedId);
+    setSelectedId(selection.selectedId);
     setSelectedInlineMath(null);
     setCommentAnchorCandidate(null);
     setPendingCommentAnchor(null);
     setActiveCommentThreadId(null);
     setHistoryRevision((current) => current + 1);
-    if (entry.selection.textSelection) {
+    if (caret) {
       // 予約にする。同期で配ると `setDocument` が反映される前の ProseMirror doc に当たり、
       // 巻き戻し後の長さで clamp された選択がそのまま保存される。
-      requestCaret(entry.selection.textSelection);
+      requestCaret(caret);
     }
 
     // AI適用エントリ: document の巻き戻し/やり直しに合わせて提案ストアの status も遷移させる

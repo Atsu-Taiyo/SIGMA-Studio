@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addPage, atRest, bodyOf, button, givePen, glyph, line, LONG, open, pencil, pick, reopen, sample, saved, shape, sheetsOf, strokes, text, writingSettings } from "./notebook";
+import { addPage, atRest, bodyOf, button, givePen, glyph, line, LONG, open, pencil, pick, reopen, sample, saved, shape, sheetsOf, strokes, text, writeAt, writingSettings } from "./notebook";
 
 const note = () => sample([text("p_a", LONG), text("p_b", LONG)], [], "2.1");
 const tablet = (page: Page) => page.locator(".editor-canvas");
@@ -252,6 +252,30 @@ test("2本指の合図で取り消し、3本指の合図でやり直す", async 
   await expect.poll(async () => (await strokes(page)).length).toBe(1);
   await emit(page, "sigma-redo", true);
   await expect.poll(async () => (await strokes(page)).length).toBe(2);
+});
+
+test("1枚目の本文にカーソルを置いた後も、下のページの線を取り消してやり直すときに、紙は動かない", async ({ page }) => {
+  await open(page, sample(["p_a", "p_b", "p_c"].map((id, i) => ({ ...text(id, LONG), ...(i && { pagination: { break: true } }) })), [], "2.1"));
+  await button(page, "テキスト・数式").click();
+  const word = await glyph(page, LONG, 3);
+  await writeAt(page, word.x + 2, word.y + word.height / 2);
+  await button(page, "書く").click();
+  await tablet(page).evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await expect.poll(() => pages(page)).toBe("3/3");
+  await pencil(page, line(200, 500, 300, 520));
+  const top = () => atRest(page, () => tablet(page).evaluate(el => el.scrollTop));
+  const seen = await top();
+  // Every step holds the caret of the text, wherever it was put last. The paper used to go to it.
+  for (const [left, step] of [
+    [0, () => button(page, "取り消す").click()],
+    [1, () => button(page, "やり直す").click()],
+    [0, () => emit(page, "sigma-undo", true)],
+    [1, () => emit(page, "sigma-redo", true)],
+  ] as const) {
+    await step();
+    await expect.poll(async () => (await strokes(page)).length).toBe(left);
+    expect(await top()).toBe(seen);
+  }
 });
 
 test("ペンのダブルタップで消しゴムと行き来し、パレットを出す動作にも応える", async ({ page }) => {
