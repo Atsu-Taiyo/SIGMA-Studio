@@ -77,9 +77,12 @@ describe("教材一覧のメニューの「複製」と「移動」", () => {
       onImport: vi.fn(), onCreateWorkspace: vi.fn(), onRenameFolder: vi.fn(), onDeleteFolder: vi.fn(), moveTargets: targets, onMove: vi.fn(),
     };
     await act(async () => root.render(<WorkspaceCreateContextMenu {...common} />));
-    expect(items().slice(0, 3)).toEqual(["名前を変更", "移動", "削除"]);
+    expect(items().slice(0, 2)).toEqual(["名前を変更", "移動"]);
+    // 消す操作は一番下。
+    expect(items().at(-1)).toBe("削除");
     const onDuplicateSelection = vi.fn();
     await act(async () => root.render(<WorkspaceCreateContextMenu {...common} onDuplicateSelection={onDuplicateSelection} />));
-    expect(items().slice(0, 4)).toEqual(["名前を変更", "複製", "移動", "削除"]);
+    expect(items().slice(0, 3)).toEqual(["名前を変更", "複製", "移動"]);
+    expect(items().at(-1)).toBe("削除");
   });
 });
