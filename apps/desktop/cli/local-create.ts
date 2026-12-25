@@ -6,7 +6,13 @@ import { createBlankDocument } from "@/lib/blank-document";
 import { createId } from "@/lib/id";
 import { AgentCliError } from "./agent-client";
 
-const usage = "例: local create a.sigma --paper-size B5 --template classroom-thirds。用紙は A3 / A4 / A5 / B4 / B5 または幅x高さ（mm、例: 182x257）。";
+const usage = "例: local create a.sigma --paper-size B5 --template classroom-thirds / local create exam.sigma --template todai。用紙は A3 / A4 / A5 / B4 / B5 または幅x高さ（mm、例: 182x257）。";
+
+export type BuiltinClassroomTemplateId = "classroom-thirds" | "classroom-columns";
+
+export function isBuiltinClassroomTemplate(value: string): value is BuiltinClassroomTemplateId {
+  return value === "classroom-thirds" || value === "classroom-columns";
+}
 
 function paperLayout(size: string, landscape: boolean): PageLayout {
   const orientation = landscape ? "landscape" : "portrait";
@@ -72,15 +78,14 @@ function classroomProblems(layout: PageLayout, columns: boolean): ProblemNode[] 
   });
 }
 
-export function createLocalDocument(title: string, size?: string, template?: string): SigmaDocument {
-  if (template !== undefined && template !== "classroom-thirds" && template !== "classroom-columns") {
-    throw new AgentCliError("INVALID_INPUT", "--template は classroom-thirds（上中下）または classroom-columns（左右3段）です。", usage);
-  }
+export function createBuiltinClassroomDocument(
+  title: string,
+  size: string | undefined,
+  template: BuiltinClassroomTemplateId,
+): SigmaDocument {
   const blank = createBlankDocument(title);
-  if (!template && size === undefined) return blank;
   const columns = template === "classroom-columns";
   const layout = paperLayout(size ?? (columns ? "B4" : "A4"), columns);
-  if (!template) return { ...blank, pageLayout: layout };
   const { widthMm, heightMm } = layout.pageSize;
   const [short, long] = columns ? [heightMm, widthMm] : [widthMm, heightMm];
   if (short < 100 || long < 148 || short >= long) {
@@ -94,4 +99,16 @@ export function createLocalDocument(title: string, size?: string, template?: str
     };
   }
   return { ...blank, pageLayout: layout, content: classroomProblems(layout, columns) };
+}
+
+export function createLocalDocument(title: string, size?: string, template?: string): SigmaDocument {
+  if (template !== undefined) {
+    if (!isBuiltinClassroomTemplate(template)) {
+      throw new AgentCliError("INVALID_INPUT", "--template は classroom-thirds（上中下）・classroom-columns（左右3段）、または `template list` に並ぶ公式・ユーザーテンプレートの ID／キー／名前です。", usage);
+    }
+    return createBuiltinClassroomDocument(title, size, template);
+  }
+  const blank = createBlankDocument(title);
+  if (size === undefined) return blank;
+  return { ...blank, pageLayout: paperLayout(size, false) };
 }
