@@ -1,0 +1,45 @@
+/* 検索と置換。欄が残りの幅を取り、欄が 200px を切る所ではボタンが次の行へ折り返す。 */
+.panel {
+  display: grid;
+  gap: var(--space-sm);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+.field {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.steps {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin-left: auto;
+}
+
+/* 同じ行では欄が、折り返した行ではボタンが幅を取る。 */
+.words {
+  flex: 1000 1 200px;
+}
+
+.replace {
+  display: flex;
+  flex: 1 0 auto;
+  gap: var(--space-sm);
+}
+
+.replace > button {
+  flex: 1 0 auto;
+}
+
+.note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}

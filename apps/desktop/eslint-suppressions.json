@@ -26,7 +26,7 @@
       "count": 1
     },
     "design-system/spacing-token": {
-      "count": 23
+      "count": 20
     },
     "design-system/z-index-token": {
       "count": 4
@@ -251,7 +251,7 @@
   },
   "src/components/editor/editor-shell/chrome/editor-chrome.tsx": {
     "design-system/use-icon-button": {
-      "count": 9
+      "count": 7
     }
   },
   "src/components/editor/extensions/FolderImportDialog.module.css": {

@@ -20,6 +20,7 @@ import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
 import { BLOCK_STRUCTURE_OPTIONS, BLOCK_STYLE_OPTIONS, KEYBOARD_ZOOM_STEP, LINE_HEIGHT_OPTIONS, TEXT_ALIGN_OPTIONS, type BlockStructureOptionValue } from "@/components/editor/editor-shell/constants";
 import { BoxedTextIcon, LineEndpointMenuButton } from "@/components/editor/editor-shell/formatting-icons";
 import { BoxedTextSettings } from "@/components/editor/editor-shell/selection-toolbar/BoxedTextSettings";
+import { SearchPanel } from "@/components/editor/SearchPanel";
 import {
   fillPreviewPatch,
   readSharedStrokeColor,
@@ -1957,71 +1958,14 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           className="find-widget"
           ariaLabel={t("search.label")}
         >
-          {(searchOpen) && <>
-            <div className="find-row">
-              <button
-                type="button"
-                className="find-disclosure"
-                title={replaceOpen ? t("search.closeReplace") : t("search.openReplace")}
-                aria-label={replaceOpen ? t("search.closeReplace") : t("search.openReplace")}
-                aria-expanded={replaceOpen}
-                onClick={() => setReplaceOpen((current) => !current)}
-              >
-                {replaceOpen ? <Icon name="openDown" size={14} /> : <Icon name="next" size={14} />}
-              </button>
-              <div className="find-input-wrap">
-                <TextField size="sm"
-                  className="find-input"
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      findNext();
-                    }
-                    if (event.key === "Escape") {
-                      setSearchOpen(false);
-                    }
-                  }}
-                  placeholder={t("search.find")}
-                  aria-label={t("search.find")}
-                  autoFocus
-                />
-                <span className="find-count">{searchQuery.trim() ? t("search.matchCount", { matches: searchMatchCount }) : ""}</span>
-              </div>
-              <button type="button" className="find-icon-button" title={t("search.previous")} aria-label={t("search.previous")} onClick={findPrevious}>
-                ↑
-              </button>
-              <button type="button" className="find-icon-button" title={t("search.next")} aria-label={t("search.next")} onClick={findNext}>
-                ↓
-              </button>
-              <button type="button" className="find-icon-button" title={t("search.close")} aria-label={t("search.close")} onClick={() => setSearchOpen(false)}>
-                <Icon name="close" size={14} />
-              </button>
-            </div>
-            {replaceOpen && (
-              <div className="find-row replace-row">
-                <span className="find-disclosure-spacer" />
-                <TextField size="sm"
-                  className="find-input"
-                  value={replaceText}
-                  onChange={(event) => setReplaceText(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      replaceNext();
-                    }
-                  }}
-                  placeholder={t("search.replace")}
-                  aria-label={t("search.replace")}
-                />
-                <button type="button" className="find-icon-button" title={t("search.replace")} aria-label={t("search.replace")} onClick={replaceNext}>
-                  <Icon name="replace" size={14} />
-                </button>
-                <button type="button" className="find-action-button" title={t("search.replaceAll")} aria-label={t("search.replaceAll")} onClick={replaceAll}>
-                  {t("search.replaceAllShort")}
-                </button>
-              </div>
-            )}
-          </>}
+          {searchOpen && (
+            <SearchPanel
+              query={searchQuery}
+              change={setSearchQuery}
+              found={{ matches: searchMatchCount, next: findNext, previous: findPrevious }}
+              replacing={{ open: replaceOpen, setOpen: setReplaceOpen, by: replaceText, setBy: setReplaceText, can: searchMatchCount > 0, one: replaceNext, all: replaceAll }}
+            />
+          )}
         </ToolbarPopover>
         </EditorToolbarGroup>
   );

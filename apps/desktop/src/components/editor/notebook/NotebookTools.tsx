@@ -101,7 +101,8 @@ import type { Area } from "./figures";
 import { placeLabel, ReferenceMarks, ReferencesDialog } from "./References";
 import { areaOfPlace, copiedPlaceFor, copyPlace, hereNow, openNote, openWebPage, scrollBack, scrollToArea, takeWaitingPlace, type BackPoint } from "./reference-places";
 import { addReference, findPlace, followShapes, followStrokes, ownerOfChoice, referencesOf, removeReference, withInkGroup, type Reference, type ReferenceOwner, type ReferencePlace } from "@/lib/object-references";
-import { NoteSearchPanel, SearchPanel, type BodySearch } from "./SearchPanel";
+import { SearchPanel, type Found } from "../SearchPanel";
+import { NoteSearchPanel } from "./NoteSearchPanel";
 import { SelectionFrame } from "./SelectionFrame";
 import { framePasted, siteName, VideoDialog, VideoFrames, type ScreenRect, type VideoPlaying } from "./Videos";
 import { stepName, type Direction, type Step } from "./next-step";
@@ -161,7 +162,8 @@ interface Props {
   /** The text boxes on the pages of a note (`use-text-boxes.ts`). */
   textBoxes?: TextBoxes;
   discussion: CommentDockProps["panel"];
-  search: BodySearch & {
+  search: Omit<Found, "at"> & {
+    query: string; change(query: string): void;
     /** The blocks which are not on the paper now, and what happens to one in which something was found. */
     hidden: ReadonlySet<string>; select(blockId: string): void;
   };
@@ -1391,9 +1393,9 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     // A part which is on its way ends as it is once something else is chosen.
     insert: () => inserts.map(({ icon, run }) => item(icon, () => { if (placing) act({ type: "placed" }); run(inserting); })),
     search: () => tablet && !board && canvas
-      ? <NoteSearchPanel search={search} canvas={canvas} doc={doc} hidden={{ blocks: search.hidden, shapes: parts?.hidden }} commit={commit} select={search.select}
+      ? <NoteSearchPanel query={search.query} change={search.change} canvas={canvas} doc={doc} hidden={{ blocks: search.hidden, shapes: parts?.hidden }} commit={commit} select={search.select}
         replaced={count => canComeBack(t("notebook.replacedAll", { count }), t("notebook.bringWordsBack"))}/>
-      : <SearchPanel search={search} found={search}/>,
+      : <SearchPanel query={search.query} change={search.change} found={search}/>,
     parts: () => parts && <ProblemParts filter={parts.filter} parts={problemParts()} toggle={part => { pending().flush(); clear(); parts.toggle(part); }}/>,
     more: () => <>
       {renderSettings && item("settings", () => showSettings(true))}

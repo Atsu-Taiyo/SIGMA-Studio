@@ -26,7 +26,7 @@ for (const command of ["search", "select all"]) {
     await expect(first).toContainText("甲");
     if (command === "search") {
       await page.keyboard.press("ControlOrMeta+f");
-      const input = page.locator(".find-input").first();
+      const input = page.locator(".find-widget").getByRole("searchbox");
       await input.fill("末尾の確認語", { timeout: 60_000 });
       await input.press("Enter");
       await expect(last).toBeInViewport({ timeout: 30_000 });
