@@ -91,7 +91,7 @@ export function MaterialLibraryDialogs({ controller, touch = false, saveSelectio
               aria-label={tE("material.search")}
               onChange={setMaterialSearch}
               onKeyDown={(event) => {
-                if (event.key === "Escape" && materialSearch && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                if (event.key === "Escape" && materialSearch) {
                   event.stopPropagation();
                   setMaterialSearch("");
                 }
@@ -239,8 +239,7 @@ export function MaterialLibraryDialogs({ controller, touch = false, saveSelectio
                   data-modal-initial-focus={touch ? undefined : ""}
                   onChange={(event) => setMaterialAddName(event.target.value)}
                   onKeyDown={(event) => {
-                    // 変換を確定する Enter では追加しない。
-                    if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                    if (event.key === "Enter") {
                       event.preventDefault();
                       void confirmMaterialAddDialog();
                     }

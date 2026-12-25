@@ -3,6 +3,8 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import type { ComponentPropsWithoutRef, InputEvent } from "react";
 
+import { withoutComposingKeys } from "@/lib/composing-key";
+
 export type AiChatTextInputProps = ComponentPropsWithoutRef<"textarea"> & {
   /** 入力内容に合わせてCSSのmax-heightまで高さを追従させる。 */
   autoGrow?: boolean;
@@ -23,7 +25,7 @@ function resizeInput(element: HTMLTextAreaElement): void {
  * 送信、添付、モデル選択などのコンポーザー状態は持たず、各表示面へ委ねる。
  */
 export const AiChatTextInput = forwardRef<HTMLTextAreaElement, AiChatTextInputProps>(
-  function AiChatTextInput({ className, autoGrow = true, onInput, value, ...props }, ref) {
+  function AiChatTextInput({ className, autoGrow = true, onInput, onKeyDown, value, ...props }, ref) {
     const inputRef = useRef<HTMLTextAreaElement | null>(null);
     useImperativeHandle(ref, () => inputRef.current as HTMLTextAreaElement);
 
@@ -48,6 +50,7 @@ export const AiChatTextInput = forwardRef<HTMLTextAreaElement, AiChatTextInputPr
         className={resolvedClassName}
         value={value}
         onInput={handleInput}
+        onKeyDown={withoutComposingKeys(onKeyDown)}
       />
     );
   },

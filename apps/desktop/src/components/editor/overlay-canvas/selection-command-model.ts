@@ -22,10 +22,6 @@ import type {
  */
 export const NON_MODAL_KEYBOARD_SURFACE_SELECTOR = "[data-non-modal-surface], [data-toolbar-popover]";
 
-export function isComposingKeyboardEvent(event: KeyboardEvent): boolean {
-  return event.isComposing || event.key === "Process" || event.keyCode === 229;
-}
-
 export function applySelectionUnitTransforms(
   allShapes: OverlayShape[],
   fromUnits: OverlayShape[],
