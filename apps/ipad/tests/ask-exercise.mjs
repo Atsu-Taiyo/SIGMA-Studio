@@ -100,7 +100,7 @@ async function run() {
     set.call(box, "なぜ因数分解するの？");
     box.dispatchEvent(new Event("input", { bubbles: true }));
     await sleep(400);
-    await tap("送る", 300);
+    await tap("送信", 300);
     await until(() => answered() >= 2, 30000);
     await sleep(2500);
     report("follow-up answered");

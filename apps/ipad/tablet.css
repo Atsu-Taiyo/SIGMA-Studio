@@ -229,10 +229,8 @@
   align-self:flex-start; max-width:100%; min-height:48px; max-height:96px; object-fit:contain;
   background:var(--background); border:1px solid var(--border-subtle); border-radius:var(--radius-control);
 }
-.tablet-ask-question {
-  align-self:flex-end; max-width:85%; margin:0; padding:var(--space-sm) var(--space-md); border-radius:var(--radius-panel);
-  background:var(--surface-muted); font-size:14px; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere;
-}
+/* The bubble of a question is the one of the PC (`AiUserBubble`), in the letters of the answer below it. */
+.tablet-ask .ai-chat-user-text { font-size:14px; }
 .tablet-ask-answer { display:flex; flex-direction:column; gap:var(--space-sm); font-size:14px; line-height:1.75; user-select:text; }
 .tablet-ask-answer h3 { margin:0; font-size:12px; font-weight:650; color:var(--text-secondary); }
 .tablet-ask-plain { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
@@ -254,12 +252,6 @@
 .tablet-ask-compose { display:flex; flex-direction:column; gap:var(--space-sm); padding:var(--space-md) var(--space-lg) var(--space-lg); border-top:1px solid var(--border-subtle); }
 .tablet-ask-prompts { display:flex; gap:var(--space-sm); overflow-x:auto; }
 .tablet-ask-prompts button { flex:none; border-radius:var(--radius-round); }
-.tablet-ask-input { display:flex; align-items:flex-end; gap:var(--space-sm); padding:var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md); border:1px solid var(--border); border-radius:var(--radius-panel); }
-.tablet-ask-input:focus-within { border-color:var(--border-field-focus); }
-.tablet-ask-input textarea.ai-chat-input {
-  flex:1; min-height:40px; max-height:120px; padding:var(--space-sm) 0; background:transparent; border:0; outline:none;
-  font-size:16px; line-height:1.5; resize:none;
-}
 @container (max-width:800px) {
   .tablet-folders { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .tablet-folders, .tablet-notes, .tablet-mini { column-gap:var(--space-md); }

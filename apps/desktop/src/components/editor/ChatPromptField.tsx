@@ -2,7 +2,7 @@
 
 // 通常のAIチャット入力欄(AiEditPanel / AiRunCardComposer)と見た目・挙動を揃えた、
 // メンション/添付/モデル選択なしの最小構成テキストフィールド。AI設定ダイアログの
-// スキル編集画面「AIに下書きさせる」用に切り出した。チャット側のコンポーザーは
+// スキル編集画面「AIに下書きさせる」と、iPad の「SIGMA AI に質問」で使う。チャット側のコンポーザーは
 // mentions/attachments/run-controllerと密結合な状態機械を抱えているため、それらを
 // 再利用せず、共通のグローバルCSSクラス(`ai-chat-input-shell` / `ai-chat-input`)と
 // 共通の IconButton (送信・停止) だけを再利用して見た目を一致させる(挙動は本コンポーネントが
@@ -26,6 +26,13 @@ export interface ChatPromptFieldProps {
   busy?: boolean;
   /** フィールド全体(テキストエリア含む)を操作不能にする。 */
   disabled?: boolean;
+  /** 送ることだけを止める。書くことはでき、書いた文は残る(AIを使えるかを確かめている間など)。 */
+  sendDisabled?: boolean;
+  /**
+   * `touch` は指で押す画面(iPad)用。欄の右にボタンを並べて44pxにし、書く文字を16pxにする
+   * (それより小さいと、触れたときに iPadOS が画面を拡大する)。
+   */
+  size?: "md" | "touch";
   placeholder?: string;
   ariaLabel?: string;
   className?: string;
@@ -36,11 +43,11 @@ export interface ChatPromptFieldProps {
  * メンション、添付、実行履歴は扱わず、それらが不要な設定内の生成導線で再利用する。
  */
 export const ChatPromptField = forwardRef<HTMLTextAreaElement, ChatPromptFieldProps>(function ChatPromptField(
-  { value, onChange, onSubmit, onCancel, busy = false, disabled = false, placeholder, ariaLabel, className },
+  { value, onChange, onSubmit, onCancel, busy = false, disabled = false, sendDisabled = false, size = "md", placeholder, ariaLabel, className },
   ref,
 ) {
   const t = useT("ai");
-  const canSend = !disabled && !busy && value.trim().length > 0;
+  const canSend = !disabled && !sendDisabled && !busy && value.trim().length > 0;
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) {
@@ -52,7 +59,7 @@ export const ChatPromptField = forwardRef<HTMLTextAreaElement, ChatPromptFieldPr
   };
 
   return (
-    <div className={`ai-chat-input-shell chat-prompt-field${className ? ` ${className}` : ""}`}>
+    <div className={`ai-chat-input-shell chat-prompt-field${className ? ` ${className}` : ""}`} data-size={size}>
       <AiChatTextInput
         ref={ref}
         rows={1}

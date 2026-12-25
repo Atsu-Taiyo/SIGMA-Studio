@@ -142,6 +142,13 @@ describe("タブ・ホーム・設定・質問の画面も、PC にある部品�
     expect(Array.from(screen("ai/AskPanel.tsx").matchAll(/(<\w+\b[^<>]*>)\{t\("ipadAi\.(thinking|building)"\)\}/g), ([, around]) => around)).toEqual(["<Shimmer>", "<Shimmer>", "<Shimmer>"]);
   });
 
+  it("質問を打つ欄と、自分の質問の吹き出しは、PC の部品で出す", () => {
+    expect(having(/<ChatPromptField\b/)).toEqual(["apps/ipad/ai/AskPanel.tsx"]);
+    expect(having(/<AiUserBubble\b/)).toEqual(["apps/ipad/ai/AskPanel.tsx"]);
+    expect(everything.filter(({ text }) => /\bai-chat-user-bubble\b/.test(text)).map(({ path }) => path)).toEqual(["apps/desktop/src/features/ai-edit/view/AiUserBubble.tsx"]);
+    expect(having(/<AiChatTextInput\b|<textarea\b/)).toEqual([]);
+  });
+
   it("AI の使用量は、割合・戻る時刻・使い切ったときの言葉を持つ PC の部品で出す", () => {
     expect(having(/<AiUsageWindows\b/)).toEqual(["apps/ipad/ai/AiSettings.tsx"]);
     expect(having(/\busedRatio\b/)).toEqual([]);

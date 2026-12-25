@@ -398,7 +398,7 @@ export const workspace = {
     building: "Making it for your notes…", notMade: "Could not make it for your notes",
     part: "To add to your notes", partPicture: "Preview of what will be added", read: "Read as",
     insert: "Add to notes", inserted: "Added to notes",
-    placeholder: "Ask about this part…", followUp: "Ask a follow-up…", send: "Send", stop: "Stop",
+    placeholder: "Ask about this part…", followUp: "Ask a follow-up…",
     thinking: "Thinking…", you: "You", answer: "SIGMA AI",
     paste: "Paste into note", pasted: "Pasted into your note", copy: "Copy answer", copied: "Copied",
     more: "Other ways", device: "Answer with this iPad's AI", share: "Send to another AI app", deviceAnswer: "This iPad's AI",

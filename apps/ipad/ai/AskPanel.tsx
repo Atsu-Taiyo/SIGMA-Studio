@@ -5,9 +5,10 @@ import { Button, IconButton } from "@/components/ui/Button";
 import { Icon, useIconName } from "@/components/ui/Icon";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/Menu";
 import { Shimmer } from "@/components/ui/Shimmer";
-import { AiChatTextInput } from "@/components/editor/AiChatTextInput";
+import { ChatPromptField } from "@/components/editor/ChatPromptField";
 import { SigmaAiMark } from "@/components/branding/provider-logos";
 import { AiStreamRenderer } from "@/features/ai-edit/view/AiStreamRenderer";
+import { AiUserBubble } from "@/features/ai-edit/view/AiUserBubble";
 import { formatUsageResetTime } from "@/features/ai-edit/view/ai-usage-format";
 import { sendToTablet } from "@/components/editor/notebook/host";
 import { useAppLocale, useT } from "@/lib/i18n/react";
@@ -175,7 +176,7 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
         if (Math.max(image.naturalWidth, image.naturalHeight) < PICTURE_MIN) setPicture(false);
       }}/>}
       {turns.map((turn, index) => turn.role === "user"
-        ? <p key={index} className="tablet-ask-question">{turn.text}</p>
+        ? <AiUserBubble key={index} text={turn.text}/>
         : <section key={index} className="tablet-ask-answer" aria-label={t("ipadAi.answer")} aria-busy={turn.status === "streaming"}>
           {turn.text ? <AiStreamRenderer text={turn.text}/> : !turn.calls?.length && <p role="status" className="tablet-ask-muted"><Shimmer>{t("ipadAi.thinking")}</Shimmer></p>}
           {(turn.building || built.get(turn) === "building") && <p role="status" className="tablet-ask-muted"><Shimmer>{t("ipadAi.building")}</Shimmer></p>}
@@ -224,15 +225,8 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
       {turns.length === 0 && <div className="tablet-ask-prompts">
         {choicesFor(read, { insert: canInsert }).map(key => <Button key={key} tone="secondary" size="sm" disabled={!canAsk} onClick={() => send(t(`ipadAi.${key}`))}>{t(`ipadAi.${key}`)}</Button>)}
       </div>}
-      <div className="tablet-ask-input">
-        <AiChatTextInput autoGrow rows={1} aria-label={t(turns.length ? "ipadAi.followUp" : "ipadAi.placeholder")}
-          placeholder={t(turns.length ? "ipadAi.followUp" : "ipadAi.placeholder")} value={text}
-          onChange={event => setText(event.currentTarget.value)}
-          onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); send(text); } }}/>
-        {busy
-          ? <IconButton tone="secondary" label={t("ipadAi.stop")} onClick={() => conversation?.stop()}><Icon name="stop" size={14}/></IconButton>
-          : <IconButton tone="primary" label={t("ipadAi.send")} disabled={!canAsk || !text.trim()} onClick={() => send(text)}><Icon name="send"/></IconButton>}
-      </div>
+      <ChatPromptField size="touch" value={text} onChange={setText} onSubmit={() => send(text)} onCancel={() => conversation?.stop()} busy={busy} sendDisabled={!canAsk}
+        placeholder={t(turns.length ? "ipadAi.followUp" : "ipadAi.placeholder")} ariaLabel={t(turns.length ? "ipadAi.followUp" : "ipadAi.placeholder")}/>
     </footer> : null}
   </aside>, document.body);
 }

@@ -1447,12 +1447,30 @@
 }
 
 /* ChatPromptField.tsx: メンション/添付/モデル選択なしの最小構成コンポーザー
-   (AI設定ダイアログのスキル「AIに下書きさせる」用)。テキストエリアの下に
+   (AI設定ダイアログのスキル「AIに下書きさせる」と、iPad の「SIGMA AI に質問」)。テキストエリアの下に
    送信/停止ボタンだけの行を出す、ai-run-card-composer-actions と同じ配置。 */
 .chat-prompt-field-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+}
+
+/* 指で押す画面 (iPad) の大きさ。ボタンは欄の右に並べて44px、書く文字は16px。 */
+.chat-prompt-field[data-size="touch"] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md);
+}
+
+.chat-prompt-field[data-size="touch"] .ai-chat-input {
+  padding: var(--space-sm) 0;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.chat-prompt-field[data-size="touch"] .ai-chat-send-button {
+  width: 44px;
+  min-height: 44px;
 }
 
 .visually-hidden {
