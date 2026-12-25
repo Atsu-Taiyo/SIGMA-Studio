@@ -866,13 +866,15 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   }, []);
   const preparePaneReplacementRef = useRef<() => Promise<boolean>>(async () => true);
   const preparePaneReplacement = useCallback(() => preparePaneReplacementRef.current(), []);
+  const discardClosedDraftsRef = useRef<(fileIds: string[]) => Promise<void>>(async () => {});
+  const discardClosedDrafts = useCallback((fileIds: string[]) => discardClosedDraftsRef.current(fileIds), []);
   // 画面の教材とタブを変えた回数 (表示する教材の差し替えと、タブの並び・選択の書き換えのたびに進む)。
   // 起動の処理は、教材を読み込むあいだに利用者がタブを操作したか (AI のタブを選んだだけでも) をこれで知り、
   // 操作していたら自分の結果を出さない。
   const screenChangesRef = useRef(0);
   const getScreenChanges = useCallback(() => screenChangesRef.current, []);
   const noteScreenChange = useCallback(() => { screenChangesRef.current += 1; }, []);
-  const { workspaceLayout, getWorkspaceLayout, setWorkspaceLayout, activateWorkspaceGroupTab, moveWorkspaceGroupTab, splitWorkspaceGroupTab, closeWorkspaceGroupTab, resizeWorkspaceGroupSplit, focusWorkspaceGroup } = useWorkspaceTabCoordination({ initialDocumentId: initialDocument.docId, getActiveFileId: getActiveWorkspaceFileId, setOpenFileIds: installOpenWorkspaceFileIds, openDocumentInWorkspace: requestOpenWorkspaceDocument, closeDocumentTab: requestCloseWorkspaceDocument, rememberPaneHandoff: rememberWorkspacePaneHandoff, prepareDocumentReplacement: preparePaneReplacement, noteLayoutChange: noteScreenChange });
+  const { workspaceLayout, getWorkspaceLayout, setWorkspaceLayout, activateWorkspaceGroupTab, moveWorkspaceGroupTab, splitWorkspaceGroupTab, closeWorkspaceGroupTab, closeOtherWorkspaceGroupTabs, resizeWorkspaceGroupSplit, focusWorkspaceGroup } = useWorkspaceTabCoordination({ initialDocumentId: initialDocument.docId, getActiveFileId: getActiveWorkspaceFileId, setOpenFileIds: installOpenWorkspaceFileIds, openDocumentInWorkspace: requestOpenWorkspaceDocument, closeDocumentTab: requestCloseWorkspaceDocument, rememberPaneHandoff: rememberWorkspacePaneHandoff, prepareDocumentReplacement: preparePaneReplacement, noteLayoutChange: noteScreenChange, discardClosedDrafts });
   const { shortcutOverrides, setShortcutOverrides, customCommands, setCustomCommands, commandSettingsLoaded, commandSettingsError, openCommandSettings } = useCommandSettingsController(setCommandSettingsOpen, setStatusMessage);
   const { customFonts, systemFonts, reloadCustomFonts, browserFontAccess, requestSystemFonts } = useCustomFonts();
   const { searchOpen, setSearchOpen, replaceOpen, setReplaceOpen, searchQuery, setSearchQuery, replaceText, setReplaceText } = useDocumentSearchState();
@@ -1904,8 +1906,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     preparePaneReplacementRef.current = async () => (await runDocumentReplacement("open", ({ save }) => save())) ?? false;
   }, [runDocumentReplacement]);
 
-  const cleanupUntouchedDraftsBeforeClose = useCallback(async (isCurrent: () => boolean): Promise<{ ok: boolean; error?: string }> => {
-    const candidates = Array.from(untouchedNewDocumentsRef.current.entries());
+  const cleanupUntouchedDraftsBeforeClose = useCallback(async (isCurrent: () => boolean, only?: ReadonlySet<string>): Promise<{ ok: boolean; error?: string }> => {
+    const candidates = Array.from(untouchedNewDocumentsRef.current.entries()).filter(([fileId]) => !only || only.has(fileId));
     for (const [fileId, initialDraft] of candidates) {
       const loaded = await loadDocumentByFileIdWithRecovery(fileId);
       if (!loaded.ok || loaded.readOnlyReason || !isUntouchedNewDocument(initialDraft, loaded.document)) continue;
@@ -1929,6 +1931,19 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     }
     return { ok: true };
   }, [deleteAiDataForDocument, sessionHost]);
+
+  // 「ほかを閉じる」で並びから外れた、作ったまま何も書いていない教材を消す。また開かれた教材は消さない。
+  useLayoutEffect(() => {
+    discardClosedDraftsRef.current = async (fileIds) => {
+      const closed = new Set(fileIds);
+      const result = await cleanupUntouchedDraftsBeforeClose(() => !openFileIdsRef.current.some((id) => closed.has(id)), closed);
+      if (!result.ok) {
+        setSaveState("error");
+        setStatusMessage(result.error ?? tEditor("status.deleteFailed"));
+      }
+      await refreshDocumentMetadatas();
+    };
+  }, [cleanupUntouchedDraftsBeforeClose, refreshDocumentMetadatas]);
 
   const isWorkspaceDirty = useCallback(() => isCurrentDocumentDirty() || Boolean(persistent?.workspace.panes.some(pane => pane.dirty?.())), [isCurrentDocumentDirty, persistent]);
   // ほかのペインを保存する間に、先に保存したペインへ変更が入ることもある。
@@ -4711,6 +4726,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       activeDocumentTitleNodes={documentTitle.nodes}
       onActivateTab={activateWorkspaceGroupTab}
       onCloseTab={closeWorkspaceGroupTab}
+      onCloseOtherTabs={closeOtherWorkspaceGroupTabs}
       onMoveTab={moveWorkspaceGroupTab}
       onSplitTab={splitWorkspaceGroupTab}
       onFocusGroup={focusWorkspaceGroup}

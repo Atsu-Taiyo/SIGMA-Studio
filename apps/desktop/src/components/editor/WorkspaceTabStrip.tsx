@@ -35,6 +35,8 @@ export interface WorkspaceTabStripProps {
   activeDocumentTitleNodes?: InlineNode[] | null;
   onActivateTab(groupId: string, tab: WorkspaceTab): void;
   onCloseTab(groupId: string, tab: WorkspaceTab): void;
+  /** 「ほかを閉じる」。その組のほかのタブを閉じる (教材のタブだけ)。 */
+  onCloseOtherTabs?(groupId: string, tab: WorkspaceTab): void;
   onMoveTab(tabId: string, targetGroupId: string, targetIndex?: number): void;
   onSplitTab(tabId: string, targetGroupId: string, edge: WorkspaceDropEdge): void;
   onFocusGroup(groupId: string): void;
@@ -251,6 +253,13 @@ export function WorkspaceTabStrip(props: WorkspaceTabStripProps) {
           <ContextMenuItem icon={<X size={16} />} onSelect={() => props.onCloseTab(contextMenu.groupId, contextMenu.tab)}>
             {tChrome("tabs.close")}
           </ContextMenuItem>
+          {/* iPad と同じ言葉・同じ並び (閉じるの次)。iPad と同じく絵は付けない。 */}
+          {props.onCloseOtherTabs && contextMenu.tab.kind === "document"
+            && (props.layout.groups.find((group) => group.id === contextMenu.groupId)?.tabs.length ?? 0) > 1 && (
+            <ContextMenuItem onSelect={() => props.onCloseOtherTabs?.(contextMenu.groupId, contextMenu.tab)}>
+              {tChrome("tabs.closeOthers")}
+            </ContextMenuItem>
+          )}
         </ContextMenu>
       )}
     </div>

@@ -374,6 +374,7 @@ export const chrome = {
     region: "Open materials",
     list: "Material tabs",
     close: "Close tab",
+    closeOthers: "Close others",
     closeNamed: "Close the {{title}} tab",
     actions: "Material actions",
     newDocument: "New material",
