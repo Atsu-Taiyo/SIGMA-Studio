@@ -50,3 +50,20 @@ it("leaves a finger to what it moves by itself, also when that has gone by then"
   expect(pulled(handle)).toBe(0);
   expect(pulled(handle, () => handle.remove())).toBe(0);
 });
+it("goes on when the finger left while it moved, though the page hears of it late, and stays where it is when the finger rested before", async () => {
+  Object.defineProperties(scroller, { scrollHeight: { value: 5000 }, clientHeight: { value: 800 } });
+  /** A finger goes up by 100 in as many milliseconds, and leaves `rest` ms after that. The page hears of all of it a second later. How far it goes on by itself. */
+  const goesOn = async (rest: number) => {
+    const from = performance.now() - 1000;
+    scroller.scrollTop = 1000;
+    finger("pointerdown", canvas, 500, from);
+    for (let i = 1; i <= 10; i++) finger("pointermove", canvas, 500 - i * 10, from + i * 10);
+    finger("pointerup", canvas, 400, from + 100 + rest);
+    const left = scroller.scrollTop;
+    expect(left).toBeGreaterThan(1050);
+    await new Promise(done => setTimeout(done, 100));
+    return scroller.scrollTop - left;
+  };
+  expect(await goesOn(5)).toBeGreaterThan(20);
+  expect(await goesOn(65)).toBe(0);
+});

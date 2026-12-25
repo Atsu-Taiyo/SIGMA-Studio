@@ -39,10 +39,13 @@ const FRICTION = .998;
 /** Fingers throw what they move as fast as they went at the end, unless they rested before they left. */
 const THROW_MS = 80, REST_MS = 60;
 export const passed = (trail: readonly Passed[], at: Passed) => [...trail.filter(p => at.time - p.time < THROW_MS), at];
-/** What fingers have thrown when they left. Each call tells how far it went since the last one, until it `rests`. */
-export function thrown(trail: readonly Passed[]) {
+/**
+ * What fingers have thrown which left at `leftAt`. Each call tells how far it went since the last one, until it `rests`.
+ * That time is the one of the event, as in the trail: a busy page hears of it later, and the fingers have not rested meanwhile.
+ */
+export function thrown(trail: readonly Passed[], leftAt: number) {
   const first = trail[0], end = trail[trail.length - 1], lasted = end ? end.time - first.time : 0;
-  if (still() || !lasted || performance.now() - end.time > REST_MS) return;
+  if (still() || !lasted || leftAt - end.time > REST_MS) return;
   let x = (end.x - first.x) / lasted, y = (end.y - first.y) / lasted, at = performance.now();
   if (Math.hypot(x, y) < .15) return;
   return () => {

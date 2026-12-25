@@ -28,7 +28,7 @@ describe("what fingers throw", () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
   it("goes on in the direction and as fast as the fingers went, and slows down like the scroll views of iPadOS", () => {
-    const { way, steps, time } = glides(thrown(trail({ x: 0, y: -8 }))!);
+    const { way, steps, time } = glides(thrown(trail({ x: 0, y: -8 }), performance.now())!);
     // One point each millisecond, of which .998 is left after the next: about 500 in all, in two seconds.
     expect(way.x).toBeCloseTo(0);
     expect(way.y).toBeGreaterThan(-500);
@@ -37,13 +37,13 @@ describe("what fingers throw", () => {
     expect(time).toBeLessThan(2100);
     expect(steps[0]).toBeCloseTo(16, 0);
     expect(steps.every((step, i) => !i || step < steps[i - 1])).toBe(true);
-    const aside = glides(thrown(trail({ x: 16, y: 8 }))!).way;
+    const aside = glides(thrown(trail({ x: 16, y: 8 }), performance.now())!).way;
     expect(aside.x / aside.y).toBeCloseTo(2, 1);
     expect(aside.x).toBeGreaterThan(900);
   });
 
   it("goes as far however often the screen is drawn", () => {
-    const seldom = thrown(trail({ x: 0, y: -8 }))!;
+    const seldom = thrown(trail({ x: 0, y: -8 }), performance.now())!;
     let way = 0;
     for (let rests = false; !rests;) { vi.advanceTimersByTime(120); const step = seldom(); way += step.y; rests = step.rests; }
     expect(way).toBeGreaterThan(-500);
@@ -54,17 +54,27 @@ describe("what fingers throw", () => {
     let all = trail({ x: 0, y: -20 });
     for (let i = 1; i <= 12; i++) { vi.advanceTimersByTime(8); all = passed(all, { x: 100, y: 200 - i * 2, time: performance.now() }); }
     // The last 80 ms went a quarter of a point each millisecond.
-    expect(glides(thrown(all)!).way.y).toBeGreaterThan(-140);
+    expect(glides(thrown(all, performance.now())!).way.y).toBeGreaterThan(-140);
+  });
+
+  it("goes as far when the page hears late that they have left", () => {
+    const all = trail({ x: 0, y: -8 }), leftAt = performance.now();
+    vi.advanceTimersByTime(130);
+    const { way } = glides(thrown(all, leftAt)!);
+    expect(way.y).toBeGreaterThan(-500);
+    expect(way.y).toBeLessThan(-480);
   });
 
   it("is nothing when they rested before they left, went slowly, only tapped, or when motion is not wanted", () => {
-    const rested = trail({ x: 0, y: -8 });
+    const rested = trail({ x: 0, y: -8 }), last = performance.now();
+    expect(thrown(rested, last + 60)).toBeDefined();
+    expect(thrown(rested, last + 61)).toBeUndefined();
     vi.advanceTimersByTime(70);
-    expect(thrown(rested)).toBeUndefined();
-    expect(thrown(trail({ x: 0, y: -1 }))).toBeUndefined();
-    expect(thrown(trail({ x: 0, y: -8 }, 0))).toBeUndefined();
-    expect(thrown([])).toBeUndefined();
+    expect(thrown(rested, performance.now())).toBeUndefined();
+    expect(thrown(trail({ x: 0, y: -1 }), performance.now())).toBeUndefined();
+    expect(thrown(trail({ x: 0, y: -8 }, 0), performance.now())).toBeUndefined();
+    expect(thrown([], performance.now())).toBeUndefined();
     calm = true;
-    expect(thrown(trail({ x: 0, y: -8 }))).toBeUndefined();
+    expect(thrown(trail({ x: 0, y: -8 }), performance.now())).toBeUndefined();
   });
 });
