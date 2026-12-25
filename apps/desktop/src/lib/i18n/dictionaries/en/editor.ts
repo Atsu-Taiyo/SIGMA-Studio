@@ -543,6 +543,7 @@ export const editor = {
     tabMenu: "Actions for the {{title}} tab",
     untitled: "Untitled material",
     aiEdit: "AI editing",
+    closeOthers: "Close others",
     close: "Close {{title}}",
     loading: "Loading",
     pane: "{{title}} (click to edit)",
