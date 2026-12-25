@@ -1,3 +1,4 @@
+import * as Y from "yjs";
 import type { SigmaDocument } from "../../src/features/document";
 import type { SharedLinks, SharedSocketLike } from "../../src/features/collaboration/browser/client";
 import type { BrowserSharedRecord, SharedBrowserStore } from "../../src/features/collaboration/browser/journal";
@@ -23,19 +24,19 @@ export type Person = Partial<Omit<CollaborationProfileRecord, "userId">>;
 /** 部屋の側から見た socket。 */
 export interface RoomSocketEnd { readonly readyState: number; send(data: string): void; end(code: number): void }
 
-export class InkRoom {
+export class InkRoom<Socket extends RoomSocketEnd = RoomSocketEnd> {
   readonly remote: InkServer;
   readonly offline = new Set<number>();
   readonly viewers = new Set<number>();
-  readonly sockets = new Map<RoomSocketEnd, number>();
+  readonly sockets = new Map<Socket, number>();
   /** いまつながっている socket ごとの、サーバーが付けた名前と、選んでいる所。 */
-  private readonly present = new Map<RoomSocketEnd, { clientId: string; state: unknown }>();
+  private readonly present = new Map<Socket, { clientId: string; state: unknown }>();
   readonly refused: string[] = [];
   readonly received: string[] = [];
   readonly accepted: string[][] = [];
   readonly replayed: string[] = [];
-  /** 答えた要求 (`<番号> <経路の最後>`)。 */
-  readonly asked: string[] = [];
+  /** 教材への要求: 端末の番号と、経路の最後。 */
+  readonly asked: [number, string][] = [];
   readonly assets = new Map<string, string>();
   /** この端末への、受け付けた書き込みの答えを届けない (`held` にその operationId)。 */
   holdReply?: number;
@@ -47,6 +48,8 @@ export class InkRoom {
   readonly upgrading: string[][] = [];
   /** 移行の要求が届いたところで、決める前に起きること。 */
   beforeUpgrade?: () => void;
+  /** 端末の新しい接続で、サーバーが最初の言葉の前に待つもの。その間も、ほかの人が書いたものは届く。 */
+  greeting?: (index: number) => Promise<unknown> | undefined;
   creations = 0;
   initialized = false;
   error?: unknown;
@@ -75,7 +78,7 @@ export class InkRoom {
     if (!route.startsWith(prefix)) return reply({ error: "OFFLINE" }, 503);
     try {
       const action = route.slice(prefix.length);
-      this.asked.push(`${from} ${action}`);
+      this.asked.push([from, action]);
       return this.material(from, action, body, reply);
     } catch (error) {
       this.error = error;
@@ -105,14 +108,21 @@ export class InkRoom {
     if (action === "chunks") return reply({ ...(body.have ? room.changes(body as unknown as Parameters<InkServer["changes"]>[0]) : room.chunks(body as Parameters<InkServer["chunks"]>[0])), role });
     if (role === "viewer") return reply({ error: "READ_ONLY" }, 403);
     if (action === "updates") {
-      const acks = [];
-      for (const operation of body.operations as { operationId: string; update: string; kind: string }[]) {
-        const refusal = room.updates(fromBase64(operation.update, MAX_DOCUMENT_BYTES));
+      const operations = body.operations as { operationId: string; update: string; kind: string }[], acks: { operationId: string; seq: number }[] = [];
+      const take = (update: string, identity: { operationId: string; kind: string }) => {
+        const refusal = room.updates(fromBase64(update, MAX_DOCUMENT_BYTES));
+        if (!refusal) this.broadcast(from, { type: "update", update, identity: { actorId: this.actors[from], operationId: identity.operationId, kind: identity.kind } });
+        return refusal;
+      };
+      // 続けて送られた書き込みは、最後まで足した本文だけを検査してまとめて入れ、1 つの更新として新しい ID で配る。
+      // それが読めなければ 1 つずつ入れる。前から順に、入れられた所まで残る。
+      const together = operations.length > 1 && toBase64(Y.mergeUpdates(operations.map(({ update }) => fromBase64(update, MAX_DOCUMENT_BYTES))));
+      if (together && !take(together, { operationId: crypto.randomUUID(), kind: "manual" }))
+        return reply({ acks: operations.map(({ operationId }) => ({ operationId, seq: room.bodySeq })) });
+      for (const operation of operations) {
+        const refusal = take(operation.update, operation);
         if (refusal) return reply({ error: "INVALID_REQUEST", reason: refusal.error, operationId: operation.operationId }, 400);
         acks.push({ operationId: operation.operationId, seq: room.bodySeq });
-        this.broadcast(from, { type: "update", update: operation.update, identity: {
-          actorId: this.actors[from], operationId: operation.operationId, kind: operation.kind,
-        } });
       }
       return reply({ acks });
     }
@@ -145,7 +155,7 @@ export class InkRoom {
 
   /**
    * 教材を新しい世代にする (docs/sigma-doc-schema.md「共有」)。2.0 からは送られた状態で 2.1 か 2.2 にし、
-   * 2.1 からは版の指定だけを受けて、今の本文とまとまりを写して 2.2 にする。
+   * 2.1 からは版の指定だけを受けて、今の本文とまとまりをそのまま 2.2 にする (`InkServer.upgrade`)。
    */
   private upgrade(from: number, request: UpgradeRequest, reply: (value: unknown, status?: number) => RoomAnswer): RoomAnswer | undefined {
     this.upgrading.push(Object.keys(request));
@@ -167,15 +177,8 @@ export class InkRoom {
       this.replace(body);
     } else {
       if (!this.versions?.includes(request.version)) return refuse("INVALID_REQUEST", 400);
-      /** その世代の写し。履歴ごと写すので、文字に固定した線の相対位置は同じ文字を指したまま。 */
-      const moved = (doc: SharedDocument) => {
-        const copy = new SharedDocument(doc.snapshot());
-        copy.doc.getMap("header").set("epoch", request.epoch);
-        return copy;
-      };
-      const body = moved(room.body);
-      body.doc.getMap("document").set("version", "2.2");
-      this.replace(body, new Map(room.placed().map(id => [id, moved(room.units.get(id)!.doc)])));
+      room.upgrade();
+      this.started();
     }
     this.upgrades.set(request.operationId, room.epoch);
     if (this.holdReply === from) {
@@ -185,37 +188,47 @@ export class InkRoom {
     return reply({ epoch: room.epoch, revision: 0 });
   }
 
-  /**
-   * 新しい世代に切り替える (移行、過去の版に戻す)。つながっている socket は、始めた端末のものも 4409 で閉じる。
-   * `units`: 写したまとまり。前の世代で受け付けた線が、すべてその中にあるはずのとき。
-   */
-  replace(body: SharedDocument, units?: ReadonlyMap<string, SharedDocument>) {
+  /** 本文を新しい世代のものに置き換える (2.0 からの移行、過去の版に戻す)。 */
+  replace(body: SharedDocument) {
     const room = this.remote;
     room.body.destroy();
     for (const unit of room.units.values()) unit.doc.destroy();
     room.body = body;
-    for (const kept of [room.units, room.owner, room.receipts, ...(units ? [] : [room.accepted, room.erased])]) kept.clear();
-    for (const [id, doc] of units ?? []) {
-      room.units.set(id, { doc, seq: 0 });
-      for (const stroke of room.strokesOf(id)) room.owner.set(stroke, id);
-    }
-    room.bodySeq = 0;
+    for (const kept of [room.units, room.owner, room.receipts, room.accepted, room.erased]) kept.clear();
     room.epoch = Number(body.identity().epoch);
+    this.started();
+  }
+
+  /** 新しい世代は 0 から数える。つながっている socket は、始めた端末のものも 4409 で閉じる。 */
+  private started() {
+    this.remote.bodySeq = 0;
+    for (const unit of this.remote.units.values()) unit.seq = 0;
     for (const socket of [...this.sockets.keys()]) socket.end(4409);
   }
 
-  /** 端末がつながる・切れる・選ぶ所を変えるたびに、つながっている全員が、いま開いている全員を知る。 */
-  join(socket: RoomSocketEnd, index: number) {
+  /**
+   * 端末がつながる。最初の言葉 (`ready`) は、つながった時の世代を言う。
+   * 端末がつながる・切れる・選ぶ所を変えるたびに、つながっている全員が、いま開いている全員を知る。
+   */
+  join(socket: Socket, index: number) {
+    const clientId = crypto.randomUUID();
+    const ready = JSON.stringify({ type: "ready", clientId, role: this.viewers.has(index) ? "viewer" : "editor", epoch: this.remote.epoch, protocol: 1 });
     this.sockets.set(socket, index);
-    this.present.set(socket, { clientId: crypto.randomUUID(), state: null });
-    this.tellRoster();
+    this.present.set(socket, { clientId, state: null });
+    const greet = () => {
+      if (!this.sockets.has(socket)) return;
+      if (socket.readyState === 1) socket.send(ready);
+      this.tellRoster();
+    };
+    const waits = this.greeting?.(index);
+    if (waits) void waits.then(greet); else greet();
   }
-  leave(socket: RoomSocketEnd) {
+  leave(socket: Socket) {
     if (!this.sockets.delete(socket)) return;
     this.present.delete(socket);
     this.tellRoster();
   }
-  hear(socket: RoomSocketEnd, data: string) {
+  hear(socket: Socket, data: string) {
     const { type, state = null } = JSON.parse(data) as { type: string; state?: unknown }, one = this.present.get(socket);
     if (type !== "awareness" || !one) return;
     one.state = state;

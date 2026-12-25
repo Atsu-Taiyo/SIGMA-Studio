@@ -126,7 +126,7 @@ export function AiEditPanel({
   const sigmaConnection = useSigmaAiConnection();
   const models = useAiChatModelController();
   const { provider, setProvider, model, claudeModel, geminiModel, reasoningEffort } = models;
-  const composer = useAiChatComposer({ document, documentIdentityKey, documentWorkspaceId, selectedId, reference, pinnedReferences, pinnedReferencePreviews, pendingAttachments, onRemovePendingAttachment, onSetPendingAttachmentAnnotations, onPendingAttachmentsSent, overlaySelection, provider, refreshRuntimeModels: models.refreshRuntimeModels });
+  const composer = useAiChatComposer({ document, documentIdentityKey, documentWorkspaceId, selectedId, reference, pinnedReferences, pinnedReferencePreviews, pendingAttachments, onRemovePendingAttachment, onSetPendingAttachmentAnnotations, onPendingAttachmentsSent, overlaySelection, provider, refreshRuntimeModels: models.refreshRuntimeModels, chatKey: variant === "inline" ? undefined : controlledRoomId ?? documentIdentityKey });
   const {
     instruction,
     attachments,
@@ -148,6 +148,7 @@ export function AiEditPanel({
     clearComposerAfterSubmit,
     resetComposerState: resetDraft,
     handOverDraft,
+    resumeDraft,
     focus: focusComposer,
     capture
   } = composer.actions;
@@ -232,10 +233,11 @@ export function AiEditPanel({
       if (cancelled) {
         return;
       }
-      // 書きかけを消すのは、教材が替わったときだけ。開いてすぐの欄には、もう打ち始めていることがある。
+      // 書きかけを入れ替えるのは、教材が替わったときだけ。開いてすぐの欄には、もう打ち始めていることがある。
       if (composerDocumentRef.current !== documentIdentityKey) {
         composerDocumentRef.current = documentIdentityKey;
         resetComposerState();
+        resumeDraft();
       }
       setHistoryLoading(true);
       setHistoryError(null);
@@ -270,7 +272,7 @@ export function AiEditPanel({
       cancelled = true;
       window.clearTimeout(timeoutId);
     };
-  }, [documentIdentityKey, resetComposerState, t]);
+  }, [documentIdentityKey, resetComposerState, resumeDraft, t]);
 
   // R5: run status is derived from the single-source-of-truth run-session
   // store, keyed per room, instead of a component-local flag. This is what

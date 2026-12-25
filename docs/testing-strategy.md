@@ -32,31 +32,20 @@ E2E の試験ファイル（`apps/desktop/tests/e2e`・`apps/desktop/tests/elect
 - 全単体テストを明示的に回すときは `pnpm run test` または `pnpm run test:changed --all` を使う。
 - `--` のあとに書いたものは Vitest へそのまま渡る（例: `pnpm run test:changed --base origin/main -- --maxWorkers=3`）。`--base`・`--all`・`--dry-run` は `--` の前に書く。
 
-### 影響範囲単体テスト（`scripts/run-affected-unit-tests.mjs`）と非 import 結合の補完
+### 影響範囲単体テスト（`scripts/run-affected-unit-tests.mjs`）
 
-通常 PR の `Desktop build and checks`（`desktop` ジョブ）および手元の `pnpm run test:changed` は、`scripts/run-affected-unit-tests.mjs` を通じて変更箇所から影響を受ける単体テストだけを高速実行する。
+通常 PR の `Desktop build and checks`（`desktop` ジョブ）と手元の `pnpm run test:changed` は、次の単体テストを集めて 1 回で流す。
 
-`vitest run --changed` の静的な `import` グラフだけでは拾えない結合によるテスト漏れを防ぐため、同スクリプトは次の 3 段構えで安全に判定する。
+1. **リポジトリのファイルを自分で開くテスト（何を変えても、毎回すべて）**：
+   - ソース・CSS・辞書・文書を読んで決まりを確かめるテストと、リポジトリの台本を動かすテスト。`vitest --changed` は `import` しかたどらないので、変更がこれらに響くかを知れない。
+   - `scripts/repository-reading-tests.mjs` が、テストの書き方（ファイルを開く部品を使い、リポジトリの中の場所を名指ししている）から見つける。新しいテストを足しても、登録は要らない。アプリの側がファイルを開くテストだけは、同じファイルの `APP_OPENS_THE_FILE` に書く。
+   - 約 150 ファイルで、CI では約 1 分 40 秒かかる。
+2. **変えたファイルを `import` でたどるテスト**：`vitest list --changed` で探す。文書・workflow・テストのファイルだけの変更では探さない。
+3. **変えた単体テストそのもの**。
 
-1. **共通設定・基盤変更時の全件フォールバック**：
-   - `package.json`・`pnpm-lock.yaml`・`pnpm-workspace.yaml`・`.pnpmfile.cjs`・`patches/**`・`scripts/patch-*`・`scripts/test-concurrency.*`・`scripts/run-affected-unit-tests.mjs`・`.github/workflows/checks.yml`・`apps/desktop/package.json`・`apps/desktop/vitest.config.*`・`apps/desktop/vitest.setup.*`・`apps/desktop/tsconfig*.json`・`apps/desktop/next.config.*`・`apps/desktop/tests/helpers/**` が変わった場合は自動で全単体テストへフォールバックする。
-2. **変更種別の最適化**：
-   - `apps/desktop/`・`packages/` のコードに変更がない PR（ドキュメントのみ・`scripts/` のみ・`apps/ipad/` のみ等）では、全テストの依存グラフ走査を省略し、該当する非 import 結合テスト（例：`DESIGN.md` 変更時の `tests/layout-audit.test.ts` 等）だけを実行する。
-   - デスクトップ側の変更が `.test.*` ファイルだけのときは、変更されたテストファイルと該当する非 import 結合テストだけを直接実行する。
-3. **非 import 結合の対応表（`NON_IMPORT_COUPLINGS`）**：
-   文字列パスでのファイル読み込み・ディレクトリ走査・AST 解析・子プロセス起動（`sigma.cjs` 等）を伴うテストを、変更パスに応じて確実に追加実行する。
+紙面の CSS を変えたときは、写しを比べる `packages/viewer` の `styles-sync.test.ts` も流す（`fast-checks` でも毎回流す）。
 
-| 変更パス（非 import 結合の起点） | 追加で必ず実行するテスト |
-| --- | --- |
-| `DESIGN.md`・`apps/desktop/eslint/**`・`eslint-suppressions.json`・`document-values.json` | `tests/layout-audit.test.ts`・`eslint/design-system.test.mjs` |
-| `apps/desktop/src/**/*.css`・`packages/viewer/src/**/*.css` | `tests/layout-audit.test.ts`・`src/app/editing-guides.test.ts`（`styles-sync.test.ts` は `fast-checks` でも常時実行） |
-| `apps/desktop/src/lib/i18n/**`・クローム／設定／化学構造等の UI 文言ファイル | `chrome-i18n.test.ts`・`runtime-japanese-literals.test.ts`・各辞書解決テスト（`workspace`/`editor`/`shape`）・英語面テスト・`prompt-locale-flow.test.ts`・`validation-locale.test.ts` |
-| `apps/desktop/src/**/*.{ts,tsx}`（非テスト） | `src/lib/i18n/runtime-japanese-literals.test.ts`・`src/lib/mathlive-internals-boundary.test.ts` |
-| 各 feature / `components/editor` / `components/tiptap` / `components/print/print-flow` / `electron/proposals` / `electron/collaboration` / `electron/**` | 対応する `architecture.test.ts`・`boundary*.test.ts`・`preload-surface.test.ts`・`trusted-ipc.test.ts`・`handler-signature.test.ts`・`menu-accelerator-parity.test.ts`・`startup-order.test.ts` |
-| `apps/desktop/electron/official-skills/**`・`official-skill-definitions.ts`・`apps/desktop/mcp/**` | `electron/official-skills.test.ts`・`mcp/sigma-doc-mcp-official-skill-examples.test.ts`・`mcp/sigma-doc-mcp-guidance-placement.test.ts` |
-| `apps/desktop/cli/**`・`scripts/build-sigma-cli.mjs`・`scripts/run-sigma.mjs`・`sigma-doc-schema.ts`・`types/sigma-doc.ts`・`sigma-doc-edit-schema.ts`・`electron/local-*` | `cli/sigma.test.ts`・`cli/local.test.ts`・`cli/local-writes.test.ts`・`cli/batch-cli.test.ts`・`cli/document-loss*.test.ts`・スキーマ往復／ユニオン整合テスト |
-| `formal/frames.json`・`formal/shared-sync/saved-times.json` | `electron/collaboration/catalog.test.ts` |
-| `apps/desktop/scripts/perf-*.mjs`・`apps/desktop/tests/fixtures/**`・撮影設定 | `tests/perf-harness.test.ts`・`tests/fixtures/perf-fixtures.test.ts`・`tests/docs-shots-manifest.test.ts`・`tests/figma-capture.test.ts` |
+共通の設定・依存・土台（`package.json`・`pnpm-lock.yaml`・`pnpm-workspace.yaml`・`.pnpmfile.cjs`・`patches/**`・`scripts/patch-*`・`scripts/test-concurrency.*`・上の 2 つの台本・`.github/workflows/checks.yml`・`apps/desktop/package.json`・`apps/desktop/vitest.config.*`・`apps/desktop/vitest.setup.*`・`apps/desktop/tsconfig*.json`・`apps/desktop/next.config.*`・`apps/desktop/tests/helpers/**`）を変えたときは、全単体テストを流す。
 
 ### CI のジョブ設計と連続マージ制御
 
@@ -71,7 +60,7 @@ E2E の試験ファイル（`apps/desktop/tests/e2e`・`apps/desktop/tests/elect
 - **実アプリの試験（`apps/desktop/tests/electron`）の組分け**：
   - 新しいファイルは、何も書かなくても Linux の `electron-smoke` で流れる。macOS や Windows で流すとき、CI では流さないときだけ、[`groups.ts`](../apps/desktop/tests/electron/groups.ts) に書く。流さないときは理由も書く。
   - 流れる組のどの OS でも飛ばされる試験は、`scripts/electron-test-groups.test.mjs`（`test:scripts`）が普段の PR で見つけて落ちる。
-  - フル実行の最後の `Every real-app test ran` が、各組の結果を集めて、どの試験も 1 回は本当に動いたことを確かめる。道具やビルドが無くて飛ばされただけの試験は、ここで落ちる。
+  - フル実行の最後の `Every real-app test ran` が、試験の一覧（`--list`）と各組の結果を 1 件ずつ照らし、どの試験も 1 回は本当に動いたことを確かめる。道具やビルドが無くて飛ばされただけの試験と、同じファイルのほかの試験だけが動いて記録に無い試験は、ここで落ちる。
 - **まれに落ちる試験（1 回だけの流し直し）**：
   - `checks.yml` の Electron 煙テストと `browser.yml` のブラウザ E2E は、落ちた試験だけを同じ Run の中で 1 回だけ流し直し、1 回目に落ちた試験の名前と理由を要約へ毎回出す（`scripts/ci-summarize-playwright.mjs`）。
   - 流し直しで通っても赤にするのは、その PR で足した・変えた試験ファイルが 1 回目に落ちたときと、1 回目に 4 件以上落ちたとき。

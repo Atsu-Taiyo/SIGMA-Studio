@@ -183,7 +183,7 @@ export function WorkspaceManager() {
   const [contextMenu, setContextMenu] = useState<WorkspaceContextMenuState | null>(null);
   const [fileActionMenu, setFileActionMenu] = useState<WorkspaceFileActionMenuState | null>(null);
   const [workspaceNavContextMenu, setWorkspaceNavContextMenu] = useState<WorkspaceNavContextMenuState | null>(null);
-  const menuKey = fileActionMenu ? `file:${fileActionMenu.fileId}` : workspaceNavContextMenu ? `workspace:${workspaceNavContextMenu.workspaceId}` : contextMenu?.folderId ? `folder:${contextMenu.folderId}` : null;
+  const menuKey = fileActionMenu ? `file:${fileActionMenu.fileId}` : workspaceNavContextMenu ? `workspace:${workspaceNavContextMenu.workspaceId}` : contextMenu?.folderId && !contextMenu.createOnly ? `folder:${contextMenu.folderId}` : null;
   const [createDialog, setCreateDialog] = useState<WorkspaceCreateDialogState | null>(null);
   const [importPlace, setImportPlace] = useState<WorkspaceImportPlace | null>(null);
   const [deleteDialog, setDeleteDialog] = useState<WorkspaceDeleteDialogState | null>(null);
@@ -737,6 +737,7 @@ export function WorkspaceManager() {
       x: Math.min(Math.max(rect.left, 12), Math.max(12, window.innerWidth - 248)),
       y: Math.min(rect.bottom + 6, Math.max(12, window.innerHeight - 156)),
       folderId: currentFolderContextId,
+      createOnly: true,
     });
   };
 
@@ -1157,6 +1158,22 @@ export function WorkspaceManager() {
     return false;
   };
 
+  /**
+   * 名前の入力欄は、一覧の行か、開いているフォルダの見出しに出る。どちらにも出ていない物
+   * (左のツリーで選んだ物など) は、入っている場所を開いてから始める。
+   */
+  const startRename = (target: WorkspaceInlineRenameTarget, name: string, parentFolderId: string | null) => {
+    const key = `${target.type}:${target.id}`;
+    const shown = panel === "files"
+      && (selectionRows.some((row) => row.key === key) || (!searchActive && key === `folder:${currentFolderContextId}`));
+    if (!shown) {
+      setPanel("files");
+      setSearchQuery("");
+      setFolderFilter(parentFolderId ?? ALL_FOLDERS);
+    }
+    inlineRename.start(target, name);
+  };
+
   const startRenameByKey = (key: string) => {
     if (key.startsWith("file:")) {
       const fileId = key.slice("file:".length);
@@ -1569,6 +1586,9 @@ export function WorkspaceManager() {
                 setFolderFilter(folderId);
                 setSearchQuery("");
               }}
+              renaming={selectedFolder !== null && inlineRename.isEditing(`folder:${selectedFolder.id}`)}
+              onCommitRename={inlineRename.commit}
+              onCancelRename={inlineRename.cancel}
               onEditFolder={() => selectedFolder && startEditingFolder(selectedFolder)}
               onDeleteFolder={() => selectedFolder && void removeFolder(selectedFolder)}
             />
@@ -1717,7 +1737,7 @@ export function WorkspaceManager() {
             onToggleBookmark={() => { setFileActionMenu(null); toggleBookmark("file", file.fileId); }}
             onRename={() => {
               setFileActionMenu(null);
-              inlineRename.start({ type: "file", id: file.fileId }, resolveFileDisplayName(file, t));
+              startRename({ type: "file", id: file.fileId }, resolveFileDisplayName(file, t), file.folderId);
             }}
             onAddToTemplate={() => void addFileToTemplate(file)}
             onDelete={() => void removeFile(file)}
@@ -1750,7 +1770,7 @@ export function WorkspaceManager() {
             const folder = folders.find((candidate) => candidate.id === folderId);
             setContextMenu(null);
             if (folder) {
-              inlineRename.start({ type: "folder", id: folder.id }, resolveFolderDisplayName(folder));
+              startRename({ type: "folder", id: folder.id }, resolveFolderDisplayName(folder), folder.parentFolderId);
             }
           }}
           onDeleteFolder={(folderId) => {

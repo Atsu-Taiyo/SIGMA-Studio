@@ -69,6 +69,8 @@ export interface PaperBelow {
 
 export interface PageCanvasEditorProps {
   document: SigmaDocument;
+  /** 打ったばかりの文字まで入った教材。文字は後から描くので、`document` には、打った直後の文字がまだ無い。 */
+  getDocument?: () => SigmaDocument;
   selectedId: string | null;
   selectedInlineMath: { id: string; tex: string; blockId?: string } | null;
   commentThreads?: SigmaCommentThread[];

@@ -91,6 +91,19 @@ describe("other words in their place", () => {
     expect(replaceInNote(doc, "word", "text", { only: findInNote(doc, "word", nothing)[2] })).toBe(doc);
   });
 
+  it("goes into one of them in every kind of line: a section, an item of a list and what follows it, and the title of a box", () => {
+    const own = [{ type: "text", text: "word" }];
+    const kinds = note([
+      { id: "section", type: "section", title: "word" },
+      { id: "list", type: "list", listType: "bullet", items: [{ type: "listItem", id: "item", children: own, continuations: [{ type: "paragraph", id: "more", children: own }] }] },
+      { id: "frame", type: "boxBlock", styleId: "frame", title: own, blocks: [line("in", "word")] },
+    ] as SigmaBlock[]);
+    const hits = findInNote(kinds, "word", nothing), before = JSON.stringify(kinds.content), places = [...before.matchAll(/(?<=")word(?=")/g)].map(({ index }) => index);
+    expect(hits.map(hit => hit.blockId)).toEqual(["section", "item", "more", "frame", "in"]);
+    expect(hits.map(only => JSON.stringify(replaceInNote(kinds, "word", "text", { only }).content)))
+      .toEqual(places.map(at => before.slice(0, at) + "text" + before.slice(at + 4)));
+  });
+
   it("goes into all which can be changed: neither formulas, nor locked boxes, nor what is hidden", () => {
     const all = replaceInNote(doc, "word", "text");
     expect(words(all.content)).toEqual(["text and text", "a |word| text"]);

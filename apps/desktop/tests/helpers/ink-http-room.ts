@@ -1,9 +1,9 @@
 import { createServer } from "node:http";
-import { WebSocketServer } from "ws";
+import { WebSocketServer, type WebSocket } from "ws";
 import { InkRoom, type RoomSocketEnd } from "./ink-room";
 
 /** 共有サーバーの役を HTTP と WebSocket でつなぐ。端末は Authorization の Bearer に入れた `actors` の 1 つで名乗る。 */
-export class HttpInkRoom extends InkRoom {
+export class HttpInkRoom extends InkRoom<WebSocket & RoomSocketEnd> {
   /** What a request is on its way for before the service takes it. */
   way?: (index: number, action: string) => Promise<unknown> | undefined;
   endpoint = "";
@@ -23,11 +23,7 @@ export class HttpInkRoom extends InkRoom {
       const index = this.from(request.headers.authorization);
       if (index < 0 || this.offline.has(index)) return socket.destroy();
       this.ws.handleUpgrade(request, socket, head, client => {
-        const end: RoomSocketEnd = {
-          get readyState() { return client.readyState; },
-          send: data => client.send(data),
-          end: code => { if (code === 1006) client.terminate(); else client.close(code); },
-        };
+        const end = Object.assign(client, { end: (code: number) => { if (code === 1006) client.terminate(); else client.close(code); } });
         client.on("message", data => this.hear(end, String(data)));
         client.on("close", () => this.leave(end));
         this.join(end, index);

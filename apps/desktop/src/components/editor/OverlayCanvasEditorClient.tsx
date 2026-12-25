@@ -36,6 +36,7 @@ import { useOverlayImageController } from "./overlay-canvas/use-image-controller
 import { useOverlayImageImport } from "./overlay-canvas/use-image-import";
 import { useOverlayInsertionController } from "./overlay-canvas/use-insertion-controller";
 import { useOverlayKeyboardController } from "./overlay-canvas/use-keyboard-controller";
+import { useNewTextBoxes } from "./overlay-canvas/use-new-text-boxes";
 import { useOverlayClipboard } from "./overlay-canvas/use-overlay-clipboard";
 import { useOverlayMutations } from "./overlay-canvas/use-overlay-mutations";
 import { useOverlaySaveController } from "./overlay-canvas/use-overlay-save-controller";
@@ -933,6 +934,19 @@ export default function OverlayCanvasEditorClient({
     imageInsertAreaRef,
     updateShape
   });
+  const onTextBoxPlaced = useNewTextBoxes({
+    canvasRef,
+    selectedIds,
+    selectedIdsRef,
+    setSelectedShapeIds,
+    modeRef,
+    transitionMode,
+    shapesRef,
+    setShapes,
+    explicitlySavedShapeStatesRef,
+    editPolicyLockedShapeIdsRef,
+    commitOverlayChangeNow,
+  });
   const { createShapeFromInsertDrag, finishCurveDrawing, createChartFromTable } = useOverlayInsertionController({
     lastCalloutCornerRadiusRef,
     focusedGroupIdRef,
@@ -941,6 +955,7 @@ export default function OverlayCanvasEditorClient({
     canvasHeightRef,
     explicitlySavedShapeStatesRef,
     insertedTableFocusRef,
+    onTextBoxPlaced,
     setShapes,
     selectKnownShape,
     commitOverlayChangeNow,

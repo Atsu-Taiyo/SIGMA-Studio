@@ -3,7 +3,8 @@ import type { SigmaDocument } from "@/features/document";
 import { followIdReferences } from "@/features/document/model/id-references";
 import { isPageSection, sectionOfBlocks } from "@/features/document/model/page-section";
 import { allInkStrokes, figureSection, inkOwners } from "@/lib/notebook-ink";
-import type { SharedDocument } from "../model/shared-document";
+import { isSuppliedPage } from "../model/first-page";
+import { LOCAL_ORIGIN, type SharedDocument } from "../model/shared-document";
 import { isObject } from "../model/value";
 
 type Step = Y.UndoManager["undoStack"][number];
@@ -128,4 +129,18 @@ export function leaveWrittenPages(shared: SharedDocument, step: Step, document: 
   const leave = (ranges: Ranges) => toRanges(listRuns(doc, ranges).flatMap(({ client, clock, length, item, offset }) =>
     Array.from({ length }, (_, i) => i).filter(i => !stays({ item, offset: offset + i })).map(i => ({ client, clock: clock + i, len: 1 }))));
   return { ...step, insertions: leave(step.insertions), deletions: leave(step.deletions) };
+}
+
+/**
+ * Takes out the page that was supplied for a text (`supplyFirstPage`) when an undo brought back the page it stands for, and the text
+ * is there again: the note would begin with an empty page. It stays when strokes are on it. What is fixed to the paper is where it
+ * was before the removal: it came down by a sheet with the supplied page, and the undo does not write over that. Only a page that
+ * was longer than one sheet had taken it up by more. `before` and `after`: the undo.
+ */
+export function takeOutSparePage(shared: SharedDocument, before: SigmaDocument, after: SigmaDocument): void {
+  const [spare, back] = after.content, [was, text] = before.content;
+  if (!isPageSection(spare) || !isPageSection(back) || was?.id !== spare.id || !text || isPageSection(text)) return;
+  if (before.content.some(({ id }) => id === back.id) || !isSuppliedPage(shared, spare.id)) return;
+  if (allInkStrokes(after).some(({ pin }) => listNames(pin).includes(spare.id))) return;
+  shared.doc.transact(() => { shared.doc.getMap<boolean>("deleted").set(spare.id, true); }, LOCAL_ORIGIN);
 }

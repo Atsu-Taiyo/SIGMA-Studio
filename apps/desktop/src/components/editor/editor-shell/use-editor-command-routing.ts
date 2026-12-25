@@ -6,6 +6,8 @@ import type { OverlayModeStatus } from "../page-overlay-types";
 import {
   findCommandByShortcut,
   getCommandTargetPolicy,
+  isRedoAliasShortcut,
+  REDO_ALIAS_BINDING,
   shouldDispatchOverlayArrangeShortcut,
   type EditorCommandId,
   type EditorRuntimeCommandDefinition,
@@ -63,6 +65,13 @@ function whiteboardDigit(event: KeyboardEvent, overrides: EditorShortcutOverride
   return overrides[commandId] === undefined ? { commandId, binding: { key: event.key } } : null;
 }
 
+function redoAlias(event: KeyboardEvent, overrides: EditorShortcutOverrides) {
+  // 自分でキーを変えた人・外した人には当てはめない。数式の欄の中の Ctrl+Y は、連立の型のまま。
+  if (overrides["edit.redo"] !== undefined || !isRedoAliasShortcut(event)) return null;
+  if (event.target instanceof Element && event.target.closest("math-field")) return null;
+  return { commandId: "edit.redo", binding: REDO_ALIAS_BINDING };
+}
+
 /** Publish this render's runner in a passive effect, then own the command keydown subscription. */
 export function useEditorCommandRouting({
   configuration: { customCommands, shortcutOverrides, commandSettingsLoaded, commandSettingsError },
@@ -117,7 +126,8 @@ export function useEditorCommandRouting({
       }
 
       const match = findCommandByShortcut(event, shortcutOverrides, customCommands)
-        ?? (whiteboard ? whiteboardDigit(event, shortcutOverrides) : null);
+        ?? (whiteboard ? whiteboardDigit(event, shortcutOverrides) : null)
+        ?? redoAlias(event, shortcutOverrides);
       if (!match) {
         return;
       }

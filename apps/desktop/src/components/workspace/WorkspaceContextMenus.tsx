@@ -14,6 +14,8 @@ export type WorkspaceContextMenuState = {
   x: number;
   y: number;
   folderId: string | null;
+  /** 「新規」のボタンで開いた。`folderId` は作る先だけを表し、そのフォルダの操作 (共有・名前の変更など) は並べない。 */
+  createOnly?: boolean;
 };
 
 export type WorkspaceFileActionMenuState = {
@@ -30,6 +32,31 @@ export type WorkspaceNavContextMenuState = {
 
 /** 教材一覧のメニューの項目のアイコンの大きさ (前と同じ)。 */
 const ICON_SIZE = 16;
+
+/** 作る操作の行。どのメニューでも同じ順に並べる。 */
+function CreateItems({ disabled, onCreateDocument, onImport, onCreateFolder }: {
+  disabled: boolean;
+  onCreateDocument: () => void;
+  onImport: () => void;
+  onCreateFolder: () => void;
+}) {
+  const t = useT("workspace");
+  const tc = useT("chrome");
+
+  return (
+    <>
+      <ContextMenuItem icon={<Icon name="newDocument" size={ICON_SIZE} />} disabled={disabled} onSelect={onCreateDocument}>
+        {t("create.newMaterialTitle")}
+      </ContextMenuItem>
+      <ContextMenuItem icon={<Icon name="import" />} disabled={disabled} onSelect={onImport}>
+        {tc("appMenu.file.import")}
+      </ContextMenuItem>
+      <ContextMenuItem icon={<Icon name="newFolder" size={ICON_SIZE} />} disabled={disabled} onSelect={onCreateFolder}>
+        {t("newFolder")}
+      </ContextMenuItem>
+    </>
+  );
+}
 
 interface WorkspaceCreateContextMenuProps {
   menu: WorkspaceContextMenuState;
@@ -71,18 +98,18 @@ export function WorkspaceCreateContextMenu({
   const t = useT("workspace");
   const tc = useT("chrome");
 
-  const folderId = menu.folderId;
+  // フォルダで開いたときはそのフォルダの操作、「新規」のボタンとフォルダの外の余白では、作る操作だけのメニュー。
+  const folderId = menu.createOnly ? null : menu.folderId;
   return (
     <ContextMenu
       className="workspace-context-menu"
-      // フォルダで開いたときはそのフォルダの操作、フォルダの外 (「新規」のボタン・一覧の余白) では新規作成のメニュー。
       aria-label={folderId !== null && folderName ? t("action.itemMenu", { replace: { name: folderName } }) : t("action.new")}
       point={menu}
       onClose={onClose}
     >
-      {onShare && <ContextMenuItem icon={<Icon name="share" size={ICON_SIZE} />} onSelect={onShare}>{tc("collaboration.shareAction")}</ContextMenuItem>}
       {folderId !== null && (
         <>
+          {onShare && <ContextMenuItem icon={<Icon name="share" size={ICON_SIZE} />} onSelect={onShare}>{tc("collaboration.shareAction")}</ContextMenuItem>}
           {onToggleFolderBookmark && (
             <ContextMenuItem
               icon={<Icon name="bookmark" size={ICON_SIZE} filled={folderBookmarked} />}
@@ -99,15 +126,12 @@ export function WorkspaceCreateContextMenu({
           </ContextMenuItem>
         </>
       )}
-      <ContextMenuItem icon={<Icon name="newFolder" size={ICON_SIZE} />} disabled={!canCreate} onSelect={() => onCreateFolder(menu.folderId)}>
-        {t("newFolder")}
-      </ContextMenuItem>
-      <ContextMenuItem icon={<Icon name="newDocument" size={ICON_SIZE} />} disabled={!canCreate} onSelect={() => onCreateDocument(menu.folderId)}>
-        {t("create.newMaterialTitle")}
-      </ContextMenuItem>
-      <ContextMenuItem icon={<Icon name="import" />} disabled={!canCreate} onSelect={() => onImport(menu.folderId)}>
-        {tc("appMenu.file.import")}
-      </ContextMenuItem>
+      <CreateItems
+        disabled={!canCreate}
+        onCreateDocument={() => onCreateDocument(menu.folderId)}
+        onImport={() => onImport(menu.folderId)}
+        onCreateFolder={() => onCreateFolder(menu.folderId)}
+      />
       <ContextMenuItem icon={<Icon name="workspace" size={ICON_SIZE} />} onSelect={onCreateWorkspace}>
         {t("newWorkspace")}
       </ContextMenuItem>
@@ -228,17 +252,7 @@ export function WorkspaceNavContextMenu({
         {t("action.rename")}
       </ContextMenuItem>
       {targetIsActive && (
-        <>
-          <ContextMenuItem icon={<Icon name="newFolder" size={ICON_SIZE} />} disabled={!canCreate} onSelect={onCreateFolder}>
-            {t("newFolder")}
-          </ContextMenuItem>
-          <ContextMenuItem icon={<Icon name="newDocument" size={ICON_SIZE} />} disabled={!canCreate} onSelect={onCreateDocument}>
-            {t("create.newMaterialTitle")}
-          </ContextMenuItem>
-          <ContextMenuItem icon={<Icon name="import" />} disabled={!canCreate} onSelect={onImport}>
-            {tc("appMenu.file.import")}
-          </ContextMenuItem>
-        </>
+        <CreateItems disabled={!canCreate} onCreateDocument={onCreateDocument} onImport={onImport} onCreateFolder={onCreateFolder} />
       )}
       {/* 削除できない理由 (最後のワークスペース) は、前と同じく項目の title に出す。 */}
       <ContextMenuItem

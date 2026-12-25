@@ -371,10 +371,8 @@ test.describe("動かさずに離すと、押したことになる", () => {
     await pick(page, tool);
     const typing = tool === "テキスト・数式", figures = Object.keys((await look(page)).figures);
     for (const place of board ? BOARD : PLACES) {
-      const does = TAPPED[place as keyof typeof TAPPED][+typing];
-      await taps(page, place, does, typing);
-      // A board keeps a box which was left empty, as the editor of the material does.
-      if (board && does === "箱を作る") await button(page, "取り消す").click();
+      await taps(page, place, TAPPED[place as keyof typeof TAPPED][+typing], typing);
+      // Nothing stays of a box which was left empty, on a board as in a note.
       await expect.poll(async () => Object.keys((await look(page)).figures), `after ${place}`).toEqual(figures);
     }
   });

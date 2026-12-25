@@ -258,7 +258,7 @@ jobs:
           fi
       # Source-graph scans and real filesystem tests exceed 5s on shared runners.
       # Standard ubuntu-latest runners provide 4 vCPUs / 16 GiB RAM; 3 workers leave headroom.
-      # Ordinary PRs run affected unit tests (vitest --changed + non-import couplings); full runs execute all unit tests.
+      # Ordinary PRs run the unit tests that import what changed and those that open repository files; full runs execute all.
       - name: Unit tests
         run: |
           ulimit -c unlimited
@@ -900,7 +900,8 @@ jobs:
           fi
           test "$ELECTRON_SMOKE_RESULT" = success
 
-  # A test that skips itself is green in its own job. Every real-app test has to run in at least one of them before a release.
+  # A test that skips itself is green in its own job, and one that no job picked is in none. Before a release, every real-app
+  # test has to run in at least one of them.
   electron-tests-ran:
     name: Every real-app test ran
     needs: [ci-scope, electron-smoke, pdf-parity, windows-native, user-journeys, sigma-ai-package, tex-export-lualatex]
@@ -909,14 +910,23 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
       - uses: actions/setup-node@v7
         with:
           node-version: "24.22.1"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: List all real-app tests, whatever job runs them
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/real-app-list.json
+        run: pnpm --filter @sigma-studio/desktop run test:e2e:electron --list
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: real-app-report-*
           path: real-app-reports
-      - run: node scripts/check-electron-tests-ran.mjs real-app-reports
+      - run: node scripts/check-electron-tests-ran.mjs "$RUNNER_TEMP/real-app-list.json" real-app-reports
 
   public-packages:
     name: Public package build and contracts

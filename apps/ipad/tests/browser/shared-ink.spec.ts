@@ -136,7 +136,7 @@ test("共有の教材の名前は、打っている間はサーバーへ送ら�
   const server = room(material("2.1")), { launch } = await app(page, server), pc = await other(server);
   await launch();
   const field = page.getByRole("dialog", { name: "名前を変える" }).getByRole("textbox", { name: "名前" });
-  const title = () => server.document()?.metadata.title, sent = () => server.asked.filter(asked => asked === "0 updates").length, before = sent();
+  const title = () => server.document()?.metadata.title, sent = () => server.asked.filter(([from, what]) => from === 0 && what === "updates").length, before = sent();
   const rename = async () => { await button(page, "その他").click(); await button(page, "名前を変える").click(); await expect(field).toBeFocused(); };
   await rename();
   // Slower than the pause after which a change of the paper is sent.
@@ -463,7 +463,7 @@ for (const version of ["2.0", "2.1"] as const) test(`共有の教材 (${version}
   await expect(cell(4)).toContainText("相手が直した文章");
   await expect(back).toHaveCount(0);
   // Two changes of the body went out from here, and no handwriting.
-  expect(server.asked.slice(before).filter(request => /^0 (updates|ink\/commit)/.test(request))).toEqual(["0 updates", "0 updates"]);
+  expect(server.asked.slice(before).filter(([from, what]) => from === 0 && /^(updates|ink\/commit)/.test(what))).toEqual([[0, "updates"], [0, "updates"]]);
   await pc.edit(document => {
     if (inked) return moveSheets(document, new Set(["s1"]));
     const [first, second, ...rest] = document.content;
@@ -563,7 +563,7 @@ test("共有の教材でも最後のページの先に次の紙が出る。書�
   await launch();
   await write(page);
   await atRest(page, () => pagesNow(page));
-  const writes = () => server.asked.filter(what => /updates|commit|upgrade/.test(what)).length, before = writes();
+  const writes = () => server.asked.filter(([, what]) => /updates|commit|upgrade/.test(what)).length, before = writes();
   await pastTheEnd(page, 3);
   await page.waitForTimeout(1500);
   expect(writes()).toBe(before);
