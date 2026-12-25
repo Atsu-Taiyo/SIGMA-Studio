@@ -1746,6 +1746,9 @@ function TextFlowEditorImpl({
     },
     onSelectionUpdate: ({ editor: activeEditor, transaction }) => {
       if (transaction.getMeta(SELECTION_MIRROR_META)) return;
+      // 数式を書いている人は、本文を選び直していない。教材を入れ直して動いた選択を知らせると、数式が選ばれていないことに
+      // なり、ポインタを乗せたままの数式パレットが閉じる。入力欄はこの面に無いこともある (下の段落が次の面へ移ったとき)。
+      if (editorsTakingDocument.has(activeEditor) && isInlineMathFieldFocused(activeEditor)) return;
       if (caretKeyPressedRef.current && !transaction.docChanged) {
         caretKeyPressedRef.current = false;
         // ProseMirror は、打鍵から 50 ミリ秒を過ぎて知った動きをキーによるものと見なさず、スクロールを頼まない。重い教材や
@@ -4861,6 +4864,22 @@ function focusTextFlowCaretAtClientPoint(
   return true;
 }
 
+/** 教材の中身を入れている最中の面。その間に選択は末尾へ動いて戻るが、人が選び直したのではない。 */
+const editorsTakingDocument = new WeakSet<TiptapEditor>();
+
+function takeDocument(editor: TiptapEditor, write: () => void): void {
+  editorsTakingDocument.add(editor);
+  try {
+    write();
+  } finally {
+    editorsTakingDocument.delete(editor);
+  }
+}
+
+function isInlineMathFieldFocused(editor: TiptapEditor): boolean {
+  return Boolean(readMountedEditorDom(editor)?.ownerDocument.activeElement?.closest(".inline-math-node.editing"));
+}
+
 export function setTextFlowContentPreservingSelection(
   editor: TiptapEditor,
   blocks: TextFlowBlock[],
@@ -4869,6 +4888,10 @@ export function setTextFlowContentPreservingSelection(
     applySharedTextFlowProjection(editor, blocks);
     return;
   }
+  takeDocument(editor, () => resetTextFlowContent(editor, blocks));
+}
+
+function resetTextFlowContent(editor: TiptapEditor, blocks: TextFlowBlock[]): void {
   countPerformanceEvent("TextFlowEditor.fullProjectionReset");
   const selection = getTextFlowSelectionBookmark(editor, null);
   const wasFocused = editor.isFocused;
@@ -4898,7 +4921,7 @@ export function setTextFlowContentPreservingSelection(
  */
 export function applySharedTextFlowProjection(editor: TiptapEditor, blocks: TextFlowBlock[]): void {
   const selection = editor.isFocused ? sessionProjectionEditors.get(editor)?.getSelection?.() : null;
-  applyEditorDocumentProjection(editor, textFlowToTiptap(blocks), selection);
+  takeDocument(editor, () => applyEditorDocumentProjection(editor, textFlowToTiptap(blocks), selection));
   const dom = readMountedEditorDom(editor);
   if (dom) acknowledgeTextFlowContent(dom, getTextFlowBlocksSyncKey(blocks));
 }
