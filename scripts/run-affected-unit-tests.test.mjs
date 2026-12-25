@@ -1,30 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
-import { NON_IMPORT_COUPLINGS, planAffectedUnitTests } from "./run-affected-unit-tests.mjs";
-
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const DESKTOP_ROOT = path.join(REPO_ROOT, "apps/desktop");
-const VIEWER_ROOT = path.join(REPO_ROOT, "packages/viewer");
-
-test("every test path in NON_IMPORT_COUPLINGS exists in the workspace", () => {
-  for (const rule of NON_IMPORT_COUPLINGS) {
-    for (const testPath of rule.tests ?? []) {
-      assert.ok(
-        existsSync(path.join(DESKTOP_ROOT, testPath)),
-        `Missing desktop test path "${testPath}" in rule "${rule.id}"`,
-      );
-    }
-    for (const testPath of rule.viewerTests ?? []) {
-      assert.ok(
-        existsSync(path.join(VIEWER_ROOT, testPath)),
-        `Missing viewer test path "${testPath}" in rule "${rule.id}"`,
-      );
-    }
-  }
-});
+import { planAffectedUnitTests } from "./run-affected-unit-tests.mjs";
 
 test("forceAll or unavailable changed files fall back to full desktop unit test run", () => {
   assert.equal(planAffectedUnitTests(["README.md"], { forceAll: true }).mode, "full");
@@ -41,6 +17,7 @@ test("shared config, lockfile, vitest config, and test helper edits fall back to
     "package.json",
     "pnpm-lock.yaml",
     ".github/workflows/checks.yml",
+    "scripts/repository-reading-tests.mjs",
     "scripts/run-affected-unit-tests.mjs",
     "apps/desktop/package.json",
     "apps/desktop/vitest.config.ts",
@@ -52,70 +29,57 @@ test("shared config, lockfile, vitest config, and test helper edits fall back to
   }
 });
 
-test("pure docs or workflow-only edits skip vitest completely", () => {
-  const plan = planAffectedUnitTests([
-    "README.md",
-    "docs/testing-strategy.md",
-    "AGENTS.md",
-    ".github/workflows/browser.yml",
-  ]);
-  assert.equal(plan.mode, "skip");
-});
-
-test("DESIGN.md edit triggers layout-audit and design-system tests directly without full graph scan", () => {
-  const plan = planAffectedUnitTests(["DESIGN.md"]);
-  assert.equal(plan.mode, "direct");
-  assert.ok(plan.directTests.includes("tests/layout-audit.test.ts"));
-  assert.ok(plan.directTests.includes("eslint/design-system.test.mjs"));
-});
-
-test("CSS edit runs affected mode plus editing-guides, layout-audit, and viewer styles-sync", () => {
-  const plan = planAffectedUnitTests(["apps/desktop/src/app/document-surface.css"]);
-  assert.equal(plan.mode, "affected");
-  assert.equal(plan.runVitestChanged, true);
-  assert.ok(plan.extraTests.includes("tests/layout-audit.test.ts"));
-  assert.ok(plan.extraTests.includes("src/app/editing-guides.test.ts"));
-  assert.ok(plan.viewerTests.includes("src/styles-sync.test.ts"));
-});
-
-test("dictionary/i18n edit includes chrome-i18n and runtime Japanese literal checks", () => {
-  const plan = planAffectedUnitTests(["apps/desktop/src/lib/i18n/dictionaries/ja/chrome.ts"]);
-  assert.equal(plan.mode, "affected");
-  assert.ok(plan.extraTests.includes("src/components/editor/editor-shell/chrome/chrome-i18n.test.ts"));
-  assert.ok(plan.extraTests.includes("src/lib/i18n/runtime-japanese-literals.test.ts"));
-});
-
-test("official skill markdown edit includes official-skills and MCP example tests", () => {
-  const plan = planAffectedUnitTests(["apps/desktop/electron/official-skills/sigma-svg-figure/SKILL.md"]);
-  assert.equal(plan.mode, "affected");
-  assert.ok(plan.extraTests.includes("electron/official-skills.test.ts"));
-  assert.ok(plan.extraTests.includes("mcp/sigma-doc-mcp-official-skill-examples.test.ts"));
-});
-
-test("CLI and schema edits include sigma.test.ts and document-loss tests", () => {
+test("tests that open repository files run whatever changed", () => {
+  const always = [
+    // A pull request changed globals.css and EditorShell.tsx, and neither of these two ran.
+    "src/app/has-selector-invalidation.test.ts",
+    "src/components/editor/editor-shell/command-routing-architecture.test.ts",
+    "cli/sigma.test.ts",
+    "electron/official-skills.test.ts",
+    "electron/preload-surface.test.ts",
+    "eslint/design-system.test.mjs",
+    "src/components/editor/editor-shell/chrome/chrome-i18n.test.ts",
+    "tests/layout-audit.test.ts",
+  ];
   for (const file of [
-    "apps/desktop/cli/sigma.ts",
-    "apps/desktop/src/lib/sigma-doc-schema.ts",
-    "apps/desktop/electron/local-material-store.ts",
+    "apps/desktop/src/app/globals.css",
+    "apps/desktop/src/components/editor/EditorShell.tsx",
+    "apps/desktop/src/lib/ai-run-applier.test.ts",
+    "apps/desktop/electron/official-skills/sigma-svg-figure/SKILL.md",
+    "DESIGN.md",
+    ".github/workflows/browser.yml",
   ]) {
-    const plan = planAffectedUnitTests([file]);
-    assert.equal(plan.mode, "affected", file);
-    assert.ok(plan.extraTests.includes("cli/sigma.test.ts"), file);
-    assert.ok(plan.extraTests.includes("cli/document-loss.test.ts"), file);
+    const { mode, tests } = planAffectedUnitTests([file]);
+    assert.equal(mode, "selected", file);
+    assert.deepEqual(always.filter((name) => !tests.includes(name)), [], file);
   }
 });
 
-test("desktop unit-test-only edit runs changed test files directly without scanning entire graph", () => {
-  const plan = planAffectedUnitTests(["apps/desktop/src/lib/sigma-doc-version.test.ts"]);
-  assert.equal(plan.mode, "direct");
-  assert.equal(plan.runVitestChanged, false);
-  assert.deepEqual(plan.directTests, ["src/lib/sigma-doc-version.test.ts"]);
+test("imports are followed for whatever a unit test can import, wherever it lies", () => {
+  for (const file of [
+    "apps/desktop/electron/main.ts",
+    "apps/desktop/src/app/document-surface.css",
+    "apps/desktop/tests/electron/pdf-dense-graph3d.fixture.ts",
+    "apps/ipad/tests/unit/native-room.ts",
+    "packages/editor/src/index.ts",
+  ]) {
+    assert.equal(planAffectedUnitTests([file, "README.md"]).followImports, true, file);
+  }
+  const files = ["README.md", "docs/testing-strategy.md", ".github/workflows/browser.yml", "apps/desktop/tests/e2e/pocket.spec.ts", "apps/desktop/src/lib/ai-run-applier.test.ts"];
+  assert.equal(planAffectedUnitTests(files).followImports, false);
 });
 
-test("electron code edit includes electron architecture and boundary suites", () => {
-  const plan = planAffectedUnitTests(["apps/desktop/electron/main.ts"]);
-  assert.equal(plan.mode, "affected");
-  assert.ok(plan.extraTests.includes("electron/preload-surface.test.ts"));
-  assert.ok(plan.extraTests.includes("electron/trusted-ipc.test.ts"));
-  assert.ok(plan.extraTests.includes("electron/startup-order.test.ts"));
+test("a changed unit test runs, a deleted one is left out", () => {
+  const plain = "src/lib/ai-run-applier.test.ts";
+  assert.equal(planAffectedUnitTests(["README.md"]).tests.includes(plain), false);
+  const { tests } = planAffectedUnitTests([`apps/desktop/${plain}`, "apps/desktop/src/lib/deleted.test.ts"]);
+  assert.equal(tests.includes(plain), true);
+  assert.equal(tests.includes("src/lib/deleted.test.ts"), false);
+});
+
+test("a page style change also compares the copy in the viewer package", () => {
+  for (const file of ["apps/desktop/src/app/document-surface.css", "packages/viewer/src/styles.css"]) {
+    assert.deepEqual(planAffectedUnitTests([file]).viewerTests, ["src/styles-sync.test.ts"]);
+  }
+  assert.deepEqual(planAffectedUnitTests(["apps/desktop/electron/main.ts"]).viewerTests, []);
 });

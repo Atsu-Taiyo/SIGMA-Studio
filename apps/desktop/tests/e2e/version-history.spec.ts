@@ -18,6 +18,9 @@ test("previews snapshots on the canvas, restores from the banner, and captures t
   await page.getByRole("button", { name: "過去の版", exact: true }).click();
   const panel = page.getByRole("complementary", { name: "過去の版" });
   await expect(panel).toBeVisible();
+  // 「手書きツール」の丸いボタンは、過去の版の左へ避ける。重なると「×」を押せない。
+  const pen = (await page.getByRole("button", { name: "手書きツール", exact: true }).boundingBox())!;
+  expect(pen.x + pen.width).toBeLessThanOrEqual((await panel.boundingBox())!.x);
   await expect(panel.locator(".version-history-row")).toHaveCount(3);
   await expect(panel.locator(".version-history-row").first()).toContainText("現在の版");
   await expect(panel.locator(".version-history-row").first()).toHaveAttribute("aria-pressed", "true");

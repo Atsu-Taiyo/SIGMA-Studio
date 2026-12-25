@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import type { OverlayCalloutShape, OverlayTextBlock, OverlayTextShape } from "@/features/document";
+import type { InlineNode, OverlayCalloutShape, OverlayTextBlock, OverlayTextShape } from "@/features/document";
 
 import { CALLOUT_TEXT_PADDING } from "./text-shape-font";
-import { getCalloutBodySize, getTextShapeEffectiveSize } from "./overlay-text-box";
+import { getCalloutBodySize, getTextShapeEffectiveSize, isBlankTextBox } from "./overlay-text-box";
 
 let blockId = 0;
 
@@ -94,6 +94,36 @@ describe("getTextShapeEffectiveSize", () => {
     getTextShapeEffectiveSize(shape);
 
     expect(shape).toEqual(before);
+  });
+});
+
+describe("isBlankTextBox", () => {
+  const line = (...children: InlineNode[]): OverlayTextBlock[] => [{ type: "paragraph", id: "line", children }];
+  const spaces = { type: "text", text: "\u3000 " } as const;
+
+  it.each([
+    ["nothing", line()],
+    ["spaces", line(spaces)],
+    ["two empty lines", [...line(), ...line()]],
+  ])("is true with %s in it", (_, blocks) => {
+    expect(isBlankTextBox(textShape({ blocks }))).toBe(true);
+  });
+
+  it.each<[string, OverlayTextBlock[]]>([
+    ["a letter in the second line", [...line(), ...blocksOf("a")]],
+    ["a formula which is only begun", line({ type: "mathInline", id: "formula", tex: "", display: "inline" })],
+    ["underlined spaces, to write on", line({ ...spaces, marks: ["underline"] })],
+    ["highlighted spaces", line({ ...spaces, backgroundColor: "#fef08a" })],
+    ["the marker of a list", listOf("")],
+    ["a divider", [{ type: "divider", id: "divider" }]],
+  ])("is false with %s", (_, blocks) => {
+    expect(isBlankTextBox(textShape({ blocks }))).toBe(false);
+  });
+
+  it("is false with a frame or a fill of the box, and for a callout", () => {
+    expect(isBlankTextBox(textShape({ blocks: line(), dash: "solid" }))).toBe(false);
+    expect(isBlankTextBox(textShape({ blocks: line(), fill: "solid" }))).toBe(false);
+    expect(isBlankTextBox(calloutShape({ blocks: line() }))).toBe(false);
   });
 });
 

@@ -1,4 +1,4 @@
-import { getOverlayTextBlocksLineCount } from "@/features/rendering/core";
+import { getOverlayTextBlocksLineCount, getTextBoxDecoration } from "@/features/rendering/core";
 
 import type {
   OverlayCalloutShape,
@@ -14,6 +14,19 @@ import {
 export interface OverlayTextBoxSize {
   w: number;
   h: number;
+}
+
+/**
+ * A text box of which nothing is seen: no letter, no formula, no marker of a list or a quotation, and no frame or fill of
+ * its own. Spaces are nothing to see either, unless something is drawn on them: a line to write an answer on is made of
+ * underlined ones.
+ */
+export function isBlankTextBox(shape: OverlayShape): boolean {
+  return shape.type === "text" && !getTextBoxDecoration(shape) && shape.props.blocks.every((block) => (
+    (block.type === "paragraph" || block.type === "heading") && block.children.every((child) => (
+      child.type === "text" && !child.text.trim() && !child.marks?.length && !child.backgroundColor
+    ))
+  ));
 }
 
 /**

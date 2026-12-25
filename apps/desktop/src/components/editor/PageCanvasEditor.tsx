@@ -231,7 +231,7 @@ import {
   OPTIONAL_PROBLEM_AREAS,
   resolveProblemAreaTransition,
 } from "./page-canvas/problem-area-model";
-import { ProblemAreaFlowUnit,problemAreaLabel } from "./page-canvas/problem-area-view";
+import { ProblemAreaFlowUnit,problemAreaMenuLabel } from "./page-canvas/problem-area-view";
 import {
   buildFragmentTypesetting,
   buildRenderUnits,
@@ -343,6 +343,7 @@ const resolveApplicationFonts: ApplicationFontResolver = (resourceIds) => {
 
 function PageCanvasEditorImpl({
   document,
+  getDocument,
   selectedId,
   selectedInlineMath,
   commentThreads = [],
@@ -2458,8 +2459,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     blockId: string,
     selection?: ManualTextPageBreakSelection | null,
   ): boolean => {
-    // 本文エディタへ渡る (memo の関門を越える) ので、文書は ref から読み、打鍵ごとに作り直さない。
-    const document = pageDocumentRef.current;
+    // 本文エディタへ渡る (memo の関門を越える) ので、文書は呼ばれたときに読み、打鍵ごとに作り直さない。
+    // 描いた文書には打った直後の文字がまだ無く、最初の行の後ろでも「前に何も無い」として断ってしまう。
+    const document = getDocument?.() ?? pageDocumentRef.current;
     if (!canInsertManualBreakAtBlock(document, blockId)) {
       return false;
     }
@@ -2514,7 +2516,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       scheduleTextBlockFocus(pageContentRef.current, fallbackBlockId, "start");
     }
     return true;
-  }, [onSelect, updateBreakBefore]);
+  }, [getDocument, onSelect, updateBreakBefore]);
 
   // Shared by both the body and problem context menus (the latter reuses it for breaks placed
   // on blocks inside a problem's prompt/hints/solution area): flips the manual break on/off for
@@ -4196,7 +4198,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 setProblemContextMenu(null);
               }}
             >
-              {tEditorText("pageMenu.addArea", { replace: { area: problemAreaLabel(hiddenArea, tEditorText) } })}
+              {tEditorText("pageMenu.addArea", { replace: { area: problemAreaMenuLabel(hiddenArea, tEditorText) } })}
             </ContextMenuItem>
           ))}
           {OPTIONAL_PROBLEM_AREAS.includes(problemContextMenu.area) && (
@@ -4208,7 +4210,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 setProblemContextMenu(null);
               }}
             >
-              {tEditorText("pageMenu.deleteArea", { replace: { area: problemAreaLabel(problemContextMenu.area, tEditorText) } })}
+              {tEditorText("pageMenu.deleteArea", { replace: { area: problemAreaMenuLabel(problemContextMenu.area, tEditorText) } })}
             </ContextMenuItem>
           )}
           <ContextMenuItem

@@ -163,7 +163,9 @@ export function useOverlayKeyboardController({
         }
       }
 
-      if (activeTextEditorRef.current?.isFocused) {
+      // A text box ends its own editing on Escape (`text-shape-editor.tsx`); a table cell leaves that to the branch below.
+      const endsTableEditing = event.key === "Escape" && currentMode.id === "overlay.tableEditing";
+      if (activeTextEditorRef.current?.isFocused && !endsTableEditing) {
         return;
       }
 
