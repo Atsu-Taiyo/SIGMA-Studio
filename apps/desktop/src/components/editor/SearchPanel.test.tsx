@@ -37,7 +37,8 @@ afterEach(async () => {
 describe("SearchPanel", () => {
   it("goes on with Enter and back with Shift, but not with the Enter which ends a conversion", async () => {
     await show(<Panel />);
-    await enter(field("検索"), { isComposing: true });
+    // Safari sends it when the conversion is over, with the code of a key which the input method took.
+    for (const taken of [{ isComposing: true }, { keyCode: 229 }]) await enter(field("検索"), taken);
     expect(found.next).not.toHaveBeenCalled();
     await enter(field("検索"));
     expect([found.next.mock.calls.length, found.previous.mock.calls.length]).toEqual([1, 0]);
@@ -68,6 +69,8 @@ describe("SearchPanel", () => {
     await press(button("置換を開く"));
     expect(document.activeElement).toBe(field("置換"));
     expect(replace.begin).toHaveBeenCalled();
+    await enter(field("置換"), { keyCode: 229 });
+    expect(replace.one).not.toHaveBeenCalled();
     await enter(field("置換"));
     await press(button("すべて置換"));
     expect([replace.one.mock.calls.length, replace.all.mock.calls.length]).toEqual([1, 1]);

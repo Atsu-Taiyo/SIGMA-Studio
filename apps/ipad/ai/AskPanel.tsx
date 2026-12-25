@@ -227,7 +227,7 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
         <AiChatTextInput autoGrow rows={1} aria-label={t(turns.length ? "ipadAi.followUp" : "ipadAi.placeholder")}
           placeholder={t(turns.length ? "ipadAi.followUp" : "ipadAi.placeholder")} value={text}
           onChange={event => setText(event.currentTarget.value)}
-          onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(text); } }}/>
+          onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); send(text); } }}/>
         {busy
           ? <IconButton tone="secondary" label={t("ipadAi.stop")} onClick={() => conversation?.stop()}><Icon name="stop" size={14}/></IconButton>
           : <IconButton tone="primary" label={t("ipadAi.send")} disabled={!canAsk || !text.trim()} onClick={() => send(text)}><Icon name="send"/></IconButton>}

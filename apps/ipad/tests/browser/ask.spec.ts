@@ -59,8 +59,13 @@ for (const [orientation, viewport] of [["landscape", { width: 1194, height: 834 
     expect(JSON.stringify(question)).not.toMatch(/data:image|Bearer|deepseek/);
     if (shots) await page.screenshot({ path: `${shots}/${orientation}-3-answer.png` });
 
-    await panel.getByRole("textbox", { name: "続けて質問する…" }).fill("なぜ因数分解するの？");
-    await panel.getByRole("button", { name: "送る" }).click();
+    const more = panel.getByRole("textbox", { name: "続けて質問する…" });
+    await more.fill("なぜ因数分解するの？");
+    // The Enter which ends a conversion comes after it here, with the code of a key which the input method took. Only the next one sends.
+    await more.dispatchEvent("keydown", { key: "Enter", keyCode: 229, bubbles: true, cancelable: true });
+    await expect(more).toHaveValue("なぜ因数分解するの？");
+    expect(await sent(page, "method", "aiAsk")).toHaveLength(1);
+    await more.press("Enter");
     await expect(panel.locator(".tablet-ask-answer[aria-busy=false]")).toHaveCount(2);
     expect((await sent(page, "method", "aiAsk"))[1].turns).toHaveLength(3);
 
