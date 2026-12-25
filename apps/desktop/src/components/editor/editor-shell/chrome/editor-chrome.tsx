@@ -1568,7 +1568,7 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
         >
           {(inlineMathMenuOpen) && <>
           <div onMouseEnter={openInlineMathMenu}>
-            <Inset as="header" className="inline-math-toolbar-popover-header" space="md">
+            <Inset as="header" className="inline-math-toolbar-popover-header" space="md" onMouseDown={(event) => event.preventDefault()}>
               <Inline gap="sm" justify="between">
                 <span className="inline-math-toolbar-popover-title">{t("insert.math.label")}</span>
                 <IconButton

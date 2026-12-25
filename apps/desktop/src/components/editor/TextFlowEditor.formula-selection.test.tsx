@@ -15,6 +15,7 @@ import { RendererDocumentSession } from "@/features/collaboration/renderer/sessi
 import type { TextFlowBlock } from "@/features/text-editing";
 import { createBlankDocument } from "@/lib/blank-document";
 import { setAppLocale } from "@/lib/i18n/react";
+import { setInlineMathInputMode } from "@/lib/inline-math-mode";
 import { DocumentSessionContext } from "./document-session-context";
 import { clearTextRunSpan, getTextRunEditors } from "./text-flow/text-run-span";
 import { TextFlowEditor } from "./TextFlowEditor";
@@ -50,6 +51,7 @@ afterEach(() => {
   clearTextRunSpan();
   act(() => root.unmount());
   container.remove();
+  setInlineMathInputMode("mathlive");
 });
 
 /** Starts a formula after the first two characters, as Ctrl+M does, and waits until its field has the focus. */
@@ -60,15 +62,18 @@ async function writeFormula(): Promise<Editor> {
     editor.chain().setTextSelection(3).insertMathInline({ id: "m1", tex: "" }).run();
     requestInlineMathEdit(editor, "m1");
   });
-  await act(async () => { await vi.waitFor(() => expect(document.activeElement?.matches("math-field")).toBe(true), 10_000); });
+  await act(async () => { await vi.waitFor(() => expect(document.activeElement?.matches(".inline-math-field")).toBe(true), 10_000); });
   expect(selectedFormula).toBe("m1");
   return editor;
 }
 
 it.each([
-  ["the text it was put into is drawn late", 2],
-  ["its text grows and the last paragraph moves to the next part", 1],
-])("keeps the formula selected when %s", async (_when, staying) => {
+  ["the text it was put into is drawn late", 2, "mathlive"],
+  ["its text grows and the last paragraph moves to the next part", 1, "mathlive"],
+  // This field stands outside the text, in a popover of its own.
+  ["the text it was put into is drawn late, and it is written as TeX", 2, "tex"],
+] as const)("keeps the formula selected when %s", async (_when, staying, mode) => {
+  setInlineMathInputMode(mode);
   let written: TextFlowBlock[] = [];
   let draw!: () => void;
   /** Like the app, the document draws a moment after it was written. By then the focus is in the formula. */
