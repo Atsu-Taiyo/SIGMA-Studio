@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { WebSocketServer, type WebSocket } from "ws";
+import * as Y from "yjs";
 import type { SigmaDocument } from "../../src/features/document";
 import { prepareInkCommit, readSharedNotebook, type InkCommitRequest } from "../../src/features/collaboration/model/ink-commit";
 import { withoutStrokesOfRemovedPages } from "../../src/features/collaboration/model/ink-pages";
@@ -19,6 +21,8 @@ export class HttpInkRoom {
   readonly sockets = new Map<WebSocket, number>();
   readonly refused: string[] = [];
   readonly received: string[] = [];
+  /** Every request for the material: the number of the device, and what it asked for. */
+  readonly asked: [number, string][] = [];
   readonly accepted: string[][] = [];
   readonly replayed: string[] = [];
   /** この端末への、受け付けた書き込みの答えを届けない (`held` にその operationId)。 */
@@ -26,6 +30,8 @@ export class HttpInkRoom {
   held?: string;
   /** What a request is on its way for before the service takes it. */
   way?: (index: number, action: string) => Promise<unknown> | undefined;
+  /** What a new connection of a device waits for before the service's first word on it. What others write reaches it meanwhile. */
+  greeting?: (index: number) => Promise<unknown> | undefined;
   /** まとまりを読む要求が失敗する端末 (本文は socket で届く)。 */
   readonly withoutInk = new Set<number>();
   versions = ["2.0", "2.1"];
@@ -78,22 +84,37 @@ export class HttpInkRoom {
       }
       return reply({});
     }
-    if (action === "sync") return reply({ update: toBase64(room.body.difference(fromBase64(String(body.vector)))), role, epoch: 1, protocol: 1 });
-    if (action === "snapshot") return reply({ state: toBase64(room.body.snapshot()), role, epoch: 1, protocol: 1 });
+    this.asked.push([index, action]);
+    if (["sync", "updates", "chunks", "ink/commit"].includes(action) && body.epoch !== room.epoch) return reply({ error: "EPOCH_CHANGED" }, 409);
+    if (action === "sync") return reply({ update: toBase64(room.body.difference(fromBase64(String(body.vector)))), role, epoch: room.epoch, protocol: 1 });
+    if (action === "snapshot") return reply({ state: toBase64(room.body.snapshot()), role, epoch: room.epoch, revision: room.bodySeq, protocol: 1 });
     if (action === "chunks" && this.withoutInk.has(index)) return reply({ error: "UNAVAILABLE" }, 503);
     if (action === "chunks") return reply({ ...room.chunks(body as Parameters<InkServer["chunks"]>[0]), role });
     if (action === "backups") return reply([]);
     if (action === "members") return reply(this.actors.map(user_id => ({ user_id, role })));
     if (role === "viewer") return reply({ error: "READ_ONLY" }, 403);
+    if (action === "upgrade") {
+      if (body.epoch !== room.epoch + 1) return reply({ error: "EPOCH_CHANGED" }, 409);
+      room.upgrade();
+      for (const socket of this.sockets.keys()) socket.close(4409, "EPOCH_CHANGED");
+      return reply({ epoch: room.epoch, revision: 0 });
+    }
     if (action === "updates") {
-      const acks = [];
-      for (const operation of body.operations as { operationId: string; update: string; kind: string }[]) {
-        const refusal = room.updates(fromBase64(operation.update, MAX_DOCUMENT_BYTES));
+      const operations = body.operations as { operationId: string; update: string; kind: string }[], acks: { operationId: string; seq: number }[] = [];
+      const take = (update: string, identity: { operationId: string; kind: string }) => {
+        const refusal = room.updates(fromBase64(update, MAX_DOCUMENT_BYTES));
+        if (!refusal) this.broadcast(index, { type: "update", update, identity: { actorId: this.actors[index], operationId: identity.operationId, kind: identity.kind } });
+        return refusal;
+      };
+      // 続けて送られた書き込みは、最後まで足した本文だけを検査してまとめて入れ、1 つの更新として新しい ID で配る。
+      // それが読めなければ 1 つずつ入れる。前から順に、入れられた所まで残る。
+      const together = operations.length > 1 && toBase64(Y.mergeUpdates(operations.map(({ update }) => fromBase64(update, MAX_DOCUMENT_BYTES))));
+      if (together && !take(together, { operationId: randomUUID(), kind: "manual" }))
+        return reply({ acks: operations.map(({ operationId }) => ({ operationId, seq: room.bodySeq })) });
+      for (const operation of operations) {
+        const refusal = take(operation.update, operation);
         if (refusal) return reply({ error: "INVALID_REQUEST", reason: refusal.error, operationId: operation.operationId }, 400);
         acks.push({ operationId: operation.operationId, seq: room.bodySeq });
-        this.broadcast(index, { type: "update", update: operation.update, identity: {
-          actorId: this.actors[index], operationId: operation.operationId, kind: operation.kind,
-        } });
       }
       return reply({ acks });
     }
@@ -125,9 +146,12 @@ export class HttpInkRoom {
     this.http.on("upgrade", (request, socket, head) => {
       const index = this.from(request.headers.authorization);
       if (index < 0 || this.offline.has(index)) return socket.destroy();
-      this.ws.handleUpgrade(request, socket, head, client => {
+      this.ws.handleUpgrade(request, socket, head, async client => {
+        const ready = { type: "ready", clientId: randomUUID(), role: this.viewers.has(index) ? "viewer" : "editor", epoch: this.remote.epoch, protocol: 1 };
         this.sockets.set(client, index);
         client.on("close", () => this.sockets.delete(client));
+        await this.greeting?.(index);
+        if (client.readyState === 1) client.send(JSON.stringify(ready));
       });
     });
     await new Promise<void>(resolve => this.http.listen(0, "127.0.0.1", resolve));
