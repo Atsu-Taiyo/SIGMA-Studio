@@ -46,7 +46,6 @@
 @media(max-width:365px) {
   .tablet-font > div:last-child { margin-left:auto; }
 }
-[data-modal-backdrop]:has(.note-settings) [role=option] { min-height:44px; }
 @media(max-width:600px) {
   .note-writing { padding:var(--space-md); }
   .note-writing .ui-select { font-size:14px; }

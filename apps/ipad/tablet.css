@@ -320,14 +320,21 @@
 .tablet-editor :is(.layout-section-column-resize-handle, .sigma-doc-box-split-handle, .page-block-handle:not(.selected), .page-block-space-handle) { touch-action:auto; }
 /* With the text tool the text goes into boxes: the body takes no writing, nor Scribble, but where its text was tapped. */
 .page-canvas[data-text-boxes]:not([data-body-writing]) .ProseMirror:not([data-overlay-shape-id] .ProseMirror, .notebook-shape-editor .ProseMirror, .page-running-direct-editor .ProseMirror) { -webkit-user-modify:read-only; }
-/* The settings of a graph, a box, a problem and the columns are those of the editor of the material. A finger and the pencil need 44pt to press each thing in them.
+/* The settings of a graph, a box, a problem and the columns are those of the editor of the material. A finger and the pencil need 44pt to press each thing in them,
+   and in the card which a line, a point or a solid of them opens beside itself.
    A switch keeps its own size, and only the place it is pressed at grows around it (from inside its 1px border). */
-:is([data-graph-settings-panel], .body-settings-backdrop) :is(button:not([role=switch]), select, input:not([type=checkbox]), [role=combobox]) { min-height:44px; }
-:is([data-graph-settings-panel], .body-settings-backdrop) :is(button[data-icon-only=true], button[aria-label]:not(:has(span))):not([role=switch]) { min-width:44px; }
-:is([data-graph-settings-panel], .body-settings-backdrop) [role=switch] { position:relative; z-index:1; }
-:is([data-graph-settings-panel], .body-settings-backdrop) [role=switch]::after { content:""; position:absolute; inset:-13px -6px; }
-:is([data-graph-settings-panel], .body-settings-backdrop) label:has(input[type=checkbox]) { min-height:44px; display:inline-flex; align-items:center; }
-:is([data-graph-settings-panel], .body-settings-backdrop) input[type=checkbox] { width:20px; height:20px; }
+:is([data-graph-settings-panel], .graph-item-actions-menu, .body-settings-backdrop) :is(button:not([role=switch]), select, input:not([type=checkbox]), [role=combobox]) { min-height:44px; }
+:is([data-graph-settings-panel], .graph-item-actions-menu, .body-settings-backdrop) :is(button[data-icon-only=true], button[aria-label]:not(:has(span))):not([role=switch]) { min-width:44px; }
+:is([data-graph-settings-panel], .graph-item-actions-menu, .body-settings-backdrop) [role=switch] { position:relative; z-index:1; }
+:is([data-graph-settings-panel], .graph-item-actions-menu, .body-settings-backdrop) [role=switch]::after { content:""; position:absolute; inset:-13px -6px; }
+:is([data-graph-settings-panel], .graph-item-actions-menu, .body-settings-backdrop) label:has(input[type=checkbox]) { min-height:44px; display:inline-flex; align-items:center; }
+:is([data-graph-settings-panel], .graph-item-actions-menu, .body-settings-backdrop) input[type=checkbox] { width:20px; height:20px; }
+/* In the card a formula is pressed anywhere in its box, a switch is in line with the boxes, and a button leaves its picture as large as it is. */
+.graph-item-actions-menu .math-expression-input-button { flex:1; }
+.graph-item-actions-menu label:has([role=switch]) { min-height:44px; }
+.graph-item-actions-menu button > svg { flex:none; }
+/* The list which a choice opens lies outside of its settings. */
+.ui-select-menu [role=option] { min-height:44px; }
 /* The colors they open: more than half as wide again as with a mouse. */
 .color-palette { width:min(344px, calc(100vw - 24px)); max-height:var(--toolbar-popover-room); overflow-y:auto; }
 .color-palette-section-action { width:44px; height:44px; }
