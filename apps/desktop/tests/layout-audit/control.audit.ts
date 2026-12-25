@@ -1,5 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
+import { expect, test, type Page } from "@playwright/test";
 import { auditPagination, EXCLUDED_SELECTOR, FRAGMENT_ROOT_SELECTOR } from "../e2e/pagination-audit";
+import { checkFrameEdges, type Picture } from "./box-checks";
 import { measureBoxes } from "./box-measure";
 import { readScreenRules } from "./design-rules";
 import { MATERIAL_SELECTOR } from "./material";
@@ -92,4 +94,64 @@ test("pieces are cut where clip-path's max() and % put the cut, and the scroll a
   const audit = await auditPagination(page, { marginTopMm: 0, marginBottomMm: 0, pageHeightMm: 1000 * 25.4 / 96 });
   expect(audit.lines.map((line) => line.text)).toContain("画面の外の行");
   expect(audit.lines.map((line) => line.text)).not.toContain("行8");
+});
+
+/**
+ * A framed problem area cut by a page break, as `problem-area-view.tsx` draws it: the section keeps its
+ * box model with a transparent border (`.frame-split`) and runs past the cut, and each visible piece is
+ * an `aria-hidden` child (`ProblemAreaFrameFragmentPieces`) with the engine's rect, open at the cut.
+ * MISS.md R8: the piece ends at its last line, not at the body's edge. Beside it, an uncut framed area.
+ */
+const SPLIT_FRAME = (coverLeftLine: boolean) => `
+  <style>body { margin: 0; font: 16px/20px sans-serif; background: #fff; }
+    .page-canvas { position: relative; width: 800px; height: 1000px; }
+    .page-flow { position: absolute; inset: 0; overflow-y: clip; }
+    p { margin: 0; }
+    .problem-area-flow-unit.with-frame { box-sizing: border-box; padding: 8px 10px; border-left: 2px solid #111; border-right: 2px solid #111; }
+    .problem-area-flow-unit.with-frame.first-frame-area { border-top: 2px solid #111; }
+    .problem-area-flow-unit.with-frame.last-frame-area { border-bottom: 2px solid #111; }
+    .problem-area-flow-unit.with-frame.frame-split { border-color: transparent; }
+  </style>
+  <section class="editor-canvas"><div class="page-canvas" data-page-count="1" data-page-height="1000" data-page-stride="1000"><div class="page-flow">
+    <section class="problem-area-flow-unit with-frame frame-split first-frame-area last-frame-area" data-problem-area="prompt" data-problem-id="q_split"
+      style="position: absolute; left: 20px; top: 40px; width: 360px; height: 1200px">
+      <div aria-hidden="true" class="problem-area-flow-unit with-frame first-frame-area" style="position: absolute; left: -2px; top: -2px; width: 360px; height: 250px; margin: 0; padding: 0; pointer-events: none"></div>
+      ${Array.from({ length: 11 }, (_, index) => `<p data-sigma-doc-id="s${index}">行${index}</p>`).join("")}
+    </section>
+    <section class="problem-area-flow-unit with-frame first-frame-area last-frame-area" data-problem-area="prompt" data-problem-id="q_whole"
+      style="position: absolute; left: 420px; top: 40px; width: 360px">
+      ${Array.from({ length: 4 }, (_, index) => `<p data-sigma-doc-id="w${index}">行${index}</p>`).join("")}
+    </section>
+    ${coverLeftLine ? `<div style="position: absolute; left: 10px; top: 150px; width: 20px; height: 80px; background: #fff"></div>` : ""}
+  </div></div></section>`;
+
+async function measureSplitFrame(page: Page, coverLeftLine: boolean) {
+  await page.setViewportSize({ width: 800, height: 1000 });
+  await page.setContent(SPLIT_FRAME(coverLeftLine));
+  const measured = await page.evaluate(measureBoxes, { excluded: EXCLUDED_SELECTOR, fragmentRoots: FRAGMENT_ROOT_SELECTOR, marginsMm: { top: 0, right: 0, bottom: 0, left: 0 }, columns: 1, columnGapMm: 0 });
+  const image = await loadImage(await page.screenshot({ clip: { x: 0, y: 0, width: 800, height: 1000 } }));
+  const canvas = createCanvas(image.width, image.height);
+  const context = canvas.getContext("2d");
+  context.drawImage(image, 0, 0);
+  const picture: Picture = { width: image.width, height: image.height, rgba: context.getImageData(0, 0, image.width, image.height).data };
+  return { measured, issues: checkFrameEdges(measured.frames, new Map([[0, picture]]), "editor") };
+}
+
+test("a cut framed problem area is measured by the pieces it draws, not by its lineless section", async ({ page }) => {
+  const { measured, issues } = await measureSplitFrame(page, false);
+  const split = measured.frames.filter((frame) => frame.key === "q_split:prompt");
+  // One piece, from the section's top edge to the piece's open bottom (40 + 250), not to the paper's edge.
+  expect(split).toHaveLength(1);
+  expect(split[0]!.visTop).toBeCloseTo(40, 0);
+  expect(split[0]!.visBottom).toBeCloseTo(290, 0);
+  expect(split[0]!.bottom).toBeGreaterThan(split[0]!.visBottom);
+  // The lines inside still belong to the cut area's frame.
+  expect(measured.items.find((item) => item.text === "行3")?.frames).toEqual(["q_split:prompt"]);
+  expect(measured.frames.filter((frame) => frame.key === "q_whole:prompt")).toHaveLength(1);
+  expect(issues).toEqual([]);
+});
+
+test("a cut piece whose side line really breaks is still reported", async ({ page }) => {
+  const { issues } = await measureSplitFrame(page, true);
+  expect(issues.map((issue) => [issue.kind, issue.property, issue.detail.split(":")[0]])).toEqual([["side-gap-at-cut", "left line drawn", "q_split"]]);
 });
