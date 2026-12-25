@@ -134,31 +134,40 @@ export function useDocumentSearchCommands({ document, selectedId, searchQuery, r
 
   /** 換えた後のブロックの文字と、換えた所の終わり。その文字のままなら続きはその後ろから探し、換えた後の文字をもう一度換えない。 */
   const replacedRef = useRef(new Map<string, number>());
-  /** いま見せている所 (選んでいるブロック) から数えて最初の 1 つだけを換えて、換えた所を見せる。 */
+  /** いま見せている所 (選んでいるブロック) から数えて最初の 1 つだけを換えて、次の 1 つを見せる。続けて押すと、そこが換わる。 */
   const replaceNext = () => {
     const query = searchQuery.trim();
-    const textOf = (block: EditableBlock | null) => [block?.id, query, inlineNodesToPlainText(ownText(block))].join("\n");
-    // 数式の中は換えられないので、探す所から外す。
-    const content = JSON.parse(JSON.stringify(document.content, (key, value) => key === "tex" ? "\n" : value)) as SigmaBlock[];
-    const find = (from: string | null, direction: "next" | "previous") => findFirstBlockWithText(content, query, from, direction, hiddenBlockIds)?.id;
-    const next = find(selectedId, "next"), before = next && find(next, "previous");
-    // 選んでいるブロックに (紙面に出ている) 換える文字があれば、次の所の 1 つ前がそれになる。
-    const shown = before && before === selectedId ? findBlock(document, before) : null;
-    const replaced = next
-      ? replaceOne(shown, query, replaceText, replacedRef.current.get(textOf(shown)) ?? 0) ?? replaceOne(findBlock(document, next), query, replaceText, 0)
-      : null;
+    const textOf = (block: EditableBlock | null) => [block?.id, query, replaceText, inlineNodesToPlainText(ownText(block))].join("\n");
+    /** `from` のブロックから数えて最初の、まだ換えていない 1 つ。最後まで来たら、残っている先頭へ回る。 */
+    const replaceFrom = (from: string | null, searched: SigmaDocument) => {
+      // 数式の中は換えられないので、探す所から外す。
+      const content = JSON.parse(JSON.stringify(searched.content, (key, value) => key === "tex" ? "\n" : value)) as SigmaBlock[];
+      const find = (id: string | null, direction: "next" | "previous") => findFirstBlockWithText(content, query, id, direction, hiddenBlockIds)?.id;
+      const next = find(from, "next");
+      // `from` に (紙面に出ている) 換える文字があれば、次の所の 1 つ前がそれになる。
+      const first = next && find(next, "previous") === from ? from : next, seen = new Set<string>();
+      for (let id = first; id && !seen.has(id); id = find(id, "next")) {
+        const block = findBlock(searched, id), replaced = replaceOne(block, query, replaceText, replacedRef.current.get(textOf(block)) ?? 0);
+        if (replaced) return replaced;
+        seen.add(id);
+      }
+      return null;
+    };
+    const replaced = replaceFrom(selectedId, document);
     if (!replaced) {
       setStatusMessage(tEditor("status.nothingToReplace"));
       return;
     }
 
     const { block: { id }, at, end } = replaced;
-    if (commitDocumentChange((current) => updateBlockInDocument(current, id, (block) => replaceOne(block, query, replaceText, at)?.block ?? block)) === false) {
+    const replace = (searched: SigmaDocument) => updateBlockInDocument(searched, id, (block) => replaceOne(block, query, replaceText, at)?.block ?? block);
+    if (commitDocumentChange(replace) === false) {
       return;
     }
     replacedRef.current.set(textOf(replaced.block), end);
-    setSelectedId(id);
-    scrollToMatch(id, searchQuery);
+    const shown = replaceFrom(id, replace(document))?.block.id ?? id;
+    setSelectedId(shown);
+    scrollToMatch(shown, searchQuery);
     setStatusMessage(tEditor("status.replacedOne"));
   };
 

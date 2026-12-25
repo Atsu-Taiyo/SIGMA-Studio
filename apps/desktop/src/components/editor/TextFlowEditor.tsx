@@ -1764,8 +1764,10 @@ function TextFlowEditorImpl({
         documentSessionRef.current?.setSelection?.(selectionBookmark);
       }
       if (selectedBlockId) {
-        selectedIdRef.current = selectedBlockId;
-        onSelect(selectedBlockId);
+        const takenIn = editorsTakingDocument.has(activeEditor) && !activeEditor.isFocused;
+        // 従うかは、教材の全体を持つ側が決める。従ったときは `selectedId` で戻ってくる。
+        if (!takenIn) selectedIdRef.current = selectedBlockId;
+        onSelect(selectedBlockId, takenIn);
         refreshSelectedTextBlock(activeEditor.view);
         const { from, to, empty } = activeEditor.state.selection;
         if (!empty && (activeEditor.isFocused || lastTextSelectionRef.current !== "invalidated")) {
