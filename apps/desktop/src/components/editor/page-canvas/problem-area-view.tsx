@@ -143,7 +143,7 @@ export const ProblemAreaFlowUnit = memo(function ProblemAreaFlowUnit({
 }) {
   const tEditor = useT("editor");
   const mode = useContext(MeasureOnlyContext);
-  const measureOnly = mode && mode !== "opening";
+  const measureOnly = mode && mode !== "opening" && mode !== "reading";
   const { problem, area } = unit;
   const selected = selectedId === problem.id || unit.blocks.some((block) => block.id === selectedId);
   const minHeightPx = getSafeProblemAreaMinHeightPx(

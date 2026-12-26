@@ -42,7 +42,7 @@ describe("the pictures of a paper", () => {
   let canvas: HTMLElement, pictures: PagePictures, stop: (() => void)[];
   const at = (selector: string, x: number, y: number, w: number, h: number) => { canvas.querySelector<HTMLElement>(selector)!.getBoundingClientRect = () => new DOMRect(x, y, w, h); };
   /** The paper has come to rest, and the pictures in sight are drawn. */
-  const rest = async () => { for (let i = 0; i < 80; i++) await vi.advanceTimersByTimeAsync(16); return ["0", "1"].map(key => pictures.get().looks.get(key)!); };
+  const rest = async () => { for (let i = 0; i < 80; i++) await vi.advanceTimersByTimeAsync(16); return ["0", "1"].map(key => pictures.picture(key)!); };
   beforeEach(async () => {
     vi.useFakeTimers();
     document.body.innerHTML = `<div class="page-canvas" data-page-stride="${STRIDE}" data-page-height="1060" data-page-count="2" style="width: 600px"><div class="page-flow">
@@ -60,6 +60,25 @@ describe("the pictures of a paper", () => {
     await rest();
   });
   afterEach(() => { for (const end of stop) end(); vi.useRealTimers(); });
+
+  it("only wakes the requested cells, including eviction and a jump past the cache", async () => {
+    const grid = vi.fn(), first = vi.fn(), far = vi.fn();
+    pictures.update({ doc: createBlankDocument(), paged: { ...createBlankDocument(), content: [] }, count: 300 }, 0);
+    await rest();
+    stop.push(pictures.subscribe(grid), pictures.subscribePicture("0", first), pictures.subscribePicture("299", far));
+    pictures.want(new Set(["299", "missing"]));
+    await rest();
+    expect(pictures.picture("299")?.page).toBe(299);
+    expect(far).toHaveBeenCalledTimes(1);
+    expect(first).not.toHaveBeenCalled();
+    pictures.want(new Set(Array.from({ length: 24 }, (_, i) => String(i + 10))));
+    await rest();
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(far).toHaveBeenCalledTimes(2);
+    expect(pictures.picture("0")).toBeUndefined();
+    expect(pictures.picture("299")).toBeUndefined();
+    expect(grid).not.toHaveBeenCalled();
+  });
 
   it("stay the same ones after a stroke, for which the paper writes the place of every block anew", async () => {
     const before = await rest();

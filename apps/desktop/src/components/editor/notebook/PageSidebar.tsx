@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button, IconButton, type ButtonProps } from "@/components/ui/Button";
 import { Icon, useIconName } from "@/components/ui/Icon";
@@ -16,7 +16,7 @@ import { notebookHost } from "./host";
 import { NotebookOutline } from "./NotebookOutline";
 import { PageOutput, type PaperOutput } from "./PageOutput";
 import { PageThumb } from "./PageThumb";
-import { PagePictures, type PageEntry, type PageLook, type PagePaper } from "./page-pictures";
+import { PagePictures, type PageEntry, type PagePaper } from "./page-pictures";
 import { onPaperPress, onPressOutside, showPages, type PagePanel } from "./page-panel";
 import { PaperChoice } from "./PaperPicture";
 import { UndoPageOrder } from "./UndoPageOrder";
@@ -72,6 +72,12 @@ export const PageSidebar = memo(function PageSidebar({ panel, ...pages }: Pages 
   const { open, form } = panel, { canvas, spent } = pages;
   const close = useStableCallback(() => { spent(); showPages(false); });
   const side = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const stack = canvas.closest(".page-stack");
+    stack?.setAttribute("data-page-list-open", "");
+    return () => stack?.removeAttribute("data-page-list-open");
+  }, [canvas, open]);
   const [used, use] = useState(open);
   if (open && !used) use(true);
   const before = useRef<PagePanel>(undefined);
@@ -103,9 +109,12 @@ function PageCell({ page, current, children, ...props }: Omit<ButtonProps, "chil
   </Button>;
 }
 
-const Cell = memo(function Cell({ index, count, entry, current, chosen, look, paper }: {
-  index: number; count: number; entry: PageEntry; current: boolean; chosen?: boolean; look?: PageLook; paper: PagePaper;
+const Cell = memo(function Cell({ index, count, entry, current, chosen, pictures, paper }: {
+  index: number; count: number; entry: PageEntry; current: boolean; chosen?: boolean; pictures: PagePictures; paper: PagePaper;
 }) {
+  const subscribe = useCallback((notify: () => void) => pictures.subscribePicture(entry.key, notify), [pictures, entry.key]);
+  const get = () => pictures.picture(entry.key);
+  const look = useSyncExternalStore(subscribe, get, get);
   return <PageCell page={index + 1} current={current} data-index={index} data-key={entry.key} data-sheet={entry.id} aria-pressed={chosen}>
     <PageThumb look={look} page={index} count={count} width={THUMB_WIDTH} background={entry.background} paper={paper}>
       {chosen !== undefined && <span className="notebook-page-tick">{chosen && <Icon name="check" size={14}/>}</span>}
@@ -126,7 +135,7 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, g
   const listing = headings && !!outline?.length, seesPages = open && !listing;
   useEffect(() => seesPages ? pictures.start() : undefined, [seesPages, pictures]);
   useLayoutEffect(() => pictures.update({ doc, paged, count, partial, hidden }, current - 1), [pictures, doc, paged, count, partial, hidden, current]);
-  const { pages, editable, looks, paper } = useSyncExternalStore(pictures.subscribe, pictures.get, pictures.get);
+  const { pages, editable, paper } = useSyncExternalStore(pictures.subscribe, pictures.get, pictures.get);
 
   const [choice, choose] = useState<ReadonlySet<string>>();
   const [menu, showMenu] = useState<{ id: string; x: number; y: number }>();
@@ -266,7 +275,7 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, g
     {listing && open && <NotebookOutline items={outline!} canvas={canvas} went={went}/>}
     <div className="notebook-thumbs" ref={list} onClick={press} hidden={listing}>
       {pages.map((entry, i) => <Cell key={entry.key} index={i} count={total} entry={entry} current={i + 1 === current}
-        chosen={selecting ? choice.has(entry.id!) : undefined} look={looks.get(entry.key)} paper={paper}/>)}
+        chosen={selecting ? choice.has(entry.id!) : undefined} pictures={pictures} paper={paper}/>)}
     </div>
     {moves > 0 && !selecting && !listing && <UndoPageOrder key={moves} doc={doc} undo={undo}/>}
     {output && <ProgressBar label={chrome("transfer.output.busy")}/>}

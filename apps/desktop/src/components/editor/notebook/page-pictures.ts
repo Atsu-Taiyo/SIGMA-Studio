@@ -24,7 +24,7 @@ export interface PageLook {
   page: number; text: readonly PagePart[]; under: readonly PageMark[]; over: readonly PageMark[];
   assets: ResolvedOverlayView["assets"];
 }
-export interface PagesShown { pages: readonly PageEntry[]; editable: boolean; paper: PagePaper; looks: ReadonlyMap<string, PageLook> }
+export interface PagesShown { pages: readonly PageEntry[]; editable: boolean; paper: PagePaper }
 
 /** The paper has come to rest: this long nothing was written, typed or moved. */
 const REST_MS = 450;
@@ -75,10 +75,22 @@ function paperOf(canvas: HTMLElement, doc: SigmaDocument): PagePaper {
   return { width, height, stride: canvasSpace(canvas).stride, layout: doc.pageLayout, title: doc.metadata.title };
 }
 
+// createOverlayPageSlices stores only non-empty pages, sorted by page number.
+function shapesOnPage(slices: ResolvedOverlayView["pageSlicesByLayer"]["foreground"], page: number) {
+  let lo = 0, hi = slices.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1, slice = slices[mid];
+    if (slice.pageIndex === page) return slice.shapeIds;
+    if (slice.pageIndex < page) lo = mid + 1;
+    else hi = mid;
+  }
+  return [];
+}
+
 interface Taken { view?: ResolvedOverlayView; text: PagePart[][]; tables?: ReadonlyMap<string, SigmaTableSpec> }
 function lookAt(page: number, taken: Taken, hidden?: ReadonlySet<string>): PageLook {
   const { view, text } = taken;
-  const marks = (layer: "background" | "foreground") => (view?.pageSlicesByLayer[layer].find(slice => slice.pageIndex === page)?.shapeIds ?? []).flatMap((id): PageMark[] => {
+  const marks = (layer: "background" | "foreground") => (view ? shapesOnPage(view.pageSlicesByLayer[layer], page) : []).flatMap((id): PageMark[] => {
     const shape = view!.shapeById.get(id);
     if (!shape || hidden?.has(id)) return [];
     const read = shape.type === "chartShape" ? shape.props.sourceTableShapeId : undefined;
@@ -97,6 +109,9 @@ export const firstPage = (canvas: HTMLElement, doc: SigmaDocument, hidden?: Read
  */
 export class PagePictures {
   private shown: PagesShown;
+  private readonly indices = new Map<string, number>();
+  private readonly looks = new Map<string, PageLook>();
+  private readonly cells = new Map<string, Set<() => void>>();
   private readonly listeners = new Set<() => void>();
   /** What the looks are taken from: the paper at one moment. */
   private taken?: Taken;
@@ -108,12 +123,34 @@ export class PagePictures {
   private frame = 0;
   private asleep = true;
 
-  constructor(readonly canvas: HTMLElement, private note: PagedNote) { this.shown = this.arrange(); }
+  constructor(readonly canvas: HTMLElement, private note: PagedNote) {
+    this.shown = this.arrange();
+    this.indexPages();
+  }
+
+  private indexPages() {
+    this.indices.clear();
+    this.shown.pages.forEach(({ key }, index) => this.indices.set(key, index));
+  }
+
+  // A frame that fills or evicts a picture wakes just that cell, not the whole grid.
+  picture(key: string) { return this.looks.get(key); }
+  subscribePicture(key: string, changed: () => void) {
+    const listeners = this.cells.get(key) ?? new Set<() => void>();
+    listeners.add(changed);
+    this.cells.set(key, listeners);
+    return () => {
+      listeners.delete(changed);
+      if (!listeners.size) this.cells.delete(key);
+    };
+  }
 
   readonly get = () => this.shown;
   readonly subscribe = (changed: () => void) => { this.listeners.add(changed); return () => { this.listeners.delete(changed); }; };
   private show(next: Partial<PagesShown>) {
+    const pages = this.shown.pages;
     this.shown = { ...this.shown, ...next };
+    if (this.shown.pages !== pages) this.indexPages();
     for (const changed of this.listeners) changed();
   }
 
@@ -196,20 +233,20 @@ export class PagePictures {
     next ??= this.arrange();
     // Behind another note nothing has a place. It is looked at when it comes back in sight (`want`).
     this.taken = this.canvas.clientWidth ? { view: pageViewOf(this.canvas), text: partsOnPages(this.canvas, next.pages.length) } : undefined;
-    this.stale = new Set(next.looks.keys());
+    this.stale = new Set(this.looks.keys());
     if (next.pages !== this.shown.pages || next.paper !== this.shown.paper || next.editable !== this.shown.editable) this.show(next);
     this.paintSoon();
   }
 
   /** The pages as the paper has them. What did not change is the same object as before. */
   private arrange(): PagesShown {
-    const { canvas, note: { doc, paged, count, partial }, shown } = this;
+    const { canvas, note: { doc, paged, count, partial } } = this;
     const places = sheetPlaces(canvas, paged, count), lengths = partial ? undefined : sheetLengths(paged, places), sections = notebookSections(paged);
     const pages = lengths ? this.entries(lengths) : Array.from({ length: count }, (_, i): PageEntry => {
       const background = sections.findLast(({ id }) => (places.pages.get(id) ?? count) <= i)?.background ?? doc.pageLayout?.background;
       return { key: String(i), ...(background && { background }) };
     });
-    return { editable: !!lengths, looks: shown?.looks ?? new Map(), pages: this.same(pages), paper: this.paper() };
+    return { editable: !!lengths, pages: this.same(pages), paper: this.paper() };
   }
   private entries(lengths: ReadonlyMap<string, number>) {
     const { doc, paged } = this.note;
@@ -237,23 +274,24 @@ export class PagePictures {
       if (this.wanted.size && this.canvas.clientWidth) this.look();
       return;
     }
-    const looks = new Map(this.shown.looks);
-    const waiting = this.shown.pages.map((page, index) => ({ key: page.key, index }))
-      .filter(({ key }) => this.wanted.has(key) && (this.stale.has(key) || !looks.has(key)))
-      .sort((a, b) => Math.abs(a.index - this.current) - Math.abs(b.index - this.current));
-    let drawn = 0;
+    const looks = this.looks, changed: string[] = [];
+    const waiting = Array.from(this.wanted).flatMap(key => {
+      const index = this.indices.get(key);
+      return index !== undefined && (this.stale.has(key) || !looks.has(key)) ? [{ key, index }] : [];
+    }).sort((a, b) => Math.abs(a.index - this.current) - Math.abs(b.index - this.current) || a.index - b.index);
     for (const { key, index } of waiting) {
-      if (drawn === DRAWN_PER_FRAME) break;
+      if (changed.length === DRAWN_PER_FRAME) break;
       const before = looks.get(key), after = keepLook(before, this.take(index));
       this.stale.delete(key);
       if (after === before) continue;
       looks.delete(key); looks.set(key, after);
-      drawn++;
+      changed.push(key);
     }
-    if (drawn) {
-      for (const key of looks.keys()) if (looks.size > KEPT_PICTURES && !this.wanted.has(key)) looks.delete(key);
-      this.show({ looks });
+    if (changed.length === DRAWN_PER_FRAME) this.paintSoon();
+    for (const key of looks.keys()) {
+      if (looks.size <= KEPT_PICTURES) break;
+      if (!this.wanted.has(key)) { looks.delete(key); changed.push(key); }
     }
-    if (drawn === DRAWN_PER_FRAME) this.paintSoon();
+    for (const key of changed) this.cells.get(key)?.forEach(notify => notify());
   }
 }

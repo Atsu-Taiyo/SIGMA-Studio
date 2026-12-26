@@ -36,7 +36,7 @@ export function problemWindow(units: readonly RenderUnit[], position: number) {
 }
 
 export function useOpeningWindow(
-  docId: string, units: RenderUnit[], enabled: boolean, flow: RefObject<HTMLDivElement | null>,
+  docId: string, units: RenderUnit[], enabled: boolean, flow: RefObject<HTMLDivElement | null>, notebook = false,
 ) {
   const [selectAll, setSelectAll] = useState<HTMLElement | null>(null);
   const [progress, setProgress] = useState({ docId, position: 0 });
@@ -50,7 +50,7 @@ export function useOpeningWindow(
   // The persistent workspace attaches and sizes the paper in its first
   // commit. Mount the measurement DOM only once the host has that size.
   const [ready, setReady] = useState<string | null>(null);
-  const preparing = pending && ready !== docId;
+  const preparing = pending && !notebook && ready !== docId;
   useEffect(() => {
     if (!preparing) return;
     const frame = requestAnimationFrame(() => setReady(docId));
