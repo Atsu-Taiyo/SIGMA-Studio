@@ -655,3 +655,19 @@ describe("a shared material whose version changes", () => {
     expect(ipad.kept.records.get(`ipad/${id}`)!.outbox).toHaveLength(1);
   });
 });
+
+describe("PC edits while the iPad still has an open socket", () => {
+  it("shows the new body even if the message for its first ink layer never arrived", async () => {
+    const server = room(), ipad = await opened(server), pc = await opened(server, 1);
+    ipad.client.visible(ipad.file);
+    await expect.poll(() => server.sockets.size).toBe(1);
+    await ipad.sent();
+    server.offline.add(0);
+    pc.draw("first"); await pc.sent();
+    pc.type("PC の本文"); await pc.sent();
+    server.offline.clear();
+    await ipad.client.flush(ipad.file, true);
+    await expect.poll(() => ipad.session.project().content[1]).toMatchObject(p("a", "PC の本文"));
+    await expect.poll(() => ids(ipad.session.project())).toEqual(["first"]);
+  });
+});

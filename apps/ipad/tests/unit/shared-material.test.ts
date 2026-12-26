@@ -3,6 +3,8 @@ import type { Editor } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { FLUSH_OVERLAY_CHANGES_EVENT } from "@/components/editor/page-overlay-types";
 import { registerInlineMathDraftCommit } from "@/components/tiptap/inline-math-draft-commit";
+import { findApparatus } from "@/features/apparatus/catalog";
+import { methanol } from "../../../desktop/tests/helpers/chemistry";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import { BrowserSharedClient } from "@/features/collaboration/browser/client";
@@ -12,7 +14,7 @@ import { allInkStrokes, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { InkRoom, memoryStore, roomLink } from "../../../desktop/tests/helpers/ink-room";
 import { opened } from "../../sections";
 import type { NativeSide } from "../native-side";
-import { id, ipadActor, material, nativeSide, p, page, pcActor, stroke } from "./native-room";
+import { id, ipadActor, material, nativeSide, p, page, pcActor, S, stroke } from "./native-room";
 
 const room = (document = material("2.1")) => new InkRoom(document, id, [ipadActor, pcActor]);
 const names = (document?: SigmaDocument) => document && allInkStrokes(document).map(line => line.id).sort();
@@ -623,5 +625,59 @@ describe("a shared material whose version changes under the iPad", () => {
     expect(JSON.stringify(ipad.document)).not.toContain("refused");
     ipad.write(stroke("k1", "s0"));
     await settled(ipad, side);
+  });
+});
+
+describe("PC body edits on an iPad", () => {
+  it("resumes receiving edits when the input method ended in a different tab", async () => {
+    const server = room(), side = nativeSide(server), ipad = await launch(side);
+    await settled(ipad, side);
+    window.dispatchEvent(new CompositionEvent("compositionstart"));
+    ipad.behind();
+    window.dispatchEvent(new CompositionEvent("compositionend"));
+    const before = server.remote.body.project(), after = typed("PC で変更")(before as unknown as SigmaDocument);
+    server.remote.body.change(before, after as unknown as ObjectValue);
+    ipad.inFront();
+    await ipad.client.flush(ipad.view.info.binding.localFileId, true);
+    expect(ipad.client.document(ipad.view.info).content[1]).toMatchObject(p("a", "PC で変更"));
+    expect(ipad.document.content[1]).toMatchObject(p("a", "PC で変更"));
+  });
+
+  it.each([false, true])("takes the new epoch on return and reopens its chemistry offline (unsent ink: %s)", async ink => {
+    const server = room(), side = nativeSide(server), ipad = await page(side);
+    try {
+      await settled(ipad, side);
+      server.offline.add(0);
+      if (ink) {
+        ipad.write(stroke("local", "s0"));
+        await ipad.view.renderer.writesSaved();
+      }
+      window.dispatchEvent(new Event("sigma-background"));
+      await expect.poll(() => server.sockets.size).toBe(0);
+      await ipad.view.renderer.flush();
+      const formula = (id: string, tex: string) => ({ type: "mathInline", id, tex, display: "inline" });
+      const example = material("2.1", [S("s0"), { type: "problem", id: "q", tags: [], lead: [], hints: [], solution: [],
+        prompt: [{ ...p("a"), children: [{ type: "text", text: "PC の問題" }, formula("water", "\\ce{H2O}"), formula("math", "x^2")] }] }]);
+      const { shapes } = findApparatus("元素分析")!.content.overlaySnapshot;
+      restore(server, withInkShapes(example, [methanol, ...shapes]));
+      server.offline.clear();
+      window.dispatchEvent(new Event("sigma-front"));
+      await expect.poll(() => ipad.view.info.binding.epoch).toBe(2);
+      expect(ipad.document.content).toEqual(example.content);
+      expect(side.notes.map(({ note }) => names(note))).toEqual(ink ? [["local"]] : []);
+      await settled(ipad, side);
+    } finally { await ipad.close(); }
+    server.offline.add(0);
+    const reopened = await launch(side);
+    expect(reopened.document.content[1]).toMatchObject({ type: "problem", prompt: [{
+      children: [{ text: "PC の問題" }, { tex: "\\ce{H2O}" }, { tex: "x^2" }],
+    }] });
+    expect(inkShapes(reopened.document)).toContainEqual(methanol);
+    expect(inkShapes(reopened.document)).toContainEqual(expect.objectContaining({
+      type: "text", props: expect.objectContaining({ blocks: [expect.objectContaining({
+        children: [expect.objectContaining({ tex: "\\ce{CuO}" })],
+      })] }),
+    }));
+    expect(names(reopened.document)).toEqual([]);
   });
 });

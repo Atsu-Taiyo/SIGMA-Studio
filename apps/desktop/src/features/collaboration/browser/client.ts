@@ -165,6 +165,8 @@ export class BrowserSharedClient {
   private entries = new Map<string, Entry>();
   private listeners = new Set<(event: CollaborationEvent) => void>();
   private closed = false;
+  /** Only one material is visible at a time. */
+  private poll?: ReturnType<typeof setTimeout>;
   private leases = new Map<string, () => void>();
   private request: <T>(route: string, body?: unknown) => Promise<T>;
   constructor(readonly user: CollaborationProfile, private readonly store: SharedBrowserStore = createSharedBrowserStore(),
@@ -591,7 +593,16 @@ export class BrowserSharedClient {
     try { await entry.tail; }
     catch { /* Who wrote what could not be stored has heard of that. The exchange tries the journal again: it must not stop for good. */ }
     if (!entry.syncing) {
-      entry.syncing = this.synchronize(file).catch(error => {
+      if (entry.visible) clearTimeout(this.poll);
+      entry.syncing = this.synchronize(file).then(() => {
+        // A socket can stay open without delivering an edit or an epoch change. As on desktop,
+        // reconcile after a minute without an exchange, even when nobody types on this device.
+        if (!entry.visible || this.closed || entry.stopped) return;
+        this.poll = setTimeout(() => {
+          if (entry.visible && !entry.retry && !entry.stopped && !this.closed && this.entries.get(file) === entry)
+            void this.flush(file).catch(() => {});
+        }, 60_000);
+      }).catch(error => {
         const status = syncFailureStatus(error);
         // The server never goes back to an earlier version: asking it again gets the same answer.
         if (status === "epoch-error") entry.stopped ??= status;
@@ -663,11 +674,12 @@ export class BrowserSharedClient {
     entry.failures = 0;
     this.status(file, isUnsent(entry) ? "local-saved" : "saved");
   }
-  /** Reads what others wrote since this device last heard of it. While one socket stays open, every stroke comes through it. */
+  /** The body can name a layer whose socket message never arrived. The renderer keeps
+   * the previous body until it has that layer, so fetch the missing chunks even on the same socket. */
   private async catchUpInk(file: string, ink: InkSession) {
     const entry = this.entry(file);
     const socket = entry.socket?.readyState === SOCKET_OPEN ? entry.socket : undefined;
-    if (socket && entry.heard === socket) return;
+    if (socket && entry.heard === socket && ink.whole()) return;
     // From here on: a stroke that `connect` cannot take while this is read takes it back, and is read with the next exchange.
     entry.heard = socket;
     try {
@@ -847,6 +859,7 @@ export class BrowserSharedClient {
     return data;
   }
   private disconnect(entry: Entry) {
+    if (entry.visible) clearTimeout(this.poll);
     entry.visible = false;
     this.keptInk(entry);
     clearTimeout(entry.retry); entry.retry = undefined;
@@ -854,6 +867,7 @@ export class BrowserSharedClient {
   }
   async close(): Promise<void> {
     this.closed = true;
+    clearTimeout(this.poll);
     for (const entry of this.entries.values()) {
       clearTimeout(entry.retry); clearTimeout(entry.keeping?.timer); entry.socket?.close();
       await entry.syncing?.catch(() => {}); await entry.tail.catch(() => {}); entry.shared.destroy();

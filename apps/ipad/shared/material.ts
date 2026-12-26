@@ -341,7 +341,9 @@ export class SharedMaterial {
       if ((event as CustomEvent<boolean>).detail) this.current.renderer.drawing(true);
       else rest = setTimeout(() => this.current.renderer.drawing(false), SETTLE_MS + 50);
     };
+    // The window can come back to the front without the page changing visibility (App.swift).
     const heard: [EventTarget, string, (event: Event) => void, boolean?][] = [[document, "visibilitychange", visible], [window, "online", online],
+      [window, "sigma-front", visible], [window, "pageshow", visible],
       [window, "sigma-background", away], [window, "pagehide", away], [window, "sigma-writing", writing],
       [window, "compositionstart", composing, true], [window, "compositionend", composing, true]];
     for (const [target, name, listener, capture] of heard) target.addEventListener(name, listener, capture);
@@ -352,6 +354,8 @@ export class SharedMaterial {
       clearTimeout(rest); clearTimeout(this.again);
       for (const [target, name, listener, capture] of heard) target.removeEventListener(name, listener, capture);
       const { renderer } = this.current;
+      // The composition may end in the next tab, after this one stopped listening.
+      renderer.composition(false);
       renderer.drawing(false);
       this.visible(false);
       void renderer.flush().then(() => this.client.flush(this.file)).catch(() => {});

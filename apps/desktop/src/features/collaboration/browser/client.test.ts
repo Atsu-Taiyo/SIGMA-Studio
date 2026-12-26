@@ -672,6 +672,33 @@ describe("a shared material which goes on to another version", () => {
     await web.close(); remote.server.destroy();
   });
 
+  it("catches edits and a new epoch without socket messages or local input, only while visible", async () => {
+    const remote = fixture(), kept = browser(), web = await page(kept, remote);
+    vi.useFakeTimers();
+    try {
+      web.client.visible(web.file);
+      await web.client.flush(web.file, true);
+      web.sockets[0].tell(remote.greeting());
+      const change = (text: string) => remote.elsewhere(doc => { doc.content = [paragraph("paragraph", text)] as unknown as ObjectValue[]; });
+      change("PC で変更");
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(words(web.session.project())).toBe("PC で変更");
+      web.client.visible(null);
+      change("別のタブを表示中");
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(words(web.session.project())).toBe("PC で変更");
+      web.client.visible(web.file);
+      await web.client.flush(web.file, true);
+      expect(words(web.session.project())).toBe("別のタブを表示中");
+      remote.restore("復元後");
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(web.session.status).toBe("epoch-error");
+      expect(web.session.writable).toBe(false);
+    } finally {
+      await web.close(); remote.server.destroy(); vi.useRealTimers();
+    }
+  });
+
   it("goes on after an edit which it cannot read, and can be left", async () => {
     const remote = fixture(), kept = browser(), web = await page(kept, remote);
     web.client.visible(web.file);

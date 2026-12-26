@@ -134,7 +134,7 @@ export class InkSession {
   }
 
   /** 本文が置いているまとまりが、全部ある。相手が新しく置いた層は、本文が先に、まとまりが後から届く。 */
-  private whole(): boolean {
+  whole(): boolean {
     const { body, units } = this.accepted;
     return placedIn(body).every((id) => units.has(id));
   }

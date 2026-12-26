@@ -338,6 +338,7 @@
 - ログインは `ASWebAuthenticationSession` で共有サービスの認証サーバーと PKCE を行い、戻り先は `com.chocoschools.sigma.note://auth/callback` です。トークンはこの iPad のキーチェーン（同期しない）だけに置き、ページ（JS）には、アカウントの ID・メール・名前・アイコンの印だけを渡します。共有サーバーへの HTTP と WebSocket は Swift が出し（`Notebook/SharedBridge.swift`）、ページはルートとアカウントだけを名乗ります。ルートは、共有教材を読む・直す、共有を始める・招待する・終える、名前とアイコンを読む・変える、アカウントを削除するためのものに限ります（`AccountCore.swift` の `SharedRoutes`）。
 - アイコンの画像は Swift が取りにいきます（`Notebook/People.swift`・`PeopleBridge.swift`）。Google の写真の URL はページに渡さず、代わりの名前で答えます。写真を取るときに、ログインの鍵は送りません。取れるまでは頭文字を出し、一度取れた画像は `Caches/People/<アカウント>/` に置いて、電波が無くても出します。ログアウト・アカウントの切り替え・削除で消します。
 - 開いている人は、共有サーバーが WebSocket で知らせます。PC と同じく、選んでいる所が変わったときだけ送り、変わらない間は ping で接続を保ちます。
+- 表示中の共有教材は、アプリやタブが前に戻ったときと、前回の同期から1分経ったときにも本文の差分を取り寄せます。新しい本文が参照する手書きが届いていなければ、その差分も取り寄せてから一緒に表示します。
 - キーチェーンはアプリを消しても残るので、入れ直した後の最初の起動で、前のアプリのログインを消します（`AccountCore.swift` の `Installation`）。更新では残ります。入れ直しかどうかは、アプリを消すと一緒に消える設定の印と、Web ビューのデータがあるかで見分けます。
 - 次に開くノートは、ノート置き場の中の場所とノートの id（`docId`）で覚えます（`Notebook/LastNote.swift`）。iPadOS のブックマークは、ファイルに付いた番号からたどります。保存のたびに番号の違う新しいファイルになり、システムのファイル提供サービスが起動し直した後（iPad の再起動など）はたどれないので、ノート置き場の外のファイルにだけ使います。
 - 共有のしくみは Web と同じ `BrowserSharedClient` です。手書きの送り方は PC と同じ部品（`features/collaboration/client/` の `InkSession`・`InkOutbox`）を使います。教材1つの開く・送る・版が変わる・閉じるは `shared/material.ts` の `SharedMaterial` が持ちます。
