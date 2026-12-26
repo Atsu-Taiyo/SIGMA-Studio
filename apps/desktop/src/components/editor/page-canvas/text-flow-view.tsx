@@ -135,7 +135,7 @@ export function DeferredLargePasteTextFlowUnit({
 
 // The same natural flow feeds the editor and output. Keep offscreen blocks
 // measurable without creating an editor or a selection for each of them.
-export const MeasureOnlyContext = createContext<"measure" | "opening" | Map<string, MeasuredText> | null>(null);
+export const MeasureOnlyContext = createContext<"measure" | "mounting" | "reading" | "opening" | Map<string, MeasuredText> | null>(null);
 
 const MeasureTextFlow = memo(function MeasureTextFlow({ blocks, mathFractionSizing }: {
   blocks: TextFlowStaticBlockNode[];
@@ -165,7 +165,26 @@ const MeasuredTextShell = memo(function MeasuredTextShell({ saved, blocks, mathF
 export function TextFlowWithInlineContent(props: Parameters<typeof EditableTextFlow>[0]) {
   const { blocks, mathFractionSizing } = props;
   const measureOnly = useContext(MeasureOnlyContext);
-  if (measureOnly && blocks.length > 0) {
+  // Scrolling back out of the window must not discard a caret, a selection or an IME composition.
+  const reading = measureOnly === "mounting" || measureOnly === "reading";
+  const [state, setState] = useState<"reading" | "activated" | "editing">(reading ? "reading" : "editing");
+  if (!reading && state === "reading") setState("activated");
+  if (measureOnly === "mounting" && state === "reading") return <div className="text-flow-shell"><div /></div>;
+  if (measureOnly === "reading" && state === "reading") {
+    // Leave the real paragraphs in the flow for anchors, search and page pictures. Displaced or split
+    // paragraphs still need the editor's decorations, as do marked text and manual breaks.
+    if (blocks.length && !props.inlineContentByTargetId.size && !props.paginationBeforeIds?.length
+      && !props.leadingManualBreak && !props.trailingManualBreak
+      && blocks.every((block): block is Extract<TextFlowBlock, { type: "paragraph" }> =>
+        block.type === "paragraph" && !block.fixedLine && !props.boxFragmentSourceLayouts?.[block.id]
+        && !props.nodeDisplacements?.[block.id]?.dx && !props.nodeDisplacements?.[block.id]?.dy
+        && block.children.some(child => child.type === "text" && child.text.length > 0)
+        && block.children.every(child => child.type === "text" && !child.marks?.length))) {
+      return <div className="text-flow-shell"><div><div className="tiptap ProseMirror text-flow-editor">
+        {blocks.map(block => <TextFlowStaticBlock key={block.id} block={block} editorTrailingBreak defaultTextAlign={null} mathFractionSizing={mathFractionSizing} />)}
+      </div></div></div>;
+    }
+  } else if (measureOnly && !reading && blocks.length > 0) {
     const saved = typeof measureOnly !== "string" && measureOnly.get(blocks[0].id);
     // Only text which passed the test below was ever measured like this.
     if (saved) return <MeasuredTextShell saved={saved} blocks={blocks as TextFlowStaticBlockNode[]} mathFractionSizing={mathFractionSizing} headingNumbers={props.headingNumbers} />;
@@ -175,7 +194,7 @@ export function TextFlowWithInlineContent(props: Parameters<typeof EditableTextF
           && !item.children.some(child => child.marks?.includes("boxed"))))
     )) return <MeasureTextFlow blocks={blocks} mathFractionSizing={mathFractionSizing} />;
   }
-  return <EditableTextFlow {...props} />;
+  return <EditableTextFlow {...props} replaceReadingText={state === "activated"} />;
 }
 
 function EditableTextFlow({
@@ -225,6 +244,7 @@ function EditableTextFlow({
   textRunOrder,
   textRunUnitId,
   textRunScopeId,
+  replaceReadingText,
   textRunScopeContainer,
   textRunPreserveEmpty = false,
 }: {
@@ -287,6 +307,7 @@ function EditableTextFlow({
   textRunOrder?: number;
   textRunUnitId?: string;
   textRunScopeId?: string;
+  replaceReadingText?: boolean;
   textRunScopeContainer?: TextRunScopeContainer;
   textRunPreserveEmpty?: boolean;
 }) {
@@ -390,6 +411,7 @@ function EditableTextFlow({
             textRunOrder={(textRunOrder ?? 0) * 1000 + index}
             textRunUnitId={`${textRunUnitId ?? part.blocks[0]?.id ?? textRunGroupId ?? part.key}:${index}`}
             textRunScopeId={textRunScopeId}
+            replaceReadingText={replaceReadingText}
             textRunScopeContainer={textRunScopeContainer}
             textRunPreserveEmpty={textRunPreserveEmpty}
           />

@@ -5711,6 +5711,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             key={`${activeFileId}:${documentInstanceRevision}`}
             publishesSessionPresence={paneFocused}
             aiEnabled={!isEmbedded}
+            readingNote={!!embeddedHost?.notebook && notebookActive && !searching && !searchWords.query}
             progressiveOpen={!isEmbedded && !searching && !previewOpen && !visibleAiEditPreviewGroups.length}
             onPageCountChange={showPageCounts}
             onMeasuredBlockRectsChange={captureMeasuredBodyBlockRects}

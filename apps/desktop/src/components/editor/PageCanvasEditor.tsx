@@ -361,6 +361,7 @@ function PageCanvasEditorImpl({
   overlayCommentAnchor = null,
   shortcutsSuppressed = false,
   progressiveOpen = false,
+  readingNote = false,
   onPageCountChange,
   renderBelowPages,
   onMeasuredBlockRectsChange,
@@ -756,11 +757,11 @@ const {
       detail: { boxId, focusTitle: true },
     }));
   }, []);
-  const unwrapBoxFromContextMenu = useCallback((boxId: string) => {
+  const unwrapBoxFromContextMenu = useStableCallback((boxId: string) => {
     if (!onUnwrapBox?.(boxId)) return;
     blockSelectionAnchorRef.current = null;
     setBlockSelection(EMPTY_BLOCK_SELECTION);
-  }, [onUnwrapBox]);
+  });
   const deleteBoxFromContextMenu = useCallback((boxId: string) => {
     onDelete(boxId);
     onSelect(null);
@@ -948,12 +949,16 @@ const {
     setCanvasElement((current) => current === node ? current : node);
   }, []);
   const session = useDocumentSession();
-  const { start: windowStart, end: windowEnd, pending: loadingBody, preparing } = useOpeningWindow(pageDocument.docId, units,
-    progressiveOpen && !session && !isPagedRender && !isWhiteboard && !isColumnPage && !isOverlayEditing
+  const readingProblems = readingNote && !isPagedRender && !session && !isColumnPage && !isWhiteboard
+    && !inlineContentByTargetId.size && !textFlowChangeDecorationState && !displayedCommentThreads.length;
+  const { start: windowStart, end: windowEnd, pending: windowed, preparing, mounting } = useOpeningWindow(pageDocument.docId, units,
+    readingProblems || (progressiveOpen && !session && !isPagedRender && !isWhiteboard && !isColumnPage && !isOverlayEditing
       && !pendingDeletion && !largePasteHydration && !runningRegionEditKind
       && !inlineContentByTargetId.size && !problemDisplay && !shortcutsSuppressed
-      && arrangement.columns === 1 && !overlay.overlaySnapshot?.shapes.some(shape => shape.anchor?.type !== "block"),
-    flowRef);
+      && arrangement.columns === 1 && !overlay.overlaySnapshot?.shapes.some(shape => shape.anchor?.type !== "block")),
+    flowRef, readingProblems);
+  // The tablet keeps every line on the paper, including its real layout and anchors.
+  const loadingBody = windowed && !readingProblems;
   const stackRef = useRef<HTMLDivElement | null>(null);
   const [stackElement, setStackElement] = useState<HTMLDivElement | null>(null);
   const extensionPortalRef = useRef<HTMLDivElement | null>(null);
@@ -3605,15 +3610,17 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           >
             {!preparing && units.map((unit, index) => (
               <MeasureOnlyContext.Provider key={unit.type === "textFlow" ? unit.renderKey ?? unit.id : unit.id}
-                value={index < windowStart || index >= windowEnd
-                  ? textMeasurements?.get(unit) ?? "measure"
-                  : opening ? "opening" : null}>
+                value={index >= windowStart && index < windowEnd ? (opening ? "opening" : null)
+                  : !readingProblems ? textMeasurements?.get(unit) ?? "measure"
+                  : unit.type === "problemArea" && !layoutViewState.unitPieces[unit.id]?.some(({ region }) =>
+                    region >= visiblePageRange.start && region <= visiblePageRange.end) ? (mounting ? "mounting" : "reading") : null}>
               {unit.type === "textFlow" ? (
                 <div
                   key={`text-flow-${unit.renderKey ?? unit.id}`}
                   className={spaceAfterFollowerUnitClass(unit.id) || undefined}
                   data-flow-unit-id={unit.id}
                   data-text-run-group={textRunGroupByUnitId.get(unit.id)?.groupId}
+                  data-text-run-continues={units[index + 1]?.type === "textFlow" || undefined}
                   {...getFlowDisplacementProps(unitDisplacements[unit.id]).attributes}
                   style={mergeFlowUnitStyle(getFlowUnitPlacementStyle(unit, modelUnitDisplacements[unit.id], metrics, isColumnPage), unitDisplacements[unit.id])}
                 >

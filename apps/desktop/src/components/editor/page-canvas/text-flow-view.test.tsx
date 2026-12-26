@@ -196,6 +196,21 @@ describe("TextFlowWithInlineContent", () => {
     return position;
   }
 
+  it("leaves real blocks for anchors while reading, then registers their editor when writing", async () => {
+    const content = new Map();
+    await render(<MeasureOnlyContext.Provider value="reading">{view(content)}</MeasureOnlyContext.Provider>);
+    const lines = () => Array.from(container.querySelectorAll(".ProseMirror > [data-sigma-doc-id]"), el => [el.getAttribute("data-sigma-doc-id"), el.textContent]);
+    const read = lines();
+    expect(read.map(([id]) => id)).toEqual(["a", "b", "c"]);
+    expect(container.querySelector("[contenteditable=true], [data-measure-text], [data-measured-text]")).toBeNull();
+    await render(<MeasureOnlyContext.Provider value={null}>{view(content)}</MeasureOnlyContext.Provider>);
+    expect(container.querySelector("[contenteditable=true]")).not.toBeNull();
+    expect(lines()).toEqual(read);
+    const editor = container.querySelector("[contenteditable=true]");
+    await render(<MeasureOnlyContext.Provider value="reading">{view(content)}</MeasureOnlyContext.Provider>);
+    expect(container.querySelector("[contenteditable=true]")).toBe(editor);
+  });
+
   it("names the text for which an empty measured shell stands, so that the small picture of its page can show it", async () => {
     const saved = { height: "90px" } as MeasuredText;
     await render(<MeasureOnlyContext.Provider value={new Map([["a", saved]])}>{view(new Map())}</MeasureOnlyContext.Provider>);

@@ -18,7 +18,7 @@ import path from "node:path";
  */
 const SRC = path.resolve(__dirname, "..");
 /** Classes on every formula or body line: invalidating them is invalidating the document. */
-const DOCUMENT_WIDE_CLASSES = ["inline-math-node", "math-preview", "ML__latex", "ML__vlist-t", "vlist-t", "text-flow-editor"];
+const DOCUMENT_WIDE_CLASSES = ["inline-math-node", "math-preview", "ML__latex", "ML__vlist-t", "vlist-t", "text-flow-editor", "text-flow-shell"];
 
 function cssFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -141,6 +141,7 @@ describe(":has() before a combinator never invalidates the whole document", () =
     expect(problem(".row:has(.notice) :is(.a, .b) > span")).not.toBeNull();
     expect(problem("u:has(.math-preview) .inline-math-node")).not.toBeNull();
     expect(problem("u:has(.math-preview) :is(.ML__vlist-t, .vlist-t)")).not.toBeNull();
+    expect(problem("[data-text-run-group]:has(+ [data-text-run-group]) > .text-flow-shell")).not.toBeNull();
     expect(problem(".card:has(> .more) > button")).not.toBeNull();
     expect(problem("body:has(.card) .menubar-row")).toBeNull();
     expect(problem(".run:has(.math-preview) > .wave")).toBeNull();

@@ -20,6 +20,22 @@ describe("measurement revision acknowledgement", () => {
     expect(ready).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the measured page when its editor takes over, then reports the next edit", () => {
+    const root = document.createElement("div"), ready = vi.fn();
+    root.className = "ProseMirror";
+    const flow = document.createElement("div");
+    flow.append(root);
+    flow.addEventListener(TEXT_FLOW_MEASUREMENT_READY, ready);
+    expectTextFlowContent(root, "original");
+    acknowledgeTextFlowContent(root, "original", { alreadyMeasured: true });
+    expect(isTextFlowMeasurementReady(flow)).toBe(true);
+    expect(ready).not.toHaveBeenCalled();
+    expectTextFlowContent(root, "edit");
+    expect(isTextFlowMeasurementReady(flow)).toBe(false);
+    acknowledgeTextFlowContent(root, "edit");
+    expect(ready).toHaveBeenCalledTimes(1);
+  });
+
   it("waits for the matching React commit when input updates the source DOM first", () => {
     const flow = document.createElement("div");
     flow.innerHTML = '<div class="ProseMirror"></div><div class="ProseMirror"></div>';

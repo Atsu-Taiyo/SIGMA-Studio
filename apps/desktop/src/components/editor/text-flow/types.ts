@@ -199,6 +199,8 @@ export interface TextFlowEditorProps {
   textRunUnitId?: string;
   /** 同じ onChange でまとめて置換できる SigmaDoc コンテナ。 */
   textRunScopeId?: string;
+  /** Mount over the already measured paragraphs without an empty frame. */
+  replaceReadingText?: boolean;
   /**
    * このユニットが中身を編集している SigmaDoc の入れ物。段組セクションのユニットは
    * 段落しか doc に持たないので、跨ぎコピーで段組ごと運ぶにはこれが要る。

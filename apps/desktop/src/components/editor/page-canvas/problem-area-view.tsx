@@ -40,7 +40,7 @@ import { getProblemNumberLayoutStyle, getProblemAreaLayoutStyle, getProblemFontS
 import type { MaterialItem } from "@/types/material";
 import { MoreHorizontal } from "lucide-react";
 import type { CSSProperties,PointerEvent as ReactPointerEvent } from "react";
-import { useCallback,useContext,useMemo } from "react";
+import { memo,useCallback,useContext,useMemo } from "react";
 import { resolvePageBreakMarkerKind } from "./block-context-menu";
 import { hasBreakBefore,isProblemFrameArea } from "./block-ops";
 import type { PageCanvasInlineContent } from "./editor-extension";
@@ -54,7 +54,7 @@ import { InlineContentStack,MeasureOnlyContext,precedingBlockDisplacement,TextFl
 import { type TextRunGroupAssignment } from "./text-run-groups";
 import type { ProblemAreaFrameFragmentLayout,RenderUnit } from "./types";
 
-export function ProblemAreaFlowUnit({
+export const ProblemAreaFlowUnit = memo(function ProblemAreaFlowUnit({
   unit,
   manualBreakEdges,
   onManualBreakCommand,
@@ -143,7 +143,7 @@ export function ProblemAreaFlowUnit({
 }) {
   const tEditor = useT("editor");
   const mode = useContext(MeasureOnlyContext);
-  const measureOnly = mode && mode !== "opening";
+  const measureOnly = mode && mode !== "opening" && mode !== "reading" && mode !== "mounting";
   const { problem, area } = unit;
   const selected = selectedId === problem.id || unit.blocks.some((block) => block.id === selectedId);
   const minHeightPx = getSafeProblemAreaMinHeightPx(
@@ -337,7 +337,7 @@ export function ProblemAreaFlowUnit({
       )}
     </section>
   );
-}
+});
 
 /**
  * Decorative frame-border pieces for a framed problem area split by a manual

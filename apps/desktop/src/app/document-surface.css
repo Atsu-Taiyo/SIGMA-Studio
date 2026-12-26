@@ -2239,7 +2239,7 @@ li[data-list-marker-typography]::marker {
   padding-top: 0;
 }
 
-[data-text-run-group]:has(+ [data-text-run-group]) > .text-flow-shell {
+[data-text-run-group][data-text-run-continues] > .text-flow-shell {
   margin-bottom: 0;
   padding-bottom: 0;
 }

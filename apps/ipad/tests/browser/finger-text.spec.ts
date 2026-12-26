@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { bodyOf, button, formula, glyph, line, LONG, open, pencil, pick, sample, saved, strokes, stylus, text } from "./notebook";
+import { bodyOf, button, formula, glyph, line, LONG, open, pencil, pick, ready, sample, saved, settled, strokes, stylus, text } from "./notebook";
 import { palm, stopPaper } from "./fingers";
 import { openInApp } from "./fixtures";
 import { island } from "./writing-aids";
@@ -32,6 +32,26 @@ async function finger(page: Page, points: [number, number][], last: "pointerup" 
     send(end, list[list.length - 1]);
   }, [points, last] as const);
 }
+
+test("長い教材の末尾まで移動して、最初のタップで問題文を直せる", async ({ page }) => {
+  const content = Array.from({ length: 80 }, (_, i) => ({
+    type: "problem", id: "q" + i, tags: [], lead: [text("lead" + i, "次の問いに答えよ。")],
+    prompt: [text("ask" + i, "問題文" + i), text("more" + i, LONG)],
+    hints: [text("hint" + i, "条件を整理する。")], solution: [text("answer" + i, LONG)],
+  }));
+  await open(page, sample(content));
+  const last = page.locator('.page-flow [data-sigma-doc-id="ask79"]');
+  await last.evaluate(el => el.scrollIntoView({ block: "center" }));
+  await expect(last).toBeInViewport();
+  await settled(page);
+  await tapText(page, "問題文79");
+  await expect.poll(() => writing(page)).toBe(true);
+  await page.keyboard.type("Z");
+  await expect.poll(async () => bodyOf(await saved(page)).at(-1).prompt[0].children[0].text).toBe("問Z題文79");
+  await page.reload();
+  await ready(page);
+  await expect(last).toHaveText("問Z題文79");
+});
 
 for (const tool of ["ボールペン", "蛍光ペン", "消しゴム", "なげなわ", "図形"]) {
   test(`${tool}のまま指で本文の文字を1回押すと、そこにカーソルが入って直せ、終えると${tool}に戻る`, async ({ page }) => {

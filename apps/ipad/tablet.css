@@ -43,6 +43,10 @@
   /* eslint-disable-next-line design-system/spacing-token -- 紙は拡大の倍率で描かれるので、紙の下の空きを倍率で割り、画面の上でいつも同じ高さにする。倍率で割った余白を表すトークンは無い */
   padding-bottom:calc(72px / var(--editor-zoom,1));
 }
+/* While the list scrolls, keep the paper and its text on their own layers. Otherwise WebKit
+   visits the positioned descendants of every problem to check for overlap on each scroll. */
+.tablet-editor .editor-canvas .page-stack[data-page-list-scrolling],
+.tablet-editor .editor-canvas .page-stack[data-page-list-scrolling] .page-flow { will-change:transform; }
 /* At the sides of the screen the settings of the tool cover no paper: the page fits beside them (`use-notebook-view.ts`), and a
    larger one is pulled out from under them. Where they lie at the bottom, the end of the note is pulled out above them, and what
    is brought into sight, such as the line which is written, comes to lie there as well. */
