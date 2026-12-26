@@ -52,6 +52,7 @@ export function ProblemSettingsPreview({
     <span
       className="problem-number-marker"
       data-preview-part="number"
+      // eslint-disable-next-line design-system/font-size-scale -- 教材の問題番号に設定したポイント数で見本を描く
       style={{ fontSize: `${getProblemNumberFontSize(problem)}pt` }}
     >
       {number}
@@ -117,6 +118,7 @@ function renderAreaText(blocks: readonly ProblemAreaBlock[]): ReactNode {
           key={parts.length}
           style={{
             fontFamily: node.fontFamily,
+            // eslint-disable-next-line design-system/font-weight-scale -- 教材本文の太字をそのまま見本に反映する
             fontWeight: node.marks?.includes("bold") ? 700 : undefined,
             fontStyle: node.marks?.includes("italic") ? "italic" : undefined,
           }}

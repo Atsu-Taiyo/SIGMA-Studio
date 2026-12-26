@@ -190,7 +190,12 @@ import { getFileMetadata, loadDocumentForFile, pruneDocumentLoadCache } from "./
 import { hasSharedBinding, readSharedDocument, libraryBridgeAuthority } from "../electron/collaboration/local-bridge";
 import { writeRunContextPreviewFile } from "./sigma-doc-mcp-files";
 import { createToolActivityLogger } from "./tool-activity";
-import { hasSelfIntersection, inspectShapeBasics, type VisualInspectionIssue } from "./visual-inspection";
+import {
+  hasSelfIntersection,
+  inspectDirectWriteDiagnostics,
+  inspectShapeBasics,
+  type VisualInspectionIssue,
+} from "./visual-inspection";
 import { createTranslator, DEFAULT_LOCALE } from "@/lib/i18n";
 
 import { resolveReferenceTargets } from "./sigma-doc-mcp-references";
@@ -219,7 +224,11 @@ import { resolveVisualSessionStatusFile } from "./visual-session-status-file";
 
 export { deriveVisualPreviewCode } from "./visual-edit-session-lifecycle";
 export { formatZodErrorForTool } from "./sigma-doc-mcp-response";
-export { inspectShapeBasics, type VisualInspectionIssue } from "./visual-inspection";
+export {
+  inspectDirectWriteDiagnostics,
+  inspectShapeBasics,
+  type VisualInspectionIssue,
+} from "./visual-inspection";
 
 export function requireReadyOverview(
   result: LocalWorkspaceOverviewResult,
@@ -415,13 +424,13 @@ const ShapeToolInputSchema = {
   tailBaseStart: OverlayPointInputSchema.optional().describe("kind:calloutの口の麓1。吹き出し本文の左上を原点とする相対座標で、最寄りの外周へ吸着します。省略すると、tailTipに向いた辺に置きます。"),
   tailBaseEnd: OverlayPointInputSchema.optional().describe("kind:calloutの口の麓2。麓1とは独立して別の辺にも配置できます。"),
   tailTip: OverlayPointInputSchema.optional().describe("kind:calloutの口の頂点。吹き出し本文の左上を原点とする自由座標です。"),
-  cornerRadius: z.number().nonnegative().optional().describe("kind:calloutの本文矩形の角丸半径(px)。"),
+  cornerRadius: z.number().nonnegative().optional().describe("kind:calloutの本文矩形またはkind:rectangleの角丸半径(px)。"),
   startAngleDeg: z.number().optional().describe("arc/sectorの開始角(度)。0°=右(x正方向)、90°=下(ページ座標はy軸下向き)で、弧はstartAngleDegからendAngleDegへ画面上の時計回りに描画されます。数学の慣習(y軸上向き・反時計回り)とは上下が逆です。例: 下半円(下に膨らむ)はstartAngleDeg:0, endAngleDeg:180、上半円(上に膨らむ)はstartAngleDeg:180, endAngleDeg:360、右上4分の1円弧は270→360です。"),
   endAngleDeg: z.number().optional().describe("arc/sectorの終了角(度)。startAngleDegから画面上の時計回りに描きます。角度の向きと例はstartAngleDegのとおりです。"),
   r: z.number().positive().optional().describe("circle/arc/sectorの半径。"),
   rx: z.number().positive().optional().describe("ellipseのx方向半径。"),
   ry: z.number().positive().optional().describe("ellipseのy方向半径。"),
-  stackLayer: z.enum(["foreground", "background"]).optional().describe("本文や他図形との重なり順。背景の強調だけbackground、通常はforeground。"),
+  stackLayer: z.enum(["foreground", "background"]).optional().describe("本文や他図形との重なり順。kind:highlightは省略時background、その他はforeground。本文の上に置く強調枠も文字を濁らせないようbackgroundを推奨。"),
   reserveSpace: z.boolean().optional().describe("旧クライアント互換用。overlayと本文は独立しているため、現在は本文レイアウトへ影響しません。"),
 } as const;
 
@@ -3099,7 +3108,12 @@ async function runSessionTool(
     mutationOperations: draft.draft.mutationOperations,
     runId: request.runId,
   });
-  const verification = { validation, ...previewVerification };
+  const diagnostics = inspectDirectWriteDiagnostics(draft.nextDocument, draft.changedIds);
+  const verification = {
+    validation,
+    ...previewVerification,
+    ...(diagnostics.length > 0 ? { diagnostics } : {}),
+  };
   if (proposal) {
     const verifiedProposal = await proposalStore.updateProposalVerification(proposal.proposalId, proposal, {
       validationOk: true,
@@ -4889,7 +4903,7 @@ registerTool(
   "insert_svg_image",
   {
     title: "SVG画像を挿入",
-    description: "図・図解・模式図・イラスト・挿絵・フローチャート・幾何の作図など、教材に入れる絵の既定の入口です(迷ったらSVG)。AIが記述した自己完結SVGを1枚の画像として提案挿入します。関数グラフはinsert_graph、立体はinsert_graph3d、表はinsert_table、図や本文に重ねる注記・強調だけinsert_shapeを使います。部品ごとに編集したい図もこのツールで描き、previewで確かめてからconvert_svg_imageで線・図形・文字・数式に分解します(画面の「図形に変換」と同じ変換で見た目は保たれる。insert_shapeで部品を作り直さない)。分解されるように、線だけの要素はfill=\"none\"、曲線はM…Q…を1本ずつ(3次ベジェ・円弧Aは分解されないので円弧はQで近似)、矢印は線のstrokeと同じ色の標準marker(三角・V字・丸)、文字は1行ずつ<text>(stroke付きのgに入れない、dominant-baselineは使わない)、stroke-widthは0.75/1.25/2/3/5から選び、viewBoxの幅を表示幅に合わせます。詳細は公式スキルsigma-svg-figure。svgにはxmlnsと正のviewBoxが必須。TeXは解釈されないので図中の記号はUnicodeで書き、凝った式は図の上にinsert_shape(kind:text,tex)で重ねます。path/text/図形/defs/gradient/clipPath/mask/markerと表示属性(fill/stroke等)を使用でき、style・class・script・外部参照・use・foreignObject・pattern・filter・アニメーション・XML宣言は使えません。最大256 KiB。白黒基調・透明背景は新規作図と手書きの清書での既定です。先に主要な点の座標を決め、参照図の扱いと詳しい作図手順はsigma-svg-figureに従います。w:hの比はviewBoxに合わせます。SVGは本文と独立した画像レイヤーで、本文は回り込みません。verification.previewのPNGを必ず実見して内容・文字・本文との重なりを確かめ、修正にはupdate_svg_image、位置・大きさの変更にはupdate_shapeのx/y/w/hを使ってください。「図形に変換」した後の部品はupdate_svg_imageでは直せないのでupdate_shapeを使います。previewが取得できなければrender_block_contextまたはrender_pageで確認し、未確認のまま視覚確認済みと報告しないでください。",
+    description: "図・図解・模式図・イラスト・挿絵・フローチャート・幾何の作図・連立不等式の数直線・背面破線や直角記号が必要な静的な空間図形の見取図など、教材に入れる絵の既定の入口です(迷ったらSVG)。AIが記述した自己完結SVGを1枚の画像として提案挿入します。関数グラフや単純な座標平面はinsert_graph、回転体・曲面・断面・共通部分の3D表示はinsert_graph3d、表はinsert_table、本文段落を丸ごと囲む枠はinsert_contentのboxBlock、図や本文に重ねる注記・強調・吹き出しだけinsert_shapeを使います。部品ごとに編集したい図もこのツールで描き、previewで確かめてからconvert_svg_imageで線・図形・文字・数式に分解します(画面の「図形に変換」と同じ変換で見た目は保たれる。insert_shapeで部品を作り直さない)。分解されるように、線だけの要素はfill=\"none\"、曲線はM…Q…を1本ずつ(3次ベジェ・円弧Aは分解されないので円弧はQで近似)、矢印は線のstrokeと同じ色の標準marker(三角・V字・丸)、文字は1行ずつ<text>(stroke付きのgに入れない、dominant-baselineは使わない)、stroke-widthは0.75/1.25/2/3/5から選び、viewBoxの幅を表示幅に合わせます。詳細は公式スキルsigma-svg-figure。svgにはxmlnsと正のviewBoxが必須。TeXは解釈されないので図中の記号はUnicodeで書き、凝った式は図の上にinsert_shape(kind:text,tex)で重ねます。path/text/図形/defs/gradient/clipPath/mask/markerと表示属性(fill/stroke等)を使用でき、style・class・script・外部参照・use・foreignObject・pattern・filter・アニメーション・XML宣言は使えません。最大256 KiB。白黒基調・透明背景は新規作図と手書きの清書での既定です。先に主要な点の座標を決め、参照図の扱いと詳しい作図手順はsigma-svg-figureに従います。w:hの比はviewBoxに合わせます。SVGは本文と独立した画像レイヤーで、本文は回り込みません。verification.diagnostics(viewBoxはみ出し・未変換TeX・極小文字・文字重なり・fill=\"none\"漏れ・本文重なり等の自動検査)とverification.previewのPNGを必ず実見して内容・文字・本文との重なりを確かめ、修正にはupdate_svg_image、位置・大きさの変更にはupdate_shapeのx/y/w/hを使ってください。「図形に変換」した後の部品はupdate_svg_imageでは直せないのでupdate_shapeを使います。previewが取得できなければrender_block_contextまたはrender_pageで確認し、未確認のまま視覚確認済みと報告しないでください。",
     inputSchema: { ...DocumentTargetSchema, ...DraftInsertSvgImageArgsSchema.shape },
   },
   async (args) => withToolErrorHandling(async () => runDraftTool({
@@ -5086,7 +5100,7 @@ registerTool(
   "insert_shape",
   {
     title: "図形を挿入",
-    description: "図や本文に重ねる補助線・矢印・折れ線・曲線・ハイライト・テキスト注記・吹き出しなど、個別に動かす図形をoverlayへ挿入します。図・図解・模式図・イラストは、部品ごとに編集したい場合もinsert_svg_image(SVG1枚)で描いてください(convert_svg_imageで図形・文字に分解できるので、このツールで部品を作り直さない)。kind:calloutはtext/tex/markdownを内部に持つ単一オブジェクトで、別のtext shapeを重ねたりグループ化したりしません。kind:textはmarkdownで複数段落・見出し・リスト・数式を保持でき、wがテキストの折り返し幅で、省略すると既定幅になります。高さは内容から導出されるのでhは指定できません。円・楕円・矩形・三角形など標準kindで表せる図形はそのkindを使い、polylineで近似しないでください。関数グラフや座標平面は insert_graph を使います。既存図形の一部はupdate_shapeで更新してください。",
+    description: "図や本文に重ねる補助線・矢印・折れ線・曲線・ハイライト・テキスト注記・吹き出しなど、個別に動かす図形をoverlayへ挿入します。図・図解・模式図・イラストは、部品ごとに編集したい場合もinsert_svg_image(SVG1枚)で描いてください(convert_svg_imageで図形・文字に分解できるので、このツールで部品を作り直さない)。本文の段落・公式全体を囲む枠は、行ずれで本文を貫通しないinsert_contentのboxBlockを使います。kind:calloutはtext/tex/markdownを内部に持つ単一オブジェクトで、別のtext shapeを重ねたりグループ化したりしません。kind:textはmarkdownで複数段落・見出し・リスト・数式を保持でき、wがテキストの折り返し幅で、省略すると既定幅になります。高さは内容から導出されるのでhは指定できません。kind:highlightは既定でstackLayer:\"background\"に配置され、kind:rectangleはcornerRadiusで角丸にできます。arrow/line/geoのlabelはTeXを解釈しないため、数式付き注記はkind:text(tex)かcalloutを使います。kind:curveは制御点による非補間2次Bスプラインのため関数曲線には使わず、関数グラフや座標平面は insert_graph を使います。円・楕円・矩形・三角形など標準kindで表せる図形はそのkindを使い、polylineで近似しないでください。既存図形の一部はupdate_shapeで更新してください。",
     inputSchema: {
       ...DocumentTargetSchema,
       ...ShapeToolInputSchema,
@@ -5132,7 +5146,7 @@ registerTool(
       tailBaseStart: OverlayPointInputSchema.optional().describe("吹き出しの口の麓1。本文矩形の左上を原点とする相対座標で、最寄りの外周へ吸着します。"),
       tailBaseEnd: OverlayPointInputSchema.optional().describe("吹き出しの口の麓2。麓1とは独立して別の辺にも配置できます。"),
       tailTip: OverlayPointInputSchema.optional().describe("吹き出しの口の頂点。本文矩形の左上を原点とする自由座標です。"),
-      cornerRadius: z.number().nonnegative().optional().describe("吹き出し本文矩形の角丸半径(px)。"),
+      cornerRadius: z.number().nonnegative().optional().describe("吹き出し(callout)または長方形(rectangle)の角丸半径(px)。"),
       label: ShapeToolInputSchema.label,
       text: ShapeToolInputSchema.text,
       tex: ShapeToolInputSchema.tex,
@@ -5223,12 +5237,23 @@ registerTool(
           props.textAlign !== undefined
         ) {
           throw new Error(`text/tex/fontSize/textAlignはtext図形にのみ指定できます。対象図形の種別: ${shape.type}`);
+        } else if (shape.type === "geo" && shape.props.geo === "rectangle" && cornerRadius !== undefined) {
+          const width = typeof props.w === "number" ? props.w : shape.props.w;
+          const height = typeof props.h === "number" ? props.h : shape.props.h;
+          definedProps.radius = normalizeCalloutCornerRadius(cornerRadius, width, height);
         }
         if (
           shape.type !== "callout" &&
-          (tailBaseStart !== undefined || tailBaseEnd !== undefined || tailTip !== undefined || cornerRadius !== undefined)
+          (tailBaseStart !== undefined || tailBaseEnd !== undefined || tailTip !== undefined)
         ) {
-          throw new Error(`tailBaseStart/tailBaseEnd/tailTip/cornerRadiusはcalloutにのみ指定できます。対象図形の種別: ${shape.type}`);
+          throw new Error(`tailBaseStart/tailBaseEnd/tailTipはcalloutにのみ指定できます。対象図形の種別: ${shape.type}`);
+        }
+        if (
+          cornerRadius !== undefined &&
+          shape.type !== "callout" &&
+          !(shape.type === "geo" && shape.props.geo === "rectangle")
+        ) {
+          throw new Error(`cornerRadiusはcalloutまたはrectangleにのみ指定できます。対象図形の種別: ${shape.type}`);
         }
         // points/closedはline専用、start/endはarrow専用のジオメトリ。SigmaDoc正規化では
         // 型に属さないpropを保存前に除去するが、tool入力を黙って無視しないため、ここで
@@ -6374,7 +6399,7 @@ registerTool(
   "insert_graph",
   {
     title: "グラフを挿入",
-    description: "曲線・点・注釈・塗り領域からgraph2dShapeをoverlayへ挿入します。式はTeXではなく評価用の式です。axes.xLabel/yLabel/originLabel、points[].label、annotations[].text、曲線式ラベルは移動可能なgraph-owned text shapeとして作成されます。問題内の特定エリアへ置く場合は area を指定します。グラフは白黒基調が既定です。curves[]/points[]/fills[]で色を指定しなかった要素は黒・グレー階調になり、複数曲線は色ではなく線種(dash)で区別されます。色はユーザーが明示的に求めた場合だけ指定してください。points[].labelPlacement (\"n\"/\"ne\"/\"e\"/\"se\"/\"s\"/\"sw\"/\"w\"/\"nw\" の8方位) で点ラベルの向きを指定できます。省略時は曲線・軸・他の点やラベルと重ならない向きを自動選択します。明示するときも曲線が通る側や軸に重なる向きは避けてください。",
+    description: "曲線・点・注釈・塗り領域からgraph2dShapeをoverlayへ挿入します。関数グラフ・座標平面・不等式領域・単純な目盛り数直線に使います(2段の範囲・白丸黒丸・共通範囲の斜線・無限大矢印を伴う連立不等式の数直線はnumberLineでfills非対応のためinsert_svg_imageを使ってください)。式はTeXではなく評価用の式です。axes.xLabel/yLabel/originLabel、points[].label、annotations[].text、曲線式ラベルは移動可能なgraph-owned text shapeとして作成されます。問題内の特定エリアへ置く場合は area を指定します。グラフは白黒基調が既定です。curves[]/points[]/fills[]で色を指定しなかった要素は黒・グレー階調になり、複数曲線は色ではなく線種(dash)で区別されます。色はユーザーが明示的に求めた場合だけ指定してください。points[].labelPlacement (\"n\"/\"ne\"/\"e\"/\"se\"/\"s\"/\"sw\"/\"w\"/\"nw\" の8方位) で点ラベルの向きを指定できます。省略時は曲線・軸・他の点やラベルと重ならない向きを自動選択します。明示するときも曲線が通る側や軸に重なる向きは避けてください。",
     inputSchema: {
       ...DocumentTargetSchema,
       ...GraphToolInputSchema,
@@ -6418,7 +6443,7 @@ registerTool(
   "insert_graph3d",
   {
     title: "3Dグラフを挿入",
-    description: "Graph3DSpecまたはpreset起点の指定からgraph3dShapeをoverlayへ挿入します。数学座標はz軸が上向き(zUp)の右手系です。presetを出発点に、指定した配列(objects/regions/annotations/parameters)だけが丸ごと置き換わり(追加ではありません)、camera/viewは既存値へ浅くマージされます。式はTeXではなく評価用の式です。角度はラジアンの式(90度はpi/2)で、camera.fovだけが度、w/hはpxです。関数グラフ・座標平面・数直線・領域図は2Dのinsert_graphを使い、立体・回転体・断面・共通部分だけをinsert_graph3dで作ります。問題内へ置く場合はareaを指定し、ホワイトボードではtargetId:\"CANVAS\"と絶対座標x/yを指定します。既存の図の変更はupdate_graph3dで行います。",
+    description: "Graph3DSpecまたはpreset起点の指定からgraph3dShapeをoverlayへ挿入します。数学座標はz軸が上向き(zUp)の右手系です。presetを出発点に、指定した配列(objects/regions/annotations/parameters)だけが丸ごと置き換わり(追加ではありません)、camera/viewは既存値へ浅くマージされます。式はTeXではなく評価用の式です。角度はラジアンの式(90度はpi/2)で、camera.fovだけが度、w/hはpxです。関数グラフ・座標平面・領域図は2Dのinsert_graphを使い、回転体・曲面・断面・立体同士の共通部分をinsert_graph3dで作ります。背面辺の破線・垂線・直角記号を描く初等幾何の静的な見取図(正四面体・立方体・角柱等)はinsert_svg_imageを使ってください。問題内へ置く場合はareaを指定し、ホワイトボードではtargetId:\"CANVAS\"と絶対座標x/yを指定します。既存の図の変更はupdate_graph3dで行います。",
     inputSchema: {
       ...DocumentTargetSchema,
       ...Graph3DToolInputSchema,

@@ -1220,7 +1220,7 @@ describe("sigma-doc-mcp-server integration", () => {
         runId: "run_aggregate",
       },
     }));
-    expect(updated.ok).toBe(true);
+    expect(updated.ok, JSON.stringify(updated)).toBe(true);
     expect(updated.proposal).not.toHaveProperty("proposalId");
 
     const proposalStore = new LocalMcpEditProposalStore(userDataDir);
@@ -1361,7 +1361,7 @@ describe("sigma-doc-mcp-server integration", () => {
       expectedRevision: 1,
       runId: "run_structural_split",
     })));
-    expect(updated.ok).toBe(true);
+    expect(updated.ok, JSON.stringify(updated)).toBe(true);
 
     const inserted = extractPayload(await client.callTool(bodyToolCall("insert_body_content", {
       fileId,
@@ -6081,6 +6081,188 @@ describe("inspectShapeBasics: page-overflow auto-fail and normalization warnings
     expect(issues.some((issue) => issue.code === "opacity_out_of_range")).toBe(false);
     expect(issues.some((issue) => issue.code === "oversized_dimension")).toBe(false);
     expect(issues.some((issue) => issue.code === "font_size_out_of_range")).toBe(false);
+  });
+});
+
+describe("post-write self-check diagnostics on direct SVG, shape, and graph tools", () => {
+  let userDataDir: string;
+  let originalEnv: Record<string, string | undefined>;
+  let client: Client;
+
+  beforeEach(async () => {
+    userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), "sigma-mcp-write-diagnostics-"));
+    const sigmaDocStore = new LocalSigmaDocStore(userDataDir);
+    await sigmaDocStore.initializeWorkspace({ initialDocument: sampleDocument });
+
+    originalEnv = {};
+    for (const key of ENV_KEYS) {
+      originalEnv[key] = process.env[key];
+      delete process.env[key];
+    }
+    process.env.SIGMA_STUDIO_USER_DATA_DIR = userDataDir;
+
+    const server = createSigmaDocMcpServer();
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    client = new Client({ name: "test-diagnostics", version: "0.0.0" });
+    await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
+  });
+
+  afterEach(async () => {
+    await client.close();
+    for (const key of ENV_KEYS) {
+      if (originalEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = originalEnv[key];
+    }
+    await fs.rm(userDataDir, { recursive: true, force: true });
+  });
+
+  async function getFileId(): Promise<string> {
+    const store = new LocalSigmaDocStore(userDataDir);
+    const files = await store.listFiles();
+    return files[0]!.fileId;
+  }
+
+  it("surfaces SVG self-check diagnostics in verification.diagnostics on insert_svg_image", async () => {
+    const fileId = await getFileId();
+    const faultySvg = [
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">',
+      '<polyline points="10,20 60,80 120,20" stroke="#111"/>',
+      '<text x="195" y="50" font-size="6">$\\frac{1}{2}$</text>',
+      "</svg>",
+    ].join("");
+    const payload = extractPayload(await client.callTool({
+      name: "insert_svg_image",
+      arguments: {
+        fileId,
+        targetId: sampleDocument.content[0].id,
+        expectedRevision: 1,
+        writeMode: "dryRun",
+        svg: faultySvg,
+        x: 60,
+        y: 400,
+      },
+    }));
+    expect(payload.ok).toBe(true);
+    const verification = payload.verification as { diagnostics?: Array<{ code: string }> };
+    const codes = (verification.diagnostics ?? []).map((d) => d.code);
+    expect(codes).toContain("svg_open_path_default_fill");
+    expect(codes).toContain("svg_raw_tex");
+    expect(codes).toContain("svg_tiny_text");
+    expect(codes).toContain("svg_text_outside_viewbox");
+  });
+
+  it("surfaces raw TeX label warning and supports cornerRadius update on rectangle", async () => {
+    const fileId = await getFileId();
+    const arrowRes = extractPayload(await client.callTool({
+      name: "insert_shape",
+      arguments: {
+        fileId,
+        targetId: sampleDocument.content[0].id,
+        expectedRevision: 1,
+        writeMode: "dryRun",
+        kind: "arrow",
+        start: { x: 100, y: 400 },
+        end: { x: 220, y: 400 },
+        label: "両辺を $2$ で割る",
+      },
+    }));
+    expect(arrowRes.ok).toBe(true);
+    const arrowDiag = ((arrowRes.verification as { diagnostics?: Array<{ code: string }> }).diagnostics ?? []).map((d) => d.code);
+    expect(arrowDiag).toContain("raw_tex_in_shape_label");
+
+    const rectRes = extractPayload(await client.callTool({
+      name: "insert_shape",
+      arguments: {
+        fileId,
+        targetId: sampleDocument.content[0].id,
+        expectedRevision: 1,
+        writeMode: "dryRun",
+        kind: "rectangle",
+        x: 100,
+        y: 420,
+        w: 140,
+        h: 50,
+        cornerRadius: 8,
+      },
+    }));
+    expect(rectRes.ok).toBe(true);
+    const draftOps = (rectRes.draft as { operations: Array<{ overlayShape?: { props?: { radius?: number } } }> }).operations;
+    expect(draftOps[0]?.overlayShape?.props?.radius).toBe(8);
+
+    const store = new LocalSigmaDocStore(userDataDir);
+    const loaded = await store.loadDocument(fileId);
+    const saved = await store.saveDocument(fileId, {
+      ...loaded!,
+      pageLayout: {
+        ...loaded!.pageLayout!,
+        overlay: {
+          overlaySnapshot: {
+            version: 1,
+            shapes: [{
+              id: "rect_corner_test",
+              type: "geo",
+              x: 100,
+              y: 420,
+              rotation: 0,
+              props: {
+                w: 140,
+                h: 50,
+                geo: "rectangle",
+                fill: "none",
+                color: "black",
+                fillColor: "#ffffff",
+                labelColor: "black",
+                dash: "solid",
+                size: "m",
+                radius: 8,
+              },
+            }],
+            assets: {},
+          },
+        },
+      },
+    }, { expectedRevision: 1 });
+    const updated = extractPayload(await client.callTool({
+      name: "update_shape",
+      arguments: {
+        fileId,
+        shapeId: "rect_corner_test",
+        expectedRevision: saved.revision,
+        writeMode: "dryRun",
+        cornerRadius: 16,
+      },
+    }));
+    expect(updated.ok, JSON.stringify(updated)).toBe(true);
+    const mutOps = (updated.draft as { mutationOperations?: Array<{ patch?: { props?: { radius?: number } } }> }).mutationOperations;
+    expect(mutOps?.[0]?.patch?.props?.radius).toBe(16);
+  });
+
+  it("warns when insert_graph fill leaks to the outer plot frame boundary", async () => {
+    const fileId = await getFileId();
+    const res = extractPayload(await client.callTool({
+      name: "insert_graph",
+      arguments: {
+        fileId,
+        targetId: sampleDocument.content[0].id,
+        expectedRevision: 1,
+        writeMode: "dryRun",
+        x: 80,
+        y: 420,
+        w: 300,
+        h: 220,
+        kind: "cartesian",
+        viewBox: { xMin: "-1", xMax: "5", yMin: "-2", yMax: "5" },
+        curves: [
+          { id: "c_parabola", expr: "x^2 - 4*x + 3", mode: "yOfX" },
+          { id: "c_line", expr: "x - 1", mode: "yOfX" },
+        ],
+        // Seed (2, 3) is OUTSIDE the enclosed lens and leaks to the upper plot frame.
+        fills: [{ id: "f_leak", x: "2", y: "3", pattern: "diagonal" }],
+      },
+    }));
+    expect(res.ok).toBe(true);
+    const codes = ((res.verification as { diagnostics?: Array<{ code: string }> }).diagnostics ?? []).map((d) => d.code);
+    expect(codes, JSON.stringify(res.verification)).toContain("graph_fill_leaks_to_frame");
   });
 });
 

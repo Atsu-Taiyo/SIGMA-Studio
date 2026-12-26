@@ -401,6 +401,20 @@ describe("geo conversion follows each shape's rendered outline", () => {
     const result = convertSvgImageToSigma(fixture('<polygon points="60,20 100,70 20,70" fill="#c00"/>'), "image");
     expect(result.snapshot.shapes[0]).toMatchObject({ type: "geo", x: 49, y: 69, props: { geo: "triangle", w: 82, h: 52, apexX: 41 } });
   });
+
+  it("converts lines and arrows close to the viewBox edge instead of tripping on hit-test padding", () => {
+    const nearEdgeArrow = fixture(`
+      <defs>
+        <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M0,0 L10,5 L0,10 z" fill="#111111"/>
+        </marker>
+      </defs>
+      <line x1="20" y1="3" x2="20" y2="117" stroke="#111111" stroke-width="1.5" marker-end="url(#arr)"/>
+    `);
+    const result = convertSvgImageToSigma(nearEdgeArrow, "image");
+    expect(result).toMatchObject({ convertedCount: 1, preservedCount: 0 });
+    expect(result.snapshot.shapes[0]).toMatchObject({ type: "line", props: { arrowheadEnd: "triangle" } });
+  });
 });
 
 describe("stroke widths are split across the editor's five line weights", () => {

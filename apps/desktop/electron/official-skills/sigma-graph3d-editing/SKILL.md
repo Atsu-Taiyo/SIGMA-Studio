@@ -5,7 +5,7 @@ description: "立体・回転体・曲面・断面・立体どうしの共通部
 
 # 立体（3Dグラフ）を挿入・更新する
 
-立体・回転体・曲面・断面・共通部分は `insert_graph3d` で作る。関数のグラフや座標平面は `insert_graph`（sigma-graph-editing）、立体でない図解・模式図は `insert_svg_image`（sigma-svg-figure）。
+回転体・曲面・平面断面・立体同士の共通部分など3D空間で立体的に表現する図は `insert_graph3d` で作る。背面辺の破線・垂線・直角記号を描く初等幾何の静的な見取図（正四面体・立方体・角柱等）は `insert_svg_image`（sigma-svg-figure）のほうが白黒線画として高精度に描ける。関数のグラフや座標平面は `insert_graph`（sigma-graph-editing）、立体でない図解・模式図は `insert_svg_image`（sigma-svg-figure）。
 
 ## 基本
 

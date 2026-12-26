@@ -750,6 +750,7 @@ export function Graph3DPreview({
             data-graph3d-annotation-id={annotation.id}
             key={annotation.id}
             ref={(element) => registerLabelElement(annotation.id, element)}
+            // eslint-disable-next-line design-system/color-token -- グラフの注記を教材の既定色も含めて描画用に再現する
             style={{ color: annotation.color ?? "#1f2937", visibility: "hidden" }}
           >
             <MathPreview tex={annotation.labelTex} />
@@ -795,6 +796,7 @@ export function Graph3DStaticLabelOverlay({
           className="graph3d-annotation-label"
           data-graph3d-annotation-id={annotation.id}
           key={annotation.id}
+          // eslint-disable-next-line design-system/color-token -- 静止画の注記にも教材の指定色と既定色を反映する
           style={{ color: annotation.color ?? "#1f2937", left: x, top: y }}
         >
           <MathPreview tex={annotation.labelTex} />

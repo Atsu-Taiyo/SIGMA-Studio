@@ -13,6 +13,12 @@ describe("AI static SVG images", () => {
     expect(isAllowedAiOverlayAssetSource(image.src)).toBe(true);
   });
 
+  it("accepts mathematical comparison symbols in aria-label while still blocking external URLs", () => {
+    const mathAria = wrap('<line x1="20" y1="100" x2="300" y2="100" stroke="#111"/>', 'aria-label="-2 &lt; x ≤ 3 かつ x &gt; 1"');
+    expect(() => validateAiSvg(mathAria)).not.toThrow();
+    expect(() => validateAiSvg(wrap('<rect/>', 'aria-label="https://example.com/x"'))).toThrow();
+  });
+
   it.each([
     '<script>alert(1)</script>', '<foreignObject/>', '<image href="https://example.com/x"/>',
     '<use href="#cycle"/>', '<animate attributeName="fill"/>', '<style>text{fill:red}</style>',

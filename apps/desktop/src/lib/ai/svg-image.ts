@@ -52,8 +52,13 @@ export function validateAiSvg(svg: string, options: ValidateAiSvgOptions = {}): 
           continue;
         }
         // Reject CSS escapes/comments and all URLs except literal local paint/clip references.
+        // `aria-label` is plain accessibility text (often math like "-2 < x ≤ 3"); allow `<` and `>`
+        // there while still blocking external URLs and script schemes across all attributes.
         const withoutLocalRefs = value.replace(/url\(\s*(['"]?)#[A-Za-z_][\w.-]*\1\s*\)/g, "");
-        if (/[\\<>]|\/\*|url\s*\(|(?:https?|data|file|javascript):|@import|expression\s*\(/i.test(withoutLocalRefs)) {
+        const forbiddenPattern = name === "aria-label"
+          ? /\\|\/\*|url\s*\(|(?:https?|data|file|javascript):|@import|expression\s*\(/i
+          : /[\\<>]|\/\*|url\s*\(|(?:https?|data|file|javascript):|@import|expression\s*\(/i;
+        if (forbiddenPattern.test(withoutLocalRefs)) {
           throw new Error(tv("svg.reference", { name }));
         }
       }

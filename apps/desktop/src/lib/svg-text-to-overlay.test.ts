@@ -41,6 +41,9 @@ describe("SVG text and math conversion", () => {
     ['F=ma', String.raw`\mathrm{F}=\mathrm{ma}`],
     ['α ≤ β', String.raw`\alpha  \le  \beta`],
     ['M<tspan font-size="14" baseline-shift="sub">2</tspan>', String.raw`\mathrm{M}_{2}`],
+    ['<tspan font-style="italic">mg</tspan> sin θ', String.raw`mg \sin  \theta`],
+    ['<tspan font-style="italic">mg</tspan>', 'mg'],
+    ['D = b² − 4ac > 0', String.raw`\mathrm{D} = \mathrm{b}^{2} - 4\mathrm{ac} > 0`],
   ])("recognizes structured notation and produces valid editable TeX: %s", (svg, tex) => {
     const nodes = inlines(label(svg));
     expect(nodes).toHaveLength(1);

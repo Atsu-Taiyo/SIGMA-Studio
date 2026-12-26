@@ -418,6 +418,7 @@ export function PrintProblemArea({
         {showNumber && (
           <span
             className="print-problem-number"
+            // eslint-disable-next-line design-system/font-size-scale -- 印刷時も教材の問題番号に設定したポイント数で組む
             style={{ fontSize: `${numberFontSize}pt` }}
           >
             {formatProblemNumberLabel(problemNumber, numbering)}
