@@ -74,8 +74,9 @@ export function TextIsland({ canvas, scale, toolbar, send, around, letters, more
     const place = () => {
       window.clearTimeout(timer); timer = 0;
       const own = look.current?.(), written = writtenAreas(canvas), line = written?.at(-1), seen = paperInSight(view);
-      // Out of sight with its line, it comes back with it.
-      if (written && line && (!placed || meets(line, seen))) {
+      // Out of sight with its line, it comes back with it. So it begins as well, when the caret comes back from a dialog to a line far
+      // from there; one which the keyboard covers comes above it soon.
+      if (written && line && meets(line, placed ? seen : view.getBoundingClientRect())) {
         const paper = canvas.getBoundingClientRect(), text = document.activeElement, now = beside === text ? el.getBoundingClientRect() : undefined;
         const others = Array.from(document.querySelectorAll(OTHERS), other => other.getBoundingClientRect()).filter(other => other.height);
         const selection = selectedLetters(canvas), dots = problemButtons(canvas).map(button => button.getBoundingClientRect());

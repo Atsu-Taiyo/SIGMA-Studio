@@ -125,6 +125,13 @@ describe("a press on the text of the body", () => {
     hear("mouse", "pointerdown");
     expect(look()).toEqual({ written: false, open: true, caret: 0 });
   });
+  // The caret would go to the beginning of the text otherwise, and the paper with it.
+  it("is not what opens the text when the caret comes back by itself: it is open before the editor puts its caret there", () => {
+    const heard = vi.fn(() => look().open);
+    body.on("focus", heard);
+    act(() => body.view.dom.focus());
+    expect(heard).toHaveReturnedWith(true);
+  });
 });
 
 // The line comes above the keyboard in the next frame. That is long in a heavy note or on a busy machine.

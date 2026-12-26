@@ -504,24 +504,24 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
         else if (rect.bottom > lowest - KEYBOARD_GAP_PX || rect.top < 0) box.scrollIntoView({ block: "nearest" });
       });
     };
+    const inBody = (el: Element) => !el.closest("[data-overlay-shape-id]") && !!el.closest(".page-flow .ProseMirror");
+    // One thing is in hand: what the tools have chosen lets go when the body or a header is written in. Only undo, which gives
+    // the caret back to the body by itself, leaves it chosen (`Selection.stay`).
+    const staysChosen = (el: Element) => !onBody && latest.current.chosen.any() && inBody(el) && el.matches(".ProseMirror");
+    // Where the caret is, letters are taken. It also comes back to the body without a tap on it: after undo, or from the search of the
+    // fonts. The body is open before the editor hears of that, and puts its caret there: in a text where nothing can be selected
+    // WebKit would put it at the beginning, and the editor would take it back from there, and the paper along with it (`DOMObserver.flush`).
+    const openBody = (e: FocusEvent) => { const el = e.target as Element; if (inBody(el) && !staysChosen(el)) canvas.setAttribute(BODY_WRITING, ""); };
     const focused = (e: FocusEvent) => {
       returns.current = false;
       const el = e.target as HTMLElement, { chosen } = latest.current;
       const id = el.closest("[data-overlay-shape-id]")?.getAttribute("data-overlay-shape-id");
       if (id) closing = false;
       if (id && begun.current.has(id)) seen.current.add(id);
-      // One thing is in hand: what the tools have chosen lets go when the body or a header is written in. Only undo, which gives
-      // the caret back to the body by itself, leaves it chosen (`Selection.stay`).
-      if (!id && chosen.any() && el.closest(".page-flow .ProseMirror, .page-running-direct-editor")) {
-        if (!onBody && el.matches(".page-flow .ProseMirror")) { el.blur(); return; }
-        chosen.clear();
-      }
-      // Where the caret is, letters are taken. It also comes back to the body without a tap on it: after undo, or from the search of the fonts.
-      if (!id && el.closest(".page-flow .ProseMirror")) {
-        canvas.setAttribute(BODY_WRITING, "");
-        // The keyboard may only end a conversion there, while the caret goes into a box.
-        if (!ending || ending.aborted) { closing = true; boxes.body(); }
-      }
+      if (staysChosen(el)) { el.blur(); return; }
+      if (!id && chosen.any() && el.closest(".page-flow .ProseMirror, .page-running-direct-editor")) chosen.clear();
+      // The keyboard may only end a conversion there, while the caret goes into a box.
+      if (inBody(el) && (!ending || ending.aborted)) { closing = true; boxes.body(); }
       setWriting(id ? "box" : nowWriting);
       if (id) keepInSight();
     };
@@ -546,6 +546,7 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
     window.addEventListener("focusout", besideLeft);
     // The body takes no writing (nor Scribble) but where its text is tapped: elsewhere the text goes into boxes.
     canvas.setAttribute(TEXT_BOXES, "");
+    canvas.addEventListener("focus", openBody, true);
     canvas.addEventListener("focusin", focused);
     canvas.addEventListener("focusout", left);
     canvas.addEventListener(REGION_CLOSED, left);
@@ -554,6 +555,7 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
       window.removeEventListener("mousedown", pressed, true);
       window.removeEventListener("click", clicked, true);
       window.removeEventListener("compositionend", converted, true);
+      canvas.removeEventListener("focus", openBody, true);
       canvas.removeEventListener("focusin", focused);
       canvas.removeEventListener("focusout", left);
       canvas.removeEventListener(REGION_CLOSED, left);

@@ -104,7 +104,8 @@ const nameOf = (page: Page, part: string) => page.locator(".problem-area-side-no
 const dots = (page: Page) => page.locator(".problem-area-flow-unit:focus-within > .problem-action-button");
 const tapOn = async (page: Page, at: Locator) => { const { x, y, width, height } = (await at.boundingBox())!; await touch(page, x + width / 2, y + height / 2); };
 
-test("問題のメニューは、どの道具でも紙の左の名前から開き、書いている間は「…」からも開く。文字の箱を書いている間と書いた後も、長押しと右クリックで開く。紙を1回押すと閉じるだけで、ペンはそのまま書ける", async ({ page }) => {
+/** A material with a problem, and the look at its menu: it is open, and the tap beside it closes it, and neither writes nor chooses anything. */
+async function withProblem(page: Page) {
   await start(page, material([], {}, content()));
   const paper = (await page.locator(".page-canvas").first().boundingBox())!;
   // After a tap the iPad presses there as a mouse does, before the click. The page would close the menu with that, or write there.
@@ -112,14 +113,17 @@ test("問題のメニューは、どの道具でも紙の左の名前から開�
     const { clientX, clientY } = e.changedTouches[0];
     document.body.dataset.pressed = String(e.target!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, clientX, clientY, detail: 1 })));
   }, true));
-  /** The tap beside the menu closes it, and neither writes nor chooses anything. */
-  const opens = async (how: string) => {
+  return { paper, opens: async (how: string) => {
     await expect(menu(page, "問題操作"), how).toBeVisible();
     await expect(item(page, "問題の設定…"), how).toBeVisible();
     await page.touchscreen.tap(paper.x + 420, paper.y + 1000);
     await expect(menu(page, "問題操作"), how).toHaveCount(0);
     await expect(page.locator("body"), how).toHaveAttribute("data-pressed", "false");
-  };
+  } };
+}
+
+test("問題のメニューは、どの道具でも紙の左の名前から開き、書いている間は「…」からも開く。紙を1回押すと閉じるだけ", async ({ page }) => {
+  const { opens } = await withProblem(page);
   for (const tool of ["書く", "消しゴム", "なげなわ", "図形", "赤のポインタ", "テキスト・数式"]) {
     await button(page, tool).tap();
     await tapOn(page, nameOf(page, "問題文"));
@@ -134,7 +138,13 @@ test("問題のメニューは、どの道具でも紙の左の名前から開�
   await writeAt(page, x + width, y + height / 2);
   await tapOn(page, nameOf(page, "問題文"));
   await opens("its name while the text is written in");
-  await written(page);
+  expect(await kept(page)).toEqual([]);
+  expect(bodyOf(await note(page))).toEqual(bodyOf(material([], {}, content())));
+});
+
+test("文字の箱を書いている間と書いた後も、問題のメニューは長押しと右クリックで開く。紙を1回押すと閉じるだけで、ペンはそのまま書ける", async ({ page }) => {
+  const { paper, opens } = await withProblem(page), { x, y, height } = await glyph(page, "次の極限");
+  await button(page, "テキスト・数式").tap();
   await writeAt(page, paper.x + 420, paper.y + 700, "memo");
   await press(page, "次の極限");
   await opens("a long press while a box is written in");
@@ -196,6 +206,31 @@ test("問題の設定は PC と同じ高さの見出しで開き、キーボー�
   await expect.poll(async () => bodyOf(await note(page)).find(block => block.type === "problem")?.numbering).toMatchObject({ fontSize: 20 });
   await keyboard(page, 0);
   await lib.roundTrip();
+});
+
+test("書いた所から離れた問題の設定を閉じても、離れた所の本文を押しても、紙は動かず、書式の島は書いている行のそばにだけ出る", async ({ page }) => {
+  await start(page, material([], {}, [...Array.from({ length: 100 }, (_, i) => text(`l${i}`, `${i}行目の文章`)), problem("q", "次の極限を求めよ。")]));
+  await button(page, "テキスト・数式").tap();
+  const write = async (words: string, typed?: string) => { const { x, y, width, height } = await glyph(page, words); await writeAt(page, x + width, y + height / 2, typed); };
+  await write("3行目");
+  const paper = page.locator(".editor-canvas").first(), top = () => paper.evaluate(el => el.scrollTop);
+  // Neither the caret nor the first line of the page is seen any more.
+  await nameOf(page, "問題文").evaluate(el => { el.closest(".editor-canvas")!.scrollTop += el.getBoundingClientRect().top - 900; });
+  const seen = await atRest(page, top);
+  await tapOn(page, nameOf(page, "問題文"));
+  await item(page, "問題の設定…").tap();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest(".ProseMirror") && getSelection()?.anchorNode?.textContent)).toBe("3行目の文章");
+  expect(await atRest(page, top)).toBe(seen);
+  // The format is beside the line which is written, and nowhere else.
+  const format = page.getByRole("toolbar", { name: "文字の書式" });
+  await expect(format).toBeHidden();
+  await write("90行目", "B");
+  expect(await atRest(page, top)).toBe(seen);
+  await expect(format).toBeVisible();
+  await expect.poll(async () => JSON.stringify(bodyOf(await note(page)))).toContain('"9B0行目の文章"');
 });
 
 test("問題の設定は、どの幅でも字と数が切れない", async ({ page }) => {

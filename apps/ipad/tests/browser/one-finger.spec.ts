@@ -11,6 +11,8 @@ import { BESIDE, CHOSEN, everything, find, PLACES, stops, TOOLS, type At, type P
 
 const surface = ".tablet-editor:not([hidden]) .editor-canvas";
 declare global { interface Window { scrolledAt?: number } }
+// A finger pulls the paper from every place, up to 28 times in one test: a slow machine needs all of the usual 40 seconds for that.
+test.describe.configure({ timeout: 150_000 });
 test.beforeEach(({ page }) => page.addInitScript(() => addEventListener("scroll", () => { window.scrolledAt = performance.now(); }, true)));
 /** The page has answered what was done to it. */
 const drawn = (page: Page) => page.evaluate(async () => { for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame); });

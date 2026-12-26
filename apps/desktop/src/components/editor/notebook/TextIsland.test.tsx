@@ -81,29 +81,43 @@ it("asks and comments about the letters which are selected, and has neither whil
   expect(about()).toEqual([]);
 });
 
-it("has its three rows over the keyboard in landscape as well, and two only at a line where three have no room above or below", () => {
+/** The text on the paper between the bar and the keyboard, with so many letters selected and its line where `line` puts it. */
+function onPaper(letters = 0) {
   vi.useFakeTimers();
-  const view = document.createElement("div"), low = (el: HTMLElement) => el.hasAttribute("data-low");
+  const view = document.createElement("div");
   view.className = "editor-canvas";
   canvas.replaceWith(view);
   view.append(canvas);
   canvas.innerHTML = '<p contenteditable="true" tabindex="0">収束する値</p>';
-  // What the styles of the iPad make of it, and the paper between the bar and the keyboard.
-  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) { return low(this) ? 419 : 344; });
-  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) { return low(this) ? 101 : 148; });
-  const paper = vi.spyOn(view, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 92, 1194, 322));
-  const text = canvas.querySelector("p")!, lines = [vi.spyOn(text, "getBoundingClientRect"), vi.spyOn(Range.prototype, "getBoundingClientRect")];
+  const text = canvas.querySelector("p")!, paper = vi.spyOn(view, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 92, 1194, 322));
+  const lines = [vi.spyOn(text, "getBoundingClientRect"), vi.spyOn(Range.prototype, "getBoundingClientRect")];
   text.focus();
-  window.getSelection()!.setBaseAndExtent(text.firstChild!, 0, text.firstChild!, 2);
-  write("body", { ask: vi.fn() });
-  const rows = (top: number, height = 40) => {
+  window.getSelection()!.setBaseAndExtent(text.firstChild!, 0, text.firstChild!, letters);
+  return { paper, line: (top: number, height = 40) => {
     for (const line of lines) line.mockReturnValue(new DOMRect(150, top, 110, height));
     act(() => { window.dispatchEvent(new Event("resize")); vi.advanceTimersByTime(1000); });
-    return low(document.querySelector("[data-text]")!) ? 2 : 3;
-  };
+  } };
+}
+
+it("has its three rows over the keyboard in landscape as well, and two only at a line where three have no room above or below", () => {
+  const { paper, line } = onPaper(2), low = (el: HTMLElement) => el.hasAttribute("data-low");
+  // What the styles of the iPad make of it.
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) { return low(this) ? 419 : 344; });
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) { return low(this) ? 101 : 148; });
+  write("body", { ask: vi.fn() });
+  const rows = (top: number, height?: number) => { line(top, height); return low(document.querySelector("[data-text]")!) ? 2 : 3; };
   expect([300, 230, 160].map(top => rows(top))).toEqual([3, 2, 3]);
   // Two rows are no help where the letters fill the screen, and have no room in a very narrow window.
   expect(rows(92, 322)).toBe(3);
   paper.mockReturnValue(new DOMRect(0, 92, 290, 322));
   expect(rows(230)).toBe(3);
+});
+
+it("is not seen before its line is, as when the caret comes back from a dialog to a line far from there", () => {
+  const { line } = onPaper(), seen = () => document.querySelector<HTMLElement>("[data-text]")!.style.visibility !== "hidden";
+  line(-900);
+  write("body");
+  expect(seen()).toBe(false);
+  line(200);
+  expect(seen()).toBe(true);
 });
