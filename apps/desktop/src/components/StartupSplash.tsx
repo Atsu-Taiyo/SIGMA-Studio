@@ -124,12 +124,12 @@ function LogoReveal() {
  * `finished` を待ってから数えない。教材を開く処理で main thread が詰まっている間に描き終わると、
  * 詰まりが解けてから、もう読み取れているロゴをさらに待たせる。
  */
-async function introEndsAt(logo: HTMLElement | null): Promise<number> {
+async function introEndsAt(logo: HTMLElement | null, holdMs: number): Promise<number> {
   const animations = logo?.getAnimations?.();
   if (!animations) return performance.now() + STATIC_VISIBLE_MS;
   if (animations.length > 0) {
     await Promise.allSettled(animations.map((animation) => animation.ready));
-    return LOGO_HOLD_MS + Math.max(...animations.map(({ startTime, effect }) => Number(startTime) + Number(effect?.getComputedTiming().endTime)));
+    return holdMs + Math.max(...animations.map(({ startTime, effect }) => Number(startTime) + Number(effect?.getComputedTiming().endTime)));
   }
   // アニメーションが無いのは「動きを減らす」設定か、hydration より前に描き終わっているとき。
   return performance.now() + (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? STATIC_VISIBLE_MS : 0);
@@ -137,10 +137,10 @@ async function introEndsAt(logo: HTMLElement | null): Promise<number> {
 
 /**
  * `children` は、ほかのアプリが自分のロゴを自分の動きで出すため。描き終わったロゴの要素に `startup-splash-logo` を付け、
- * その要素の動きが終わる時刻を、ロゴが完成する時刻にする。
+ * その要素の動きが終わる時刻を、ロゴが完成する時刻にする。`holdMs` は、そこからロゴを残す長さ。
  * `hurried` は待ちきれない人がいるか (iPad で画面に触れた)。こまごとに尋ね、そうなら描き終わりを待たず、用意ができしだい退く。
  */
-export function StartupSplash({ children = <LogoReveal />, hurried }: { children?: ReactNode; hurried?: () => boolean }) {
+export function StartupSplash({ children = <LogoReveal />, holdMs = LOGO_HOLD_MS, hurried }: { children?: ReactNode; holdMs?: number; hurried?: () => boolean }) {
   const [phase, setPhase] = useState<"visible" | "leaving" | "hidden">("visible");
   const splashRef = useRef<HTMLDivElement>(null);
 
@@ -173,7 +173,7 @@ export function StartupSplash({ children = <LogoReveal />, hurried }: { children
 
     // 入れ替わりの途中でロゴを描き直すと一瞬欠けるので、先にデコードしておく。
     if (logo instanceof HTMLImageElement) logo.decode().catch(() => undefined);
-    void introEndsAt(logo).then((at) => {
+    void introEndsAt(logo, holdMs).then((at) => {
       introEnd = at;
     });
     window.addEventListener(APP_READY_EVENT, handleAppReady);
@@ -183,7 +183,7 @@ export function StartupSplash({ children = <LogoReveal />, hurried }: { children
       stopWaiting();
       window.clearTimeout(leaveTimeoutId);
     };
-  }, [hurried]);
+  }, [holdMs, hurried]);
 
   if (phase === "hidden") {
     return null;

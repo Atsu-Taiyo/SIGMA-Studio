@@ -16,6 +16,7 @@ import { createRoot, hydrateRoot } from "react-dom/client";
 import { StartupSplash } from "@/components/StartupSplash";
 import { AppLoading, setOpening } from "./Loading";
 import { PenReveal } from "./PenReveal";
+import { SEEN_MS } from "./pen-motion";
 import "../../packages/editor/src/styles.css";
 import "./tablet.css";
 import { CreateDialog } from "./CreateDialog";
@@ -322,7 +323,7 @@ function App() {
 // Keep the original Japanese default on devices without a choice.
 try { setAppLocale(localStorage.getItem(UI_LOCALE_STORAGE_KEY) === "en" ? "en" : "ja"); }
 catch { setAppLocale("ja"); }
-if (splash) hydrateRoot(splash, <StartupSplash hurried={() => "touched" in splash.dataset}><PenReveal turnA={!!splash.querySelector(".startup-splash-mark")}/></StartupSplash>);
+if (splash) hydrateRoot(splash, <StartupSplash holdMs={SEEN_MS} hurried={() => "touched" in splash.dataset}><PenReveal turnA={!!splash.querySelector(".startup-splash-mark")}/></StartupSplash>);
 createRoot(document.getElementById("root")!).render(
   <CommentAgentMentionsEnabled.Provider value={false}><NotebookPreferences.Provider value={props => <Settings {...props}/>}><ScreenGuard><App/></ScreenGuard></NotebookPreferences.Provider></CommentAgentMentionsEnabled.Provider>
 );

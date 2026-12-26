@@ -30,6 +30,17 @@ const made = async (page: Page) => {
   return { name, doc: JSON.parse(json as string) };
 };
 
+/** Notes when the logo begins to go, how many ms it has been whole and at rest by then. */
+const timeLogo = (page: Page) => page.addInitScript(() => new MutationObserver(changes => {
+  for (const { target } of changes) if ((target as Element).matches(".startup-splash.is-leaving")) {
+    const [motion] = (target as Element).querySelector(".startup-splash-logo")!.getAnimations();
+    // Under the splash it does not move.
+    if (motion) Object.assign(window, { seen: performance.now() - Number(motion.startTime) - Number(motion.effect!.getComputedTiming().endTime) });
+  }
+}).observe(document, { subtree: true, attributeFilter: ["class"] }));
+/** The last one. */
+const seen = (page: Page) => page.evaluate(() => (window as unknown as { seen: number }).seen);
+
 for (const [name, path, turnA] of [["starts with ∀, and then writes its logo", "/index.html", true], ["writes its logo at once when its page is loaded once more", "/again.html", false]] as const) {
   test(`the app ${name}, until the library is there`, async ({ page, request }) => {
     const wrong: string[] = [];
@@ -39,8 +50,10 @@ for (const [name, path, turnA] of [["starts with ∀, and then writes its logo",
     const drawn = await (await request.get(path)).text();
     expect(drawn).toContain("startup-splash-logo");
     expect(drawn.includes("startup-splash-mark")).toBe(turnA);
+    await timeLogo(page);
     await library(page, [note("数学")], {}, path);
     await expect(page.locator(".note-loading, [data-startup-splash]")).toHaveCount(0);
+    expect(await seen(page)).toBeGreaterThan(999);
     await button(page, "数学").click();
     expect((await sent(page, "workspace")).at(-1)).toEqual({ action: "workspace", operation: "enter", id: "数学" });
     // The page takes over what was drawn into it as it is.
@@ -82,7 +95,22 @@ test("who touches the splash does not wait for its motion, and what is under it 
   await touch(page, "touchEnd", [at[0] + 4, at[1]]);
   await page.touchscreen.tap(...at);
   await expect.poll(async () => (await sent(page, "workspace")).filter(m => m.operation === "enter")).toHaveLength(1);
-  expect(await page.evaluate(() => (window as unknown as { heard: string[] }).heard)).toEqual(["pointerdown", "touchstart", "pointerup", "click"]);
+  const heard = () => page.evaluate(() => (window as unknown as { heard: string[] }).heard.splice(0));
+  expect(await heard()).toEqual(["pointerdown", "touchstart", "pointerup", "click"]);
+
+  // The logo of a load is touched in the same way.
+  const cover = page.locator(".note-loading");
+  await loading(page, true);
+  await penComes(page);
+  await loading(page, false);
+  await touch(page, "touchStart", at);
+  await expect(cover).toHaveCount(0);
+  await touch(page, "touchEnd", at);
+  expect(await heard()).toEqual([]);
+  // A button under it is pressed as any other.
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-import-progress", { detail: { name: "教科書" } })));
+  await button(page, "キャンセル").tap();
+  expect(await sent(page, "open")).toEqual([{ action: "open", operation: "stop" }]);
 });
 
 test("a pencil which lands on the splash before the app is there does not wait either, and writes from its next stroke on", async ({ page }) => {
@@ -105,6 +133,11 @@ test("a pencil which lands on the splash before the app is there does not wait e
 });
 
 const loading = (page: Page, on: boolean) => page.evaluate(detail => window.dispatchEvent(new CustomEvent("sigma-loading", { detail })), on);
+/** The quiet second is over, in the time of the logo itself. */
+const penComes = (page: Page) => page.waitForFunction(() => {
+  const start = document.querySelector(".note-loading .startup-splash-logo")?.getAnimations()[0]?.startTime;
+  return typeof start === "number" && performance.now() > start + 1000;
+});
 /** What is seen of the logo over the app at a moment of its motion, however slow the machine is: how much of each part, and the picture. */
 async function at(page: Page, ms: number) {
   const parts = await page.locator(".note-loading").evaluate((cover, ms) => {
@@ -119,6 +152,7 @@ async function at(page: Page, ms: number) {
 }
 
 test("a note on its way shows nothing for a second, then the logo as when the app starts, and a way back when it takes long", async ({ page }) => {
+  await timeLogo(page);
   await library(page, [note("数学")]);
   const cover = page.locator(".note-loading");
   await loading(page, true);
@@ -128,15 +162,15 @@ test("a note on its way shows nothing for a second, then the logo as when the ap
   const begin = await at(page, 1000), empty = await begin.picture(.58);
   expect(begin.parts).toEqual({ ground: 1, stage: 1, logo: 0, pen: 0 });
   // The pen is in the middle of the Σ. Nothing is seen yet of what it writes after that.
-  const middle = await at(page, 1690);
+  const middle = await at(page, 1408);
   expect(middle.parts).toEqual({ ground: 1, stage: 1, logo: 0, pen: 1 });
   expect(empty.equals(await middle.picture(.58))).toBe(true);
-  const whole = await at(page, 2580), written = await whole.picture();
+  const whole = await at(page, 1930), written = await whole.picture();
   expect(whole.parts).toEqual({ ground: 1, stage: 1, logo: 1, pen: 0 });
   expect(empty.equals(await whole.picture(.58))).toBe(false);
   // What is written is the logo in every pixel, as it stands where less motion is asked for.
   await page.emulateMedia({ reducedMotion: "reduce" });
-  expect(written.equals(await (await at(page, 2580)).picture())).toBe(true);
+  expect(written.equals(await (await at(page, 1930)).picture())).toBe(true);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await expect(cover).toContainText("ノートを開いています");
   await button(page, "ノートの一覧へ").click();
@@ -151,11 +185,26 @@ test("a note on its way shows nothing for a second, then the logo as when the ap
   await page.evaluate(json => window.dispatchEvent(new CustomEvent("sigma-open", { detail: { session: "s", json, name: "数学" } })), JSON.stringify(sample([text("p_1", "本文の一行目")])));
   await expect(page.locator(".editor-canvas .page-canvas")).toContainText("本文の一行目");
   await expect(cover).toHaveCount(0);
+
+  // Once the pen has come it writes the logo to its end, however soon after that the load is over.
+  await loading(page, true);
+  await penComes(page);
+  await loading(page, false);
+  await expect(cover).toHaveCount(0);
+  expect(await seen(page)).toBeGreaterThan(999);
 });
 
-test("where less motion is asked for, the whole logo comes after the same second", async ({ page }) => {
+test("where less motion is asked for, the whole logo is there at once, or after the same second, and is seen as long", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await library(page);
+  await timeLogo(page);
+  await library(page, [], {}, "/index.html");
+  await expect(splash(page)).toHaveCount(0);
+  expect(await seen(page)).toBeGreaterThan(999);
+  await loading(page, true);
+  await penComes(page);
+  await loading(page, false);
+  await expect(page.locator(".note-loading")).toHaveCount(0);
+  expect(await seen(page)).toBeGreaterThan(999);
   await loading(page, true);
   await expect(page.locator(".note-loading .note-reveal")).toBeHidden();
   expect((await at(page, 800)).parts).toMatchObject({ ground: 0, stage: 0, logo: 1 });

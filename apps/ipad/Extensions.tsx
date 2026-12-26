@@ -137,10 +137,10 @@ export function ExtensionsPanel() {
       <Button tone="secondary" disabled={busy} onClick={() => choose()}><Icon name="addFont" size={14}/>{nameOf("addFont")}</Button>
       <Button tone="ghost" disabled={busy} aria-label="一覧を読み直す" onClick={() => perform("check")} iconOnly><Icon name="refresh"/></Button>
     </Inline>
-    {busy ? <LoadingPart>処理中…</LoadingPart> : (retry || failed) && <Inline justify="between">
+    <LoadingPart on={busy} words="処理中…">{(retry || failed) && <Inline justify="between">
       <span role="alert">{retry ? "操作に失敗しました" : "配布書体を確認できません"}</span>
       <Button tone="ghost" onClick={() => retry ? void run(retry) : perform("check")}>やり直す</Button>
-    </Inline>}
+    </Inline>}</LoadingPart>
     {missing.filter(id => !rows.some(row => row.id === id)).map(id => <Inline key={id} justify="between">
       <span>未登録の書体 · {id.slice(-6)}</span>
       <Button tone="secondary" disabled={busy} onClick={() => choose(id)}>ファイルを選択</Button>
