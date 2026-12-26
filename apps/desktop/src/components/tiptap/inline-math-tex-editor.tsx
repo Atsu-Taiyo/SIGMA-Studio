@@ -267,7 +267,8 @@ export const InlineMathTexEditor = forwardRef<HTMLTextAreaElement, InlineMathTex
                   if (!input) return;
                   input.focus({ preventScroll: true });
                   // The initial caret is after the command. Put symbols inside its closing brace.
-                  if (input.selectionStart === tex.length && tex.endsWith("}")) input.setSelectionRange(tex.length - 1, tex.length - 1);
+                  const { value, selectionStart } = input;
+                  if (selectionStart === value.length && value.endsWith("}")) input.setSelectionRange(selectionStart - 1, selectionStart - 1);
                   insertTemplateIntoFocusedInlineMathField(source);
                 }}>{symbol}</Button>)}
             </Inline>
