@@ -160,3 +160,13 @@ test("実験図を分解せず、ラベルをタップして化学式を直せ�
     blocks: [{ children: [{ type: "mathInline", tex: "\\ce{NaCl (aq)}" }] }],
   } });
 });
+
+test("書式・数式ツールの数式ボタンから、マウスなしで化学反応式を本文に入れられる", async ({ page }) => {
+  await start(page, material([], undefined, [text("p_a", LONG)]));
+  await button(page, "テキスト・数式").tap();
+  await button(page, "書式・数式ツール").tap();
+  await button(page, "数式").tap();
+  const section = page.locator(".inline-math-template-group").filter({ hasText: "化学反応式" });
+  await section.getByRole("button").first().tap();
+  await expect(page.locator("textarea.inline-math-tex-field")).toHaveValue("\\ce{2H2 + O2 -> 2H2O}");
+});

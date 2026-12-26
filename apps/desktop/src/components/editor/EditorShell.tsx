@@ -3428,6 +3428,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
 
   const scheduleInlineMathMenuClose = () => {
     cancelInlineMathMenuClose();
+    if (embeddedHost?.notebook) return;
     inlineMathMenuCloseTimeoutRef.current = window.setTimeout(() => {
       inlineMathMenuCloseTimeoutRef.current = null;
       setInlineMathMenuOpen(false);
@@ -3448,6 +3449,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setColorStylePanel(null);
     setLineEndpointMenu(null);
 
+    // Tablets cannot hover over Σ. A tap opens the same templates as on the desktop.
+    if (embeddedHost?.notebook) { openInlineMathMenu(); return; }
     setInlineMathMenuOpen(false);
     insertInlineMath("", getActiveTextTarget());
     setStatusMessage(tEditor("status.mathAdded"));

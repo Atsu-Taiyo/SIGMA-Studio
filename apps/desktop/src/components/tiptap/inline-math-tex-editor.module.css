@@ -116,7 +116,7 @@
     padding-inline: var(--space-xs);
   }
 
-  .reaction button {
+  .popover .reaction button {
     min-width: 44px;
     min-height: 44px;
   }

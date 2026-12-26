@@ -449,15 +449,15 @@ const choose = async (page: Page, id: string) => {
 const HEADER = ".page-running-direct-editor.header .ProseMirror";
 const tapHeader = async (page: Page) => { const paper = (await page.locator(".page-canvas").first().boundingBox())!; await page.touchscreen.tap(paper.x + paper.width * .75, paper.y + paper.width * .05); await expect(page.locator(HEADER)).toBeFocused(); };
 
-test("文字の書式は、書いている所の島だけにあり、上の島には数式と書式・数式ツールだけが残る", async ({ page }) => {
+test("文字の書式は、書いている所の島だけにあり、上の島には数式・化学反応式と書式・数式ツールが残る", async ({ page }) => {
   await begin(page, around());
   const top = page.locator("[data-island=tool]"), row = top.locator("[data-row=text]");
   // Before anything is written, and while it is.
-  expect(await named(row)).toEqual(["数式", "書式・数式ツール"]);
+  expect(await named(row)).toEqual(["数式", "化学反応式", "書式・数式ツール"]);
   await expect(island(page)).toHaveCount(0);
   const { width } = (await top.boundingBox())!;
   await inBox(page, "box");
-  expect(await named(row)).toEqual(["数式", "書式・数式ツール"]);
+  expect(await named(row)).toEqual(["数式", "化学反応式", "書式・数式ツール"]);
   expect((await top.boundingBox())!.width).toBe(width);
   // Three show a letter or a number: that is how they look now, in the picture of the PC as well.
   expect(await named(island(page))).toEqual(["選択範囲を太字に", "選択範囲を斜体に", "選択範囲に下線", "!選択範囲を枠で囲む", "囲み文字の種類と上下余白 0px", "!文字色", "文字背景色", "!フォント: M PLUS 1p",
