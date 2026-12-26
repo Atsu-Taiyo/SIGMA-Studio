@@ -872,10 +872,16 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
   // 再ページ割り 1 回ぶんの実測。打鍵ごとに rAF で走るので、ここが 1 フレームを超えると
   // そのまま入力の詰まりになる (perf-probe の typing フェーズがこの measure を見る)。
   const recompute = useCallback(
-    (): "measured" | "skipped" | "unavailable" =>
-      measurePerformance("PageCanvasEditor.recompute", () => windowed
+    (): "measured" | "skipped" | "unavailable" | "animating" => {
+      // WebKit は紙が滑る間、倍率を読んでから各段落の矩形を読むまでにも transform を進める。
+      // 別の倍率で割った誤差は下のページほど大きく、変位を引いても自然位置に戻らない。
+      // 紙自体のアニメーションだけを待つ。指で動かす間の直接指定は同期計測の途中で変わらない。
+      const stack = flowRef.current?.closest(".page-stack");
+      if (stack?.getAnimations().some(animation => animation.playState === "running")) return "animating";
+      return measurePerformance("PageCanvasEditor.recompute", () => windowed
         ? atPaperScale(flowRef.current, recomputeLayout)
-        : recomputeLayout()),
+        : recomputeLayout());
+    },
     [flowRef, recomputeLayout, windowed],
   );
 
@@ -932,13 +938,19 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     }
     scheduledRecomputeRef.current = () => {
       recomputeFrameRef.current = null;
+      const result = recomputeRef.current();
+      if (result === "animating") {
+        // 予約の理由と削除前の基準を更新する要求を保つ。中断して同じ倍率に戻っても測る。
+        recomputeFrameRef.current = window.requestAnimationFrame(scheduledRecomputeRef.current);
+        return;
+      }
       countPerformanceEvent("PageCanvasEditor.deferredRecompute");
       // A skipped (stale) measurement leaves the baseline alone too — updating it from a
       // measurement we refused to adopt would drift every anchored shape. No retry is scheduled
       // from here: the render that made the measurement stale commits its own layout effect.
       // The pending flag is cleared either way, so it cannot leak into a later ResizeObserver or
       // fonts.ready run — those must never touch `prevMeasureRef`.
-      if (spaceAfterSessionRef.current.consumeBaselineRefresh(recomputeRef.current() === "measured")) {
+      if (spaceAfterSessionRef.current.consumeBaselineRefresh(result === "measured")) {
         const measured = previousMeasurementRef.current;
         if (measured) prevMeasureRef.current = { docId: measured.docId, extents: latestMeasureRef.current };
       }
@@ -1124,7 +1136,12 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       // 計測を持ち越さない。
       markFullMeasureDirty("structural");
       lineMeasureCacheRef.current.clear();
-      if (recompute() !== "measured") {
+      const result = recompute();
+      if (result === "animating") {
+        scheduleRecompute(true);
+        return;
+      }
+      if (result !== "measured") {
         // Nothing was adopted, so the baseline must not move either — updating it from a
         // measurement we refused would drift every anchored shape.
         //
