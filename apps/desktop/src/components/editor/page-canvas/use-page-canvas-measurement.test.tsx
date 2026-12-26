@@ -224,6 +224,43 @@ describe("a zoom", () => {
     }
   });
 
+  it.each(["fonts", "structural"])("keeps the last layout while the paper glides and measures %s at rest", async reason => {
+    const stack = document.createElement("div"), paragraph = document.createElement("p");
+    stack.className = "page-stack";
+    flow.replaceWith(stack); stack.append(flow); editor.append(paragraph);
+    paragraph.dataset.sigmaDocId = "body"; paragraph.textContent = "body";
+    const animations = vi.spyOn(stack, "getAnimations").mockReturnValue([]);
+    let top = 34825;
+    flow.getBoundingClientRect = () => new DOMRect(0, -30000, 500, 46000);
+    paragraph.getBoundingClientRect = () => new DOMRect(0, top - 30000, 500, 40);
+    const bodyTop = () => owner.layoutViewState.blockRects.get("body")?.top;
+    try {
+      await act(async () => { fonts.dispatchEvent(new Event("loadingdone")); });
+      await flushFrames();
+      expect(bodyTop()).toBe(34825);
+      // WebKit can advance the transform between reading the scale and reading a later paragraph.
+      animations.mockReturnValue([{ playState: "running" } as Animation]);
+      top = 34715;
+      if (reason === "fonts") {
+        await act(async () => { fonts.dispatchEvent(new Event("loadingdone")); });
+      } else {
+        inputs = { ...inputs, content: { ...inputs.content, historyRevision: 1 } };
+        await act(async () => render());
+      }
+      await flushFrames();
+      expect(bodyTop()).toBe(34825);
+      expect(owner.isLayoutSettled()).toBe(false);
+      // The glide may also be cancelled without a change of the committed zoom.
+      animations.mockReturnValue([]);
+      top = 34845;
+      await flushFrames();
+      expect(bodyTop()).toBe(34845);
+      expect(owner.isLayoutSettled()).toBe(true);
+    } finally {
+      stack.remove();
+    }
+  });
+
   it("lets go of the handle under a block, whose way was counted at the zoom before", async () => {
     const cancel = vi.fn(), session = inputs.spaceAfter.spaceAfterSessionRef.current;
     owner.cancelBlockSpaceAfterDragRef.current = cancel;
