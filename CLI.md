@@ -61,18 +61,18 @@ node ./sigma.cjs skill export .agents/skills --all
 
 ## 3. デザインテンプレートの参照・適用・登録
 
-ログイン不要・オフラインで、公式テンプレート 9 種・ユーザー登録テンプレート・CLI 組込 2 種を調べ、教材に適用したり新しいテンプレートとして登録したりできます。
+ログイン不要・オフラインで、公式テンプレート 9 種・ユーザー登録テンプレートを調べ、教材に適用したり新しいテンプレートとして登録したりできます。
 
 ### 調べて参考にする・教材を作る
 
 ```sh
-# テンプレート一覧（公式 9 種・ユーザー登録・CLI 組込 2 種）
+# テンプレート一覧（公式 9 種・ユーザー登録）
 node ./sigma.cjs template list
 
 # デザイン構造（用紙・余白・段組・柱・書体・色・枠・見本ブロック JSON・update_page_layout パッチ）を参照
 node ./sigma.cjs template show guided_examples
 
-# 紙面の見た目も PNG で確認（既定: 公式=teacher、ユーザー/CLI=student）
+# 紙面の見た目も PNG で確認（既定: 公式=teacher、ユーザー=student）
 node ./sigma.cjs template show todai --png-dir ./tpl-preview
 
 # テンプレートから手元教材を新規作成
