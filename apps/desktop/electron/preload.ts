@@ -417,6 +417,18 @@ const desktopAPI = {
     getGeneratedImage(runId: string, imageId: string): Promise<{ dataUrl: string | null }> {
       return ipcRenderer.invoke("ai-edit:generated-image", runId, imageId);
     },
+    openPdfPreview(source: unknown): Promise<unknown> {
+      return ipcRenderer.invoke("ai-edit:pdf-preview-open", source);
+    },
+    getPdfPreviewPage(previewId: string, pageNumber: number): Promise<unknown> {
+      return ipcRenderer.invoke("ai-edit:pdf-preview-page", previewId, pageNumber);
+    },
+    openPdfPreviewExternally(previewId: string): Promise<{ ok: boolean }> {
+      return ipcRenderer.invoke("ai-edit:pdf-preview-open-externally", previewId);
+    },
+    closePdfPreview(previewId: string): Promise<void> {
+      return ipcRenderer.invoke("ai-edit:pdf-preview-close", previewId);
+    },
     run(
       payload: unknown,
       onEvent: (event: AiEditEvent) => void,

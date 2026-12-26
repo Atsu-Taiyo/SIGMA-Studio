@@ -11,6 +11,7 @@ import { createTranslator } from "@/lib/i18n";
 import { resolveDesktopPromptLocale } from "../desktop-settings";
 import { runAiEditForIpc } from "../ai-edit";
 import { AiEditPdfPreparationCancelledError, prepareAiEditPdfAttachments, type PreparedAiEditPdfs } from "../ai-edit-pdf-attachments";
+import type { AiEditPdfPreviews } from "../ai-edit-pdf-preview";
 import type { AiEditPdfStore } from "../ai-edit-pdf-store";
 import { buildCancelledMcpEditRunResult, withFigureReadOnlyWarning } from "../ai-edit-shared";
 import { LocalAiEditChatRoomStore } from "../ai-edit-chat-room-store";
@@ -103,6 +104,7 @@ export interface RegisterAiEditIpcDeps {
   localAiEditRunLogStore: LocalAiEditRunLogStore;
   localAiEditChatRoomStore: LocalAiEditChatRoomStore;
   aiEditPdfStore: AiEditPdfStore;
+  aiEditPdfPreviews: AiEditPdfPreviews;
   localMcpProposalStore: LocalMcpEditProposalStore;
   localChatgptRunContextStore: LocalAiEditRunContextStore;
   localGeminiRunContextStore: LocalAiEditRunContextStore;
@@ -126,6 +128,7 @@ export function registerAiEditIpc(deps: RegisterAiEditIpcDeps): void {
     localAiEditRunLogStore,
     localAiEditChatRoomStore,
     aiEditPdfStore,
+    aiEditPdfPreviews,
     localMcpProposalStore,
     localChatgptRunContextStore,
     localGeminiRunContextStore,
@@ -137,6 +140,11 @@ export function registerAiEditIpc(deps: RegisterAiEditIpcDeps): void {
     resolveMcpServerScriptPath,
     pendingRenderDocuments,
   } = deps;
+
+  ipcMain.handle("ai-edit:pdf-preview-open", async (_event, source: unknown) => aiEditPdfPreviews.openPreview(source));
+  ipcMain.handle("ai-edit:pdf-preview-page", async (_event, previewId: unknown, pageNumber: unknown) => aiEditPdfPreviews.page(previewId, pageNumber));
+  ipcMain.handle("ai-edit:pdf-preview-open-externally", async (_event, previewId: unknown) => aiEditPdfPreviews.openExternally(previewId));
+  ipcMain.handle("ai-edit:pdf-preview-close", async (_event, previewId: unknown) => aiEditPdfPreviews.closePreview(previewId));
 
   ipcMain.handle("ai-edit:generated-image", async (_event, runId: unknown, imageId: unknown) => {
     if (typeof runId !== "string" || typeof imageId !== "string" || runId.length > 256) return { dataUrl: null };

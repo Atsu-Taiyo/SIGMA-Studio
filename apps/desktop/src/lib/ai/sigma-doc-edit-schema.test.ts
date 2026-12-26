@@ -1522,6 +1522,18 @@ describe("applySigmaDocMutationOp", () => {
     });
   });
 
+  it("draws or removes the rule between document columns, on every page", () => {
+    const document = ensurePageLayout(createDocument([{ type: "paragraph", id: "p_1", children: [{ type: "text", text: "本文" }] }]));
+    const op = { operation: "setDocumentColumns" as const, summary: "段の間に線を引きました。", columnCount: 2 };
+    const ruled = applySigmaDocMutationOp(document, { ...op, columnRule: { style: "solid", widthPx: 1 } }).nextDocument;
+    expect(ruled.pageLayout!.flow).toMatchObject({ columnCount: 2, columnRule: { style: "solid", widthPx: 1 } });
+    // 省略したら、今の罫線を残す。
+    expect(applySigmaDocMutationOp(ruled, op).nextDocument.pageLayout!.flow).toEqual(ruled.pageLayout!.flow);
+    const cleared = applySigmaDocMutationOp(ruled, { ...op, columnRule: { style: "none" } }).nextDocument;
+    expect((cleared.pageLayout!.flow as { columnRule?: { style: string } }).columnRule?.style ?? "none").toBe("none");
+    expect(() => applySigmaDocMutationOp(document, { ...op, columnRule: { style: "wavy" } } as never)).toThrow();
+  });
+
   it("rejects an invalid document column count", () => {
     const document = createDocument([
       { type: "paragraph", id: "p_1", children: [{ type: "text", text: "本文" }] },

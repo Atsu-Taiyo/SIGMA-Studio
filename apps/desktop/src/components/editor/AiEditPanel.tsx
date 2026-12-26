@@ -823,6 +823,7 @@ export function AiEditPanel({
                 <UserTurnView
                   key={turn.id}
                   turn={turn}
+                  roomId={activeRoomId}
                   turnRef={(element) => setUserTurnElement(turn.id, element)}
                   onResend={resendQueuedTurn}
                 />

@@ -92,8 +92,24 @@ export type DesktopAiEditChatRoomSaveResult =
   | { ok: true; room: DesktopAiEditChatRoom }
   | { ok: false; error: string };
 
+export type DesktopPdfPreviewFailure = "missing" | "password" | "invalid" | "failed";
+
+/** 送る前の PDF は中身を渡し、送った後は会話に残した PDF を指す。 */
+export type DesktopPdfPreviewSource =
+  | { kind: "draft"; name: string; bytes: Uint8Array }
+  | { kind: "sent"; name: string; roomId: string; attachmentId: string; fileSize: number | null };
+
 export interface DesktopAiEditAPI {
   getGeneratedImage?(runId: string, imageId: string): Promise<{ dataUrl: string | null }>;
+
+  /** 添付した PDF をアプリの中で見る。使い終えたら必ず closePdfPreview を呼ぶ。 */
+  openPdfPreview?(source: DesktopPdfPreviewSource): Promise<{ ok: true; previewId: string } | { ok: false; reason: DesktopPdfPreviewFailure }>;
+  getPdfPreviewPage?(previewId: string, pageNumber: number): Promise<
+    | { ok: true; bytes: Uint8Array; mimeType: string; pageCount: number }
+    | { ok: false; reason: DesktopPdfPreviewFailure }
+  >;
+  openPdfPreviewExternally?(previewId: string): Promise<{ ok: boolean }>;
+  closePdfPreview?(previewId: string): Promise<void>;
 
   run(
     payload: unknown,

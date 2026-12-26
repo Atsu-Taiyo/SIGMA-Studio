@@ -1,4 +1,5 @@
 import { createTranslator } from "@/lib/i18n";
+import type { PageGeometry } from "@/lib/pdf-import/page-geometry";
 import { describe, expect, it } from "vitest";
 import { buildMathliveContextPrompt } from "./ai-edit-runtime";
 
@@ -539,6 +540,31 @@ describe("attachment hint", () => {
     expect(en).toContain("pageStart=5");
     expect(en).not.toMatch(/\{\{|turn\.pdf/);
     expect(ja).not.toMatch(/\{\{|turn\.pdf/);
+  });
+
+  it("adds the measured layout and the reproduction steps only when a page is to be reproduced", () => {
+    const geometry = { pageLayout: { preset: "B4", orientation: "landscape" } } as unknown as PageGeometry;
+    const build = (instruction: string, extra: Partial<Parameters<typeof buildMcpEditTurnPrompt>[1]> = {}, locale: "ja" | "en" = "ja") => buildMcpEditTurnPrompt("claude", {
+      instruction, fileId: "file_1", runId: "run_pdf",
+      attachments: [{ id: "a", name: "a.pdf", mimeType: "application/pdf", pdf: { delivery: "document", pageCount: 8, pageGeometry: [{ pageNumber: 2, geometry }] } }],
+      ...extra,
+    }, locale);
+    const ja = build("2ページ目を再現して");
+    expect(ja).toContain(JSON.stringify(geometry));
+    expect(ja).toContain("compareWith");
+    expect(ja.indexOf(JSON.stringify(geometry))).toBeLessThan(ja.indexOf("ユーザーの指示:"));
+    const en = build("Reproduce page 2", {}, "en");
+    expect(en).toContain(JSON.stringify(geometry));
+    expect(en).toContain("compareWith");
+    expect(en).not.toMatch(/\{\{|turn\.pdf/);
+
+    expect(build("この資料を要約して")).not.toContain("compareWith");
+    expect(build("2ページ目を再現して", { readOnly: true })).not.toContain("compareWith");
+    expect(build("レイアウトまで再現して", { attachments: [] })).not.toContain("compareWith");
+    // 前の発言で渡した PDF への念押しでも、手順は要る。
+    expect(build("レイアウトまで再現して", {
+      attachments: [], conversationPdfs: [{ id: "a", name: "a.pdf", mimeType: "application/pdf", pdf: { delivery: "conversation", pageCount: 8 } }],
+    })).toContain("compareWith");
   });
 
   it("tells every provider which place each numbered image comment points at", () => {

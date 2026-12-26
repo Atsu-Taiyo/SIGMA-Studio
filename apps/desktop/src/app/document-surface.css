@@ -430,10 +430,12 @@
 .print-box-block {
   /* A filled outer title must not turn a nested box's ordinary title white. */
   --sigma-doc-box-title-color: initial;
+  --box-margin: initial;
+  --box-margin-x: initial;
   position: relative;
   box-sizing: border-box;
-  width: 100%;
-  margin: var(--doc-box-margin);
+  width: calc(100% - var(--box-margin-x, 0px));
+  margin: var(--box-margin, var(--doc-box-margin));
   padding:
     var(--sigma-doc-box-padding-top, var(--doc-box-padding-y))
     var(--sigma-doc-box-padding-right, var(--doc-box-padding-x))

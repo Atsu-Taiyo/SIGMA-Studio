@@ -715,6 +715,11 @@ const runSeqByRoom = new Map<string, number>();
 // store stays a plain, provider-agnostic data store.
 const pendingRunParams = new Map<string, RunParams>();
 
+/** 順番待ちの発言に付けた添付の中身。送った後は null (会話に残した側から読む)。 */
+export function getQueuedAttachmentDataUrl(turnId: string, attachmentId: string): string | null {
+  return pendingRunParams.get(turnId)?.turnAttachments.find((attachment) => attachment.id === attachmentId)?.dataUrl ?? null;
+}
+
 // assistantTurnId -> the underlying desktop IPC runId for that turn's
 // in-flight ai-edit:run call. Populated via runAiEditViaDesktopRuntime's
 // onRunId callback (fired synchronously, before the call resolves) and
