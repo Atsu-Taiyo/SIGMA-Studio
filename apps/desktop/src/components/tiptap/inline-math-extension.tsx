@@ -1233,22 +1233,22 @@ function InlineMathTexField({
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const onInputRef = useRef(onInput);
   const onInitialFocusRef = useRef(onInitialFocus);
-  const draftTexRef = useRef(tex);
   const committedRef = useRef(false);
   const commandReferenceOpenRef = useRef(false);
   const armedEdgeRef = useRef<"left" | "right" | null>(null);
   const [draftTex, setDraftTex] = useState(tex);
+  // 初回の描画を待つ間にも入力できる。次のフレームに古い式を書き戻さず、
+  // 外部から式が変わったときだけ、描画前に下書きを切り替える。
+  const [sourceTex, setSourceTex] = useState(tex);
+  if (sourceTex !== tex) {
+    setSourceTex(tex);
+    setDraftTex(tex);
+  }
 
   useEffect(() => {
     onInputRef.current = onInput;
     onInitialFocusRef.current = onInitialFocus;
   }, [onInitialFocus, onInput]);
-
-  useEffect(() => {
-    draftTexRef.current = tex;
-    const syncFrame = window.requestAnimationFrame(() => setDraftTex(tex));
-    return () => window.cancelAnimationFrame(syncFrame);
-  }, [tex]);
 
   // Placing the initial caret exactly once on mount is not enough. The textarea lives inside a
   // `ToolbarPopover`, which renders `null` until its portal host is resolved in a layout effect,
@@ -1333,7 +1333,6 @@ function InlineMathTexField({
 
   const updateDraft = useCallback((nextTex: string, cursor = nextTex.length) => {
     const nextCursor = clampInlineMathTexCursor(cursor, nextTex);
-    draftTexRef.current = nextTex;
     setDraftTex(nextTex);
     onInputRef.current(nextTex, nextCursor);
     return nextCursor;
@@ -1387,17 +1386,17 @@ function InlineMathTexField({
         input.selectionEnd ?? input.selectionStart ?? input.value.length,
         (event as CustomEvent<InsertInlineMathTemplateDetail>).detail.tex,
       );
-      // React の打鍵処理の外 (先打ちの流し込み) から来るので、値を同期で描いてからキャレットを置く。
-      // 描く前に次のフレームのキャレット設定が走ると、空の値に置かれて末尾へずれる。
-      flushSync(() => applyInlineMathTexChange(change));
+      // 続く入力や選択を上書きしないよう、値を描いた直後にキャレットも確定する。
+      flushSync(() => updateDraft(change.tex, change.cursor));
+      input.setSelectionRange(change.cursor, change.cursor);
     };
     document.addEventListener(INSERT_INLINE_MATH_TEMPLATE_EVENT, handleTemplate);
     return () => document.removeEventListener(INSERT_INLINE_MATH_TEMPLATE_EVENT, handleTemplate);
-  }, [applyInlineMathTexChange, locked, markUserInteraction]);
+  }, [locked, markUserInteraction, updateDraft]);
 
   const readDraft = useCallback((input: HTMLTextAreaElement | null) => (
-    normalizeInlineMathTexLiteralInput(input?.value ?? draftTexRef.current)
-  ), []);
+    normalizeInlineMathTexLiteralInput(input?.value ?? draftTex)
+  ), [draftTex]);
   useImperativeHandle(takeDraftRef, () => () => readDraft(inputRef.current), [readDraft]);
 
   const commit = (element: EventTarget | null, action: "after" | "backspace" | "before" | "commit" = "commit") => {
