@@ -1349,24 +1349,24 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   }, [canvas, finger, tablet, mode.scribble, visit, board]);
   useEffect(() => () => sendToTablet({action:"tool"}), []);
 
-  /** `letters`: where in the text being written they are selected, when the question is about them. */
-  async function query(letters?: Area) {
-    const part = letters ?? about;
+  /** `typed`: where in the text being written letters are selected, when the question is about them. */
+  async function query(typed?: Area) {
+    const part = typed ?? about;
     if (!part || !canvas) return;
     const { screen, scale } = canvasSpace(canvas);
     const p = screen({ x:part.left, y:part.top });
     const rect = { x:p.x, y:p.y, width:part.width*scale, height:part.height*scale };
-    const polygon = letters ? undefined : region?.polygon?.map(screen);
+    const polygon = typed ? undefined : region?.polygon?.map(screen);
     asked.current = { x: part.left, y: part.top, w: part.width, h: part.height };
     setRevealed(new Set());
-    const leave = () => { clear(); if (letters) endWriting(); if (letters && visit) act({ type: "edited" }); };
+    const leave = () => { clear(); if (typed) endWriting(); if (typed && visit) act({ type: "edited" }); };
     // The text keeps the keyboard until it is in the picture: the paper may move when that goes.
-    if (letters && notebookHost()) window.addEventListener("sigma-picture-taken", leave, { once: true });
+    if (typed && notebookHost()) window.addEventListener("sigma-picture-taken", leave, { once: true });
     else leave();
     if (notebookHost()) {
       const alone = onlyThePage();
       // The iPad colors what is selected over the page, and that would be in the picture.
-      if (letters) window.getSelection()?.collapseToEnd();
+      if (typed) window.getSelection()?.collapseToEnd();
       await alone;
       sendToTablet({action:"question", rect, ...(polygon && {polygon})});
       return;
@@ -1399,7 +1399,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   }
 
   /** The last row of the card beside the text being written. The editor hears a moment later which letters are selected: until then a comment would go to all of the paragraph. */
-  const letters: LetterActions = { ask: () => { const part = canvas && selectedArea(canvas); if (part) void query(part); },
+  const letterActions: LetterActions = { ask: () => { const part = canvas && selectedArea(canvas); if (part) void query(part); },
     comment: (placeForComment() ?? { type: "block" }).type === "block" ? undefined : commentHere };
 
   const tapeSwitch = tapes.length ? { open: revealed.size > 0,
@@ -1665,9 +1665,9 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
         comment={commentHere}/>}
       {pasteAt && <PasteAction canvas={canvas} scale={scale} at={pasteAt} paste={() => { selection.paste(pasteAt); setPasteAt(undefined); }}/>}
     </>,canvas)}
-    {canvas && textTools && <WrittenFormat writing={inline || area ? undefined : writing} canvas={canvas} scale={scale} toolbar={textTools} letters={letters} page={textPage} open={setTextPage} paragraph={openBodyMenu}/>}
+    {canvas && textTools && <WrittenFormat writing={inline || area ? undefined : writing} canvas={canvas} scale={scale} toolbar={textTools} letters={letterActions} page={textPage} open={setTextPage} paragraph={openBodyMenu}/>}
     {canvas && inline &&
-      <NotebookShapeEditor key={inline.id} shape={inline} paper={linesEndAt(doc)} canvas={canvas} scale={scale} commit={commit} toolbar={textTools} letters={letters} chart={() => { setEditing(undefined); selection.chart(); }}
+      <NotebookShapeEditor key={inline.id} shape={inline} paper={linesEndAt(doc)} canvas={canvas} scale={scale} commit={commit} toolbar={textTools} letters={letterActions} chart={() => { setEditing(undefined); selection.chart(); }}
         close={() => { setEditing(undefined); selection.choose([inline.id]); }}/>}
     {editing && canvas && editingType === "graph2dShape" && <NotebookGraphSettings key={editing} doc={doc} shapeId={editing} canvas={canvas} commit={commit}
       drawn={() => selection.figures().find(s => s.id === editing)} close={() => setEditing(undefined)}/>}
