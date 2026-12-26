@@ -5,7 +5,7 @@ import { commitInlineMathDrafts } from "@/components/tiptap/inline-math-draft-co
 import { requestInlineMathEdit } from "@/components/tiptap/inline-math-edit-request";
 import { IconButton } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
-import { syncChartDataSnapshots, type OverlayShape, type SigmaDocument } from "@/features/document";
+import { normalizeOverlayGroups, syncChartDataSnapshots, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { getCalloutTextRect, getShapeBounds, getShapeRotation, getShapeRotationPivot, isOverlayRichTextShape, textBoxSpan, type TextBoxPaper } from "@/features/drawing";
 import { useT } from "@/lib/i18n/react";
 import { createId } from "@/lib/id";
@@ -121,7 +121,7 @@ export function NotebookShapeEditor({ shape: noted, paper, canvas, scale, commit
           return;
         }
       }
-      if (event.target.closest(".ML__keyboard") || (editor.view.dom.contains(event.target) && event.target.closest(".inline-math-node"))) return;
+      if (event.target.closest(".ML__keyboard, .inline-math-tex-popover") || (editor.view.dom.contains(event.target) && event.target.closest(".inline-math-node"))) return;
       flush();
     };
     window.addEventListener("pointerdown", outside, true);
@@ -145,6 +145,8 @@ export function NotebookShapeEditor({ shape: noted, paper, canvas, scale, commit
     ahead.current = { of: shape, box: { ...now(), props: next.props } as Part };
     if (next === current) return doc;
     const changed = shapes.map(s => s === current ? next : s);
+    // A formula can resize its label. Keep the apparatus bounds identical before and after reload.
+    if (next.type === "text" && next.parentId) return withInkShapes(doc, normalizeOverlayGroups(changed));
     // A chart keeps the data of its table, for the time when the table is gone.
     return withInkShapes(doc, next.type === "tableShape" ? syncChartDataSnapshots(changed) : changed);
   }, measured ? { coalesce: true } : { historyGroup });
@@ -199,7 +201,7 @@ export function NotebookShapeEditor({ shape: noted, paper, canvas, scale, commit
             props: { ...s.props, w, h, table },
           }) : s, pull)}/>
       ) : <>
-        <OverlayTextShapeEditor shape={shape} editing showSpaceHandle={false} externalRevision={0} onFocus={focus} onCancel={finish}
+        <OverlayTextShapeEditor shape={shape} editing showSpaceHandle={false} openReactionOnFocus={false} externalRevision={0} onFocus={focus} onCancel={finish}
           getTextBoxSpan={() => textBoxSpan(now(), paper)}
           // As high as it was shown: nothing is measured any more where this editor closes with a formula.
           onChange={(_, blocks, w) => change(s => isOverlayRichTextShape(s) ? sizedBox({ ...s, props: { ...s.props, blocks } } as typeof s, { w, h: now().props.h }) : s)}

@@ -1,6 +1,7 @@
 import type { NamedIcon } from "@/components/ui/icons";
 import { removeShapes, type OverlayBounds, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { getShapeBounds, isOverlayRichTextShape, START_TEXT_BOX_WIDTH } from "@/features/drawing";
+import { REACTION_TEMPLATE } from "@/lib/inline-math-templates";
 import { createId } from "@/lib/id";
 import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { buildInsertShape } from "../overlay-canvas/shapes/create-shape";
@@ -39,11 +40,11 @@ export interface InsertItem {
 }
 
 /** The desktop text tool's box with a single inline formula, outside the body. As wide as the formula in it (`useBoxSizes`). */
-export function newFormula(id = createId("overlay_shape")) {
+export function newFormula(id = createId("overlay_shape"), tex = "") {
   const shape = buildInsertShape({ kind: "insert", command: "text" }, { x: 0, y: 0 }, { x: START_TEXT_BOX_WIDTH, y: 0 }, id);
   if (shape?.type !== "text") throw new Error("Expected a text box");
   shape.props.blocks = [{ type: "paragraph", id: createId("p"), children: [
-    { type: "mathInline", id: createId("m_inline"), display: "inline", semanticRole: "expression", tex: "" },
+    { type: "mathInline", id: createId("m_inline"), display: "inline", semanticRole: "expression", tex },
   ] }];
   return shape;
 }
@@ -72,6 +73,7 @@ export const INSERT_ITEMS: InsertItem[] = [
   { icon: "camera", run: context => context.photo("camera") },
   { icon: "scan", run: context => context.photo("scan") },
   { icon: "math", run: context => context.place([newFormula()]) },
+  { icon: "reaction", run: context => context.place([newFormula(undefined, REACTION_TEMPLATE.tex)]) },
   { icon: "graph", run: context => context.pull("graph") },
   { icon: "graph3d", run: context => context.pull("graph3d") },
   { icon: "apparatus", run: context => context.materials("apparatus") },

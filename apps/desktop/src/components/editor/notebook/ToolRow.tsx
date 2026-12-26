@@ -19,6 +19,7 @@ import { onPaperPress } from "./page-panel";
 import { FigureChoices, type FigureListControl } from "./ToolOptions";
 import type { TextFormat } from "./text-format";
 import { WRITE_KINDS, type Hand, type WriteKind } from "./tool-state";
+import { REACTION_TEMPLATE } from "@/lib/inline-math-templates";
 import { onceConverted } from "./use-text-boxes";
 
 type Change = (next: Partial<InkPreferences>) => void;
@@ -160,7 +161,7 @@ function Erases({ preferences, change }: { preferences: InkPreferences; change: 
 
 /** What the row of the text tool reaches of the editor: the format of the text being written, a formula in it, and the ribbon. */
 export interface NotebookText extends TextFormat {
-  math(): void;
+  math(tex?: string): void;
   /** The whole ribbon of the editor, for everything else. */
   ribbon(): void;
 }
@@ -168,7 +169,7 @@ const keepText = (e: { preventDefault(): void }) => e.preventDefault();
 /** In an island over the paper: what the text tool has besides the format, which is right beside the text (`TextIsland`). */
 function TextInserts({ text: { math, ribbon } }: { text: NotebookText }) {
   const nameOf = useIconName();
-  return <div className="notebook-row" data-row="text" onPointerDown={keepText} onMouseDown={keepText}>{([["math", () => onceConverted(math)], ["ribbon", ribbon]] as const).map(([name, act]) =>
+  return <div className="notebook-row" data-row="text" onPointerDown={keepText} onMouseDown={keepText}>{([["math", () => onceConverted(math)], ["reaction", () => onceConverted(() => math(REACTION_TEMPLATE.tex))], ["ribbon", ribbon]] as const).map(([name, act]) =>
     <Button key={name} tone="ghost" iconOnly aria-label={nameOf(name)} title={nameOf(name)} onClick={act}><Icon name={name} size={18}/></Button>)}</div>;
 }
 /** Size and the colors of the pen in sight in the bar of the PC, and the other formats under "more". The text keeps its selection. */
@@ -196,6 +197,7 @@ function TextRow({ text: { text, math, ribbon }, room, preferences, change }: { 
           <Button key={mark} tone="ghost" iconOnly className="notebook-kind-icon" aria-label={nameOf(mark)} title={nameOf(mark)}
             aria-pressed={text[mark]} onClick={() => text.toggleInline(mark)}><Icon name={mark} size={18}/></Button>)}</div>
         <Button tone="ghost" onClick={() => { setOpen(false); math(); }}><Icon name="math"/>{nameOf("math")}</Button>
+        <Button tone="ghost" onClick={() => { setOpen(false); math(REACTION_TEMPLATE.tex); }}><Icon name="reaction"/>{nameOf("reaction")}</Button>
         <Button tone="ghost" onClick={() => { setOpen(false); ribbon(); }}><Icon name="ribbon"/>{nameOf("ribbon")}</Button>
       </div>
     </ToolbarPopover>}

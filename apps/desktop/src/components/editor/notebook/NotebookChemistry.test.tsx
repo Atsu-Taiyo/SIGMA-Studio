@@ -60,7 +60,7 @@ it("keeps each step of a new drawing, as large as it is then, around the same mi
   expect(button("キャンセル")).toBeUndefined();
   expect(structures()).toEqual([]);
   await press("OH");
-  expect(labels()).toEqual(["C OH"]);
+  expect(labels()).toEqual(["OH"]);
   await press("ベンゼン環");
   const [drawn] = structures(), { w, h, spec } = drawn.props;
   expect([w, h]).toEqual([spec.width, spec.height]);
@@ -79,7 +79,7 @@ it("leaves nothing of a new drawing which was undone to its beginning", async ()
   await press("元に戻す");
   expect(inkShapes(doc).map(s => s.id)).toEqual(["box"]);
   await press("やり直す");
-  expect(labels()).toEqual(["C OH"]);
+  expect(labels()).toEqual(["OH"]);
   await press("元に戻す");
   await press("閉じる");
   expect(close).toHaveBeenCalledWith(undefined);
