@@ -17,16 +17,17 @@ export function onScreen(canvas: HTMLElement, { left, top, width, height }: Area
 }
 
 /**
- * What floats at a place of the paper, and keeps its size at any zoom. `bare`: on the iPad this is the card of the editor
- * of the material (`.selection-action-popover--card`) with places as large as a finger, and its pictures have no words
- * beside them; they are read aloud, and the hints show them (`ToolHints`).
+ * What floats at a place of the paper, and keeps its size at any zoom. `card`: on the iPad this is the card which the editor
+ * of the material has for a selection (`.selection-action-popover--card`), with places as large as a finger: what is in it
+ * makes its rows and the lines between them, as there. `bare`: that card for figures, whose pictures follow one another in one
+ * row, without words beside them; they are read aloud, and the hints show them (`ToolHints`).
  */
-export function BarFrame({ scale, label, bare = false, touch, panel, children, ...rest }: Omit<ComponentPropsWithRef<"div">, "className" | "style"> & {
-  scale: number; label: string; bare?: boolean; touch: ComponentProps<typeof TouchTools>["value"]; panel?: ReactNode;
+export function BarFrame({ scale, label, bare = false, card = false, touch, panel, children, ...rest }: Omit<ComponentPropsWithRef<"div">, "className" | "style"> & {
+  scale: number; label: string; bare?: boolean; card?: boolean; touch: ComponentProps<typeof TouchTools>["value"]; panel?: ReactNode;
 }) {
-  return <div {...rest} className={bare ? "notebook-actions selection-action-popover selection-action-popover--card" : "notebook-actions"} data-bare={bare || undefined}
+  return <div {...rest} className={bare || card ? "notebook-actions selection-action-popover selection-action-popover--card" : "notebook-actions"} data-bare={bare || undefined}
     data-notebook-control="" role="toolbar" aria-label={label} style={{ transform: `scale(${1 / scale})` }}>
-    <TouchTools value={bare ? touch : null}><div className="notebook-action-row">{children}</div></TouchTools>
+    <TouchTools value={bare || card ? touch : null}>{card ? children : <div className="notebook-action-row">{children}</div>}</TouchTools>
     {panel}
   </div>;
 }

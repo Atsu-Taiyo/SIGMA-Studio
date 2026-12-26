@@ -1,19 +1,27 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FocusEvent, type SyntheticEvent } from "react";
 import { createPortal } from "react-dom";
+import { SigmaAiMark } from "@/components/branding/provider-logos";
 import { useT } from "@/lib/i18n/react";
+import { ToolDivider, ToolLabelButton, TOOLBAR_ICON_SIZE } from "../editor-shell/selection-toolbar/controls";
 import { TextSelectionTools } from "../editor-shell/selection-toolbar/TextSelectionTools";
+import { SelectionCommentButton } from "../page-canvas/SelectionActionPopover";
 import { besideDock, bottomRoom, ISLANDS_AT_TOP } from "./bottom-room";
 import { placeBeside, type Rect } from "./bar-place";
+import { problemButtons } from "./problem-signs";
 import { keyboardOnScreen, seenBottom } from "./screen-keyboard";
 import { BarButton, BarFrame, SETTLED_MS } from "./SelectionBar";
 import { heldFormat, type SendFormat, type TextFormat } from "./text-format";
 import { TextFormatPanel } from "./TextFormatPanel";
 import type { TextPage } from "./TextFormatRows";
 import { onceConverted } from "./use-text-boxes";
-import { linesAround, useWrittenFormat, writtenAreas } from "./written-text";
+import { linesAround, selectedLetters, useWrittenFormat, writtenAreas } from "./written-text";
 
 /** What lies over the paper already: the islands below the bar, the tools of a table, and the settings of a header. */
 const OTHERS = `${ISLANDS_AT_TOP}, .overlay-table-floating-toolbar, .page-running-options-card`;
+/** In a paper narrower than this, the last row of the card has no room beside the first one. */
+const NARROW_PX = 300;
+/** Where there are fingers, the iPad has a menu of its own for the letters which are selected. */
+const touched = () => window.matchMedia("(any-pointer: coarse)").matches;
 const meets = (a: Rect, b: Rect) => a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
 
 /** The paper which is seen above the keyboard, beside the settings of the tool. */
@@ -23,24 +31,33 @@ function paperInSight(view: HTMLElement): Rect {
   return { left, top, width: right - left, height: Math.min(bottom, seenBottom(), window.innerHeight - bottomRoom() + 8) - top };
 }
 
+/** What can be done with the letters which are selected, besides their format. */
+export interface LetterActions {
+  /** Asks SIGMA AI about them. */
+  ask(): void;
+  /** Left out while a comment is being written, and until it is known where one would go. */
+  comment?(): void;
+}
+
 /**
- * The format of the text being written, in an island right beside it: the tools which the card of the editor of the material
- * has for a selection, in the bar which the iPad has for what is chosen (`SelectionBar`). It lies above the text, or below it
- * where there is no room or where it would hide the text around a box, never on the line which is written; it goes with the paper,
- * and it comes after the text when lines are added, but not with each letter. The text keeps the caret, what is selected and the
- * keyboard whatever is pressed here.
+ * The format of the text being written, in an island right beside it: the card which the editor of the material has for a
+ * selection, with the same tools in the same rows. The last of them, the question and the comment, is there while letters are
+ * selected. It lies above the text, or below it where there is no room or where it would hide the text around a box, never on
+ * the line which is written; it goes with the paper, and it comes after the text when lines are added, but not with each
+ * letter. The text keeps the caret, what is selected and the keyboard whatever is pressed here.
  */
-export function TextIsland({ canvas, scale, toolbar, send, around, more, close }: {
+export function TextIsland({ canvas, scale, toolbar, send, around, letters, more, close }: {
   canvas: HTMLElement; scale: number; toolbar: TextFormat; send?: SendFormat;
   /** What stays free as a whole with the text in it: the bubble of a callout. */
   around?(): DOMRect | undefined;
+  letters?: LetterActions;
   /** Opens all settings (`TextFormatPanel`), which come in the place of this. */
   more(): void;
   /** Ends the writing, where a tap beside the text does not. */
   close?(): void;
 }) {
   const t = useT("editor");
-  const { format, back } = useWrittenFormat({ canvas, toolbar, send });
+  const { format, selected, back } = useWrittenFormat({ canvas, toolbar, send });
   const bar = useRef<HTMLDivElement>(null), look = useRef(around);
   const [side, setSide] = useState<"top" | "bottom">("top");
   useLayoutEffect(() => { look.current = around; });
@@ -59,10 +76,21 @@ export function TextIsland({ canvas, scale, toolbar, send, around, more, close }
       const own = look.current?.(), written = writtenAreas(canvas), line = written?.at(-1), seen = paperInSight(view);
       // Out of sight with its line, it comes back with it.
       if (written && line && (!placed || meets(line, seen))) {
-        const paper = canvas.getBoundingClientRect(), size = { width: el.offsetWidth, height: el.offsetHeight };
+        const paper = canvas.getBoundingClientRect(), text = document.activeElement, now = beside === text ? el.getBoundingClientRect() : undefined;
         const others = Array.from(document.querySelectorAll(OTHERS), other => other.getBoundingClientRect()).filter(other => other.height);
-        const text = document.activeElement, now = beside === text ? el.getBoundingClientRect() : undefined;
-        const at = placeBeside(own ? [own, ...written] : written, size, seen, others, now, linesAround(canvas, 2 * size.height));
+        const selection = selectedLetters(canvas), dots = problemButtons(canvas).map(button => button.getBoundingClientRect());
+        const placeAs = (low: boolean) => {
+          el.toggleAttribute("data-low", low);
+          const size = { width: el.offsetWidth, height: el.offsetHeight };
+          return placeBeside(own ? [own, ...written] : written, size, seen, others, now, [...linesAround(canvas, 2 * size.height), ...dots], selection, !!selection && touched());
+        };
+        let at = placeAs(false);
+        // Where three rows have no place above or below the letters, or none beside the menu of iPadOS, as at some lines over the
+        // keyboard in landscape, the last one goes up to the first (`tablet.css`).
+        if (at.crowded && seen.width > NARROW_PX) {
+          const low = placeAs(true);
+          if ((low.crowded ?? 0) < at.crowded) at = low; else el.removeAttribute("data-low");
+        }
         el.style.left = (at.left - paper.left) / scale + "px";
         el.style.top = (at.top - paper.top) / scale + "px";
         placed = at.side; beside = text;
@@ -97,12 +125,14 @@ export function TextIsland({ canvas, scale, toolbar, send, around, more, close }
   // and when they close, the text is written on: the keyboard stays.
   const keep = (e: SyntheticEvent) => { if (!(e.target instanceof Element && e.target.closest("input, textarea, select"))) e.preventDefault(); };
   const focused = (e: FocusEvent) => { if (bar.current?.contains(e.target)) back(); };
-  return <BarFrame ref={bar} scale={scale} label={t("notebook.textFormat")} bare data-text="" onPointerDown={keep} onMouseDown={keep} onFocus={focused}
+  return <BarFrame ref={bar} scale={scale} label={t("notebook.textFormat")} card data-text="" data-letters={(selected && !!letters) || undefined} onPointerDown={keep} onMouseDown={keep} onFocus={focused}
     touch={{ side, clearOf: () => writtenAreas(canvas)?.at(-1) ?? new DOMRect(), keepFocus: true }}>
-    <TextSelectionTools text={format.text} scope="shape" more={<>
-      <BarButton icon="more" label={t("notebook.moreText")} act={more}/>
-      {close && <BarButton icon="close" act={close}/>}
-    </>}/>
+    <TextSelectionTools text={format.text} scope="shape" corner={close && <BarButton icon="close" act={close}/>} more={<BarButton icon="more" label={t("notebook.moreText")} act={more}/>}/>
+    {selected && letters && <>
+      <ToolDivider/>
+      <ToolLabelButton label={t("notebook.askSigma")} onClick={letters.ask}><SigmaAiMark size={TOOLBAR_ICON_SIZE}/></ToolLabelButton>
+      {letters.comment && <SelectionCommentButton onClick={letters.comment}/>}
+    </>}
   </BarFrame>;
 }
 
@@ -110,12 +140,12 @@ export function TextIsland({ canvas, scale, toolbar, send, around, more, close }
  * The format of what the text tool writes: in the island beside it, or all settings in the panel, which goes with the writing.
  * What is changed waits for the end of a conversion. `writing`: a text on the paper is written in, and nothing else is in hand.
  */
-export function WrittenFormat({ writing, canvas, scale, toolbar, page, open, paragraph }: Pick<ComponentProps<typeof TextIsland>, "canvas" | "scale" | "toolbar"> & {
+export function WrittenFormat({ writing, canvas, scale, toolbar, letters, page, open, paragraph }: Pick<ComponentProps<typeof TextIsland>, "canvas" | "scale" | "toolbar" | "letters"> & {
   writing?: string; page?: TextPage; open(page?: TextPage): void; paragraph: ComponentProps<typeof TextFormatPanel>["paragraph"];
 }) {
   useEffect(() => { if (!writing) open(undefined); }, [writing, open]);
   if (!writing) return null;
   const held = heldFormat(toolbar, onceConverted);
   return page ? <TextFormatPanel canvas={canvas} toolbar={held} page={page} open={open} close={() => open(undefined)} paragraph={paragraph}/>
-    : createPortal(<TextIsland canvas={canvas} scale={scale} toolbar={held} more={() => open("all")}/>, canvas);
+    : createPortal(<TextIsland canvas={canvas} scale={scale} toolbar={held} letters={letters} more={() => open("all")}/>, canvas);
 }

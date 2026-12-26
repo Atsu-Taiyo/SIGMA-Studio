@@ -1,5 +1,6 @@
 "use client";
 
+import { IconButton } from "@/components/ui/Button";
 import { ContextMenuGroup, ContextMenuItem, ContextMenuSeparator } from "@/components/ui/ContextMenu";
 import { Icon } from "@/components/ui/Icon";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
@@ -345,20 +346,28 @@ function CommentActions({
           {commentLabel}
         </ContextMenuItem>
       ) : (
-        <button
-          type="button"
-          className="selection-action-icon"
-          title={commentLabel}
-          aria-label={commentLabel}
-          onClick={(event) => {
-            event.stopPropagation();
-            onCommentAnchorRequest(anchor, placement);
-          }}
-        >
-          <Icon name="addComment" />
-        </button>
+        <SelectionCommentButton onClick={() => onCommentAnchorRequest(anchor, placement)} />
       ))}
     </>
+  );
+}
+
+/** 選んだところへコメントを付けるボタン。カードの最下段の右端に置く。iPad のカード (`notebook/TextIsland`) にも同じものを出す。 */
+export function SelectionCommentButton({ onClick }: { onClick: () => void }) {
+  const t = useT("editor");
+  return (
+    <IconButton
+      tone="ghost"
+      size="sm"
+      className="selection-action-icon"
+      label={t("pageCanvas.addComment")}
+      onClick={(event) => {
+        event.stopPropagation();
+        onClick();
+      }}
+    >
+      <Icon name="addComment" />
+    </IconButton>
   );
 }
 

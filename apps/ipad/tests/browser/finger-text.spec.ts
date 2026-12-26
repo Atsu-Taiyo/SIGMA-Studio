@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { bodyOf, button, formula, glyph, line, LONG, open, pencil, pick, ready, sample, saved, settled, strokes, stylus, text } from "./notebook";
 import { palm, stopPaper } from "./fingers";
 import { openInApp } from "./fixtures";
-import { island } from "./writing-aids";
+import { island, select } from "./writing-aids";
 
 /**
  * One tap of a finger on the text of the body edits it there, whatever tool is in hand. The tool in hand waits, and
@@ -129,14 +129,67 @@ test("編集している間に別の文字を押すとカーソルが移り、�
 test("本文の数式を押すと、その数式を直せる", async ({ page }) => {
   await open(page, note([{ type: "paragraph", id: "p_a", children: [{ type: "text", text: "解は " },
     { type: "mathInline", id: "m_a", display: "inline", tex: "x=2" }, { type: "text", text: " である。" }] }]));
-  await page.locator(".editor-canvas .inline-math-node").first().tap();
-  const field = page.locator(".editor-canvas math-field");
-  await expect(field).toBeFocused();
-  await formula(page, "+1", "x=2+1");
-  await page.touchscreen.tap(400, 900);
-  await expect.poll(async () => JSON.stringify(bodyOf(await saved(page))[0])).toContain("x=2+1");
-  await expect.poll(() => bar(page)).toBe("書く");
+  // The first tap opens it, with the text tool as with a pen.
+  for (const [tool, keys, tex] of [["書く", "+1", "x=2+1"], ["テキスト・数式", "+3", "x=2+1+3"]]) {
+    await pick(page, tool);
+    await page.locator(".editor-canvas .inline-math-node").first().tap();
+    await expect(page.locator(".editor-canvas math-field")).toBeFocused();
+    await formula(page, keys, tex);
+    await page.touchscreen.tap(400, 900);
+    await expect.poll(async () => JSON.stringify(bodyOf(await saved(page))[0])).toContain(tex);
+    await expect.poll(() => bar(page)).toBe(tool);
+  }
 });
+
+/** Were a button wholly transparent until it comes under the finger, the iPad would send no click with the first tap there. No WebKit on a Mac does that. */
+const seeThrough = (page: Page, buttons: string) => page.locator(`.page-canvas ${buttons}`).evaluateAll(all => all.map(el => Number(getComputedStyle(el).opacity)));
+
+for (const tool of ["ボールペン", "テキスト・数式"]) {
+  test(`${tool}で、枠の題とコードも押した所を直せて、選ぶとほかの本文と同じカードが出る`, async ({ page }) => {
+    const box = (id: string, styleId: string, own: object) => ({ type: "boxBlock", id, styleId, title: [], ...own, blocks: [text(id + "_a", "枠の中の文です。")] });
+    const words = (value: string) => [{ type: "text", text: value }];
+    await open(page, note([box("b_a", "splitbox", { title: words("二つの欄"), subtitle: words("例題") }), box("b_b", "itembox", {}), { type: "codeBlock", id: "c_a", children: words("x = 1") }]));
+    await pick(page, tool);
+    for (const opacity of await seeThrough(page, ".sigma-doc-block-action-button")) expect(opacity).toBeGreaterThan(0);
+    for (const [value, key] of [["二つの欄", "A"], ["例題", "B"], ["x = 1", "C"]]) {
+      await tapText(page, value);
+      await expect.poll(() => writing(page), value).toBe(true);
+      await page.keyboard.type(key);
+      await select(page, 2);
+      await expect(island(page).getByRole("button", { name: "SIGMA AI に質問" }), value).toBeVisible();
+      // The key which hides the keyboard ends it, and the card no longer lies over the next one.
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      await expect(island(page)).toHaveCount(0);
+    }
+    // A title which is empty is drawn as a field which asks for one.
+    await page.locator(".page-canvas .sigma-doc-box-title").nth(2).tap();
+    await page.keyboard.type("D");
+    await expect.poll(async () => {
+      const [two, one, code] = bodyOf(await saved(page));
+      return [two.title, two.subtitle, one.title, code.children].map((all: { text?: string }[]) => all.map(part => part.text ?? "").join(""));
+    }).toEqual(["二Aつの欄", "例B題", "D", "xC = 1"]);
+    expect(await strokes(page)).toHaveLength(0);
+  });
+
+  test(`${tool}で、まだ見えていない「…」の所の字を押しても、その字を直すだけで、問題のメニューは開かない`, async ({ page }) => {
+    await open(page, note([{ type: "problem", id: "q", tags: [], lead: [], prompt: [text("q_a", LONG)], hints: [], solution: [] }]));
+    await pick(page, tool);
+    const dots = page.locator("[data-problem-area=prompt] > .problem-action-button"), menu = page.getByRole("menu", { name: "問題操作" });
+    // The last letter of the first line is under it.
+    const end = await glyph(page, "求め"), own = (await dots.boundingBox())!, tap = () => page.touchscreen.tap(end.x + end.width - 3, end.y + end.height / 2);
+    expect(own.x).toBeLessThan(end.x + end.width - 3);
+    expect(own.y + own.height).toBeGreaterThan(end.y + end.height / 2);
+    for (const opacity of await seeThrough(page, ".problem-action-button")) expect(opacity).toBeGreaterThan(0);
+    await tap();
+    await expect.poll(() => writing(page)).toBe(true);
+    await expect(dots).toHaveCSS("pointer-events", "auto");
+    await expect(menu).toHaveCount(0);
+    // Now it is seen, and means its menu.
+    await tap();
+    await expect(menu).toBeVisible();
+    expect(await strokes(page)).toHaveLength(0);
+  });
+}
 
 test("文字の無い所と、行の右の空きを押しても、編集に入らず本文も増えない", async ({ page }) => {
   await open(page, note([text("p_a", "短い行"), text("p_b", "")]));

@@ -65,9 +65,8 @@
   /* eslint-disable-next-line design-system/spacing-token -- 紙は拡大の倍率で描かれるので、下の島の高さも倍率で割り、最後の行を島の上まで引き出せるようにする。倍率で割った余白を表すトークンは無い */
   padding-bottom:calc((var(--bottom-room) + var(--dock-room)) / var(--editor-zoom,1));
 }
-/* What is beside a selection or a text being written stays beside them as well. The letters of a text then have two rows a little earlier. */
+/* What is beside a selection or a text being written stays beside them as well. */
 .app-shell:has(> .notebook-tools:is([data-dock=left],[data-dock=right])) .notebook-actions { --beside:var(--dock-room); }
-@media (max-width:786px) { .app-shell:has(> .notebook-tools:is([data-dock=left],[data-dock=right])) .notebook-actions[data-text] .notebook-action-row { flex-direction:column; align-items:stretch; } }
 /* A notice stays over the paper until it is closed. A finger pulls the page through it, and only its buttons are pressed. */
 [data-toast] { pointer-events:none; }
 [data-toast] button { pointer-events:auto; }
@@ -379,17 +378,32 @@
 /* What is pulled in the body itself is for the pencil and a mouse: the gap of two columns, the parts of a title, and what a mouse
    finds beside a line. A finger moves the page from there as well, unless the block of the grip is chosen. */
 .tablet-editor :is(.layout-section-column-resize-handle, .sigma-doc-box-split-handle, .page-block-handle:not(.selected), .page-block-space-handle) { touch-action:auto; }
-/* With the text tool the text goes into boxes: the body takes no writing, nor Scribble, but where its text was tapped. */
+/* With the text tool the text goes into boxes: the body takes no writing, nor Scribble, but where its text was tapped. Until then nothing is selected there either, as
+   with the other tools (`notebook.css`): a long press opens the menu, and the iPad would select a word or the whole page along with that. */
+.page-canvas[data-text-boxes]:not([data-body-writing]) { user-select:none; -webkit-touch-callout:none; }
 .page-canvas[data-text-boxes]:not([data-body-writing]) .ProseMirror:not([data-overlay-shape-id] .ProseMirror, .notebook-shape-editor .ProseMirror, .page-running-direct-editor .ProseMirror) { -webkit-user-modify:read-only; }
+.page-canvas[data-text-boxes] :is([data-overlay-shape-id], .notebook-shape-editor, .page-running-direct-editor) .ProseMirror { user-select:text; }
+/* The button of a problem (`problem-signs.ts`) is as large on the screen at every zoom. Without a mouse to point with it is also seen as long as the problem is written in. */
+.tablet-editor .problem-action-button { transform:scale(calc(1 / var(--editor-zoom,1))); transform-origin:right top; }
+.tablet-editor .problem-area-flow-unit:focus-within > .problem-action-button { opacity:1; pointer-events:auto; }
+/* The button of a problem, a box or code comes as soon as a finger is on the text there. Were it wholly transparent until then, the iPad would take it for a menu which opens
+   under a pointer, and the tap for no more than the pointer: no click would come, and only a second tap would put the caret there (`ContentChangeObserver::isVisuallyHidden` of
+   WebKit). The tap which has brought it is not for the button either, but for the text under it: it can be pressed only a moment later. */
+:where(.tablet-editor) :is(.problem-action-button, .sigma-doc-block-action-button) { opacity:.001;
+  transition:opacity 120ms ease, background-color 120ms ease, border-color 120ms ease, color 120ms ease, pointer-events 0s 200ms allow-discrete; }
 /* The settings of a graph, a box, a problem and the columns are those of the editor of the material. A finger and the pencil need 44pt to press each thing in them,
    and in the card which a line, a point or a solid of them opens beside itself.
-   A switch keeps its own size, and only the place it is pressed at grows around it (from inside its 1px border). */
-:is([data-graph-settings-panel], .graph-item-actions-menu, .body-settings-backdrop) :is(button:not([role=switch]), select, input:not([type=checkbox]), [role=combobox]) { min-height:44px; }
-:is([data-graph-settings-panel], .graph-item-actions-menu, .body-settings-backdrop) :is(button[data-icon-only=true], button[aria-label]:not(:has(span))):not([role=switch]) { min-width:44px; }
+   A switch keeps its own size, and only the place it is pressed at grows around it (from inside its 1px border). So does the × in the header of a dialog, by itself. */
+:is([data-graph-settings-panel], .graph-item-actions-menu, .body-settings-backdrop) :is(button:not([role=switch], :where([data-modal-backdrop] [role=dialog] > header *)), select, input:not([type=checkbox]), [role=combobox]) { min-height:44px; }
+:is([data-graph-settings-panel], .graph-item-actions-menu, .body-settings-backdrop) :is(button[data-icon-only=true], button[aria-label]:not(:has(span))):not([role=switch], :where([data-modal-backdrop] [role=dialog] > header *)) { min-width:44px; }
 :is([data-graph-settings-panel], .graph-item-actions-menu, .body-settings-backdrop) [role=switch] { position:relative; z-index:1; }
 :is([data-graph-settings-panel], .graph-item-actions-menu, .body-settings-backdrop) [role=switch]::after { content:""; position:absolute; inset:-13px -6px; }
 :is([data-graph-settings-panel], .graph-item-actions-menu, .body-settings-backdrop) label:has(input[type=checkbox]) { min-height:44px; display:inline-flex; align-items:center; }
 :is([data-graph-settings-panel], .graph-item-actions-menu, .body-settings-backdrop) input[type=checkbox] { width:20px; height:20px; }
+/* The × of each tag of a problem, one row of them right below the other. */
+.problem-tag-input-shell { row-gap:var(--space-md); padding-block:var(--space-sm); }
+.problem-tag-tip { height:32px; padding-right:0; }
+.problem-tag-tip-remove { margin-left:calc(-1 * var(--space-xs)); }
 /* In the card a formula is pressed anywhere in its box, a switch is in line with the boxes, and a button leaves its picture as large as it is. */
 .graph-item-actions-menu .math-expression-input-button { flex:1; }
 .graph-item-actions-menu label:has([role=switch]) { min-height:44px; }
@@ -419,26 +433,37 @@
 /* The menu of what is chosen, under a long press and the dots: rows for a finger, as many as the screen has room for. */
 :is(.overlay-shape-context-menu, .overlay-shape-context-submenu-panel, .page-context-menu, .problem-context-menu, .page-context-menu-submenu-panel, .material-action-menu) [role^=menuitem] { min-height:44px; font-size:14px; }
 .overlay-shape-context-menu { max-height:min(82vh, var(--radix-dropdown-menu-content-available-height)); }
-/* The pictures for what is chosen are the same in its bar and in the first row of its menu, and so is the place which a finger needs for each. */
-:is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) button:where(:not(.sketch-options *)) { width:44px; min-width:44px; height:44px; margin:0; padding:2px; border-radius:var(--radius-control); background-clip:content-box; }
+/* The pictures for what is chosen are the same in its bar, in the first row of its menu and in the card of a text, and so is the place which a finger needs for each. */
+:is(.notebook-actions[data-bare] .notebook-action-row, .notebook-actions[data-text], .overlay-menu-format) button:where(:not(.sketch-options *)) { width:44px; min-width:44px; height:44px; margin:0; padding:2px; border-radius:var(--radius-control); background-clip:content-box; }
 :is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) .selection-toolbar-font { width:auto; max-width:160px; padding:2px var(--space-sm); font-size:14px; }
 :is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) .selection-toolbar-size-value { border:0; font-size:14px; }
-/* Beside the text being written no button goes elsewhere when the font has a longer name. */
-.notebook-actions[data-text] .notebook-action-row .selection-toolbar-font { width:124px; min-width:0; flex-shrink:1; }
-/* Where two rows have no room for them, all follow one another in as many as they need. */
-@media (max-width:369px) {
-  .notebook-actions[data-text] .notebook-action-row { flex-direction:row; }
-  .notebook-actions[data-text] .selection-toolbar-row { display:contents; }
-}
-@media (max-width:425px) {
-  .app-shell:has(> .notebook-tools:is([data-dock=left],[data-dock=right])) .notebook-actions[data-text] .notebook-action-row { flex-direction:row; }
-  .app-shell:has(> .notebook-tools:is([data-dock=left],[data-dock=right])) .notebook-actions[data-text] .selection-toolbar-row { display:contents; }
-}
-:is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) .toolbar-icon-color-glyph { font-size:16px; }
-:is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) .toolbar-icon-color-stripe { right:13px; bottom:9px; left:13px; }
+/* The card beside the text being written is that of the PC, as much larger as these places are: the same rows, with the same lines between them. It is
+   as wide as what opens from it. In a narrower window all of a row become narrower together, and none goes to a row of its own. */
+.notebook-actions[data-text] { width:344px; row-gap:0; }
+.notebook-actions[data-text] > .selection-action-divider { margin:1px 0; }
+.notebook-actions[data-text] > .selection-toolbar-row, .notebook-actions[data-text] .selection-toolbar-row :is(button, .shape-menu-anchor, .selection-toolbar-size) { min-width:0; }
+.notebook-actions[data-text] .selection-toolbar-row .boxed-text-menu-trigger { width:44px; }
+/* The font has what the others leave: none of them goes elsewhere when it has a longer name. */
+.notebook-actions[data-text] .selection-toolbar-row > .shape-menu-anchor:has(> .selection-toolbar-font) { flex:1 1 72px; }
+.notebook-actions[data-text] .selection-toolbar-row .selection-toolbar-font { justify-content:flex-start; width:100%; max-width:none; padding:2px var(--space-xs) 2px var(--space-sm); }
+/* The number stands in its box, as there. It is pressed all around that as well. */
+.notebook-actions[data-text] .selection-toolbar-row .selection-toolbar-size-value { position:relative; border:0; }
+.notebook-actions[data-text] .selection-toolbar-size-value::before { content:""; position:absolute; inset:7px 3px; border:1px solid var(--border-subtle); border-radius:var(--radius-tool-sm); pointer-events:none; }
+.notebook-actions[data-text] > .selection-toolbar-button.selection-toolbar-labeled { width:auto; padding:2px var(--space-sm); font-size:14px; }
+.notebook-actions[data-text] > .selection-toolbar-labeled + .selection-action-icon { margin-left:auto; }
+/* Where three rows have no place above or below the letters, as at some lines over the keyboard in landscape (`TextIsland`), the last one goes up to the first,
+   and the question is a circle there, as beside a figure. */
+.notebook-actions[data-low][data-letters] { display:grid; grid-template-columns:minmax(0,317fr) repeat(2,minmax(0,44fr)); width:419px; }
+.notebook-actions[data-low][data-letters] > button { width:100%; min-width:0; }
+.notebook-actions[data-low][data-letters] > :is(.selection-action-divider, .selection-toolbar-row:not(:first-child)) { grid-column:1 / -1; order:1; }
+.notebook-actions[data-low][data-letters] > .selection-toolbar-row:not(:first-child) ~ .selection-action-divider { display:none; }
+.notebook-actions[data-low][data-letters] > .selection-toolbar-button.selection-toolbar-labeled { width:100%; padding:2px; background:radial-gradient(circle closest-side, var(--text-primary) calc(100% - 1px), transparent) content-box; color:var(--background); }
+.notebook-actions[data-low][data-letters] > .selection-toolbar-labeled > span { display:none; }
+:is(.notebook-actions:is([data-bare], [data-text]), .overlay-menu-format) .toolbar-icon-color-glyph { font-size:16px; }
+:is(.notebook-actions:is([data-bare], [data-text]), .overlay-menu-format) .toolbar-icon-color-stripe { right:calc(50% - 9px); bottom:9px; left:calc(50% - 9px); }
 /* A finger leaves no pointer above what it has pressed. */
 @media (hover:none) {
-  :is(.notebook-actions[data-bare] .notebook-action-row, .overlay-menu-format) button:not(:active, .active, [data-round]):where(:not(.sketch-options *)) { background-color:transparent; }
+  :is(.notebook-actions[data-bare] .notebook-action-row, .notebook-actions[data-text], .overlay-menu-format) button:not(:active, .active, [data-round]):where(:not(.sketch-options *)) { background-color:transparent; }
 }
 .overlay-menu-format, .overlay-menu-format :is(.selection-toolbar-row, .selection-toolbar-size) { gap:0; }
 .overlay-menu-format .selection-action-divider { display:none; }

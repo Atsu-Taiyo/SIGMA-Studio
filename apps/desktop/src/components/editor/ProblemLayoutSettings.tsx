@@ -134,11 +134,15 @@ export function ProblemAreaLayoutSettings({ problem, onChange, area: controlledA
         )}
       />
       {layout?.paddingPx && (
-        <div className={styles.fieldGrid} data-columns="4">
-          {(["top", "right", "bottom", "left"] as const).map(side => (
-            <SettingsNumberField key={side} id={`problem-area-padding-${side}`} testId={`problem-area-padding-${side}`}
-              label={t(`problem.paddingSides.${side}`)} value={padding[side]} max={256} decimals={2} unit={PX}
-              onChange={v => set("paddingPx", { ...padding, [side]: v })} />
+        <div className={styles.fieldPairs}>
+          {([["top", "right"], ["bottom", "left"]] as const).map(pair => (
+            <div key={pair[0]} className={styles.fieldGrid} data-columns="2">
+              {pair.map(side => (
+                <SettingsNumberField key={side} id={`problem-area-padding-${side}`} testId={`problem-area-padding-${side}`}
+                  label={t(`problem.paddingSides.${side}`)} value={padding[side]} max={256} decimals={2} unit={PX}
+                  onChange={v => set("paddingPx", { ...padding, [side]: v })} />
+              ))}
+            </div>
           ))}
         </div>
       )}

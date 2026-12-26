@@ -406,7 +406,7 @@ export const workspace = {
     notKept: "このiPadに保存できません。書いた分はこの画面に残っています。空き容量を確かめてください。",
   },
   ipadAi: {
-    title: "SIGMA AI に質問", close: "閉じる", selection: "囲んだ範囲",
+    title: "SIGMA AI に質問", close: "閉じる", selection: "選んだ範囲",
     solve: "解き方を教えて", hint: "ヒントだけほしい", mistakes: "間違いを見つけて",
     graph: "グラフにする", figure: "図にする", formula: "きれいな数式にする",
     building: "ノートに入れるものを作っています…", notMade: "ノートに入れるものを作れませんでした",
@@ -416,7 +416,7 @@ export const workspace = {
     thinking: "考えています…", you: "あなた", answer: "SIGMA AI",
     paste: "ノートに貼る", pasted: "ノートに貼りました", copy: "答えをコピー", copied: "コピーしました",
     more: "そのほかの方法", device: "このiPadのAIで答える", share: "ほかのAIアプリに渡す", deviceAnswer: "このiPadのAI",
-    notice: "囲んだ範囲の画像と質問を SIGMA AI に送ります。会話は閉じると消えます。",
+    notice: "選んだ範囲の画像と質問を SIGMA AI に送ります。会話は閉じると消えます。",
     signedOut: "ログインすると SIGMA AI に質問できます", proRequired: "SIGMA AI は Pro で使えます",
     unavailable: "この版では SIGMA AI を使えません",
     limit: "今週の SIGMA AI の利用枠を使い切りました。{{when}} に戻ります。", limitNoReset: "今週の SIGMA AI の利用枠を使い切りました",
@@ -425,7 +425,7 @@ export const workspace = {
     expired: "ログインが切れました。ログインし直すと続けられます。",
     rateLimited: "続けて送ったため、少し休んでいます。1分ほどしてから送ってください。",
     failed: "答えを受け取れませんでした。少し待ってから、もう一度お試しください。",
-    selectionGone: "囲んだ範囲が変わりました。もう一度囲んでください。",
+    selectionGone: "選んだ範囲が変わりました。もう一度選んでください。",
   },
   webShared: {
     title: "共有教材", login: "Googleでログイン", logout: "ログアウト", loading: "読み込み中…", refresh: "更新", back: "共有教材に戻る",

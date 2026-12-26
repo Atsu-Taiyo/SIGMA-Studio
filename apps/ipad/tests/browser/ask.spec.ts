@@ -1,6 +1,7 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { button, line, pencil, stylusTap, text } from "./notebook";
+import { button, glyph, line, pencil, stylusTap, text, writeAt } from "./notebook";
 import { alice, ask, askChosen, DOT, lassoLines, open, PRO, sent } from "./ask-page";
+import { island, select, selected } from "./writing-aids";
 
 const shots = process.env.SIGMA_ASK_SHOTS;
 for (const [orientation, viewport] of [["landscape", { width: 1194, height: 834 }], ["portrait", { width: 834, height: 1194 }]] as const) {
@@ -41,7 +42,7 @@ for (const [orientation, viewport] of [["landscape", { width: 1194, height: 834 
     // The selected area stays in view, above or beside the panel.
     const selection = 480; // the foot of the lasso drawn by `ask`, on the screen
     expect(orientation === "landscape" ? box.x > 390 : box.y > selection).toBe(true);
-    await expect(panel.getByText("囲んだ範囲の画像と質問を SIGMA AI に送ります。")).toBeVisible();
+    await expect(panel.getByText("選んだ範囲の画像と質問を SIGMA AI に送ります。")).toBeVisible();
     if (shots) await page.screenshot({ path: `${shots}/${orientation}-1-open.png` });
 
     // The pencil presses what is in the panel, and leaves no ink and no new selection on the paper.
@@ -239,10 +240,38 @@ for (const tool of ["figure", "table", "formula"] as const) test(`makes a ${tool
   }
 });
 
+test("asks about the letters which are selected in the text, from the card beside them", async ({ page }) => {
+  await open(page);
+  await button(page, "テキスト・数式").tap();
+  const { x, y, width, height } = await glyph(page, "二次方程式を", 5);
+  await writeAt(page, x + width, y + height / 2);
+  await select(page, 3);
+  const letters = await page.evaluate(() => getSelection()!.getRangeAt(0).getBoundingClientRect().toJSON() as DOMRect);
+  expect(await selected(page)).toBe("程式を");
+  await expect(island(page)).toBeVisible();
+  // While the app takes the picture the keyboard stays, so that the paper does not move, but not the color of the iPad over the letters.
+  const meanwhile = page.waitForFunction(() => {
+    const text = document.activeElement as HTMLElement;
+    return document.documentElement.hasAttribute("data-notebook-picture") && getSelection()!.isCollapsed && [text.isContentEditable, getComputedStyle(text).caretColor];
+  });
+  const panel = await askChosen(page);
+  await expect(panel).toBeVisible();
+  expect(await (await meanwhile).jsonValue()).toEqual([true, "rgba(0, 0, 0, 0)"]);
+  // The picture is of them, with a little of the paper around.
+  const [{ rect }] = await sent(page, "action", "question") as unknown as { rect: DOMRect }[];
+  for (const [part, whole] of [[letters.x - rect.x, 0], [letters.y - rect.y, 0], [rect.width - letters.width, 0], [rect.height - letters.height, 0]]) {
+    expect(part).toBeGreaterThan(whole);
+    expect(part).toBeLessThan(16);
+  }
+  // Nothing is written any more: the keyboard goes, and the card with it.
+  await expect(island(page)).toHaveCount(0);
+  expect(await selected(page)).toBeNull();
+});
+
 test("shows the selection's picture, but not a dot", async ({ page }) => {
   await open(page);
   const panel = await ask(page);
-  const picture = panel.getByRole("img", { name: "囲んだ範囲" });
+  const picture = panel.getByRole("img", { name: "選んだ範囲" });
   await expect(picture).toBeVisible();
   expect((await picture.boundingBox())!.height).toBeGreaterThanOrEqual(48);
 });
@@ -250,8 +279,8 @@ test("shows the selection's picture, but not a dot", async ({ page }) => {
 test("leaves out the picture of a lasso that is only a dot", async ({ page }) => {
   await open(page);
   const dotted = await ask(page, DOT);
-  await expect(dotted.getByText("囲んだ範囲の画像と質問を SIGMA AI に送ります。")).toBeVisible();
-  await expect(dotted.getByRole("img", { name: "囲んだ範囲" })).toHaveCount(0);
+  await expect(dotted.getByText("選んだ範囲の画像と質問を SIGMA AI に送ります。")).toBeVisible();
+  await expect(dotted.getByRole("img", { name: "選んだ範囲" })).toHaveCount(0);
 });
 
 test("says why SIGMA AI cannot answer, and keeps the other ways", async ({ page }) => {

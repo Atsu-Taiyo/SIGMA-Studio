@@ -1,5 +1,6 @@
 import type { EditorView } from "@tiptap/pm/view";
 import { localColumnForCaret } from "./local-column-dom";
+import { TEXT_BLOCK_SELECTOR } from "./text-block-selector";
 
 /**
  * クライアント座標 → ProseMirror 位置。**素の座標を先に**引く。
@@ -25,7 +26,7 @@ export function posAtClientPoint(view: EditorView, clientX: number, clientY: num
     let nearest: DOMRect | null = null;
     let distance = Infinity;
     const scope = view.dom.contains(column) ? column : view.dom;
-    for (const block of scope.querySelectorAll<HTMLElement>("p, h1, h2, h3, h4, h5, h6, pre, [data-box-title-region='true']")) {
+    for (const block of scope.querySelectorAll<HTMLElement>(TEXT_BLOCK_SELECTOR)) {
       const rect = block.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) continue;
       const dy = Math.max(rect.top - clientY, 0, clientY - rect.bottom);

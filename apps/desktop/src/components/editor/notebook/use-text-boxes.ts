@@ -15,7 +15,8 @@ import { isGraph } from "./graph-crop";
 import { canvasSpace, seenPaper } from "./ink-geometry";
 import { inMovingFrame } from "./use-ink-gestures";
 import { notebookRegionAt, REGION_CLOSED } from "./use-notebook-regions";
-import { besideText } from "./written-text";
+import type { ScreenPoint } from "./views";
+import { besideText, BLOCK } from "./written-text";
 
 /** What the editor offers for the text boxes on the paper. */
 export interface TextBoxes {
@@ -32,6 +33,7 @@ type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { coales
 type TextShape = Extract<OverlayShape, { type: "text" }>;
 
 const TAP_PX = 8;
+const BOX_TITLE = ".sigma-doc-box-title";
 /** What a new box writes with where nothing names a size. */
 const BOX_SIZE_PT = getTextShapeFontSizePx("m") / CSS_PX_PER_PT;
 /** What is written is kept this far above the keyboard, and above the settings of the tool at the bottom of the screen (`seenLine`). */
@@ -66,7 +68,6 @@ const withShapes = (doc: SigmaDocument, change: (all: OverlayShape[]) => Overlay
     overlaySnapshot: { ...overlay.overlaySnapshot, shapes: change(overlay.overlaySnapshot.shapes) } } } };
 };
 
-const BLOCK = ":is(p, h1, h2, h3, h4, h5, h6, li, td, th)";
 /** The point is on what is written in the block, or as near to it as `reach`. */
 function onLetters(block: Element, x: number, y: number, reach = { x: 0, y: 0 }) {
   const range = document.createRange();
@@ -80,7 +81,9 @@ export function bodyTextAt(target: Element, x: number, y: number, reach = REACH)
   const block = document.elementsFromPoint(x, y)
     .map(el => el.closest(`.page-canvas .ProseMirror ${BLOCK}`))
     .find(el => el && !el.closest("[data-overlay-shape-id]"));
-  if (!block || block.closest("[data-overlay-shape-id]") || !block.textContent?.trim() && !block.querySelector(".ML__latex, img, svg")) return false;
+  if (!block || block.closest("[data-overlay-shape-id]")) return false;
+  // An empty title is drawn as a field which asks for one: all of it counts.
+  if (!block.textContent?.trim() && !block.querySelector(".ML__latex, img, svg")) return block.matches(BOX_TITLE);
   return onLetters(block, x, y, reach);
 }
 /** The text box at the point, for a press which has gone through to the page: its layer takes none as long as no box or figure is in hand. */
@@ -134,8 +137,25 @@ const caretTo = (place: Place) => {
   selection?.addRange(place.range);
   return true;
 };
-/** The caret into the text of the body at the point. Tells whether there is a place for it. */
-export const caretInBody = (x: number, y: number) => caretTo(placeInBody(x, y));
+/** The formula under a tap opens as a press of a mouse opens it, at the place which was tapped. */
+function openFormula(x: number, y: number) {
+  const under = document.elementsFromPoint(x, y).find(el => el.closest(".page-canvas .ProseMirror .inline-math-node"));
+  if (!under) return false;
+  for (const type of ["mousedown", "mouseup"]) {
+    under.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, button: 0, detail: 1, bubbles: true, cancelable: true, composed: true, view: window }));
+  }
+  return true;
+}
+/**
+ * Goes on in the text of the body where it was tapped: in the formula there (`formula`), or with the caret. Within the tap
+ * (`useFingerText`). Tells whether a formula has opened.
+ */
+export function writeInBody(canvas: HTMLElement, { x, y }: ScreenPoint, formula = true) {
+  canvas.setAttribute(BODY_WRITING, "");
+  const opened = formula && openFormula(x, y);
+  if (!opened) caretTo(placeInBody(x, y));
+  return opened;
+}
 
 /**
  * Ends a conversion (Japanese) before the caret goes to another place, which `go` does (`again`: it was there already;
@@ -209,7 +229,7 @@ export function textBoxPastePoint(canvas: HTMLElement | null, target: EventTarge
   const at = range?.startContainer instanceof Element ? range.startContainer : range?.startContainer.parentElement;
   if (at && canvas.contains(at)) {
     const block = at.closest(`.page-canvas .ProseMirror ${BLOCK}`);
-    if (block?.closest("[data-overlay-shape-id], .notebook-shape-editor") || block?.textContent?.trim()) return null;
+    if (block?.closest("[data-overlay-shape-id], .notebook-shape-editor") || block?.textContent?.trim() || block?.matches(BOX_TITLE)) return null;
     const rect = range!.getBoundingClientRect();
     if (rect.width || rect.height || rect.left || rect.top) return { x: rect.left, y: rect.top };
   }
@@ -323,14 +343,18 @@ export function tapWithText({ target, point, shapes, byFinger, through, boxes, c
  * The editor of the material hears nothing of the presses taken here, but the other tools do: they count the fingers, and
  * open a menu where one rests.
  */
-export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commit, leave }: {
+export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commit, forMenu, leave }: {
   canvas: HTMLElement | null; doc: SigmaDocument; active: boolean;
   /** A finger works as the pencil does, and only two of them move the page. */
   finger: boolean;
-  boxes?: TextBoxes; chosen: ChosenByTools; commit: Change; leave?(): void;
+  boxes?: TextBoxes; chosen: ChosenByTools; commit: Change;
+  /** Whether the press is for a menu (`useHeldMenu`): it closes one, or lands on what opens one as a button does. */
+  forMenu?(at: ScreenPoint, byFinger: boolean): boolean;
+  leave?(): void;
 }) {
-  const latest = useRef({ doc, finger, boxes, chosen, commit, leave });
-  useLayoutEffect(() => { latest.current = { doc, finger, boxes, chosen, commit, leave }; });
+  const [writing, setWriting] = useState<Writing>();
+  const latest = useRef({ doc, finger, boxes, chosen, commit, forMenu, leave, writing });
+  useLayoutEffect(() => { latest.current = { doc, finger, boxes, chosen, commit, forMenu, leave, writing }; });
   /** Boxes begun with this tool. Only these are taken away when nothing was written. */
   const begun = useRef(new Set<string>());
   /** Boxes which had the keyboard once. A box which has not had it yet is still being opened. */
@@ -340,12 +364,11 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
   const returns = useRef(false);
   /** Looks at the boxes again: the keyboard went somewhere else. */
   const [, look] = useReducer((n: number) => n + 1, 0);
-  const [writing, setWriting] = useState<Writing>();
 
   useEffect(() => {
     if (!active || !canvas || !boxes) return;
-    let start: { id: number; x: number; y: number; target: Element; body: boolean; through?: boolean; region?: boolean } | undefined;
-    /** The last tap has put the caret into the body. */
+    let start: { id: number; x: number; y: number; target: Element; body: boolean; open?: boolean; through?: boolean; region?: boolean } | undefined;
+    /** The last tap has put the caret into the body, or opened a formula there. */
     let taken = false;
     /** The last tap was at a header or a footer, and has only let go of something. */
     let letGo = false;
@@ -374,6 +397,8 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
       const { leave, doc, finger } = latest.current;
       start = undefined; taken = false; letGo = false; moving = false; onBody = false; returns.current = false; converts = converting() || !!waiting;
       if (!target || !canvas.contains(target) || target.closest("[data-notebook-control], button, input, textarea")) return;
+      // The caret stays where it is meanwhile, and so does the keyboard.
+      if (latest.current.forMenu?.({ x: e.clientX, y: e.clientY }, e.pointerType === "touch")) { e.preventDefault(); e.stopPropagation(); return; }
       // The caret moves in the box being written in, and the body is edited where its text is.
       if (!closing && target.closest("[data-overlay-shape-id] [contenteditable=true]")) return;
       // What is chosen is moved by the tools (`useInkGestures`).
@@ -394,10 +419,19 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
         return;
       }
       const body = bodyTextAt(target, e.clientX, e.clientY, leave && FINGER_REACH) && !(box && lettersInFront(canvas, box, e.clientX, e.clientY));
-      if (body) { onBody = true; canvas.setAttribute(BODY_WRITING, ""); }
       // The text of the body is edited where it is, unless the layer of a selected figure lies over it. In the middle of a
       // conversion the iPad would only end that, and leave the page without a caret (`endConversion`).
-      if (body && target.closest(".page-canvas .ProseMirror") && !converts) return;
+      const open = body && !converts && !!target.closest(".page-canvas .ProseMirror");
+      if (body) onBody = true;
+      // Where nothing is written in the body yet, the text stays read only until a finger or the pencil has left it, and the caret
+      // is put there then: the iPad drops the tap on a text which has become one to write in meanwhile (`commitPotentialTap`),
+      // and where the press rests, it would put the caret there and its keyboard over the menu which has opened (`useHeldMenu`).
+      if (open && e.pointerType !== "mouse" && latest.current.writing !== "body") {
+        start = { id: e.pointerId, x: e.clientX, y: e.clientY, target, body, open };
+        return;
+      }
+      if (body) canvas.setAttribute(BODY_WRITING, "");
+      if (open) return;
       e.preventDefault();
       e.stopPropagation();
       start = { id: e.pointerId, x: e.clientX, y: e.clientY, target: !body && box && element(canvas, box.id) || target.closest("[data-overlay-shape-id]") || target, body };
@@ -408,7 +442,7 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
       const from = start;
       if (!from || from.id !== e.pointerId) return;
       start = undefined;
-      if (!from.through) e.stopPropagation();
+      if (!from.through && !from.open) e.stopPropagation();
       if (e.type !== "pointerup" || Math.hypot(e.clientX - from.x, e.clientY - from.y) > TAP_PX) return;
       const { boxes, chosen, doc } = latest.current;
       if (!boxes) return;
@@ -418,6 +452,7 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
         if (letGo) { release(); chosen.clear(); }
         return;
       }
+      if (from.open) { taken = writeInBody(canvas, { x: e.clientX, y: e.clientY }); return; }
       if (from.body) {
         // The figure or the box lets go, and the caret goes into the body under the tap. At once, within the tap: only then
         // the keyboard of the iPad comes up, and nothing typed is lost. The focus which was let go ends the writing (`left`)
@@ -444,8 +479,8 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
           beginBoxesWith(document, () => bodySizeAbove(canvas, e.clientY));
         } });
     };
-    // A moment after the tap the iPad presses there as a mouse does. The layer of the figures still lies over the body then: it
-    // would take the focus, and the keyboard would go away.
+    // A moment after the tap the iPad presses there as a mouse does. The layer of the figures still lies over the body then, and
+    // the text beside a formula which has just opened: they would take the focus, and the keyboard would go away.
     const pressed = (e: MouseEvent) => {
       if (!taken) return;
       taken = false;

@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LETTERS, lettersAtOnce } from "../../../../tests/helpers/letters-at-once";
 import type { TextFormat } from "./text-format";
-import { useWrittenFormat, useWrittenPlace } from "./written-text";
+import { selectedArea, selectedLetters, useWrittenFormat, useWrittenPlace } from "./written-text";
 
 const toolbar = { text: { textAlign: "justify" } } as unknown as TextFormat;
 const drawn = vi.fn();
@@ -39,7 +39,7 @@ beforeEach(() => {
   root = createRoot(document.querySelector("main")!);
   drawn.mockClear();
 });
-afterEach(() => { act(() => root.unmount()); document.body.replaceChildren(); });
+afterEach(() => { act(() => root.unmount()); vi.restoreAllMocks(); document.body.replaceChildren(); });
 const caretIn = (id: string) => {
   const text = document.getElementById(id)!;
   text.focus();
@@ -72,4 +72,30 @@ it("knows the side of the lines of a box, and follows the caret into the body, w
   // A field beside the text is written in: the text is as it was.
   act(() => { (document.activeElement as HTMLElement).blur(); document.dispatchEvent(new Event("selectionchange")); });
   expect(told()).toBe("justify body");
+});
+
+it("knows the letters which are selected in the text being written, and where they are on the paper at any zoom", () => {
+  vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(120, 340, 80, 30));
+  // 800 px of paper, half as large again on the screen, and pulled up a little.
+  canvas.style.width = "800px";
+  canvas.getBoundingClientRect = () => new DOMRect(30, -50, 1200, 3000);
+  const letters = () => { const { left, top, width, height } = selectedLetters(canvas) ?? new DOMRect(); return [left, top, width, height]; };
+  caretIn("body");
+  expect([selectedLetters(canvas), selectedArea(canvas)], "the caret alone").toEqual([undefined, undefined]);
+  const text = document.getElementById("body")!, select = () => window.getSelection()!.setBaseAndExtent(text.firstChild!, 0, text.firstChild!, 2);
+  select();
+  expect(letters()).toEqual([120, 340, 80, 30]);
+  const area = selectedArea(canvas)!;
+  expect([area.left, area.top, area.width, area.height].map(Math.round)).toEqual([56, 256, 61, 28]);
+  // What the keyboard selects while it converts is not chosen by a hand.
+  const converting = { view: { composing: true } };
+  text.classList.add("ProseMirror");
+  Object.assign(text, { editor: converting });
+  expect(selectedLetters(canvas)).toBeUndefined();
+  converting.view.composing = false;
+  expect(letters()).toEqual([120, 340, 80, 30]);
+  // Another field has the keyboard.
+  text.blur();
+  select();
+  expect(selectedLetters(canvas)).toBeUndefined();
 });

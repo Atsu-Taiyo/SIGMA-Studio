@@ -1,6 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
-import { action, apart, hold, item, library, note, panel, start, material, touch } from "./material";
-import { bodyOf, button, glyph, LONG, stylus, text } from "./notebook";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { action, apart, hold, item, kept, library, note, panel, start, material, touch } from "./material";
+import { bodyOf, button, glyph, LONG, stylus, text, writeAt } from "./notebook";
+import { keyboard } from "./writing-aids";
 
 /**
  * The parts of the body: a finger which rests on one opens the menu which the editor of the material has under the
@@ -22,9 +23,9 @@ const begun = (page: Page, words: string) => expect.poll(() => page.evaluate(() 
   return [chosen.anchorNode?.textContent, String(chosen)];
 })).toEqual([words, words]);
 const rows = (page: Page) => page.getByRole("menuitem").allTextContents();
-/** The things in a dialog which are lower than a finger needs. A switch is pressed around it, too. */
+/** The things in a dialog which are lower than a finger needs. A switch is pressed around it, too, and so is the × (`dialogs.spec.ts`), which leaves the header as low as on the PC. */
 const small = (page: Page) => page.getByRole("dialog").last().locator("button:not([role=switch]), select, input:not([type=checkbox]), [role=combobox]")
-  .evaluateAll(all => all.filter(el => el.checkVisibility() && el.getBoundingClientRect().height < 44).map(el => el.getAttribute("aria-label") ?? el.id ?? el.textContent));
+  .evaluateAll(all => all.filter(el => el.checkVisibility() && el.getBoundingClientRect().height < 44 && !el.matches("[role=dialog] > header *")).map(el => el.getAttribute("aria-label") ?? el.id ?? el.textContent));
 
 test("本文を指で長押しすると、PC の右クリックと同じメニューが、指で押せる大きさで開く", async ({ page }, info) => {
   const lib = await library(page, info, [], undefined, content());
@@ -95,6 +96,124 @@ test("囲み枠は題と見た目を変えられ、枠だけ外せる。問題�
   await item(page, "問題を後に貼り付け").tap();
   await expect.poll(async () => (await types(page)).filter(type => type === "problem").length).toBe(2);
   await lib.roundTrip();
+});
+
+/** What a problem shows of itself beside its text: the names of its parts at the left of the paper, and its button while it is written in. */
+const nameOf = (page: Page, part: string) => page.locator(".problem-area-side-note > span").filter({ hasText: part }).first();
+const dots = (page: Page) => page.locator(".problem-area-flow-unit:focus-within > .problem-action-button");
+const tapOn = async (page: Page, at: Locator) => { const { x, y, width, height } = (await at.boundingBox())!; await touch(page, x + width / 2, y + height / 2); };
+
+test("問題のメニューは、どの道具でも紙の左の名前から開き、書いている間は「…」からも開く。文字の箱を書いている間と書いた後も、長押しと右クリックで開く。紙を1回押すと閉じるだけで、ペンはそのまま書ける", async ({ page }) => {
+  await start(page, material([], {}, content()));
+  const paper = (await page.locator(".page-canvas").first().boundingBox())!;
+  // After a tap the iPad presses there as a mouse does, before the click. The page would close the menu with that, or write there.
+  await page.evaluate(() => window.addEventListener("touchend", e => {
+    const { clientX, clientY } = e.changedTouches[0];
+    document.body.dataset.pressed = String(e.target!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, clientX, clientY, detail: 1 })));
+  }, true));
+  /** The tap beside the menu closes it, and neither writes nor chooses anything. */
+  const opens = async (how: string) => {
+    await expect(menu(page, "問題操作"), how).toBeVisible();
+    await expect(item(page, "問題の設定…"), how).toBeVisible();
+    await page.touchscreen.tap(paper.x + 420, paper.y + 1000);
+    await expect(menu(page, "問題操作"), how).toHaveCount(0);
+    await expect(page.locator("body"), how).toHaveAttribute("data-pressed", "false");
+  };
+  for (const tool of ["書く", "消しゴム", "なげなわ", "図形", "赤のポインタ", "テキスト・数式"]) {
+    await button(page, tool).tap();
+    await tapOn(page, nameOf(page, "問題文"));
+    await opens(`${tool}: its name`);
+  }
+  const { x, y, width, height } = await glyph(page, "次の極限");
+  await writeAt(page, x + width, y + height / 2);
+  await expect(dots(page)).toHaveCSS("opacity", "1");
+  await expect(dots(page)).toHaveCSS("pointer-events", "auto");
+  await tapOn(page, dots(page));
+  await opens("the dots");
+  await writeAt(page, x + width, y + height / 2);
+  await tapOn(page, nameOf(page, "問題文"));
+  await opens("its name while the text is written in");
+  await written(page);
+  await touch(page, paper.x + 420, paper.y + 700);
+  await page.keyboard.type("memo");
+  await press(page, "次の極限");
+  await opens("a long press while a box is written in");
+  // Once a box was written in, the layer of the figures stays open over the whole page.
+  await expect(page.locator(".page-canvas .overlay-canvas-bleed-surface")).toHaveCount(1);
+  for (const tool of ["テキスト・数式", "なげなわ", "書く"]) {
+    await button(page, tool).tap();
+    await press(page, "次の極限");
+    await opens(`${tool}: a long press after a box`);
+    await page.mouse.click(x + 2, y + height / 2, { button: "right" });
+    await opens(`${tool}: the second button after a box`);
+  }
+  // None of it drew, moved or wrote anything.
+  expect((await kept(page)).map(shape => shape.type)).toEqual(["text"]);
+  expect(bodyOf(await note(page))).toEqual(bodyOf(material([], {}, content())));
+  await press(page, "次の極限");
+  await expect(menu(page, "問題操作")).toBeVisible();
+  await stylus(page, [[paper.x + 380, paper.y + 960], [paper.x + 440, paper.y + 1000], [paper.x + 500, paper.y + 960]]);
+  await expect(menu(page, "問題操作")).toHaveCount(0);
+  await expect.poll(async () => (await kept(page)).length, "the pencil has drawn").toBe(2);
+});
+
+test("問題の設定は PC と同じ高さの見出しで開き、キーボードが出ても打つ欄が見え、×で閉じれば残る", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1194, height: 834 });
+  const lib = await library(page, info, [], undefined, content());
+  await tapOn(page, nameOf(page, "問題文"));
+  await item(page, "問題の設定…").tap();
+  const dialog = page.getByRole("dialog", { name: "問題設定" }), size = dialog.getByRole("spinbutton", { name: "大きさ", exact: true });
+  const header = dialog.locator("> header");
+  await expect(header).toHaveCSS("height", "54px");
+  await size.tap();
+  await keyboard(page, 420);
+  // Between the header and the keyboard, and not right at the edge of the dialog.
+  await expect.poll(async () => {
+    const top = (await header.boundingBox())!, own = (await dialog.boundingBox())!, field = (await size.boundingBox())!;
+    return Math.min(field.y - top.y - top.height, Math.min(own.y + own.height, 834 - 420) - field.y - field.height);
+  }).toBeGreaterThan(16);
+  await size.fill("20");
+  await dialog.getByRole("button", { name: "閉じる", exact: true }).tap();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(async () => bodyOf(await note(page)).find(block => block.type === "problem")?.numbering).toMatchObject({ fontSize: 20 });
+  await keyboard(page, 0);
+  await lib.roundTrip();
+});
+
+test("問題の設定は、どの幅でも字と数が切れない", async ({ page }) => {
+  await start(page, material([], {}, content()));
+  // The mini in portrait, a third of the screen, and the narrowest window.
+  for (const width of [834, 744, 375, 320]) {
+    await page.setViewportSize({ width, height: 1133 });
+    await tapOn(page, nameOf(page, "問題文"));
+    await item(page, "問題の設定…").tap();
+    const dialog = page.getByRole("dialog", { name: "問題設定" });
+    await expect(dialog).toBeVisible();
+    for (const name of ["番号の形と位置", "エリアの寸法と余白"]) await dialog.getByRole("button", { name }).tap();
+    await dialog.getByTestId("problem-area-padding-enabled").tap();
+    await dialog.getByRole("button", { name: /^角付き/ }).tap();
+    const cut = await dialog.evaluate(own => {
+      const found: string[] = [], draw = document.createElement("canvas").getContext("2d")!, walk = document.createTreeWalker(own, NodeFilter.SHOW_TEXT), range = document.createRange();
+      for (const field of own.querySelectorAll<HTMLInputElement>("input[type=number]")) {
+        const { fontSize, fontFamily, fontWeight } = getComputedStyle(field), says = field.value || field.placeholder;
+        draw.font = `${fontWeight} ${fontSize} ${fontFamily}`;
+        if (draw.measureText(says).width > field.clientWidth + 1) found.push(`${field.id}: ${says}`);
+      }
+      while (walk.nextNode()) {
+        range.selectNodeContents(walk.currentNode);
+        const { left, right, width } = range.getBoundingClientRect();
+        for (let at = walk.currentNode.parentElement; width && at && at !== own; at = at.parentElement) {
+          const box = at.getBoundingClientRect();
+          if (/hidden|clip/.test(getComputedStyle(at).overflowX) && (right > box.right + 1 || left < box.left - 1)) found.push(walk.currentNode.textContent!);
+        }
+      }
+      return found;
+    });
+    expect(cut, `${width} wide`).toEqual([]);
+    await dialog.getByRole("button", { name: /^なし/ }).tap();
+    await dialog.getByRole("button", { name: "閉じる", exact: true }).tap();
+    await expect(dialog).toHaveCount(0);
+  }
 });
 
 test("押した所の下に本文・見出し・問題を足して、そのまま打てる", async ({ page }, info) => {

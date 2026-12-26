@@ -176,6 +176,25 @@ test.describe("指1本で紙が動く", () => {
       if (await page.locator(".notebook-pop").count()) await button(page, menu).click();
     }
   });
+
+  // What opens a menu as a button does (`body-parts.spec.ts`) is only pressed.
+  test("問題の名前と「…」の上から引いても。メニューは開かない", async ({ page }) => {
+    const paragraphs = (count: number, more: object = {}) => Array.from({ length: count }, (_, i) => ({ ...text(`p_${count}_${i}`, LONG), ...more }));
+    await openInApp(page, sample([...paragraphs(5), { type: "problem", id: "q", tags: [], lead: [], prompt: [text("q_1", "次の極限を求めよ。")], hints: [], solution: [] }, ...paragraphs(4, { pagination: { break: true } })]));
+    const middle = async (of: string): Promise<At> => { const { x, y, width, height } = (await page.locator(of).first().boundingBox())!; return [x + width / 2, y + height / 2]; };
+    const away = async (of: string) => {
+      for (const by of [[6, -240], [-6, 240]] as const) expect(await pulled(page, await middle(of), by), of).toBe("紙");
+      await expect(page.getByRole("menu")).toHaveCount(0);
+    };
+    for (const tool of TOOLS) { await pick(page, tool); await away(".problem-area-side-note > span"); }
+    await rests(page);
+    const { x, y, height } = await glyph(page, "次の極限");
+    await page.touchscreen.tap(x + 2, y + height / 2);
+    await caret(page);
+    await away(".problem-area-side-note > span");
+    await away(".problem-area-flow-unit:focus-within > .problem-action-button");
+    expect(await now(page)).toMatchObject({ writes: true });
+  });
 });
 
 const BOARD = PLACES.filter(place => !["本文の文字", "本文の脇", "紙の外", "ページの境目"].includes(place));
