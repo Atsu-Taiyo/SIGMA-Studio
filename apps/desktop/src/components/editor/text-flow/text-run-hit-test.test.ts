@@ -59,6 +59,24 @@ describe("textRunTargetAtPoint", () => {
     expect(textRunTargetAtPoint(framedProblem(), x, y)?.unitId).toBe(expected);
   });
 
+  it("2 欄の題は、どちらの欄を押しても、枠の本文ではなくその欄を指す", () => {
+    const surface = document.createElement("div");
+    const box = place(document.createElement("section"), [100, 100, 700, 180]);
+    const part = (tag: string, edges: Edges, region?: string) => {
+      const element = place(document.createElement(tag), edges);
+      if (region) element.dataset[region] = "true";
+      return element;
+    };
+    box.append(part("div", [220, 100, 700, 130], "boxTitleRegion"), part("div", [100, 100, 220, 130], "boxSubtitleRegion"), part("p", [114, 142, 686, 166]));
+    surface.append(box);
+    document.body.append(surface);
+    const handle = { unitId: "body", editor: { view: { dom: surface } } } as unknown as TextRunEditorHandle;
+    for (const [x, y] of [[300, 115], [140, 115], [140, 154]]) {
+      textRunTargetAtPoint([handle], x!, y!);
+      expect(asked).toEqual({ x, y });
+    }
+  });
+
   // ブラウザは、段落の丸い角の外を、段落とは数えない。そこを指すと、段組みでは何も選べない。
   it.each([1, 2])("用紙の余白の点は、段落の丸い角の内側を指す (表示倍率 %i)", (zoom) => {
     const [left, top, right, bottom] = [600, 300, 1300, 300 + 24 * zoom];

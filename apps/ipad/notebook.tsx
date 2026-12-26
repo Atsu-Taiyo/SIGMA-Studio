@@ -1,4 +1,5 @@
 import "./scroll-by";
+import "./focus-in-place";
 import "./field-in-sight";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { OpenNote, type NoteEvents, type NoteFacts, type Opened } from "./OpenNote";

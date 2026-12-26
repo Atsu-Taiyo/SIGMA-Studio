@@ -227,6 +227,8 @@
 [data-notebook-picture] :is([data-notebook-control], [data-color-sheet], [data-part-sheet], .notebook-selection, .notebook-chrome, .notebook-loop, .notebook-ring, .notebook-pointer, .notebook-live[data-hover], .notebook-menu, .overlay-shape-context-menu, [data-graph-settings-panel], .notebook-video, .notebook-reference-mark) {
   visibility: hidden !important;
 }
+/* The text which the question is about is still written in. */
+[data-notebook-picture] [contenteditable] { caret-color: transparent; }
 /* The frame of what is chosen and its handles are those of the editor of the material (`.overlay-selection-box`), and get
    no look here. They are only drawn: what takes hold of them lies over them. */
 .notebook-chrome { position: absolute; left: 0; top: 0; transform-origin: 0 0; z-index: calc(var(--z-page-floating) - 2); }
@@ -300,9 +302,12 @@
 .notebook-actions button.notebook-action:not(:disabled):active { background: var(--surface-muted); }
 .notebook-actions button.notebook-action:is([aria-pressed=true],[aria-expanded=true]) { color: var(--accent); background: var(--primary-surface-selected); }
 /* On the iPad this is the card of the editor of the material (`.selection-action-popover--card`), and its buttons are the
-   ones of that card. Set here is only how they stand: pictures without words, and rows which wrap, the letters of a text
-   above the others and the menu at the end. How large a finger needs them is said in `tablet.css`, for its menu as well. */
-.notebook-actions.selection-action-popover[data-bare] { position: absolute; z-index: var(--z-page-floating); display: block; width: max-content; padding: var(--space-xs); }
+   ones of that card. Beside the text being written (`TextIsland.tsx`) its rows and the lines between them are as there. For
+   figures it is set here how they stand: pictures without words, and rows which wrap, the letters of a text above the
+   others and the menu at the end. How large a finger needs them is said in `tablet.css`, for its menu as well. */
+.notebook-actions.selection-action-popover { position: absolute; z-index: var(--z-page-floating); }
+.notebook-actions[data-text] { max-width: calc(100vw - var(--beside, 0px) - var(--space-xl)); }
+.notebook-actions.selection-action-popover[data-bare] { display: block; width: max-content; padding: var(--space-xs); }
 .notebook-actions[data-bare] .notebook-action-row { flex-wrap: wrap; align-items: center; max-width: min(600px, calc(100vw - var(--beside, 0px) - 34px)); overflow: visible; }
 .notebook-actions[data-bare] .selection-toolbar-row { display: flex; flex-wrap: wrap; order: -1; }
 .notebook-actions[data-bare] .selection-action-divider { width: 6px; margin: 0; background: transparent; }
@@ -310,10 +315,6 @@
 .notebook-actions[data-bare] .selection-toolbar-row ~ .selection-toolbar-row + .selection-action-divider { display: block; flex: 0 0 100%; height: 0; order: -1; }
 .notebook-actions[data-bare] .selection-toolbar-more-anchor { margin-left: auto; }
 .notebook-actions[data-bare] .selection-toolbar-labeled > span { display: none; }
-/* Beside the text being written (`TextIsland.tsx`): the two rows of the card, on one line where the screen is wide enough. */
-.notebook-actions[data-text] .notebook-action-row { max-width: calc(100vw - var(--beside, 0px) - 26px); }
-.notebook-actions[data-text] .selection-toolbar-row { flex-wrap: nowrap; min-width: 0; }
-@media (max-width: 730px) { .notebook-actions[data-text] .notebook-action-row { flex-direction: column; align-items: stretch; } }
 /* The question to SIGMA AI: a circle. */
 .notebook-actions.selection-action-popover[data-bare] .notebook-action-row button[data-round] { border-radius: var(--radius-round); background-color: var(--text-primary); color: var(--background); }
 .notebook-action-style { margin-top: var(--space-xs); padding-top: var(--space-xs); border-top: 1px solid var(--border-subtle); }

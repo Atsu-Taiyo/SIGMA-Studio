@@ -230,7 +230,7 @@ import {
   hitTestTopLevelBlock,
 } from "./page-canvas/pointer-targets";
 import { usePageMenuRequest, type PageMenuPress } from "./page-canvas/page-menu-request";
-import { getClosestBlockId,getContextMenuPosition } from "./page-canvas/popover-anchors";
+import { getClosestBlockId,getContextMenuPosition,getProblemMenuPosition } from "./page-canvas/popover-anchors";
 import {
   getHiddenOptionalProblemAreas,
   getOptionalProblemAreaBlockIdPrefix,
@@ -2606,16 +2606,12 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     area: ProblemAreaKind,
     anchor: HTMLElement,
   ) => {
-    const rect = anchor.getBoundingClientRect();
-    const menuWidth = 220;
-    const margin = 8;
     onSelect(problemId);
     setBodyContextMenu(null);
     setProblemContextMenu({
       problemId,
       area,
-      left: Math.max(margin, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - margin)),
-      top: Math.max(margin, Math.min(rect.bottom + 6, window.innerHeight - margin)),
+      ...getProblemMenuPosition(anchor.getBoundingClientRect()),
       breakBlockId: null,
       selectionBlockIds: [],
       breakTargetBlockId: null,
@@ -2670,14 +2666,15 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   ]);
 
   const handlePageContextMenu = useCallback((event: ReactMouseEvent<HTMLElement> | PageMenuPress) => {
-    if (isOverlayEditing) {
+    // Asked for by the notebook (`requestPageMenu`), it is the menu of the body. No figure takes its place, nor does the layer
+    // of the figures, which stays there once a box was written in (`useTextBoxes`).
+    const pressed = "nativeEvent" in event ? event : undefined;
+    if (isOverlayEditing && pressed) {
       return;
     }
 
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest(".page-column-rule-control")) return;
-    // Asked for by the notebook (`requestPageMenu`), it is the menu of the body. No figure takes its place.
-    const pressed = "nativeEvent" in event ? event : undefined;
     if (pressed && runningFiguresRef.current?.openMenu(pressed)) return;
     const canvas = canvasRef.current;
     const hit = pressed && pickBodyShape(pressed);
@@ -2802,7 +2799,12 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     zoom,
   ]);
 
-  const pageMenuExtras = usePageMenuRequest(canvasRef, handlePageContextMenu);
+  const pageMenuExtras = usePageMenuRequest(canvasRef, handlePageContextMenu, () => {
+    if (!activeBodyContextMenu && !problemContextMenu) return false;
+    setBodyContextMenu(null);
+    setProblemContextMenu(null);
+    return true;
+  });
 
   /**
    * The handle is the pointer-driven twin of right-clicking the block: it selects, then opens

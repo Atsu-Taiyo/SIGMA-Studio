@@ -65,16 +65,10 @@ describe("what was chosen before, when a text gets the caret", () => {
     editors.push({ destroy: () => act(() => root.unmount()) } as Editor);
     return { boxes, chosen };
   }
-  const press = (target: Element) => {
-    Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: () => [target] });
-    vi.spyOn(Range.prototype, "getClientRects").mockReturnValue([new DOMRect(100, 300, 90, 20)] as unknown as DOMRectList);
-    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 794, 1123));
-    target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerId: 1, pointerType: "touch", isPrimary: true, clientX: 150, clientY: 310 }));
-  };
 
   it("lets go when the body is pressed", () => {
     const { boxes, chosen } = choose();
-    act(() => { press(body.view.dom.querySelector("p")!); body.view.dom.focus(); });
+    act(() => { onText("pointerdown"); onText("pointerup"); body.view.dom.focus(); });
     expect(chosen.clear).toHaveBeenCalledOnce();
     expect(boxes.body).toHaveBeenCalledOnce();
     expect(document.activeElement).toBe(body.view.dom);
@@ -93,6 +87,50 @@ describe("what was chosen before, when a text gets the caret", () => {
     act(() => header.view.dom.focus());
     expect(chosen.clear).toHaveBeenCalledOnce();
     expect(document.activeElement).toBe(header.view.dom);
+  });
+});
+
+/** As long as the text can not be written in, the iPad puts no caret under what rests there: its keyboard would come over the menu (`useHeldMenu`). */
+describe("a press on the text of the body", () => {
+  const boxes = { busy: () => false, release: vi.fn(), body: vi.fn(), write: vi.fn() }, place = vi.fn(() => { const range = document.createRange(); range.setStart(body.view.dom.querySelector("p")!.firstChild!, 2); return range; });
+  const look = () => ({ written: document.activeElement === body.view.dom, open: canvas.hasAttribute(BODY_WRITING), caret: place.mock.calls.length && window.getSelection()!.anchorOffset });
+  const hear = (by: string, ...types: string[]) => act(() => { for (const type of types) onText(type, by); });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Object.defineProperty(document, "caretRangeFromPoint", { configurable: true, value: place });
+    const chosen = { any: () => false, clear: vi.fn(), take: vi.fn() }, root = createRoot(document.createElement("div")), doc = createBlankDocument();
+    function Tool() { useTextBoxes({ canvas, doc, active: true, finger: false, boxes, chosen, commit: () => true }); return null; }
+    act(() => root.render(<Tool/>));
+    editors.push({ destroy: () => { act(() => root.unmount()); Reflect.deleteProperty(document, "caretRangeFromPoint"); } } as Editor);
+  });
+
+  it.each(["touch", "pen"])("puts the caret there when it leaves, and not before (%s)", by => {
+    hear(by, "pointerdown");
+    expect(look()).toEqual({ written: false, open: false, caret: 0 });
+    hear(by, "pointerup");
+    expect(look()).toEqual({ written: true, open: true, caret: 2 });
+    expect(boxes.body).toHaveBeenCalledOnce();
+    expect(boxes.release, "no box was open").not.toHaveBeenCalled();
+  });
+  it.each(["touch", "pen"])("puts none there once a menu has opened under it (%s)", by => {
+    hear(by, "pointerdown", "pointercancel", "pointerup");
+    expect(look()).toEqual({ written: false, open: false, caret: 0 });
+  });
+  it.each(["touch", "pen"])("is one of the iPad where the text is written in already (%s)", by => {
+    act(() => body.view.dom.focus());
+    hear(by, "pointerdown", "pointerup");
+    expect(look()).toEqual({ written: true, open: true, caret: 0 });
+  });
+  it("opens the text at once for a mouse, which selects from there", () => {
+    hear("mouse", "pointerdown");
+    expect(look()).toEqual({ written: false, open: true, caret: 0 });
+  });
+  // The caret would go to the beginning of the text otherwise, and the paper with it.
+  it("is not what opens the text when the caret comes back by itself: it is open before the editor puts its caret there", () => {
+    const heard = vi.fn(() => look().open);
+    body.on("focus", heard);
+    act(() => body.view.dom.focus());
+    expect(heard).toHaveReturnedWith(true);
   });
 });
 
@@ -124,6 +162,14 @@ describe("a line written under the keyboard", () => {
   });
 });
 
+/** What the page hears of a press on the first line of the body. */
+function onText(type: string, pointerType = "touch") {
+  const line = body.view.dom.querySelector("p")!;
+  Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: () => [line] });
+  vi.spyOn(Range.prototype, "getClientRects").mockReturnValue([new DOMRect(100, 300, 90, 20)] as unknown as DOMRectList);
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 794, 1123));
+  line.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType, isPrimary: true, clientX: 150, clientY: 310 }));
+}
 /** Whatever is open there: only the paper is under a press. */
 function onPaper() {
   const flow = document.querySelector(".page-flow");
@@ -137,6 +183,23 @@ function tap(target: Element, at: { clientX: number; clientY: number }) {
   act(() => { (target.isConnected ? target : document.querySelector(".page-flow")!).dispatchEvent(new PointerEvent("pointerup", finger)); });
   return down.defaultPrevented;
 }
+
+it("leaves a press alone on what opens a menu as a button does: nothing is written there, and the caret stays", () => {
+  const boxes = { busy: () => false, release: vi.fn(), body: vi.fn(), write: vi.fn() }, chosen = { any: () => false, clear: vi.fn(), take: vi.fn() };
+  const root = createRoot(document.createElement("div")), doc = createBlankDocument(), forMenu = vi.fn(({ x }: { x: number }) => x < 60);
+  function Tool() { useTextBoxes({ canvas, doc, active: true, finger: false, boxes, chosen, forMenu, commit: () => true }); return null; }
+  act(() => root.render(<Tool/>));
+  editors.push({ destroy: () => act(() => root.unmount()) } as Editor);
+  act(() => body.view.dom.focus());
+  onPaper();
+  const flow = document.querySelector(".page-flow")!;
+  expect(tap(flow, { clientX: 40, clientY: 700 }), "the text does not lose the focus").toBe(true);
+  expect(forMenu).toHaveBeenLastCalledWith({ x: 40, y: 700 }, true);
+  expect([boxes.write, boxes.release].map(told => told.mock.calls.length)).toEqual([0, 0]);
+  expect(document.activeElement).toBe(body.view.dom);
+  tap(flow, { clientX: 400, clientY: 700 });
+  expect(boxes.write.mock.calls).toEqual([[{ x: 400, y: 700 }]]);
+});
 
 /** The page is drawn a moment after a press. A box which was let go is open until then, and may close in the middle of the next press. */
 describe("a tap on a box which was written in just before", () => {

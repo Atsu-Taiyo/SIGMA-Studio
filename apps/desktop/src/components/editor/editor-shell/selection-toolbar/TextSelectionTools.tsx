@@ -42,6 +42,7 @@ export function TextSelectionTools({
   text,
   scope = "body",
   compact = false,
+  corner,
   more,
 }: {
   text: SelectionToolbarTextBinding;
@@ -51,6 +52,8 @@ export function TextSelectionTools({
    */
   scope?: "body" | "shape";
   compact?: boolean;
+  /** 1 段目の終わり = カードの右上。iPad で図形の中の文字を書いている間だけ、閉じるボタンを置く (`notebook/TextIsland`)。 */
+  corner?: ReactNode;
   /** 2 段目の終わり。iPad では「その他のブロック」の代わりに、残りの書式を全部開くボタンを置く (`notebook/TextIsland`)。 */
   more?: ReactNode;
 }) {
@@ -190,6 +193,7 @@ export function TextSelectionTools({
             />
           )}
         />}
+        {corner}
       </div>
 
       <ToolDivider />

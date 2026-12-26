@@ -563,8 +563,9 @@
   white-space: nowrap;
 }
 
-.selection-action-popover .selection-action-icon {
-  padding: 0;
+/* カードのほかのアイコンと同じ色にする (IconButton の枠なしは薄い色)。 */
+.selection-action-popover button.selection-action-icon {
+  color: var(--text-primary);
 }
 
 /* カードの最下段では、コメントのアイコンを右端に寄せる。 */

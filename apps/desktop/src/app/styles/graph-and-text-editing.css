@@ -2605,12 +2605,9 @@ button.ai-source-ref-chip--document:focus-visible {
 }
 
 .problem-frame-style-description {
-  overflow: hidden;
   color: var(--text-secondary);
   font-size: 10px;
   line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .problem-frame-style-preview {
@@ -2793,6 +2790,15 @@ button.ai-source-ref-chip--document:focus-visible {
   opacity: 1;
   pointer-events: auto;
   transform: scale(1);
+}
+
+/* 指では重ねておけないので、× をいつも出す。 */
+@media (hover: none) {
+  .problem-tag-tip .problem-tag-tip-remove {
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+  }
 }
 
 .problem-tag-tip-remove:hover,

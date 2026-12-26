@@ -3,9 +3,16 @@ import type { Editor } from "@tiptap/core";
 import type { TextAlign } from "@/features/document";
 import { useQuietState } from "@/lib/react/use-quiet-state";
 import { TEXT_ALIGN_OPTIONS } from "../editor-shell/constants";
+import { TEXT_BLOCK_SELECTOR } from "../text-flow/text-block-selector";
+import type { Area } from "./figures";
+import { canvasSpace } from "./ink-geometry";
 import { textFormatFor, type SendFormat, type TextFormat } from "./text-format";
 
-const BLOCK = ":is(p, h1, h2, h3, h4, h5, h6, li, td, th, pre)", BOX = ".notebook-shape-editor, [data-overlay-shape-id]";
+/** In px of the paper. */
+const LETTERS_ROOM = 4;
+/** What has lines of text, in the body and in the text boxes. */
+export const BLOCK = `:is(${TEXT_BLOCK_SELECTOR}, li, td, th)`;
+const BOX = ".notebook-shape-editor, [data-overlay-shape-id]";
 const blockAt = (node?: Node | null) => (node instanceof Element ? node : node?.parentElement)?.closest(BLOCK);
 const editorOf = (element: Element | null) => element?.closest<HTMLElement & { editor?: Editor }>(".ProseMirror")?.editor;
 
@@ -44,6 +51,18 @@ export function writtenText(canvas: HTMLElement): DOMRect | undefined {
   const active = writtenIn(canvas), box = active?.closest(BOX)?.getBoundingClientRect(), cell = active?.closest("td")?.getBoundingClientRect();
   if (box) return cell ? new DOMRect(box.left, cell.top, box.width, cell.height) : box;
   return active && writtenParagraphs(active)?.lines;
+}
+/** The letters which are selected in the text being written, on the screen. The keyboard selects some as well while it converts: they are none. */
+export function selectedLetters(canvas: HTMLElement): DOMRect | undefined {
+  const active = writtenIn(canvas), selection = window.getSelection();
+  if (!active || !selection || selection.isCollapsed || !active.contains(selection.anchorNode) || editorOf(active)?.view.composing) return;
+  const letters = selection.getRangeAt(0).getBoundingClientRect();
+  return letters.height ? letters : undefined;
+}
+/** The same as a part of the paper, with a little room around them. */
+export function selectedArea(canvas: HTMLElement): Area | undefined {
+  const letters = selectedLetters(canvas), box = letters && canvasSpace(canvas).box(letters);
+  return box && { left: box.x - LETTERS_ROOM, top: box.y - LETTERS_ROOM, width: box.w + 2 * LETTERS_ROOM, height: box.h + 2 * LETTERS_ROOM };
 }
 /**
  * What the island for the letters goes by (`placeBeside`): the box and the line in it which is written. In the body the paragraph
@@ -129,11 +148,13 @@ export function useWrittenFormat({ canvas, toolbar, send, cell }: {
   }, []);
   /** The side the lines of a box or a cell go to. The body has none here. */
   const [align, setAlign] = useQuietState<TextAlign | false | undefined>(undefined);
-  useLook(() => { if (writtenText(canvas)) setAlign(alignInBox() ?? false); });
+  /** There is not only the caret. */
+  const [selected, setSelected] = useQuietState(false);
+  useLook(() => { if (writtenText(canvas)) { setAlign(alignInBox() ?? false); setSelected(!!selectedLetters(canvas)); } });
 
   const known = send ? textFormatFor(toolbar, send, { canBlockStructure: !cell }) : toolbar;
   const look = { ...known.text, ...(align && { textAlign: align }) };
   const format: TextFormat = { ...known, setLineHeight: cell ? undefined : known.setLineHeight, text: look };
   /** `body`: the text is a part of the body. */
-  return { format, body: align === false, back };
+  return { format, body: align === false, selected, back };
 }

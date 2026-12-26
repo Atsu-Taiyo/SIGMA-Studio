@@ -87,7 +87,7 @@ export function unname(root: Element) {
 }
 
 /** What is on the paper for its editing alone. A picture does without: an old iPad draws a list full of them. */
-const EDITING = ".problem-action-button, .problem-area-side-note, .layout-section-side-note, .problem-area-resize-handle, .text-flow-side-selection-gutter";
+const EDITING = ".problem-action-button, .sigma-doc-block-action-button, .problem-area-side-note, .layout-section-side-note, .problem-area-resize-handle, .text-flow-side-selection-gutter";
 function copyOf(source: HTMLElement): HTMLElement {
   const copy = source.cloneNode(true) as HTMLElement;
   for (const el of copy.querySelectorAll(EDITING)) el.remove();

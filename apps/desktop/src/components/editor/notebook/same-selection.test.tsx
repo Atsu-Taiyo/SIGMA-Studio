@@ -9,11 +9,13 @@ import { getSolidStrokes, isSolidShape } from "@/features/drawing";
 import { CHOICES, FIGURE_ASSETS, FIGURES, type Choice } from "../../../../tests/helpers/chosen-figures";
 import { DEFAULT_FONT_FAMILY_VALUE } from "../editor-shell/constants";
 import { SelectionToolbarProvider, type SelectionToolbarShapeBinding } from "../editor-shell/selection-toolbar/binding";
+import { createSelectionToolbarExtension } from "../editor-shell/selection-toolbar/extension";
 import { ShapeSelectionTools } from "../editor-shell/selection-toolbar/ShapeSelectionTools";
 import { useShapeMenuLabels } from "../overlay-canvas/context-menu";
 import { groupOverlayShapes, normalizeOverlayGroups } from "../overlay-canvas/grouping";
 import type { ShapeMenuItemId } from "../overlay-canvas/shape-action-menu";
 import OverlayCanvasEditorClient from "../OverlayCanvasEditorClient";
+import { SelectionActionPopover } from "../page-canvas/SelectionActionPopover";
 import type { OverlayActionRequest, OverlaySelectionSummary } from "../page-overlay-types";
 import { actOnFigures } from "./figure-actions";
 import { TABLET_MENU } from "./figure-format";
@@ -27,6 +29,7 @@ import { SelectionActions } from "./SelectionActions";
 import { SelectionFrame } from "./SelectionFrame";
 import { snapping } from "./snap";
 import type { TextFormat } from "./text-format";
+import { TextIsland } from "./TextIsland";
 import type { Selection } from "./use-selection";
 
 /**
@@ -227,11 +230,11 @@ async function menus<Seen>(choice: Choice, all: OverlayShape[], look: (menu: HTM
   return { there, here: await seen() };
 }
 /** What opens from each button of a bar, or of a row in a menu, which opens something: what is offered there. */
-async function opened(bar: HTMLElement) {
+async function opened(bar: HTMLElement, own = OWN) {
   const all: Record<string, ReturnType<typeof offered>> = {};
   for (const button of bar.querySelectorAll<HTMLElement>("button[aria-haspopup]")) {
     const name = nameOf(button), press = async () => { act(() => button.click()); await settle(); };
-    if (OWN.includes(name)) continue;
+    if (own.includes(name)) continue;
     await press();
     const open = Array.from(document.querySelectorAll("[data-toolbar-popover], [role=menu]")).filter(el => !el.contains(bar));
     expect(open, name).toHaveLength(1);
@@ -271,6 +274,51 @@ describe("the menu of what is chosen in a note", () => {
     const { there, here } = await menus(CHOICES[name], FIGURES, menu => opened(menu.querySelector<HTMLElement>(".overlay-menu-format:first-child")!));
     expect(Object.keys(there).length).toBeGreaterThan(1);
     expect(here).toEqual(there);
+  });
+});
+describe("the card beside the letters which are selected in a note", () => {
+  // The iPad has no pocket and asks another AI, and all other formats are behind a button of its own.
+  const own = ["文字揃え: 左揃え", "ほかの書式", "SIGMA AI に質問"], left = ["ポケットに追加"];
+  beforeEach(() => { vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(60, 300, 80, 16)); });
+  /** The card which the page of the editor of the material shows for them. */
+  const there = () => {
+    const extensionAction = createSelectionToolbarExtension().createAction({ kind: "textRange", targetId: "p", selectedText: "収束", mathTex: [] });
+    return render(<SelectionToolbarProvider value={{ text: LETTERS.text, shape: {} as SelectionToolbarShapeBinding }}>
+      <SelectionActionPopover popover={{ position: { left: 0, top: 0 }, commentAnchor: { type: "block", blockId: "p" }, extensionAction }} onCommentAnchorRequest={ignore}/>
+    </SelectionToolbarProvider>);
+  };
+  /** The one of the text tool, with so many letters selected in the body. */
+  const here = (letters: number) => {
+    const view = document.body.appendChild(document.createElement("div"));
+    view.className = "editor-canvas";
+    view.innerHTML = '<div><p contenteditable="true" tabindex="0">収束する値</p></div>';
+    const text = view.querySelector("p")!;
+    text.focus();
+    window.getSelection()!.setBaseAndExtent(text.firstChild!, 0, text.firstChild!, letters);
+    return render(<TextIsland canvas={view.firstElementChild as HTMLElement} scale={1} toolbar={LETTERS} letters={{ ask: ignore, comment: ignore }} more={ignore}/>);
+  };
+  /** What is offered in each of its rows, which have a line between them. */
+  const rows = (host: HTMLElement) => {
+    const all = [document.createElement("div")];
+    for (const el of host.querySelector(".selection-action-popover--card")!.children) if (el.matches(".selection-action-divider")) all.push(document.createElement("div")); else all.at(-1)!.append(el.cloneNode(true));
+    return all.map(row => offered(row));
+  };
+  const without = (all: ReturnType<typeof rows>, names: string[]) => all.map(row => row.filter(({ name }) => !names.includes(name)));
+
+  it("has the tools of the card of the editor of the material in the same rows, and the comment at the end of the last one", () => {
+    const material = rows(there()), note = rows(here(2));
+    expect(material.map(row => row.length > 0)).toEqual([true, true, true]);
+    expect(without(note, own)).toEqual(without(material, left));
+    expect(note[2].map(({ name }) => name)).toEqual(["SIGMA AI に質問", "コメントを追加"]);
+  });
+  it("opens what they open there", async () => {
+    const card = there(), seen = await opened(card, left);
+    expect(Object.keys(seen).length).toBeGreaterThan(3);
+    unmount.pop()!();
+    expect(await opened(here(2), own)).toEqual(seen);
+  });
+  it("is without the last row while there is only the caret: there is nothing to ask about", () => {
+    expect(rows(here(0))).toEqual(rows(here(2)).slice(0, 2));
   });
 });
 /** The numbers of a frame which was made larger, without the last of their digits. */
