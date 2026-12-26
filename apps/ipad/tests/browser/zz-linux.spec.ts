@@ -12,6 +12,7 @@ const ways: Record<string, { css?: string; count?: number }> = {
   "surface for the flow": { css: ".page-flow{will-change:transform!important}" },
   "large figure layers": { css: `${LAYERS}{inset:0!important;width:auto!important;height:auto!important}` },
   "no glass": { css: ".page-glass{display:none!important}" },
+  "surface for what scrolls": { css: ".page-mode{will-change:transform!important}" },
 };
 const session = (page: Page) => { const p = (page as any)._connection.toImpl(page), d = p.delegate ?? p._delegate; return d._session as any; };
 async function layers(page: Page) {
