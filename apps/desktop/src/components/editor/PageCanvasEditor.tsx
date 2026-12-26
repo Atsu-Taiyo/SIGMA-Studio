@@ -693,6 +693,7 @@ const {
   const [bodyOverlayModeStatus, setBodyOverlayModeStatus] = useState<OverlayModeStatus | null>(null);
   const [overlayBackgroundLayerElement, setOverlayBackgroundLayerElement] = useState<HTMLDivElement | null>(null);
   const [pageControlsLayerElement, setPageControlsLayerElement] = useState<HTMLDivElement | null>(null);
+  const [glass, setGlass] = useState<HTMLDivElement | null>(null);
   const [shortcutOverlayActionRequest, setShortcutOverlayActionRequest] = useState<OverlayActionRequest | null>(null);
   const [selectPointRequest, setSelectPointRequest] = useState<OverlaySelectPointRequest | null>(null);
   const overlayDestructiveSelectionCountRef = useRef(overlaySelection.selectedCount);
@@ -3133,6 +3134,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     const size = displayCanvasSize(arrangement, pageCount);
     return { height: `${size.height}px`, width: `${size.width}px` };
   }, [arrangement, pageCount, totalHeight]);
+  // 紙の外箱。紙に重なるガラス (`.page-glass`) も同じ場所に組む。
+  const stackClassName = showComments && commentPanel ? "comments-visible" : "";
+  const stackStyle = { "--overlay-bleed-x": `${bleed.x}px`, "--overlay-bleed-top": `${bleed.top}px` } as CSSProperties;
 
   // しきい値で「描かない」を決めるので CSS 変数の算術では書けない (whiteboard-background.ts のコメント)。
   const whiteboardBackgroundStyle = useMemo(() => getWhiteboardBackgroundStyle({
@@ -3309,6 +3313,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
               />
               {overlayPresentation?.floatingContent}
             </div>
+            <div className="whiteboard-glass" />
             <div className="whiteboard-canvas-controls">
             {/* コミットの土台は draft ではなく `layout`。ルーラーのドラッグ中など
                 プレビュー用の draft が生きている状態で押されたら、それを一緒に
@@ -3398,11 +3403,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       >
       <div
         ref={setStackRef}
-        className={`page-stack ${showComments && commentPanel ? "comments-visible" : ""}`}
-        style={{
-          '--overlay-bleed-x': `${bleed.x}px`,
-          '--overlay-bleed-top': `${bleed.top}px`,
-        } as React.CSSProperties}
+        className={`page-stack ${stackClassName}`}
+        style={stackStyle}
         onPointerDownCapture={handlePagePointerDownCapture}
       >
         <div
@@ -3478,7 +3480,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
             ))}
           </div>
           {!isPagedRender && arrangement.columns === 1 && renderBelowPages?.({
-            layout: layoutViewState, height: pageHeightPx, stride: pageHeightPx + PAGE_GAP_PX, pattern: sheetBackgroundStyle(pageCount - 1), zoom,
+            layout: layoutViewState, height: pageHeightPx, stride: pageHeightPx + PAGE_GAP_PX, pattern: sheetBackgroundStyle(pageCount - 1), zoom, glass,
           })}
 
           <div className="page-overlay-background-layer" ref={setOverlayBackgroundLayerElement} aria-hidden="true">
@@ -4146,6 +4148,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           )}
         </div>
       </div>
+      {!isPagedRender && <div className={`page-glass ${stackClassName}`} style={stackStyle}>
+        <div ref={setGlass} style={canvasDisplayStyle} />
+      </div>}
       {showSelectionCard && selectionActionPopover && (
         <SelectionActionPopover
           popover={selectionActionPopover}

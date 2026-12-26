@@ -31,12 +31,13 @@
 /* The page takes the whole width below the bar, and goes on under what floats over it. Above the first page there is
    room to pull it out from there, and for a figure which goes beyond its edge: the scroller moves on by that much, so
    that the page stays where it is. Under the last page the end of the note shows, and the next sheet comes up from there. Only here:
-   the pages of a PDF are copied out of their preview (`Output.swift`) and must not depend on where they are. */
+   the pages of a PDF are copied out of their preview (`Output.swift`) and must not depend on where they are.
+   The glass over the paper (`.page-glass`) keeps the same room, so that it lies exactly on it. */
 .tablet-editor .app-shell[data-notebook] { --editor-chrome-height:var(--note-bar); }
 /* The app keeps the place in the paper itself, when it is zoomed and when pages come and go. WebKit does so as well since iPadOS 27,
    and the two of them would move it twice. */
 .tablet-editor .app-shell[data-notebook] .editor-canvas { padding:0; overflow-anchor:none; }
-.tablet-editor .app-shell[data-notebook] .editor-canvas .page-stack:not(.whiteboard-page-stack) {
+.tablet-editor .app-shell[data-notebook] .editor-canvas :is(.page-stack:not(.whiteboard-page-stack), .page-glass) {
   min-width:calc(100% / var(--editor-zoom,1));
   /* eslint-disable-next-line design-system/spacing-token -- 紙は拡大の倍率で描かれるので、紙の上の空きを倍率で割り、画面の上でいつも同じ高さにする。倍率で割った余白を表すトークンは無い */
   padding-top:calc((var(--space-lg) + 52px) / var(--editor-zoom,1) + var(--overlay-bleed-top,0px));
@@ -59,15 +60,15 @@
 .app-shell:has(> .notebook-tools[data-dock=left]) .editor-canvas { scroll-padding-left:var(--dock-room); }
 .app-shell:has(> .notebook-tools[data-dock=right]) .editor-canvas { scroll-padding-right:var(--dock-room); }
 .app-shell:has(> .notebook-tools[data-dock=bottom]) .editor-canvas { scroll-padding-bottom:calc(var(--bottom-room) + var(--dock-room)); }
-.tablet-editor .app-shell[data-notebook]:has(> .notebook-tools[data-dock=left]) .page-stack:not(.whiteboard-page-stack) {
+.tablet-editor .app-shell[data-notebook]:has(> .notebook-tools[data-dock=left]) :is(.page-stack:not(.whiteboard-page-stack), .page-glass) {
   /* eslint-disable-next-line design-system/spacing-token -- 紙は拡大の倍率で描かれるので、左の島の幅も倍率で割り、画面の上でいつも同じ幅を空ける。倍率で割った余白を表すトークンは無い */
   padding-left:calc(var(--dock-room) / var(--editor-zoom,1) + var(--overlay-bleed-x,0px));
 }
-.tablet-editor .app-shell[data-notebook]:has(> .notebook-tools[data-dock=right]) .page-stack:not(.whiteboard-page-stack) {
+.tablet-editor .app-shell[data-notebook]:has(> .notebook-tools[data-dock=right]) :is(.page-stack:not(.whiteboard-page-stack), .page-glass) {
   /* eslint-disable-next-line design-system/spacing-token -- 紙は拡大の倍率で描かれるので、右の島の幅も倍率で割り、画面の上でいつも同じ幅を空ける。倍率で割った余白を表すトークンは無い */
   padding-right:calc(var(--dock-room) / var(--editor-zoom,1) + var(--overlay-bleed-x,0px));
 }
-.tablet-editor .app-shell[data-notebook]:has(> .notebook-tools[data-dock=bottom]) .page-stack:not(.whiteboard-page-stack) {
+.tablet-editor .app-shell[data-notebook]:has(> .notebook-tools[data-dock=bottom]) :is(.page-stack:not(.whiteboard-page-stack), .page-glass) {
   /* eslint-disable-next-line design-system/spacing-token -- 紙は拡大の倍率で描かれるので、下の島の高さも倍率で割り、最後の行を島の上まで引き出せるようにする。倍率で割った余白を表すトークンは無い */
   padding-bottom:calc((var(--bottom-room) + var(--dock-room)) / var(--editor-zoom,1));
 }

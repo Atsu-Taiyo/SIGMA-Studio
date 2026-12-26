@@ -35,7 +35,9 @@ export interface SheetParts {
   canvas: HTMLElement;
   /** Everything below the last page which is laid out: it begins where the canvas ends. */
   below: HTMLElement;
-  /** The sheet which only comes up, as the last one in it. */
+  /** The place of the sheet which only comes up, as the last one in it: what lands there lands on the paper. */
+  spot: HTMLElement;
+  /** That sheet as it is seen, on the glass over the paper (`paper-glass.ts`). */
   coming: HTMLElement;
 }
 export interface SheetState { zoom: number; stride: number; height: number; /** Pages which are laid out. */ laidOut: number; /** A finger writes, so two move the paper. */ finger: boolean }
@@ -47,7 +49,7 @@ interface Scroll { hand: boolean; moved: boolean; zoom: number; top: number; sin
  * a fast flick goes on into it. What stays is decided when the paper rests, or when a hand stops it. One scroll adds one
  * sheet at most. Sheets on which nothing was written go when they are scrolled out of sight.
  */
-export function followScroll({ canvas, below, coming }: SheetParts, sheets: NextSheets, state: () => SheetState) {
+export function followScroll({ canvas, below, spot, coming }: SheetParts, sheets: NextSheets, state: () => SheetState) {
   const scroller = canvas.closest<HTMLElement>(".editor-canvas"), stack = canvas.closest<HTMLElement>(".page-stack");
   if (!scroller || !stack) return;
   const watch = new AbortController(), { signal } = watch;
@@ -79,9 +81,9 @@ export function followScroll({ canvas, below, coming }: SheetParts, sheets: Next
   const place = () => {
     // Asked with every change of the note. There is mostly nothing below it.
     const more = Math.max(0, sheets.pages().all - state().laidOut);
-    below.style.display = up || more ? "block" : "none";
-    coming.style.display = up ? "block" : "none";
-    if (!up && !more) return;
+    spot.style.display = coming.style.display = up ? "block" : "none";
+    // It stays there without a size: were it to come and go with each scroll, WebKit would paint all of the paper anew.
+    if (!up && !more) { below.style.height = "0"; return; }
     const { all, end, scale, stride, room } = measure();
     // Also where all pages are in sight at once, there is the whole way of one page to pull.
     below.style.height = `${(more + (up ? 1 : 0)) * stride + room + (up ? Math.max(0, -end(all)) / scale : 0)}px`;

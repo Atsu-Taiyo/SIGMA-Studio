@@ -139,7 +139,8 @@ test("a rectangle which is pulled around figures looks as in the editor of the m
   const [a, b] = await onPaper(note, PULLED);
   await stylus(note, [a, [(a[0] + b[0]) / 2, a[1]], b], { lift: false });
   await settled(note);
-  const here = await look(note, box);
+  // The note has it on the glass over the paper.
+  const here = await looked(note, box, ".page-glass");
   await stylus(note, [b], { down: false });
   await expect(note.locator(box)).toHaveCount(0);
   await button(note, "自由に囲む").tap();
