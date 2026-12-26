@@ -21,6 +21,8 @@ const ids = (...lines: InkLine[]) => new Set(lines.map(({ id }) => id));
 let root: Root, note: SigmaDocument, hook: ReturnType<typeof useWrittenFormulas>, asked: { strokes: string[]; stop: AbortSignal; answer(read?: FormulaRead): Promise<void>; refuse(): Promise<void> }[];
 const canvas = document.createElement("div"), said = vi.fn(), became = vi.fn(), commits = vi.fn();
 let allowed: FormulaReader["allowed"];
+/** Whether the note takes changes now. */
+let takes: boolean;
 const reader: FormulaReader = {
   allowed: () => allowed(),
   read: (written, stop) => new Promise((resolve, reject) => asked.push({ strokes: written.map(({ id }) => id), stop,
@@ -29,7 +31,7 @@ const reader: FormulaReader = {
 const tell = (next: typeof hook) => { hook = next; };
 function Tools({ tell, reader }: { tell(hook: ReturnType<typeof useWrittenFormulas>): void; reader?: FormulaReader }) {
   const formulas = useWrittenFormulas({ reader, canvas, became, say: said, allInk: () => inkShapes(note).filter(isInk),
-    commit(change) { commits(); note = change(note); return true; } });
+    commit(change) { commits(); if (takes) note = change(note); return takes; } });
   useEffect(() => tell(formulas));
   return formulas.notice;
 }
@@ -45,6 +47,7 @@ beforeEach(() => {
   note = withInkShapes(createBlankDocument("ノート"), strokes);
   asked = [];
   allowed = async () => true;
+  takes = true;
   root = createRoot(document.body.appendChild(document.createElement("div")));
   act(() => root.render(<Tools tell={tell} reader={reader}/>));
 });
@@ -165,6 +168,22 @@ describe("handwriting which is not read", () => {
     expect(asked[1].strokes).toEqual([first.id]);
     await asked[1].answer({ tex: "x" });
     expect(commits).toHaveBeenCalledOnce();
+    expect(toast()).toBeNull();
+  });
+
+  it("stays where the note took no change when the formula came, and one is told so", async () => {
+    const before = note;
+    takes = false;
+    await convert(first);
+    await asked[0].answer({ tex: "x" });
+    expect(commits).toHaveBeenCalledOnce();
+    expect(note).toBe(before);
+    expect(became).not.toHaveBeenCalled();
+    expect(message()).toBe("数式に変換できませんでした");
+    takes = true;
+    await press("もう一度変換");
+    await asked[1].answer({ tex: "x" });
+    expect(became).toHaveBeenCalledOnce();
     expect(toast()).toBeNull();
   });
 

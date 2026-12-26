@@ -45,14 +45,17 @@ export function useWrittenFormulas({ reader, canvas, allInk, commit, became, say
   useEffect(() => () => { stopper.current?.abort(); stopper.current = undefined; }, []);
 
   const inkOf = useStableCallback((strokes: ReadonlySet<string>) => allInk().filter(stroke => strokes.has(stroke.id)));
-  const put = useStableCallback((before: readonly InkLine[], tex: string) => {
+  /** Puts the formula in, or says that the handwriting is another one now. `false`: the note took no change, as a shared one does not while it is being connected. */
+  const put = useStableCallback((before: readonly InkLine[], tex: string): boolean => {
     const ids = new Set(before.map(stroke => stroke.id)), strokes = inkOf(ids);
-    if (!saysTheSame(before, strokes)) { say(t("notebook.converting.changed")); return; }
+    if (!saysTheSame(before, strokes)) { say(t("notebook.converting.changed")); return true; }
     const box = formulaInPlaceOf(strokes, tex, {
       letters: tex => measureTexBoxEm(tex, math),
       box: shape => measureSvgOverlayText(shape, math)!,
     });
-    if (commit(doc => withFormula(doc, strokes, box))) became(box.id, ids);
+    const taken = commit(doc => withFormula(doc, strokes, box));
+    if (taken) became(box.id, ids);
+    return taken;
   });
 
   const convert = useStableCallback(async (chosen: ReadonlySet<string>) => {
@@ -70,7 +73,7 @@ export function useWrittenFormulas({ reader, canvas, allInk, commit, became, say
       if (read && "tex" in read) {
         await prepareSvgTextFonts();
         await untilStill(canvas, signal);
-        if (!signal.aborted) put(strokes, read.tex);
+        if (!signal.aborted && !put(strokes, read.tex)) read = { problem: undefined };
       }
     } catch { read = { problem: undefined }; }
     if (signal.aborted) return;
