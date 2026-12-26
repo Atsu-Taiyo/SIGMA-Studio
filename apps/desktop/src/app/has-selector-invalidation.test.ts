@@ -18,7 +18,7 @@ import path from "node:path";
  */
 const SRC = path.resolve(__dirname, "..");
 /** Classes on every formula or body line: invalidating them is invalidating the document. */
-const DOCUMENT_WIDE_CLASSES = ["inline-math-node", "math-preview", "ML__latex", "ML__vlist-t", "vlist-t", "text-flow-editor"];
+const DOCUMENT_WIDE_CLASSES = ["inline-math-node", "math-preview", "ML__latex", "ML__vlist-t", "vlist-t", "text-flow-editor", "text-flow-shell"];
 
 function cssFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -141,6 +141,7 @@ describe(":has() before a combinator never invalidates the whole document", () =
     expect(problem(".row:has(.notice) :is(.a, .b) > span")).not.toBeNull();
     expect(problem("u:has(.math-preview) .inline-math-node")).not.toBeNull();
     expect(problem("u:has(.math-preview) :is(.ML__vlist-t, .vlist-t)")).not.toBeNull();
+    expect(problem("[data-text-run-group]:has(+ [data-text-run-group]) > .text-flow-shell")).not.toBeNull();
     expect(problem(".card:has(> .more) > button")).not.toBeNull();
     expect(problem("body:has(.card) .menubar-row")).toBeNull();
     expect(problem(".run:has(.math-preview) > .wave")).toBeNull();
@@ -171,5 +172,37 @@ describe(":nth-child(… of …) is only tried where it can match", () => {
     expect(countsSiblingsEverywhere('.title > :is([style*="Marks"], :nth-last-child(1 of :not(br)))')).toBe(true);
     expect(countsSiblingsEverywhere(".title > :nth-last-child(1 of :not(br))")).toBe(true);
     expect(countsSiblingsEverywhere('.title > :where(.title > *):is([style*="Marks"], :nth-last-child(1 of :not(br)))')).toBe(false);
+  });
+});
+
+/**
+ * A `:has()` which stands before a combinator within `:not()` makes WebKit style the whole document again each time an
+ * element comes or goes where the `:has()` looks: about 0.3 s where a page has 5000 strokes, whenever a page was added.
+ * Without the `:not()`, or without the combinator, the same `:has()` costs nothing there.
+ */
+function negatesHasBeforeCombinator(selector: string): boolean {
+  for (let at = selector.indexOf(":not("); at >= 0; at = selector.indexOf(":not(", at + 1)) {
+    let depth = 0;
+    let end = at + 4;
+    for (; end < selector.length; end += 1) {
+      if (selector[end] === "(") depth += 1;
+      else if (selector[end] === ")" && --depth === 0) break;
+    }
+    const tails = splitTopLevel(selector.slice(at + 5, end)).map(tailAfterHas);
+    if (tails.some((tail) => tail !== null && splitCombinators(`x${tail}`).length > 1)) return true;
+  }
+  return false;
+}
+
+describe(":not() holds no :has() before a combinator", () => {
+  it("in any stylesheet", () => {
+    expect(cssFiles(SRC).flatMap((file) => selectorsOf(readFileSync(file, "utf8")).filter(negatesHasBeforeCombinator))).toEqual([]);
+  });
+
+  it("recognises the rule which was slow", () => {
+    expect(negatesHasBeforeCombinator(".frame .shell:not([data-group]:has(+ [data-group]) > .shell)")).toBe(true);
+    expect(negatesHasBeforeCombinator("[data-group]:has(+ [data-group]) > .shell")).toBe(false);
+    expect(negatesHasBeforeCombinator(".shell:not([data-group]:has(+ [data-group]))")).toBe(false);
+    expect(negatesHasBeforeCombinator("li > :not(ul, ol):not(:has(~ :not(ul, ol)))")).toBe(false);
   });
 });

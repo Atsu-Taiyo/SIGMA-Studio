@@ -1329,10 +1329,10 @@
  * `.text-flow-shell` は `margin: -6px -10px 4px; padding: 6px 12px` で、上側は負マージンが
  * padding を打ち消す (実質 0) 一方、下側は margin 4px + padding 6px が丸ごと残る。
  * 本文どうしの間隔としては意図どおりだが、枠の中では「枠の下だけ約10px余分に空く」ことになる。
- * 上側と対称になるよう下側も打ち消す。分割エディタの接合辺は既存ルールが chrome を
- * 落としているので対象外にする。
+ * 上側と対称になるよう下側も打ち消す。分割エディタの接合辺 (`data-text-run-group`) は本文にだけあり、
+ * 問題の中には無い。
  */
-.problem-area-flow-unit.with-frame .text-flow-shell:not([data-text-run-group]:has(+ [data-text-run-group]) > .text-flow-shell) {
+.problem-area-flow-unit.with-frame .text-flow-shell {
   margin-bottom: -6px;
 }
 
@@ -1480,9 +1480,6 @@
 .problem-area-flow-unit[data-problem-padding="explicit"] .text-flow-shell {
   margin-left: -12px;
   margin-right: -12px;
-}
-
-.problem-area-flow-unit[data-problem-padding="explicit"] .text-flow-shell:not([data-text-run-group]:has(+ [data-text-run-group]) > .text-flow-shell) {
   margin-bottom: -6px;
 }
 

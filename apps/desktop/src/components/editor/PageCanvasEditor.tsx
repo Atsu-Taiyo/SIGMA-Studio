@@ -737,11 +737,11 @@ const {
       detail: { boxId, focusTitle: true },
     }));
   }, []);
-  const unwrapBoxFromContextMenu = useCallback((boxId: string) => {
+  const unwrapBoxFromContextMenu = useStableCallback((boxId: string) => {
     if (!onUnwrapBox?.(boxId)) return;
     blockSelectionAnchorRef.current = null;
     setBlockSelection(EMPTY_BLOCK_SELECTION);
-  }, [onUnwrapBox]);
+  });
   const deleteBoxFromContextMenu = useCallback((boxId: string) => {
     onDelete(boxId);
     onSelect(null);
@@ -3568,6 +3568,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   className={spaceAfterFollowerUnitClass(unit.id) || undefined}
                   data-flow-unit-id={unit.id}
                   data-text-run-group={textRunGroupByUnitId.get(unit.id)?.groupId}
+                  data-text-run-continues={units[index + 1]?.type === "textFlow" || undefined}
                   {...getFlowDisplacementProps(unitDisplacements[unit.id]).attributes}
                   style={mergeFlowUnitStyle(getFlowUnitPlacementStyle(unit, modelUnitDisplacements[unit.id], metrics, isColumnPage), unitDisplacements[unit.id])}
                 >

@@ -276,7 +276,7 @@ function appendPrunedFlowChildren(
       }
     }
   }
-  // Preserve `[data-text-run-group]:has(+ [data-text-run-group])` when trailing run units are omitted.
+  // Keep the trailing margin boundary. The cloned unit itself carries data-text-run-continues.
   const trailingGroup = units[lastVisible + 1]?.textRunGroup;
   if (trailingGroup && units[lastVisible].textRunGroup) {
     const sentinel = ownerDoc.createElement("div");
