@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, line, open, openTransfer, pencil, pick, reopen, sample, saved, settled, shape, strokes, text } from "./notebook";
+import { button, lettersThere, line, open, openTransfer, pencil, pick, reopen, sample, saved, settled, shape, strokes, text } from "./notebook";
 
 // Unique characters stand for "the text beside the figure". Everything is compared with how far they moved.
 const BODY = "数列の極限を調べるときは、まず①単調性と有界性を確かめる。次に収束する値を式から求め、最後に元の条件へ戻して正しいかを確かめる。二つの数列②で挟むときは、両側の極限が同じ値になることを先に示しておく。はじめの数項だけが例外になるときは、そこを除いて考えてもよい③ことを一言そえる。答えは";
@@ -105,6 +105,8 @@ const measure = async (page: Page, marks: Record<string, string>) => Object.from
   const f = await figure(page, id), t = await at(page, mark);
   return [`${id.replace(/_.{6,}/, "")} ${mark}`, { x: f.x-t.x, y: f.y-t.y }] as const;
 })));
+/** The figures follow the text once all letters are there (`use-figures-follow-text.ts`): also those of the bar which the edit brings up. */
+const followed = async (page: Page) => { await page.waitForTimeout(900); await lettersThere(page); };
 /** Figures keep their place across the paper. Marks on text go wherever the text goes. */
 function same(now: Record<string, { x: number; y: number }>, was: typeof now) {
   for (const id of Object.keys(was)) {
@@ -117,7 +119,7 @@ for (const version of ["2.0", "2.1"] as const) for (const [name, edit] of Object
   const marks = await setup(page, version);
   const was = await measure(page, marks);
   await edit(page);
-  await page.waitForTimeout(900);
+  await followed(page);
   const now = await measure(page, marks);
   same(now, was);
   await reopen(page);
@@ -169,7 +171,7 @@ for (const version of ["2.0", "2.1"] as const) for (const [name, edit] of [
 ] as const) test(`${version}：${name}のPDFでも、図形は文字に対して同じ所にある`, async ({ page }) => {
   const marks = await setup(page, version);
   await edit(page);
-  await page.waitForTimeout(900);
+  await followed(page);
   const scale = await page.evaluate(() => { const c = document.querySelector<HTMLElement>(".editor-canvas .page-canvas")!; return c.getBoundingClientRect().width/c.offsetWidth; });
   const shown = Object.fromEntries(Object.entries(await measure(page, marks)).map(([id, p]) => [id, { x: Math.round(p.x/scale), y: Math.round(p.y/scale) }]));
   await openTransfer(page, "出力する");

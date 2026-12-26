@@ -46,7 +46,10 @@ export async function ready(page: Page) {
   // The logo which a slow machine shows meanwhile lies over the note until it has been seen (`Loading.tsx`).
   await expect(page.locator(".note-loading")).toHaveCount(0);
   await page.waitForTimeout(700);
-  // The letters come in pieces, and what is written on the text goes with every one of them.
+  await lettersThere(page);
+}
+/** The letters come in pieces, and what is written on the text goes with every one of them. */
+export async function lettersThere(page: Page) {
   await page.evaluate(async () => { await document.fonts.ready; });
   await settled(page);
 }

@@ -396,7 +396,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
 
   /**
    * 描いている紙面が、いちばん新しい計測で組まれ、その計測が、いまの字体で測ったものか。違えば、測り直しが届く。
-   * `beforeEdit` なら、字体が揃ってから測った紙面は、その後に始まった読み込みを待たない (`settleLines`)。
+   * `beforeEdit` なら、本文の字体が揃っている紙面は、その後に始まった読み込みを待たない (`settleLines`)。
    */
   const isDrawnAsMeasured = useCallback((beforeEdit = false) => {
     const measured = layoutViewStateRef.current;
@@ -404,7 +404,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     const fonts = readMeasuredFonts();
     if (measuredFontsHold(measured.fonts, fonts)) return true;
     remeasureWithFonts(fonts);
-    return beforeEdit && measured.fonts.loaded && !fonts.loaded;
+    return beforeEdit && measured.textFontsLoaded && !fonts.loaded;
   }, [remeasureWithFonts]);
 
   /**
@@ -432,8 +432,8 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
 
   /**
    * 本文が変わる直前に、図形を繋いでよい行を読む。残っている測り直しは、次の描画を待たずに済ませる (待つと、測る前に
-   * 本文が変わる)。字体が揃ってから測った行は、また読み込みが始まっていても使う: 本文は同じなので、読んでいるのは、
-   * 本文を押して出た書式の島など、ほかの字の字体。字体が揃う前に測った行しか無いなど、まだ決まらなければ null。
+   * 本文が変わる)。一度字体が揃った本文の行は、また読み込みが始まっていても、その間に測り直した行でも使う: 本文は
+   * 同じなので、読んでいるのは、本文を押して出た書式の島など、ほかの字の字体。まだ揃ったことが無いなど、決まらなければ null。
    */
   const settleLines = useCallback(() => {
     for (let round = 0; round < MAX_SETTLE_ROUNDS; round += 1) {
@@ -859,6 +859,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       input: layoutInput,
       fontRevision: fontRevisionRef.current,
       fonts,
+      textFontsLoaded: fonts.loaded || (current.textFontsLoaded && current.input === layoutInput),
       drawnOffsets: appliedSpacerSignature,
       // 寸法が同じ計測は前の入れ物のまま返る。入れ物が変わるのを待つ側へ届くよう、写して渡す。
       blockAnchorable: publish ? [...anchorable] : anchorable,
