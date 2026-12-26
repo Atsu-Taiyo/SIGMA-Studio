@@ -58,6 +58,8 @@ export function electronPosition(node: ChemicalNode, box: Box, side: keyof NonNu
 
 export function chemicalStructureLayout(spec: ChemicalStructureSpec) {
   const labels: Label[] = [];
+  const charges: (Label & { key: string })[] = [];
+  const bondTargets = new Map<string, { start: number; width: number }>();
   const wedges: string[] = [];
   const lines: Stroke[] = [];
   const dots: { x: number; y: number; r: number }[] = [];
@@ -76,7 +78,9 @@ export function chemicalStructureLayout(spec: ChemicalStructureSpec) {
   }
   function label(text: string, x: number, y: number, centered = false, size = SMALL, italic = false) {
     const width = uprightMathWidthEm(text) * size;
-    labels.push({ text, x: centered ? x - width / 2 : x, y, size, width, italic });
+    const run = { text, x: centered ? x - width / 2 : x, y, size, width, italic };
+    labels.push(run);
+    return run;
   }
 
   for (const node of spec.nodes) {
@@ -85,7 +89,7 @@ export function chemicalStructureLayout(spec: ChemicalStructureSpec) {
     nodes.set(node.key, { node, box: node.label ? box : undefined });
     // Keep the superscript tucked against the last glyph. Only a pair on the
     // right puts an upper dot in that space. A single dot is on the midline.
-    if (node.charge) label(chargeText(node.charge), box.right, node.y - (node.electrons?.right === 2 ? 10 : 5));
+    if (node.charge) charges.push({ key: node.key, ...label(chargeText(node.charge), box.right, node.y - (node.electrons?.right === 2 ? 10 : 5)) });
     if (!node.electrons) continue;
     for (const side of ["left", "right", "top", "bottom"] as const) {
       const count = node.electrons[side];
@@ -106,6 +110,10 @@ export function chemicalStructureLayout(spec: ChemicalStructureSpec) {
     if (!distance) continue;
     const dx = (b.node.x - a.node.x) / distance;
     const dy = (b.node.y - a.node.y) / distance;
+    // Hit the visible segment, even when a long group covers the centre of the bond.
+    const startTrim = trim(a.box, a.node.x, a.node.y, dx, dy);
+    const endTrim = trim(b.box, b.node.x, b.node.y, -dx, -dy);
+    if (distance > startTrim + endTrim) bondTargets.set(bond.key, { start: startTrim, width: distance - startTrim - endTrim });
     // In screen coordinates (-dy, dx) points right when looking along the bond.
     const offsets = bond.inset ? [0, bond.inset === "right" ? 7 : -7]
       : bond.order === 3 ? [-5, 0, 5] : bond.order === 2 ? [-3, 3] : [0];
@@ -151,7 +159,7 @@ export function chemicalStructureLayout(spec: ChemicalStructureSpec) {
       line(side, y, tip, y);
       line(side, y + height, tip, y + height);
     }
-    if (bracket.kind === "ion") label(chargeText(bracket.charge), x + width + 4, y + 8);
+    if (bracket.kind === "ion") charges.push({ key: bracket.key, ...label(chargeText(bracket.charge), x + width + 4, y + 8) });
     else label(bracket.repeat, x + width + 4, y + height + 12, false, SMALL, true);
   }
   for (const plus of spec.pluses ?? []) label("+", plus.x, plus.y + 6, true, FONT);
@@ -176,5 +184,5 @@ export function chemicalStructureLayout(spec: ChemicalStructureSpec) {
     include(run.x + run.width, run.y + run.size * 0.3);
   }
   const viewBox = [bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top].join(" ");
-  return { viewBox, labels, lines, dots, wedges };
+  return { viewBox, labels, lines, dots, wedges, charges, bondTargets };
 }
