@@ -1,18 +1,8 @@
-const STORAGE_KEY = "sigma-notebook-views";
-const KEPT_NOTES = 200;
+import { keptNotes } from "./kept-notes";
 
 /** Where a note was left. A board also has a zoom of its own, a page only when it does not fill the width. */
-export interface StoredView { top: number; left: number; zoom?: number; at: number }
-
-export function storedView(docId: string): StoredView | undefined { return all()[docId]; }
-function all(): Record<string, StoredView> {
-  try { return JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") ?? {}; } catch { return {}; }
-}
-export function storeView(docId: string, view: Omit<StoredView, "at">) {
-  const views = Object.entries({ ...all(), [docId]: { ...view, at: Date.now() } })
-    .sort((a, b) => b[1].at - a[1].at).slice(0, KEPT_NOTES);
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(views))); } catch { /* Only the position is lost. */ }
-}
+const views = keptNotes<{ top: number; left: number; zoom?: number }>("sigma-notebook-views");
+export const storedView = views.get, storeView = views.set;
 
 /** A point on the screen. What lies there stays there while the zoom changes. */
 export interface ScreenPoint { x: number; y: number }

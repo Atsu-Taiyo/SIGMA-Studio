@@ -35,6 +35,7 @@ import { useDocumentPrintController } from "./editor-shell/use-document-print-co
 import { useShapeSelectionPdfExport } from "./editor-shell/shape-selection-pdf-export";
 import { useFigureCompatibility } from "./editor-shell/use-figure-compatibility";
 import { useDocumentRecovery } from "./editor-shell/use-document-recovery";
+import { useProblemDisplayChoice } from "./editor-shell/use-problem-display-choice";
 import { useProblemDisplayEditing } from "./editor-shell/use-problem-display-editing";
 import { OutlineDock } from "./OutlineDock";
 import { AI_USAGE_SETTINGS_ENTRY_ID } from "./settings-catalog";
@@ -270,13 +271,9 @@ import { MathEnvironmentProvider } from "@/features/rendering/adapters/react";
 import {
   createPageArrangement,
   displayCanvasSize,
-  FULL_PROBLEM_DISPLAY,
   isProblemDisplayFiltered,
   parseDocumentTitleInlineNodes,
   PROBLEM_DISPLAY_PARTS,
-  toggleProblemDisplayPart,
-  type ProblemDisplayFilter,
-  type ProblemDisplayPart,
 } from "@/features/rendering/core";
 import {
 convertBlockStyle,
@@ -970,33 +967,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const [versionHistoryConfirmingSharedRestore, setVersionHistoryConfirmingSharedRestore] = useState(false);
   const [versionHistoryWarnings, setVersionHistoryWarnings] = useState<Record<string, string>>({});
   const versionHistoryWarning = versionHistoryWarnings[activeFileId] ?? null;
-  // 設定 > 表示。「問題だけ」「解答だけ」など、紙面に出す領域の絞り込み。教材には書かず、
-  // 画面を見ている間だけの状態。教材 (タブ) ごとに持ち、絞っていない教材は載せない。
-  // 絞っている間も編集面はそのまま: 隠した領域を描かないだけで、見えている領域はふだんどおり編集できる。
-  const [problemDisplayByFile, setProblemDisplayByFile] = useState<ReadonlyMap<string, ProblemDisplayFilter>>(() => new Map());
-  const problemDisplay = problemDisplayByFile.get(activeFileId) ?? FULL_PROBLEM_DISPLAY;
+  const { display: problemDisplay, toggle: toggleProblemDisplay, showAll: showAllProblemParts } = useProblemDisplayChoice(activeFileId, embeddedHost?.notebook ? document : undefined);
   // ホワイトボードに問題は無いので、絞り込みの入口を出さない。
   const problemDisplayAvailable = !isWhiteboardDocument;
   const problemDisplayActive = problemDisplayAvailable && isProblemDisplayFiltered(problemDisplay);
-  const toggleProblemDisplay = useCallback((part: ProblemDisplayPart) => {
-    setProblemDisplayByFile((current) => {
-      const base = current.get(activeFileId) ?? FULL_PROBLEM_DISPLAY;
-      const next = toggleProblemDisplayPart(base, part);
-      if (next === base) return current;
-      const updated = new Map(current);
-      if (isProblemDisplayFiltered(next)) updated.set(activeFileId, next);
-      else updated.delete(activeFileId);
-      return updated;
-    });
-  }, [activeFileId]);
-  const showAllProblemParts = useCallback(() => {
-    setProblemDisplayByFile((current) => {
-      if (!current.has(activeFileId)) return current;
-      const updated = new Map(current);
-      updated.delete(activeFileId);
-      return updated;
-    });
-  }, [activeFileId]);
   const measuredBodyBlockRectsRef = useRef<ReadonlyMap<string, MeasuredBlock>>(new Map());
   const captureMeasuredBodyBlockRects = useCallback((blockRects: ReadonlyMap<string, MeasuredBlock>) => {
     measuredBodyBlockRectsRef.current = blockRects;
@@ -4761,8 +4735,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const notebookActive = writing && (!isWhiteboardDocument || !!embeddedHost?.notebook) && (sessionEditable || !!embeddedHost?.waiting)
     && !versionHistoryPreviewActive;
   const pageEditorMounted = workspaceReady && !activeDocumentOpenFailure && !versionHistoryPreviewActive;
-  // 次の白紙が出てくるのは、iPad のノートのページだけ。書けない共有の教材と、一部だけを見せている間は出さない。
-  const addsSheets = notebookActive && !!embeddedHost?.notebook && !isWhiteboardDocument && !problemDisplayActive && sessionWritable;
+  // 次の白紙が出てくるのは、iPad のノートのページだけ。書けない共有の教材と、問題を隠している間は出さない。
+  // 解答とコメントを隠しているだけなら、紙面の終わりは教材の終わりで、解くための白紙を足せる。
+  const addsSheets = notebookActive && !!embeddedHost?.notebook && !isWhiteboardDocument && problemDisplay.problem && sessionWritable;
   useEffect(() => { if (!addsSheets) nextSheets.clear(); }, [addsSheets, nextSheets]);
   const renderNextSheet = useCallback((paper: PaperBelow) => <NextSheet sheets={nextSheets} {...paper}/>, [nextSheets]);
   /** 手書きの道具とページの操作は、縦に1列に並んだ紙で働く。2列で見ていたら、開いている間は1列にして、同じページを見せる。 */
@@ -5524,7 +5499,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           onClick={() => openInkTools(true)}><Icon name="pen" size={18}/></NotebookButton>}
 
       {pageEditorMounted && embeddedHost?.found && <FoundPlace surface={editorCanvasElement} doc={shownDocument} found={embeddedHost.found}
-        handwriting={embeddedHost.handwriting} hidden={problemDisplayEditing.hiddenShapeIds} pan={isWhiteboardDocument ? panWhiteboardBy : undefined}/>}
+        handwriting={embeddedHost.handwriting} hidden={problemDisplayEditing.hiddenShapeIds} hiddenBlocks={problemDisplayEditing.hiddenBlockIds}
+        showAll={() => showAllProblemParts({ once: true })} pan={isWhiteboardDocument ? panWhiteboardBy : undefined}/>}
 
       <KeptPagesNotice key={activeFileId}/>
 
@@ -5680,7 +5656,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
                         : t("appMenu.settings.displayHints")))
                     .join(t("problemDisplay.separator")),
                 })}</span>
-                <button type="button" className="problem-display-chip-action" onClick={showAllProblemParts}>
+                <button type="button" className="problem-display-chip-action" onClick={() => showAllProblemParts()}>
                   {t("problemDisplay.showAll")}
                 </button>
               </div>

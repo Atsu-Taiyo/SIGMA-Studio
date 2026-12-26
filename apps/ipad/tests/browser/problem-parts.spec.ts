@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { action, around, kept, library, note, touch } from "./material";
+import { action, around, kept, library, note, showSolutions, touch } from "./material";
 import { bodyOf, button, glyph, line, LONG, openTransfer, shape, stylus, text, transfer } from "./notebook";
+import { openAgain } from "./fixtures";
 import { press, take } from "./placing";
 
 /** The parts of the problems which a note shows, as under 「設定 > 表示」 of the editor of the material: what was written and drawn there goes with them. */
@@ -19,6 +20,7 @@ for (const [name, viewport] of [["縦", { width: 834, height: 1194 }], ["横", {
   test(`${name}向き: 解答を隠すと、そこに書いた線と図形も隠れ、触れず、戻すと元の所にある`, async ({ page }, info) => {
     await page.setViewportSize(viewport);
     const store = await library(page, info, [figure("by-ask", "ask1", 560, 130, 0), figure("by-answer", "answer1", 560, 210, 0)], undefined, content());
+    await showSolutions(page);
     await button(page, "書く").tap();
     const ask = await glyph(page, "第1問"), answer = await glyph(page, "答え1");
     await stylus(page, line(ask.x, ask.y + ask.height + 2, ask.x + 90, ask.y + ask.height + 2));
@@ -66,11 +68,6 @@ const beside = async (page: Page, id: string, word: string) => { const f = await
 
 test("解答を隠している間に動かした図形・入れた部品・書いた線は、見えている文について行く", async ({ page }, info) => {
   const store = await library(page, info, [figure("mine", "top", 560, 80, 0)], undefined, content());
-  await parts(page);
-  await part(page, "解答").tap();
-  await expect(chip(page)).toBeVisible();
-  await touch(page, 20, 700);
-  await expect(part(page, "解答")).toHaveCount(0);
   // Moved next to the second problem, which is higher up than with the answers.
   const from = await shape(page, "mine"), to = await glyph(page, "第2問");
   await touch(page, from.x + 2, from.y + from.height / 2);
@@ -104,6 +101,7 @@ test("解答を隠している間に動かした図形・入れた部品・書�
 
 test("解答を隠している間に書いた文字の箱と、その前からある線は、見えている文について行く", async ({ page }, info) => {
   await library(page, info, [], undefined, content());
+  await showSolutions(page);
   await button(page, "書く").tap();
   const whole = await glyph(page, "第2問");
   await stylus(page, line(whole.x, whole.y + whole.height + 2, whole.x + 90, whole.y + whole.height + 2));
@@ -130,20 +128,36 @@ test("解答を隠している間に書いた文字の箱と、その前から�
   await expect.poll(() => beside(page, stroke.id, "第2問")).toEqual(underlined);
 });
 
-test("隠している間は、ページを足したり消したりする入り口が出ず、隠した文と箱は検索にかからない", async ({ page }, info) => {
+test("解答を隠している間は、ページを最後に足せるだけで選べず、隠した文と箱は検索にかからない", async ({ page }, info) => {
   const box = (id: string, blockId: string, y: number) => ({ id, type: "text", x: 560, y, anchor: { type: "block", blockId, dy: 0 },
     props: { w: 120, h: 28, blocks: [text(`${id}_p`, "書き込み")], color: "#1c1c1e", size: "m" } });
   await library(page, info, [box("by-ask", "ask1", 130), box("by-answer", "answer1", 210)], undefined, content());
+  await showSolutions(page);
   await button(page, "ページ一覧").tap();
   const side = page.getByRole("complementary", { name: "ページ一覧" });
   await expect(side.getByRole("button", { name: "選ぶ" })).toBeVisible();
   await parts(page);
   await part(page, "解答").tap();
   await expect(side.getByRole("button", { name: "選ぶ" })).toHaveCount(0);
-  await expect(side.getByRole("button", { name: "ページを追加" })).toHaveCount(0);
   await expect(side.getByRole("button", { name: "1 ページ", exact: true })).toBeVisible();
+  // One can be put at the end, to solve them on. While the problems are hidden, not even that.
+  await side.getByRole("button", { name: "ページを追加" }).tap();
+  await expect(side.getByRole("button", { name: "2 ページ", exact: true })).toBeVisible();
+  // The file of this material says so with a page break.
+  const saved = (await note(page)).content;
+  expect(saved.map(({ type }) => type)).toEqual(["paragraph", "problem", "problem", "paragraph", "paragraph"]);
+  expect(saved.at(-1)).toMatchObject({ pagination: { break: true } });
+  await parts(page);
+  await part(page, "解答").tap();
+  await part(page, "問題").tap();
+  await expect(side.getByRole("button", { name: "ページを追加" })).toHaveCount(0);
   await button(page, "その他").tap();
   await expect(button(page, "ページを追加")).toHaveCount(0);
+  await button(page, "問題と解答の表示").tap();
+  await part(page, "問題").tap();
+  await part(page, "解答").tap();
+  await button(page, "その他").tap();
+  await expect(button(page, "ページを追加")).toBeVisible();
   await button(page, "検索").tap();
   await page.getByRole("searchbox").fill("答え1");
   await expect(page.locator(".notebook-pop [role=status]")).toHaveText("0 件");
@@ -164,6 +178,7 @@ test("隠している間は、ページを足したり消したりする入り�
 
 test("解答を隠している間のPDFのプレビューにも、解答とそこに書いた線と図形は出ない", async ({ page }, info) => {
   await library(page, info, [figure("by-ask", "ask1", 560, 130, 0), figure("by-answer", "answer1", 560, 210, 0)], undefined, content());
+  await showSolutions(page);
   await button(page, "書く").tap();
   const ask = await glyph(page, "第1問"), answer = await glyph(page, "答え1");
   await stylus(page, line(ask.x, ask.y + ask.height + 2, ask.x + 90, ask.y + ask.height + 2));
@@ -189,6 +204,30 @@ test("解答を隠している間のPDFのプレビューにも、解答とそ�
   await expect(paper).toContainText("答え1");
   await expect.poll(drawn).toEqual([true, true, true]);
   expect(await written()).toBe(2);
+});
+
+test("模範解答のある教材は問題だけで開き、空の解答欄は残る。そこに書いた答案も、選んだ表示も、開き直して変わらない", async ({ page }, info) => {
+  const room = { type: "problem", id: "q3", tags: [], lead: [], prompt: [text("ask3", "第3問を解け。")], hints: [], solution: [], areaLayout: { solution: { minHeightMm: 40 } } };
+  await library(page, info, [], undefined, [...content([text("hint1", "因数分解する。")]), room, text("end", "つづき")]);
+  const paper = page.locator(".page-canvas").first(), solutions = /答え|因数分解/;
+  await expect(chip(page)).toContainText("問題だけを表示中");
+  await expect(paper).toContainText("第2問");
+  await expect(paper).not.toContainText(solutions);
+  const [ask, below] = [await glyph(page, "第3問"), await glyph(page, "つづき")];
+  // 40 mm of the paper, which fills the width of the screen.
+  expect(below.y - ask.y).toBeGreaterThan(130);
+  await button(page, "書く").tap();
+  await stylus(page, line(ask.x + 60, ask.y + 70, ask.x + 160, ask.y + 80));
+  await expect.poll(() => strokes(page)).toMatchObject([{ seen: true }]);
+  const doc = await note(page);
+  await openAgain(page, doc, "again");
+  await expect(paper).not.toContainText(solutions);
+  await expect.poll(() => strokes(page)).toMatchObject([{ seen: true }]);
+  await showSolutions(page);
+  await expect(paper).toContainText("答え1");
+  await openAgain(page, doc, "shown");
+  await expect(paper).toContainText("答え1");
+  await expect(chip(page)).toHaveCount(0);
 });
 
 test("解答もコメントも無いノートには、入り口を出さない", async ({ page }, info) => {

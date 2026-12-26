@@ -27,8 +27,11 @@ interface Props {
   found: { readonly query: string };
   /** Reads what is written by hand in it: the words may be there. */
   handwriting?: ReadHandwriting;
-  /** Strokes and figures which are not shown now. */
+  /** Strokes and figures, and blocks of text, which are not shown now. */
   hidden: ReadonlySet<string>;
+  hiddenBlocks: ReadonlySet<string>;
+  /** Shows them. The one who chose this result wants to see the place, also in a solution which is hidden. */
+  showAll(): void;
   /** Moves a board, which does not scroll, by so much of the screen. */
   pan?(dx: number, dy: number): void;
 }
@@ -38,7 +41,7 @@ interface Props {
  * as the search in a material does it. A material which was only just opened still puts its pages, its figures and the view it was
  * left with in place, so that this is done again until all of it has settled, or until the person touches the paper.
  */
-export function FoundPlace({ surface, doc, found, handwriting, hidden, pan }: Props) {
+export function FoundPlace({ surface, doc, found, handwriting, hidden, hiddenBlocks, showAll, pan }: Props) {
   const t = useT("editor"), canvas = usePaper(surface);
   const [marks, setMarks] = useState<readonly FoundMark[]>([]);
   const follow = (canvas: HTMLElement, find: () => ReturnType<typeof placeOnPaper>) => {
@@ -89,11 +92,13 @@ export function FoundPlace({ surface, doc, found, handwriting, hidden, pan }: Pr
   const begin = useStableCallback((canvas: HTMLElement) => {
     const missing = () => { shown.add(found); tellApp(t("notebook.referenceMissing")); };
     const place = findSearchPlace(doc, found.query), range = document.createRange();
+    if (place && (hiddenBlocks.has(place.id) || hidden.has(place.id))) showAll();
     if (place) return follow(canvas, () => placeOnPaper(canvas, doc, place, range));
     if (!handwriting) { missing(); return; }
     let leave: (() => void) | undefined;
     const stop = handwriting(doc, (sheets, reading) => {
       const letters = leave ? undefined : firstWritten(sheets, found.query);
+      if (letters?.some(strokes => strokes.some(id => hidden.has(id)))) showAll();
       if (letters) leave = follow(canvas, () => lettersOnPaper(canvas, letters, hidden));
       else if (!leave && !reading) missing();
     });

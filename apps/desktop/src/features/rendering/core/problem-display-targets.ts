@@ -1,11 +1,10 @@
 import { PROBLEM_AREA_ORDER, type OverlayShape, type ProblemNode, type SigmaBlock, type SigmaInk } from "@/features/document";
 
-import { shouldShowProblemArea } from "./problem-area-visibility";
+import { showsProblemArea, type ProblemDisplay } from "./problem-answer-spaces";
 import {
   FULL_PROBLEM_DISPLAY,
   isProblemDisplayFiltered,
   problemDisplayPartOf,
-  type ProblemDisplayFilter,
   type ProblemDisplayPart,
 } from "./problem-display-filter";
 
@@ -14,7 +13,7 @@ export function collectProblemDisplayParts(content: readonly SigmaBlock[]): Read
   const parts = new Set<ProblemDisplayPart>();
   forEachDrawnProblem(content, (problem) => {
     for (const area of PROBLEM_AREA_ORDER) {
-      if (shouldShowProblemArea(problem, area, FULL_PROBLEM_DISPLAY)) {
+      if (showsProblemArea(problem, area)) {
         parts.add(problemDisplayPartOf(area));
       }
     }
@@ -28,12 +27,12 @@ export function collectProblemDisplayParts(content: readonly SigmaBlock[]): Read
  * 領域が 1 つも描かれない問題そのもの。
  *
  * 紙面に直に置いた問題はページ割り (`buildRenderUnits`) が隠した領域を描かず、箱の中の問題は箱の編集面が
- * 隠した領域を畳む (`nested-problem-extension.ts`)。どちらも同じ `shouldShowProblemArea` で決める。
+ * 隠した領域を畳む (`nested-problem-extension.ts`)。どちらも同じ `showsProblemArea` の規則で決める。
  * 絞っていなければ空。
  */
 export function collectProblemDisplayHiddenBlockIds(
   content: readonly SigmaBlock[],
-  display: ProblemDisplayFilter,
+  display: ProblemDisplay,
 ): ReadonlySet<string> {
   const hidden = new Set<string>();
   if (!isProblemDisplayFiltered(display)) {
@@ -42,7 +41,7 @@ export function collectProblemDisplayHiddenBlockIds(
   forEachDrawnProblem(content, (problem) => {
     let drawnAreaCount = 0;
     for (const area of PROBLEM_AREA_ORDER) {
-      if (shouldShowProblemArea(problem, area, display)) {
+      if (showsProblemArea(problem, area, display)) {
         drawnAreaCount += 1;
       } else {
         collectIdsWithin(problem[area], hidden);
@@ -66,7 +65,7 @@ export function collectProblemDisplayHiddenBlockIds(
 export function collectProblemDisplayHiddenShapeIds(
   content: readonly SigmaBlock[],
   shapes: readonly OverlayShape[],
-  display: ProblemDisplayFilter,
+  display: ProblemDisplay,
   hiddenBlockIds: ReadonlySet<string> = collectProblemDisplayHiddenBlockIds(content, display),
 ): ReadonlySet<string> {
   const hidden = new Set<string>();
@@ -112,7 +111,7 @@ export function collectProblemDisplayHiddenShapeIds(
 export function collectProblemDisplayHiddenInkIds(
   content: readonly SigmaBlock[],
   ink: SigmaInk | undefined,
-  display: ProblemDisplayFilter,
+  display: ProblemDisplay,
   hiddenBlockIds: ReadonlySet<string>,
   hiddenShapeIds: ReadonlySet<string>,
 ): ReadonlySet<string> {
@@ -137,7 +136,7 @@ export function collectProblemDisplayHiddenInkIds(
 }
 
 /** 問題の id は先頭に描かれた領域が持つ。「問題」を隠すと、それは導入文ではなく解答などになる。 */
-function collectLostProblemIds(content: readonly SigmaBlock[], display: ProblemDisplayFilter): ReadonlySet<string> {
+function collectLostProblemIds(content: readonly SigmaBlock[], display: ProblemDisplay): ReadonlySet<string> {
   const lost = new Set<string>();
   if (!display.problem) {
     forEachDrawnProblem(content, (problem) => {
@@ -155,7 +154,7 @@ function collectLostProblemIds(content: readonly SigmaBlock[], display: ProblemD
 function forEachDrawnProblem(
   blocks: readonly unknown[],
   visit: (problem: ProblemNode) => boolean,
-  display: ProblemDisplayFilter,
+  display: ProblemDisplay,
 ): void {
   for (const block of blocks as readonly SigmaBlock[]) {
     if (block.type === "problem") {
@@ -163,7 +162,7 @@ function forEachDrawnProblem(
         continue;
       }
       for (const area of PROBLEM_AREA_ORDER) {
-        if (shouldShowProblemArea(block, area, display)) {
+        if (showsProblemArea(block, area, display)) {
           forEachDrawnProblem(block[area], visit, display);
         }
       }

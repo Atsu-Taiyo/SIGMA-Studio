@@ -410,6 +410,12 @@ describe("buildRenderUnits with a problem display filter", () => {
     expect(areasOf(units)).toEqual(["lead", "prompt"]);
   });
 
+  it("leaves the answer space of a problem which keeps it in the layout for 問題だけ", () => {
+    const units = buildRenderUnits([problem], null, null, undefined, { problem: true, solution: false, hints: false, answerSpaces: new Set(["q1"]) });
+
+    expect(areasOf(units)).toEqual(["lead", "prompt", "solution"]);
+  });
+
   it("drops the always-rendered lead and prompt for 解答だけ, and the solution becomes the first area", () => {
     const units = buildRenderUnits([problem], null, null, undefined, { problem: false, solution: true, hints: false });
     const [first] = units.filter((unit) => unit.type === "problemArea");

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { library, start, material, touch } from "./material";
+import { library, start, material, showSolutions, touch } from "./material";
 import { button, glyph, LONG, text, writeAt } from "./notebook";
 
 /** The headings and the problems of a note in the place of its pages: the rows which the editor of the material lists. */
@@ -85,6 +85,7 @@ test("紙に置いた文字の箱の見出しも、紙の上の順に並び、�
     box("by-answer", "s1", [heading("x3", "別解", 2)]),
     box("first", "a0", [heading("x4", "章のはじめ")]),
   ], undefined, [...filled("a"), heading("h2", "はさみうちの原理", 2), ...filled("b", 80), answer, ...filled("c")]);
+  await showSolutions(page);
   await button(page, "ページ一覧").tap();
   await list(page, "見出し").tap();
   await expect(rows(page)).toHaveText(["章のはじめ", "はさみうちの原理", "解き方", "検算のしかた", "問題 1", "別解"]);

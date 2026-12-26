@@ -346,6 +346,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const seen = useMemo(() => seenNote(doc, parts?.hidden), [doc, parts?.hidden]);
   /** The paper has only a part of the note. Where its pages begin and end is then not known. */
   const partial = !board && !!parts && isProblemDisplayFiltered(parts.filter);
+  /** With the solutions hidden, to solve the problems, a page can still be put at the end: there is nothing behind it that would have to move. */
+  const addsPages = !board && (!partial || !!parts?.filter.problem);
   const tapes = useMemo(()=>inkShapes(seen).filter(isTape),[seen]);
   /** Strokes on the page which are not in the material yet (`pending-ink.ts`). */
   const pendingRef = useRef<PendingInk>(null);
@@ -760,11 +762,11 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   function addPage() {
     // The blank sheet in sight becomes the page.
     if (currentPage > pageCount && commitPages(d => d, { pages: currentPage })) { setMenu(null); return; }
-    const section = activeSection();
+    const section = partial ? undefined : activeSection();
     const next = section && sheets[sheets.findIndex(s => s.id === section.id)+1];
     const nextPage = canvas && next && locateSheets(canvas,sheets).find(s => s.id === next.id)?.page;
     const places = canvas && sheetPlaces(canvas,paged,pageCount);
-    const owned = places && ownSheets(paged,places);
+    const owned = !partial && places && ownSheets(paged,places);
     commitPages(d => owned && d === note ? carryFigures(addSheet(owned,section?.id),owned,places) : addSheet(d,section?.id));
     setMenu(null);
     // 移動中に現在ページが元の紙へ戻ると、追加直後の削除が元の紙に作用する。
@@ -1501,7 +1503,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       {folded("insert") && inserts.length > 0 && item("insert",()=>setMenu("insert"))}
       {folded("sheet") && <SheetButtons named {...sheetControl} turn={() => { setMenu(null); sheetControl.turn(); }}/>}
       {tablet && !board && narrow && item("bookmark",turnBookmarkHere,bookmarkLabel,bookmarked)}
-      {tablet && !board && !partial && item("addPage",()=>addPage())}
+      {tablet && addsPages && item("addPage",()=>addPage())}
       {tablet && item("rename",()=>window.dispatchEvent(new CustomEvent("sigma-rename",{detail:name})))}
       {file?.share && item("share",()=>file.share!(name))}
       {tablet && item("newDocument",()=>window.dispatchEvent(new Event("sigma-create")),t("notebook.create"))}
@@ -1619,7 +1621,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     {cover && canvas && <NoteCover canvas={canvas} doc={doc} shapes={resolved()} hidden={parts?.hidden} board={!!board} ready={cover}
       background={(board ? undefined : sections[0]?.background) ?? doc.pageLayout?.background}/>}
     {!board && canvas && <PageSidebar panel={pagePanel} spent={()=>{ putAway.current = performance.now(); }} canvas={canvas} doc={note} paged={paged} count={pageCount}
-      current={pageSeen} add={()=>addPage()} edit={actOnPage} undo={undoNow}
+      current={pageSeen} add={addsPages ? ()=>addPage() : undefined} edit={actOnPage} undo={undoNow}
       go={(page,behavior)=>{ go(page,behavior); if (narrow) showPages(false); }} went={()=>{ if (narrow) showPages(false); }}
       hidden={parts?.hidden} partial={partial} bookmarks={bookmarks} mark={turnBookmark} pc={tablet ? undefined : { splits: partedAt() }}/>}
     {menu==="eraser" && eraserAt && <span ref={eraserSpot} className="notebook-spot" style={{ left: eraserAt.x, top: eraserAt.y }}/>}

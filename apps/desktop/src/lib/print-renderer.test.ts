@@ -67,6 +67,13 @@ describe("print renderer profile filtering", () => {
     expect(JSON.stringify(questions.content)).toContain("次の方程式を解け。");
     expect(JSON.stringify(questions.content)).not.toContain("x=2,3");
 
+    // The room for the answer of one problem stays (`answerSpaces`), its short answer does not.
+    const solving = getPrintableDocument(document, "teacher", undefined, {
+      problem: true, solution: false, hints: false, answerSpaces: new Set(["problem_print_profile"]),
+    });
+    expect(solving.content[0]).toMatchObject({ solution: [{ id: "p_print_solution" }], hints: [] });
+    expect(JSON.stringify(solving.content)).not.toContain("x=2,3");
+
     const solutions = getPrintableDocument(document, "teacher", undefined, {
       problem: false, solution: true, hints: false,
     });
