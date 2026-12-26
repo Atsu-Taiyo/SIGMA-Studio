@@ -5,6 +5,7 @@ import { settleNotebookEdit, splitSheet, notebookSections } from "@/lib/notebook
 import { createInkLine, withBodyShapes } from "@/lib/notebook-ink";
 import { isOnlyShown } from "@/lib/notebook-next-sheets";
 import { addSheet, addStroke, removeSheets } from "@/lib/notebook-pages";
+import { addBookmark, bookmarksOf } from "@/lib/page-bookmarks";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { NextSheets } from "./next-sheets";
 
@@ -257,6 +258,32 @@ describe("sheets pulled up below a note", () => {
     e.change(noBox, { derived: true });
     expect(starts(e.note)).toHaveLength(2);
     expect(onlyShown(e.shown)).toBe(1);
+  });
+
+  it("are pages of the note with a bookmark, and blank again after an undo", () => {
+    for (const start of [old(), parseSigmaDocument(splitSheet(old(), "b"))]) {
+      const e = editor(start), { own } = e.sheets.pages();
+      e.pull(); e.pull();
+      const sheet = e.sheets.at(own)!;
+      expect(e.change(note => addBookmark(note, { key: sheet.section, blocks: [sheet.paragraph] }), { stored: true, pages: own + 1 })).toBe(true);
+      expect(starts(e.note).at(-1)).toBe(sheet.section);
+      expect(e.sheets.pages()).toMatchObject({ own: own + 1, all: own + 2 });
+      expect(bookmarksOf(e.note)).toHaveLength(1);
+      e.back();
+      expect(e.note).toBe(start);
+      expect(onlyShown(e.shown)).toBe(2);
+    }
+  });
+
+  it("stay with a bookmark which was put on them while a text box was open there", () => {
+    const e = editor(old());
+    e.pull();
+    const [sheet] = e.sheets.get();
+    e.change(shown => withBox(shown, box(STRIDE + 60, "", { anchor: { type: "block", blockId: sheet.paragraph, dx: 0, dy: 20 } })));
+    e.change(note => addBookmark(note, { key: sheet.section, blocks: [sheet.paragraph] }), { stored: true });
+    e.change(noBox, { derived: true });
+    expect(starts(e.note).slice(1)).toEqual([sheet.section]);
+    expect(bookmarksOf(e.note)).toHaveLength(1);
   });
 
   it("stay below the note when its own pages change", () => {

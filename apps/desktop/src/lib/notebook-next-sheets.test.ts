@@ -4,6 +4,7 @@ import { allInkStrokes, createInkLine, withBodyShapes } from "@/lib/notebook-ink
 import { createBlankDocument } from "./blank-document";
 import { convertToSections, notebookSections, setSheetBackground, settleNotebookEdit, splitSheet } from "./notebook";
 import { addSheet, addStroke, removeSheets } from "./notebook-pages";
+import { addBookmark, bookmarksOf } from "./page-bookmarks";
 import { blankSheet, isOnlyShown, putBack, storedNote, takeSheets, whatIsOn, withSheets, type BlankSheet } from "./notebook-next-sheets";
 import { parseSigmaDocument } from "./sigma-doc-schema";
 
@@ -200,5 +201,18 @@ describe("sheets below the note", () => {
     const back = putBack(more, [sheet], note);
     expect(back.ink!.chunks[0].strokes).toHaveLength(2);
     expect(ids(back)).toEqual(ids(note));
+  });
+
+  it("keeps a sheet with a bookmark, and a bookmark put on another page, when an empty box goes", () => {
+    for (const note of [old(), paged()]) {
+      const [sheet] = sheets(1), boxed = edit(note, [sheet], shown => withBox(shown, box("t", "", sheet.paragraph)));
+      const onSheet = withBodyShapes(addBookmark(boxed, { key: sheet.section, blocks: [sheet.paragraph] }), []);
+      expect(whatIsOn(onSheet, sheet)).toBe("something");
+      const [first] = notebookSections(convertToSections(note)), left = withBodyShapes(addBookmark(boxed, { key: first.id, blocks: ["a"] }), []);
+      expect(whatIsOn(left, sheet)).toBe("nothing");
+      const back = putBack(left, [sheet], note);
+      expect([ids(back), back.version]).toEqual([ids(note), note.version]);
+      expect(bookmarksOf(back)).toEqual([{ key: first.id, blocks: ["a"] }]);
+    }
   });
 });

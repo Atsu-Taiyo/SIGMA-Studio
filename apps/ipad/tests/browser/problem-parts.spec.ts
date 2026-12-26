@@ -141,7 +141,7 @@ test("隠している間は、ページを足したり消したりする入り�
   await part(page, "解答").tap();
   await expect(side.getByRole("button", { name: "選ぶ" })).toHaveCount(0);
   await expect(side.getByRole("button", { name: "ページを追加" })).toHaveCount(0);
-  await expect(side.getByRole("button", { name: "1 ページ" })).toBeVisible();
+  await expect(side.getByRole("button", { name: "1 ページ", exact: true })).toBeVisible();
   await button(page, "その他").tap();
   await expect(button(page, "ページを追加")).toHaveCount(0);
   await button(page, "検索").tap();

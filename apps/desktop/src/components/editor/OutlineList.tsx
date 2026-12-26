@@ -21,11 +21,16 @@ function findScrollParent(element: HTMLElement | null): HTMLElement | null {
   return null;
 }
 
+/** 画面のどの高さから始まるか。まだ描かれていなければ無し。 */
+type TopOf = (item: OutlineNavigationItem) => number | undefined;
+export const blockTop: TopOf = ({ id }) => window.document.getElementById(id)?.getBoundingClientRect().top;
+
 /**
  * 本文のスクロール位置から、いま読んでいる項目の id を返す (Notion の目次と同じ考え方)。
  * 表示域の上 3 割の線より上に頭がある最後の項目。どれも線より下なら先頭。`inside` は本文と同じスクロールの中の要素。
+ * `topOf` は本文のブロックでない項目もあるときに渡す。
  */
-export function useReadingItemId(items: readonly OutlineNavigationItem[], inside: RefObject<HTMLElement | null> | HTMLElement) {
+export function useReadingItemId(items: readonly OutlineNavigationItem[], inside: RefObject<HTMLElement | null> | HTMLElement, topOf = blockTop) {
   const [readingId, setReadingId] = useState<string | null>(items[0]?.id ?? null);
 
   useEffect(() => {
@@ -38,11 +43,11 @@ export function useReadingItemId(items: readonly OutlineNavigationItem[], inside
       const line = viewTop + viewHeight * READING_LINE_RATIO;
       let next: string | null = items[0]?.id ?? null;
       for (const item of items) {
-        const element = window.document.getElementById(item.id);
-        if (!element) {
+        const top = topOf(item);
+        if (top === undefined) {
           continue;
         }
-        if (element.getBoundingClientRect().top <= line) {
+        if (top <= line) {
           next = item.id;
         } else {
           break;
@@ -66,7 +71,7 @@ export function useReadingItemId(items: readonly OutlineNavigationItem[], inside
         window.cancelAnimationFrame(frame);
       }
     };
-  }, [inside, items]);
+  }, [inside, items, topOf]);
 
   return readingId;
 }

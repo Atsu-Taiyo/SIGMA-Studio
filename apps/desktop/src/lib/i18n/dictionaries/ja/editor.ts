@@ -92,6 +92,18 @@ export const editor = {
     pointerLasting: "残る軌跡",
     clearTrails: "軌跡を消す",
     panel: "ページ一覧",
+    /** ページ一覧の中の、見出しと問題の一覧。 */
+    headings: "見出し",
+    /** ページに付ける印。教材やフォルダに付ける「ブックマーク」とは呼び分ける。 */
+    bookmark: {
+      title: "しおり",
+      add: "{{value}} ページにしおりを付ける",
+      remove: "{{value}} ページのしおりを外す",
+      addHere: "このページにしおりを付ける",
+      removeHere: "このページのしおりを外す",
+      empty: "しおりはありません",
+      emptyHint: "ページ番号の横のしおりで付けられます。",
+    },
     problemParts: "問題と解答の表示",
     title: "ノート名",
     add: "ページを追加",
@@ -132,6 +144,7 @@ export const editor = {
         table: "表",
         text: "文字",
         page: "ページ",
+        bookmark: "しおり",
         mixed: "手書きと図形",
       },
     },
@@ -805,6 +818,7 @@ export const editor = {
   /** アウトライン (キャンバス左上のカード) と、一覧のブロック名。 */
   outline: {
     empty: "見出しや問題がまだありません",
+    emptyHint: "半角の「# 」で始めた行が見出しになります。",
     title: "アウトライン",
     /** 件数は `{{items}}` (`{{count}}` は i18next の複数形の予約語)。 */
     titleWithCount: "アウトライン ({{items}}件)",

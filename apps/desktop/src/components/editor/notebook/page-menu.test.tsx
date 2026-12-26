@@ -35,7 +35,7 @@ function Note({ pc, note = NOTE }: { pc: boolean; note?: SigmaDocument }) {
     if (edit.kind === "move") change(moveSheets(doc, edit.ids, edit.before));
     return true;
   }
-  return <PageSidebar panel={PANEL} canvas={canvas} doc={doc} paged={doc} count={3} current={1} pc={pc ? {} : undefined}
+  return <PageSidebar panel={PANEL} canvas={canvas} doc={doc} paged={doc} count={3} current={1} bookmarks={new Map()} mark={ignore} pc={pc ? {} : undefined}
     go={ignore} went={ignore} add={ignore} spent={ignore} undo={ignore} edit={edit}/>;
 }
 const show = (pc: boolean) => act(() => root.render(<Note pc={pc}/>));

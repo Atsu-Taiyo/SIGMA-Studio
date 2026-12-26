@@ -96,7 +96,7 @@ export function isAnyBlockShown(scroller: HTMLElement, blockIds: ReadonlySet<str
 }
 
 /** 上へ送るときに、頭の上に残す分 (窓の高さに対する割合)。 */
-const START_ROOM_RATIO = 0.12;
+export const START_ROOM_RATIO = 0.12;
 
 /**
  * 要素が見えている所を、本文の窓の中ほど (`start` なら上のほう) へ送る。窓より高ければ上端に揃える。
