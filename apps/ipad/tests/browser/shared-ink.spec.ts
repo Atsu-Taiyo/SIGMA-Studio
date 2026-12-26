@@ -684,3 +684,28 @@ test("見るだけの共有の教材では、最後のページの先に何も�
   await launch();
   await pastTheEnd(page, 2, false);
 });
+
+for (const version of ["2.0", "2.1"] as const) test(`PC の本文と化学式が開いたままの紙と復帰後の紙に届く (${version})`, async ({ page }) => {
+  const server = room(material(version)), { launch } = await app(page, server), pc = await other(server);
+  const paper = page.locator("[data-shared-screen] .page-canvas .ProseMirror");
+  const change = (words: string, tex: string) => pc.edit(document => ({
+    ...document, content: document.content.map(block => block.id === "p_a" && block.type === "paragraph"
+      ? { ...block, children: [{ type: "text", text: words }, { type: "mathInline", id: "formula", display: "inline", tex }] } : block),
+  }));
+  try {
+    await launch();
+    await expect(paper.getByText(LONG)).toBeVisible();
+    await change("水の分子式", "\\ce{H2O}");
+    await expect(paper.getByText("水の分子式")).toBeVisible();
+    await expect(paper.locator("[data-tex]").first()).toHaveAttribute("data-tex", "\\ce{H2O}");
+    await change("水の分子式", "\\ce{2H2 + O2 -> 2H2O}");
+    await expect(paper.locator("[data-tex]").first()).toHaveAttribute("data-tex", "\\ce{2H2 + O2 -> 2H2O}");
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-background")));
+    await expect.poll(() => server.sockets.size).toBe(1);
+    await change("二酸化炭素の分子式", "\\ce{CO2}");
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-front")));
+    await expect.poll(() => server.sockets.size).toBe(2);
+    await expect(paper.getByText("二酸化炭素の分子式")).toBeVisible();
+    await expect(paper.locator("[data-tex]").first()).toHaveAttribute("data-tex", "\\ce{CO2}");
+  } finally { await pc.close(); }
+});

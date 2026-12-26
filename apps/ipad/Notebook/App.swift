@@ -165,7 +165,11 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     // All windows lose the previous account immediately, even while the logout request is still pending.
     @objc private func accountChanged() { shared.announce() }
     // The name and the picture may have changed on another device.
-    @objc private func comeBack() { People.shared.refresh() }
+    @objc private func comeBack() {
+        People.shared.refresh()
+        // Pair the disconnection in finishInBackground even if the window's appearance stayed active.
+        dispatch("sigma-front", true)
+    }
 
     // Three fingers redo here. The text editing gestures of the system would open their own bar.
     override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }

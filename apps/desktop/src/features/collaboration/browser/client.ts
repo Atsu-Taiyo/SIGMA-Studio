@@ -674,11 +674,12 @@ export class BrowserSharedClient {
     entry.failures = 0;
     this.status(file, isUnsent(entry) ? "local-saved" : "saved");
   }
-  /** Reads what others wrote since this device last heard of it. While one socket stays open, every stroke comes through it. */
+  /** The body can name a layer whose socket message never arrived. The renderer keeps
+   * the previous body until it has that layer, so fetch the missing chunks even on the same socket. */
   private async catchUpInk(file: string, ink: InkSession) {
     const entry = this.entry(file);
     const socket = entry.socket?.readyState === SOCKET_OPEN ? entry.socket : undefined;
-    if (socket && entry.heard === socket) return;
+    if (socket && entry.heard === socket && ink.whole()) return;
     // From here on: a stroke that `connect` cannot take while this is read takes it back, and is read with the next exchange.
     entry.heard = socket;
     try {
