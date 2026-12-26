@@ -157,9 +157,14 @@ export function checkOverflow(measurement: BoxMeasurement): BoxIssue[] {
     property: kind, value: Math.round(value * 100) / 100, expected: Math.round(expected * 100) / 100, deviation: Math.round(Math.abs(value - expected) * 100) / 100, unit: "px", detail, surface: "dom",
   });
   const columnWidth = Math.min(...columns.map((column) => column.right - column.left));
+  // A frame cut at a column's foot goes on in the next column, so two of its pieces can share the
+  // line's height: the line belongs to the one it lies across most.
   const frameOf = (item: ContentItem) => {
     const key = item.frames.at(-1);
-    return key ? pieces.get(`${key}@${item.page}`)?.find((piece) => item.y + item.height / 2 >= piece.visTop - 1 && item.y + item.height / 2 <= piece.visBottom + 1) : undefined;
+    const middle = item.y + item.height / 2;
+    const across = (piece: FramePiece) => Math.min(item.x + item.width, piece.right) - Math.max(item.x, piece.left);
+    const level = key ? (pieces.get(`${key}@${item.page}`) ?? []).filter((piece) => middle >= piece.visTop - 1 && middle <= piece.visBottom + 1) : [];
+    return level.reduce<FramePiece | undefined>((best, piece) => (!best || across(piece) > across(best) ? piece : best), undefined);
   };
   for (const item of measurement.items) {
     const right = item.x + item.width;
