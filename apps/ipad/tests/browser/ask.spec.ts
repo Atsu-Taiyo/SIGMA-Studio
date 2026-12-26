@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { button, glyph, line, pencil, stylusTap, text, writeAt } from "./notebook";
+import { atRest, button, glyph, line, pencil, stylusTap, text, writeAt } from "./notebook";
 import { alice, ask, askChosen, DOT, lassoLines, open, PRO, sent } from "./ask-page";
 import { island, select, selected } from "./writing-aids";
 
@@ -246,9 +246,11 @@ test("asks about the letters which are selected in the text, from the card besid
   const { x, y, width, height } = await glyph(page, "二次方程式を", 5);
   await writeAt(page, x + width, y + height / 2);
   await select(page, 3);
-  const letters = await page.evaluate(() => getSelection()!.getRangeAt(0).getBoundingClientRect().toJSON() as DOMRect);
   expect(await selected(page)).toBe("程式を");
-  await expect(island(page)).toBeVisible();
+  // The card gets its last row, and goes to its place with it, a moment later. To press what still moves, Playwright scrolls the paper.
+  await expect(island(page).getByRole("button", { name: "SIGMA AI に質問" })).toBeVisible();
+  await atRest(page, () => island(page).boundingBox());
+  const letters = await page.evaluate(() => getSelection()!.getRangeAt(0).getBoundingClientRect().toJSON() as DOMRect);
   // While the app takes the picture the keyboard stays, so that the paper does not move, but not the color of the iPad over the letters.
   const meanwhile = page.waitForFunction(() => {
     const text = document.activeElement as HTMLElement;
