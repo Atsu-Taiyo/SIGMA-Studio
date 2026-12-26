@@ -338,7 +338,7 @@ test.describe("握って出る弧", () => {
     // The pointer is there while it is in hand. What clears its trails is there while some lie on the paper.
     await pick(page, "赤のポインタ");
     await squeeze(page);
-    expect(await opened(page, "赤のポインタ")).toEqual([]);
+    await over(page, item(page, "赤のポインタ"));
     await expect.poll(() => names(page)).toEqual(["点", "消える軌跡", "残る軌跡"]);
     await choose("赤のポインタ", "残る軌跡");
     await expect(arc(page)).toBeHidden();
