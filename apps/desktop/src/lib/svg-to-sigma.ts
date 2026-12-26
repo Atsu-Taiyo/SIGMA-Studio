@@ -78,6 +78,42 @@ export interface SvgImageConversion {
   textCount: number;
   mathCount: number;
 }
+function tightConvertedBounds(shapes: OverlayShape[]): OverlayBounds | null {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const shape of shapes) {
+    if (shape.type === "line" && shape.props.points.length > 0) {
+      for (const pt of shape.props.points) {
+        const px = shape.x + pt.x;
+        const py = shape.y + pt.y;
+        if (px < minX) minX = px;
+        if (py < minY) minY = py;
+        if (px > maxX) maxX = px;
+        if (py > maxY) maxY = py;
+      }
+    } else if (shape.type === "arrow") {
+      for (const pt of [shape.props.start, shape.props.end]) {
+        const px = shape.x + pt.x;
+        const py = shape.y + pt.y;
+        if (px < minX) minX = px;
+        if (py < minY) minY = py;
+        if (px > maxX) maxX = px;
+        if (py > maxY) maxY = py;
+      }
+    } else {
+      const b = getShapesSelectionBounds([shape]);
+      if (!b) continue;
+      if (b.x < minX) minX = b.x;
+      if (b.y < minY) minY = b.y;
+      if (b.x + b.w > maxX) maxX = b.x + b.w;
+      if (b.y + b.h > maxY) maxY = b.y + b.h;
+    }
+  }
+  return Number.isFinite(minX) ? { x: minX, y: minY, w: maxX - minX, h: maxY - minY } : null;
+}
+
 /**
  * The AI's conversion keeps strokes at "細" (s) or thicker: an `xs` line is dropped or makes a shared
  * material unreadable in a version from before `xs`. The conversion from the canvas menu keeps `xs`.
@@ -209,7 +245,9 @@ export function convertSvgImageShape(
     const text = tag === "text" && attrs.visibility !== "hidden" ? svgTextToOverlay(node, attrs, transformed, () => createId("svg_text"), measureText) : null;
     let converted = text ? [text] : tag === "g" || attrs.visibility === "hidden" ? null : svgPrimitiveToShapes(tag, attrs, transformed, () => createId("overlay_shape"), markers, lineSizes);
     // Preserve primitives crossing the visible frame as clipped SVG, in their original stack order.
-    const bounds = converted && getShapesSelectionBounds(converted);
+    // Use tight geometric endpoints for lines/arrows so hit-test padding (±10px in getShapeBounds)
+    // does not falsely classify clean lines near the viewBox edge as out-of-frame.
+    const bounds = converted && tightConvertedBounds(converted);
     if (bounds && (bounds.x < frame.left - 1 || bounds.y < frame.top - 1 || bounds.x + bounds.w > frame.right + 1 || bounds.y + bounds.h > frame.bottom + 1)) {
       // Clear of a cropped frame by more than its stroke can reach (half the width, times the miter limit), so none of it shows.
       const strokeWidth = Number.parseFloat(attrs["stroke-width"] ?? "1");

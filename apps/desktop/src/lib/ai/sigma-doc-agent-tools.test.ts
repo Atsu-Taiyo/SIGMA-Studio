@@ -1827,6 +1827,46 @@ describe("SigmaDoc draft mutation tools", () => {
     expect(snapshot?.shapes).toHaveLength(1);
   });
 
+  it("defaults highlight shapes to stackLayer:'background' and supports cornerRadius on rectangle", () => {
+    const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+
+    const highlightResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+      targetId: "p_1",
+      kind: "highlight",
+      x: 120,
+      y: 120,
+      w: 140,
+      h: 28,
+    });
+    expect(highlightResult.ok).toBe(true);
+    const highlightShape = createdShape<OverlayGeoShape>(session, highlightResult, "geo");
+    expect(highlightShape?.stackLayer).toBe("background");
+
+    const roundedRectResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+      targetId: "p_1",
+      kind: "rectangle",
+      x: 120,
+      y: 200,
+      w: 160,
+      h: 60,
+      cornerRadius: 12,
+    });
+    expect(roundedRectResult.ok).toBe(true);
+    const roundedRect = createdShape<OverlayGeoShape>(session, roundedRectResult, "geo");
+    expect(roundedRect?.props.radius).toBe(12);
+  });
+
+  it("gives a TeX syntax hint when insert_graph receives TeX commands in expr", () => {
+    const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+    const badGraph = executeSigmaDocAgentDraftTool(session, "draft_insert_graph", {
+      targetId: "p_1",
+      viewBox: { xMin: "-5", xMax: "5", yMin: "-2", yMax: "2" },
+      curves: [{ id: "c1", expr: "\\sin(x)", mode: "yOfX" }],
+    });
+    expect(badGraph.ok).toBe(false);
+    expect(badGraph.message).toContain("評価式");
+  });
+
 
   it("inserts table and graph from high-level AI tool arguments", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });

@@ -5,7 +5,7 @@ description: "Sigma Studio教材で関数グラフ、座標平面、数直線、
 
 # グラフを挿入・更新する
 
-座標系そのものが意味を持つ図（関数のグラフ、座標平面、数直線、方程式・不等式の領域）だけを Graph2D として作る。三角形・円・矢印・模式図・イラストはグラフにせず、`insert_svg_image`（sigma-svg-figure）で描く。立体・回転体・断面は `insert_graph3d`（sigma-graph3d-editing）。
+座標系そのものが意味を持つ図（関数のグラフ、座標平面、単純な目盛り数直線、2D方程式・不等式の領域）だけを Graph2D として作る。2段の範囲・白丸黒丸・立ち上げ線・共通範囲の斜線・無限大矢印を描く連立不等式の数直線は `numberLine` が `fills` 非対応のため `insert_svg_image`（sigma-svg-figure）で描く。三角形・円・矢印・模式図・イラストも `insert_svg_image` で描く。立体・回転体・断面は `insert_graph3d`（sigma-graph3d-editing）。
 
 ## tool の選び方
 
@@ -23,9 +23,9 @@ description: "Sigma Studio教材で関数グラフ、座標平面、数直線、
    - `xOfY`: x=f(y)。横向きの放物線、境界 x=f(y)
    - `parametric`: 円・リサージュなど。`expr` が x(t)、`yExpr` が y(t)。`domain` は t の範囲
    - `implicit`: F(x,y)=0 の形。`expr` に左辺−右辺（`x^2 - 4*x + y^2 - 22`）、`label` に元の等式
-   曲線の一部だけを描くときは `domain:{min,max}`。閉領域の境界は、必要な区間ごとに曲線を分け、IDを付ける。
+   曲線の一部だけを描くときは `domain:{min,max}`。閉領域の境界は、必要な区間ごとに曲線を分け、IDを付ける。垂直漸近線 $x = c$ は `mode:"xOfY"`・`expr:"c"`・`dash:"dashed"` で描ける。
 5. **点・注釈・塗り**: 特別な座標は `points`（`x` `y` は文字列、`label`、必要なら `labelPlacement` を n/ne/e/se/s/sw/w/nw から）。文字の説明は `annotations`。閉領域は `fills`。fill の `x` / `y` は**境界上ではなく領域の内部の点**にし、境界を曲線IDで並べない。解決できないときは境界曲線の `domain`・`viewBox`・`xOfY`/`yOfX` の向きを見直す。
-   例として `y=abs(x)` の上を塗るとき、左右の半直線が描画範囲の端まで届かないと、端の隙間から反対側にも色が広がる。不要な `domain` を外して線を端まで延ばし、画像で塗りの範囲を見る。
+   例として `y=abs(x)` の上を塗るとき、左右の半直線が描画範囲の端まで届かないと、端の隙間から反対側にも色が広がる。不要な `domain` を外して線を端まで延ばし、`verification.diagnostics`（外枠まで漏れた塗りつぶしの警告）と画像で塗りの範囲を見る。
 6. **ラベルはグラフ所有**: 軸名・原点・点ラベル・注釈・曲線式ラベルは、tool が動かせる text として作る。別の `insert_shape` に分解しない。ラベル用 text の `w` / `h` も指定しない（自動採寸）。式ラベルは、複数曲線を区別する必要があるときだけ `showFormulaLabels:true`。
 7. **配色**: 白黒基調。主曲線は `#0d0d0d` の実線（`strokeWidth` 2.2〜2.4）、補助線・第2曲線は `#6b7280` か `dash` の dashed / dotted で区別する。塗りは `#d1d5db`、`opacity` 0.45〜0.6。色は、ユーザーが求めたときだけ使う。
 8. **IDと重複**: curve・point・fill のIDは既存と重ならないよう `ai_curve_1` `ai_point_1` `ai_fill_1` のように付ける。
