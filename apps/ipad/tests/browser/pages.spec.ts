@@ -371,7 +371,7 @@ test("先頭の紙を入れ替えた後も、追加と複製で紙が増え、�
   const doc = pages(2, 1);
   doc.pageLayout.overlay.overlaySnapshot.shapes.pop();
   await open(page, doc);
-  const ink = async () => page.locator(".notebook-thumbs > button").evaluateAll(cells => cells.map(cell => cell.querySelectorAll("[data-ink-brush]").length));
+  const ink = async () => page.locator(".notebook-thumbs [data-index]").evaluateAll(cells => cells.map(cell => cell.querySelectorAll("[data-ink-brush]").length));
   await show(page);
   const a = (await button(page, "1 ページ").boundingBox())!, b = (await button(page, "2 ページ").boundingBox())!;
   await page.mouse.move(a.x + a.width/2, a.y + a.height/2);
@@ -430,7 +430,7 @@ test("行末の右と次の行頭の左は同じ挿入位置になる", async ({
   await page.setViewportSize({ width:834, height:1194 });
   await open(page, pages(9, 1));
   await show(page);
-  const cells = page.locator(".notebook-thumbs > button");
+  const cells = page.locator(".notebook-thumbs [data-index]");
   const row = await cells.evaluateAll(nodes => nodes.filter(n => n.getBoundingClientRect().top === nodes[0].getBoundingClientRect().top).length);
   expect(row).toBe(2);
   await cells.last().hover();

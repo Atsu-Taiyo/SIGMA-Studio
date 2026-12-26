@@ -293,7 +293,6 @@ export const ICONS = {
 
   // ページの一覧
   pages: { picture: PanelLeft, word: ["editor", "notebook.panel"] },
-  pagePictures: { picture: LayoutGrid, word: ["editor", "notebook.pages"] },
   outline: { picture: TableOfContents, word: ["editor", "outline.title"] },
   addPage: { picture: SquarePlus, word: ["editor", "notebook.add"] },
   earlier: { picture: ArrowLeft, word: ["editor", "notebook.earlier"] },

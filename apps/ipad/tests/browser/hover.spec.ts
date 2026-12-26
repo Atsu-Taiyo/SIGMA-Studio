@@ -85,8 +85,10 @@ test.describe("道具のヒント", () => {
     await button(page, "ページ一覧").click();
     const list = page.getByRole("complementary", { name: "ページ一覧" });
     await expect.poll(() => list.evaluate(el => el.getAnimations().length)).toBe(0);
-    await over(page, list.getByRole("button", { name: "ページを追加", exact: true }));
-    await expect(hint(page)).toHaveText("ページを追加");
+    for (const name of ["ページ一覧を閉じる", "1 ページにしおりを付ける"]) {
+      await over(page, list.getByRole("button", { name, exact: true }));
+      await expect(hint(page)).toHaveText(name);
+    }
     await over(page, button(page, "1 ページ"));
     await expect(hint(page)).toHaveCount(0);
     await page.waitForTimeout(600);

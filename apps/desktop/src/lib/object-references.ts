@@ -1,8 +1,9 @@
-import type { OverlayExtensions, OverlayShape, SigmaBlock, SigmaDocument } from "@/features/document";
+import type { OverlayShape, SigmaBlock, SigmaDocument } from "@/features/document";
 import { isPageSection } from "@/features/document/model/page-section";
 import { isInk } from "@/features/drawing";
 import { createId } from "@/lib/id";
-import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
+import { inkShapes } from "@/lib/notebook-ink";
+import { extensionOf, withExtension } from "@/lib/overlay-extensions";
 
 /**
  * Where to look for more about something on the paper: a page on the web, another place of this note or of
@@ -110,22 +111,8 @@ function pick<K extends string>(value: Record<string, unknown>, keys: readonly K
   return Object.fromEntries(keys.flatMap(key => typeof value[key] === "string" ? [[key, value[key]]] : [])) as Partial<Record<K, string>>;
 }
 
-function extension<T>(doc: SigmaDocument, name: string): T {
-  const value = doc.pageLayout?.overlay?.overlaySnapshot?.extensions?.[name];
-  return (isRecord(value) ? value : {}) as T;
-}
-const rowsOf = (doc: SigmaDocument) => extension<Rows>(doc, REFERENCES_EXTENSION);
-const groupsOf = (doc: SigmaDocument) => extension<InkGroups>(doc, INK_GROUPS_EXTENSION);
-function withExtension(doc: SigmaDocument, name: string, value: Record<string, unknown>): SigmaDocument {
-  const withShapes = withInkShapes(doc, inkShapes(doc));
-  const layout = withShapes.pageLayout!, snapshot = layout.overlay!.overlaySnapshot!;
-  const extensions: OverlayExtensions = { ...snapshot.extensions };
-  if (Object.keys(value).length) extensions[name] = value as OverlayExtensions[string];
-  else delete extensions[name];
-  const next = { ...snapshot, extensions };
-  if (!Object.keys(extensions).length) delete (next as { extensions?: OverlayExtensions }).extensions;
-  return { ...withShapes, version: doc.version, pageLayout: { ...layout, overlay: { ...layout.overlay, overlaySnapshot: next } } };
-}
+const rowsOf = (doc: SigmaDocument) => extensionOf(doc, REFERENCES_EXTENSION) as Rows;
+const groupsOf = (doc: SigmaDocument) => extensionOf(doc, INK_GROUPS_EXTENSION) as InkGroups;
 
 /** All rows which can be read, in order. Rows which cannot be read are passed over and kept. */
 function allReferences(doc: SigmaDocument): Reference[] {

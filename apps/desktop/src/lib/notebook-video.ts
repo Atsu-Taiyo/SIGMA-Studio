@@ -1,5 +1,6 @@
-import type { OverlayExtensions, OverlayShape, SigmaDocument } from "@/features/document";
+import type { OverlayShape, SigmaDocument } from "@/features/document";
 import { inkShapes, withInkShapes } from "@/lib/notebook-ink";
+import { extensionOf, withExtension } from "@/lib/overlay-extensions";
 
 /**
  * A video on the paper: a grey frame (a rectangle of SigmaDoc, its label the name and the address), and one row of
@@ -125,21 +126,8 @@ export function readVideoRow(value: unknown): VideoSource | undefined {
   return source.provider === "link" ? source : { ...source, start };
 }
 
-function rowsOf(doc: SigmaDocument): Record<string, unknown> {
-  const value = doc.pageLayout?.overlay?.overlaySnapshot?.extensions?.[VIDEO_EXTENSION];
-  return isRecord(value) ? value : {};
-}
-function withRows(doc: SigmaDocument, rows: Record<string, unknown>): SigmaDocument {
-  const withShapes = withInkShapes(doc, inkShapes(doc));
-  const layout = withShapes.pageLayout!, snapshot = layout.overlay!.overlaySnapshot!;
-  const extensions: OverlayExtensions = { ...snapshot.extensions };
-  if (Object.keys(rows).length) extensions[VIDEO_EXTENSION] = rows as OverlayExtensions[string];
-  else delete extensions[VIDEO_EXTENSION];
-  const next = { ...snapshot, extensions };
-  if (!Object.keys(extensions).length) delete (next as { extensions?: OverlayExtensions }).extensions;
-  // The version stays: a note of 2.0 does not become one of 2.1 by having a video.
-  return { ...withShapes, version: doc.version, pageLayout: { ...layout, overlay: { ...layout.overlay, overlaySnapshot: next } } };
-}
+const rowsOf = (doc: SigmaDocument) => extensionOf(doc, VIDEO_EXTENSION);
+const withRows = (doc: SigmaDocument, rows: Record<string, unknown>) => withExtension(doc, VIDEO_EXTENSION, rows);
 
 /** The video shown in the frame `shapeId`, when there is one. */
 export function videoOf(doc: SigmaDocument, shapeId: string): VideoSource | undefined {

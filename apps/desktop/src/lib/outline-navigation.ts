@@ -1,4 +1,5 @@
 import type { SigmaDocument } from "@/features/document";
+import { isOverlayRichTextShape } from "@/features/drawing";
 import { createTranslator, DEFAULT_LOCALE, type Translate } from "@/lib/i18n";
 import { collectOutline } from "@/lib/document-tree";
 
@@ -6,7 +7,7 @@ import { collectOutline } from "@/lib/document-tree";
 export const OUTLINE_NAVIGATION_MAX_DEPTH = 3;
 
 export interface OutlineNavigationItem {
-  /** 本文のブロック id。`document.getElementById` でそのまま飛べる。 */
+  /** 本文のブロック id。`document.getElementById` でそのまま飛べる。文字の箱の見出し (`box`) では一覧の中での名前。 */
   id: string;
   title: string;
   kind: "section" | "heading" | "problem";
@@ -14,6 +15,8 @@ export interface OutlineNavigationItem {
   depth: number;
   /** 見出し番号 (`document.metadata.headingNumbering` が有効なときだけ)。 */
   number?: string;
+  /** 紙に置いた文字の箱の見出しなら、その箱と、箱の中で何番目の見出しか (0 始まり)。箱の中のブロックは id なしで描かれる。 */
+  box?: { id: string; index: number };
 }
 
 export interface OutlineNavigationOptions {
@@ -21,6 +24,8 @@ export interface OutlineNavigationOptions {
   t?: Translate<"editor">;
   /** `getHeadingNumberMap` の結果。 */
   headingNumbers?: ReadonlyMap<string, string>;
+  /** 紙に置いた文字の箱の見出しも、本文の項目の後に足す。紙の上の順に並べるのは、箱の位置を知っている画面 (`NotebookOutline`)。 */
+  boxes?: boolean;
 }
 
 /**
@@ -38,11 +43,11 @@ export function buildOutlineNavigation(
   const t = options.t ?? createTranslator(DEFAULT_LOCALE, "editor");
   const entries = collectOutline(document, { t, includeLayoutHeadings: true });
   const levels = collectHeadingLevels(document);
+  const boxHeadings = options.boxes ? collectBoxHeadings(document) : [];
 
   let shallowestLevel = 3;
-  for (const entry of entries) {
-    const level = levels.get(entry.id);
-    if (level !== undefined && level < shallowestLevel) {
+  for (const level of [...levels.values(), ...boxHeadings.map((heading) => heading.level)]) {
+    if (level < shallowestLevel) {
       shallowestLevel = level;
     }
   }
@@ -74,7 +79,21 @@ export function buildOutlineNavigation(
       ...(number ? { number } : {}),
     });
   }
+  for (const { box, title, level } of boxHeadings) {
+    items.push({ id: `${box.id}#${box.index}`, title: title || t("block.heading"), kind: "heading", depth: level - shallowestLevel, box });
+  }
   return items;
+}
+
+function collectBoxHeadings(document: SigmaDocument) {
+  const shapes = document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
+  return shapes.flatMap((shape) => isOverlayRichTextShape(shape) && !shape.hidden
+    ? shape.props.blocks.filter((block) => block.type === "heading").map((block, index) => ({
+      box: { id: shape.id, index },
+      title: block.children.map((child) => ("text" in child ? child.text : "")).join(""),
+      level: block.level,
+    }))
+    : []);
 }
 
 /** 節 (section) は H1 と同じ段として数える (見出し番号の振り方と同じ)。 */
