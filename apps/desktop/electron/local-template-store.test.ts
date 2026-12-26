@@ -203,12 +203,20 @@ describe("LocalTemplateStore", () => {
     });
   });
 
-  it("updates template document and optional name while preserving id, workspaceId, and createdAt", async () => {
+  it("updates template document and optional name while preserving identity and unknown row fields", async () => {
     const created = await store.createTemplate({
       workspaceId: "workspace_a",
       name: "初期テンプレ",
       document: sampleDocument(),
     });
+    const templatesFile = path.join(userDataDir, "data", "templates.json");
+    const raw = JSON.parse(await fs.readFile(templatesFile, "utf8")) as {
+      templates: Array<Record<string, unknown> & { document: Record<string, unknown> }>;
+    };
+    raw.templates[0]!.futureRowFlag = { value: "unknown metadata" };
+    raw.templates[0]!.document.futureField = "old document only";
+    await fs.writeFile(templatesFile, JSON.stringify(raw), "utf8");
+
     const revisedDoc: SigmaDocument = {
       ...sampleDocument(),
       metadata: { title: "改訂テンプレ教材" },
@@ -230,6 +238,11 @@ describe("LocalTemplateStore", () => {
       document: { content: [{ id: "revised_intro" }] },
     });
 
+    const afterDocOnly = JSON.parse(await fs.readFile(templatesFile, "utf8")).templates[0];
+    expect(afterDocOnly).toMatchObject({ futureRowFlag: { value: "unknown metadata" } });
+    expect(afterDocOnly.document).toEqual(JSON.parse(JSON.stringify(updatedDocOnly.document)));
+    expect(afterDocOnly.document).not.toHaveProperty("futureField");
+
     const updatedBoth = await store.updateTemplate(created.id, { name: "  改訂版  ", document: sampleDocument() });
     expect(updatedBoth).toMatchObject({
       id: created.id,
@@ -238,6 +251,11 @@ describe("LocalTemplateStore", () => {
       createdAt: created.createdAt,
       document: { content: [{ id: "intro" }] },
     });
+
+    const afterBoth = JSON.parse(await fs.readFile(templatesFile, "utf8")).templates[0];
+    expect(afterBoth).toMatchObject({ futureRowFlag: { value: "unknown metadata" }, name: "改訂版" });
+    expect(afterBoth.document).toEqual(JSON.parse(JSON.stringify(updatedBoth.document)));
+    expect(await new LocalTemplateStore(userDataDir).listTemplates()).toEqual([updatedBoth]);
 
     await expect(store.updateTemplate("missing", { name: "なし" })).rejects.toThrow("テンプレートが見つかりません");
     await expect(
