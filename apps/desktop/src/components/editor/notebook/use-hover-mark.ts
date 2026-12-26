@@ -37,6 +37,8 @@ export function useHoverMark(options: {
   /** The figures on the page (`Selection.takeable`), for a tool which takes them with a tap, and those it takes at a place. */
   figures(): readonly (readonly Figure[])[];
   takes?(point: OverlayPoint, figures: readonly (readonly Figure[])[]): readonly string[];
+  /** The red pointer, while it is in hand: it shines where the pencil hovers, also between two strokes. */
+  light?(at?: OverlayPoint): void;
   /** The pencil writes over what is chosen (`useInkGestures`). */
   loose: boolean;
 }) {
@@ -71,25 +73,28 @@ export function useHoverMark(options: {
       window.clearTimeout(timer);
       at = undefined; known.current = undefined;
       mark.remove(); drawn = undefined;
+      latest.current.light?.();
       if (ringed && latest.current.ring.current) latest.current.ring.current.hidden = true;
       ringed = false;
       outline([]);
     };
     const show = () => {
       if (!at) return;
-      const { ink, eraser, ring, figures, takes } = latest.current, space = canvasSpace(canvas), point = space.point(at.x, at.y);
+      const { ink, eraser, ring, figures, takes, light } = latest.current, space = canvasSpace(canvas), point = space.point(at.x, at.y);
       if (previews.current && ink) {
         if (drawn !== ink) { mark.show(ink); drawn = ink; }
         mark.moveTo(point);
       }
       if (previews.current && eraser) { placeRing(ring.current, point, eraser, space.scale); ringed = true; }
+      if (previews.current) light?.(point);
       outline(takes ? takes(point, known.current ??= figures()) : []);
     };
     const move = (e: PointerEvent) => {
       if (e.pointerType !== "pen") return;
       // What is chosen already is moved by the pencil, unless it is loose. Nothing is written there.
       const free = () => { const place = landsOn(canvas, e); return place === "paper" || (place === "frame" && latest.current.loose); };
-      if (e.buttons || down || performance.now() - writtenAt < AFTER_MS || !free()) { if (at) off(); return; }
+      const wrote = !latest.current.light && performance.now() - writtenAt < AFTER_MS;
+      if (e.buttons || down || wrote || !free()) { if (at) off(); return; }
       at = { x: e.clientX, y: e.clientY };
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(show);

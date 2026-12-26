@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -10,6 +12,11 @@ import { OwnSurfacesContext } from "../editor-input-context";
 import { FLUSH_OVERLAY_CHANGES_EVENT, type FlushOverlayChangesDetail } from "../page-overlay-types";
 import { NotebookTools } from "./NotebookTools";
 import { SETTLE_MS } from "./pending-ink";
+
+/** Whether what is not of the page was out of sight when its picture was taken. */
+const pictures: boolean[] = [];
+vi.mock("../region-capture/region-capture-client", async original => ({ ...await original<object>(), waitForNextPaint: async () => {},
+  captureRegionImage: async () => { pictures.push(document.documentElement.hasAttribute("data-region-capturing")); return null; } }));
 
 /** What the tools take from the editor for a stroke. The rest is not reached here. */
 type Tools = ComponentProps<typeof NotebookTools>;
@@ -61,4 +68,50 @@ it("leaves the stroke just written in waiting where it is to go into another ver
   expect(allInkStrokes(note)).toHaveLength(0);
   act(() => { vi.advanceTimersByTime(SETTLE_MS * 2); });
   expect(allInkStrokes(note)).toHaveLength(1);
+});
+
+/** A button of the bar, of which each is there once. */
+const press = (name: string) => act(() => { Array.from(document.querySelectorAll("button")).find(button => (button.getAttribute("aria-label") ?? button.textContent) === name)!.click(); });
+const trails = () => canvas.querySelectorAll(".notebook-trails:not([data-gone])").length;
+
+it("the red pointer changes nothing in the material, whatever stays of its light, and its trails go with one button", () => {
+  const before = note;
+  press("赤のポインタ");
+  for (const [way, stays] of [["点", 0], ["消える軌跡", 1], ["残る軌跡", 2]] as const) {
+    press(way);
+    write();
+    expect(trails(), way).toBe(stays);
+  }
+  act(() => { vi.advanceTimersByTime(60_000); });
+  expect(trails()).toBe(1);
+  // It stays there while something is written, which is all that comes into the material.
+  press("書く");
+  write();
+  act(() => { vi.advanceTimersByTime(SETTLE_MS * 2); });
+  expect([trails(), allInkStrokes(note).length]).toEqual([1, 1]);
+  expect(JSON.stringify(note)).not.toMatch(/pointer|trail/);
+  const written = note;
+  press("赤のポインタ");
+  press("軌跡を消す");
+  expect(trails()).toBe(0);
+  expect(note).toBe(written);
+  expect(allInkStrokes(before)).toHaveLength(0);
+});
+
+it("the picture for a question has the page only: what lies over it, as the light of the pointer, is away while it is taken", async () => {
+  press("なげなわ");
+  act(() => { for (const [type, x, y] of [["pointerdown", 20, 50], ["pointermove", 200, 50], ["pointermove", 200, 200], ["pointermove", 20, 200], ["pointerup", 20, 200]] as const)
+    canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, pointerType: "mouse", button: 0, buttons: 1, clientX: x, clientY: y })); });
+  press("AIに質問");
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(pictures).toEqual([true]);
+  expect(document.documentElement.hasAttribute("data-region-capturing")).toBe(false);
+});
+
+it("nothing which lies over the page and is no part of it is in a picture of it, whoever takes that", () => {
+  const styles = (name: string) => readFileSync(join(import.meta.dirname, "../../../app/styles", name + ".css"), "utf8").replace(/\/\*[^]*?\*\//g, "");
+  /** What is hidden while a picture is taken: by the app, and by the desktop. */
+  const hidden = (css: string, state: string) => Array.from(css.matchAll(/([^{}]+)\{\s*visibility: hidden !important;\s*\}/g), ([, selector]) => selector).filter(selector => selector.includes(state)).join();
+  expect(hidden(styles("notebook"), "[data-notebook-picture]")).toContain(".notebook-pointer");
+  expect(hidden(styles("region-capture"), "[data-region-capturing]")).toContain(".notebook-pointer");
 });

@@ -14,7 +14,7 @@ import { collectProblemDisplayParts, isProblemDisplayFiltered } from "@/features
 import { PencilPalette, type PencilPaletteControl, type PencilPose } from "./PencilPalette";
 import type { SqueezePhase } from "./pencil-palette";
 import { ColorSheet, type SheetView } from "./ColorSheet";
-import { putAwaySheet, takeOutSheet, useSheetOut } from "./sheet-preferences";
+import { putAwaySheet, takeOutSheet, useSheetOut, useWholeSheet } from "./sheet-preferences";
 import { SheetButtons, SheetSettings } from "./SheetControls";
 import { sheetSight, useSheetTouch } from "./use-sheet-touch";
 import { INSERT_ITEMS, newFormula, underText, withoutBlankFormula, type InsertContext } from "./insert-items";
@@ -66,7 +66,7 @@ import { EraserOnPaper } from "./EraserOnPaper";
 import { EraserOptions, type PageEraser } from "./EraserSettings";
 import { SHAPE_DELAY, erasesOf, figureSize, pencilAction, useInkPreferences, widthOf, type InkKey, type InkPreferences, type PencilAction, type PencilGesture } from "./ink-preferences";
 import { BAR_TOOLS, barOf, brushOf, inputMode, isDrawingTool, isWriteKind, toolStore, type BarTool, type Hand, type ToolEvent } from "./tool-state";
-import { BAR_END, isNarrow, type BarEnd } from "./bar-items";
+import { BAR_END, barTools, isNarrow, type BarEnd } from "./bar-items";
 import { BarTabs } from "./bar-tabs";
 import { sightOf, ToolRow, useBarWidth, type NotebookText } from "./ToolRow";
 import { useBodyMenu, type BodyBlock } from "./use-body-menu";
@@ -122,6 +122,8 @@ import { ToolHints } from "./ToolHints";
 import { useBoardView, type Board } from "./use-board-view";
 import { useHeldMenu } from "./use-held-menu";
 import { inkMark, useHoverMark } from "./use-hover-mark";
+import { PointerOnPaper } from "./PointerOnPaper";
+import { pointerOn } from "./red-pointer";
 import { useInkGestures, type StrokeRequest } from "./use-ink-gestures";
 import { onlyThePage } from "./only-the-page";
 import { useNotebookView } from "./use-notebook-view";
@@ -253,6 +255,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const barWidth = useBarWidth(), narrow = isNarrow(barWidth);
   /** A button of the bar which has no room there. It is in "…" instead. */
   const folded = (name: BarEnd) => tablet && !BAR_END[barWidth].includes(name);
+  const toolsInSight = tablet ? barTools(barWidth) : BAR_TOOLS, awayTool = shownTool && !toolsInSight.includes(shownTool);
   const tabs = useContext(BarTabs);
   const nameOf = useIconName();
   const mode = inputMode(tool);
@@ -285,11 +288,13 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const begun = useRef<string>(undefined);
   /** The templates of structural formulas are open. */
   const [structures, setStructures] = useState(false);
-  /** The five tools of the bar. "write" shows the kind written with, and its color. */
+  /** The six tools of the bar. "write" shows the kind written with, and its color. */
   const barLooks: Record<BarTool, [string, IconName]> = {
     write: [t("notebook.write"), kind],
-    eraser: [nameOf("eraser"), "eraser"], lasso: [nameOf("lasso"), "lasso"], shape: [nameOf("shape"), "shape"], text: [t("notebook.text"), "text"],
+    eraser: [nameOf("eraser"), "eraser"], lasso: [nameOf("lasso"), "lasso"], shape: [nameOf("shape"), "shape"], text: [t("notebook.text"), "text"], pointer: [nameOf("pointer"), "pointer"],
   };
+  /** The light of the red pointer on this note, and its trails, of which some lie there until they are cleared. */
+  const light = pointerOn(doc.docId), trails = { last: useSyncExternalStore(light.subscribe, light.lasts, () => false), clear: light.clear };
   const [menu, setMenu] = useState<Menu | null>(null);
   /** The eraser went over the paper while it takes nothing. On the PC the bar shows that all is off. */
   const [spared, setSpared] = useState(false);
@@ -303,7 +308,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const pageRemoved = () => tablet ? canComeBack(t("notebook.pageGone"), t("notebook.bringPageBack")) : setStatus(t("notebook.pageRemoved"));
   const [hint, setHint] = useState(false);
   /** The colored sheet: whether it is out on this note, what is done with it while a hand does it, and the button of its settings. */
-  const sheetOut = useSheetOut(doc.docId), sheetView = useRef<SheetView>(null), sheetAnchor = useRef<HTMLButtonElement>(null);
+  const sheetOut = useSheetOut(doc.docId), wholeSheet = useWholeSheet(doc.docId), sheetView = useRef<SheetView>(null), sheetAnchor = useRef<HTMLButtonElement>(null);
   const [rename, setRename] = useState(false);
   const [cover, setCover] = useState<(size: CoverSize) => void>();
   /** The address of a video is being asked for. */
@@ -1024,11 +1029,11 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   }, [canvas, journal]);
 
   /** The tool draws over the buttons on the paper. */
-  const drawsOver = pulling || (!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser"));
+  const drawsOver = pulling || (!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser" || tool === "pointer"));
   /** With these tools a tap of the pencil takes a figure. A finger takes one with any tool. */
   const takesFigures = tool === "shape" || tool === "lasso";
-  /** What a finger chose is not in the way of the pencil, which goes on writing or erasing there. */
-  const loose = selection.byFinger && !cropping && (isDrawingTool(tool) || tool === "eraser");
+  /** What a finger chose is not in the way of the pencil, which goes on writing, erasing or pointing there. */
+  const loose = selection.byFinger && !cropping && (isDrawingTool(tool) || tool === "eraser" || tool === "pointer");
   const pressed = (point: OverlayPoint, element: Element, at: ScreenPoint, inside: boolean) => fingerTap({ point, at, element }, {
     selection, text: fingerText, inside, seen: photoPlace()?.seen,
     tape: p => { const tape = tapeAt(p); if (!tape) return false; if (!inside) clear(); flip(tape.id); return true; },
@@ -1080,7 +1085,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const figureWidth = tool === "shape" ? overlayStrokeWidth(figureSize(preferences.shape)) : undefined;
   const mark = useMemo(() => brush ? inkMark(brush, color, width) : figureWidth ? inkMark("pen", color, figureWidth) : undefined, [brush, color, width, figureWidth]);
   useHoverMark({ canvas, enabled: tablet, ring, tool, ink: placing ? undefined : mark, eraser: tool === "eraser" ? widthOf(preferences.eraserSize) : undefined, figures: selection.takeable,
-    takes: takesFigures && !placing ? (point, figures) => figure.busy() ? [] : selection.under(point, "pen", figures).filter(id => !selection.chosenIds.has(id)) : undefined, loose });
+    takes: takesFigures && !placing ? (point, figures) => figure.busy() ? [] : selection.under(point, "pen", figures).filter(id => !selection.chosenIds.has(id)) : undefined,
+    light: tool === "pointer" ? at => light.shine(at) : undefined, loose });
   useInkGestures({
     canvas, loop, ring, rubbed, tool, brush, eraser: preferences.eraser, eraserSize: widthOf(preferences.eraserSize), erases: preferences.erases, rectangle: preferences.rectangle, finger, selection: selection.moving, loose,
     scratchOut: preferences.scratchOut, shapeDelay: SHAPE_DELAY[preferences.shapeDelay], record: preferences.recordInk,
@@ -1111,6 +1117,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       else selection.lasso(points, points);
     },
     moveSelection: selection.move, slide: snaps.slide,
+    point: (on, state) => light.point(on, state, preferences.pointer),
     tapChosen,
     tap: (point, element, at) => {
       const before = lastTap.current;
@@ -1293,8 +1300,11 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       sendToTablet({action:"question", rect, ...(polygon && {polygon})});
       return;
     }
-    await waitForNextPaint();
-    const captured = await captureRegionImage({ left: p.x, top:p.y, width:rect.width, height:rect.height });
+    // What is not of the page is out of sight meanwhile, as in a picture of a part of the screen (`region-capture.css`).
+    const root = document.documentElement;
+    root.setAttribute("data-region-capturing", "true");
+    const captured = await waitForNextPaint().then(() => captureRegionImage({ left: p.x, top:p.y, width:rect.width, height:rect.height }))
+      .finally(() => root.removeAttribute("data-region-capturing"));
     const image = captured && polygon ? await clipSelection(captured, rect, polygon).catch(()=>null) : captured;
     if (!image) { setStatus(t("notebook.captureError")); return; }
     const reader = new FileReader();
@@ -1331,7 +1341,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     {tablet && preferences.finger && toolButton(nameOf("finger"),"finger",()=>{ prefer({ finger: false }); setHint(true); },{ active: true })}
   </>;
   // "Write" is always called so, and tells the kind in hand in its tip and by the face of the kind in the row below.
-  const toolButtons = BAR_TOOLS.map(id => <ToolButton key={id} label={barLooks[id][0]} icon={barLooks[id][1]}
+  const toolButtons = toolsInSight.map(id => <ToolButton key={id} label={barLooks[id][0]} icon={barLooks[id][1]}
     title={id === "write" ? barLooks.write[0] + " (" + nameOf(kind) + ")" : undefined} action={() => choose(id)}
     active={id === shownTool} ref={id === "shape" ? shapeAnchor : undefined}
     ink={id === "write" ? writeInk : undefined} switched={id === shownTool ? switched : undefined}/>);
@@ -1350,7 +1360,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   /** What belongs to the tool in hand, as wide as `room`: in an island over the paper, or in the bar of the PC. */
   const settings = (room: number) => <ToolRow bar={!tablet} hand={hand} preferences={preferences} change={prefer} takeHand={takeHand} figures={{ anchor: figuresAnchor, open: menu === "options", toggle: () => toggle("options") }}
     room={room} text={tool === "text" && textTools ? { ...textTools, ribbon: close, ...(addFormula && { math: addFormula }) } : undefined} tapes={tapeButton}
-    eraser={{ anchor: eraserAnchor, open: menu === "eraser" && !eraserAt, toggle: () => { setSpared(false); setEraserAt(undefined); toggle("eraser"); }, show: setSizing }}/>;
+    eraser={{ anchor: eraserAnchor, open: menu === "eraser" && !eraserAt, toggle: () => { setSpared(false); setEraserAt(undefined); toggle("eraser"); }, show: setSizing }} trails={trails}/>;
   /** How much wider the settings of "write" get with another of its kinds. */
   const spare = isWriteKind(hand) ? (room: number) => { const sight = sightOf(hand, preferences, room, tapeButton?.wide); return sight.widest - sight.width; } : undefined;
   /** Takes the sheet out. A part of it comes to where it is seen, if it is not there. */
@@ -1396,6 +1406,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       <hr/>
       <PaperChoice label={nameOf("background")} value={paper} change={setPaper} board={!!board}/>
       <hr/>
+      {!toolsInSight.includes("pointer") && item("pointer",()=>choose("pointer"))}
       {folded("insert") && inserts.length > 0 && item("insert",()=>setMenu("insert"))}
       {folded("sheet") && <SheetButtons named {...sheetControl} turn={() => { setMenu(null); sheetControl.turn(); }}/>}
       {tablet && !board && !partial && item("addPage",()=>addPage())}
@@ -1433,7 +1444,9 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     }}/> : <Button tone="ghost" onClick={() => setRename(true)} className="notebook-title"><span>{name}</span></Button>;
   const addButton = toolButton(nameOf("addPage"),"addPage",()=>addPage());
   const moreButton = <ToolButton label={nameOf("more")} icon="more" action={()=>toggle("more")}
-    active={menu==="more"} expanded={menu==="more"} ref={moreAnchor}/>;
+    active={menu==="more" || awayTool} expanded={menu==="more"} ref={moreAnchor}/>;
+  /** The light of the pointer lies on the paper, and on the sheet which covers the screen: below that nothing is brighter than the sheet. */
+  const pointed = canvas && <PointerOnPaper pointer={light} scale={scale} inHand={tool === "pointer"} above={wholeSheet && (tool === "pointer" || trails.last) ? canvas : undefined}/>;
   const cropped$ = cropping ? selection.chosen.find(s => s.id === cropping) : undefined;
   const photo = cropped$ && isPhoto(cropped$) ? cropped$ : undefined, plot = isGraph(cropped$) ? cropped$ : undefined;
 
@@ -1485,9 +1498,9 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       </>}
     </div>
     {tablet && <PencilPalette control={arc} hand={placing?.before.hand ?? hand} preferences={preferences} change={prefer} choose={choose} takeHand={takeHand} setEraser={openEraser}
-      undo={undoNow} redo={redoNow} steps={steps} looks={barLooks}/>}
+      undo={undoNow} redo={redoNow} steps={steps} looks={barLooks} trails={trails}/>}
     {tablet && <ToolHints/>}
-    {sheetOut && canvas && <ColorSheet ref={sheetView} note={doc.docId} canvas={canvas} board={!!board} scale={scale}/>}
+    {sheetOut && canvas && <ColorSheet ref={sheetView} note={doc.docId} canvas={canvas} board={!!board} scale={scale}>{wholeSheet && pointed}</ColorSheet>}
     {scans && <ModalFrame open size="sm" onDismiss={()=>setScans(undefined)}>
       <ModalHeader title={t("notebook.scanned",{count:scans.length})} onClose={()=>setScans(undefined)}/>
       <ModalBody><Stack gap="lg"><Inline justify="end">
@@ -1532,6 +1545,8 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
         panel={{ ...discussion, candidateAnchor: placeForComment(), onStartThread: startComment, bareComposer: tablet }}/> : <div className="notebook-pop" data-menu={menu} data-notebook-control="">{contents[menu]()}</div>}
     </ToolbarPopover>}
     {canvas && createPortal(<>
+      {/* The first of these: over one which has a surface of its own it would get one as well, with any tool. */}
+      {!wholeSheet && pointed}
       <LassoMark ref={loop} scale={scale}/>
       <div ref={ring} className="notebook-ring" hidden/>
       {sizing && <EraserOnPaper canvas={canvas} size={widthOf(preferences.eraserSize)} scale={scale} top={barBottom() + ISLANDS_REACH} slider={sizing}/>}

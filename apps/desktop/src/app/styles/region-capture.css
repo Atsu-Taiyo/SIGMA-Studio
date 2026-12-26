@@ -7,10 +7,11 @@ html[data-region-capture-ready] body * {
   user-select: none !important;
 }
 
-/* 範囲を出しているあいだは、本文の選択ポップオーバーを退かせる。撮る瞬間は AI のインライン面も隠す。 */
+/* 範囲を出しているあいだは、本文の選択ポップオーバーを退かせる。撮る瞬間は AI のインライン面と、紙面のものではない赤のポインタの光も隠す。 */
 html[data-region-capture-open] .selection-action-popover,
 html[data-region-capturing] .selection-action-popover,
-html[data-region-capturing] .ai-chat-host--inline {
+html[data-region-capturing] .ai-chat-host--inline,
+html[data-region-capturing] .notebook-pointer {
   visibility: hidden !important;
 }
 

@@ -9,7 +9,7 @@ import { EraserSettingsFace, EraserSize, useEraserSettingsName } from "./EraserS
 import { colorsInSight, INK_COLORS, ownColors, paletteOf, widthOf, type InkChoices, type InkKey, type InkPreferences } from "./ink-preferences";
 import { barOf, isWriteKind, WRITE_KINDS, type BarTool, type Hand } from "./tool-state";
 import { useFigures } from "./ToolOptions";
-import { LASSO_WAYS } from "./ToolRow";
+import { LASSO_WAYS, POINTER_WAYS } from "./ToolRow";
 import {
   ARC, arcPath, DWELL_MS, handDirection, hoverStep, itemPoints, nearestItem, opens, outerAngles, outerPoints, paletteItems, placeArc, squeezeStep,
   type ArcLayout, type Bounds, type HoverState, type OuterArc, type PaletteItem, type Point, type SqueezePhase, type SqueezeState,
@@ -29,8 +29,8 @@ const COLORS = 6;
 const HOLD_MS = 450;
 /** Where an item is which is not shown now. */
 const AWAY: Point = { x: Infinity, y: Infinity };
-/** One thing to choose on the outer arc, or without `selected` one which opens something at its place. */
-interface Entry { name: string; face: ReactNode; selected?: boolean; press(at: Point): void }
+/** One thing to choose on the outer arc, one which `opens` something at its place, or one which is only done. */
+interface Entry { name: string; face: ReactNode; selected?: boolean; opens?: true; press(at: Point): void }
 
 function screenBounds(): Bounds {
   const bar = document.querySelector(".notebook-tools")?.getBoundingClientRect();
@@ -50,7 +50,7 @@ function capAzimuth({ altitudeAngle, azimuthAngle, tiltX, tiltY }: PointerEvent)
  * A hovering tip which rests on a button opens what can be chosen there on a second arc (`hoverStep`); only a press
  * chooses. Pressing works without it as well: a tool is taken at once, and the width and the color open.
  */
-export function PencilPalette({ control, hand, preferences, change, choose, takeHand, setEraser, undo, redo, steps, looks }: {
+export function PencilPalette({ control, hand, preferences, change, choose, takeHand, setEraser, undo, redo, steps, looks, trails }: {
   control: Ref<PencilPaletteControl>;
   hand: Hand; preferences: InkPreferences; change(next: Partial<InkPreferences>): void;
   choose(tool: BarTool): void; takeHand(hand: Hand): void; undo(): void; redo(): void;
@@ -60,6 +60,8 @@ export function PencilPalette({ control, hand, preferences, change, choose, take
   steps: { undo: string; redo: string };
   /** As on the bar: "write" with the kind in hand. */
   looks: Record<BarTool, readonly [string, IconName]>;
+  /** As in the island (`ToolRow`): clears the trails of the pointer, while some lie on the paper for good. */
+  trails: { last: boolean; clear(): void };
 }) {
   const t = useT("editor"), figures = useFigures(), nameOf = useIconName(), eraserSettings = useEraserSettingsName(preferences);
   const [squeeze, setSqueeze] = useState<SqueezeState>({ open: false });
@@ -185,13 +187,18 @@ export function PencilPalette({ control, hand, preferences, change, choose, take
     eraser: () => [
       ...sizes.widths.map((size, at) => ({ name: t("notebook.eraserSize", { value: size }), selected: at === sizes.at, press: () => erase({ eraserSize: { ...sizes, at } }),
         face: <EraserSize size={size} erases={preferences.erases}/> })),
-      { name: eraserSettings, face: <EraserSettingsFace erases={preferences.erases}/>, press: at => { close(); setEraser(at); } },
+      { name: eraserSettings, face: <EraserSettingsFace erases={preferences.erases}/>, opens: true, press: at => { close(); setEraser(at); } },
     ],
     lasso: () => LASSO_WAYS.map(([rectangle, way]) =>
       ({ name: nameOf(way), face: icon(way), selected: preferences.rectangle === rectangle, press: () => around(rectangle) })),
     shape: () => figures.first.map(({ command, label, icon }) =>
       ({ name: label, face: <Icon picture={icon} size={18}/>, selected: preferences.shape.command === command,
         press: () => { change({ shape: { ...preferences.shape, command } }); if (hand !== "shape") choose("shape"); close(); } })),
+    pointer: () => [
+      ...POINTER_WAYS.map(([pointer, way]) => ({ name: nameOf(way), face: icon(way), selected: preferences.pointer === pointer,
+        press: () => { change({ pointer }); if (hand !== "pointer") choose("pointer"); close(); } })),
+      ...(trails.last ? [{ name: nameOf("clearTrails"), face: icon("clearTrails"), press: () => { trails.clear(); close(); } }] : []),
+    ],
     // The same widths and colors as in the island.
     width: () => !current ? [] : current.widths.map((width, at) =>
       ({ name: t("notebook.width", { value: width }), face: widthSwatch(width), selected: at === current.at, press: () => set({ at }) })),
@@ -238,7 +245,7 @@ export function PencilPalette({ control, hand, preferences, change, choose, take
       data-arc-item={item} aria-pressed={item === tool || undefined} aria-expanded={opens(item) ? item === outer : undefined}
       press={() => press(item)} hold={() => { setHover(points[i]); put(item, true); }}>{face(item)}</ArcButton>)}
     {entries.map((entry, i) => <ArcButton key={outer! + i} name={entry.name} at={outerSpots[i]} near={near === points.length + i}
-      className="notebook-arc-choice" aria-pressed={entry.selected} aria-haspopup={entry.selected === undefined ? "dialog" : undefined}
+      className="notebook-arc-choice" aria-pressed={entry.selected} aria-haspopup={entry.opens && "dialog"}
       press={() => entry.press(outerSpots[i])} hold={() => setHover(outerSpots[i])}>{entry.face}</ArcButton>)}
   </div>
   {under && <ArcName name={under.name} at={under.at} center={layout.center} radius={layout.radius + (entries.length ? ARC.outer : 0) + ARC.margin + 4}/>}</>, document.body);

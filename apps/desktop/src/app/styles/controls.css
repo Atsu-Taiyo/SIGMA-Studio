@@ -92,6 +92,11 @@
   --danger-soft: #fff1f0;
   --success: #247a3d;
   --warning: #9a6700;
+  /* 赤のポインタの光と、その明るい芯。紙の上の光と、道具の絵の中の光だけに使う (DESIGN.md > Colors > Exceptions)。 */
+  --pointer-light: #ff1c1c;
+  --pointer-core: #fffaf8;
+  /* PC で押す前に、指す所を示すマウスの印。絵の中からは変数を読めないので、上の赤をそのまま書く。 */
+  --pointer-cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Cg fill='%23ff1c1c'%3E%3Ccircle cx='10' cy='10' r='8' opacity='.25'/%3E%3Ccircle cx='10' cy='10' r='4.5' stroke='%23fffaf8' stroke-width='1.2'/%3E%3C/g%3E%3C/svg%3E") 10 10, crosshair;
   /* Tooltip の暗い面 (DESIGN.md > Tooltips)。 */
   --tooltip-surface: #202020;
   /* Proプランの表示だけに使う黄色。アバターのリングとバッジの外へ広げない (DESIGN.md > Colors > Exceptions)。 */

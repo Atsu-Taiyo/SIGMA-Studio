@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type Ref } from "react";
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { Toast } from "@/components/ui/Toast";
 import { useT } from "@/lib/i18n/react";
@@ -30,12 +30,14 @@ const place = ({ x, y, width, height }: SheetRect) =>
  * The layers blend with all that is under them, the stroke being written included. They take no touches: the pencil writes
  * through them.
  */
-export function ColorSheet({ ref, note, canvas, board, scale }: {
+export function ColorSheet({ ref, note, canvas, board, scale, children }: {
   ref: Ref<SheetView>;
   /** The note it is out on (its `docId`). */
   note: string; canvas: HTMLElement; board: boolean;
   /** How large the paper is on the screen. */
   scale: number;
+  /** What lies on the whole sheet: light, as below it nothing is brighter than the sheet. */
+  children?: ReactNode;
 }) {
   const t = useT("editor");
   const { mode, ink, density, told } = useSheetPreferences(), { rect } = useNoteSheet(note);
@@ -62,7 +64,7 @@ export function ColorSheet({ ref, note, canvas, board, scale }: {
     style={{ mixBlendMode: layer.mode, background: cssColor(layer.color) }}/>);
   const host = canvas.closest(".tablet-editor") ?? document.body;
   return <>
-    {mode === "full" ? createPortal(layers, host) : rect && createPortal(
+    {mode === "full" ? createPortal(<>{layers}<div className={styles.whole}>{children}</div></>, host) : rect && createPortal(
       <div ref={part} className={styles.part} data-part-sheet={lifted ? "lifted" : ""} data-board={board || undefined} aria-hidden="true"
         style={{ ...place(rect), "--sheet-scale": scale } as CSSProperties}>
         {/* The layers blend with what lies on the same surface. The gray between two pages and the paper of a board are behind it: there they would find nothing. */}

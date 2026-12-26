@@ -26,6 +26,7 @@ const CSS = {
   青: [BOTH, "primary-500 primary-600 primary-50 primary-100 primary-200 primary accent accent-soft primary-surface primary-surface-selected primary-surface-selected-hover"],
   知らせ: [BOTH, "danger danger-soft success warning"],
   Pro: [BOTH, "pro pro-soft pro-line pro-ink"],
+  赤のポインタ: [[...FILL, "STROKE_COLOR"], "pointer-light pointer-core"],
   選択: [FILL, "editor-selection-background"],
   余白: [["GAP"], "space-none space-xs space-sm space-md space-lg space-xl space-2xl space-3xl space-4xl"],
   角丸: [["CORNER_RADIUS"], "radius-control radius-panel radius-dialog radius-round radius-tool radius-tool-sm radius-inner"],

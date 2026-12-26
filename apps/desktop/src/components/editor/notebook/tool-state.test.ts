@@ -4,7 +4,7 @@ import {
   WRITE_KINDS, type Hand, type PencilAction, type PencilHand, type PlacedPart, type ToolEvent, type ToolState, type WriteKind,
 } from "./tool-state";
 
-const hands: Hand[] = [...WRITE_KINDS, "shape", "eraser", "lasso", "text"];
+const hands: Hand[] = [...WRITE_KINDS, "shape", "eraser", "lasso", "text", "pointer"];
 const pencilHands = hands.filter((h): h is PencilHand => h !== "text");
 const make = (hand: Hand, previous: PencilHand, kind: WriteKind): ToolState => ({ hand, tool: toolOf(hand), kind, previous });
 const states: ToolState[] = hands.flatMap(hand => pencilHands.filter(p => p !== hand).flatMap(previous =>

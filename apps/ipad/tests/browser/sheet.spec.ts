@@ -129,10 +129,10 @@ test("一部のシートは指1本で動き、角と辺で大きさが変わり�
 test("一部のシートは、投げたスクロールの途中でも拡大しても紙の同じ所にあり、見えなくなったら出し直した所に出る", async ({ page }) => {
   await openWithPart(page, filledNote(5, 60));
   const place = await onPaper(page);
-  // In every frame of a thrown page it is where it was on the paper.
+  // In every frame of a thrown page it is where it was on the paper. A busy machine draws few of them, and is watched for longer.
   const frames = page.evaluate(async () => {
     const layer = document.querySelector("[data-color-sheet]")!, paper = document.querySelector(".page-canvas")!, off = new Set<number>(), tops = new Set<number>();
-    for (const until = performance.now() + 1500; performance.now() < until;) {
+    for (const from = performance.now(); performance.now() - from < (tops.size > 5 ? 1500 : 8000);) {
       const at = paper.getBoundingClientRect().top;
       off.add(Math.round((layer.getBoundingClientRect().top - at) * 10) / 10);
       tops.add(at);

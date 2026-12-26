@@ -335,6 +335,20 @@ test.describe("握って出る弧", () => {
     await choose("なげなわ", "四角で囲む");
     await expect(arc(page)).toBeHidden();
     expect(await tool(page)).toBe("なげなわ");
+    // The pointer is there while it is in hand. What clears its trails is there while some lie on the paper.
+    await pick(page, "赤のポインタ");
+    await squeeze(page);
+    await over(page, item(page, "赤のポインタ"));
+    await expect.poll(() => names(page)).toEqual(["点", "消える軌跡", "残る軌跡"]);
+    await choose("赤のポインタ", "残る軌跡");
+    await expect(arc(page)).toBeHidden();
+    await expect(button(page, "残る軌跡")).toHaveAttribute("aria-pressed", "true");
+    await stylus(page, line(200, 760, 400, 780));
+    const trails = page.locator(".notebook-trails");
+    await expect(trails).toHaveCount(1);
+    await choose("赤のポインタ", "軌跡を消す");
+    await expect(arc(page)).toBeHidden();
+    await expect(trails).toHaveCount(0);
   });
 
   for (const pointerType of ["touch", "pen"]) test(`ホバーしなくても、長押しで同じ中身と名前が出る (${pointerType})`, async ({ page }) => {

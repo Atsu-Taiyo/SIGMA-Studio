@@ -159,3 +159,63 @@ it("gives up no figure which nobody was drawing when the second finger lands bes
   expect(seen()).toEqual(LIES);
   expect(sketch).not.toHaveBeenCalled();
 });
+
+/** What the red pointer is told: the places it has gone on to, with what the hand does. */
+function pointing(more?: Partial<Parameters<typeof useInkGestures>[0]>) {
+  const told: (string | number)[][] = [];
+  const point: Parameters<typeof useInkGestures>[0]["point"] = (on, state) => { told.push([state, ...on.map(({ x }) => x)]); };
+  const tools = { tool: "pointer", brush: undefined, stroke: () => undefined, point, ...more } as const;
+  const show = (canvas: HTMLElement, note = "note-a") => act(() => root.render(<Tools canvas={canvas} note={note} more={tools}/>));
+  return { told, show };
+}
+
+it("the red pointer hears of the first place at once, then only of what is new, and nothing is written", () => {
+  const canvas = page(), { told, show } = pointing();
+  show(canvas);
+  pen("pointerdown", canvas, 10);
+  expect(told).toEqual([["drawn", 10]]);
+  pen("pointermove", canvas, 20);
+  pen("pointermove", canvas, 30);
+  // A trembling hand which rests goes nowhere.
+  pen("pointermove", canvas, 30.2);
+  pen("pointerup", canvas, 30);
+  expect(told).toEqual([["drawn", 10], ["drawn", 20], ["drawn", 30], ["lifted"]]);
+  expect(written()).toEqual([]);
+  expect(canvas.querySelector(".notebook-live")).toBeNull();
+});
+
+it("a finger points where fingers write, and a second one beside it calls that off: both zoom the page", () => {
+  const canvas = page(), { told, show } = pointing({ finger: true });
+  show(canvas);
+  const finger = (type: string, id: number, x: number) => canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: id, pointerType: "touch", isPrimary: id === 2, clientX: 100 + x, clientY: 50 }));
+  finger("pointerdown", 2, 10); finger("pointermove", 2, 30);
+  finger("pointerdown", 3, 200);
+  expect(told).toEqual([["drawn", 10], ["drawn", 30], ["off"]]);
+  finger("pointermove", 2, 60); finger("pointermove", 3, 260); finger("pointerup", 2, 60); finger("pointerup", 3, 260);
+  expect(told).toHaveLength(3);
+  // The next one points again.
+  finger("pointerdown", 2, 80); finger("pointerup", 2, 80);
+  expect(told.slice(3)).toEqual([["drawn", 80], ["lifted"]]);
+});
+
+it("without that, a finger moves the page and points at nothing", () => {
+  const canvas = page(), { told, show } = pointing();
+  show(canvas);
+  for (const [type, x] of [["pointerdown", 10], ["pointermove", 60], ["pointerup", 60]] as const)
+    canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 2, pointerType: "touch", isPrimary: true, clientX: 100 + x, clientY: 50 }));
+  expect(told).toEqual([]);
+});
+
+it("points on over the new page of the same note, and says nothing twice", () => {
+  const before = page(), { told, show } = pointing();
+  show(before);
+  pen("pointerdown", before, 10);
+  pen("pointermove", before, 20);
+  before.remove();
+  const after = page();
+  pen("pointermove", after, 30);
+  show(after);
+  pen("pointermove", after, 40);
+  pen("pointerup", after, 40);
+  expect(told).toEqual([["drawn", 10], ["drawn", 20], ["drawn", 30], ["drawn", 40], ["lifted"]]);
+});

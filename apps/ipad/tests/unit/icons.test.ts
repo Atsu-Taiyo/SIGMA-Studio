@@ -21,6 +21,7 @@ describe("iPad の画面の絵", () => {
       "apps/desktop/src/components/editor/notebook/PencilPalette.tsx", // 色と太さの弧
       "apps/desktop/src/components/editor/notebook/SelectionFrame.tsx", // 囲んだ手書きの形
       "apps/desktop/src/components/editor/notebook/live-ink.ts", // 書いている線
+      "apps/desktop/src/components/editor/notebook/red-pointer.ts", // 赤のポインタの軌跡
       "apps/ipad/NoteMark.tsx", // アプリの印
     ]);
   });

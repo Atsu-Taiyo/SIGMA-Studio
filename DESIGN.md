@@ -28,6 +28,8 @@ colors:
   pro: "#FACC15"
   pro-soft: "#FEF6C7"
   pro-ink: "#854D0E"
+  pointer-light: "#FF1C1C"
+  pointer-core: "#FFFAF8"
 typography:
   title-lg:
     fontFamily: &ui-font 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Yu Gothic", Meiryo, sans-serif'
@@ -374,6 +376,7 @@ Sigma Studio は数式・図・グラフを含む理系教材を作るエディ�
 - 添付画像に付けるコメントの印。AIへ送る画像に描き込む印 (`AI_IMAGE_ANNOTATION_COLOR`、`#2563EB`) と同じ青にし、どんな画像の上でも見えるよう白い縁を付ける
 - 教材の中身。本文・図・枠の色はユーザーが決める
 - 赤シート。紙に重ねるシートの色はユーザーが選び、出ている間は帯のアイコンの中のシートにも、その色を薄くして付ける
+- 赤のポインタの光。`pointer-light` (`#FF1C1C`) で光り、明るい芯は `pointer-core` (`#FFFAF8`) にする。使うのは紙の上の光、道具の絵の中の光、PC でその道具を持つ間のマウスの印だけ。エラーと削除の `danger` とは別の赤で、文字・ボタン・面・線には使わない
 - Tooltip (`tooltip-surface`、`#202020`) と教材一覧のトースト (`text-primary`) は、暗い面に白い文字で出す
 
 色はすべて `controls.css` と `palette.css` の `:root` にトークンとして置き、部品の CSS と `style={{…}}` では `var(--…)` で読む (`design-system/color-token`)。色を選ぶ面や教材の中身のように、上の例外にあたる1か所だけは、理由を添えて検査を止める ([Checks](#checks))。別の青 (`#2563eb` など) や青みのある灰色は使わない。数式パレットの見出しのような区切りは、色の帯ではなく `text-secondary` の小さな見出し (11px / 650) にする。
