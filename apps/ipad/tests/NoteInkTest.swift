@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreML
 import Foundation
 import Vision
 
@@ -337,12 +338,27 @@ enum NoteInkTest {
         let parts = InkParts.cut(strokes), clock = ContinuousClock()
         _ = try InkReader.read(parts) // Its models are loaded with the first one.
         var begun = clock.now
-        let sheet = InkParts.together(parts, try InkReader.read(parts), strokes: strokes.count), whole = clock.now - begun
+        let all = try InkReader.read(parts), whole = clock.now - begun, sheet = InkParts.together(parts, all, strokes: strokes.count)
         precondition(lines.allSatisfy { sheet.text.filter { $0 != " " }.contains($0) }, "Vision read: \(sheet.text)")
         precondition(sheet.text == sheet.text.precomposedStringWithCompatibilityMapping)
         // Each stroke stands at the letter which it is a part of.
         let text = Array(sheet.text.utf16), right = zip(sheet.at, letters).filter { at, letter in at >= 0 && String(utf16CodeUnits: [text[at]], count: 1) == String(letter) }.count
         precondition(right * 10 >= letters.count * 9, "\(right) of \(letters.count) strokes stand at their letter")
+
+        // Where the Neural Engine fails, the processor reads. What the hand has stopped is not read then.
+        var devices = [MLComputeDevice?]()
+        let again = try InkReader.read(parts, run: { request, image in
+            devices.append(request.computeDevice(for: .main))
+            if devices.count == 1 { throw CocoaError(.featureUnsupported) }
+            try VNImageRequestHandler(cgImage: image).perform([request])
+        }), other = InkParts.together(parts, again, strokes: strokes.count).text
+        precondition(devices.count == 2 && lines.allSatisfy { other.filter { $0 != " " }.contains($0) }, "The processor read: \(other)")
+        guard case .none = devices[0], case .cpu = devices[1] else { preconditionFailure("\(devices)") }
+        for stop in [CancellationError(), NSError(domain: VNErrorDomain, code: VNErrorCode.requestCancelled.rawValue)] as [Error] {
+            var runs = 0
+            let read = try? InkReader.read(parts, run: { _, _ in runs += 1; throw stop })
+            precondition(read == nil && runs == 1)
+        }
 
         // It stops with the first touch of the pencil, which does not wait for that, and reads it again when the hand rests.
         let rest = InkRest(), touches = Touches()
@@ -357,7 +373,8 @@ enum NoteInkTest {
                 }
             }) }
             let read = await reading.value
-            precondition(read == nil, "It was read to the end after \(clock.now - begun)")
+            // A touch at the very end may come too late. Then there is all of it.
+            precondition(read == nil || delay > 5 && read == all, "It was read to the end after \(clock.now - begun)")
             rest.pencil(false)
         }
         precondition(touches.longest < .milliseconds(10), "\(touches.longest)")

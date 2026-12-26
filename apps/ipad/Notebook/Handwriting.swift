@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreML
 import CryptoKit
 import Foundation
 import Vision
@@ -209,8 +210,9 @@ enum InkReader {
         return pictures
     }
 
-    /// `begin` gets the request before it runs, so that it can be cancelled.
-    static func read(_ parts: [InkPart], quietly: Bool = true, begin: (VNRecognizeTextRequest) -> Void = { _ in }) throws -> [ReadInk] {
+    /// `begin` gets the request before it runs, so that it can be cancelled. `run` lets Vision look.
+    static func read(_ parts: [InkPart], quietly: Bool = true, begin: (VNRecognizeTextRequest) -> Void = { _ in },
+                     run: (VNRecognizeTextRequest, CGImage) throws -> Void = { try VNImageRequestHandler(cgImage: $1).perform([$0]) }) throws -> [ReadInk] {
         guard !parts.isEmpty else { return [] }
         let width = parts.map { $0.box.width * scale($0) }.max()! + 2 * margin
         var top = margin
@@ -224,7 +226,14 @@ enum InkReader {
         request.recognitionLanguages = ["ja-JP", "en-US"]
         request.preferBackgroundProcessing = quietly
         begin(request)
-        try VNImageRequestHandler(cgImage: image).perform([request])
+        do { try run(request, image) } catch {
+            // While another app prepares the same models, the Neural Engine may fail, and then it fails until this app is started again.
+            // Set to the processor, Vision prepares itself anew, and reads as well.
+            let stopped = error is CancellationError || (error as NSError).domain == VNErrorDomain && (error as NSError).code == VNErrorCode.requestCancelled.rawValue
+            guard !stopped, let processor = try request.supportedComputeStageDevices[.main]?.first(where: { if case .cpu = $0 { true } else { false } }) else { throw error }
+            request.setComputeDevice(processor, for: .main)
+            try run(request, image)
+        }
         var lines = parts.map { _ in [Line]() }
         for seen in request.results ?? [] {
             guard let best = seen.topCandidates(1).first else { continue }
