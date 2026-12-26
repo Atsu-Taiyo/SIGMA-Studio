@@ -53,7 +53,6 @@ jobs:
           nproc; grep -m1 "model name" /proc/cpuinfo || true
           if [ "$LABEL" = base ]; then export SIGMA_NOTE_WEB="$PWD/base/apps/ipad/Web"; fi
           export PROBE_OUT="$PWD/probe-$LABEL.jsonl"
-          pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --workers=1 --retries=0 --reporter=list zz-linux.spec.ts
           # As in the sixth part of the whole suite, with two more workers beside it.
           pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --workers=3 --retries=0 --reporter=list speed.spec.ts text-island.spec.ts
       - uses: actions/upload-artifact@v7
