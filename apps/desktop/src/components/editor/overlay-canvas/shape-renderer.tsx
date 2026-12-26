@@ -1150,6 +1150,7 @@ export function OverlayTextShapeStaticView({
         minWidth: isCallout ? 0 : MIN_TEXT_SHAPE_WIDTH,
         minHeight: isCallout ? lineHeightPx : Math.max(shape.props.h, lineHeightPx),
         color: shape.props.color,
+        // eslint-disable-next-line design-system/font-size-scale -- 図中のテキストに設定したポイント数を紙面に反映する
         fontSize: `${getTextShapeFontSizePt(shape)}pt`,
         pointerEvents: "none",
       }}

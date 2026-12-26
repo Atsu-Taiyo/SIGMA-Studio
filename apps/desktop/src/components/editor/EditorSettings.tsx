@@ -2304,23 +2304,24 @@ function usesGraphVariable(expr: string, variableName: string): boolean {
 
 function graphFillSwatchStyle(pattern: GraphFillRegion["pattern"], color: string): CSSProperties {
   const normalizedPattern = normalizeGraphFillPattern(pattern);
-  const baseColor = hexToRgba(color, normalizedPattern === "solid" ? 0.32 : 0.12);
+  // eslint-disable-next-line design-system/color-token -- グラフの塗り色と模様ごとの不透明度を合わせて見本に描く
+  const baseStyle = { backgroundColor: hexToRgba(color, normalizedPattern === "solid" ? 0.32 : 0.12) };
   switch (normalizedPattern) {
     case "solid":
-      return { backgroundColor: baseColor };
+      return baseStyle;
     case "diagonal":
       return {
-        backgroundColor: baseColor,
+        ...baseStyle,
         backgroundImage: `repeating-linear-gradient(135deg, transparent 0 5px, ${color} 5px 6.5px, transparent 6.5px 10px)`,
       };
     case "diagonalBack":
       return {
-        backgroundColor: baseColor,
+        ...baseStyle,
         backgroundImage: `repeating-linear-gradient(45deg, transparent 0 5px, ${color} 5px 6.5px, transparent 6.5px 10px)`,
       };
     case "cross":
       return {
-        backgroundColor: baseColor,
+        ...baseStyle,
         backgroundImage: [
           `repeating-linear-gradient(135deg, transparent 0 5px, ${color} 5px 6px, transparent 6px 10px)`,
           `repeating-linear-gradient(45deg, transparent 0 5px, ${color} 5px 6px, transparent 6px 10px)`,
@@ -2328,23 +2329,23 @@ function graphFillSwatchStyle(pattern: GraphFillRegion["pattern"], color: string
       };
     case "horizontal":
       return {
-        backgroundColor: baseColor,
+        ...baseStyle,
         backgroundImage: `repeating-linear-gradient(0deg, transparent 0 5px, ${color} 5px 6.5px, transparent 6.5px 10px)`,
       };
     case "vertical":
       return {
-        backgroundColor: baseColor,
+        ...baseStyle,
         backgroundImage: `repeating-linear-gradient(90deg, transparent 0 5px, ${color} 5px 6.5px, transparent 6.5px 10px)`,
       };
     case "dots":
       return {
-        backgroundColor: baseColor,
+        ...baseStyle,
         backgroundImage: `radial-gradient(${color} 1.2px, transparent 1.3px)`,
         backgroundSize: "7px 7px",
       };
   }
 
-  return { backgroundColor: baseColor };
+  return baseStyle;
 }
 
 function hexToRgba(hex: string, alpha: number): string {

@@ -1,7 +1,7 @@
 /**
  * Sigma Studio のデザインの決まり (リポジトリ直下の DESIGN.md) を機械的に守る ESLint ルール。
  *
- * - CSS (`@eslint/css`) と JSX の `style={{…}}` の両方で、色・余白・角丸・文字の大きさ・影・重なり順の
+ * - CSS (`@eslint/css`) と JSX の `style` の両方で、色・余白・角丸・文字の大きさ・影・重なり順の
  *   直書きを止める。値は許す形の一覧 (VALUE_FORMS。DESIGN.md > Checks > 許す形) に合うものだけを通す。
  * - JSX では、共通部品 (`components/ui/`) が受け持つUI (ダイアログ、メニュー、ボタン、検索欄、選択欄)
  *   を画面ごとに組み直していないかを見る。
@@ -523,7 +523,7 @@ function unitOf(node) {
 }
 
 // ---------------------------------------------------------------------------
-// Inline style helpers (JSX `style={{…}}`)
+// Inline style helpers (JSX `style={…}`)
 // ---------------------------------------------------------------------------
 
 /** 型の注釈 (`as const`・`satisfies`・`!`) と括弧を外した式。値はそのまま変わらない。 */
@@ -535,18 +535,206 @@ function unwrapExpression(node) {
   return current;
 }
 
-function* inlineStyleEntries(attribute) {
-  if (attribute.name?.name !== "style") return;
-  const expression = attribute.value?.type === "JSXExpressionContainer" ? unwrapExpression(attribute.value.expression) : undefined;
-  if (expression?.type !== "ObjectExpression") return;
-  for (const property of expression.properties) {
-    if (property.type !== "Property") continue;
-    const key = !property.computed && property.key.type === "Identifier" ? property.key.name : staticValue(property.key);
-    if (typeof key !== "string" || !key) continue;
-    const literal = staticValue(property.value);
-    if (literal === undefined) continue;
-    yield { key, value: literal, node: property };
+// JSX の各属性を7つの値の規則で共有する。同じオブジェクトを複数箇所で使っても、診断は定義のプロパティごとに1件。
+const styleEntries = new WeakMap();
+const FUNCTION_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
+
+/** 同名の別の変数を拾わないよう、ESLint が解決したスコープで、再代入のない単一の定義だけを見る。 */
+function localDefinition(sourceCode, identifier) {
+  for (let scope = sourceCode.getScope(identifier); scope; scope = scope.upper) {
+    const variable = scope.set.get(identifier.name);
+    if (!variable) continue;
+    if (variable.defs.length !== 1 || variable.references.some((ref) => ref.isWrite() && !ref.init)) return undefined;
+    return variable.defs[0];
   }
+}
+
+/** 式本体か、この関数自身の return だけを拾う。入れ子の関数の return は別の呼び出しに属する。 */
+function* returnedExpressions(sourceCode, fn) {
+  if (fn.body.type !== "BlockStatement") {
+    yield fn.body;
+    return;
+  }
+  const pending = [fn.body];
+  while (pending.length) {
+    const node = pending.pop();
+    if (!node || FUNCTION_TYPES.has(node.type)) continue;
+    if (node.type === "ReturnStatement") {
+      if (node.argument) yield node.argument;
+      continue;
+    }
+    for (const key of sourceCode.visitorKeys[node.type] ?? []) {
+      const child = node[key];
+      if (Array.isArray(child)) pending.push(...child);
+      else if (child) pending.push(child);
+    }
+  }
+}
+
+// 不明な部分単独は検査しない。連結した場合は CSS の構造を残す。例えば `${n}px` には
+// 長さの単位が残り、`var(--space-${size})` はトークンのまま、`${ratio}%` は相対値のままになる。
+const HOLE = "\0";
+function partialCss(text) {
+  return text.replaceAll(HOLE, (_, index) => {
+    const unit = text.slice(index + 1).match(/^[a-z]+/iu)?.[0].toLowerCase();
+    if (text[index + 1] === "%" || LAYOUT_RELATIVE_UNITS.has(unit)) return "1";
+    if (index > 0 && /[\w#-]/u.test(text[index - 1])) return "dynamic";
+    return "var(--dynamic)";
+  });
+}
+
+function isUseMemo(sourceCode, callee) {
+  if (callee.type === "Identifier") {
+    const def = localDefinition(sourceCode, callee);
+    if (!def) return callee.name === "useMemo";
+    return def.type === "ImportBinding" && def.parent.source.value === "react" && def.node.imported?.name === "useMemo";
+  }
+  if (callee.type !== "MemberExpression" || propertyKeyName(callee) !== "useMemo" || callee.object.type !== "Identifier") return false;
+  const def = localDefinition(sourceCode, callee.object);
+  return def ? def.type === "ImportBinding" && def.parent.source.value === "react" : callee.object.name === "React";
+}
+
+/**
+ * style に届く式だけをたどる。候補は文字列・数・プロパティの Map・関数ノード・不明 (undefined)。
+ * コードの実行や型検査はせず、循環参照と枝の組み合わせの爆発には属性ごとに上限を置く。
+ */
+function inlineStyleEntries(sourceCode, attribute) {
+  if (attribute.name?.name !== "style" || attribute.value?.type !== "JSXExpressionContainer") return [];
+  if (styleEntries.has(attribute)) return styleEntries.get(attribute);
+
+  const active = new Set();
+  const limit = 32;
+  let remaining = 2048;
+
+  function resolve(expression, bindings) {
+    const node = unwrapExpression(expression);
+    if (!node) return [undefined];
+    const literal = staticValue(node);
+    if (literal !== undefined) return [literal];
+    if (active.has(node) || active.size >= 64 || --remaining < 0) return [undefined];
+    active.add(node);
+    const values = evaluate(node, bindings);
+    active.delete(node);
+    return values.length ? [...new Set(values)].slice(0, limit) : [undefined];
+  }
+
+  function combine(left, right) {
+    const result = [];
+    const part = (v) => typeof v === "number" || typeof v === "string" ? v : HOLE;
+    for (const a of left) {
+      for (const b of right) {
+        if (typeof a === "string" || typeof b === "string") {
+          const text = part(a) + part(b);
+          result.push(text.length <= 8192 ? text : undefined);
+        } else {
+          result.push(typeof a === "number" && typeof b === "number" ? a + b : undefined);
+        }
+        if (result.length >= limit) return result;
+      }
+    }
+    return result;
+  }
+
+  function objects(node, bindings) {
+    let variants = [new Map()];
+    for (const property of node.properties) {
+      if (property.type === "SpreadElement") {
+        const spreads = resolve(property.argument, bindings);
+        const next = [];
+        for (const base of variants) {
+          for (const spread of spreads) {
+            next.push(spread instanceof Map ? new Map([...base, ...spread]) : new Map(base));
+            if (next.length >= limit) break;
+          }
+          if (next.length >= limit) break;
+        }
+        variants = next;
+      } else {
+        const key = propertyKeyName(property);
+        if (typeof key !== "string" || !key) continue;
+        const entry = { node: property, values: resolve(property.value, bindings) };
+        for (const variant of variants) variant.set(key, entry);
+      }
+    }
+    return variants;
+  }
+
+  function call(node, bindings) {
+    const callee = unwrapExpression(node.callee);
+    const memo = isUseMemo(sourceCode, callee);
+    const functions = resolve(memo ? node.arguments[0] : callee, bindings);
+    return functions.flatMap((fn) => {
+      if (!FUNCTION_TYPES.has(fn?.type) || fn.async || fn.generator || !fn.body) return [undefined];
+      const args = new Map(bindings);
+      fn.params.forEach((param, i) => {
+        if (param.type === "Identifier") args.set(param, memo ? [undefined] : resolve(node.arguments[i], bindings));
+      });
+      const values = [];
+      for (const returned of returnedExpressions(sourceCode, fn)) {
+        values.push(...resolve(returned, args));
+        if (values.length >= limit) break;
+      }
+      return values;
+    });
+  }
+
+  function evaluate(node, bindings) {
+    if (FUNCTION_TYPES.has(node.type)) return [node];
+    switch (node.type) {
+      case "Literal":
+        if (node.value === null || typeof node.value === "boolean") return [node.value];
+        break;
+      case "Identifier": {
+        const def = localDefinition(sourceCode, node);
+        if (def?.type === "Parameter") return bindings.get(def.name) ?? [undefined];
+        if (def?.type === "FunctionName") return [def.node];
+        if (def?.type === "Variable" && def.node.id.type === "Identifier") return resolve(def.node.init, bindings);
+        break;
+      }
+      case "ConditionalExpression":
+        if (node.test.type === "Literal") return resolve(node.test.value ? node.consequent : node.alternate, bindings);
+        return [...resolve(node.consequent, bindings), ...resolve(node.alternate, bindings)];
+      case "LogicalExpression": {
+        const left = resolve(node.left, bindings);
+        const takesRight = (v) => node.operator === "&&" ? Boolean(v) : node.operator === "||" ? !v : v === null;
+        const values = left.filter((v) => !takesRight(v));
+        if (left.includes(undefined) || values.length < left.length) values.push(...resolve(node.right, bindings));
+        return values;
+      }
+      case "BinaryExpression":
+        if (node.operator === "+") return combine(resolve(node.left, bindings), resolve(node.right, bindings));
+        break;
+      case "TemplateLiteral": {
+        let strings = [node.quasis[0].value.cooked];
+        node.expressions.forEach((expression, index) => {
+          strings = combine(combine(strings, resolve(expression, bindings)), [node.quasis[index + 1].value.cooked]);
+        });
+        return strings;
+      }
+      case "ObjectExpression":
+        return objects(node, bindings);
+      case "MemberExpression": {
+        const key = propertyKeyName(node);
+        return resolve(node.object, bindings).flatMap((obj) => obj instanceof Map ? obj.get(key)?.values ?? [undefined] : [undefined]);
+      }
+      case "CallExpression":
+        return call(node, bindings);
+    }
+    return [undefined];
+  }
+
+  const entries = [];
+  for (const object of resolve(attribute.value.expression, new Map())) {
+    if (!(object instanceof Map)) continue;
+    for (const [key, { node, values }] of object) {
+      for (const value of values) {
+        if (typeof value === "number") entries.push({ key, value, node });
+        if (typeof value === "string" && value.trim() !== HOLE) entries.push({ key, value: partialCss(value), node });
+      }
+    }
+  }
+  styleEntries.set(attribute, entries);
+  return entries;
 }
 
 function staticValue(node) {
@@ -857,6 +1045,7 @@ function valueRule({ description, message, schema = [], defaultOptions, appliesT
     create(context) {
       const options = context.options[0] ?? defaultOptions?.[0] ?? {};
       const { sourceCode } = context;
+      const reported = new WeakSet();
       return {
         Declaration(node) {
           const property = normalizeProperty(node.property);
@@ -878,10 +1067,13 @@ function valueRule({ description, message, schema = [], defaultOptions, appliesT
           if (!allows("initial-value", parseValueText(text, "initial-value"), options, registration)) context.report({ node: initial, messageId: "value" });
         },
         JSXAttribute(node) {
-          for (const entry of inlineStyleEntries(node)) {
+          for (const entry of inlineStyleEntries(sourceCode, node)) {
             const property = normalizeProperty(cssPropertyName(entry.key));
-            if (!appliesTo(property)) continue;
-            if (!allows(property, parseValueText(inlineValueText(property, entry.value), property), options)) context.report({ node: entry.node, messageId: "value" });
+            if (!appliesTo(property) || reported.has(entry.node)) continue;
+            if (!allows(property, parseValueText(inlineValueText(property, entry.value), property), options)) {
+              reported.add(entry.node);
+              context.report({ node: entry.node, messageId: "value" });
+            }
           }
         },
       };

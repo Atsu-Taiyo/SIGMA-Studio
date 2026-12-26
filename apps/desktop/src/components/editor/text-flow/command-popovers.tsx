@@ -465,7 +465,7 @@ export function SlashCommandPopover({
     position: "fixed" as const,
     top: position.top,
     left: position.left,
-    zIndex: 240,
+    zIndex: "calc(var(--z-page-floating) - 6)",
   };
   const activeCandidate = candidates[activeIndex] ?? candidates[0] ?? null;
   const activeMaterial = activeCandidate?.kind === "material" ? activeCandidate.material : null;
@@ -541,7 +541,7 @@ export function getSlashCommandPreviewStyle(popoverLeft: number, popoverTop: num
     position: "fixed",
     left,
     top: clampNumber(popoverTop, SLASH_COMMAND_MARGIN, maxTop),
-    zIndex: 241,
+    zIndex: "calc(var(--z-page-floating) - 5)",
   };
 }
 
