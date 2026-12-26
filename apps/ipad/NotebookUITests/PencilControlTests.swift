@@ -196,14 +196,19 @@ final class PencilControlTests: UXMeasure {
         app.launchEnvironment["SIGMA_UI_SESSION"] = session.path
     }
 
-    /// From the lasso to a graph in the note. `SIGMA_AI_MOCK`: the address of `tests/ai-gateway-mock.mjs`, which answers with a graph.
-    func testAskingAboutTheLasso() throws {
+    /// `SIGMA_AI_MOCK`: the address of `tests/ai-gateway-mock.mjs`, which answers for SIGMA AI.
+    private func reachSigmaAI() throws {
         guard let gateway = ProcessInfo.processInfo.environment["SIGMA_AI_MOCK"] else { throw XCTSkip("Needs the stand-in for the gateway") }
         app.launchEnvironment["SIGMA_COLLABORATION_URL"] = "http://127.0.0.1:9"
         app.launchEnvironment["SIGMA_SUPABASE_URL"] = "http://127.0.0.1:9"
         app.launchEnvironment["SIGMA_SUPABASE_ANON_KEY"] = "sb_publishable_test"
         app.launchEnvironment["SIGMA_AI_GATEWAY_URL"] = gateway
         try signedIn()
+    }
+
+    /// From the lasso to a graph in the note. The stand-in answers with one (`graph`).
+    func testAskingAboutTheLasso() throws {
+        try reachSigmaAI()
         start()
         XCTAssertNotNil(shown("新しく作る", within: 30))
         note()
@@ -218,6 +223,31 @@ final class PencilControlTests: UXMeasure {
         press("ノートに入れる"); expect("ノートに入れました", after: "ノートに入れる")
         press("閉じる"); gone("解き方を教えて", after: "閉じる"); sleep(1); shot("k-ask-3")
         press("取り消す"); sleep(1); shot("k-ask-4")
+    }
+
+    /// Handwriting becomes a formula in its place, which opens to be written in, and comes back. The stand-in answers with the TeX (`convert`).
+    func testHandwritingBecomesAFormula() throws {
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+        try reachSigmaAI()
+        start()
+        XCTAssertNotNil(shown("新しく作る", within: 30))
+        note()
+        // x = 1/2, with room for a formula which is wider.
+        pencil([[at(200, 320), at(240, 370)], [at(240, 320), at(200, 370)], [at(270, 338), at(310, 338)], [at(270, 354), at(310, 354)],
+                [at(400, 290), at(400, 332)], [at(340, 345), at(560, 345)], [at(385, 362), at(400, 356), at(412, 368), at(385, 400), at(415, 400)]])
+        let written = CGRect(x: 190, y: 280, width: 380, height: 130), before = ink(written)
+        press("なげなわ")
+        if !isOn("自由に囲む") { press("自由に囲む") }
+        pencil([[at(160, 260), at(600, 260), at(600, 430), at(160, 430), at(160, 262)]]); sleep(1)
+        press("数式に変換"); expect("変換する", after: "数式に変換"); shot("k-formula-1")
+        press("変換する")
+        XCTAssertNotNil(shown("手書きに戻す", within: 20), "the formula is there"); sleep(1); shot("k-formula-2")
+        XCTAssertGreaterThan(ink(written), 200, "in the place of the handwriting")
+        // It is chosen already, so one tap opens it.
+        press(at: at(250, 345)); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "it is written in"); shot("k-formula-3")
+        press(at: at(700, 700)); sleep(1)
+        press("取り消す"); sleep(1); shot("k-formula-4")
+        XCTAssertEqual(Double(ink(written)), Double(before), accuracy: 40, "one step brings the handwriting back")
     }
 
     /// Figures drawn, taken with a tap, changed and copied, and ink and figures taken together: with the pencil alone.

@@ -23,6 +23,11 @@ const arrow = (id: string, [x, y]: At, [dx, dy]: At) =>
   ({ id, type: "arrow", x, y, rotation: 0, props: { start: { x: 0, y: 0 }, end: { x: dx, y: dy }, fill: "none", ...HEADS, arrowheadEnd: "triangle", ...PEN } });
 const words = (id: string, [x, y]: At, [w, h]: At, value: string) =>
   ({ id, type: "text", x, y, rotation: 0, props: { w, h, blocks: [{ type: "paragraph", id: "p_" + id, children: [{ type: "text", text: value }] }], color: PEN.color, size: "m" } });
+const equation = (id: string, at: At, size: At, tex: string) => {
+  const box = words(id, at, size, "");
+  Object.assign(box.props.blocks[0], { children: [{ type: "mathInline", id: "m_" + id, display: "inline", semanticRole: "expression", tex }] });
+  return box;
+};
 const graph = (id: string, [x, y]: At, [w, h]: At) => ({ id, type: "graph2dShape", x, y, rotation: 0, props: { boundsMode: "plot", w, h, spec: { kind: "cartesian", title: "", width: w, height: h,
   viewBox: { xMin: "-5", xMax: "5", yMin: "-5", yMax: "5" }, curves: [], showFormulaLabels: false,
   axes: { grid: false, showX: true, showY: true, showTicks: false, xLabel: "", yLabel: "", xTickStep: "1", yTickStep: "1", originLabel: "" } } } });
@@ -138,11 +143,9 @@ for (const tool of ["ボールペン", "蛍光ペン", "消しゴム", "なげ�
 }
 
 test("図形・立体・グラフ・表・3D教材・数式・文字の箱・写真は、どれも指で1回押すと選ばれる", async ({ page }) => {
-  const formula = words("formula", [330, 680], [120, 24], "");
-  Object.assign(formula.props.blocks[0], { children: [{ type: "mathInline", id: "m_a", display: "inline", semanticRole: "expression", tex: "x^2+y^2=1" }] });
   const doc = note(geo("circle", "ellipse", [60, 250], [90, 90]), geo("triangle", "triangle", [190, 250], [110, 90], { apexX: 55 }),
     lined("line", [330, 250], [[0, 0], [110, 80]]), arrow("arrow", [480, 330], [110, -80]), geo("sphere", "sphere", [630, 250], [90, 90]),
-    graph("graph", [60, 400], [220, 180]), table("table", [420, 420]), solid("solid", [60, 640], [200, 160]), formula, words("words", [330, 760], [120, 30], "箱の文字"),
+    graph("graph", [60, 400], [220, 180]), table("table", [420, 420]), solid("solid", [60, 640], [200, 160]), equation("formula", [330, 680], [120, 24], "x^2+y^2=1"), words("words", [330, 760], [120, 30], "箱の文字"),
     photo("photo", [540, 640], [160, 120]));
   Object.assign(doc.pageLayout!.overlay.overlaySnapshot.assets, picture);
   await open(page, doc);
@@ -161,6 +164,21 @@ test("図形・立体・グラフ・表・3D教材・数式・文字の箱・写
   await tap(page, [700, 1000]);
   await expect(frame(page)).toHaveCount(0);
   expect(await ink(page)).toEqual([]);
+});
+
+test("選んだ文字の箱と数式は、もう一度押すと開き、打った字がそこに入る", async ({ page }) => {
+  await open(page, note(words("words", [120, 420], [160, 30], "箱の文字"), equation("formula", [120, 640], [120, 24], "x^2")));
+  for (const id of ["words", "formula"]) {
+    const { x, y, width, height } = await shape(page, id), press = () => page.touchscreen.tap(x + width / 2, y + height / 2);
+    await press();
+    await expectChosen(page, id);
+    await press();
+    await expect(page.locator(".notebook-shape-editor :focus")).toBeVisible();
+    await page.keyboard.type("+1");
+    await expect.poll(async () => JSON.stringify((await figures(page)).find(s => s.id === id)!.props.blocks)).toContain("+1");
+    await tap(page, [600, 1000]);
+    await expect(page.locator(".notebook-shape-editor")).toHaveCount(0);
+  }
 });
 
 test("重なっているときは、押したものが選ばれる。大きい枠を選んでいても、中の図形を1回で選び直せる", async ({ page }) => {

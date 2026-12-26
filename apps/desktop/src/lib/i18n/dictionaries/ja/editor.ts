@@ -111,6 +111,7 @@ export const editor = {
         moved: "動かした{{what}}を戻す",
         sized: "{{what}}の大きさを戻す",
         changed: "{{what}}の変更を戻す",
+        converted: "数式にした手書きを戻す",
       },
       redo: {
         unknown: "戻した操作をやり直す",
@@ -122,6 +123,7 @@ export const editor = {
         moved: "{{what}}の移動をやり直す",
         sized: "{{what}}の大きさの変更をやり直す",
         changed: "{{what}}の変更をやり直す",
+        converted: "数式への変換をやり直す",
       },
       things: {
         line: "線",
@@ -222,6 +224,17 @@ export const editor = {
     copiedParts: "コピーしました。なげなわで空いた所をタップすると貼れます。",
     follow: "文字や図に追従",
     insert: "本文に挿入",
+    toMath: "数式に変換",
+    /** 囲んだ手書きを数式に変える (`use-written-formulas.tsx`)。 */
+    converting: {
+      doing: "数式に変換中…",
+      done: "数式に変換しました",
+      back: "手書きに戻す",
+      changed: "手書きが変わったので、変換をやめました",
+      unreadable: "数式を読み取れませんでした。数式だけを囲むと、読み取りやすくなります。",
+      failed: "数式に変換できませんでした",
+      again: "もう一度変換",
+    },
     picture: "画像にする",
     pictureUnreadable: "この画像は読み込めませんでした",
     ask: "AIに質問",

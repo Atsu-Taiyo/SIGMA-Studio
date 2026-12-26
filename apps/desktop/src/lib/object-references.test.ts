@@ -6,7 +6,7 @@ import { inkShapes } from "@/lib/notebook-ink";
 import { createBlankDocument } from "./blank-document";
 import { createInkLine, eraseInkLine, withInkShapes } from "./notebook-ink";
 import {
-  addReference, copyReferences, findPlace, followShapes, followStrokes, inkMembers, ownerOfChoice, placeOfChoice, readReferenceRow, referencedOwners,
+  addReference, copyReferences, findPlace, followIntoShape, followShapes, followStrokes, inkMembers, ownerOfChoice, placeOfChoice, readReferenceRow, referencedOwners,
   referencesOf, referencesToCopy, REFERENCES_EXTENSION, removeReference, safeWebUrl, withoutLostReferences,
 } from "./object-references";
 import { parseSigmaDocument } from "./sigma-doc-schema";
@@ -125,6 +125,24 @@ describe("references on the paper", () => {
     expect(referencesOf(cut, "block:a").map(r => r.kind === "place" && r.shapeId)).toEqual(["rest", "box"]);
     expect(reopen(cut)).toEqual(cut);
     expect(followShapes(doc, new Map([["other", "rest"]]))).toBe(doc);
+  });
+
+  it("goes on with the figure which handwriting becomes, once all that is left of it has become that", () => {
+    const strokes = [line(100), line(120)], other = line(300);
+    const made = ownerOfChoice(note([box, ...strokes, other]), strokes)!, place = placeOfChoice(made.doc, strokes)!.place;
+    let doc = addReference(made.doc, made.owner, web, "r1");
+    doc = addReference(doc, { type: "shape", shapeId: "box" }, { kind: "place", ...place }, "r2");
+    // The handwriting of another note is not this one.
+    doc = addReference(doc, { type: "shape", shapeId: "box" }, { kind: "place", ...place, note: "doc_other" }, "r3");
+    expect(followIntoShape(doc, new Set([strokes[0].id, other.id]), "formula")).toBe(doc);
+    const became = followIntoShape(doc, new Set([...strokes, other].map(s => s.id)), "formula");
+    expect(referencesOf(became, "shape:formula")).toMatchObject([{ ...web, key: "r1" }]);
+    expect(referencesOf(became, made.owner)).toEqual([]);
+    expect(referencesOf(became, "shape:box").map(r => r.kind === "place" && [r.shapeId, r.ink, r.note]))
+      .toEqual([["formula", undefined, undefined], [undefined, place.ink, "doc_other"]]);
+    expect(reopen(became)).toEqual(became);
+    const erased = withInkShapes(doc, inkShapes(doc).filter(s => s.id !== strokes[1].id));
+    expect(referencesOf(followIntoShape(erased, new Set([strokes[0].id]), "formula"), "shape:formula")).toHaveLength(1);
   });
 
   it("does not tidy rows of what was deleted, so that an undo brings them back", () => {

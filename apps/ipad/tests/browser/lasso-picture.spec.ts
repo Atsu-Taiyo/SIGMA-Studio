@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { button, line, LONG, pencil, sample, shape, stylus, stylusTap, text } from "./notebook";
+import { around, button, lasso, lassoKind, line, LONG, pencil, sample, shape, stylus, stylusTap, text } from "./notebook";
 import { pull } from "./fingers";
 import { inkInApp, openInApp } from "./fixtures";
 
@@ -13,13 +13,6 @@ const actions = (page: Page) => page.locator(".notebook-actions");
 const action = (page: Page, name: string) => actions(page).getByRole("button", { name, exact: true });
 const sent = (page: Page, name: string) => page.evaluate(name => window.tablet.sent.filter(m => m.action === name), name);
 const loop = (page: Page) => page.locator(".notebook-loop");
-const around = ([l, t, r, b]: number[]): [number, number][] => [[l, t], [r, t], [r, b], [l, b], [l, t + 2]];
-
-async function lassoKind(page: Page, kind: "自由に囲む" | "四角で囲む") {
-  if (await button(page, "なげなわ").getAttribute("aria-pressed") !== "true") await button(page, "なげなわ").click();
-  await button(page, kind).click();
-  await expect(button(page, kind)).toHaveAttribute("aria-pressed", "true");
-}
 
 test("四角で囲むと、引いている間はパソコン版の範囲選択の箱が出て、自由に囲むと破線のまま", async ({ page }) => {
   await openInApp(page, note());
@@ -48,9 +41,7 @@ for (const kind of ["自由に囲む", "四角で囲む"] as const) {
     await pencil(page, line(260, 470, 380, 490));
     await expect.poll(async () => (await inkInApp(page)).length).toBe(1);
     const [{ id }] = await inkInApp(page) as Shape[], from = await shape(page, id);
-    await lassoKind(page, kind);
-    // A rectangle goes from where the pencil lands to where it is lifted.
-    await stylus(page, kind === "四角で囲む" ? line(220, 430, 440, 540) : around([220, 430, 440, 540]));
+    await lasso(page, kind, [220, 430, 440, 540]);
     await expect(action(page, "色")).toBeVisible();
 
     const scale = await page.locator(".page-canvas").first().evaluate(c => c.getBoundingClientRect().width / (c as HTMLElement).offsetWidth);

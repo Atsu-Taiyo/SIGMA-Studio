@@ -200,13 +200,32 @@ export function followStrokes(doc: SigmaDocument, pieces: ReadonlyMap<string, re
 }
 
 /** A figure was cut, and goes on as a piece with an id of its own (`renamed`): so do the rows on it and those which point to it. */
-export function followShapes(doc: SigmaDocument, renamed: ReadonlyMap<string, string>): SigmaDocument {
+export const followShapes = (doc: SigmaDocument, renamed: ReadonlyMap<string, string>): SigmaDocument =>
+  follow(doc, ({ shapeId }) => shapeId && renamed.get(shapeId));
+
+/** Handwriting becomes one figure (`shapeId`), as when it is made a formula: the rows on it and those which point to it go on with that. `doc` still has the strokes. */
+export function followIntoShape(doc: SigmaDocument, strokeIds: ReadonlySet<string>, shapeId: string): SigmaDocument {
+  const keys = Object.keys(groupsOf(doc));
+  if (!keys.length) return doc;
+  const present = new Set(inkShapes(doc).map(s => s.id));
+  const whole = new Set(keys.filter(key => {
+    const strokes = inkMembers(doc, key).filter(id => present.has(id));
+    return strokes.length > 0 && strokes.every(id => strokeIds.has(id));
+  }));
+  return follow(doc, ({ ink }) => ink && whole.has(ink) ? shapeId : undefined);
+}
+
+/** Rows on something and those which point to it go on with the figure which it is now (`became`). */
+function follow(doc: SigmaDocument, became: (place: ReferencePlace) => string | undefined): SigmaDocument {
   const rows = Object.entries(rowsOf(doc));
   const next = rows.map(([key, row]): typeof rows[number] => {
     const read = readReferenceRow(row), owner = read && text(row.owner) ? parseOwnerKey(row.owner) : undefined;
-    const from = owner?.type === "shape" ? renamed.get(owner.shapeId) : undefined;
-    const to = read?.kind === "place" && !read.note && read.shapeId ? renamed.get(read.shapeId) : undefined;
-    return from || to ? [key, { ...row, ...(from && { owner: ownerKey({ type: "shape", shapeId: from }) }), ...(to && { shapeId: to }) }] : [key, row];
+    const from = owner && became(owner.type === "shape" ? { shapeId: owner.shapeId } : owner.type === "ink" ? { ink: owner.key } : {});
+    const to = read?.kind === "place" && !read.note ? became(read) : undefined;
+    if (!from && !to) return [key, row];
+    const now = { ...row, ...(from && { owner: ownerKey({ type: "shape", shapeId: from }) }), ...(to && { shapeId: to }) };
+    if (to && "ink" in now) delete now.ink;
+    return [key, now];
   });
   return next.some(([, row], i) => row !== rows[i][1]) ? withExtension(doc, REFERENCES_EXTENSION, Object.fromEntries(next)) : doc;
 }

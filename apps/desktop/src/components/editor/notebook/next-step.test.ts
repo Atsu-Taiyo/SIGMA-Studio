@@ -9,6 +9,7 @@ import { createGraphShapeFromPlotBounds, getGraphRenderLayout } from "../overlay
 import type { OverlayGraphShape } from "../overlay-canvas/types";
 import { drawFigure } from "./figure-tools";
 import { cropGraph } from "./graph-crop";
+import { newFormula } from "./insert-items";
 import { stepBetween, stepName, stepOfInk, type Step } from "./next-step";
 
 const t = createTranslator("ja", "editor");
@@ -48,6 +49,7 @@ describe("the names of the arrows of undo and redo", () => {
     ["figures in another order", full, withInkShapes(full, inkShapes(full).toReversed()), "図形の変更を戻す", "図形の変更をやり直す"],
     ["writing and figures together", full, change(full, s => moveShape(s, 9, 9)), "動かした手書きと図形を戻す", "手書きと図形の移動をやり直す"],
     ["a stroke which became a figure", full, put(change(full, only("a", () => [])), box("n")), "線の変更を戻す", "線の変更をやり直す"],
+    ["strokes which became a formula", full, put(change(full, s => s.id === "a" || s.id === "b" ? [] : s), newFormula("n", "x^2")), "数式にした手書きを戻す", "数式への変換をやり直す"],
     ["letters", paper, body(paper, paper.content[0], letters("p1", "はじめに"), ...paper.content.slice(2)), "入力した文字を戻す", "文字の入力をやり直す"],
     ["letters taken away", paper, body(paper, paper.content[0], letters("p1", "は"), ...paper.content.slice(2)), "消した文字を戻す", "文字の削除をやり直す"],
     ["another sheet", paper, body(paper, ...paper.content, sheet("s3"), letters("p3", "")), "足したページを戻す", "ページの追加をやり直す"],

@@ -44,6 +44,9 @@ export class TabletApp {
   private made: string[] = [];
   /** Strokes which wait for the file of an open note. */
   private readonly waiting = new Map<string, Map<string, string>>();
+  /** What the page asked SIGMA AI, and which of it was stopped (`SigmaAIRelay.swift`). The test answers with `sigma-ai`. */
+  readonly asked: { request: string; actorId: string; system: string; turns: { role: string; text: string }[]; selection?: string; writing?: string }[] = [];
+  readonly stopped: string[] = [];
   /** The notes whose words the page asked for. */
   readonly read: string[] = [];
   /** The notes of which the app has not read the handwriting yet (`NoteInk.swift`). */
@@ -243,6 +246,8 @@ export class TabletApp {
       }
       case "journalList": return [...this.side.files.keys()].flatMap(name => /^journal\/[^/]+\/([0-9a-f-]{36})$/.exec(name)?.[1] ?? []);
       case "copy": this.clipboard.push(message.text as string); return null;
+      case "aiAsk": this.asked.push(message as unknown as TabletApp["asked"][number]); return null;
+      case "aiStop": this.stopped.push(message.request as string); return null;
       case "noteRead": {
         const name = message.session ? this.tabs.find(tab => tab.session === message.session)?.name : this.handles.get(message.id as string);
         if (!name || !this.notes.has(name)) throw new Error("NOT_FOUND");

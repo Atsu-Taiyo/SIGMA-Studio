@@ -3,7 +3,7 @@ import type { ImportOutcome, ImportRequest } from "@/components/transfer/ImportD
 import type { ImportScope } from "@/components/transfer/import-kinds";
 import type { SigmaDocument } from "@/features/document";
 import type { MaterialRepository } from "@/lib/runtime/types";
-import type { ReadHandwriting } from "../notebook/handwriting";
+import type { FormulaReader, ReadHandwriting } from "../notebook/handwriting";
 import type { DesktopPageExportPayload, DesktopStorageChangeEvent } from "@/types/desktop";
 /** What the app around a note does for 「取り込む」: it has the picker of files, and makes the notes. */
 export interface NotebookImports extends NonNullable<ImportScope["notebook"]> {
@@ -41,6 +41,8 @@ export interface EmbeddedEditorHost {
   found?: { readonly query: string };
   /** Reads what is written by hand in the document, for the search in it. Without this, only its text is looked through. */
   handwriting?: ReadHandwriting;
+  /** Reads handwriting which was chosen as a formula, for 「数式に変換」. Without this, that is not offered. */
+  formulas?: FormulaReader;
   /** What a file handed to someone else contains. Without it, the document as it is. */
   contents?: (document: SigmaDocument) => string;
   /** Puts text on the clipboard, where the page itself may not. */

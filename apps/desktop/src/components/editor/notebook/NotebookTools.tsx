@@ -131,6 +131,7 @@ import { onlyThePage } from "./only-the-page";
 import { useNotebookView } from "./use-notebook-view";
 import { usePlacement } from "./use-placement";
 import { useRemoved } from "./use-removed";
+import { useWrittenFormulas } from "./use-written-formulas";
 import { linesEndAt } from "./use-box-sizes";
 import { usePaper } from "./use-paper";
 import { insertFormula, useTextBoxes, type ChosenByTools, type TextBoxes } from "./use-text-boxes";
@@ -170,7 +171,7 @@ interface Props {
   releaseFigures(): void;
   tablet: boolean;
   /** The file the document is kept in, where the host has one. */
-  file?: Pick<EmbeddedEditorHost, "name" | "rename" | "share" | "inkSession" | "mark">;
+  file?: Pick<EmbeddedEditorHost, "name" | "rename" | "share" | "inkSession" | "mark" | "formulas">;
   /** A whiteboard: one surface without pages or edges, whose strokes stay where they are drawn. */
   board?: Board;
   /** The text boxes on the pages of a note (`use-text-boxes.ts`). */
@@ -707,6 +708,13 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   /** What is chosen goes on the shelf of materials. The frame of a video is only a box there. */
   const keepable = materials && selection.chosen.length && !selection.chosen.some(s => videoOf(doc, s.id))
     ? () => materials.openMaterialAddDialog(null, undefined, { selectedShapes: figuresForMaterial(selection.chosen), selectedAssets: selection.assets }) : undefined;
+  const formulas = useWrittenFormulas({ reader: file?.formulas, canvas, allInk, commit, say: setStatus, became(box, strokes) {
+    // Chosen as the handwriting was, unless something else has been chosen meanwhile.
+    if ([...strokes].every(id => selection.chosenIds.has(id))) placed.current = [box];
+    canComeBack(t("notebook.converting.done"), t("notebook.converting.back"));
+  } });
+  /** The letters among what is chosen. A marker or a tape lies over what is there already, and says nothing by itself. */
+  const letters = formulas.convert && !selection.locked ? selection.chosen.filter(s => isInk(s) && !isMarker(s.props.ink.brush)) : [];
   /** The settings of what is chosen, as a double click opens them in the editor of the material. */
   const editable = !selection.locked && selection.chosen.length === 1 && SETTINGS.has(selection.chosen[0].type) ? selection.chosen[0].id : undefined;
   const editingType = editing && inkShapes(doc).find(s => s.id === editing)?.type;
@@ -1520,13 +1528,14 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       {t(`notebook.placing.${placing.origin ? "origin" : placing.part}`)}</Toast>}
     {removed && !status && !placing && <Toast kind="success" onClose={letGo}
       action={<Button size="sm" onClick={()=>{ letGo(); undoNow(); }}>{removed.back}</Button>}>{removed.said}</Toast>}
+    {!removed && !status && !placing && formulas.notice}
     {back && !tablet && <Button className="notebook-back" tone="secondary" data-notebook-control="" onClick={goBack}><Icon name="back" size={14}/>{t("notebook.goBack")}</Button>}
     {linking && <ReferencesDialog doc={doc} references={referencesOf(doc, linking.owner)}
       copied={copiedPlace && !pointsHere(linking.owner) ? copiedPlace : undefined}
       add={row => { commit(d => addReference(withOwner(d, linking), linking.owner, row)); setLinking({ owner: linking.owner }); }}
       remove={key => commit(d => removeReference(d, key))} close={() => setLinking(undefined)}/>}
-    {hint && !status && !removed && !placing && <Toast kind="info" onClose={()=>setHint(false)}>{t("notebook.fingerHint")}</Toast>}
-    {spared && tool === "eraser" && erasesOf(preferences.erases).takes === "none" && !status && !removed && <Toast kind="info" onClose={()=>setSpared(false)}
+    {hint && !status && !removed && !placing && !formulas.notice && <Toast kind="info" onClose={()=>setHint(false)}>{t("notebook.fingerHint")}</Toast>}
+    {spared && tool === "eraser" && erasesOf(preferences.erases).takes === "none" && !status && !removed && !formulas.notice && <Toast kind="info" onClose={()=>setSpared(false)}
       action={<Button size="sm" onClick={()=>openEraser()}>{t("notebook.chooseErased")}</Button>}>{t("notebook.erasesNothing")}</Toast>}
     {tablet && fileParts}
     {askVideo && <VideoDialog insert={insertVideo} close={()=>setAskVideo(false)}/>}
@@ -1586,7 +1595,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       <ReferenceMarks canvas={canvas} doc={doc} seen={seen} scale={scale} go={goTo} writing={drawsOver}/>
       {area && !photo && !plot && !inline && <SelectionActions selection={selection} canvas={canvas} scale={scale} tablet={tablet} inks={{ preferences, change: prefer }} board={!!board} toolbar={textTools} photos={tablet ? photoActions : undefined} files={files} references={referenceActions}
         menuAt={menuAt} openMenu={setMenuAt}
-        ask={() => void query()} insert={insert} copied={() => setStatus(t("notebook.copiedParts"))}
+        ask={() => void query()} toMath={letters.length ? { act: () => { letGo(); formulas.convert!(new Set(letters.map(s => s.id))); }, busy: formulas.reads(letters) } : undefined} insert={insert} copied={() => setStatus(t("notebook.copiedParts"))}
         edit={editable ? () => setEditing(editable) : undefined}
         picture={notebookHost() ? () => void picture() : undefined}
         keep={keepable}

@@ -112,6 +112,7 @@ export const editor = {
         moved: "Undo moving the {{what}}",
         sized: "Undo resizing the {{what}}",
         changed: "Undo changing the {{what}}",
+        converted: "Undo converting to an equation",
       },
       redo: {
         unknown: "Redo what was undone",
@@ -123,6 +124,7 @@ export const editor = {
         moved: "Redo moving the {{what}}",
         sized: "Redo resizing the {{what}}",
         changed: "Redo changing the {{what}}",
+        converted: "Redo converting to an equation",
       },
       things: {
         line: "writing",
@@ -221,6 +223,17 @@ export const editor = {
     copiedParts: "Copied. Tap an empty place with the lasso to paste.",
     follow: "Follow text or figure",
     insert: "Insert into text",
+    toMath: "Convert to equation",
+    /** Handwriting which was chosen becomes a formula (`use-written-formulas.tsx`). */
+    converting: {
+      doing: "Converting to an equation…",
+      done: "Converted to an equation",
+      back: "Back to handwriting",
+      changed: "The handwriting changed, so it was not converted",
+      unreadable: "Couldn't read an equation. It is easier when only the equation is circled.",
+      failed: "Couldn't convert to an equation",
+      again: "Convert again",
+    },
     picture: "Save as image",
     pictureUnreadable: "This picture could not be read",
     ask: "Ask AI",
