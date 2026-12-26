@@ -1456,6 +1456,9 @@ describe("SigmaDoc draft mutation tools", () => {
       type: "list",
       items: [{ children: [{ type: "text", text: "一つ" }] }, { children: [{ type: "text", text: "二つ" }] }],
     });
+    expect(createShapeToolMarkdownBlocks("分母は $a$ を●\n$b$ を▲とみて").map((block) => block.type)).toEqual(["paragraph", "paragraph"]);
+    expect(createShapeToolMarkdownBlocks("- 一つ\n- 二つ").map((block) => block.type)).toEqual(["list"]);
+    expect(createShapeToolMarkdownBlocks("$$\nx\n+1\n$$")).toHaveLength(1);
     expect(() => createShapeToolMarkdownBlocks("")).toThrow();
   });
 
@@ -1481,6 +1484,39 @@ describe("SigmaDoc draft mutation tools", () => {
     for (const shape of built) {
       expect(isOverlayShape(shape)).toBe(true);
     }
+  });
+
+  it("mixes Japanese and math in a callout and gives its outline the asked weight", () => {
+    const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+    const result = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+      targetId: "p_1", kind: "callout", markdown: "分母は $1+\\sqrt{2}$ を●とみて", size: "s", textAlign: "left",
+    });
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    const callout = createdShape<OverlayShape & { props: { blocks: Array<{ children?: Array<{ type: string }> }>; strokeWidth?: unknown } }>(session, result, "callout");
+    expect(callout?.props.blocks[0]?.children?.map((node) => node.type)).toEqual(["text", "mathInline", "text"]);
+    expect(callout?.props.blocks).toMatchObject([{ align: "left" }]);
+    expect(callout?.props.strokeWidth).toBe("s");
+    expect(isOverlayShape(callout)).toBe(true);
+  });
+
+  it.each([
+    ["left", { x: -60, y: 40 }, { x: 0 }],
+    ["right", { x: 260, y: 40 }, { x: 200 }],
+    ["top", { x: 90, y: -30 }, { y: 0 }],
+    ["bottom", { x: 90, y: 130 }, { y: 80 }],
+  ])("puts the mouth of a callout on the side its tip points to (%s)", (_side, tailTip, onSide) => {
+    const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+    const result = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", { targetId: "p_1", kind: "callout", text: "注意", x: 300, y: 300, w: 200, h: 80, tailTip });
+    const callout = createdShape<OverlayShape & { props: { tail: { baseStart: object; baseEnd: object } } }>(session, result, "callout");
+    expect(callout?.props.tail).toMatchObject({ baseStart: onSide, baseEnd: onSide, tip: tailTip });
+  });
+
+  it("sizes a rectangle by w and h", () => {
+    const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+    const result = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", { targetId: "p_1", kind: "rectangle", x: 120, y: 440, w: 380, h: 54, size: "s", stackLayer: "background" });
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    expect(createdShape(session, result, "geo")).toMatchObject({ x: 120, y: 440, props: { w: 380, h: 54 } });
+    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", { targetId: "p_1", kind: "circle", x: 0, y: 0, w: 10, h: 10 }).ok).toBe(false);
   });
 
   it("gives an inserted text shape the default width when the AI names none", () => {
@@ -1632,7 +1668,7 @@ describe("SigmaDoc draft mutation tools", () => {
     const result = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
       id: "shape_old_size_args",
-      kind: "rectangle",
+      kind: "circle",
       w: 120,
       h: 80,
       label: "旧サイズ指定",

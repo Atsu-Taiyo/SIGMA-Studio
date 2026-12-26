@@ -1,5 +1,5 @@
 import "../electron/node-mathlive";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -28,35 +28,49 @@ type Operation = OperationIdentity & { update: string };
 // Synthetic identities and room, real browser, IndexedDB, desktop sessions and journal.
 // This is not the Electron shell, OAuth, deployed Worker or a test against user data.
 class Room {
-  readonly document = new SharedDocument();
+  document!: SharedDocument;
+  epoch = 0;
   readonly server = createServer((req, res) => void this.reply(req, res).catch(error => res.destroy(error)));
   connected = false;
   readonly attempts: Operation[] = [];
   readonly accepted = new Map<string, number>();
   waiting = false;
   readonly join = Promise.withResolvers<void>();
+  private readonly sockets: WebSocketRoute[] = [];
   desktopOffline = false;
+  webOffline = false;
   dropped = 0;
   webSyncs = 0;
   offlineRequests = 0;
   site = "";
 
-  constructor(readonly saved: string) {
+  constructor(readonly saved: string) { this.begin("alpha", "beta"); }
+
+  private begin(left: string, right: string) {
     const initial = createBlankDocument(title);
     initial.content = [
-      { type: "paragraph", id: "left", children: [{ type: "text", text: "alpha" }] },
-      { type: "paragraph", id: "right", children: [{ type: "text", text: "beta" }] },
+      { type: "paragraph", id: "left", children: [{ type: "text", text: left }] },
+      { type: "paragraph", id: "right", children: [{ type: "text", text: right }] },
     ];
-    this.document.initialize(JSON.parse(JSON.stringify(initial)), { sharedDocumentId: id, epoch: 1 });
+    this.document?.destroy();
+    this.document = new SharedDocument();
+    this.document.initialize(JSON.parse(JSON.stringify(initial)), { sharedDocumentId: id, epoch: ++this.epoch });
+  }
+
+  /** Someone puts an earlier version back: the room goes on with another document, and ends the connections to the former one. */
+  async restore(left: string, right: string) {
+    this.begin(left, right);
+    for (const socket of this.sockets.splice(0)) await socket.close({ code: 4409, reason: "EPOCH_CHANGED" });
   }
 
   async start(page: Page) {
     // Hold the handshake, not a UI timer. A connected room would push a peer
     // change. No such push is possible while this Web visitor is still joining.
-    await page.routeWebSocket(url => url.pathname === `/api/collaboration${prefix}/socket` && url.searchParams.get("actor") === web, async () => {
+    await page.routeWebSocket(url => url.pathname === `/api/collaboration${prefix}/socket` && url.searchParams.get("actor") === web, async socket => {
       this.waiting = true;
       await this.join.promise;
       this.connected = true;
+      this.sockets.push(socket);
     });
     await new Promise<void>(resolve => this.server.listen(0, "127.0.0.1", resolve));
     const address = this.server.address();
@@ -82,15 +96,17 @@ class Room {
     const actor = viaWeb ? request.headers["x-sigma-actor"] : request.headers.authorization?.slice("Bearer ".length);
     if (actor !== (viaWeb ? web : desktop)) return json({ error: "AUTH_REQUIRED" }, 401);
     if (this.desktopOffline && actor === desktop) { this.offlineRequests++; return response.destroy(); }
+    if (this.webOffline && viaWeb) return response.destroy();
     const route = request.url?.replace(/^\/api\/collaboration/, "");
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {};
     if (route === "/catalog/delta") return json({ revision: 1, nodes: [{ id: "catalog", kind: "document", parentId: null, isShareRoot: true, ownerId: desktop, createdBy: desktop, name: title, sharedDocumentId: id, state: "active", role: "editor", capabilities, titleVersion: 1, revision: 1 }], tombstones: [] });
-    if (route === `${prefix}/snapshot`) return json({ state: toBase64(this.document.snapshot()), epoch: 1, role: "editor" });
+    if (route === `${prefix}/snapshot`) return json({ state: toBase64(this.document.snapshot()), epoch: this.epoch, role: "editor" });
+    if (body.epoch !== this.epoch) return json({ error: "EPOCH_CHANGED" }, 409);
     if (route === `${prefix}/sync`) {
       if (viaWeb) this.webSyncs++;
-      return json({ update: toBase64(this.document.difference(fromBase64(body.vector))), epoch: 1, role: "editor" });
+      return json({ update: toBase64(this.document.difference(fromBase64(body.vector))), epoch: this.epoch, role: "editor" });
     }
     if (route !== `${prefix}/updates`) return json({ error: "NOT_FOUND" }, 404);
     const operations: Operation[] = body.operations;
@@ -243,6 +259,63 @@ test("a Web reader catches an offline desktop edit accepted during handshake des
     }, null, 2));
   } finally {
     await peer?.close();
+    await room.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("edits that a browser could not send before the material went on to another version come out as a file", async ({ page }) => {
+  const root = await mkdtemp(path.join(tmpdir(), "sigma-web-version-"));
+  const room = new Room(path.join(root, "accepted.yjs"));
+  try {
+    await room.start(page);
+    room.join.resolve();
+    const open = page.getByRole("button", { name: title, exact: true });
+    const paragraph = (id: string) => page.locator(`.page-flow [data-sigma-doc-id="${id}"]`).first();
+    const save = page.getByRole("button", { name: "ファイルに保存" });
+    const file = async (nth = 0) => {
+      const [download] = await Promise.all([page.waitForEvent("download"), save.nth(nth).click()]);
+      return { name: download.suggestedFilename(), blocks: blocks(JSON.parse(await readFile(await download.path(), "utf8"))) };
+    };
+    const writeUnsent = async (before: string) => {
+      await expect(paragraph("right")).toHaveText(before);
+      room.webOffline = true;
+      await paragraph("right").click();
+      await page.keyboard.press("End");
+      await page.keyboard.insertText(" B");
+      await expect.poll(async () => (await browserRecord(page)).pending).toBe(1);
+    };
+    const name = `${title} のコピー.sigma`;
+
+    // The page was closed in between. This record of a former version is what the material did not open with any more.
+    await page.goto(room.site);
+    await open.click();
+    await writeUnsent("beta");
+    await page.goto("about:blank");
+    await room.restore("alpha 2", "beta 2");
+    room.webOffline = false;
+    await page.goto(room.site);
+    await open.click();
+    await expect(paragraph("right")).toHaveText("beta 2");
+    await expect(page.getByRole("status").filter({ hasText: "送れなかった編集を" })).toBeVisible();
+    expect(await file()).toEqual({ name, blocks: ["alpha", expected[1]] });
+    await expect.poll(() => browserRecord(page)).toEqual({ blocks: ["alpha 2", "beta 2"], pending: 0 });
+
+    // The page is open when the version changes.
+    await writeUnsent("beta 2");
+    await room.restore("alpha 3", "beta 3");
+    room.webOffline = false;
+    await expect(page.getByRole("alert").filter({ hasText: "共有教材が新しい版に変わりました" })).toContainText("送れていない編集は、新しい版には入りません。");
+    await page.getByRole("button", { name: "新しい版を開く" }).click();
+    await expect(paragraph("right")).toHaveText("beta 3");
+
+    // Both are still in this browser when it comes back, and nothing of them reached the room.
+    await page.reload();
+    await expect(save).toHaveCount(2);
+    expect([await file(0), await file(1)]).toEqual([{ name, blocks: ["alpha 2", "beta 2 B"] }, { name, blocks: ["alpha", expected[1]] }]);
+    expect(room.attempts).toEqual([]);
+    expect(blocks(room.document.project())).toEqual(["alpha 3", "beta 3"]);
+  } finally {
     await room.close();
     await rm(root, { recursive: true, force: true });
   }

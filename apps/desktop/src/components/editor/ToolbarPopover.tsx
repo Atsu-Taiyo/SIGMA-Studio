@@ -10,6 +10,8 @@ import type {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
+
 /** Layout effects must not run during SSR; fall back to a no-op effect on the server. */
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 const POPOVER_FOCUSABLE_SELECTOR = [
@@ -34,6 +36,8 @@ interface ToolbarPopoverProps {
   gap?: number;
   /** Preferred side of the anchor. Top popovers flip below when space is insufficient. */
   placement?: "bottom" | "top" | "left" | "right";
+  /** Places the popover by the caller's own rule instead, given the height of all its content. `null` keeps the default. */
+  place?: (contentHeight: number) => { left: number; top: number; width: number; maxHeight: number } | null;
   /** Allows portalled menus to participate in the app's overlay layer order. */
   zIndex?: CSSProperties["zIndex"];
   className?: string;
@@ -56,6 +60,7 @@ export function ToolbarPopover({
   align = "left",
   gap = 7,
   placement = "bottom",
+  place,
   zIndex = 200,
   className,
   role = "dialog",
@@ -66,13 +71,15 @@ export function ToolbarPopover({
 }: ToolbarPopoverProps) {
   const popoverRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
+  const placeRef = useRef(place);
   const restoreFocusOnCleanupRef = useRef(false);
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
   const [style, setStyle] = useState<CSSProperties | null>(null);
 
   useIsomorphicLayoutEffect(() => {
     onCloseRef.current = onClose;
-  }, [onClose]);
+    placeRef.current = place;
+  }, [onClose, place]);
 
   useIsomorphicLayoutEffect(() => {
     if (!open) {
@@ -93,9 +100,17 @@ export function ToolbarPopover({
     if (!anchor) return;
 
     const update = () => {
+      // A portalled palette must stay above its menu even when it flips over the menu items.
+      const layer = anchor.closest("[data-radix-menu-content]") ? "var(--z-tooltip)" : zIndex;
+      const popover = popoverRef.current;
+      const placed = placeRef.current?.(popover ? popover.scrollHeight + popover.offsetHeight - popover.clientHeight : 0);
+      if (placed) {
+        setStyle({ position: "fixed", ...placed, zIndex: layer });
+        return;
+      }
       const rect = anchor.getBoundingClientRect();
-      const popoverWidth = popoverRef.current?.offsetWidth ?? 0;
-      const popoverHeight = popoverRef.current?.offsetHeight ?? 0;
+      const popoverWidth = popover?.offsetWidth ?? 0;
+      const popoverHeight = popover?.offsetHeight ?? 0;
       const margin = 8;
       const horizontalPlacement = placement === "left" || placement === "right";
       let top: number;
@@ -117,8 +132,6 @@ export function ToolbarPopover({
         const maxLeft = window.innerWidth - margin - popoverWidth;
         left = Math.max(margin, Math.min(left, Math.max(margin, maxLeft)));
       }
-      // A portalled palette must stay above its menu even when it flips over the menu items.
-      const layer = anchor.closest("[data-radix-menu-content]") ? "var(--z-tooltip)" : zIndex;
       setStyle({ position: "fixed", top, left, zIndex: layer });
     };
 
@@ -169,7 +182,8 @@ export function ToolbarPopover({
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target as Node | null;
-      if (event.key !== "Escape" || !target) return;
+      // 変換を取り消す Esc は入力欄のもの。窓は閉じない。
+      if (event.key !== "Escape" || !target || isComposingKeyboardEvent(event)) return;
       if (!popoverRef.current?.contains(target) && !anchorRef.current?.contains(target)) return;
       event.preventDefault();
       event.stopPropagation();

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  文章・数式・図形・グラフ・問題と解答を1つの教材にまとめて編集し、PDF に書き出せます。<br />
+  文章・数式・図形・グラフ・問題と解答を1つの教材にまとめて編集し、PDF に出力できます。<br />
   AIに編集案を出させたり、仲間と同じ教材を共同編集したりもできます。
 </p>
 
@@ -31,6 +31,7 @@
   <a href="https://sigma.chocoschools.com/docs/"><strong>使い方ガイド</strong></a> ·
   <a href="#demo">動画で見る</a> ·
   <a href="#install">入手する</a> ·
+  <a href="CLI.md">CLI（AIエージェント）</a> ·
   <a href="#features">できること</a> ·
   <a href="#develop">開発する</a> ·
   <a href="https://discord.gg/BsbcBQXbT">Discord</a> ·
@@ -62,13 +63,13 @@
 
 図形は画像にならず、あとから色・大きさ・重なり順を直せます。右クリックのメニューから複製・ロック・素材への追加などができます。→ [図形と線](https://sigma.chocoschools.com/docs/shapes/)
 
-### PDF に書き出す
+### PDF に出力する
 
 <p align="center">
-  <a href="https://sigma.chocoschools.com/docs/pdf/"><img src="docs/images/videos/pdf-export.gif" alt="「ファイル」→「書き出す」→「PDFを書き出す」を選び、PDFプレビューで紙面を確かめる操作" width="900" /></a>
+  <a href="https://sigma.chocoschools.com/docs/pdf/"><img src="docs/images/videos/pdf-export.gif" alt="「ファイル」→「出力する…」を選び、PDF の紙面を確かめる操作" width="900" /></a>
 </p>
 
-「ファイル」→「書き出す」→「PDFを書き出す」で、印刷する紙面をプレビューで確かめてから保存します。→ [PDF・印刷・アプリ設定](https://sigma.chocoschools.com/docs/pdf/)
+「ファイル」→「出力する…」で PDF を選び、印刷する紙面を確かめてから保存します。TeX や sigma ファイルも同じ画面から出力できます。→ [PDF・印刷・アプリ設定](https://sigma.chocoschools.com/docs/pdf/)
 
 ### 教材を共有して、招待リンクを作る
 
@@ -88,7 +89,7 @@
 | :--- | :--- |
 | **Windows** | [Microsoft Store](https://apps.microsoft.com/detail/9PLZ8T3XVQM1)から入手できます。アップデートもストアから届きます。 |
 | **macOS** | [最新リリース](https://github.com/Atsu-Taiyo/SIGMA-Studio/releases/latest)から、Apple Silicon / Intel に対応する `.dmg` をダウンロードしてください。 |
-| **CLI（`sigma.cjs`）** | macOS・Linux のターミナルやエージェントから、教材の作成・検査・PDF 出力ができます。[リリース](https://github.com/Atsu-Taiyo/SIGMA-Studio/releases/latest)の Assets にあります。入手と照合の手順は使い方ガイドの [CLI の章](https://sigma.chocoschools.com/docs/cli/)を見てください。 |
+| **CLI（`sigma.cjs`）** | macOS・Linux のターミナルや AI エージェント（Meta Muse・Claude Code・Codex 等）から、デザインテンプレート参照・教材の作成・検査・PDF 出力ができます。エージェントへ渡す自動導入ガイドは **[`CLI.md`](CLI.md)**、詳細な仕様は [CLI の章](https://sigma.chocoschools.com/docs/cli/)・[`docs/sigma-cli.md`](docs/sigma-cli.md) を見てください。 |
 | **npm** | 教材の編集・表示を別の React アプリに組み込む [`@sigma-studio/editor`](https://www.npmjs.com/package/@sigma-studio/editor) と [`@sigma-studio/viewer`](https://www.npmjs.com/package/@sigma-studio/viewer) を公開しています（[組み込み](#embed)）。 |
 | **ブラウザ** | [公式サイトのデモ](https://chocoschools.com/sigma-studio/#try)で、デスクトップ版と同じ編集画面を試せます（編集内容は保存されません）。 |
 
@@ -139,7 +140,7 @@
 | :--- | :--- | :--- |
 | インラインもディスプレイも、TeXの正確さで。 | 画像で固めず、編集できるオブジェクトのまま残ります。 | 問題・解答・解説を同じ文書に。教師版・生徒版を見据えた作りです。 |
 | **手元の資料を取り込む** | **教材は、あなたの端末に** | **オープンソース** |
-| JSON・TeX・PowerPoint・PDFから教材へ。仕上げた教材はPDFに書き出せます。 | 普段の教材は端末内に保存。運営者が内容を取得・閲覧することはできません。 | MITライセンスで、ソースコードをこのリポジトリに公開しています。 |
+| JSON・TeX・PowerPoint・PDFから教材へ。仕上げた教材はPDFに出力できます。 | 普段の教材は端末内に保存。運営者が内容を取得・閲覧することはできません。 | MITライセンスで、ソースコードをこのリポジトリに公開しています。 |
 
 ### 教材から、解説動画まで（開発中）
 

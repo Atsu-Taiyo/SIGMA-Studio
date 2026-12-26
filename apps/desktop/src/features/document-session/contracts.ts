@@ -68,6 +68,11 @@ export class DocumentChangeRefused extends Error {}
 /** Host-neutral editing authority. Public editors need neither cloud nor Yjs. */
 export interface DocumentSession {
   readonly writable: boolean;
+  /**
+   * Not writable for a moment only: another record is taking the place of this one, and the document takes input again without
+   * anyone doing something. The editor holds it like any document that is being replaced, and does not show it as one to read.
+   */
+  readonly replacing?: boolean;
   project(): SigmaDocument;
   /**
    * `derived`: the picture of a 3D figure. It belongs to the step that last changed the figure, whatever was done since, and a redo stays.
@@ -101,6 +106,8 @@ export interface DocumentSession {
   subscribeBeforeUpdate?(listener: () => void): () => void;
   /** The session rejected this operation and kept the previous document. */
   subscribeUpdateFailure?(listener: (operation: "undo" | "redo" | "receive") => void): () => void;
+  /** Calls the listener when an undo left a page that it would have taken away: someone else has written on it since. */
+  subscribeKeptPages?(listener: () => void): () => void;
   remoteSelections?(): RemoteSessionSelection[];
   setOverlayPresence?(presence: SessionOverlayPresence | null): void;
   remoteOverlayPresence?(): RemoteSessionOverlayPresence[];

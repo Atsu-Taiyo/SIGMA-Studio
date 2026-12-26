@@ -628,6 +628,32 @@
   font-weight: 650;
 }
 
+/* 添付した PDF の名前 (押すと中身を見る)。札と発言の文字の見た目はそのまま受け継ぐ。 */
+.ai-chat-file-open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ai-chat-file-open:hover .ai-chat-chip-label {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ai-chat-file-open:focus-visible {
+  outline: var(--outline-focus);
+  outline-offset: 2px;
+}
+
 .ai-chat-user-attachments {
   display: flex;
   flex-wrap: wrap;
@@ -916,10 +942,6 @@
   display: grid;
   gap: var(--space-sm);
   min-width: 0;
-}
-
-.ai-chat-thread .ai-agent-activity {
-  display: none;
 }
 
 .ai-stale-proposals {
@@ -2196,32 +2218,6 @@
   color: var(--danger);
 }
 
-.ai-usage-meter {
-  height: 6px;
-  overflow: hidden;
-  border-radius: var(--radius-round);
-  background: var(--surface-muted);
-}
-
-.ai-usage-meter-fill {
-  height: 100%;
-  min-width: 2px;
-  border-radius: inherit;
-  background: var(--text-secondary);
-}
-
-.ai-usage-meter[aria-valuenow="0"] .ai-usage-meter-fill {
-  min-width: 0;
-}
-
-.ai-usage-window[data-level="warning"] .ai-usage-meter-fill {
-  background: var(--warning);
-}
-
-.ai-usage-window[data-level="reached"] .ai-usage-meter-fill {
-  background: var(--danger);
-}
-
 .ai-usage-window-reset,
 .ai-usage-state {
   margin: 0;
@@ -2326,24 +2322,6 @@
   background: var(--border-subtle);
 }
 
-.ai-agent-activity {
-  position: sticky;
-  top: 50px;
-  z-index: 5;
-  display: grid;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-md);
-  padding: var(--space-sm);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-tool);
-  background: var(--surface);
-}
-
-.ai-edit-preview {
-  display: grid;
-  gap: var(--space-sm);
-}
-
 .ai-edit-plan-list {
   display: grid;
   gap: var(--space-xs);
@@ -2370,72 +2348,10 @@
   font-weight: 650;
 }
 
-@keyframes aiTextShimmer {
-  to {
-    background-position: -220% 0;
-  }
-}
-
 @keyframes spin {
   to {
     transform: rotate(360deg);
   }
-}
-
-@keyframes agentPulse {
-  0%,
-  100% {
-    opacity: 0.42;
-    transform: scale(0.86);
-  }
-
-  50% {
-    opacity: 1;
-    transform: scale(1.16);
-  }
-}
-
-.muted-line {
-  margin: 8px 0 0;
-  color: var(--text-muted);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.graph-range-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.graph-range-grid.compact {
-  margin-top: 0;
-}
-
-.graph-range-grid label {
-  min-width: 0;
-}
-
-.graph-range-grid span {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 650;
-}
-
-.color-field {
-  display: grid;
-  grid-template-columns: 42px minmax(0, 1fr);
-  gap: 8px;
-  align-items: center;
-}
-
-.color-field input[type="color"] {
-  width: 42px;
-  min-height: 34px;
-  padding: 2px;
 }
 
 .checkbox-field {
@@ -2501,7 +2417,7 @@
   background: var(--surface-muted);
 }
 
-/* 編集画面の印刷プレビュー (全画面の ModalFrame) の本体。ツールバーの下の残りを埋めて、中でスクロールする。 */
+/* 「出力する」の右の紙面。面の残りの高さを埋めて、中でスクロールする。 */
 .preview-scroll {
   flex: 1 1 0;
   min-height: 0;
@@ -2511,22 +2427,6 @@
   min-height: 100vh;
   overflow: auto;
   background: var(--surface-muted);
-}
-
-.print-sheet {
-  width: 210mm;
-  min-height: 297mm;
-  margin: 0 auto;
-  padding: 18mm 17mm;
-  background: var(--background);
-  border: 1px solid var(--border);
-  color: var(--text-primary);
-  font-family:
-    "Yu Gothic",
-    "Hiragino Sans",
-    "Meiryo",
-    system-ui,
-    sans-serif;
 }
 
 .print-page-stack {
@@ -2549,29 +2449,6 @@
     auto-fit,
     minmax(var(--print-page-width, 210mm), var(--print-page-width, 210mm))
   );
-}
-
-.preview-toolbar-note {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.blank {
-  display: inline-block;
-  border-bottom: 1px solid var(--text-primary);
-  transform: translateY(-1px);
-}
-
-.blank-small {
-  width: 42px;
-}
-
-.blank-medium {
-  width: 72px;
-}
-
-.blank-large {
-  width: 112px;
 }
 
 @media (max-width: 1320px) {
@@ -2776,32 +2653,6 @@
     max-height: calc(100vh - 16px);
   }
 
-  .file-access-backdrop {
-    padding: 8px;
-  }
-
-  .file-access-dialog {
-    width: calc(100vw - 16px);
-    max-height: calc(100vh - 16px);
-  }
-
-  .file-access-member {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .file-access-member-actions,
-  .file-access-footer {
-    justify-content: flex-start;
-  }
-
-  .file-access-footer {
-    flex-wrap: wrap;
-  }
-
-  .file-access-footer input {
-    width: 100%;
-  }
-
   .command-settings-toolbar {
     flex-wrap: wrap;
   }
@@ -2850,11 +2701,6 @@
 }
 
 @media (max-width: 480px) {
-  .preview-toolbar,
-  .print-page-toolbar {
-    justify-content: flex-start;
-  }
-
   .menubar-row {
     position: relative;
     gap: 8px;
@@ -2963,13 +2809,26 @@
   .editor-menubar,
   .workspace,
   .workspace-page-shell,
-  [data-modal-backdrop]:not([data-size="fullscreen"]),
-  .file-access-backdrop,
-  .preview-toolbar,
-  .print-page-toolbar,
+  [data-modal-backdrop]:not([data-size="paper"]),
   .print-preview-toolbar,
   .print-paper-shimmer,
   .paged-surface-page-number {
+    display: none !important;
+  }
+
+  /* 出力の紙面を開いている間は、アプリのほかの部分を紙へ載せない。編集中の紙面は画面に固定されているので、
+     残すとどのページにも重なる。紙の幅では狭い画面の並びが当たり、高さを画面1枚分で切るので、それも外す。 */
+  .app-shell:has(.preview-drawer) {
+    display: block;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    background: none;
+  }
+
+  .app-shell > :has(~ [data-modal-backdrop][data-size="paper"]),
+  .app-shell > [data-modal-backdrop][data-size="paper"] ~ *,
+  .app-shell:has(.preview-drawer) ~ .workspace-panes-frame .workspace-persistent-grid {
     display: none !important;
   }
 
@@ -2987,14 +2846,6 @@
     padding: 0;
     overflow: visible;
     background: var(--background);
-  }
-
-  .print-sheet {
-    width: auto;
-    min-height: auto;
-    margin: 0;
-    padding: 16mm;
-    border: 0;
   }
 
   .print-page-stack {

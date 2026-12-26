@@ -4,6 +4,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { Editor } from "@tiptap/core";
+import { Selection } from "@tiptap/pm/state";
+
 import type { OverlayShape } from "@/features/document";
 import * as textMeasure from "./text-shape-measure";
 
@@ -55,6 +58,39 @@ it("does not restart height measurement after its own height write-back or a pos
   expect(measure).toHaveBeenCalledTimes(initialReads);
   await render({ ...shape, props: { ...shape.props, w: 100 } });
   expect(measure.mock.calls.length).toBeGreaterThan(initialReads);
+});
+
+describe("OverlayTextShapeEditor focus", () => {
+  const shape: Extract<OverlayShape, { type: "text" }> = {
+    id: "focus_text", type: "text", x: 10, y: 20,
+    props: { w: 200, h: 30, size: "m", color: "black", blocks: [
+      { id: "focus_block", type: "paragraph", children: [{ type: "text", text: "箱" }] },
+    ] },
+  };
+  /** Opens the box on an iPad, and waits for more than one frame. */
+  const open = async (onFocus: () => void) => {
+    vi.spyOn(window.navigator, "platform", "get").mockReturnValue("iPad");
+    await act(async () => {
+      root.render(<OverlayTextShapeEditor shape={shape} externalRevision={0} editing onFocus={onFocus} onCancel={vi.fn()} onMeasuredHeight={vi.fn()} onChange={vi.fn()} />);
+    });
+    await act(async () => { await new Promise(resolve => window.setTimeout(resolve, 80)); });
+    return container.querySelector<HTMLElement & { editor: Editor }>(".ProseMirror")!;
+  };
+
+  it("has the caret at the end of the text when the box is opened", async () => {
+    const written = await open(vi.fn());
+    expect(document.activeElement).toBe(written);
+    const { selection, doc } = written.editor.state;
+    expect(selection.eq(Selection.atEnd(doc))).toBe(true);
+    expect(selection.from).toBe(2);
+  });
+
+  it("does not take the focus back after a press beside the box has let it go", async () => {
+    const onFocus = vi.fn(() => (document.activeElement as HTMLElement).blur());
+    const written = await open(onFocus);
+    expect(onFocus).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).not.toBe(written);
+  });
 });
 
 /**

@@ -33,7 +33,7 @@ export const LOCAL_EDIT_HISTORY_ATTRIBUTE = "data-local-edit-history";
  * (ツールバーのポップオーバー・グラフ設定・コメントパネル・AI 承認カード)、それを数えると
  * **本文を編集しながら開いておく面の表示中に ⌘Z が丸ごと死ぬ** —— いま直している不具合そのもの。
  * backdrop を持たない面のために `aria-modal="true"` と `<dialog open>` の名乗りも足す
- * (印刷プレビュー `.preview-drawer` は全画面の `ui/Modal` になり、backdrop を持つ)。
+ * (「出力する」の `.preview-drawer` は `ui/Modal` なので、backdrop を持つ)。
  * 名乗るのは背面を隔離する面だけ、というのがこのリポジトリの約束。
  */
 const MODAL_SURFACE_SELECTOR = "[data-modal-backdrop], [aria-modal='true'], dialog[open]";
@@ -48,7 +48,7 @@ const MODAL_SURFACE_SELECTOR = "[data-modal-backdrop], [aria-modal='true'], dial
 const BLOCKING_SURFACE_SELECTOR =
   MODAL_SURFACE_SELECTOR
   + ", .find-widget, .command-settings-dialog, .page-settings-dialog,"
-  + " .document-library-dialog, .file-access-dialog, .preview-drawer";
+  + " .document-library-dialog, .preview-drawer";
 
 /**
  * `documentSurface` のコマンド (太字・削除・矢印など) を止める面。**WI-5 以前のまま。**
@@ -60,7 +60,7 @@ const BLOCKING_SURFACE_SELECTOR =
  */
 const DOCUMENT_SURFACE_BLOCKING_SELECTOR =
   "[role='dialog'], .find-widget, .command-settings-dialog, .page-settings-dialog,"
-  + " .document-library-dialog, .file-access-dialog, .preview-drawer";
+  + " .document-library-dialog, .preview-drawer";
 
 /**
  * `execCommand("undo")` が効かない `<input>` の type。

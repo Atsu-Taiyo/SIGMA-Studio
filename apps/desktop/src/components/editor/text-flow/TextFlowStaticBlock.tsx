@@ -76,6 +76,8 @@ export type TextFlowStaticBlockNode = RichBlock | QuoteBlockNode | CodeBlockNode
 interface TextFlowStaticBlockProps {
   /** The editor paragraph-mark widget makes ProseMirror append a measurable break. */
   editorTrailingBreak?: boolean;
+  /** Leaves the places of the formulas empty, for `measureInlineMath` to give them their size. */
+  measureMath?: boolean;
   block: TextFlowStaticBlockNode;
   classNames?: TextFlowStaticBlockClassNames;
   mathFractionSizing?: MathFractionSizing | null;
@@ -110,6 +112,8 @@ interface TextFlowStaticBlockProps {
 interface TextFlowStaticSharedProps {
   /** The editor paragraph-mark widget makes ProseMirror append a measurable break. */
   editorTrailingBreak?: boolean;
+  /** Leaves the places of the formulas empty, for `measureInlineMath` to give them their size. */
+  measureMath?: boolean;
   classNames: TextFlowStaticBlockClassNames;
   defaultTextAlign: TextAlign | null;
   mathFractionSizing?: MathFractionSizing | null;
@@ -183,6 +187,7 @@ function blockIdAttr(id: string, omitBlockIds: boolean): string | undefined {
  */
 export function TextFlowStaticBlock({
   editorTrailingBreak,
+  measureMath,
   block,
   classNames = NO_CLASS_NAMES,
   defaultTextAlign = "left",
@@ -194,6 +199,7 @@ export function TextFlowStaticBlock({
 }: TextFlowStaticBlockProps) {
   const shared: TextFlowStaticSharedProps = {
     editorTrailingBreak,
+    measureMath,
     classNames,
     defaultTextAlign,
     mathFractionSizing,
@@ -280,7 +286,7 @@ function TextFlowStaticHeading({
     >
       {headingNumber ? <span className="heading-number-prefix">{headingNumber} </span> : null}
       {renderInlineContent(layoutChildren.children, {
-        measureMath: shared.editorTrailingBreak,
+        measureMath: shared.measureMath,
         preserveInheritedFontSize: Boolean(typographyVars),
         alignmentStyles,
         keyPrefix: block.id,
@@ -329,7 +335,7 @@ function TextFlowStaticParagraph({
       {lineSegments.map((segment, index) => [
         index > 0 ? <br key={`fixed-line-break-${index}`} {...{ [FIXED_LINE_BREAK_ATTRIBUTE]: "" }} /> : null,
         renderInlineContent(segment, {
-          measureMath: shared.editorTrailingBreak,
+          measureMath: shared.measureMath,
           preserveInheritedFontSize: Boolean(typographyVars),
           alignmentStyles,
           keyPrefix: index === 0 ? block.id : `${block.id}:line${index}`,

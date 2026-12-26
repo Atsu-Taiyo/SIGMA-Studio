@@ -1,6 +1,11 @@
 import { authorizePreviewSender, configureTrustedIpc, holdTrustedIpcUntil, ipcMain, isTrustedRendererUrl } from "./trusted-ipc";
 import { fetchProblemSearch } from "./problem-search-client";
 import { app, BrowserWindow, crashReporter, dialog, Menu, nativeImage, shell, protocol } from "electron";
+import {
+  applyEarlyBackgroundLaunchSetup,
+  applyReadyBackgroundLaunchSetup,
+  resolveBackgroundLaunchPolicy,
+} from "./background-launch";
 import crypto from "node:crypto";
 import { fetchProblemSolution } from "./problem-solution-client";
 import { fetchLibraryAccess, fetchLibraryCounts, fetchLibraryPage, fetchLibraryFacets, fetchLibraryProblem, fetchLibrarySearch } from "./problem-library-client";
@@ -76,6 +81,7 @@ import { registerSettingsIpc } from "./ipc/settings";
 import { registerTikzIpc } from "./ipc/tikz";
 import { assertUsableCliBinPath } from "./cli-spawn";
 import { registerCodexIpc } from "./ipc/codex";
+import { AiEditPdfPreviews } from "./ai-edit-pdf-preview";
 import { registerAiEditIpc } from "./ipc/ai-edit";
 import { registerAiUsageIpc } from "./ipc/ai-usage";
 import { AiUsageStore } from "./ai-usage-store";
@@ -135,14 +141,18 @@ const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 app.setName(APP_NAME);
 loadElectronEnvFiles();
 const DEV_SERVER_URL = resolveDevServerUrl(app.isPackaged, process.env.SIGMA_STUDIO_DEV_SERVER_URL);
-// Unpackaged launches (electron:dev restarts, electron:preview, Playwright specs and manual
-// verification) must not take focus from the editor or terminal the developer is typing in.
-// Windows appear without activating the app; Playwright's focus emulation keeps the page focused.
-const OPEN_WINDOWS_INACTIVE = !app.isPackaged;
-// Automated runs can also keep the window out of the way: the app starts hidden like ⌘H, keeps
-// rendering for Playwright, and its Dock icon brings it back for watching.
-let hideOnFirstWindow = OPEN_WINDOWS_INACTIVE && process.platform === "darwin"
-  && process.env.SIGMA_STUDIO_LAUNCH_HIDDEN === "1";
+// Background test mode: explicit SIGMA env/flags (SIGMA_HEADLESS=1 / SIGMA_BACKGROUND_TEST=1 /
+// SIGMA_STUDIO_LAUNCH_HIDDEN=1 / --headless / --background-test) apply to both unpackaged and
+// packaged builds; generic PLAYWRIGHT=1 / NODE_ENV=test apply only to unpackaged builds (explicitly
+// overridden by SIGMA_SHOW_WINDOW=1 / SIGMA_STUDIO_LAUNCH_HIDDEN=0 / --show-window).
+// Must run synchronously before `app.whenReady()` so macOS never activates or flashes a Dock icon.
+const BACKGROUND_LAUNCH = resolveBackgroundLaunchPolicy({
+  env: process.env,
+  argv: process.argv,
+  isPackaged: app.isPackaged,
+  platform: process.platform,
+});
+applyEarlyBackgroundLaunchSetup(app, BACKGROUND_LAUNCH);
 if (DEV_SERVER_URL) {
   createInterface({ input: process.stdin }).on("line", (line) => {
     if (line === "sigma:quit") app.quit();
@@ -229,9 +239,9 @@ app.on("second-instance", (_event, argv, workingDirectory, additionalData) => {
 function focusDocumentWindow(): void {
   if (!app.isReady()) return;
   if (!mainWindow || mainWindow.isDestroyed()) createWindow();
+  // In background test mode windows stay hidden; in unpackaged dev mode they appear inactive without stealing focus.
+  if (BACKGROUND_LAUNCH.background || BACKGROUND_LAUNCH.openWindowsInactive) return;
   if (mainWindow?.isMinimized()) mainWindow.restore();
-  // A new window reveals itself on ready-to-show; an existing one is left where it is.
-  if (OPEN_WINDOWS_INACTIVE) return;
   mainWindow?.show();
   mainWindow?.focus();
 }
@@ -319,6 +329,11 @@ const localMcpProposalStore = new LocalMcpEditProposalStore(USER_DATA_PATH);
 const localAiEditRunLogStore = new LocalAiEditRunLogStore(USER_DATA_PATH);
 const localAiEditChatRoomStore = new LocalAiEditChatRoomStore(USER_DATA_PATH);
 const aiEditPdfStore = new AiEditPdfStore(USER_DATA_PATH);
+const aiEditPdfPreviews = new AiEditPdfPreviews({
+  store: aiEditPdfStore,
+  temporaryRoot: path.join(USER_DATA_PATH, "data", "ai-pdf-previews"),
+  openPath: (filePath) => shell.openPath(filePath),
+});
 const localAiResourceStore = new LocalAiResourceStore(USER_DATA_PATH);
 const SIGMA_STUDIO_DATA_PATH = localSigmaDocStore.getDataDir();
 const applicationFontStore = new ApplicationFontStore(path.join(SIGMA_STUDIO_DATA_PATH, "font-resources"));
@@ -466,6 +481,7 @@ void sweepOrphanPerRunContextFiles(USER_DATA_PATH, "chatgpt");
 void sweepOrphanPerRunContextFiles(USER_DATA_PATH, "antigravity");
 void sweepOrphanPerRunContextFiles(USER_DATA_PATH, "sigma");
 // もう無い会話に添付された PDF を消す。会話の一覧が読めないときは何も消さない。
+void aiEditPdfPreviews.sweep();
 void localAiEditChatRoomStore.listRooms()
   .then((rooms) => aiEditPdfStore.sweep(rooms.map((room) => room.id)))
   .catch((error) => console.warn("[ai-edit] failed to sweep the PDFs of deleted chats", error));
@@ -586,6 +602,7 @@ function getAppIconPath(): string | undefined {
 }
 
 function applyDockIcon(): void {
+  if (BACKGROUND_LAUNCH.hideFromDock) return;
   const iconPath = getAppIconPath();
   if (process.platform === "darwin" && iconPath) {
     app.dock?.setIcon(iconPath);
@@ -613,12 +630,14 @@ function createWindow() {
     minHeight: 600,
     title: APP_NAME,
     icon: iconPath,
-    show: !OPEN_WINDOWS_INACTIVE,
+    show: !BACKGROUND_LAUNCH.openWindowsInactive,
+    paintWhenInitiallyHidden: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
+      ...(BACKGROUND_LAUNCH.background ? { backgroundThrottling: false } : {}),
     },
   });
   mainWindow = win;
@@ -626,12 +645,11 @@ function createWindow() {
     if (event.isMainFrame && !event.isSameDocument) linkConfirmation.cancel();
   });
   win.once("closed", () => linkConfirmation.cancel());
-  if (OPEN_WINDOWS_INACTIVE) {
+  // Interactive unpackaged dev runs show the window without activating it. Background test runs keep
+  // `show: false` permanently so macOS never activates the app or steals focus.
+  if (!BACKGROUND_LAUNCH.background && BACKGROUND_LAUNCH.openWindowsInactive) {
     win.once("ready-to-show", () => {
       win.showInactive();
-      if (!hideOnFirstWindow) return;
-      hideOnFirstWindow = false;
-      app.hide();
     });
   }
   activeWindowCloseHandshake = createWindowCloseHandshake({
@@ -1428,7 +1446,7 @@ function buildMenu() {
   // 無視されれば修正が効かず、効けば cut / copy / paste から macOS のキー等価
   // (AppKit のメニューキー等価 → NSResponder の copy: / paste:) が消えてクリップボードが
   // アプリ全体で壊れる。二択のどちらも受け入れられないので、この不確実性に依存しない形にする。
-  // (File > PDF Preview… の registerAccelerator: false は Windows / Linux 向けの既存指定で、
+  // (File > Export… の registerAccelerator: false は Windows / Linux 向けの既存指定で、
   //  こちらはメニュー click が同じコマンドへ配られるため本 WI では触らない。)
   //
   // cut / copy / paste 等は **素の role のまま**。キー等価も OS ローカライズされたラベルも
@@ -1498,25 +1516,31 @@ function buildMenu() {
       label: "File",
       submenu: [
         { label: "New Document", accelerator: "CmdOrCtrl+N", click: sendMenuAction("new-document") },
-        { label: "Open…", accelerator: "CmdOrCtrl+O", click: sendMenuAction("open-document") },
         { type: "separator" },
-        { label: "Save As…", accelerator: "CmdOrCtrl+Shift+S", click: sendMenuAction("save-document") },
-        { type: "separator" },
+        // 取り込みと出力は1行ずつ。行を選ぶと前に使った形式で、キーで呼ぶとそのキーの形式で、同じダイアログが開く
+        // (⌘O と ⌘⇧S は sigmaファイル、⌘⇧P は PDF)。
+        {
+          label: "Import…",
+          accelerator: "CmdOrCtrl+O",
+          click: (_item, _window, event) => (event.triggeredByAccelerator ? sendMenuAction("open-document") : sendMenuAction("import-document"))(),
+        },
         // ⌘P はコマンドパレットへ譲った (src/lib/editor-command-bindings.ts)。
         // ネイティブメニューの accelerator は **レンダラの keydown より先に発火する**ので、
         // ここが古いままだとレンダラのパレットには永久に届かない。
         // ずれは electron/menu-accelerator-parity.test.ts が落とす。
         //
         // `registerAccelerator: false` はメニューに**表記だけ残してキー処理をしない**指定。
-        // これが無いと、ユーザーがショートカット設定で PDF プレビューを付け替えても
+        // これが無いと、ユーザーがショートカット設定で「出力する」を付け替えても
         // メニューが ⌘⇧P を握り続け、逆に ⌘⇧P を別のコマンドに割り当てると
         // メニューが先に発火してユーザーの割り当てが黙って負ける。
         {
-          label: "PDF Preview…",
+          label: "Export…",
           accelerator: "CmdOrCtrl+Shift+P",
           registerAccelerator: false,
-          click: sendMenuAction("print-document"),
+          click: (_item, _window, event) => (event.triggeredByAccelerator ? sendMenuAction("print-document") : sendMenuAction("export-document"))(),
         },
+        // 行は増やさず、キーだけを残す。隠した項目のキーは、どの OS でも効く。
+        { label: "Export Sigma File…", visible: false, accelerator: "CmdOrCtrl+Shift+S", click: sendMenuAction("save-document") },
         ...(isMac ? [] : [
           { type: "separator" as const },
           { label: "Settings…", accelerator: "Ctrl+,", click: sendMenuAction("open-settings") },
@@ -1943,6 +1967,7 @@ function registerIpc() {
     getMainWindow: () => mainWindow,
     confirmLink: (url, signal) => linkConfirmation.confirm(url, "browser", signal),
     openSharedLink: openAppLink,
+    suppressDockNotifications: BACKGROUND_LAUNCH.hideFromDock,
   });
 
   registerSettingsIpc({
@@ -1975,6 +2000,7 @@ function registerIpc() {
     localAiEditRunLogStore,
     localAiEditChatRoomStore,
     aiEditPdfStore,
+    aiEditPdfPreviews,
     localMcpProposalStore,
     localChatgptRunContextStore,
     localGeminiRunContextStore,
@@ -2077,6 +2103,7 @@ app.whenReady().then(async () => {
   });
   registerIpc();
   buildMenu();
+  applyReadyBackgroundLaunchSetup(app, BACKGROUND_LAUNCH);
   applyDockIcon();
   createWindow();
   app.on("activate", () => {

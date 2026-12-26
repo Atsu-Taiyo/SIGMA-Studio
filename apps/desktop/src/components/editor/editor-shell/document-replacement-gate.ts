@@ -84,6 +84,11 @@ export interface DocumentReplacementGate<TDocument> {
    * 超えて続いたら、やめたことを知らせて null。
    */
   enter(reason: DocumentReplacementReason): Promise<DocumentReplacementHold | null>;
+  /**
+   * 教材の側がもう入力を止めている短い間 (共有教材の記録の切り替え、R44) を、差し替えとして引き受ける。遅れた編集の
+   * 流し込みと変換の確定は待てない。`enter` と同じく、断った入力は知らせ、手書きの線は預かる。
+   */
+  hold(reason: DocumentReplacementReason): DocumentReplacementHold;
   /** `enter` してから `work` を走らせ、終わったら (失敗でも) 後片付けをする。`enter` が null なら走らせずに undefined。 */
   run<T>(
     reason: DocumentReplacementReason,
@@ -129,7 +134,7 @@ export function createDocumentReplacementGate<TDocument>(ports: DocumentReplacem
     if (next === null) for (const write of kept.splice(0)) write();
   };
 
-  const enter = async (reason: DocumentReplacementReason): Promise<DocumentReplacementHold | null> => {
+  const createHold = (reason: DocumentReplacementReason) => {
     const hold = { reason, locked: false, refused: 0 };
     const refuse = (locked: boolean) => {
       hold.locked = locked;
@@ -137,6 +142,22 @@ export function createDocumentReplacementGate<TDocument>(ports: DocumentReplacem
       else active.delete(hold);
       publish();
     };
+    const landed = () => {
+      if (!hold.locked) return;
+      hold.locked = false;
+      publish();
+    };
+    const finish = () => {
+      if (!active.delete(hold)) return;
+      hold.locked = false;
+      publish();
+      if (hold.refused > 0) ports.announceRefusedInput(reason);
+    };
+    return { refuse, entered: { reason, landed, finish } satisfies DocumentReplacementHold };
+  };
+
+  const enter = async (reason: DocumentReplacementReason): Promise<DocumentReplacementHold | null> => {
+    const { refuse, entered } = createHold(reason);
     for (let waited = 0; ;) {
       ports.flushPendingEdits();
       refuse(true);
@@ -155,21 +176,7 @@ export function createDocumentReplacementGate<TDocument>(ports: DocumentReplacem
       await delay(COMPOSITION_SETTLE_MS);
       waited += COMPOSITION_SETTLE_MS;
     }
-    const landed = () => {
-      if (!hold.locked) return;
-      hold.locked = false;
-      publish();
-    };
-    return {
-      reason,
-      landed,
-      finish: () => {
-        if (!active.delete(hold)) return;
-        hold.locked = false;
-        publish();
-        if (hold.refused > 0) ports.announceRefusedInput(reason);
-      },
-    };
+    return entered;
   };
 
   return {
@@ -181,6 +188,11 @@ export function createDocumentReplacementGate<TDocument>(ports: DocumentReplacem
     },
     keepUntilAccepting: (write) => { kept.push(write); },
     enter,
+    hold(reason) {
+      const { refuse, entered } = createHold(reason);
+      refuse(true);
+      return entered;
+    },
     async run(reason, capture, work) {
       const hold = await enter(reason);
       if (!hold) return undefined;

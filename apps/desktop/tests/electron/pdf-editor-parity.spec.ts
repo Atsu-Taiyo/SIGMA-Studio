@@ -305,8 +305,23 @@ ${hideFracCss}
   writeFileSync(
     mainScript,
     `const { app, BrowserWindow } = require("electron");
+app.commandLine.appendSwitch("disable-background-timer-throttling");
+app.commandLine.appendSwitch("disable-renderer-backgrounding");
+app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
+app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
+if (process.platform === "darwin") {
+  app.setActivationPolicy?.("accessory");
+  app.dock?.hide();
+}
 app.whenReady().then(() => {
-  const win = new BrowserWindow({ width: 900, height: 920, show: true, webPreferences: { sandbox: false } });
+  if (process.platform === "darwin") app.dock?.hide();
+  const win = new BrowserWindow({
+    width: 900,
+    height: 920,
+    show: process.platform !== "darwin",
+    paintWhenInitiallyHidden: true,
+    webPreferences: { sandbox: false, backgroundThrottling: false },
+  });
   win.loadFile(process.argv[2]);
 });
 app.on("window-all-closed", () => app.quit());

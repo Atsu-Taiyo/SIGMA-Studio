@@ -3,6 +3,7 @@
 import { MessageSquare, MessageSquarePlus, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
 import {
   CommentThreadsPanel,
   type CommentThreadsPanelProps,
@@ -41,7 +42,7 @@ export function CommentDock({ document, open, panel, onOpenChange }: CommentDock
     }
 
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !isComposingKeyboardEvent(event)) {
         onOpenChange(false);
       }
     };

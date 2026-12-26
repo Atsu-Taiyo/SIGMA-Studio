@@ -3,6 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createCanvas } from "@napi-rs/canvas";
+import { PDFDocument, rgb } from "pdf-lib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type InlineNode, type SigmaDocument, inlineNodesToPlainText } from "@/features/document";
@@ -13,6 +15,7 @@ import { getDefaultPageLayout } from "@/lib/page-layout";
 import { sampleDocument } from "@/lib/sample-document";
 import { parseSigmaDocument, SigmaDocumentSchema } from "@/lib/sigma-doc-schema";
 import { LocalAiEditRunContextStore } from "../electron/ai-edit-run-context";
+import { LocalAiRenderBridgeStore } from "../electron/ai-render-bridge";
 import { LocalSigmaDocStore } from "../electron/local-sigma-doc-store";
 import { LocalMcpEditProposalStore } from "../electron/local-sigma-doc-proposal-store";
 import { BODY_IMPLEMENTATION_ROUTES } from "./sigma-doc-mcp-app-tools";
@@ -63,9 +66,9 @@ describe("MCP body tools", () => {
     await fs.rm(userDataDir, { recursive: true, force: true });
   });
 
-  async function connect(): Promise<Client> {
+  async function connect(fetchImpl: typeof fetch = fetch): Promise<Client> {
     const server = createSigmaDocMcpServer({
-      renderVisualPreviewDeps: { env: process.env, fetchImpl: fetch, loadResvg: async () => null },
+      renderVisualPreviewDeps: { env: process.env, fetchImpl, loadResvg: async () => null },
     });
     const client = new Client({ name: "body-tools-test", version: "1" });
     clients.push(client);
@@ -652,6 +655,38 @@ describe("MCP body tools", () => {
       // Without a render bridge the preview itself degrades; replaying the proposal must not fail.
       expect(JSON.stringify(result.structuredContent), name).not.toContain("NOT_FOUND");
     }
+  });
+
+  it("render_page puts the attached page beside the current one and lists what differs", async () => {
+    const source = await PDFDocument.create();
+    source.addPage([364 / 25.4 * 72, 257 / 25.4 * 72]).drawRectangle({ x: 100, y: 300, width: 300, height: 200, borderWidth: 1, borderColor: rgb(0, 0, 0) });
+    const runId = "run_compare";
+    await new LocalAiEditRunContextStore(userDataDir, "claude", { runId }).write({
+      version: 1, runId, provider: "claude", fileId, fileRevision: 1, createdAt: new Date().toISOString(), selectedId: null,
+      references: [], mentionedDocuments: [],
+      attachments: [{ id: "sheet", name: "sheet.pdf", mimeType: "application/pdf", dataUrl: `data:application/pdf;base64,${Buffer.from(await source.save()).toString("base64")}` }],
+    });
+    vi.stubEnv("SIGMA_STUDIO_MCP_PROVIDER", "claude");
+    vi.stubEnv("SIGMA_STUDIO_RUN_CONTEXT_FILE", new LocalAiEditRunContextStore(userDataDir, "claude").getRunContextFilePath());
+    const bridge = new LocalAiRenderBridgeStore(userDataDir);
+    await bridge.write({ version: 1, url: "http://render.test", token: "t", pid: process.pid, createdAt: new Date().toISOString() });
+    vi.stubEnv("SIGMA_STUDIO_RENDER_BRIDGE_FILE", bridge.getBridgeFilePath());
+    // いまの紙面は、A4 縦の白紙。
+    const blank = createCanvas(794, 1123);
+    blank.getContext("2d").fillStyle = "#ffffff";
+    blank.getContext("2d").fillRect(0, 0, 794, 1123);
+    const client = await connect((async () => new Response(JSON.stringify({
+      ok: true, pngBase64: blank.toBuffer("image/png").toString("base64"), width: 794, height: 1123,
+      capture: { pageIndex: 0, cropRect: { x: 0, y: 0, w: 794, h: 1123 } }, anchorBlockFound: false, totalPages: 1, blockIds: ["p_1"], splitBlockIds: [],
+    }), { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch);
+
+    const result = await client.callTool({ name: "render_page", arguments: { fileId, runId, pageNumber: 1, compareWith: { attachmentId: "sheet" } } });
+    expect(result.isError, JSON.stringify(result.structuredContent)).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({ data: { comparison: {
+      arrangement: "stacked",
+      differences: { paper: { source: "B4 landscape", current: "A4 portrait" }, missingFrames: [{ style: "solid" }] },
+    } }, message: expect.stringContaining("直すところ: 用紙が違う") });
+    expect((result.content as Array<{ type: string }>).filter((part) => part.type === "image")).toHaveLength(1);
   });
 
   it("does not publish a partially successful patch batch", async () => {

@@ -8,6 +8,7 @@ import { AntigravityMark, ClaudeMark, OpenAiMark } from "@/components/branding/p
 import { Button, IconButton } from "@/components/ui/Button";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
+import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { Inline, Stack } from "@/components/ui/layout";
 import { SettingsField, SettingsRow, SettingsSection, SettingsStatus, Switch, Tabs } from "@/components/ui/settings";
@@ -765,7 +766,6 @@ function DesktopSettingsBody({
     || updateBusy
     || updatePhase === "checking"
     || updatePhase === "downloading";
-  const updateProgressPercent = formatUpdatePercent(updateState);
   const isWindows = bridge.platform === "win32";
   const codexBinPlaceholder = isWindows ? t("provider.hint.codexPathWindows") : t("provider.hint.codexPathPosix");
   const codexBinHelp = isWindows ? t("provider.hint.codexHelpWindows") : t("provider.hint.codexHelpPosix");
@@ -1102,11 +1102,7 @@ function DesktopSettingsBody({
             </Inline>
             )}
           />
-          {updateState?.phase === "downloading" && (
-            <div className="desktop-settings-progress" aria-label={t("app.update.progressAria")}>
-              <span style={{ width: updateProgressPercent }} />
-            </div>
-          )}
+          {updateState?.phase === "downloading" && <ProgressBar label={t("app.update.progressAria")} percent={updateState.progress?.percent ?? 0} />}
           {updateStatusMessage && <SettingsStatusMessage message={updateStatusMessage} />}
           {appActionStatus && <SettingsStatusMessage message={appActionStatus} />}
         </SettingsSection>
@@ -1242,21 +1238,6 @@ function DesktopSettingsBody({
           color: var(--text-muted, #8a8a8a);
           font-size: 11px;
           line-height: 1.4;
-        }
-        .desktop-settings-progress {
-          overflow: hidden;
-          height: 6px;
-          margin: var(--space-md) var(--space-none) var(--space-none);
-          border-radius: 999px;
-          background: var(--surface-muted, #f1f1f1);
-        }
-        .desktop-settings-progress span {
-          display: block;
-          height: 100%;
-          min-width: 5%;
-          border-radius: inherit;
-          background: var(--accent, #2563eb);
-          transition: width 160ms ease;
         }
         @media (max-width: 600px) {
           .desktop-settings-provider {
@@ -1604,12 +1585,7 @@ function getUpdateStatusMessage(state: DesktopUpdateState | null, t: Translate<"
   return null;
 }
 
-function formatUpdatePercent(state: DesktopUpdateState | null): string {
-  const percent = state?.progress?.percent ?? 0;
-  return `${Math.max(0, Math.min(100, percent)).toFixed(1)}%`;
-}
-
-/** 落ちたときとエラーの記録 (Sentry) を送るかどうかと、手元のログの書き出し。 */
+/** 落ちたときとエラーの記録 (Sentry) を送るかどうかと、手元のログの出力。 */
 function DiagnosticsSettingsSection() {
   const t = useT("settings");
   const diagnostics = getDesktopBridge()?.diagnostics;

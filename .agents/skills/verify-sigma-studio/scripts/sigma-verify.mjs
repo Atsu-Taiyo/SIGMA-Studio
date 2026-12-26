@@ -889,9 +889,14 @@ async function runDriver(run, config) {
     const env = { ...process.env };
     delete env.ELECTRON_RUN_AS_NODE;
     delete env.SIGMA_STUDIO_DEV_SERVER_URL;
+    // Hidden only on a Mac: on Linux and Windows a hidden window draws several times more slowly.
+    const hidden = !config.show && process.platform === "darwin";
     Object.assign(env, {
       SIGMA_STUDIO_USER_DATA_DIR: paths.profile,
-      SIGMA_STUDIO_LAUNCH_HIDDEN: config.show ? "0" : "1",
+      SIGMA_STUDIO_LAUNCH_HIDDEN: hidden ? "1" : "0",
+      SIGMA_HEADLESS: hidden ? "1" : "0",
+      SIGMA_BACKGROUND_TEST: hidden ? "1" : "0",
+      SIGMA_SHOW_WINDOW: hidden ? "0" : "1",
       // No sign-in or sharing server unless the run says so: a verification must not touch real shared materials.
       SIGMA_COLLABORATION_URL: process.env.SIGMA_VERIFY_COLLABORATION_URL ?? "",
       SIGMA_SUPABASE_URL: process.env.SIGMA_VERIFY_SUPABASE_URL ?? "",
@@ -913,6 +918,19 @@ async function runDriver(run, config) {
     });
     await app.evaluate(({ app: electronApp }, folder) => electronApp.setPath("downloads", folder), downloads);
     page = await app.firstWindow();
+    if (hidden) {
+      try {
+        const cdp = await page.context().newCDPSession(page);
+        const applyFocus = () => cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+        await applyFocus();
+        page.on("framenavigated", (frame) => {
+          if (frame === page.mainFrame()) void applyFocus();
+        });
+        page.once("close", () => {
+          void cdp.detach().catch(() => {});
+        });
+      } catch { /* best-effort focus emulation */ }
+    }
     watchPage(page);
     await (await app.browserWindow(page)).evaluate((win, size) => win.setContentSize(size.width, size.height), VIEWPORT);
     await handlePrompts(page);

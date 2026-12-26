@@ -10,6 +10,15 @@ CI の [Browser](../../../../.github/workflows/browser.yml) は、落ちた試�
 
 手元では流し直しません。
 
+**落ちた回の記録**: 流し直しで通っても、落ちた回の記録が、その実行に7日残ります。試験ごとのフォルダに、落ちたときの画面（`test-failed-1.png`）と、1回目の操作ごとの画面の状態・通信・コンソール（`trace.zip`）があります。1回目で全部通れば、何も残りません。
+
+```sh
+gh run download <実行の番号> --pattern 'browser-e2e-*' --dir tmp/browser-e2e
+pnpm --filter @sigma-studio/desktop exec playwright show-trace "$PWD"/tmp/browser-e2e/<組>/<試験>/trace.zip
+```
+
+窓を開かずに読むときは、`show-trace` の代わりに `trace open` を使い、`trace actions` や `trace console` で見ます。終わったら `trace close` で片付けます。
+
 **やめる条件**: 「まだ直していない」が空になり、main で20回続けて1回目で全部通ったら、`browser.yml` の流し直しと、この一覧を外します。直近の20回は次で見ます。
 
 ```sh
@@ -26,7 +35,7 @@ done
 
 ## 直した
 
-はじめの3つは CI で落ちました。ほかは、画面の更新をわざと40〜80ミリ秒遅らせたビルドで落ちたものです。
+はじめの3つは CI で、最後の2つは手元で落ちました。ほかは、画面の更新をわざと40〜80ミリ秒遅らせたビルドで落ちたものです。
 
 | 試験 | 原因 | 直し |
 | --- | --- | --- |
@@ -46,3 +55,5 @@ done
 | `webmcp-challenge.spec.ts` a human addition and the agent's rewrite of the same paragraph are both kept on approval and after reload | 試験。「保存済み」の印が、まだ前の保存のことを言っている間に読み込み直した | 保存された教材に、直した文が入ってから読み込み直す（`waitForStoredText`） |
 | `whiteboard-region.spec.ts` approves an AI insertion into an empty region without stale selection or synthetic body content | アプリの不具合。「サイドチャットで開く」を押した直後に書いた指示が、欄を空にするときに消えた | 空にするのは教材が替わったときだけにする（#1182） |
 | `table-formula.spec.ts` keeps a formula showing its value while a range is dragged out from it | アプリの不具合。式の入ったマスを押してすぐに引くと、値ではなく式が見えた。試験も、表が編集に入る前に引き始めていた | 遅れて入るカーソルで式を開かない（#1182）。試験は、編集に入ってから引く |
+| `graph2d.spec.ts` runs editor shortcuts while the settings panel is open | 試験。速い機械では、置いたグラフが教材に入る（250ミリ秒まとめる）前に関数を足し、2つが取り消し1回分になった | 教材に入ってから足す |
+| `inline-math-input-keys.spec.ts` the math palette's fraction starts in the denominator as well | アプリの不具合。数式を書いている間に教材の描画が届くと、数式を選んでいないことになり、ポインタを乗せたままの数式パレットが閉じた | 教材を入れ直して動いた選択を、選び直しとして知らせない |

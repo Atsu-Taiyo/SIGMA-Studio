@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createBlankDocument } from "@/lib/blank-document";
+import { createTranslator } from "@/lib/i18n";
 import { futureFigureDocument } from "../../../../tests/helpers/future-figure";
 import { sampleDocument } from "@/lib/sample-document";
 import type { DesktopStorageChangeEvent } from "@/types/desktop";
@@ -375,6 +376,21 @@ describe("browser runtime", () => {
 
     expect(stale).toMatchObject({ ok: false, code: "revision-mismatch", currentRevision: 2 });
     expect((await runtime.library.listFiles())[0].title).toBe("最初");
+  });
+
+  it.each([
+    [new DOMException("The database connection is closing.", "InvalidStateError"), "error.saveFailed"],
+    [new DOMException("The quota has been exceeded.", "QuotaExceededError"), "error.saveQuotaExceeded"],
+  ] as const)("tells the user what to do when the browser refuses a save (%s)", async (failure, key) => {
+    const initialized = await runtime.library.initializeWorkspace();
+    const fileId = initialized.ok ? initialized.state.activeFileId : "";
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failing = createRuntime({ read: backend.read, write: () => Promise.reject(failure) });
+
+    await expect(failing.library.saveDocument(fileId, createBlankDocument("保存できない教材"), { expectedRevision: 1 }))
+      .resolves.toEqual({ ok: false, error: createTranslator("ja", "workspace")(key) });
+    expect(log).toHaveBeenCalledWith(expect.any(String), failure);
+    log.mockRestore();
   });
 
   it("keeps a canonical save successful when version capture fails", async () => {

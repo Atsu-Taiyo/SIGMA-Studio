@@ -671,6 +671,9 @@ test("a one-character AI reference lets the rest of its paragraph edit and persi
   // The reserved character is still selected after the refused replacement: ← moves the caret in front of it.
   // ← from a caret already at the paragraph start is covered by caret-before-block-controls.spec.ts.
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe("一");
+  // Within 200 ms of a focus without a click, ProseMirror takes a caret at the document start for the browser's own reset
+  // and puts the old selection back (`flush` in prosemirror-view). The script above is faster than that; a person is not.
+  await page.waitForTimeout(250);
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.insertText("先頭への追記");
   await expect(targetBlock).toContainText("先頭への追記");

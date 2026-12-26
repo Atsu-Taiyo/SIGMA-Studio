@@ -16,13 +16,24 @@ export function canCaptureRegion(): boolean {
 }
 
 /**
- * 画面が実際に塗り直されるまで待つ。選択枠を隠した直後に撮ると、枠が写り込んだ古いフレームを
- * 掴むことがあるので、2 フレーム分の描画を待ってから取得に進む。
+ * いまの画面が実際に描かれるまで待つ。選択枠を隠した直後に撮ると、枠が写り込んだ古い画面を掴むため。
+ *
+ * requestAnimationFrame を何回か待つだけでは足りない。紙面が重いときや PC が混んでいるときは、
+ * 前の画面をまだ描いているうちに次の合図が来る。描く側 (コンポジター) で動くアニメーションは、
+ * 最初の1コマを描き終えて初めて始まるので、いまの画面に目印を足し、それが始まるのを待つ。
  */
-export function waitForNextPaint(): Promise<void> {
-  return new Promise((resolve) => {
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-  });
+export async function waitForNextPaint(): Promise<void> {
+  // React の描き直しが DOM に入る1フレームを待ってから、目印を同じ画面に載せる。
+  await new Promise((resolve) => { requestAnimationFrame(resolve); });
+  const mark = document.createElement("div");
+  // ウィンドウの左上の角の、ほぼ透明な1画素。撮る範囲 (紙面の内側) には入らない。
+  mark.style.cssText = "position: fixed; top: 0; left: 0; width: 1px; height: 1px; background: white; pointer-events: none;";
+  document.body.append(mark);
+  try {
+    await mark.animate([{ opacity: 0 }, { opacity: 0.01 }], { duration: 1000, iterations: Infinity }).ready;
+  } finally {
+    mark.remove();
+  }
 }
 
 /**

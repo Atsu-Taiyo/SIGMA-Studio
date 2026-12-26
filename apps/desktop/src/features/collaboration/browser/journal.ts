@@ -1,3 +1,4 @@
+import type { SigmaDocument } from "@/features/document";
 import type { MemberRole, OperationIdentity } from "../model/protocol";
 
 export interface BrowserSharedRecord {
@@ -13,6 +14,11 @@ export interface SharedBrowserStore {
   get(actor: string, id: string): Promise<BrowserSharedRecord | undefined>;
   put(record: BrowserSharedRecord): Promise<void>;
   acquire?(actor: string, id: string): Promise<() => void>;
+  /**
+   * Keeps this device's version as a document of the person's own, when the server goes on without what it holds. It resolves once
+   * the document outlives the app. A host without it does not open a material whose unsent edits belong to an earlier version.
+   */
+  keepCopy?(document: SigmaDocument): Promise<void>;
 }
 
 /** A separate, account-scoped Yjs journal. Never reads the browser's local-only SigmaDoc library. */
@@ -50,7 +56,8 @@ export function createSharedBrowserStore(): SharedBrowserStore {
         const transaction = db.transaction("journals", "readwrite");
         transaction.objectStore("journals").put(record, key(record.actorId, record.sharedDocumentId));
         transaction.oncomplete = () => resolve();
-        transaction.onabort = transaction.onerror = () => reject(new Error("BROWSER_JOURNAL_UNAVAILABLE"));
+        // A write that fails aborts its transaction, which then tells why.
+        transaction.onabort = () => reject(new Error("BROWSER_JOURNAL_UNAVAILABLE", { cause: transaction.error }));
       });
     },
   };

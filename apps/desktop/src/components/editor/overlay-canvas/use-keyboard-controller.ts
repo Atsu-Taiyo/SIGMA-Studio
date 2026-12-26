@@ -5,6 +5,7 @@ import {
   mergeShapesById,
   moveShapes
 } from "@/features/drawing";
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import type {
   Dispatch,
@@ -37,7 +38,7 @@ import {
   reanchorShapesByPosition
 } from "./reanchor-model";
 import { type OverlayArrangeAction } from "./reorder-shapes";
-import { NON_MODAL_KEYBOARD_SURFACE_SELECTOR, isComposingKeyboardEvent, isTextInputTarget } from "./selection-command-model";
+import { NON_MODAL_KEYBOARD_SURFACE_SELECTOR, isTextInputTarget } from "./selection-command-model";
 import {
   AnchorMeasurements
 } from "./selection-handles";
@@ -163,7 +164,9 @@ export function useOverlayKeyboardController({
         }
       }
 
-      if (activeTextEditorRef.current?.isFocused) {
+      // A text box ends its own editing on Escape (`text-shape-editor.tsx`); a table cell leaves that to the branch below.
+      const endsTableEditing = event.key === "Escape" && currentMode.id === "overlay.tableEditing";
+      if (activeTextEditorRef.current?.isFocused && !endsTableEditing) {
         return;
       }
 

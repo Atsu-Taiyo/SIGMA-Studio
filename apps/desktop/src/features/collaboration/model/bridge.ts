@@ -31,6 +31,11 @@ export interface SessionInfo {
 export interface SyncDetail {
   pendingOperations: number;
   pendingAssets: number;
+  /**
+   * The material went on to another version (`epoch-error`) and this device has, or may have, edits that it lacks: they are
+   * kept in a copy before it is opened. Without this the app opens it by itself (MISS.md R44).
+   */
+  held?: boolean;
   recovery?: SyncRecovery;
   refusal?: SyncRefusal;
 }
@@ -133,7 +138,7 @@ export type CollaborationEvent =
       fileId: string;
       epoch: number;
       update: string;
-      /** The marks this device gave its own references because of `update`, to be applied after it (MISS.md R37). */
+      /** What this device wrote because of `update`, to be applied after it: marks for its own references (MISS.md R37), or the first page (R43). */
       marks?: string;
       identity: OperationIdentity;
       approvalIds?: string[];

@@ -231,7 +231,7 @@ import {
   OPTIONAL_PROBLEM_AREAS,
   resolveProblemAreaTransition,
 } from "./page-canvas/problem-area-model";
-import { ProblemAreaFlowUnit,problemAreaLabel } from "./page-canvas/problem-area-view";
+import { ProblemAreaFlowUnit,problemAreaMenuLabel } from "./page-canvas/problem-area-view";
 import {
   buildFragmentTypesetting,
   buildRenderUnits,
@@ -243,7 +243,7 @@ import {
   reconcileRenderUnits,
   SIDE_NOTE_IN_COLUMN_GAP,
 } from "./page-canvas/render-units";
-import { RunningRegionControls, RunningRegionPageView } from "./page-canvas/running-region-view";
+import { RunningRegionControls, RunningRegionPageView, type RunningFigureSurface } from "./page-canvas/running-region-view";
 import { mergeSelectionExtensions } from "./page-canvas/selection-extension-merge";
 import { OverlayMenuExtras } from "./overlay-canvas/menu-slots";
 import { SelectionActionPopover, SelectionMenuExtras } from "./page-canvas/SelectionActionPopover";
@@ -343,6 +343,7 @@ const resolveApplicationFonts: ApplicationFontResolver = (resourceIds) => {
 
 function PageCanvasEditorImpl({
   document,
+  getDocument,
   selectedId,
   selectedInlineMath,
   commentThreads = [],
@@ -736,11 +737,11 @@ const {
       detail: { boxId, focusTitle: true },
     }));
   }, []);
-  const unwrapBoxFromContextMenu = useCallback((boxId: string) => {
+  const unwrapBoxFromContextMenu = useStableCallback((boxId: string) => {
     if (!onUnwrapBox?.(boxId)) return;
     blockSelectionAnchorRef.current = null;
     setBlockSelection(EMPTY_BLOCK_SELECTION);
-  }, [onUnwrapBox]);
+  });
   const deleteBoxFromContextMenu = useCallback((boxId: string) => {
     onDelete(boxId);
     onSelect(null);
@@ -1478,6 +1479,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   }, [blockAffordancesEnabled, blockDrag, resolveBlockAffordanceAtPoint]);
 
   const hoverShape = useMemo(() => createShapeHover(), []);
+  const runningFiguresRef = useRef<RunningFigureSurface>(null);
   const pickBodyShape = useCallback((event: ReactMouseEvent<HTMLElement> | ReactPointerEvent<HTMLElement>) => {
     const target = event.target instanceof Element ? event.target : null;
     if (isOverlayEditing || runningRegionEditKind || !visibleBodyHitShapes.length ||
@@ -1505,6 +1507,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     updateBlockAffordanceHover(event.clientX, event.clientY, event.target);
     const hit = event.buttons || isWhiteboard ? undefined : pickBodyShape(event);
     hoverShape(event.currentTarget, hit?.route === "overlayShape" ? hit.shape : undefined, event.target);
+    runningFiguresRef.current?.hover(event);
   }, [getOverlayPointFromClient, updateBlockAffordanceHover, hoverShape, isWhiteboard, pickBodyShape]);
 
   /**
@@ -2456,8 +2459,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     blockId: string,
     selection?: ManualTextPageBreakSelection | null,
   ): boolean => {
-    // 本文エディタへ渡る (memo の関門を越える) ので、文書は ref から読み、打鍵ごとに作り直さない。
-    const document = pageDocumentRef.current;
+    // 本文エディタへ渡る (memo の関門を越える) ので、文書は呼ばれたときに読み、打鍵ごとに作り直さない。
+    // 描いた文書には打った直後の文字がまだ無く、最初の行の後ろでも「前に何も無い」として断ってしまう。
+    const document = getDocument?.() ?? pageDocumentRef.current;
     if (!canInsertManualBreakAtBlock(document, blockId)) {
       return false;
     }
@@ -2512,7 +2516,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       scheduleTextBlockFocus(pageContentRef.current, fallbackBlockId, "start");
     }
     return true;
-  }, [onSelect, updateBreakBefore]);
+  }, [getDocument, onSelect, updateBreakBefore]);
 
   // Shared by both the body and problem context menus (the latter reuses it for breaks placed
   // on blocks inside a problem's prompt/hints/solution area): flips the manual break on/off for
@@ -2638,6 +2642,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
 
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest(".page-column-rule-control")) return;
+    if (runningFiguresRef.current?.openMenu(event)) return;
     const canvas = canvasRef.current;
     const hit = pickBodyShape(event);
     const contextShape = hit?.route === "overlayShape" ? hit.shape : undefined;
@@ -2871,6 +2876,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     if ((event.ctrlKey || event.metaKey) && target?.closest(".page-running-editor-band")) {
       return;
     }
+    // 編集中のヘッダー/フッターの図で、帯の外へはみ出した部分。図に当たらない押下は本文へ通す。
+    if (runningFiguresRef.current?.press(event)) return;
 
     const targetIsLayoutControl = !!target?.closest(".page-margin-ruler, .page-running-edge");
     const point = getPagePointerContext({
@@ -3369,6 +3376,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           onPointerMove={updateLastPagePointerPoint}
           onPointerLeave={() => {
             hoverShape();
+            runningFiguresRef.current?.hover();
             if (!blockDrag.isDragging()) {
               lastAffordancePointRef.current = null;
               setBlockAffordance(EMPTY_BLOCK_AFFORDANCE_HOVER);
@@ -3476,6 +3484,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   mathFractionSizing={mathFractionSizing}
                   editingKind={runningRegionEditKind}
                   editingPageNumber={runningRegionEditPageNumber}
+                  figureSurfaceRef={runningFiguresRef}
                   resizing={runningRegionResize}
                   focusRequest={runningRegionFocusRequest}
                   historyRevision={historyRevision}
@@ -3559,6 +3568,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   className={spaceAfterFollowerUnitClass(unit.id) || undefined}
                   data-flow-unit-id={unit.id}
                   data-text-run-group={textRunGroupByUnitId.get(unit.id)?.groupId}
+                  data-text-run-continues={units[index + 1]?.type === "textFlow" || undefined}
                   {...getFlowDisplacementProps(unitDisplacements[unit.id]).attributes}
                   style={mergeFlowUnitStyle(getFlowUnitPlacementStyle(unit, modelUnitDisplacements[unit.id], metrics, isColumnPage), unitDisplacements[unit.id])}
                 >
@@ -4189,7 +4199,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 setProblemContextMenu(null);
               }}
             >
-              {tEditorText("pageMenu.addArea", { replace: { area: problemAreaLabel(hiddenArea, tEditorText) } })}
+              {tEditorText("pageMenu.addArea", { replace: { area: problemAreaMenuLabel(hiddenArea, tEditorText) } })}
             </ContextMenuItem>
           ))}
           {OPTIONAL_PROBLEM_AREAS.includes(problemContextMenu.area) && (
@@ -4201,7 +4211,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 setProblemContextMenu(null);
               }}
             >
-              {tEditorText("pageMenu.deleteArea", { replace: { area: problemAreaLabel(problemContextMenu.area, tEditorText) } })}
+              {tEditorText("pageMenu.deleteArea", { replace: { area: problemAreaMenuLabel(problemContextMenu.area, tEditorText) } })}
             </ContextMenuItem>
           )}
           <ContextMenuItem

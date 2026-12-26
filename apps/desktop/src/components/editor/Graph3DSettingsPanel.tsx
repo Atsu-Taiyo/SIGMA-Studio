@@ -65,6 +65,7 @@ import {
 } from "@/features/rendering/adapters/three";
 import { createGraph3DDisplayAnnotations } from "@/features/rendering/core";
 import { downloadGeneratedFile } from "@/lib/download-file";
+import { isRedoAliasShortcut } from "@/lib/editor-command-shortcuts";
 import { createId } from "@/lib/id";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
@@ -246,11 +247,12 @@ export function Graph3DSettingsPanel({
    * 数式欄だけは MathLive の入力履歴に任せる — まだ spec に確定していない打鍵を戻す先はそちらしかない。
    */
   const handleUndoShortcut = (event: ReactKeyboardEvent<HTMLElement>) => {
-    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "z") return;
+    const redoAlias = isRedoAliasShortcut(event);
+    if (!redoAlias && (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "z")) return;
     if (event.target instanceof Element && event.target.closest("math-field")) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.shiftKey) onRedo();
+    if (redoAlias || event.shiftKey) onRedo();
     else onUndo();
   };
 
@@ -1386,6 +1388,7 @@ const IntersectionEditor = memo(function IntersectionEditor({
             onChange={(opacity) => patchFill({ opacity })}
           />
           <SwitchField
+            className={styles.styleSwitch}
             label={tShape("graph3dUi.outline")}
             checked={region.showEdges !== false}
             onCheckedChange={(showEdges) => update((current) => ({ ...current, showEdges }))}
@@ -1886,6 +1889,7 @@ function ObjectStyleRow({
           onChange={(opacity) => onChange((current) => ({ ...current, style: { ...current.style, opacity } }))}
         />
         <SwitchField
+          className={styles.styleSwitch}
           label={tShape("graph3dUi.wireframe")}
           checked={wireframe}
           onCheckedChange={(next) => onChange((current) => ({ ...current, style: { ...current.style, wireframe: next } }))}

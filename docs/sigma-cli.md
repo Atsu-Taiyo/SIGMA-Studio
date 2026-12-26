@@ -1,10 +1,18 @@
 # 手元の教材と共有教材を CLI（macOS / Linux）から操作する
 
-利用者向けの手順（`sigma.cjs` の入手、手元の教材の作成と検査、PDF の書き出し、共有教材の検索、コマンド一覧）は、Web の使い方ガイドの [「CLI の使い方とコマンド一覧」](https://sigma.chocoschools.com/docs/cli/) にあります。この文書はエージェントと開発者向けに、各コマンドの細かな使い方と、配布・互換の決まりをまとめます。
+利用者向けの手順（`sigma.cjs` の入手、手元の教材の作成と検査、PDF の書き出し、共有教材の検索、コマンド一覧）は、Web の使い方ガイドの [「CLI の使い方とコマンド一覧」](https://sigma.chocoschools.com/docs/cli/) にあります。AI エージェントへ URL 1 本で自動導入させたい場合はリポジトリ直下の **[`CLI.md`](../CLI.md)** を渡してください。この文書はエージェントと開発者向けに、各コマンドの細かな使い方と、配布・互換の決まりをまとめます。
 
 ## 配布版を導入・更新する
 
-CLI を**実行する環境**（Mac、Linux、エージェントの VM など）で、ガイドの [CLI の章](https://sigma.chocoschools.com/docs/cli/) の手順に沿って `sigma.cjs` を取得し、指定された SHA-256 を照合します。ガイドには最新版の URL と SHA-256 が載っています。別の版を使うときは、[公式 Releases](https://github.com/Atsu-Taiyo/SIGMA-Studio/releases) の **Assets** にある `sigma.cjs` と、同じ Assets の SHA-256 を使います（「Source code」は CLI の配布ファイルではありません）。`install-sigma.sh` はダウンロードした一時ファイルの SHA-256 が一致してから、既存の通常ファイル `sigma.cjs` を同じディレクトリ内で原子的に置き換えます。不一致や配置失敗なら旧版を残します。リンクやディレクトリは置き換えません。
+CLI を**実行する環境**（Mac、Linux、エージェントの VM など）では、[`apps/desktop/cli/install-sigma.sh`](../apps/desktop/cli/install-sigma.sh) に `--latest`（または `--tag <tag>`）を渡すだけで、GitHub Releases（`v*` と CLI 単独リリース `cli-v*` のうち最大バージョン）から `sigma.cjs` と SHA-256 を取得・照合して原子的に配置し、必要なヘッドレス Chromium まで整えられます。
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Atsu-Taiyo/SIGMA-Studio/main/apps/desktop/cli/install-sigma.sh | sh -s -- --latest ./sigma.cjs
+# 特定の版を指定する場合
+curl -fsSL https://raw.githubusercontent.com/Atsu-Taiyo/SIGMA-Studio/main/apps/desktop/cli/install-sigma.sh | sh -s -- --tag cli-v0.2026.941 ./sigma.cjs
+```
+
+手動で URL と SHA-256 を明示して導入する場合は、ガイドの [CLI の章](https://sigma.chocoschools.com/docs/cli/) または [公式 Releases](https://github.com/Atsu-Taiyo/SIGMA-Studio/releases) の **Assets** にある `sigma.cjs` と SHA-256 を使います（「Source code」は CLI の配布ファイルではありません）。`install-sigma.sh` はダウンロードした一時ファイルの SHA-256 が一致してから、既存の通常ファイル `sigma.cjs` を同じディレクトリ内で原子的に置き換えます。不一致や配置失敗なら旧版を残します。リンクやディレクトリは置き換えません。
 
 照合が済んだら、エージェントが使う前に次を確かめます。
 
@@ -143,33 +151,45 @@ node sigma.cjs local preview lesson.sigma --png-dir pages-with-numbers --pdf num
 
 `enabled:false` は文字と図を残して非表示にし、`text:""` は指定した文字だけを消します。共通の `blocks` が複数なら変更対象の段落・見出しの `blockId`、`children` が複数なら文字の `runIndex`（数式も含めた配列の0始まり）を帯の中に指定します。数式、図、ページ専用の文は置換しません。共有教材でも同じ入力に `fileId` を加え、`check-server` で互換を確認してから `call update_page_layout` を使います。
 
-### 最初に用紙と授業プリントの型を選ぶ
+### 最初に用紙サイズやテンプレートを選ぶ
 
 ```sh
 node sigma.cjs local create memo.sigma --paper-size A5
-node sigma.cjs local create exercise.sigma --title 二次関数 --paper-size B5 --template classroom-thirds
-node sigma.cjs local create answer.sigma --paper-size B4 --template classroom-columns
 node sigma.cjs local create custom.sigma --paper-size 170.5x241.7
+node sigma.cjs local create lesson.sigma --template guided_examples --title 二次関数
+node sigma.cjs local create exam.sigma --template todai --title 数学演習
 ```
 
-`--paper-size` だけなら白紙です。指定がなければ従来どおり A4 縦の白紙です。授業プリントを選ぶと、「見通し」「解答」「検算」の記入用紙から始めます。
+`--paper-size` を指定するとその用紙寸法の白紙から始めます。指定がなければ従来どおり A4 縦の白紙です。規格名は A3・A4・A5・B4・B5（B 系列は JIS、B5 は 182 × 257 mm）。A5 は既存のアプリでも開けるよう、148 × 210 mm の `custom` として保存します。別寸法は幅と高さを mm 単位で、`x` または `×` で区切ります（各辺 70～1000 mm）。寸法を自動で入れ替えません。
 
-| 型 | 規格名を指定したときの向き・既定の紙 | 本文の並び方 |
-| --- | --- | --- |
-| `classroom-thirds` | 縦・A4 | 一段の本文幅いっぱいに、上・中・下の順で同じ高さの問題枠を3つ。枠の間は4 mm、各見出しは10 mm、端数調整用に下に約1 mmを残します。 |
-| `classroom-columns` | 横・B4 | 細い縦罫で区切った左右3段組。左から読み、2問目と3問目の前で改段します。独立した固定枠ではありません。 |
+`--template` には、`template list` に並ぶアプリ共通の**公式デザインテンプレート9種**（ID `official_template_*` または短縮キー `guided_examples`・`stepped_examples`・`keypoint_examples`・`kyotsu_test`・`todai`・`kyodai`・`english_reading`・`english_grammar`・`english_writing`）と、**ユーザー登録テンプレート**（ID または一意な名前）を指定できます。公式・ユーザーテンプレートは自身の用紙設計を使うため、`--paper-size` とは併用できません。`--paper-size` / `--template` の重複指定や `--input-file` との併用は保存前に止まります。共有する場合は、手元で検品してから `create 教材名 --from exam.sigma` を使います。
 
-規格名は A3・A4・A5・B4・B5（B 系列は JIS、B5 は 182 × 257 mm）。A5 は既存のアプリでも開けるよう、148 × 210 mm（横なら 210 × 148 mm）の `custom` として保存します。別寸法は幅と高さを mm 単位で、`x` または `×` で区切ります。各辺 70～1000 mm。型を選ぶ場合は短辺 100 mm 以上・長辺 148 mm 以上で、その型と同じ向きにします。寸法を自動で入れ替えません。規格名と寸法の重複、向きの違い、`--input-file` との併用は保存前に止まります。
+### デザインテンプレートを一覧・参照・登録する（`template`）
 
-この2つは `local create` 専用で、公式ギャラリーの ID を指定する機能ではありません。共有する場合は、手元で検品してから `create 教材名 --from exercise.sigma` を使います。
-
-**編集と検品**：`local read exercise.sigma --full` で `data.document.content` の各問題の ID を調べます。`edit_problem` の `action:"update"` で見出しは `lead`、本文は `prompt` を別々に差し替えられます。省略した側は残ります。図表は本文を決めてから段落の ID に固定します。解答欄の記入指示と模範解答は別です。後者は生徒版に出ないよう `solution` に入れます。
-
-縦3分割は作成時の用紙に合わせた**最小高**です。後で用紙や内容を変えても文字や枠を自動で縮めません。長文や解説は後続の枠を押し下げ、次の段やページに続くことがあります。1枚で配る場合は、終了コードだけでなく `data.pageCount` が 1 であること、数式の右端や図表が切れていないことを配布する版で確かめます。
+ログイン不要・オフラインで、アプリ共通の公式デザインテンプレート9種とユーザー登録テンプレートを横断参照し、手元の `.sigma` 教材をテンプレートとして登録・更新・改名・削除できます。
 
 ```sh
-node sigma.cjs local check exercise.sigma --paper --output-profile student
-node sigma.cjs local preview exercise.sigma --output-profile student --pdf exercise.pdf --png-dir exercise-pages
+node sigma.cjs template list
+node sigma.cjs template list --source official
+node sigma.cjs template show guided_examples
+node sigma.cjs template show todai --png-dir ./tpl-preview
+node sigma.cjs template show kyotsu_test --full
+node sigma.cjs template save lesson.sigma --name 週テストB5 --dry-run
+node sigma.cjs template save lesson.sigma --name 週テストB5
+node sigma.cjs template save revised.sigma --update <templateId>
+node sigma.cjs template rename <templateId> --name 週テストB5改訂版
+node sigma.cjs template delete <templateId> --yes
+```
+
+- **参照出力（`template show`）**: 既定で AI がスタイルをそのまま参考にできる `data.design`（用紙・余白・段組・柱とノンブルの揃えと文字サイズ・使用フォントと文字サイズ分布・色パレット・問題枠・囲み枠の `styleId` と `frame`・リスト番号形式・余白リズム）、`data.outline`（トップレベル骨格）、`data.sampleBlocks`（代表ブロック JSON、`--sample-blocks <n>` で件数調整）、`data.usage.pageLayoutPatch`（`update_page_layout` 用パッチ。`preset:"custom"` 時は `customSizeMm` を使用）、公式部品一覧 `data.materialParts` を返します。`--full` で完全な `SigmaDocument` JSON、`--png-dir <dir>` で SIGMA の実レンダラーによる紙面プレビュー画像を書き出せます（`--output-profile` 省略時の既定は公式テンプレが `teacher`、ユーザーテンプレが `student` で、デスクトップのテンプレートギャラリーと一致します）。
+- **保存先とデスクトップ版との共有**: `--templates-dir <dir>` ＞ 環境変数 `SIGMA_STUDIO_USER_DATA_DIR` ＞ デスクトップ版 `<userData>`（`data/library.json` または `data/templates.json` があるとき自動共有）＞ CLI 単体環境（Linux VM 等では `${XDG_CONFIG_HOME:-~/.config}/sigma`）の順に解決し、`<dir>/data/templates.json` を排他ロックつきで読み書きします。空の `--templates-dir`・シンボリックリンク・不正形式のテンプレート ID は拒否されます。デスクトップ版と共有している場合、`--workspace` を省くと `library.json` のアクティブなワークスペース ID を自動で選び、`library.json` に無い `--workspace` や `--update` と `--workspace` の併用は拒否します。サムネイルは `templates.json` には保存せず、アプリ側で自動描画されます。
+- **保護ルール**: 公式テンプレート（`official_template_*`）は更新・改名・削除できません。`template delete` は `--yes` を付けるまで削除せず確認結果だけを返します。`template save` はスキーマ・未知図形・欠落・`getDocumentIssues` を検証します。未変更行や改名時の未知フィールドはそのまま保持され、重複 ID がある場合は何も書き換えずに拒否します。
+
+**編集と検品**：`local read exam.sigma --full` で `data.document.content` の各問題の ID を調べます。`edit_problem` の `action:"update"` で見出しは `lead`、本文は `prompt` を別々に差し替えられます。省略した側は残ります。図表は本文を決めてから段落の ID に固定します。解答欄の記入指示と模範解答は別です。後者は生徒版に出ないよう `solution` に入れます。1枚で配る場合は、終了コードだけでなく `data.pageCount` が 1 であること、数式の右端や図表が切れていないことを配布する版で確かめます。
+
+```sh
+node sigma.cjs local check exam.sigma --paper --output-profile student
+node sigma.cjs local preview exam.sigma --output-profile student --pdf exam.pdf --png-dir exam-pages
 ```
 
 ### 数学プリントの書体を役割別に揃える
@@ -608,6 +628,10 @@ node sigma.cjs local call lesson.sigma edit_text --input-file input.json --dry-r
 | `preflight [--profile <name> \| --task-profile <name>] [--document <fileId>] [--json] [--non-interactive]` | 必須スキル・権限（`--document` 指定時は対象教材の編集可否まで、未指定時はトークン権限のみ）・PDF レンダラー・同梱日本語フォントを非対話で事前確認する。必須条件が欠けると終了コード 1 で理由と対処を返す |
 | `skill list` / `skill show <id> [--json]` | リリースと同版の同梱公式スキル一覧と本文をオフラインで参照する |
 | `skill print` / `skill export <directory> [--skill <id> \| --all]` | CLI 用 `SKILL.md` または公式スキルを表示・書き出す |
+| `template list [--source all\|official\|user] [--workspace <id>] [--query <text>] [--templates-dir <dir>]` | 公式9種・ユーザー登録のデザインテンプレートを一覧する（オフライン） |
+| `template show <id\|key\|name> [--full] [--sample-blocks <n>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook] [--templates-dir <dir>]` | テンプレートの用紙・書体・枠・見本ブロック JSON と任意の紙面 PNG を取得する（オフライン） |
+| `template save <file.sigma> --name <テンプレ名> [--workspace <id>] [--update <templateId>] [--dry-run] [--allow-loss] [--templates-dir <dir>]` | `.sigma` 教材を検証してユーザーテンプレートとして登録・更新する（オフライン） |
+| `template rename <id> --name <新名称> [--templates-dir <dir>]` / `template delete <id> [--dry-run] [--yes] [--templates-dir <dir>]` | ユーザーテンプレートの名前変更・削除（`delete` は `--yes` 必須、公式は変更不可） |
 | `login` | 標準入力からトークンを受け取り、接続を確認して保存する |
 | `account delete [--yes] [--delete-shared-materials] [--cancel-subscription]` | アカウントを削除する（[アカウントを削除する](#アカウントを削除する)）。エージェント用トークンでは使えず、毎回ブラウザで Google にサインインする |
 | `check-server` | 接続先のサーバーとこの CLI に互換があるかを、公開の `/health` と `/contract` を読むだけで確かめる（トークン不要） |
@@ -624,7 +648,7 @@ node sigma.cjs local call lesson.sigma edit_text --input-file input.json --dry-r
 | `operations [id]` | 保存された編集操作の状態と再開手順を一覧、または操作IDで表示する（リクエスト本文は含まない） |
 | `resume <id> --yes` | 未反映と確定した操作を、書き込み権限・元の教材の範囲・同じ epoch と revision のときだけ明示的に再開する。反映有無が不明・競合の操作は再送しない |
 | `preview <draft.json\|fileId> [--review <dir>] [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>] [--confirm-revision <confirmation>]` | `--dry-run --draft-out` の下書きを共有教材へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG として出力する。`--review` は共有教材の fileId も受け取り、回ごとに前との違いを出す（[見ながら直す](#見ながら直す--review)）。`--inspect` は出力先なしで単独実行でき、ページ基準 CSS px の実測矩形・段組・図形のアンカー・検査結果を返す（目視確認は別途必要）。`--ignore-overlap` は `--inspect` と一緒に意図した1組だけを指定する。下書きの `baseRevision` が現在と違えば `REVISION_MISMATCH` で止まり、`--allow-stale` は確認用で反映には使わない。（`--png-dir` は空または新規フォルダのみ許可。ページ画像はそのフォルダの中の一時フォルダに作ってから置くので、同じフォルダへ同時に書き出しても片方だけが成功し、ページは混ざらない。`--pdf` もその実行だけの一時フォルダに書いてからページ画像の後に名前を変え、PDF を保存できなかったときや途中で止めたときはその回に置いたページ画像を片付けるので、同じコマンドで再試行できる（[書き出しの途中で止まったとき](#書き出しの途中で止まったとき)）。空でないフォルダを断ったときは `error.nextAction` に、消すファイルか別のフォルダを示す。欠けた画像は PDF と同じく `PDF_IMAGE_UNAVAILABLE` で失敗） |
-| `pdf <fileId> <output.pdf> [--output-profile teacher\|student\|answerBook] [--confirm-revision <confirmation>]` | 教材を PDF に書き出す。既定はアプリの「PDFを書き出す」（解答つき）と同じ紙面になる（[PDF に書き出す](#pdf-に書き出す)） |
+| `pdf <fileId> <output.pdf> [--output-profile teacher\|student\|answerBook] [--confirm-revision <confirmation>]` | 教材を PDF に書き出す。既定はアプリの「出力する」の PDF（解答つき）と同じ紙面になる（[PDF に書き出す](#pdf-に書き出す)） |
 | `mcp [--yes]` | 同じ共有教材ツールを stdio MCP で提供する（stdout は JSON-RPC のみ） |
 
 編集に指定する `expectedRevision` は `read` の値を使います。`list` に含まれる `revision: 0` は文書のスナップショットをまだ読んでいないことを表します。`--dry-run` は既存の編集ツールで下書きを検証し、下書きと差分を返します。`--dry-run --draft-out draft.json` で保存した下書きを `preview draft.json --pdf preview.pdf --png-dir ./pages` に渡すと、共有教材の revision を変えずに実レンダラーの紙面を検品できます。削除ツールを実行する場合は、利用者の指示に基づいて `--yes` を付けます。`preview` は下書きの `baseRevision` と現在の revision を照合して `revisionMatches` を返し、一致しなければ `REVISION_MISMATCH` で止まります。修正後は同じ revision の下書きで再レンダーし、反映後は `pdf` の最終 PDF を承認済みの preview と見比べます。
@@ -702,7 +726,7 @@ node sigma.cjs local pdf lesson.sigma ./local-review.pdf  # 手元の .sigma の
 
 共同編集サーバーは、エージェントの `GET /documents/{id}/snapshot` で対象版と一緒に `pdfRevision: { actorId, lastOtherSeq }` を返せます。`actorId` は現在のアカウント。`lastOtherSeq` は同じ epoch でそのアカウント以外の最後の確定操作番号（他者による初期作成や復元等は 0）。他者の変更がないと証明できる場合だけ `null`。履歴が不完全な場合は `pdfRevision` を省略します。CLI はこの情報を返さない従来のサーバーでも、直前に確認済みの同一版を除き、版ごとに確認を求めます。教材の所有者・最後の編集者・時刻からは推定しません。
 
-デスクトップ版の「PDFを書き出す」と同じ紙面（解答つき）の PDF を作ります。CLI はデスクトップ版の表示部品（静的ビルドの `/print` ルートと、その JavaScript・CSS・フォント）を `sigma.cjs` に同梱しており、VM のヘッドレス Chromium でそれを開いて、アプリと同じ出力処理（`apps/desktop/electron/pdf-output-session.ts`）で印刷します。確定済みのページをまとめて印刷し（長い教材は最大4枚の隠しページで並列）、ページ数と用紙サイズを検証してから結合します。CLI 用の別の描き方はありません。同じ処理は MCP のツール `export_pdf`（`call export_pdf` や `mcp`）からも呼べます。
+デスクトップ版の「出力する」の PDF と同じ紙面（解答つき）の PDF を作ります。CLI はデスクトップ版の表示部品（静的ビルドの `/print` ルートと、その JavaScript・CSS・フォント）を `sigma.cjs` に同梱しており、VM のヘッドレス Chromium でそれを開いて、アプリと同じ出力処理（`apps/desktop/electron/pdf-output-session.ts`）で印刷します。確定済みのページをまとめて印刷し（長い教材は最大4枚の隠しページで並列）、ページ数と用紙サイズを検証してから結合します。CLI 用の別の描き方はありません。同じ処理は MCP のツール `export_pdf`（`call export_pdf` や `mcp`）からも呼べます。
 
 ### 共有教材の確認済みの版を渡す
 
@@ -835,9 +859,11 @@ env -u SIGMA_COLLABORATION_URL -u SIGMA_COLLABORATION_REVISION node dist-cli/sig
 
 アプリを出さずに CLI だけを配るときは、版を上げてマージしたコミットに `cli-v<版>` のタグを付け、`gh release create cli-v<版> --latest=false` で Release を作ります。`v*` のタグはアプリの Release と npm の公開を動かし、latest の Release はアプリの自動更新と Microsoft Store の配布が読むためです。
 
-配布先を決めたら、成果物の HTTPS URL と SHA-256 を添えて案内します。リポジトリの `apps/desktop/cli/install-sigma.sh` は、macOS / Linux のどちらでも検証済みの `sigma.cjs` を配置し、Chromium が無ければ `setup-chromium` でヘッドレスシェルまで整えます（Chromium 導入を省く場合は `--skip-chromium`、Linux 非 root で `sudo` を使って OS パッケージまで導入したい場合は `--with-deps`、root コンテナ等で OS パッケージ導入を省く場合は `--without-deps`）。
+配布先を決めたら、[`CLI.md`](../CLI.md) の導入リンク、または成果物の HTTPS URL と SHA-256 を添えて案内します。リポジトリの `apps/desktop/cli/install-sigma.sh` は、macOS / Linux のどちらでも `--latest`（`v*`・`cli-v*` から最大バージョンを自動選択）・`--tag <tag>`・従来の 3 引数（`<https-asset-url> <sha256> <destination>`）のすべてに対応し、検証済みの `sigma.cjs` を配置して Chromium が無ければ `setup-chromium` でヘッドレスシェルまで整えます（Chromium 導入を省く場合は `--skip-chromium`、Linux 非 root で `sudo` を使って OS パッケージまで導入したい場合は `--with-deps`、root コンテナ等で OS パッケージ導入を省く場合は `--without-deps`）。
 
 ```sh
+sh install-sigma.sh --latest ./sigma.cjs
+sh install-sigma.sh --tag cli-v0.2026.941 ./sigma.cjs
 sh install-sigma.sh "$SIGMA_CLI_ASSET_URL" "$SIGMA_CLI_SHA256" ./sigma.cjs
 ```
 

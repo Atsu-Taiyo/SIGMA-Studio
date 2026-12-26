@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
 import { WorkspaceItemList } from "./WorkspaceItemList";
-import { WorkspaceFileActionMenu } from "./WorkspaceContextMenus";
+import { WorkspaceCreateContextMenu, WorkspaceFileActionMenu, WorkspaceNavContextMenu } from "./WorkspaceContextMenus";
 import { WorkspaceSharingDialog } from "./WorkspaceSharingDialog";
 import type { CatalogSharingDetails, LocalSharingTarget, SharedCatalogBridge, SharedCatalogStatus } from "@/lib/runtime/shared-catalog";
 import * as bridgeModule from "@/lib/desktop-bridge";
@@ -102,6 +102,39 @@ describe("workspace menu targets", () => {
     await click(removeFile);
     expect(onToggleBookmark.mock.calls).toEqual([["folder", "f"], ["file", "d"]]);
     expect(onItemClick).not.toHaveBeenCalled(); expect(onOpenFolder).not.toHaveBeenCalled(); expect(onOpenFile).not.toHaveBeenCalled();
+  });
+  it("the 新規 menu holds only making operations, also inside a folder; the folder's own menu keeps its operations", async () => {
+    const making = ["新しい教材", "取り込む…", "新しいフォルダ"];
+    const menu = () => document.querySelector('[role="menu"]')!;
+    const rows = () => Array.from(menu().querySelectorAll('[role="menuitem"]'), (item) => item.textContent);
+    const onCreateDocument = vi.fn();
+    const folderMenu = (createOnly: boolean) => (
+      <WorkspaceCreateContextMenu
+        key={String(createOnly)} menu={{ x: 40, y: 60, folderId: folder.id, createOnly }} folderName={folder.name} onClose={vi.fn()}
+        onCreateFolder={vi.fn()} onCreateDocument={onCreateDocument} onImport={vi.fn()} onCreateWorkspace={vi.fn()}
+        onShare={vi.fn()} onToggleFolderBookmark={vi.fn()} onRenameFolder={vi.fn()} onDeleteFolder={vi.fn()}
+      />
+    );
+    act(() => root.render(folderMenu(true)));
+    expect(menu().getAttribute("aria-label")).toBe("新規");
+    expect(rows()).toEqual([...making, "新しいワークスペース"]);
+    // 作る先は、開いているフォルダのまま。
+    await press("ArrowDown"); await press("Enter"); await settle();
+    expect(onCreateDocument.mock.calls).toEqual([[folder.id]]);
+
+    act(() => root.render(folderMenu(false)));
+    expect(menu().getAttribute("aria-label")).toBe("数学 の操作");
+    // 消す操作は、教材・ワークスペースのメニューと同じく一番下。
+    expect(rows()).toEqual(["共有する", "ブックマークに追加", "名前を変更", ...making, "新しいワークスペース", "削除"]);
+
+    act(() => root.render(
+      <WorkspaceNavContextMenu
+        menu={{ x: 40, y: 60, workspaceId: workspace.id }} workspace={workspace} targetIsActive saving={false} deleteDisabled={false} deleteDisabledReason={null}
+        onClose={vi.fn()} onShare={vi.fn()} onRename={vi.fn()} onCreateFolder={vi.fn()} onCreateDocument={vi.fn()} onImport={vi.fn()} onDelete={vi.fn()}
+      />,
+    ));
+    expect(menu().getAttribute("aria-label")).toBe("授業 の操作");
+    expect(rows()).toEqual(["共有する", "名前を変更", ...making, "ワークスペースを削除"]);
   });
   it("file menu is a named menu: arrows skip disabled actions and Escape gives focus back to the trigger", async () => {
     const trigger = document.createElement("button"); document.body.append(trigger); trigger.focus();

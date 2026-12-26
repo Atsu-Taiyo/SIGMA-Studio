@@ -14,13 +14,15 @@ import { isDocumentWritable } from "@/features/document-session/writable";
 import { DocumentSessionContext,DocumentWritableContext,DocumentWriteReport,DocumentWriteReportContext } from "./document-session-context";
 import { DOCUMENT_BLOCK_OPERATION_PORTS } from "./editor-shell/document-operation-ports";
 import { useProblemLibraryInsert } from "./editor-shell/use-problem-library-insert";
+import { movesSelectedBlock } from "./editor-shell/body-selection";
+import { resolveHistoryCaret, type EditorHistorySelection } from "./editor-shell/history-caret";
 import { scheduleEditorBlockFocus } from "./editor-shell/editor-focus";
 import { useEditorHost } from "./editor-shell/editor-host";
 import type { AiEditAttachment,AiEditPreviewState,AiEditReference,AiEditShapeOnlyPreview,AiProposalApplyOutcome } from "./editor-shell/editor-host-contracts";
-import { EditorPrintPreview } from "./editor-shell/editor-print-preview";
 import { tAi,tEditor,tShape,tWorkspace } from "./editor-shell/editor-translations";
 import { writeToSession } from "./editor-shell/write-to-session";
 import { statusAfterTabRecord } from "./editor-shell/tab-record-status";
+import { useForgetOpenedBackups } from "./editor-shell/SaveStatusIndicators";
 import { sessionReadOnlyExtensions } from "./editor-shell/session-read-only-extensions";
 import { useAiInlineGeometry } from "./editor-shell/use-ai-inline-geometry";
 import { useAiSurfaceController } from "./editor-shell/use-ai-surface-controller";
@@ -60,7 +62,7 @@ import { MaterialLibraryDialogs } from "./editor-shell/material-library-dialogs"
 import { useCommandPalette } from "./editor-shell/use-command-palette";
 import { useCommentActions } from "./editor-shell/use-comment-actions";
 import { useDesktopMenuActions } from "./editor-shell/use-desktop-menu-actions";
-import { useDocumentFileCommands } from "./editor-shell/use-document-file-commands";
+import { sigmaFileName, useDocumentFileCommands } from "./editor-shell/use-document-file-commands";
 import { useDocumentSaveBoundary } from "./editor-shell/use-document-save-boundary";
 import { useEditorCommandRouting } from "./editor-shell/use-editor-command-routing";
 import { useExternalDocumentOpen } from "./editor-shell/use-external-document-open";
@@ -85,7 +87,7 @@ RotateCcw,
 TriangleAlert,
 X,
 } from "lucide-react";
-import type { CSSProperties,MouseEvent,ReactNode,SetStateAction } from "react";
+import type { CSSProperties,MouseEvent,ReactNode,RefObject,SetStateAction } from "react";
 import { flushSync } from "react-dom";
 import {
 lazy,
@@ -125,7 +127,7 @@ import { ExtensionImportLoading } from "@/components/editor/ExtensionImportLoadi
 import { ImportResultNotice } from "@/components/editor/ImportResultNotice";
 import { useExtensionMenu } from "@/components/editor/extensions/use-extension-menu";
 import { ProblemLibraryDialog } from "@/components/editor/ProblemLibraryDialog";
-import { DocumentTextCopyDialog,DocumentTextImportDialog } from "@/components/editor/DocumentTextTransferDialog";
+import { DocumentTextCopyDialog } from "@/components/editor/DocumentTextTransferDialog";
 import {
 type SelectedInlineMath
 } from "@/components/editor/EditorSettings";
@@ -201,13 +203,18 @@ BODY_SELECTION_SHAPES_REQUEST_EVENT,
 type BodySelectionShapesRequestDetail,
 } from "@/components/editor/text-flow/body-shape-selection";
 import { TEXT_FLOW_CHANGE_START_EVENT,TEXT_FLOW_SELECTION_BOOKMARK_EVENT } from "@/components/editor/text-flow/caret-bookmark-events";
-import { deliverCaret,requestCaret } from "@/components/editor/text-flow/caret-router";
+import { deliverCaret,isCaretShown,requestCaret } from "@/components/editor/text-flow/caret-router";
 import { OVERLAY_SHAPES_PASTE_REQUEST_EVENT,type OverlayShapesPasteRequestDetail } from "@/components/editor/text-flow/text-and-shapes-clipboard";
 import type { TextFlowChangeContext,TextFlowReplaceOptions } from "@/components/editor/text-flow/types";
 import { WebMcpBridge,type WebMcpBridgeHandle } from "@/components/editor/webmcp/WebMcpBridge";
 import type { WebMcpHistoryEntry } from "@/components/editor/webmcp/webmcp-history";
 import { LedgerSchemaFailurePanel } from "@/components/ledger/LedgerSchemaFailurePanel";
 import { PdfExportSuccessDialog } from "@/components/print/PdfExportSuccessDialog";
+import { ImportDialog, type ImportOutcome, type ImportRequest } from "@/components/transfer/ImportDialog";
+import { drawPdfFirstPage, pickImportFile } from "@/components/transfer/import-files";
+import { listImportKinds, type ImportPlace } from "@/components/transfer/import-kinds";
+import { OutputDialog } from "@/components/transfer/OutputDialog";
+import { listOutputFormats } from "@/components/transfer/output-formats";
 import { PrintPreviewPageNavigator } from "@/components/print/PrintPreview";
 import { PagedRenderSurface } from "@/components/print/paged-render/PagedRenderSurface";
 import { TemplateGallery, type TemplateGalleryMode } from "@/components/templates/TemplateGallery";
@@ -337,11 +344,11 @@ getAppLocale
 import { useT } from "@/lib/i18n/react";
 import { createId } from "@/lib/id";
 import { foldFigureLayer, openInkOverlay } from "./overlay-canvas/ink-overlay";
-import { forTapeExport } from "@/lib/notebook-ink";
 import { notebookHost, sendToTablet } from "./notebook/host";
 import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { settleNotebookEdit } from "@/lib/notebook";
 import { noteLocalEdit, noteRestoredBody } from "@/components/editor/page-canvas/use-figures-follow-text";
+import { KeptPagesNotice } from "./notebook/KeptPagesNotice";
 import { NotebookTools } from "./notebook/NotebookTools";
 import { Button as NotebookButton } from "@/components/ui/Button";
 import { PenLine as NotebookPen } from "lucide-react";
@@ -379,6 +386,7 @@ import { useStore } from "zustand";
 
 import {
 deliverHistoryShortcutToFocusedSurface,
+isTextEntryTarget,
 } from "@/components/editor/editor-shell/command-shortcut-targets";
 import type { DocumentReplacementHold, DocumentReplacementReason, DocumentReplacementSteps } from "@/components/editor/editor-shell/document-replacement-gate";
 import {
@@ -387,6 +395,7 @@ documentReplacementInProgressText,
 documentReplacementInputRefusedText,
 useDocumentReplacementGate,
 useDocumentReplacementLockExtensions,
+useSessionReplacementHold,
 } from "@/components/editor/editor-shell/use-document-replacement-gate";
 import { useImeCompositionTracking } from "@/components/editor/editor-shell/use-ime-composition-tracking";
 import {
@@ -451,7 +460,7 @@ uniqueStringIds,
 type DegradedWatcherScope
 } from "@/components/editor/editor-shell/workspace-request";
 import { createBlockCommentAnchor } from "@/components/editor/page-canvas/popover-anchors";
-import { scrollToShownElement } from "@/components/editor/page-canvas/visible-block-pieces";
+import { isAnyBlockShown, scrollToShownElement } from "@/components/editor/page-canvas/visible-block-pieces";
 import type {
 TextFlowBodyBlockCommandRequest,
 TextFlowHeadingCommandRequest,
@@ -512,13 +521,10 @@ export interface EditorShellProps {
   embeddedHost?: EmbeddedEditorHost;
   sessionHost?: DocumentSessionHost;
   renderDocumentActions?: (context: { fileId: string; document: SigmaDocument; getDocument: () => SigmaDocument; flush: () => Promise<unknown> }) => ReactNode;
+  /** What the host has to ask about the handwriting, while the handwriting screen is open: the document actions are not there. */
+  renderInkNotice?: (fileId: string) => ReactNode;
   /** Host-owned account chrome; public Editor remains authentication agnostic. */
   accountAction?: ReactNode;
-}
-
-interface EditorHistorySelection {
-  selectedId: string | null;
-  textSelection: TextFlowSelectionBookmark | null;
 }
 
 /**
@@ -528,7 +534,9 @@ interface EditorHistorySelection {
  * ストアの寿命はこの画面の寿命に一致させる。React の外から `getState()` で同期的に読めるため、
  * 保存や CAS のように「今この瞬間の値」が要る経路も ref の二重管理なしに書ける。
  */
-function EditorChromeSlot({ chrome }: { chrome: Parameters<typeof renderEditorChrome>[0] }) {
+function EditorChromeSlot({ chrome, shellRef }: { chrome: Parameters<typeof renderEditorChrome>[0]; shellRef: RefObject<HTMLElement | null> }) {
+  // ペンの画面や隣のペインから戻ると、見出しは作り直される。幅もそのたびに測り直す。
+  useCompactChrome(shellRef, chrome.appMenu.uiLayoutPreference.mode);
   return renderEditorChrome(chrome);
 }
 
@@ -543,7 +551,7 @@ export function EditorShell(props: EditorShellProps = {}) {
   return props.embeddedHost ? <EditorShellInstance {...props} /> : <PersistentWorkspaceEditors renderPane={() => <EditorShellInstance {...props} />} />;
 }
 
-function EditorShellInstance({ embeddedHost, sessionHost, renderDocumentActions, renderSelectionActions, accountAction, commentIdentity, loadCommentMentionCandidates, loadCommentPeople }: EditorShellProps = {}) {
+function EditorShellInstance({ embeddedHost, sessionHost, renderDocumentActions, renderInkNotice, renderSelectionActions, accountAction, commentIdentity, loadCommentMentionCandidates, loadCommentPeople }: EditorShellProps = {}) {
   // **毎レンダーで呼ばない。** `createEmptyEditorDocument()` は文書 1 個分を
   // 組み立てる (旧 `emptyEditorDocument` は module 定数だった)。打鍵のたびに
   // 走ると perf 予算 `typing.longTasksPerChar` を割る。
@@ -559,7 +567,7 @@ function EditorShellInstance({ embeddedHost, sessionHost, renderDocumentActions,
 
   return (
     <EditorStoreProvider store={editorStore}>
-      <EditorShellBody embeddedHost={embeddedHost} sessionHost={sessionHost} renderDocumentActions={renderDocumentActions} renderSelectionActions={renderSelectionActions} accountAction={accountAction} commentIdentity={commentIdentity} loadCommentMentionCandidates={loadCommentMentionCandidates} loadCommentPeople={loadCommentPeople} editorStore={editorStore} />
+      <EditorShellBody embeddedHost={embeddedHost} sessionHost={sessionHost} renderDocumentActions={renderDocumentActions} renderInkNotice={renderInkNotice} renderSelectionActions={renderSelectionActions} accountAction={accountAction} commentIdentity={commentIdentity} loadCommentMentionCandidates={loadCommentMentionCandidates} loadCommentPeople={loadCommentPeople} editorStore={editorStore} />
     </EditorStoreProvider>
   );
 }
@@ -637,7 +645,7 @@ function canScrollWithin(
   return false;
 }
 
-function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, renderSelectionActions, accountAction, commentIdentity, loadCommentMentionCandidates, loadCommentPeople, editorStore }: EditorShellProps & { editorStore: EditorStore }) {
+function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, renderInkNotice, renderSelectionActions, accountAction, commentIdentity, loadCommentMentionCandidates, loadCommentPeople, editorStore }: EditorShellProps & { editorStore: EditorStore }) {
   const { assistance, chemicalInsertionEnabled = false } = useEditorHost();
   const {
     EMPTY_AI_LOCKED_TARGETS,
@@ -723,7 +731,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // コメントは、デスクトップ版では右上に浮かぶカードで見せる (本文の右横の欄・ホワイトボードのパネルは使わない)。
   // ホワイトボードも同じ並びで、通常の教材と同じく開いた状態から始まる。
   const commentsInRail = isDesktopApp && !isEmbedded;
-  // メニューバーの「拡張機能」。インストール済み・有効・権限ありの拡張機能がある間だけ中身が入る。
+  // 「取り込む」に並ぶ拡張機能。インストール済み・有効・権限ありの拡張機能がある間だけ中身が入る。
   const extensionMenu = useExtensionMenu(isDesktopApp && !isEmbedded);
   const embeddedHostRef = useRef(embeddedHost);
   useEffect(() => {
@@ -749,6 +757,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const setSelectedId = useStore(editorStore, (state) => state.setSelectedId);
   const setSelectedInlineMath = useStore(editorStore, (state) => state.setSelectedInlineMath);
   const setStatusMessage = useStore(editorStore, (state) => state.setStatusMessage);
+  const addUnopenedBackup = useStore(editorStore, (state) => state.addUnopenedBackup);
   const selectedId = useStore(editorStore, (state) => state.selectedId);
   const [degradedWatcherScopes, setDegradedWatcherScopes] = useState<DegradedWatcherScope[]>([]);
   const announceRecovery = useCallback((
@@ -825,15 +834,17 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   );
   const awaitingSharedSession = activeFileShared && !documentSession;
   const { warning: figureWarning, recordUnsupportedFile, isUnsupportedFile, confirmIncompleteCopy, notice: figureNotice, confirming: confirmingCopy } = useFigureCompatibility(activeFileId);
+  const subscribeWritable = (listener: () => void) => {
+    const unsubscribeSession = documentSession?.subscribe(listener) ?? (() => {});
+    const unsubscribeAuthority = sessionHost?.subscribeAuthority?.(listener) ?? (() => {});
+    return () => { unsubscribeSession(); unsubscribeAuthority(); };
+  };
   const sessionWritable = useSyncExternalStore(
-    listener => {
-      const unsubscribeSession = documentSession?.subscribe(listener) ?? (() => {});
-      const unsubscribeAuthority = sessionHost?.subscribeAuthority?.(listener) ?? (() => {});
-      return () => { unsubscribeSession(); unsubscribeAuthority(); };
-    },
+    subscribeWritable,
     () => isDocumentWritable(sessionHost, activeFileId, activeFileShared),
     () => isDocumentWritable(sessionHost, activeFileId, activeFileShared),
   ) && !figureWarning;
+  const sessionReplacing = useSyncExternalStore(subscribeWritable, () => Boolean(documentSession?.replacing), () => false) && !figureWarning;
   useEffect(() => {
     if (!awaitingSharedSession || !workspaceReady) return;
     void sessionHost?.attachSession?.(activeFileId, true);
@@ -856,13 +867,15 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   }, []);
   const preparePaneReplacementRef = useRef<() => Promise<boolean>>(async () => true);
   const preparePaneReplacement = useCallback(() => preparePaneReplacementRef.current(), []);
+  const discardClosedDraftsRef = useRef<(fileIds: string[]) => Promise<void>>(async () => {});
+  const discardClosedDrafts = useCallback((fileIds: string[]) => discardClosedDraftsRef.current(fileIds), []);
   // 画面の教材とタブを変えた回数 (表示する教材の差し替えと、タブの並び・選択の書き換えのたびに進む)。
   // 起動の処理は、教材を読み込むあいだに利用者がタブを操作したか (AI のタブを選んだだけでも) をこれで知り、
   // 操作していたら自分の結果を出さない。
   const screenChangesRef = useRef(0);
   const getScreenChanges = useCallback(() => screenChangesRef.current, []);
   const noteScreenChange = useCallback(() => { screenChangesRef.current += 1; }, []);
-  const { workspaceLayout, getWorkspaceLayout, setWorkspaceLayout, activateWorkspaceGroupTab, moveWorkspaceGroupTab, splitWorkspaceGroupTab, closeWorkspaceGroupTab, resizeWorkspaceGroupSplit, focusWorkspaceGroup } = useWorkspaceTabCoordination({ initialDocumentId: initialDocument.docId, getActiveFileId: getActiveWorkspaceFileId, setOpenFileIds: installOpenWorkspaceFileIds, openDocumentInWorkspace: requestOpenWorkspaceDocument, closeDocumentTab: requestCloseWorkspaceDocument, rememberPaneHandoff: rememberWorkspacePaneHandoff, prepareDocumentReplacement: preparePaneReplacement, noteLayoutChange: noteScreenChange });
+  const { workspaceLayout, getWorkspaceLayout, setWorkspaceLayout, activateWorkspaceGroupTab, moveWorkspaceGroupTab, splitWorkspaceGroupTab, closeWorkspaceGroupTab, closeOtherWorkspaceGroupTabs, resizeWorkspaceGroupSplit, focusWorkspaceGroup } = useWorkspaceTabCoordination({ initialDocumentId: initialDocument.docId, getActiveFileId: getActiveWorkspaceFileId, setOpenFileIds: installOpenWorkspaceFileIds, openDocumentInWorkspace: requestOpenWorkspaceDocument, closeDocumentTab: requestCloseWorkspaceDocument, rememberPaneHandoff: rememberWorkspacePaneHandoff, prepareDocumentReplacement: preparePaneReplacement, noteLayoutChange: noteScreenChange, discardClosedDrafts });
   const { shortcutOverrides, setShortcutOverrides, customCommands, setCustomCommands, commandSettingsLoaded, commandSettingsError, openCommandSettings } = useCommandSettingsController(setCommandSettingsOpen, setStatusMessage);
   const { customFonts, systemFonts, reloadCustomFonts, browserFontAccess, requestSystemFonts } = useCustomFonts();
   const { searchOpen, setSearchOpen, replaceOpen, setReplaceOpen, searchQuery, setSearchQuery, replaceText, setReplaceText } = useDocumentSearchState();
@@ -880,8 +893,6 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const [outlineDockRequest, setOutlineDockRequest] = useState(0);
   const [activePageNumber, setActivePageNumber] = useState(1);
   const [writing, setWriting] = useState(!!embeddedHost?.notebook);
-  const [tapeExport,setTapeExport]=useState<"cover"|"omit">("cover");
-  const printDocument=useMemo(()=>forTapeExport(document,tapeExport),[document,tapeExport]);
 
   // 描画されたページ総数。真値は PageCanvasEditor の layoutViewState.pageCount だけなので
   // prop で上げてもらう（DOM の data-page-count から読み戻すのは派生の逆流）。
@@ -1071,9 +1082,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     aiDocumentWriteHoldRef.current = null;
     hold?.finish();
   }, []);
+  // 共有教材の記録の切り替え (版の復元・形式の更新) は、教材の側が入力を止める。短い間なので閲覧だけの教材としては
+  // 見せず、ほかの差し替えと同じく入口が断る (MISS.md R36・R44)。
+  const sessionEditable = useSessionReplacementHold(documentReplacementGate, sessionReplacing) || sessionWritable;
   const documentWriteBlocked = documentReplacementLock !== null || !sessionWritable;
-  const sessionEditExtensions = useMemo(() => sessionWritable ? undefined
-    : sessionReadOnlyExtensions(figureWarning ?? t(awaitingSharedSession ? "collaboration.sessionOpening" : "collaboration.readOnlyDocument")), [figureWarning, awaitingSharedSession, sessionWritable, t]);
+  const sessionEditExtensions = useMemo(() => sessionEditable ? undefined
+    : sessionReadOnlyExtensions(figureWarning ?? t(awaitingSharedSession ? "collaboration.sessionOpening" : "collaboration.readOnlyDocument")), [figureWarning, awaitingSharedSession, sessionEditable, t]);
   const replacementLockExtensions = useDocumentReplacementLockExtensions(
     documentReplacementLock,
     replacementInputRefusedMessage,
@@ -1203,12 +1217,14 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const fileMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const insertMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const [problemLibraryOpen, setProblemLibraryOpen] = useState(false);
+  // 「取り込む」を開いている間だけ入る。中身は、ショートカットが決めた種類と入る先。
+  const [importWanted, setImportWanted] = useState<{ kind?: string; place?: ImportPlace } | null>(null);
+  const openImport = (wanted: { kind?: string; place?: ImportPlace } = {}) => setImportWanted(wanted);
   const [chemicalFileId, setChemicalFileId] = useState<string | null>(null);
   const aiMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const newDocButtonRef = useRef<HTMLButtonElement | null>(null);
   const newDocMenuCloseTimerRef = useRef<number | null>(null);
   const settingsMenuButtonRef = useRef<HTMLButtonElement | null>(null);
-  const extensionsMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const editorCanvasRef = useRef<HTMLElement | null>(null);
   // A split re-parents the editor canvas. Track the node so native listeners follow it.
   const [editorCanvasElement, setEditorCanvasElement] = useState<HTMLElement | null>(null);
@@ -1337,11 +1353,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       : { ...storedUiLayoutPreference, mode: "docs" as const }
   ), [storedUiLayoutPreference]);
   const appShellRef = useRef<HTMLDivElement>(null);
-  useCompactChrome(appShellRef, uiLayoutPreference.mode);
   // サイドバーの内容のカードを差し込む場所 (キャンバス右上に浮かぶカードの並びの先頭)。
   const [rightDockPeekHost, setRightDockPeekHost] = useState<HTMLElement | null>(null);
   // その並びが小さなアイコンだけのとき、サイドバーの内容のカードも同じ大きさに合わせる。
   const [commentRailCompact, setCommentRailCompact] = useState(false);
+  // アイコンだけになったコメントを、いまカードに広げているか。
+  const [commentCardsExpanded, setCommentCardsExpanded] = useState(false);
   const materialMenuCloseRef = useRef<() => void>(() => {});
   const closeMaterialMenu = useCallback(() => materialMenuCloseRef.current(), []);
   const { shapeMenuOpen, setShapeMenuOpen, lineToolMenuOpen, setLineToolMenuOpen, inlineMathMenuOpen, setInlineMathMenuOpen, fontFamilyMenuOpen, setFontFamilyMenuOpen, blockStyleMenuOpen, setBlockStyleMenuOpen, boxedTextMenuOpen, setBoxedTextMenuOpen, lineHeightMenuOpen, setLineHeightMenuOpen, textAlignMenuOpen, setTextAlignMenuOpen, orderedListMenuOpen, setOrderedListMenuOpen, moreBlocksMenuOpen, setMoreBlocksMenuOpen, lineDashMenuOpen, setLineDashMenuOpen, lineWidthMenuOpen, setLineWidthMenuOpen, colorStylePanel, setColorStylePanel, lineEndpointMenu, setLineEndpointMenu, activeMenu, setActiveMenu, newDocMenuOpen, setNewDocMenuOpen, ribbonTabState, ribbonBackstageState, ribbonBackstageOpen, ribbonCollapse, ribbonContextualTabVisible, ribbonIdPrefix, selectRibbonTab, toggleRibbonCollapse, toggleRibbonBackstage, closeRibbonBackstage, selectRibbonBackstageSection, toggleMenu } = useEditorChromeController({ contextualVisible: overlaySelection.selectedCount > 0, uiLayoutPreference, updateUiLayoutPreference, closeMaterialMenu, setSearchOpen });
@@ -1450,6 +1467,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const selectCommentThread = useCallback((threadId: string) => {
     setActiveCommentThreadId(threadId);
     setCommentsPanelOpen(true);
+    // 窓が狭くてコメントが小さなアイコンになっていても、選んだコメントは読めるように広げる。
+    setCommentCardsExpanded(true);
     focusCommentLocation(threadId);
   }, [setCommentsPanelOpen, focusCommentLocation, setActiveCommentThreadId]);
   // The workspace's comment list links here with `?commentThreadId=` to land on one thread.
@@ -1891,8 +1910,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     preparePaneReplacementRef.current = async () => (await runDocumentReplacement("open", ({ save }) => save())) ?? false;
   }, [runDocumentReplacement]);
 
-  const cleanupUntouchedDraftsBeforeClose = useCallback(async (isCurrent: () => boolean): Promise<{ ok: boolean; error?: string }> => {
-    const candidates = Array.from(untouchedNewDocumentsRef.current.entries());
+  const cleanupUntouchedDraftsBeforeClose = useCallback(async (isCurrent: () => boolean, only?: ReadonlySet<string>): Promise<{ ok: boolean; error?: string }> => {
+    const candidates = Array.from(untouchedNewDocumentsRef.current.entries()).filter(([fileId]) => !only || only.has(fileId));
     for (const [fileId, initialDraft] of candidates) {
       const loaded = await loadDocumentByFileIdWithRecovery(fileId);
       if (!loaded.ok || loaded.readOnlyReason || !isUntouchedNewDocument(initialDraft, loaded.document)) continue;
@@ -1916,6 +1935,19 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     }
     return { ok: true };
   }, [deleteAiDataForDocument, sessionHost]);
+
+  // 「ほかを閉じる」で並びから外れた、作ったまま何も書いていない教材を消す。また開かれた教材は消さない。
+  useLayoutEffect(() => {
+    discardClosedDraftsRef.current = async (fileIds) => {
+      const closed = new Set(fileIds);
+      const result = await cleanupUntouchedDraftsBeforeClose(() => !openFileIdsRef.current.some((id) => closed.has(id)), closed);
+      if (!result.ok) {
+        setSaveState("error");
+        setStatusMessage(result.error ?? tEditor("status.deleteFailed"));
+      }
+      await refreshDocumentMetadatas();
+    };
+  }, [cleanupUntouchedDraftsBeforeClose, refreshDocumentMetadatas, setSaveState, setStatusMessage]);
 
   const isWorkspaceDirty = useCallback(() => isCurrentDocumentDirty() || Boolean(persistent?.workspace.panes.some(pane => pane.dirty?.())), [isCurrentDocumentDirty, persistent]);
   // ほかのペインを保存する間に、先に保存したペインへ変更が入ることもある。
@@ -2318,20 +2350,20 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   useInsertionEffect(() => documentWriteReport.markDrawn(documentStateStamp), [documentStateStamp, documentWriteReport]);
   const commitDocumentChange = useCallback((change: DocumentChange, options?: DocumentChangeOptions) => measurePerformance("EditorShell.commitDocumentChange", function commit(): boolean {
     const session = documentSessionRef.current;
-    if (!sessionWritableRef.current) {
-      documentWriteReport.markUnsettled();
-      return false;
-    }
     // AI 側の状態は ref から読む (上の `aiLockedTargetsRef` のコメント参照)。差し替え中は
     // state のミラーではなく、入口が入力を断り始めると同時に立つ `documentReplacementGate.lockReason()` を直接見る。
     const documentReplacementInProgress = documentReplacementGate.lockReason();
+    if (!sessionWritableRef.current && !documentReplacementInProgress) {
+      documentWriteReport.markUnsettled();
+      return false;
+    }
     const aiLockedTargets = aiLockedTargetsForOrigin(aiLockedTargetsRef.current, options?.origin ?? "human-edit");
     if (documentReplacementInProgress) {
       if (options?.appendedStroke) {
         // 手書きの 1 本は断らずに預かり、差し替えが終わったら同じ教材へ入れる (MISS.md R41)。
         const { docId } = documentRef.current;
         documentReplacementGate.keepUntilAccepting(() => {
-          if (documentRef.current.docId === docId) commit();
+          if (documentRef.current.docId === docId && sessionWritableRef.current) commit();
           else documentReplacementGate.noteRefusedInput();
         });
         return true;
@@ -2340,9 +2372,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       // The refused input is not kept anywhere: say so, so it can be entered again (MISS.md R35). The gate
       // says it again once the replacement is done, as the editor that showed the notice may be gone (R36).
       if ((options?.origin ?? "human-edit") === "human-edit") documentReplacementGate.noteRefusedInput();
-      setStatusMessage(sessionWritableRef.current
-        ? replacementInputRefusedMessage(documentReplacementInProgress)
-        : t("collaboration.readOnlyDocument"));
+      setStatusMessage(replacementInputRefusedMessage(documentReplacementInProgress));
       return false;
     }
     const current = documentRef.current;
@@ -2451,7 +2481,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       publish();
     }
     return true;
-  }), [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, replacementInputRefusedMessage, setSaveState, setStatusMessage, t]);
+  }), [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, documentWriteReport, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, replacementInputRefusedMessage, setSaveState, setStatusMessage]);
 
   const materialLibrary = useMaterialLibraryController({
     documentRef,
@@ -2595,7 +2625,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   });
 
   const restoreDocumentHistory = useCallback((direction: "undo" | "redo") => {
-    if (!sessionWritableRef.current) return;
+    if (!sessionWritableRef.current) {
+      const replacing = documentReplacementGate.lockReason();
+      if (replacing) setStatusMessage(replacementInProgressMessage(replacing));
+      return;
+    }
     const session = documentSessionRef.current;
     if (session) {
       // 共有セッションの巻き戻しは結果を先に覗けない。人が見えないもの (「適用後だけ」で隠した変更前) を
@@ -2650,46 +2684,46 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         return;
       }
     }
+    const before = documentRef.current;
+    const current = { selectedId: selectedIdRef.current, textSelection: textSelectionBookmarkRef.current };
     const entry = direction === "undo"
-      ? documentHistory.undo({
-          document: documentRef.current,
-          selection: {
-            selectedId: selectedIdRef.current,
-            textSelection: textSelectionBookmarkRef.current,
-          },
-        })
-      : documentHistory.redo({
-          document: documentRef.current,
-          selection: {
-            selectedId: selectedIdRef.current,
-            textSelection: textSelectionBookmarkRef.current,
-          },
-        });
+      ? documentHistory.undo({ document: before, selection: current })
+      : documentHistory.redo({ document: before, selection: current });
 
     if (!entry) {
       setStatusMessage(direction === "undo" ? tEditor("status.nothingToUndo") : tEditor("status.nothingToRedo"));
       return;
     }
 
+    // 見えているかは、描き直す前の紙面で測る。
+    const { caret, selection } = resolveHistoryCaret({
+      before,
+      restored: entry.document,
+      recorded: entry.selection,
+      current,
+      typing: isTextEntryTarget(window.document.activeElement),
+      isCaretShown,
+      isAnyBlockShown: (blockIds) => !!editorCanvasRef.current && isAnyBlockShown(editorCanvasRef.current, blockIds),
+    });
     documentRef.current = entry.document;
     noteRestoredBody(entry.document.content);
     documentDirtyRevisionRef.current += 1;
     const nextDocumentStateStamp = documentDirtyRevisionRef.current;
-    selectedIdRef.current = entry.selection.selectedId;
-    textSelectionBookmarkRef.current = entry.selection.textSelection;
+    selectedIdRef.current = selection.selectedId;
+    textSelectionBookmarkRef.current = selection.textSelection;
     pendingTextHistorySelectionRef.current = undefined;
     setDocument(entry.document);
     setDocumentStateStamp(nextDocumentStateStamp);
-    setSelectedId(entry.selection.selectedId);
+    setSelectedId(selection.selectedId);
     setSelectedInlineMath(null);
     setCommentAnchorCandidate(null);
     setPendingCommentAnchor(null);
     setActiveCommentThreadId(null);
     setHistoryRevision((current) => current + 1);
-    if (entry.selection.textSelection) {
+    if (caret) {
       // 予約にする。同期で配ると `setDocument` が反映される前の ProseMirror doc に当たり、
       // 巻き戻し後の長さで clamp された選択がそのまま保存される。
-      requestCaret(entry.selection.textSelection);
+      requestCaret(caret);
     }
 
     // AI適用エントリ: document の巻き戻し/やり直しに合わせて提案ストアの status も遷移させる
@@ -2759,7 +2793,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     applyDocumentOpenFailure(failure);
     return enterDocumentOpenFailureState(failure, fileIds);
   }, [applyDocumentOpenFailure, enterDocumentOpenFailureState]);
-  const openStartupScreen = useCallback(() => openStartupScreenGate({ activateDocument: activateWorkspaceDocument, installLayout: installWorkspaceLayout, enterDocumentOpenFailureState: enterStartupOpenFailure, saveWorkspaceState, setSaveState, setStatusMessage }, getScreenChanges), [activateWorkspaceDocument, installWorkspaceLayout, enterStartupOpenFailure, saveWorkspaceState, setSaveState, setStatusMessage, getScreenChanges]);
+  // 読み込みや取り込みで除いた所があると、起動の処理が終わる前に警告が出る。その文を「準備完了」で消さない。
+  const setStartupStatus = useCallback((message: string) => {
+    if (editorStore.getState().saveState !== "warning") setStatusMessage(message);
+  }, [editorStore, setStatusMessage]);
+  const openStartupScreen = useCallback(() => openStartupScreenGate({ activateDocument: activateWorkspaceDocument, installLayout: installWorkspaceLayout, enterDocumentOpenFailureState: enterStartupOpenFailure, saveWorkspaceState, setSaveState, setStatusMessage: setStartupStatus }, getScreenChanges), [activateWorkspaceDocument, installWorkspaceLayout, enterStartupOpenFailure, saveWorkspaceState, setSaveState, setStartupStatus, getScreenChanges]);
   const recordShownWorkspace = useCallback(() => persistWorkspaceState(workspacePersistenceState(getWorkspaceLayout())), [getWorkspaceLayout]);
   useWorkspaceInitialization({ isEmbedded, workspaceReloadNonce, loadWorkspaceDocument, takeRecordedDocumentOpenFailure, openStartupScreen, recordShownWorkspace, refreshDocumentMetadatas, setLedgerFailure, setWorkspaceReady });
 
@@ -2993,10 +3031,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const aiLockedBodySelection = isAiLockedBlock(aiLockedTargets, selectedId);
   const aiLockedOverlaySelection = isAiLockedShapeSelection(aiLockedTargets, overlaySelection.selectedShapeIds);
   const bodyTextToolbarLockReason = resolveTextToolbarLockReason({
-    writable: sessionWritable, awaitingSession: awaitingSharedSession, previewBusy: documentReplacementLock === "aiEdit", aiLocked: aiLockedBodySelection,
+    writable: sessionEditable, awaitingSession: awaitingSharedSession, previewBusy: documentReplacementLock === "aiEdit", aiLocked: aiLockedBodySelection,
   });
   const overlayTextToolbarLockReason = resolveTextToolbarLockReason({
-    writable: sessionWritable, awaitingSession: awaitingSharedSession, previewBusy: documentReplacementLock === "aiEdit", aiLocked: aiLockedOverlaySelection,
+    writable: sessionEditable, awaitingSession: awaitingSharedSession, previewBusy: documentReplacementLock === "aiEdit", aiLocked: aiLockedOverlaySelection,
   });
   const bodyToolbarLockedByAi = bodyTextToolbarLockReason !== null;
   const overlayToolbarLockedByAi = overlayTextToolbarLockReason !== null;
@@ -3295,11 +3333,12 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // Automatic re-anchor after a deletion: coalesce into the deletion's undo entry.
   const reanchorOverlay = (overlay: PageOverlay, base: OverlaySnapshot) => writeOverlay(overlay, { history: "coalesce", base });
 
-  const { format: printFormat, previewOpen, setPreviewOpen, pdfExporting, exportedFile, setExportedFile, pdfExportError, dismissPdfExportError, printPreviewRenderState, setPrintPreviewRenderState, openPrintPreview, exportPdf, openPrintWindow } = useDocumentPrintController({
+  const outputFormats = useMemo(() => listOutputFormats({ isDesktopApp, isEmbedded, isNotebook: Boolean(embeddedHost?.notebook) }, t), [embeddedHost, isDesktopApp, isEmbedded, t]);
+  const { format: outputFormat, setFormat: setOutputFormat, previewOpen, setPreviewOpen, pdfExporting, exportedFile, setExportedFile, pdfExportError, printPreviewRenderState, setPrintPreviewRenderState, withoutTape, setWithoutTape, openPrintPreview, output } = useDocumentPrintController({
+    formats: outputFormats,
+    hostPdf: notebookHost() ? () => sendToTablet({ action: "pdf" }) : undefined,
     figureWarning: figureWarning ? tEditor("figureCopy.exportWarning") : null,
-    isDesktopApp,
-    isEmbedded,
-    getDocument: () => forTapeExport(getCurrentSessionDocument(),tapeExport),
+    getDocument: getCurrentSessionDocument,
     getActiveFileId: getActiveWorkspaceFileId,
     hasDocumentOpenFailed: () => documentOpenFailureRef.current?.fileId === activeFileIdRef.current,
     flushOverlayChanges,
@@ -3547,7 +3586,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // 選択内容まで見て一律禁止する必要はない。
   const runOverlayCommand = (command: OverlayCommand, graphPreset?: Graph2DPreset) => {
     if (documentWriteBlocked) {
-      setStatusMessage(sessionWritableRef.current && documentReplacementLock
+      setStatusMessage(documentReplacementLock
         ? replacementInProgressMessage(documentReplacementLock)
         : t("collaboration.readOnlyDocument"));
       return;
@@ -3712,6 +3751,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     || pageSettingsOpen
     || documentListOpen
     || previewOpen
+    || importWanted !== null
     || aiSettingsOpen
     || desktopSettingsOpen
     || materialLibraryOpen
@@ -4032,25 +4072,17 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   );
 
   const {
-    importInputRef,
-    otherImportInputRef,
     importNotice,
     extensionImportBusy, folderProgress, folderResult, setFolderResult,
     setImportNotice,
     runExtensionItem,
-    textImportOpen,
-    setTextImportOpen,
     documentTextCopyFallback,
     setDocumentTextCopyFallback,
     exportJson,
     copyDocumentText,
-    openTextImportDialog,
-    openDocumentViaDesktop,
+    importFile,
     openExternalDocument,
-    importDocumentFile,
     importDocumentFileWithResult,
-    openImportDialog,
-    openOtherImportDialog,
   } = useDocumentFileCommands({
     recordUnsupportedFile,
     confirmIncompleteCopy: figureWarning ? confirmIncompleteCopy : undefined,
@@ -4058,7 +4090,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     exportDocument: async () => documentSessionRef.current?.exportDocument?.() ?? documentRef.current,
     embeddedHostRef,
     workspaceReady,
-    isDesktopApp,
+    activeFileId,
     flushOverlayChanges,
     openCreatedDocument,
     runDocumentReplacement,
@@ -4068,11 +4100,18 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setSaveState,
     setStatusMessage,
     announceRecovery,
+    insertIntoDocument: (source) => problemLibraryInsert.insert(source, problemLibraryInsert.destination?.defaultPosition ?? { at: "end" }, { includeSolution: true }),
     showCreatedMaterialLocation: setCreatedMaterialNotice,
     showMaterialLinkFailure: setMaterialLinkFailure,
     DOCUMENT_BLOCK_OPERATION_PORTS,
-    tEditor
+    tEditor,
+    tChrome: t,
   });
+  const importFiles = async ({ kind, place, files }: ImportRequest, report: (progress: string) => void, signal: AbortSignal): Promise<ImportOutcome> => {
+    if (kind !== "image") return importFile(files[0], place, report, signal);
+    requestOverlayImages(files);
+    return "imported";
+  };
 
   useLayoutEffect(() => { workspaceDocumentActionsRef.current = { open: openDocumentInWorkspace, close: closeDocumentTab }; }, [closeDocumentTab, openDocumentInWorkspace]);
   useExternalDocumentOpen(isDesktopApp && workspaceReady && paneFocused, openExternalDocument, (error) => {
@@ -4085,9 +4124,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     isImeCompositionActive,
     runShortcutCommandRef,
     createDocumentTab,
-    openDocumentViaDesktop,
-    exportJson,
-    openPrintPreview,
+    openImport,
+    openOutput: openPrintPreview,
     setDesktopSettingsUpdateCheckRequest,
     setDesktopSettingsOpen
   });
@@ -4121,8 +4159,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       applyMergedExternalDocument,
       setOpenFileIds,
       setActiveFileId,
+      saveWorkspaceState,
       setSaveState,
       setStatusMessage,
+      addUnopenedBackup,
       setDegradedWatcherScopes,
       dispatchDocumentStorageChange,
       tEditor,
@@ -4137,10 +4177,13 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     refreshDocumentMetadatas,
     refreshMcpEditProposals,
     runDocumentReplacement,
+    saveWorkspaceState,
     setSaveState,
     setStatusMessage,
+    addUnopenedBackup,
     switchAwayFromDeletedFile,
   ]);
+  useForgetOpenedBackups(activeFileId, openFileIds);
 
   const titleBeforeEditRef = useRef<{ fileId: string; title: string } | null>(null);
   const updateMetadata = (metadata: SigmaDocument["metadata"]) => {
@@ -4521,7 +4564,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       },
       application: {
         undoDocumentChange, redoDocumentChange, createDocumentTab, openDocumentListDialog,
-        duplicateActiveDocument, addBlock, setSearchOpen, setOutlineOpen, applyZoom,
+        duplicateActiveDocument, openImport, addBlock, setSearchOpen, setOutlineOpen, applyZoom,
         resetZoom, setSettingsFocusEntryId, setCommandPaletteOpen, openPrintPreview,
         toggleCommentsPanel, openOutlineDock, promoteAiToSidebar, setAiSettingsOpen,
         setPageSettingsOpen, openCommandSettings, setMaterialLibraryOpen, setStatusMessage,
@@ -4544,6 +4587,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         pageSettingsOpen ||
         documentListOpen ||
         previewOpen ||
+        importWanted ||
         aiSettingsOpen ||
         desktopSettingsOpen ||
         materialLibraryOpen ||
@@ -4572,7 +4616,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     };
     window.addEventListener("keydown", handleInlineShortcut, true);
     return () => window.removeEventListener("keydown", handleInlineShortcut, true);
-  }, [ownsWorkspaceInput, aiDisplayMode, aiSidebarOpen, aiInlineOpen, applyAiSurface, closeAiSurface, openAiInline, commandSettingsOpen, texCommandReferenceOpen, commandSettingsError, commandSettingsLoaded, pageSettingsOpen, documentListOpen, previewOpen, aiSettingsOpen, desktopSettingsOpen, materialLibraryOpen, ribbonBackstageOpen, commandPaletteOpen, runtimeCommands, shortcutOverrides, isInlineToggleShortcut, toggleSurface]);
+  }, [ownsWorkspaceInput, aiDisplayMode, aiSidebarOpen, aiInlineOpen, applyAiSurface, closeAiSurface, openAiInline, commandSettingsOpen, texCommandReferenceOpen, commandSettingsError, commandSettingsLoaded, pageSettingsOpen, documentListOpen, previewOpen, importWanted, aiSettingsOpen, desktopSettingsOpen, materialLibraryOpen, ribbonBackstageOpen, commandPaletteOpen, runtimeCommands, shortcutOverrides, isInlineToggleShortcut, toggleSurface]);
 
   // 導出は毎回新しい配列を作るので、useMemo の中で 1 回だけ呼ぶ。裸で呼ぶと本文と無関係な
   // 再レンダー (メニュー・選択・フォーカス) のたびに nodes の参照が変わり、タイトル・タブ・
@@ -4581,7 +4625,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const resolvedDocumentTitle = documentTitle.text;
   // 問題ライブラリの問題を、いま開いている教材の選んだ位置へ入れる (新しい教材として開く経路は従来どおり)。
   const problemLibraryInsert = useProblemLibraryInsert({
-    active: problemLibraryOpen, document, title: resolvedDocumentTitle, selectedId, writable: sessionWritable,
+    active: problemLibraryOpen || importWanted !== null, document, title: resolvedDocumentTitle, selectedId, writable: sessionWritable,
     commitDocumentChange, selectedIdRef, setSelectedId, setSelectedInlineMath, setStatusMessage,
     clock: DOCUMENT_BLOCK_OPERATION_PORTS, tRender: tE, tEditor,
   });
@@ -4609,7 +4653,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   // （描かれていないのに前の教材のページ数を出さないため。onPageCountChange は
   // アンマウントでは呼ばれない）。
   // 差し替えの間もペンの画面は閉じない。閉じると、その間に書いた線を受け取れない (MISS.md R41)。
-  const notebookActive = writing && !isWhiteboardDocument && sessionWritable && !versionHistoryPreviewActive;
+  const notebookActive = writing && !isWhiteboardDocument && sessionEditable && !versionHistoryPreviewActive;
   const pageEditorMounted = workspaceReady && !activeDocumentOpenFailure && !versionHistoryPreviewActive;
   /** 手書きの道具とページの操作は、縦に1列に並んだ紙で働く。2列で見ていたら、開いている間は1列にして、同じページを見せる。 */
   const openInkTools = (open: boolean) => {
@@ -4688,6 +4732,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       activeDocumentTitleNodes={documentTitle.nodes}
       onActivateTab={activateWorkspaceGroupTab}
       onCloseTab={closeWorkspaceGroupTab}
+      onCloseOtherTabs={closeOtherWorkspaceGroupTabs}
       onMoveTab={moveWorkspaceGroupTab}
       onSplitTab={splitWorkspaceGroupTab}
       onFocusGroup={focusWorkspaceGroup}
@@ -4759,8 +4804,9 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   };
   const stableApplyVisibleAiEditPreviewGroup = useStableCallback(applyVisibleAiEditPreviewGroup);
   const stableDismissVisibleAiEditPreviewGroup = useStableCallback(dismissVisibleAiEditPreviewGroup);
-  const handleCanvasSelect = useCallback((blockId: string | null) => {
+  const handleCanvasSelect = useCallback((blockId: string | null, takenIn = false) => {
     setSelectedInlineMath(null);
+    if (!movesSelectedBlock(takenIn, editorStore.getState().selectedId, documentRef.current)) return;
     if (blockId !== selectedIdRef.current) {
       setAiEditReference(null);
     }
@@ -4769,7 +4815,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       materialBlockSelectionRef.current = blockId;
     }
     setSelectedId(blockId);
-  }, [setAiEditReference, setSelectedId, setSelectedInlineMath]);
+  }, [editorStore, setAiEditReference, setSelectedId, setSelectedInlineMath]);
   const getWebMcpDocument = useCallback(() => documentRef.current, []);
   const getWebMcpRevision = useCallback(() => documentDirtyRevisionRef.current, []);
   const getWebMcpSelectedBlockId = useCallback(() => selectedIdRef.current, []);
@@ -5153,13 +5199,13 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     appMenu: {
       openProblemLibrary: () => setProblemLibraryOpen(true),
       activeDocumentOpenFailure, activeFileId, addBlock, aiMenuButtonRef, appUpdateState,
-      closeDocumentTab, commentsPanelOpen, problemDisplay, problemDisplayAvailable, toggleProblemDisplayPart: toggleProblemDisplay, commitDocumentTitle, copyDocumentText, createDocumentTab, createDocumentTabInWorkspace, createWhiteboardDocumentTab, degradedWatcherScopes,
-      deleteActiveDocument, documentMetadatas, documentTitle, duplicateActiveDocument, exportJson,
+      closeDocumentTab, commentsPanelOpen, problemDisplay, problemDisplayAvailable, toggleProblemDisplayPart: toggleProblemDisplay, commitDocumentTitle, createDocumentTab, createDocumentTabInWorkspace, createWhiteboardDocumentTab, degradedWatcherScopes,
+      deleteActiveDocument, documentMetadatas, documentTitle, duplicateActiveDocument,
       fileMenuButtonRef, handleTitleUpdateAction,
-      importDocumentFile, importInputRef, insertMenuButtonRef, loadingFileId, extensionMenu, extensionsMenuButtonRef, runExtensionItem,
+      insertMenuButtonRef, loadingFileId,
       newDocButtonRef, newDocMenuOpen, newMaterialTargets, openCommandSettings, openDocumentInWorkspace,
-      openDocumentListDialog, openDocumentTabs, openImportDialog, openNewDocMenu, openOtherImportDialog,
-      openPrintPreview, openTextImportDialog, otherImportInputRef,
+      openDocumentListDialog, openDocumentTabs, openImport, openNewDocMenu,
+      openOutput: openPrintPreview,
       openVersionHistory, openWorkspaceScreen, promoteAiToSidebar, reportIssue, requestOverlayImages,
       resolvedDocumentTitle, scheduleCloseNewDocMenu,
       setAiSettingsOpen, setDesktopSettingsOpen: openDesktopSettingsFromChrome, setExtensionsOpen, setNewDocMenuOpen,
@@ -5244,7 +5290,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     <OwnSurfacesContext.Provider value={ownSurfaces}>
     <PreferredFontContext.Provider value={preferredFont}>
     <DocumentSessionContext.Provider value={documentSession}>
-    <DocumentWritableContext.Provider value={sessionWritable}>
+    <DocumentWritableContext.Provider value={sessionEditable}>
     <DocumentWriteReportContext.Provider value={documentWriteReport}>
     <MathEnvironmentProvider
       mathFractionSizing={document.metadata.mathFractionSizing}
@@ -5349,15 +5395,18 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           currentPage={activePageNumber} pageCount={editorPageCount} selectedId={selectedId}
           figureSelected={overlaySelection.selectedCount > 0} releaseFigures={releaseFigures}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
-          print={(mode) => { setTapeExport(mode); openPrintPreview(); }} ask={requestAiEditWithScreenshot}
-          close={() => openInkTools(false)} />
-        : <EditorChromeSlot chrome={chrome} />)}
+          openImport={() => openImport()} openOutput={() => openPrintPreview()} ask={requestAiEditWithScreenshot}
+          close={() => openInkTools(false)} openFile={openDocumentInWorkspace} />
+        : <EditorChromeSlot chrome={chrome} shellRef={appShellRef} />)}
       {paneFocused && pageEditorMounted && !notebookActive && !isWhiteboardDocument && !documentWriteBlocked
         && (!isEmbedded || embeddedHost?.notebook) &&
         <NotebookButton className="notebook-activate" iconOnly aria-label={tE("notebook.openInk")} title={tE("notebook.openInk")}
           onClick={() => openInkTools(true)}><NotebookPen size={18}/></NotebookButton>}
 
+      <KeptPagesNotice key={activeFileId}/>
+
       {paneFocused && pocketVisible && <PocketBar addShortcut={commandTooltip("", "edit.pocketAdd").shortcut} />}
+      {paneFocused && notebookActive && renderInkNotice?.(activeFileId)}
 
       <main
         className={workspaceClassName}
@@ -5549,6 +5598,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
             // （どちらも「window より下」しか止められない）ので、フラグで渡すしかない。
             shortcutsSuppressed={ribbonBackstageOpen || !paneFocused}
             document={document}
+            getDocument={getCurrentSessionDocument}
             selectedId={selectedId}
             selectedInlineMath={selectedInlineMath}
             commentThreads={commentThreads}
@@ -5825,7 +5875,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           document={document}
           panel={commentPanelProps}
           open={commentsPanelOpen && rightDockAvailable && !versionHistoryOpen}
+          canvas={editorCanvasElement}
           whiteboard={isWhiteboardDocument}
+          expanded={commentCardsExpanded}
+          onExpandedChange={setCommentCardsExpanded}
           onPeekHostChange={setRightDockPeekHost}
           onCompactChange={setCommentRailCompact}
         />
@@ -5896,10 +5949,22 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           destination={problemLibraryInsert.destination} onInsert={problemLibraryInsert.insert} onClose={() => setProblemLibraryOpen(false)} />
       )}
       {problemLibraryInsert.probe}
-      {textImportOpen && (
-        <DocumentTextImportDialog
-          onImport={(file) => importDocumentFile(file)}
-          onClose={() => setTextImportOpen(false)}
+      {importWanted && (
+        <ImportDialog
+          kinds={listImportKinds({
+            readsPdf: Boolean(getDesktopBridge()?.file.importPdf),
+            drawPdf: drawPdfFirstPage,
+            isEmbedded,
+            here: { content: Boolean(problemLibraryInsert.destination), image: sessionWritable },
+            extensions: extensionMenu,
+            runExtension: runExtensionItem,
+          }, t)}
+          wanted={importWanted}
+          // 埋め込み先に教材の一覧は無い。取り込むと、いまの教材と入れ替わる。
+          placeLabels={isEmbedded ? { fresh: t("transfer.import.replace") } : undefined}
+          pickFile={pickImportFile}
+          onImport={importFiles}
+          onClose={() => setImportWanted(null)}
         />
       )}
 
@@ -5924,10 +5989,27 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         />
       )}
 
-      <EditorPrintPreview format={printFormat} previewOpen={previewOpen} document={printDocument} problemDisplay={problemDisplayActive ? problemDisplay : undefined} renderState={printPreviewRenderState} pdfExporting={pdfExporting} exportError={pdfExportError} onDismissExportError={dismissPdfExportError} isDesktopApp={isDesktopApp} isEmbedded={isEmbedded} onRenderStateChange={setPrintPreviewRenderState} onExport={() => notebookHost() ? sendToTablet({action:"pdf"}) : void exportPdf()} onOpenExternal={() => void openPrintWindow()} onClose={() => { setPreviewOpen(false);setTapeExport("cover"); }} tE={tE} />
+      {previewOpen && (
+        <OutputDialog
+          document={document}
+          fileName={sigmaFileName(document)}
+          formats={outputFormats}
+          format={outputFormat}
+          onFormatChange={setOutputFormat}
+          problemDisplay={problemDisplayActive ? problemDisplay : undefined}
+          withoutTape={withoutTape}
+          onWithoutTapeChange={setWithoutTape}
+          renderState={printPreviewRenderState}
+          onRenderStateChange={setPrintPreviewRenderState}
+          busy={pdfExporting}
+          error={pdfExportError}
+          onOutput={() => void output((format) => format === "sigma" ? exportJson() : copyDocumentText())}
+          onClose={() => setPreviewOpen(false)}
+        />
+      )}
 
       {selectionPdfExport}
-      {exportedFile && <PdfExportSuccessDialog format={printFormat} file={exportedFile} onClose={() => setExportedFile(null)} />}
+      {exportedFile && <PdfExportSuccessDialog file={exportedFile} onClose={() => setExportedFile(null)} />}
 
       <NewMaterialCreatedDialog notice={createdMaterialNotice} onClose={() => setCreatedMaterialNotice(null)} />
       <MaterialLinkFailureDialog failure={materialLinkFailure} onClose={() => setMaterialLinkFailure(null)} />

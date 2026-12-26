@@ -1,5 +1,5 @@
 import { MousePointer2, BoxSelect, RotateCw, FlipHorizontal2, FlipVertical2, Grid3X3, ClipboardPaste, Minus, Plus, Redo2, Trash2, Undo2 } from "lucide-react";
-import { useId, useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Inline, Stack } from "@/components/ui/layout";
@@ -8,9 +8,9 @@ import type { ChemicalNode, ChemicalStructureSpec } from "@/features/document";
 import { orientGroups, swapGroupOrder } from "@/features/chemistry/group-orientation";
 import { MathPreview } from "@/features/rendering/adapters/react";
 import { chargeText } from "@/features/rendering/adapters";
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
 import { useT } from "@/lib/i18n/react";
 import { areStructurallyEqual } from "@/lib/structural-equality";
-import { isComposingKeyboardEvent } from "../overlay-canvas/selection-command-model";
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
 import { TextField } from "@/components/ui/TextField";
 import { expectedBonds } from "@/features/chemistry/check-molecule";
@@ -43,19 +43,28 @@ function ChargeControl({ label, value = 0, disabled, change }: {
   );
 }
 
-export function StructureEditor({ initial, stale, onClose, onApply }: {
+export function StructureEditor({ initial, stale, onClose, onApply, onChange, touch = false }: {
   initial: ChemicalStructureSpec;
   stale: boolean;
   onClose: () => void;
-  onApply: (spec: ChemicalStructureSpec) => void;
+  /** Only a new drawing waiting to be inserted has a final action. */
+  onApply?: (spec: ChemicalStructureSpec) => void;
+  /** Each step, also one back or forward. */
+  onChange?: (spec: ChemicalStructureSpec) => void;
+  /** Drawn with fingers and the pencil. The text field is entered only by a press on it, which brings up the keyboard. */
+  touch?: boolean;
 }) {
   const t = useT("chrome");
   const common = useT("common");
   const [history, setHistory] = useState({ steps: [initial], index: 0 });
   const { steps, index } = history;
+  function stepTo(steps: ChemicalStructureSpec[], index: number) {
+    setHistory({ steps, index });
+    onChange?.(steps[index]);
+  }
   const spec = steps[index];
   const [selected, setSelected] = useState<string | null>(initial.nodes.length === 1 ? initial.nodes[0].key : null);
-  const [rename, setRename] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [pen, setPen] = useState<Pen>("single");
   const [zoom, setZoom] = useState(100);
   const [moving, setMoving] = useState(false);
@@ -64,7 +73,7 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
   const [menu, setMenu] = useState<Point>();
   const [clip, setClip] = useState<Pick<ChemicalStructureSpec, "nodes" | "bonds">>();
   const [input, setInput] = useState("");
-  const fieldId = useId();
+  const [typed, setTyped] = useState<{ value: string; from: number }>();
   const [field, setField] = useState<HTMLInputElement | null>(null);
   const atom = spec.nodes.find(n => n.key === selected);
   const swapped = atom && swapGroupOrder(atom);
@@ -110,10 +119,7 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
     setPen(tool);
     setMulti(false);
     setExtra([]);
-    setRename(false);
-    if (rename) setInput("");
     setMoving(false);
-    field?.focus();
     if (bond) record({ ...spec, bonds: spec.bonds.map(b => b === bond ? paint(b, tool) : b) });
   }
 
@@ -121,23 +127,26 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
     if (bond) record({ ...spec, bonds: spec.bonds.map(b => b === bond ? { ...b, from: b.to, to: b.from } : b) });
   }
   const label = input.trim();
-  const canSubmit = atom && (rename ? label !== atom.label : Boolean(label));
+  const dirty = !areStructurallyEqual(spec, initial);
+  function dismiss() {
+    if (label || ((onApply || stale) && dirty)) setConfirming(true);
+    else onClose();
+  }
 
   useLayoutEffect(() => {
-    if (atom?.key && !menu) field?.select();
-  }, [atom?.key, rename, field, menu]);
+    if (atom?.key && !menu && !touch) field?.select();
+  }, [atom?.key, field, menu, touch]);
 
-  function select(node: ChemicalNode, editLabel = false) {
-    if (multi && !editLabel && keys.includes(node.key)) {
+  function select(node: ChemicalNode) {
+    if (multi && keys.includes(node.key)) {
       setSelected(null);
       setExtra(keys.filter(k => k !== node.key));
       return;
     }
     setSelected(node.key);
-    setRename(editLabel || moving);
-    setExtra(multi && !editLabel ? keys : []);
-    setInput(editLabel || moving ? node.label : "");
-    field?.select();
+    setTyped(undefined);
+    setExtra(multi ? keys : []);
+    if (!touch) field?.select();
   }
 
   // Disabling the focused field (or removing the active SVG part) would send
@@ -146,41 +155,40 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
     field?.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });
   }
 
-  function record(next: ChemicalStructureSpec, key: string | null = selected) {
+  function record(next: ChemicalStructureSpec, key: string | null = selected, typeLabel = false) {
     if (areStructurallyEqual(spec, next)) return;
     if (!key || key !== selected) focusDialog();
-    setHistory({ steps: [...steps.slice(0, index + 1), orientGroups(next)], index: index + 1 });
+    const at = typeLabel && typed ? typed.from + 1 : index + 1;
+    stepTo([...steps.slice(0, at), orientGroups(next)], at);
+    if (!typeLabel) setTyped(undefined);
     setSelected(key);
     if (!key || key !== selected) setExtra([]);
-    setInput("");
-    setRename(false);
   }
 
   function travel(to: number) {
     if (!steps[to]) return;
     focusDialog();
-    setHistory({ steps, index: to });
+    stepTo(steps, to);
     setSelected(null);
     setExtra([]);
-    setInput("");
-    setRename(false);
+    setTyped(undefined);
   }
 
-  function submit(value: string) {
-    if (!atom) return;
-    if (rename) {
-      const next = { ...atom, label: value };
-      if (value !== atom.label) {
-        delete next.attachment;
-        delete next.manualLabelOrder;
-        if (value === "H3C") next.attachment = "last";
-      }
-      record(replaceAtom(spec, next));
-    } else if (value) {
-      const next = addAtom(spec, atom, value);
-      next.bonds[next.bonds.length - 1] = paint(next.bonds.at(-1)!, pen);
-      record(next, null);
-    }
+  function rename(value: string, typingLabel = false) {
+    if (!atom || value === atom.label) return;
+    const next = { ...atom, label: value };
+    delete next.attachment;
+    delete next.manualLabelOrder;
+    if (value === "H3C") next.attachment = "last";
+    record(replaceAtom(spec, next), atom.key, typingLabel);
+  }
+
+  function append() {
+    if (!atom || !label) return;
+    const next = addAtom(spec, atom, label);
+    next.bonds[next.bonds.length - 1] = paint(next.bonds.at(-1)!, pen);
+    record(next, next.nodes.at(-1)!.key);
+    setInput("");
   }
 
   function remove() {
@@ -189,27 +197,28 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
   }
 
   return (
-    <ModalFrame open size="lg" onDismiss={onClose} onKeyDown={event => {
+    <>
+    <ModalFrame open size="lg" onDismiss={dismiss} onKeyDown={event => {
       event.stopPropagation();
       if (isComposingKeyboardEvent(event.nativeEvent)) return;
       const key = event.key.toLowerCase();
-      if (event.target !== field && (event.metaKey || event.ctrlKey) && ["c", "v", "d"].includes(key)) {
+      if (!(event.target instanceof HTMLInputElement) && (event.metaKey || event.ctrlKey) && ["c", "v", "d"].includes(key)) {
         event.preventDefault();
         if (key === "c" && keys.length) setClip(fragment);
         if (key === "v" && clip) duplicate(clip);
         if (key === "d") duplicate();
-      } else if ((event.metaKey || event.ctrlKey) && (key === "z" || key === "y")) {
+      } else if ((event.target === field || !(event.target instanceof HTMLInputElement)) && (event.metaKey || event.ctrlKey) && (key === "z" || key === "y")) {
         event.preventDefault();
         travel(index + (key === "y" || event.shiftKey ? 1 : -1));
       } else if (key === "enter" && event.target === field) {
         event.preventDefault();
-        if (canSubmit) submit(label);
-      } else if ((key === "delete" || key === "backspace") && (event.target !== field || (!input && !rename))) {
+        field?.blur();
+      } else if ((key === "delete" || key === "backspace") && !(event.target instanceof HTMLInputElement)) {
         event.preventDefault();
         remove();
       }
     }}>
-      <ModalHeader title={t("chemistryEditor.edit")} description={t("chemistryEditor.hint")} onClose={onClose}
+      <ModalHeader title={t("chemistryEditor.edit")} description={t("chemistryEditor.hint")} onClose={dismiss}
         actions={<>
           <IconButton size="sm" tone="ghost" label={t("toolbar.undo")} disabled={!index}
             onClick={() => travel(index - 1)}><Undo2 size={16} /></IconButton>
@@ -221,13 +230,13 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
           <Inline gap="sm" wrap>
             <Inline gap="xs">
               <IconButton size="sm" label={t("chemistryEditor.move")} aria-pressed={moving && !multi}
-                onClick={() => { setMoving(true); setMulti(false); setExtra([]); if (atom) { setRename(true); setInput(atom.label); } }}><MousePointer2 size={16} /></IconButton>
+                onClick={() => { setMoving(true); setMulti(false); setExtra([]); }}><MousePointer2 size={16} /></IconButton>
               <IconButton size="sm" label={t("chemistryEditor.multi")} aria-pressed={multi}
                 onClick={() => { setMulti(true); setMoving(true); setExtra([]); }}><BoxSelect size={16} /></IconButton>
             </Inline>
             <Inline gap="xs" className={styles.section}>
               <span className={styles.hint}>{t("chemistryEditor.cycle")}</span>
-              {pens.map(p => <IconButton size="sm" key={p} aria-pressed={!moving && pen === p}
+              {pens.map(p => <IconButton size="sm" key={p} aria-pressed={bond ? (bond.style ?? pens[bond.order - 1]) === p : !moving && pen === p}
                 label={t(`chemistryEditor.${p}`)} tooltip={{ label: t(`chemistryEditor.${p}`) }}
                 onClick={() => applyPen(p)}><StructureIcon tool={p} /></IconButton>)}
             </Inline>
@@ -244,19 +253,21 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
               <IconButton size="sm" label={t("chemistryEditor.zoomIn")} disabled={zoom >= 300} onClick={() => setZoom(zoom + 25)}><Icon name="zoomIn" /></IconButton>
             </Inline>
           </Inline>
-          <div className={styles.viewport}>
-        <StructureCanvas electrons={charges} spec={spec} selected={selected} atom={atom} extending={!rename} keys={keys} zoom={zoom} moving={moving} pen={pen} group={label || "C"}
-          menu={(key, p) => { setSelected(key); setExtra([]); setInput(""); setRename(false); setMenu(p); }}
+          <div className={styles.viewport} data-touch={touch || undefined} data-charges={charges || undefined}>
+        <StructureCanvas touch={touch} electrons={charges} spec={spec} selected={selected} atom={atom} extending={!multi} keys={keys} zoom={zoom} moving={moving} pen={pen} group={label}
+          menu={(key, p) => { setSelected(key); setExtra([]); setTyped(undefined); setMenu(p); }}
           onMove={(node, delta) => record(transform(spec, keys.includes(node.key) ? keys : [node.key], delta), keys.includes(node.key) ? selected : node.key)}
           onDraw={(node, point, target) => {
-            const next = extend(spec, node, point, rename ? "C" : label || "C", pen, target);
+            const next = extend(spec, node, point, label || "C", pen, target);
             record(next, target ?? next.nodes.at(-1)!.key);
+            if (!target) setInput("");
           }}
           onSelect={node => select(node)}
+          onCharge={node => { setMulti(false); setSelected(node.key); setExtra([]); setTyped(undefined); showCharges(true); }}
           onBond={key => {
             setExtra([]);
             setSelected(key);
-            if (!moving) record({ ...spec, bonds: spec.bonds.map(b => b.key === key ? paint(b, pen) : b) }, key);
+            setTyped(undefined);
           }}
           onDots={side => atom && record(cycleDots(spec, atom, side))} />
           </div>
@@ -286,7 +297,6 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
           {menu && <ContextMenu point={menu} onClose={() => setMenu(undefined)}>
             {bond && pens.map(p => <ContextMenuItem key={p} onSelect={() => applyPen(p)}>{t(`chemistryEditor.${p}`)}</ContextMenuItem>)}
             {bond?.order === 1 && bond.style && bond.style !== "bold" && <ContextMenuItem onSelect={reverse}>{t("chemistryEditor.reverse")}</ContextMenuItem>}
-            {atom && <ContextMenuItem onSelect={() => select(atom, true)}>{t("chemistryEditor.rename")}</ContextMenuItem>}
             {swapped && <ContextMenuItem onSelect={() => record(replaceAtom(spec, swapped))}>
               {t("chemistryEditor.swapGroupOrder")}
             </ContextMenuItem>}
@@ -302,26 +312,31 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
           </ContextMenu>}
         </Stack>
         {atom && !multi && <Stack gap="xs" className={styles.tools}>
-          <Inline gap="xs" wrap>
-            <Button size="sm" aria-pressed={!rename} disabled={!atom} onClick={() => { setMoving(false); setRename(false); setInput(""); field?.focus(); }}>
-              {t("chemistryEditor.extend")}
-            </Button>
-            <Button size="sm" aria-pressed={rename} disabled={!atom} onClick={() => atom && select(atom, true)}>
-              {t("chemistryEditor.rename")}
-            </Button>
-            <Inline>
-              <TextField aria-label={t("chemistryEditor.label")} placeholder={t("chemistryEditor.label")} id={fieldId} ref={setField} className={styles.input} value={input} disabled={!atom}
-                onChange={event => setInput(event.target.value)} autoComplete="off" spellCheck={false} />
-              <Button size="sm" disabled={!canSubmit} onClick={() => submit(label)}>
-                {common(rename ? "actions.edit" : "actions.add")}
-              </Button>
-            </Inline>
+          <Inline gap="xs" align="end" wrap>
+            <label className={styles.label}>{t("chemistryEditor.label")}
+              <TextField ref={setField} value={typed?.value ?? atom.label} className={styles.input}
+                onFocus={event => event.target.select()} onBlur={() => setTyped(undefined)}
+                onChange={event => {
+                  const value = event.target.value;
+                  setTyped({ value, from: typed?.from ?? index });
+                  rename(value.trim(), true);
+                }}
+                autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+            </label>
+            <label className={styles.label}>{t("chemistryEditor.next")}
+              <TextField className={styles.input} value={input} placeholder="C" onChange={event => setInput(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === "Enter" && !isComposingKeyboardEvent(event.nativeEvent)) { event.preventDefault(); append(); }
+                }}
+                autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+            </label>
+            <IconButton size="sm" label={t("chemistryEditor.extend")} disabled={!label} onClick={append}><Plus size={14} /></IconButton>
             <Button size="sm" data-charge-tool="" aria-pressed={charges} onClick={() => showCharges(!charges)}>{t("chemistryEditor.chargeTools")}</Button>
           </Inline>
           <Inline gap="xs" wrap>
             <span className={styles.hint}>{t("chemistryEditor.groups")}</span>
             {["OH", "H", "O", "N", "C", "CH", "CH2", "CH3", "CH2OH", "NH2", "COOH", "Cl"].map(group =>
-              <Button key={group} size="sm" aria-label={group} onClick={() => submit(group)}>
+              <Button key={group} size="sm" aria-label={group} onClick={() => rename(group)}>
                 <GroupFormula group={group} />
               </Button>)}
           </Inline>
@@ -334,16 +349,23 @@ export function StructureEditor({ initial, stale, onClose, onApply }: {
         </Stack>}
       </ModalBody>
       <Inline className={styles.footer} justify="between">
-        {canDelete && <Button tone="danger" onClick={remove}>
+        {(canDelete || !onApply) && <Button tone="danger" disabled={!canDelete} onClick={remove}>
           <Trash2 size={14} />{common("actions.delete")}
         </Button>}
         {stale && <span role="alert">{t("chemistryEditor.stale")}</span>}
-        <Inline className={styles.footerActions}>
-          <Button onClick={onClose}>{common("actions.cancel")}</Button>
-          <Button tone="primary" disabled={stale || areStructurallyEqual(spec, initial)}
-            onClick={() => onApply(spec)}>{common("actions.apply")}</Button>
-        </Inline>
+        {onApply && <Button className={styles.footerActions} tone="primary" disabled={stale || !dirty || !!label}
+          onClick={() => onApply(spec)}>{t("chemistryEditor.insert")}</Button>}
       </Inline>
     </ModalFrame>
+    {confirming && <ModalFrame open layer="nested" size="sm" onDismiss={() => setConfirming(false)}>
+      <ModalHeader title={t("chemistryEditor.question")} onClose={() => setConfirming(false)} />
+      <ModalBody>
+        <Inline justify="end" wrap>
+          <Button data-modal-initial-focus onClick={() => setConfirming(false)}>{t("chemistryEditor.resume")}</Button>
+          <Button tone="danger-solid" onClick={onClose}>{t("chemistryEditor.discard")}</Button>
+        </Inline>
+      </ModalBody>
+    </ModalFrame>}
+    </>
   );
 }

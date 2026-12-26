@@ -806,8 +806,8 @@ button:disabled {
    タイトル行の補助アクションは文字を省いてアイコンだけにし、列の間隔も詰める。名前は title と aria-label に残る。
    サイドバーを開いていない狭い画面 (≤820px) は従来の並びのままにする。 */
 @media (min-width: 821px) {
-  /* 名前を共有できない知らせが出ている間も同じにする。文言が切れると、何が起きたか読めない。 */
-  .app-shell[data-chrome-notice-compact="true"] .menubar-row:has(.shared-title-status) {
+  /* 右上の知らせが出ている間も同じにする。文言が切れると、何が起きたか読めない。 */
+  .app-shell[data-chrome-notice-compact="true"] .menubar-row:has(.chrome-notice) {
     --menubar-column-gap: var(--space-xs);
     --menubar-action-labels: hidden;
   }
@@ -896,43 +896,6 @@ button:disabled {
   border-color: var(--border-subtle);
   background: var(--surface-muted);
   outline: none;
-}
-
-.extension-menu {
-  width: min(300px, calc(100vw - 16px));
-}
-
-.extension-menu-group + .extension-menu-group {
-  margin-top: var(--space-xs);
-  padding-top: var(--space-xs);
-  border-top: 1px solid var(--border-subtle);
-}
-
-.extension-menu-group-name,
-.extension-menu-section-title {
-  padding: var(--space-xs) var(--space-sm) 2px;
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 650;
-}
-
-.extension-menu-section-title {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.extension-menu-text {
-  margin: 0;
-  padding: var(--space-xs) var(--space-sm);
-  color: var(--text-muted);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.extension-menu-separator {
-  height: 1px;
-  margin: var(--space-xs);
-  background: var(--border-subtle);
 }
 
 @media (max-width: 640px) {
@@ -1273,18 +1236,6 @@ button:disabled {
   text-align: center;
 }
 
-.editor-mode-switch {
-  grid-template-columns: repeat(2, 1fr);
-  width: 126px;
-  margin-left: 8px;
-}
-
-.editor-mode-switch button,
-.page-mode-segment button {
-  font-size: 12px;
-  font-weight: 650;
-}
-
 .toolbar-group {
   display: inline-flex;
   align-items: center;
@@ -1430,7 +1381,8 @@ button:disabled {
   box-shadow: var(--shadow-floating);
 }
 
-.shape-menu button {
+/* 中に置いたスイッチは項目ではないので、行の幅と地の色を与えない。 */
+.shape-menu button:where(:not([role="switch"])) {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
@@ -1446,7 +1398,7 @@ button:disabled {
   cursor: pointer;
 }
 
-.shape-menu button:hover {
+.shape-menu button:where(:not([role="switch"])):hover {
   background: var(--surface-muted);
 }
 
@@ -1700,11 +1652,6 @@ button:disabled {
   stroke-linejoin: miter;
 }
 
-.line-endpoint-preview-menu line,
-.line-endpoint-preview-menu path {
-  stroke-width: 2.4;
-}
-
 .line-endpoint-preview circle,
 .line-endpoint-preview .endpoint-mark-filled {
   fill: currentColor;
@@ -1796,10 +1743,6 @@ button:disabled {
   margin-left: 2px;
   padding-left: var(--space-xs);
   border-left: 1px solid var(--border-subtle);
-}
-
-.align-tip-button {
-  width: 30px;
 }
 
 .line-height-menu {
@@ -2226,8 +2169,7 @@ button:disabled {
   color: var(--text-primary);
 }
 
-.toolbar-icon-color:disabled,
-.toolbar-icon-color.disabled {
+.toolbar-icon-color:disabled {
   color: var(--text-disabled);
   cursor: default;
 }

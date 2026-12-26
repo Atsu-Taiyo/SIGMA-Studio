@@ -4,7 +4,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { textRunTargetAtPoint } from "./text-run-hit-test";
 import type { TextRunEditorHandle } from "./text-run-span";
 
-vi.mock("./pos-at-client-point", () => ({ posAtClientPoint: () => 1 }));
+const asked = vi.hoisted(() => ({ x: 0, y: 0 }));
+vi.mock("./pos-at-client-point", () => ({
+  posAtClientPoint: (_view: unknown, x: number, y: number) => {
+    Object.assign(asked, { x, y });
+    return 1;
+  },
+}));
 
 type Edges = [left: number, top: number, right: number, bottom: number];
 
@@ -51,5 +57,24 @@ describe("textRunTargetAtPoint", () => {
     ["用紙の右の余白、枠の外の段落の高さ", 1400, 310, "lead"],
   ])("%sの点は、同じ高さか一番近い行になる", (_, x, y, expected) => {
     expect(textRunTargetAtPoint(framedProblem(), x, y)?.unitId).toBe(expected);
+  });
+
+  // ブラウザは、段落の丸い角の外を、段落とは数えない。そこを指すと、段組みでは何も選べない。
+  it.each([1, 2])("用紙の余白の点は、段落の丸い角の内側を指す (表示倍率 %i)", (zoom) => {
+    const [left, top, right, bottom] = [600, 300, 1300, 300 + 24 * zoom];
+    const handle = unit("line", [left, top, right, bottom]);
+    const paragraph = handle.editor.view.dom.querySelector("p")!;
+    paragraph.style.borderRadius = "4px";
+    Object.defineProperty(paragraph, "offsetHeight", { value: 24 });
+    const radius = 4 * zoom;
+    for (const x of [left - 80, left + 1, 900, right - 1, right + 80]) {
+      for (const y of [top - 30, top + 1, bottom - 1, bottom + 30]) {
+        textRunTargetAtPoint([handle], x, y);
+        const beyondX = Math.max(left + radius - asked.x, asked.x - (right - radius), 0);
+        const beyondY = Math.max(top + radius - asked.y, asked.y - (bottom - radius), 0);
+        expect(Math.hypot(beyondX, beyondY), `(${x}, ${y}) → (${asked.x}, ${asked.y})`).toBeLessThan(radius);
+        expect(asked.x).toBe(Math.min(Math.max(x, left + 1), right - 1));
+      }
+    }
   });
 });

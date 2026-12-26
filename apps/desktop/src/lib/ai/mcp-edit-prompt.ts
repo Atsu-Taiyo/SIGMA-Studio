@@ -6,6 +6,7 @@ import { createTranslator, DEFAULT_LOCALE, type AppLocale, type Translate } from
 import { prompt as jaPrompt } from "@/lib/i18n/dictionaries/ja/prompt";
 import type { AiResourceRunContext } from "../../../electron/ai-resource-store";
 import { ANTIGRAVITY_WORKSPACE_SERVER_NAME, SIGMA_DOC_MCP_SERVER_NAME } from "../../../electron/sigma-studio-mcp-launch";
+import { asksToReproducePage } from "./page-reproduction";
 import type { AiEditPdfAttachmentInfo } from "./sigma-doc-agent-tools";
 import { formatAiImageAnnotationsForPrompt, type AiImageAnnotation } from "./ai-image-annotations";
 import type { AiSubagentPolicy } from "./subagent-settings";
@@ -435,6 +436,17 @@ function formatMentionedDocumentsHint(
 /** 1ページの文字をプロンプトに載せる上限。超えた分はページ画像か道具で読む。 */
 const MAX_PDF_PAGE_TEXT_CHARS = 12_000;
 
+/** 紙面の寸法。道具へそのまま渡せる値なので、JSON のまま載せる。 */
+function formatPdfGeometry(pdf: BuildMcpEditTurnPromptAttachment, t: PromptTranslate): string {
+  const pages = pdf.pdf?.pageGeometry ?? [];
+  return pages.length === 0 ? "" : [
+    t("turn.pdfGeometry", { replace: { name: pdf.name } }),
+    ...pages.map(({ pageNumber, geometry }) => t("turn.pdfGeometryPage", {
+      replace: { page: pageNumber, geometry: JSON.stringify(geometry) },
+    })),
+  ].join("\n");
+}
+
 /**
  * 添付PDFが、どこまでこの依頼に付いていて、続きをどう読むか。
  *
@@ -483,7 +495,7 @@ function formatAttachmentsHint(
   // 依頼に付く画像の並びは、利用者の画像 → PDFのページ。各AIの送り方もこの順にそろえてある。
   let nextImageNumber = others.filter((attachment) => isInlineImage(attachment.mimeType)).length + 1;
   const pdfHints = pdfs.map((pdf) => {
-    const hint = formatPdfHint(pdf, nextImageNumber, t);
+    const hint = [formatPdfHint(pdf, nextImageNumber, t), formatPdfGeometry(pdf, t)].filter(Boolean).join("\n");
     nextImageNumber += pdf.pdf?.pages?.length ?? 0;
     return hint;
   });
@@ -503,6 +515,13 @@ function isInlineImage(mimeType: string | null | undefined): boolean {
   return /^image\/(?:png|jpeg|gif|webp)$/i.test(mimeType ?? "");
 }
 
+/** 元にするページ (画像か PDF) があって、その再現を頼まれた依頼か。前に渡した PDF への「レイアウトも」も含む。 */
+function reproducesAttachedPage(args: BuildMcpEditTurnPromptArgs): boolean {
+  const hasPage = (args.attachments ?? []).some((attachment) => attachment.pdf || isInlineImage(attachment.mimeType))
+    || (args.conversationPdfs ?? []).length > 0;
+  return hasPage && !args.readOnly && asksToReproducePage(args.instruction);
+}
+
 function turnPromptTailLines(
   provider: McpEditPromptProvider,
   args: BuildMcpEditTurnPromptArgs,
@@ -515,6 +534,7 @@ function turnPromptTailLines(
     "",
     formatReferenceSection(args.referenceText, t),
     mentionsGraphContext(args.instruction, args.referenceText) ? section(t, "editGraphExamples") : "",
+    reproducesAttachedPage(args) ? section(t, "pageReproduction") : "",
     args.webSearchEnabled ? section(t, "webSearch") : "",
     buildMcpSubagentPrompt(provider, args.subagents, t),
     args.readOnly ? section(t, "readOnlyMode") : "",

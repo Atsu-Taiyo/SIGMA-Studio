@@ -94,6 +94,7 @@ import  {
 } from "@/components/tiptap/edit-guard-extension";
 import { ExternalTextRangeHighlightExtension, getPlainTextBlockLength, getTextRangeForBlock } from "@/components/tiptap/external-text-range-highlight-extension";
 import { registerAtomPointerSelectionStarter } from "@/components/tiptap/atom-pointer-selection";
+import { isWritingInlineMath } from "@/components/tiptap/inline-math-draft-commit";
 import { requestInlineMathEdit } from "@/components/tiptap/inline-math-extension";
 // `refreshPageBreakGaps` (個別 dispatch) は使わない: 装飾の更新は 1 本の transaction に
 // まとめてあるので、meta キー (`paginationGapKey`) だけを取る。
@@ -1746,6 +1747,9 @@ function TextFlowEditorImpl({
     },
     onSelectionUpdate: ({ editor: activeEditor, transaction }) => {
       if (transaction.getMeta(SELECTION_MIRROR_META)) return;
+      // 数式を書いている人は、本文を選び直していない。教材を入れ直して動いた選択を知らせると、数式が選ばれていないことに
+      // なり、ポインタを乗せたままの数式パレットが閉じる。入力欄はこの面に無いこともある (下の段落が次の面へ移ったとき)。
+      if (editorsTakingDocument.has(activeEditor) && isWritingInlineMath()) return;
       if (caretKeyPressedRef.current && !transaction.docChanged) {
         caretKeyPressedRef.current = false;
         // ProseMirror は、打鍵から 50 ミリ秒を過ぎて知った動きをキーによるものと見なさず、スクロールを頼まない。重い教材や
@@ -1760,8 +1764,10 @@ function TextFlowEditorImpl({
         documentSessionRef.current?.setSelection?.(selectionBookmark);
       }
       if (selectedBlockId) {
-        selectedIdRef.current = selectedBlockId;
-        onSelect(selectedBlockId);
+        const takenIn = editorsTakingDocument.has(activeEditor) && !activeEditor.isFocused;
+        // 従うかは、教材の全体を持つ側が決める。従ったときは `selectedId` で戻ってくる。
+        if (!takenIn) selectedIdRef.current = selectedBlockId;
+        onSelect(selectedBlockId, takenIn);
         refreshSelectedTextBlock(activeEditor.view);
         const { from, to, empty } = activeEditor.state.selection;
         if (!empty && (activeEditor.isFocused || lastTextSelectionRef.current !== "invalidated")) {
@@ -2158,6 +2164,10 @@ function TextFlowEditorImpl({
    * `setTextFlowContentPreservingSelection` uses `setContent(..., { emitUpdate: false })`, so this
    * cannot loop back through `onUpdate` → `onReplaceTextFlow` and push the undo result onto the
    * history as a fresh change.
+   *
+   * The paper does not follow the caret here (`reveal: false`): every surface takes the restored
+   * content, also when the step changed a figure four pages below the caret. The shell knows what the
+   * step changed and asks the caret router to show it.
    */
   useLayoutEffect(() => {
     if (!editor || previousHistoryRevisionRef.current === historyRevision) {
@@ -2176,7 +2186,7 @@ function TextFlowEditorImpl({
     // 無関係な編集が古い mixed_clipboard_history_* キーで刻印される。
     clipboardSession.resetHistory();
     if (!editor.isDestroyed) {
-      setTextFlowContentPreservingSelection(editor, blocks);
+      setTextFlowContentPreservingSelection(editor, blocks, { reveal: false });
       // Tell the passive sync below that this render's content is already in the editor, so it
       // does not apply the very same blocks a second time (once per unit, after paint).
       syncedContentKeyRef.current = blocksSyncKey;
@@ -2705,7 +2715,7 @@ function TextFlowEditorImpl({
           scrollCaretIntoView(editor.view);
         }
       },
-      applyCaret: (selection) => {
+      applyCaret: (selection, reveal) => {
         if (editor.isDestroyed) {
           return false;
         }
@@ -2713,7 +2723,7 @@ function TextFlowEditorImpl({
         if (!restored.applied) {
           return false;
         }
-        focusTextFlowSurface(editor, restored.activeMarks);
+        focusTextFlowSurface(editor, restored.activeMarks, { reveal });
         selectedIdRef.current = selection.head.blockId;
         onSelectRef.current(selection.head.blockId);
         return true;
@@ -4567,6 +4577,7 @@ function createTextFlowSelection(
 export function focusTextFlowSurface(
   editor: TiptapEditor,
   activeMarks: readonly ProseMirrorMark[] | null,
+  { reveal = true }: { reveal?: boolean } = {},
 ): void {
   // `view.focus()` は内部で引数なしの `dom.focus()` を呼ぶ。先に同じ DOM を
   // preventScroll 付きでフォーカスし、ブラウザのネイティブスクロールを発生させない。
@@ -4583,7 +4594,7 @@ export function focusTextFlowSurface(
   // 配り直したキャレットは ProseMirror のスクロール追従を通らない (transaction に
   // `scrollIntoView` を立てていない)。焦点を取った面で必ず可視域へ入れる。既に見えていれば
   // 差分 0 で何も動かさないので、ユーザーのスクロール位置を奪わない。
-  scrollCaretIntoView(editor.view);
+  if (reveal) scrollCaretIntoView(editor.view);
 }
 
 /**
@@ -4861,14 +4872,32 @@ function focusTextFlowCaretAtClientPoint(
   return true;
 }
 
+/** 教材の中身を入れている最中の面。その間に選択は末尾へ動いて戻るが、人が選び直したのではない。 */
+const editorsTakingDocument = new WeakSet<TiptapEditor>();
+
+function takeDocument(editor: TiptapEditor, write: () => void): void {
+  editorsTakingDocument.add(editor);
+  try {
+    write();
+  } finally {
+    editorsTakingDocument.delete(editor);
+  }
+}
+
+/** 焦点のある面なら、入れ直した後も焦点を持つ。`reveal: false` なら、カーソルが見えていなくても紙面を動かさない。 */
 export function setTextFlowContentPreservingSelection(
   editor: TiptapEditor,
   blocks: TextFlowBlock[],
+  { reveal = true }: { reveal?: boolean } = {},
 ): void {
   if (sessionProjectionEditors.has(editor)) {
     applySharedTextFlowProjection(editor, blocks);
     return;
   }
+  takeDocument(editor, () => resetTextFlowContent(editor, blocks, reveal));
+}
+
+function resetTextFlowContent(editor: TiptapEditor, blocks: TextFlowBlock[], reveal: boolean): void {
   countPerformanceEvent("TextFlowEditor.fullProjectionReset");
   const selection = getTextFlowSelectionBookmark(editor, null);
   const wasFocused = editor.isFocused;
@@ -4879,13 +4908,16 @@ export function setTextFlowContentPreservingSelection(
         : null
     )
     : null;
+  const previousDoc = editor.state.doc;
   editor.commands.setContent(textFlowToTiptap(blocks), { emitUpdate: false });
   const measuredDom = readMountedEditorDom(editor);
   if (measuredDom) acknowledgeTextFlowContent(measuredDom, getTextFlowBlocksSyncKey(blocks));
   if (selection) {
     const restored = applyTextFlowSelectionBookmark(editor, selection);
     if (restored.applied && wasFocused) {
-      focusTextFlowSurface(editor, restored.activeMarks);
+      focusTextFlowSurface(editor, restored.activeMarks, { reveal });
+    } else if (wasFocused) {
+      placeCaretBesideRemovedBlock(editor, previousDoc, selection.head.blockId);
     }
   }
   if (activeMarks && editor.state.selection.empty) {
@@ -4893,12 +4925,48 @@ export function setTextFlowContentPreservingSelection(
   }
 }
 
+/**
+ * カーソルの居たブロックが無くなったら、すぐ手前 (無ければすぐ後ろ) に残ったブロックへ移す。`setContent` は選択を面の
+ * 末尾へ落とすので、そのままだと次の 1 文字が何ページも下に入る。
+ */
+function placeCaretBesideRemovedBlock(
+  editor: TiptapEditor,
+  previousDoc: ProseMirrorModelNode,
+  blockId: string,
+): void {
+  const previousIds = getCaretBlockIds(previousDoc);
+  const remaining = new Set(getCaretBlockIds(editor.state.doc));
+  const at = previousIds.indexOf(blockId);
+  const above = previousIds.slice(0, Math.max(at, 0)).findLast((id) => remaining.has(id));
+  const beside = above ?? previousIds.slice(at + 1).find((id) => remaining.has(id));
+  if (at < 0 || !beside) {
+    return;
+  }
+  const address: CaretAddress = {
+    affinity: DEFAULT_CARET_AFFINITY,
+    blockId: beside,
+    kind: "text",
+    offset: above ? Number.MAX_SAFE_INTEGER : 0,
+  };
+  applyTextFlowSelectionBookmark(editor, { anchor: address, head: address, preferredX: null });
+}
+
+/** カーソルを置けるブロックの id を、文書の並びで返す。 */
+function getCaretBlockIds(doc: ProseMirrorModelNode): string[] {
+  const ids: string[] = [];
+  doc.descendants((node, position) => {
+    const address = node.isTextblock ? getTextFlowCaretAddress(doc, position + 1, DEFAULT_CARET_AFFINITY) : null;
+    if (address) ids.push(address.blockId);
+  });
+  return ids;
+}
+
 /** Bind a logical CRDT projection to this view with mapped ProseMirror positions.
  * Continuations still dispatch through FragmentEditSession; they own no Y.Doc.
  */
 export function applySharedTextFlowProjection(editor: TiptapEditor, blocks: TextFlowBlock[]): void {
   const selection = editor.isFocused ? sessionProjectionEditors.get(editor)?.getSelection?.() : null;
-  applyEditorDocumentProjection(editor, textFlowToTiptap(blocks), selection);
+  takeDocument(editor, () => applyEditorDocumentProjection(editor, textFlowToTiptap(blocks), selection));
   const dom = readMountedEditorDom(editor);
   if (dom) acknowledgeTextFlowContent(dom, getTextFlowBlocksSyncKey(blocks));
 }

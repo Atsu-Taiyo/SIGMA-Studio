@@ -336,7 +336,7 @@ test("keeps the page inside the window with the pocket open", async ({ page }) =
   const fit = await pageFitsViewport(page);
   expect(fit.overflow).toBeLessThanOrEqual(0);
   expect(fit.workspaceBottom).toBeLessThanOrEqual(fit.innerHeight);
-  // ポケットは本文の真上、クロームの真下に隣接する。
+  // ポケットは本文の真上、クロームの真下に隣接する。右上の丸いボタンは、その下へ避ける (「ポケットを閉じる」に重ねない)。
   const geometry = await page.evaluate(() => {
     const bar = window.document.querySelector("[data-pocket-root]")?.getBoundingClientRect();
     const workspace = window.document.querySelector("main.workspace")?.getBoundingClientRect();
@@ -346,10 +346,12 @@ test("keeps the page inside the window with the pocket open", async ({ page }) =
       barBottom: Math.round(bar?.bottom ?? -1),
       workspaceTop: Math.round(workspace?.top ?? -1),
       chromeBottom: Math.round(chrome?.bottom ?? -1),
+      penTop: Math.round(window.document.querySelector(".notebook-activate")?.getBoundingClientRect().top ?? -1),
     };
   });
   expect(geometry.barBottom).toBe(geometry.workspaceTop);
   expect(geometry.barTop).toBe(geometry.chromeBottom);
+  expect(geometry.penTop).toBeGreaterThan(geometry.barBottom);
 });
 
 test("puts the selection in the pocket from the selection toolbar and keeps the selection", async ({ page }) => {
@@ -474,6 +476,13 @@ test("sets the closed pocket's chip beside the display filter's chip instead of 
   expect(filterChip.x).toBeGreaterThanOrEqual(viewport.width / 2);
   expect(filterChip.x).toBeGreaterThan(pocketChip.x + pocketChip.width);
   expect(Math.abs(filterChip.y - pocketChip.y)).toBeLessThanOrEqual(1);
+  // 「過去の版」を開くと、狭くなった紙面の真ん中へ、2つとも寄る。
+  await page.getByRole("button", { name: "過去の版", exact: true }).click();
+  const history = page.getByRole("complementary", { name: "過去の版" });
+  const middle = (await history.boundingBox())!.x / 2;
+  await expect.poll(async () => (await handle.boundingBox())!.x + (await handle.boundingBox())!.width).toBeLessThanOrEqual(middle);
+  expect((await filter.boundingBox())!.x).toBeGreaterThanOrEqual(middle);
+  await history.getByRole("button", { name: "過去の版を閉じる" }).click();
   // どちらも押せる (上に別のものが被っていない)。
   await page.locator("[data-problem-display-chip]").getByRole("button", { name: "すべて表示に戻す" }).click();
   await expect(filter).toHaveCount(0);
@@ -525,6 +534,14 @@ function expectPaperFollowsBar(frames: PocketFrame[]): void {
   }
 }
 
+/**
+ * 一瞬で切り替わらず、途中の高さを通ったか。一瞬なら、開く前後の 0・1 (出た直後の枠)・88 しか無い。
+ * 動きは初めが速いので、遅い機械で1フレームが100ms を超えると、次のフレームはもう 80px を超えている。
+ */
+function passesThroughMiddle(heights: number[]): boolean {
+  return heights.some((height) => height > 1 && height < 88);
+}
+
 test("opens by growing from the top, and the page moves down with it frame by frame", async ({ page }) => {
   await openEditor(page);
   await enableMotion(page);
@@ -537,7 +554,7 @@ test("opens by growing from the top, and the page moves down with it frame by fr
   const final = heights[heights.length - 1]!;
   // 開き切ると 88px。途中の高さを通っていて (一瞬で切り替わらない)、縮まずに増え続ける。
   expect(final).toBe(88);
-  expect(heights.some((height) => height > 8 && height < 80)).toBe(true);
+  expect(passesThroughMiddle(heights)).toBe(true);
   for (let index = 1; index < heights.length; index += 1) {
     expect(heights[index]!).toBeGreaterThanOrEqual(heights[index - 1]! - 0.5);
   }
@@ -560,7 +577,7 @@ test("folds up when it is closed, then leaves only the chip", async ({ page }) =
 
   const heights = frames.map((frame) => frame.bar);
   expect(heights[heights.length - 1]).toBe(0);
-  expect(heights.some((height) => height > 8 && height < 80)).toBe(true);
+  expect(passesThroughMiddle(heights)).toBe(true);
   for (let index = 1; index < heights.length; index += 1) {
     expect(heights[index]!).toBeLessThanOrEqual(heights[index - 1]! + 0.5);
   }

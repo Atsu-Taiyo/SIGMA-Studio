@@ -85,7 +85,7 @@ const DOCS_TOOLBAR_SIGNATURE: readonly string[] = [
   "|DIV|toolbar-splitter||||false|||",
   "|DIV|toolbar-group flat search-anchor|検索置換|||false|||",
   "toolbar-group flat search-anchor>trigger|BUTTON|icon-button|検索置換|||false|||",
-  "|DIV|toolbar-group flat push|表示と書き出し|||false|||",
+  "|DIV|toolbar-group flat push|表示と出力|||false|||",
   "toolbar-group flat push>trigger|BUTTON|icon-button|ページの並び: 2列|false||false|||",
   "toolbar-group flat push>trigger|BUTTON|icon-button|縮小|||false|||",
   "toolbar-group flat push|BUTTON|ui-select trigger toolbar-select compact|ズーム|||false|100||16",
@@ -160,7 +160,7 @@ const OVERLAY_TOOLBAR_SIGNATURE: readonly string[] = [
   "toolbar-group flat>trigger|BUTTON|icon-button|前面へ|||false|||",
   "toolbar-group flat>trigger|BUTTON|icon-button|背面へ|||false|||",
   "toolbar-group flat>trigger|BUTTON|icon-button|最背面へ|||false|||",
-  "|DIV|toolbar-group flat push|表示と書き出し|||false|||",
+  "|DIV|toolbar-group flat push|表示と出力|||false|||",
   "toolbar-group flat push>trigger|BUTTON|icon-button|ページの並び: 2列|false||false|||",
   "toolbar-group flat push>trigger|BUTTON|icon-button|縮小|||false|||",
   "toolbar-group flat push|BUTTON|ui-select trigger toolbar-select compact|ズーム|||false|100||16",
@@ -171,10 +171,8 @@ const DOCS_APP_MENU_ITEMS: Readonly<Record<string, readonly string[]>> = {
   "ファイル": [
     "menuitem|現在の教材を複製|||false|true",
     "menuitem|現在の教材を削除|||false|true",
-    "menuitem|取り込む（.sigma / TeX）|||false|true",
-    "menuitem|PowerPoint・PDFを取り込む|||false|true",
-    "menuitem|テキストから取り込む|||false|true",
-    "menuitem|書き出す|||false|true",
+    "menuitem|取り込む…|||false|true",
+    "menuitem|出力する…|||false|true",
   ],
   "挿入": [
     "menuitem|本文|||false|true",
@@ -272,7 +270,7 @@ async function readSignature(page: Page, scope: string): Promise<string[]> {
  * Roles matter as much as the labels: WI-1's ribbon toggle is a menuitemcheckbox and the
  * extraction must not quietly demote it to a plain menuitem. `menuitemradio` is enumerated too —
  * it already occurs elsewhere in this chrome, so an extraction that introduces one here would
- * otherwise vanish. Submenu items (エクスポート, 表示) only exist while their submenu is open, so they
+ * otherwise vanish. Submenu items (設定 > 表示) only exist while their submenu is open, so they
  * are not part of this list. Visibility is a captured field rather than a filter, so an item that
  * is in the DOM but hidden shows up. Radix marks a disabled item with data-disabled.
  */

@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { WebSocketServer } from "ws";
 import { createBlankDocument } from "@/lib/blank-document";
 import { getDefaultPageLayout, type InlineNode, type OverlaySnapshot, type SigmaDocument } from "@/features/document";
@@ -156,6 +157,16 @@ test("SVG in a shared document converts to shapes through the storage reference"
     await expect(imageShape.locator("img.overlay-image-shape")).toBeVisible();
     await expect.poll(() => imageShape.locator("img.overlay-image-shape").evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth)).toBeGreaterThan(0);
     const savedSnapshot = async () => (await page.evaluate((id) => window.desktopAPI!.storage.loadDocument(id), seeded.fileId))!.pageLayout!.overlay!.overlaySnapshot!;
+    // A new text box is drawn first and then saved again at the height its text took, as part of the same step. Whether
+    // that changes anything depends on the fonts of the machine, so wait until the saved figure stays as it is.
+    const settledSnapshot = async () => {
+      for (let last = await savedSnapshot(); ;) {
+        await page.waitForTimeout(800);
+        const now = await savedSnapshot();
+        if (isDeepStrictEqual(now, last)) return now;
+        last = now;
+      }
+    };
     // The shared snapshot must hold only the storage reference, never the SVG text itself.
     const before = await savedSnapshot();
     expect(JSON.stringify(before)).toContain(`sigma-doc-storage://${ASSET_ID}`);
@@ -167,7 +178,7 @@ test("SVG in a shared document converts to shapes through the storage reference"
     await expect(page.getByTestId("svg-conversion-message")).toContainText("個の図形に変換しました");
     await page.screenshot({ path: testInfo.outputPath("shared-svg-converted.png") });
     await expect.poll(async () => (await savedSnapshot()).shapes.filter((shape) => shape.type === "geo" || shape.type === "line").length).toBeGreaterThan(0);
-    const converted = await savedSnapshot();
+    const converted = await settledSnapshot();
     const nodes = (shape: OverlaySnapshot["shapes"][number]): InlineNode[] => shape.type === "text" ? shape.props.blocks.flatMap((block) => block.type === "paragraph" ? block.children : []) : [];
     const texts = converted.shapes.filter((shape) => shape.type === "text");
     expect(texts.length).toBeGreaterThan(0);

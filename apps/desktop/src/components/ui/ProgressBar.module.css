@@ -1,0 +1,68 @@
+.bar {
+  flex: none;
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-round);
+  background: var(--surface-strong);
+}
+
+.fill,
+.moving {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--text-secondary);
+}
+
+/* 0 より大きければ、わずかでも見えるようにする。 */
+.fill {
+  min-width: 2px;
+  transition: width 160ms linear;
+}
+
+.bar[aria-valuenow="0"] > .fill {
+  min-width: 0;
+}
+
+.bar[data-tone="warning"] > .fill {
+  background: var(--warning);
+}
+
+.bar[data-tone="danger"] > .fill {
+  background: var(--danger);
+}
+
+/* どこまで進んだか分からない間は、短い帯が左から右へ流れる。 */
+.moving {
+  width: 40%;
+  animation: progress-bar-moving 1.1s ease-in-out infinite;
+}
+
+@keyframes progress-bar-moving {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(260%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fill {
+    transition: none;
+  }
+
+  .moving {
+    width: 100%;
+    animation: none;
+    opacity: 0.35;
+  }
+}
+
+/* 強制カラーモードでは面の色が消える。枠と進んだ所を、OS の文字の色で出す。 */
+@media (forced-colors: active) {
+  .bar {
+    border: 1px solid CanvasText;
+  }
+
+  .bar[data-tone] > :is(.fill, .moving) {
+    background: CanvasText;
+  }
+}

@@ -198,6 +198,7 @@ export const EDITOR_COMMAND_SHORTCUTS: readonly EditorCommandShortcutDefinition[
   { id: "document.new", categoryId: "document", defaultBinding: { primary: true, key: "n" } },
   { id: "document.library", categoryId: "document", defaultBinding: null },
   { id: "document.duplicate", categoryId: "document", defaultBinding: null },
+  { id: "document.import", categoryId: "document", defaultBinding: null },
   { id: "ai.chat", categoryId: "ai", defaultBinding: null },
   { id: "ai.resources", categoryId: "ai", defaultBinding: null },
   { id: "settings.aiAccount", categoryId: "settings", defaultBinding: null },
@@ -655,6 +656,17 @@ export function shortcutMatchesEvent(
   }
 
   return getEventKeyCandidates(event).includes(normalizedBinding.key);
+}
+
+/** Windows・Linux の「やり直す」のもう1つのキー。`edit.redo` の割り当て (Ctrl+Shift+Z) に加えて受ける。 */
+export const REDO_ALIAS_BINDING: EditorShortcutBinding = { ctrl: true, key: "y" };
+
+/** Mac の ⌃Y は「やり直す」ではなく、数式の連立の型。 */
+export function isRedoAliasShortcut(
+  event: Pick<KeyboardEvent, "altKey" | "code" | "ctrlKey" | "key" | "metaKey" | "shiftKey">,
+  platform: EditorShortcutPlatform = detectEditorShortcutPlatform(),
+): boolean {
+  return platform !== "mac" && shortcutMatchesEvent(REDO_ALIAS_BINDING, event, platform);
 }
 
 export function areShortcutBindingsEqual(

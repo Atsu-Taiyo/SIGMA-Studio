@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   runGetActiveReference,
+  loadAttachedPage,
   runGetAttachedMedia,
   runGetInsertionCandidates,
   runGetMentionedSigmaDocs,
@@ -286,6 +287,25 @@ describe("sigma-doc-mcp-app-context", () => {
     expect(nextData.attachments[0].pdf.pages.map((page) => page.pageNumber)).toEqual([5]);
     expect(nextData.attachments[0].pdf.pages[0].text).toContain("Page 5");
     expect(nextData.attachments[0].pdf.nextPageStart).toBeNull();
+  });
+
+  it("loads one attached page to compare with: a PDF with its measurements, an image without", async () => {
+    const pdf = await PDFDocument.create();
+    pdf.addPage([200, 300]);
+    pdf.addPage([842, 595]).drawText("Page 2", { x: 60, y: 400, size: 16 });
+    const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+    await runContextStore.write(baseContext({ attachments: [
+      { id: "pdf", name: "a.pdf", mimeType: "application/pdf", dataUrl: `data:application/pdf;base64,${Buffer.from(await pdf.save()).toString("base64")}` },
+      { id: "photo", name: "a.png", mimeType: "image/png", dataUrl: `data:image/png;base64,${png.toString("base64")}` },
+      { id: "note", name: "a.txt", mimeType: "text/plain", dataUrl: "data:text/plain;base64,QQ==" },
+    ] }));
+    const { env } = deps(runContextStore.getRunContextFilePath());
+    const page = await loadAttachedPage(env, { runId: "run_1", attachmentId: "pdf", pageNumber: 2 });
+    expect(page.image.subarray(0, 8)).toEqual(png);
+    expect(page.geometry?.pageLayout).toMatchObject({ preset: "A4", orientation: "landscape" });
+    await expect(loadAttachedPage(env, { runId: "run_1", attachmentId: "photo", pageNumber: 1 })).resolves.toEqual({ image: png, geometry: null });
+    await expect(loadAttachedPage(env, { runId: "run_1", attachmentId: "note", pageNumber: 1 })).rejects.toThrow("PDFと画像");
+    await expect(loadAttachedPage(env, { runId: "run_1", attachmentId: "gone", pageNumber: 1 })).rejects.toThrow("pdf, photo, note");
   });
 
   it("reads a PDF kept outside the run context, and never repeats what the request already carries", async () => {

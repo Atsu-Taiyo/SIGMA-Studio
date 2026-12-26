@@ -4,7 +4,7 @@ import type { SigmaDocument } from "@/types/sigma-doc";
 import { grabShapeFromBody } from "./body-overlay-entry";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 import { openSpotOnShape, visibleSpotOf } from "./hit-testing";
-import { waitForPagedSurfaceSettled } from "./paged-surface";
+import { openOutput, waitForPagedSurfaceSettled } from "./paged-surface";
 
 const overlayCanvasDocument = createOverlayCanvasDocument();
 
@@ -498,6 +498,7 @@ test("adds, moves, deletes, and prints local overlay shapes", async ({ page }) =
   await expect(page.locator(".overlay-rotate-handle")).toHaveCount(0);
   await expect(page.locator(".overlay-arrow-point-handle")).toHaveCount(2);
   await chooseShape(page, "テキスト");
+  await page.keyboard.type("図の説明");
   await chooseShape(page, "吹き出し");
 
   await expect(page.locator(".overlay-shape-geo")).toHaveCount(2);
@@ -522,10 +523,7 @@ test("adds, moves, deletes, and prints local overlay shapes", async ({ page }) =
   await page.keyboard.press("Delete");
   await expect(page.locator(".overlay-shape-image")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出す", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "PDFプレビュー" })).toBeVisible();
+  await openOutput(page, "PDF");
   // The PDF path no longer runs the separate print renderer that drew overlays into
   // `.print-page-overlay-layer`; since the PDF-parity rewrite the preview and the exported PDF are
   // `PagedRenderSurface`, which cuts pages out of the same canvas the editor draws.
@@ -2089,28 +2087,24 @@ test("keeps a rotated text shape's glyphs still when its height changes", async 
   expect(Math.hypot(afterGlyph.x - beforeGlyph.x, afterGlyph.y - beforeGlyph.y)).toBeLessThan(2);
 });
 
-test("leaves an empty text shape empty when it loses focus", async ({ page }) => {
+test("takes a new text shape away when it is left with nothing in it", async ({ page }) => {
   await page.goto("/");
 
   await chooseShape(page, "テキスト");
-  const textShape = page.locator(".overlay-shape-text").first();
+  const textShape = page.locator(".overlay-shape-text");
   const editor = textShape.locator(".overlay-text-shape-content");
   await expect(editor).toBeFocused();
   await expect.poll(async () => editor.evaluate((element) => (element.textContent ?? "").trim())).toBe("");
   await expectDrawnTextWidth(textShape);
+  const savedTexts = async () => (await getSavedOverlayShapes(page)).filter((shape) => shape.type === "text").length;
+  await expect.poll(savedTexts).toBe(1);
 
   const pageBox = await page.locator(".a4-page-sheet").first().boundingBox();
   expect(pageBox).not.toBeNull();
   await page.mouse.click(pageBox!.x + 24, pageBox!.y + 24);
 
-  // 空の中身もそのまま正しい中身。離れても初期の文字を補って教材に焼き込まない。
-  const idleShape = page.locator(".page-overlay-preview .overlay-shape-text");
-  await expect(idleShape).toHaveCount(1);
-  await expect(idleShape).toHaveText("");
-  await expect.poll(async () => {
-    const saved = (await getSavedOverlayShapes(page)).find((shape) => shape.type === "text");
-    return saved?.props?.blocks && savedRichTextBlocksPlainText(saved.props.blocks);
-  }).toBe("");
+  await expect(textShape).toHaveCount(0);
+  await expect.poll(savedTexts).toBe(0);
 });
 
 test("autosizes text shape height for tall inline math", async ({ page }) => {

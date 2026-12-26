@@ -18,6 +18,7 @@ import {
   type SigmaDocAgentSession,
   type SigmaDocAgentReadToolName,
 } from "@/lib/ai/sigma-doc-agent-tools";
+import type { PageGeometry } from "@/lib/pdf-import/page-geometry";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import type { AiEditReference } from "@/lib/ai/ai-edit-reference";
 import type { AiImageAnnotation } from "@/lib/ai/ai-image-annotations";
@@ -256,6 +257,34 @@ async function runAttachedMediaTool(deps: AppContextToolDeps, context: AiEditRun
     },
     extraContent,
   };
+}
+
+/** 見比べる相手にする、添付のページ。画像の添付は、紙の寸法が分からないので geometry が無い。 */
+export async function loadAttachedPage(
+  env: Record<string, string | undefined>,
+  args: { runId?: string; attachmentId: string; pageNumber: number },
+): Promise<{ image: Buffer; geometry: PageGeometry | null }> {
+  const loaded = loadAiEditRunContext(env, { runId: args.runId, provider: resolveRunContextProviderFromEnv(env) });
+  if (loaded.state !== "ready") throw new Error(NO_APP_CONTEXT_MESSAGE);
+  const attachment = loaded.context.attachments.find((item) => item.id === args.attachmentId);
+  if (!attachment) {
+    throw new Error(`添付が見つかりません: ${args.attachmentId}。指定できるattachmentId: ${loaded.context.attachments.map((item) => item.id).join(", ") || "なし"}`);
+  }
+  const bytes = attachment.filePath ? await fs.readFile(attachment.filePath) : decodeDataUrl(attachment.dataUrl)?.bytes;
+  if (!bytes) throw new Error("添付を読み取れませんでした。");
+  if (!isPdfAttachment(attachment)) {
+    if (!attachment.dataUrl.startsWith("data:image/")) throw new Error("見比べられるのは、PDFと画像の添付だけです。");
+    return { image: bytes, geometry: null };
+  }
+  let image: Buffer | null = null;
+  const { pages } = await renderAttachedPdfPages(bytes, {
+    pageStart: args.pageNumber,
+    pageLimit: 1,
+    writePage: async () => "",
+    onPageImage: (_pageNumber, page) => { image = page.bytes; },
+  });
+  if (!image) throw new Error("PDFのページを描画できませんでした。");
+  return { image, geometry: pages[0]?.geometry ?? null };
 }
 
 /** 中身を別ファイルに置いたPDFは、data URLの本文が空になっている。 */

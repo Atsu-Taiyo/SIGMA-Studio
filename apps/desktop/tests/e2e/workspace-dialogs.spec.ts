@@ -17,10 +17,11 @@ import {
   MOCK_FILE_K2_ID,
   MOCK_FOLDER_A_ID,
   MOCK_FOLDER_A_NAME,
+  MOCK_WORKSPACE_1_NAME,
   MOCK_WORKSPACE_2_NAME,
 } from "./workspace-runtime-mock";
 
-// 教材一覧の作成・削除の確かめ・ワークスペースの削除 (どれも ModalFrame)。開く・焦点・Tab・Esc・重なり・
+// 教材一覧の作成・取り込み・削除の確かめ・ワークスペースの削除 (どれも ModalFrame)。開く・焦点・Tab・Esc・重なり・
 // 閉じたあとに一覧のキー操作を続けられることを、行・ボタン・メニューのそれぞれから開いて確かめる。
 
 function appUrl(path: string): string {
@@ -186,6 +187,29 @@ test("作成のダイアログは名前を全選択して開き、変換中の E
   await expect(dialog).toBeHidden();
   await expect(page.locator("tr[data-item-key]", { hasText: "キーで作るフォルダ" })).toHaveCount(1);
   await expect.poll(() => focusedDescription(page)).toBe("BUTTON:新規");
+});
+
+test("「取り込む」は入る場所の名前を見せ、Esc で閉じて開いた所へ戻る", async ({ page }) => {
+  await gotoWorkspace(page);
+  const newButton = page.getByRole("button", { name: "新規", exact: true }).first();
+  const dialog = page.getByRole("dialog", { name: "取り込む", exact: true });
+  await newButton.click();
+  await page.getByRole("menuitem", { name: "取り込む…", exact: true }).click();
+  await expect(dialog).toContainText(`「${MOCK_WORKSPACE_1_NAME}」の新しい教材`);
+  await expectPaintedInFront(dialog);
+  await expectTabStaysInside(page, dialog, 8);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(newButton).toBeFocused();
+
+  // フォルダの右クリックからは、そのフォルダへ。
+  const folderRow = page.locator(`tr[data-item-key="folder:${MOCK_FOLDER_A_ID}"]`);
+  await folderRow.locator(".workspace-list-name-text").click({ button: "right" });
+  await page.getByRole("menu", { name: `${MOCK_FOLDER_A_NAME} の操作` }).getByRole("menuitem", { name: "取り込む…", exact: true }).click();
+  await expect(dialog).toContainText(`「${MOCK_FOLDER_A_NAME}」の新しい教材`);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(folderRow).toBeFocused();
 });
 
 test("ワークスペースの削除の確かめは「キャンセル」に焦点を置き、Esc で閉じて「…」へ戻る", async ({ page }) => {

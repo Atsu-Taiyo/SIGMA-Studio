@@ -265,6 +265,24 @@ export function closeWorkspaceTabInLayout(layout: WorkspaceLayoutV2, tabId: stri
   return { ...layout, groups, root, focusedGroupId };
 }
 
+/**
+ * 「ほかを閉じる」。その組のほかのタブを閉じ、残すタブを前に出す。ほかの組 (分割した先) には触れない。
+ * 残すタブがその組に無いか、ほかに閉じるタブが無いときは同じ値を返す。
+ */
+export function closeOtherWorkspaceTabsInLayout(
+  layout: WorkspaceLayoutV2,
+  groupId: string,
+  keepTabId: string,
+): WorkspaceLayoutV2 {
+  const owner = layout.groups.find((group) => group.id === groupId);
+  const keep = owner?.tabs.find((tab) => tab.id === keepTabId);
+  if (!owner || !keep || owner.tabs.length < 2) return layout;
+  return focusWorkspaceTab({
+    ...layout,
+    groups: layout.groups.map((group) => group.id === owner.id ? { ...group, tabs: [keep], activeTabId: keep.id } : group),
+  }, owner.id, keep.id);
+}
+
 export function updateWorkspaceSplitRatio(
   layout: WorkspaceLayoutV2,
   splitId: string,

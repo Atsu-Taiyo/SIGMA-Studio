@@ -13,34 +13,37 @@ import styles from "./ChemicalStructureDialog.module.css";
 interface Props {
   onInsert: (spec: ChemicalStructureSpec) => void;
   onClose: () => void;
+  /** A structure is drawn elsewhere, not in this dialog. */
+  onDraw?: () => void;
+  /** Opened with a finger: the search is not entered at once, which would bring up the keyboard over the templates. */
+  touch?: boolean;
 }
 
-export default function ChemicalStructureDialog({ onInsert, onClose }: Props) {
+export default function ChemicalStructureDialog({ onInsert, onClose, onDraw, touch = false }: Props) {
   const t = useT("chrome");
   const tShape = useT("shape");
   const locale = useAppLocale();
   const [query, setQuery] = useState("");
   const [drawing, setDrawing] = useState(false);
-  if (drawing) return <StructureEditor initial={seed} stale={false} onClose={() => setDrawing(false)} onApply={onInsert} />;
+  if (drawing) return <StructureEditor initial={seed} stale={false} touch={touch} onClose={onClose} onApply={onInsert} />;
   const results = searchChemicalTemplates(query);
   // Formula matches can include different isomers. Never pick one by list order.
   const choice = results.length === 1 ? results[0] : undefined;
   return (
     <ModalFrame open size="lg" onDismiss={onClose} closeOnEscape={!query}
       onKeyDown={event => {
-        if (event.key === "Escape" && query && !event.nativeEvent.isComposing) setQuery("");
+        if (event.key === "Escape" && query) setQuery("");
       }}>
       <ModalHeader title={t("insert.chemistry.title")} onClose={onClose}
-        actions={<Button size="sm" onClick={() => setDrawing(true)}>{t("chemistryEditor.reset")}</Button>} />
+        actions={<Button size="sm" onClick={onDraw ?? (() => setDrawing(true))}>{t("chemistryEditor.reset")}</Button>} />
       <div className={styles.search}>
         <SearchField
-          data-modal-initial-focus=""
+          data-modal-initial-focus={touch ? undefined : ""}
           aria-label={tShape("chemistry.search")}
           placeholder={tShape("chemistry.placeholder")}
           value={query}
           onChange={setQuery}
           onKeyDown={event => {
-            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === "Enter" && choice) {
               event.preventDefault();
               onInsert(choice.spec);

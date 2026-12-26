@@ -1099,7 +1099,7 @@ function AiRunAnchorWidget({
           onDragEnd={handleCardDragEnd}
           style={cardStyle}
           side={cardPlacement?.side ?? "bottom"}
-          onMouseEnter={openCard}
+          onMouseOver={openCard}
           onMouseLeave={scheduleCloseCard}
           onFocus={openCard}
           onBlur={handleBlur}
@@ -1129,7 +1129,8 @@ function AiRunAnchorWidget({
             data-anchor-block-ids={region.blockIds.join(" ") || undefined}
             data-anchor-region-index={index}
             style={getAiRunAnchorBadgeStyle(region)}
-            onMouseEnter={(event) => {
+            // Not `onMouseEnter`: React leaves that out when what covered the badge goes away under a resting pointer.
+            onMouseOver={(event) => {
               activateBodyAnchor(event.currentTarget);
               openCard();
             }}
@@ -1203,7 +1204,7 @@ function AiRunAnchorCard({
   onDragEnd,
   style,
   side,
-  onMouseEnter,
+  onMouseOver,
   onMouseLeave,
   onFocus,
   onBlur,
@@ -1226,7 +1227,7 @@ function AiRunAnchorCard({
   onDragEnd: (event: ReactPointerEvent<HTMLElement>) => void;
   style: CSSProperties;
   side: AiRunAnchorCardPlacement["side"];
-  onMouseEnter: () => void;
+  onMouseOver: () => void;
   onMouseLeave: () => void;
   onFocus: () => void;
   onBlur: (event: ReactFocusEvent<HTMLElement>) => void;
@@ -1256,7 +1257,7 @@ function AiRunAnchorCard({
       data-side={side}
       data-pinned={pinned ? "true" : "false"}
       style={style}
-      onMouseEnter={onMouseEnter}
+      onMouseOver={onMouseOver}
       onMouseLeave={onMouseLeave}
       onFocus={onFocus}
       onBlur={onBlur}
@@ -1297,7 +1298,7 @@ function AiRunAnchorCard({
 
       <div ref={transcriptRef} className="ai-run-anchor-card-transcript" aria-label={t("run.conversationHistory")}>
         {room?.turns.map((turn) => turn.role === "user" ? (
-          <UserTurnView key={turn.id} turn={turn} />
+          <UserTurnView key={turn.id} turn={turn} roomId={roomId} />
         ) : (
           <CompactAssistantTurn key={turn.id} turn={turn} session={session} document={document} />
         ))}

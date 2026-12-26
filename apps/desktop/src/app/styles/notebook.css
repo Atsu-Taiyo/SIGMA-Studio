@@ -9,10 +9,13 @@
   background: color-mix(in srgb, var(--primary-50) 20%, var(--surface-muted));
   overscroll-behavior: contain;
 }
+/* 右上の丸いボタン。紙面の入れ物 (.workspace-persistent-grid) のすぐ上に置く。検索や、上の帯・右クリックから開く
+   メニューなど、後から開く物は、どれもこの上に出る。コメントの並びは、このボタンの下から始まる (CommentRail.module.css)。
+   ポケットを開くとその下へ、サイドバーや過去の版を開くとその左 (--right-dock-column) へ避ける。 */
 .app-shell .notebook-activate {
   position: absolute;
-  z-index: var(--z-page-floating);
-  top: calc(var(--editor-chrome-height) + var(--space-lg));
+  z-index: 2;
+  top: calc(var(--editor-chrome-height) + var(--editor-pocket-height) + var(--space-md));
   right: calc(var(--right-dock-column, 0px) + var(--space-xl));
   background: var(--background);
   color: var(--accent);
@@ -108,11 +111,19 @@
 .notebook-papers [data-paper=grid] i { background-image:repeating-linear-gradient(to bottom,transparent 0 8px,var(--border) 8px 9px),repeating-linear-gradient(to right,transparent 0 8px,var(--border) 8px 9px); }
 .notebook-papers [data-paper=dots] i { background-image:radial-gradient(circle,var(--border-strong) 1px,transparent 1.5px); background-size:9px 9px; }
 .notebook-pop[data-menu=pages] { width:min(420px,calc(100vw - 16px)); padding:var(--space-md); overflow:hidden; }
-.notebook-thumbs { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--space-sm); overflow-y:auto; min-height:0; }
+.notebook-thumbs { display:grid; grid-template-columns:repeat(3,1fr); grid-auto-rows:max-content; gap:var(--space-sm); overflow-y:auto; min-height:0; }
 .notebook-thumbs button { flex-direction:column; height:auto; padding:var(--space-sm) 0; gap:var(--space-xs); font-size:12px; font-variant-numeric:tabular-nums; }
 .notebook-thumb { position:relative; display:block; overflow:hidden; background:var(--background); outline:1px solid var(--border); }
 .notebook-thumbs [aria-current=page] .notebook-thumb { outline:2px solid var(--accent); }
-.notebook-thumb-page { position:absolute; left:0; top:0; display:block; transform-origin:top left; pointer-events:none; text-align:left; font-family:var(--editor-body-font-family); }
+/* What the paper inherits, and not the type of the button around the picture. */
+.notebook-thumb-page {
+  position:absolute; left:0; top:0; display:block; transform-origin:top left; pointer-events:none; text-align:left; font-family:var(--editor-body-font-family);
+  color:var(--text-primary); white-space:normal; font-size:16px; font-weight:400; font-variant-numeric:normal; line-height:normal;
+}
+/* The layers of the paper: figures behind the text, the text, and what lies over it. */
+.notebook-page-text { position:absolute; inset:0; z-index:1; }
+.notebook-page-marks { position:absolute; left:0; }
+.notebook-page-marks[data-front] { z-index:2; }
 .notebook-page-actions { display:grid; grid-template-columns:repeat(6,1fr); border-top:1px solid var(--border-subtle); padding-top:var(--space-sm); }
 .notebook-page-actions button { flex-direction:column; height:auto; min-height:48px; padding:var(--space-xs) 0; gap:2px; font-size:11px; }
 .notebook-next-sheet {
@@ -149,10 +160,13 @@
   .notebook-pens { gap: 0; padding: 0 var(--space-xs); }
   .notebook-pens button[data-icon-only=true] { width: 36px; }
 }
-.editor-canvas[data-notebook] .text-formatting-mark { display: none; }
+/* Neither the paper nor its small pictures have the marks of the editor. */
+:is(.editor-canvas[data-notebook], .notebook-thumb) .text-formatting-mark { display: none; }
 
-.editor-canvas[data-notebook] .page-break-marker, .editor-canvas[data-notebook] .page-flow-page-break-marker { visibility: hidden; }
-.editor-canvas[data-notebook] .is-editor-empty::before { display: none; }
+:is(.editor-canvas[data-notebook], .notebook-thumb) :is(.page-break-marker, .page-flow-page-break-marker) { visibility: hidden; }
+:is(.editor-canvas[data-notebook], .notebook-thumb) .is-editor-empty::before { display: none; }
+/* What an area of a problem has for its editing alone. */
+.notebook-thumb :is(.problem-action-button, .problem-area-side-note, .layout-section-side-note, .problem-area-resize-handle) { display: none; }
 .notebook-actions button[data-icon-only=true] { min-width: 36px; height: 36px; }
 .notebook-actions { max-width: calc(100vw - 80px); overflow-x: auto; white-space: nowrap; }
 .notebook-file span[role=status] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

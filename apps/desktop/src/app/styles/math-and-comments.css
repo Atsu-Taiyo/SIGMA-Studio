@@ -117,17 +117,6 @@
   }
 }
 
-@keyframes ui-panel-in-right {
-  from {
-    opacity: 0;
-    transform: translateX(10px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 @keyframes ui-spin {
   to {
     transform: rotate(360deg);
@@ -163,12 +152,10 @@
 
 /* --- Modal backdrops and dialogs --- */
 
-.file-access-backdrop,
 .desktop-settings-overlay {
   animation: ui-fade-in 140ms ease both;
 }
 
-.file-access-dialog,
 .desktop-settings-modal {
   animation: ui-dialog-in 170ms ease both;
 }
@@ -186,7 +173,6 @@
 .shape-menu button,
 .find-icon-button,
 .find-action-button,
-.outline-list button,
 .print-preview-page-nav-button,
 .toolbar-icon-color,
 .workspace-nav-item {
@@ -275,15 +261,6 @@
     transparent
   );
   animation: ui-shimmer-sweep 1.8s ease-in-out infinite;
-}
-
-/* --- Outline loading skeleton --- */
-
-.outline-skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 10px 8px;
 }
 
 /* --- Editor canvas loading skeleton and document switching --- */
@@ -603,9 +580,7 @@
    四角い帯に見えるように揃える。padding-block はインライン背景を選択帯の
    高さに近づけ、box-decoration-break: clone は複数行の各断片に同じ帯を複製する。 */
 .external-text-range-highlight,
-.external-text-range-inline-math-highlight,
-.ai-reference-text-highlight,
-.ai-reference-inline-math-highlight {
+.external-text-range-inline-math-highlight {
   padding-block: 0.15em;
   background: var(--ai-reference-highlight-background);
   box-decoration-break: clone;
@@ -712,7 +687,6 @@
   background: rgba(245, 158, 11, 0.28);
 }
 
-.page-flow-unit,
 .problem-area-flow-unit,
 [data-page-block] {
   position: relative;
@@ -1626,21 +1600,18 @@
 .shape-menu,
 .color-popover,
 .find-widget,
-.file-access-backdrop,
 .desktop-settings-overlay,
 .slash-command-popover,
 .slash-command-preview,
-.file-access-dialog,
 .desktop-settings-modal,
 .outline-resize-handle,
 .ai-sidebar-panel,
 .editor-canvas,
 .workspace,
-.text-flow-change-removing,
-.text-flow-change-added,
-.ai-apply-removing,
-.ai-apply-added,
-.ai-apply-added-shape {
+.text-flow-editor .text-flow-change-removing,
+.text-flow-editor .text-flow-change-added,
+.overlay-shape.ai-apply-removing-shape,
+.overlay-shape.ai-apply-added-shape {
     animation: none;
     transition: none;
   }

@@ -773,7 +773,9 @@
 }
 
 .command-palette-entry-detail {
-  flex: 1 1 auto;
+  /* 名前と説明が入り切らないときは、説明だけを縮める。基準の幅を auto にすると、
+     長い説明に引かれて名前まで縮み、「出力する」が「出力す…」になる。 */
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

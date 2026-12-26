@@ -7,13 +7,6 @@
   overflow: auto;
 }
 
-.error {
-  margin: 0;
-  color: var(--danger);
-  font-size: 12px;
-  line-height: 1.6;
-}
-
 .actions {
   display: flex;
   align-items: center;

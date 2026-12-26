@@ -28,7 +28,6 @@ export function renderDocsComposition(parts: EditorChromeParts, t: Translate<"ch
             {parts.aiMenu}
             {parts.problemMenu}
             {parts.settingsMenu}
-            {parts.extensionsMenu}
           </nav>
 
           {parts.documentTabsRow}
@@ -57,8 +56,6 @@ export function renderDocsComposition(parts: EditorChromeParts, t: Translate<"ch
         {parts.viewGroup}
       </EditorToolbar>
 
-      {parts.importInput}
-      {parts.otherImportInput}
       {parts.imageInput}
     </header>
   );
@@ -109,8 +106,6 @@ export function renderRibbonComposition(parts: EditorChromeParts) {
           {parts.ribbonBody}
         </div>
 
-        {parts.importInput}
-        {parts.otherImportInput}
         {parts.imageInput}
       </header>
 

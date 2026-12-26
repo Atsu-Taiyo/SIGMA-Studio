@@ -57,6 +57,8 @@ export interface PendingContentDeletion {
 
 export interface PageCanvasEditorProps {
   document: SigmaDocument;
+  /** 打ったばかりの文字まで入った教材。文字は後から描くので、`document` には、打った直後の文字がまだ無い。 */
+  getDocument?: () => SigmaDocument;
   selectedId: string | null;
   selectedInlineMath: { id: string; tex: string; blockId?: string } | null;
   commentThreads?: SigmaCommentThread[];
@@ -109,7 +111,8 @@ export interface PageCanvasEditorProps {
   onWhiteboardZoomRequest?: (nextZoom: number | ((current: number) => number)) => void;
   onWhiteboardCameraReset?: () => void;
   historyRevision: number;
-  onSelect: (blockId: string | null) => void;
+  /** `takenIn` は `TextFlowEditorProps.onSelect` と同じ。 */
+  onSelect: (blockId: string | null, takenIn?: boolean) => void;
   onChange: (
     blockId: string,
     updater: (block: SigmaBlock | ProblemAreaBlock) => SigmaBlock | ProblemAreaBlock,
@@ -156,7 +159,7 @@ export interface PageCanvasEditorProps {
   onMaterialInsert?: (request: TextFlowMaterialInsertRequest & { origin: OverlayPoint }) => void;
   onMaterialSaveRequest?: (targetBlockId?: string | null) => void;
   onSelectionMaterialSaveRequest?: (blockIds: string[]) => void;
-  /** 選択中の図形だけを PDF に書き出す。書き出せる環境でだけ渡る。 */
+  /** 選択中の図形だけを PDF に出力する。出力できる環境でだけ渡る。 */
   onSelectionPdfExport?: () => void;
   onProblemCommand?: (request: TextFlowProblemCommandRequest) => boolean;
   onBodyBlockCommand?: (request: TextFlowBodyBlockCommandRequest) => boolean;

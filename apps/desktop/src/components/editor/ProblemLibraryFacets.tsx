@@ -32,11 +32,15 @@ export function useFacetTree(enabled: boolean) {
     const bridge = getDesktopBridge()?.problems?.library;
     void (bridge ? bridge.facets({ parent }) : Promise.resolve({ ok: false as const, error: "" }))
       .catch(() => ({ ok: false as const, error: "" }))
-      .then(result => setLevels(current => ({ ...current, [key]: result.ok ? { status: "ready", facets: result.facets } : { status: "error" } })));
+      .then(result => {
+        // A failed level may be asked for again; a loaded one is kept.
+        if (!result.ok) requested.current.delete(key);
+        setLevels(current => ({ ...current, [key]: result.ok ? { status: "ready", facets: result.facets } : { status: "error" } }));
+      });
   }, []);
   useEffect(() => {
     if (!enabled || requested.current.has(ROOT)) return;
-    // Deferred so the first level is requested after the panel has painted, not during the render that showed it.
+    // Deferred so the first problems are requested before the classifications.
     const timer = setTimeout(() => load(null), 0);
     return () => clearTimeout(timer);
   }, [enabled, load]);

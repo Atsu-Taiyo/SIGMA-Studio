@@ -40,7 +40,7 @@ describe("command palette model", () => {
     expect(entries.some((entry) => entry.id === "view.commandPalette")).toBe(false);
   });
 
-  it("puts the PDF preview command first for `pdf`", () => {
+  it("puts the 「出力する」 command first for `pdf`", () => {
     const filtered = filterPaletteEntries(entriesFor("ja"), "pdf", "ja");
     expect(filtered[0]?.id).toBe("view.printPreview");
   });

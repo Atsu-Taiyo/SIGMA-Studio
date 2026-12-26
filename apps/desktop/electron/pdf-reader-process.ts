@@ -1,6 +1,6 @@
 /**
  * PDF を読む処理 (pdf.js と @napi-rs/canvas) を走らせる子プロセス (Electron を Node として起動)。
- * 教材への取り込みと、AI に添付した PDF のページを文字と画像にする処理の 2 つを受け持つ。
+ * 教材への取り込み、取り込む前に見せる1ページ目の絵、AI に添付した PDF のページを文字と画像にする処理を受け持つ。
  *
  * どちらもネイティブの描画と大きなメモリを使う。メインプロセスの中で走らせると、ネイティブの
  * 異常終了やメモリ不足がアプリごと (ウィンドウごと) 落とす (generated-image-decoder.ts と同じ理由)。
@@ -12,7 +12,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { pdfAttachmentErrorCode, renderAttachedPdfPages } from "./ai-edit-pdf";
 import { extractPdfForImport } from "./pdf-import";
-import type { PdfReaderRequest, PdfReaderResponse } from "./pdf-reader-protocol";
+import type { PdfPagePicture, PdfReaderRequest, PdfReaderResponse } from "./pdf-reader-protocol";
 
 // メインプロセスが `ELECTRON_RUN_AS_NODE=1` の Node として fork する (IPC は advanced serialization)。
 // utility process にしないのは、pdf.js が `process.type` のある Electron の子プロセスを Node と
@@ -25,6 +25,28 @@ async function handle(request: PdfReaderRequest): Promise<void> {
       onProgress: (progress) => send({ type: "progress", progress }),
     });
     send({ type: "result", result });
+    return;
+  }
+  if (request.type === "first-page") {
+    await renderAttachedPdfPages(request.bytes, {
+      pageStart: 1,
+      pageLimit: 1,
+      writePage: async () => "",
+      onPageImage: (_pageNumber, { bytes, mimeType }) => send({ type: "first-page-result", picture: { bytes, mimeType } }),
+    });
+    return;
+  }
+  if (request.type === "page-picture") {
+    let picture: PdfPagePicture | null = null;
+    const { pageCount } = await renderAttachedPdfPages(await fs.readFile(request.filePath), {
+      pageStart: request.pageNumber,
+      pageLimit: 1,
+      maxPixels: request.maxPixels,
+      pictureOnly: true,
+      writePage: async () => "",
+      onPageImage: (_pageNumber, { bytes, mimeType }) => { picture = { bytes, mimeType }; },
+    });
+    if (picture) send({ type: "page-picture-result", preview: { ...(picture as PdfPagePicture), pageCount } });
     return;
   }
   await fs.mkdir(request.outputDir, { recursive: true });
@@ -42,7 +64,10 @@ async function handle(request: PdfReaderRequest): Promise<void> {
 
 function isRequest(value: unknown): value is PdfReaderRequest {
   const request = value as PdfReaderRequest | null;
-  return request?.type === "extract"
+  if (request?.type === "page-picture") {
+    return typeof request.filePath === "string" && Number.isSafeInteger(request.pageNumber) && request.maxPixels > 0;
+  }
+  return request?.type === "extract" || request?.type === "first-page"
     ? request.bytes instanceof Uint8Array
     : request?.type === "attachment-pages" && typeof request.filePath === "string" && typeof request.outputDir === "string";
 }
