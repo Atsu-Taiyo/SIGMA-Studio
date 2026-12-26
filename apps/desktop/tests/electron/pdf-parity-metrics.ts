@@ -215,6 +215,19 @@ export async function waitForEditorSettled(page: Page, timeoutMs = 60_000): Prom
 }
 
 /**
+ * A modal over the editor (an idle invitation such as the GitHub Star prompt opens once a session has
+ * been idle long enough) covers the page in the screenshot and hides the whole app shell from the text
+ * walk (`aria-hidden`), so a capture under it compares a covered editor with the PDF. Stop instead.
+ */
+async function assertNoModalOverEditor(page: Page): Promise<void> {
+  const modal = await page.evaluate(() => {
+    const surface = document.querySelector<HTMLElement>('[aria-modal="true"]');
+    return surface ? (surface.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 80) || surface.className : null;
+  });
+  if (modal !== null) throw new Error(`A dialog covers the editor during the parity capture: ${modal}`);
+}
+
+/**
  * Captures editor screen page images at 100% zoom (96 DPI, `--force-device-scale-factor=1`)
  * and extracts page-local text positions from the live editor DOM without mutating the document.
  *
@@ -265,6 +278,8 @@ export async function captureEditorPages(
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, stitched.width, stitched.height);
     }
+
+    await assertNoModalOverEditor(page);
 
     // Scroll to the top of this page so virtualized sheets/overlays mount.
     await page.evaluate((top) => {
@@ -448,6 +463,97 @@ export async function captureEditorPages(
         return style.display === "none" || style.visibility === "hidden" || style.opacity === "0";
       };
 
+      // The area of an element the paper shows, in client px (as `clipOf` in
+      // tests/layout-audit/box-measure.ts, on both axes). A block cut by a page or column break stays
+      // whole in the DOM: its source shows only its top (`--text-flow-box-fragment-visible-height` /
+      // `--flow-extension-visible-height` and the clip-path inset written from it, which also cuts a
+      // formula wider than the column at its right edge), and the continuation shows the rest through
+      // a viewport that cuts its content. What is cut away is printed on another page or not at all,
+      // so it must not count here. The editor's scroll area only decides what is on screen, so the
+      // chain stops there.
+      type Clip = { top: number; bottom: number; left: number; right: number };
+      const insetOf = (clipPath: string, width: number, height: number): Clip | null => {
+        const body = clipPath.slice(clipPath.indexOf("(") + 1, clipPath.lastIndexOf(")"));
+        const values: string[] = [];
+        let depth = 0;
+        let current = "";
+        for (const char of body) {
+          depth += char === "(" ? 1 : char === ")" ? -1 : 0;
+          if (depth === 0 && /\s/.test(char)) {
+            if (current) values.push(current);
+            current = "";
+          } else current += char;
+        }
+        if (current) values.push(current);
+        const round = values.indexOf("round");
+        const edges = round >= 0 ? values.slice(0, round) : values;
+        if (!edges.length) return null;
+        const [top, right = top, bottom = top, left = right] = edges as [string, ...string[]];
+        // calc()/max() with % only the browser resolves: `top`/`left` take the containing block's
+        // height/width for %, and negative values.
+        const box = document.createElement("div");
+        box.style.cssText = `position:absolute;left:0;top:0;width:${width}px;height:${height}px;visibility:hidden;pointer-events:none`;
+        const probe = document.createElement("div");
+        probe.style.cssText = "position:absolute;left:0;top:0;width:0;height:0";
+        box.append(probe);
+        document.body.append(box);
+        const resolve = (value: string, axis: "top" | "left") => {
+          probe.style[axis] = "";
+          probe.style[axis] = value;
+          const resolved = probe.style[axis] ? probe.getBoundingClientRect()[axis] - box.getBoundingClientRect()[axis] : Number.NaN;
+          probe.style[axis] = "0";
+          return resolved;
+        };
+        const inset = { top: resolve(top, "top"), bottom: resolve(bottom, "top"), left: resolve(left, "left"), right: resolve(right, "left") };
+        box.remove();
+        return Object.values(inset).every(Number.isFinite) ? inset : null;
+      };
+      const clipCache = new Map<Element, Clip>();
+      const clipOf = (element: Element | null): Clip => {
+        if (!element || element === document.body || element === scroller) return { top: -Infinity, bottom: Infinity, left: -Infinity, right: Infinity };
+        const cached = clipCache.get(element);
+        if (cached) return cached;
+        const style = getComputedStyle(element);
+        const clip = { ...clipOf(element.parentElement) };
+        const rect = element.getBoundingClientRect();
+        if (style.overflowY !== "visible") {
+          clip.top = Math.max(clip.top, rect.top);
+          clip.bottom = Math.min(clip.bottom, rect.bottom);
+        }
+        if (style.overflowX !== "visible") {
+          clip.left = Math.max(clip.left, rect.left);
+          clip.right = Math.min(clip.right, rect.right);
+        }
+        if (style.clipPath.startsWith("inset(")) {
+          const inset = insetOf(style.clipPath, rect.width, rect.height);
+          if (inset) {
+            clip.top = Math.max(clip.top, rect.top + inset.top);
+            clip.bottom = Math.min(clip.bottom, rect.bottom - inset.bottom);
+            clip.left = Math.max(clip.left, rect.left + inset.left);
+            clip.right = Math.min(clip.right, rect.right - inset.right);
+          }
+        }
+        const band = element instanceof HTMLElement
+          ? element.classList.contains("text-flow-box-fragment-source") ? "--text-flow-box-fragment-visible-height" : element.hasAttribute("data-flow-extension-fragment-source") ? "--flow-extension-visible-height" : null
+          : null;
+        const visible = band ? Number.parseFloat((element as HTMLElement).style.getPropertyValue(band)) : Number.NaN;
+        if (Number.isFinite(visible)) clip.bottom = Math.min(clip.bottom, rect.top + visible);
+        clipCache.set(element, clip);
+        return clip;
+      };
+      /**
+       * Whether the middle of `rect` is on this page and shown by every ancestor of `element`. Text
+       * checks only the vertical middle here: a line cut at the side keeps the characters that show
+       * (`pushShown`).
+       */
+      const shownOnPage = (element: Element, rect: { top: number; bottom: number; left: number; right: number }, axes: "y" | "xy" = "xy"): boolean => {
+        const midY = (rect.top + rect.bottom) / 2;
+        const midX = (rect.left + rect.right) / 2;
+        if (midY < pageTop - 1 || midY > pageBottom + 1) return false;
+        const clip = clipOf(element);
+        return midY >= clip.top && midY <= clip.bottom && (axes === "y" || (midX >= clip.left && midX <= clip.right));
+      };
+
       const collected: Array<{
         pageIndex: number;
         str: string;
@@ -462,6 +568,39 @@ export async function captureEditorPages(
         containerRight?: number;
         chars: Array<{ ch: string; x: number; width: number; baselineY: number }>;
       }> = [];
+
+      /** Adds one visual line of `element`'s text without the characters a clip or the paper cuts off at the side. */
+      const pushShown = (element: Element, run: (typeof collected)[number]) => {
+        // The paper's own sides cut too: a line sticking out of the page is not in the PDF.
+        const cut = clipOf(element);
+        const clip = { left: Math.max(cut.left, pageLeft), right: Math.min(cut.right, pageLeft + pageWidth) };
+        // The PDF keeps a glyph whose ink reaches into the clip and drops the rest, so a character
+        // whose box crosses the clip's edge is decided by the ink of its glyph in this font.
+        const style = getComputedStyle(element);
+        const isShownX = (left: number, width: number, ch?: string) => {
+          const boxLeft = pageLeft + left;
+          const boxRight = boxLeft + width;
+          if (boxLeft >= clip.left && boxRight <= clip.right) return true;
+          if (boxRight <= clip.left || boxLeft >= clip.right) return false;
+          if (!ch || !measureCtx) return true;
+          measureCtx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const ink = measureCtx.measureText(ch);
+          return boxLeft - ink.actualBoundingBoxLeft < clip.right && boxLeft + ink.actualBoundingBoxRight > clip.left;
+        };
+        if (run.chars.length === 0) {
+          if (isShownX(run.x, run.width)) collected.push(run);
+          return;
+        }
+        const chars = run.chars.filter((char) => isShownX(char.x, char.width, char.ch));
+        if (chars.length === run.chars.length) {
+          collected.push(run);
+          return;
+        }
+        if (chars.length === 0) return;
+        const first = chars[0]!;
+        const last = chars[chars.length - 1]!;
+        collected.push({ ...run, str: chars.map((char) => char.ch).join(""), x: first.x, width: last.x + last.width - first.x, chars });
+      };
 
       const walker = document.createTreeWalker(canvas, NodeFilter.SHOW_TEXT);
       const range = document.createRange();
@@ -500,11 +639,8 @@ export async function captureEditorPages(
               ? "overlay"
               : "body";
 
-        // Keep only rects whose vertical midpoint lies inside this page band.
-        const matchingRects = rects.filter((r) => {
-          const midY = (r.top + r.bottom) / 2;
-          return midY >= pageTop - 1 && midY <= pageBottom + 1;
-        });
+        // Keep only rects whose vertical midpoint lies inside this page band and is not cut away.
+        const matchingRects = rects.filter((r) => shownOnPage(parent, r, "y"));
         if (matchingRects.length === 0) continue;
 
         const block = parent.closest("p, h1, h2, h3, h4, h5, h6, li, td, th, .overlay-shape, .page-running-region") ?? parent;
@@ -556,7 +692,7 @@ export async function captureEditorPages(
               });
             }
           }
-          collected.push({
+          pushShown(parent, {
             pageIndex: index,
             str: trimmed,
             x: first.left - pageLeft,
@@ -641,11 +777,10 @@ export async function captureEditorPages(
         for (const line of lines) {
           const lineStr = line.text.trim();
           if (!lineStr) continue;
-          const midY = (line.top + line.bottom) / 2;
-          if (midY < pageTop - 1 || midY > pageBottom + 1) continue;
+          if (!shownOnPage(parent, line, "y")) continue;
           const top = line.top - pageTop;
           const height = line.bottom - line.top;
-          collected.push({
+          pushShown(parent, {
             pageIndex: index,
             str: lineStr,
             x: line.left - pageLeft,
@@ -676,8 +811,7 @@ export async function captureEditorPages(
           if (liRect.width <= 0 || liRect.height <= 0) return;
           const firstChildEl = li.firstElementChild ?? li;
           const firstChildRect = firstChildEl.getBoundingClientRect();
-          const midY = (firstChildRect.top + firstChildRect.bottom) / 2;
-          if (midY < pageTop - 1 || midY > pageBottom + 1) return;
+          if (!shownOnPage(firstChildEl, firstChildRect)) return;
           const fontSize = parseFloat(liStyle.fontSize) || 16;
           const markerWidth = fontSize * 1.15;
           const top = firstChildRect.top - pageTop;
@@ -732,18 +866,13 @@ export async function captureEditorPages(
         regions.push({ kind, label, x: x0, y: y0, w, h });
       };
 
-      const inPageBand = (r: DOMRect) => {
-        const midY = (r.top + r.bottom) / 2;
-        return midY >= pageTop - 1 && midY <= pageBottom + 1;
-      };
-
       // 1. Math formula roots (KaTeX / MathLive / inline-math-node)
       const MATH_ROOT_SELECTOR = ".inline-math-node, .katex, .ML__mathlive, .ML__latex";
       for (const el of Array.from(canvas.querySelectorAll<HTMLElement>(MATH_ROOT_SELECTOR))) {
         if (isHidden(el)) continue;
         if (el.parentElement?.closest(MATH_ROOT_SELECTOR)) continue;
         const r = el.getBoundingClientRect();
-        if (r.width < 2 || r.height < 2 || !inPageBand(r)) continue;
+        if (r.width < 2 || r.height < 2 || !shownOnPage(el, r)) continue;
         const tex = (el.getAttribute("data-tex") ?? el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 28);
         pushClampedRegion("math", `math:${tex || "expr"}`, r.left - pageLeft, r.top - pageTop, r.right - pageLeft, r.bottom - pageTop, 2, 2);
       }
@@ -777,7 +906,7 @@ export async function captureEditorPages(
       for (const el of Array.from(canvas.querySelectorAll<Element>(MATH_PART_SELECTOR))) {
         if (isHidden(el)) continue;
         const r = el.getBoundingClientRect();
-        if (r.width < 3 || r.height < 0.2 || !inPageBand(r)) continue;
+        if (r.width < 3 || r.height < 0.2 || !shownOnPage(el, r)) continue;
         const cls = typeof el.className === "string"
           ? el.className.split(/\s+/).find((c) => /frac|sqrt|overline|underline/.test(c)) ?? el.tagName.toLowerCase()
           : el.tagName.toLowerCase();
@@ -801,7 +930,7 @@ export async function captureEditorPages(
         if (el.closest(MATH_ROOT_SELECTOR)) continue;
         if (el.parentElement?.closest(".overlay-shape")) continue;
         const r = el.getBoundingClientRect();
-        if (r.width < 4 || r.height < 4 || !inPageBand(r)) continue;
+        if (r.width < 4 || r.height < 4 || !shownOnPage(el, r)) continue;
         const id = el.getAttribute("data-overlay-shape-id")
           ?? el.getAttribute("data-shape-type")
           ?? el.tagName.toLowerCase();
@@ -858,6 +987,8 @@ export async function captureEditorPages(
       return { runs: collected, regions };
     }, pageIndex);
 
+    // Also after: the dialog may have opened while this page was read.
+    await assertNoModalOverEditor(page);
     textRuns.set(pageIndex, extracted.runs);
     const pageImg = images.get(pageIndex);
     if (pageImg) {

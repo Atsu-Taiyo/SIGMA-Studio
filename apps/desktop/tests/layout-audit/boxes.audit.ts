@@ -38,7 +38,21 @@ const keyOf = (issue: BoxIssue) => `${issue.rule}:${issue.kind}${issue.rule === 
 
 interface Evaluation { issues: BoxIssue[]; editor: Map<number, PageImage>; pdf: Map<number, PageImage>; pages: number }
 
+/**
+ * The app's idle invitations (the GitHub Star prompt) open over the editor in a long run, and the parity
+ * capture stops under them. Escape closes one for the rest of the session; the case is measured again.
+ */
 async function evaluate(session: Session, model: BoxCase, label: string, pdf: boolean): Promise<Evaluation> {
+  try {
+    return await evaluateOnce(session, model, label, pdf);
+  } catch (error) {
+    if (!String(error).includes("A dialog covers the editor")) throw error;
+    await session.page.keyboard.press("Escape");
+    return evaluateOnce(session, model, label, pdf);
+  }
+}
+
+async function evaluateOnce(session: Session, model: BoxCase, label: string, pdf: boolean): Promise<Evaluation> {
   const { page, app } = session;
   const material = toMaterial(model, `枠の検査 ${label}`);
   const columnGeometry = {
