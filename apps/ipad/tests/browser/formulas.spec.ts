@@ -82,7 +82,13 @@ async function answer(tablet: TabletApp, tex: string) {
 }
 /** What lies on the paper of the note, as it is kept. */
 const kept = (tablet: TabletApp) => shapesOf(tablet.note(NAME));
-const texOf = (box: ReturnType<typeof kept>[number]) => box?.props.blocks?.[0].children[0].tex;
+type Box = ReturnType<typeof kept>[number];
+const texOf = (box: Box) => box?.props.blocks?.[0].children[0].tex;
+/**
+ * A box as it was kept. On a page it is hung on the text at its height (`anchor`), at times a moment after that. One which
+ * was open is as high as its lines were drawn there, with some fonts a pixel more or less.
+ */
+const asKept = (box: Box) => ({ ...box, props: { ...box.props, h: expect.any(Number) } });
 
 for (const board of [false, true]) for (const [kind, width, height] of [["自由に囲む", 834, 1194], ["四角で囲む", 1194, 834]] as const) {
   test(`${board ? "ホワイトボード" : "ノート"}の手書きを${kind}と、その場で数式に変えられ、1回で元に戻り、あとから直せる`, async ({ page }) => {
@@ -123,16 +129,15 @@ for (const board of [false, true]) for (const [kind, width, height] of [["自由
     await button(page, "閉じる").click();
     await expect.poll(() => kept(tablet).map(texOf)).toEqual([QUADRATIC + "+1"]);
 
-    // What was written in it goes back first, and then the handwriting comes back as it was. Every box on a page is
-    // hung on the text at its height (`anchor`), at times a moment after it was kept.
+    // What was written in it goes back first, and then the handwriting comes back as it was.
     await button(page, "取り消す").click();
-    await expect.poll(() => kept(tablet)).toMatchObject([box]);
+    await expect.poll(() => kept(tablet)).toMatchObject([asKept(box)]);
     await button(page, "取り消す").click();
     await expect(ink(page)).toHaveCount(before.length);
     await expect.poll(() => kept(tablet)).toEqual(before);
     await button(page, "やり直す").click();
     await expect(ink(page)).toHaveCount(0);
-    await expect.poll(() => kept(tablet)).toMatchObject([box]);
+    await expect.poll(() => kept(tablet)).toMatchObject([asKept(box)]);
 
     await tablet.launch();
     await tablet.open(NAME);
@@ -364,7 +369,11 @@ test("何行もの式、場合分け、化学式、ギリシャ文字も手書�
     await expect(own).toHaveCount(0);
   }
   await tablet.emit("sigma-flush", true);
-  expect(kept(tablet)).toMatchObject(written);
+  expect(kept(tablet)).toMatchObject(written.map(asKept));
+  // Having looked into them is no step of its own: the next one back is the last formula.
+  await button(page, "取り消す").click();
+  await expect(ink(page)).toHaveCount(kinds.at(-1)![0].length);
+  await expect.poll(all).toEqual(kinds.slice(0, -1).map(([, tex]) => tex).sort());
 });
 
 test("PDFとページの画像では、手書きの代わりに数式が、見えているとおりの所に描かれる", async ({ page }) => {
