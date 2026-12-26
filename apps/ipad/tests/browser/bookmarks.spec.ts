@@ -58,7 +58,7 @@ test("帯のボタン1回で付き、一覧の番号の横と「しおり」に�
   expect(rows(await saved(page))).toEqual({ section_0: { blocks: ["p_0"] } });
 
   await show(page);
-  expect(await listed(page)).toBe("1* 2 3 4 5 6");
+  await expect.poll(() => listed(page)).toBe("1* 2 3 4 5 6");
   // Each is large enough for a finger, and takes nothing from the page beside it.
   const [target, second] = [await mark(page, 1).evaluate(el => { const { width, height } = getComputedStyle(el, "::after"); return [parseFloat(width), parseFloat(height)]; }), await mark(page, 1).boundingBox()];
   expect(Math.min(...target)).toBeGreaterThanOrEqual(44);
@@ -69,7 +69,7 @@ test("帯のボタン1回で付き、一覧の番号の横と「しおり」に�
   await expect(count(page)).toHaveText("1 / 6");
 
   await list(page, "しおり").tap();
-  expect(await listed(page)).toBe("1* 4*");
+  await expect.poll(() => listed(page)).toBe("1* 4*");
   await expect(button(page, "選ぶ")).toHaveCount(0);
   await cell(page, 4).tap();
   await expect(count(page)).toHaveText("4 / 6");
@@ -84,7 +84,7 @@ test("帯のボタン1回で付き、一覧の番号の横と「しおり」に�
 
   await reopen(page);
   await show(page);
-  expect(await listed(page)).toBe("1* 2 3 4* 5 6");
+  await expect.poll(() => listed(page)).toBe("1* 2 3 4* 5 6");
   await list(page, "しおり").tap();
   await mark(page, 1).tap();
   await mark(page, 4).tap();
@@ -101,7 +101,7 @@ test("ページを足しても、動かしても、複製しても、しおり�
   await expect.poll(() => listed(page)).toBe("1 2 3* 4 5");
   await fromMenu(page, 1, "次に追加");
   await expect.poll(() => listed(page)).toBe("1 2 3 4* 5 6");
-  expect(await words(page)).toEqual(["紙3"]);
+  await expect.poll(() => words(page)).toEqual(["紙3"]);
 
   // Pulled to the front of the note.
   const [from, to] = await listPlaces(page, 4, 1);
@@ -228,7 +228,7 @@ test("狭い窓では「…」から付け外しする。「しおり」で押�
   await mark(page, 5).scrollIntoViewIfNeeded();
   await mark(page, 5).tap();
   await list(page, "しおり").tap();
-  expect(await listed(page)).toBe("1* 5*");
+  await expect.poll(() => listed(page)).toBe("1* 5*");
   await cell(page, 5).tap();
   await expect(side(page)).toHaveCount(0);
   await expect.poll(async () => (await glyph(page, "紙5")).y).toBeLessThan(400);

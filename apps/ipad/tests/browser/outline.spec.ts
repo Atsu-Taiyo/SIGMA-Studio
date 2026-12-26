@@ -89,7 +89,7 @@ test("紙に置いた文字の箱の見出しも、紙の上の順に並び、�
   await list(page, "見出し").tap();
   await expect(rows(page)).toHaveText(["章のはじめ", "はさみうちの原理", "解き方", "検算のしかた", "問題 1", "別解"]);
   expect(await rows(page).evaluateAll(all => all.map(el => el.getAttribute("data-depth")))).toEqual(["0", "1", "0", "1", "2", "1"]);
-  expect(await current(page)).toEqual(["章のはじめ"]);
+  await expect.poll(() => current(page)).toEqual(["章のはじめ"]);
 
   // A box so far away is not drawn yet.
   await expect(page.locator('.page-canvas [data-overlay-shape-id="far"]')).toHaveCount(0);
