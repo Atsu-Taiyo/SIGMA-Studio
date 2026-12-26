@@ -180,6 +180,8 @@ export function useInkGestures(options: {
   erase(rest: ReadonlyMap<string, InkLine[]>, figures: readonly FigureRest[]): boolean;
   /** The line of a figure while it is drawn, when it is finished, and nothing when it was called off. */
   sketch(points: InkPoint[], state: "drawn" | "lifted" | "off", tapped: boolean): void;
+  /** The red pointer: where it has gone on since the last time. Lifted, or called off, it goes nowhere. */
+  point?(on: readonly InkPoint[], state: "drawn" | "lifted" | "off"): void;
   lasso(points: InkPoint[], tapped: boolean): void;
   moveSelection(dx: number, dy: number): void;
   /** Where the selection goes when it is dragged this far. It may come to lie on something. Without a way the drag is over. */
@@ -304,6 +306,7 @@ export function useInkGestures(options: {
       g.erased?.rubbed?.restore();
       // What was moved was not being drawn. To give up a drawing lets go of what is chosen.
       if (tool === "shape" && g.mode === "draw") latest.current.sketch(g.points, "off", tapped(g));
+      if (tool === "pointer" && g.mode === "draw") latest.current.point?.([], "off");
     };
     /** What is left under a scribble. A marker and a tape go back and forth to cover, and a shape is meant to stay. */
     const scratched = (g: Gesture) => {
@@ -388,7 +391,8 @@ export function useInkGestures(options: {
         pull: held && touch ? new FingerPull({ x: e.clientX, y: e.clientY }, e.timeStamp) : undefined };
       gesture.still.add(gesture.points);
       latest.current.works?.({ x: e.clientX, y: e.clientY });
-      if (tool === "eraser" && !held) rub(gesture, gesture.points); else if (!held) rest(gesture);
+      if (held) return;
+      if (tool === "eraser") rub(gesture, gesture.points); else if (tool === "pointer") latest.current.point?.(gesture.points, "drawn"); else rest(gesture);
     };
     const move = (e: PointerEvent) => {
       // A finger which moves the page does not choose the photo under it.
@@ -412,6 +416,7 @@ export function useInkGestures(options: {
       const p = g.points[g.points.length - 1];
       if (g.mode === "move") { const by = way(g, e, e.timeStamp); if (by) shift(by.x, by.y); return; }
       if (tool === "eraser") { rub(g, added); return; }
+      if (tool === "pointer") { latest.current.point?.(added, "drawn"); return; }
       if (tool === "shape") { latest.current.sketch(g.points, "drawn", tapped(g)); return; }
       // Moving on changes the size of the shape, or where a line ends.
       if (g.held) { g.held.shape = resizeShape(g.held.shape, p); trace(g); return; }
@@ -451,6 +456,7 @@ export function useInkGestures(options: {
         if (latest.current.erase(rest, Array.from(cuts.values()))) rubbed?.handOver(); else { shown.restore(); rubbed?.restore(); }
       } else if (tool === "lasso") latest.current.lasso(g.points, tapped(g));
       else if (tool === "shape") latest.current.sketch(g.points, "lifted", tapped(g));
+      else if (tool === "pointer") latest.current.point?.([], "lifted");
       else {
         g.fading?.clear();
         const left = scratched(g);

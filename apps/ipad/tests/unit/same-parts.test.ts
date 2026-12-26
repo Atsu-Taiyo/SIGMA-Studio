@@ -31,6 +31,7 @@ describe.each(Object.entries(PARTS))("%s は、PC の編集画面の部品をそ
 const BOTH = {
   "道具の色と太さ": { part: /<ToolRow\b/g, made: /\bnotebook-(color|size|add-color)\b/, by: ["InkButtons.tsx"], css: /\.notebook-(row|color|size|add-color|swatches)\b/ },
   "選んだ物の色と太さ": { part: /<SelectionActions\b/g, made: /<ChosenInks\b/, by: ["SelectionActions.tsx"], css: /\.notebook-(color|size|add-color)\b/ },
+  "赤のポインタの光": { part: /<PointerOnPaper\b/g, made: /["']notebook-(light|trails)["']/, by: ["red-pointer.ts"], css: /\.notebook-(pointer|light|trails)\b/ },
   "ページの一覧": { part: /<PageSidebar\b/g, made: /\bnotebook-thumbs\b|<PageThumb\b/, by: ["PageSidebar.tsx"], css: /\.notebook-(side|thumbs?|page)\b/ },
 };
 

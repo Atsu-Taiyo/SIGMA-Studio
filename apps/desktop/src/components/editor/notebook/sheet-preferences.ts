@@ -137,6 +137,8 @@ export const useNoteSheet = (note: string) => useSyncExternalStore(subscribe, ()
 /** Whether it is out there. Where only the whole sheet was out, a part of it has no place yet. */
 const isOut = ({ out, rect }: NoteSheet) => out && (current().mode === "full" || !!rect);
 export const useSheetOut = (note: string) => useSyncExternalStore(subscribe, () => isOut(noteSheet(note)), () => false);
+/** The whole sheet is out there, which covers the screen. */
+export const useWholeSheet = (note: string) => useSyncExternalStore(subscribe, () => noteSheet(note).out && current().mode === "full", () => false);
 const keep = (note: string, change: Partial<NoteSheet>) => { notes = new Map(notes).set(note, { ...noteSheet(note), ...change }); };
 export function putAwaySheet(note: string) {
   keep(note, { out: false });

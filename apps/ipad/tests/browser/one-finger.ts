@@ -10,7 +10,7 @@ import { LONG, sample, text } from "./notebook";
  */
 type Point = [x: number, y: number];
 export type At = readonly [x: number, y: number];
-export const TOOLS = ["ボールペン", "蛍光ペン", "マスキングテープ", "消しゴム", "なげなわ", "図形", "テキスト・数式"];
+export const TOOLS = ["ボールペン", "蛍光ペン", "マスキングテープ", "消しゴム", "なげなわ", "図形", "テキスト・数式", "赤のポインタ"];
 /** What a finger can land on. `CHOSEN` are there only while the figure is chosen, and `BESIDE` is free paper as well. */
 export const PLACES = ["空いた紙", "本文の文字", "図形の中", "図形の線", "塗った図形", "線", "固定した図形", "グラフ", "立体", "画像", "表", "文字の箱", "手書き", "本文の脇", "紙の外", "ページの境目"] as const;
 export const CHOSEN = ["選んでいる物", "つまみ"] as const, BESIDE = "表の下";

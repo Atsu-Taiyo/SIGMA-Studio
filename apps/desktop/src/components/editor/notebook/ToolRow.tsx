@@ -8,7 +8,7 @@ import { ToolbarPopover } from "../ToolbarPopover";
 import { barWidth, type BarWidth } from "./bar-items";
 import { islandsRoom } from "./bottom-room";
 import { EraserSettingsButton, EraserSizes, EraserSlider, type EraserSettingsControl } from "./EraserSettings";
-import { basicColors, colorsInSight, ERASABLE, INK_COLORS, ownColors, paletteOf, type InkKey, type InkPreferences } from "./ink-preferences";
+import { basicColors, colorsInSight, ERASABLE, INK_COLORS, ownColors, paletteOf, type InkKey, type InkPreferences, type PointerMode } from "./ink-preferences";
 import { AddColorButton, ColorButton } from "./InkButtons";
 import { AddColor, InkPopover } from "./InkChoices";
 import { IslandInks } from "./IslandInks";
@@ -23,9 +23,10 @@ import { onceConverted } from "./use-text-boxes";
 
 type Change = (next: Partial<InkPreferences>) => void;
 
-/** How the eraser rubs out, and how the lasso goes around: each with its picture and name. */
+/** How the eraser rubs out, how the lasso goes around, and what stays of the light of the red pointer: each with its picture and name. */
 export const ERASER_WAYS = [["stroke", "eraseLine"], ["partial", "erasePart"]] as const satisfies readonly (readonly [InkPreferences["eraser"], NamedIcon])[];
 export const LASSO_WAYS = [[false, "freehand"], [true, "rectangle"]] as const satisfies readonly (readonly [boolean, NamedIcon])[];
+export const POINTER_WAYS = [["dot", "pointerDot"], ["fading", "pointerFading"], ["lasting", "pointerLasting"]] as const satisfies readonly (readonly [PointerMode, NamedIcon])[];
 
 /** The width of the window, kept up to date. */
 export function useBarWidth(): BarWidth {
@@ -84,16 +85,18 @@ function Folded({ label, face, children }: { label: string; face: ReactNode; chi
  * the five kinds, as pictures only, then the widths and the colors of the kind in hand. The kinds start at the same place
  * whatever is chosen, so a second tap never lands on another button.
  */
-export function ToolRow({ hand, preferences, change, takeHand, figures, room, bar, text, tapes, eraser }: {
+export function ToolRow({ hand, preferences, change, takeHand, figures, room, bar, text, tapes, eraser, trails }: {
   hand: Hand; preferences: InkPreferences; change: Change; takeHand(hand: Hand): void; figures: FigureListControl;
   /** How wide it can be. */
   room: number;
-  /** In the bar of the PC: the ways of the lasso and of the eraser have their names, and all that can be set of the eraser is in sight. */
+  /** In the bar of the PC: the ways of the lasso, of the eraser and of the pointer have their names, and all that can be set of the eraser is in sight. */
   bar?: boolean; text?: NotebookText;
   /** Shows or hides all tapes, where there are some, after the colors of the tape. It takes the room of so many buttons. */
   tapes?: { button: ReactNode; wide: number };
   /** Opens the settings of the eraser, beside its sizes in an island. */
   eraser?: EraserSettingsControl;
+  /** Clears the trails of the red pointer, while some lie on the paper for good (`last`). */
+  trails?: { last: boolean; clear(): void };
 }) {
   const t = useT("editor"), nameOf = useIconName();
   if (WRITE_KINDS.includes(hand as WriteKind)) {
@@ -120,6 +123,18 @@ export function ToolRow({ hand, preferences, change, takeHand, figures, room, ba
   if (hand === "lasso") return <div className="notebook-row" data-row="lasso">
     <Kinds<boolean> named={bar} items={LASSO_WAYS} value={preferences.rectangle} choose={rectangle => change({ rectangle })}/>
   </div>;
+  if (hand === "pointer") {
+    const ways = (chosen?: () => void) => <Kinds<PointerMode> named={bar} items={POINTER_WAYS} value={preferences.pointer} choose={pointer => { change({ pointer }); chosen?.(); }}/>;
+    const [, way] = POINTER_WAYS.find(([mode]) => mode === preferences.pointer)!, clear = nameOf("clearTrails");
+    // What clears the trails keeps its place while there are none.
+    return <div className="notebook-row" data-row="pointer">
+      {!bar && foldedGroups(room, [POINTER_WAYS.length, 1])[0]
+        ? <Folded label={t("notebook.pointerKind", { name: nameOf(way) })} face={<Icon name={way} size={18}/>}>{close => <div className="notebook-swatches">{ways(close)}</div>}</Folded> : ways()}
+      <i/>
+      <Button tone="ghost" disabled={!trails?.last} onClick={trails?.clear} {...(bar ? { className: "notebook-kind" } : { iconOnly: true, "aria-label": clear, title: clear })}>
+        <Icon name="clearTrails" size={18}/>{bar && clear}</Button>
+    </div>;
+  }
   if (hand === "shape") {
     const sight = sightOf("shape", preferences, room);
     return <div className="notebook-row" data-row="shape">

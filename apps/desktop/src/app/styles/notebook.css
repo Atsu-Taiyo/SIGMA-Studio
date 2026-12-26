@@ -183,6 +183,31 @@
   border: 1px solid var(--text-secondary); border-radius: var(--radius-round); transform-origin: 0 0;
   color: color-mix(in srgb, var(--text-muted) 40%, transparent); background: var(--checkerboard); background-position: center;
 }
+/* The light of the red pointer (`red-pointer.ts`): bright in the middle, then red, and a glow which runs out. It is as
+   large on the screen at every zoom. The point and the trails have surfaces of their own, so that neither the paper is
+   painted anew while the hand moves nor anything while they fade. */
+.notebook-pointer { position: absolute; left: 0; top: 0; pointer-events: none; z-index: calc(var(--z-page-floating) - 1); }
+.notebook-light {
+  position: absolute; left: -28px; top: -28px; width: 56px; height: 56px; opacity: 0; will-change: transform, opacity; transition: opacity 140ms ease-in;
+  background: radial-gradient(closest-side, var(--pointer-core) 7%, color-mix(in srgb, var(--pointer-core) 58%, var(--pointer-light)) 17%, var(--pointer-light) 26% 33%,
+    color-mix(in srgb, var(--pointer-light) 62%, transparent) 38%, color-mix(in srgb, var(--pointer-light) 40%, transparent) 44%, color-mix(in srgb, var(--pointer-light) 22%, transparent) 54%,
+    color-mix(in srgb, var(--pointer-light) 10%, transparent) 68%, color-mix(in srgb, var(--pointer-light) 3.5%, transparent) 84%, transparent);
+}
+.notebook-light[data-lit] { opacity: 1; transition-duration: 60ms; }
+.notebook-trails {
+  position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; will-change: opacity; transition: opacity 400ms ease-in;
+  fill: none; stroke-linecap: round; stroke-linejoin: round;
+}
+.notebook-trails[data-gone] { opacity: 0; }
+.notebook-trails > g { opacity: var(--strength); stroke: color-mix(in srgb, var(--pointer-core) var(--core), var(--pointer-light)); stroke-width: calc(var(--wide) / var(--pointer-scale)); }
+@media (prefers-reduced-motion: reduce) { .notebook-light, .notebook-trails { transition: none; } }
+/* The mouse of the PC is a small red point, also over what has a cursor of its own there. While it is pressed the paper
+   has hold of it (`use-ink-gestures.ts`), and nothing is over the light. A cursor is handed down to all which is on the
+   paper. That is styled anew with it, so a press changes that of the paper itself only, and an iPad has none of this. */
+@media (hover: hover) and (pointer: fine) {
+  .editor-canvas[data-notebook-tool=pointer] :is(.page-canvas, .text-flow-shell, .page-overlay-preview, .page-running-editor-band) { cursor: var(--pointer-cursor); }
+  .editor-canvas[data-notebook-tool=pointer] .page-canvas:active { cursor: none; }
+}
 /* The editor of the material marks the figure which a click takes. With a tool of the pencil a press there is not its
    own, and neither mark is part of a picture. */
 .editor-canvas[data-notebook]:is([data-notebook-picture] *, :not([data-notebook-tool=text])) .overlay-shape[data-shape-hover] { outline: none; }
@@ -195,7 +220,7 @@
 .notebook-rubbed { display: contents; }
 /* While the app takes a picture of what the lasso went around, only the page is seen: the colored sheet is not part of
    the note. Each of its layers has `data-color-sheet`, and what else a part of it has on the paper is in `data-part-sheet`. */
-[data-notebook-picture] :is([data-notebook-control], [data-color-sheet], [data-part-sheet], .notebook-selection, .notebook-chrome, .notebook-loop, .notebook-ring, .notebook-live[data-hover], .notebook-menu, .overlay-shape-context-menu, [data-graph-settings-panel], .notebook-video, .notebook-reference-mark) {
+[data-notebook-picture] :is([data-notebook-control], [data-color-sheet], [data-part-sheet], .notebook-selection, .notebook-chrome, .notebook-loop, .notebook-ring, .notebook-pointer, .notebook-live[data-hover], .notebook-menu, .overlay-shape-context-menu, [data-graph-settings-panel], .notebook-video, .notebook-reference-mark) {
   visibility: hidden !important;
 }
 /* The frame of what is chosen and its handles are those of the editor of the material (`.overlay-selection-box`), and get

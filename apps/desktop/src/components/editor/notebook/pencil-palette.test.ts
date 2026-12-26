@@ -37,13 +37,14 @@ describe("what the arc shows", () => {
     expect(paletteItems("lasso")).not.toContain("color");
   });
   it("always has the tool in hand, and never more than eight buttons", () => {
-    for (const hand of [...WRITE_KINDS, "shape", "eraser", "lasso", "text"] as Hand[]) {
+    for (const hand of [...WRITE_KINDS, "shape", "eraser", "lasso", "text", "pointer"] as Hand[]) {
       const items = paletteItems(hand);
       expect(items).toContain(barOf(hand));
       expect(items.length).toBeLessThanOrEqual(8);
       expect(new Set(items).size).toBe(items.length);
     }
     expect(paletteItems("shape")).toEqual(["undo", "redo", "write", "eraser", "lasso", "shape", "width", "color"]);
+    expect(paletteItems("pointer")).toEqual(["undo", "redo", "write", "eraser", "lasso", "pointer"]);
   });
 });
 
@@ -156,7 +157,7 @@ describe("what an item opens", () => {
       }
   });
   it("nothing for undo, redo and the text", () => {
-    expect((["undo", "redo", "write", "eraser", "lasso", "shape", "text", "width", "color"] as const).filter(opens)).toEqual(["write", "eraser", "lasso", "shape", "width", "color"]);
+    expect((["undo", "redo", "write", "eraser", "lasso", "shape", "text", "pointer", "width", "color"] as const).filter(opens)).toEqual(["write", "eraser", "lasso", "shape", "pointer", "width", "color"]);
   });
 });
 

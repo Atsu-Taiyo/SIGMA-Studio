@@ -8,7 +8,7 @@ import {
   MapPin, Maximize2, Merge, MessageSquare, MessageSquarePlus, MessagesSquare, Minus, MinusCircle, Move, MoveDown, MoveUp, NotebookPen, PackagePlus, PaintBucket, Palette, PanelBottom, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight, PanelTop, PanelTopOpen,
   Pencil, PenLine, PenTool, Pilcrow, Pin, Play, Plus, PlusCircle, Pointer, Presentation, Printer, Puzzle, Quote, RectangleVertical, Redo2, RefreshCw, Replace, RotateCcw, RotateCw, Rows3, Scan, ScanEye, ScanText, Search, SearchX, SendToBack, SeparatorHorizontal, Settings, Settings2,
   Shapes, Share, Share2, ShieldCheck, Sigma, Slash, SlidersHorizontal, Sparkles, Split, Square, SquareDashed, SquareFunction, SquarePlus, TableOfContents, Tablet, Trash2, TrendingUp, Type, Underline, Undo2, Ungroup, UserPen, Users, Video, X, Zap,
-  createLucideIcon, type LucideIcon,
+  createLucideIcon, type LucideIcon, type LucideIconNode,
 } from "lucide-react";
 import type { ParseKeys } from "i18next";
 import { createTranslator, type AppLocale, type AppNamespace } from "@/lib/i18n";
@@ -32,6 +32,30 @@ const ColoredSheet = createLucideIcon("colored-sheet", [
   ["path", { d: "M4 13h16v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z", fill: "var(--sheet-face, color-mix(in srgb, currentColor 28%, transparent))", key: "sheet-face" }],
 ]);
 
+/** 赤のポインタの光。紙の上と同じ赤で、芯のまわりがにじむ。赤にするのは光だけ (DESIGN.md > Colors > Exceptions)。 */
+const light = (cx: number, cy: number, core: number, glow: number): LucideIconNode[] => [
+  ["circle", { cx, cy, r: glow, fill: "color-mix(in srgb, var(--pointer-light) 28%, transparent)", stroke: "none", key: "light-glow" }],
+  ["circle", { cx, cy, r: core, fill: "var(--pointer-light)", stroke: "none", key: "light-core" }],
+];
+/**
+ * 赤のポインタ。斜めに持った本体から光が出て、指した所が赤く光る。Lucide の `Laser` (火花と1本の線) は 18px では細く、
+ * 隣の道具に比べて弱いので、同じ描き方で描く。
+ */
+const LaserPointer = createLucideIcon("laser-pointer", [
+  ["path", { d: "m10.6 8.6 5.8-5.8a2 2 0 0 1 2.8 0l2 2a2 2 0 0 1 0 2.8l-5.8 5.8z", key: "laser-body" }],
+  ["path", { d: "M10.6 13.4 6 18", stroke: "var(--pointer-light)", key: "laser-beam" }],
+  ...light(6, 18, 2.8, 5.2),
+]);
+/** 赤のポインタの光の残り方。点だけ、尾から消えていく線、そのまま残る線。消すボタンは、同じ線に × を付ける。 */
+const TRAIL = "M2.5 17.5c1.8-5.6 4.6-8.4 6.8-7.4 3.4 1.6-1 7.4 2.4 8.4 3 .9 4.3-4.6 6-9";
+const PointerDot = createLucideIcon("pointer-dot", light(12, 12, 4, 9));
+const PointerFading = createLucideIcon("pointer-fading", [["path", { d: TRAIL, strokeDasharray: "0.01 3.6 1 3.6 3.6 3.6 40", key: "trail" }], ...light(18.6, 6, 2.7, 4.8)]);
+const PointerLasting = createLucideIcon("pointer-lasting", [["path", { d: TRAIL, key: "trail" }], ...light(18.6, 6, 2.7, 4.8)]);
+const TrailsCleared = createLucideIcon("trails-cleared", [
+  ["path", { d: "M2.5 17.5c1.8-5.6 4.6-8.4 6.8-7.4 3.4 1.6-1 7.4 2.4 8.4 2.2.7 3.5-2 4.7-5", key: "trail" }],
+  ["path", { d: "m16.5 3 5 5M21.5 3l-5 5", key: "trail-x" }],
+]);
+
 /**
  * 操作や物 → 絵と名前。PC の画面も iPad の画面 (`editor/notebook` と `apps/ipad`) も、ここから `Icon` で出す。
  *
@@ -40,7 +64,7 @@ const ColoredSheet = createLucideIcon("colored-sheet", [
  * - `word` は PC の画面での呼び名。文字を付けない画面では、読み上げとヒントに使う (`useIconName`)。言い方を足したい所
  *   (「テキストでコピー」「フォルダを削除」など) は、絵だけを使って言葉は自分で渡す。
  * - `word` の無い行は、向きや開閉などの印。
- * - iPad にしか無い操作 (ペン、消しゴム、なげなわ、赤シートなど) も、同じ線画でここに足す。
+ * - iPad にしか無い操作 (ペン、消しゴム、なげなわ、赤シート、赤のポインタなど) も、同じ線画でここに足す。
  * - 図形の種類の絵は `overlay-canvas/shape-gallery.tsx`、線種と線幅の絵は `editor/overlay-line-style-menus.tsx` が持つ。
  */
 export const ICONS = {
@@ -244,6 +268,11 @@ export const ICONS = {
   lasso: { picture: Lasso, word: ["editor", "notebook.lasso"] },
   freehand: { picture: Lasso, word: ["editor", "notebook.freehand"] },
   rectangle: { picture: SquareDashed, word: ["editor", "notebook.rectangle"] },
+  pointer: { picture: LaserPointer, word: ["editor", "notebook.pointer"] },
+  pointerDot: { picture: PointerDot, word: ["editor", "notebook.pointerDot"] },
+  pointerFading: { picture: PointerFading, word: ["editor", "notebook.pointerFading"] },
+  pointerLasting: { picture: PointerLasting, word: ["editor", "notebook.pointerLasting"] },
+  clearTrails: { picture: TrailsCleared, word: ["editor", "notebook.clearTrails"] },
   colorSheet: { picture: ColoredSheet, word: ["editor", "notebook.sheet"] },
   finger: { picture: Pointer, word: ["editor", "notebook.finger"] },
   color: { picture: Palette, word: ["editor", "notebook.style"] },

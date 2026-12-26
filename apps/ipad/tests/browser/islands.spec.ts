@@ -11,7 +11,7 @@ const box = async (at: Locator) => (await at.boundingBox())!;
 const note = () => sample([text("p_a", "等差数列の和"), text("p_b", "初項 a、公差 d の数列")]);
 /** Landscape and portrait of an 11 inch iPad, of the mini, of the owner's, and the narrow windows beside another app. */
 const WINDOWS = [[1194, 834], [834, 1194], [820, 1180], [1133, 744], [744, 1133], [507, 834], [375, 834], [320, 834]] as const;
-const TOOLS = ["書く", "消しゴム", "なげなわ", "図形", "テキスト・数式"];
+const TOOLS = ["書く", "消しゴム", "なげなわ", "図形", "テキスト・数式", "赤のポインタ"];
 /** The edges of the screen where the settings can lie, as the menu of their grip calls them. */
 const DOCKS = { top: "上に置く", bottom: "下に置く", left: "左に置く", right: "右に置く" } as const;
 type Dock = keyof typeof DOCKS;
@@ -225,6 +225,9 @@ for (const dock of docks) test(`${dock}: what opens from the settings lies over 
     await openEraser(page);
     await lies("eraser");
     await eraserButton(page).click();
+    await pick(page, "赤のポインタ");
+    const ways = island(page).locator(".notebook-folded");
+    if (await ways.count()) await press(ways, "ways of the pointer");
     await pick(page, "図形");
     await press(figures, "figures");
   }

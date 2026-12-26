@@ -1,3 +1,5 @@
+import { BAR_TOOLS, type BarTool } from "./tool-state";
+
 /**
  * Where things go on the bar of the iPad. It is two rows of pictures:
  *
@@ -14,11 +16,13 @@
 export type BarEnd = "insert" | "sheet" | "comments";
 
 /** How much the bar can show. Each width has fixed contents, and nothing scrolls sideways. */
-export type BarWidth = "wide" | "medium" | "narrow" | "slim";
+export type BarWidth = "wide" | "medium" | "narrow" | "tight" | "slim";
 /** Landscape on an 11-inch iPad is 1194pt wide, portrait 834pt, the narrow side of Split View 375pt, Slide Over 320pt. */
-export const barWidth = (width: number): BarWidth => width >= 1000 ? "wide" : width >= 600 ? "medium" : width >= 360 ? "narrow" : "slim";
-export const isNarrow = (width: BarWidth) => width === "narrow" || width === "slim";
+export const barWidth = (width: number): BarWidth => width >= 1000 ? "wide" : width >= 600 ? "medium" : width >= 420 ? "narrow" : width >= 360 ? "tight" : "slim";
+export const isNarrow = (width: BarWidth) => width !== "wide" && width !== "medium";
 /** What has no room at the right end is in "…". */
 export const BAR_END: Record<BarWidth, readonly BarEnd[]> = {
-  wide: ["insert", "sheet", "comments"], medium: ["insert", "sheet", "comments"], narrow: ["insert"], slim: [],
+  wide: ["insert", "sheet", "comments"], medium: ["insert", "sheet", "comments"], narrow: ["insert"], tight: ["insert"], slim: [],
 };
+/** The tools in the middle. Six of them have no room in the narrowest windows: the pointer, which writes nothing, is in "…" there. */
+export const barTools = (width: BarWidth): readonly BarTool[] => width === "tight" || width === "slim" ? BAR_TOOLS.filter(tool => tool !== "pointer") : BAR_TOOLS;

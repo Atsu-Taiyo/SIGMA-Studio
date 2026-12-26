@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { barTools, barWidth } from "../../../desktop/src/components/editor/notebook/bar-items";
 import type { SigmaDocument } from "../../../desktop/src/features/document";
 import { inkShapes } from "../../../desktop/src/lib/notebook-ink";
 import { fromTrial } from "../../trial-notes";
@@ -181,7 +182,10 @@ export async function addPage(page: Page) {
 }
 /** The kinds of "書く", in the row below the bar while "書く" is in hand. */
 export const KINDS = ["ボールペン", "万年筆", "鉛筆", "蛍光ペン", "マスキングテープ"];
-/** Takes a tool of the bar, or a kind of "書く" ("書く", then the kind in the island; where that has no room, all kinds open from the one in hand). */
+/**
+ * Takes a tool of the bar, or a kind of "書く" ("書く", then the kind in the island; where that has no room, all kinds open from
+ * the one in hand). Where the bar has no room for the pointer, it is in "…".
+ */
 export async function pick(page: Page, name: string) {
   if (KINDS.includes(name)) {
     await pick(page, "書く");
@@ -192,6 +196,7 @@ export async function pick(page: Page, name: string) {
       return page.locator(".notebook-pop[data-menu=folded]").getByRole("button", { name, exact: true }).click();
     }
   }
+  if (name === "赤のポインタ" && !barTools(barWidth(page.viewportSize()!.width)).includes("pointer")) await button(page, "その他").click();
   if (await button(page, name).getAttribute("aria-pressed") !== "true") await button(page, name).click();
 }
 

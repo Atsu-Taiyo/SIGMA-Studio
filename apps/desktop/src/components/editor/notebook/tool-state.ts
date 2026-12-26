@@ -2,13 +2,13 @@
  * The one place which knows the tool in hand. The bar, the arc beside the pencil, the pencil, a finger, the caret,
  * the keyboard and Scribble of the iPad all follow from it; nothing else keeps a tool of its own.
  *
- * The bar has five tools. The first, "write", holds five kinds (ballpoint, fountain pen, pencil, highlighter and
- * tape); what is in hand is one of those kinds or one of the other four tools (`Hand`). The page draws with the
+ * The bar has six tools. The first, "write", holds five kinds (ballpoint, fountain pen, pencil, highlighter and
+ * tape); what is in hand is one of those kinds or one of the other five tools (`Hand`). The page draws with the
  * tool of the hand (`NotebookTool`), and a ballpoint, a fountain pen and a pencil are all the pen there.
  */
 
-/** What the pencil does on the paper. Only `text` lets the body be edited. */
-export type ToolKind = "ink" | "shape" | "erase" | "select" | "text";
+/** What the pencil does on the paper. Only `text` lets the body be edited, and `point` leaves nothing in the note. */
+export type ToolKind = "ink" | "shape" | "erase" | "select" | "text" | "point";
 
 export const NOTEBOOK_TOOLS = [
   { id: "pen", kind: "ink" },
@@ -18,6 +18,7 @@ export const NOTEBOOK_TOOLS = [
   { id: "eraser", kind: "erase" },
   { id: "lasso", kind: "select" },
   { id: "text", kind: "text" },
+  { id: "pointer", kind: "point" },
 ] as const satisfies readonly { id: string; kind: ToolKind }[];
 
 type Entry = typeof NOTEBOOK_TOOLS[number];
@@ -37,8 +38,8 @@ export const isPencilTool = (tool: NotebookTool): tool is PencilTool => toolKind
 /** The kinds of "write", in the order of the row below the bar. Each keeps its own color and width. */
 export const WRITE_KINDS = ["ballpoint", "fountain", "pencil", "highlighter", "tape"] as const;
 export type WriteKind = typeof WRITE_KINDS[number];
-/** The five tools of the bar, in their order. */
-export const BAR_TOOLS = ["write", "eraser", "lasso", "shape", "text"] as const;
+/** The tools of the bar, in their order. The last one changes nothing in the note: it only points. */
+export const BAR_TOOLS = ["write", "eraser", "lasso", "shape", "text", "pointer"] as const;
 export type BarTool = typeof BAR_TOOLS[number];
 /** What is in hand. */
 export type Hand = WriteKind | Exclude<NotebookTool, DrawingTool>;
