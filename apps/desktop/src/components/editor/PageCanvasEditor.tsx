@@ -2836,9 +2836,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   }, [dragIndex, openBodyContextMenu, openProblemActionMenu, pageDocument, problemDisplay]);
 
   const updateBodyOverlay = useCallback((nextOverlay: PageOverlay, options?: OverlayChangeOptions) => {
-    const overlayLayer = window.document.querySelector<HTMLElement>(".overlay-canvas-editor") ??
-      overlayBackgroundLayerElement ??
-      window.document.querySelector<HTMLElement>(".page-overlay-background-layer");
+    const overlayLayer = window.document.querySelector<HTMLElement>(".overlay-canvas-editor") ?? canvasRef.current;
     const materialized = materializeEmptyProblemAreaOverlayAnchors(
       nextOverlay,
       pageDocument,
@@ -2852,7 +2850,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       onAddProblemBlock(addition.problemId, addition.area, addition.block);
     }
     onOverlayChange(materialized.overlay, options);
-  }, [editorExtensions?.overlayEditPolicy?.preservedShapeIds, flowElement, onAddProblemBlock, onOverlayChange, overlayBackgroundLayerElement, pageDocument, pageWidthPx, totalHeight]);
+  }, [editorExtensions?.overlayEditPolicy?.preservedShapeIds, flowElement, onAddProblemBlock, onOverlayChange, pageDocument, pageWidthPx, totalHeight]);
 
   // 図形の編集面は、箱を閉じた後も紙面に残っている。
   const editNotebookRegion = useCallback((kind: RunningRegionKind | null, page?: number) => {

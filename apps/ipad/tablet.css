@@ -47,6 +47,12 @@
    visits the positioned descendants of every problem to check for overlap on each scroll. */
 .tablet-editor .editor-canvas .page-stack[data-page-list-scrolling],
 .tablet-editor .editor-canvas .page-stack[data-page-list-scrolling] .page-flow { will-change:transform; }
+/* What is drawn in the layers of the figures only takes its place from them. WebKit paints all of a box anew when something in it
+   comes or goes: one as large as the paper would have the whole page painted at each stroke. The canvas on which figures are edited
+   is laid out in its layer, and keeps it. The place and the size of the paper are those of `.page-canvas`. */
+.tablet-editor .app-shell[data-notebook] .editor-canvas :is(.page-overlay-layer:not(.editing), .page-overlay-background-layer, .page-overlay-preview) {
+  inset:0 auto auto 0; width:0; height:0;
+}
 /* At the sides of the screen the settings of the tool cover no paper: the page fits beside them (`use-notebook-view.ts`), and a
    larger one is pulled out from under them. Where they lie at the bottom, the end of the note is pulled out above them, and what
    is brought into sight, such as the line which is written, comes to lie there as well. */
