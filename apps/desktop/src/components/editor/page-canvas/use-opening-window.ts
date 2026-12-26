@@ -51,6 +51,12 @@ export function useOpeningWindow(
   // commit. Mount the measurement DOM only once the host has that size.
   const [ready, setReady] = useState<string | null>(null);
   const preparing = pending && !notebook && ready !== docId;
+  // Mount the notebook paragraphs alongside the first Tiptap content. Measuring only
+  // the offscreen half first moves split lines by a WebKit layout rounding step.
+  const mounting = pending && notebook && ready !== docId;
+  useEffect(() => {
+    if (mounting) queueMicrotask(() => setReady(docId));
+  }, [docId, mounting]);
   useEffect(() => {
     if (!preparing) return;
     const frame = requestAnimationFrame(() => setReady(docId));
@@ -195,5 +201,5 @@ export function useOpeningWindow(
       root.removeEventListener("keydown", command, true);
     };
   }, [docId, end, flow, pending, start, units]);
-  return { start, end, pending, preparing };
+  return { start, end, pending, preparing, mounting };
 }

@@ -863,6 +863,7 @@ function TextFlowEditorImpl({
   textRunScopeId,
   textRunScopeContainer,
   textRunPreserveEmpty = false,
+  replaceReadingText = false,
 }: TextFlowEditorProps) {
   const ownsEditorInput = useOwnsEditorInput();
   const ownsEditorInputRef = useRef(ownsEditorInput);
@@ -1424,7 +1425,8 @@ function TextFlowEditorImpl({
       }),
     ],
     content: initialContent,
-    immediatelyRender: false,
+    // Replacing visible text must not collapse its unit while the editor is being created.
+    immediatelyRender: replaceReadingText,
     editorProps: {
       attributes: {
         class: "text-flow-editor",
@@ -2132,6 +2134,7 @@ function TextFlowEditorImpl({
     if (!editor || editor.isDestroyed) return;
     // 設定 (先頭の段落だけが持つ見本の文字など) が変わると、Tiptap は面を作り直す。新しい面にあるのは
     // 作られたときの中身で、前の面へ同期した内容でも、最初に開いたときの内容でもない。
+    const replacingParagraphs = replaceReadingText && !createdEditorRef.current;
     if (createdEditorRef.current !== editor) {
       createdEditorRef.current = editor;
       mountContentKeyRef.current = initialContentKeyRef.current;
@@ -2139,8 +2142,9 @@ function TextFlowEditorImpl({
     }
     const root = readMountedEditorDom(editor);
     if (root) acknowledgeTextFlowContent(root,
-      syncedContentKeyRef.current ?? mountContentKeyRef.current ?? getTextFlowBlocksSyncKey(blocksRef.current));
-  }, [editor]);
+      syncedContentKeyRef.current ?? mountContentKeyRef.current ?? getTextFlowBlocksSyncKey(blocksRef.current),
+      { alreadyMeasured: replacingParagraphs });
+  }, [editor, replaceReadingText]);
 
   /**
    * Undo/Redo swaps the content **synchronously, in the layout phase**.

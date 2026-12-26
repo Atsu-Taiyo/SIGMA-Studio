@@ -951,7 +951,7 @@ const {
   const session = useDocumentSession();
   const readingProblems = readingNote && !isPagedRender && !session && !isColumnPage && !isWhiteboard
     && !inlineContentByTargetId.size && !textFlowChangeDecorationState && !displayedCommentThreads.length;
-  const { start: windowStart, end: windowEnd, pending: windowed, preparing } = useOpeningWindow(pageDocument.docId, units,
+  const { start: windowStart, end: windowEnd, pending: windowed, preparing, mounting } = useOpeningWindow(pageDocument.docId, units,
     readingProblems || (progressiveOpen && !session && !isPagedRender && !isWhiteboard && !isColumnPage && !isOverlayEditing
       && !pendingDeletion && !largePasteHydration && !runningRegionEditKind
       && !inlineContentByTargetId.size && !problemDisplay && !shortcutsSuppressed
@@ -3613,7 +3613,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 value={index >= windowStart && index < windowEnd ? (opening ? "opening" : null)
                   : !readingProblems ? textMeasurements?.get(unit) ?? "measure"
                   : unit.type === "problemArea" && !layoutViewState.unitPieces[unit.id]?.some(({ region }) =>
-                    region >= visiblePageRange.start && region <= visiblePageRange.end) ? "reading" : null}>
+                    region >= visiblePageRange.start && region <= visiblePageRange.end) ? (mounting ? "mounting" : "reading") : null}>
               {unit.type === "textFlow" ? (
                 <div
                   key={`text-flow-${unit.renderKey ?? unit.id}`}

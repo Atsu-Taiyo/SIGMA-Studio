@@ -72,12 +72,6 @@ export const PageSidebar = memo(function PageSidebar({ panel, ...pages }: Pages 
   const { open, form } = panel, { canvas, spent } = pages;
   const close = useStableCallback(() => { spent(); showPages(false); });
   const side = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    if (!open) return;
-    const stack = canvas.closest(".page-stack");
-    stack?.setAttribute("data-page-list-open", "");
-    return () => stack?.removeAttribute("data-page-list-open");
-  }, [canvas, open]);
   const [used, use] = useState(open);
   if (open && !used) use(true);
   const before = useRef<PagePanel>(undefined);
@@ -133,6 +127,25 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, g
   useEffect(() => pictures.watch(), [pictures]);
   const [headings, showHeadings] = useState(false);
   const listing = headings && !!outline?.length, seesPages = open && !listing;
+  useLayoutEffect(() => {
+    const root = list.current, stack = canvas.closest(".page-stack");
+    if (!seesPages || !root || !stack) return;
+    // WebKit needs the separate layers while scrolling, but keeping them freezes the
+    // raster resolution of the paper when the user zooms in.
+    let timer = 0;
+    const release = () => stack.removeAttribute("data-page-list-scrolling");
+    const scroll = () => {
+      if (!stack.hasAttribute("data-page-list-scrolling")) stack.setAttribute("data-page-list-scrolling", "");
+      window.clearTimeout(timer);
+      timer = window.setTimeout(release, 160);
+    };
+    root.addEventListener("scroll", scroll, { passive: true });
+    return () => {
+      root.removeEventListener("scroll", scroll);
+      window.clearTimeout(timer);
+      release();
+    };
+  }, [canvas, seesPages]);
   useEffect(() => seesPages ? pictures.start() : undefined, [seesPages, pictures]);
   useLayoutEffect(() => pictures.update({ doc, paged, count, partial, hidden }, current - 1), [pictures, doc, paged, count, partial, hidden, current]);
   const { pages, editable, paper } = useSyncExternalStore(pictures.subscribe, pictures.get, pictures.get);

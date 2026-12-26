@@ -113,8 +113,20 @@ test("紙を動かすと一覧が追いかけ、押すとそのページへ移�
   await expect(cell(page, 31)).toBeInViewport({ ratio: .95 });
   await expect(cell(page, 31)).toContainText("紙31の文章");
   const list = page.locator(".notebook-thumbs");
-  await list.evaluate(el => { el.scrollTop = 0; });
+  const layers = () => page.locator(".editor-canvas .page-stack").evaluate(stack =>
+    [stack, stack.querySelector(".page-flow")!].map(el => getComputedStyle(el).willChange));
+  await expect.poll(layers).not.toEqual(["transform", "transform"]);
+  const rest = await layers();
+  const moving = await list.evaluate(el => new Promise<string[]>(resolve => {
+    el.addEventListener("scroll", () => {
+      const stack = document.querySelector(".editor-canvas .page-stack")!;
+      resolve([stack, stack.querySelector(".page-flow")!].map(node => getComputedStyle(node).willChange));
+    }, { once: true });
+    el.scrollTop = 0;
+  }));
+  expect(moving).toEqual(["transform", "transform"]);
   await page.waitForTimeout(700);
+  expect(await layers()).toEqual(rest);
   expect(await list.evaluate(el => el.scrollTop)).toBe(0);
   await cell(page, 3).click();
   await expect(count(page)).toHaveText("3 / 40");

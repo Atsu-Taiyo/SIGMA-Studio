@@ -13,12 +13,16 @@ export function expectTextFlowContent(root: HTMLElement, key: string): void {
   revisions.set(root, revision);
 }
 
-export function acknowledgeTextFlowContent(root: HTMLElement, key: string): void {
+export function acknowledgeTextFlowContent(root: HTMLElement, key: string, options?: { alreadyMeasured: boolean }): void {
   const revision = revisions.get(root) ?? {};
   if (revision.applied === key) return;
+  // Exchanging a static paragraph for the same text on scroll does not change the page.
+  // ResizeObserver still catches a size change. Later edits always announce their revision.
+  const unchanged = options?.alreadyMeasured && revision.applied === undefined
+    && (revision.expected === undefined || revision.expected === key);
   revision.applied = key;
   revisions.set(root, revision);
-  root.dispatchEvent(new Event(TEXT_FLOW_MEASUREMENT_READY, { bubbles: true }));
+  if (!unchanged) root.dispatchEvent(new Event(TEXT_FLOW_MEASUREMENT_READY, { bubbles: true }));
 }
 
 /** The projection last installed in this source DOM (by input or by a document sync), if any. */
