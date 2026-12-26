@@ -99,6 +99,26 @@ test("in portrait, the button that puts the part into the note is in sight once 
   })).toBe(true);
 });
 
+test("above the keyboard of the screen the field stays whole in the low panel, with one line and with many", async ({ page }) => {
+  await page.setViewportSize({ width: 1194, height: 834 });
+  await open(page);
+  const panel = await ask(page), field = panel.getByRole("textbox");
+  await field.click();
+  // The app makes the page as high as the keyboard leaves it (`App.swift`).
+  await page.setViewportSize({ width: 1194, height: 375 });
+  const whole = () => field.evaluate(el => {
+    const [frame, panel, head] = [el.parentElement!, el.closest(".tablet-ask")!, el.closest(".tablet-ask")!.querySelector("header")!].map(part => part.getBoundingClientRect());
+    return [frame.top >= head.bottom, frame.bottom < panel.bottom];
+  });
+  await expect.poll(whole).toEqual([true, true]);
+  for (let line = 1; line <= 7; line++) {
+    await field.pressSequentially(`${line} 行目`);
+    await field.press("Shift+Enter");
+    expect(await whole()).toEqual([true, true]);
+  }
+  await expect(field).toBeFocused();
+});
+
 test("on ruled paper too, the answer is one box, and one undo takes it away", async ({ page }) => {
   await page.setViewportSize({ width: 1194, height: 834 });
   await open(page, PRO, { ruled: true });

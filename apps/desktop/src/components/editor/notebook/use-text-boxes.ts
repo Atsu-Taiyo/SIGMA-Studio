@@ -365,6 +365,8 @@ export function useTextBoxes({ canvas, doc, active, finger, boxes, chosen, commi
       ending = endConversion(again => { moving = false; there(again); }, { away: () => { returns.current = true; } });
     };
     const down = (e: PointerEvent) => {
+      // The paper stays where a hand puts it, also when that is gone before the next frame: the line written before does not take it back.
+      window.cancelAnimationFrame(frame);
       // The page is also drawn between two listeners of a press. A box which closes with that takes away what was pressed:
       // what lies there now is meant.
       const at = e.target instanceof Element && !e.target.isConnected ? document.elementFromPoint(e.clientX, e.clientY) : e.target;

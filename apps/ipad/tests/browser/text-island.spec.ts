@@ -150,9 +150,14 @@ test.describe("島で書式を変える", () => {
   /** What the editor of the material keeps after the same steps. */
   async function inTheEditor(where: Where, when: When) {
     const [x, y] = await behind(at(editor, where, when));
-    await (where === "箱" ? editor.mouse.dblclick(x, y) : editor.mouse.click(x, y));
+    await editor.mouse.click(x, y);
+    if (where === "箱") {
+      // The first press only chooses the box, which is drawn anew with that. Two more open it, and it gets the focus twice: at once and with the next frame.
+      await expect(boxAt(editor, idOf(where, when))).toHaveClass(/(^| )selected( |$)/);
+      await editor.mouse.dblclick(x, y);
+    }
     await expect.poll(() => selected(editor)).not.toBeNull();
-    if (where === "箱") await editor.keyboard.press("End");
+    if (where === "箱") { await settled(editor); await editor.keyboard.press("End"); }
     await write(editor, when, editorHand(editor, where));
     await settled(editor);
     return keptOf(editor.evaluate(() => (window as unknown as { material: object }).material), where, when);

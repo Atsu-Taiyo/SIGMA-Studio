@@ -54,6 +54,22 @@ for (const [name, width, height] of [["wide", 1194, 834], ["tall", 834, 1194], [
   });
 }
 
+test("画面のキーボードで設定が低くなっても、書いている数字の欄は見える所に残る", async ({ page }) => {
+  await page.setViewportSize({ width: 1194, height: 810 });
+  await open(page, sample([text("p1", "三角形の面積")], [], "2.1"));
+  const dialog = await settings(page), field = dialog.locator("#margin-left");
+  await dialog.getByRole("button", { name: "用紙と余白" }).click();
+  await field.click();
+  await expect(field).toBeInViewport({ ratio: 1 });
+  // On the iPad the page is lower first, and the dialog, whose height is in dvh, only some frames later.
+  await dialog.evaluate(el => { el.style.height = "340px"; });
+  await expect.poll(async () => {
+    const [number, all] = await Promise.all([field, dialog].map(async part => (await part.boundingBox())!));
+    return number.y > all.y && number.y + number.height <= all.y + all.height;
+  }).toBe(true);
+  await expect(field).toBeFocused();
+});
+
 test("新規ノートの既定は今のノートに書き込まない", async ({ page }) => {
   await open(page, sample([text("p1", "元のノート")], [], "2.1"));
   const dialog = await settings(page);

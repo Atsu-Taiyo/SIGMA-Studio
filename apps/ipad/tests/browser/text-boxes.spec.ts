@@ -115,6 +115,8 @@ test("本文の字に重なる箱は、箱の字を押すと箱が、その横�
   await inBox("1");
   await expect.poll(written).toEqual(["箱1", LONG, last]);
   await writeAt(page, ...await place(last), "2");
+  // The box closes a moment after the caret has left it. Nobody taps again before that.
+  await expect(page.locator("[data-overlay-editing=true]")).toHaveCount(0);
   await writeAt(page, ...await place(LONG.slice(8, 14)), "3");
   await inBox("4");
   await expect.poll(written).toEqual(["箱14", LONG.slice(0, 9) + "3" + LONG.slice(9), "l2ast line"]);

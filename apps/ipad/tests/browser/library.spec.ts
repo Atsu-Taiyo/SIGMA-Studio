@@ -223,6 +223,22 @@ test("on an iPad on its side, what makes the note is in sight without moving the
   expect((await made(page)).name).toBe("横向き");
 });
 
+test("above the keyboard of the screen the dialog is lower, and the name which is written stays in sight", async ({ page }) => {
+  await page.setViewportSize({ width: 1194, height: 810 });
+  await library(page);
+  await button(page, "ノート").click();
+  const name = page.getByRole("textbox", { name: "名前" }), make = button(page, "作成"), leave = button(page, "閉じる");
+  await name.click();
+  // The app makes the page as high as the keyboard leaves it (`App.swift`).
+  await page.setViewportSize({ width: 1194, height: 420 });
+  for (const way of [make, leave]) await expect(way).toBeInViewport({ ratio: 1 });
+  await expect.poll(async () => {
+    const [field, above, below] = await Promise.all([name, leave, make].map(async item => (await item.boundingBox())!));
+    return field.y > above.y + above.height && field.y + field.height < below.y;
+  }).toBe(true);
+  await expect(name).toBeFocused();
+});
+
 test("a whiteboard is made with its background, and opens with the pens", async ({ page }) => {
   await library(page);
   await button(page, "ホワイトボード").click();
@@ -413,6 +429,15 @@ function everyPlace(): SigmaDocument {
 }
 
 test("本文で見つかった結果を押すと、その教材の見つかった所を開く", async ({ page }) => {
+  // As iPadOS 26 does it: at once, and once more when it draws (`scroll-by.ts`).
+  await page.addInitScript(() => {
+    const by = Element.prototype.scrollBy as (this: Element, to: ScrollToOptions) => void;
+    Element.prototype.scrollBy = function (this: Element, x?: ScrollToOptions | number, y?: number) {
+      const to = typeof x === "object" ? x : { left: x, top: y };
+      by.call(this, to);
+      if (to.behavior !== "smooth") requestAnimationFrame(() => by.call(this, to));
+    };
+  });
   const actor = "00000000-0000-4000-8000-0000000000a1", tablet = new TabletApp(page, new ShareService([actor]), null, { actorId: actor, email: "alice@example.test", displayName: "alice" });
   tablet.put(everyPlace());
   tablet.put({ ...material([], {}, [text("only", "正三角形")]), docId: "doc_other", metadata: { title: "正三角形" } } as SigmaDocument);
@@ -426,6 +451,12 @@ test("本文で見つかった結果を押すと、その教材の見つかっ�
     await page.getByRole("button", { name: "演習", exact: true }).click();
     await expect.poll(seen, words).toEqual([place]);
     await expect(page.locator(".notebook-found[data-now]"), words).toBeInViewport({ ratio: 1 });
+    // The paper comes to rest with them.
+    await expect.poll(() => page.locator(".editor-canvas").evaluate(async view => {
+      const places = new Set<number>();
+      for (let i = 0; i < 10; i++) { places.add(view.scrollTop); await new Promise(requestAnimationFrame); }
+      return places.size;
+    }), words).toBe(1);
     await button(page, "ホーム").click();
   }
   // A board does not scroll: it is moved until they are in its middle.

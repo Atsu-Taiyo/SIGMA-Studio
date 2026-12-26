@@ -16,8 +16,11 @@ type Content = SigmaDocument["content"];
 
 /** Bodies written by this editor. A remote edit brings its author's anchors, and undo the ones from before. */
 const written = new WeakSet<Content>();
+/** Bodies which were on the screen. One taken back before that still has the anchors from before its edit, so it comes back as an edit. */
+const shown = new WeakSet<Content>();
+/** Both take the body as it is shown, with the blank sheets below it. */
 export function noteLocalEdit(content: Content) { written.add(content); }
-export function noteRestoredBody(content: Content) { written.delete(content); }
+export function noteRestoredBody(content: Content) { if (shown.has(content)) written.delete(content); }
 
 /** The characters of the line that a figure hangs from: its first one, and the one beside the figure. */
 interface Words {
@@ -83,6 +86,7 @@ export function useFiguresFollowText(input: Input) {
   useLayoutEffect(() => {
     const before = body.current;
     body.current = { docId, content };
+    if (enabled) shown.add(content);
     if (before?.content === content) return;
     if (before?.docId !== docId) waiting.current = [];
     if (!enabled || before?.docId !== docId) { marks.current.clear(); return; }

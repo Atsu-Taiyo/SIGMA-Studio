@@ -281,6 +281,15 @@ const faults = (page: Page) => eraserSettings(page).evaluate(pop => {
   return found;
 });
 
+/** What is wrong with the notice: it is read to its end, and all of it stays in the window. */
+const said = (page: Page) => notice(page).evaluate(own => {
+  const found: string[] = [], words = own.querySelector("[data-toast-message]")!;
+  if (words.scrollWidth > words.clientWidth) found.push(`${words.textContent}: ${words.scrollWidth} in ${words.clientWidth}`);
+  const boxes = [own, ...own.querySelectorAll("button")].map(el => el.getBoundingClientRect());
+  if (boxes.some(({ left, right }) => left < 0 || right > innerWidth)) found.push(boxes.map(({ left, right }) => `${left}–${right}`).join(", "));
+  return found;
+});
+
 for (const [width, height] of WINDOWS) test(`${width}×${height}: 設定が窓に収まり、終わりまで押せる`, async ({ page }) => {
   await page.setViewportSize({ width, height });
   await open(page, note());
@@ -296,11 +305,7 @@ for (const [width, height] of WINDOWS) test(`${width}×${height}: 設定が窓�
   expect(await faults(page)).toEqual([]);
   await eraserSettings(page).getByRole("button", { name: "このページの選んだ種類を消す" }).click();
   await expect.poll(() => left(page)).toEqual([]);
-  // The notice stays inside as well, and is read to its end down to half of a window.
-  const said = await box(notice(page));
-  expect(said.x).toBeGreaterThanOrEqual(0);
-  expect(said.x + said.width).toBeLessThanOrEqual(width);
-  if (width >= 507) expect(await notice(page).locator("[data-toast-message]").evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  await expect.poll(() => said(page)).toEqual([]);
 });
 
 for (const [width, height] of [[834, 1194], [320, 834]] as const) test(`英語でも ${width}×${height} の窓に収まる`, async ({ page }) => {
@@ -314,6 +319,8 @@ for (const [width, height] of [[834, 1194], [320, 834]] as const) test(`英語�
   await eraserSettings(page).getByText("Highlighter", { exact: true }).click();
   await expect(eraserButton(page)).toHaveAttribute("aria-label", "Eraser settings (Highlighter stay)");
   expect(await faults(page)).toEqual([]);
+  await eraserSettings(page).getByRole("button", { name: "Erase the chosen kinds on this page" }).click();
+  await expect.poll(() => said(page)).toEqual([]);
 });
 
 test("ペンのそばの弧からも同じ設定が開き、窓のどこで握っても収まる。選んだことは島と同じ", async ({ page }) => {

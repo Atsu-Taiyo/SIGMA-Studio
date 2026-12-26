@@ -96,8 +96,15 @@ final class NotebookLaunch {
             try? await Task.sleep(for: .seconds(3.5))
             guard !Task.isCancelled else { return }
             if let self, let owner, !self.complete, !owner.ready { self.say("sigma note を開いています", failed: false) }
-            try? await Task.sleep(for: .seconds(11.5))
-            guard !Task.isCancelled, let self, let owner, !self.complete else { return }
+            var waited = 3.5
+            while waited < 15 {
+                try? await Task.sleep(for: .seconds(0.5))
+                guard !Task.isCancelled, let self, let owner, !self.complete else { return }
+                // A file the app was started with takes as long as it takes. The page shows how far it is, and can be told to stop.
+                let importing = owner.ready && (owner.arriving != nil || owner.importer.isRunning)
+                waited = importing ? 0 : waited + 0.5
+            }
+            guard let self, let owner else { return }
             if owner.ready {
                 self.showFailure("L3")
             } else {

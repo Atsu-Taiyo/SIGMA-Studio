@@ -86,7 +86,7 @@
 - 道具の設定の島は、どの窓でも、どの辺に置いても1列で、画面からはみ出しません。入りきらないときは、太さ、種類の順に1つのボタンへまとまり、押すと全部が出ます。色は基本の色を先に残し、見えない色は「＋」に入ります。いま使っている色は、いつも見えるところにあります。何をいくつ出すかは `island-room.ts` が辺の長さから計算し、`island-room.test.ts` と `tests/browser/islands.spec.ts` が iPad の窓の幅ごとに確かめます。
 - 道具の設定の島は、画面の上・下・左・右のどれかの辺の中央にあり、端の点でも、島のどのボタンでも、つまんで引けます。指の引き始めの遊びは、選んだ図形と同じです（下の「指1本で動かす」）。ペンとマウスでは、端の点と「︿」はすぐ、ほかのボタンは 12px 引くと動きます。動くまでは、ふつうに押したのと同じです。長押し（名前や、足した色のメニュー）のあとに指が動いても、島は動きません。引いている間は、近い辺の向き（横か縦）に並び替わって指に付いてきて、収まる場所が点線で出ます。離すとそこへ滑り込み、投げると、投げた先の辺に入ります。辺から遠い所で離すと、最後に近づいた辺か、元の辺に戻ります。どの辺に入るかは `island-dock.ts` が決めます。
 - 端の点を押すと、4つの辺が並んだメニューが出ます。引けない人や、VoiceOver で使う人は、ここから動かせます。窓が狭いか低くて場所が足りないとき（幅 375 の窓で上、320 の窓で上か下に置いたときなど）は、点が出ません。そのときは、島のボタンを引いて動かします。
-- 左右の辺に置くと、紙は島の横に収まります（`tablet.css` の `--dock-room` と `use-notebook-view.ts` の `roomOf`）。拡大した紙は島の下まで続き、引けば島の横まで出せます。下に置くと、最後のページを島の上まで引き出せます。選んだもののそばの帯、書いている文字のそばの島、書式のパネル、お知らせは、置いた島に重なりません（`bottom-room.ts` の `besideDock` と `freeRoom`）。下に置いているときは、書いている行が島の下に隠れないように、紙が送られます（同じファイルの `seenLine`）。ページの一覧と、SIGMA AI への質問は、開くと島の方が場所を空けます。
+- 左右の辺に置くと、紙は島の横に収まります（`tablet.css` の `--dock-room` と `use-notebook-view.ts` の `roomOf`）。拡大した紙は島の下まで続き、引けば島の横まで出せます。下に置くと、最後のページを島の上まで引き出せます。選んだもののそばの帯、書いている文字のそばの島、書式のパネル、お知らせは、置いた島に重なりません（`bottom-room.ts` の `besideDock` と `freeRoom`）。幅が 507 に満たない窓では、お知らせのボタンは文の下の行に出て、文は最後まで読めます。下に置いているときは、書いている行が島の下に隠れないように、紙が送られます（同じファイルの `seenLine`）。ページの一覧と、SIGMA AI への質問は、開くと島の方が場所を空けます。
 - 島から開くものは、置いた辺から紙の側へ出ます（上なら下へ、左なら右へ）。帯にも画面の外にも出ず、入りきらない分は中で流れます。
 - 「︿」を押すと小さい丸に閉じ、もう一度押すと開きます。置いた辺と、閉じたかどうかは、この iPad が覚えます（`ink-preferences.ts`）。ノートには残りません。
 - 書いている間は、どの島も触れません。ペンの先に近い島と、書く手の下になる島は薄くなり、ペンが離れて少しすると戻ります。左手で書く人は、書く手の側が逆になります（`inTheWay`）。
@@ -154,6 +154,8 @@
 - 指1本がいつも道具として働くのは、「指で書く」を入れている間だけです。入れるのは「…」の設定からだけで、入れている間は印が出ます（上の「紙の上の島」）。そのとき紙は2本指で動かします。
 - ペンが紙に付いている間と、離れた直後は、手が触れても紙は動きません。
 - 紙を動かすのは iPadOS のスクロールです。ただ、指で1回押した後の約0.35秒、iPadOS は2回目のタップを待っていて、その間に引いた指では紙を動かしません。そのときだけ、ページが自分で紙を指に付け、離した後も同じ減り方で滑らせます（`use-finger-scroll.ts`）。ホワイトボードは、いつもページが動かします（`use-board-view.ts`）。
+- ページが紙を一度に送るとき（検索で見つけた所、離れた見出し、キーボードの上など）は、行き先を渡します。iPadOS 26 の WebKit は、要素の `scrollBy` を二度行い、倍の距離を動かします（[webkit.org/b/307600](https://bugs.webkit.org/show_bug.cgi?id=307600)）。`scroll-by.ts` が、アプリの始めに `scrollBy` を `scrollTo` に言い換えるので、共通のコードはそのまま使えます。
+- 画面のキーボードが出ると、アプリは画面（`WKWebView`）をその分だけ低くします。WebKit は、下のほうにある欄を見せるために、そのうえで画面の中身ごと上へ押し上げます。そのままでは、ダイアログの上端と「閉じる」が画面の外へ出て、キーボードの上が白く空くので、`App.swift` が中身をいつも同じ所に置きます。低くなったダイアログや一覧の中で隠れた欄は、`field-in-sight.ts` が見える所へ戻します。高さを `dvh` で決めた設定のダイアログは、画面が低くなった知らせ（`resize`）から何コマか遅れて縮むので、窓ではなく、欄を囲んで送れる部分の大きさを見張ります。紙の上で書いている文字は、紙が自分で見える所に置きます。
 - iPadOS は、指が触れたものから紙までのどこかに `touch-action: none` があると、紙を動かしません。紙の上に何かを重ねるときは、指で引いて動かすものにだけ `none` を付けます。
 
 ### 2本指で動かす・拡大する
@@ -339,6 +341,7 @@
 ## なげなわから SIGMA AI に質問する
 
 - なげなわで囲んで「SIGMA AI に質問」を押すと、横向きは右のパネル、縦向きは下からのシートが開きます。囲んだ所は見えたままで、ページは閉じずに使えます。パネルのボタンはペンでも押せます。ペンが線を引くのは、開いている間も紙の上だけです。
+- 横向きで画面のキーボードが出るとパネルは低くなります。先に会話の所が縮み、それでも足りなければ欄の上のボタンが送れるようになるので、書く欄は何行でも全体が見えます（`tablet.css` の `.tablet-ask-body`・`.tablet-ask-compose`）。
 - 質問は SIGMA AI の中継（`docs/sigma-ai.md` の「中継」）の `POST /v1/chat/completions` に、`GET /v1/usage` で使えるか確かめてから送ります。どちらも Swift が送り（`Notebook/SigmaAIRelay.swift`）、サインイン・モデル・囲んだ範囲の画像は Swift が足します。ページが渡すのは会話の文字だけで、答えは届いた順に `sigma-ai` イベントで戻ります。
 - 送る画像は囲んだ範囲だけです（閉じたテープの下は写しません。長い辺は 1280px まで）。初めて開いたときに一度だけ、そのことを知らせます。会話は閉じると消えます。
 - 使えるのは利用枠のあるプランの人だけです。ログインしていない人・枠の無いプランの人・使い切った人には、その一行だけを出します（購入の画面や外へのリンクは出しません）。「…」から、この iPad の AI で答える・ほかの AI アプリに渡す、はいつでも選べます。
@@ -409,7 +412,7 @@ TypeScript または CSS を変更したら再度 `build-web.mjs` を実行し�
 - SIGMA AI: `xcrun swiftc -parse-as-library Notebook/AccountCore.swift Notebook/SigmaAICore.swift tests/SigmaAITest.swift` で要求の形・断られたときの読み方・ストリームの読み方を、`tests/unit/ask.test.ts` で会話の状態と貼り付けを、`tests/browser/ask.spec.ts` で横向き・縦向きのパネル、Pencil で押せること、答え・続けての質問・ノートに貼る・閉じる、枠の無いプランを確かめます。シミュレータでは `tests/ai-gateway-mock.mjs`（ふつうの答え・遅い答え・途中で切れる・枠切れ・Pro 以外・ログイン切れ・グラフ・図・表・数式・読み取れない）と `tests/ask-exercise.mjs` で、なげなわから答えまでを通します。
 - `tests/TexProjectTest.swift` は、TeX の出力でアプリが作る PDF と ZIP の検査です。`xcrun swiftc -parse-as-library apps/ipad/Notebook/ZipFile.swift apps/ipad/Notebook/TexProject.swift apps/ipad/tests/TexProjectTest.swift -o tmp/ipad/tex-project-test && tmp/ipad/tex-project-test` で実行します。文字と数式の位置と、画面に残る物がないことは `tests/browser/tex-output.spec.ts` です。
 - `tests/PencilTraceTest.swift` は、線の終わりで止まったかを決める計算の検査です。`xcrun swiftc apps/ipad/Notebook/PencilTrace.swift apps/ipad/tests/PencilTraceTest.swift -o tmp/ipad/pencil-trace && tmp/ipad/pencil-trace` で実行します。
-- `tests/FieldPressTest.swift` は、押した後にキーボードを出すかを決める計算の検査です。`xcrun swiftc apps/ipad/Notebook/FieldPress.swift apps/ipad/tests/FieldPressTest.swift -o tmp/ipad/field-press && tmp/ipad/field-press` で実行します。画面では `NotebookUITests/KeyboardTests` が、指と Pencil の1回で出ること、手書きの道具・取り消し・閉じた後には出ないことを確かめます。シミュレータは Mac のキーボードをつないだ扱いになり、出ない不具合が隠れるので、`SIGMA_IN_HAND=yes` で、キーボードをつないでいない、スクリブルを入れた iPad と同じ動きにします。
+- `tests/FieldPressTest.swift` は、押した後にキーボードを出すかを決める計算の検査です。`xcrun swiftc apps/ipad/Notebook/FieldPress.swift apps/ipad/tests/FieldPressTest.swift -o tmp/ipad/field-press && tmp/ipad/field-press` で実行します。画面では `NotebookUITests/KeyboardTests` が、指と Pencil の1回で出ること、手書きの道具・取り消し・閉じた後には出ないことを確かめます。「新しく作る」の名前と、設定の下のほうの数字では、縦向きでも横向きでも、「閉じる」と書いている欄がキーボードの上に残ることも確かめます。シミュレータは Mac のキーボードをつないだ扱いになり、出ない不具合が隠れるので、`SIGMA_IN_HAND=yes` で、キーボードをつないでいない、スクリブルを入れた iPad と同じ動きにします。
 - `tests/browser/dialogs.spec.ts` は、×・外側・完了キーで閉じたときの名前の保存、空のとき、途中で落ちたとき、別のノートが前に来たとき、×と戻るの位置と押せる広さを、横向き・縦向き・Split View の幅で確かめます。共有の教材でサーバーへ送る回数は `shared-ink.spec.ts` です。
 - `tests/NoteTextsTest.swift` は、検索のためにノートから取り出した文字の控えの検査です。変わったノートだけを読み直すこと、開いているノートは控えないこと、無くなったノートと前の版の控えを残さないことを確かめます。`build-web.mjs` のあと `xcrun swiftc -parse-as-library apps/ipad/Notebook/NoteTexts.swift apps/ipad/Notebook/WebResources.swift apps/ipad/tests/NoteTextsTest.swift -o tmp/ipad/note-texts && tmp/ipad/note-texts apps/ipad/Web/note-text.js` で実行します。名前の結果が先に出ることと、押すと見つかった所が開くことは、`tests/browser/library.spec.ts` と `sharing.spec.ts` です。
 - `tests/PendingNameTest.swift` は、打ちかけの名前の控えの検査です。`xcrun swiftc -parse-as-library apps/ipad/Notebook/LastNote.swift apps/ipad/Notebook/PendingName.swift apps/ipad/tests/PendingNameTest.swift -o tmp/ipad/pending-name-test && tmp/ipad/pending-name-test` で実行します。
@@ -427,7 +430,7 @@ TypeScript または CSS を変更したら再度 `build-web.mjs` を実行し�
 ビルド2から、端末内のアプリのパスに `/private` が含まれる場合も、Web フォルダと読み出すファイルの両方を同じ方法で正規化します。ワークスペースが出るまでは、画面の中のロゴが出ています（[起動と読み込み](#起動と読み込み)）。画面が3.5秒応答しないときだけ、アプリ側が「sigma note を開いています」と出します。画面の初期化に失敗した場合、または15秒間応答がない場合は、同梱の Web フォルダだけにアクセスできるファイル読み込みで一度だけ再試行します。エディタの起動後に時間がかかっている場合は、自動で画面を作り直さずに再読み込みを案内します。
 
 - L1 は起動用ファイルの場所を確認できなかった場合、L2 は予備の読み込みでも起動できなかった場合です。
-- L3 はアプリとの接続後にワークスペースかノートが表示されなかった場合、L4 は予備の読み込み中に Web プロセスが終了した場合です。
+- L3 はアプリとの接続後にワークスペースかノートが表示されなかった場合、L4 は予備の読み込み中に Web プロセスが終了した場合です。ほかのアプリから渡されたファイルで起動したときは、取り込みが終わってから数えます。取り込んでいる間は、名前と進み具合と「キャンセル」が出ています（`NotebookUITests/LibraryTests` が、長い PDF で起動して確かめます）。
 - 更新テストではアプリを削除せず、初回のワークスペースと、ファイルを編集したあとの再起動の両方を確認します。
 
 macOS で次のコマンドを実行すると、パスの正規化と2種類の起動先を確認できます。

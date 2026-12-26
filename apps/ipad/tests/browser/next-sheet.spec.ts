@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { pull, touch } from "./fingers";
 import { openInApp, savedInApp } from "./fixtures";
 import { library } from "./material";
-import { addPage, atRest, button, geo, line, LONG, nothingComes, open, openTransfer, pencil, pick, reopen, sample, saved, settled, shapesOf, sheetsOf, strokes, stylus, text, writeAt, type At } from "./notebook";
+import { addPage, atRest, button, geo, glyph, line, LONG, nothingComes, open, openTransfer, pencil, pick, reopen, sample, saved, settled, shape, shapesOf, sheetsOf, strokes, stylus, text, writeAt, type At } from "./notebook";
 import { everything } from "./one-finger";
 import { asked, ORIGIN, take } from "./placing";
 
@@ -443,6 +443,23 @@ test.describe("何も書かない次の紙は、ノートに入らない", () =>
     await button(page, "取り消す").click();
     await expect.poll(async () => (await strokes(page)).length).toBe(0);
     await toTop(page, 1);
+  });
+
+  // With the sheet at its end, the body on the paper is another one than that of the note.
+  test("紙が出ている間に本文で改行しても、図形は横の文字に付いていく", async ({ page }) => {
+    const above = Array.from({ length: 20 }, (_, i) => text("p_" + i, "上の段落"));
+    const beside = geo("geo_1", "rectangle", [154, 700], [40, 16], {}, { anchor: { type: "block", blockId: "p_b", dx: 90, dy: 2, line: { index: 0, dy: 2 } } });
+    await open(page, sample([{ type: "pageSection", id: "section_0" }, ...above, text("p_b", "二つの数列②で挟む")], [beside], "2.1"));
+    await toEnd(page);
+    await pullUp(page, 2);
+    const off = async () => (await shape(page, "geo_1")).y - (await glyph(page, "②")).y;
+    const before = await off(), { x, y, height } = await glyph(page, "②");
+    await pick(page, "テキスト・数式");
+    await writeAt(page, x + 2, y + height / 2);
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await glyph(page, "②")).y).toBeGreaterThan(y + height / 2);
+    await expect.poll(async () => Math.abs(await off() - before)).toBeLessThanOrEqual(3);
+    expect(shapesOf(await saved(page))[0].anchor.blockId).not.toBe("p_b");
   });
 });
 

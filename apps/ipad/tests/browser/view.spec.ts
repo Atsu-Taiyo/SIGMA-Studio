@@ -101,6 +101,8 @@ test.describe("a page grows where the fingers are", () => {
   });
   for (const [name, apart] of [["", 260], [", also when they are pressed again before the page has come to rest", 40]] as const) test("the buttons keep the middle of the screen" + name, async ({ page }) => {
     await open(page, long);
+    // The app alone keeps the place. A browser which does so as well moves it a second time now and then.
+    await expect(page.locator(".editor-canvas")).toHaveCSS("overflow-anchor", "none");
     await page.evaluate(() => { document.querySelector(".editor-canvas")!.scrollTop = 900; });
     const middle = await page.evaluate(() => { const r = document.querySelector(".editor-canvas")!.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
     const before = await paperAt(page, middle.x, middle.y);

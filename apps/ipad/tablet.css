@@ -33,7 +33,9 @@
    that the page stays where it is. Under the last page the end of the note shows, and the next sheet comes up from there. Only here:
    the pages of a PDF are copied out of their preview (`Output.swift`) and must not depend on where they are. */
 .tablet-editor .app-shell[data-notebook] { --editor-chrome-height:var(--note-bar); }
-.tablet-editor .app-shell[data-notebook] .editor-canvas { padding:0; }
+/* The app keeps the place in the paper itself, when it is zoomed and when pages come and go. WebKit does so as well since iPadOS 27,
+   and the two of them would move it twice. */
+.tablet-editor .app-shell[data-notebook] .editor-canvas { padding:0; overflow-anchor:none; }
 .tablet-editor .app-shell[data-notebook] .editor-canvas .page-stack:not(.whiteboard-page-stack) {
   min-width:calc(100% / var(--editor-zoom,1));
   /* eslint-disable-next-line design-system/spacing-token -- 紙は拡大の倍率で描かれるので、紙の上の空きを倍率で割り、画面の上でいつも同じ高さにする。倍率で割った余白を表すトークンは無い */
@@ -72,10 +74,11 @@
 .tablet-editor:not([inert]):has(> .app-shell > :is([data-dock=left],[data-dock=right])) [data-toast], .tablet-editor:not([inert]):has(> .app-shell > :is([data-dock=left],[data-dock=right])) ~ [data-toast] {
   max-width:min(440px, calc(100vw - var(--dock-room) - var(--space-2xl)));
 }
-/* In a narrow window little is left there: the words go over as many lines as they need, and what can be done has a line of its own below them. */
-@media (max-width:425px) {
-  .tablet-editor:not([inert]):has(> .app-shell > :is([data-dock=left],[data-dock=right])) [data-toast-message], .tablet-editor:not([inert]):has(> .app-shell > :is([data-dock=left],[data-dock=right])) ~ [data-toast] [data-toast-message] { flex-basis:calc(100% - var(--space-xl)); white-space:normal; }
-  .tablet-editor:not([inert]):has(> .app-shell > :is([data-dock=left],[data-dock=right])) [data-toast]:has(> button), .tablet-editor:not([inert]):has(> .app-shell > :is([data-dock=left],[data-dock=right])) ~ [data-toast]:has(> button) { flex-wrap:wrap; }
+/* In a window narrower than half of one there is no room for all of it in one line, least of all in English: the words go over as
+   many lines as they need, and what can be done has a line of its own below them. */
+@media (max-width:506px) {
+  [data-toast][role] > div[data-toast-message] { flex-basis:calc(100% - var(--space-xl)); white-space:normal; }
+  [data-toast]:has(> button) { flex-wrap:wrap; }
   [data-toast] > [data-tooltip-trigger] { margin-inline-start:auto; }
 }
 /* Which parts of the problems are shown is said below the paper, where nothing of the tools lies. What else floats there goes above it. */
@@ -218,7 +221,8 @@
 .tablet-create-row { display:grid; grid-template-columns:72px minmax(0,1fr); align-items:center; justify-items:start; font-size:13px; font-weight:650; color:var(--text-secondary); }
 .tablet-create-row [role=group] button { min-width:64px; min-height:38px; font-size:14px; touch-action:manipulation; }
 @media (max-width:480px) { .tablet-create-row [role=group] button { min-width:48px; } }
-.tablet-create-row input { width:100%; height:44px; font-size:16px; }
+/* Brought into sight, the name stands above the way out, which lies over the lower end of what scrolls. */
+.tablet-create-row input { width:100%; height:44px; font-size:16px; scroll-margin-bottom:88px; }
 /* The way out stays at the bottom edge of the dialog: on its side an iPad is lower than the choices. */
 .tablet-create form > :last-child {
   position:sticky; bottom:calc(-1 * var(--space-xl)); z-index:1; margin:var(--space-lg) calc(-1 * var(--space-xl)) calc(-1 * var(--space-xl));
@@ -272,7 +276,9 @@
 .tablet-ask button[data-size] { min-width:44px; min-height:44px; }
 .tablet-ask-head { display:flex; align-items:center; gap:var(--space-sm); padding:var(--space-sm) var(--space-sm) var(--space-sm) var(--space-lg); border-bottom:1px solid var(--border-subtle); }
 .tablet-ask-head h2 { flex:1; margin:0; font-size:14px; font-weight:650; }
-.tablet-ask-body { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:var(--space-md); padding:var(--space-lg); }
+/* The space above and below belongs to what is scrolled, so that this part can give way to the field as a whole. */
+.tablet-ask-body { flex:1 1000 0%; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:var(--space-md); padding:0 var(--space-lg); }
+.tablet-ask-body::before, .tablet-ask-body::after { content:""; flex:none; height:calc(var(--space-lg) - var(--space-md)); }
 .tablet-ask-selection {
   align-self:flex-start; max-width:100%; min-height:48px; max-height:96px; object-fit:contain;
   background:var(--background); border:1px solid var(--border-subtle); border-radius:var(--radius-control);
@@ -297,8 +303,12 @@
 .tablet-ask-part-text { align-self:stretch; font-size:14px; line-height:1.75; }
 .tablet-ask-problem { display:flex; flex-direction:column; align-items:flex-start; gap:var(--space-sm); padding:var(--space-md); border-radius:var(--radius-control); background:var(--surface-soft); font-size:14px; line-height:1.6; }
 .tablet-ask-problem p { margin:0; }
-.tablet-ask-compose { display:flex; flex-direction:column; gap:var(--space-sm); padding:var(--space-md) var(--space-lg) var(--space-lg); border-top:1px solid var(--border-subtle); }
-.tablet-ask-prompts { display:flex; gap:var(--space-sm); overflow-x:auto; }
+/* Where even this is too high, as above the keyboard in landscape, it scrolls, and rests at its end, from where it is laid out: the field
+   stays whole, however many lines it has. */
+.tablet-ask-compose { display:flex; flex-direction:column-reverse; gap:var(--space-sm); padding:var(--space-md) var(--space-lg) var(--space-lg); overflow-y:auto; border-top:1px solid var(--border-subtle); }
+.tablet-ask-compose > .chat-prompt-field { order:-1; }
+.tablet-ask-compose > .tablet-ask-muted { order:1; }
+.tablet-ask-prompts { flex:none; display:flex; gap:var(--space-sm); overflow-x:auto; }
 .tablet-ask-prompts button { flex:none; border-radius:var(--radius-round); }
 @container (max-width:800px) {
   .tablet-folders { grid-template-columns:repeat(2,minmax(0,1fr)); }

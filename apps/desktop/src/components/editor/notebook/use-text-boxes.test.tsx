@@ -96,6 +96,34 @@ describe("what was chosen before, when a text gets the caret", () => {
   });
 });
 
+// The line comes above the keyboard in the next frame. That is long in a heavy note or on a busy machine.
+describe("a line written under the keyboard", () => {
+  let scrollBy: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    const root = createRoot(document.createElement("div")), doc = createBlankDocument(), chosen = { any: () => false, clear: vi.fn(), take: vi.fn() };
+    const boxes = { busy: () => false, release: vi.fn(), body: vi.fn(), write: vi.fn() };
+    function Tool() { useTextBoxes({ canvas, doc, active: true, finger: false, boxes, chosen, commit: () => true }); return null; }
+    act(() => root.render(<Tool/>));
+    editors.push({ destroy: () => act(() => root.unmount()) } as Editor);
+    scrollBy = document.querySelector<HTMLElement>(".editor-canvas")!.scrollBy = vi.fn();
+    onPaper();
+    vi.spyOn(Range.prototype, "getClientRects").mockReturnValue([new DOMRect(100, window.innerHeight, 90, 20)] as unknown as DOMRectList);
+    act(() => { body.view.dom.focus(); body.commands.setTextSelection(3); });
+    body.view.dom.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  });
+
+  it("comes into sight", () => {
+    vi.advanceTimersToNextFrame();
+    expect(scrollBy).toHaveBeenCalledOnce();
+  });
+  it("does not take the paper back from a finger which has pulled it before that", () => {
+    tap(body.view.dom, { clientX: 700, clientY: 300 });
+    vi.advanceTimersToNextFrame();
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+});
+
 /** Whatever is open there: only the paper is under a press. */
 function onPaper() {
   const flow = document.querySelector(".page-flow");

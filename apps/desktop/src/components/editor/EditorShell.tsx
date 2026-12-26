@@ -2474,7 +2474,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     }
     documentRef.current = next;
     taken.done(next);
-    noteLocalEdit(next.content);
+    noteLocalEdit(nextSheets.shown(next).content);
     documentDirtyRevisionRef.current += 1;
     if (options?.coalesce) followingChangesRef.current += 1;
     const nextDocumentStateStamp = documentDirtyRevisionRef.current;
@@ -2733,7 +2733,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       isAnyBlockShown: (blockIds) => !!editorCanvasRef.current && isAnyBlockShown(editorCanvasRef.current, blockIds),
     });
     documentRef.current = entry.document;
-    noteRestoredBody(entry.document.content);
+    noteRestoredBody(nextSheets.shown(entry.document).content);
     documentDirtyRevisionRef.current += 1;
     const nextDocumentStateStamp = documentDirtyRevisionRef.current;
     selectedIdRef.current = selection.selectedId;
@@ -2776,7 +2776,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       return;
     }
     setStatusMessage(direction === "undo" ? tEditor("status.undone") : tEditor("status.redone"));
-  }, [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, refreshMcpEditProposals, replacementInProgressMessage, setActiveCommentThreadId, setCommentAnchorCandidate, setPendingCommentAnchor, setSelectedId, setSelectedInlineMath, setStatusMessage, t]);
+  }, [aiLockedTargetsForOrigin, describeAiLockedTargets, documentHistory, documentReplacementGate, findAiLockedTargetsTouched, hasAiLockedTargetsTouched, nextSheets, refreshMcpEditProposals, replacementInProgressMessage, setActiveCommentThreadId, setCommentAnchorCandidate, setPendingCommentAnchor, setSelectedId, setSelectedInlineMath, setStatusMessage, t]);
 
   const undoDocumentChange = useCallback(() => {
     restoreDocumentHistory("undo");

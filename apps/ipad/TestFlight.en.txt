@@ -1,25 +1,30 @@
-sigma note 1.0 (19)
+sigma note 1.0 (20)
 
 Notes made with this version may not open in the next one. Please use it for trial writing only.
 
-• When the red sheet covers a part of the page, it now stays on the paper instead of the screen. It keeps covering the same place when you scroll or zoom. Slide it with a finger, pull a corner or side to resize it, or hold it to look underneath until you let go.
-• Choose the area, color and density of the red sheet with the “▾” next to its icon.
-• Search can now move to text boxes on pages far away. On a whiteboard, it also finds and replaces the text inside boxes. Going to the next match is faster, too.
-• Recent colors now appear in every color palette, for text, lines, fills and more.
-• The detailed settings of graphs and 3D figures are now large enough to press with a finger.
-• Boxes with only underlined or highlighted spaces, and boxes with a border or a fill, now stay when you leave them without writing.
-• Fixed: in a shared material, what you wrote at the moment someone restored an earlier version or updated its format could be lost.
-• Fixed: in a shared material, syncing could stop for good after the first page was removed.
-• Fixed: tapping the body and a text box in quick succession could leave you unable to write.
-• Fixed: the format bar stayed on the paper after you finished the header or footer.
-• Fixed: the Enter that confirms Japanese text could send an unfinished question to SIGMA AI.
-• Fixed: when you edited the text right after opening a material, the figures next to it could stay behind.
-• Fixed: a page flicked with a finger could stop at once instead of gliding.
-• Fixed: with the Files app in a window beside or over sigma note, a note that you put back might not appear in the list.
+• The island with the kinds, widths and colors of the pen can now be placed at the top, bottom, left or right of the screen. Pull it with a finger and let go where you want it, or tap the dots at its end to choose a side. On the left and right it stands upright.
+• Search on the home screen now also looks inside your materials: the text, formulas and tables. Each result shows the words around the match, and opens right there.
+• When the app starts or loads, the pen of the logo now draws the Σ in one stroke.
+• Formulas in the name of a note now appear as formulas in its tab and on the home screen.
+• The field for asking SIGMA AI and your own questions now look the same as on the computer. Formulas in your questions appear as formulas.
+• The home screen with nothing to show, the progress of imports and exports, and the weekly usage and the extensions in the settings now look the same as on the computer.
+• Fixed: zooming with two fingers while a figure or a text box was selected could move it or deselect it.
+• Fixed: undo and redo could jump to the first page while you were looking at a later one.
+• Fixed: in a text box taller than the screen, the line you were writing stuck to the bottom edge.
+• Fixed: the list of shapes jumped to a corner when the window changed its width while the list was open.
+• Fixed: in a narrow window, the buttons of the island beside the text you are writing became too small, and the words of notices were cut off.
+• Fixed: a heading far away in the outline of the page list opened at the wrong place, and the first line of a note opened for the first time was partly hidden by the tools.
+• Fixed: when you typed a name with the on-screen keyboard, the window for a new note was pushed off the top of the screen, together with its close button.
+• Fixed: when another app started this one with a long PDF, a message that the app could not be opened covered the import while it was still going on.
+• Fixed: the on-screen keyboard could hide the number you were typing in the settings, such as a margin, and in landscape the lower edge of the field for asking SIGMA AI.
+• Fixed: pressing Zoom in or Zoom out several times could move the page away from where you were looking, and the page could jump back when you moved it with a finger right after typing.
+• Fixed: using “Save as image” again right away could leave the red sheet or the marks of the selection in the image.
+• Fixed: figures and lines could come away from the words beside them when you edited the text while the next blank sheet was showing below it, or undid a new line at once and redid it.
 
 Please try
-• Lay the red sheet over an answer with “Part”, then scroll and zoom. Does the answer stay hidden? Can you move the sheet to where you want with a finger?
-• With the red sheet out, can you write on the paper with Apple Pencil? Does the sheet stay where it is?
-• With a hardware keyboard, write a question to SIGMA AI in Japanese. Does the Enter that confirms the text send nothing, and the next Enter send it?
-• Move back and forth between text boxes and the body with a finger. Does the keyboard always come up, and does what you type go where you tapped?
-• Can Search take you to a text box on a page far away?
+• Place the island of the pen at the top, bottom, left and right, and write. Is there a side that suits you? Does it ever move when you only meant to press a button?
+• Place the island at the bottom and write in the text with the on-screen keyboard. Can you always see the line you are writing?
+• Select a figure, put your first finger on it, and zoom with two fingers. Does the figure stay in place, and stay selected? When you move it with one finger, does it feel heavy at the start?
+• Search the home screen for words inside a material and tap a result. Does it open at those words, and does the paper stay still there?
+• Draw a line on one of the later pages, then undo and redo it. Does the paper stay where it is?
+• Close the app and open it again. Does the pen of the logo draw the Σ smoothly?

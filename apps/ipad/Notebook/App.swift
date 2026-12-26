@@ -68,6 +68,8 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     let drag = LibraryDrag()
     let video = VideoPlayer()
     let keyboard = FieldKeyboard()
+    /// The page as a whole never moves in its view. Only what is in it scrolls.
+    private var rest: NSKeyValueObservation?
     var document: NotebookDocument?
     /// The notes open in tabs, and the one shown before the one in front, which keeps its file and its screen open
     /// so that going back to it is immediate. Every other tab has neither until it comes to the front again.
@@ -116,6 +118,11 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         web.scrollView.bounces = false
         web.scrollView.isScrollEnabled = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
+        // The keyboard makes the view lower, and the page with it. WebKit would also push the page up by the height of the
+        // keyboard, to show a field which was low on it: the head of a dialog goes off the screen, and an empty band is left below.
+        rest = web.scrollView.observe(\.contentOffset) { scroller, _ in
+            if scroller.contentOffset != .zero { scroller.contentOffset = .zero }
+        }
         web.allowsLinkPreview = false
         web.translatesAutoresizingMaskIntoConstraints = false
         stage.translatesAutoresizingMaskIntoConstraints = false

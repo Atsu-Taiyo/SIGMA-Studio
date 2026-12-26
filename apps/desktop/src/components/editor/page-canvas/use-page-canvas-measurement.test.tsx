@@ -285,15 +285,26 @@ describe("connecting figures to the lines of the body", () => {
     expect(lineOf("loose")).toEqual({ index: 0, dy: 5 });
   });
 
-  it("measures at once what is left to measure when the text is about to be edited", async () => {
+  describe("when the text is about to be edited", () => {
     const press = () => act(async () => { editor.dispatchEvent(new Event("keydown", { bubbles: true })); });
-    await open();
-    load(); await press();
-    expect(commit).not.toHaveBeenCalled();
-    // 字体が載って行が動いた。知らせはまだ来ていない。
-    Object.assign(fonts, { status: "loaded", ready: Promise.resolve() }); line = 97; await press();
-    expect(commit).toHaveBeenCalledOnce();
-    expect(lineOf("fixed")).toEqual({ index: 0, dy: 8 });
+
+    it("measures at once what is left to measure", async () => {
+      load(); await open(); await press();
+      expect(commit).not.toHaveBeenCalled();
+      // 字体が載って行が動いた。知らせはまだ来ていない。
+      Object.assign(fonts, { status: "loaded", ready: Promise.resolve() }); line = 97; await press();
+      expect(commit).toHaveBeenCalledOnce();
+      expect(lineOf("fixed")).toEqual({ index: 0, dy: 8 });
+    });
+
+    // 待つと、直した後の高さで繋ぐことになり、図形は横にあった文字に付いていかない。
+    it("does not wait for letters which began to load after the text was measured, as those of the bar which it opens", async () => {
+      await open(); load(); await quiet();
+      expect(commit).not.toHaveBeenCalled();
+      await press();
+      expect(commit).toHaveBeenCalledOnce();
+      expect(lineOf("fixed")).toEqual({ index: 0, dy: 5 });
+    });
   });
 
   it("hangs no figure on the text of another page while the pages have changed places and are not measured yet", async () => {
