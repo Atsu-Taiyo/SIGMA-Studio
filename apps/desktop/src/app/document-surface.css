@@ -430,13 +430,12 @@
 .print-box-block {
   /* A filled outer title must not turn a nested box's ordinary title white. */
   --sigma-doc-box-title-color: initial;
-  /* 枠の外の空きも、外の箱から中の箱へ引き継がない。 */
-  --sigma-doc-box-margin: initial;
-  --sigma-doc-box-margin-x: initial;
+  --box-margin: initial;
+  --box-margin-x: initial;
   position: relative;
   box-sizing: border-box;
-  width: calc(100% - var(--sigma-doc-box-margin-x, 0px));
-  margin: var(--sigma-doc-box-margin, var(--doc-box-margin));
+  width: calc(100% - var(--box-margin-x, 0px));
+  margin: var(--box-margin, var(--doc-box-margin));
   padding:
     var(--sigma-doc-box-padding-top, var(--doc-box-padding-y))
     var(--sigma-doc-box-padding-right, var(--doc-box-padding-x))

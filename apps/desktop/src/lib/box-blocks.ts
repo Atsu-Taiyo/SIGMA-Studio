@@ -872,9 +872,10 @@ function builtInBoxFrameStyleVars(frame: BoxFrameSpec): Record<string, string> {
     ...(frame.bodyFontSizePx ? { "--sigma-doc-box-body-font-size": `${frame.bodyFontSizePx}px` } : {}),
     ...(frame.bodyLineHeight ? { "--sigma-doc-box-body-line-height": frame.bodyLineHeight } : {}),
     "--sigma-doc-box-radius": `${frame.cornerStyle === "round" ? frame.radiusPx ?? 8 : 0}px`,
+    // 中の箱へ引き継がないよう、CSS 側は箱ごとに initial へ戻してから受け取る。
     ...(margin ? {
-      "--sigma-doc-box-margin": `${margin.top ?? DEFAULT_BOX_MARGIN_Y_PX}px ${margin.right}px ${margin.bottom ?? DEFAULT_BOX_MARGIN_Y_PX}px ${margin.left}px`,
-      "--sigma-doc-box-margin-x": `${margin.left + margin.right}px`,
+      "--box-margin": `${margin.top ?? DEFAULT_BOX_MARGIN_Y_PX}px ${margin.right}px ${margin.bottom ?? DEFAULT_BOX_MARGIN_Y_PX}px ${margin.left}px`,
+      "--box-margin-x": `${margin.left + margin.right}px`,
     } : {}),
     "--sigma-doc-box-padding-top": `${padding.top}px`,
     "--sigma-doc-box-padding-right": `${padding.right}px`,
