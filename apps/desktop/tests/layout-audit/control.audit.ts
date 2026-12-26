@@ -204,3 +204,87 @@ test("the PDF comparison counts only the part of a cut list that its page shows"
   const missing = comparePageTextPositions(0, shown, pdfOf(shown.filter((run) => run.str !== "次の項目")));
   expect(missing.charCountMismatches.map((entry) => entry.char)).toContain("次");
 });
+
+/**
+ * Numbered items whose first child is taller than their first line, as the editor draws them: an item
+ * that wraps, an item holding only a fraction (MathLive's struts, its baseline lowered into the
+ * denominator), and an item at the page's foot whose formula is wider than the column, so that
+ * ProseMirror's separator keeps the number alone on the last line and the formula moves past the page.
+ * Chromium draws each number on the baseline of its item's first line, and on that line's page.
+ */
+const NUMBERS = `
+  <style>body { margin: 0; font: 16px/20px sans-serif; } .editor-canvas { height: 640px; overflow: auto; }
+    .page-canvas { position: relative; width: 400px; height: 640px; }
+    .page-flow { position: absolute; inset: 0; }
+    ol { position: absolute; left: 40px; top: 40px; margin: 0; padding-left: 24px; width: 200px; }
+    p { margin: 0 0 8px; }
+    .ML__latex { display: inline-block; line-height: 1.2; white-space: nowrap; }
+    .ML__strut { display: inline-block; height: 1.6em; }
+    .ML__strut--bottom { display: inline-block; height: 2.6em; vertical-align: -1em; }
+    .ML__base { display: inline-block; }
+    .frac { display: inline-block; vertical-align: -1em; text-align: center; }
+    .frac > span { display: block; }
+    .wide { display: inline-block; width: 260px; height: 120px; vertical-align: -10px; background: #ddd; }
+  </style>
+  <section class="editor-canvas"><div class="page-canvas" data-page-count="2" data-page-height="300" data-page-stride="320"><div class="page-flow">
+    <ol>
+      <li><p>折り返す長い項目の文章がここで次の行へ続いていく</p></li>
+      <li><p><img class="ProseMirror-separator" alt=""><span class="ML__latex"><span class="ML__strut"></span><span class="ML__strut--bottom"></span><span class="ML__base"><span class="frac"><span>x+1</span><span>x−1</span></span></span></span></p></li>
+      <li style="margin-top: 92px"><p><img class="ProseMirror-separator" alt=""><span class="wide"></span></p></li>
+    </ol>
+  </div></div></section>`;
+
+test("a list number is measured on its item's first line, on the page that line is on", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 640 });
+  await page.setContent(NUMBERS);
+  const { textRuns } = await captureEditorPages(page, [0, 1], { captureImages: false });
+  const numbers = (index: number) => (textRuns.get(index) ?? []).filter((run) => /^\d+\.$/.test(run.str));
+  // Where Chromium puts each first line's baseline: a zero-size inline box placed at its start.
+  const baselines = await page.evaluate(() => Array.from(document.querySelectorAll("li > p")).map((p) => {
+    const probe = document.createElement("span");
+    probe.style.cssText = "display:inline-block;width:0;height:0";
+    p.prepend(probe);
+    const baseline = probe.getBoundingClientRect().bottom - document.querySelector(".page-canvas")!.getBoundingClientRect().top;
+    probe.remove();
+    return baseline;
+  }));
+  // The third item's first line is on page 1 though its formula runs past the page's foot (300px).
+  expect(baselines[2]).toBeLessThan(300);
+  expect(numbers(0).map((run) => run.str)).toEqual(["1.", "2.", "3."]);
+  expect(numbers(1)).toEqual([]);
+  numbers(0).forEach((run, index) => expect(Math.abs(run.baselineY - baselines[index]!)).toBeLessThan(0.75));
+
+  // Against a PDF that draws the numbers on those baselines nothing is off, and a number drawn a line
+  // lower is still found.
+  const pdfOf = (shift: number): PdfTextItem[] => numbers(0).map((run, index) => ({
+    pageIndex: 0, str: run.str, x: run.x, baselineY: baselines[index]! + (index === 1 ? shift : 0), width: run.width, height: run.height, fontName: "f",
+  }));
+  expect(comparePageTextPositions(0, numbers(0), pdfOf(0)).maxDyPx).toBeLessThan(0.75);
+  expect(comparePageTextPositions(0, numbers(0), pdfOf(20)).unmatchedSamples.join(" ")).toContain("2.");
+});
+
+test("a list number remains on an empty first line even when its continuation is on the next page", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 640 });
+  await page.setContent(NUMBERS);
+  await page.locator("ol").evaluate((ol) => {
+    (ol as HTMLElement).style.top = "280px";
+    ol.innerHTML = `<li><p style="margin-bottom:32px"><br class="ProseMirror-trailingBreak"></p><p>Continuation</p></li><li><p><br class="ProseMirror-trailingBreak"></p></li>`;
+  });
+  const { textRuns } = await captureEditorPages(page, [0, 1], { captureImages: false });
+  const baselines = await page.evaluate(() => Array.from(document.querySelectorAll("li > p:first-child")).map((p) => {
+    const probe = document.createElement("span");
+    probe.style.cssText = "display:inline-block;width:0;height:0";
+    p.prepend(probe);
+    const baseline = probe.getBoundingClientRect().bottom - document.querySelector(".page-canvas")!.getBoundingClientRect().top;
+    probe.remove();
+    return baseline;
+  }));
+  const numbers = (index: number) => (textRuns.get(index) ?? []).filter((run) => /^\d+\.$/.test(run.str));
+  expect(baselines[0]).toBeLessThan(300);
+  expect(baselines[1]).toBeGreaterThan(320);
+  expect(textOf(textRuns.get(1))).toContain("Continuation");
+  expect(numbers(0).map((run) => run.str)).toEqual(["1."]);
+  expect(numbers(1).map((run) => run.str)).toEqual(["2."]);
+  expect(Math.abs(numbers(0)[0]!.baselineY - baselines[0]!)).toBeLessThan(0.75);
+  expect(Math.abs(numbers(1)[0]!.baselineY - (baselines[1]! - 320))).toBeLessThan(0.75);
+});

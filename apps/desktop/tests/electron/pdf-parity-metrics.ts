@@ -797,8 +797,61 @@ export async function captureEditorPages(
         }
       }
 
+      /**
+       * Where the first line box of `root` sits: its first in-flow piece in document order and that
+       * line's baseline, in client px. The ::marker of an outside list item is drawn on this baseline,
+       * so it must not be guessed from the first child's whole box, which is taller than its first
+       * line when the item wraps, holds a fraction, or leaves its number alone at the foot of a page
+       * (a formula wider than the column moves to the next line). A text glyph gives its baseline by
+       * the font's ascent as body text does above; a formula gives the baseline its strut stands on
+       * (MathLive `.ML__strut`, KaTeX `.strut` lowered by its depth); a zero-size inline image (the
+       * `ProseMirror-separator` before an inline node) sits on the baseline itself.
+       */
+      const firstLineOf = (root: Element): { element: Element; left: number; baselineY: number } | null => {
+        for (const child of Array.from(root.childNodes)) {
+          if (child.nodeType === Node.TEXT_NODE) {
+            if (isHidden(root)) continue;
+            const text = child.textContent ?? "";
+            for (let at = text.search(/[^\s\u200b\u3000]/); at >= 0 && at < text.length; at += 1) {
+              if (/[\s\u200b\u3000]/.test(text[at]!)) continue;
+              range.setStart(child, at);
+              range.setEnd(child, at + 1);
+              const rect = Array.from(range.getClientRects()).find((r) => r.width > 0.1 && r.height > 0.1);
+              if (!rect) continue;
+              return { element: root, left: rect.left, baselineY: rect.top + rect.height * getAscentRatio(getComputedStyle(root)) };
+            }
+            continue;
+          }
+          if (!(child instanceof Element) || isHidden(child)) continue;
+          const style = getComputedStyle(child);
+          if (style.position === "absolute" || style.position === "fixed" || style.float !== "none") continue;
+          // An empty first paragraph still draws its list number on the line occupied by its break.
+          if (child.tagName === "BR") {
+            const rect = child.getBoundingClientRect();
+            if (rect.height > 0.1) {
+              return { element: child, left: rect.left, baselineY: rect.top + rect.height * getAscentRatio(style) };
+            }
+          }
+          if (child.matches(".ML__latex, .katex")) {
+            const strut = child.querySelector(".ML__strut, .strut");
+            if (!strut) continue;
+            const rect = child.getBoundingClientRect();
+            const lowered = Number.parseFloat(getComputedStyle(strut).verticalAlign);
+            return { element: child, left: rect.left, baselineY: strut.getBoundingClientRect().bottom + (Number.isFinite(lowered) ? lowered : 0) };
+          }
+          if (child instanceof HTMLImageElement && style.verticalAlign === "baseline") {
+            const rect = child.getBoundingClientRect();
+            return { element: child, left: rect.left, baselineY: rect.bottom };
+          }
+          const found = firstLineOf(child);
+          if (found) return found;
+        }
+        return null;
+      };
+
       // Include CSS ::marker numerals for ordered lists (<ol> > li) because Chromium emits them
-      // as text in the PDF even though ::marker is not a DOM text node.
+      // as text in the PDF even though ::marker is not a DOM text node. The number is on the page
+      // that shows the item's first line.
       for (const ol of Array.from(canvas.querySelectorAll<HTMLOListElement>("ol"))) {
         if (isHidden(ol)) continue;
         const startNum = Number.isFinite(ol.start) && ol.start > 0 ? ol.start : 1;
@@ -809,16 +862,18 @@ export async function captureEditorPages(
           if (liStyle.listStyleType !== "decimal") return;
           const liRect = li.getBoundingClientRect();
           if (liRect.width <= 0 || liRect.height <= 0) return;
-          const firstChildEl = li.firstElementChild ?? li;
-          const firstChildRect = firstChildEl.getBoundingClientRect();
-          if (!shownOnPage(firstChildEl, firstChildRect)) return;
+          const line = firstLineOf(li);
+          if (!line) return;
+          if (!shownOnPage(line.element, { top: line.baselineY, bottom: line.baselineY, left: line.left, right: line.left })) return;
           const fontSize = parseFloat(liStyle.fontSize) || 16;
           const markerWidth = fontSize * 1.15;
-          const top = firstChildRect.top - pageTop;
-          const height = firstChildRect.height;
-          const baselineY = top + height * getAscentRatio(liStyle);
+          const baselineY = line.baselineY - pageTop;
+          const ascent = fontSize * getAscentRatio(liStyle);
+          const top = baselineY - ascent;
           const markerStr = `${startNum + liIdx}.`;
-          const markerLeft = firstChildRect.left - pageLeft - markerWidth;
+          const contentRect = (li.firstElementChild ?? li).getBoundingClientRect();
+          const contentLeft = contentRect.left - pageLeft;
+          const markerLeft = contentLeft - markerWidth;
           const markerChars = Array.from(markerStr);
           const charW = markerWidth / Math.max(1, markerChars.length);
           collected.push({
@@ -826,13 +881,13 @@ export async function captureEditorPages(
             str: markerStr,
             x: markerLeft,
             top,
-            bottom: firstChildRect.bottom - pageTop,
+            bottom: top + fontSize,
             width: markerWidth,
-            height,
+            height: fontSize,
             baselineY,
             source: "body",
-            containerLeft: firstChildRect.left - pageLeft,
-            containerRight: firstChildRect.right - pageLeft,
+            containerLeft: contentLeft,
+            containerRight: contentRect.right - pageLeft,
             chars: markerChars.map((ch, i) => ({
               ch,
               x: markerLeft + i * charW,
@@ -1642,8 +1697,11 @@ export function comparePageTextPositions(
       if (c.x + Math.max(c.width, 2) > maxRight) maxRight = c.x + Math.max(c.width, 2);
     }
     const multiBaseline = maxBase - minBase > 4;
-    const minContainerX = run.containerLeft !== undefined ? run.containerLeft - maxDxWindow : -Infinity;
-    const maxContainerX = run.containerRight !== undefined ? run.containerRight + maxDxWindow : Infinity;
+    // The run's block bounds the search so it does not reach into the next column, but never inside
+    // the run's own characters: a formula wider than its column is drawn past the block's edge in the
+    // editor and the PDF alike, and its last glyphs must be looked for where they are.
+    const minContainerX = run.containerLeft !== undefined ? Math.min(run.containerLeft, minX) - maxDxWindow : -Infinity;
+    const maxContainerX = run.containerRight !== undefined ? Math.max(run.containerRight, maxRight) + maxDxWindow : Infinity;
 
     const indices = pdfItems
       .map((_, idx) => idx)
