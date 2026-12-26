@@ -825,7 +825,7 @@ export const DraftInsertShapeArgsSchema = z.object({
       message: tv("tools.insertShape4"),
     });
   }
-  if (value.kind !== "callout" && value.cornerRadius !== undefined) {
+  if (value.kind !== "callout" && value.kind !== "rectangle" && value.cornerRadius !== undefined) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       message: tv("tools.insertShape5"),
@@ -5653,10 +5653,11 @@ function createOverlayShapeFromShapeToolArgs(
   const dash = normalizeOverlayDash(args.dash);
   const size = normalizeOverlayTextSize(args.size);
   const opacity = args.opacity ?? (args.kind === "highlight" ? 0.45 : undefined);
+  const stackLayer = args.stackLayer ?? (args.kind === "highlight" ? "background" : undefined);
   const common = {
     id,
     rotation: args.rotation ?? 0,
-    ...(args.stackLayer ? { stackLayer: args.stackLayer } : {}),
+    ...(stackLayer ? { stackLayer } : {}),
     ...(opacity === undefined ? {} : { opacity }),
   };
 
@@ -5692,6 +5693,9 @@ function createOverlayShapeFromShapeToolArgs(
         labelColor: color,
         dash,
         size,
+        ...(args.kind === "rectangle" && args.cornerRadius !== undefined
+          ? { radius: normalizeCalloutCornerRadius(args.cornerRadius, w, h) }
+          : {}),
         ...(args.label ? { label: args.label } : {}),
         ...(args.kind === "triangle" ? { apexX: w / 2 } : {}),
       },
@@ -6400,7 +6404,16 @@ function validateGraphSpec(spec: Graph2DSpec, nodeId = "ai_graph"): void {
     // AI がどの曲線・点・塗りが不正なのか分からなくなる。必ず整形を通す。
     // AI には**どの曲線・点・塗りか**を渡す (id で対象を特定して自己修正できる)。
     // 利用者向けパネルは id を出さない — あちらの id は UUID で手掛かりにならない。
-    throw new Error(tv("tools.validateGraphSpec1", { p0: formatGraphIssue(issues[0], undefined, { withTarget: true }) }));
+    const first = issues[0];
+    let formatted = formatGraphIssue(first, undefined, { withTarget: true });
+    if (first.code === "curveEvaluate" && first.targetId) {
+      const failingCurve = spec.curves.find((curve) => curve.id === first.targetId);
+      const rawExpr = `${failingCurve?.expr ?? ""} ${failingCurve?.yExpr ?? ""}`;
+      if (rawExpr.includes("\\")) {
+        formatted += tv("tools.validateGraphSpecTexHint");
+      }
+    }
+    throw new Error(tv("tools.validateGraphSpec1", { p0: formatted }));
   }
 
   assertUniqueGraphIds(spec, nodeId);

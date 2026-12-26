@@ -12,9 +12,10 @@ description: "個別に動かせる図形・矢印・補助線・吹き出し・
 | したいこと | tool |
 | --- | --- |
 | 部品ごとに編集したい図 | `insert_svg_image` で描いて `convert_svg_image`（sigma-svg-figure） |
+| 本文の段落・公式・まとめを丸ごと囲む枠 | `insert_content` の `boxBlock`（`rectangle` を重ねると行ずれで本文を貫通する） |
 | 図や本文の上に数式・文字の注記を置く | `insert_shape`（kind は text） |
-| 本文の一部を囲む・強調する、手順の向きを示す | `insert_shape`（rectangle / highlight / arrow） |
-| 吹き出し | `insert_shape`（kind は callout） |
+| 本文の一部や式の一部を強調する、手順の変形矢印を示す | `insert_shape`（highlight / rectangle / arrow） |
+| 吹き出し（数式・引き出し口つき） | `insert_shape`（kind は callout） |
 | 既存の図形・SVG画像の位置・大きさ・色・文字、「図形に変換」した図の部品 | `update_shape` |
 | 2つ以上の図形をそろえる・等間隔にする | `align_shapes` |
 | 図形の削除 | `delete_shapes`（本文ブロックは `organize_blocks`） |
@@ -23,12 +24,13 @@ description: "個別に動かせる図形・矢印・補助線・吹き出し・
 
 ## 挿入（insert_shape）
 
-- `kind`: rectangle / circle / ellipse / triangle / diamond / pentagon / blockArrow / arc / sector / arrow / line / polyline / curve / freehand / highlight / text / callout。**標準の kind で表せる形は、その kind を使う。** 円や円弧を多数点の polyline で近似しない。polyline は折れ線であること自体に意味があるときだけ。
-- 位置は、意味で言える場合は `placement`（`anchorBlockId` と below / above / rightOf / leftOf）を優先する。絶対座標の `x` / `y` はページ左上基準で、`get_insertion_candidates` の rect か `get_document_outline` の `blockRects` / `overlayShapes` を基準にする。`placement` と `x` / `y` は同時に指定できない。省略すると、アンカーブロックの24px下。
+- `kind`: rectangle / circle / ellipse / triangle / diamond / pentagon / blockArrow / arc / sector / arrow / line / polyline / curve / freehand / highlight / text / callout。**標準の kind で表せる形は、その kind を使う。** 円や円弧を多数点の polyline で近似しない。polyline は折れ線であること自体に意味があるときだけ。`curve` は通過点補間ではなく制御点による非補間2次Bスプラインのため、放物線や三角関数などの関数曲線には使わず `insert_graph` を使う。
+- 位置は、意味で言える場合は `placement`（`anchorBlockId` と below / above / rightOf / leftOf）を優先する。絶対座標の `x` / `y` はページ左上基準で、`get_insertion_candidates` の rect か `get_document_outline` の `blockRects` / `overlayShapes` を基準にする。`placement` と `x` / `y` は同時に指定できない。省略すると、アンカーブロックの24px下。なお1段組の右側に吹き出し等を置くときは、`rightOf` が全カラム幅の右端に置かれて紙面外へ出やすいので、`blockRects` の `left` と行の実幅から絶対 `x` / `y` を決める。
 - circle / arc / sector の `x` `y` は**円全体の外接矩形の左上**（中心は `x+r`, `y+r`）。arc / sector の角度は 0°が右で、画面上の時計回り（上半円は180→360）。
+- `highlight` は既定で `stackLayer:"background"`（本文の後ろ）に配置され、文字の黒インクを濁らせない。`rectangle` は `cornerRadius` で角丸にでき、本文の一部に重ねる強調枠では `stackLayer:"background"` を付ける。
 - 文字注記は kind が text。折り返し幅 `w` だけを決め、高さは内容から決まる（`h` は指定できない）。数式は `tex`（`$` なし、例 `\angle ABC=60^\circ`）、文章は `text`、複数段落・リスト混在は `markdown`。
 - 吹き出しは kind が callout。本文と口を1つの図形にする。口は `tailBaseStart` / `tailBaseEnd` / `tailTip`、角丸は `cornerRadius`。text を重ねたりグループ化したりしない。
-- 線・矢印は `points` か `start` / `end`。端の形は `arrowheadStart` / `arrowheadEnd`。
+- 線・矢印は `points` か `start` / `end`。端の形は `arrowheadStart` / `arrowheadEnd`。`arrow` / `line` / `geo` の `label` は TeX を解釈せずそのまま表示されるため、数式を含む注記は `kind:"text"`（`tex` または `markdown`）を添える。
 - 配色は白黒基調（線 `#111111`、補助は `#6b7280` か `dash` の dashed / dotted）。色はユーザーが求めたときだけ。
 - 説明文・問題文・解答は、図形の文字ではなく本文（`insert_content`）に書く。図形の文字は、図に付く短いラベルと注記だけ。
 
@@ -57,4 +59,4 @@ SVG内の `<text>` はTeXを解釈しない。分数や添字の多いラベル�
 
 ## 確認
 
-`verification.preview` で、種類・位置関係・ラベル・矢印の向き・重なり・はみ出しを確認する。previewが得られないときは `render_block_context` で見て、確認できていなければそう報告する。
+`verification.diagnostics`（ページはみ出し・`label` 内の生TeX・本文ブロックとの意図しない重なり等）と `verification.preview` で、種類・位置関係・ラベル・矢印の向き・重なり・はみ出しを確認する。previewが得られないときは `render_block_context` で見て、確認できていなければそう報告する。
