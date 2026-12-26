@@ -110,13 +110,20 @@ enum NoteInkTest {
         _ = try file("一", [[("abc", 50, 50), ("de", 50, 200)], [], [("xyz", 50, 50)]])
         _ = try file("二", [[("mn", 50, 50)]])
         _ = try file("空", [])
+        // The first look after the start is not a quiet one, until there was one to its end: Vision prepares itself for that.
+        looks.during = { _, rest in
+            guard looks.all.count == 1 else { return }
+            for down in [true, false] { rest.pencil(down) }
+            throw CancellationError()
+        }
         var count = await ink.read([one("一"), one("二", 2), one("空", 0)])
         precondition(count == 3)
         await until { told.all.count == 3 }
         precondition(told.take() == [.init([name("二")], 2), .init([name("一")], 1), .init([name("空")], 0)])
         var seen = looks.take(), kept = await ink.kept(["一", "二", "空", "無い"].map(name))
-        precondition(seen.map(\.words) == [["mn"], ["abc", "de", "xyz"]] && seen.allSatisfy(\.quietly))
+        precondition(seen.map(\.words) == [["mn"], ["mn"], ["abc", "de", "xyz"]] && seen.map(\.quietly) == [false, false, true])
         precondition(kept == [name("一"): "\n1\tabc de\n3\txyz", name("二"): "\n1\tmn"])
+        looks.during = nil
 
         // Nothing is read twice, also after the app has started again. The files have nothing of it.
         ink = await start()
@@ -275,7 +282,7 @@ enum NoteInkTest {
         try await ink.changed(open([("abc", 50, 50), ("defg", 50, 200)]))
         await until { told.all.count == 1 }
         var seen = looks.take(), kept = await ink.kept([name])
-        precondition(seen.map(\.words) == [["abc", "defg"]] && seen[0].at - last >= 5 && seen[0].quietly && kept == [name: "\n1\tabc defg"])
+        precondition(seen.map(\.words) == [["abc", "defg"]] && seen[0].at - last >= 5 && kept == [name: "\n1\tabc defg"])
         _ = told.take()
 
         // The page asks for the sheets as it has them. What was read before is there at once.
@@ -293,8 +300,8 @@ enum NoteInkTest {
         words = await ink.words(of: writing, in: key, waits: false)
         precondition(words.allSatisfy { $0 != nil } && looks.all.isEmpty)
         await until { told.all.count == 1 }
-        kept = await ink.kept([name])
-        precondition(kept == [name: "\n1\tother"])
+        (seen, kept) = (looks.take(), await ink.kept([name]))
+        precondition(seen.map(\.words) == [["other"]] && seen[0].quietly && kept == [name: "\n1\tother"])
         let none = await ink.words(of: "{", in: key, waits: true), empty = await ink.words(of: "[]", in: key, waits: true)
         precondition(none.isEmpty && empty.isEmpty)
     }

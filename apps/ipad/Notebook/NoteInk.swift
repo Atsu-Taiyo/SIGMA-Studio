@@ -124,6 +124,9 @@ actor NoteInk {
     private var running: Job?
     /// The library is on the screen, and someone searches through it.
     private var shown = false, searching = false
+    /// Vision has read something since the app was started. Until then nothing is read quietly: the very first time, and after an update
+    /// of iPadOS, Vision prepares its models. Quietly that takes three times as long, and a search which begins meanwhile waits for it.
+    private var prepared = false
     private func wait(for job: Job) -> Wait { job.note == nil || searching ? .search : shown ? .library : .note }
 
     /// The notes of the library, which is on the screen. Those which have changed are read one after the other, the newest first. How many they are.
@@ -213,13 +216,14 @@ actor NoteInk {
         job.sheets = sheets
     }
     private func readNext(of job: Job, since changes: Int) async {
-        let parts = job.missing[0], quietly = wait(for: job) != .search, look = look, rest = rest
+        let parts = job.missing[0], quietly = prepared && wait(for: job) != .search, look = look, rest = rest
         let read = await withCheckedContinuation { done in
             queue.async(qos: quietly ? .background : .utility, flags: .enforceQoS) {
                 done.resume(returning: autoreleasepool { try? look(parts, quietly, rest) })
             }
         }
         if let read {
+            prepared = true
             for (part, words) in zip(parts, read) { job.known[part.name] = words }
             keep(job)
         } else if rest.changes != changes {
