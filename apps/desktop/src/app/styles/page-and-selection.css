@@ -177,6 +177,12 @@ code {
     translate(var(--whiteboard-pan-x, 0px), var(--whiteboard-pan-y, 0px))
     scale(var(--whiteboard-zoom, 1));
   transform-origin: 0 0;
+}
+
+/* On its way the board is a picture which is only moved and scaled, so that nothing is painted in each step. At rest it
+   has no surface of its own: WebKit paints one once, for 100 %, and only enlarges the picture, so that all on a zoomed
+   board would be blurred. */
+.whiteboard-canvas[data-moving] {
   will-change: transform;
 }
 
