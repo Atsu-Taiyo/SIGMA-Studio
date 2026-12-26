@@ -65,6 +65,8 @@ export interface PaperBelow {
   /** 最後のページの紙の模様。 */
   pattern: React.CSSProperties | null;
   zoom: number;
+  /** 紙に重なるガラス (`paper-glass.ts`)。場所の数え方は紙と同じ。 */
+  glass: HTMLElement | null;
 }
 
 export interface PageCanvasEditorProps {

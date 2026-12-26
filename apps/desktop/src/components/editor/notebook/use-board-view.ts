@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import type { OverlayShape, PageBackground } from "@/features/document";
 import { getShapesVisualBounds } from "@/features/drawing";
 import { MAX_ZOOM, MIN_ZOOM } from "../editor-shell/constants";
+import { withGlass } from "../page-canvas/paper-glass";
 import { getWhiteboardPanForZoom } from "../page-canvas/pointer-model";
 import { getWhiteboardBackgroundStyle } from "../page-canvas/whiteboard-background";
 import type { NotebookTool } from "./ink-preferences";
@@ -58,9 +59,11 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
     /** Where it is drawn on its way. The editor only learns where it comes to rest. */
     let way: BoardCamera | undefined;
     const now = () => way ?? latest.current.board!.camera();
+    const show = (transform: string) => { for (const { style } of withGlass(canvas)) style.transform = transform; };
     const paint = (camera: BoardCamera) => {
       way = camera;
-      canvas.style.setProperty("transform", `translate(${camera.panX}px, ${camera.panY}px) scale(${camera.zoom / 100})`);
+      canvas.setAttribute("data-moving", "");
+      show(`translate(${camera.panX}px, ${camera.panY}px) scale(${camera.zoom / 100})`);
       const paper = viewport.querySelector<HTMLElement>(".whiteboard-background");
       if (paper) Object.assign(paper.style, getWhiteboardBackgroundStyle({ background: latest.current.background, ...camera })
         ?? { backgroundImage: "none" });
@@ -69,7 +72,8 @@ export function useBoardView({ board, canvas, docId, background, shapes, tool, f
       way = undefined;
       // Another note may have come to the screen while this one was on its way.
       if (opened.current === docId) flushSync(() => latest.current.board?.place(camera));
-      canvas.style.removeProperty("transform");
+      show("");
+      canvas.removeAttribute("data-moving");
       storeView(docId, { left: camera.panX, top: camera.panY, zoom: camera.zoom });
       // What floats beside a figure or a text follows, as on the pages (`useNotebookView`).
       viewport.closest(".editor-canvas")?.dispatchEvent(new Event("scroll"));

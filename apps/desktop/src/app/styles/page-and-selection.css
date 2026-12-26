@@ -75,7 +75,8 @@ code {
  * paragraph, accumulating down the page. The PDF is always cut at 100%, so a document
  * edited at any other zoom was laid out slightly differently on screen than on paper.
  * A transform paints the same layout at another size. See docs/pdf-parity-architecture.md. */
-.page-stack {
+.page-stack,
+.page-glass {
   position: absolute;
   top: 0;
   left: 0;
@@ -89,9 +90,42 @@ code {
   transform-origin: top left;
 }
 
-.page-stack.comments-visible {
+/* A sheet of glass over the paper: laid out and scaled as `.page-stack`, with a box in it (`paper-glass.ts`) which has the
+ * place and the size of the canvas. What a hand moves over the paper lies here, and has a surface of its own
+ * (`will-change`) so that the paper is not painted anew under it.
+ *
+ * Nothing in the paper itself may have a surface at rest. The scaled box around it would become one as well, and WebKit
+ * paints such a surface once, for 100 %, and only enlarges the picture: all of the page is blurred while it is zoomed.
+ * Without one it is painted into the surface of the scroller, sharp at every zoom and only as far as it is seen. */
+.page-glass,
+.whiteboard-glass {
+  pointer-events: none;
+}
+
+.page-glass > div {
+  position: relative;
+  width: var(--page-width);
+}
+
+.page-stack.comments-visible,
+.page-glass.comments-visible {
   /* eslint-disable-next-line design-system/spacing-token -- 余白ではなくコメント欄の場所。.page-comment-gutter (math-and-comments.css) の left の 26px と幅 284px に、右端の 20px を足した幅を空ける */
   padding-right: calc(330px + var(--overlay-bleed-x, 0));
+}
+
+/* The zoom of the paper and the camera of a board are for the few boxes which are scaled and moved by them, and go no further.
+ * Handed down to all which lies on the paper, each change would style all of it again: about 0.1 s in WebKit where there are
+ * 5000 strokes. They are stopped here, and not registered as not inherited: what takes such a one over with `inherit` keeps
+ * its first value on iPadOS 26. */
+.page-canvas > :not(.page-layout-controls) {
+  --editor-zoom: initial;
+}
+
+.whiteboard-canvas > :not(.overlay-canvas-bleed-surface),
+.whiteboard-canvas > .overlay-canvas-bleed-surface > * {
+  --whiteboard-pan-x: initial;
+  --whiteboard-pan-y: initial;
+  --whiteboard-zoom: initial;
 }
 
 /* Continuous canvas: one flowing content column over a backdrop of A4 sheets. */
@@ -157,13 +191,12 @@ code {
   pointer-events: none;
 }
 
+.whiteboard-glass,
 .whiteboard-canvas {
   position: absolute;
   top: 0;
   left: 0;
   z-index: 1;
-  width: var(--whiteboard-canvas-width);
-  height: var(--whiteboard-canvas-height);
   overflow: visible;
   /* Camera math keeps the cursor-fixed logical point stable during zoom, so a
      top-left origin is intentional even though the visual zoom anchor varies. */
@@ -171,6 +204,21 @@ code {
     translate(var(--whiteboard-pan-x, 0px), var(--whiteboard-pan-y, 0px))
     scale(var(--whiteboard-zoom, 1));
   transform-origin: 0 0;
+}
+
+.whiteboard-canvas {
+  width: var(--whiteboard-canvas-width);
+  height: var(--whiteboard-canvas-height);
+}
+
+/* Over the board, which is a `.page-overlay-layer`. Under it, what has a surface on the glass would give one to the board as well. */
+.whiteboard-glass {
+  z-index: 5;
+}
+
+/* On its way the board is a picture which is only moved and scaled, so that nothing is painted
+   in each step. At rest it has no surface, for the reason given at `.page-glass`. */
+.whiteboard-canvas[data-moving] {
   will-change: transform;
 }
 

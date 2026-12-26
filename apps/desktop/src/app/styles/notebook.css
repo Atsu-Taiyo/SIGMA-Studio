@@ -149,7 +149,9 @@
 /* The next sheet comes up from below while the note is scrolled past its end: pale as long as it would go back again, and as paper once it stays. */
 .notebook-next { position:absolute; left:0; top:100%; width:100%; pointer-events:none; }
 .notebook-next > .a4-page-sheet { pointer-events:auto; }
-/* A layer of its own. Else WebKit would lay out and paint the page above in every frame of the pull. */
+/* The next one has its place there and is seen on the glass (`.page-glass`), on a surface of its own. Else WebKit would lay out and paint the page above in every frame of the pull. */
+.notebook-next > .notebook-next-place { background:none; outline:none; box-shadow:none; }
+.notebook-next > .notebook-coming { pointer-events:none; }
 .notebook-coming { opacity:calc(var(--seen,0) * .55); transform:translateY(var(--early,0)); will-change:transform, opacity; box-shadow:none; }
 .notebook-coming > span { position:absolute; inset:0; opacity:0; }
 .notebook-coming[data-ready] { opacity:1; box-shadow:var(--shadow-floating); }
@@ -169,12 +171,11 @@
 /* The canvas carries the notebook state itself: a desktop workspace mounts it outside the editor's `.app-shell`. */
 /* A finger writes, and a selection moves under it. Everywhere else a finger moves the page. */
 .editor-canvas[data-notebook-finger] .page-canvas { touch-action: none; }
-/* Both have a surface of their own: taken away from the page they would leave traces of their edges on it. */
-.notebook-loop, .notebook-ring {
-  position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform;
-  z-index: calc(var(--z-page-floating) - 1);
-}
-.notebook-loop > svg {
+/* Both have a surface of their own: taken away from the page they would leave traces of their edges on it. As all which
+   has one it lies on the glass over the paper, and not in it (`.page-glass`). */
+.notebook-loop, .notebook-ring { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; }
+.notebook-loop, .notebook-loop > div { transform-origin: 0 0; }
+.notebook-loop svg {
   position: absolute; width: 1px; height: 1px; overflow: visible;
   fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-dasharray: 6 4; stroke-linecap: round; stroke-linejoin: round;
 }
@@ -186,7 +187,7 @@
 /* The light of the red pointer (`red-pointer.ts`): bright in the middle, then red, and a glow which runs out. It is as
    large on the screen at every zoom. The point (while the pointer is in hand) and the trails have surfaces of their own,
    so that neither the paper is painted anew while the hand moves nor anything while they fade. */
-.notebook-pointer { position: absolute; left: 0; top: 0; pointer-events: none; z-index: calc(var(--z-page-floating) - 1); }
+.notebook-pointer { position: absolute; left: 0; top: 0; pointer-events: none; }
 .notebook-light {
   position: absolute; left: -28px; top: -28px; width: 56px; height: 56px; opacity: 0; transition: opacity 140ms ease-in;
   background: radial-gradient(closest-side, var(--pointer-core) 7%, color-mix(in srgb, var(--pointer-core) 58%, var(--pointer-light)) 17%, var(--pointer-light) 26% 33%,
@@ -195,12 +196,14 @@
 }
 .notebook-light[data-lit] { opacity: 1; transition-duration: 60ms; }
 .notebook-pointer[data-in-hand] > .notebook-light { will-change: transform, opacity; }
+/* Its surface is as large as on the screen, with the zoom inside of it: only a picture of the light would be zoomed otherwise. */
 .notebook-trails {
-  position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; will-change: opacity; transition: opacity 400ms ease-in;
+  position: absolute; left: var(--from-x, 0); top: var(--from-y, 0); width: 1px; height: 1px; overflow: visible; will-change: opacity; transition: opacity 400ms ease-in;
+  transform: scale(calc(1 / var(--pointer-scale))); transform-origin: 0 0;
   fill: none; stroke-linecap: round; stroke-linejoin: round;
 }
 .notebook-trails[data-gone] { opacity: 0; }
-.notebook-trails > g { opacity: var(--strength); stroke: color-mix(in srgb, var(--pointer-core) var(--core), var(--pointer-light)); stroke-width: calc(var(--wide) / var(--pointer-scale)); }
+.notebook-trails > g { transform: scale(var(--pointer-scale)) translate(calc(-1 * var(--from-x, 0px)), calc(-1 * var(--from-y, 0px))); opacity: var(--strength); stroke: color-mix(in srgb, var(--pointer-core) var(--core), var(--pointer-light)); stroke-width: calc(var(--wide) / var(--pointer-scale)); }
 @media (prefers-reduced-motion: reduce) { .notebook-light, .notebook-trails { transition: none; } }
 /* The mouse of the PC is a small red point, also over what has a cursor of its own there. While it is pressed the paper
    has hold of it (`use-ink-gestures.ts`), and nothing is over the light. A cursor is handed down to all which is on the
@@ -607,7 +610,7 @@ button.notebook-eraser-size[data-icon-only=true][data-size] { width:44px; height
 .notebook-graph-crop > div { position: absolute; }
 /* The live view of a 3D figure whose settings are open, over its still picture: a finger turns it, as the mouse does on
    the Mac, and the paper does not move. Once the settings are closed it only waits for its picture, and lets touches by. */
-.notebook-graph3d-live.overlay-graph3d-shape { position: absolute; z-index: var(--z-page-floating); touch-action: none; }
+.notebook-graph3d-live.overlay-graph3d-shape { position: absolute; pointer-events: auto; touch-action: none; }
 .notebook-graph3d-live[data-closing] { pointer-events: none; }
 
 /* Keep the original in layout for anchored figures and ink. Only the live editor paints the contents. */

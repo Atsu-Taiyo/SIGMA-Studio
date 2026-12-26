@@ -37,9 +37,15 @@ class Trails {
   /** The last piece of the trail under the hand: its points, and its line in every layer. */
   private points: OverlayPoint[] = [];
   private lines = this.piece();
+  private placed = false;
 
   constructor() { this.el.setAttribute("class", "notebook-trails"); }
   go(on: readonly OverlayPoint[]) {
+    if (!this.placed && on.length) {
+      // Its surface begins here, and not at the corner of the first page.
+      this.placed = true;
+      for (const [name, value] of [["--from-x", on[0].x], ["--from-y", on[0].y]] as const) this.el.style.setProperty(name, `${value}px`);
+    }
     for (const { x, y } of on) {
       if (this.points.length === PIECE) {
         // Between two points the line is straight in the middle. Cut there, the two pieces are one smooth line.

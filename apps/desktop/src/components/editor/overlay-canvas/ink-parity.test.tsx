@@ -1,6 +1,6 @@
 import type { InkStyle } from "@/features/document";
 import type { InkPoint } from "@/features/drawing";
-import { inkMarkup } from "@/features/rendering/adapters/react";
+import { inkCorner, inkMarkup } from "@/features/rendering/adapters/react";
 import { exportOverlaySvg } from "@/features/rendering/adapters/svg";
 import { createInkLine } from "@/lib/notebook-ink";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -21,11 +21,20 @@ describe("handwriting on the page, in print and in exported pictures", () => {
     expect(svg).toContain(expected);
     expect(svg.includes("mix-blend-mode:multiply")).toBe(brush === "highlighter");
   });
-  it("draws from the corner of the page, where the stroke under the pencil is drawn too", () => {
+  // Each drawing is moved to whole pixels of the screen. From a corner between two of them it would jump as the pencil is lifted (`live-ink.test.ts`).
+  it("draws in the coordinates of the page, from a corner whole steps away from that of the page", () => {
     const html = renderToStaticMarkup(<OverlayShapeReadOnlyView shape={stroke("pen")} assets={{}} />);
-    const [, left, top] = /<div[^>]*style="left:([\d.]+)px;top:([\d.]+)px/.exec(html)!;
-    expect(html).toContain(`left:-${left}px;top:-${top}px`);
+    const [box, drawing] = [/<div[^>]*style="left:([-\d.]+)px;top:([-\d.]+)px/, /<svg[^>]*left:([-\d.]+)px;top:([-\d.]+)px/].map(style => style.exec(html)!.slice(1).map(Number));
+    // The box of the stroke, with its width, begins at about (70, 68).
+    expect([box[0] + drawing[0], box[1] + drawing[1]]).toEqual([60, 60]);
+    expect(html).toContain('viewBox="60 60 1 1"');
     expect(html).toContain('translate(80 90)');
+  });
+  it("has that corner close to the line, on every side of the page", () => {
+    expect(inkCorner({ x: 80, y: 90 })).toEqual({ x: 80, y: 80 });
+    expect(inkCorner({ x: 19.99, y: 1234.5 })).toEqual({ x: 0, y: 1220 });
+    // Never the other zero, which would be written as "-0".
+    expect(inkCorner({ x: -35.5, y: -3 })).toEqual({ x: -20, y: 0 });
   });
   it("keeps an arrow head somebody gave to handwriting", () => {
     const shape = stroke("fountain");

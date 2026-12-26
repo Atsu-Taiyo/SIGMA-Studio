@@ -12,6 +12,18 @@ export interface InkMarkupOptions {
   y: number;
 }
 
+const STEP_PX = 20;
+/**
+ * Where the drawing of one stroke on the paper has its corner. The browser moves each drawing to whole pixels of the
+ * screen. So it begins a whole number of steps from the corner of the paper, which are whole pixels there as well (also at
+ * 110 % or 125 %): the strokes, and the one under the pencil, stay where they were written. The nearest step, because
+ * WebKit paints again all that lies between this corner and the line.
+ */
+export function inkCorner({ x, y }: OverlayPoint): OverlayPoint {
+  const step = (value: number) => Math.trunc(value / STEP_PX) * STEP_PX || 0;
+  return { x: step(x), y: step(y) };
+}
+
 /** A handwritten stroke as SVG. The stroke being drawn, the page, print, PDF and pictures all use this one. */
 export function inkMarkup(ink: InkStyle, points: readonly OverlayPoint[], { id, color, opacity, x, y }: InkMarkupOptions): string {
   const paint = escapeAttr(color), name = escapeAttr(`ink-grain-${id}-`);

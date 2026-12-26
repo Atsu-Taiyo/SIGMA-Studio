@@ -11,7 +11,6 @@ export interface PageLayoutInput {
   documentId: string;
   content: SigmaDocument["content"];
   geometry: object;
-  zoom: number;
   fontSize: number;
 }
 

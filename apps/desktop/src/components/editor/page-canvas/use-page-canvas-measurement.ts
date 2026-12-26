@@ -7,6 +7,7 @@ import type { PageMetrics,SigmaDocument } from "@/features/document";
 import { normalizeOverlaySnapshot,PAGE_GAP_PX,type OverlaySnapshot,type PageOverlay } from "@/features/document";
 import { isNotebookVersion } from "@/features/document/model/version";
 import { getRotatedShapeVisualBounds } from "@/features/drawing";
+import { getEffectiveZoom } from "@/features/rendering/adapters";
 import { EDITOR_ZOOM_CHANGE_EVENT } from "@/features/rendering/adapters/editor-zoom-event";
 import {
   buildFlowModel,
@@ -174,13 +175,13 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
   // Unit identity tracks immutable content, including numbering. Changes to
   // shared typography or paper geometry invalidate even unchanged units.
   const measurementKey = useMemo(() => ({
-    windowed, math, width: metrics.content.widthPx, docId: pageDocument.docId, zoom, fontSize, historyRevision,
-  }), [windowed, math, metrics.content.widthPx, pageDocument.docId, zoom, fontSize, historyRevision]);
+    windowed, math, width: metrics.content.widthPx, docId: pageDocument.docId, fontSize, historyRevision,
+  }), [windowed, math, metrics.content.widthPx, pageDocument.docId, fontSize, historyRevision]);
   const textMeasurements = windowed && saved?.key === measurementKey ? saved.values : null;
 
   const layoutInput = useMemo(() => ({
-    documentId: pageDocument.docId, content: pageDocument.content, geometry: metrics, zoom, fontSize,
-  }), [pageDocument.docId, pageDocument.content, metrics, zoom, fontSize]);
+    documentId: pageDocument.docId, content: pageDocument.content, geometry: metrics, fontSize,
+  }), [pageDocument.docId, pageDocument.content, metrics, fontSize]);
 
   const [layoutViewState, setLayoutViewState] = useState<PageLayoutSnapshot>(() => createInitialPageLayoutSnapshot(pageHeightPx));
 
@@ -205,7 +206,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
   const prevMeasureRef = useRef<{ docId: string; extents: ReadonlyMap<string, BlockExtent> } | null>(null);
 
   // Persists intrinsic line-box measurements across recomputes so that only
-  // blocks whose size/zoom changed pay the cost of re-measuring (see
+  // blocks whose size changed pay the cost of re-measuring (see
   // `measureFlowBlocks`). Survives every keystroke; self-prunes deleted blocks.
   const lineMeasureCacheRef = useRef<LineMeasureCache>(new Map());
 
@@ -288,8 +289,9 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
    * 次の recompute で測り直す範囲。
    *
    * 打鍵で位置が動くのは打った場所より下だけなので、そのユニット以降だけ測れば足りる。
-   * ズーム・余白・フォント・undo のように紙面全体が動く変化は `fullDirty` にする
+   * 余白・フォント・undo のように紙面全体が動く変化は `fullDirty` にする
    * (`resolveMeasureStartUnitId` が知らない id を見つけたときも安全側で全体に倒れる)。
+   * ズームは入らない。紙は transform で大きく描くだけで、本文の寸法も行の折り返しも変わらない。
    */
   const dirtyUnitIdsRef = useRef<Set<string>>(new Set());
 
@@ -302,7 +304,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
    * 前回**成功した**パスの文書全体の計測。測り直さないブロックの出どころ。
    *
    * `docId` を添えるのは、印刷プレビューのステージ (`PagedRenderSurface`) が key 無しで同じ
-   * インスタンスに別の教材を流し込むため。そこでは `historyRevision`/`zoom`/`fontSize` が定数で
+   * インスタンスに別の教材を流し込むため。そこでは `historyRevision`/`fontSize` が定数で
    * 紙面設定も同じことがあり、構造変化として検出されない — docId を見ないと前の教材の幾何で
    * ページ割りと図形アンカーを解いてしまう (WI-8 のチャンク境界と同じ罠)。
    */
@@ -311,7 +313,6 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     docId: string;
     marginTopPx: number;
     measurement: FlowMeasurement;
-    zoomFactor: number;
   } | null>(null);
 
   /** 増分計測を続けた回数。誤差の累積を切るために一定回数で全体計測へ戻す。 */
@@ -539,7 +540,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     // Re-anchoring may land on any block a figure could have been anchored to,
     // including ones nested inside a list or a box block — not just the blocks
     // pagination flows between.
-    const { anchorable } = measureFlowBlocks(flow, zoom / 100, marginTopPx, lineMeasureCacheRef.current);
+    const { anchorable } = measureFlowBlocks(flow, getEffectiveZoom(flow, "y"), marginTopPx, lineMeasureCacheRef.current);
     // 機能が守っている図形も付け替える (`deletion-reanchor.ts`)。
     const nextShapes = reanchorOverlayShapesAfterDeletion(
       normalized.shapes,
@@ -559,7 +560,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       overlaySnapshot: { ...normalized, shapes: nextShapes },
       updatedAt: new Date().toISOString(),
     }, normalized);
-    // Fire only on a new deletion; zoom/margin are read from the current closure.
+    // Fire only on a new deletion; the margin is read from the current closure.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageWidthPx, pendingDeletion]);
 
@@ -599,18 +600,18 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     displacementRemeasurePendingRef.current = false;
     lastRecomputeWasDisplacementRemeasureRef.current = selfTriggered;
 
-    const zoomFactor = windowed ? 1 : zoom / 100;
+    // いま描かれている倍率で割り戻す。指でつまんでいるあいだと放した後の滑りのあいだは、確定した倍率 (`zoom`) と違う。
+    const zoomFactor = getEffectiveZoom(flow, "y");
     const pageStride = pageHeightPx + PAGE_GAP_PX;
     const incrementalEligible = canMeasureIncrementally(units, isColumnPage);
     // 前回の計測を持ち越せるのは、描かれている変位が同じときだけ (変位が変われば表示位置が変わる)。
     const appliedSpacerSignature = readFlowDisplacementSignature(flow);
 
-    // 測り直す範囲を決める。前回の計測がそのまま使えるのは「同じズーム・同じ余白で、
-    // 汚れたユニットより上」のブロックだけ。
+    // 測り直す範囲を決める。前回の計測がそのまま使えるのは「同じ余白で、汚れたユニットより上」の
+    // ブロックだけ。計測は紙の px で持つので、前回と違うズームで測っていても使える。
     const carried = previousMeasurementRef.current;
     const reusablePrevious = carried
       && carried.docId === pageDocument.docId
-      && carried.zoomFactor === zoomFactor
       && carried.marginTopPx === marginTopPx
       // Spacers can commit before ResizeObserver marks their unit dirty. Mixing
       // cached block tops with the new DOM gaps makes natural positions depend
@@ -655,7 +656,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     // 採用したパスだけが「次に持ち越せる計測」になる。ここより後で捨てるパス (ページ割りの
     // 振動ガードによる `skipped`) は、この時点の計測自体は実際に採ったものなので持ち越して
     // よい。捨てたのはページ割りの答えであって幾何ではない。
-    previousMeasurementRef.current = { appliedSpacerSignature, docId: pageDocument.docId, marginTopPx, measurement, zoomFactor };
+    previousMeasurementRef.current = { appliedSpacerSignature, docId: pageDocument.docId, marginTopPx, measurement };
     unitsAtLastMeasureRef.current = units;
     incrementalMeasureRunRef.current = scope.kind === "all" ? 0 : incrementalMeasureRunRef.current + 1;
     fullMeasureDirtyRef.current = false;
@@ -890,20 +891,20 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     layoutViewStateRef.current = next;
     setLayoutViewState(next);
     return "measured";
-  }, [forgetMeasured, remeasureWithFonts, math, windowed, measurementKey, textMeasurements, flowRef, zoom, pageHeightPx, units, pageDocument.docId, pageDocument.version, marginTopPx, isColumnPage, contentHeightPx, metrics.margins.leftPx, metrics.content.widthPx, metrics.flow.columnCount, metrics.flow.columnWidthPx, metrics.flow.columnGapPx, isPagedRender, isWhiteboard, pageWidthPx, layoutInput, arrangement]);
+  }, [forgetMeasured, remeasureWithFonts, math, windowed, measurementKey, textMeasurements, flowRef, pageHeightPx, units, pageDocument.docId, pageDocument.version, marginTopPx, isColumnPage, contentHeightPx, metrics.margins.leftPx, metrics.content.widthPx, metrics.flow.columnCount, metrics.flow.columnWidthPx, metrics.flow.columnGapPx, isPagedRender, isWhiteboard, pageWidthPx, layoutInput, arrangement]);
 
   // 再ページ割り 1 回ぶんの実測。打鍵ごとに rAF で走るので、ここが 1 フレームを超えると
   // そのまま入力の詰まりになる (perf-probe の typing フェーズがこの measure を見る)。
   const recompute = useCallback(
     (): "measured" | "skipped" | "unavailable" =>
-      measurePerformance("PageCanvasEditor.recompute", () => windowed && zoom !== 100
+      measurePerformance("PageCanvasEditor.recompute", () => windowed
         ? atPaperScale(flowRef.current, recomputeLayout)
         : recomputeLayout()),
-    [flowRef, recomputeLayout, windowed, zoom],
+    [flowRef, recomputeLayout, windowed],
   );
 
-  // A queued frame can outlive a zoom/document commit. It must measure the DOM
-  // with that commit's inputs, never the scale/content captured when scheduled.
+  // A queued frame can outlive a document commit. It must measure the DOM
+  // with that commit's inputs, never the content captured when scheduled.
   const recomputeRef = useRef(recompute);
 
   useLayoutEffect(() => {
@@ -1106,7 +1107,6 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
   // a pure text edit (typing) apart from a change that reshapes the page.
   const structuralRecomputeDepsRef = useRef<{
     metrics: typeof metrics;
-    zoom: number;
     fontSize: number;
     historyRevision: number;
     overlay: PageOverlay | undefined;
@@ -1122,14 +1122,12 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     const structuralChanged =
       !previous ||
       !samePageMetrics(previous.metrics, metrics) ||
-      previous.zoom !== zoom ||
       previous.fontSize !== fontSize ||
       previous.historyRevision !== historyRevision ||
       previous.overlay !== overlaySource ||
       previous.arrangement.mode !== arrangement.mode;
     structuralRecomputeDepsRef.current = {
       metrics,
-      zoom,
       fontSize,
       historyRevision,
       overlay: overlaySource,
@@ -1137,17 +1135,16 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     };
 
     if (structuralChanged) {
-      // 掴んだままズーム・余白・用紙・フォント・undo が動いた。ドラッグの起点 (px と拡大率) は
-      // pointerdown で固定しているので、続行すると換算が合わない値をコミットしてしまう。
-      // 可逆な側 = 破棄に倒す。
+      // 掴んだまま余白・用紙・フォント・undo が動いた。ドラッグの起点は pointerdown で固定しているので、
+      // 続行すると換算が合わない値をコミットしてしまう。可逆な側 = 破棄に倒す (ズームは下の効果)。
       if (spaceAfterSessionRef.current.isFrozen) {
         cancelBlockSpaceAfterDragRef.current();
       }
-      // First mount or a layout-reshaping change (zoom, margins/page size, font,
+      // First mount or a layout-reshaping change (margins/page size, font,
       // undo/redo, overlay): recompute synchronously before paint so the page
       // doesn't flash an un-paginated frame.
       countPerformanceEvent("PageCanvasEditor.syncRecompute");
-      // 紙面を作り直す変化 (ズーム・余白・用紙・フォント・undo/redo・図形) では前回の
+      // 紙面を作り直す変化 (余白・用紙・フォント・undo/redo・図形) では前回の
       // 計測を持ち越さない。
       markFullMeasureDirty("structural");
       lineMeasureCacheRef.current.clear();
@@ -1195,7 +1192,23 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       // recompute per frame. The deferred run refreshes prevMeasureRef itself.
       scheduleRecompute(true);
     }
-  }, [preparing, overlaySource, fontSize, historyRevision, markFullMeasureDirty, metrics, pageDocument.docId, recompute, scheduleRecompute, units, zoom, spaceAfterSessionRef, arrangement]);
+  }, [preparing, overlaySource, fontSize, historyRevision, markFullMeasureDirty, metrics, pageDocument.docId, recompute, scheduleRecompute, units, spaceAfterSessionRef, arrangement]);
+
+  // 拡大率だけの変化では測り直さない。
+  const lastZoomRef = useRef(zoom);
+  useLayoutEffect(() => {
+    if (lastZoomRef.current === zoom) return;
+    lastZoomRef.current = zoom;
+    // 掴んでいる下端つまみは離す: ドラッグの起点の拡大率は pointerdown で固定しているので、続行すると
+    // 換算が合わない値をコミットしてしまう。
+    if (spaceAfterSessionRef.current.isFrozen) cancelBlockSpaceAfterDragRef.current();
+    // 測り直しを待っているときは、次のフレームまで待たずに描く前に済ませる。教材を開いて幅に合わせた
+    // ときがこれで、最初の計測の後に段落の中身が入って高さが変わっている。待つと、紙と手書きが前の
+    // ページ割りの場所に描かれてから飛ぶ。
+    if (recomputeFrameRef.current === null) return;
+    markFullMeasureDirty("zoom");
+    if (recompute() === "measured") prevMeasureRef.current = { docId: pageDocument.docId, extents: latestMeasureRef.current };
+  }, [markFullMeasureDirty, pageDocument.docId, recompute, spaceAfterSessionRef, zoom]);
 
   // Webfonts land after the first layout and shift blocks by a pixel or two. That does
   // not always change the flow's own size, so the ResizeObserver below can miss it — and
