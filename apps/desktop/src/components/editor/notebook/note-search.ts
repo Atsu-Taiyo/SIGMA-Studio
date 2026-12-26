@@ -50,13 +50,14 @@ export function findInHandwriting(sheets: readonly WrittenSheet[], query: string
     .map(ink => ({ blockId: ink[0][0], line: 0, fixed: true, ink }));
 }
 
-type Place = (hit: Hit) => { top: number; left: number; height?: number } | null | undefined;
-/** It lies on the paper by itself, beside the lines of the body. */
-const isBeside = ({ box, ink }: Hit) => !!(box || ink);
+type Place<T> = (hit: T) => { top: number; left: number; height?: number } | null | undefined;
+/** What lies on the paper by itself, beside the lines of the body: a box, or handwriting. */
+type Beside = { box?: unknown; ink?: unknown };
+const isBeside = ({ box, ink }: Beside) => !!(box || ink);
 
 /** As they lie on the paper: a box, or a word written by hand, comes before the first line of the body which is below its upper edge. `page`: how far down the next page begins. */
-export function asOnPaper(hits: readonly Hit[], place: Place, page = Infinity): Hit[] {
-  const body = hits.filter(hit => !isBeside(hit)), order: Hit[] = [];
+export function asOnPaper<T extends Beside>(hits: readonly T[], place: Place<T>, page = Infinity): T[] {
+  const body = hits.filter(hit => !isBeside(hit)), order: T[] = [];
   const boxes = hits.filter(isBeside).map(hit => { const { top = Infinity, left = 0, height = 0 } = place(hit) ?? {}; return { hit, top, left, height }; });
   const fromAbove = () => boxes.sort((a, b) => a.top - b.top || a.left - b.left);
   let line = { top: -Infinity, height: 0 };
@@ -84,7 +85,7 @@ export function asOnPaper(hits: readonly Hit[], place: Place, page = Infinity): 
 }
 
 /** Which of them comes first in the block `from` or below it. After the last one it begins again at the top. */
-export function firstFrom(order: readonly Hit[], doc: SigmaDocument, from: string | null, place: Place): number {
+export function firstFrom(order: readonly Hit[], doc: SigmaDocument, from: string | null, place: Place<Hit>): number {
   if (!from) return 0;
   const lines = searchableLines(doc.content).map(({ id }) => id), others = new Set(searchableLines(doc.content, new Set([from])).map(({ id }) => id));
   const at = lines.findIndex(id => !others.has(id));

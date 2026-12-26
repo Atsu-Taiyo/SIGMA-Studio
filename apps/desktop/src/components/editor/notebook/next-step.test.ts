@@ -4,6 +4,7 @@ import { moveShape } from "@/features/drawing";
 import { createTranslator } from "@/lib/i18n";
 import { cropGraphSpecToSvgBox } from "@/lib/graph2d";
 import { createInkLine, eraseInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
+import { addBookmark } from "@/lib/page-bookmarks";
 import { setGraphAxisLabelVisible } from "../overlay-canvas/graph-shape-edits";
 import { createGraphShapeFromPlotBounds, getGraphRenderLayout } from "../overlay-canvas/shapes/graph";
 import type { OverlayGraphShape } from "../overlay-canvas/types";
@@ -28,6 +29,7 @@ const said = (before: SigmaDocument, after: SigmaDocument) => {
 };
 
 const full = put(paper, stroke("a"), stroke("b", 100), box("r"), box("q", 200));
+const bookmarked = addBookmark(full, { key: "s1", blocks: ["p1"] });
 const only = (id: string, act: (shape: OverlayShape) => OverlayShape | OverlayShape[]) => (shape: OverlayShape) => shape.id === id ? act(shape) : shape;
 const props = (more: object) => (shape: OverlayShape) => ({ ...shape, props: { ...shape.props, ...more } }) as OverlayShape;
 
@@ -54,6 +56,9 @@ describe("the names of the arrows of undo and redo", () => {
     ["a sheet less", paper, body(paper, ...paper.content.slice(0, 2)), "消したページを戻す", "ページの削除をやり直す"],
     ["sheets in another order", paper, body(paper, ...paper.content.slice(2), ...paper.content.slice(0, 2)), "動かしたページを戻す", "ページの移動をやり直す"],
     ["other lines on a sheet", paper, body(paper, sheet("s1", { type: "grid" }), ...paper.content.slice(1)), "ページの変更を戻す", "ページの変更をやり直す"],
+    ["a bookmark", full, bookmarked, "足したしおりを戻す", "しおりの追加をやり直す"],
+    ["a bookmark taken off", bookmarked, full, "消したしおりを戻す", "しおりの削除をやり直す"],
+    ["a sheet with a bookmark", full, addBookmark(body(full, ...full.content, sheet("s3")), { key: "s3", blocks: [] }), "足したページを戻す", "ページの追加をやり直す"],
     ["nothing it knows", paper, { ...paper, title: "名前" } as SigmaDocument, "直前の操作を戻す", "戻した操作をやり直す"],
   ])("says what comes back after %s", (_what, before, after, undo, redo) => expect(said(before, after)).toEqual([undo, redo]));
 
