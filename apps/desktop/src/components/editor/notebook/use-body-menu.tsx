@@ -52,7 +52,9 @@ export function useBodyMenu(canvas: HTMLElement | null, actions: BodyActions) {
   // The menu is open while the block is being selected: what is done then goes by that.
   useLayoutEffect(() => { latest.current = actions; });
   return (at: ScreenPoint, place?: ScreenPoint): boolean => {
-    const element = canvas && document.elementsFromPoint(at.x, at.y).find(el => canvas.contains(el) && getClosestBlockId(el, canvas));
+    const under = canvas ? document.elementsFromPoint(at.x, at.y).filter(el => canvas.contains(el)) : [];
+    // On the frame of a problem and between it and its text there is no block, but the problem.
+    const element = canvas && (under.find(el => getClosestBlockId(el, canvas)) ?? under.find(el => el.closest("[data-problem-area]")));
     return !!element && requestPageMenu(element, place ?? belowLine(element, at), <BodyMenuExtras format={() => latest.current.format(at)} add={block => latest.current.add(block, at)}/>);
   };
 }

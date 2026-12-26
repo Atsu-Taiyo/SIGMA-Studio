@@ -77,7 +77,7 @@ import { useFingerScroll } from "./use-finger-scroll";
 import { useFingerText } from "./use-finger-text";
 import { useInputMode } from "./use-input-mode";
 import type { TextPage } from "./TextFormatRows";
-import { WrittenFormat } from "./TextIsland";
+import { WrittenFormat, type LetterActions } from "./TextIsland";
 import { clipSelection, pagesUnder, pictureWidth } from "./lasso";
 import { requestNotebookRegion } from "./use-notebook-regions";
 import { NotebookPreferences } from "./NotebookPreferences";
@@ -123,6 +123,7 @@ import { FigureList } from "./ToolOptions";
 import { ToolHints } from "./ToolHints";
 import { useBoardView, type Board } from "./use-board-view";
 import { useHeldMenu } from "./use-held-menu";
+import { openProblemMenu, pressableButtons, PROBLEM_BUTTON, problemSign, sizeProblemButtons } from "./problem-signs";
 import { inkMark, useHoverMark } from "./use-hover-mark";
 import { PointerOnPaper } from "./PointerOnPaper";
 import { pointerOn } from "./red-pointer";
@@ -133,10 +134,12 @@ import { usePlacement } from "./use-placement";
 import { useRemoved } from "./use-removed";
 import { linesEndAt } from "./use-box-sizes";
 import { usePaper } from "./use-paper";
-import { insertFormula, useTextBoxes, type ChosenByTools, type TextBoxes } from "./use-text-boxes";
+import { endWriting, insertFormula, useTextBoxes, type ChosenByTools, type TextBoxes } from "./use-text-boxes";
+import { selectedArea } from "./written-text";
 import { useTwoFingers } from "./use-two-fingers";
 import type { ScreenPoint } from "./views";
 import { captureRegionImage, waitForNextPaint } from "../region-capture/region-capture-client";
+import { dismissPageMenu, isPageMenuOpen } from "../page-canvas/page-menu-request";
 import type { AiEditAttachment } from "../editor-shell/editor-host-contracts";
 import type { EmbeddedEditorHost } from "../editor-shell/document-lifecycle-types";
 import { DOCUMENT_BLOCK_OPERATION_PORTS } from "../editor-shell/document-operation-ports";
@@ -470,8 +473,16 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   /** Whether what lies there is on the page in sight. A board is one page. */
   const inSight = ({ stride } = canvasSpace(canvas!), count = pagesLaidOut(), page = pageInSight() - 1) => (area: Area) => !!board || pageOf(area, stride, count) === page;
   const fingerText = useFingerText({ canvas, doc, enabled: tablet, body: !board, act });
+  /** The signs of the problems, with the buttons which are seen now. There is none where something is chosen or a figure lies on it. */
+  const signs = (byFinger: boolean) => {
+    const buttons = canvas && !board && !placing ? pressableButtons(canvas) : undefined;
+    return (at: ScreenPoint) => {
+      const sign = buttons && problemSign(canvas!, at, byFinger, buttons);
+      return sign && !document.elementFromPoint(at.x, at.y)?.closest(".notebook-selection") && !selection.at(canvasSpace(canvas!).point(at.x, at.y), "pen") ? sign : undefined;
+    };
+  };
   const writing = useTextBoxes({ canvas, doc, active: tablet && tool === "text", finger, boxes: textBoxes, chosen: byTools, commit,
-    leave: visit && (() => act({ type: "edited" })) });
+    forMenu: (at, byFinger) => isPageMenuOpen() || !!signs(byFinger)(at), leave: visit && (() => act({ type: "edited" })) });
   const selection = useSelection({ canvas, doc: seen, board: !!board, paperOnly, commit, allInk, photos: tablet });
   const { area, region } = selection;
   /** What the eraser goes over besides handwriting. The frame of a video is a box in the material, and a picture on the paper. */
@@ -508,7 +519,10 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const startComment = (anchor: SigmaCommentAnchor | null) => { discussion.onStartThread(anchor); clear(); };
   /** The last look may have been at the mentions alone, from the list of notes. */
   const openComments = () => { pending().flush(); if (discussion.view === "mentions") discussion.onViewChange("open"); setMenu("comments"); };
+  /** Writes a comment about what is chosen, or about the letters which are selected. One at a time. */
+  const commentHere = tablet && !discussion.pendingAnchor ? () => { startComment(placeForComment()); openComments(); } : undefined;
   const scale = zoom / 100;
+  useLayoutEffect(() => tablet && canvas ? sizeProblemButtons(canvas, scale) : undefined, [canvas, scale, tablet]);
   const sketch = useRef<SketchView>(null);
   /** The references of what is chosen, open in their dialog. `strokes`: handwriting which becomes a group with its first row. */
   const [linking, setLinking] = useState<{ owner: ReferenceOwner; strokes?: string[] }>();
@@ -1030,8 +1044,10 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       ids => late.current.drop(ids));
   }, [canvas, journal]);
 
+  /** The tool works on the paper wherever it lands there. The other two choose, and write in the text. */
+  const works = isDrawingTool(tool) || tool === "shape" || tool === "eraser" || tool === "pointer";
   /** The tool draws over the buttons on the paper. */
-  const drawsOver = pulling || (!finger && (isDrawingTool(tool) || tool === "shape" || tool === "eraser" || tool === "pointer"));
+  const drawsOver = pulling || (!finger && works);
   /** With these tools a tap of the pencil takes a figure. A finger takes one with any tool. */
   const takesFigures = tool === "shape" || tool === "lasso";
   /** What a finger chose is not in the way of the pencil, which goes on writing, erasing or pointing there. */
@@ -1066,29 +1082,43 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     format: at => { fingerText.edit(at); setTextPage("all"); },
     add: (block, at) => { fingerText.edit(at, false); addBlock?.(block, { writeOver: true }); },
   });
-  useHeldMenu(tablet ? canvas : null, tool, ({ point, element, pencil, at }) => {
+  useHeldMenu(tablet ? canvas : null, tool, { signs, dismiss: () => !!canvas && dismissPageMenu(canvas), open({ point, element, by, at, sign, tapped, closed }) {
+    // The signs of a problem open its menu whatever is in hand. The pencil draws over the button, which comes and goes where it
+    // writes, and with the pointer it only points.
+    const meant = sign && !(by === "pen" && (tool === "pointer" || (drawsOver && sign.matches(PROBLEM_BUTTON))));
+    // The tap which closes a menu does nothing else. The pencil goes on with its work.
+    if (tapped && closed) return !!meant || by !== "pen" || !works;
+    if (meant) {
+      // The tap which stops the page or puts the list of pages away does nothing else.
+      if (tapped && ((by === "touch" && !fingerText.still()) || performance.now() - putAway.current < TAP_MS)) return false;
+      const opened = openProblemMenu(sign);
+      if (opened) clear();
+      return opened;
+    }
+    if (tapped) return false;
     // A photo which is being cropped shows no menu.
     if (area && element.closest(".notebook-selection")) { if (cropping) return false; }
     else {
       // In the box which is written in, a long press is one of the iPad.
       if (element.closest("[data-overlay-shape-id] [contenteditable=true]")) return false;
-      const under = selection.at(point, pencil ? "pen" : "touch");
+      const under = selection.at(point, by === "pen" ? "pen" : "touch");
       // What draws with the other tool rests first at times. With a pen a hand rests there, and only a tap chooses.
-      // With the text tool a tap writes, and what a finger is to move is chosen here.
+      // With the text tool a tap writes, and what a finger is to move is chosen here. The second button does nothing else.
       const typing = tool === "text" && !visit && !(writing === "body" && under && !coversText(under, point));
-      const held = tool === "lasso" || ((tool === "shape" || typing) && !pencil && !finger) ? under : undefined;
+      const held = tool === "lasso" || ((tool === "shape" || typing) && (by === "second" || (by === "touch" && !finger))) ? under : undefined;
       if (!held) {
         // The body lies under the figures. While it is being written in, a long press is one of the iPad.
-        const body = (pencil ? tool === "lasso" : !finger) && !writing && !(under && coversText(under, point)) && openBodyMenu(at);
-        if (body) clear();
+        // What is written on with the text tool, and is not chosen here, has none either.
+        const body = !pulling && (by === "second" || !works || (by === "touch" && !finger)) && writing !== "body" && !(under && (tool === "text" || coversText(under, point))) && openBodyMenu(at);
+        if (body) { clear(); if (writing) textBoxes?.release(); }
         return body;
       }
       if (typing) (board ?? textBoxes)?.release();
-      setCropping(undefined); selection.choose([held.id], undefined, !pencil);
+      setCropping(undefined); selection.choose([held.id], undefined, by !== "pen");
     }
     setMenuAt(at);
     return true;
-  });
+  } });
   const figureWidth = tool === "shape" ? overlayStrokeWidth(figureSize(preferences.shape)) : undefined;
   const mark = useMemo(() => brush ? inkMark(brush, color, width) : figureWidth ? inkMark("pen", color, figureWidth) : undefined, [brush, color, width, figureWidth]);
   useHoverMark({ canvas, enabled: tablet, ring, tool, ink: placing ? undefined : mark, eraser: tool === "eraser" ? widthOf(preferences.eraserSize) : undefined, figures: selection.takeable,
@@ -1102,6 +1132,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     figures: erasableFigures,
     begin: byFinger => {
       paperPressed(canvas);
+      if (canvas) dismissPageMenu(canvas);
       if (loose && !byFinger) clear();
       if (menu) setMenu(null);
       if (pasteAt) setPasteAt(undefined);
@@ -1293,17 +1324,25 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   }, [canvas, finger, tablet, mode.scribble, visit, board]);
   useEffect(() => () => sendToTablet({action:"tool"}), []);
 
-  async function query() {
-    if (!about || !canvas) return;
+  /** `letters`: where in the text being written they are selected, when the question is about them. */
+  async function query(letters?: Area) {
+    const part = letters ?? about;
+    if (!part || !canvas) return;
     const { screen, scale } = canvasSpace(canvas);
-    const p = screen({ x:about.left, y:about.top });
-    const rect = { x:p.x, y:p.y, width:about.width*scale, height:about.height*scale };
-    const polygon = region?.polygon?.map(screen);
-    asked.current = { x: about.left, y: about.top, w: about.width, h: about.height };
+    const p = screen({ x:part.left, y:part.top });
+    const rect = { x:p.x, y:p.y, width:part.width*scale, height:part.height*scale };
+    const polygon = letters ? undefined : region?.polygon?.map(screen);
+    asked.current = { x: part.left, y: part.top, w: part.width, h: part.height };
     setRevealed(new Set());
-    clear();
+    const leave = () => { clear(); if (letters) endWriting(); if (letters && visit) act({ type: "edited" }); };
+    // The text keeps the keyboard until it is in the picture: the paper may move when that goes.
+    if (letters && notebookHost()) window.addEventListener("sigma-picture-taken", leave, { once: true });
+    else leave();
     if (notebookHost()) {
-      await onlyThePage();
+      const alone = onlyThePage();
+      // The iPad colors what is selected over the page, and that would be in the picture.
+      if (letters) window.getSelection()?.collapseToEnd();
+      await alone;
       sendToTablet({action:"question", rect, ...(polygon && {polygon})});
       return;
     }
@@ -1333,6 +1372,10 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     sendToTablet({ action:"picture", rect, ...(polygon && {polygon}), width:pictureWidth(about),
       pages:pagesUnder(about, Number(canvas.dataset.pageStride)) });
   }
+
+  /** The last row of the card beside the text being written. The editor hears a moment later which letters are selected: until then a comment would go to all of the paragraph. */
+  const letters: LetterActions = { ask: () => { const part = canvas && selectedArea(canvas); if (part) void query(part); },
+    comment: (placeForComment() ?? { type: "block" }).type === "block" ? undefined : commentHere };
 
   const tapeSwitch = tapes.length ? { open: revealed.size > 0,
     toggle: () => setRevealed(revealed.size ? new Set() : new Set(tapes.map(s=>s.id))) } : undefined;
@@ -1590,12 +1633,12 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
         edit={editable ? () => setEditing(editable) : undefined}
         picture={notebookHost() ? () => void picture() : undefined}
         keep={keepable}
-        comment={tablet && !discussion.pendingAnchor ? () => { startComment(placeForComment()); openComments(); } : undefined}/>}
+        comment={commentHere}/>}
       {pasteAt && <PasteAction canvas={canvas} scale={scale} at={pasteAt} paste={() => { selection.paste(pasteAt); setPasteAt(undefined); }}/>}
     </>,canvas)}
-    {canvas && textTools && <WrittenFormat writing={inline || area ? undefined : writing} canvas={canvas} scale={scale} toolbar={textTools} page={textPage} open={setTextPage} paragraph={openBodyMenu}/>}
+    {canvas && textTools && <WrittenFormat writing={inline || area ? undefined : writing} canvas={canvas} scale={scale} toolbar={textTools} letters={letters} page={textPage} open={setTextPage} paragraph={openBodyMenu}/>}
     {canvas && inline &&
-      <NotebookShapeEditor key={inline.id} shape={inline} paper={linesEndAt(doc)} canvas={canvas} scale={scale} commit={commit} toolbar={textTools} chart={() => { setEditing(undefined); selection.chart(); }}
+      <NotebookShapeEditor key={inline.id} shape={inline} paper={linesEndAt(doc)} canvas={canvas} scale={scale} commit={commit} toolbar={textTools} letters={letters} chart={() => { setEditing(undefined); selection.chart(); }}
         close={() => { setEditing(undefined); selection.choose([inline.id]); }}/>}
     {editing && canvas && editingType === "graph2dShape" && <NotebookGraphSettings key={editing} doc={doc} shapeId={editing} canvas={canvas} commit={commit}
       drawn={() => selection.figures().find(s => s.id === editing)} close={() => setEditing(undefined)}/>}

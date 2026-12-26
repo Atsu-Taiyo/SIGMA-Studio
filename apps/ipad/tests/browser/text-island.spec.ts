@@ -181,6 +181,54 @@ test.describe("島で書式を変える", () => {
     expect(Math.abs(h - there.h), "the height of the box").toBeLessThanOrEqual(1);
   });
 
+  /** The names of the buttons of a card, row by row, and the lines between these. A name goes without its value: the font of a text which another test has changed. */
+  const rowsOf = (card: Locator) => card.evaluate(el => {
+    const rows: { y: number; names: string[] }[] = [];
+    for (const button of el.querySelectorAll("button")) {
+      const { top, height } = button.getBoundingClientRect(), y = top + height / 2;
+      if (!height) continue;
+      const row = rows.find(row => Math.abs(row.y - y) < 4) ?? rows[rows.push({ y, names: [] }) - 1];
+      row.names.push((button.getAttribute("aria-label") ?? button.textContent!).split(": ")[0]);
+    }
+    const lines = Array.from(el.querySelectorAll(".selection-action-divider"), line => line.getBoundingClientRect()).filter(line => line.height);
+    return { rows: rows.sort((a, b) => a.y - b.y).map(row => row.names), lines: lines.length, across: lines.every(line => line.width > .9 * el.getBoundingClientRect().width) };
+  });
+  test("文字を選ぶと、PC の選択のカードと同じ段と区切りになり、最後の段に SIGMA AI とコメントが出る。横向きでキーボードが出ていても同じで、3段が入らない高さの行でだけ2段に収まる", async ({ page }) => {
+    const where = "本文", when = "何も選んでいないとき";
+    await editor.mouse.click(...await behind(at(editor, where, when)));
+    await select(editor, 3);
+    const there = editor.locator(".selection-action-popover--card");
+    await expect(there).toBeVisible();
+    const pc = await rowsOf(there), size = (await there.boundingBox())!;
+    expect([pc.rows.length, pc.lines, pc.across]).toEqual([3, 2, true]);
+
+    await begin(page, note());
+    await writeAt(page, ...await behind(at(page, where, when)));
+    // The caret alone: no letters to ask about.
+    await expect(island(page)).toBeVisible();
+    expect((await rowsOf(island(page))).rows).toEqual([pc.rows[0], [...pc.rows[1], "文字揃え", "ほかの書式"]]);
+    await select(page, 3);
+    const card = [pc.rows[0], [...pc.rows[1], "文字揃え", "ほかの書式"], ["SIGMA AI に質問", "コメントを追加"]];
+    await expect.poll(async () => (await rowsOf(island(page))).rows).toEqual(card);
+    const { lines, across } = await rowsOf(island(page)), own = (await island(page).boundingBox())!;
+    expect([lines, across]).toEqual([2, true]);
+    // As high for its width as there, up to a tenth: a card, and no bar.
+    expect(Math.abs(own.width / own.height / (size.width / size.height) - 1)).toBeLessThan(.1);
+    await fits(page, "beside the letters");
+
+    // Over the keyboard in landscape the three rows have their place above or below the line, with room for the menu of iPadOS, but for some lines in the middle.
+    await page.setViewportSize({ width: 1194, height: 414 });
+    const lineTo = (top: number) => at(page, where, when).evaluate((el, top) => { el.closest(".editor-canvas")!.scrollTop += el.getBoundingClientRect().top - top; }, top);
+    for (const [top, rows] of [[350, card], [232, [[...card[0], ...card[2]], card[1]]], [140, card]] as const) {
+      await lineTo(top);
+      await expect.poll(async () => (await rowsOf(island(page))).rows, `the line at ${top}`).toEqual(rows);
+      await fits(page, `beside the letters, the line at ${top}`);
+    }
+    // The letters are let go: the last row goes, and the caret stays.
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(async () => (await rowsOf(island(page))).rows).toEqual(card.slice(0, 2));
+  });
+
   test("箱で、変換の途中に続けて幾つ押しても、変換中の字は変わらず、どれも次の字に効く", async ({ page }) => {
     const when = "変換の途中";
     await begin(page, note());
@@ -237,8 +285,11 @@ const wrong = (page: Page) => page.evaluate(() => {
   for (const other of document.querySelectorAll(".notebook-tools, .notebook-island")) { const there = of(other); say(!!there && meets(own, there), "on " + other.className); }
   // Up to 12 above or below the box or the paragraph, and 8 more while it stays where it was. About six lines from the line it may lie in a high one, above the lines which followed, and below the last ones of the text.
   const far = (area: Edges) => area.top >= own.bottom ? area.top - own.bottom : own.top >= area.bottom ? own.top - area.bottom : Infinity;
-  const last = of(active.lastElementChild);
-  say(far(frame) > 21 && !(far(line) <= 161 && (own.bottom <= line.top || !!last && far(last) <= 21)) && far(line) > 21, "far from the text");
+  // What iPadOS shows for letters which are selected is 484 wide, and has 62 of room below them, or above them where the island is not close.
+  const last = of(active.lastElementChild), chosen = !selection.isCollapsed, up = line.top - own.bottom, down = own.top - line.bottom;
+  const wide = Math.min(484, innerWidth - 40), from = Math.max(20, Math.min(innerWidth - 20 - wide, (line.left + line.right - wide) / 2)), beside = own.left >= from + wide || own.right <= from;
+  say(far(frame) > 21 && !(far(line) <= 161 && (own.bottom <= line.top || !!last && far(last) <= 21)) && far(line) > (chosen ? 71 : 21), "far from the text");
+  say(chosen && !beside && (up > 49 && up < 61 || down >= 0 && down < 61), "where iPadOS has its menu");
   return all;
 });
 const fits = (page: Page, where: string) => expect.poll(() => wrong(page), where).toEqual([]);
@@ -424,7 +475,8 @@ test("外付けのキーボードで変換している間、島は、変換の�
   await expect(island(page)).toBeVisible();
 });
 
-const around = (...more: object[]) => sample([text("p1", "数列の極限"), text("p2", LONG), text("p3", "最後の行")],
+/** The last line is so far from the first that the card beside either leaves the other free. */
+const around = (...more: object[]) => sample([text("p1", "数列の極限"), text("p2", LONG), text("e1", ""), text("e2", ""), text("e3", ""), text("p3", "最後の行")],
   [box("box", [120, 420, 200], "三角形の内角"), make("rectangle", "square", 420, 700, 180, 120), make("callout", "bubble", 120, 860, 240, 120), ...more], "2.1");
 /** Two taps close together would be another gesture. */
 const apart = (page: Page) => page.waitForTimeout(600);
@@ -487,7 +539,8 @@ test.describe("文字の島と、選んだ図形の帯は、どう行き来し�
         .map(el => el.hasAttribute("data-text") ? "text" : el.classList.contains("notebook-actions") ? "figure" : el.className))).toEqual(expected),
       onEdge: async (id: string) => { const at = await shape(page, id); await tap(at.x + 1, at.y + at.height / 2); },
       onMiddle: async (id: string) => { const at = await shape(page, id); await tap(at.x + at.width / 2, at.y + at.height / 2); },
-      onLine: async () => { const at = await glyph(page, "単調性"); await tap(at.x + 1, at.y + at.height / 2); },
+      // To the right of the card, wherever that is.
+      onLine: async () => { const at = await glyph(page, "収束する値"); await tap(at.x + 1, at.y + at.height / 2); },
       never: async () => expect(await page.evaluate(() => (window as unknown as { two: string[] }).two)).toEqual([]),
     };
   }
@@ -567,9 +620,10 @@ test("箱から本文の行へ移っても、島は押した指の下に来な�
     // Bold is still off: that is its name then.
     await expect(island(page).getByRole("button", { name: "選択範囲を太字に" })).toBeVisible();
   }
-  const kept = await saved(page), line = bodyOf(kept)[1].children as { text: string; marks?: string[] }[];
-  expect(line.map(run => run.text).join("")).toMatch(/[xy].*[xy]/);
-  expect([...line, ...runs(shapesOf(kept)[0])].filter(run => (run as { marks?: string[] }).marks?.length)).toEqual([]);
+  const lineOf = (kept: object) => bodyOf(kept)[1].children as { text: string; marks?: string[] }[];
+  await expect.poll(async () => lineOf(await saved(page)).map(run => run.text).join("")).toMatch(/[xy].*[xy]/);
+  const kept = await saved(page);
+  expect([...lineOf(kept), ...runs(shapesOf(kept)[0])].filter(run => (run as { marks?: string[] }).marks?.length)).toEqual([]);
 });
 
 // As long as the layer of the boxes and the figures is open, a change of the text goes to these: every way into the body has to close it.

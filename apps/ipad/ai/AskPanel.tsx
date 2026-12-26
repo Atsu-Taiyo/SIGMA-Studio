@@ -181,7 +181,7 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
     </header>
     <div className="tablet-ask-body" ref={body}>
       {picture && <img className="tablet-ask-selection" src={selection.image} alt={t("ipadAi.selection")} onLoad={event => {
-        // 囲んだ範囲が点ほどしかないときは、絵を出しても読めないので出さない。
+        // 選んだ範囲が点ほどしかないときは、絵を出しても読めないので出さない。
         const image = event.currentTarget;
         if (Math.max(image.naturalWidth, image.naturalHeight) < PICTURE_MIN) setPicture(false);
       }}/>}

@@ -24,7 +24,7 @@ import { onScreen } from "./SelectionBar";
 import { SelectionChrome } from "./SelectionFrame";
 import { TextFormatPanel } from "./TextFormatPanel";
 import type { TextPage } from "./TextFormatRows";
-import { TextIsland } from "./TextIsland";
+import { TextIsland, type LetterActions } from "./TextIsland";
 import type { SendFormat, TextBox, TextFormat } from "./text-format";
 import { sizedBox, type BoxSize } from "./use-box-sizes";
 import { onceConverted } from "./use-text-boxes";
@@ -41,7 +41,7 @@ function writtenBox(shape: Part) {
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options: { historyGroup: string } | { coalesce: true }) => boolean;
 
 /** The paper and the live editor share the canvas transform. Only the editor receives touches. */
-export function NotebookShapeEditor({ shape: noted, paper, canvas, scale, commit, toolbar, close, chart }: {
+export function NotebookShapeEditor({ shape: noted, paper, canvas, scale, commit, toolbar, letters, close, chart }: {
   shape: Part; canvas: HTMLElement; scale: number; commit: Change; close(): void;
   /** Where a box with text breaks its lines (`linesEndAt`). */
   paper?: TextBoxPaper;
@@ -49,6 +49,7 @@ export function NotebookShapeEditor({ shape: noted, paper, canvas, scale, commit
   chart(): void;
   /** What the toolbar of the editor knows of the text at the caret, which it hears of from here as well. */
   toolbar?: TextFormat;
+  letters?: LetterActions;
 }) {
   const t = useT("editor"), common = useT("common");
   const historyGroup = useMemo(() => createId("note_edit"), []);
@@ -213,7 +214,7 @@ export function NotebookShapeEditor({ shape: noted, paper, canvas, scale, commit
       </>}
     </div>
     <SelectionChrome chosen={[shape]} area={figureArea(shape)} scale={scale} locked/>
-    {toolbar && !page && !formula && shape.type !== "tableShape" && <TextIsland canvas={canvas} scale={scale} toolbar={toolbar} send={send} more={() => setPage("all")} close={finish}
+    {toolbar && !page && !formula && shape.type !== "tableShape" && <TextIsland canvas={canvas} scale={scale} toolbar={toolbar} send={send} letters={letters} more={() => setPage("all")} close={finish}
       around={() => onScreen(canvas, figureArea(shape), scale)}/>}
     </>, canvas)}</>;
 }

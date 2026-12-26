@@ -5,9 +5,10 @@ import { ShareService } from "../../../desktop/tests/helpers/share-service";
 import { createBlankDocument } from "../../../desktop/src/lib/blank-document";
 import { parseSigmaDocument } from "../../../desktop/src/lib/sigma-doc-schema";
 import { openInApp } from "./fixtures";
-import { button, LONG, ready, shape, stylus, text } from "./notebook";
+import { button, glyph, LONG, ready, shape, stylus, text, writeAt } from "./notebook";
 import { action, item, material as figures, make, note, tap } from "./material";
 import { TabletApp, type Account } from "./tablet-app";
+import { island, select } from "./writing-aids";
 
 /** The names and the pictures of the people who share: of the person signed in, and of whoever else has the material open. */
 const actor = (n: number) => `00000000-0000-4000-8000-0000000000${n.toString(16).padStart(2, "0")}`;
@@ -216,7 +217,7 @@ test("コメントには、書いた人の今の名前と画像を出す。宛�
   await shot(page, "people-mentions");
 });
 
-test("コメントは、選んだ図形・書いている段落・囲んだ手書きに付き、何も選ばなければ全体に付く。どのボタンも指で押せる", async ({ page }) => {
+test("コメントは、選んだ図形・書いている段落・選んだ文字・囲んだ手書きに付き、何も選ばなければ全体に付く。どのボタンも指で押せる", async ({ page }) => {
   await openInApp(page, figures([make("rectangle", "box", 480, 420, 160, 90)], {}, [text("p_a", LONG), text("p_b", "二つ目の段落")]));
   const dock = page.locator(".notebook-comments"), add = dock.locator("header").getByRole("button", { name: "コメントを追加" });
   /** Writes the comment which was begun, and says where it went in the file. */
@@ -243,8 +244,19 @@ test("コメントは、選んだ図形・書いている段落・囲んだ手�
   const { x, y } = (await page.locator('.page-canvas [data-sigma-doc-id="p_b"]').first().boundingBox())!;
   await page.touchscreen.tap(x + 20, y + 10);
   await expect(page.locator(".page-canvas .ProseMirror").first()).toBeFocused();
+  // The editor hears a moment later which paragraph is written in (`use-page-canvas-selection.ts`), and nothing shows when.
+  await page.waitForTimeout(500);
   await button(page, "コメント").tap(); await add.tap();
   expect(await says("ここを直す")).toMatchObject({ type: "block", blockId: "p_b" });
+
+  // The letters which are selected have it in the card beside them.
+  await button(page, "テキスト・数式").tap();
+  const last = await glyph(page, "二つ目の段落", 5);
+  await writeAt(page, last.x + last.width, last.y + last.height / 2);
+  await select(page, 2);
+  await island(page).getByRole("button", { name: "コメントを追加" }).tap();
+  expect(await says("この言葉を直す")).toMatchObject({ type: "textRange", quote: "段落" });
+  await button(page, "書く").tap();
 
   await tap(page, "box"); await action(page, "コメントを追加").tap();
   expect(await says("辺の長さを足す")).toMatchObject({ type: "overlayShape", shapeIds: ["box"] });

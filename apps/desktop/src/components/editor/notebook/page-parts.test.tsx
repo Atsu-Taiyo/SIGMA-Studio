@@ -113,7 +113,7 @@ it("cannot be written in, nor be found in place of the paper", () => {
 });
 
 it("leaves out what is on the paper for its editing alone, of which a list of problems would be full", () => {
-  const editing = ["problem-action-button", "problem-area-side-note", "layout-section-side-note", "problem-area-resize-handle", "text-flow-side-selection-gutter"];
+  const editing = ["problem-action-button", "sigma-doc-block-action-button", "problem-area-side-note", "layout-section-side-note", "problem-area-resize-handle", "text-flow-side-selection-gutter"];
   const more = editing.map(name => `<div class="${name}"><svg></svg></div>`).join("");
   const pages = pictures(area("lead", "60 90 480 40", more) + text(`<div data-sigma-doc-id="s" class="text-flow-box-fragment-source" data-box-fragment-source-id="s" data-at="60 1000 480 100">${more}<p>one</p></div>`), 2,
     { boxBlockFragmentLayouts: { s: [{ blockId: "s", fragmentIndex: 1, sourceOffsetY: 40, height: 60, totalHeight: 100, x: 60, y: STRIDE + 90, width: 480 }] } });

@@ -282,10 +282,10 @@ for (const dock of ["bottom", "left", "right"] as const) test(`${dock}: the bars
   await docked(page, dock);
   await open(page, sample(Array.from({ length: 12 }, (_, i) => text("p_" + i, LONG)), [], "2.1"));
   const bar = page.locator(".notebook-actions");
-  const clear = () => expect.poll(async () => {
+  const clear = (wide = 43.5) => expect.poll(async () => {
     const at = await box(bar), buttons = await bar.locator("button").evaluateAll(all => all.map(el => el.getBoundingClientRect()).filter(box => box.width));
     return apart(at, await box(island(page))) && apart(at, await box(history(page))) && at.x >= 0 && at.x + at.width <= 375
-      && buttons.every(one => one.width > 43.5 && one.height > 43.5 && one.left >= at.x && one.right <= at.x + at.width);
+      && buttons.every(one => one.width > wide && one.height > 43.5 && one.left >= at.x && one.right <= at.x + at.width);
   }).toBe(true);
   const own = await box(island(page)), paper = await box(page.locator(".page-canvas").first());
   // As near to the settings as there is paper.
@@ -300,7 +300,8 @@ for (const dock of ["bottom", "left", "right"] as const) test(`${dock}: the bars
   await button(page, "テキスト・数式").click();
   await writeAt(page, x + 10, paper.y + 90, "追加");
   await expect(bar.and(page.locator("[data-text]"))).toBeVisible();
-  await clear();
+  // The card for the letters has its rows here as well: beside the settings at a side its buttons are a little narrower.
+  await clear(dock === "bottom" ? 43.5 : 39);
   await (await openEraser(page)).getByRole("button", { name: "このページの書き込みを消す" }).click();
   await expect(button(page, "消した書き込みを戻す")).toBeVisible();
   const notice = page.locator("[data-toast]:not([data-toast=empty])"), at = await box(notice);

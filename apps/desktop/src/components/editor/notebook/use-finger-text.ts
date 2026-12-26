@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import type { SigmaDocument } from "@/features/document";
 import { toolOf, toolStore, type ToolEvent } from "./tool-state";
 import { carryPen } from "./use-ink-gestures";
-import { BODY_WRITING, bodyTextAt, caretInBody, FINGER_REACH, runningRegionAt } from "./use-text-boxes";
+import { bodyTextAt, FINGER_REACH, runningRegionAt, writeInBody } from "./use-text-boxes";
 import type { ScreenPoint } from "./views";
 
 /** A page which scrolled this short a time ago still glides: the finger stops it, and taps nothing. */
@@ -12,16 +12,6 @@ const GLIDE_MS = 150;
 const TAP_MS = 500;
 /** The editor puts the focus back within this time after it drew the text anew or closed a formula. */
 const LEAVE_MS = 300;
-
-/** The formula under a tap opens as a press with the text tool opens it, at the place which was tapped. */
-function openFormula(x: number, y: number) {
-  const under = document.elementsFromPoint(x, y).find(el => el.closest(".page-canvas .ProseMirror .inline-math-node"));
-  if (!under) return false;
-  for (const type of ["mousedown", "mouseup"]) {
-    under.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, button: 0, detail: 1, bubbles: true, cancelable: true, composed: true, view: window }));
-  }
-  return true;
-}
 
 /**
  * A finger which taps the text of the body edits it there, whatever tool the pencil has (`visit` in `tool-state.ts`).
@@ -82,11 +72,10 @@ export function useFingerText({ canvas, doc, enabled, body, act }: {
     };
   }, [canvas, enabled]);
 
-  const edit = ({ x, y }: ScreenPoint, formula = true) => {
+  const edit = (at: ScreenPoint, formula = true) => {
     // At once, within the tap: only then the keyboard of the iPad comes up.
     flushSync(() => { act({ type: "edit" }); });
-    canvas?.setAttribute(BODY_WRITING, "");
-    if (!formula || !openFormula(x, y)) caretInBody(x, y);
+    if (canvas) writeInBody(canvas, at, formula);
   };
   /** `beside`: also when the finger only just missed the text. */
   const tap = (element: Element, { x, y }: ScreenPoint, beside = false): boolean => {

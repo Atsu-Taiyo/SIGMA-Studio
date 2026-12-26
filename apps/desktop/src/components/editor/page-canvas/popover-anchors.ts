@@ -792,6 +792,16 @@ export function getContextMenuPosition(clientX: number, clientY: number): { left
   };
 }
 
+/** 問題の「…」 (iPad では、紙の左に出る「問1 問題文」などの名前も) から開くメニューの左上。右端を揃えて、すぐ下に開く。 */
+export function getProblemMenuPosition(anchor: Pick<DOMRect, "right" | "bottom">): { left: number; top: number } {
+  const menuWidth = 220;
+  const margin = 8;
+  return {
+    left: Math.max(margin, Math.min(anchor.right - menuWidth, window.innerWidth - menuWidth - margin)),
+    top: Math.max(margin, Math.min(anchor.bottom + 6, window.innerHeight - margin)),
+  };
+}
+
 export function getRangeScreenRect(range: Range): DOMRect | null {
   const union = unionScreenRect(Array.from(range.getClientRects()));
   if (union) {

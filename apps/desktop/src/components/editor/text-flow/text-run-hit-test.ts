@@ -9,6 +9,7 @@ import { getCaretSurface, type CaretSurfaceHandle } from "./caret-router";
 import { getCaretZoomScale } from "./caret-scroll";
 import { localColumnAtPoint, localColumnForCaret } from "./local-column-dom";
 import { posAtClientPoint } from "./pos-at-client-point";
+import { TEXT_BLOCK_SELECTOR } from "./text-block-selector";
 import type { TextRunEditorHandle } from "./text-run-span";
 
 interface DrawnRect {
@@ -147,8 +148,6 @@ function drawnBlocks(handle: TextRunEditorHandle): DrawnBlock[] {
     return rect ? [{ handle, editor: owner, element, rect }] : [];
   }));
 }
-/** 段落・見出し・枠の題。行はこの中にだけある。 */
-const TEXT_BLOCK_SELECTOR = "p, h1, h2, h3, h4, h5, h6, pre, [data-box-title-region='true']";
 /** 切れ目からはみ出した字の端。これだけしか見えていない段落は、次の帯に描かれている。 */
 const CUT_OVERHANG_PX = 4;
 
