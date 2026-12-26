@@ -3,6 +3,7 @@ import { inkShapes } from "@/lib/notebook-ink";
 import { inkMembers, safeWebUrl, type ReferencePlace, type ReferenceInput } from "@/lib/object-references";
 import { notebookSections } from "@/lib/notebook";
 import { findBlockElement } from "../page-canvas/comment-geometry";
+import { START_ROOM_RATIO } from "../page-canvas/visible-block-pieces";
 import { shapesArea, type Area } from "./figures";
 import { notebookHost, sendToTablet } from "./host";
 import { canvasSpace, findSectionElement, resolveCanvasFigures, resolveCanvasInk } from "./ink-geometry";
@@ -49,13 +50,14 @@ export function hereNow(canvas: HTMLElement, doc: SigmaDocument): BackPoint | un
 export function scrollBack(canvas: HTMLElement, point: BackPoint) {
   scrollerOf(canvas)?.scrollTo({ top: point.top, left: point.left, behavior: "smooth" });
 }
-/** Bring `area` to the middle of the screen. */
-export function scrollToArea(canvas: HTMLElement, area: Area, behavior: ScrollBehavior = "smooth") {
+/** Bring `area` to the middle of the screen, or (`start`) its upper edge to where one reads on. */
+export function scrollToArea(canvas: HTMLElement, area: Area, behavior: ScrollBehavior = "smooth", block: "center" | "start" = "center") {
   const scroller = scrollerOf(canvas);
   if (!scroller) return;
   const { screen, scale } = canvasSpace(canvas), view = scroller.getBoundingClientRect();
   const at = screen({ x: area.left + area.width / 2, y: area.top });
-  const top = at.y - view.top - Math.min(view.height / 3, Math.max(0, view.height / 2 - area.height * scale / 2));
+  const top = at.y - view.top - (block === "start" ? view.height * START_ROOM_RATIO
+    : Math.min(view.height / 3, Math.max(0, view.height / 2 - area.height * scale / 2)));
   scroller.scrollBy({ top, left: at.x - view.left - view.width / 2, behavior });
 }
 

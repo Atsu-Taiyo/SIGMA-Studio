@@ -4,9 +4,9 @@ import { BAR_TOOLS, type BarTool } from "./tool-state";
  * Where things go on the bar of the iPad. It is two rows of pictures:
  *
  * - The upper one has the way home, the tabs of what is open (`bar-tabs.ts`) and the search, and nothing else.
- * - The lower one has the list of pages at its left end, the tools in the middle, and at its right end the buttons of
- *   `BAR_END` before "…", which is always last. "insert" opens the list of `insert-items.ts`; an entry of that list is
- *   added there, not here.
+ * - The lower one has the list of pages and the bookmark of the page seen now at its left end, the tools in the middle, and
+ *   at its right end the buttons of `BAR_END` before "…", which is always last. "insert" opens the list of
+ *   `insert-items.ts`; an entry of that list is added there, not here. In a narrow window the bookmark is in "…".
  *
  * Undo and redo, and what belongs to the tool in hand, are not on the bar.
  *

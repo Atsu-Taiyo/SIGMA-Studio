@@ -18,7 +18,7 @@ const GONE_MS = 1500;
 const PALM_MS = 500;
 const MOVED_PX = 10;
 /** The bar with its islands, what opens from it, the bar of what is chosen, and the buttons of the list of pages. The arc beside the tip has names of its own. */
-const TOOLS = ".notebook-tools, .notebook-pop, .notebook-actions, .notebook-side > :is(header, footer), .overlay-table-floating-toolbar";
+const TOOLS = ".notebook-tools, .notebook-pop, .notebook-actions, .notebook-side > :is(header, footer), .notebook-mark, .overlay-table-floating-toolbar";
 /** The buttons around the list of notes. Its notes and folders are dragged after a long press. */
 export const LIBRARY_BUTTONS = ".tablet-library main > header, .tablet-find, .tablet-brand";
 /** These are dragged after a long press, or do something else of their own then. */
