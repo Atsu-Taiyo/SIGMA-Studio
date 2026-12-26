@@ -262,3 +262,28 @@ test("a list number is measured on its item's first line, on the page that line 
   expect(comparePageTextPositions(0, numbers(0), pdfOf(0)).maxDyPx).toBeLessThan(0.75);
   expect(comparePageTextPositions(0, numbers(0), pdfOf(20)).unmatchedSamples.join(" ")).toContain("2.");
 });
+
+test("a list number remains on an empty first line even when its continuation is on the next page", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 640 });
+  await page.setContent(NUMBERS);
+  await page.locator("ol").evaluate((ol) => {
+    (ol as HTMLElement).style.top = "280px";
+    ol.innerHTML = `<li><p><br class="ProseMirror-trailingBreak"></p><p>Continuation</p></li><li><p><br class="ProseMirror-trailingBreak"></p></li>`;
+  });
+  const { textRuns } = await captureEditorPages(page, [0, 1], { captureImages: false });
+  const baselines = await page.evaluate(() => Array.from(document.querySelectorAll("li > p:first-child")).map((p) => {
+    const probe = document.createElement("span");
+    probe.style.cssText = "display:inline-block;width:0;height:0";
+    p.prepend(probe);
+    const baseline = probe.getBoundingClientRect().bottom - document.querySelector(".page-canvas")!.getBoundingClientRect().top;
+    probe.remove();
+    return baseline;
+  }));
+  const numbers = (index: number) => (textRuns.get(index) ?? []).filter((run) => /^\d+\.$/.test(run.str));
+  expect(baselines[0]).toBeLessThan(300);
+  expect(baselines[1]).toBeGreaterThan(320);
+  expect(numbers(0).map((run) => run.str)).toEqual(["1."]);
+  expect(numbers(1).map((run) => run.str)).toEqual(["2."]);
+  expect(Math.abs(numbers(0)[0]!.baselineY - baselines[0]!)).toBeLessThan(0.75);
+  expect(Math.abs(numbers(1)[0]!.baselineY - (baselines[1]! - 320))).toBeLessThan(0.75);
+});

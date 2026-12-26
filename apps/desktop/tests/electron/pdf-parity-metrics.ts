@@ -825,6 +825,13 @@ export async function captureEditorPages(
           if (!(child instanceof Element) || isHidden(child)) continue;
           const style = getComputedStyle(child);
           if (style.position === "absolute" || style.position === "fixed" || style.float !== "none") continue;
+          // An empty first paragraph still draws its list number on the line occupied by its break.
+          if (child.tagName === "BR") {
+            const rect = child.getBoundingClientRect();
+            if (rect.height > 0.1) {
+              return { element: child, left: rect.left, baselineY: rect.top + rect.height * getAscentRatio(style) };
+            }
+          }
           if (child.matches(".ML__latex, .katex")) {
             const strut = child.querySelector(".ML__strut, .strut");
             if (!strut) continue;
