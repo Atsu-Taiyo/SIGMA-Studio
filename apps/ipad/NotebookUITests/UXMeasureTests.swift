@@ -159,6 +159,13 @@ class UXMeasure: XCTestCase {
         app.launch()
         taps = 0
     }
+    /// Opens with a new material in front. `content`: its blocks, as they stand in the file.
+    func start(with content: String, named title: String) {
+        app.launchEnvironment["SIGMA_UI_FIXTURE"] = #"""
+        {"version":"2.1","docId":"doc_ui_\#(Int(Date().timeIntervalSince1970))","metadata":{"title":"\#(title)","styleUnits":{"fontSize":"pt"}},"outputProfiles":{"student":{},"teacher":{"showSolutions":true,"showHints":true},"answerBook":{"includeAnswers":true,"onlySolutions":true}},"pageLayout":{"preset":"A4","orientation":"portrait","pageSize":{"widthMm":210,"heightMm":297},"marginsMm":{"top":18,"right":17,"bottom":18,"left":17},"flow":{"type":"columns","columnCount":1,"columnGapMm":8},"header":{"enabled":false,"heightMm":8,"offsetMm":5,"showOnFirstPage":true,"blocks":[{"type":"paragraph","id":"page_header_running_body","children":[{"type":"text","text":"{title}"}]}]},"footer":{"enabled":false,"heightMm":8,"offsetMm":5,"showOnFirstPage":true,"blocks":[{"type":"paragraph","id":"page_footer_running_body","children":[{"type":"text","text":"{page}"}],"align":"center"}]}},"updatedAt":"2026-12-22T14:23:01.605Z","content":[\#(content)]}
+        """#
+        start()
+    }
     func begin() { taps = 0 }
     /// From wherever the app has opened: the library, the empty library or a note.
     func makeNote() {
