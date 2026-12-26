@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analyzePageGeometry, findExpectedFrame, type PageGeometry, type PageGeometryText } from "./page-geometry";
+import { analyzePageGeometry, countLineCrossings, findExpectedFrame, type PageGeometry, type PageGeometryText } from "./page-geometry";
 import { diffPageGeometry } from "./page-geometry-diff";
 
 /** 1mm = 5 画素の紙に、インクを置いていく。 */
@@ -143,10 +143,36 @@ describe("analyzePageGeometry", () => {
     near(callout!.tailTip!.y, cssPx(20), 6);
   });
 
-  it("offers a drawn rectangle for a frame narrower than its column, and none for one that fills it", () => {
-    const page = new Sheet(210, 297).paragraph(20, 20, 170, 6).frame(20, 70, 170, 30).frame(40, 120, 90, 30).measure();
-    expect(page.frames.map((frame) => frame.insertShape?.kind)).toEqual([undefined, "rectangle"]);
-    expect(page.frames[1]!.insertShape).toMatchObject({ stackLayer: "background", w: page.frames[1]!.w });
+  it("turns a frame around text into a box block that keeps its place in the column", () => {
+    const page = new Sheet(210, 297).paragraph(20, 20, 170, 6)
+      .frame(20, 70, 170, 20).text(24, 75, 60)
+      .frame(40, 110, 90, 20, 0.8).text(44, 116, 60).measure();
+    expect(page.frames.map((frame) => frame.insertShape)).toEqual([undefined, undefined]);
+    const [full, narrow] = page.frames.map((frame) => frame.boxBlock!);
+    expect(full).toMatchObject({ type: "boxBlock", styleId: "fancybox", frame: { titleVisible: false, borderStyle: "solid" } });
+    expect(full!.frame.marginPx).toMatchObject({ left: 0, right: 0 });
+    // 下の枠との間は20mm。行の送りの空きぶんを引いて渡す。
+    expect(full!.frame.marginPx.bottom).toBeLessThan(cssPx(20));
+    near(narrow!.frame.marginPx.top!, cssPx(20), 6);
+    expect(narrow!.frame.marginPx.bottom).toBe(0);
+    near(narrow!.frame.marginPx.left, cssPx(20), 3);
+    near(narrow!.frame.marginPx.right, cssPx(60), 5);
+    near(narrow!.frame.paddingPx.left, cssPx(4), 4);
+    expect(narrow!.frame.paddingPx.right).toBeLessThanOrEqual(narrow!.frame.paddingPx.left);
+  });
+
+  it("measures a nested box from the inside of the box around it", () => {
+    const page = new Sheet(210, 297).paragraph(20, 20, 170, 6)
+      .frame(20, 70, 170, 60).text(25, 75, 100)
+      .frame(40, 90, 90, 20).text(44, 96, 60).measure();
+    near(page.frames[1]!.boxBlock!.frame.marginPx.left, cssPx(15), 3);
+  });
+
+  it("draws a frame as a shape when it holds nothing or text runs beside it", () => {
+    const page = new Sheet(210, 297).paragraph(20, 20, 170, 6)
+      .frame(40, 70, 90, 20)
+      .frame(20, 120, 60, 20).text(24, 126, 40).text(100, 126, 80).measure();
+    expect(page.frames.map((frame) => [frame.boxBlock, frame.insertShape?.kind])).toEqual([[undefined, "rectangle"], [undefined, "rectangle"]]);
   });
 
   it("measures a blank page without inventing frames", () => {
@@ -182,8 +208,19 @@ describe("diffPageGeometry", () => {
     const blank = new Sheet(210, 297).paragraph(20, 20, 170, 40);
     expect(findExpectedFrame({ ...page, ink: blank.ink }, expected)).toBeNull();
     const current = { ...source, frames: [] };
-    expect(diffPageGeometry(source, current, (frame) => frame)).toEqual({});
-    expect(diffPageGeometry(source, current, () => null).missingFrames).toHaveLength(2);
+    expect(diffPageGeometry(source, current, { findFrame: (frame) => frame, isCrossed: () => false })).toEqual({});
+    expect(diffPageGeometry(source, current, { findFrame: () => null, isCrossed: () => false }).missingFrames).toHaveLength(2);
+  });
+
+  it("reports a frame whose line runs through the text", () => {
+    const clean = new Sheet(210, 297).paragraph(20, 20, 170, 6).frame(40, 120, 90, 30).text(44, 128, 60);
+    const frame = clean.measure().frames[0]!;
+    const page = (sheet: Sheet) => ({ ink: sheet.ink, width: sheet.width, height: sheet.height, widthPt: 210 / 25.4 * 72 });
+    expect(countLineCrossings(page(clean), frame)).toBe(0);
+    expect(countLineCrossings(page(new Sheet(210, 297).frame(40, 120, 90, 30).text(50, 118.6, 20)), frame)).toBe(5);
+    expect(countLineCrossings(page(new Sheet(210, 297).frame(40, 120, 90, 30).text(39, 130, 20)), frame)).toBe(1);
+    const diff = diffPageGeometry({ ...source, frames: [frame] }, { ...source, frames: [frame] }, { findFrame: () => null, isCrossed: () => true });
+    expect(diff).toEqual({ crossedFrames: [{ current: expect.objectContaining({ x: frame.x, y: frame.y }) }] });
   });
 
   it("matches a frame that moved, and lists one that has no counterpart", () => {

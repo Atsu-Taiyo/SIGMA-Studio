@@ -327,6 +327,8 @@ export const settings = {
       backgroundColor: "Box background",
       borderColor: "Border color",
       borderStyle: "Border style",
+      "marginPx.left": "Space on the left",
+      "marginPx.right": "Space on the right",
       titleColor: "Title text color",
       titleFontWeight: "Title weight",
       titleBackgroundColor: "Title background",

@@ -31,8 +31,27 @@ export interface PageGeometryFrame {
   /** 枠の中の文字の大きさと揃え。 */
   fontSizePt?: number;
   textAlign?: "left" | "center";
-  /** `insert_shape` にそのまま渡せる引数。本文の箱 (段の幅いっぱいの枠・表・囲み番号) で作る枠には無い。 */
+  /**
+   * 文を囲む枠を、本文の箱にする指定。`blocks` に中の文を入れれば、そのまま本文のブロックになる。
+   * 枠が文と一緒に流れるので、行の送りがずれても線が文字に重ならない。
+   */
+  boxBlock?: PageGeometryBoxArgs;
+  /** `insert_shape` にそのまま渡せる引数。吹き出しと、本文の流れに入らない枠 (空の枠・横に文が並ぶ枠) だけに付く。 */
   insertShape?: PageGeometryShapeArgs;
+}
+
+export interface PageGeometryBoxArgs {
+  type: "boxBlock";
+  styleId: "fancybox" | "itembox";
+  frame: {
+    titleVisible?: false;
+    borderWidthPx: number;
+    borderStyle: PageLineStyle;
+    cornerStyle?: "round";
+    /** 枠の外の空き。左右は段の端から、上下は前後の行から。ほかの枠の中にある枠には、上下は無い。 */
+    marginPx: { left: number; right: number; top?: number; bottom?: number };
+    paddingPx: { top: number; right: number; bottom: number; left: number };
+  };
 }
 
 type ShapeSize = "xs" | "s" | "m" | "l" | "xl";
@@ -162,17 +181,43 @@ export function analyzePageGeometry(input: PageGeometryInput): PageGeometry | nu
     return columns.ranges.length > 1 && index >= 0 ? index + 1 : undefined;
   };
 
+  const typography = measureText(texts.filter((item) => item.y >= toCss(body.top) && item.y <= toCss(body.bottom)), columns.ranges.map((range) => ({ left: toCss(range.left), right: toCss(range.right) })));
+  const boxBlocks = flowBoxes({ ink: input.ink, width, height, mm, boxes, ranges: columns.ranges, body });
+  // 行の送りのうち、文字の上と下に付く空き。箱の余白に数えると、二重に空く。
+  const leading = (fontSizePt: number | undefined) => Math.max(0, ((typography.lineHeight ?? 1.6) - 1) / 2 * (fontSizePt ?? typography.bodyFontSizePt ?? 10) / 0.75);
+
+  // 段の端にそろう枠に出る数pxは、測り方の揺れ。
+  const side = <K extends "left" | "right">(name: K, value: number) => ({ [name]: px(value) > 3 ? px(value) : 0 }) as Record<K, number>;
+
   const frames = boxes.map((box): PageGeometryFrame => {
     const column = columnOf(box.left, box.right);
     const text = textIn(box, 24);
     const place = { x: px(box.left), y: px(box.top), w: px(box.right - box.left), h: px(box.bottom - box.top) };
     const lineWidthPx = linePx(box.thickness);
     const tailTip = box.tail ? { x: px(box.tail.x - box.left), y: px(box.tail.y - box.top) } : null;
-    const typography = textStyleIn(texts, { left: toCss(box.left), right: toCss(box.right), top: toCss(box.top), bottom: toCss(box.bottom) });
-    const columnWidth = Math.min(...columns.ranges.map((range) => range.right - range.left));
-    // 段の幅いっぱいの枠・表・見出しつきの枠は本文の箱で、番号を囲む小さな枠は囲み文字で作る。
-    const drawn = box.rows * box.columns === 1 && !box.titleOnBorder
-      && box.right - box.left < columnWidth * 0.95 && box.right - box.left >= 15 * mm;
+    const inner = textStyleIn(texts, { left: toCss(box.left), right: toCss(box.right), top: toCss(box.top), bottom: toCss(box.bottom) });
+    const flow = boxBlocks.get(box);
+    const boxBlock: PageGeometryBoxArgs | undefined = flow && {
+      type: "boxBlock",
+      styleId: box.titleOnBorder ? "itembox" : "fancybox",
+      frame: {
+        ...(box.titleOnBorder ? {} : { titleVisible: false as const }),
+        borderWidthPx: lineWidthPx, borderStyle: box.style, ...(box.rounded ? { cornerStyle: "round" as const } : {}),
+        marginPx: {
+          ...side("left", flow.margin.left), ...side("right", flow.margin.right),
+          ...(flow.gap ? {
+            top: Math.max(0, Math.round(px(flow.gap.top) - leading(undefined))),
+            bottom: Math.max(0, Math.round(px(flow.gap.bottom) - leading(undefined))),
+          } : {}),
+        },
+        paddingPx: {
+          top: Math.max(0, Math.round(px(flow.padding.top) - leading(inner.fontSizePt))), right: px(flow.padding.right),
+          bottom: Math.max(0, Math.round(px(flow.padding.bottom) - leading(inner.fontSizePt))), left: px(flow.padding.left),
+        },
+      },
+    };
+    // 番号を囲む小さな枠は囲み文字、罫線で区切られた枠は表で作る。
+    const drawn = !flow && box.rows * box.columns === 1 && !box.titleOnBorder && box.right - box.left >= 15 * mm;
     return {
       ...place,
       style: box.style, lineWidthPx,
@@ -182,10 +227,10 @@ export function analyzePageGeometry(input: PageGeometryInput): PageGeometry | nu
       ...(box.rows * box.columns > 1 ? { grid: { rows: box.rows, columns: box.columns } } : {}),
       ...(column ? { column } : {}),
       ...(text ? { text } : {}),
-      ...typography,
+      ...inner,
       ...(tailTip
-        ? { insertShape: { kind: "callout" as const, ...place, tailTip, cornerRadius: box.rounded ? 12 : 0, ...strokeArgs(box.style, lineWidthPx), ...(typography.fontSizePt ? { fontSize: typography.fontSizePt } : {}), ...(typography.textAlign ? { textAlign: typography.textAlign } : {}) } }
-        : drawn ? { insertShape: { kind: "rectangle" as const, ...place, ...strokeArgs(box.style, lineWidthPx), stackLayer: "background" as const } } : {}),
+        ? { insertShape: { kind: "callout" as const, ...place, tailTip, cornerRadius: box.rounded ? 12 : 0, ...strokeArgs(box.style, lineWidthPx), ...(inner.fontSizePt ? { fontSize: inner.fontSizePt } : {}), ...(inner.textAlign ? { textAlign: inner.textAlign } : {}) } }
+        : boxBlock ? { boxBlock } : drawn ? { insertShape: { kind: "rectangle" as const, ...place, ...strokeArgs(box.style, lineWidthPx), stackLayer: "background" as const } } : {}),
     };
   }).sort((a, b) => (a.column ?? 0) - (b.column ?? 0) || a.y - b.y || a.x - b.x).slice(0, MAX_FRAMES);
 
@@ -227,7 +272,6 @@ export function analyzePageGeometry(input: PageGeometryInput): PageGeometry | nu
   const headerBand = band(header);
   if (headerBand && headerRule) headerBand.rule = { style: headerRule.style, widthPx: linePx(headerRule.last - headerRule.first + 1), insertShape: lineArgs(headerRule, "horizontal") };
   const footerBand = band(footer);
-  const typography = measureText(texts.filter((item) => item.y >= toCss(body.top) && item.y <= toCss(body.bottom)), columns.ranges.map((range) => ({ left: toCss(range.left), right: toCss(range.right) })));
   const roundMm = (value: number) => Math.max(0, Math.round(value / mm * 2) / 2);
 
   return {
@@ -291,6 +335,102 @@ export function findExpectedFrame(
   if (x1 === null || x2 === null || x2 <= x1) return null;
   const css = (value: number) => Math.round(value / scale);
   return { ...frame, x: css(x1), y: css(y1), w: css(x2 - x1), h: css(y2 - y1) };
+}
+
+/**
+ * 枠の線が文字を貫いている所の数。線の両側のすぐ外にインクが続く所を1か所と数える。
+ * 本文の上に置いた枠が行の送りとずれたときと、文が枠からはみ出したときに出る。
+ */
+export function countLineCrossings(page: Pick<PageGeometryInput, "ink" | "width" | "height" | "widthPt">, frame: PageGeometryFrame): number {
+  const scale = page.width / (page.widthPt / 72 * 96);
+  // 線の外側に、字の画が続いていると見なす長さ。長くすると、斜めの画を見落とす。
+  const beyond = Math.max(1, Math.round(scale));
+  const inset = Math.ceil(5 * scale);
+  const [left, right, top, bottom] = [frame.x, frame.x + frame.w, frame.y, frame.y + frame.h].map((value) => Math.round(value * scale)) as [number, number, number, number];
+  const crossings = (expected: number, from: number, to: number, horizontal: boolean): number => {
+    const limit = horizontal ? page.height : page.width;
+    const inked = (position: number, at: number) => position >= 0 && position < limit
+      && page.ink[horizontal ? position * page.width + at : at * page.width + position] === 1;
+    const inkAt = (position: number) => { let total = 0; for (let at = from; at <= to; at += 1) if (inked(position, at)) total += 1; return total; };
+    // 文字に重なった線は、測った位置が数pxずれる。いちばん濃い行 (列) を近くで探し、そこから線の太さぶん広げる。
+    const reach = Math.ceil(6 * scale);
+    let line = expected;
+    for (let position = expected - reach; position <= expected + reach; position += 1) if (inkAt(position) > inkAt(line)) line = position;
+    const enough = inkAt(line) * 0.8;
+    if (enough === 0) return 0;
+    let [first, last] = [line, line];
+    while (inkAt(first - 1) >= enough) first -= 1;
+    while (inkAt(last + 1) >= enough) last += 1;
+    // 斜めや曲がった画は、線の上と下で少し横にずれて出る。
+    const slant = Math.max(1, Math.round(1.5 * scale));
+    const touches = (position: number, at: number) => { for (let shift = -slant; shift <= slant; shift += 1) if (inked(position, at + shift)) return true; return false; };
+    let count = 0;
+    let inside = false;
+    for (let at = from; at <= to; at += 1) {
+      const through = touches(first - beyond, at) && touches(last + beyond, at);
+      if (through && !inside) count += 1;
+      inside = through;
+    }
+    return count;
+  };
+  return crossings(top, left + inset, right - inset, true) + crossings(bottom, left + inset, right - inset, true)
+    + crossings(left, top + inset, bottom - inset, false) + crossings(right, top + inset, bottom - inset, false);
+}
+
+interface FlowBox { margin: { left: number; right: number }; gap?: { top: number; bottom: number }; padding: Box }
+
+/**
+ * 本文の箱にできる枠と、その左右の空きと内側の余白 (画素)。1つの段に収まり、中に文があり、横に
+ * 本文が並ばないものに限る。吹き出しは本文に重ねて置くものなので、横にあっても並びとは数えない。
+ */
+function flowBoxes({ ink, width, height, mm, boxes, ranges, body }: {
+  ink: Uint8Array; width: number; height: number; mm: number; boxes: readonly FrameBox[]; ranges: ReadonlyArray<{ left: number; right: number }>; body: Box;
+}): Map<FrameBox, FlowBox> {
+  const floating = boxes.filter((box) => box.tail).map((box): Box => ({
+    left: Math.min(box.left, box.tail!.x) - mm, right: Math.max(box.right, box.tail!.x) + mm,
+    top: Math.min(box.top, box.tail!.y) - mm, bottom: Math.max(box.bottom, box.tail!.y) + mm,
+  }));
+  const paddingOf = (box: FrameBox): Box | null => {
+    const edge = box.thickness / 2 + 0.3 * mm;
+    const inner = boundsOf(ink, width, height, { left: box.left + edge, right: box.right - edge, top: box.top + edge, bottom: box.bottom - edge });
+    if (!inner) return null;
+    const left = Math.max(0, inner.left - box.left - box.thickness / 2);
+    // 右の空きは行の長さしだいで広く出る。左と同じより広げると、元に無い折り返しができる。
+    return { left, right: Math.min(left, Math.max(0, box.right - box.thickness / 2 - inner.right)), top: Math.max(0, inner.top - box.top - box.thickness / 2), bottom: Math.max(0, box.bottom - box.thickness / 2 - inner.bottom) };
+  };
+  const flow = new Map<FrameBox, FlowBox>();
+  for (const box of boxes) {
+    if (box.tail || box.rows * box.columns > 1 || box.right - box.left < 15 * mm) continue;
+    const padding = paddingOf(box);
+    if (!padding) continue;
+    const outer = boxes
+      .filter((other) => other !== box && !other.tail && other.left <= box.left && other.right >= box.right && other.top <= box.top && other.bottom >= box.bottom)
+      .sort((a, b) => (a.right - a.left) - (b.right - b.left))[0];
+    const outerPadding = outer && paddingOf(outer);
+    const range = outer && outerPadding
+      ? { left: outer.left + outerPadding.left, right: outer.right - outerPadding.right }
+      : ranges.find((item) => box.left >= item.left - 2 * mm && box.right <= item.right + 2 * mm);
+    if (!range) continue;
+    const occupied = (y: number, from: number, to: number) => {
+      for (let x = Math.ceil(from); x <= to; x += 1) {
+        if (ink[y * width + x] && !floating.some((item) => x >= item.left && x <= item.right && y >= item.top && y <= item.bottom)) return true;
+      }
+      return false;
+    };
+    const beside = (from: number, to: number) => {
+      for (let y = Math.ceil(box.top + mm); y <= box.bottom - mm; y += 1) if (occupied(y, from, to)) return true;
+      return false;
+    };
+    /** 枠の外側で、次に文字か線が出てくるまでの空き。段の端まで何も無ければ、上は端まで、下は 0。 */
+    const gapFrom = (edge: number, step: -1 | 1) => {
+      let y = Math.round(edge + step * (box.thickness / 2 + 0.4 * mm));
+      while (y > body.top && y < body.bottom && !occupied(y, range.left, range.right)) y += step;
+      return step === 1 && y >= body.bottom ? 0 : Math.abs(y - edge);
+    };
+    if (beside(range.left + mm, box.left - mm) || beside(box.right + mm, range.right - mm)) continue;
+    flow.set(box, { margin: { left: Math.max(0, box.left - range.left), right: Math.max(0, range.right - box.right) }, ...(outer ? {} : { gap: { top: gapFrom(box.top, -1), bottom: gapFrom(box.bottom, 1) } }), padding });
+  }
+  return flow;
 }
 
 function paperOf(widthMm: number, heightMm: number): Pick<PageGeometry["pageLayout"], "preset" | "orientation" | "customSizeMm"> {

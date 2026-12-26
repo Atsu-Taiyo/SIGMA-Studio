@@ -35,11 +35,11 @@ PDFのページは、測った寸法（`pageLayout` `columnLayout` `columns` `he
 2. **段**: `update_column_layout` の `scope:"document"` に `columnLayout` をそのまま渡す。段の間の縦線は `columnRule` で引き、図形で描かない。
 3. **本文と枠**: 段ごとに上から順に `insert_content`（blocks）で入れる。次の段の先頭のブロックに `pagination:{"break":true}` を付ける。
    - 文字の大きさと行の送りは、段落の `fontSize`（`bodyFontSizePt`）と `lineHeight` に入れる。元の行の区切りどおりに段落を分け、行の間の空きは `spaceAfterPx`、字下げは全角空白で合わせる。
-   - 段の幅いっぱいの枠は `boxBlock`。`{"type":"boxBlock","styleId":"fancybox","frame":{"titleVisible":false,"borderWidthPx":1,"borderStyle":"solid","paddingPx":{"top":6,"right":6,"bottom":6,"left":6}},"blocks":[…]}` のように、線の太さ・種類（solid / dashed / dotted / double）・余白を元に合わせる。上辺に見出しが載る枠（`titleOnBorder`）は `styleId:"itembox"` と `title`。
-   - 段より狭い枠は、中の文を本文として入れ、枠の `insertShape`（`rectangle`、背面）をそのまま `insert_shape` に渡して重ねる。枠の中の行は、枠の `y` から `y+h` に収まるように前後の空きを決める。
+   - 文を囲む枠は `boxBlock` で、中の文をその `blocks` に入れる。寸法の `frames[].boxBlock` に `blocks` を足せば、そのまま使える。`{"type":"boxBlock","styleId":"fancybox","frame":{"titleVisible":false,"borderWidthPx":2,"borderStyle":"solid","marginPx":{"left":25,"right":110,"top":4,"bottom":12},"paddingPx":{"top":6,"right":6,"bottom":6,"left":6}},"blocks":[…]}`。`marginPx` は枠の外の空きで、`left` `right` は段の端から、`top` `bottom` は前後の行から（省略時10px）。箱の前後の段落に `spaceAfterPx` を重ねて足さない。上辺に見出しが載る枠は `styleId:"itembox"` と `title`。
+   - 本文の段落の上に `insert_shape` の `rectangle` を重ねて囲まない。行の送りが少しずれただけで、線が文字を貫く。四角形にするのは、中が空の枠と、横に別の文が並ぶ枠だけで、横に文が並ぶ枠の中の文は本文に入れず `kind:"text"` で同じ位置に置く。
    - 枠つきの問題番号は、段落の中の囲み文字（`edit_text` の `format_inline` の `boxed`）にする。番号と題が問題の区切りになっている教材は `edit_problem` でもよい。元に無い番号や見出しは増やさない。
 4. **吹き出しと線**: 本文が入ってから置く。`frames` `lines` `header.rule` の `insertShape` は `insert_shape` の引数そのもので、足すのは `fileId` `runId` `expectedRevision` `targetId` と、吹き出しの中身だけ。中身は文と数式が混ざれば `markdown`、文だけなら `text` で、元の行の区切りに合わせる。寸法が無いときは `kind:"callout"` に `x` `y` `w` `h` `tailTip`（枠の左上からの相対座標）`fontSize` `textAlign` `cornerRadius` `size` を見積もって渡す。
-5. **見比べる**: `render_page` に `compareWith:{"attachmentId":"…","pageNumber":1}` と `currentProposal:true` を渡す。`comparison.differences` の数字と、並んだ画像の両方を見て、用紙 → 段 → 枠の位置 → 改行 → 文字の順に直し、もう一度見比べる。枠が下へずれていくのは、行の送りか空きが元より広いしるし。1ページの元が2ページに分かれたら、文字の大きさ・行の送り・枠の余白を先に疑う。
+5. **見比べる**: `render_page` に `compareWith:{"attachmentId":"…","pageNumber":1}` と `currentProposal:true` を渡す。`comparison.differences` の数字（`crossedFrames` は線が文字に重なった枠）と、並んだ画像の両方を見て、用紙 → 段 → 枠の位置 → 改行 → 文字の順に直し、もう一度見比べる。枠が下へずれていくのは、行の送りか空きが元より広いしるし。1ページの元が2ページに分かれたら、文字の大きさ・行の送り・枠の余白を先に疑う。
 6. 複数ページは、1ページ目がそろってから同じ設定で続ける。ページの変わり目は次のページの先頭のブロックに `pagination:{"break":true}`。
 
 ## 判断ルール

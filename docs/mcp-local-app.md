@@ -360,7 +360,8 @@ SVGは、AIが教材へ入れられる絵の既定の形式です。部品ごと
 
 - 測るのは`lib/pdf-import/page-geometry.ts`です。用紙・余白・段と段の線・柱とページ番号・本文の文字の大きさ・枠・吹き出し・線を、`update_page_layout` / `update_column_layout` / `insert_shape`の引数と同じ名前と単位で返します。PDFの描画命令ではなく画素を読むので、スキャンしたPDFでも使えます。
 - 依頼の文面が再現を求めているとき (`asksToReproducePage`) だけ、最初の4ページの寸法をプロンプトへ載せます。続きのページと、当たらなかった依頼は`get_attached_media`の`pdf.pages[].geometry`で読めます。
-- 見比べは`render_page`の`compareWith`です。描いた紙面も同じ手順で測り、違いを`lib/pdf-import/page-geometry-diff.ts`で出します。
+- 文を囲む枠は、`boxBlock`として返します (`marginPx`は枠の外の空き、`paddingPx`は内側の余白)。本文の上に`insert_shape`の四角形を重ねると、行の送りが少しずれただけで線が文字を貫くためです。四角形になるのは、中が空の枠と、横に別の文が並ぶ枠だけです。
+- 見比べは`render_page`の`compareWith`です。線が文字に重なっている枠は`crossedFrames`に出ます。描いた紙面も同じ手順で測り、違いを`lib/pdf-import/page-geometry-diff.ts`で出します。
 
 ### 添付したPDFを画面で見る
 

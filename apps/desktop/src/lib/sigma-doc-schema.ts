@@ -468,6 +468,12 @@ export const BoxFrameSchema = z.object({
   bodyLineHeight: z.string().optional(),
   cornerStyle: z.enum(["sharp", "round"]).optional(),
   radiusPx: z.number().nonnegative().optional(),
+  marginPx: z.object({
+    left: z.number().nonnegative(),
+    right: z.number().nonnegative(),
+    top: z.number().nonnegative().optional(),
+    bottom: z.number().nonnegative().optional(),
+  }).optional(),
   paddingPx: BoxSpacingPxSchema.optional(),
   decorations: z.array(BoxDecorationSchema).optional(),
   custom: CustomFrameSchema.optional(),

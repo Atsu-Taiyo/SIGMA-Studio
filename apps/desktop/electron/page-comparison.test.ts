@@ -45,6 +45,7 @@ describe("measureRenderedPage", () => {
     const measured = await measureRenderedPage(page(1050, 1485, "#ffffff", true), { widthMm: 210, heightMm: 297 });
     expect(measured?.geometry.pageLayout).toMatchObject({ preset: "A4", orientation: "portrait" });
     expect(measured?.geometry.frames).toHaveLength(1);
-    expect(measured?.findFrame(measured.geometry.frames[0]!)).toMatchObject({ w: measured?.geometry.frames[0]!.w });
+    expect(measured?.probe.findFrame(measured.geometry.frames[0]!)).toMatchObject({ w: measured?.geometry.frames[0]!.w });
+    expect(measured?.probe.isCrossed(measured.geometry.frames[0]!)).toBe(false);
   });
 });

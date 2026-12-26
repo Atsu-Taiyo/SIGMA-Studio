@@ -13,6 +13,8 @@ export interface PageGeometryDiff {
   missingFrames?: PageGeometryFrame[];
   /** 対応する枠はあるが、位置・大きさ・線が違う。 */
   movedFrames?: Array<{ text?: string; source: FrameShape; current: FrameShape }>;
+  /** 線が文字に重なっている枠。 */
+  crossedFrames?: Array<{ text?: string; current: FrameShape }>;
   /** いまの紙面にだけある枠。 */
   extraFrames?: PageGeometryFrame[];
 }
@@ -22,11 +24,18 @@ const GAP_TOLERANCE_MM = 3;
 /** 上端は行の高さの積み重ねで動きやすい。横と大きさより広めに見る。 */
 const FRAME_TOLERANCE_PX = { x: 12, y: 20, size: 16 };
 
+/** いまの紙面の画素を直接確かめる手段。 */
+export interface RenderedPageProbe {
+  /** 測った枠の中に無かったとき、その場所に4辺の線があるかを探す。 */
+  findFrame(frame: PageGeometryFrame): PageGeometryFrame | null;
+  /** 枠の線が文字を貫いているか。 */
+  isCrossed(frame: PageGeometryFrame): boolean;
+}
+
 export function diffPageGeometry(
   source: PageGeometry,
   current: PageGeometry,
-  /** 測った枠の中に無かったとき、いまの紙面のその場所を直接確かめる。 */
-  findFrame?: (frame: PageGeometryFrame) => PageGeometryFrame | null,
+  probe?: RenderedPageProbe,
 ): PageGeometryDiff {
   const diff: PageGeometryDiff = {};
   const paper = ({ pageLayout: layout }: PageGeometry) => [
@@ -50,18 +59,20 @@ export function diffPageGeometry(
   const rest = current.frames.filter((frame) => !isBoxedCharacter(frame));
   const missing: PageGeometryFrame[] = [];
   const moved: NonNullable<PageGeometryDiff["movedFrames"]> = [];
+  const crossed: NonNullable<PageGeometryDiff["crossedFrames"]> = [];
   for (const frame of source.frames.filter((item) => !isBoxedCharacter(item))) {
     const distance = (other: PageGeometryFrame) => Math.abs(other.x - frame.x) + Math.abs(other.y - frame.y) + Math.abs(other.w - frame.w) + Math.abs(other.h - frame.h);
     const index = rest.reduce((best, other, candidate) => (best < 0 || distance(other) < distance(rest[best]!) ? candidate : best), -1);
     const match = index >= 0 ? rest[index]! : null;
     // 半分も重ならない枠は、別の枠。
     const measured = match && overlap(frame, match) >= 0.3 ? match : null;
-    const counterpart = measured ?? findFrame?.(frame) ?? null;
+    const counterpart = measured ?? probe?.findFrame(frame) ?? null;
     if (!counterpart) {
       missing.push(frame);
       continue;
     }
     if (measured) rest.splice(index, 1);
+    if (probe?.isCrossed(counterpart)) crossed.push({ ...(frame.text ? { text: frame.text } : {}), current: shapeOf(counterpart) });
     if (Math.abs(counterpart.x - frame.x) > FRAME_TOLERANCE_PX.x || Math.abs(counterpart.y - frame.y) > FRAME_TOLERANCE_PX.y
       || Math.abs(counterpart.w - frame.w) > FRAME_TOLERANCE_PX.size || Math.abs(counterpart.h - frame.h) > FRAME_TOLERANCE_PX.size
       || Math.abs(counterpart.lineWidthPx - frame.lineWidthPx) > 1 || (counterpart.style !== frame.style && ![counterpart.style, frame.style].every((style) => style === "dashed" || style === "dotted"))) {
@@ -70,6 +81,7 @@ export function diffPageGeometry(
   }
   if (missing.length > 0) diff.missingFrames = missing;
   if (moved.length > 0) diff.movedFrames = moved;
+  if (crossed.length > 0) diff.crossedFrames = crossed;
   if (rest.length > 0) diff.extraFrames = rest;
   return diff;
 }

@@ -27,6 +27,8 @@ import {
 } from "@/lib/custom-frame";
 
 const MINCHO_FONT_STACK = DEFAULT_SERIF_BODY_FONT_FAMILY;
+/** 箱の上下の空き。紙面の CSS の `--doc-box-margin` と同じ値。 */
+const DEFAULT_BOX_MARGIN_Y_PX = 10;
 const DEFAULT_CORNERBOX_TITLE_FONT_SIZE_PX = 32;
 const DEFAULT_CORNERBOX_BODY_FONT_SIZE_PX = 21;
 const DEFAULT_NOTEBOOK_FRAME_HEIGHT_PX = 57.35;
@@ -831,6 +833,7 @@ export function boxFrameStyleVars(frame: BoxFrameSpec, customImages: CustomFrame
 
 function builtInBoxFrameStyleVars(frame: BoxFrameSpec): Record<string, string> {
   const padding = frame.paddingPx ?? { top: 12, right: 14, bottom: 12, left: 14 };
+  const margin = frame.marginPx;
   const cornerSquares = findBoxDecoration(frame, "cornerSquares");
   const doubleRule = findBoxDecoration(frame, "doubleRule");
   const titleDoubleRule = findBoxDecoration(frame, "titleDoubleRule");
@@ -869,6 +872,10 @@ function builtInBoxFrameStyleVars(frame: BoxFrameSpec): Record<string, string> {
     ...(frame.bodyFontSizePx ? { "--sigma-doc-box-body-font-size": `${frame.bodyFontSizePx}px` } : {}),
     ...(frame.bodyLineHeight ? { "--sigma-doc-box-body-line-height": frame.bodyLineHeight } : {}),
     "--sigma-doc-box-radius": `${frame.cornerStyle === "round" ? frame.radiusPx ?? 8 : 0}px`,
+    ...(margin ? {
+      "--sigma-doc-box-margin": `${margin.top ?? DEFAULT_BOX_MARGIN_Y_PX}px ${margin.right}px ${margin.bottom ?? DEFAULT_BOX_MARGIN_Y_PX}px ${margin.left}px`,
+      "--sigma-doc-box-margin-x": `${margin.left + margin.right}px`,
+    } : {}),
     "--sigma-doc-box-padding-top": `${padding.top}px`,
     "--sigma-doc-box-padding-right": `${padding.right}px`,
     "--sigma-doc-box-padding-bottom": `${padding.bottom}px`,

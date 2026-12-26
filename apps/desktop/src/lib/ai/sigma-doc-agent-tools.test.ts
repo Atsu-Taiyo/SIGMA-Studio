@@ -1456,6 +1456,9 @@ describe("SigmaDoc draft mutation tools", () => {
       type: "list",
       items: [{ children: [{ type: "text", text: "一つ" }] }, { children: [{ type: "text", text: "二つ" }] }],
     });
+    expect(createShapeToolMarkdownBlocks("分母は $a$ を●\n$b$ を▲とみて").map((block) => block.type)).toEqual(["paragraph", "paragraph"]);
+    expect(createShapeToolMarkdownBlocks("- 一つ\n- 二つ").map((block) => block.type)).toEqual(["list"]);
+    expect(createShapeToolMarkdownBlocks("$$\nx\n+1\n$$")).toHaveLength(1);
     expect(() => createShapeToolMarkdownBlocks("")).toThrow();
   });
 

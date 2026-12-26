@@ -25,6 +25,13 @@ import {
 import type { BoxBlockNode, BoxFrameSpec, CustomFrame } from "@/features/document";
 import { getCustomFrameStyle } from "@/lib/custom-frame";
 
+it("insets a box narrower than its column only when it says so", () => {
+  expect(boxFrameStyleVars({ marginPx: { left: 25, right: 110, top: 0 } })).toMatchObject({
+    "--sigma-doc-box-margin": "0px 110px 10px 25px", "--sigma-doc-box-margin-x": "135px",
+  });
+  expect(boxFrameStyleVars({})).not.toHaveProperty("--sigma-doc-box-margin");
+});
+
 describe("cornerbox frame", () => {
   it("uses default editor text size unless the user customizes it", () => {
     const created = createBoxBlock("cornerbox");

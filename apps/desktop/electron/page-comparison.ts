@@ -1,4 +1,5 @@
-import { analyzePageGeometry, findExpectedFrame, type PageGeometry, type PageGeometryFrame } from "@/lib/pdf-import/page-geometry";
+import { analyzePageGeometry, countLineCrossings, findExpectedFrame, type PageGeometry } from "@/lib/pdf-import/page-geometry";
+import type { RenderedPageProbe } from "@/lib/pdf-import/page-geometry-diff";
 import { inkOf } from "./page-ink";
 
 const GAP_PX = 24;
@@ -42,7 +43,7 @@ export async function composePageComparison(source: Uint8Array, current: Uint8Ar
 }
 
 /** 描いた紙面の寸法を、元の PDF と同じ手順で測る。 */
-export async function measureRenderedPage(png: Uint8Array, paper: { widthMm: number; heightMm: number }): Promise<{ geometry: PageGeometry; findFrame: (frame: PageGeometryFrame) => PageGeometryFrame | null } | null> {
+export async function measureRenderedPage(png: Uint8Array, paper: { widthMm: number; heightMm: number }): Promise<{ geometry: PageGeometry; probe: RenderedPageProbe } | null> {
   const { createCanvas, loadImage } = await import("@napi-rs/canvas");
   const image = await loadImage(Buffer.from(png));
   const canvas = createCanvas(image.width, image.height);
@@ -55,7 +56,7 @@ export async function measureRenderedPage(png: Uint8Array, paper: { widthMm: num
     const ink = inkOf(canvas, 2);
     const page = { ink, width: canvas.width, height: canvas.height, widthPt: paper.widthMm / 25.4 * 72, heightPt: paper.heightMm / 25.4 * 72 };
     const geometry = analyzePageGeometry(page);
-    return geometry ? { geometry, findFrame: (frame) => findExpectedFrame(page, frame) } : null;
+    return geometry ? { geometry, probe: { findFrame: (frame) => findExpectedFrame(page, frame), isCrossed: (frame) => countLineCrossings(page, frame) > 0 } } : null;
   } finally {
     canvas.width = 0;
     canvas.height = 0;

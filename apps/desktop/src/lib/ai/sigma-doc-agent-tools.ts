@@ -5978,8 +5978,18 @@ function isOverlayTextBlock(block: ParsedMarkdownBlock): block is OverlayTextBlo
     block.type === "divider";
 }
 
+/** 続けて書いた2行を別の段落にする。図形の狭い枠では、書き分けた行がそのまま行の区切りになる。 */
+function separateMarkdownLines(markdown: string): string {
+  const plain = (line: string | undefined) => line !== undefined && line.trim() !== "" && !/^\s*([-*+>#|]|\d+[.)]\s|```|\$\$)|^\s{2,}/.test(line);
+  let fenced = false;
+  return markdown.split("\n").flatMap((line, index, lines) => {
+    if (/^\s*(```|\$\$)/.test(line) && !/^\s*\$\$.+\$\$\s*$/.test(line)) fenced = !fenced;
+    return !fenced && plain(line) && plain(lines[index + 1]) ? [line, ""] : [line];
+  }).join("\n");
+}
+
 export function createShapeToolMarkdownBlocks(markdown: string): OverlayTextBlock[] {
-  const parsed = parseMarkdownToTextFlowBlocks(markdown, { requireMarkdownSyntax: false });
+  const parsed = parseMarkdownToTextFlowBlocks(separateMarkdownLines(markdown), { requireMarkdownSyntax: false });
   if (!parsed || parsed.length === 0) {
     throw new Error(tv("tools.createShapeToolMarkdownEmpty"));
   }

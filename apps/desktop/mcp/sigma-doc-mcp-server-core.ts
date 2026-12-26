@@ -246,7 +246,7 @@ const PaginationInputSchema = z.preprocess(stripAbolishedPaginationInputKeys, z.
   break: z.boolean().optional().describe("このブロックから次のページへ送ります。段組み内では次の段へ送ります。"),
 }).strict());
 const RichInputSchema = z.union([z.string(), JsonRecordSchema]).describe(
-  '短い文章は文字列、構造化する場合は {type:"paragraph"|"heading"|"list"|"boxBlock", text?, runs?, spaceAfterPx?, pagination?:{break?}, ...}。図表の置き場は段落のspaceAfterPx（下余白、最大400px）で確保します。boxBlockはedit_problemのsolution、またはinsert_contentで問題の外の本文に追加できます。解答専用の囲み枠はsolutionに入れます。boxBlockの例: {type:"boxBlock", styleId:"fancybox", title:"タイトル", blocks:[...]}。タイトルなしの囲み枠はframe:{titleVisible:false}を指定します。2欄の帯の副題はsubtitleに文字列で指定します。利用可能なstyleId: fancybox|itembox|tcolorbox|tcolorbox-note|doublebox|shadebox|leftbar|dashedbox|ruledbox|screenbox|ovalbox|cornerbox。文章と数式を混ぜる例: {type:"paragraph",runs:["式 ",{type:"math",tex:"x^2"},"を考える。"]}。文字のrunは {type:"text",text,marks?,color?,fontSize?,reference?,...}。referenceは別の教材・素材へのリンクで、教材は{kind:"document",id:教材のfileId}です。新しく作るブロック・数式のIDはアプリが付けます(idを書いても使われません)。既存の文を書き換えるとき、元からあった数式は同じ式ならIDが残ります。',
+  '短い文章は文字列、構造化する場合は {type:"paragraph"|"heading"|"list"|"boxBlock", text?, runs?, spaceAfterPx?, pagination?:{break?}, ...}。図表の置き場は段落のspaceAfterPx（下余白、最大400px）で確保します。boxBlockはedit_problemのsolution、またはinsert_contentで問題の外の本文に追加できます。解答専用の囲み枠はsolutionに入れます。boxBlockの例: {type:"boxBlock", styleId:"fancybox", title:"タイトル", blocks:[...]}。タイトルなしの囲み枠はframe:{titleVisible:false}を指定します。本文より狭い枠はframe.marginPx:{left,right,top?,bottom?}で左右を空けます（上下は省略時10px）（本文の上にinsert_shapeの四角形を重ねません）。2欄の帯の副題はsubtitleに文字列で指定します。利用可能なstyleId: fancybox|itembox|tcolorbox|tcolorbox-note|doublebox|shadebox|leftbar|dashedbox|ruledbox|screenbox|ovalbox|cornerbox。文章と数式を混ぜる例: {type:"paragraph",runs:["式 ",{type:"math",tex:"x^2"},"を考える。"]}。文字のrunは {type:"text",text,marks?,color?,fontSize?,reference?,...}。referenceは別の教材・素材へのリンクで、教材は{kind:"document",id:教材のfileId}です。新しく作るブロック・数式のIDはアプリが付けます(idを書いても使われません)。既存の文を書き換えるとき、元からあった数式は同じ式ならIDが残ります。',
 ).meta({ id: "RichInput" });
 const InlineFormatBoxInputSchema = z.object({
   enabled: z.boolean().describe("trueで囲みを追加、falseで囲みとその設定を削除します。"),
@@ -395,7 +395,7 @@ const ShapeToolInputSchema = {
   label: z.string().optional().describe("図形内または図形に付属する短いラベル。独立注記は kind:text の text/tex を使います。"),
   text: z.string().optional().describe("kind:text/calloutの通常文。数式だけの注記はtexを使います。"),
   tex: z.string().optional().describe('kind:text/calloutのMathLive TeX。例: "\\\\angle ABC=60^\\\\circ"。$...$区切りは入れません。'),
-  markdown: z.string().optional().describe('kind:text/calloutの複数段落リッチテキスト。文と数式が混ざる注記もこれで書きます。insert_contentのmarkdownと同じ規則(見出し・リスト・$...$数式)。text/tex/labelとは併用不可。'),
+  markdown: z.string().optional().describe('kind:text/calloutの複数段落リッチテキスト。文と数式が混ざる注記もこれで書きます。insert_contentのmarkdownと同じ規則(見出し・リスト・$...$数式)で、改行した所で行が分かれます。text/tex/labelとは併用不可。'),
   points: z.array(OverlayPointInputSchema).min(2).max(24).optional().describe("line/arrow/polyline/curve/freehandの点列。x/yと同じページ左上基準の絶対座標で、折れ線は経路の順に指定します。円や楕円の近似には使いません。"),
   start: OverlayPointInputSchema.optional().describe("line/arrowの開始点(ページ左上基準の絶対座標)。pointsの代わりにendと対で指定できます。"),
   end: OverlayPointInputSchema.optional().describe("line/arrowの終点(ページ左上基準の絶対座標)。pointsの代わりにstartと対で指定できます。"),
@@ -6689,7 +6689,7 @@ async function comparePageWithAttachment(input: {
       ...(flow.columnRule && flow.columnRule.style !== "none" ? { columnRule: { style: flow.columnRule.style, widthPx: flow.columnRule.widthPx } } : {}),
     },
   } : measured?.geometry;
-  const differences = source.geometry && current ? diffPageGeometry(source.geometry, current, measured?.findFrame) : null;
+  const differences = source.geometry && current ? diffPageGeometry(source.geometry, current, measured?.probe) : null;
   const where = arrangement === "stacked" ? "上が元のページ、下が今の紙面" : "左が元のページ、右が今の紙面";
   const remaining = differences ? describeRemainingDifferences(differences) : "";
   return {
@@ -6708,7 +6708,8 @@ function nextStepForDifferences(differences: PageGeometryDiff): string {
     differences.paper || differences.marginsMm ? "update_page_layoutで用紙と余白をsourceの値にします。" : "",
     differences.columns ? "update_column_layoutで段をsourceの値にします。" : "",
     differences.missingFrames || differences.missingHeaderRule
-      ? "differencesのinsertShapeを、残らず1つずつinsert_shapeに渡します(吹き出しは中身のtextかmarkdownを足し、本文に入れた同じ文は消します)。insertShapeの無い枠は、本文の箱(boxBlock)か囲み文字にします。" : "",
+      ? "boxBlockの付いた枠は、囲む文をblocksに入れた本文の箱にします(本文に入れた同じ段落は箱に移し、上に四角形を重ねません)。insertShapeの付いた枠と線は、残らず1つずつinsert_shapeに渡します(吹き出しは中身のtextかmarkdownを足し、本文に入れた同じ文は消します)。どちらも無い枠は表か囲み文字にします。" : "",
+    differences.crossedFrames ? "線が文字に重なる枠は、本文の上に置いた四角形ならdelete_shapesで消し、中の段落をboxBlockに移します。吹き出しなら、中の文字がはみ出していれば文字の大きさか改行を直し、外の本文が触れていれば本文の送りか空きを元に合わせます。" : "",
     differences.movedFrames ? "位置がずれた枠は、本文の箱なら前の行の送り・空き・文字の大きさを、図形ならupdate_shapeで位置と大きさを直します。" : "",
     differences.extraFrames ? "元に無い枠は消します。" : "",
   ].join("");
@@ -6722,6 +6723,7 @@ function describeRemainingDifferences(differences: PageGeometryDiff): string {
     differences.missingHeaderRule ? "柱の下の線が無い" : "",
     differences.missingFrames ? `無い枠${differences.missingFrames.length}個` : "",
     differences.movedFrames ? `位置や線が違う枠${differences.movedFrames.length}個` : "",
+    differences.crossedFrames ? `線が文字に重なる枠${differences.crossedFrames.length}個` : "",
     differences.extraFrames ? `元に無い枠${differences.extraFrames.length}個` : "",
   ].filter(Boolean).join("・");
 }

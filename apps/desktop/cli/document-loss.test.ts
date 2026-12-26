@@ -319,7 +319,8 @@ it("knows every field of the schema, so that none is abolished or rewritten unno
     layoutSection.layout: columnCount columnGapMm columnRule columnStartIds columnWidths
     layoutSection.layout.columnRule: style widthPx color
     boxBlock: id pagination* spaceAfterPx* type styleId title subtitle blocks frame
-    boxBlock.frame: titleVisible borderWidthPx borderColor borderStyle backgroundColor titleBackgroundColor titleColor titleAlign titlePosition titleFontWeight titleFontFamily titleFontSizePx titleLineHeight bodyColor bodyAlign bodyFontFamily bodyFontSizePx bodyLineHeight cornerStyle radiusPx paddingPx decorations custom
+    boxBlock.frame: titleVisible borderWidthPx borderColor borderStyle backgroundColor titleBackgroundColor titleColor titleAlign titlePosition titleFontWeight titleFontFamily titleFontSizePx titleLineHeight bodyColor bodyAlign bodyFontFamily bodyFontSizePx bodyLineHeight cornerStyle radiusPx marginPx paddingPx decorations custom
+    boxBlock.frame.marginPx: left right top bottom
     boxBlock.frame.paddingPx: top right bottom left
     cornerSquares: type sizePx color
     doubleRule: type offsetPx widthPx color
