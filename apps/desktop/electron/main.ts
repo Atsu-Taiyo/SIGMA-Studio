@@ -105,7 +105,7 @@ import { registerMaterialsIpc } from "./ipc/materials";
 import { registerStorageIpc } from "./ipc/storage";
 import { DesktopSharedCatalog } from "./collaboration/catalog";
 import { catalogSessionsPort } from "./collaboration/catalog-port";
-import { SHARE_LINK_SCHEME } from "@/features/collaboration/model/share-link";
+import { registerLinkProtocol } from "./link-protocol";
 import { ShareLinkQueue } from "./collaboration/share-link-queue";
 import { registerCatalogIpc } from "./collaboration/catalog-ipc";
 import { CollaborationSessions } from "./collaboration/sessions";
@@ -2125,8 +2125,8 @@ app.whenReady().then(async () => {
     failStartup(error);
     return;
   }
-  // Development instances must not take over the installed app's URL association.
-  if (app.isPackaged) app.setAsDefaultProtocolClient(SHARE_LINK_SCHEME);
+  // Registry access can be blocked by Windows policy. Keep the installer's association in that case.
+  void registerLinkProtocol(app).catch(() => console.warn("[desktop] Could not register application links"));
   void sharedCatalog.refresh().then(status => status.state === "ready" ? sharedCatalog.recoverPending() : undefined).catch(() => {});
   startLocalStoreWatch();
   startLocalProposalWatch();
