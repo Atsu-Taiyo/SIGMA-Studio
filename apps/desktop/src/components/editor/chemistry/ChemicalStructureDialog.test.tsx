@@ -63,3 +63,43 @@ it("selects a completed template", async () => {
     await act(async () => root.unmount());
   }
 });
+
+it("keeps an unfinished drawing through dismissal, coalesces typing and closes cleanly after undo", async () => {
+  setAppLocale("ja");
+  const root = createRoot(document.createElement("div"));
+  const onClose = vi.fn(), onInsert = vi.fn();
+  const press = (name: string) => act(async () => {
+    const button = [...document.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") ?? b.textContent) === name)!;
+    button.click();
+  });
+  const escape = () => act(async () => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  });
+  try {
+    await act(async () => root.render(<ChemicalStructureDialog onInsert={onInsert} onClose={onClose} />));
+    await press("新しく描く");
+    const field = document.querySelector<HTMLInputElement>("input")!;
+    for (const label of ["N", "NH", "NH2"]) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, label);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(document.querySelector(".chemical-structure-svg")?.textContent).toBe(label);
+    }
+    await escape();
+    expect(onClose).not.toHaveBeenCalled();
+    await press("編集を続ける");
+    expect(field.value).toBe("NH2");
+    await press("元に戻す");
+    expect(document.querySelector(".chemical-structure-svg")?.textContent).toBe("C");
+    await escape();
+    expect(onClose).toHaveBeenCalledOnce();
+    await press("やり直す");
+    await act(async () => {
+      document.querySelector('[role="presentation"]')!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    });
+    await press("破棄して閉じる");
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(onInsert).not.toHaveBeenCalled();
+  } finally { await act(async () => root.unmount()); }
+});
