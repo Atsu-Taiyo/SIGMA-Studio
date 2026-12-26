@@ -47,7 +47,13 @@ const HS_WRITING_GUIDE: Record<string, WritingGuideCheck> = {
   '"format": "markdown"': { kind: "markdown" },
   "$…$": { kind: "shown", in: "$x=a$" },
   '"align": "center"': { kind: "shown", in: '"align": "center"' },
+  '"spaceAfterPx": 8': { kind: "shown", in: '"spaceAfterPx": 8' },
   "marks": { kind: "shown", in: '"marks": ["bold"]' },
+  "&": { kind: "shown", in: "&=" },
+  [String.raw`\begin`]: { kind: "shown", in: String.raw`\\begin` },
+  [String.raw`\\begin`]: { kind: "shown", in: String.raw`\\begin` },
+  [String.raw`\\`]: { kind: "shown", in: String.raw`\\\\` },
+  [String.raw`\\\\`]: { kind: "shown", in: String.raw`\\\\` },
   "$\\$5$": { kind: "shown", in: "$\\\\$5$" },
   '"$\\\\$5$"': { kind: "shown", in: "$\\\\$5$" },
   "**": { kind: "literal", input: "**答**" },
@@ -241,6 +247,28 @@ describe("official skill examples against the app-profile MCP tools", () => {
       expect(summarizeParagraphs(await EXAMPLE_PATHS[path]!(example))).toEqual(HS_EXAMPLE_PARAGRAPHS);
     },
   );
+
+  it.each(Object.keys(EXAMPLE_PATHS))("preserves all six multiline TeX examples in %s", async (path) => {
+    const formulas = await fences("sigma-hs-math-answers", "tex");
+    const [json] = await fences("sigma-hs-math-answers", "json");
+    const display = JSON.parse(json!)[1];
+    // 描画できても、等号の追加や左辺・条件の脱落で意味が変わる。別々の式は JSON 例と照合する。
+    expect(formulas).toEqual([
+      String.raw`\begin{aligned}h(x)&=x^{2}-4x+5\\&=(x-2)^{2}+1\\&\geqq 1\end{aligned}`,
+      String.raw`\begin{aligned}S&=(a_{1}-b_{1})^{2}\\&\quad{}+(a_{2}-b_{2})^{2}\\&\quad{}+(a_{3}-b_{3})^{2}\end{aligned}`,
+      display.runs[0].tex,
+      String.raw`\begin{aligned}&x>0\\&x+y=3\end{aligned}`,
+      String.raw`|x-1|=\begin{cases}1-x & (x<1)\\x-1 & (x\geqq 1)\end{cases}`,
+      String.raw`\begin{cases}x+y=3\\x-y=1\end{cases}`,
+    ]);
+
+    const paragraphs = formulas.map((tex) => ({ ...display, runs: [{ ...display.runs[0], tex }] }));
+    const written = await EXAMPLE_PATHS[path]!(paragraphs);
+    expect(written).toMatchObject(formulas.map(() => ({ spaceAfterPx: 8 })));
+    expect(summarizeParagraphs(written)).toEqual(
+      formulas.map((tex) => ({ align: "center", runs: [`math:${tex}`] })),
+    );
+  });
 
   it("keeps as written what sigma-hs-math-answers says an array string keeps", async () => {
     const inputs = [...new Set(Object.values(HS_WRITING_GUIDE).flatMap((check) => check.kind === "literal" ? [check.input] : []))];
