@@ -19,7 +19,7 @@ it("draws at the pin before paint and stays there while the next stroke is laid 
   let frame: FrameRequestCallback;
   vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => { frame = run; return 1; });
   function View({ overlay }: { overlay: PageOverlay }) {
-    const view = useInkLayout(canvas, overlay, doc, 0, 1);
+    const view = useInkLayout(canvas, overlay, doc, 0);
     return <span>{view.overlaySnapshot!.shapes[0].y}</span>;
   }
   try {
