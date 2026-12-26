@@ -33,6 +33,8 @@ import {
 import type { TiptapDoc } from "@/lib/tiptap-adapter";
 import { onceFontsAreLoaded } from "../text-flow/measured-fonts";
 
+import { requestInlineMathEdit } from "@/components/tiptap/inline-math-edit-request";
+import { chemicalFormula } from "../chemistry/formula-label";
 import { OverlayTextBlockAttrs } from "./overlay-text-block-attrs";
 import { OverlayTextShapeSpaceHandle } from "./text-shape-space-after-handle";
 import {
@@ -231,6 +233,7 @@ export function OverlayTextShapeEditor({
     }
   }, [editing, editor, externalRevision, shape.props.blocks]);
 
+  const reactionId = chemicalFormula(shape)?.id;
   useEffect(() => {
     if (!editing || !editor || editor.isFocused) {
       return;
@@ -241,9 +244,10 @@ export function OverlayTextShapeEditor({
       editor.view.dispatch(editor.state.tr.setSelection(Selection.atEnd(editor.state.doc)));
       editor.view.focus();
       editor.commands.scrollIntoView();
+      if (reactionId) requestInlineMathEdit(editor, reactionId);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [editing, editor]);
+  }, [editing, editor, reactionId]);
 
   const isCallout = shape.type === "callout";
   const lineHeightPx = getTextShapeRenderedLineHeightPx(shape);

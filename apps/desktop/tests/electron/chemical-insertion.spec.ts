@@ -159,7 +159,7 @@ test("build phenol and ammonium on screen and preserve the edited diagrams in Si
     const guide = editor.locator("line[stroke-dasharray]");
     await expect(editor.locator("line[stroke-dasharray] + circle")).toBeVisible();
     expect(await guide.evaluate(line => Number(line.getAttribute("y2")) - Number(line.getAttribute("y1")))).toBeLessThan(0);
-    await page.keyboard.type("OH");
+    await editor.getByRole("textbox", { name: "次の原子" }).fill("OH");
     await shot("01-direction");
     await page.keyboard.press("Enter");
     await expect(diagram).toHaveText("OH");
@@ -168,18 +168,19 @@ test("build phenol and ammonium on screen and preserve the edited diagrams in Si
     await page.keyboard.press("ControlOrMeta+z");
     await expect(diagram).toHaveText("");
     await button("頂点 1").click();
-    await button("OH").click();
+    await editor.getByRole("textbox", { name: "次の原子" }).fill("OH");
+    await button("結合を追加").click();
     await expect(diagram).toHaveText("OH");
     // Change the new bond with the double bond tool. Undo the deletion and the order change separately.
-    await button("二重結合").click();
     await button("結合 7（1 本）").click();
+    await button("二重結合").click();
     await expect(button("結合 7（2 本）")).toBeVisible();
     await page.keyboard.press("Delete");
     await expect(diagram.locator("line")).toHaveCount(9);
     await button("元に戻す").click();
     await expect(diagram.locator("line")).toHaveCount(11);
     await button("元に戻す").click();
-    await button("適用").click();
+    await button("閉じる").click();
     await expect(ring.locator(".chemical-structure-svg")).toHaveText("OH");
     await page.keyboard.press("ControlOrMeta+z");
     await expect(ring.locator(".chemical-structure-svg")).toHaveText("");
@@ -191,7 +192,7 @@ test("build phenol and ammonium on screen and preserve the edited diagrams in Si
     await nitrogen.click({ button: "right" });
     await page.getByRole("menuitem", { name: "構造式を編集" }).click();
     await button("原子 1 N").click();
-    await page.keyboard.type("H");
+    await editor.getByRole("textbox", { name: "次の原子" }).fill("H");
     await page.keyboard.press("Enter");
     await expect(diagram).toHaveText("NHHHH");
     await button("原子 1 N").click();
@@ -202,7 +203,7 @@ test("build phenol and ammonium on screen and preserve the edited diagrams in Si
     await button("括弧の外の電荷を増やす").click();
     await expect(diagram).toHaveText("NHHHH2+");
     await button("括弧の外の電荷を減らす").click();
-    await button("適用").click();
+    await button("閉じる").click();
     await expect(nitrogen.locator(".chemical-structure-svg")).toHaveText("NHHHH+");
     await shot("04-applied");
 
@@ -316,7 +317,7 @@ test("a CLI-created material prints the chemical diagrams shown in the editor", 
     await expect(editor.locator(".chemical-structure-svg")).toHaveText("OH−");
     await page.mouse.move(5, 5);
     await page.screenshot({ path: info.outputPath("chemistry-05-hydroxide.png"), animations: "disabled" });
-    await part("適用").click();
+    await part("閉じる").click();
     const hydroxide = page.locator(`.overlay-shape-chemicalStructureShape[data-overlay-shape-id="${waterId}"]`);
     await expect(hydroxide.locator(".chemical-structure-svg")).toHaveText("OH−");
     await expect(hydroxide.locator("circle")).toHaveCount(8);
@@ -342,11 +343,10 @@ test("draw textbook molecules from a carbon, including both alanine configuratio
       steps++;
     }
     async function rename(label: string) {
-      await click("ラベルを変更");
       await click(label);
     }
     async function add(label: string, angle: number) {
-      await editor.getByRole("textbox", { name: "元素・原子団" }).fill(label);
+      await editor.getByRole("textbox", { name: "次の原子" }).fill(label);
       steps++;
       await click(`右から時計回りに${angle}°へ追加`);
     }
@@ -363,7 +363,7 @@ test("draw textbook molecules from a carbon, including both alanine configuratio
     await editor.screenshot({ path: info.outputPath("chemistry-start.png") });
     await rename("CH3");
     await add("CH2", 0);
-    await editor.getByRole("textbox", { name: "元素・原子団" }).fill("OH");
+    await editor.getByRole("textbox", { name: "次の原子" }).fill("OH");
     steps++;
     await editor.getByRole("button", { name: "右から時計回りに0°へ追加" }).hover();
     const ghost = editor.locator('svg > g[opacity="0.5"] text');
@@ -408,8 +408,8 @@ test("draw textbook molecules from a carbon, including both alanine configuratio
       await add(label, angle);
       if (i === 4) await progressShot("beta-glucose");
     }
-    await click("太線");
     await click("結合 5（1 本）");
+    await click("太線");
     await expect(svg.locator('line[stroke-width="5"]')).toHaveCount(1);
     await capture("manual-glucose");
     await click("ハース式");

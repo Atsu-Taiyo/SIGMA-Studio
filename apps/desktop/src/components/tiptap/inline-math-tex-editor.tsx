@@ -13,11 +13,18 @@ import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
 import { TexCommandReferenceDialog } from "@/components/editor/TexCommandReferenceDialog";
 import { MathPreview } from "@/features/rendering/adapters/react";
 import { AiProposalDecisionButton } from "@/components/ui/ai/AiProposalDecisionButton";
-import { IconButton } from "@/components/ui/Button";
+import { insertTemplateIntoFocusedInlineMathField } from "./inline-math-type-ahead";
+import { Inline } from "@/components/ui/layout";
+import { Button, IconButton } from "@/components/ui/Button";
 
 import styles from "./inline-math-tex-editor.module.css";
 import { getInlineMathTexHighlightSegments } from "./inline-math-tex-highlight";
 import { useT } from "@/lib/i18n/react";
+
+const REACTION_SYMBOLS = [
+  ["+", " + "], ["→", " -> "], ["⇌", " <=> "], ["↑", " ^"], ["↓", " v"],
+  ["⁺", "^+"], ["⁻", "^-"], ["²⁺", "^2+"], ["²⁻", "^2-"],
+] as const;
 
 const TEX_FIELD_MIN_HEIGHT_PX = 68;
 const TEX_FIELD_VIEWPORT_CLEARANCE_PX = 48;
@@ -65,6 +72,7 @@ export const InlineMathTexEditor = forwardRef<HTMLTextAreaElement, InlineMathTex
     textareaProps,
   }, forwardedRef) {
     const t = useT("editor");
+    const tShape = useT("shape");
     const [commandReferenceOpen, setCommandReferenceOpen] = useState(false);
     const previewRef = useRef<HTMLSpanElement | null>(null);
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -249,6 +257,21 @@ export const InlineMathTexEditor = forwardRef<HTMLTextAreaElement, InlineMathTex
               />
             </div>
           </div>
+          {/\\ce\s*\{/.test(tex) && (
+            <Inline gap="xs" wrap className={styles.reaction} role="group" aria-label={tShape("mathTemplateGroup.chemistry")}
+              onPointerDown={event => { event.preventDefault(); onInteractionPointerDown(event); }}
+              onMouseDown={event => event.preventDefault()}>
+              {REACTION_SYMBOLS.map(([symbol, source]) =>
+                <Button key={symbol} size="sm" disabled={locked} onClick={() => {
+                  const input = textareaRef.current;
+                  if (!input) return;
+                  input.focus({ preventScroll: true });
+                  // The initial caret is after the command. Put symbols inside its closing brace.
+                  if (input.selectionStart === tex.length && tex.endsWith("}")) input.setSelectionRange(tex.length - 1, tex.length - 1);
+                  insertTemplateIntoFocusedInlineMathField(source);
+                }}>{symbol}</Button>)}
+            </Inline>
+          )}
         </ToolbarPopover>
         {commandReferenceOpen ? (
           <TexCommandReferenceDialog
