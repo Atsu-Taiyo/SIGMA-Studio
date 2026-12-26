@@ -693,6 +693,7 @@ const {
   const [bodyOverlayModeStatus, setBodyOverlayModeStatus] = useState<OverlayModeStatus | null>(null);
   const [overlayBackgroundLayerElement, setOverlayBackgroundLayerElement] = useState<HTMLDivElement | null>(null);
   const [pageControlsLayerElement, setPageControlsLayerElement] = useState<HTMLDivElement | null>(null);
+  const [glass, setGlass] = useState<HTMLDivElement | null>(null);
   const [shortcutOverlayActionRequest, setShortcutOverlayActionRequest] = useState<OverlayActionRequest | null>(null);
   const [selectPointRequest, setSelectPointRequest] = useState<OverlaySelectPointRequest | null>(null);
   const overlayDestructiveSelectionCountRef = useRef(overlaySelection.selectedCount);
@@ -723,7 +724,7 @@ const {
   const spaceAfterSessionRef = useRef(new SpaceAfterDragSession());
   /** 直近にホバー解決した位置。文書が変わった後につまみを置き直すのに使う。 */
   const lastAffordancePointRef = useRef<{ x: number; y: number } | null>(null);
-  const lastAffordanceLayoutRevisionRef = useRef(0);
+  const lastAffordanceLayoutRef = useRef({ revision: 0, zoom });
   /** 下余白コミットの再計測予約。通常の本文更新も下の coalesced effect で再計測する。 */
   const spaceAfterHoverRefreshRef = useRef(false);
   // Ids and their measured boxes move together: both are captured when the handle is clicked,
@@ -1229,7 +1230,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   const overlayPageHeightPx = isWhiteboard ? 20000 : pageHeightPx;
   // Before the first measurement every unresolved block anchor falls on page one.
   const showAnchoredShapes = !loadingBody || layoutViewState.input?.documentId === pageDocument.docId;
-  const drawingOverlay=useInkLayout(canvasRef,overlay,pageDocument,layoutViewState.revision,zoom);
+  const drawingOverlay=useInkLayout(canvasRef,overlay,pageDocument,layoutViewState.revision);
   const overlayView = useMemo(
     () => measurePerformance("PageCanvasEditor.createResolvedOverlayView", () => createResolvedOverlayView(
       drawingOverlay,
@@ -1747,11 +1748,13 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   // 文書更新後に、静止中のポインタから singleton affordance を取り直す。Enter / Backspace /
   // 貼り付け / 通常入力のどれも行高と改ページ位置を変え得るため、space-after 操作だけを
   // 特別扱いすると座標が古いまま残る。React 更新後の rAF へ集約し、1 文書更新につき最大1回、
-  // 寸法が確定した DOM を測る (pointermove 中の再レンダーは増やさない)。
+  // 寸法が確定した DOM を測る (pointermove 中の再レンダーは増やさない)。拡大率だけの変化では紙面を
+  // 測り直さないが、止まったポインタの下の本文は動くので、ここは同じように取り直す。
   useEffect(() => {
-    const previousRevision = lastAffordanceLayoutRevisionRef.current;
+    const last = lastAffordanceLayoutRef.current;
     const revision = layoutViewState.revision;
-    lastAffordanceLayoutRevisionRef.current = revision;
+    lastAffordanceLayoutRef.current = { revision, zoom };
+    const previousRevision = last.zoom === zoom ? last.revision : revision - 1;
     const point = lastAffordancePointRef.current;
     if (!point || revision <= previousRevision || spaceAfterSessionRef.current.isDragging) return;
     const frame = window.requestAnimationFrame(() => {
@@ -1766,7 +1769,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       }).hover);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [layoutViewState.revision, resolveBlockAffordanceAtPoint]);
+  }, [layoutViewState.revision, resolveBlockAffordanceAtPoint, zoom]);
 
   const resetBlockSpaceAfter = useCallback((blockId: string) => {
     spaceAfterHoverRefreshRef.current = true;
@@ -2834,9 +2837,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   }, [dragIndex, openBodyContextMenu, openProblemActionMenu, pageDocument, problemDisplay]);
 
   const updateBodyOverlay = useCallback((nextOverlay: PageOverlay, options?: OverlayChangeOptions) => {
-    const overlayLayer = window.document.querySelector<HTMLElement>(".overlay-canvas-editor") ??
-      overlayBackgroundLayerElement ??
-      window.document.querySelector<HTMLElement>(".page-overlay-background-layer");
+    const overlayLayer = window.document.querySelector<HTMLElement>(".overlay-canvas-editor") ?? canvasRef.current;
     const materialized = materializeEmptyProblemAreaOverlayAnchors(
       nextOverlay,
       pageDocument,
@@ -2850,7 +2851,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       onAddProblemBlock(addition.problemId, addition.area, addition.block);
     }
     onOverlayChange(materialized.overlay, options);
-  }, [editorExtensions?.overlayEditPolicy?.preservedShapeIds, flowElement, onAddProblemBlock, onOverlayChange, overlayBackgroundLayerElement, pageDocument, pageWidthPx, totalHeight]);
+  }, [editorExtensions?.overlayEditPolicy?.preservedShapeIds, flowElement, onAddProblemBlock, onOverlayChange, pageDocument, pageWidthPx, totalHeight]);
 
   // 図形の編集面は、箱を閉じた後も紙面に残っている。
   const editNotebookRegion = useCallback((kind: RunningRegionKind | null, page?: number) => {
@@ -3133,6 +3134,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     const size = displayCanvasSize(arrangement, pageCount);
     return { height: `${size.height}px`, width: `${size.width}px` };
   }, [arrangement, pageCount, totalHeight]);
+  // 紙の外箱。紙に重なるガラス (`.page-glass`) も同じ場所に組む。
+  const stackClassName = showComments && commentPanel ? "comments-visible" : "";
+  const stackStyle = { "--overlay-bleed-x": `${bleed.x}px`, "--overlay-bleed-top": `${bleed.top}px` } as CSSProperties;
 
   // しきい値で「描かない」を決めるので CSS 変数の算術では書けない (whiteboard-background.ts のコメント)。
   const whiteboardBackgroundStyle = useMemo(() => getWhiteboardBackgroundStyle({
@@ -3309,6 +3313,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
               />
               {overlayPresentation?.floatingContent}
             </div>
+            <div className="whiteboard-glass" />
             <div className="whiteboard-canvas-controls">
             {/* コミットの土台は draft ではなく `layout`。ルーラーのドラッグ中など
                 プレビュー用の draft が生きている状態で押されたら、それを一緒に
@@ -3398,11 +3403,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       >
       <div
         ref={setStackRef}
-        className={`page-stack ${showComments && commentPanel ? "comments-visible" : ""}`}
-        style={{
-          '--overlay-bleed-x': `${bleed.x}px`,
-          '--overlay-bleed-top': `${bleed.top}px`,
-        } as React.CSSProperties}
+        className={`page-stack ${stackClassName}`}
+        style={stackStyle}
         onPointerDownCapture={handlePagePointerDownCapture}
       >
         <div
@@ -3478,7 +3480,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
             ))}
           </div>
           {!isPagedRender && arrangement.columns === 1 && renderBelowPages?.({
-            layout: layoutViewState, height: pageHeightPx, stride: pageHeightPx + PAGE_GAP_PX, pattern: sheetBackgroundStyle(pageCount - 1), zoom,
+            layout: layoutViewState, height: pageHeightPx, stride: pageHeightPx + PAGE_GAP_PX, pattern: sheetBackgroundStyle(pageCount - 1), zoom, glass,
           })}
 
           <div className="page-overlay-background-layer" ref={setOverlayBackgroundLayerElement} aria-hidden="true">
@@ -4146,6 +4148,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           )}
         </div>
       </div>
+      {!isPagedRender && <div className={`page-glass ${stackClassName}`} style={stackStyle}>
+        <div ref={setGlass} style={canvasDisplayStyle} />
+      </div>}
       {showSelectionCard && selectionActionPopover && (
         <SelectionActionPopover
           popover={selectionActionPopover}

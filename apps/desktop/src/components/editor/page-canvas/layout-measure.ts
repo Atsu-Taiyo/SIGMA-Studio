@@ -27,7 +27,6 @@ import { IDENTITY_PAGE_SHIFT } from "@/features/rendering/core";
 interface LineMeasureCacheEntry {
   contentRevision: string;
   element: HTMLElement;
-  zoomFactor: number;
   width: number;
   height: number;
   relLines: MeasuredLine[];
@@ -84,7 +83,7 @@ export function calculateReserveSpaceGaps(
 /**
  * どこまで測り直すか (`incremental-layout.ts` の `resolveMeasureScope` が決める)。
  *
- * - `all`: 全ブロック (初回・ズーム・用紙・フォント・幅の変化)。
+ * - `all`: 全ブロック (初回・用紙・フォント・幅の変化)。
  * - `fromUnit`: そのユニット以降だけ。打鍵で位置が動くのは打った場所より下だけなので、上の
  *   ブロックは前回の実測がそのまま正しい。1,500 段落では 1 打鍵あたりの
  *   `getBoundingClientRect` が 2 桁減る。
@@ -186,7 +185,6 @@ export function measureFlowBlocks(
       cached
       && cached.element === el
       && cached.contentRevision === contentRevision
-      && cached.zoomFactor === zoomFactor
       && Math.abs(cached.width - width) <= LINE_CACHE_EPSILON_PX
       && Math.abs(cached.height - height) <= LINE_CACHE_EPSILON_PX
     ) {
@@ -207,7 +205,6 @@ export function measureFlowBlocks(
       freshEntry = {
         contentRevision,
         element: el,
-        zoomFactor,
         width,
         height,
         relLines: lines.map((line) => ({
@@ -315,8 +312,8 @@ export function measureFlowBlocks(
       }
       segments.push({ unitId, entries });
     });
-    // ユニットの外のブロックは、この経路では前回のまま (動く原因 — 用紙設定・ズーム・
-    // フォント — はすべて全体計測に倒れる)。
+    // ユニットの外のブロックは、この経路では前回のまま (動く原因 — 用紙設定・フォント — は
+    // すべて全体計測に倒れる)。
     const outside = previousByUnitId.get(null);
     if (outside) {
       for (const entry of outside.entries) {

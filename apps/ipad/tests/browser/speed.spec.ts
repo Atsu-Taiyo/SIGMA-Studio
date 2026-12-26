@@ -104,6 +104,9 @@ for (const [mode, says] of [["partial", "部分"], ["stroke", "線ごと"]] as c
 test("線が5千本あるページの先に次の紙が出て、ページになる間、紙は引っかからずに動く", async ({ page }) => {
   test.setTimeout(120_000);
   await openInApp(page, notes.dense());
+  // On the iPad and on a Mac, what scrolls has a surface of its own, which is only moved. The WebKit which Playwright builds for
+  // Linux has none: unless the paper has one there, all its strokes are painted anew in each frame, which takes about a second.
+  if (process.platform === "linux") await page.addStyleTag({ content: ".page-stack { will-change: transform }" });
   await page.waitForTimeout(800);
   const measured = await page.evaluate(async () => {
     const scroller = document.querySelector<HTMLElement>(".tablet-editor:not([hidden]) .editor-canvas")!, mode = scroller.querySelector<HTMLElement>(".page-mode")!;

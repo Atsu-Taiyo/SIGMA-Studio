@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { ensurePageLayout,getPageMetrics,PAGE_GAP_PX,type OverlayShape,type PageOverlay } from "@/features/document";
+import { EDITOR_ZOOM_CHANGE_EVENT } from "@/features/rendering/adapters/editor-zoom-event";
 import { createBlankDocument } from "@/lib/blank-document";
 import { act,StrictMode,useLayoutEffect } from "react";
 import { createRoot,type Root } from "react-dom/client";
@@ -168,6 +169,70 @@ it("measures the window at paper scale even at 67% and restores the zoom when me
   } finally {
     stack.remove();
   }
+});
+
+// 拡大は紙を大きく描くだけで、本文の寸法も行も変わらない。測り直すと、長い教材ではズームのたびに画面が止まる。
+describe("a zoom", () => {
+  const zoom = async (value: number) => {
+    inputs = { ...inputs, geometry: { ...inputs.geometry, zoom: value } };
+    await act(async () => render());
+  };
+
+  it("measures nothing again, and says to what floats beside the page that it was zoomed", async () => {
+    const before = owner.layoutViewState, read = vi.fn(() => new DOMRect(0, 0, 1000, 200));
+    flow.getBoundingClientRect = read;
+    const told = vi.fn(), tell = (event: Event) => told((event as CustomEvent<{ zoom: number }>).detail.zoom);
+    window.addEventListener(EDITOR_ZOOM_CHANGE_EVENT, tell);
+    try {
+      await zoom(200);
+    } finally {
+      window.removeEventListener(EDITOR_ZOOM_CHANGE_EVENT, tell);
+    }
+    expect(read).not.toHaveBeenCalled();
+    expect(frames.size).toBe(0);
+    expect(owner.layoutViewState).toBe(before);
+    expect(told).toHaveBeenCalledWith(200);
+  });
+
+  // 開いた直後は、最初の計測の後に段落の中身が入る。次のフレームまで待つと、前のページ割りの紙が1度描かれてから飛ぶ。
+  it("measures at once, before the page is painted, where it had to be measured again anyway", async () => {
+    const live = observers.find(observer => !observer.disconnected)!, read = vi.fn(() => new DOMRect(0, 0, 500, 200));
+    await act(async () => live.callback([], live as unknown as ResizeObserver));
+    expect(frames.size).toBe(1);
+    flow.getBoundingClientRect = read;
+    await zoom(135);
+    expect(read).toHaveBeenCalled();
+  });
+
+  // 指で拡大している途中と放した後の滑りのあいだは、描かれている倍率が、確定した倍率と違う。
+  it("leaves all places in px of the paper, at whatever scale it is drawn while they are measured", async () => {
+    const stack = document.createElement("div"), paragraph = document.createElement("p");
+    paragraph.dataset.sigmaDocId = "body"; paragraph.textContent = "body";
+    flow.replaceWith(stack); stack.append(flow); editor.append(paragraph);
+    try {
+      for (const scale of [1, 2, .5]) {
+        stack.style.transform = `matrix(${scale}, 0, 0, ${scale}, 0, 0)`;
+        flow.getBoundingClientRect = () => new DOMRect(0, 0, 500 * scale, 800 * scale);
+        paragraph.getBoundingClientRect = () => new DOMRect(0, 90 * scale, 500 * scale, 40 * scale);
+        const live = observers.find(observer => !observer.disconnected)!;
+        await act(async () => { owner.markFullMeasureDirty("structural"); live.callback([], live as unknown as ResizeObserver); });
+        await flushFrames();
+        expect(owner.layoutViewState.blockRects.get("body"), `${scale}`).toMatchObject({ top: 90, width: 500, height: 40 });
+      }
+    } finally {
+      stack.remove();
+    }
+  });
+
+  it("lets go of the handle under a block, whose way was counted at the zoom before", async () => {
+    const cancel = vi.fn(), session = inputs.spaceAfter.spaceAfterSessionRef.current;
+    owner.cancelBlockSpaceAfterDragRef.current = cancel;
+    await zoom(150);
+    expect(cancel).not.toHaveBeenCalled();
+    session.beginCommit({ blockId: "block", px: 20, deltaPx: 10, bottomBefore: 50 });
+    await zoom(200);
+    expect(cancel).toHaveBeenCalledOnce();
+  });
 });
 
 // PDF とプレビューは、これが真になってから用紙に切る。

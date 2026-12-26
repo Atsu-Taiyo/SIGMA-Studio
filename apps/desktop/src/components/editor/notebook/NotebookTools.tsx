@@ -47,6 +47,7 @@ import { createInkLine, inkShapes, withInkShapes } from "@/lib/notebook-ink";
 import { storedNote } from "@/lib/notebook-next-sheets";
 import { downloadGeneratedFile } from "@/lib/download-file";
 import { findBlockElement } from "../page-canvas/comment-geometry";
+import { glassOver } from "../page-canvas/paper-glass";
 import { convertToSections, insertInk, notebookSections, setSheetBackground, splitSheet } from "@/lib/notebook";
 import { addShapes, addSheet, addStroke, carryFigures, editSelectedPages, findRoom, insertFigures, joinSheet, moveSheets, ownSheets, sheetLengths, type PaperBox, type SheetPlaces } from "@/lib/notebook-pages";
 import { sectionOfBlocks } from "@/features/document/model/page-section";
@@ -1550,12 +1551,14 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
         note={!discussion.currentUserId && peopleInNotebook(doc.comments).length ? t("notebook.fileMentionsHint") : undefined}
         panel={{ ...discussion, candidateAnchor: placeForComment(), onStartThread: startComment, bareComposer: tablet }}/> : <div className="notebook-pop" data-menu={menu} data-notebook-control="">{contents[menu]()}</div>}
     </ToolbarPopover>}
+    {/* The first of these: over one which has a surface of its own it would get one as well, with any tool. */}
     {canvas && createPortal(<>
-      {/* The first of these: over one which has a surface of its own it would get one as well, with any tool. */}
       {!wholeSheet && pointed}
       <LassoMark ref={loop} scale={scale}/>
       <div ref={ring} className="notebook-ring" hidden/>
       {sizing && <EraserOnPaper canvas={canvas} size={widthOf(preferences.eraserSize)} scale={scale} top={barBottom() + ISLANDS_REACH} slider={sizing}/>}
+    </>, glassOver(canvas))}
+    {canvas && createPortal(<>
       <FigureSketch ref={sketch} canvas={canvas} scale={scale} finish={() => figure.finish()} table={pulling && placing.part === "table" ? placement.tool : undefined}/>
       {isGraph(waiting) && <GraphOrigin key={waiting.id} fresh graph={waiting} canvas={canvas} pick={placement.pick}/>}
       <MovingLines ref={movingLines} canvas={canvas}/>

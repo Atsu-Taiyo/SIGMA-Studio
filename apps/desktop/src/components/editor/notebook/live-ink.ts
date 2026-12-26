@@ -1,6 +1,6 @@
 import type { OverlayPoint } from "@/features/document";
 import type { InkLine } from "@/features/drawing";
-import { inkMarkup } from "@/features/rendering/adapters/react";
+import { inkCorner, inkMarkup } from "@/features/rendering/adapters/react";
 
 const element = (canvas: HTMLElement, id: string) =>
   canvas.querySelector<HTMLElement>('[data-overlay-shape-id="' + CSS.escape(id) + '"]');
@@ -27,6 +27,9 @@ export class LiveInk {
     const parent = this.canvas.querySelector(layer) ?? this.canvas;
     if (this.svg.parentNode !== parent) parent.append(this.svg);
     this.svg.dataset.brush = stroke.props.ink.brush;
+    const corner = inkCorner(stroke);
+    this.svg.setAttribute("viewBox", `${corner.x} ${corner.y} 1 1`);
+    Object.assign(this.svg.style, { left: corner.x + "px", top: corner.y + "px" });
     draw(this.svg, stroke, this.id);
   }
   /** The mark under a hovering pencil is drawn once and only moves from then on. It is not part of the note. */

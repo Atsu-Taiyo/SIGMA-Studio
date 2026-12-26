@@ -13,7 +13,7 @@ afterEach(() => { act(() => root.unmount()); vi.useRealTimers(); vi.restoreAllMo
 /** A board, and each place it has been told of: the new one, or what floats would be put beside the old one. */
 function open(tool: NotebookTool = "pen") {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  document.body.innerHTML = '<div class="editor-canvas"><div class="page-canvas"><div></div></div></div>';
+  document.body.innerHTML = '<div class="editor-canvas"><div class="page-canvas"><div></div><div class="whiteboard-glass"></div></div></div>';
   const surface = document.querySelector(".editor-canvas")!, viewport = document.querySelector(".page-canvas")!, canvas = viewport.firstElementChild as HTMLElement;
   let camera: BoardCamera = { zoom: 100, panX: 0, panY: 0 }, view: NotebookView | undefined;
   const board: Board = { camera: () => camera, place: to => { camera = to; }, busy: () => false, release() {}, write() {} };
@@ -92,6 +92,22 @@ it("goes on from where it is drawn when it is sent, or taken by a finger, before
   act(() => { viewport.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, pointerType: "touch", isPrimary: true, clientX: 300, clientY: 300 })); });
   expect(told.at(-1)).toEqual({ zoom: 100, panX: second, panY: 0 });
   expect(canvas.style.transform).toBe("");
+});
+
+it("is a picture of its own only on its way, and the glass goes with it", () => {
+  const { board, canvas, finger, drawn } = touched(), glass = canvas.nextElementSibling as HTMLElement;
+  finger("down", 1, board, 300, 0);
+  finger("down", 2, board, 400, 10);
+  expect(canvas.hasAttribute("data-moving")).toBe(false);
+  finger("move", 1, board, 250, 30);
+  finger("move", 2, board, 450, 30);
+  expect(drawn()?.[2]).toBe(2);
+  expect(canvas.hasAttribute("data-moving")).toBe(true);
+  expect(glass.style.transform).toBe(canvas.style.transform);
+  // They rest for a moment before they leave.
+  finger("up", 1, board, 250, 1000);
+  finger("up", 2, board, 450, 1000);
+  expect([canvas.hasAttribute("data-moving"), canvas.style.transform, glass.style.transform]).toEqual([false, "", ""]);
 });
 
 /** A board with what a hand finds there, and fingers on it. How it is drawn then: where, and how large. */

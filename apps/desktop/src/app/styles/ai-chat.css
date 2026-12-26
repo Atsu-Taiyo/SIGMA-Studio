@@ -2744,7 +2744,8 @@
     display: none;
   }
 
-  .page-stack.comments-visible {
+  .page-stack.comments-visible,
+  .page-glass.comments-visible {
     padding-right: 0;
   }
 

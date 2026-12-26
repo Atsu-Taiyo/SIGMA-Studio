@@ -17,6 +17,7 @@ import {
   graph3DCopyShape, graph3DImageShape, placeBesideGraph3D, setGraph3DCamera, setGraph3DObjectTransform, setGraph3DSpec,
 } from "../overlay-canvas/graph3d-shape-edits";
 import { Graph3DInteractivePreview } from "../overlay-canvas/shape-interactive-body";
+import { glassOver } from "../page-canvas/paper-glass";
 
 type Change = (change: (doc: SigmaDocument) => SigmaDocument, options?: { historyGroup?: string; coalesce?: boolean }) => boolean;
 
@@ -31,9 +32,9 @@ const snapshotOf = (doc: SigmaDocument) => doc.pageLayout?.overlay?.overlaySnaps
 /**
  * The settings of a 3D figure on the paper: the panel of the editor of the material, and over the figure the same
  * live view that the editor of the material opens for editing, turned with a finger as there. The paper is drawn
- * still, so the view is put over the figure while the panel is open, on a layer the gestures of the paper do not
- * see; its picture is written to the figure as the editor of the material writes it, and once the panel is closed
- * the view stays, not to be touched, until the figure has its picture.
+ * still, so the view is put over the figure while the panel is open, on the glass over the paper (`paper-glass.ts`)
+ * where the gestures of the paper do not see it; its picture is written to the figure as the editor of the material
+ * writes it, and once the panel is closed the view stays, not to be touched, until the figure has its picture.
  */
 export function NotebookGraph3DSettings({ doc, shapeId, drawn, canvas, commit, close, chosen, undo, redo, touch }: {
   doc: SigmaDocument; shapeId: string;
@@ -129,6 +130,6 @@ export function NotebookGraph3DSettings({ doc, shapeId, drawn, canvas, commit, c
             onPreviewReady={(_, dataUrl, size, hash, options) => store(dataUrl, size, hash, options)}
             isPictureWanted={wanted}/>
         </div>
-      </div>, canvas)}
+      </div>, glassOver(canvas))}
   </>;
 }

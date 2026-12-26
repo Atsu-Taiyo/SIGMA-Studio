@@ -1,6 +1,6 @@
 "use client";
 
-export { inkMarkup } from "../svg/ink-svg";
+export { inkCorner, inkMarkup } from "../svg/ink-svg";
 export { sketchArrowhead, sketchLine, styledGeoPath } from "../svg/sketch-path";
 
 export { EmbeddedDocumentFonts, type ApplicationFontResolver } from "./EmbeddedDocumentFonts";
