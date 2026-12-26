@@ -1,0 +1,64 @@
+# Only to find out why a test is slow on Linux (#1154). It lives on this branch alone and is not to be merged.
+name: Linux probe (1154)
+
+on:
+  push:
+    branches: [Atsu-Taiyo/zoom-sharpness-1154-linux]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-probe-1154
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: probe ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.0-resolute
+      options: --ipc=host
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: final
+            ways: as it is,no strokes,surface for the paper,surface for the flow,large figure layers,no glass
+          - label: base
+            ways: as it is,no strokes
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        if: matrix.label == 'base'
+        with:
+          ref: 0d1dd9c72843606c1560402b966000f7d8a5da11
+          path: base
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.1"
+      - run: pnpm install --frozen-lockfile
+      - if: matrix.label == 'final'
+        run: node apps/ipad/build-web.mjs
+      - if: matrix.label == 'base'
+        working-directory: base
+        run: pnpm install --frozen-lockfile && node apps/ipad/build-web.mjs
+      - run: pnpm --filter @sigma-studio/desktop exec playwright install webkit
+      - env:
+          LABEL: ${{ matrix.label }}
+          WAYS: ${{ matrix.ways }}
+        run: |
+          nproc; grep -m1 "model name" /proc/cpuinfo || true
+          if [ "$LABEL" = base ]; then export SIGMA_NOTE_WEB="$PWD/base/apps/ipad/Web"; fi
+          export PROBE_OUT="$PWD/probe-$LABEL.jsonl"
+          pnpm --filter @sigma-studio/desktop exec playwright test --config ../ipad/tests/browser/playwright.config.mts --workers=1 --retries=0 --reporter=list zz-linux.spec.ts
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: probe-${{ matrix.label }}
+          path: probe-*.jsonl
+          retention-days: 7
