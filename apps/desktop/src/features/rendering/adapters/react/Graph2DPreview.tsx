@@ -280,6 +280,7 @@ function TexLabel({
         textAnchor={svgTextAnchor(align)}
         dominantBaseline={svgDominantBaseline(vAlign)}
         className={className}
+        // eslint-disable-next-line design-system/font-size-scale -- 静的 SVG のラベルを教材で指定したポイント数で描く
         style={fontSize !== undefined ? { fontSize: `${fontSize}pt` } : undefined}
       >
         {texToPlain(tex)}
@@ -299,6 +300,7 @@ function TexLabel({
           display: "flex",
           justifyContent: flexJustify(align),
           alignItems: flexJustify(vAlign),
+          // eslint-disable-next-line design-system/font-size-scale -- 数式ラベルを教材で指定したポイント数で描く
           fontSize: fontSize !== undefined ? `${fontSize}pt` : undefined,
           lineHeight: 1,
           pointerEvents: "none",

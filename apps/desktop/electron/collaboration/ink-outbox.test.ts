@@ -176,9 +176,9 @@ describe("the unsent combined ink writes kept on the device", () => {
     const directory = await folder();
     const server = new InkServer(material());
     const outbox = await InkOutbox.open(directory);
-    await outbox.add(pending(server.fetch(), (document) => addInkStrokes(document, [at("k1", "s0", 0)])), null);
+    const kept = await outbox.add(pending(server.fetch(), (document) => addInkStrokes(document, [at("k1", "s0", 0)])), null);
     const readOnly: InkCommitTransport = { async post() { return { status: "refused", error: "READ_ONLY" }; }, async latest() { return server.fetch(); } };
-    expect(await sendFirstInkCommit(outbox, readOnly)).toEqual({ status: "stopped", error: "READ_ONLY" });
+    expect(await sendFirstInkCommit(outbox, readOnly)).toEqual({ status: "stopped", error: "READ_ONLY", operationId: kept.request.operationId });
     expect(outbox.list()).toHaveLength(1);
   });
 

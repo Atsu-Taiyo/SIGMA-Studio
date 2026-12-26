@@ -513,6 +513,13 @@ test("raw colors and spacing added to operation UI in rendering files fail throu
   }
 });
 
+test("changing only a local constant can introduce a violation on an unchanged style property", async () => {
+  const baseText = 'const gap = "var(--space-sm)";\nconst panel = { padding: gap };\nexport const Panel = () => <div style={panel} />;\n';
+  const headText = baseText.replace("var(--space-sm)", "13px");
+  assert.deepEqual(await addedIn([{ file: TSX_FILE, baseText, headText }]), [{ file: TSX_FILE, line: 2, rule: SPACING }]);
+  assert.deepEqual(await addedIn([{ file: TSX_FILE, baseText: headText, headText: baseText }]), []);
+});
+
 test("replacing one raw icon button and adding another in TSX fails", async () => {
   const component = (body) => `import { Plus, X } from "lucide-react";\nimport { IconButton } from "@/components/ui/Button";\nexport function Panel() {\n  return (\n    <div>\n${body}\n    </div>\n  );\n}\n`;
   const raw = (icon) => `      <button type="button" aria-label="${icon}"><${icon} /></button>`;

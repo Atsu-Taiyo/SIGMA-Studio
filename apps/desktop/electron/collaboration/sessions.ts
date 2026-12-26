@@ -1471,7 +1471,9 @@ export class CollaborationSessions {
       const pending = session.ink.list()[0];
       if (pending) {
         const error = new CollaborationHttpError("READ_ONLY", 403, 0, { action: "ink", operationId: pending.request.operationId });
-        if (session.refusal?.operationId !== pending.request.operationId) await this.holdRefusal(fileId, error, [error], false);
+        if (session.refusal?.operationId !== pending.request.operationId || session.refusal.code !== "READ_ONLY" || session.refusal.status !== error.status) {
+          await this.holdRefusal(fileId, error, [error], false);
+        }
         throw error;
       }
       if (session.journal.pendingCount()) throw new Error("READ_ONLY");
@@ -3175,12 +3177,25 @@ export class CollaborationSessions {
       }
     }
   }
-  /** Which unsent edits wait: their operation ids, in order. */
+  /** Keep the existing refusal key encoding so a persisted refusal still holds after an upgrade. */
   private outboxKey(session: Session): string {
     return createHash("sha256").update(JSON.stringify(this.pendingIds(session))).digest("hex");
   }
   private pendingIds(session: Session) {
     return [...session.journal.outbox().map(item => item.identity.operationId), ...(session.ink?.list().map(item => item.request.operationId) ?? [])];
+  }
+  /** The display position follows the same body/ink ordering as sendableBody and InkSession.flush. */
+  private pendingIdsInSendOrder(session: Session): string[] {
+    const bodyIds = session.journal.outbox().map(item => item.identity.operationId);
+    const bodyPositions = new Map(bodyIds.map((id, index) => [id, index + 1]));
+    const ordered: string[] = [];
+    let bodyIndex = 0;
+    for (const ink of session.ink?.list() ?? []) {
+      const limit = ink.after === null ? 0 : bodyPositions.get(ink.after) ?? 0;
+      while (bodyIndex < limit) ordered.push(bodyIds[bodyIndex++]);
+      ordered.push(ink.request.operationId);
+    }
+    return ordered.concat(bodyIds.slice(bodyIndex));
   }
   /**
    * Whether refused edits are sent again now: they changed, the app or the server was updated, the user asked, or,
@@ -3191,6 +3206,10 @@ export class CollaborationSessions {
       session.retryRefused = false;
       return true;
     }
+    // A viewer-only ink refusal was recorded from /sync, not from the ink commit itself.
+    // Once /sync confirms write access again, let the server decide the pending write.
+    if (session.role !== "viewer" && held.code === "READ_ONLY" && held.status === 403 && held.operationId &&
+      session.ink?.list()[0]?.request.operationId === held.operationId) return true;
     if (held.key !== this.outboxKey(session) || held.appVersion !== this.appVersion) return true;
     if (held.document && held.document !== documentVersion(session.journal.document)) return true;
     const revision = await this.serverRevisionHash();
@@ -3203,7 +3222,7 @@ export class CollaborationSessions {
    */
   private async holdRefusal(fileId: string, error: CollaborationHttpError, named: (CollaborationHttpError | string | undefined)[], merged: boolean): Promise<void> {
     const session = this.require(fileId);
-    const ids = this.pendingIds(session);
+    const ids = this.pendingIdsInSendOrder(session);
     const operationId = named.map((item) => item instanceof CollaborationHttpError ? item.details.operationId : item)
       .find((id): id is string => Boolean(id && ids.includes(id)));
     const refusal: EditRefusal = {

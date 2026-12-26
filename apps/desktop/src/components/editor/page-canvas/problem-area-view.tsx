@@ -171,6 +171,7 @@ export const ProblemAreaFlowUnit = memo(function ProblemAreaFlowUnit({
   // 番号は問題の先頭の領域に付く。ふだんは導入文だが、「解答だけ」のように導入文を
   // 隠した表示では、いちばん上に出る領域が番号を持つ (どの問題の解答か分からなくなるため)。
   const showNumber = isFirstArea && typeof problemNumber === "number";
+  // eslint-disable-next-line design-system/font-size-scale -- 教材の問題番号に設定したポイント数を紙面に反映する
   const problemNumberStyle = showNumber ? { fontSize: `${getProblemNumberFontSize(problem)}pt` } : undefined;
   const frameClasses = hasFrame ? problemFrameClassName("with-frame", frameStyleId) : "";
   // A framed area can be split into several page/column segments (`planFlowRender`).
