@@ -144,6 +144,30 @@ test("紙を動かすと一覧が追いかけ、押すとそのページへ移�
   expect(await page.locator(".notebook-thumb-page").count()).toBeLessThan(30);
 });
 
+test("一覧を開閉する途中で字体が載っても、後ろのページの本文が紙からずれない", async ({ page }) => {
+  await page.setViewportSize(LANDSCAPE);
+  await open(page, written(40, 2));
+  const positions = () => page.locator(".page-flow").evaluate(flow => {
+    const paper = flow.getBoundingClientRect(), scale = paper.width / parseFloat(getComputedStyle(flow).width);
+    return Array.from({ length: 40 }, (_, i) =>
+      (flow.querySelector(`[data-sigma-doc-id=p_${i}]`)!.getBoundingClientRect().top - paper.top) / scale);
+  });
+  const before = await positions();
+  for (const open of [true, false]) {
+    await page.evaluate(async () => {
+      document.querySelector<HTMLElement>(".notebook-count")!.click();
+      const [glide] = document.querySelector(".page-stack")!.getAnimations();
+      await glide.ready;
+      document.fonts.dispatchEvent(new Event("loadingdone"));
+    });
+    await settled(page);
+    const after = await positions();
+    for (const [i, top] of after.entries()) {
+      expect(Math.abs(top - before[i]), `${open ? "開" : "閉"}・${i + 1}ページ`).toBeLessThan(1);
+    }
+  }
+});
+
 test("縦向きは紙を縮めずに上に重なり、外を押すと閉じる。ペンで押せば、その線も書ける", async ({ page }) => {
   await page.setViewportSize(PORTRAIT);
   await open(page, written(6, 0));
