@@ -151,33 +151,22 @@ node sigma.cjs local preview lesson.sigma --png-dir pages-with-numbers --pdf num
 
 `enabled:false` は文字と図を残して非表示にし、`text:""` は指定した文字だけを消します。共通の `blocks` が複数なら変更対象の段落・見出しの `blockId`、`children` が複数なら文字の `runIndex`（数式も含めた配列の0始まり）を帯の中に指定します。数式、図、ページ専用の文は置換しません。共有教材でも同じ入力に `fileId` を加え、`check-server` で互換を確認してから `call update_page_layout` を使います。
 
-### 最初に用紙と授業プリントの型を選ぶ
+### 最初に用紙サイズやテンプレートを選ぶ
 
 ```sh
 node sigma.cjs local create memo.sigma --paper-size A5
-node sigma.cjs local create exercise.sigma --title 二次関数 --paper-size B5 --template classroom-thirds
-node sigma.cjs local create answer.sigma --paper-size B4 --template classroom-columns
 node sigma.cjs local create custom.sigma --paper-size 170.5x241.7
-```
-
-`--paper-size` だけなら白紙です。指定がなければ従来どおり A4 縦の白紙です。授業プリントを選ぶと、「見通し」「解答」「検算」の記入用紙から始めます。
-
-| 型 | 規格名を指定したときの向き・既定の紙 | 本文の並び方 |
-| --- | --- | --- |
-| `classroom-thirds` | 縦・A4 | 一段の本文幅いっぱいに、上・中・下の順で同じ高さの問題枠を3つ。枠の間は4 mm、各見出しは10 mm、端数調整用に下に約1 mmを残します。 |
-| `classroom-columns` | 横・B4 | 細い縦罫で区切った左右3段組。左から読み、2問目と3問目の前で改段します。独立した固定枠ではありません。 |
-
-規格名は A3・A4・A5・B4・B5（B 系列は JIS、B5 は 182 × 257 mm）。A5 は既存のアプリでも開けるよう、148 × 210 mm（横なら 210 × 148 mm）の `custom` として保存します。別寸法は幅と高さを mm 単位で、`x` または `×` で区切ります。各辺 70～1000 mm。型を選ぶ場合は短辺 100 mm 以上・長辺 148 mm 以上で、その型と同じ向きにします。寸法を自動で入れ替えません。規格名と寸法の重複、向きの違い、`--input-file` との併用は保存前に止まります。
-
-`classroom-thirds` と `classroom-columns` は `--paper-size` に合わせて枠高さや段組みを動的生成します。これに加えて、`template list` に並ぶ**公式テンプレート9種**（ID `official_template_*` または短縮キー `guided_examples`・`stepped_examples`・`keypoint_examples`・`kyotsu_test`・`todai`・`kyodai`・`english_reading`・`english_grammar`・`english_writing`）と、**ユーザー登録テンプレート**（ID または一意な名前）も `--template` に指定できます。公式・ユーザーテンプレートは自身の用紙設計を使うため、`--paper-size` とは併用できません。共有する場合は、手元で検品してから `create 教材名 --from exercise.sigma` を使います。
-
-```sh
+node sigma.cjs local create lesson.sigma --template guided_examples --title 二次関数
 node sigma.cjs local create exam.sigma --template todai --title 数学演習
 ```
 
+`--paper-size` を指定するとその用紙寸法の白紙から始めます。指定がなければ従来どおり A4 縦の白紙です。規格名は A3・A4・A5・B4・B5（B 系列は JIS、B5 は 182 × 257 mm）。A5 は既存のアプリでも開けるよう、148 × 210 mm の `custom` として保存します。別寸法は幅と高さを mm 単位で、`x` または `×` で区切ります（各辺 70～1000 mm）。寸法を自動で入れ替えません。
+
+`--template` には、`template list` に並ぶアプリ共通の**公式デザインテンプレート9種**（ID `official_template_*` または短縮キー `guided_examples`・`stepped_examples`・`keypoint_examples`・`kyotsu_test`・`todai`・`kyodai`・`english_reading`・`english_grammar`・`english_writing`）と、**ユーザー登録テンプレート**（ID または一意な名前）を指定できます。公式・ユーザーテンプレートは自身の用紙設計を使うため、`--paper-size` とは併用できません。`--paper-size` / `--template` の重複指定や `--input-file` との併用は保存前に止まります。共有する場合は、手元で検品してから `create 教材名 --from exam.sigma` を使います。
+
 ### デザインテンプレートを一覧・参照・登録する（`template`）
 
-ログイン不要・オフラインで、公式テンプレート9種・ユーザー登録テンプレート・CLI 組込2種（`classroom-thirds` / `classroom-columns`）を横断参照し、手元の `.sigma` 教材をテンプレートとして登録・更新・改名・削除できます。
+ログイン不要・オフラインで、アプリ共通の公式デザインテンプレート9種とユーザー登録テンプレートを横断参照し、手元の `.sigma` 教材をテンプレートとして登録・更新・改名・削除できます。
 
 ```sh
 node sigma.cjs template list
@@ -192,17 +181,15 @@ node sigma.cjs template rename <templateId> --name 週テストB5改訂版
 node sigma.cjs template delete <templateId> --yes
 ```
 
-- **参照出力（`template show`）**: 既定で AI がスタイルをそのまま参考にできる `data.design`（用紙・余白・段組・柱とノンブルの揃えと文字サイズ・使用フォントと文字サイズ分布・色パレット・問題枠・囲み枠の `styleId` と `frame`・リスト番号形式・余白リズム）、`data.outline`（トップレベル骨格）、`data.sampleBlocks`（代表ブロック JSON、`--sample-blocks <n>` で件数調整）、`data.usage.pageLayoutPatch`（`update_page_layout` 用パッチ。`preset:"custom"` 時は `customSizeMm` を使用）、公式部品一覧 `data.materialParts` を返します。`--full` で完全な `SigmaDocument` JSON、`--png-dir <dir>` で SIGMA の実レンダラーによる紙面プレビュー画像を書き出せます（`--output-profile` 省略時の既定は公式テンプレが `teacher`、ユーザー・CLI 組込テンプレが `student` で、デスクトップのテンプレートギャラリーと一致します）。
+- **参照出力（`template show`）**: 既定で AI がスタイルをそのまま参考にできる `data.design`（用紙・余白・段組・柱とノンブルの揃えと文字サイズ・使用フォントと文字サイズ分布・色パレット・問題枠・囲み枠の `styleId` と `frame`・リスト番号形式・余白リズム）、`data.outline`（トップレベル骨格）、`data.sampleBlocks`（代表ブロック JSON、`--sample-blocks <n>` で件数調整）、`data.usage.pageLayoutPatch`（`update_page_layout` 用パッチ。`preset:"custom"` 時は `customSizeMm` を使用）、公式部品一覧 `data.materialParts` を返します。`--full` で完全な `SigmaDocument` JSON、`--png-dir <dir>` で SIGMA の実レンダラーによる紙面プレビュー画像を書き出せます（`--output-profile` 省略時の既定は公式テンプレが `teacher`、ユーザーテンプレが `student` で、デスクトップのテンプレートギャラリーと一致します）。
 - **保存先とデスクトップ版との共有**: `--templates-dir <dir>` ＞ 環境変数 `SIGMA_STUDIO_USER_DATA_DIR` ＞ デスクトップ版 `<userData>`（`data/library.json` または `data/templates.json` があるとき自動共有）＞ CLI 単体環境（Linux VM 等では `${XDG_CONFIG_HOME:-~/.config}/sigma`）の順に解決し、`<dir>/data/templates.json` を排他ロックつきで読み書きします。空の `--templates-dir`・シンボリックリンク・不正形式のテンプレート ID は拒否されます。デスクトップ版と共有している場合、`--workspace` を省くと `library.json` のアクティブなワークスペース ID を自動で選び、`library.json` に無い `--workspace` や `--update` と `--workspace` の併用は拒否します。サムネイルは `templates.json` には保存せず、アプリ側で自動描画されます。
-- **保護ルール**: 公式テンプレート（`official_template_*`）と CLI 組込2種は更新・改名・削除できません。`template delete` は `--yes` を付けるまで削除せず確認結果だけを返します。`template save` はスキーマ・未知図形・欠落・`getDocumentIssues` を検証します。未変更行や改名時の未知フィールドはそのまま保持され、重複 ID がある場合は何も書き換えずに拒否します。
+- **保護ルール**: 公式テンプレート（`official_template_*`）は更新・改名・削除できません。`template delete` は `--yes` を付けるまで削除せず確認結果だけを返します。`template save` はスキーマ・未知図形・欠落・`getDocumentIssues` を検証します。未変更行や改名時の未知フィールドはそのまま保持され、重複 ID がある場合は何も書き換えずに拒否します。
 
-**編集と検品**：`local read exercise.sigma --full` で `data.document.content` の各問題の ID を調べます。`edit_problem` の `action:"update"` で見出しは `lead`、本文は `prompt` を別々に差し替えられます。省略した側は残ります。図表は本文を決めてから段落の ID に固定します。解答欄の記入指示と模範解答は別です。後者は生徒版に出ないよう `solution` に入れます。
-
-縦3分割は作成時の用紙に合わせた**最小高**です。後で用紙や内容を変えても文字や枠を自動で縮めません。長文や解説は後続の枠を押し下げ、次の段やページに続くことがあります。1枚で配る場合は、終了コードだけでなく `data.pageCount` が 1 であること、数式の右端や図表が切れていないことを配布する版で確かめます。
+**編集と検品**：`local read exam.sigma --full` で `data.document.content` の各問題の ID を調べます。`edit_problem` の `action:"update"` で見出しは `lead`、本文は `prompt` を別々に差し替えられます。省略した側は残ります。図表は本文を決めてから段落の ID に固定します。解答欄の記入指示と模範解答は別です。後者は生徒版に出ないよう `solution` に入れます。1枚で配る場合は、終了コードだけでなく `data.pageCount` が 1 であること、数式の右端や図表が切れていないことを配布する版で確かめます。
 
 ```sh
-node sigma.cjs local check exercise.sigma --paper --output-profile student
-node sigma.cjs local preview exercise.sigma --output-profile student --pdf exercise.pdf --png-dir exercise-pages
+node sigma.cjs local check exam.sigma --paper --output-profile student
+node sigma.cjs local preview exam.sigma --output-profile student --pdf exam.pdf --png-dir exam-pages
 ```
 
 ### 数学プリントの書体を役割別に揃える
@@ -641,7 +628,7 @@ node sigma.cjs local call lesson.sigma edit_text --input-file input.json --dry-r
 | `preflight [--profile <name> \| --task-profile <name>] [--document <fileId>] [--json] [--non-interactive]` | 必須スキル・権限（`--document` 指定時は対象教材の編集可否まで、未指定時はトークン権限のみ）・PDF レンダラー・同梱日本語フォントを非対話で事前確認する。必須条件が欠けると終了コード 1 で理由と対処を返す |
 | `skill list` / `skill show <id> [--json]` | リリースと同版の同梱公式スキル一覧と本文をオフラインで参照する |
 | `skill print` / `skill export <directory> [--skill <id> \| --all]` | CLI 用 `SKILL.md` または公式スキルを表示・書き出す |
-| `template list [--source all\|official\|user\|cli] [--workspace <id>] [--query <text>] [--templates-dir <dir>]` | 公式9種・ユーザー登録・CLI組込2種のデザインテンプレートを一覧する（オフライン） |
+| `template list [--source all\|official\|user] [--workspace <id>] [--query <text>] [--templates-dir <dir>]` | 公式9種・ユーザー登録のデザインテンプレートを一覧する（オフライン） |
 | `template show <id\|key\|name> [--full] [--sample-blocks <n>] [--png-dir <dir>] [--output-profile teacher\|student\|answerBook] [--templates-dir <dir>]` | テンプレートの用紙・書体・枠・見本ブロック JSON と任意の紙面 PNG を取得する（オフライン） |
 | `template save <file.sigma> --name <テンプレ名> [--workspace <id>] [--update <templateId>] [--dry-run] [--allow-loss] [--templates-dir <dir>]` | `.sigma` 教材を検証してユーザーテンプレートとして登録・更新する（オフライン） |
 | `template rename <id> --name <新名称> [--templates-dir <dir>]` / `template delete <id> [--dry-run] [--yes] [--templates-dir <dir>]` | ユーザーテンプレートの名前変更・削除（`delete` は `--yes` 必須、公式は変更不可） |

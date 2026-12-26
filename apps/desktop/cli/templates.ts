@@ -31,12 +31,11 @@ import { parseLibrary } from "../electron/local-library-record";
 import { DuplicateTemplateIdError, LocalTemplateStore } from "../electron/local-template-store";
 import { AgentCliError } from "./agent-client";
 import { assertNothingLost, lostFields } from "./document-loss";
-import { createBuiltinClassroomDocument, isBuiltinClassroomTemplate, type BuiltinClassroomTemplateId } from "./local-create";
 import { localMaterial } from "./local-layout";
 import { renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
 import { describeFailure } from "./server-failure";
 
-export type TemplateSource = "official" | "user" | "cli";
+export type TemplateSource = "official" | "user";
 export type TemplateSourceFilter = "all" | TemplateSource;
 export type TemplateStoreMode = "custom" | "env" | "desktop-shared" | "cli-standalone";
 
@@ -58,7 +57,6 @@ export interface CatalogTemplateEntry {
   key: string | null;
   name: string;
   workspaceId: string;
-  parametric: boolean;
   createdAt: string;
   updatedAt: string;
   document: SigmaDocument;
@@ -71,7 +69,6 @@ export interface TemplateSummary {
   name: string;
   source: TemplateSource;
   workspaceId: string;
-  parametric: boolean;
   paper: {
     preset: string;
     orientation: string;
@@ -205,8 +202,8 @@ export interface TemplateCommandResult {
 }
 
 export const templateHelp = {
-  usage: "template list [--source all|official|user|cli] [--workspace <id>] [--query <text>] [--templates-dir <dir>] | template show <id|key|name> [--full] [--sample-blocks <n>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--templates-dir <dir>] | template save <file.sigma> --name <テンプレ名> [--workspace <id>] [--update <templateId>] [--dry-run] [--allow-loss] [--templates-dir <dir>] | template rename <id> --name <新名称> [--templates-dir <dir>] | template delete <id> [--dry-run] [--yes] [--templates-dir <dir>]",
-  summary: "デザインテンプレート（公式9種・ユーザー登録・CLI組込2種）を一覧・参照・登録・更新・削除します。ログイン不要でオフライン実行できます。template show は用紙・余白・段組・柱・書体・色・問題枠・囲み枠・見本ブロック JSON を返し、--png-dir で紙面プレビュー画像も書き出せます。template save は .sigma 教材を検証して templates.json に登録します（デスクトップ版がある端末ではアプリのテンプレートギャラリーと共有され、Linux VM 等では ~/.config/sigma/data/templates.json を使います）。delete は --yes を付けるまで削除しません。",
+  usage: "template list [--source all|official|user] [--workspace <id>] [--query <text>] [--templates-dir <dir>] | template show <id|key|name> [--full] [--sample-blocks <n>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--templates-dir <dir>] | template save <file.sigma> --name <テンプレ名> [--workspace <id>] [--update <templateId>] [--dry-run] [--allow-loss] [--templates-dir <dir>] | template rename <id> --name <新名称> [--templates-dir <dir>] | template delete <id> [--dry-run] [--yes] [--templates-dir <dir>]",
+  summary: "デザインテンプレート（公式9種・ユーザー登録）を一覧・参照・登録・更新・削除します。ログイン不要でオフライン実行できます。template show は用紙・余白・段組・柱・書体・色・問題枠・囲み枠・見本ブロック JSON を返し、--png-dir で紙面プレビュー画像も書き出せます。template save は .sigma 教材を検証して templates.json に登録します（デスクトップ版がある端末ではアプリのテンプレートギャラリーと共有され、Linux VM 等では ~/.config/sigma/data/templates.json を使います）。delete は --yes を付けるまで削除しません。",
   examples: [
     "node sigma.cjs template list",
     "node sigma.cjs template list --source official",
@@ -222,7 +219,6 @@ export const templateHelp = {
 };
 
 const OFFICIAL_TEMPLATE_ID_PREFIX = "official_template_";
-const CLI_TEMPLATE_TIMESTAMP = "2026-01-01T00:00:00.000Z";
 const DEFAULT_SAMPLE_BLOCKS = 4;
 const MAX_SAMPLE_BLOCKS = 50;
 const APP_NAME = "Sigma Studio";
@@ -244,11 +240,6 @@ function assertSafeTemplateId(value: string, label = "テンプレート ID"): s
   }
   return trimmed;
 }
-
-const CLI_BUILTIN_DESCRIPTIONS: ReadonlyArray<{ id: BuiltinClassroomTemplateId; name: string }> = [
-  { id: "classroom-thirds", name: "授業プリント（縦・上中下3枠）" },
-  { id: "classroom-columns", name: "授業プリント（横・左右3段）" },
-];
 
 const ALLOW_LOSS_ACTION = "すでに最新なら、error.details.problems に並ぶ項目がすべて無くなってよいか利用者に確かめ、よければ --allow-loss を付けて実行し直してください。";
 
@@ -526,25 +517,10 @@ function buildOfficialEntries(): CatalogTemplateEntry[] {
     key: officialKeyFromId(template.id),
     name: template.name,
     workspaceId: template.workspaceId,
-    parametric: false,
     createdAt: template.createdAt,
     updatedAt: template.updatedAt,
     document: template.document,
     raw: template,
-  }));
-}
-
-function buildCliEntries(): CatalogTemplateEntry[] {
-  return CLI_BUILTIN_DESCRIPTIONS.map(({ id, name }) => ({
-    source: "cli",
-    id,
-    key: id,
-    name,
-    workspaceId: "cli",
-    parametric: true,
-    createdAt: CLI_TEMPLATE_TIMESTAMP,
-    updatedAt: CLI_TEMPLATE_TIMESTAMP,
-    document: createBuiltinClassroomDocument(name, undefined, id),
   }));
 }
 
@@ -565,7 +541,6 @@ async function buildUserEntries(location: TemplateStoreLocation): Promise<{
       key: null,
       name: template.name,
       workspaceId: template.workspaceId,
-      parametric: false,
       createdAt: template.createdAt,
       updatedAt: template.updatedAt,
       document: template.document,
@@ -579,7 +554,7 @@ async function buildUserEntries(location: TemplateStoreLocation): Promise<{
 
 export async function loadTemplateCatalog(location: TemplateStoreLocation): Promise<CatalogTemplateEntry[]> {
   const { entries } = await buildUserEntries(location);
-  return [...buildOfficialEntries(), ...entries, ...buildCliEntries()];
+  return [...buildOfficialEntries(), ...entries];
 }
 
 async function loadTemplateCatalogDetailed(location: TemplateStoreLocation): Promise<{
@@ -588,7 +563,7 @@ async function loadTemplateCatalogDetailed(location: TemplateStoreLocation): Pro
 }> {
   const { entries, invalidEntries } = await buildUserEntries(location);
   return {
-    catalog: [...buildOfficialEntries(), ...entries, ...buildCliEntries()],
+    catalog: [...buildOfficialEntries(), ...entries],
     invalidEntries,
   };
 }
@@ -658,7 +633,7 @@ export function findCatalogTemplate(
 
 /**
  * `local create --template <spec>` 用の解決関数。
- * CLI 組込 2 種（`classroom-thirds` / `classroom-columns`）に加えて、公式 9 種・ユーザー登録テンプレに対応する。
+ * アプリ共通の公式デザインテンプレート 9 種およびユーザー登録テンプレートに対応する。
  */
 export async function resolveTemplateForLocalCreate(
   spec: string,
@@ -668,20 +643,14 @@ export async function resolveTemplateForLocalCreate(
   if (options?.templatesDir !== undefined && !options.templatesDir.trim()) {
     throw new AgentCliError("INVALID_INPUT", "--templates-dir に空でない保存先ディレクトリを指定してください。");
   }
-  if (isBuiltinClassroomTemplate(trimmed)) {
-    return createBuiltinClassroomDocument(options?.title ?? options?.defaultTitle ?? "", options?.paperSize, trimmed);
-  }
   const location = await resolveTemplateStoreLocation({ templatesDir: options?.templatesDir });
   const { catalog, invalidEntries } = await loadTemplateCatalogDetailed(location);
   const entry = findCatalogTemplate(catalog, trimmed, { notFoundCode: "INVALID_INPUT", invalidEntries });
-  if (entry.source === "cli" && isBuiltinClassroomTemplate(entry.id)) {
-    return createBuiltinClassroomDocument(options?.title ?? options?.defaultTitle ?? entry.name, options?.paperSize, entry.id);
-  }
   if (options?.paperSize !== undefined) {
     throw new AgentCliError(
       "INVALID_INPUT",
       `固定用紙デザインのテンプレート（${entry.key ?? entry.id}）には --paper-size を併用できません。`,
-      "`--paper-size` を外して作成し、用紙を変える必要がある場合だけ作成後に `update_page_layout` を使ってください。`classroom-thirds` / `classroom-columns` は `--paper-size` に対応しています。",
+      "`--paper-size` を外して作成し、用紙を変える必要がある場合だけ作成後に `update_page_layout` を使ってください。",
     );
   }
   const item: TemplateItem = entry.raw ?? {
@@ -1016,7 +985,6 @@ export function summarizeTemplateEntry(entry: CatalogTemplateEntry): TemplateSum
     name: entry.name,
     source: entry.source,
     workspaceId: entry.workspaceId,
-    parametric: entry.parametric,
     paper: {
       preset: layout.preset,
       orientation: layout.orientation,
@@ -1116,8 +1084,8 @@ function matchingOfficialMaterialParts(entry: CatalogTemplateEntry): Array<{
 
 function parseSourceFilter(value: string | undefined): TemplateSourceFilter {
   if (value === undefined) return "all";
-  if (value === "all" || value === "official" || value === "user" || value === "cli") return value;
-  throw new AgentCliError("INVALID_INPUT", `--source には all / official / user / cli を指定してください（指定値: ${value}）。`);
+  if (value === "all" || value === "official" || value === "user") return value;
+  throw new AgentCliError("INVALID_INPUT", `--source には all / official / user を指定してください（指定値: ${value}）。`);
 }
 
 function parseSampleBlocksLimit(value: string | undefined): number {
@@ -1222,7 +1190,7 @@ function duplicateTemplateIdCliError(error: DuplicateTemplateIdError): AgentCliE
 }
 
 function isProtectedTemplate(id: string): boolean {
-  return isOfficialTemplate({ id }) || isBuiltinClassroomTemplate(id);
+  return isOfficialTemplate({ id });
 }
 
 function storeSummary(location: TemplateStoreLocation) {
@@ -1270,7 +1238,6 @@ export async function runTemplateCommand(
       total: templates.length,
       official: templates.filter((item) => item.source === "official").length,
       user: templates.filter((item) => item.source === "user").length,
-      cli: templates.filter((item) => item.source === "cli").length,
     };
     return {
       output: {
@@ -1359,7 +1326,7 @@ export async function runTemplateCommand(
       );
     }
     if (updateId && isProtectedTemplate(updateId)) {
-      throw new AgentCliError("INVALID_INPUT", `公式または CLI 組込テンプレートは更新できません: ${updateId}`, "新しい名前で別のユーザーテンプレートとして保存してください。");
+      throw new AgentCliError("INVALID_INPUT", `公式テンプレートは更新できません: ${updateId}`, "新しい名前で別のユーザーテンプレートとして保存してください。");
     }
 
     const resolvedSource = path.resolve(sourcePath);
@@ -1437,7 +1404,6 @@ export async function runTemplateCommand(
         key: null,
         name: finalName,
         workspaceId: resolvedWorkspace.workspaceId,
-        parametric: false,
         createdAt: existing?.createdAt ?? new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         document,
@@ -1477,7 +1443,6 @@ export async function runTemplateCommand(
       key: null,
       name: savedItem.name,
       workspaceId: savedItem.workspaceId,
-      parametric: false,
       createdAt: savedItem.createdAt,
       updatedAt: savedItem.updatedAt,
       document: savedItem.document,
@@ -1512,7 +1477,7 @@ export async function runTemplateCommand(
     const { catalog, invalidEntries } = await loadTemplateCatalogDetailed(location);
     const entry = findCatalogTemplate(catalog, safeTarget, { notFoundCode: "NOT_FOUND", invalidEntries });
     if (entry.source !== "user" || isProtectedTemplate(entry.id)) {
-      throw new AgentCliError("INVALID_INPUT", `公式または CLI 組込テンプレートの名前は変更できません: ${entry.id}`, helpAction);
+      throw new AgentCliError("INVALID_INPUT", `公式テンプレートの名前は変更できません: ${entry.id}`, helpAction);
     }
     const store = new LocalTemplateStore(location.userDataDir);
     let updated: TemplateItem;
@@ -1547,7 +1512,7 @@ export async function runTemplateCommand(
     const { catalog, invalidEntries } = await loadTemplateCatalogDetailed(location);
     const entry = findCatalogTemplate(catalog, safeTarget, { notFoundCode: "NOT_FOUND", invalidEntries });
     if (entry.source !== "user" || isProtectedTemplate(entry.id)) {
-      throw new AgentCliError("INVALID_INPUT", `公式または CLI 組込テンプレートは削除できません: ${entry.id}`, helpAction);
+      throw new AgentCliError("INVALID_INPUT", `公式テンプレートは削除できません: ${entry.id}`, helpAction);
     }
     const summary = summarizeTemplateEntry(entry);
     if (options["dry-run"] || options.yes !== true) {

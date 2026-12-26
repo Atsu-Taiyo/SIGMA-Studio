@@ -78,7 +78,7 @@ node sigma.cjs local organize lessons move units/関数.sigma archive/関数.sig
 node sigma.cjs local organize lessons delete units --dry-run
 ```
 
-1. 新規は `local create a.sigma --title 教材名`。用紙は `--paper-size B5`（A3・A4・A5・B4・B5 または幅x高さ mm）。上中下の3枠は `--template classroom-thirds`（A4縦）、左右3段は `--template classroom-columns`（B4横）、公式9種や登録済みデザインテンプレは `--template guided_examples`・`--template todai`・`--template <ID>` で選べる（`template list` で一覧確認。公式・ユーザーテンプレは自身の用紙設計を使うため `--paper-size` は付けない）。各問題の見出しは lead、本文は prompt。1枚の指定なら出力後の data.pageCount も確かめる。完成した SigmaDoc JSON を使うなら `local create a.sigma --input-file document.json`。既存ファイルは置き換えない。
+1. 新規は `local create a.sigma --title 教材名`。白紙の用紙サイズは `--paper-size B5`（A3・A4・A5・B4・B5 または幅x高さ mm）。公式デザインテンプレ9種や登録済みユーザーテンプレは `--template guided_examples`・`--template todai`・`--template <ID>` で選べる（`template list` で一覧確認。テンプレは自身の用紙設計を使うため `--paper-size` は付けない）。各問題の見出しは lead、本文は prompt。1枚の指定なら出力後の data.pageCount も確かめる。完成した SigmaDoc JSON を使うなら `local create a.sigma --input-file document.json`。既存ファイルは置き換えない。
 2. `local read a.sigma --full`（入力の runs は保存後に children になる）と `local tools insert_content` で本文と入力形式を読む。共有用と同じ公開ツールに、直前の data.file.revision を expectedRevision として渡す。fileId は省略できる。本文を足すときは `insert_content` に `"content":{"format":"blocks","blocks":[…]}` を渡す。
 3. `local call a.sigma insert_content --input-file input.json --dry-run` で変更を確かめ、反映するときだけ --dry-run を外す。削除には利用者の許可と --yes が必要。競合時は再読込して編集内容から見直す。`DOCUMENT_UNSUPPORTED` で止まったら、先に新しい `sigma.cjs` に替える。それでも止まるときだけ、`error.details.problems` に並ぶ項目（全件）がすべて無くなってよいか利用者に確かめ、`--allow-loss` を付ける。
 4. 画像は `local image a.sigma photo.png --revision 123 --input '{"targetId":"段落ID","w":160}'` を使う。
@@ -96,9 +96,9 @@ node sigma.cjs local organize lessons delete units --dry-run
 
 ### デザインテンプレートの参照と登録
 
-ログイン不要で、公式9種・ユーザー登録・CLI 組込2種のデザインテンプレートを調べて参考にし、手元教材のひな形登録まで行える。
+ログイン不要で、公式9種・ユーザー登録のデザインテンプレートを調べて参考にし、手元教材のひな形登録まで行える。
 
-1. **調べて参考にする**: `template list` で一覧を確認し、`template show <id|key|name>` で用紙・余白・段組・柱（揃え・文字サイズ含む）・書体・色・問題枠・囲み枠（`data.design`）と代表ブロック JSON（`data.sampleBlocks`）を読む。紙面の見た目も確認したいときは `--png-dir <dir>` を付ける（既定は公式が `teacher`、ユーザー・CLI 組込は `student`）。
+1. **調べて参考にする**: `template list` で一覧を確認し、`template show <id|key|name>` で用紙・余白・段組・柱（揃え・文字サイズ含む）・書体・色・問題枠・囲み枠（`data.design`）と代表ブロック JSON（`data.sampleBlocks`）を読む。紙面の見た目も確認したいときは `--png-dir <dir>` を付ける（既定は公式が `teacher`、ユーザーは `student`）。
 2. **教材に適用する**: 手元教材なら `local create lesson.sigma --template <id|key|name> [--title 教材名]` で始め、共有教材や既存教材のスタイルを合わせたいときは `data.usage.pageLayoutPatch` を `update_page_layout` に渡す（`preset:"custom"` の用紙寸法は `pageSize` ではなく `customSizeMm` を使う）。段組みは `update_column_layout`、本文は `data.sampleBlocks` を参考に `edit_problem`・`insert_content` で組む。
 3. **画像・PDF・既存教材からテンプレートを作って登録する**:
    - 画像はそのまま視覚確認し、PDF で直接読めない環境なら `pdftoppm -png -r 150 input.pdf page` 等でページ画像に書き出す。
