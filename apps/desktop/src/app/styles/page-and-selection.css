@@ -85,6 +85,21 @@ code {
   padding-right: calc(330px + var(--overlay-bleed-x, 0));
 }
 
+/* The zoom of the paper and the camera of a board are for the few boxes which are scaled and moved by them, and go no further.
+ * Handed down to all which lies on the paper, each change would style all of it again: about 0.1 s in WebKit where there are
+ * 5000 strokes. They are stopped here, and not registered as not inherited: what takes such a one over with `inherit` keeps
+ * its first value on iPadOS 26. */
+.page-canvas > :not(.page-layout-controls) {
+  --editor-zoom: initial;
+}
+
+.whiteboard-canvas > :not(.overlay-canvas-bleed-surface),
+.whiteboard-canvas > .overlay-canvas-bleed-surface > * {
+  --whiteboard-pan-x: initial;
+  --whiteboard-pan-y: initial;
+  --whiteboard-zoom: initial;
+}
+
 /* Continuous canvas: one flowing content column over a backdrop of A4 sheets. */
 .page-canvas {
   position: relative;
@@ -162,6 +177,12 @@ code {
     translate(var(--whiteboard-pan-x, 0px), var(--whiteboard-pan-y, 0px))
     scale(var(--whiteboard-zoom, 1));
   transform-origin: 0 0;
+}
+
+/* On its way the board is a picture which is only moved and scaled, so that nothing is painted in each step. At rest it
+   has no surface of its own: WebKit paints one once, for 100 %, and only enlarges the picture, so that all on a zoomed
+   board would be blurred. */
+.whiteboard-canvas[data-moving] {
   will-change: transform;
 }
 

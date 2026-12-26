@@ -703,7 +703,7 @@ const {
   const spaceAfterSessionRef = useRef(new SpaceAfterDragSession());
   /** 直近にホバー解決した位置。文書が変わった後につまみを置き直すのに使う。 */
   const lastAffordancePointRef = useRef<{ x: number; y: number } | null>(null);
-  const lastAffordanceLayoutRevisionRef = useRef(0);
+  const lastAffordanceLayoutRef = useRef({ revision: 0, zoom });
   /** 下余白コミットの再計測予約。通常の本文更新も下の coalesced effect で再計測する。 */
   const spaceAfterHoverRefreshRef = useRef(false);
   // Ids and their measured boxes move together: both are captured when the handle is clicked,
@@ -1203,7 +1203,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   const overlayPageHeightPx = isWhiteboard ? 20000 : pageHeightPx;
   // Before the first measurement every unresolved block anchor falls on page one.
   const showAnchoredShapes = !loadingBody || layoutViewState.input?.documentId === pageDocument.docId;
-  const drawingOverlay=useInkLayout(canvasRef,overlay,pageDocument,layoutViewState.revision,zoom);
+  const drawingOverlay=useInkLayout(canvasRef,overlay,pageDocument,layoutViewState.revision);
   const overlayView = useMemo(
     () => measurePerformance("PageCanvasEditor.createResolvedOverlayView", () => createResolvedOverlayView(
       drawingOverlay,
@@ -1720,11 +1720,13 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   // 文書更新後に、静止中のポインタから singleton affordance を取り直す。Enter / Backspace /
   // 貼り付け / 通常入力のどれも行高と改ページ位置を変え得るため、space-after 操作だけを
   // 特別扱いすると座標が古いまま残る。React 更新後の rAF へ集約し、1 文書更新につき最大1回、
-  // 寸法が確定した DOM を測る (pointermove 中の再レンダーは増やさない)。
+  // 寸法が確定した DOM を測る (pointermove 中の再レンダーは増やさない)。拡大率だけの変化では紙面を
+  // 測り直さないが、止まったポインタの下の本文は動くので、ここは同じように取り直す。
   useEffect(() => {
-    const previousRevision = lastAffordanceLayoutRevisionRef.current;
+    const last = lastAffordanceLayoutRef.current;
     const revision = layoutViewState.revision;
-    lastAffordanceLayoutRevisionRef.current = revision;
+    lastAffordanceLayoutRef.current = { revision, zoom };
+    const previousRevision = last.zoom === zoom ? last.revision : revision - 1;
     const point = lastAffordancePointRef.current;
     if (!point || revision <= previousRevision || spaceAfterSessionRef.current.isDragging) return;
     const frame = window.requestAnimationFrame(() => {
@@ -1739,7 +1741,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       }).hover);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [layoutViewState.revision, resolveBlockAffordanceAtPoint]);
+  }, [layoutViewState.revision, resolveBlockAffordanceAtPoint, zoom]);
 
   const resetBlockSpaceAfter = useCallback((blockId: string) => {
     spaceAfterHoverRefreshRef.current = true;

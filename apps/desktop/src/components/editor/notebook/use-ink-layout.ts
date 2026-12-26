@@ -46,10 +46,11 @@ export function carryInk(overlay: PageOverlay, last: PlacedInk | undefined): Pag
   return { ...overlay, overlaySnapshot: { ...snapshot, shapes: snapshot.shapes.map(shape => last.moved.get(shape) ?? shape) } };
 }
 
-/** Resolve pins for the editor and the print stage without dirtying the document or adding undo entries. */
-export function useInkLayout(
-  canvas:RefObject<HTMLDivElement|null>, overlay:PageOverlay, doc:SigmaDocument, revision:number, zoom:number,
-) {
+/**
+ * Resolve pins for the editor and the print stage without dirtying the document or adding undo entries.
+ * Not for a zoom: it moves nothing on the paper, and to look for the place of every stroke again takes long on a full page.
+ */
+export function useInkLayout(canvas:RefObject<HTMLDivElement|null>, overlay:PageOverlay, doc:SigmaDocument, revision:number) {
   const [layout, setLayout]=useState<PlacedInk>();
   useLayoutEffect(()=>{
     const root=canvas.current, snapshot=overlay.overlaySnapshot;
@@ -60,6 +61,6 @@ export function useInkLayout(
       flushSync(()=>setLayout(last=>placeInk(overlay,shapes,last)));
     });
     return ()=>cancelAnimationFrame(frame);
-  },[canvas,overlay,doc,revision,zoom]);
+  },[canvas,overlay,doc,revision]);
   return useMemo(()=>carryInk(overlay,layout),[overlay,layout]);
 }

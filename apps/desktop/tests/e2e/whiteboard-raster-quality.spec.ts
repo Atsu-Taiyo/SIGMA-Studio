@@ -17,10 +17,11 @@ import { selectUiOption } from "./ui-select";
  * - 100% のラスタを 4 倍に引き伸ばしていれば、同じ段差が 4px に広がるので
  *   maxGradient はおよそ 1/4 に落ちる。
  *
- * この尺度で `will-change: transform` の有無を A/B したところ有意差が無かった
- * (比 0.996 / maxGradient は両方 233) ため、`.whiteboard-canvas` の
- * `will-change` は「にじみの原因」ではないと判断して残している。原因を特定
- * しないまま外して直ったことにしない。
+ * `.whiteboard-canvas` に `will-change: transform` を付けたままだと、100% のラスタが残る
+ * ことがある (#1154)。ここの盤面では、文字があるときと一覧から一度に拡大したときは鋭いままで、
+ * 文字を除いてホイールで少しずつ拡大すると楕円がにじんだ (300% で 224 → 131)。そのため
+ * 2 通りの拡大のしかたで見る。`will-change` は動いている間 (`data-moving`) だけにしてある。
+ * WebKit (iPad) は `apps/ipad/tests/browser/sharp.spec.ts` で見る。
  */
 
 const DOCUMENT: SigmaDocument = {
@@ -142,20 +143,26 @@ async function shapeBox(page: Page, id: string) {
   return box!;
 }
 
-test("400% でも数式と図形のエッジが 100% と同じ鋭さで描かれる", async ({ page }) => {
-  await installDesktopRuntimeMock(page, DOCUMENT);
+async function openBoard(page: Page, document: SigmaDocument): Promise<void> {
+  await installDesktopRuntimeMock(page, document);
   await page.setViewportSize(VIEWPORT);
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect(page.locator(".startup-splash")).toBeHidden();
   await expect(page.locator(".whiteboard-page-canvas")).toBeVisible();
+}
+
+const boardZoom = (page: Page) => page.locator(".whiteboard-page-canvas").evaluate((element) => (
+  Number.parseFloat(window.getComputedStyle(element).getPropertyValue("--whiteboard-zoom"))
+));
+
+test("400% でも数式と図形のエッジが 100% と同じ鋭さで描かれる", async ({ page }) => {
+  await openBoard(page, DOCUMENT);
 
   const mathAt100 = await maxEdgeGradient(page, await shapeBox(page, "raster_math"));
   const geoAt100 = await maxEdgeGradient(page, await shapeBox(page, "raster_geo"));
 
   await selectUiOption(page.locator(".editor-menubar").getByLabel("ズーム"), "400");
-  await expect.poll(async () => page.locator(".whiteboard-page-canvas").evaluate((element) => (
-    Number.parseFloat(window.getComputedStyle(element).getPropertyValue("--whiteboard-zoom"))
-  ))).toBe(4);
+  await expect.poll(() => boardZoom(page)).toBe(4);
   // 合成レイヤの再ラスタは非同期なので、落ち着いてから撮る。
   await page.waitForTimeout(800);
 
@@ -168,4 +175,31 @@ test("400% でも数式と図形のエッジが 100% と同じ鋭さで描かれ
   expect(mathAt400).toBeGreaterThanOrEqual(180);
   expect(geoAt400).toBeGreaterThanOrEqual(geoAt100 * 0.85);
   expect(geoAt400).toBeGreaterThanOrEqual(180);
+});
+
+test("文字の無い盤面をホイールで少しずつ拡大しても、図形のエッジが 100% と同じ鋭さで描かれる", async ({ page }) => {
+  const overlaySnapshot = DOCUMENT.pageLayout!.overlay!.overlaySnapshot!;
+  const shapes = overlaySnapshot.shapes.filter(({ id }) => id !== "raster_math");
+  await openBoard(page, {
+    ...DOCUMENT,
+    pageLayout: { ...DOCUMENT.pageLayout!, overlay: { overlaySnapshot: { ...overlaySnapshot, shapes } } },
+  });
+
+  const box = await shapeBox(page, "raster_geo");
+  const at100 = await maxEdgeGradient(page, box);
+
+  // トラックパッドのピンチと同じで、1 コマに 1 回ずつ少しだけ変える。
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.keyboard.down("Control");
+  while (await boardZoom(page) < 3) {
+    await page.mouse.wheel(0, -8);
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+  }
+  await page.keyboard.up("Control");
+  // 動いている間は 100% の絵のままでよい。落ち着いてから撮る。
+  await page.waitForTimeout(800);
+
+  const at300 = await maxEdgeGradient(page, await shapeBox(page, "raster_geo"));
+  expect(at300).toBeGreaterThanOrEqual(at100 * 0.85);
+  expect(at300).toBeGreaterThanOrEqual(180);
 });
