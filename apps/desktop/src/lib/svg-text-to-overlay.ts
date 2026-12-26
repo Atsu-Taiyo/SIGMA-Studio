@@ -15,9 +15,14 @@ const GREEK: Record<string, string> = {
   Θ: "Theta", Λ: "Lambda", Ξ: "Xi", Π: "Pi", Σ: "Sigma", Υ: "Upsilon", Φ: "Phi", Ψ: "Psi", Ω: "Omega",
 };
 const OPERATORS: Record<string, string> = { "−": "-", "×": "\\times ", "÷": "\\div ", "±": "\\pm ", "≤": "\\le ", "≥": "\\ge ", "≠": "\\ne ", "∞": "\\infty " };
+const SUPERSCRIPTS: Record<string, string> = {
+  "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4", "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9",
+};
+const MATH_FUNCTIONS = new Set(["sin", "cos", "tan", "log", "ln", "exp", "lim"]);
 const LETTER = /[A-Za-zα-ωΓΔΘΛΞΠΣΥΦΨΩ]/u;
 const SINGLE_VARIABLE = /^[A-Za-zα-ωΓΔΘΛΞΠΣΥΦΨΩ]$/u;
-const MATH_CONTENT = /^[A-Za-zα-ωΓΔΘΛΞΠΣΥΦΨΩ0-9\s.,()+\-−*/=<>[\]{}×÷±≤≥≠∞]+$/u;
+const SHORT_ITALIC_VARIABLE_PRODUCT = /^[A-Za-z]{1,2}$/;
+const MATH_CONTENT = /^[A-Za-zα-ωΓΔΘΛΞΠΣΥΦΨΩ0-9⁰¹²³⁴⁵⁶⁷⁸⁹°\s.,()+\-−*/=<>[\]{}×÷±≤≥≠∞]+$/u;
 
 function number(value: string | undefined, fallback = 0): number {
   const values = value === undefined ? [fallback] : svgNumbers(value);
@@ -42,8 +47,16 @@ function unsupportedStyle(attrs: Record<string, string>): boolean {
 }
 function texRun(run: Run): string {
   // SVG text is characters, never executable TeX. Only this bounded alphabet is translated.
-  return run.text.replace(/[A-Za-z]+|./gu, (token) => {
-    if (/^[A-Za-z]+$/.test(token)) return run.attrs["font-style"] === "italic" ? token : `\\mathrm{${token}}`;
+  return run.text.replace(/[A-Za-z]+|[⁰¹²³⁴⁵⁶⁷⁸⁹]+|./gu, (token) => {
+    if (/^[A-Za-z]+$/.test(token)) {
+      if (run.attrs["font-style"] === "italic") return token;
+      return MATH_FUNCTIONS.has(token) ? `\\${token} ` : `\\mathrm{${token}}`;
+    }
+    if (/^[⁰¹²³⁴⁵⁶⁷⁸⁹]+$/u.test(token)) {
+      const digits = Array.from(token, (ch) => SUPERSCRIPTS[ch] ?? ch).join("");
+      return `^{${digits}}`;
+    }
+    if (token === "°") return "^\\circ ";
     if (GREEK[token]) return `\\${GREEK[token]} `;
     if (OPERATORS[token]) return OPERATORS[token];
     if (token === "{" || token === "}") return `\\${token}`;
@@ -65,13 +78,13 @@ function mathNode(runs: Run[], createId: () => string): InlineNode {
 function inlineNodes(runs: Run[], baseSize: number, scale: number, createId: () => string): InlineNode[] | null {
   const text = runs.map((r) => r.text).join("");
   const words = text.match(/[A-Za-z]+/g) ?? [];
-  const shortSymbols = words.every((word) => word.length <= 2 || ["sin", "cos", "tan", "log", "ln", "exp"].includes(word));
+  const shortSymbols = words.every((word) => word.length <= 2 || MATH_FUNCTIONS.has(word));
   const samePaint = runs.every((r) => (r.attrs.fill ?? "black") === (runs[0].attrs.fill ?? "black") &&
     !r.attrs["font-weight"]?.match(/^(bold|[6-9]00)$/) && !r.attrs["text-decoration"]?.includes("underline"));
   const hasScript = runs.some((r) => r.shift !== 0);
   const isFormula = MATH_CONTENT.test(text) && LETTER.test(text) && shortSymbols && samePaint &&
-    (hasScript || runs.some((r) => r.attrs["font-style"] === "italic" && SINGLE_VARIABLE.test(r.text.trim())) ||
-      /[α-ωΓΔΘΛΞΠΣΥΦΨΩ=<>×÷±≤≥≠+*/]/u.test(text) || /[A-Za-z]\s*\([^)]*[A-Za-z0-9]/.test(text));
+    (hasScript || runs.some((r) => r.attrs["font-style"] === "italic" && (SINGLE_VARIABLE.test(r.text.trim()) || SHORT_ITALIC_VARIABLE_PRODUCT.test(r.text.trim()))) ||
+      /[α-ωΓΔΘΛΞΠΣΥΦΨΩ⁰¹²³⁴⁵⁶⁷⁸⁹=<>×÷±≤≥≠+*/]/u.test(text) || /[A-Za-z]\s*\([^)]*[A-Za-z0-9]/.test(text));
   if (isFormula) return runs.every((run) => run.shift || run.size === baseSize) ? [mathNode(runs, createId)] : null;
   // A displaced run without a recognizable formula cannot be represented by normal text marks.
   if (hasScript) return null;

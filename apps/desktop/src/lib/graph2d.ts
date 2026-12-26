@@ -694,21 +694,39 @@ export function getGraphIssues(spec: Graph2DSpec, nodeId: string): GraphIssue[] 
         continue;
       }
 
-      try {
-        const midpoint = (samplingRange.min + samplingRange.max) / 2;
-        if (mode === "parametric") {
-          evaluateExpression(curve.expr, midpoint, "t");
-          evaluateExpression(yExpr, midpoint, "t");
-        } else if (mode === "implicit") {
-          evaluateImplicitExpression(
-            curve.expr,
-            (graphRange.xMin + graphRange.xMax) / 2,
-            (graphRange.yMin + graphRange.yMax) / 2,
-          );
-        } else {
-          evaluateExpression(curve.expr, midpoint, samplingRange.variableName);
+      const probeFractions = [0.5, 0.25, 0.75, 0.125, 0.375, 0.625, 0.875, 0.19, 0.41, 0.59, 0.81];
+      let evaluatedAny = false;
+      for (const fraction of probeFractions) {
+        try {
+          if (mode === "parametric") {
+            const t = samplingRange.min + (samplingRange.max - samplingRange.min) * fraction;
+            const xv = evaluateExpression(curve.expr, t, "t");
+            const yv = evaluateExpression(yExpr, t, "t");
+            if (Number.isFinite(xv) && Number.isFinite(yv)) {
+              evaluatedAny = true;
+              break;
+            }
+          } else if (mode === "implicit") {
+            const xv = graphRange.xMin + (graphRange.xMax - graphRange.xMin) * fraction;
+            const yv = graphRange.yMin + (graphRange.yMax - graphRange.yMin) * ((fraction * 1.37) % 1);
+            const val = evaluateImplicitExpression(curve.expr, xv, yv);
+            if (Number.isFinite(val)) {
+              evaluatedAny = true;
+              break;
+            }
+          } else {
+            const v = samplingRange.min + (samplingRange.max - samplingRange.min) * fraction;
+            const val = evaluateExpression(curve.expr, v, samplingRange.variableName);
+            if (Number.isFinite(val)) {
+              evaluatedAny = true;
+              break;
+            }
+          }
+        } catch {
+          // A single pole (e.g. x=0 for 1/x on [-5,5]) throws on that sample; keep probing other points.
         }
-      } catch {
+      }
+      if (!evaluatedAny) {
         issues.push({ code: "curveEvaluate", nodeId, targetId: curve.id });
       }
     }
@@ -1097,6 +1115,7 @@ export function buildFunctionPath(curve: GraphCurve, spec: Graph2DSpec, plotBox 
       );
 
     let previousDefinedValue: number | null = null;
+    let previousInWindowPoint: GraphSamplePoint | null = null;
 
     for (let index = 0; index <= sampleCount; index += 1) {
       const independentValue = samplingRange.min + (independentSpan * index) / sampleCount;
@@ -1113,12 +1132,14 @@ export function buildFunctionPath(curve: GraphCurve, spec: Graph2DSpec, plotBox 
           }
         }
         previousDefinedValue = null;
+        previousInWindowPoint = null;
         penDown = false;
         continue;
       }
 
       if (!isInsideSamplingWindow(graphPoint)) {
         previousDefinedValue = independentValue;
+        previousInWindowPoint = null;
         penDown = false;
         continue;
       }
@@ -1129,10 +1150,42 @@ export function buildFunctionPath(curve: GraphCurve, spec: Graph2DSpec, plotBox 
         if (refined) {
           emit(refined);
         }
+      } else if (penDown && previousDefinedValue !== null && previousInWindowPoint !== null && (mode === "yOfX" || mode === "xOfY")) {
+        // Vertical/horizontal asymptote discontinuity guard: when two consecutive finite in-window
+        // samples straddle a pole (e.g. 1/(x-1)+2 on [-5, 7.1]), their jump exceeds the visible span
+        // and the midpoint either diverges or lies outside the monotonic range between them.
+        const depPrev = mode === "yOfX" ? previousInWindowPoint.y : previousInWindowPoint.x;
+        const depCurr = mode === "yOfX" ? graphPoint.y : graphPoint.x;
+        const depSpan = mode === "yOfX" ? ySpan : xSpan;
+        if (Math.abs(depCurr - depPrev) > depSpan * 1.5) {
+          const midIndependent = (previousDefinedValue + independentValue) / 2;
+          const midPoint = evaluatePoint(midIndependent);
+          const midDep = midPoint ? (mode === "yOfX" ? midPoint.y : midPoint.x) : null;
+          const minDep = Math.min(depPrev, depCurr);
+          const maxDep = Math.max(depPrev, depCurr);
+          const isDiscontinuous =
+            midPoint === null ||
+            !isInsideSamplingWindow(midPoint) ||
+            midDep === null ||
+            midDep < minDep ||
+            midDep > maxDep;
+          if (isDiscontinuous) {
+            const leftEdge = refineEdge(previousDefinedValue, midIndependent);
+            if (leftEdge) {
+              emit(leftEdge);
+            }
+            penDown = false;
+            const rightEdge = refineEdge(independentValue, midIndependent);
+            if (rightEdge) {
+              emit(rightEdge);
+            }
+          }
+        }
       }
 
       emit(graphPoint);
       previousDefinedValue = independentValue;
+      previousInWindowPoint = graphPoint;
     }
 
     return commands.join(" ");

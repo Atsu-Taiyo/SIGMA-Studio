@@ -542,6 +542,33 @@ describe("graph2d", () => {
     );
   });
 
+  it("accepts rational curves whose pole coincides with the viewBox midpoint", () => {
+    const reciprocalSpec = {
+      ...createGraph2DSpecPreset("line"),
+      viewBox: { xMin: "-5", xMax: "5", yMin: "-5", yMax: "5" },
+      curves: [{ id: "curve_inv", expr: "1/x", mode: "yOfX" as const, color: "#0d0d0d" }],
+    };
+    expect(getGraphIssues(reciprocalSpec, "graph_inv")).toEqual([]);
+
+    const shiftedSpec = {
+      ...createGraph2DSpecPreset("line"),
+      viewBox: { xMin: "-3", xMax: "5", yMin: "-4", yMax: "6" },
+      curves: [{ id: "curve_shift", expr: "1/(x-1)+2", mode: "yOfX" as const, color: "#0d0d0d" }],
+    };
+    expect(getGraphIssues(shiftedSpec, "graph_shift")).toEqual([]);
+  });
+
+  it("splits path across a vertical asymptote instead of drawing a spurious vertical bar", () => {
+    const spec = {
+      ...createGraph2DSpecPreset("line"),
+      viewBox: { xMin: "-5", xMax: "7.1", yMin: "-4", yMax: "8" },
+      curves: [{ id: "curve_asym", expr: "1/(x-1)+2", mode: "yOfX" as const, color: "#0d0d0d" }],
+    };
+    const path = buildFunctionPath(spec.curves[0], spec);
+    const moveCount = (path.match(/M/g) ?? []).length;
+    expect(moveCount).toBeGreaterThanOrEqual(2);
+  });
+
   it("reports invalid fill regions", () => {
     const spec = {
       ...createGraph2DSpecPreset("line"),
