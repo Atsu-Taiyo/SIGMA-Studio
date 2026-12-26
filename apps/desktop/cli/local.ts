@@ -42,14 +42,13 @@ import { isPublicDocumentTool, readFormattingNote } from "./shared-tools";
 export const localHelp = {
   usage: "local actions <file.sigma> <id> [id ...] | local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local typography <file.sigma> textbook|juku-print|tex-print (--dry-run [--paper] | --revision <n>) | local math-labels <file.sigma> [--input <json> | --input-file <path>] (--dry-run [--paper] | --revision <n>) | local tools [name] | local list <directory> [--recursive] | local search <directory> <query> [--recursive] [--scope all|problems] | local lint <file.sigma|directory> [--recursive] [--input-file rules.json] | local organize <root> mkdir|rename|move|copy|delete <source> [destination] [--dry-run] [--yes]",
   summary: "手元の .sigma を開きます。ログインは不要です。local list と local search は指定したディレクトリの .sigma だけを読み、リンクをたどりません。search は題名・本文・問題を検索し、--scope problems で問題だけに絞れます。local organize は指定したフォルダの中で .sigma の整理（mkdir・rename・move・copy・delete）を行います。source と destination はフォルダからの相対パスで、リンクはたどりません。move と copy は既存の項目を上書きせず、delete は --yes を付けるまで削除しません。--dry-run は変更内容と衝突だけを確認します。local lint は .sigma または指定したディレクトリの .sigma を読み取り専用で検査し、ログインも書き込みも行いません。--input-file で consistencyRules 形式のルールを指定でき、既定のルール要約・例外・各ファイルの識別子と相対パス・問題とブロックの ID・期待値と実際値・変わらない revision・検査を飛ばしたファイルを返します。編集には read の revision を expectedRevision に指定します。typography は本文・見出し・番号・図中文字・表の書体を分け、数式と個別指定は残します。--dry-run --paper で保存前に紙面も検査できます。紙面の preview は切れ（clip）があれば指定の出力を残して終了コード 1 を返します。その他の検査には check --paper を使います。check の issues はエラーです。warnings（通常の文字で書かれた式の候補）や check --paper の missingGlyphs（□のまま残った文字）だけなら終了コードは 0 です。--allow-loss は create・call・image・fit で使い、この CLI が扱えない項目を落としてよいと利用者が確かめたときだけ付けます。",
-  create: "local create <file.sigma> [--title 教材名] [--paper-size A3|A4|A5|B4|B5|幅x高さ（mm）] [--template <id|key|name|classroom-thirds|classroom-columns>] [--templates-dir <dir>] または --input-file <source.json>",
+  create: "local create <file.sigma> [--title 教材名] [--paper-size A3|A4|A5|B4|B5|幅x高さ（mm） | --template <id|key|name> [--templates-dir <dir>]] または --input-file <source.json>",
   examples: [
     "node sigma.cjs local create a.sigma --title 二次関数",
     "node sigma.cjs local create b.sigma --input-file document.json",
     "node sigma.cjs local create small.sigma --paper-size A5",
     "node sigma.cjs local create custom.sigma --paper-size 182.5x257",
-    "node sigma.cjs local create lesson.sigma --paper-size B5 --template classroom-thirds",
-    "node sigma.cjs local create answers.sigma --template classroom-columns",
+    "node sigma.cjs local create lesson.sigma --template guided_examples --title 二次関数",
     "node sigma.cjs local create exam.sigma --template todai --title 数学演習",
     "node sigma.cjs local list lessons --recursive",
     'node sigma.cjs local search lessons "二次関数" --recursive --scope problems',
