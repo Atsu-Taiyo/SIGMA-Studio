@@ -351,12 +351,16 @@
 .notebook-tools[data-tablet] :is(.notebook-primary-tools,.notebook-island[data-island=history]) > button:not(:disabled)[aria-pressed=true] { background-color:var(--text-primary); color:var(--background); }
 /* Open menus and panels: a gray round face. */
 .notebook-tools[data-tablet] :is(.notebook-top,.notebook-start,.notebook-end) > button:not(:disabled)[aria-pressed=true] { background-color:var(--surface-strong); color:var(--text-primary); }
+/* The bookmark of the page seen now is filled in, and opens nothing: as in the list of notes it has neither a face nor a color. */
+.notebook-tools[data-tablet] .notebook-start > button[data-hint=bookmark][aria-pressed=true], .notebook-tools .notebook-file > button[data-hint=bookmark][aria-pressed=true] { background-color:transparent; color:var(--text-primary); border-color:transparent; }
 .notebook-tools[data-tablet] .notebook-top > .notebook-home[data-icon-only=true] { color:var(--text-primary); }
 .notebook-home > svg { width:24px; height:24px; }
 .notebook-title span { overflow:hidden; text-overflow:ellipsis; line-height:1.4; }
 .notebook-tools[data-tablet] .notebook-count {
   gap:var(--space-xs); min-width:44px; height:44px; padding:0 var(--space-sm); border:2px solid transparent; border-radius:var(--radius-round); background-clip:padding-box; font-size:12px;
 }
+/* In the narrowest window with the whole bar it gives the room of its picture to the bookmark beside it. */
+@media (max-width:639px) { .notebook-tools[data-tablet] .notebook-count > svg { display:none; } }
 .notebook-primary-tools { display:flex; }
 
 /* What floats over the paper, below the bar: undo and redo at the left, and the settings of the tool in the middle of the edge of

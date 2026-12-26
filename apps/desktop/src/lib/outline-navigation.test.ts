@@ -121,4 +121,28 @@ describe("buildOutlineNavigation", () => {
   it("returns nothing for a material without headings or problems", () => {
     expect(buildOutlineNavigation(documentOf([paragraph("p", "本文だけ")]))).toEqual([]);
   });
+
+  it("adds the headings of text boxes on the paper only where they are asked for, and indents them with those of the body", () => {
+    const box = (id: string, type: "text" | "callout", blocks: unknown[], more: object = {}) => ({ id, type, x: 0, y: 0, props: { w: 200, h: 60, blocks }, ...more });
+    const document = {
+      ...documentOf([heading("h2", 2, "本文の見出し"), problem("p1")]),
+      pageLayout: { overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [
+        box("first", "text", [heading("t1", 1, "章のはじめ"), paragraph("t2", "説明"), heading("t3", 3, "")]),
+        box("words", "text", [paragraph("t4", "見出しなし")]),
+        box("hidden", "text", [heading("t5", 1, "隠した箱")], { hidden: true }),
+        // The copy of a box may have blocks with the same ids.
+        box("second", "callout", [heading("t1", 2, "吹き出し")]),
+        { id: "line", type: "line", x: 0, y: 0, props: {} },
+      ] } } },
+    } as unknown as SigmaDocument;
+
+    expect(buildOutlineNavigation(document).map(({ id, depth }) => ({ id, depth }))).toEqual([{ id: "h2", depth: 0 }, { id: "p1", depth: 1 }]);
+    expect(buildOutlineNavigation(document, { boxes: true })).toEqual([
+      { id: "h2", title: "本文の見出し", kind: "heading", depth: 1 },
+      { id: "p1", title: "問題 1", kind: "problem", depth: 2 },
+      { id: "first#0", title: "章のはじめ", kind: "heading", depth: 0, box: { id: "first", index: 0 } },
+      { id: "first#1", title: "見出し", kind: "heading", depth: 2, box: { id: "first", index: 1 } },
+      { id: "second#0", title: "吹き出し", kind: "heading", depth: 1, box: { id: "second", index: 0 } },
+    ]);
+  });
 });

@@ -1,15 +1,19 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button, IconButton, type ButtonProps } from "@/components/ui/Button";
 import { Icon, useIconName } from "@/components/ui/Icon";
 import { ContextMenu, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator } from "@/components/ui/ContextMenu";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { ICONS } from "@/components/ui/icons";
 import { ProgressBar } from "@/components/ui/ProgressBar";
+import { Segmented } from "@/components/ui/Segmented";
 import { SwitchField } from "@/components/ui/settings";
 import { Toast } from "@/components/ui/Toast";
 import type { PageBackground, SigmaDocument } from "@/features/document";
+import { getHeadingNumberMap } from "@/lib/heading-numbering";
 import { useT } from "@/lib/i18n/react";
 import { allInkStrokes } from "@/lib/notebook-ink";
-import type { OutlineNavigationItem } from "@/lib/outline-navigation";
+import { buildOutlineNavigation } from "@/lib/outline-navigation";
 import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { ToolbarPopover } from "../ToolbarPopover";
 import { notebookHost } from "./host";
@@ -42,14 +46,17 @@ interface Pages {
   paged: SigmaDocument;
   count: number; current: number;
   go(page: number, behavior?: ScrollBehavior): void;
-  /** Its headings and problems. A note without any has only pages to list. */
-  outline?: readonly OutlineNavigationItem[];
+  /** The pages which have a bookmark, by their keys (`use-bookmarks.ts`). */
+  bookmarks: ReadonlyMap<string, unknown>;
+  /** Puts a bookmark on the page with this key, or takes it away. */
+  mark(key: string): void;
   /** Of the problems only some parts are on the paper, and `hidden` with the others. The pages can then be seen, and not changed. */
   partial?: boolean;
   hidden?: ReadonlySet<string>;
   /**
    * What the menu of a page has on the PC besides, where the keyboard opens it as well: one place on, and sheets joined and
-   * parted. `splits`: the sheet in which the block that is written in can begin a new one.
+   * parted. `splits`: the sheet in which the block that is written in can begin a new one. The headings and the problems are
+   * not listed here then: they have a list of their own beside the paper.
    */
   pc?: { splits?: string };
   /** A heading was pressed, and the paper is there. */
@@ -94,22 +101,27 @@ export const PageSidebar = memo(function PageSidebar({ panel, ...pages }: Pages 
   </aside>;
 }, (before, after) => !before.panel.open && !after.panel.open && before.panel.form === after.panel.form);
 
-/** One page in the list: its picture (`children`) over its number. */
-function PageCell({ page, current, children, ...props }: Omit<ButtonProps, "children" | "tone"> & { page: number; current: boolean; children: ReactNode }) {
+/** One page in the list: its picture (`children`) over its number, and beside that its bookmark. */
+function PageCell({ page, current, marked, children, ...props }: Omit<ButtonProps, "children" | "tone"> & { page: number; current: boolean; marked: boolean; children: ReactNode }) {
   const t = useT("editor");
-  return <Button tone="ghost" {...props} aria-current={current ? "page" : undefined} aria-label={t("notebook.page", { value: page })}>
-    {children}
-    <span>{page}</span>
-  </Button>;
+  return <div className="notebook-cell">
+    <Button tone="ghost" {...props} aria-current={current ? "page" : undefined} aria-label={t("notebook.page", { value: page })}>
+      {children}
+      <span>{page}</span>
+    </Button>
+    {/* Pages which are being chosen only show it. */}
+    <IconButton className="notebook-mark" size="xs" tone="ghost" label={t(marked ? "notebook.bookmark.remove" : "notebook.bookmark.add", { value: page })}
+      aria-pressed={marked} disabled={props["aria-pressed"] !== undefined}><Icon name="bookmark" size={14} filled={marked}/></IconButton>
+  </div>;
 }
 
-const Cell = memo(function Cell({ index, count, entry, current, chosen, pictures, paper }: {
-  index: number; count: number; entry: PageEntry; current: boolean; chosen?: boolean; pictures: PagePictures; paper: PagePaper;
+const Cell = memo(function Cell({ index, count, entry, current, marked, chosen, pictures, paper }: {
+  index: number; count: number; entry: PageEntry; current: boolean; marked: boolean; chosen?: boolean; pictures: PagePictures; paper: PagePaper;
 }) {
   const subscribe = useCallback((notify: () => void) => pictures.subscribePicture(entry.key, notify), [pictures, entry.key]);
   const get = () => pictures.picture(entry.key);
   const look = useSyncExternalStore(subscribe, get, get);
-  return <PageCell page={index + 1} current={current} data-index={index} data-key={entry.key} data-sheet={entry.id} aria-pressed={chosen}>
+  return <PageCell page={index + 1} current={current} marked={marked} data-index={index} data-key={entry.key} data-sheet={entry.id} aria-pressed={chosen}>
     <PageThumb look={look} page={index} count={count} width={THUMB_WIDTH} background={entry.background} paper={paper}>
       {chosen !== undefined && <span className="notebook-page-tick">{chosen && <Icon name="check" size={14}/>}</span>}
     </PageThumb>
@@ -119,14 +131,17 @@ const Cell = memo(function Cell({ index, count, entry, current, chosen, pictures
 /** The sheets of these pages, each once. */
 const sheetsOf = (pages: readonly PageEntry[]) => [...new Set(pages.flatMap(({ id }) => id ? [id] : []))];
 
-function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, go, outline, pc, went, add, spent, edit, undo }: Pages & { open: boolean }) {
+/** What is listed, and what it is called: all pages, those with a bookmark, or the headings and the problems. */
+const LISTS = { pages: "notebook.pages", bookmarks: "notebook.bookmark.title", headings: "notebook.headings" } as const;
+type List = keyof typeof LISTS;
+
+function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, go, bookmarks, mark, pc, went, add, spent, edit, undo }: Pages & { open: boolean }) {
   const t = useT("editor"), chrome = useT("chrome"), nameOf = useIconName();
   const list = useRef<HTMLDivElement>(null);
   const [pictures, renew] = useState(() => new PagePictures(canvas, { doc, paged, count, partial, hidden }));
   if (pictures.canvas !== canvas) renew(new PagePictures(canvas, { doc, paged, count, partial, hidden }));
   useEffect(() => pictures.watch(), [pictures]);
-  const [headings, showHeadings] = useState(false);
-  const listing = headings && !!outline?.length, seesPages = open && !listing;
+  const [listed, setListed] = useState<List>("pages"), seesPages = open && listed !== "headings";
   useLayoutEffect(() => {
     const root = list.current, stack = canvas.closest(".page-stack");
     if (!seesPages || !root || !stack) return;
@@ -148,7 +163,14 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, g
   }, [canvas, seesPages]);
   useEffect(() => seesPages ? pictures.start() : undefined, [seesPages, pictures]);
   useLayoutEffect(() => pictures.update({ doc, paged, count, partial, hidden }, current - 1), [pictures, doc, paged, count, partial, hidden, current]);
-  const { pages, editable, paper } = useSyncExternalStore(pictures.subscribe, pictures.get, pictures.get);
+  const { pages, editable: changeable, paper } = useSyncExternalStore(pictures.subscribe, pictures.get, pictures.get);
+  /** The pages which are listed, with their places in the note. Only all of them, in their order, are changed here. */
+  const cells = pages.flatMap((entry, index) => listed === "bookmarks" && !bookmarks.has(entry.key) ? [] : [{ entry, index }]);
+  const editable = changeable && listed === "pages";
+  /** The headings and the problems which are on the paper, while these are listed. */
+  const headings = useMemo(() => listed === "headings" ? buildOutlineNavigation(doc, {
+    t, headingNumbers: getHeadingNumberMap(doc.content, doc.metadata.headingNumbering), boxes: true,
+  }).filter(({ box }) => !box || !hidden?.has(box.id)) : [], [listed, doc, hidden, t]);
 
   const [choice, choose] = useState<ReadonlySet<string>>();
   const [menu, showMenu] = useState<{ id: string; x: number; y: number }>();
@@ -161,8 +183,8 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, g
   const [failed, fail] = useState(false);
   /** How often pages went to another place. */
   const [moves, setMoves] = useState(0);
-  const [was, setWas] = useState(open);
-  if (was !== open) { setWas(open); choose(undefined); showMenu(undefined); showPapers(undefined); setMoves(0); }
+  const sight = open && listed, [was, setWas] = useState(sight);
+  if (was !== sight) { setWas(sight); choose(undefined); showMenu(undefined); showPapers(undefined); setMoves(0); }
   useEffect(() => menu || papers ? onPaperPress(canvas, () => { showMenu(undefined); showPapers(undefined); }) : undefined, [menu, papers, canvas]);
   const selecting = editable && !!choice;
   /** Those chosen which are still there, in the order they have now. */
@@ -177,24 +199,25 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, g
     return () => { forget(); document.removeEventListener("keydown", escape, true); };
   }, [selecting, papers, canvas, ended]);
 
-  /** Scrolls no further than it takes to see the page. */
+  /** Scrolls no further than it takes to see the page. One which is not listed lies behind the last one before it, or in front of them all. */
   const reveal = (index: number, middle = false) => {
-    const root = list.current!, cell = root.children[index];
-    if (!(cell instanceof HTMLElement) || !root.clientHeight) return;
+    const root = list.current!, all = [...root.querySelectorAll<HTMLElement>("[data-index]")];
+    const cell = (all.findLast(el => Number(el.dataset.index) <= index) ?? all[0])?.parentElement;
+    if (!cell || !root.clientHeight) return;
     const above = cell.offsetTop, below = above + cell.offsetHeight - root.clientHeight;
     const to = middle ? (above + below) / 2 : above < root.scrollTop ? above : below > root.scrollTop ? below : root.scrollTop;
     if (Math.abs(to - root.scrollTop) < 1) return;
     root.scrollTo({ top: to, behavior: middle || still() || Math.abs(to - root.scrollTop) > root.clientHeight ? "instant" : "smooth" });
   };
-  const seen = useRef<{ open: boolean; current: number }>(undefined), edited = useRef(-Infinity);
+  const seen = useRef<{ sight: typeof sight; current: number }>(undefined), edited = useRef(-Infinity);
   useLayoutEffect(() => {
     const last = seen.current;
-    seen.current = { open: seesPages, current };
+    seen.current = { sight, current };
     if (!seesPages) return;
-    if (!last?.open) reveal(current - 1, true);
+    if (last?.sight !== sight) reveal(current - 1, true);
     // The page seen on the paper stays in sight. Else the list stays where the hand left it.
     else if (last.current !== current && performance.now() - edited.current > SETTLE_MS) reveal(current - 1);
-  }, [seesPages, current]);
+  }, [sight, seesPages, current]);
   /** The page a change is seen at, once the paper has it. */
   const seek = useRef<{ id: string; next: boolean }>(undefined);
   useLayoutEffect(() => {
@@ -204,6 +227,7 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, g
     reveal(Math.min(at, pages.length - 1));
   }, [pages]);
 
+  const keys = cells.map(({ entry }) => entry.key).join();
   useLayoutEffect(() => {
     const root = list.current!, wanted = new Set<string>();
     const observer = new IntersectionObserver(entries => {
@@ -213,9 +237,9 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, g
       }
       pictures.want(wanted);
     }, { root, rootMargin: "160px 0px" });
-    for (const cell of root.children) observer.observe(cell);
+    for (const cell of root.querySelectorAll("[data-key]")) observer.observe(cell);
     return () => observer.disconnect();
-  }, [pages, pictures]);
+  }, [keys, pictures]);
 
   const cellOf = (id: string) => list.current!.querySelector<HTMLElement>(`[data-sheet="${CSS.escape(id)}"]`);
   const act = useStableCallback((action: PageEdit, at?: { id: string; next: boolean }) => {
@@ -252,8 +276,9 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, g
     drop: move,
   });
   function press(event: ReactMouseEvent) {
-    const cell = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-index]") : null;
+    const cell = event.target instanceof Element ? event.target.closest(".notebook-cell")?.querySelector<HTMLElement>("[data-index]") : null;
     if (!cell) return;
+    if (!cell.contains(event.target as Element)) { if (!selecting) mark(cell.dataset.key!); return; }
     const page = Number(cell.dataset.index) + 1, id = cell.dataset.sheet;
     // Turning to the next page is seen. To a page far away the paper goes at once, without passing all between.
     if (!selecting || !id) { go(page, still() || Math.abs(page - current) > 1 ? "instant" : "smooth"); return; }
@@ -272,25 +297,28 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, g
   const order = menu ? sheetsOf(pages) : [], at = order.indexOf(menu?.id ?? "");
   return <>
     <header>
-      {selecting ? <strong aria-live="polite">{t("notebook.selectedPages", { value: pages.filter(({ id }) => chosen.includes(id!)).length })}</strong>
-        : <>
-          {!!outline?.length && <div role="group" aria-label={t("notebook.panel")}>
-            <IconButton tone="ghost" label={nameOf("pagePictures")} aria-pressed={!listing} onClick={() => showHeadings(false)}><Icon name="pagePictures" size={18}/></IconButton>
-            <IconButton tone="ghost" label={nameOf("outline")} aria-pressed={listing} onClick={() => showHeadings(true)}><Icon name="outline" size={18}/></IconButton>
-          </div>}
-          {editable && !listing && <>
-            <IconButton tone="ghost" label={nameOf("addPage")} onClick={add}><Icon name="addPage" size={18}/></IconButton>
-            <Button tone="ghost" onClick={() => choose(new Set())}>{t("notebook.selectPage")}</Button>
-          </>}
+      <div>
+        <Segmented fill role="group" aria-label={t("notebook.panel")}>
+          {(Object.keys(LISTS) as List[]).filter(name => name !== "headings" || !pc).map(name =>
+            <button key={name} type="button" aria-pressed={name === listed} onClick={() => setListed(name)}>{t(LISTS[name])}</button>)}
+        </Segmented>
+        <IconButton tone="ghost" label={t(selecting ? "notebook.clear" : "aria.closePageList")} onClick={() => { if (selecting) choose(undefined); else showPages(false); }}><Icon name="close" size={18}/></IconButton>
+      </div>
+      {editable && <div>
+        {selecting ? <strong aria-live="polite">{t("notebook.selectedPages", { value: pages.filter(({ id }) => chosen.includes(id!)).length })}</strong> : <>
+          <Button tone="ghost" onClick={add}><Icon name="addPage" size={18}/>{nameOf("addPage")}</Button>
+          <Button tone="ghost" onClick={() => choose(new Set())}>{t("notebook.selectPage")}</Button>
         </>}
-      <IconButton tone="ghost" label={t(selecting ? "notebook.clear" : "aria.closePageList")} onClick={() => { if (selecting) choose(undefined); else showPages(false); }}><Icon name="close" size={18}/></IconButton>
+      </div>}
     </header>
-    {listing && open && <NotebookOutline items={outline!} canvas={canvas} went={went}/>}
-    <div className="notebook-thumbs" ref={list} onClick={press} hidden={listing}>
-      {pages.map((entry, i) => <Cell key={entry.key} index={i} count={total} entry={entry} current={i + 1 === current}
+    {listed === "headings" && open && (headings.length ? <NotebookOutline items={headings} canvas={canvas} went={went}/>
+      : <EmptyState className="notebook-none" icon={ICONS.outline.picture} message={t("outline.empty")} detail={t("outline.emptyHint")}/>)}
+    {listed === "bookmarks" && !cells.length && <EmptyState className="notebook-none" icon={ICONS.bookmark.picture} message={t("notebook.bookmark.empty")} detail={t("notebook.bookmark.emptyHint")}/>}
+    <div className="notebook-thumbs" ref={list} onClick={press} hidden={listed === "headings" || !cells.length}>
+      {cells.map(({ entry, index }) => <Cell key={entry.key} index={index} count={total} entry={entry} current={index + 1 === current} marked={bookmarks.has(entry.key)}
         chosen={selecting ? choice.has(entry.id!) : undefined} pictures={pictures} paper={paper}/>)}
     </div>
-    {moves > 0 && !selecting && !listing && <UndoPageOrder key={moves} doc={doc} undo={undo}/>}
+    {moves > 0 && !selecting && listed === "pages" && <UndoPageOrder key={moves} doc={doc} undo={undo}/>}
     {output && <ProgressBar label={chrome("transfer.output.busy")}/>}
     {selecting && tape}
     {selecting && <footer inert={!!output}>

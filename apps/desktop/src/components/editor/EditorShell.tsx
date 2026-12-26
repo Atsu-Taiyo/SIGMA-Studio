@@ -5512,7 +5512,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           figureSelected={overlaySelection.selectedCount > 0} releaseFigures={releaseFigures}
           go={scrollToPage} zoom={zoom} magnify={applyZoom}
           openImport={(below) => openImport({ below })} openOutput={() => openPrintPreview()} ask={requestAiEditWithScreenshot}
-          close={() => openInkTools(false)} openFile={openDocumentInWorkspace} addBlock={addBlock} outline={embeddedHost?.notebook ? outlineItems : undefined} materials={embeddedHost?.notebook ? materialLibrary : undefined}
+          close={() => openInkTools(false)} openFile={openDocumentInWorkspace} addBlock={addBlock} materials={embeddedHost?.notebook ? materialLibrary : undefined}
           parts={problemDisplayAvailable ? { filter: problemDisplay, toggle: toggleProblemDisplay, hidden: problemDisplayEditing.hiddenShapeIds, blocks: measuredBlocksNow } : undefined}
           textTools={{ text: selectionToolbarBinding.text, lineHeight, setLineHeight: canUseLineHeight ? applyLineHeight : undefined,
             written: { fontSize: textFontSize, fontSizeMixed: textFontSizeMixed }, fontUsed: saveEditorFontFamilyPreference,

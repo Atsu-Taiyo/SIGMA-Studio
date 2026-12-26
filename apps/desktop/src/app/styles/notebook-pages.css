@@ -19,39 +19,51 @@
   .app-shell:has(> .notebook-side[data-open]) > [data-toast] { inset-inline-start:calc(var(--pages-side) + var(--beside, 0px) + var(--space-lg)); }
 }
 
-.notebook-side > header { display:flex; flex:none; align-items:center; height:52px; padding:0 var(--space-xs); }
-.notebook-side > header > :last-child { margin-left:auto; }
+/* What is listed, and below it what can be done with all of the pages. Its words begin and end where the pictures do. */
+.notebook-side > header { flex:none; padding:var(--space-sm) var(--space-xs) 0; }
+.notebook-side > header > div { display:flex; align-items:center; justify-content:space-between; min-height:44px; }
+.notebook-side > header > div:only-child { padding-bottom:var(--space-sm); }
+.notebook-side > header [data-fill] { flex:1; margin:0 var(--space-xs) 0 var(--space-md); }
 .notebook-side > header strong { padding-left:var(--space-md); font-size:14px; font-weight:650; }
-.notebook-side :is(header, footer) button { min-width:44px; min-height:44px; font-size:14px; touch-action:manipulation; }
+.notebook-side :is(header, footer) button { min-width:44px; min-height:44px; touch-action:manipulation; }
+.notebook-side :is(header, footer) button:not([data-fill] > *) { font-size:14px; }
+/* A list with nothing in it says so in its middle. No line of it has only its last letters. */
+.notebook-side > .notebook-none { flex:1; padding-bottom:var(--bottom-room,var(--space-2xl)); text-wrap:balance; }
 
 .notebook-side > .notebook-thumbs {
   position:relative; flex:1; grid-template-columns:repeat(2,116px); grid-auto-rows:max-content; align-content:start; gap:0 var(--between);
   padding:0 var(--space-lg) var(--bottom-room,var(--space-xl)); overflow:hidden auto; overscroll-behavior:contain; scrollbar-width:none;
 }
-.notebook-side .notebook-thumbs > button {
-  position:relative; min-width:0; border:0; color:var(--text-secondary); background:transparent; font-weight:400; line-height:1.4;
+.notebook-cell { position:relative; }
+.notebook-side .notebook-cell > button[data-index] {
+  position:relative; width:100%; min-width:0; border:0; color:var(--text-secondary); background:transparent; font-weight:400; line-height:1.4;
   touch-action:manipulation; -webkit-touch-callout:none;
 }
-.notebook-side .notebook-thumbs > button[aria-current=page] { color:var(--text-primary); font-weight:650; }
+.notebook-side .notebook-cell > button[data-index][aria-current=page] { color:var(--text-primary); font-weight:650; }
 /* The picture fills the button: under a mouse its frame tells, and not a face behind it. */
-.notebook-side .notebook-thumbs > button:hover:not(:disabled) { background:transparent; }
-.notebook-thumbs > button:hover:not([aria-current=page],[aria-pressed]) > .notebook-thumb { outline-color:var(--border-strong); }
-.notebook-side .notebook-thumbs > button:active:not([data-lifted]) > .notebook-thumb { opacity:.72; }
+.notebook-side .notebook-cell > button[data-index]:hover:not(:disabled) { background:transparent; }
+.notebook-cell > button:hover:not([aria-current=page],[aria-pressed]) > .notebook-thumb { outline-color:var(--border-strong); }
+.notebook-side .notebook-cell > button:active:not([data-lifted]) > .notebook-thumb { opacity:.72; }
 /* While pages are chosen their frames tell which ones, and the page seen now has a line under its number. */
-.notebook-side .notebook-thumbs > [aria-pressed] > .notebook-thumb { outline:1px solid var(--border); }
-.notebook-side .notebook-thumbs > [aria-pressed=true] > .notebook-thumb { outline:2px solid var(--text-primary); }
-.notebook-side .notebook-thumbs > [aria-pressed][aria-current=page] > :last-child { text-decoration:underline; text-underline-offset:3px; }
+.notebook-side .notebook-cell > [aria-pressed] > .notebook-thumb { outline:1px solid var(--border); }
+.notebook-side .notebook-cell > [aria-pressed=true] > .notebook-thumb { outline:2px solid var(--text-primary); }
+.notebook-side .notebook-cell > [data-index][aria-pressed][aria-current=page] > :last-child { text-decoration:underline; text-underline-offset:3px; }
 .notebook-page-tick {
   position:absolute; z-index:3; right:var(--space-xs); bottom:var(--space-xs); display:grid; place-items:center; width:22px; height:22px;
   border:1px solid var(--border-strong); border-radius:var(--radius-round); background:var(--background);
 }
 [aria-pressed=true] > .notebook-thumb > .notebook-page-tick { color:var(--background); border-color:var(--text-primary); background:var(--text-primary); }
+/* The bookmark of a page: in the line of its number, below the end of its picture. Filled in, it is there: no face tells it, as
+   in the list of notes, and a finger leaves none behind. It has 44pt for the finger. */
+.notebook-side .notebook-cell > .notebook-mark { position:absolute; z-index:1; right:0; bottom:var(--space-xs); border-color:transparent; background:transparent; touch-action:manipulation; }
+@media (hover:hover) { .notebook-side .notebook-cell > .notebook-mark:hover { background:var(--surface-muted); } }
+.notebook-mark::after { content:""; position:absolute; inset:-11px; }
+/* Pages which are being chosen only show it. */
+.notebook-side .notebook-cell > .notebook-mark:disabled { opacity:1; pointer-events:none; }
+.notebook-side .notebook-cell > .notebook-mark[aria-pressed=false]:disabled { visibility:hidden; }
 
 /* The headings and the problems in the place of the pages. */
 .notebook-side > .notebook-thumbs[hidden] { display:none; }
-.notebook-side > header [role=group] { display:flex; margin-right:var(--space-sm); }
-.notebook-side > header [role=group] > button { padding:2px; border-color:transparent; border-radius:var(--radius-round); background-clip:content-box; }
-.notebook-side > header [role=group] > [aria-pressed=true] { background-color:var(--surface-strong); color:var(--text-primary); }
 .notebook-side > nav { align-content:start; padding:0 var(--space-sm) var(--bottom-room,var(--space-xl)); overscroll-behavior:contain; scrollbar-width:none; }
 .notebook-side > nav > button { align-items:center; min-height:44px; font-size:14px; touch-action:manipulation; }
 .notebook-side > nav > button[aria-current] { background:var(--surface-strong); }
@@ -63,7 +75,7 @@
 }
 .notebook-side [data-destination=before]::after { left:calc(var(--between) / -2 - 2px); }
 .notebook-side [data-destination=after]::after { right:calc(var(--between) / -2 - 2px); }
-.notebook-side [data-lifted] > * { opacity:.25; }
+.notebook-side :is([data-lifted] > *, [data-lifted] + .notebook-mark) { opacity:.25; }
 .notebook-lift { position:fixed; z-index:var(--z-page-floating); top:0; left:0; box-shadow:var(--shadow-floating); pointer-events:none; transition:scale 140ms ease-out; }
 .notebook-lift[data-pulled] { scale:.6; }
 /* Several pages lie on one another, with their number at the corner. It is as large on the way as before. */

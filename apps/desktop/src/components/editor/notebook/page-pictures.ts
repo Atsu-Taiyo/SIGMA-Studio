@@ -16,6 +16,8 @@ export interface PagedNote {
   hidden?: ReadonlySet<string>;
 }
 export interface PageEntry { key: string; background?: PageBackground; /** The sheet it is on. The pages of one sheet, on which its text goes on, are changed together. */ id?: string }
+/** The name of a page in the list: its section, and how many pages further down it is. It stays when sheets change places. */
+export const pageKey = (section: string, leaf: number) => leaf ? section + ":" + leaf : section;
 /** What all pages have in common. It stays the same object while strokes are written. */
 export interface PagePaper { width: number; height: number; stride: number; layout?: PageLayout; title: string }
 export interface PageMark { shape: OverlayShape; /** The table a chart reads. */ table: SigmaTableSpec | null }
@@ -251,7 +253,7 @@ export class PagePictures {
   private entries(lengths: ReadonlyMap<string, number>) {
     const { doc, paged } = this.note;
     return this.same(notebookSections(paged).flatMap(({ id, background = doc.pageLayout?.background }) =>
-      Array.from({ length: lengths.get(id)! }, (_, leaf): PageEntry => ({ key: leaf ? id + ":" + leaf : id, id, ...(background && { background }) }))));
+      Array.from({ length: lengths.get(id)! }, (_, leaf): PageEntry => ({ key: pageKey(id, leaf), id, ...(background && { background }) }))));
   }
   private same(pages: readonly PageEntry[]) {
     const old = this.shown?.pages;

@@ -1,9 +1,10 @@
 import type { InkStroke, OverlayShape, SigmaBlock, SigmaDocument } from "@/features/document";
 import type { Translate } from "@/lib/i18n";
 import { inkStrokePoints } from "@/lib/notebook-ink";
+import { bookmarksOf } from "@/lib/page-bookmarks";
 
 type Did = "added" | "removed" | "moved" | "sized" | "changed";
-type Thing = "line" | "tape" | "figure" | "photo" | "graph" | "table" | "text" | "page" | "mixed";
+type Thing = "line" | "tape" | "figure" | "photo" | "graph" | "table" | "text" | "page" | "bookmark" | "mixed";
 /** What was done to what. */
 export interface Step { did: Did; what: Thing }
 export type Direction = "undo" | "redo";
@@ -118,7 +119,9 @@ export function stepBetween(before: SigmaDocument, after: SigmaDocument): Step |
   if (!figures || !ink) {
     if (figures || ink) return figures ?? ink;
     const paper = (doc: SigmaDocument) => ({ ...doc.pageLayout, overlay: undefined });
-    return same(paper(before), paper(after)) ? undefined : { did: "changed", what: "page" };
+    if (!same(paper(before), paper(after))) return { did: "changed", what: "page" };
+    const more = bookmarksOf(after).length - bookmarksOf(before).length;
+    return more ? { did: more > 0 ? "added" : "removed", what: "bookmark" } : undefined;
   }
   // A held stroke becomes a figure.
   if (ink.did === "removed" && figures.did === "added") return { did: "changed", what: ink.what };

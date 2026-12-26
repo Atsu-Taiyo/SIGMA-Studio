@@ -120,12 +120,12 @@ export function putBack(note: SigmaDocument, sheets: readonly BlankSheet[], befo
   return isSameNote(bare, before) ? before : bare;
 }
 
-/** The times at which it was saved do not count, nor an overlay on which nothing lies. The strokes do. */
+/** The times at which it was saved do not count, nor an overlay with nothing in it. The strokes do. */
 const isSameNote = (a: SigmaDocument, b: SigmaDocument) => areWholeDocumentsEquivalent(untimed(a), untimed(b));
 function untimed(note: SigmaDocument): SigmaDocument {
   if (!note.pageLayout?.overlay) return note;
-  const { overlay, ...layout } = note.pageLayout;
-  return { ...note, pageLayout: overlay.overlaySnapshot?.shapes.length ? { ...layout, overlay: { ...overlay, updatedAt: undefined } } : layout };
+  const { overlay, ...layout } = note.pageLayout, { shapes, extensions } = overlay.overlaySnapshot ?? {};
+  return { ...note, pageLayout: shapes?.length || extensions ? { ...layout, overlay: { ...overlay, updatedAt: undefined } } : layout };
 }
 
 /**
@@ -135,8 +135,10 @@ function untimed(note: SigmaDocument): SigmaDocument {
 export function whatIsOn(note: SigmaDocument, sheet: BlankSheet): "nothing" | "box" | "something" {
   if (isWrittenOn(runsOf(note).get(sheet.section) ?? sectionsOf(convertToSections(note).content).find(({ blocks }) => blocks[0]?.id === sheet.paragraph), sheet)) return "something";
   const ids = new Set([sheet.section, sheet.paragraph]), names = (value: unknown) => namedBy(value, undefined, ids).size > 0;
-  if (names(note.comments) || names(note.ink)) return "something";
-  const there = (note.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).filter(shape => shape.type !== "inkLayer" && names(shape));
+  const { shapes = [], extensions } = note.pageLayout?.overlay?.overlaySnapshot ?? {};
+  // Its bookmark is in the extension data (`page-bookmarks.ts`).
+  if (names(note.comments) || names(note.ink) || names(extensions)) return "something";
+  const there = shapes.filter(shape => shape.type !== "inkLayer" && names(shape));
   return !there.length ? "nothing" : there.every(isBlankTextBox) ? "box" : "something";
 }
 

@@ -52,7 +52,6 @@ import { convertToSections, insertInk, notebookSections, setSheetBackground, spl
 import { addShapes, addSheet, addStroke, carryFigures, editSelectedPages, findRoom, insertFigures, joinSheet, moveSheets, ownSheets, sheetLengths, type PaperBox, type SheetPlaces } from "@/lib/notebook-pages";
 import { sectionOfBlocks } from "@/features/document/model/page-section";
 import { createId } from "@/lib/id";
-import type { OutlineNavigationItem } from "@/lib/outline-navigation";
 import { cloneMaterialContentForInsert } from "@/lib/materials";
 import type { MaterialContent } from "@/types/material";
 import { addVideo, embedUrl, parseVideoUrl, videoFrame, videoOf, watchUrl, LINK_FRAME, VIDEO_FRAME, type VideoSource } from "@/lib/notebook-video";
@@ -72,6 +71,7 @@ import { BAR_END, barTools, isNarrow, type BarEnd } from "./bar-items";
 import { BarTabs } from "./bar-tabs";
 import { sightOf, ToolRow, useBarWidth, type NotebookText } from "./ToolRow";
 import { useBodyMenu, type BodyBlock } from "./use-body-menu";
+import { bookmarkOn, useBookmarks } from "./use-bookmarks";
 import { useFigureFiles } from "./use-figure-files";
 import { useFingerScroll } from "./use-finger-scroll";
 import { useFingerText } from "./use-finger-text";
@@ -90,6 +90,7 @@ import { paperPressed, showPages, usePagePanel } from "./page-panel";
 import { holdSheet, whenLaidOut } from "./hold-sheet";
 import type { NextSheets } from "./next-sheets";
 import { PaperChoice } from "./PaperPicture";
+import { pageKey } from "./page-pictures";
 import { MovingLines, type MovingView } from "./DragLines";
 import { FigureSketch } from "./FigureSketch";
 import { GraphOrigin } from "./GraphOrigin";
@@ -110,6 +111,7 @@ import type { Area } from "./figures";
 import { placeLabel, ReferenceMarks, ReferencesDialog } from "./References";
 import { areaOfPlace, copiedPlaceFor, copyPlace, hereNow, openNote, openWebPage, scrollBack, scrollToArea, takeWaitingPlace, type BackPoint } from "./reference-places";
 import { addReference, findPlace, followShapes, followStrokes, ownerOfChoice, referencesOf, removeReference, withInkGroup, type Reference, type ReferenceOwner, type ReferencePlace } from "@/lib/object-references";
+import { addBookmark, removeBookmarks } from "@/lib/page-bookmarks";
 import { NO_WORDS } from "../SearchPanel";
 import { NoteSearchPanel, type NoteSearch } from "./NoteSearchPanel";
 import { SelectionFrame } from "./SelectionFrame";
@@ -190,8 +192,6 @@ interface Props {
   close(): void;
   /** Puts a block into the body, below the one which is selected. `writeOver`: its first words are selected, to be written over. */
   addBlock?(block: BodyBlock, options: { writeOver: boolean }): void;
-  /** Its headings and problems, for the list at the left of the paper. */
-  outline?: readonly OutlineNavigationItem[];
   /** Which parts of its problems are shown. */
   parts?: ShownParts;
   /** The size, color and other formats of the text, for the row of the text tool. */
@@ -212,15 +212,21 @@ const TAP_MS = 500;
 /** An answer is never put in a box narrower than this, even under a narrow area. */
 const ANSWER_MIN_WIDTH = 240;
 
-interface ToolButtonOptions { active?: boolean; disabled?: boolean; expanded?: boolean; /** What the tip says of it (`notebook.hints`), where its name does not stay the same. */ hint?: string }
+interface ToolButtonOptions {
+  active?: boolean; disabled?: boolean; expanded?: boolean;
+  /** What the tip says of it (`notebook.hints`), where its name does not stay the same. */
+  hint?: string;
+  /** Its picture is filled in (`Icon`). */
+  filled?: boolean;
+}
 /** The color and width "write" leaves, as a dot at its corner. `switched` is set when the tool was not chosen on the bar. */
 interface ToolInk { color: string; width: number }
-function ToolButton({ label, title = label, icon, action, active, disabled, expanded, hint, ref, ink, switched }: ToolButtonOptions & {
+function ToolButton({ label, title = label, icon, action, active, disabled, expanded, hint, filled, ref, ink, switched }: ToolButtonOptions & {
   label: string; title?: string; icon: IconName; action(): void; ref?: RefObject<HTMLButtonElement | null>; ink?: ToolInk; switched?: number;
 }) {
   return <Button tone="ghost" iconOnly aria-label={label} title={title} disabled={disabled} ref={ref} key={switched}
     aria-pressed={active} aria-expanded={expanded} onClick={action} data-hint={hint} data-switched={switched ? "" : undefined}>
-    <Icon name={icon} size={18}/>
+    <Icon name={icon} size={18} filled={filled}/>
     {ink && <span className="notebook-tool-ink" data-tool-ink={ink.color + " " + ink.width} style={{ background: ink.color }}/>}
   </Button>;
 }
@@ -241,7 +247,7 @@ function blockAt(canvas: HTMLElement, doc: SigmaDocument, area: { left: number; 
   })?.id;
 }
 
-export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, figureSelected, releaseFigures, magnify, zoom, undo, redo, close, openFile, openImport, openOutput, ask, addBlock, outline, parts, textTools, materials, nextStep, undoStep }: Props) {
+export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tablet, file, board, textBoxes, discussion, search, go: goToPage, currentPage, pageCount, selectedId, figureSelected, releaseFigures, magnify, zoom, undo, redo, close, openFile, openImport, openOutput, ask, addBlock, parts, textTools, materials, nextStep, undoStep }: Props) {
   const t=useT("editor");
   const chrome=useT("chrome"), common=useT("common");
   const renderSettings = useContext(NotebookPreferences);
@@ -895,7 +901,26 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   }
   /** With the blank sheets below them. */
   const shownSheets = doc === note ? sheets : sections;
-  /** The paper of the sheet seen now. A board is one sheet. */
+  /** The sheet seen now. A board is one sheet. */
+  const sheetSeen = board ? undefined : activeSection(shownSheets);
+  /** The page of the note in sight, or its last one while a blank sheet below that is. */
+  const pageSeen = Math.min(currentPage,pageCount), blankSeen = sheetSeen && currentPage > pageCount && !sheets.some(s => s.id === sheetSeen.id) ? sheetSeen : undefined;
+  const bookmarks = useBookmarks(board ? undefined : canvas, { doc: note, paged, count: pageCount, partial });
+  /** What is seen now, as the list of pages names it. */
+  const pageName = partial ? String(pageSeen - 1) : sheetSeen && pageKey(sheetSeen.id, blankSeen ? 0 : pageSeen - 1 - sheetSeen.page!), bookmarked = !!pageName && bookmarks.has(pageName);
+  /** Puts a bookmark on a page of the list, or takes it away. */
+  function turnBookmark(name: string) {
+    const rows = bookmarks.get(name);
+    if (rows) { commitPages(d => removeBookmarks(d, rows)); return; }
+    const made = canvas && bookmarkOn(name, canvas, { paged, count: pageCount, partial });
+    if (made) commitPages(d => addBookmark(d, made));
+  }
+  function turnBookmarkHere() {
+    // The blank sheet in sight becomes a page with it.
+    if (blankSeen) commitPages(d => addBookmark(d, { key: blankSeen.id, blocks: blankSeen.firstBlockId ? [blankSeen.firstBlockId] : [] }), { pages: currentPage });
+    else if (pageName) turnBookmark(pageName);
+  }
+  /** The paper of the sheet seen now. */
   function setPaper(background: PageBackground) {
     const section=board ? undefined : activeSection(shownSheets)?.id ?? sheets[0]?.id;
     commit(d => section ? setSheetBackground(d === note ? paged : convertToSections(d),section,background)
@@ -1352,11 +1377,14 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     title={id === "write" ? barLooks.write[0] + " (" + nameOf(kind) + ")" : undefined} action={() => choose(id)}
     active={id === shownTool} ref={id === "shape" ? shapeAnchor : undefined}
     ink={id === "write" ? writeInk : undefined} switched={id === shownTool ? switched : undefined}/>);
-  const pageSeen = Math.min(currentPage,pageCount), small = tablet && narrow;
+  const small = tablet && narrow;
   const pagesButton = <Button className="notebook-count" tone="ghost" aria-label={nameOf("pages")} title={nameOf("pages")}
     aria-expanded={pagePanel.open} aria-pressed={pagePanel.open} onClick={togglePages}>
     {!small && <Icon name="pages" size={18}/>}
     <span>{!small ? `${pageSeen} / ${pageCount}` : pageCount < 100 ? `${pageSeen}/${pageCount}` : pageSeen}</span></Button>;
+  const bookmarkLabel = t(bookmarked ? "notebook.bookmark.removeHere" : "notebook.bookmark.addHere");
+  /** Beside the number of the page. Where the bar has no room for it, it is in "…". */
+  const bookmarkButton = toolButton(bookmarkLabel, "bookmark", turnBookmarkHere, { active: bookmarked, filled: bookmarked, hint: "bookmark" });
   const tapeLabel = tapeSwitch?.open ? t("notebook.cover") : t("notebook.reveal");
   const tapeButton = tapeSwitch && (tablet
     ? { wide: 1, button: <Button tone="ghost" iconOnly className="notebook-kind-icon" aria-label={tapeLabel} title={tapeLabel} aria-pressed={tapeSwitch.open} onClick={tapeSwitch.toggle}><Icon name="openTapes" size={18}/></Button> }
@@ -1387,9 +1415,9 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     </Button>,
   };
   /** A row of "…": its picture and its name, or another word for it. */
-  const item = (name:NamedIcon, action:()=>void, label = nameOf(name)) =>
-    <Button key={label} tone="ghost" onClick={()=>{setMenu(null);action();}}><Icon name={name}/>{label}</Button>;
-  const paper = (board ? undefined : activeSection(shownSheets)?.background) ?? doc.pageLayout?.background ?? "none";
+  const item = (name:NamedIcon, action:()=>void, label = nameOf(name), filled?: boolean) =>
+    <Button key={label} tone="ghost" onClick={()=>{setMenu(null);action();}}><Icon name={name} filled={filled}/>{label}</Button>;
+  const paper = sheetSeen?.background ?? doc.pageLayout?.background ?? "none";
   const menuTitle = menu==="eraser" ? nameOf("eraserSettings") : menu==="sheet" ? t("notebook.sheetSettings")
     : menu==="comments" ? t("comment.dockPanel") : nameOf(menu==="parts" ? "problemParts" : !menu || menu==="options" ? "more" : menu);
 
@@ -1416,6 +1444,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
       {!toolsInSight.includes("pointer") && item("pointer",()=>choose("pointer"))}
       {folded("insert") && inserts.length > 0 && item("insert",()=>setMenu("insert"))}
       {folded("sheet") && <SheetButtons named {...sheetControl} turn={() => { setMenu(null); sheetControl.turn(); }}/>}
+      {tablet && !board && narrow && item("bookmark",turnBookmarkHere,bookmarkLabel,bookmarked)}
       {tablet && !board && !partial && item("addPage",()=>addPage())}
       {tablet && item("rename",()=>window.dispatchEvent(new CustomEvent("sigma-rename",{detail:name})))}
       {file?.share && item("share",()=>file.share!(name))}
@@ -1457,7 +1486,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const cropped$ = cropping ? selection.chosen.find(s => s.id === cropping) : undefined;
   const photo = cropped$ && isPhoto(cropped$) ? cropped$ : undefined, plot = isGraph(cropped$) ? cropped$ : undefined;
 
-  const settingsSheet = settingsOpen && !board ? activeSection(shownSheets) : undefined;
+  const settingsSheet = settingsOpen ? sheetSeen : undefined;
   const nextSheet = settingsSheet && shownSheets[shownSheets.findIndex(s => s.id === settingsSheet.id) + 1];
   const lastPage = nextSheet && canvas ? locateSheets(canvas, shownSheets).find(s => s.id === nextSheet.id)?.page : settingsSheet && pagesLaidOut();
   return <>
@@ -1480,7 +1509,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
           <ToolButton label={nameOf("search")} icon="search" action={()=>toggle("search")} active={menu==="search"} expanded={menu==="search"} ref={searchAnchor}/>
         </div>
         <div className="notebook-file" data-width={barWidth}>
-          <div className="notebook-start">{!board && pagesButton}</div>
+          <div className="notebook-start">{!board && <>{pagesButton}{!narrow && bookmarkButton}</>}</div>
           <div className="notebook-primary-tools">{toolButtons}</div>
           <div className="notebook-end">
             {BAR_END[barWidth].map(name => endButtons[name])}
@@ -1493,7 +1522,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
           spare={spare} dock={preferences.dock} setDock={dockAt} pulled={() => setMenu(null)}/>
       </> : <>
         <div className="notebook-file">
-          {pagesButton}
+          {pagesButton}{bookmarkButton}
           {title}
           {status && <span role="status">{status}</span>}
           <div className="notebook-spacer"/>
@@ -1533,9 +1562,9 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     {cover && canvas && <NoteCover canvas={canvas} doc={doc} shapes={resolved()} hidden={parts?.hidden} board={!!board} ready={cover}
       background={(board ? undefined : sections[0]?.background) ?? doc.pageLayout?.background}/>}
     {!board && canvas && <PageSidebar panel={pagePanel} spent={()=>{ putAway.current = performance.now(); }} canvas={canvas} doc={note} paged={paged} count={pageCount}
-      current={Math.min(currentPage,pageCount)} add={()=>addPage()} edit={actOnPage} undo={undoNow}
-      go={(page,behavior)=>{ go(page,behavior); if (narrow) showPages(false); }} outline={outline} went={()=>{ if (narrow) showPages(false); }}
-      hidden={parts?.hidden} partial={partial} pc={tablet ? undefined : { splits: partedAt() }}/>}
+      current={pageSeen} add={()=>addPage()} edit={actOnPage} undo={undoNow}
+      go={(page,behavior)=>{ go(page,behavior); if (narrow) showPages(false); }} went={()=>{ if (narrow) showPages(false); }}
+      hidden={parts?.hidden} partial={partial} bookmarks={bookmarks} mark={turnBookmark} pc={tablet ? undefined : { splits: partedAt() }}/>}
     {menu==="eraser" && eraserAt && <span ref={eraserSpot} className="notebook-spot" style={{ left: eraserAt.x, top: eraserAt.y }}/>}
     {tool === "shape" && <FigureList preferences={preferences} change={prefer} open={menu === "options"} {...(tablet && preferences.folded ? { anchorRef: shapeAnchor } : { anchorRef: figuresAnchor, side: INWARD[preferences.dock] })}
       // By a finger it closes after the button which was pressed has opened its own menu.

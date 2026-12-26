@@ -15,6 +15,7 @@ import { serializeDocumentText } from "@/lib/document-text-transfer";
 import { resolveDocumentTitle } from "@/lib/document-title";
 import { withoutLostReferences } from "@/lib/object-references";
 import { withoutLostVideos } from "@/lib/notebook-video";
+import { withoutLostBookmarks } from "@/lib/page-bookmarks";
 import type { Translate } from "@/lib/i18n";
 import { takeImportNotes } from "@/lib/import-notes";
 import type { SigmaDocumentRecoveryIssue } from "@/lib/sigma-doc-schema";
@@ -106,13 +107,13 @@ export function useDocumentFileCommands({
   const [documentTextCopyFallback, setDocumentTextCopyFallback] = useState<string | null>(null);
 
   /**
-   * 出力する教材のテキスト。もう無い物の参照と動画は外す (教材そのものでは、元に戻すと要るので残す)。
+   * 出力する教材のテキスト。もう無い物の参照・動画・しおりは外す (教材そのものでは、元に戻すと要るので残す)。
    * 欠けたままの複製を利用者が断ったときは null。
    */
   const readDocumentText = async (): Promise<string | null> => {
     if (confirmIncompleteCopy && !(await confirmIncompleteCopy())) return null;
     flushOverlayChanges();
-    const copy = withoutLostVideos(withoutLostReferences(exportDocument ? await exportDocument() : documentRef.current));
+    const copy = withoutLostBookmarks(withoutLostVideos(withoutLostReferences(exportDocument ? await exportDocument() : documentRef.current)));
     const contents = embeddedHostRef.current?.contents;
     return contents ? contents(pruneUnusedDocumentOverlayAssets(ensurePageLayout(copy))) : serializeDocumentText(copy);
   };
