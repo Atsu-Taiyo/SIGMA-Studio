@@ -244,6 +244,8 @@ test("コメントは、選んだ図形・書いている段落・選んだ文�
   const { x, y } = (await page.locator('.page-canvas [data-sigma-doc-id="p_b"]').first().boundingBox())!;
   await page.touchscreen.tap(x + 20, y + 10);
   await expect(page.locator(".page-canvas .ProseMirror").first()).toBeFocused();
+  // The editor hears a moment later which paragraph is written in (`use-page-canvas-selection.ts`), and nothing shows when.
+  await page.waitForTimeout(500);
   await button(page, "コメント").tap(); await add.tap();
   expect(await says("ここを直す")).toMatchObject({ type: "block", blockId: "p_b" });
 

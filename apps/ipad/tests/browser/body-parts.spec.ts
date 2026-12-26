@@ -134,8 +134,7 @@ test("問題のメニューは、どの道具でも紙の左の名前から開�
   await tapOn(page, nameOf(page, "問題文"));
   await opens("its name while the text is written in");
   await written(page);
-  await touch(page, paper.x + 420, paper.y + 700);
-  await page.keyboard.type("memo");
+  await writeAt(page, paper.x + 420, paper.y + 700, "memo");
   await press(page, "次の極限");
   await opens("a long press while a box is written in");
   // Once a box was written in, the layer of the figures stays open over the whole page.

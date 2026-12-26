@@ -620,9 +620,10 @@ test("箱から本文の行へ移っても、島は押した指の下に来な�
     // Bold is still off: that is its name then.
     await expect(island(page).getByRole("button", { name: "選択範囲を太字に" })).toBeVisible();
   }
-  const kept = await saved(page), line = bodyOf(kept)[1].children as { text: string; marks?: string[] }[];
-  expect(line.map(run => run.text).join("")).toMatch(/[xy].*[xy]/);
-  expect([...line, ...runs(shapesOf(kept)[0])].filter(run => (run as { marks?: string[] }).marks?.length)).toEqual([]);
+  const lineOf = (kept: object) => bodyOf(kept)[1].children as { text: string; marks?: string[] }[];
+  await expect.poll(async () => lineOf(await saved(page)).map(run => run.text).join("")).toMatch(/[xy].*[xy]/);
+  const kept = await saved(page);
+  expect([...lineOf(kept), ...runs(shapesOf(kept)[0])].filter(run => (run as { marks?: string[] }).marks?.length)).toEqual([]);
 });
 
 // As long as the layer of the boxes and the figures is open, a change of the text goes to these: every way into the body has to close it.
