@@ -1,7 +1,3 @@
-.dialog[data-size="xl"] {
-  width: min(100%, 1000px);
-}
-
 .styleGrid {
   align-items: stretch;
 }

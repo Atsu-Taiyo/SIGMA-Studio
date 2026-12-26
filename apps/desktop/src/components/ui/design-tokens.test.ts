@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { readdirSync } from "node:fs";
+import { sep } from "node:path";
 import { readStylesheet as readFileSync } from "../../../tests/helpers/read-stylesheet";
 
 import { SPACE_TOKENS } from "./layout";
@@ -224,6 +226,25 @@ describe("design tokens", () => {
     expect(rulesOf(modalCss, '.backdrop[data-layer="nested"]')[0].body).toContain("z-index: var(--z-modal-nested);");
     expect(resolveZIndex("var(--z-modal-nested)", root)).toBeGreaterThan(resolveZIndex("var(--z-modal)", root));
     expect(globalCss).not.toMatch(/\.ai-chat-room-dialog-backdrop[^{}]*\{[^}]*z-index:/);
+  });
+
+  it("leaves dialog widths to the shared sizes, without per-screen overrides", () => {
+    const modalCss = readFileSync(new URL("./Modal.module.css", import.meta.url), "utf8");
+    for (const size of ["sm", "lg", "xl"]) {
+      expect(rulesOf(modalCss, `.surface[data-size="${size}"]`)[0].body).toContain(`width: min(100%, var(--content-width-${size}));`);
+    }
+    // 画面ごとの CSS module が data-size の幅を生の値で上書きすると、DESIGN.md の4段から外れる
+    // (「囲み枠の設定」が xl なのに 1000px になっていた)。
+    const sourceRoot = new URL("../../", import.meta.url);
+    const overrides = readdirSync(sourceRoot, { recursive: true, encoding: "utf8" })
+      .filter((path) => path.endsWith(".module.css") && !path.startsWith(`components${sep}ui${sep}`))
+      .flatMap((path) => {
+        const css = readFileSync(new URL(path.split(sep).join("/"), sourceRoot), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+        return [...css.matchAll(/([^{}]*\[data-size="(?:sm|md|lg|xl)"\][^{}]*)\{([^}]*)\}/g)]
+          .filter(([, , body]) => /(?:^|[;\s])(?:min-|max-)?width\s*:/.test(body))
+          .map(([, selector]) => `${path}: ${selector.trim()}`);
+      });
+    expect(overrides).toEqual([]);
   });
 
   it("keeps every dialog header compact, in one place", () => {

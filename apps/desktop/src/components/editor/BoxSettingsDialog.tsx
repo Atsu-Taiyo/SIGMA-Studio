@@ -164,7 +164,6 @@ export function BoxSettingsDialog({
       size="xl"
       layer="nested"
       ariaLabel={t("box.title")}
-      surfaceClassName={styles.dialog}
     >
       <ModalHeader
         title={t("box.title")}
