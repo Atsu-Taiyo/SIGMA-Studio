@@ -39,9 +39,14 @@ export function useInputMode(surface: HTMLElement | null, mode: InputMode, finge
     // The editor may put its selection back after the focus, as undo does.
     const refuse = (e: FocusEvent) => { if (typesText(e.target as Element) && onPaper(e.target as Node)) { letGo(); requestAnimationFrame(letGo); } };
     // iPadOS selects a word with a finger which taps the paper and comes right back to pull it. Where no word is, it takes one from anywhere.
+    // The same tap may have opened a box to write in: the caret there stays.
     let pressed = false;
     const press = ({ target }: Event) => { pressed = target instanceof Element && surface.contains(target) && !target.closest(CONTROLS); };
-    const unselect = () => { const s = getSelection(); if (s?.rangeCount && (pressed || onPaper(s.getRangeAt(0).startContainer))) s.removeAllRanges(); };
+    const writes = (active: Element | null) => typesText(active) && !!active.closest(CONTROLS);
+    const unselect = () => {
+      const selection = getSelection();
+      if (selection?.rangeCount && (pressed && !writes(document.activeElement) || onPaper(selection.getRangeAt(0).startContainer))) selection.removeAllRanges();
+    };
     window.addEventListener("pointerdown", press, true);
     surface.addEventListener("focusin", refuse, true);
     document.addEventListener("selectionchange", unselect);
