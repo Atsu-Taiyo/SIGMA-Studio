@@ -150,6 +150,13 @@ export const workspace = {
     results: "検索結果",
     searchingBody: "本文も検索中…",
     bodyMatch: "本文の一致箇所",
+    /** iPad だけ: 手書きの文字に一致した所と、手書きをまだ読んでいる間の表示。「手書き・3ページ」は、狭いカードで後ろだけになる。 */
+    written: "手書き",
+    writtenOn: "手書き・",
+    page: "{{page}}ページ",
+    searchingHandwriting: "手書きも検索中…",
+    handwritingLeft_one: "（残り {{count}} 件）",
+    handwritingLeft_other: "（残り {{count}} 件）",
     showMore_one: "さらに表示（残り {{count}} 件）",
     showMore_other: "さらに表示（残り {{count}} 件）",
     /** iPad だけ: iCloud からまだ届いていないノートは、中を読めない。 */

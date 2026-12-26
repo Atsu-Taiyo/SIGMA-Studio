@@ -6,12 +6,14 @@ import { blockElementFinder, findOverlayShapeElement } from "../page-canvas/comm
 import { shownClientRects } from "../page-canvas/layout-snapshot";
 import { scrollToShownElement } from "../page-canvas/visible-block-pieces";
 import { markOver, piecesOf, sameMarks, type FoundMark } from "./found-marks";
+import { areaOnScreen, writtenLines, type ReadHandwriting } from "./handwriting";
 import { canvasSpace } from "./ink-geometry";
-import { afterReplacing, asOnPaper, findInNote, firstFrom, replaceInNote, sameHit, type HiddenParts, type Hit } from "./note-search";
-import { pageFigureBounds } from "./page-view";
+import { afterReplacing, asOnPaper, findInHandwriting, findInNote, firstFrom, replaceInNote, sameHit, type HiddenParts, type Hit } from "./note-search";
+import { onPageView, pageFigureBounds } from "./page-view";
 import { scrollToArea } from "./reference-places";
 import { textOfBox } from "./text-format";
 import { useBoxSizes } from "./use-box-sizes";
+import { useHandwriting } from "./use-handwriting";
 
 /** What each line of a box is drawn as (`OverlayTextBlocksView`, and the editor of a box). */
 const BOX_LINES = "p,h1,h2,h3,pre,[data-sigma-doc-list-item-text]";
@@ -45,6 +47,8 @@ function readPaper(canvas: HTMLElement, query: string) {
     space, lineOf, lettersOf,
     /** Where a hit lies in the note: a box as a whole, for that is what lies beside the lines of the body. */
     place(hit: Hit) {
+      const [words] = hit.ink ? writtenLines(canvas, hit.ink) : [];
+      if (hit.ink) return words;
       const bounds = hit.box ? pageFigureBounds(canvas, hit.box) : undefined;
       if (bounds) return { top: bounds.y, left: bounds.x };
       const line = hit.box ? findOverlayShapeElement(canvas, hit.box) : lineOf(hit);
@@ -63,13 +67,15 @@ export interface SearchedNote {
   /** The block which is selected: the search goes on from there. Something which is shown in the body selects its own. */
   selected: string | null;
   select(blockId: string): void;
+  /** Reads what is written by hand in it. Without this, handwriting is not looked through. */
+  handwriting?: ReadHandwriting;
 }
 
 /**
- * The search of a material: the words in the body and in the boxes on the paper, one after the other from the top.
+ * The search of a material: the words in the body, in the boxes on the paper and in the handwriting, one after the other from the top.
  * The one which is shown has a mark of its own, for that is the one which is replaced.
  */
-export function useNoteSearch({ canvas, doc, query: typed, hidden: { blocks, shapes, before }, selected, commit, select, replaced, bring }: SearchedNote & {
+export function useNoteSearch({ canvas, doc, query: typed, hidden: { blocks, shapes, before }, selected, commit, select, handwriting, replaced, bring }: SearchedNote & {
   canvas: HTMLElement; query: string;
   commit(change: (doc: SigmaDocument) => SigmaDocument, options?: { coalesce: true }): boolean;
   /** All were replaced at once. */
@@ -78,7 +84,10 @@ export function useNoteSearch({ canvas, doc, query: typed, hidden: { blocks, sha
   bring?(part: DOMRect): void;
 }) {
   const query = typed.trim();
-  const hits = useMemo(() => findInNote(doc, query, { blocks, shapes, before }), [doc, query, blocks, shapes, before]);
+  const { sheets, reading } = useHandwriting({ canvas, doc, read: handwriting, on: !!query });
+  const typedHits = useMemo(() => findInNote(doc, query, { blocks, shapes, before }), [doc, query, blocks, shapes, before]);
+  const written = useMemo(() => findInHandwriting(sheets, query, { shapes, before }), [sheets, query, shapes, before]);
+  const hits = useMemo(() => [...typedHits, ...written], [typedHits, written]);
   const [at, setAt] = useState<Shown>();
   const [marks, setMarks] = useState<readonly FoundMark[]>([]);
   const goThere = useRef(false);
@@ -91,7 +100,7 @@ export function useNoteSearch({ canvas, doc, query: typed, hidden: { blocks, sha
   const show = (next: Omit<Shown, "query"> | undefined) => {
     goThere.current = !!next;
     setAt(next && { ...next, query });
-    if (next && !next.hit.box) select(next.hit.blockId);
+    if (next && !next.hit.box && !next.hit.ink) select(next.hit.blockId);
   };
 
   useEffect(() => {
@@ -103,15 +112,22 @@ export function useNoteSearch({ canvas, doc, query: typed, hidden: { blocks, sha
       const index = found < 0 && at?.query === query ? Math.min(at.index, all.length - 1) : found, now = all[index] as Hit | undefined;
       if (at && (at.hit !== now || at.index !== index || at.query !== query)) setAt(now && { hit: now, index, query });
       // In the body the editor marks all of them (`search-highlight-extension.ts`).
-      const next = hits.filter(hit => hit.box || hit === now).flatMap(hit => {
-        const line = lineOf(hit), letters = line && lettersOf(line, hit);
-        return letters ? piecesOf(line, letters).map(piece => markOver(piece, space, hit === now)) : [];
+      const next = hits.filter(hit => hit.box || hit.ink || hit === now).flatMap(hit => {
+        const line = hit.ink ? undefined : lineOf(hit), letters = line && lettersOf(line, hit);
+        const pieces = hit.ink ? writtenLines(canvas, hit.ink).map(area => areaOnScreen(space, area)) : letters ? piecesOf(line, letters) : [];
+        return pieces.map(piece => markOver(piece, space, hit === now));
       });
       setMarks(before => sameMarks(before, next) ? before : next);
       if (!goThere.current || !now) return;
+      if (now.ink) {
+        const [area] = writtenLines(canvas, now.ink);
+        goThere.current = !area;
+        if (area && bring) bring(areaOnScreen(space, area)); else if (area) scrollToArea(canvas, area);
+        return;
+      }
       const line = lineOf(now), letters = line && lettersOf(line, now), far = !line && now.box ? pageFigureBounds(canvas, now.box) : undefined;
       // The box is drawn when its page is near, and is looked at again then.
-      if (far) scrollToArea(canvas, { left: far.x, top: far.y, width: far.w, height: far.h }, "instant");
+      if (far && !bring) scrollToArea(canvas, { left: far.x, top: far.y, width: far.w, height: far.h }, "instant");
       // The paper does not have the change yet.
       if (!line || (now.offset !== undefined && !letters)) return;
       goThere.current = false;
@@ -124,7 +140,9 @@ export function useNoteSearch({ canvas, doc, query: typed, hidden: { blocks, sha
     const paper = new MutationObserver(soon), size = new ResizeObserver(soon);
     paper.observe(canvas, { childList: true, characterData: true, subtree: true });
     size.observe(canvas);
-    return () => { paper.disconnect(); size.disconnect(); cancelAnimationFrame(frame); };
+    // Strokes which are moved are the same elements as before.
+    const leave = onPageView(canvas, soon);
+    return () => { paper.disconnect(); size.disconnect(); leave(); cancelAnimationFrame(frame); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `current` is made of these.
   }, [canvas, hits, at, query, bring]);
 
@@ -146,6 +164,7 @@ export function useNoteSearch({ canvas, doc, query: typed, hidden: { blocks, sha
   return {
     marks,
     matches: hits.length,
+    searching: reading,
     /** Which one of them is shown, from 1. */
     at: at?.query === query && hits.length ? at.index + 1 : undefined,
     next: () => step(1),

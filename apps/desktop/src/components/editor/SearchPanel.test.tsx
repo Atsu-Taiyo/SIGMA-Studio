@@ -56,6 +56,15 @@ describe("SearchPanel", () => {
     expect(count()).toBe("");
   });
 
+  it("says that it is still searching, and what it has found so far", async () => {
+    await show(<Panel matches={0} searching />);
+    expect(count()).toBe("検索中…");
+    await show(<Panel searching />);
+    expect([count(), container.querySelector('[role="status"] .ui-shimmer-text')?.textContent]).toEqual(["4 件", "4 件"]);
+    await press(button("検索をクリア"));
+    expect(count()).toBe("");
+  });
+
   it("has no way on when nothing is found", async () => {
     await show(<Panel matches={0} />);
     expect(count()).toBe("0 件");
@@ -82,7 +91,7 @@ describe("SearchPanel", () => {
     await show(<Panel can={false} />);
     await press(button("置換を開く"));
     expect([button("置換").disabled, button("すべて置換").disabled]).toEqual([true, true]);
-    expect(container.textContent).toContain("数式の中と、ロックしたテキストボックスの文字は置き換えられません");
+    expect(container.textContent).toContain("数式の中、手書き、ロックしたテキストボックスの文字は置き換えられません");
     await enter(field("置換"));
     expect(replace.one).not.toHaveBeenCalled();
   });

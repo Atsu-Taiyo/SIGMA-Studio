@@ -42,14 +42,7 @@ enum LibraryIndex {
             results.append(Result(entry: item, location: location))
         }
         if search {
-            var pending = roots, visited = Set<String>()
-            while let folder = pending.popLast() {
-                guard visited.insert(folder.path).inserted, let children = try? list(folder) else { continue }
-                for item in children {
-                    if item.folder { pending.append(item.url) }
-                    append(item)
-                }
-            }
+            for item in all(in: roots).entries { append(item) }
         } else {
             for key in recent.keys {
                 let url = key.hasPrefix("local:") ? roots[0].appendingPathComponent(String(key.dropFirst(6))) : URL(fileURLWithPath: key)
@@ -60,6 +53,18 @@ enum LibraryIndex {
             }
         }
         return results
+    }
+
+    /// What is in these places, at any depth. `whole`: each folder could be read.
+    static func all(in roots: [URL]) -> (entries: [Entry], whole: Bool) {
+        var pending = roots, visited = Set<String>(), entries = [Entry](), whole = true
+        while let folder = pending.popLast() {
+            guard visited.insert(folder.path).inserted else { continue }
+            guard let children = try? list(folder) else { whole = false; continue }
+            pending += children.filter(\.folder).map(\.url)
+            entries += children
+        }
+        return (entries, whole)
     }
 
     struct Entry: Sendable {

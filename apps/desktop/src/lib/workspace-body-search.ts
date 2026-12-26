@@ -33,7 +33,7 @@ export function matchesSearchTerms(text: string, terms: readonly string[]): bool
 }
 
 /** 索引の中で、1 つの教材の本文のブロックの境目に置く記号。保存形式の改行・区切りと混ざらない。 */
-const BLOCK_SEPARATOR = "\u001f";
+export const BLOCK_SEPARATOR = "\u001f";
 
 /** 教材から取り出した文字列 (ブロックごとに改行) を、索引に置く形にする。 */
 export function toIndexedText(documentText: string): string {
@@ -82,6 +82,8 @@ export function firstTermMatch(text: string, matchers: readonly TermMatcher[], e
 }
 
 const EXCERPT_BEFORE = 16;
+/** 手書きの文字の抜粋は、何ページ目かを前に置いて見せるので、その分だけ前を短くする。 */
+const EXCERPT_BEFORE_WRITTEN = 8;
 const EXCERPT_AFTER = 120;
 
 /**
@@ -89,13 +91,14 @@ const EXCERPT_AFTER = 120;
  * 語の前後を返す。抜粋は当たったブロックの中に収め、前を削ったときだけ「…」を付ける。後ろは一覧の幅で
  * 薄れて消えるので、ブロックが続く限り長めに渡しておく。
  */
-function matchBody(titleKey: string, text: string, matchers: readonly TermMatcher[]): WorkspaceBodySearchExcerpt | null {
+function matchBody(titleKey: string, text: string, matchers: readonly TermMatcher[], writtenAt: (index: number) => WorkspaceBodySearchExcerpt["written"]): WorkspaceBodySearchExcerpt | null {
   const best = firstTermMatch(text, matchers, (term) => titleKey.includes(term));
   if (!best) return null;
   const { index, length } = best;
   const blockStart = text.lastIndexOf(BLOCK_SEPARATOR, index - 1) + 1;
   const blockEnd = text.indexOf(BLOCK_SEPARATOR, index + length);
-  let start = Math.max(blockStart, index - EXCERPT_BEFORE);
+  const written = writtenAt(index);
+  let start = Math.max(blockStart, index - (written ? EXCERPT_BEFORE_WRITTEN : EXCERPT_BEFORE));
   let end = Math.min(blockEnd < 0 ? text.length : blockEnd, index + length + EXCERPT_AFTER);
   if (isLowSurrogate(text, start)) start -= 1;
   if (isLowSurrogate(text, end)) end += 1;
@@ -103,6 +106,7 @@ function matchBody(titleKey: string, text: string, matchers: readonly TermMatche
     before: detach(`${start > blockStart ? "…" : ""}${text.slice(start, index)}`),
     match: detach(text.slice(index, index + length)),
     after: detach(text.slice(index + length, end)),
+    ...(written && { written }),
   };
 }
 
@@ -199,7 +203,7 @@ export class WorkspaceBodyTextIndex {
   private readonly localStamps = new Map<string, string>();
   private stampsComplete = false;
   private readonly sharedTexts = new Map<string, { stamp: string; text: string; readAt: number }>();
-  private readonly reading = new Map<string, Promise<string | null>>();
+  private readonly reading = new Map<string, { stamp: string; text: Promise<string | null> }>();
   private sharedScope: string | null | undefined;
   private readonly now: () => number;
   private readonly sharedTtlMs: number;
@@ -261,12 +265,18 @@ export class WorkspaceBodyTextIndex {
     return completed;
   }
 
-  /** 本文を読んで索引を更新し、索引に置いた形の文字列を返す。同じ教材を同時に 2 度読まない。読めなかったら null。 */
+  /**
+   * 本文を読んで索引を更新し、索引に置いた形の文字列を返す。読めなかったら null。同じ版を同時に 2 度読まない。
+   * 前の版をまだ読んでいるなら、返ってくるのは変わる前の本文かもしれないので、それが終わってから読む。
+   */
   read(file: BodySearchFile, readText: (file: BodySearchFile) => Promise<string | null>): Promise<string | null> {
-    const running = this.reading.get(file.fileId);
-    if (running) return running;
-    const task = (async () => {
+    const before = this.reading.get(file.fileId);
+    if (before?.stamp === file.stamp) return before.text;
+    const task = { stamp: file.stamp, text: Promise.resolve<string | null>(null) };
+    this.reading.set(file.fileId, task);
+    task.text = (async () => {
       try {
+        if (before) await before.text;
         const raw = await readText(file);
         if (raw === null) return null;
         const text = toIndexedText(raw);
@@ -281,11 +291,10 @@ export class WorkspaceBodyTextIndex {
         // オフライン・権限の更新中・壊れた教材。前の結果を残し、次の機会に読み直す。
         return null;
       } finally {
-        this.reading.delete(file.fileId);
+        if (this.reading.get(file.fileId) === task) this.reading.delete(file.fileId);
       }
     })();
-    this.reading.set(file.fileId, task);
-    return task;
+    return task.text;
   }
 }
 
@@ -300,6 +309,8 @@ export interface BodySearchSource {
   readText(file: BodySearchFile): Promise<string | null>;
   /** 共有教材を読める人の区別。替わったら共有教材の索引を捨てる。 */
   sharedScope?(): string | null;
+  /** 教材の文字列のこの位置が手書きの文字なら、その場所。 */
+  written?(file: BodySearchFile, index: number): WorkspaceBodySearchExcerpt["written"];
 }
 
 export interface BodySearchSessionOptions {
@@ -426,6 +437,17 @@ export class WorkspaceBodySearchSession {
     }, RERUN_AFTER_CHANGE_MS);
   }
 
+  /**
+   * 1 つの教材の本文だけが、後から変わった (手書きの文字を読み終えた)。一覧は取り直さず、ほかの教材も照合し直さずに、
+   * その教材を `file` の印で読み直し、変わった結果だけを差分で送る。送り終えたら返る。
+   */
+  async changed(file: BodySearchFile): Promise<void> {
+    const at = this.files.findIndex(({ fileId }) => fileId === file.fileId);
+    if (this.closed || at < 0) return;
+    this.files[at] = file;
+    this.settle(file, await this.index.read(file, (target) => this.source.readText(target)));
+  }
+
   close(): void {
     this.closed = true;
     if (this.rerunTimer !== null) clearTimeout(this.rerunTimer);
@@ -472,7 +494,7 @@ export class WorkspaceBodySearchSession {
 
   private match(file: BodySearchFile, text: string): WorkspaceBodySearchExcerpt | null {
     if (!this.query) return null;
-    return matchBody(this.titleKeys.get(file.fileId) ?? searchKey(file.title), text, this.query.matchers);
+    return matchBody(this.titleKeys.get(file.fileId) ?? searchKey(file.title), text, this.query.matchers, (index) => this.source.written?.(file, index));
   }
 
   private pump(): void {
@@ -556,7 +578,7 @@ export class WorkspaceBodySearchSession {
 }
 
 function excerptKey(excerpt: WorkspaceBodySearchExcerpt): string {
-  return `${excerpt.before}\u0000${excerpt.match}\u0000${excerpt.after}`;
+  return `${excerpt.before}\u0000${excerpt.match}\u0000${excerpt.after}\u0000${excerpt.written ? excerpt.written.page ?? 0 : ""}`;
 }
 
 function compareUpdatedAtDesc(a: BodySearchFile, b: BodySearchFile): number {

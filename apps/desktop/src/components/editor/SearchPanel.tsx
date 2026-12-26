@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { SearchField } from "@/components/ui/SearchField";
+import { Shimmer } from "@/components/ui/Shimmer";
 import { TextField } from "@/components/ui/TextField";
 import { useT } from "@/lib/i18n/react";
 import styles from "./SearchPanel.module.css";
@@ -23,6 +24,8 @@ export interface Found {
   matches: number;
   /** いま見せているのが何番目か (1 から)。分からなければ件数だけを出す。 */
   at?: number;
+  /** まだ探している (手書きの文字を読んでいる)。件数は増えるかもしれない。 */
+  searching?: boolean;
   next(): void;
   previous(): void;
 }
@@ -43,7 +46,7 @@ const entered = (event: KeyboardEvent) => event.key === "Enter";
  * 教材の中の検索と置換の欄。欄とボタンは1行に並び、幅が足りない所ではボタンが次の行へ折り返す。
  * 何をどう探して換えるかは、PC も iPad も `NoteSearchPanel` が持つ。
  */
-export function SearchPanel({ words: { query, by, replacing }, change, found: { matches, at, next, previous }, replace: { begin, can, one, all } }: {
+export function SearchPanel({ words: { query, by, replacing }, change, found: { matches, at, searching, next, previous }, replace: { begin, can, one, all } }: {
   words: SearchWords;
   change(words: Partial<SearchWords>): void;
   found: Found;
@@ -52,6 +55,7 @@ export function SearchPanel({ words: { query, by, replacing }, change, found: { 
   const t = useT("chrome"), tEditor = useT("editor"), field = useRef<HTMLInputElement>(null);
   /** iPad のキーボードは、押している間に欄へ入ったときだけ残る。 */
   const toggle = () => { flushSync(() => change({ replacing: !replacing })); field.current?.focus(); };
+  const count = at ? tEditor("notebook.searchAt", { at, matches }) : query.trim() ? t("search.matchCount", { matches }) : "";
   return (
     <div className={styles.panel}>
       <div className={styles.row}>
@@ -65,7 +69,7 @@ export function SearchPanel({ words: { query, by, replacing }, change, found: { 
           value={query}
           onChange={(query) => change({ query })}
           onKeyDown={(event) => { if (entered(event) && matches) (event.shiftKey ? previous : next)(); }}
-          trailing={<span role="status">{at ? tEditor("notebook.searchAt", { at, matches }) : query.trim() ? t("search.matchCount", { matches }) : ""}</span>}
+          trailing={<span role="status">{searching && count ? <Shimmer>{matches ? count : t("search.searching")}</Shimmer> : count}</span>}
         />
         <div className={styles.steps}>
           <IconButton tone="ghost" size="sm" label={replacing ? t("search.closeReplace") : t("search.openReplace")} aria-expanded={replacing} onClick={toggle}>

@@ -4,9 +4,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { OverlayShape, SigmaBlock, SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
-import { withInkShapes } from "@/lib/notebook-ink";
+import { createInkLine, withInkShapes } from "@/lib/notebook-ink";
 import type { ResolvedOverlayView } from "../overlay-canvas/view-cache";
 import { FoundPlace } from "./FoundPlace";
+import type { ReadHandwriting } from "./handwriting";
 import { usePublishPageView } from "./page-view";
 
 const text = (value: string) => ({ type: "text", text: value });
@@ -55,9 +56,10 @@ const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync
 const figures = (places: Record<string, number>) =>
   ({ boundsById: new Map(Object.entries(places).map(([id, y]) => [id, { x: 0, y, w: 100, h: 20 }])) }) as unknown as ResolvedOverlayView;
 
-function Note({ found, view = figures({}), pan }: { found?: { query: string }; view?: ResolvedOverlayView; pan?(dx: number, dy: number): void }) {
+const NONE: ReadonlySet<string> = new Set();
+function Note({ found, view = figures({}), hidden = NONE, ...more }: { found?: { query: string }; view?: ResolvedOverlayView } & Partial<Pick<Parameters<typeof FoundPlace>[0], "pan" | "handwriting" | "hidden">>) {
   usePublishPageView({ current: canvas }, view);
-  return found && <FoundPlace surface={surface} doc={doc} found={found} pan={pan}/>;
+  return found && <FoundPlace surface={surface} doc={doc} found={found} hidden={hidden} {...more}/>;
 }
 /** Opens the note at the place with these words. */
 const open = (query: string, more: Partial<Parameters<typeof Note>[0]> = {}) => {
@@ -204,4 +206,56 @@ it("moves a board, which does not scroll", async () => {
   // Not again and again while the board is not yet drawn at its new place.
   expect(pan.mock.calls).toEqual([[220, 690]]);
   expect([surface.scrollTop, marks()]).toEqual([0, [[20, 800, 20]]]);
+});
+
+/** 「波は手書き」 with a stroke for each letter. */
+const SHEET = { text: "波は手書き", strokes: ["w0", "w1", "w2", "w3", "w4"], at: [0, 1, 2, 3, 4] };
+/** The paper with 「手書」 at this height: 100 wide and 20 high, with the width of its pen. */
+const written = (y: number) => ({ ...figures({}), shapeById: new Map([["w2", 1], ["w3", 51]].map(([id, x]) =>
+  [id, createInkLine([{ x: Number(x), y: y + 1 }, { x: Number(x) + 48, y: y + 19 }], "pen", "#111111", 2)])) }) as unknown as ResolvedOverlayView;
+
+it("goes to what is written by hand where the text has no such words, once that has been read", async () => {
+  const tells: Parameters<ReadHandwriting>[1][] = [], stop = vi.fn(), read = vi.fn<ReadHandwriting>((_, tell) => { tells.push(tell); return stop; });
+  place({ y: 100, data: { sigmaDocId: "wave" }, html: "波は" });
+  // The words of the text come first, as in the library.
+  open("波は", { handwriting: read });
+  await wait(200);
+  expect([read.mock.calls.length, marks()]).toEqual([0, [[0, 100, 20]]]);
+
+  open("手書", { handwriting: read, view: written(1500) });
+  await wait(5000);
+  act(() => tells[0]([], true));
+  await wait(5000);
+  expect([told, marks()]).toEqual([[], []]);
+  act(() => tells[0]([SHEET], true));
+  await wait(100);
+  expect([surface.scrollTop > 1200, scrollBy.mock.lastCall![0].behavior, marks()]).toEqual([true, "instant", [[-4, 1496, 108]]]);
+  // What is read after that changes nothing.
+  act(() => tells[0]([{ ...SHEET, strokes: [] }], false));
+  await wait(3000);
+  expect(marks()).toHaveLength(1);
+  await wait(2000);
+  expect([marks(), told]).toEqual([[], []]);
+});
+
+it("says that what is written by hand is hidden now, or gone", async () => {
+  const read: ReadHandwriting = (_, tell) => { tell([SHEET], false); return () => {}; };
+  open("手書", { handwriting: read, view: written(1500), hidden: new Set(["w3"]) });
+  await wait(4000);
+  expect([told, marks()]).toEqual([["見つかった所は、いま隠している部分にあります"], []]);
+  open("無い言葉", { handwriting: read });
+  await wait(100);
+  expect(told.at(-1)).toBe("見つかりません");
+});
+
+it("moves a board to what is written by hand on it", async () => {
+  const pan = vi.fn(), board = canvas.appendChild(document.createElement("div"));
+  board.className = "whiteboard-canvas";
+  // Moved to the left and up, and half as large.
+  board.style.width = "2000px";
+  board.getBoundingClientRect = () => new DOMRect(-100, -300, 1000, 1000);
+  open("手書", { pan, handwriting: (_, tell) => { tell([SHEET], false); return () => {}; }, view: written(800) });
+  await wait(500);
+  expect(marks()).toEqual([[-4, 796, 108]]);
+  expect(pan.mock.calls.at(-1)).toEqual([325, 1395]);
 });

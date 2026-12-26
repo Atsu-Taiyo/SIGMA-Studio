@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InlineNode, OverlayShape, SigmaBlock, SigmaDocument } from "@/features/document";
-import { afterReplacing, asOnPaper, findInNote, firstFrom, replaceInNote, type HiddenParts, type Hit } from "./note-search";
+import { afterReplacing, asOnPaper, findInHandwriting, findInNote, firstFrom, replaceInNote, type HiddenParts, type Hit } from "./note-search";
 
 const line = (id: string, ...children: (string | InlineNode)[]) => ({ id, type: "paragraph",
   children: children.map(child => typeof child === "string" ? { type: "text", text: child } : child) }) as SigmaBlock;
@@ -41,6 +41,26 @@ describe("what is found in a note", () => {
     // The second column of the body begins higher up. Its lines stay behind those of the first.
     top.b = 40;
     expect(asOnPaper(hits, place).map(hit => hit.box ?? hit.blockId)).toEqual(["a", "a", "b", "b", "locked", "free", "member"]);
+  });
+
+  it("is also what was written by hand, which cannot be changed, and lies in its lines however high their letters are", () => {
+    const sheet = { text: "word, word word", strokes: Array.from("wordwordword", (_, i) => `s${i}`), at: [0, 1, 2, 3, 6, 7, 8, 9, 11, 12, 13, 14] };
+    const written = (hidden = nothing) => findInHandwriting([sheet, { text: "none", strokes: [], at: [] }], "word", hidden);
+    expect(written().map(({ blockId, ink, ...hit }) => [blockId, ink!.length, hit])).toEqual(["s0", "s4", "s8"].map(first => [first, 4, { line: 0, fixed: true }]));
+    expect(written({ ...nothing, shapes: new Set(["s5"]) }).map(hit => hit.blockId)).toEqual(["s0", "s8"]);
+    expect(written({ ...nothing, before: { blockIds: new Set(), shapeIds: new Set(["s0", "s11"]) } }).map(hit => hit.blockId)).toEqual(["s4"]);
+
+    // The first two stand in one line, though the second begins a little higher up, and the third below a line of the body.
+    const lines: Record<string, { top: number; left: number; height?: number }> = {
+      a: { top: 100, left: 0 }, b: { top: 200, left: 0 }, s0: { top: 153, left: 20, height: 24 }, s4: { top: 150, left: 90, height: 26 }, s8: { top: 210, left: 20, height: 25 } };
+    const hits = [...findInNote(note([line("a", "word"), line("b", "word")]), "word", nothing), ...written()], place = (hit: Hit) => lines[hit.blockId];
+    const order = asOnPaper(hits, place);
+    expect(order.map(hit => hit.blockId)).toEqual(["a", "s0", "s4", "b", "s8"]);
+    expect(order[firstFrom(order, note([line("a", "word"), line("b", "word")]), "b", place)].blockId).toBe("b");
+    // Nothing is known of one whose strokes were erased meanwhile: it comes last.
+    delete lines.s0;
+    expect(asOnPaper(hits, place).map(hit => hit.blockId)).toEqual(["a", "s4", "b", "s8", "s0"]);
+    expect(replaceInNote(doc, "word", "text", { only: written()[0] })).toBe(doc);
   });
 
   it("lies in the same order when only few of thousands are looked at", () => {

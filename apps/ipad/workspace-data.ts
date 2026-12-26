@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useWorkspaceBodySearch } from "@/components/workspace/use-workspace-body-search";
 import type { CatalogNode } from "@/features/collaboration/model/catalog";
 import { matchesSearchTerms, searchTerms } from "@/lib/workspace-body-search";
@@ -125,12 +125,15 @@ export function useWorkspaceData(data: Listing, shared: Shared | undefined, quer
       files: [...[...index.here, ...index.items].flatMap(item => searched(item)), ...files.flatMap(item => searched(item, !!screen(bodyOf(item))))],
       material: async id => screen(id)?.view.renderer.project() ?? client!.preview(id) });
   }, [index, files, client, materials]);
-  const { hits, pending } = useWorkspaceBodySearch(query, { warm, open });
+  // The results come in when there is time for them. What is still to be read goes down with them, and not before.
+  const { hits, pending } = useWorkspaceBodySearch(query, { warm, open }), unread = useDeferredValue(useSyncExternalStore(bodySearch.watch, bodySearch.unread));
   const lists = useMemo(() => {
     const items = [...itemsHere(data), ...index?.root === root ? index.items : []];
     return { ...libraryItems([...items, ...files], query, sortKey, hits), files: sorted([...files], sortKey), away: items.filter(item => item.cloudOnly && !item.folder).length };
   }, [data, files, index, query, root, sortKey, hits]);
-  return { ...lists,
-    /** More may come: not every note is known yet, or not all of them have been looked through. */
-    pending: needle && (!complete || pending || !!client && !nodes && !shared?.error) };
+  /** More may come: not every note is known yet, or not all of them have been looked through. */
+  const more = needle && (!complete || pending || unread === undefined || !!client && !nodes && !shared?.error);
+  return { ...lists, pending: more,
+    /** The words in the texts are all found. In so many notes and materials the handwriting is not read yet. */
+    unread: needle && !more && unread || 0 };
 }

@@ -1,5 +1,6 @@
 import { documentSearchText } from "@/features/document/application/document-search-text";
 import { toIndexedText } from "@/lib/workspace-body-search";
+import { handwriting } from "./handwriting";
 
 /**
  * What the search of the library reads of a note: its identifier and its words, by the rules of the desktop app. The app runs this
@@ -13,4 +14,9 @@ export function noteText(json: string): string {
   } catch { return "\n"; }
 }
 
-Object.assign(globalThis, { noteText });
+/** What is written by hand in a note, for the app to read its letters (`NoteInk.swift`). */
+export function noteInk(json: string): string {
+  try { return JSON.stringify(handwriting(JSON.parse(json))); } catch { return "[]"; }
+}
+
+Object.assign(globalThis, { noteText, noteInk });

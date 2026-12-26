@@ -7,14 +7,18 @@ import { isUndrawnElement } from "../page-canvas/undrawn-blocks";
 import { blockPieceRects, sourceElements } from "../page-canvas/visible-block-pieces";
 import type { Area } from "./figures";
 import { piecesOf } from "./found-marks";
+import { areaOnScreen, writtenLines, type Letters } from "./handwriting";
 import { canvasSpace, findFormula } from "./ink-geometry";
 import { pageFigureBounds } from "./page-view";
 
 /** A place as it is drawn now. */
 export interface DrawnPlace {
-  element: HTMLElement;
+  /** What it is drawn as. Handwriting is not looked up there, for its place is known without that. */
+  element?: HTMLElement;
   /** The words or the formula in it, where they would lie if their block were not cut into pages (`scrollToShownElement`). */
   part?: DOMRect;
+  /** Where it lies on the paper, instead of `element`. */
+  area?: Area;
   /** What is seen of it on the screen. */
   pieces: DOMRect[];
 }
@@ -56,6 +60,12 @@ function pageOf({ pageLayout }: SigmaDocument, { shape, region }: SearchPlace, p
   const running = pageLayout?.[region.kind];
   return Array.from({ length: pages }, (_, i) => i + 1)
     .find(page => isRunningRegionShownOnPage(running, page) && (shape || !hasRunningRegionPageContent(running, page)));
+}
+
+/** Where some letters which were written by hand lie now. Nothing: the paper does not have them yet, or they are hidden now. */
+export function lettersOnPaper(canvas: HTMLElement, letters: Letters, hidden: ReadonlySet<string>): DrawnPlace | undefined {
+  const lines = letters.some(strokes => strokes.some(id => hidden.has(id))) ? [] : writtenLines(canvas, letters), space = canvasSpace(canvas);
+  return lines.length ? { area: lines[0], pieces: lines.map(area => areaOnScreen(space, area)) } : undefined;
 }
 
 /**

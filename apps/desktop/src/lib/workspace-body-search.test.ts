@@ -199,6 +199,75 @@ describe("WorkspaceBodySearchSession", () => {
     session.close();
   });
 
+  it("says where handwriting was found, with less in front of it, and reports it again when only the page is another", async () => {
+    let page: number | undefined = 3;
+    const store = await storeWith({ a: { stamp: "1", text: `本文の三角\n${"あ".repeat(20)}目印と三角` } });
+    const updates: WorkspaceBodySearchUpdate[] = [];
+    const session = new WorkspaceBodySearchSession(new WorkspaceBodyTextIndex({ store }), {
+      list: async () => [file("a", "1", "2026-01-01T00:00:00Z")],
+      readText: async () => `本文の三角\n${"あ".repeat(20)}目印と三角`,
+      written: (_, index) => index > 5 ? { page } : undefined,
+    }, (update) => updates.push(update), { flushMs: 0 });
+
+    await session.setQuery(1, "三角");
+    expect(updates.at(-1)?.hits).toEqual([{ fileId: "a", excerpt: { before: "本文の", match: "三角", after: "" } }]);
+    await session.setQuery(2, "目印");
+    const found = { before: `…${"あ".repeat(8)}`, match: "目印", after: "と三角" };
+    expect(updates.at(-1)?.hits).toEqual([{ fileId: "a", excerpt: { ...found, written: { page: 3 } } }]);
+    page = undefined;
+    session.changed(file("a", "1 ink", "2026-01-01T00:00:00Z"));
+    await vi.waitFor(() => expect(updates.at(-1)).toEqual({ queryId: 2, reset: false, hits: [{ fileId: "a", excerpt: { ...found, written: { page: undefined } } }], removed: [], pending: 0 }));
+  });
+
+  it("reads one file again of which more was read, and sends only what is different", async () => {
+    const files = [file("a", "1", "2026-01-01T00:00:00Z"), file("b", "1", "2026-01-01T00:00:00Z")], list = vi.fn(async () => files);
+    const reads: string[] = [], answers: ((text: string | null) => void)[] = [];
+    const updates: WorkspaceBodySearchUpdate[] = [];
+    const store = await storeWith({ a: { stamp: "1", text: "本文" }, b: { stamp: "1", text: "三角形" } });
+    const session = new WorkspaceBodySearchSession(new WorkspaceBodyTextIndex({ store }), {
+      list, readText: ({ fileId, stamp }) => { reads.push(`${fileId} ${stamp}`); return new Promise((resolve) => answers.push(resolve)); },
+    }, (update) => updates.push(update), { flushMs: 0 });
+    await session.setQuery(1, "三角");
+    expect(updates.at(-1)).toMatchObject({ hits: [{ fileId: "b" }], pending: 0 });
+    updates.length = 0;
+
+    // 読み直している間にさらに変わったら、その前の本文を最後のものとは扱わない。
+    session.changed(file("a", "2", "2026-01-01T00:00:00Z"));
+    session.changed(file("a", "3", "2026-01-01T00:00:00Z"));
+    session.changed(file("elsewhere", "1", "2026-01-01T00:00:00Z"));
+    expect(reads).toEqual(["a 2"]);
+    answers[0]("本文と三");
+    await vi.waitFor(() => expect(reads).toEqual(["a 2", "a 3"]));
+    answers[1]("本文と三角");
+    await vi.waitFor(() => expect(updates).toEqual([{ queryId: 1, reset: false, hits: [{ fileId: "a", excerpt: { before: "本文と", match: "三角", after: "" } }], removed: [], pending: 0 }]));
+
+    // 次の検索語はその本文から探す。読み直しも、一覧の取り直しもしない。
+    await session.setQuery(2, "本文と三角");
+    expect(updates.at(-1)).toMatchObject({ queryId: 2, hits: [{ fileId: "a" }], pending: 0 });
+    session.close();
+    session.changed(file("a", "4", "2026-01-01T00:00:00Z"));
+    expect([reads.length, list.mock.calls.length]).toEqual([2, 1]);
+  });
+
+  it("keeps what was read last when a file changes twice while it is being read for the first time", async () => {
+    const answers: ((text: string | null) => void)[] = [], updates: WorkspaceBodySearchUpdate[] = [];
+    const session = new WorkspaceBodySearchSession(new WorkspaceBodyTextIndex(), {
+      list: async () => [file("a", "1", "2026-01-01T00:00:00Z")], readText: () => new Promise((resolve) => answers.push(resolve)),
+    }, (update) => updates.push(update), { flushMs: 0 });
+    await session.setQuery(1, "三");
+    session.changed(file("a", "2", "2026-01-01T00:00:00Z"));
+    session.changed(file("a", "3", "2026-01-01T00:00:00Z"));
+    answers[0]("本文");
+    for (const [i, text] of ["本文と三角", "本文と三角比"].entries()) {
+      await vi.waitFor(() => expect(answers).toHaveLength(i + 2));
+      answers[i + 1](text);
+    }
+    await vi.waitFor(() => expect(updates.at(-1)?.hits).toMatchObject([{ excerpt: { match: "三", after: "角比" } }]));
+    await session.setQuery(2, "三角比");
+    expect(updates.at(-1)).toMatchObject({ queryId: 2, hits: [{ fileId: "a" }], pending: 0 });
+    expect(answers).toHaveLength(3);
+  });
+
   it("does not read the same body twice when two sessions ask for it together", async () => {
     const index = new WorkspaceBodyTextIndex();
     let resolve!: (text: string) => void;

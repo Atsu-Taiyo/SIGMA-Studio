@@ -4075,6 +4075,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
   const noteSearch: NoteSearch = {
     words: searchWords, change: changeSearchWords, looking: setSearching, doc: shownDocument, selected: selectedId, select: setSelectedId,
     hidden: { blocks: problemDisplayEditing.hiddenBlockIds, shapes: problemDisplayEditing.hiddenShapeIds, before: aiResultOnlyTargets },
+    handwriting: embeddedHost?.handwriting,
   };
   const replaceTextFlow = useCallback((
     previousIds: string[],
@@ -5523,7 +5524,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           onClick={() => openInkTools(true)}><Icon name="pen" size={18}/></NotebookButton>}
 
       {pageEditorMounted && embeddedHost?.found && <FoundPlace surface={editorCanvasElement} doc={shownDocument} found={embeddedHost.found}
-        pan={isWhiteboardDocument ? panWhiteboardBy : undefined}/>}
+        handwriting={embeddedHost.handwriting} hidden={problemDisplayEditing.hiddenShapeIds} pan={isWhiteboardDocument ? panWhiteboardBy : undefined}/>}
 
       <KeptPagesNotice key={activeFileId}/>
 

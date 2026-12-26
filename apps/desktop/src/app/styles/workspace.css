@@ -2742,20 +2742,67 @@ nav.app-menu-list[inert] *,
   to { opacity: 1; }
 }
 
-/* 一致した箇所の 1 行。入りきらない後ろは「…」で切らず、右端へ薄れさせる。薄れる幅ぶんの
-   余白を持たせておくので、収まる抜粋の文字は薄れない。 */
-.workspace-search-excerpt {
-  --workspace-excerpt-fade: 24px;
-  display: block;
-  min-width: 0;
+/* 残りの件数は言葉の横に添える。入る幅がなければ 2 行目に回り、丸ごと見えなくなる。 */
+.workspace-body-search-progress .ui-shimmer-text:has(> span) {
+  display: flex;
+  flex-wrap: wrap;
+  height: 1lh;
+  line-height: 1.5;
+}
+
+.workspace-body-search-progress .ui-shimmer-text > span {
   overflow: hidden;
-  padding-right: var(--workspace-excerpt-fade);
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+/* 一致した箇所の 1 行。手書きなら、どこにあるかを頭に置く。 */
+.workspace-search-excerpt {
+  display: flex;
+  min-width: 0;
   color: var(--text-muted);
   font-size: 12px;
   font-weight: 400;
   line-height: 1.5;
-  white-space: nowrap;
-  mask-image: linear-gradient(to right, #000 calc(100% - var(--workspace-excerpt-fade)), transparent);
+  white-space: pre;
+}
+
+.workspace-search-kind,
+.workspace-search-place {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+/* 「手書き・3ページ」の前半。行が 200px より狭いと幅が 0 になり、ページだけを残す。 */
+.workspace-search-kind {
+  max-width: calc((100% - 200px) * 999);
+  overflow: hidden;
+}
+
+.workspace-search-place {
+  margin-right: var(--space-md);
+}
+
+/* 幅が足りなければ、後ろの文、次に前の文の頭を削り、一致した語は残す。どちらも「…」で切らず、
+   端へ薄れさせる。薄れる幅ぶんの余白を持たせておくので、収まる文字は薄れない。 */
+.workspace-search-words {
+  --workspace-excerpt-fade: 24px;
+  display: flex;
+  margin-left: calc(-1 * var(--space-sm));
+  overflow: hidden;
+  padding: 0 var(--workspace-excerpt-fade) 0 var(--space-sm);
+  mask-image: linear-gradient(to right, transparent, #000 var(--space-sm), #000 calc(100% - var(--workspace-excerpt-fade)), transparent);
+}
+
+.workspace-search-before {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.workspace-search-after {
+  flex-shrink: 9999;
+  min-width: 0;
 }
 
 .workspace-search-excerpt mark {

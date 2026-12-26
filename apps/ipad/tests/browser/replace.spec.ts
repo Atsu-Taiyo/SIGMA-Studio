@@ -1,7 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { allInkStrokes } from "../../../desktop/src/lib/notebook-ink";
 import { openInApp } from "./fixtures";
 import { kept, library, make, material, note, one, touch, type Kept } from "./material";
 import { bodyOf, button, LONG, marked, shape, text } from "./notebook";
+import { expectMark, lettersOf, readInk, withWriting, type Written } from "./written";
 
 /** Words in the body and in the boxes on the paper, replaced one by one or all at once. */
 const box = (id: string, y: number, lines: string[], more: object = {}, w = 74) => {
@@ -64,13 +66,43 @@ for (const [name, viewport] of [["縦", { width: 834, height: 1194 }], ["横", {
     await expect.poll(() => body(page)).toEqual(["函数の函数", LONG, "次の函数|を|x\\text{関数}|とする。函数", "おわり"]);
     // Only the formula is left.
     await expect(count(page)).toHaveText("1 件");
-    await expect(opened(page)).toContainText("数式の中と、ロックしたテキストボックスの文字は置き換えられません");
+    await expect(opened(page)).toContainText("数式の中、手書き、ロックしたテキストボックスの文字は置き換えられません");
     await expect(opened(page).getByRole("button", { name: "すべて置換" })).toBeDisabled();
 
     await touch(page, 20, 700);
     await expect(opened(page)).toHaveCount(0);
     expect([...await marked(page, true), ...await marked(page, false)]).toEqual([]);
     await store.roundTrip();
+  });
+}
+
+for (const [name, viewport] of [["縦向き", { width: 834, height: 1194 }], ["横向き", { width: 1194, height: 834 }], ["狭い幅", { width: 375, height: 812 }]] as const) {
+  test(`${name}: 手書きの文字も紙の上の順にたどり、そこへ移る。置き換えはしない`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const near: Written = { words: "一次関数", x: 120, y: 200 }, far: Written = { words: "関数の合成", x: 460, y: 760, sheet: 2 };
+    const doc = withWriting(material([box("note", 300, ["関数の箱"])], {}, [text("first", "関数の関数"), text("last", "おわり")]), far, near);
+    await openInApp(page, doc, [], message => message.method === "handwriting" ? readInk(JSON.parse(message.writing as string)) : { configured: false, user: null });
+    await search(page, "関数");
+    await expect(count(page)).toHaveText("5 件");
+    // All in the handwriting are marked, as in the boxes.
+    await expect(page.locator(".page-canvas > .notebook-found:not([data-now])")).toHaveCount(3);
+    for (const at of ["関数の関数", "関数の関数", lettersOf(near).slice(2), "note", lettersOf(far).slice(0, 2)]) {
+      await page.getByRole("searchbox").press("Enter");
+      if (typeof at === "string") await expect.poll(() => now(page)).toEqual(["関数", at]); else await expectMark(page, at);
+    }
+    await expect(count(page)).toHaveText("5 / 5 件");
+    await press(page, "前を検索");
+    await press(page, "前を検索");
+    await expectMark(page, lettersOf(near).slice(2));
+    await expect(count(page)).toHaveText("3 / 5 件");
+    await press(page, "置換を開く");
+    await other(page).fill("函数");
+    await press(page, "すべて置換");
+    await expect(page.getByText("3件を置き換えました")).toBeVisible();
+    await expect(count(page)).toHaveText("2 件");
+    await expect(opened(page)).toContainText("数式の中、手書き、ロックしたテキストボックスの文字は置き換えられません");
+    expect(allInkStrokes(await note(page))).toEqual(allInkStrokes(doc));
+    expect(await body(page)).toEqual(["函数の函数", "おわり"]);
   });
 }
 

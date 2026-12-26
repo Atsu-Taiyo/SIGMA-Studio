@@ -750,6 +750,7 @@ export const chrome = {
     closeReplace: "置換を閉じる",
     find: "検索",
     matchCount: "{{matches}} 件",
+    searching: "検索中…",
     previous: "前を検索",
     next: "次を検索",
     replace: "置換",
