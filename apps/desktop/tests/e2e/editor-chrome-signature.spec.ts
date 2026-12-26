@@ -179,6 +179,7 @@ const DOCS_APP_MENU_ITEMS: Readonly<Record<string, readonly string[]>> = {
     "menuitem|見出し|||false|true",
     "menuitem|問題|||false|true",
     "menuitem|数式|shortcut||false|true",
+    "menuitem|化学反応式|||false|true",
     "menuitem|グラフ|shortcut||false|true",
     "menuitem|3D教材|||false|true",
     "menuitem|実験装置|||false|true",

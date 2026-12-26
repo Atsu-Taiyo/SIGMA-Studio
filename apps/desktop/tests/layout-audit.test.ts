@@ -126,4 +126,23 @@ describe("the box detector's checks", () => {
     expect(issues.map((issue) => [issue.kind, issue.severity])).toEqual([["formula-wider-than-column:math", "low"], ["past-page-right:text", "high"], ["formula-wider-than-column:math", "low"]]);
     expect(issues[0]!.deviation).toBe(200);
   });
+
+  it("measures a line against the piece of its frame in its own column when the frame continues in the next column", () => {
+    // Two columns; a framed problem cut at the left column's foot goes on at the top of the right one,
+    // so its two pieces on the page share the same y band (nightly B-content-overflow-96f937582e).
+    const side = { width: 1, style: "solid", color: "rgb(0, 0, 0)" };
+    const piece = (left: number, right: number) => ({
+      key: "q1:prompt", label: "q1", page: 0, visTop: 60, visBottom: 300, top: 60, bottom: 300, left, right,
+      sides: { top: side, right: side, bottom: side, left: side }, radius: 0,
+    });
+    const line = (x: number, width: number, text: string) => ({ kind: "text" as const, page: 0, x, y: 100, width, height: 20, frames: ["q1:prompt"], blockId: "p", text });
+    const measurement = (items: BoxMeasurement["items"]): BoxMeasurement => ({
+      pageCount: 1, zoom: 1, page: { width: 700, height: 400, content: { left: 50, right: 650, top: 50, bottom: 350 }, columns: [{ left: 50, right: 330 }, { left: 345, right: 650 }] },
+      frames: [piece(50, 326.8), piece(348, 640)], items,
+    });
+    expect(checkOverflow(measurement([line(60, 250, "左の段の行"), line(360, 250, "右の段の行")]))).toEqual([]);
+    // A line that really crosses its own piece's right line is still reported against that piece.
+    const crossing = checkOverflow(measurement([line(360, 285, "はみ出す行")]));
+    expect(crossing.map((issue) => [issue.kind, issue.value, issue.expected])).toEqual([["past-frame-right:text", 645, 639]]);
+  });
 });
