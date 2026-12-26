@@ -739,6 +739,7 @@ export const chrome = {
     closeReplace: "Close replace",
     find: "Find",
     matchCount: "{{matches}} found",
+    searching: "Searching…",
     previous: "Find previous",
     next: "Find next",
     replace: "Replace",

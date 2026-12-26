@@ -36,12 +36,26 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
         // The words of the notes for the search: those which are kept, and those of one note, read again if it has changed.
         case "libraryTexts":
             guard let names = body["bodies"] as? [String] else { throw SharedFailure("INVALID_REQUEST") }
-            return await NoteTexts.device.kept(names).map { ["body": $0.key, "modified": $0.value.modified, "text": $0.value.read] as [String: Any] }
+            let texts = await NoteTexts.device.kept(names), written = await NoteInk.device.kept(Array(texts.keys))
+            return texts.map { ["body": $0.key, "modified": $0.value.modified, "text": $0.value.read + (written[$0.key] ?? "")] as [String: Any] }
         case "libraryText":
             guard let owner, let id = body["id"] as? String else { throw SharedFailure("INVALID_REQUEST") }
             return await owner.library.text(id, in: owner) as Any? ?? NSNull()
+        // The library is searched now, or not any more: for this the handwriting in all of its notes is read at once. How many they are.
+        case "libraryInk":
+            guard let owner else { throw SharedFailure("INVALID_REQUEST") }
+            let search = body["search"] as? Bool == true
+            await NoteInk.device.search(search)
+            return search ? await owner.library.readInk(in: owner) : 0
+        // What is written on some sheets of a note which is open, or of a shared material. Only of a note it is kept.
+        case "handwriting":
+            guard let owner, let writing = body["writing"] as? String else { throw SharedFailure("INVALID_REQUEST") }
+            let key = (body["session"] as? String).flatMap(owner.document(for:)).flatMap { owner.library.key($0.fileURL, in: owner) }
+            let read = await NoteInk.device.words(of: writing, in: key, waits: body["waits"] as? Bool == true)
+            return read.map { $0.map { ["text": $0.text, "at": $0.at] as [String: Any] } as Any? ?? NSNull() }
         case "libraryCoverStop":
             owner?.coverRenderer.stop()
+            owner?.library.left()
             return NSNull()
         case "libraryCover":
             guard let owner, let id = body["id"] as? String else { throw SharedFailure("INVALID_REQUEST") }
@@ -221,6 +235,7 @@ final class SharedBridge: NSObject, WKScriptMessageHandlerWithReply {
     /// The tabs of another account's shared materials leave first, so that none of them is seen with the new one.
     func announce() {
         owner?.keepShared(of: account.user?.id)
+        Task { await NoteInk.device.forgetShared() }
         owner?.dispatch("sigma-account", account.page)
     }
 

@@ -16,14 +16,18 @@ export function usePublishPageView(ref: RefObject<HTMLElement | null>, view: Res
   }, [ref, view]);
 }
 
+/** The paper of a board (`usePaper`) lies in the canvas which has the view. */
+const canvasOf = (paper: HTMLElement) => paper.closest<HTMLElement>(".page-canvas") ?? paper;
+
 /** The owning figure can move completely outside the editor's mounted page range. */
-export function pageFigureBounds(canvas: HTMLElement, id: string) {
-  return views.get(canvas)?.boundsById.get(id);
+export function pageFigureBounds(paper: HTMLElement, id: string) {
+  return pageViewOf(paper)?.boundsById.get(id);
 }
 
-export const pageViewOf = (canvas: HTMLElement) => views.get(canvas);
+export const pageViewOf = (paper: HTMLElement) => views.get(canvasOf(paper));
 /** Told each time the paper has put its figures and strokes in place. */
-export function onPageView(canvas: HTMLElement, notify: () => void) {
+export function onPageView(paper: HTMLElement, notify: () => void) {
+  const canvas = canvasOf(paper);
   canvas.addEventListener(changed, notify);
   return () => canvas.removeEventListener(changed, notify);
 }

@@ -151,6 +151,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
   const place = path[path.length-1];
   const needle = query.trim();
   const library = useWorkspaceData(data,shared,query,view.sortKey,searching);
+  const looking = library.pending || library.unread>0;
   const limit = more.needle===needle ? more.count : SEARCH_RESULT_PAGE_SIZE;
   const sharing = !!(sharedView && shared?.account.user);
   const bookmarks = !sharing && section==="bookmarks";
@@ -307,7 +308,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
         </Menu>}
         {menu}
       </header>
-      <div className="tablet-items" onScroll={event=>scrollCovers(event.currentTarget.scrollTop)} key={[place.id,section,sharing,!!needle].join("|")} data-list={list} aria-busy={library.pending || undefined}
+      <div className="tablet-items" onScroll={event=>scrollCovers(event.currentTarget.scrollTop)} key={[place.id,section,sharing,!!needle].join("|")} data-list={list} aria-busy={looking || undefined}
         data-drop={target!=="" && target===place.id || undefined} {...taps}>
       {!!resume.length && <section className="tablet-resume">
         <Button tone="ghost" onClick={()=>go("recent")}>最近<Icon name="next"/></Button>
@@ -329,7 +330,10 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
               onClick={()=>send("enter",{id:folder.id})}>{folder.name}</Button><Icon name="next" size={14}/>
           </div>)}
           <h1>{title}</h1>
-          {library.pending && <span className="workspace-body-search-progress"><Shimmer>{t("search.searchingBody")}</Shimmer></span>}
+          {looking && <span className="workspace-body-search-progress"><Shimmer>
+            <span>{t(library.pending ? "search.searchingBody" : "search.searchingHandwriting")}</span>
+            {!library.pending && <span>{t("search.handwritingLeft",{count:library.unread})}</span>}
+          </Shimmer></span>}
         </nav>
         {sharing && shared && <IconButton tone="ghost" label={nameOf("refresh")} onClick={()=>void shared.refresh()} disabled={shared.busy}><Icon name="refresh" size={18}/></IconButton>}
         {shown.some(writable) && <Button tone="ghost" onClick={()=>setSelecting(true)}>選択</Button>}
@@ -353,7 +357,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
         {!!needle && library.matches.length>limit && <WorkspaceSearchMore remaining={library.matches.length-limit}
           onShowMore={()=>showMore({needle,count:limit+SEARCH_RESULT_PAGE_SIZE})}/>}
         {/* The words may still be found inside a note. */}
-        {!shown.length && !library.pending && (sharing && !needle
+        {!shown.length && !looking && (sharing && !needle
           ? !!shared?.nodes && <EmptyState className="tablet-empty" icon={ICONS.shared.picture} message={t("webShared.empty")}/>
           : recent && !needle ? <EmptyState className="tablet-empty" icon={ICONS.recent.picture} message="最近開いたノートはありません"/>
           : needle || bookmarks

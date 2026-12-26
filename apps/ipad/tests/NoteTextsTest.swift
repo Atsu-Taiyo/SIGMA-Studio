@@ -24,7 +24,7 @@ enum NoteTextsTest {
         precondition(read?["assets"] as? [String] == ["data:", "\"data:data:image/png;base64,ではない", "data:"])
         precondition(NoteTexts.lean(Data()).isEmpty && NoteTexts.lean(Data("\"data:image/png;base64,AA".utf8)) == Data("\"data:image/png;base64,AA".utf8))
 
-        let file = notes.appendingPathComponent("確率.sigma"), key = "local:数学/確率.sigma", name = NoteTexts.name(for: key)
+        let file = notes.appendingPathComponent("確率.sigma"), key = "local:数学/確率.sigma", name = NoteCache.name(for: key)
         try note("サイコロ").write(to: file)
         var texts = NoteTexts(folder: cache, script: script)
         let first = await texts.text(of: file, key: key, modified: 1)
@@ -49,7 +49,7 @@ enum NoteTextsTest {
 
         // What goes out of the library goes from here too: with its folder, and with whatever else a search does not see any more.
         try same.write(to: file)
-        let keys = ["local:数学/一.sigma", "local:数学/式/二.sigma", "local:数学2/三.sigma", "local:四.sigma"], names = keys.map(NoteTexts.name)
+        let keys = ["local:数学/一.sigma", "local:数学/式/二.sigma", "local:数学2/三.sigma", "local:四.sigma"], names = keys.map(NoteCache.name)
         for key in keys { _ = await texts.text(of: file, key: key, modified: 1) }
         await texts.forget("local:数学")
         var left = await Set(texts.kept(names + [name]).keys)

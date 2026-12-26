@@ -147,6 +147,11 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         SimulatorStylus.shared.side = { [weak self] in self?.input.side($0, system: $1, phase: $2, pose: $3) }
         #endif
         launch.start(in: self)
+        Task { [weak self] in
+            await NoteInk.device.follow { names, left in
+                Task { @MainActor in self?.dispatch("sigma-handwriting", ["bodies": names, "left": left] as [String: Any]) }
+            }
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(accountChanged), name: AccountStore.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(comeBack), name: UIApplication.willEnterForegroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(resign),
@@ -166,6 +171,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     @objc private func accountChanged() { shared.announce() }
     // The name and the picture may have changed on another device.
     @objc private func comeBack() {
+        InkRest.device.away(false)
         People.shared.refresh()
         // Pair the disconnection in finishInBackground even if the window's appearance stayed active.
         dispatch("sigma-front", true)

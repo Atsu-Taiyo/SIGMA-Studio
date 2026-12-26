@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { peopleInNotebook } from "@/components/editor/notebook/comments";
 import { notebookHost, sendToTablet } from "@/components/editor/notebook/host";
@@ -14,6 +14,7 @@ import { newDocument, NEW_NOTE } from "./new-note";
 import { anchoredOnly, for20, opened as openedNote, printsTitle } from "./sections";
 import { imports } from "./imports";
 import { exportPdf } from "./pdf-output";
+import { handwritingReader } from "./read-handwriting";
 import { exportTex } from "./tex-output";
 import { fromTrial } from "./trial-notes";
 import { losesEdit, withUnsavedFigures } from "./unsaved";
@@ -151,12 +152,13 @@ export function OpenNote({ opened, front, covered, found, events, share }: { ope
   useEffect(() => { if (front) eventsRef.current.changed(screen.current); }, [front, read]);
 
   const loadMembers = useCallback(async () => peopleInNotebook(screen.current?.comments), []);
+  const reader = useMemo(() => handwritingReader(session), [session]);
   if (!read) return null;
   return <div inert={covered || !front} hidden={!front} className="tablet-editor" data-note-session={session}>
     <ScreenGuard key={session + read.docId} library><Suspense>
       <EditorShell loadCommentMentionCandidates={loadMembers} embeddedHost={{
         notebook: true, mark: <NoteMark size={32}/>, document: read, name, inkSession: session, background: !front,
-        found: front && !covered && found?.docId === read.docId ? found : undefined,
+        found: front && !covered && found?.docId === read.docId ? found : undefined, handwriting: reader,
         rename(name) {
           setName(name);
           sendToTablet({ action: "workspace", operation: "rename", name });

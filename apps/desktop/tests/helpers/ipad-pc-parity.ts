@@ -124,7 +124,7 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
   ],
   "ノートの扱い": [
     { name: "コメント", pc: ["command:view.comments", "app:settings.comments"], change: "yes", at: ["<CommentDockPanel", "<SelectionCommentButton"], note: "PC のコメントの欄をそのまま使う。選んだ文字には、PC と同じ選択のカードから付ける" },
-    { name: "検索", pc: ["command:edit.search", "find:find", "find:previous", "find:next"], change: "yes", at: ["useNoteSearch("] },
+    { name: "検索", pc: ["command:edit.search", "find:find", "find:previous", "find:next"], change: "yes", at: ["useNoteSearch(", "handwritingReader("], note: "PC では探さない手書きの文字も探す" },
     { name: "置換", pc: ["find:replace", "find:replaceAll"], change: "yes", at: ["replaceInNote("] },
     { name: "取り消す・やり直す", pc: ["command:edit.undo", "command:edit.redo"], change: "yes", at: ["notebook.undo", "notebook.redo"] },
     { name: "PDF・TeX・.sigma・テキストのコピーに出力する", pc: ["app:file.export", "command:view.printPreview", "output:pdf", "output:tex", "output:sigma", "output:text"], change: "yes", at: ['item("export",openOutput', "<OutputDialog"], note: "PC と同じ「出力する」。TeX の ZIP も PC と同じ" },

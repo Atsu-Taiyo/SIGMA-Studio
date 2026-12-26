@@ -4,17 +4,21 @@ import { findInlineTextMatches, replaceInBlocks, replaceInDocument, searchableLi
 import { withBodyShapes } from "@/lib/notebook-ink";
 import type { HiddenDocumentTargets } from "../editor-shell/types";
 import { isShapeLockedInTree } from "../overlay-canvas/grouping";
+import { findWritten, type Letters, type WrittenSheet } from "./handwriting";
 
-/** One place where the words which are looked for stand: in the body, or in a box with text on the paper. */
+/** One place where the words which are looked for stand: in the body, in a box with text on the paper, or written by hand. */
 export interface Hit {
+  /** The line it is in. In handwriting its first stroke. */
   blockId: string;
   /** Where it begins in the text of its line. Left out where it touches a formula (`findInlineTextMatches`). */
   offset?: number;
   box?: string;
   /** Which line of the box this is: its lines are drawn without their ids. */
   line: number;
-  /** It can be shown, but not changed: a formula, or a locked box. */
+  /** It can be shown, but not changed: a formula, a locked box, or handwriting. */
   fixed: boolean;
+  /** It is written by hand, with these strokes. */
+  ink?: Letters;
 }
 /** What is not on the paper now, and is not looked for. */
 export interface HiddenParts {
@@ -39,12 +43,27 @@ export function findInNote(doc: SigmaDocument, query: string, { blocks, shapes: 
     ? find(shape.props.blocks as SigmaBlock[], shape.id, isShapeLockedInTree(shapes, shape)) : [])];
 }
 
-type Place = (hit: Hit) => { top: number; left: number } | null | undefined;
+/** Those written by hand. What is hidden is not looked for in them either. */
+export function findInHandwriting(sheets: readonly WrittenSheet[], query: string, { shapes, before }: Pick<HiddenParts, "shapes" | "before">): Hit[] {
+  return sheets.flatMap(sheet => findWritten(sheet, query))
+    .filter(ink => !ink.some(strokes => strokes.some(id => shapes.has(id) || before?.shapeIds.has(id))))
+    .map(ink => ({ blockId: ink[0][0], line: 0, fixed: true, ink }));
+}
 
-/** As they lie on the paper: a box comes before the first line of the body which is below its upper edge. `page`: how far down the next page begins. */
+type Place = (hit: Hit) => { top: number; left: number; height?: number } | null | undefined;
+/** It lies on the paper by itself, beside the lines of the body. */
+const isBeside = ({ box, ink }: Hit) => !!(box || ink);
+
+/** As they lie on the paper: a box, or a word written by hand, comes before the first line of the body which is below its upper edge. `page`: how far down the next page begins. */
 export function asOnPaper(hits: readonly Hit[], place: Place, page = Infinity): Hit[] {
-  const body = hits.filter(hit => !hit.box), order: Hit[] = [];
-  const boxes = hits.filter(hit => hit.box).map(hit => { const { top = Infinity, left = 0 } = place(hit) ?? {}; return { hit, top, left }; }).sort((a, b) => a.top - b.top || a.left - b.left);
+  const body = hits.filter(hit => !isBeside(hit)), order: Hit[] = [];
+  const boxes = hits.filter(isBeside).map(hit => { const { top = Infinity, left = 0, height = 0 } = place(hit) ?? {}; return { hit, top, left, height }; });
+  const fromAbove = () => boxes.sort((a, b) => a.top - b.top || a.left - b.left);
+  let line = { top: -Infinity, height: 0 };
+  // Words which are written in one line do not begin at the same height.
+  for (const word of fromAbove()) if (word.hit.ink) {
+    if (word.top + word.height / 2 < line.top + line.height) word.top = line.top; else line = { ...word };
+  }
   /** Only the lines of one page stand side by side: what is more than a page above is before it, with all which comes before that. There may be thousands, and each look at the paper takes time. */
   const firstBelow = (top: number, from: number) => {
     let at = from, end = body.length;
@@ -56,7 +75,7 @@ export function asOnPaper(hits: readonly Hit[], place: Place, page = Infinity): 
     return at;
   };
   let next = 0;
-  for (const { hit, top } of boxes) {
+  for (const { hit, top } of fromAbove()) {
     const at = firstBelow(top, next);
     order.push(...body.slice(next, at), hit);
     next = at;
@@ -71,7 +90,7 @@ export function firstFrom(order: readonly Hit[], doc: SigmaDocument, from: strin
   const at = lines.findIndex(id => !others.has(id));
   if (at < 0) return 0;
   const above = new Set(lines.slice(0, at)), top = place({ blockId: lines[at], line: 0, fixed: true })?.top ?? -Infinity;
-  return Math.max(0, order.findIndex(hit => hit.box ? (place(hit)?.top ?? Infinity) >= top : !above.has(hit.blockId)));
+  return Math.max(0, order.findIndex(hit => isBeside(hit) ? (place(hit)?.top ?? Infinity) >= top : !above.has(hit.blockId)));
 }
 
 /** Other words in the place of one of them (`only`), or of all which can be changed. What is hidden stays as it is. */
