@@ -118,6 +118,55 @@ export function getGraphFillPath(
   return resolveGraphFillRegion(spec, seed, plotBox)?.path ?? "";
 }
 
+/**
+ * Checks whether a resolved fill polygon touches the outer plot frame boundary
+ * and covers a large fraction of the plot — a strong indicator of a fill seed
+ * outside the intended enclosed region or an unclosed curve domain gap.
+ */
+export function inspectGraphFillLeak(
+  spec: Graph2DSpec,
+  fill: GraphFillRegion,
+  plotBox = getGraphPlotBox(spec),
+): { touchesFrame: boolean; areaRatioToPlot: number } | null {
+  const resolvedSpec = resolveGraph2DParameters(spec);
+  const seed = parseFillSeed({
+    ...fill,
+    x: resolveGraphParameterExpression(fill.x, resolvedSpec.parameters ?? []),
+    y: resolveGraphParameterExpression(fill.y, resolvedSpec.parameters ?? []),
+  });
+  if (!seed) return null;
+  const resolved = resolveGraphFillRegion(resolvedSpec, seed, plotBox);
+  if (!resolved) return null;
+  let axisRange: GraphNumericRange;
+  let displayRange: GraphNumericRange;
+  try {
+    axisRange = getGraphNumericRange(resolvedSpec);
+    displayRange = getGraphDisplayRange(resolvedSpec);
+  } catch {
+    return null;
+  }
+  const clipRange = intersectRanges(axisRange, displayRange);
+  if (!clipRange) return null;
+  const topLeft = mapGraphPoint(clipRange.xMin, clipRange.yMax, axisRange, resolvedSpec, plotBox);
+  const bottomRight = mapGraphPoint(clipRange.xMax, clipRange.yMin, axisRange, resolvedSpec, plotBox);
+  const eps = 1.5;
+  const left = Math.min(topLeft.x, bottomRight.x) + eps;
+  const right = Math.max(topLeft.x, bottomRight.x) - eps;
+  const top = Math.min(topLeft.y, bottomRight.y) + eps;
+  const bottom = Math.max(topLeft.y, bottomRight.y) - eps;
+  let frameVertexCount = 0;
+  for (const pt of resolved.polygon) {
+    if (pt.x <= left || pt.x >= right || pt.y <= top || pt.y >= bottom) {
+      frameVertexCount += 1;
+    }
+  }
+  const plotArea = Math.max(1, Math.abs(bottomRight.x - topLeft.x) * Math.abs(bottomRight.y - topLeft.y));
+  return {
+    touchesFrame: frameVertexCount >= 2,
+    areaRatioToPlot: resolved.area / plotArea,
+  };
+}
+
 export function resolveGraphFillRegion(
   spec: Graph2DSpec,
   seed: GraphFillPoint,
