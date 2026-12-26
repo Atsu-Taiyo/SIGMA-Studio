@@ -5,7 +5,8 @@ import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { findSearchPlace } from "@/lib/search-place";
 import { scrollToShownElement } from "../page-canvas/visible-block-pieces";
 import { FoundMarks, markOver, sameMarks, type FoundMark } from "./found-marks";
-import { placeOnPaper, type DrawnPlace } from "./found-place";
+import { lettersOnPaper, placeOnPaper, type DrawnPlace } from "./found-place";
+import { firstWritten, type ReadHandwriting } from "./handwriting";
 import { tellApp } from "./host";
 import { canvasSpace } from "./ink-geometry";
 import { scrollToArea } from "./reference-places";
@@ -24,6 +25,10 @@ interface Props {
   doc: SigmaDocument;
   /** The words with which the material was found in the library. */
   found: { readonly query: string };
+  /** Reads what is written by hand in it: the words may be there. */
+  handwriting?: ReadHandwriting;
+  /** Strokes and figures which are not shown now. */
+  hidden: ReadonlySet<string>;
   /** Moves a board, which does not scroll, by so much of the screen. */
   pan?(dx: number, dy: number): void;
 }
@@ -33,18 +38,15 @@ interface Props {
  * as the search in a material does it. A material which was only just opened still puts its pages, its figures and the view it was
  * left with in place, so that this is done again until all of it has settled, or until the person touches the paper.
  */
-export function FoundPlace({ surface, doc, found, pan }: Props) {
+export function FoundPlace({ surface, doc, found, handwriting, hidden, pan }: Props) {
   const t = useT("editor"), canvas = usePaper(surface);
   const [marks, setMarks] = useState<readonly FoundMark[]>([]);
-  const follow = useStableCallback((canvas: HTMLElement) => {
-    const place = findSearchPlace(doc, found.query);
-    if (!place) { shown.add(found); tellApp(t("notebook.referenceMissing")); return; }
-    const range = document.createRange();
+  const follow = (canvas: HTMLElement, find: () => ReturnType<typeof placeOnPaper>) => {
     let frame = 0, held = true, waited = 0, until = Infinity, last = performance.now(), panned: DOMRect | undefined;
     // A touch while the material is still opening was not meant for the paper.
     const letGo = () => { if (until < Infinity) held = false; };
     /** Whether the paper had to be moved for it. */
-    const toMiddle = ({ element, part, pieces: [piece] }: DrawnPlace) => {
+    const toMiddle = ({ element, part, area, pieces: [piece] }: DrawnPlace) => {
       if (pan) {
         // The board is drawn at its new place a little later.
         if (!piece || (panned && Math.abs(panned.left - piece.left) + Math.abs(panned.top - piece.top) < 1)) return false;
@@ -56,11 +58,11 @@ export function FoundPlace({ surface, doc, found, pan }: Props) {
         return true;
       }
       const scroller = canvas.closest(".editor-canvas"), before = scroller?.scrollTop ?? 0;
-      scrollToShownElement(element, "instant", "center", part);
+      if (element) scrollToShownElement(element, "instant", "center", part); else if (area) scrollToArea(canvas, area, "instant");
       return Math.abs((scroller?.scrollTop ?? 0) - before) > 1;
     };
     const look = () => {
-      const now = performance.now(), at = placeOnPaper(canvas, doc, place, range);
+      const now = performance.now(), at = find();
       waited += Math.min(now - last, FRAME_MS);
       last = now;
       if (at && "pieces" in at) {
@@ -68,7 +70,7 @@ export function FoundPlace({ surface, doc, found, pan }: Props) {
         if ((held && toMiddle(at)) || until === Infinity) until = now + MARKED_MS;
         const space = canvasSpace(canvas), next = at.pieces.map(piece => markOver(piece, space, true));
         setMarks(before => sameMarks(before, next) ? before : next);
-      } else if (at && held) scrollToArea(canvas, at.far, "instant");
+      } else if (at && held && !pan) scrollToArea(canvas, at.far, "instant");
       if (now > until || waited > LONGEST_MS) { setMarks([]); return; }
       // The rest of a long body is still on its way.
       if (until === Infinity && canvas.hasAttribute("data-body-loading")) waited = 0;
@@ -82,7 +84,21 @@ export function FoundPlace({ surface, doc, found, pan }: Props) {
       for (const touch of TOUCHES) window.removeEventListener(touch, letGo, true);
       setMarks([]);
     };
+  };
+  /** As in the library, the words of the text come before those written by hand. */
+  const begin = useStableCallback((canvas: HTMLElement) => {
+    const missing = () => { shown.add(found); tellApp(t("notebook.referenceMissing")); };
+    const place = findSearchPlace(doc, found.query), range = document.createRange();
+    if (place) return follow(canvas, () => placeOnPaper(canvas, doc, place, range));
+    if (!handwriting) { missing(); return; }
+    let leave: (() => void) | undefined;
+    const stop = handwriting(doc, (sheets, reading) => {
+      const letters = leave ? undefined : firstWritten(sheets, found.query);
+      if (letters) leave = follow(canvas, () => lettersOnPaper(canvas, letters, hidden));
+      else if (!leave && !reading) missing();
+    });
+    return () => { stop(); leave?.(); };
   });
-  useEffect(() => canvas && !shown.has(found) ? follow(canvas) : undefined, [canvas, found, follow]);
+  useEffect(() => canvas && !shown.has(found) ? begin(canvas) : undefined, [canvas, found, begin]);
   return canvas && <FoundMarks canvas={canvas} marks={marks}/>;
 }

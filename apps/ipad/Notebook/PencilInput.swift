@@ -188,6 +188,8 @@ final class PencilInput: NSObject, UIGestureRecognizerDelegate, UIPencilInteract
     }
 
     private func pencil(_ down: Bool) {
+        // First of all, whatever reads handwriting stops.
+        InkRest.device.pencil(down)
         release?.cancel()
         writing = down
         owner?.dispatch("sigma-writing", down)

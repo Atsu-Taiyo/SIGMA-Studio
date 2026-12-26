@@ -406,6 +406,7 @@ extension NotebookController: UIDocumentPickerDelegate {
         switch body["operation"] as? String {
         case "add":
             guard let id = body["id"] as? String, let json = body["json"] as? String else { return }
+            InkRest.device.written()
             InkJournal.add(id, json: json, for: key)
             // It left a screen which was replaced meanwhile: the one there now takes it.
             if !here, open != nil { dispatch("sigma-ink-late", ["session":screen, "strokes":[json]]) }
@@ -448,6 +449,8 @@ extension NotebookController: UIDocumentPickerDelegate {
         if front { dispatch("sigma-saved","") }
         document.waiting = data
         if !document.documentState.contains(.editingDisabled) { write(document) }
+        InkRest.device.written()
+        if let key = library.key(document.fileURL, in: self) { Task { await NoteInk.device.changed(.init(key: key, file: document.fileURL, open: data)) } }
     }
     private func write(_ document: NotebookDocument) {
         document.settle()
@@ -487,6 +490,7 @@ extension NotebookController: UIDocumentPickerDelegate {
     }
     /// Leaves time for a stroke which is still between the page and the file.
     @objc func finishInBackground() {
+        InkRest.device.away(true)
         var task = UIBackgroundTaskIdentifier.invalid
         let end = {
             guard task != .invalid else { return }

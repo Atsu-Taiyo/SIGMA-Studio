@@ -8,6 +8,7 @@ import { touch } from "./fingers";
 import { make, material } from "./material";
 import { button, line, LONG, marked, ready, sample, sheetsOf, stored, strokes, stylus, text, transfer } from "./notebook";
 import { TabletApp } from "./tablet-app";
+import { expectMark, lettersOf, withWriting, type Written } from "./written";
 
 /** The app side of the bridge: it records what the page asks for, and answers with a listing. */
 async function library(page: Page, items: object[] = [], more: object = {}, path = "/") {
@@ -521,6 +522,83 @@ test("本文で見つかった結果を押すと、その教材の見つかっ�
   await page.getByRole("button", { name: "正三角形", exact: true }).click();
   await ready(page);
   expect(await seen()).toEqual([]);
+});
+
+test("手書きの文字でも見つかり、読み終えたノートから結果に加わる。押すと、書いた所を開いて印を付ける", async ({ page }) => {
+  const actor = "00000000-0000-4000-8000-0000000000a1", tablet = new TabletApp(page, new ShareService([actor]), null, { actorId: actor, email: "alice@example.test", displayName: "alice" });
+  const put = (title: string, words: string, layout: object, ...written: Written[]) => {
+    const doc = material([], {}, words ? [text("p_" + title, words)] : []);
+    tablet.put(withWriting({ ...doc, docId: "doc_" + title, metadata: { title }, pageLayout: { ...doc.pageLayout, ...layout } } as SigmaDocument, ...written));
+  };
+  const circle: Written = { words: "円の面積", x: 100, y: 200 }, area: Written = { words: "三角形の面積", x: 420, y: 700, sheet: 2 }, far: Written = { words: "三角比", x: 3000, y: 2600 };
+  put("合同", "次の図で、底辺と高さが等しい二つの三角形は合同", {}, { words: "三角定規", x: 100, y: 300 });
+  put("平面", "", {}, circle, area);
+  put("板書", "", { preset: "whiteboard", canvas: { type: "whiteboard" } }, { words: "斜面の上の物体の", x: 100, y: 100 }, far);
+  put("小テスト", "", {}, { words: "三角関数", x: 100, y: 200, sheet: 1 });
+  tablet.unread.add("小テスト");
+  await tablet.start();
+  await searchField(page).fill("三角");
+  /** What is shown before the words of the results which are written by hand. */
+  const places = () => page.locator(".workspace-search-place").evaluateAll(all => all.map(place => {
+    const kind = place.previousElementSibling as HTMLElement | null;
+    return (kind?.offsetWidth ? kind.textContent : "") + place.textContent!;
+  }));
+  // The words of the text come before those written by hand, and only one place of each note is shown.
+  await expect.poll(() => results(page)).toEqual([["合同", "…の図で、底辺と高さが等しい二つの三角形は合同", "三角"], ["板書", "…面の上の物体の 三角比", "三角"], ["平面", "三角形の面積", "三角"]]);
+  // The words around it give way in a card which is this narrow, and not the word which was found.
+  expect(await page.locator(".workspace-search-words").evaluateAll(all => all.map(line => {
+    const box = (part: Element | Range) => part.getBoundingClientRect(), before = line.firstElementChild!, words = document.createRange();
+    words.selectNodeContents(before);
+    const mark = box(line.querySelector("mark")!), from = box(line).left + 8, to = box(line).right - 24;
+    return [before.textContent && box(words).left < from - 1 ? "cut" : "whole", mark.left > from - 1 && mark.right < to + 1 ? "in sight" : `${mark.left - from} ${to - mark.right}`];
+  }))).toEqual([["cut", "in sight"], ["cut", "in sight"], ["whole", "in sight"]]);
+  expect(await places()).toEqual(["手書き", "3ページ"]);
+  const upright = page.viewportSize()!;
+  await page.setViewportSize({ width: upright.height, height: upright.width });
+  await expect.poll(places).toEqual(["手書き", "手書き・3ページ"]);
+  await page.setViewportSize(upright);
+  // It does not say that there is nothing, as long as something is still to be read.
+  await expect(page.getByText("手書きも検索中…（残り 1 件）")).toBeVisible();
+  // Without room for the number it goes as a whole, and the words stay.
+  const told = () => page.locator(".workspace-body-search-progress").evaluate(line => [...line.querySelectorAll(":scope > * > span")]
+    .filter(part => part.getBoundingClientRect().top < line.getBoundingClientRect().bottom && part.scrollWidth <= part.clientWidth).map(part => part.textContent));
+  expect(await told()).toEqual(["手書きも検索中…", "（残り 1 件）"]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(told).toEqual(["手書きも検索中…"]);
+  await page.setViewportSize(upright);
+  await searchField(page).fill("三角関数");
+  await expect.poll(() => results(page)).toEqual([]);
+  // Also not for a moment, when the last one has been read and its result comes in.
+  const missing = await page.evaluateHandle(() => {
+    const said: string[] = [], look = () => { const message = document.querySelector(".tablet-empty"); if (message) said.push(message.textContent!); };
+    look();
+    new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
+    return said;
+  });
+  await tablet.readHandwriting("小テスト");
+  await expect.poll(() => results(page)).toEqual([["小テスト", "三角関数", "三角関数"]]);
+  expect(await missing.jsonValue()).toEqual([]);
+  expect(await places()).toEqual(["2ページ"]);
+  await expect(page.getByText(/手書きも検索中/)).toHaveCount(0);
+  await searchField(page).fill("三角錐");
+  await expect(page.getByText("「三角錐」は見つかりません")).toBeVisible();
+
+  // It opens at the place which is shown: of two words the first which is there, and not the one on a later page.
+  await searchField(page).fill("三角形 面積");
+  await expect.poll(async () => (await results(page)).find(([name]) => name === "平面")).toEqual(["平面", "円の面積", "面積"]);
+  await page.getByRole("button", { name: "平面", exact: true }).click();
+  await expectMark(page, lettersOf(circle).slice(2));
+  // It is shown for a moment, and nothing is chosen.
+  await expect(page.locator(".notebook-found")).toHaveCount(0, { timeout: 8000 });
+  await expect(page.locator(".notebook-selection")).toHaveCount(0);
+  await button(page, "ホーム").click();
+  await searchField(page).fill("三角形");
+  await page.getByRole("button", { name: "平面", exact: true }).click();
+  await expectMark(page, lettersOf(area).slice(0, 3));
+  await button(page, "ホーム").click();
+  await searchField(page).fill("三角比");
+  await page.getByRole("button", { name: "板書", exact: true }).click();
+  await expectMark(page, lettersOf(far));
 });
 
 test("the note and its file have one name, and it hands over a picture of its first page", async ({ page }) => {

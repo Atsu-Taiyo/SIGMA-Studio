@@ -338,7 +338,7 @@ export const editor = {
     pageGone: "Page deleted",
     bringPageBack: "Bring back the deleted page",
     searchAt: "{{at}} of {{matches}}",
-    replacesNothing: "Text in formulas and in locked text boxes cannot be replaced",
+    replacesNothing: "Text in formulas, handwriting and locked text boxes cannot be replaced",
     replacedAll: "Replaced: {{count}}",
     bringWordsBack: "Put the old text back",
   },

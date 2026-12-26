@@ -54,7 +54,7 @@ const PC: Record<string, string[]> = {
   import: listImportKinds({ readsPdf: true, here: { content: true, image: true } }, raw).map(kind => kind.value),
   // `math.label` is the button: the rest are its tooltip and the panel behind it.
   insert: Object.keys(ja.chrome.insert).filter(key => !["shape", "line"].includes(key)),
-  find: words(ja.chrome.search, /^(label|tooltip|openReplace|closeReplace|matchCount)$/),
+  find: words(ja.chrome.search, /^(label|tooltip|openReplace|closeReplace|matchCount|searching)$/),
 };
 
 const covers = (pattern: string, id: string) => pattern.endsWith("*") ? id.startsWith(pattern.slice(0, -1)) : pattern === id;

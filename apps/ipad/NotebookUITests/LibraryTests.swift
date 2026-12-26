@@ -79,6 +79,53 @@ final class LibraryTests: UXMeasure {
         files.terminate()
     }
 
+    /// What the pencil wrote is read by the iPad itself, found from the list, and opened with a mark at its place.
+    func testHandwritingIsFoundWhereItWasWritten() {
+        app.launchEnvironment["SIGMA_UI_WORKSPACE"] = "yes"
+        app.launchEnvironment["SIGMA_UI_WORKSPACE_FRESH"] = "yes"
+        start()
+        XCTAssertTrue(control("新しく作る").waitForExistence(timeout: 30))
+        tap("新しく作る"); choose("ノート"); tap("作成", timeout: 10)
+        XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
+        sleep(2)
+        take("ボールペン")
+        // Each letter as it is written, stroke by stroke, in a field of 100 by 100.
+        let letters: [[[CGFloat]]] = [
+            [[24, 10, 24, 92], [24, 11, 76, 10, 76, 92], [24, 49, 75, 49], [24, 88, 75, 88]],
+            [[10, 30, 90, 29], [50, 5, 50, 96], [48, 31, 34, 58, 8, 80], [52, 31, 68, 58, 93, 78], [33, 72, 67, 72]],
+        ]
+        pencil(letters.enumerated().flatMap { i, strokes in strokes.map { path in
+            stride(from: 0, to: path.count, by: 2).map { CGPoint(x: 220 + CGFloat(i)*62 + path[$0]*0.54, y: 480 + path[$0+1]*0.54) }
+        } })
+        let written = CGRect(x: 216, y: 476, width: 124, height: 62), unmarked = dark(written, below: 250)
+        XCTAssertGreaterThan(unmarked, 400)
+        shot("h-00-written")
+        tap("ホーム", timeout: 10)
+        let field = { (name: String) in self.app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND elementType IN %@", name,
+            [XCUIElement.ElementType.searchField, .textField].map { NSNumber(value: $0.rawValue) })).firstMatch }
+        XCTAssertTrue(field("すべてを検索").waitForExistence(timeout: 10))
+        field("すべてを検索").tap()
+        field("すべてを検索").typeText("日本")
+        // Nothing but these letters says it: the note has no text, and its name is another one.
+        XCTAssertTrue(app.staticTexts["検索結果"].waitForExistence(timeout: 10))
+        XCTAssertTrue(note("無題のノート").waitForExistence(timeout: 90), "it was not read")
+        shot("h-01-found")
+        note("無題のノート").tap()
+        XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
+        let until = Date(timeIntervalSinceNow: 5)
+        while dark(written, below: 250) < 3*unmarked, until > .now { usleep(100_000) }
+        shot("h-02-opened")
+        XCTAssertGreaterThan(dark(written, below: 250), 3*unmarked, "the letters have their mark")
+        // Within the note the same letters are found with its own search.
+        tap("検索")
+        XCTAssertTrue(field("検索").waitForExistence(timeout: 5))
+        field("検索").typeText("本")
+        XCTAssertTrue(app.staticTexts["1 件"].waitForExistence(timeout: 20))
+        tap("次を検索")
+        XCTAssertTrue(app.staticTexts["1 / 1 件"].waitForExistence(timeout: 5))
+        shot("h-03-in-the-note")
+    }
+
     /// The file waits in the temporary folder of the app while the system asks where to put it.
     func testPDFHasThePaperAndTheInk() {
         start()

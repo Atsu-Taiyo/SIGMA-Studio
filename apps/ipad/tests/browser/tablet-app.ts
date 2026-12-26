@@ -3,7 +3,9 @@ import { createHash } from "node:crypto";
 import { createContext, runInContext } from "node:vm";
 import type { ShareService } from "../../../desktop/tests/helpers/share-service";
 import type { SigmaDocument } from "../../../desktop/src/features/document";
+import type { Handwriting } from "../../handwriting";
 import { NativeSide } from "../native-side";
+import { readInk } from "./written";
 
 interface Tab { id: string; name: string; session?: string; shared?: string; actor?: string }
 type Message = Record<string, string> & { action: string; operation?: string; ids?: string[] };
@@ -14,7 +16,7 @@ interface Conversion { pick?: string[]; begin?: string; path?: string[]; json?: 
 /** A TeX project of the page (`TexProject.swift`): its paper, its sheets, and what was saved of it. */
 export interface TexProject { width: number; height: number; sheets: Sheet[]; name?: string; sources?: Record<string, string>; ended?: boolean }
 /** The script with which the app reads the words of a note, without a page (`NoteTexts.swift`). */
-const reader = createContext({}) as { noteText?(json: string): string };
+const reader = createContext({}) as { noteText?(json: string): string; noteInk?(json: string): string };
 type Host = Window & { nativeSide(message: object): Promise<{ value?: unknown; refused?: string }>; notebookSide(message: object): Promise<void>; convertSide(message: object): Promise<unknown>; sent: Message[] };
 export interface Account { actorId: string; email: string; displayName: string }
 
@@ -44,6 +46,8 @@ export class TabletApp {
   private readonly waiting = new Map<string, Map<string, string>>();
   /** The notes whose words the page asked for. */
   readonly read: string[] = [];
+  /** The notes of which the app has not read the handwriting yet (`NoteInk.swift`). */
+  readonly unread = new Set<string>();
   private handles = new Map<string, string>();
   private listings = 0;
   tabs: Tab[] = [];
@@ -59,6 +63,12 @@ export class TabletApp {
   note(name: string) { const text = this.notes.get(name); return text ? JSON.parse(text) as SigmaDocument : undefined; }
   emit(name: string, detail: unknown) {
     return this.page.evaluate(([name, detail]) => { window.dispatchEvent(new CustomEvent(name as string, { detail })); }, [name, detail] as const);
+  }
+
+  /** The hand rests, and the app has read what is written in a note. */
+  readHandwriting(name: string) {
+    this.unread.delete(name);
+    return this.emit("sigma-handwriting", { bodies: ["body_" + name], left: this.unread.size });
   }
 
   /** The account for the page, with the name and the picture which the service has (`People.swift`). */
@@ -223,7 +233,13 @@ export class TabletApp {
         if (!json) return null;
         this.read.push(name);
         if (!reader.noteText) runInContext(await (await this.page.request.get("/note-text.js")).text(), reader);
-        return reader.noteText!(json);
+        const writing = this.unread.has(name) ? [] : JSON.parse(reader.noteInk!(json)) as Handwriting[], ink = readInk(writing);
+        return reader.noteText!(json) + writing.map(({ page }, i) => `\n${page ?? ""}\t${ink[i].text}`).join("");
+      }
+      case "libraryInk": return message.search ? this.unread.size : 0;
+      case "handwriting": {
+        const name = this.tabs.find(tab => tab.session === message.session)?.name, known = !!name && !this.unread.has(name);
+        return (JSON.parse(message.writing as string) as Handwriting[]).map(sheet => known || message.waits ? readInk([sheet])[0] : null);
       }
       case "journalList": return [...this.side.files.keys()].flatMap(name => /^journal\/[^/]+\/([0-9a-f-]{36})$/.exec(name)?.[1] ?? []);
       case "copy": this.clipboard.push(message.text as string); return null;

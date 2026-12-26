@@ -3,6 +3,8 @@ export interface WorkspaceBodySearchExcerpt {
   before: string;
   match: string;
   after: string;
+  /** 手書きの文字の中で一致した (iPad)。`page` は、教材を組まなくても何ページ目か分かるときだけ入る (1 から)。 */
+  written?: { page?: number };
 }
 
 export interface WorkspaceBodySearchHit {

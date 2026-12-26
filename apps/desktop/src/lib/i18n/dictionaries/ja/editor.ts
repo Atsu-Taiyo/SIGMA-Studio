@@ -339,7 +339,7 @@ export const editor = {
     pageGone: "ページを削除しました",
     bringPageBack: "削除したページを戻す",
     searchAt: "{{at}} / {{matches}} 件",
-    replacesNothing: "数式の中と、ロックしたテキストボックスの文字は置き換えられません",
+    replacesNothing: "数式の中、手書き、ロックしたテキストボックスの文字は置き換えられません",
     replacedAll: "{{count}}件を置き換えました",
     bringWordsBack: "置き換える前に戻す",
   },

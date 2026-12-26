@@ -197,7 +197,7 @@ final class NotebookLibrary {
             bodies = []
             let items: [[String:Any]] = rows.map { entry in
                 let opened = entry.url.path == owner.document?.fileURL.standardizedFileURL.path
-                let key = bookmarkKey(entry.url,local:owner.local), body = entry.folder ? "" : NoteTexts.name(for: key)
+                let key = bookmarkKey(entry.url,local:owner.local), body = entry.folder ? "" : NoteCache.name(for: key)
                 if !entry.folder { bodies.insert(body) }
                 return ["id":token(entry.url), "name":entry.name, "folder":entry.folder, "modified":entry.modified,
                         "cover":entry.folder ? "" : CoverCache.device.address(for: key, modified: entry.modified) ?? "",
@@ -211,7 +211,40 @@ final class NotebookLibrary {
                 "chosen":chosen?.lastPathComponent ?? "", "cloud":isCloud,
                 "path":path, "items":items,
             ] as [String:Any])
+            await readInk(after: .seconds(2), in: owner)
         }
+    }
+
+    private var inkReading: Task<Int?, Never>?
+    /// What is written by hand in the notes is read for the search, as long as the library is on the screen (`NoteInk`). How many of them
+    /// have to be read. A note which is still in the cloud is not fetched for this.
+    @discardableResult
+    func readInk(after wait: Duration = .zero, in owner: NotebookController) async -> Int {
+        inkReading?.cancel()
+        var reading = Task<Int?, Never> { [weak owner] in
+            try? await Task.sleep(for: wait)
+            guard !Task.isCancelled, let owner else { return nil }
+            let roots = owner.roots.values.map(\.standardizedFileURL), local = owner.local
+            let open = Dictionary(owner.openDocuments.filter { !$0.latest.isEmpty }.map { ($0.fileURL.standardizedFileURL.path, $0.latest) }) { $1 }
+            let notes = await Task.detached(priority: .utility) {
+                let (entries, whole) = LibraryIndex.all(in: roots), files = entries.filter { !$0.folder }.map { (key: LibraryIndex.key($0.url, local: local), entry: $0) }
+                if whole { await NoteInk.device.keep(only: Set(files.map { NoteCache.name(for: $0.key) })) }
+                return files.filter { !$0.entry.cloudOnly }.map { NoteInk.Note(key: $0.key, file: $0.entry.url, modified: $0.entry.modified, open: open[$0.entry.url.path]) }
+            }.value
+            return Task.isCancelled ? nil : await NoteInk.device.read(notes)
+        }
+        inkReading = reading
+        while true {
+            if let left = await reading.value { return left }
+            // The listing has changed meanwhile, and another one has taken its place: that one says it.
+            guard let later = inkReading, later != reading else { return 0 }
+            reading = later
+        }
+    }
+    /// The library has left the screen. What is there now has the iPad for itself.
+    func left() {
+        inkReading?.cancel()
+        Task { await NoteInk.device.leave() }
     }
 
     /// A lookup is valid for just this listing and these two roots. Never accept a path from the page.
@@ -231,7 +264,7 @@ final class NotebookLibrary {
             let id = ids[item.url] ?? UUID().uuidString
             ids[item.url] = id
             lookups[id] = item.url
-            let key = bookmarkKey(item.url, local: local), body = item.folder ? "" : NoteTexts.name(for: key)
+            let key = bookmarkKey(item.url, local: local), body = item.folder ? "" : NoteCache.name(for: key)
             if !item.folder { kept.insert(body) }
             results.append(["id": id, "name": item.name, "location": row.location, "folder": item.folder,
                             "modified": item.modified, "opened": visits[key] ?? 0, "cloudOnly": item.cloudOnly,
@@ -245,14 +278,17 @@ final class NotebookLibrary {
     private func openPaths(in owner: NotebookController) -> Set<String> {
         Set(owner.openDocuments.map { $0.fileURL.standardizedFileURL.path })
     }
-    /// The words of a note of the listing or of the last lookup (`NoteTexts`). One which is open has them as it is on the screen.
-    /// A note which is still in the cloud has none here, and is not fetched for this.
+    /// The words of a note of the listing or of the last lookup (`NoteTexts`), and after them those which are written by hand, as far
+    /// as they were read (`NoteInk`). One which is open has them as it is on the screen. A note which is still in the cloud has none
+    /// here, and is not fetched for this.
     func text(_ id: String, in owner: NotebookController) async -> String? {
         guard let url = previewURL(id), let key = key(url, in: owner), let entry = LibraryIndex.entry(url), !entry.folder else { return nil }
-        if let note = owner.openDocuments.first(where: { $0.fileURL.standardizedFileURL.path == entry.url.path }) {
-            return await NoteTexts.device.text(in: note.latest)
-        }
-        return entry.cloudOnly ? nil : await NoteTexts.device.text(of: entry.url, key: key, modified: entry.modified)
+        let open = owner.openDocuments.first { $0.fileURL.standardizedFileURL.path == entry.url.path }
+        guard open != nil || !entry.cloudOnly else { return nil }
+        let text = if let open { await NoteTexts.device.text(in: open.latest) } else { await NoteTexts.device.text(of: entry.url, key: key, modified: entry.modified) }
+        guard let text else { return nil }
+        let name = NoteCache.name(for: key)
+        return text + (await NoteInk.device.kept([name])[name] ?? "")
     }
 
     func openLookup(_ id: String, in owner: NotebookController) {
@@ -443,6 +479,7 @@ final class NotebookLibrary {
         let old = bookmarkKey(item, local: owner.local), new = bookmarkKey(next.standardizedFileURL, local: owner.local)
         CoverCache.device.move(old, to: new)
         RecentNotes.move(old, to: new)
+        Task { await NoteInk.device.move(old, to: new) }
         owner.inkMoved(old, to: new)
         bookmarks = Set(bookmarks.map { $0 == old ? new : $0.hasPrefix(old+"/") ? new+$0.dropFirst(old.count) : $0 })
         owner.moved(from: item, to: next)
@@ -460,7 +497,7 @@ final class NotebookLibrary {
         }.value
         let key = bookmarkKey(item, local: owner.local)
         CoverCache.device.remove(key)
-        Task { await NoteTexts.device.forget(key) }
+        Task { await NoteTexts.device.forget(key); await NoteInk.device.forget(key) }
         RecentNotes.move(key, to: nil)
         InkJournal.forget(key)
         bookmarks = bookmarks.filter { $0 != key && !$0.hasPrefix(key+"/") }
