@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { openProblemMenu, pressableButtons, problemButtons, problemSign } from "./problem-signs";
+import { openProblemMenu, pressableButtons, problemButtons, problemSign, sizeProblemButtons } from "./problem-signs";
 
 /** What a problem shows beside its text, 794 px of paper from 20 on: the names of its parts at the left, and its button at the right. */
 let canvas: HTMLElement;
@@ -9,7 +9,7 @@ beforeEach(() => {
   document.body.innerHTML = `<div>
     <div class="problem-area-side-note"><span id="question">問1 問題文</span></div>
     <div class="problem-area-side-note"><span id="answer">解答</span></div>
-    <section><p tabindex="0">次の極限を求めよ。</p><button class="problem-action-button" id="button"></button></section>
+    <section data-problem-area="prompt"><p tabindex="0">次の極限を求めよ。</p><button class="problem-action-button" id="button"></button></section>
   </div>`;
   canvas = document.querySelector("div")!;
   place(document.getElementById("question")!, 24, 300, 50, 14);
@@ -43,6 +43,26 @@ it("is the button only while its part is written in, and from a moment after it 
   expect([seen(), at(750, 300)]).toEqual([["button"], undefined]);
   button.style.pointerEvents = "auto";
   expect(at(750, 300)).toBe("button");
+});
+
+it("tells the button how large to be as it comes, by a hand or by the caret, and again while it is seen when the zoom changes", () => {
+  const { style } = document.getElementById("button")!, text = canvas.querySelector("p")!, comes = () => text.dispatchEvent(new Event("pointerover", { bubbles: true }));
+  let end = sizeProblemButtons(canvas, .5);
+  expect(style.scale, "not seen yet").toBe("");
+  comes();
+  expect(style.scale).toBe("2");
+  end();
+  end = sizeProblemButtons(canvas, 4);
+  expect(style.scale, "not seen at the new zoom").toBe("2");
+  write();
+  expect(style.scale).toBe("0.25");
+  end();
+  end = sizeProblemButtons(canvas, 2);
+  expect(style.scale, "written in while the zoom changes").toBe("0.5");
+  end();
+  style.scale = "";
+  comes();
+  expect(style.scale, "no longer").toBe("");
 });
 
 it("opens the menu of the problem below it, where the button on the PC opens it, and tells whether there was one", () => {

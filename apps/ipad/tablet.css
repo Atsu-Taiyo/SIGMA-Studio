@@ -390,8 +390,8 @@
 .page-canvas[data-text-boxes]:not([data-body-writing]) { user-select:none; -webkit-touch-callout:none; }
 .page-canvas[data-text-boxes]:not([data-body-writing]) .ProseMirror:not([data-overlay-shape-id] .ProseMirror, .notebook-shape-editor .ProseMirror, .page-running-direct-editor .ProseMirror) { -webkit-user-modify:read-only; }
 .page-canvas[data-text-boxes] :is([data-overlay-shape-id], .notebook-shape-editor, .page-running-direct-editor) .ProseMirror { user-select:text; }
-/* The button of a problem (`problem-signs.ts`) is as large on the screen at every zoom. Without a mouse to point with it is also seen as long as the problem is written in. */
-.tablet-editor .problem-action-button { transform:scale(calc(1 / var(--editor-zoom,1))); transform-origin:right top; }
+/* The button of a problem is as large on the screen at every zoom, and keeps its corner (`sizeProblemButtons`). Without a mouse to point with it is also seen as long as the problem is written in. */
+.tablet-editor .problem-action-button { transform-origin:right top; }
 .tablet-editor .problem-area-flow-unit:focus-within > .problem-action-button { opacity:1; pointer-events:auto; }
 /* The button of a problem, a box or code comes as soon as a finger is on the text there. Were it wholly transparent until then, the iPad would take it for a menu which opens
    under a pointer, and the tap for no more than the pointer: no click would come, and only a second tap would put the caret there (`ContentChangeObserver::isVisuallyHidden` of

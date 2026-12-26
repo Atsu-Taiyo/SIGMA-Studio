@@ -16,6 +16,20 @@ export const problemButtons = (canvas: HTMLElement) => Array.from(canvas.querySe
 export const pressableButtons = (canvas: HTMLElement) => problemButtons(canvas).filter(button => getComputedStyle(button).pointerEvents !== "none");
 
 /**
+ * On the iPad a button is as large on the screen at every zoom. Each is told as it comes, and those which are seen when the zoom
+ * changes: the paper hands its zoom down to nothing which lies on it (`page-and-selection.css`). Returns what ends it.
+ */
+export function sizeProblemButtons(canvas: HTMLElement, scale: number) {
+  const watch = new AbortController(), size = (button: HTMLElement) => { button.style.scale = String(1 / scale); };
+  problemButtons(canvas).forEach(size);
+  for (const type of ["pointerover", "focusin"]) canvas.addEventListener(type, ({ target }) => {
+    const button = (target as Element).closest("[data-problem-area]")?.querySelector<HTMLElement>(`:scope > ${PROBLEM_BUTTON}`);
+    if (button) size(button);
+  }, { capture: true, signal: watch.signal });
+  return () => watch.abort();
+}
+
+/**
  * What a problem shows of itself beside its text, at a place on the screen: one of the `buttons`, or the name of a part. A finger
  * has a room around it, which does not go over the text, and where the rooms of two meet it means the nearer one. The pencil
  * and a mouse mean what they are on. It measures all names of the note: not for each stroke (`useHeldMenu`).

@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { action, apart, hold, item, kept, library, note, panel, start, material, touch } from "./material";
-import { bodyOf, button, glyph, LONG, stylus, text, writeAt } from "./notebook";
+import { zoomed } from "./fingers";
+import { atRest, bodyOf, button, glyph, LONG, stylus, text, writeAt } from "./notebook";
 import { keyboard } from "./writing-aids";
 
 /**
@@ -154,6 +155,24 @@ test("問題のメニューは、どの道具でも紙の左の名前から開�
   await stylus(page, [[paper.x + 380, paper.y + 960], [paper.x + 440, paper.y + 1000], [paper.x + 500, paper.y + 960]]);
   await expect(menu(page, "問題操作")).toHaveCount(0);
   await expect.poll(async () => (await kept(page)).length, "the pencil has drawn").toBe(2);
+});
+
+test("「…」は、紙をどの倍率にしても、画面の上で同じ大きさで出る", async ({ page }) => {
+  await start(page, material([], {}, content()));
+  await button(page, "テキスト・数式").tap();
+  // The tap which stops the paper on its way does nothing else.
+  const write = async () => { const { x, y, width, height } = await atRest(page, () => glyph(page, "次の極限")); await writeAt(page, x + width, y + height / 2); };
+  const large = async () => (await dots(page).boundingBox())!.width, drawn = await page.locator(".problem-action-button").first().evaluate(el => (el as HTMLElement).offsetWidth);
+  await write();
+  await expect.poll(large).toBeCloseTo(drawn, 0);
+  // It is seen while the zoom changes, and then comes at another one.
+  await zoomed(page, 2);
+  await expect.poll(large).toBeCloseTo(drawn, 0);
+  await written(page);
+  await expect(dots(page)).toHaveCount(0);
+  await zoomed(page, .25);
+  await write();
+  await expect.poll(large).toBeCloseTo(drawn, 0);
 });
 
 test("問題の設定は PC と同じ高さの見出しで開き、キーボードが出ても打つ欄が見え、×で閉じれば残る", async ({ page }, info) => {

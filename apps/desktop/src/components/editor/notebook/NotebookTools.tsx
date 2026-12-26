@@ -123,7 +123,7 @@ import { FigureList } from "./ToolOptions";
 import { ToolHints } from "./ToolHints";
 import { useBoardView, type Board } from "./use-board-view";
 import { useHeldMenu } from "./use-held-menu";
-import { openProblemMenu, pressableButtons, PROBLEM_BUTTON, problemSign } from "./problem-signs";
+import { openProblemMenu, pressableButtons, PROBLEM_BUTTON, problemSign, sizeProblemButtons } from "./problem-signs";
 import { inkMark, useHoverMark } from "./use-hover-mark";
 import { PointerOnPaper } from "./PointerOnPaper";
 import { pointerOn } from "./red-pointer";
@@ -522,6 +522,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   /** Writes a comment about what is chosen, or about the letters which are selected. One at a time. */
   const commentHere = tablet && !discussion.pendingAnchor ? () => { startComment(placeForComment()); openComments(); } : undefined;
   const scale = zoom / 100;
+  useLayoutEffect(() => tablet && canvas ? sizeProblemButtons(canvas, scale) : undefined, [canvas, scale, tablet]);
   const sketch = useRef<SketchView>(null);
   /** The references of what is chosen, open in their dialog. `strokes`: handwriting which becomes a group with its first row. */
   const [linking, setLinking] = useState<{ owner: ReferenceOwner; strokes?: string[] }>();
