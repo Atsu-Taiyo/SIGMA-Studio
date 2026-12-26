@@ -71,13 +71,14 @@ describe("the room of an island", () => {
     }
   });
 
-  it("shows as many colors of a text as the bar of the PC has room for, and never less than the one in hand", () => {
-    for (const room of [900, 700, 500, 320, 282]) {
+  it("shows as many colors of a text as the bar of the PC has room for, and none in the narrowest", () => {
+    for (const room of [900, 700, 500, 320, 282, 281, 238]) {
       const width = (5 + menuTextSight(room)) * 44 + 18;
       expect(width).toBeLessThanOrEqual(room);
       expect(width + 44).toBeGreaterThan(room);
     }
-    expect(menuTextSight(100)).toBe(1);
+    // In the smallest window (900), beside the panel at the right.
+    expect(menuTextSight(226)).toBe(0);
   });
 
   it("has a grip only where there is room for it", () => {

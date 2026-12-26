@@ -45,8 +45,8 @@ export function inkSight(room: number, all: InkCounts & { basic: number }, besid
     ?? fitting(1, 1, 1) ?? fitting(1, 0, 1) ?? of(1, 0, 0);
 }
 
-/** How many colors of a text are in sight on the PC, between the size with its arrows and "＋" with the menu of the rest. */
-export const menuTextSight = (room: number): number => Math.max(1, Math.floor((room - 5 * BUTTON - 2 * LINE) / BUTTON));
+/** How many colors of a text are in sight on the PC, between the size with its arrows and "＋" with the menu of the rest. With room for none, "＋" has the one in hand as well, as for an ink. */
+export const menuTextSight = (room: number): number => Math.max(0, Math.floor((room - 5 * BUTTON - 2 * LINE) / BUTTON));
 
 /** Which groups of buttons are under one button each, from the last to the first, until all fit in `room`. */
 export function foldedGroups(room: number, groups: readonly number[]): boolean[] {

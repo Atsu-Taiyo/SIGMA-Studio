@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Icon, useIconName } from "@/components/ui/Icon";
 import type { NamedIcon } from "@/components/ui/icons";
@@ -81,6 +81,16 @@ function Folded({ label, face, children }: { label: string; face: ReactNode; chi
 }
 
 /**
+ * The row of a tool with ways to choose from. In the bar of the PC they have their names while the row fits in `room`
+ * with them. How wide it is then depends on the language, and is seen while they are there. Else it is as in an island.
+ */
+function WaysRow({ hand, bar, room, children }: { hand: Hand; bar?: boolean; room: number; children(named: boolean): ReactNode }) {
+  const t = useT("editor"), row = useRef<HTMLDivElement>(null), [width, setWidth] = useState(0), named = !!bar && width <= room;
+  useLayoutEffect(() => { if (named) setWidth(row.current!.offsetWidth); }, [named, t]);
+  return <div ref={row} className="notebook-row" data-row={hand}>{children(named)}</div>;
+}
+
+/**
  * What belongs to the tool in hand, in an island over the paper of the iPad and in the bar of the PC. For "write" it is
  * the five kinds, as pictures only, then the widths and the colors of the kind in hand. The kinds start at the same place
  * whatever is chosen, so a second tap never lands on another button.
@@ -89,7 +99,7 @@ export function ToolRow({ hand, preferences, change, takeHand, figures, room, ba
   hand: Hand; preferences: InkPreferences; change: Change; takeHand(hand: Hand): void; figures: FigureListControl;
   /** How wide it can be. */
   room: number;
-  /** In the bar of the PC: the ways of the lasso, of the eraser and of the pointer have their names, and all that can be set of the eraser is in sight. */
+  /** In the bar of the PC: with room for it, the ways of the lasso, of the eraser and of the pointer have their names, and all that can be set of the eraser is in sight. */
   bar?: boolean; text?: NotebookText;
   /** Shows or hides all tapes, where there are some, after the colors of the tape. It takes the room of so many buttons. */
   tapes?: { button: ReactNode; wide: number };
@@ -110,30 +120,29 @@ export function ToolRow({ hand, preferences, change, takeHand, figures, room, ba
       {kind === "tape" && tapes?.button}
     </div>;
   }
-  if (hand === "eraser") {
-    if (eraser && !bar) return <IslandEraser preferences={preferences} change={change} control={eraser} room={room}/>;
-    return <div className="notebook-row" data-row="eraser">
-      <Kinds named items={ERASER_WAYS} value={preferences.eraser} choose={eraser => change({ eraser })}/>
+  if (hand === "eraser") return <WaysRow key={hand} hand={hand} bar={bar} room={room}>{named => {
+    const all = bar && (named || !foldedGroups(room, [ERASER_WAYS.length, preferences.eraserSize.widths.length, ERASABLE.length]).some(Boolean));
+    return eraser && !all ? <IslandEraser preferences={preferences} change={change} control={eraser} room={room}/> : <>
+      <Kinds named={named} items={ERASER_WAYS} value={preferences.eraser} choose={eraser => change({ eraser })}/>
       <i/>
       <EraserSizes preferences={preferences} change={change}/>
       <i/>
       <Erases preferences={preferences} change={change}/>
-    </div>;
-  }
-  if (hand === "lasso") return <div className="notebook-row" data-row="lasso">
-    <Kinds<boolean> named={bar} items={LASSO_WAYS} value={preferences.rectangle} choose={rectangle => change({ rectangle })}/>
-  </div>;
+    </>;
+  }}</WaysRow>;
+  if (hand === "lasso") return <WaysRow key={hand} hand={hand} bar={bar} room={room}>{named =>
+    <Kinds<boolean> named={named} items={LASSO_WAYS} value={preferences.rectangle} choose={rectangle => change({ rectangle })}/>}</WaysRow>;
   if (hand === "pointer") {
-    const ways = (chosen?: () => void) => <Kinds<PointerMode> named={bar} items={POINTER_WAYS} value={preferences.pointer} choose={pointer => { change({ pointer }); chosen?.(); }}/>;
+    const ways = (named: boolean, chosen?: () => void) => <Kinds<PointerMode> named={named} items={POINTER_WAYS} value={preferences.pointer} choose={pointer => { change({ pointer }); chosen?.(); }}/>;
     const [, way] = POINTER_WAYS.find(([mode]) => mode === preferences.pointer)!, clear = nameOf("clearTrails");
     // What clears the trails keeps its place while there are none.
-    return <div className="notebook-row" data-row="pointer">
-      {!bar && foldedGroups(room, [POINTER_WAYS.length, 1])[0]
-        ? <Folded label={t("notebook.pointerKind", { name: nameOf(way) })} face={<Icon name={way} size={18}/>}>{close => <div className="notebook-swatches">{ways(close)}</div>}</Folded> : ways()}
+    return <WaysRow key={hand} hand={hand} bar={bar} room={room}>{named => <>
+      {!named && foldedGroups(room, [POINTER_WAYS.length, 1])[0]
+        ? <Folded label={t("notebook.pointerKind", { name: nameOf(way) })} face={<Icon name={way} size={18}/>}>{close => <div className="notebook-swatches">{ways(false, close)}</div>}</Folded> : ways(named)}
       <i/>
-      <Button tone="ghost" disabled={!trails?.last} onClick={trails?.clear} {...(bar ? { className: "notebook-kind" } : { iconOnly: true, "aria-label": clear, title: clear })}>
-        <Icon name="clearTrails" size={18}/>{bar && clear}</Button>
-    </div>;
+      <Button tone="ghost" disabled={!trails?.last} onClick={trails?.clear} {...(named ? { className: "notebook-kind" } : { iconOnly: true, "aria-label": clear, title: clear })}>
+        <Icon name="clearTrails" size={18}/>{named && clear}</Button>
+    </>}</WaysRow>;
   }
   if (hand === "shape") {
     const sight = sightOf("shape", preferences, room);
@@ -146,13 +155,13 @@ export function ToolRow({ hand, preferences, change, takeHand, figures, room, ba
 }
 
 /**
- * The eraser in an island: its three sizes, and the button for all else that can be set of it. The size in hand, pressed
- * again, is set finely, as the width of a pen is (`IslandInks`). Where the three have no room, they are in what opens then.
+ * The eraser in an island, or in a narrow bar: its three sizes, and the button for all else that can be set of it. The size
+ * in hand, pressed again, is set finely, as the width of a pen is (`IslandInks`). Where the three have no room, they are in what opens then.
  */
 function IslandEraser({ preferences, change, control, room }: { preferences: InkPreferences; change: Change; control: EraserSettingsControl; room: number }) {
   const t = useT("editor"), anchor = useRef<HTMLButtonElement>(null), [open, setOpen] = useState(false);
   const [folded] = foldedGroups(room, [preferences.eraserSize.widths.length, 1]);
-  return <div className="notebook-row" data-row="eraser">
+  return <>
     <EraserSizes preferences={preferences} change={change} folded={folded} fine={{ anchor, open, toggle: () => setOpen(!open) }}/>
     <i/>
     <EraserSettingsButton preferences={preferences} control={control}/>
@@ -160,7 +169,7 @@ function IslandEraser({ preferences, change, control, room }: { preferences: Ink
       {folded && <div className="notebook-swatches"><EraserSizes preferences={preferences} change={change}/></div>}
       <EraserSlider preferences={preferences} change={change} show={control.show}/>
     </InkPopover>}
-  </div>;
+  </>;
 }
 
 /** What the eraser takes, each on or off, on the bar of the PC. */

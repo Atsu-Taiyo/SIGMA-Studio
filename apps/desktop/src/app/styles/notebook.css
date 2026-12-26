@@ -268,7 +268,9 @@
 .editor-canvas[data-notebook]:not([data-notebook-tool=text]) .selection-action-popover:not(.notebook-actions, .notebook-actions *) { visibility: hidden; }
 .editor-canvas[data-notebook] [data-ink-brush=tape][data-revealed] { opacity: .14 !important; }
 .editor-canvas[data-notebook] [data-ink-brush] { pointer-events: none; }
-@media (max-width: 900px) {
+/* The bar of the PC is narrow in a small window, and beside the panel at the right in others. */
+.notebook-tools:not([data-tablet]) { container-type: inline-size; }
+@container (max-width: 900px) {
   .notebook-pens { gap: 0; padding: 0 var(--space-xs); }
   .notebook-pens button[data-icon-only=true] { width: 36px; }
 }
