@@ -91,18 +91,29 @@ function expandMacro(script, entry) {
   return expand(entry).split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith(';'));
 }
 
-test('the installer writes sigma-studio: where the app itself does, and removes only what points at the exe it removes', async () => {
+test('NSIS registers sigma-studio: only in the selected scope and guards migration of legacy user links', async () => {
   const script = await readFile(INSTALLER_SCRIPT, 'utf8');
   // What Electron's app.setAsDefaultProtocolClient writes for this exe (HKCU only): "<exe>" "%1".
   const command = `'"$INSTDIR\\\${APP_EXECUTABLE_FILENAME}" "%1"'`;
   const key = 'Software\\Classes\\sigma-studio';
 
-  // Install: the chosen scope (HKLM for all users) and HKCU, which Windows prefers and the app writes at launch.
   const install = expandMacro(script, 'customInstall');
-  assert.deepEqual([...new Set(install.filter((line) => line.startsWith('WriteRegStr')).map((line) => line.split(' ')[1]))], ['SHELL_CONTEXT', 'HKCU']);
-  for (const root of ['SHELL_CONTEXT', 'HKCU']) {
-    assert.ok(install.includes(`WriteRegStr ${root} "${key}\\shell\\open\\command" "" ${command}`));
-    assert.ok(install.includes(`WriteRegStr ${root} "${key}" "URL Protocol" ""`));
+  const writes = install.filter((line) => line.startsWith('WriteRegStr'));
+  assert.ok(writes.every((line) => line.startsWith('WriteRegStr SHELL_CONTEXT ')));
+  assert.ok(writes.includes(`WriteRegStr SHELL_CONTEXT "${key}\\shell\\open\\command" "" ${command}`));
+  assert.ok(writes.includes(`WriteRegStr SHELL_CONTEXT "${key}" "URL Protocol" ""`));
+
+  const removeUser = `DeleteRegKey HKCU "${key}"`;
+  assert.deepEqual(install.filter((line) => line.startsWith('DeleteRegKey')), [removeUser]);
+  for (const guard of [
+    '${if} $installMode == "all"',
+    '${if} $3 == "URL:sigma-studio"',
+    '${andIf} $3 == "${APP_EXECUTABLE_FILENAME}"',
+    '${if} $1 == "$INSTDIR\\${APP_EXECUTABLE_FILENAME}"',
+    '${orIf} $3 == 2',
+    '${orIf} $3 == 3',
+  ]) {
+    assert.ok(install.includes(guard) && install.indexOf(guard) < install.indexOf(removeUser), guard);
   }
 
   // Uninstall and update: in both places, delete only a link to the exe being removed; leave other installs alone.

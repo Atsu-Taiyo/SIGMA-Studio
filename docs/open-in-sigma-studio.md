@@ -95,18 +95,15 @@ const openLink = `sigma-studio://open?url=${encodeURIComponent(fileUrl)}`;
 | OS | 登録のしかた |
 |---|---|
 | macOS | electron-builder の `protocols` から `Info.plist` の `CFBundleURLTypes` が作られます。 |
-| Windows（インストーラー、NSIS） | GitHub のリリースで配っています（`Sigma-Studio-<版>-x64.exe` と自動更新の `latest.yml`）。NSIS は `protocols` を登録しません（ファイルの関連付けだけ）。そこで `apps/desktop/build/installer.nsh` が、インストール時に `Software\Classes\sigma-studio`（`URL Protocol` と `shell\open\command` = `"<exe>" "%1"`）を、選んだ範囲（「すべてのユーザー」なら HKLM、「このユーザーだけ」なら HKCU）と HKCU の両方に書きます。インストールしただけで、まだ起動していなくてもリンクが届きます。アンインストールと更新では、その2か所のうち、消す exe を指している行だけを消します（ほかの場所に入れた版を指す行には触りません）。 |
+| Windows（インストーラー、NSIS） | `apps/desktop/build/installer.nsh` が、`Software\Classes\sigma-studio` に `URL Protocol` と `shell\open\command`（`"<exe>" "%1"`）を登録します。「すべてのユーザー」なら HKLM、「このユーザーだけ」なら HKCU に書きます。初回起動前からリンクが使えます。 |
 | Windows（ストア、AppX） | `protocols` から `windows.protocol` の拡張が作られます。 |
-| すべて（配布版） | 起動のたびに `app.setAsDefaultProtocolClient("sigma-studio")` でも登録します。Windows では HKCU に、インストーラーと同じ `"<exe>" "%1"` を書きます。 |
-| Linux | **配布していないので範囲外で、確かめていません。** `electron:dist` とリリースは macOS と Windows だけです。`.desktop` は `%F`（ファイル）だけで、`x-scheme-handler/sigma-studio` と `%U` を入れていないため、Linux のブラウザからは起動しません。Linux を配るときに足して確かめます。 |
+| Linux | 配布・検証の対象外です。`.desktop` はファイル用の `%F` だけで、`x-scheme-handler/sigma-studio` と `%U` がないため、ブラウザからは起動しません。 |
 
-Windows では、同じ名前なら HKCU が HKLM より優先されます（[HKEY_CLASSES_ROOT の合成](https://learn.microsoft.com/en-us/windows/win32/sysinfo/merged-view-of-hkey-classes-root)）。インストーラーが HKLM にだけ書くと、前に「このユーザーだけ」で入れた版や起動時の登録が HKCU に残した、もう無い exe を指す行が勝ってしまいます。そこでインストーラーも起動時の登録と同じ HKCU に書き、書く範囲を揃えました。
+Windows では [HKCU の同名キーが HKLM より優先されます](https://learn.microsoft.com/en-us/windows/win32/sysinfo/merged-view-of-hkey-classes-root)。全ユーザー版のパスを HKCU にも書くと、管理者が別の場所へ入れ直した後も、ほかの利用者のリンクが古い exe を指し続けます。このため、配布版の起動時に `electron/link-protocol.ts` が HKLM の登録を調べます。今の exe を起動する登録があれば HKLM に任せます。それ以外の配布版では、従来どおり `app.setAsDefaultProtocolClient("sigma-studio")` を呼びます。開発起動では関連付けを変えません。
 
-起動時の登録をやめてインストーラーに任せる形にしなかったのは、配布中の版が起動のたびに各利用者の HKCU に書いているからです（共有リンク `sigma-studio://share/…` のため。v0.516.0、2026-10-15 から）。インストーラーが直せるのは、インストールした利用者の HKCU だけです。ほかの利用者の HKCU に残った行は、その人が新しい版を起動したときの登録でしか、新しい exe に向け直せません。
+**旧版からの移行**　全ユーザー版のインストール時と起動時に、その利用者の HKCU に旧版の形式で残った重複登録や、削除済みの同名 exe への登録を取り除きます。別の場所にある有効な版や独自の起動引数がある登録は残します。アンインストールと更新では、削除対象の exe を指す登録だけを取り除きます。
 
-**知られている限り（Windows、「すべてのユーザー」版）**: 管理者とは別の利用者が一度起動すると、その利用者の HKCU に、そのときの exe を指す行が書かれます。管理者がアンインストールすると、消せるのはアンインストールした利用者の HKCU と HKLM だけで、ほかの利用者の行は消えた exe を指したまま残ります。別のフォルダに入れ直しても、HKCU が優先されるので、その利用者が新しいアプリを一度起動するまで、ブラウザのリンクは消えた古い exe を選びます。共有リンクも同じです。起動時の登録は v0.516.0 から共有リンクのために入っていて、この機能で始めたものではないので、ここでは直していません。Windows の実機では確かめておらず、レジストリの優先の規則とコードからの判断です。
-
-登録が生成されることと、インストーラーが書く範囲・消す条件は、`scripts/file-associations.test.mjs` が electron-builder の実際の生成器と、マクロを展開したスクリプトで確かめます。実機での起動の確認は下の「確かめ方」に書きます。
+管理者はほかの利用者の HKCU を変更しません。旧版がすでに古いパスを残していた場合、その利用者は一度、新しい全ユーザー版をスタートメニューなどから起動してください。Windows のポリシーなどで PowerShell による確認に失敗した場合は、起動時に関連付けを変更しません。
 
 ## サイトの側に要ること
 
@@ -168,7 +165,14 @@ Web 版（`sigma-studio-web`）は共有教材専用で、ログインして共�
   - `electron/collaboration/catalog.test.ts`（いちばん上のワークスペースを共有していても、このPCだけに作り、共有の側に何も作らないこと。サインアウト中・別のアカウント・カタログの記録が無いときに開いても、元のアカウントでサインインした後に共有ワークスペースに出ないこと。壊れたカタログの記録があっても開け、そのファイルが変わらないこと。いつも「リンクから開いた教材」に入れ、印が台帳の行に残ること（名前を変えても、読み直しても）。そのワークスペースとフォルダの共有を、どのアカウントでも断り、共有の記録もリクエストも残さないこと。同時に開いた写しが共有に混ざらないこと。ふつうのワークスペースは今までどおり共有できること。共有を頼んだ直後にアカウントを切り替えると、ほかの窓が台帳を使っていても `ACCOUNT_CHANGED` で止まり、何も送らないこと。中の教材をほかのワークスペースやフォルダへ移せること。以前の記録ファイルが戻っても、それが指すワークスペースには入れないこと。カタログが共有中と示す印のワークスペースは使わず、印を外して数えること。消えたときは新しく作ること。端末用のコピーと回収した写しの置き場所が変わらないこと）
   - `src/components/workspace/workspace-sharing-ui.test.tsx`（そのワークスペースとフォルダの共有ダイアログが、サインインもプランの案内もせず理由を出し、「共有を開始」を出さないこと。main が断ったときも同じ文を出すこと）
   - `electron/ipc/file.test.ts`・`src/components/editor/editor-shell/use-document-file-commands.test.tsx`（保存してから main に作らせる順番と、作れなかったときの扱い）
-  - `scripts/file-associations.test.mjs`（NSIS が `installer.nsh` を読み込むこと、書く範囲が選んだ範囲と HKCU であること、消すのは消す exe を指す行だけであること、AppX と macOS の登録）
+  - `scripts/file-associations.test.mjs`（NSIS の登録範囲と削除条件、AppX と macOS の登録）
+  - `electron/link-protocol.test.ts`（全ユーザー版での旧登録の移行、ユーザー別版の登録、開発起動とほかの OS の扱い）
   - `tests/electron/open-document.spec.ts`（コロンを含む相対名を、起動時の引数と本物の二番目のプロセスから開く。Windows はファイル名にコロンを使えないので除く）
 - Electron の e2e: `tests/electron/material-link.spec.ts`。起動時の引数・`open-url`・本物の二番目のプロセスで手元のテスト用サーバーから開くこと、二番目のプロセスのリンクがファイルとして読まれないこと、共有の保管場所を指す画像に一度も問い合わせず保存した写しにも残らないこと、編集した写しが残ること、写しがすべて「リンクから開いた教材」に入り、そのワークスペースに印があること、共有ダイアログが理由を出して「共有を開始」を出さないこと、中の教材をほかのワークスペースへ移せること、断るべきリンク（`url` が無い・空・2つを含む）で断り通信もしないこと、テスト用の配り元を足さなければ手元のサーバーを信頼しないことを確かめます。`pnpm run electron:prepare` の後に `pnpm exec playwright test --config playwright.electron.config.ts tests/electron/material-link.spec.ts`。
 - インストールした配布版で、ブラウザのボタンからアプリが起動すること（OS への登録）は、配布版でしか確かめられません。macOS と Windows で、未起動のときと起動中のときを確かめます（まだ確かめていません）。Linux は配布していないので確かめません。
+
+### Windows の入れ直しを確認する手順
+
+1. 管理者が「すべてのユーザー」を選んでインストールし、別の利用者が一度アプリを起動して終了します。その利用者の `HKCU\Software\Classes\sigma-studio` に重複登録がないことを確かめます。
+2. 管理者がアンインストールし、別フォルダへ全ユーザー版を入れ直します。別の利用者が手動で起動する前に、ブラウザの「SIGMA Studio で開く」と共有リンクから新しい exe が起動することを確かめます。
+3. 「このユーザーだけ」で入れた場合は、その利用者の HKCU を使って起動し、アンインストール後にその exe への登録が消えることを確かめます。
