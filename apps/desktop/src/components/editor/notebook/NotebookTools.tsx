@@ -1446,7 +1446,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
   const moreButton = <ToolButton label={nameOf("more")} icon="more" action={()=>toggle("more")}
     active={menu==="more" || awayTool} expanded={menu==="more"} ref={moreAnchor}/>;
   /** The light of the pointer lies on the paper, and on the sheet which covers the screen: below that nothing is brighter than the sheet. */
-  const pointed = canvas && <PointerOnPaper pointer={light} scale={scale} above={wholeSheet && (tool === "pointer" || trails.last) ? canvas : undefined}/>;
+  const pointed = canvas && <PointerOnPaper pointer={light} scale={scale} inHand={tool === "pointer"} above={wholeSheet && (tool === "pointer" || trails.last) ? canvas : undefined}/>;
   const cropped$ = cropping ? selection.chosen.find(s => s.id === cropping) : undefined;
   const photo = cropped$ && isPhoto(cropped$) ? cropped$ : undefined, plot = isGraph(cropped$) ? cropped$ : undefined;
 
@@ -1545,9 +1545,10 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
         panel={{ ...discussion, candidateAnchor: placeForComment(), onStartThread: startComment, bareComposer: tablet }}/> : <div className="notebook-pop" data-menu={menu} data-notebook-control="">{contents[menu]()}</div>}
     </ToolbarPopover>}
     {canvas && createPortal(<>
+      {/* The first of these: over one which has a surface of its own it would get one as well, with any tool. */}
+      {!wholeSheet && pointed}
       <LassoMark ref={loop} scale={scale}/>
       <div ref={ring} className="notebook-ring" hidden/>
-      {!wholeSheet && pointed}
       {sizing && <EraserOnPaper canvas={canvas} size={widthOf(preferences.eraserSize)} scale={scale} top={barBottom() + ISLANDS_REACH} slider={sizing}/>}
       <FigureSketch ref={sketch} canvas={canvas} scale={scale} finish={() => figure.finish()} table={pulling && placing.part === "table" ? placement.tool : undefined}/>
       {isGraph(waiting) && <GraphOrigin key={waiting.id} fresh graph={waiting} canvas={canvas} pick={placement.pick}/>}

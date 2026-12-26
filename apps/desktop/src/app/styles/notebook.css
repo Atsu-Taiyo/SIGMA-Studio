@@ -184,16 +184,17 @@
   color: color-mix(in srgb, var(--text-muted) 40%, transparent); background: var(--checkerboard); background-position: center;
 }
 /* The light of the red pointer (`red-pointer.ts`): bright in the middle, then red, and a glow which runs out. It is as
-   large on the screen at every zoom. The point and the trails have surfaces of their own, so that neither the paper is
-   painted anew while the hand moves nor anything while they fade. */
+   large on the screen at every zoom. The point (while the pointer is in hand) and the trails have surfaces of their own,
+   so that neither the paper is painted anew while the hand moves nor anything while they fade. */
 .notebook-pointer { position: absolute; left: 0; top: 0; pointer-events: none; z-index: calc(var(--z-page-floating) - 1); }
 .notebook-light {
-  position: absolute; left: -28px; top: -28px; width: 56px; height: 56px; opacity: 0; will-change: transform, opacity; transition: opacity 140ms ease-in;
+  position: absolute; left: -28px; top: -28px; width: 56px; height: 56px; opacity: 0; transition: opacity 140ms ease-in;
   background: radial-gradient(closest-side, var(--pointer-core) 7%, color-mix(in srgb, var(--pointer-core) 58%, var(--pointer-light)) 17%, var(--pointer-light) 26% 33%,
     color-mix(in srgb, var(--pointer-light) 62%, transparent) 38%, color-mix(in srgb, var(--pointer-light) 40%, transparent) 44%, color-mix(in srgb, var(--pointer-light) 22%, transparent) 54%,
     color-mix(in srgb, var(--pointer-light) 10%, transparent) 68%, color-mix(in srgb, var(--pointer-light) 3.5%, transparent) 84%, transparent);
 }
 .notebook-light[data-lit] { opacity: 1; transition-duration: 60ms; }
+.notebook-pointer[data-in-hand] > .notebook-light { will-change: transform, opacity; }
 .notebook-trails {
   position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; will-change: opacity; transition: opacity 400ms ease-in;
   fill: none; stroke-linecap: round; stroke-linejoin: round;

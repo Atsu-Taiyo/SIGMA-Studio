@@ -23,6 +23,8 @@ const shines = (page: Page) => page.evaluate(() => {
 });
 /** How bright the point is. It comes and goes within a moment. */
 const bright = (page: Page) => page.evaluate(() => getComputedStyle(document.querySelector(".notebook-light")!).opacity);
+/** What of the point has a surface of its own, on which it is not painted anew while it moves. */
+const surface = (page: Page) => page.evaluate(() => getComputedStyle(document.querySelector(".notebook-light")!).willChange);
 /** Where the trails lie on the screen, by the middle of their lines. Those which fade are none any more. */
 const trails = (page: Page) => page.evaluate(() => Array.from(document.querySelectorAll(".notebook-trails:not([data-gone]) > g:last-child > path"), path => path.getBoundingClientRect().toJSON() as DOMRect));
 /** Red, green and blue at these places of the screen. */
@@ -42,8 +44,11 @@ const tell = (page: Page, detail: object) => page.evaluate(detail => { window.di
 
 test("点は、触れている間だけペン先で光り、離すと消える。近づけただけでも光り、何を指しても選ばない", async ({ page }) => {
   await openInApp(page, everything());
+  // With another tool the paper is drawn as if there was no pointer.
+  expect(await surface(page)).toBe("auto");
   await pick(page, "赤のポインタ");
   await expect(button(page, "点")).toHaveAttribute("aria-pressed", "true");
+  expect(await surface(page)).toBe("transform, opacity");
   const [x, y] = await place(page, "空いた紙");
   // Without having moved: it is there at once.
   await stylus(page, [[x - 40, y]], { lift: false });
