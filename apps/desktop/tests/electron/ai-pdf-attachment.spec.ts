@@ -241,8 +241,15 @@ test("a 21-page PDF attached in the AI chat reaches Codex's MCP server without t
 
     // 壊れた PDF は、AI に送る前に理由を出す。
     const before = (await turns()).length;
-    await expect(run("読んで", { dataUrl: `data:application/pdf;base64,${Buffer.from("not a pdf").toString("base64")}` })).rejects.toThrow("練習問題1.pdf");
+    await expect(run("読んで", { dataUrl: `data:application/pdf;base64,${Buffer.from("not a pdf").toString("base64")}`, name: "壊れた添付.pdf" })).rejects.toThrow("壊れた添付.pdf");
     expect(await turns()).toHaveLength(before);
+
+    // 失敗した添付は次の依頼に現れず、前に渡した PDF は引き続き読める。
+    await run("続き", { agentThreadId: first.agentThreadId });
+    const afterRejection = (await turns()).at(-1)!;
+    expect(afterRejection.prompt).not.toContain("壊れた添付.pdf");
+    expect(afterRejection.prompt).toContain("練習問題1.pdf");
+    expect(afterRejection.outcome.result?.content?.[0].text).toContain("Exercise 1: find x");
 
     // 窓もアプリも残っている。
     expect(await page.evaluate(() => document.visibilityState.length > 0)).toBe(true);
