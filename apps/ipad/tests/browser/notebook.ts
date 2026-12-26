@@ -43,6 +43,8 @@ export async function ready(page: Page) {
   // A note of thousands of strokes takes a slow machine long to open.
   await expect(page.locator(".tablet-editor:not([hidden]) .editor-canvas .page-canvas")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(".tablet-editor:not([hidden]) .editor-canvas .notebook-preview")).toBeAttached();
+  // The logo which a slow machine shows meanwhile lies over the note until it has been seen (`Loading.tsx`).
+  await expect(page.locator(".note-loading")).toHaveCount(0);
   await page.waitForTimeout(700);
   // The letters come in pieces, and what is written on the text goes with every one of them.
   await page.evaluate(async () => { await document.fonts.ready; });

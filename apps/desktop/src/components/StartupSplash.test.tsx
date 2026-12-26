@@ -115,15 +115,15 @@ describe("StartupSplash", () => {
     expect(times(".startup-splash-stage", "--logo-in")).toEqual([0, 1280, 1480]);
   });
 
-  it("shows another app the logo it brings along, and waits in the same way until that one is complete", async () => {
+  it("shows another app the logo it brings along, and waits until that one is complete and has been seen as long as asked for", async () => {
     motionPreference(false);
     introRunning(900);
-    await mount(<StartupSplash><b className="startup-splash-logo">N</b></StartupSplash>);
+    await mount(<StartupSplash holdMs={1000}><b className="startup-splash-logo">N</b></StartupSplash>);
     ready();
 
     expect(splash()?.textContent).toBe("N");
     expect(splash()?.querySelector("img, svg, .startup-splash-stroke")).toBeNull();
-    await advance(900 + 210);
+    await advance(900 + 990);
     expect(isLeaving()).toBe(false);
     await advance(10 + FRAME_MS);
     expect(isLeaving()).toBe(true);

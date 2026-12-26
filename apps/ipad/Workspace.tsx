@@ -340,6 +340,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
       </div>}
       {(sharing || needle || recent) && shared?.error && <p role="alert" className="tablet-shared-error">{shared.error}</p>}
       {!!needle && library.away>0 && <p className="tablet-away"><Icon name="inCloud" size={14}/>{t("search.notHere",{count:library.away})}</p>}
+      <LoadingPart on={sharing && !needle && !shared?.nodes && !shared?.error} words={t("webShared.loading")}>
         {folders.length>0 && <div className="tablet-folders">
           {folders.map(item=><div key={item.id} className="tablet-folder" data-drag-id={writable(item) ? item.id : undefined} data-drag-kind="folder" data-drag-name={item.name}
             data-drop={target===item.id || undefined} data-lifted={lifted.includes(item.id) || undefined}>
@@ -353,8 +354,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
           onShowMore={()=>showMore({needle,count:limit+SEARCH_RESULT_PAGE_SIZE})}/>}
         {/* The words may still be found inside a note. */}
         {!shown.length && !library.pending && (sharing && !needle
-          ? !shared?.nodes ? !shared?.error && <LoadingPart>{t("webShared.loading")}</LoadingPart>
-            : <EmptyState className="tablet-empty" icon={ICONS.shared.picture} message={t("webShared.empty")}/>
+          ? !!shared?.nodes && <EmptyState className="tablet-empty" icon={ICONS.shared.picture} message={t("webShared.empty")}/>
           : recent && !needle ? <EmptyState className="tablet-empty" icon={ICONS.recent.picture} message="最近開いたノートはありません"/>
           : needle || bookmarks
           ? <EmptyState className="tablet-empty" icon={needle ? ICONS.notFound.picture : ICONS.bookmark.picture}
@@ -365,6 +365,7 @@ export function Workspace({ data, back, note, create, shared, sharedView=false, 
               <div>{[...KINDS.map(({value,...shown})=>({...shown,start:()=>create(value)})),{...WRITE_ON_PDF,start:()=>takeIn("pdf")}].map(({label,icon,start})=>
                 <Button key={label} tone="secondary" aria-label={label} onClick={start}><Icon name={icon} size={18}/><b>{label}</b></Button>)}</div>
             </div>)}
+      </LoadingPart>
       </div>
     </main>
     {actionItem && actionMenu(actionItem)}

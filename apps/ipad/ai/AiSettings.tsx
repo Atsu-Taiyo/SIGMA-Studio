@@ -31,10 +31,8 @@ function AccountSettings({ account }: { account: AccountState }) {
     });
     return () => { active = false; };
   }, [account]);
-  const { access, usage } = state;
-  if (access.state === "checking") return <LoadingPart>確認中…</LoadingPart>;
-  if (access.state === "blocked" && access.problem !== "limit") return <section role="status">{t(`ipadAi.${access.problem}`)}</section>;
-  return <section className="note-ai">
+  const { access, usage } = state, problem = access.state === "blocked" && access.problem !== "limit" && access.problem;
+  return <LoadingPart on={access.state === "checking"} words="確認中…">{problem ? <section role="status">{t(`ipadAi.${problem}`)}</section> : <section className="note-ai">
     <SettingsSection title="今週の使用量">
       {usage ? <AiUsageWindows usage={usage}/> : <span role="status">{t("ipadAi.limitNoReset")}</span>}
       <SettingsRow label="モデル" control={AI_PROVIDER_LABELS.sigma}/>
@@ -52,5 +50,5 @@ function AccountSettings({ account }: { account: AccountState }) {
       <TextArea aria-label="答えの書き方" rows={5} maxLength={instructionLimit} value={value.instructions}
         placeholder="途中式を省かずに書いて" onChange={event => change({ instructions: event.target.value })}/>
     </SettingsSection>
-  </section>;
+  </section>}</LoadingPart>;
 }

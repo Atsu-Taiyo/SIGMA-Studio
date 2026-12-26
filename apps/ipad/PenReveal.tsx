@@ -6,13 +6,14 @@ import { penMotion } from "./pen-motion";
 /**
  * The logo of sigma note is written by its own pen: the pen writes the Σ in one go and takes its place beside it, and the yellow line
  * is drawn under both. When the app starts (`turnA`) ∀ is there before, and goes as the pen comes. Otherwise the pen comes after `afterMs`.
+ * Where less motion is asked for the whole logo is there by then (`--logo-still`). In both cases the end of its own motion tells when.
  */
 export function PenReveal({ turnA = false, afterMs = 0 }: { turnA?: boolean; afterMs?: number }) {
   const beginMs = turnA ? TURN_A_MS - 120 : afterMs;
   const { css, logo, reveal, line, strokes, pen } = penMotion(beginMs);
-  return <div className="startup-splash-stage" style={{ "--logo-in": logo } as CSSProperties}>
+  return <div className="startup-splash-stage" style={{ "--logo-in": logo, "--logo-still": `note-still ${afterMs}ms` } as CSSProperties}>
     <style href={`note-reveal-${beginMs}`} precedence="startup-splash">{css}</style>
-    {turnA && <TurnA goesAt={beginMs + 60} goneAt={beginMs + 260}/>}
+    {turnA && <TurnA goesAt={beginMs} goneAt={beginMs + 170}/>}
     <div className="startup-splash-logo-frame">
       <NoteLogo/>
       <div className="note-reveal" style={{ animation: reveal }}>

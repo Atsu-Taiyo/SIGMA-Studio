@@ -38,14 +38,14 @@ function within(edge: string, [x, y]: Place) {
   return inside ? nearest : -nearest;
 }
 /** When the tip comes to the paper, to the three corners, to the end of the Σ and to its place. */
-const [PAPER, LEFT, MIDDLE, HEEL, WRITTEN, REST] = [170, 500, 690, 910, 1210, 1470];
+const [PAPER, LEFT, MIDDLE, HEEL, WRITTEN, REST] = [105, 290, 408, 538, 710, 860];
 
 describe("the pen of the logo", () => {
   it.each([0, 1000])("needs nothing of a busy page if it comes after %i ms: all begins at once, ends together, and only moves or fades", beginMs => {
     const { windows, ...rest } = motions(beginMs), all = [...windows.flatMap(({ there, back }) => [there, back]), ...Object.values(rest)];
     expect(all).toHaveLength(15);
     for (const { duration, looks } of all) {
-      expect(duration).toBe(beginMs + 1580);
+      expect(duration).toBe(beginMs + 930);
       expect([looks[0].ms, looks.at(-1)!.ms]).toEqual([0, duration]);
       expect(looks.every((look, i) => !i || look.ms >= looks[i - 1].ms)).toBe(true);
       expect(new Set(looks.flatMap(({ css }) => css.split(";").map(part => part.split(":")[0].trim())))).toSatisfy((moving: Set<string>) =>
@@ -90,11 +90,13 @@ describe("the pen of the logo", () => {
     strokes.forEach(({ d }, i) => expect(seen(d, i, 0), d).not.toContain(true));
   });
 
-  it("slows down in the corners, and ends as it stands in the logo", () => {
+  it("eases into each corner and out of it, dashes in between, and ends as it stands in the logo", () => {
     const { pen } = motions(0), speed = (ms: number) => { const [a, b] = [at(pen.looks, ms - 5), at(pen.looks, ms + 5)]; return Math.hypot(b[0] - a[0], b[1] - a[1]) / 10; };
     for (const [from, to] of [[PAPER, LEFT], [LEFT, MIDDLE], [MIDDLE, HEEL], [HEEL, WRITTEN]]) {
-      expect(speed((from + to) / 2)).toBeGreaterThan(2.5);
-      expect(speed(to)).toBeLessThan(1.2);
+      const speeds = Array.from({ length: 11 }, (_, i) => speed(from + (to - from) * i / 10));
+      expect(speeds[5]).toBeGreaterThan(5);
+      for (const corner of [speeds[0], speeds[10]]) expect(corner).toBeLessThan(1.6);
+      expect(speeds.every((now, i) => !i || (i <= 5) === (now > speeds[i - 1])), speeds.join()).toBe(true);
     }
     for (const { css } of pen.looks.filter(({ ms }) => ms >= REST)) expect(css).toBe("transform: translate(0%, 0%) rotate(0deg)");
   });
