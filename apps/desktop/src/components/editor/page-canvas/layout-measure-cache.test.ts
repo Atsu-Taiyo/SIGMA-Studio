@@ -35,4 +35,20 @@ describe("intrinsic line measurement cache", () => {
     measureFlowBlocks(flow, 1, 0, cache);
     expect(measureElementLineBoxes).toHaveBeenCalledTimes(3);
   });
+
+  it("keeps the lines at another zoom, which only draws the same ones larger", () => {
+    const flow = document.createElement("div");
+    flow.innerHTML = '<div class="ProseMirror"><p data-sigma-doc-id="body">text</p></div>';
+    const paragraph = flow.querySelector("p")!, cache: LineMeasureCache = new Map();
+    const at = (scale: number) => {
+      flow.getBoundingClientRect = () => new DOMRect(0, 0, 100 * scale, 80 * scale);
+      paragraph.getBoundingClientRect = () => new DOMRect(0, 30 * scale, 100 * scale, 40 * scale);
+      return measureFlowBlocks(flow, scale, 0, cache).rects.get("body");
+    };
+    vi.mocked(measureElementLineBoxes).mockReturnValueOnce([{ index: 0, top: 30, left: 0, width: 100, height: 20 }]);
+    const first = at(1);
+    expect(first).toMatchObject({ top: 30, height: 40, lines: [{ top: 30, height: 20 }] });
+    expect([at(4), at(.5)]).toEqual([first, first]);
+    expect(measureElementLineBoxes).toHaveBeenCalledTimes(1);
+  });
 });

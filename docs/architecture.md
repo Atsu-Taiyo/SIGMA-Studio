@@ -334,7 +334,7 @@ mathInline (インライン)
 - PDFに出るDOMは画面に出るDOMのクローン。PDF専用のブロックコンポーネントやCSSクラスを作らない
 - ブロック座標を算術で逆算しない。図形のアンカー解決は実測矩形だけを使う
 - 図形は画面と同じReactコンポーネントで描く。SVG文字列シリアライザはPDFの経路に入れない
-- ズームは `transform: scale()` で見た目だけを変える。CSSの `zoom:` はレイアウトを再計算するため使用禁止
+- ズームは `transform: scale()` で見た目だけを変え、倍率が変わっても測り直さない。CSSの `zoom:` はレイアウトを再計算するため使用禁止
 - 用紙サイズは `pageLayout` が唯一の出典。`printToPDF` にハードコードしない
 - 表示中のプレビューDOMとrevisionをOutputSessionとして固定し、別ウィンドウで再読込しない
 - Chromiumには確定済み用紙窓を1ページずつ渡し、検証後にベクターPDFページを結合する
@@ -522,6 +522,8 @@ AI生成SVGもSigmaDocの`OverlayAsset`と`image` shapeとして保存します�
 overlayは見た目のレイヤーとして `stackLayer: "background" | "foreground"` を持てます。背景shapeは本文の背面、前景shapeは本文の前面に描きます。グループ化は `type: "group"` shape と子shapeの `parentId` で表します。描画やヒットテストでは正規化後の階層とvisual stack orderを使います。
 
 紙面の重なりは下から 本文 (`.page-flow`) → 図形 (`.page-overlay-layer`) → 紙面の操作 (`.page-controls-layer`) の順です。拡張が紙面に置く操作 (AI提案の承認バーなど) は図形より上の操作の層に描きます。本文フローの中に組まれる部品は `.page-flow` の重なりの文脈から出られないので、本文には同じ寸法の見えない場所取りだけを残し、操作そのものを `page-canvas/page-controls-layer.tsx` の `LiftedPageControl` で層へ持ち上げて重ねます。`data-page-control` を持つ要素の上の押下は、紙面の図形の当たり判定 (`handlePagePointerDownCapture`) に回しません。
+
+紙 (`.page-stack`) とホワイトボード (`.whiteboard-canvas`) の中には、止まっているときに自分の面 (合成レイヤ) を持つものを置きません。`will-change`・動き続けるアニメーション・スクロールする箱・`<canvas>` のどれかが中にあると、拡大の `transform` が付いた外箱も面になります。WebKit (iPad・Safari) はその面を100%で1度だけ絵にして引き伸ばすので、拡大した紙面がぼやけます。Chromium (デスクトップ版) でも、`will-change: transform` を付けたままのホワイトボードは、ホイールで拡大するとぼやけました。面が無ければ、見えている所だけが画面と同じ細かさで描かれます。ホワイトボードが面を持つのは動いている間 (`data-moving`) だけです。
 
 図形の問題エリア所属は、shapeに専用fieldを増やさず `anchor.blockId` から導出します。`anchor.type === "block"` の `blockId` が `problem.lead`、`problem.prompt`、`problem.hints`、`problem.solution` 内のrich blockを指す場合、そのshapeは該当エリア所属です。`anchor.type === "shape"` のshapeは親shapeの所属と出力可否を継承します。`anchor.type === "page"` (開いたときの接続でもページの飾りとして残ったもの・固定オーバーレイの取り込み)、または本文をまだ測定できず自動anchorが確定していない互換データは文書共通として扱い、生徒版/解答冊子などの問題エリア表示制御では隠しません。開いたときに問題エリアの本文へ繋がった図形は、そのエリアの表示可否に従います。
 
