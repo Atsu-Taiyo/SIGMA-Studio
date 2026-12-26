@@ -1,5 +1,6 @@
 import CoreGraphics
 import CoreML
+import CoreText
 import CryptoKit
 import Foundation
 import Vision
@@ -18,6 +19,8 @@ struct Handwriting: Decodable, Sendable {
     /// Which page it is on, from 1, where that is known without laying out the note.
     let page: Int?
     let strokes: [Stroke]
+    /// How many of the strokes each row has, one row after the other. Without it they belong together as they are.
+    var rows: [Int]?
 }
 
 /// What stands in a part of the writing.
@@ -197,7 +200,8 @@ enum InkPicture {
         let box: CGRect, scale: CGFloat, corner: CGPoint
     }
 
-    static func draw(_ parts: [Part], line: CGFloat, width: CGFloat, height: CGFloat) -> CGImage? {
+    /// `print` draws what is not written by hand, from the upper left corner.
+    static func draw(_ parts: [Part], line: CGFloat, width: CGFloat, height: CGFloat, print: (CGContext) -> Void = { _ in }) -> CGImage? {
         guard let context = CGContext(data: nil, width: Int(width.rounded(.up)), height: Int(height.rounded(.up)), bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
         context.setFillColor(gray: 1, alpha: 1)
@@ -216,20 +220,83 @@ enum InkPicture {
                 context.strokePath()
             }
         }
+        print(context)
         return context.makeImage()
     }
 
     /// How high the letters are drawn where some strokes are read as a whole, with room for the small ones in an exponent, and the white around them.
     private static let letter: CGFloat = 96, margin: CGFloat = 32
 
+    /// All of the strokes. `nil`: there are none, or one of them cannot be drawn.
+    private static func drawable(_ strokes: [Handwriting.Stroke]) -> (paths: [[CGPoint]], boxes: [CGRect])? {
+        let paths = InkParts.placed(strokes).compactMap { $0 }, boxes = paths.map(InkParts.bounds)
+        return !strokes.isEmpty && paths.count == strokes.count && boxes.allSatisfy(InkParts.isNear) ? (paths, boxes) : nil
+    }
+
     /// Some strokes of a sheet, as they lie to each other. No side is longer than `longest`. `nil`: there are none, or one of them cannot be drawn.
     static func whole(_ strokes: [Handwriting.Stroke], longest: CGFloat) -> CGImage? {
-        let paths = InkParts.placed(strokes).compactMap { $0 }, boxes = paths.map(InkParts.bounds)
-        guard !strokes.isEmpty, paths.count == strokes.count, boxes.allSatisfy(InkParts.isNear) else { return nil }
+        guard let (paths, boxes) = drawable(strokes) else { return nil }
         let box = boxes.reduce(CGRect.null) { $0.union($1) }, size = InkParts.size(boxes)
         let scale = min(letter / size, (longest - 2 * margin) / max(1, box.width, box.height))
         return draw([Part(paths: paths, box: box, scale: scale, corner: CGPoint(x: margin, y: margin))], line: max(1.5, size * scale * 0.065),
                     width: min(longest, box.width * scale + 2 * margin), height: min(longest, box.height * scale + 2 * margin))
+    }
+
+    /// How many pictures the rows of one answer may take, where the number of a row stands, and how far in a row may begin.
+    private static let mostPictures = 8, gutter: CGFloat = 76, indent: CGFloat = 4 * letter
+
+    /// The rows of an answer, one below the other, each between two lines and behind its number: so whoever reads them can say in which of
+    /// them something is wrong (`grade.ts`), and none runs into the next one. They are spread over as many pictures as they need, for a
+    /// model looks at each of them only so closely. `counts`: how many of the strokes each row has. `nil`: as with `whole`, or the counts are of other strokes.
+    static func rows(_ strokes: [Handwriting.Stroke], _ counts: [Int], longest: CGFloat) -> [CGImage]? {
+        guard let (paths, boxes) = drawable(strokes), !counts.isEmpty, counts.count <= strokes.count, counts.allSatisfy({ 1...strokes.count ~= $0 }),
+              counts.reduce(0, +) == strokes.count else { return nil }
+        var from = 0
+        let own = counts.map { count -> (paths: ArraySlice<[CGPoint]>, box: CGRect) in
+            defer { from += count }
+            return (paths[from..<from + count], boxes[from..<from + count].reduce(.null) { $0.union($1) })
+        }
+        let size = InkParts.size(boxes), left = own.map(\.box.minX).min()!, room = longest - gutter - 2 * margin, highest = longest - 2 * margin
+        /// All rows are drawn as large. Only one which would not fit into a picture then is smaller than the others.
+        func pictures(_ common: CGFloat) -> [[(row: Int, scale: CGFloat, top: CGFloat)]] {
+            var pictures = [[(row: Int, scale: CGFloat, top: CGFloat)]](), top = CGFloat.infinity
+            for (row, (_, box)) in own.enumerated() {
+                let scale = min(common, room / max(1, box.width), highest / max(1, box.height)), height = max(box.height * scale, common * size / 2)
+                if top + height > longest - margin { pictures.append([]); top = margin }
+                pictures[pictures.count - 1].append((row, scale, top + (height - box.height * scale) / 2))
+                top += height + margin
+            }
+            return pictures
+        }
+        var common = letter / size, laid = pictures(common)
+        while laid.count > mostPictures, common * size > 8 { common *= 0.8; laid = pictures(common) }
+        guard laid.count <= mostPictures else { return nil }
+        let line = max(1.5, size * common * 0.065)
+        let images = laid.map { rows -> CGImage? in
+            let parts = rows.map { row, scale, top -> Part in
+                let box = own[row].box, width = box.width * scale
+                return Part(paths: Array(own[row].paths), box: box, scale: scale, corner: CGPoint(x: gutter + margin + min((box.minX - left) * scale, indent, room - width), y: top))
+            }
+            /// Where one row ends and the next one begins.
+            let bottoms = parts.map { $0.corner.y + $0.box.height * $0.scale }
+            let edges = [0] + zip(bottoms, parts.dropFirst()).map { ($0 + $1.corner.y) / 2 } + [bottoms.last! + margin]
+            let width = parts.map { $0.corner.x + $0.box.width * $0.scale }.max()! + margin
+            return draw(parts, line: line, width: min(longest, width), height: min(longest, edges.last!)) { context in
+                context.setLineWidth(2)
+                context.setStrokeColor(gray: 0.7, alpha: 1)
+                for edge in edges.dropFirst().dropLast() { context.strokeLineSegments(between: [CGPoint(x: 0, y: edge), CGPoint(x: width, y: edge)]) }
+                context.setStrokeColor(gray: 0, alpha: 1)
+                context.strokeLineSegments(between: [CGPoint(x: gutter, y: 0), CGPoint(x: gutter, y: edges.last!)])
+                context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+                let font = CTFontCreateWithName("Helvetica" as CFString, 32, nil)
+                for (place, edge) in zip(rows, zip(edges, edges.dropFirst())) {
+                    let number = CTLineCreateWithAttributedString(NSAttributedString(string: "\(place.row + 1)", attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font]))
+                    context.textPosition = CGPoint(x: gutter - 14 - CTLineGetTypographicBounds(number, nil, nil, nil), y: (edge.0 + edge.1) / 2 + CTFontGetCapHeight(font) / 2)
+                    CTLineDraw(number, context)
+                }
+            }
+        }
+        return images.contains { $0 == nil } ? nil : images.compactMap { $0 }
     }
 }
 

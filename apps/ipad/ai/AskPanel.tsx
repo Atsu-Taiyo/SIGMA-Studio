@@ -1,19 +1,17 @@
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { SigmaDocument } from "@/features/document";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Icon, useIconName } from "@/components/ui/Icon";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/Menu";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { ChatPromptField } from "@/components/editor/ChatPromptField";
-import { SigmaAiMark } from "@/components/branding/provider-logos";
 import { AiStreamRenderer } from "@/features/ai-edit/view/AiStreamRenderer";
 import { AiUserBubble } from "@/features/ai-edit/view/AiUserBubble";
 import { formatUsageResetTime } from "@/features/ai-edit/view/ai-usage-format";
-import { setBottomSheet } from "@/components/editor/notebook/bottom-room";
 import { sendToTablet } from "@/components/editor/notebook/host";
 import { useAppLocale, useT } from "@/lib/i18n/react";
 import type { AccountState } from "../shared/native";
+import { AiPanel } from "./AiPanel";
 import { Conversation, readAccess, type Access, type Problem, type Turn } from "./ask";
 import { choicesFor } from "./choices";
 import { buildInsertion, toolDefinitions, type Built } from "./insert";
@@ -32,10 +30,7 @@ function currentNote() {
   return note.doc;
 }
 
-/**
- * Asking SIGMA AI about a lasso selection, beside the page: a panel on the right in landscape, a sheet from the
- * bottom in portrait, so the selected area stays in view. It never blocks the page and closes without a trace.
- */
+/** Asking SIGMA AI about a lasso selection, beside the page (`AiPanel`). */
 export function AskPanel({ selection, account, close }: { selection: Selection; account: AccountState; close(): void }) {
   const t = useT("workspace"), nameOf = useIconName();
   const locale = useAppLocale();
@@ -48,7 +43,7 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
   const [picture, setPicture] = useState(true);
   const [device, setDevice] = useState<{ pending: boolean; answer?: string }>();
   const [notice] = useState(() => !pictureNotice.seen());
-  const panel = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   /** A whiteboard has no body text to paste into. */
   const [board] = useState(() => !!document.querySelector(".editor-canvas .whiteboard-canvas"));
   const [settings] = useAiPreferences(actorId);
@@ -152,32 +147,23 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
     ? blocked.resetsAt ? t("ipadAi.limit", { replace: { when: formatUsageResetTime(blocked.resetsAt, locale) } }) : t("ipadAi.limitNoReset")
     : t(`ipadAi.${blocked.problem}`);
 
-  useLayoutEffect(() => {
-    const sheet = window.matchMedia("(orientation:portrait)");
-    const tell = () => setBottomSheet(sheet.matches ? window.innerHeight - panel.current!.getBoundingClientRect().top : 0);
-    tell();
-    const observer = new ResizeObserver(tell);
-    observer.observe(panel.current!);
-    return () => { observer.disconnect(); setBottomSheet(0); };
-  }, []);
-
-  return createPortal(<aside ref={panel} className="tablet-ask" role="dialog" aria-modal="false" aria-labelledby="tablet-ask-title">
-    <header className="tablet-ask-head">
-      <SigmaAiMark size={18}/>
-      <h2 id="tablet-ask-title">{t("ipadAi.title")}</h2>
-      <Menu>
-        <MenuTrigger asChild><IconButton tone="ghost" label={t("ipadAi.more")}><Icon name="more"/></IconButton></MenuTrigger>
-        <MenuContent align="end" className="tablet-menu">
-          {selection.available && <MenuItem icon={<Icon name="aiOnDevice"/>} onSelect={() => {
-            setDevice({ pending: true });
-            native("answer", text.trim() || turns.findLast(turn => turn.role === "user")?.text || t("ipadAi.solve"));
-          }}>{nameOf("aiOnDevice")}</MenuItem>}
-          <MenuItem icon={<Icon name="shareSheet"/>} onSelect={() => native("share", text.trim() || t("ipadAi.solve"))}>{t("ipadAi.share")}</MenuItem>
-        </MenuContent>
-      </Menu>
-      <IconButton tone="ghost" label={t("ipadAi.close")} onClick={close}><Icon name="close"/></IconButton>
-    </header>
-    <div className="tablet-ask-body" ref={body}>
+  return <AiPanel title={t("ipadAi.title")} close={close} body={body} menu={<Menu>
+      <MenuTrigger asChild><IconButton tone="ghost" label={t("ipadAi.more")}><Icon name="more"/></IconButton></MenuTrigger>
+      <MenuContent align="end" className="tablet-menu">
+        {selection.available && <MenuItem icon={<Icon name="aiOnDevice"/>} onSelect={() => {
+          setDevice({ pending: true });
+          native("answer", text.trim() || turns.findLast(turn => turn.role === "user")?.text || t("ipadAi.solve"));
+        }}>{nameOf("aiOnDevice")}</MenuItem>}
+        <MenuItem icon={<Icon name="shareSheet"/>} onSelect={() => native("share", text.trim() || t("ipadAi.solve"))}>{t("ipadAi.share")}</MenuItem>
+      </MenuContent>
+    </Menu>} footer={(access.state !== "blocked" || !lasting.includes(access.problem)) && <>
+      {notice && turns.length === 0 && <p className="tablet-ask-muted">{t("ipadAi.notice")}</p>}
+      {turns.length === 0 && <div className="tablet-ask-prompts">
+        {choicesFor(read, { insert: canInsert }).map(key => <Button key={key} tone="secondary" size="sm" disabled={!canAsk} onClick={() => send(t(`ipadAi.${key}`))}>{t(`ipadAi.${key}`)}</Button>)}
+      </div>}
+      <ChatPromptField size="touch" value={text} onChange={setText} onSubmit={() => send(text)} onCancel={() => conversation?.stop()} busy={busy} sendDisabled={!canAsk}
+        placeholder={t(turns.length ? "ipadAi.followUp" : "ipadAi.placeholder")} ariaLabel={t(turns.length ? "ipadAi.followUp" : "ipadAi.placeholder")}/>
+    </>}>
       {picture && <img className="tablet-ask-selection" src={selection.image} alt={t("ipadAi.selection")} onLoad={event => {
         // 選んだ範囲が点ほどしかないときは、絵を出しても読めないので出さない。
         const image = event.currentTarget;
@@ -227,14 +213,5 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
         {last?.role === "user" && !busy && !lasting.includes(problem.problem) && problem.problem !== "selectionGone" &&
           <Button tone="secondary" size="sm" onClick={() => conversation?.retry()}><Icon name="retry" size={14}/>{t("ipadAi.retry")}</Button>}
       </div>}
-    </div>
-    {access.state !== "blocked" || !lasting.includes(access.problem) ? <footer className="tablet-ask-compose">
-      {notice && turns.length === 0 && <p className="tablet-ask-muted">{t("ipadAi.notice")}</p>}
-      {turns.length === 0 && <div className="tablet-ask-prompts">
-        {choicesFor(read, { insert: canInsert }).map(key => <Button key={key} tone="secondary" size="sm" disabled={!canAsk} onClick={() => send(t(`ipadAi.${key}`))}>{t(`ipadAi.${key}`)}</Button>)}
-      </div>}
-      <ChatPromptField size="touch" value={text} onChange={setText} onSubmit={() => send(text)} onCancel={() => conversation?.stop()} busy={busy} sendDisabled={!canAsk}
-        placeholder={t(turns.length ? "ipadAi.followUp" : "ipadAi.placeholder")} ariaLabel={t(turns.length ? "ipadAi.followUp" : "ipadAi.placeholder")}/>
-    </footer> : null}
-  </aside>, document.body);
+  </AiPanel>;
 }

@@ -67,9 +67,11 @@ export async function readAccess(account: { ai?: boolean; user: { actorId: strin
   }
 }
 
-/** What is asked about: the selection the app has a picture of, or strokes it makes one of (a `Handwriting`, as JSON). */
-export type About = { selection: string } | { writing: string };
-interface Asking { actorId: string; about: About; system: string; channel?: Channel }
+/** What is asked about: the selection the app has a picture of, strokes it makes one of (a `Handwriting`, as JSON), or both. */
+export type About = { selection: string; writing?: string } | { selection?: string; writing: string };
+interface Asking { actorId: string; about: About; system: string; channel?: Channel;
+  /** The answer may be a long one, as where it goes through many rows. */
+  long?: boolean }
 interface AiEvent { request: string; text?: string; building?: boolean; calls?: ToolCall[]; end?: "done" | "interrupted" | "stopped" | "failed" | "refused" }
 
 /**
@@ -105,7 +107,7 @@ export class Conversation {
     try {
       await callNative("aiAsk", { actorId: this.options.actorId, ...this.options.about, request, system: settings?.system ?? this.options.system,
         turns: [...(settings?.history === false ? [] : history.slice(-22)), { role: "user", text: question } as Turn].map(({ role, text, calls, results }) =>
-          ({ role, text, ...(calls?.length && { calls, results: results ?? [] }) })),
+          ({ role, text, ...(calls?.length && { calls, results: results ?? [] }) })), ...(this.options.long && { long: true }),
         ...(settings?.insert !== "never" && this.options.tools?.length && { tools: this.options.tools }) },
       this.options.channel ?? sharedChannel());
     } catch (error) {
@@ -161,17 +163,20 @@ export class Conversation {
   }
 }
 
-/** One question and its whole answer, or why there is none. Nothing comes back once it is stopped, or its account has gone: the app answers that no more. */
-export function askOnce(question: string, asking: Asking, stop: AbortSignal): Promise<{ answer: string } | Access & { state: "blocked" } | undefined> {
+/**
+ * One question and its whole answer, or why there is none. Nothing comes back once it is stopped, or its account has gone: the app
+ * answers that no more. `said` hears what has come of the answer so far.
+ */
+export function askOnce(question: string, asking: Asking, stop: AbortSignal, said?: (text: string) => void): Promise<{ answer: string } | Access & { state: "blocked" } | undefined> {
   return new Promise(resolve => {
     if (stop.aborted) { resolve(undefined); return; }
     let stopped = false;
     const conversation = new Conversation({ ...asking, changed() {
-      if (conversation.busy) return;
+      const last = conversation.turns.at(-1);
+      if (conversation.busy) { if (last?.role === "assistant" && last.text) said?.(last.text); return; }
       stop.removeEventListener("abort", end);
       window.removeEventListener("sigma-account", account);
       conversation.close();
-      const last = conversation.turns.at(-1);
       resolve(stopped ? undefined : conversation.problem ?? (last?.status === "done" ? { answer: last.text } : { state: "blocked", problem: "failed" }));
     } });
     const end = () => { stopped = true; conversation.stop(); };

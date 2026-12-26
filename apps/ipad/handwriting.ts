@@ -10,6 +10,8 @@ export interface Handwriting {
   /** The page it is on, from 1. Left out where only the note laid out would tell it. */
   page?: number;
   strokes: WrittenStroke[];
+  /** How many of the strokes each row of an answer has, one after the other: the picture of it then has a number at each row. */
+  rows?: number[];
 }
 export interface WrittenStroke {
   id: string;

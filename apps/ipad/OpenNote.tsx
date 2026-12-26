@@ -6,6 +6,7 @@ import { closeJournal } from "@/components/editor/notebook/ink-journal";
 import type { SigmaDocument } from "@/features/document";
 import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { useFormulaReader } from "./ai/useFormulaReader";
+import { useGrader } from "./ai/useGrader";
 import type { FoundIn } from "./body-search";
 import { NoteMark } from "./NoteMark";
 import { ScreenGuard } from "./ScreenGuard";
@@ -154,13 +155,13 @@ export function OpenNote({ opened, front, covered, found, events, share }: { ope
 
   const loadMembers = useCallback(async () => peopleInNotebook(screen.current?.comments), []);
   const reader = useMemo(() => handwritingReader(session), [session]);
-  const { formulas, dialog } = useFormulaReader();
+  const { formulas, dialog } = useFormulaReader(), { grader, panel } = useGrader(front && !covered);
   if (!read) return null;
   return <div inert={covered || !front} hidden={!front} className="tablet-editor" data-note-session={session}>
     <ScreenGuard key={session + read.docId} library><Suspense>
       <EditorShell loadCommentMentionCandidates={loadMembers} embeddedHost={{
         notebook: true, mark: <NoteMark size={32}/>, document: read, name, inkSession: session, background: !front,
-        found: front && !covered && found?.docId === read.docId ? found : undefined, handwriting: reader, formulas,
+        found: front && !covered && found?.docId === read.docId ? found : undefined, handwriting: reader, formulas, grader,
         rename(name) {
           setName(name);
           sendToTablet({ action: "workspace", operation: "rename", name });
@@ -185,5 +186,6 @@ export function OpenNote({ opened, front, covered, found, events, share }: { ope
       }}/>
     </Suspense></ScreenGuard>
     {dialog}
+    {panel}
   </div>;
 }

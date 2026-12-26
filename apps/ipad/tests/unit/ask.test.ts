@@ -150,6 +150,13 @@ describe("one question about some strokes of the note", () => {
     expect(side.calls).toEqual([{ method: "aiAsk", actorId: alice, writing, request: expect.any(String), system, turns: [{ role: "user", text: "書き写して" }] }]);
   });
 
+  it("tells how far a long answer has come, as one about a picture of the paper and the strokes together", async () => {
+    const side = nativeSide({ events: () => [{ text: "READ" }, { text: "\n1: $x=2$" }, { end: "done" }] }), said: string[] = [], about = { selection: "picture-1", writing };
+    expect(await askOnce("採点して", { actorId: alice, about, system, channel: side.channel, long: true }, new AbortController().signal, text => said.push(text))).toEqual({ answer: "READ\n1: $x=2$" });
+    expect(said).toEqual(["READ", "READ\n1: $x=2$"]);
+    expect(side.calls).toEqual([expect.objectContaining({ ...about, long: true })]);
+  });
+
   it.each([
     ["the allowance is used up", { end: "refused", code: "USAGE_LIMIT_REACHED", resetsAt: "2026-12-29T03:00:00.000Z" }, { problem: "limit", resetsAt: Date.parse("2026-12-29T03:00:00.000Z") }],
     ["there is no network", { end: "failed", code: "NETWORK_UNAVAILABLE" }, { problem: "offline" }],

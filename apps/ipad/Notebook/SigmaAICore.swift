@@ -1,16 +1,18 @@
 import Foundation
 
-/// Questions about a lasso selection, answered by SIGMA AI through its gateway (docs/sigma-ai.md, 中継).
-/// The page sends the words of the conversation only, or with them the strokes they are about. This side makes the
-/// picture, of the selection or of the strokes, and adds the model and the sign-in, so the page can neither send
-/// another picture nor reach another model or address.
+/// Questions about a lasso selection or an answer written by hand, answered by SIGMA AI through its gateway
+/// (docs/sigma-ai.md, 中継). The page sends the words of the conversation only, or with them the strokes they are about.
+/// This side makes the pictures, of the selection and of the strokes, and adds the model and the sign-in, so the page
+/// can neither send another picture nor reach another model or address.
 enum SigmaAI {
     /// The gateway serves this model only (its `ALLOWED_MODELS`). It reads pictures.
     static let model = "deepseek/deepseek-v4.1-flash-1017"
     static let maxTurns = 24
-    static let maxText = 4000
+    /// A problem with its solution goes with the answer to it (`grade.ts`), and is the longest of what is sent.
+    static let maxText = 12_000
     static let maxSystem = 4000
-    static let maxOutput = 4096
+    /// How long an answer may become, and how long where each row of a long answer is gone through.
+    static let maxOutput = 4096, maxLongOutput = 16_384
     /// The longest side of the picture sent. Handwriting stays legible, and the request stays small.
     static let maxPicture: CGFloat = 1280
     /// The strokes of a picture which is made of them: far more than fit on a sheet.
@@ -34,10 +36,10 @@ enum SigmaAI {
         return nil
     }
 
-    /// The chat request. Turns alternate, starting and ending with the person; the picture goes with the first one.
+    /// The chat request. Turns alternate, starting and ending with the person; the pictures go with the first one, in their order.
     /// An answer that called tools carries its `calls` and what came of each (`results`), in the order called.
-    static func body(system: String, turns: [[String: Any]], picture: Data, tools: [[String: Any]] = []) throws -> Data {
-        guard !system.isEmpty, system.count <= maxSystem, !turns.isEmpty, turns.count <= maxTurns, turns.count % 2 == 1
+    static func body(system: String, turns: [[String: Any]], pictures: [Data], tools: [[String: Any]] = [], long: Bool = false) throws -> Data {
+        guard !system.isEmpty, system.count <= maxSystem, !turns.isEmpty, turns.count <= maxTurns, turns.count % 2 == 1, !pictures.isEmpty
         else { throw SharedFailure("INVALID_REQUEST") }
         var messages: [[String: Any]] = [["role": "system", "content": system]]
         for (index, turn) in turns.enumerated() {
@@ -47,10 +49,9 @@ enum SigmaAI {
             let calls = role == "assistant" ? try self.calls(turn["calls"]) : []
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !calls.isEmpty else { throw SharedFailure("INVALID_REQUEST") }
             if index == 0 {
-                messages.append(["role": "user", "content": [
-                    ["type": "image_url", "image_url": ["url": "data:image/png;base64," + picture.base64EncodedString()]],
-                    ["type": "text", "text": text],
-                ]])
+                messages.append(["role": "user", "content": pictures.map { picture -> [String: Any] in
+                    ["type": "image_url", "image_url": ["url": "data:image/png;base64," + picture.base64EncodedString()]]
+                } + [["type": "text", "text": text]]])
             } else if calls.isEmpty {
                 messages.append(["role": role, "content": text])
             } else {
@@ -65,7 +66,7 @@ enum SigmaAI {
                 }
             }
         }
-        var request: [String: Any] = ["model": model, "messages": messages, "stream": true, "max_tokens": maxOutput]
+        var request: [String: Any] = ["model": model, "messages": messages, "stream": true, "max_tokens": long ? maxLongOutput : maxOutput]
         if !tools.isEmpty {
             let definitions = try tools.map { tool -> [String: Any] in
                 guard tool["type"] as? String == "function", let function = tool["function"] as? [String: Any],

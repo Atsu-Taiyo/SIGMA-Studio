@@ -467,9 +467,11 @@ export function useInkGestures(options: {
         if (!latest.current.write(g, g.live)) g.live?.remove();
       }
     };
+    /** A key or a screen reader presses a button on the paper. A pointer, which is what the tools are for, makes a click that counts. */
+    const pressedByKey = (e: MouseEvent) => e.type === "click" && e.isTrusted && e.detail === 0 && !!(e.target as Element).closest("button");
     // Mouse events follow a tap. They would select the body or a figure and bring up the keyboard.
     const quiet = (e: MouseEvent) => {
-      if (!onPage(e.target)) return;
+      if (!onPage(e.target) || pressedByKey(e)) return;
       if (typing && !inMovingFrame(e.target) && performance.now() - workedAt > PALM_MS) return;
       e.preventDefault(); e.stopImmediatePropagation();
       if (typing) return;

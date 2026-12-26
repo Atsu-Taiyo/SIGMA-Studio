@@ -64,11 +64,13 @@ function FigureTools({ format, chosen, canvas, toolbar, command, row }: {
  * long press opens as well, has everything, and all settings are in the panel. Without anything chosen (the lasso went
  * around the body of the note) only the question is left.
  */
-export function SelectionActions({ selection, canvas, scale, tablet, inks, board, ask, toMath, insert, comment, copied, photos, files, references, edit, picture, keep, toolbar, menuAt, openMenu }: {
+export function SelectionActions({ selection, canvas, scale, tablet, inks, board, ask, grade, toMath, insert, comment, copied, photos, files, references, edit, picture, keep, toolbar, menuAt, openMenu }: {
   selection: Selection; canvas: HTMLElement; scale: number; tablet: boolean; board: boolean;
   /** The inks of the tools, whose colors and widths are offered. */
   inks: OwnInks;
   ask(): void; insert(): void; copied(): void;
+  /** Has the handwriting among it graded as an answer. Left out where there is none, or nobody who does so. */
+  grade?: () => void;
   /** Makes a formula of the handwriting among it. Left out where there is none, or nothing which reads it. `busy`: it is being read. */
   toMath?: { act(): void; busy: boolean };
   photos?: PhotoActions;
@@ -119,6 +121,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
     <MenuItem key={name} icon={<Icon name={name}/>} danger={name === "delete"} disabled={disabled} onSelect={act}>{label}</MenuItem>;
   const before = <>
     <MenuItem icon={askIcon} onSelect={ask}>{askLabel}</MenuItem>
+    {grade && entry("grade", grade)}
     {toMath && entry("toMath", toMath.act, undefined, toMath.busy)}
     {writeRow && entry("edit", writeRow)}
     {palette && entry("color", () => { setTab(undefined); setColoring(true); })}
@@ -169,6 +172,7 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
         : undefined}>
         <BarButton round label={askLabel} icon={askIcon} act={ask}/>
         {some && (tablet ? <ToolDivider/> : <i/>)}
+        {grade && !tools && <BarButton icon="grade" act={grade}/>}
         {toMath && !tools && <BarButton icon="toMath" disabled={toMath.busy} act={toMath.act}/>}
         {write && <BarButton icon="edit" act={write}/>}
         {tools && <FigureTools format={tools} chosen={chosen} canvas={canvas} toolbar={toolbar} command={select}/>}

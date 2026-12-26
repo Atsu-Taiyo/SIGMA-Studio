@@ -32,6 +32,8 @@ export type NotebookMessage = {
   /** `field`: the field with the focus holds a formula, so that its keyboard opens with the letters of English. */
   formula?: boolean;
   question?: string;
+  /** `question`: the picture is only for this, and no question is asked about it. */
+  purpose?: "grade";
   name?: string;
   folder?: boolean;
   json?: string;

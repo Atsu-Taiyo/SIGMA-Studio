@@ -284,7 +284,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
             default: break
             }
         case "question":
-            if let rect { ask(rect, polygon: body["polygon"] as? [[String: CGFloat]]) }
+            if let rect { ask(rect, polygon: body["polygon"] as? [[String: CGFloat]], purpose: body["purpose"] as? String) }
         case "reference":
             guard let id = body["id"] as? String else { return }
             switch body["operation"] as? String {
@@ -375,12 +375,19 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
         }
     }
 
-    func ask(_ rect: CGRect, polygon: [[String: CGFloat]]?) {
+    /** `purpose` is what the page needs the picture for where nobody asks about it (採点). It is told that there is one, or none, and does not get to see it. */
+    func ask(_ rect: CGRect, polygon: [[String: CGFloat]]?, purpose: String? = nil) {
         clearQuestion()
         let id = UUID().uuidString
         selectionID = id
         capture(rect, polygon: polygon) { [weak self] image in
             guard let self, self.selectionID == id else { return }
+            if let purpose {
+                self.selectionImage = image
+                if image == nil { self.selectionID = nil }
+                self.dispatch("sigma-question", image == nil ? ["purpose": purpose] : ["id": id, "purpose": purpose])
+                return
+            }
             guard let image else { self.status("選択部分の画像を取得できません"); return }
             guard let data = image.pngData() else { self.status("選択部分を読み込めません"); return }
             self.selectionImage = image

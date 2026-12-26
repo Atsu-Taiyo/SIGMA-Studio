@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { FormulaRead, FormulaReader, NotRead } from "@/components/editor/notebook/handwriting";
 import { Button } from "@/components/ui/Button";
 import { useIconName } from "@/components/ui/Icon";
@@ -8,12 +8,11 @@ import { formatUsageResetTime } from "@/features/ai-edit/view/ai-usage-format";
 import { useAppLocale, useT } from "@/lib/i18n/react";
 import { useStableCallback } from "@/lib/react/use-stable-callback";
 import type { Handwriting } from "../handwriting";
-import { codeOf } from "../shared/material";
-import { callNative, type AccountState } from "../shared/native";
 import { AiAccount } from "./AiSettings";
 import { askOnce } from "./ask";
 import { COPIES, COPY_THIS, formulaIn } from "./formula";
 import { pictureNotice } from "./preferences";
+import { useSigmaAccount } from "./useSigmaAccount";
 
 /**
  * Lets an open note read its handwriting as formulas, with SIGMA AI: the app makes a picture of the strokes and sends it
@@ -21,16 +20,13 @@ import { pictureNotice } from "./preferences";
  * picture is sent. Where the app does not reach SIGMA AI, nothing reads.
  */
 export function useFormulaReader(): { formulas?: FormulaReader; dialog: ReactNode } {
-  const account = useContext(AiAccount), t = useT("workspace"), common = useT("common"), nameOf = useIconName(), locale = useAppLocale();
-  /** Who is signed in. After a sign-in from here it is known before the page around has heard of it. */
-  const known = useRef(account);
-  useLayoutEffect(() => { known.current = account; }, [account]);
+  const { ai } = useContext(AiAccount), account = useSigmaAccount(), t = useT("workspace"), common = useT("common"), nameOf = useIconName(), locale = useAppLocale();
 
   const [asked, ask] = useState<{ answer(may: boolean): void }>();
   useEffect(() => () => asked?.answer(false), [asked]);
   const allowed = useStableCallback(async () => {
     // One who is not signed in is told that first.
-    if (!known.current.user || pictureNotice.seen()) return true;
+    if (!account.actorId() || pictureNotice.seen()) return true;
     const may = await new Promise<boolean>(answer => ask({ answer }));
     ask(undefined);
     if (may) pictureNotice.keep();
@@ -39,11 +35,11 @@ export function useFormulaReader(): { formulas?: FormulaReader; dialog: ReactNod
 
   /** They have to sign in, and can do so from here. */
   const signIn = (problem: string): NotRead => ({ problem, help: { label: t("ipadShared.signIn"), async act() {
-    try { known.current = await callNative<AccountState>("signIn"); }
-    catch (error) { return signIn(codeOf(error) === "AUTH_CANCELLED" ? problem : t("ipadShared.signInFailed")); }
+    const why = await account.signIn();
+    return why && signIn(why === "cancelled" ? problem : t("ipadShared.signInFailed"));
   } } });
   const read = useStableCallback(async (strokes: Handwriting["strokes"], stop: AbortSignal): Promise<FormulaRead | undefined> => {
-    const actorId = known.current.user?.actorId, writing: Handwriting = { strokes };
+    const actorId = account.actorId(), writing: Handwriting = { strokes };
     if (!actorId) return signIn(t("ipadFormula.signedOut"));
     const got = await askOnce(COPY_THIS, { actorId, about: { writing: JSON.stringify(writing) }, system: COPIES }, stop);
     if (!got) return undefined;
@@ -61,7 +57,7 @@ export function useFormulaReader(): { formulas?: FormulaReader; dialog: ReactNod
   });
   const formulas = useMemo(() => ({ allowed, read }), [allowed, read]);
 
-  return { formulas: account.ai ? formulas : undefined, dialog: asked && <ModalFrame open size="sm" onDismiss={() => asked.answer(false)}>
+  return { formulas: ai ? formulas : undefined, dialog: asked && <ModalFrame open size="sm" onDismiss={() => asked.answer(false)}>
     <ModalHeader title={nameOf("toMath")} description={t("ipadFormula.description")} onClose={() => asked.answer(false)}/>
     <ModalBody><Inline justify="end" gap="sm">
       <Button tone="secondary" onClick={() => asked.answer(false)}>{common("actions.cancel")}</Button>

@@ -15,11 +15,11 @@ struct SigmaAITest {
         precondition(SigmaAI.gateway("https://gateway.example.test/v1?x=1", loopback: false) == nil)
         precondition(SigmaAI.gateway(nil, loopback: true) == nil)
 
-        // The request: the fixed model, streamed, the picture with the first question only.
+        // The request: the fixed model, streamed, the pictures with the first question only.
         let picture = Data([0x89, 0x50, 0x4e, 0x47])
         let data = try SigmaAI.body(system: "system", turns: [
             ["role": "user", "text": "解き方を教えて"], ["role": "assistant", "text": "まず…"], ["role": "user", "text": "続き"],
-        ], picture: picture)
+        ], pictures: [picture])
         let body = try JSONSerialization.jsonObject(with: data) as! [String: Any]
         precondition(body["model"] as? String == SigmaAI.model && body["stream"] as? Bool == true)
         precondition(body["max_tokens"] as? Int == SigmaAI.maxOutput)
@@ -31,6 +31,15 @@ struct SigmaAITest {
         precondition(messages[3]["content"] as? String == "続き")
         precondition(!String(data: data, encoding: .utf8)!.contains("Bearer"))
 
+        // An answer which was written by hand: all of its pictures, in their order, before what is said about them, and room for a long reply.
+        let other = Data([1, 2, 3])
+        let marking = try JSONSerialization.jsonObject(with: SigmaAI.body(system: "system", turns: [["role": "user", "text": "問題と模範解答"]],
+                                                                          pictures: [picture, other], long: true)) as! [String: Any]
+        let parts = (marking["messages"] as! [[String: Any]])[1]["content"] as! [[String: Any]]
+        precondition(parts.map { $0["type"] as! String } == ["image_url", "image_url", "text"])
+        precondition(parts.prefix(2).map { ($0["image_url"] as! [String: Any])["url"] as! String } == [picture, other].map { "data:image/png;base64," + $0.base64EncodedString() })
+        precondition(marking["max_tokens"] as? Int == SigmaAI.maxLongOutput && SigmaAI.maxLongOutput > SigmaAI.maxOutput)
+
         // Only alternating turns that start and end with the person, within the limits.
         let refused: [[[String: Any]]] = [
             [], [["role": "assistant", "text": "x"]], [["role": "user", "text": "a"], ["role": "assistant", "text": "b"]],
@@ -39,10 +48,12 @@ struct SigmaAITest {
             Array(repeating: ["role": "user", "text": "a"], count: 1) + Array(repeating: [["role": "assistant", "text": "b"], ["role": "user", "text": "a"]], count: 12).flatMap { $0 },
         ]
         for turns in refused {
-            do { _ = try SigmaAI.body(system: "s", turns: turns, picture: picture); preconditionFailure("accepted \(turns.count) turns") }
+            do { _ = try SigmaAI.body(system: "s", turns: turns, pictures: [picture]); preconditionFailure("accepted \(turns.count) turns") }
             catch let failure as SharedFailure { precondition(failure.code == "INVALID_REQUEST") }
         }
-        do { _ = try SigmaAI.body(system: "", turns: [["role": "user", "text": "a"]], picture: picture); preconditionFailure("no system") }
+        do { _ = try SigmaAI.body(system: "", turns: [["role": "user", "text": "a"]], pictures: [picture]); preconditionFailure("no system") }
+        catch is SharedFailure {}
+        do { _ = try SigmaAI.body(system: "s", turns: [["role": "user", "text": "a"]], pictures: []); preconditionFailure("no picture") }
         catch is SharedFailure {}
 
         // Refusals: the gateway's code and the reset time, nothing else.
@@ -72,13 +83,13 @@ struct SigmaAITest {
         // Tools: the page's definitions of the insert tools only, and the calls of an answer with what came of them.
         let graph: [String: Any] = ["type": "function", "function": ["name": "insert_graph", "description": "Insert a graph.",
                                                                      "parameters": ["type": "object", "properties": [:]]]]
-        let other: [String: Any] = ["type": "function", "function": ["name": "delete_block", "description": "x", "parameters": ["type": "object"]]]
+        let unknown: [String: Any] = ["type": "function", "function": ["name": "delete_block", "description": "x", "parameters": ["type": "object"]]]
         let calling = try SigmaAI.body(system: "system", turns: [
             ["role": "user", "text": "グラフにする"],
             ["role": "assistant", "text": "", "calls": [["id": "call_1", "name": "insert_graph", "arguments": #"{"curves":[]}"#]],
              "results": [["id": "call_1", "text": "Shown to the person as a preview; not inserted yet."]]],
             ["role": "user", "text": "もっと広く"],
-        ], picture: picture, tools: [graph])
+        ], pictures: [picture], tools: [graph])
         let sent = try JSONSerialization.jsonObject(with: calling) as! [String: Any]
         precondition((sent["tools"] as! [[String: Any]]).count == 1 && sent["tool_choice"] as? String == "auto")
         let said = sent["messages"] as! [[String: Any]]
@@ -87,16 +98,16 @@ struct SigmaAITest {
         precondition(said[3]["tool_call_id"] as? String == "call_1")
         precondition(body["tools"] == nil)
         for bad in [
-            { _ = try SigmaAI.body(system: "s", turns: [["role": "user", "text": "q"]], picture: picture, tools: [other]) },
-            { _ = try SigmaAI.body(system: "s", turns: [["role": "user", "text": "q"]], picture: picture, tools: [graph, graph]) },
+            { _ = try SigmaAI.body(system: "s", turns: [["role": "user", "text": "q"]], pictures: [picture], tools: [unknown]) },
+            { _ = try SigmaAI.body(system: "s", turns: [["role": "user", "text": "q"]], pictures: [picture], tools: [graph, graph]) },
             { _ = try SigmaAI.body(system: "s", turns: [["role": "user", "text": "q"],
                 ["role": "assistant", "text": "", "calls": [["id": "c", "name": "delete_block", "arguments": "{}"]]], ["role": "user", "text": "q"]],
-                picture: picture) },
+                pictures: [picture]) },
             { _ = try SigmaAI.body(system: "s", turns: [["role": "user", "text": "q"],
                 ["role": "assistant", "text": "", "calls": [["id": "c", "name": "insert_graph", "arguments": "[1]"]]], ["role": "user", "text": "q"]],
-                picture: picture) },
+                pictures: [picture]) },
             { _ = try SigmaAI.body(system: "s", turns: [["role": "user", "text": "q"], ["role": "assistant", "text": " "], ["role": "user", "text": "q"]],
-                picture: picture) },
+                pictures: [picture]) },
         ] as [() throws -> Void] {
             var refused = false
             do { try bad() } catch { refused = true }

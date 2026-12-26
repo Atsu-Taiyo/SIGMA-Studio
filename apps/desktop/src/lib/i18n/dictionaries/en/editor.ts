@@ -245,6 +245,21 @@ export const editor = {
       failed: "Couldn't convert to an equation",
       again: "Convert again",
     },
+    grade: "Check answer",
+    /** An answer written by hand is graded (`use-grading.tsx`). */
+    grading: {
+      /** The button beside a problem, where there is little room. */
+      mark: "Check",
+      of: "Check {{name}}",
+      /** What a problem without a number is called. */
+      problem: "Problem",
+      row: "Line {{row}}",
+      blank: "There is no answer here yet",
+      nothing: "There is no handwriting to check",
+      long: "Too long to check at once",
+      /** Takes up the lasso, for an answer in another place or for a part of a long one. */
+      circle: "Select with the lasso",
+    },
     picture: "Save as image",
     pictureUnreadable: "This picture could not be read",
     ask: "Ask AI",

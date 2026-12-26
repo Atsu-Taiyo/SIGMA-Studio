@@ -9,14 +9,8 @@ import { useT } from "@/lib/i18n/react";
 import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { measureSvgOverlayText, prepareSvgTextFonts } from "../overlay-canvas/svg-text-measurement";
 import type { FormulaRead, FormulaReader, NotRead } from "./handwriting";
-import { isWriting } from "./pencil-down";
+import { untilStill } from "./pencil-down";
 import { formulaInPlaceOf, saysTheSame, strokesToRead, withFormula } from "./written-formula";
-
-/** What is on the paper does not change under the pencil, nor while it is being moved or pulled larger. */
-async function untilStill(canvas: HTMLElement, stop: AbortSignal) {
-  const busy = () => isWriting(canvas) || canvas.hasAttribute("data-notebook-moving") || !!canvas.querySelector(".notebook-selection[data-changing]");
-  while (!stop.aborted && busy()) await new Promise(later => window.setTimeout(later, 100));
-}
 
 /**
  * Handwriting which was chosen becomes a formula, which can be written in like any other: it is read (`FormulaReader`), and
