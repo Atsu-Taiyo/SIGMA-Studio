@@ -108,7 +108,7 @@ export const PC_PARITY: Readonly<Record<string, readonly ParityRow[]>> = {
     { name: "選んだ段落の行間", pc: ["command:format.lineHeight.*"], change: "yes", at: ["LINE_HEIGHT_OPTIONS.map("], note: "表のセルには PC にも無い" },
     { name: "箇条書き・番号・引用・コード・区切り線", pc: ["text:applyBlockStructure", "command:format.block.bulletList", "command:format.block.orderedList", "command:format.block.quote", "command:format.block.code"], change: "yes", at: ["textBlockItems("], note: "文字を書いている間だけ。表のセルには PC にも無い" },
     { name: "囲み文字", pc: ["text:toggleBoxed", "text:selectBoxedVariant", "text:setBoxedPaddingY", "text:setBoxedRoundness", "command:edit.boxedText"], change: "yes", at: ["text.toggleBoxed", "<BoxedTextSettings"] },
-    { name: "数式", pc: ["command:insert.inlineMath", "insert:math", "app:insert.math"], change: "yes", at: ['icon: "math"'] },
+    { name: "数式", pc: ["command:insert.inlineMath", "insert:math", "app:insert.math"], change: "yes", at: ['icon: "math"', "useFormulaReader("], note: "手書きの数式を囲んで変える「数式に変換」は、PC には無い" },
   ],
   "本文とページ": [
     { name: "本文・見出しに変える", pc: ["text:applyBlockStyle", "command:format.block.paragraph", "command:format.block.h1", "command:format.block.h2", "command:format.block.h3"], change: "yes", at: ["text.applyBlockStyle("] },

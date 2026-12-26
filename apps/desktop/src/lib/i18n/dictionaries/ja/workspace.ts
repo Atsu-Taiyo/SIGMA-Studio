@@ -434,6 +434,15 @@ export const workspace = {
     failed: "答えを受け取れませんでした。少し待ってから、もう一度お試しください。",
     selectionGone: "囲んだ範囲が変わりました。もう一度囲んでください。",
   },
+  ipadFormula: {
+    description: "囲んだ手書きの画像を SIGMA AI に送り、数式を読み取ります。", yes: "変換する",
+    signedOut: "ログインすると、数式に変換できます", expired: "ログインが切れたため、変換できませんでした",
+    proRequired: "手書きから数式への変換は Pro で使えます",
+    limit: "今週の SIGMA AI の利用枠を使い切ったため、変換できませんでした。{{when}} に戻ります。",
+    limitNoReset: "今週の SIGMA AI の利用枠を使い切ったため、変換できませんでした",
+    offline: "インターネットにつながっていないため、変換できませんでした",
+    rateLimited: "続けて使ったため、変換できませんでした。1分ほどしてから、もう一度変換してください。",
+  },
   webShared: {
     title: "共有教材", login: "Googleでログイン", logout: "ログアウト", loading: "読み込み中…", refresh: "更新", back: "共有教材に戻る",
     loginHelp: "Electron版と同じアカウントでログインすると、共有済みの教材を開けます。",

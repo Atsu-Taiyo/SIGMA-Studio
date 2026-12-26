@@ -3,7 +3,7 @@ import type { Translate } from "@/lib/i18n";
 import { inkStrokePoints } from "@/lib/notebook-ink";
 import { bookmarksOf } from "@/lib/page-bookmarks";
 
-type Did = "added" | "removed" | "moved" | "sized" | "changed";
+type Did = "added" | "removed" | "moved" | "sized" | "changed" | "converted";
 type Thing = "line" | "tape" | "figure" | "photo" | "graph" | "table" | "text" | "page" | "bookmark" | "mixed";
 /** What was done to what. */
 export interface Step { did: Did; what: Thing }
@@ -123,8 +123,8 @@ export function stepBetween(before: SigmaDocument, after: SigmaDocument): Step |
     const more = bookmarksOf(after).length - bookmarksOf(before).length;
     return more ? { did: more > 0 ? "added" : "removed", what: "bookmark" } : undefined;
   }
-  // A held stroke becomes a figure.
-  if (ink.did === "removed" && figures.did === "added") return { did: "changed", what: ink.what };
+  // Handwriting becomes a formula, and a held stroke becomes a figure.
+  if (ink.did === "removed" && figures.did === "added") return { did: figures.what === "text" ? "converted" : "changed", what: ink.what };
   // What is written on a figure is held by the paper when the figure goes.
   if (ink.did === "moved" && figures.did !== "moved") return figures;
   return { did: ink.did === figures.did ? ink.did : "changed", what: "mixed" };
