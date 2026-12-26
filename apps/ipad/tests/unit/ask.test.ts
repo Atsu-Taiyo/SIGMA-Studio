@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { createTextShapeFromBlocks } from "@/components/editor/overlay-canvas/clipboard-overlay-payload";
 import { parseMarkdownToTextFlowBlocks } from "@/lib/markdown-to-text-flow";
-import { Conversation, problemOf, readAccess } from "../../ai/ask";
+import { askOnce, Conversation, problemOf, readAccess } from "../../ai/ask";
 import { choicesFor } from "../../ai/choices";
 
 // Run from apps/desktop: pnpm exec vitest run --root ../ipad --config "$PWD/vitest.config.ts" tests/unit
@@ -51,7 +51,7 @@ describe("a conversation about a selection", () => {
   const start = (script: Parameters<typeof nativeSide>[0]) => {
     const side = nativeSide(script);
     const changes: string[] = [];
-    const conversation = new Conversation({ actorId: alice, selection: "selection-1", system: "system", channel: side.channel,
+    const conversation = new Conversation({ actorId: alice, about: { selection: "selection-1" }, system: "system", channel: side.channel,
       changed: () => changes.push(conversation.turns.map(turn => `${turn.role}:${turn.text}:${turn.status ?? ""}`).join("|")) });
     return { conversation, side, changes };
   };
@@ -131,6 +131,59 @@ describe("a conversation about a selection", () => {
     window.dispatchEvent(new CustomEvent("sigma-ai", { detail: { request: side.calls[0].request, text: "あと" } }));
     expect(conversation.turns.at(-1)).toEqual({ role: "assistant", text: "はじめ", status: "stopped" });
     conversation.close();
+  });
+});
+
+describe("one question about some strokes of the note", () => {
+  const writing = JSON.stringify({ strokes: [{ id: "stroke-1", data: "AAAA" }] }), system = "system";
+  const start = (script: Parameters<typeof nativeSide>[0]) => {
+    const side = nativeSide(script), stopper = new AbortController();
+    return { side, stop: () => stopper.abort(), answer: askOnce("書き写して", { actorId: alice, about: { writing }, system, channel: side.channel }, stopper.signal),
+      methods: () => side.calls.map(call => call.method) };
+  };
+  const account = (actorId: string | null) => window.dispatchEvent(new CustomEvent("sigma-account", { detail: { configured: true, user: actorId && { actorId } } }));
+
+  it("sends the strokes and the words, and gives back the whole answer", async () => {
+    const { side, answer } = start({ events: () => [{ text: "x" }, { text: "=2" }, { end: "done" }] });
+    expect(await answer).toEqual({ answer: "x=2" });
+    // Nothing else goes along: no picture, model or address, which only the app knows.
+    expect(side.calls).toEqual([{ method: "aiAsk", actorId: alice, writing, request: expect.any(String), system, turns: [{ role: "user", text: "書き写して" }] }]);
+  });
+
+  it.each([
+    ["the allowance is used up", { end: "refused", code: "USAGE_LIMIT_REACHED", resetsAt: "2026-12-29T03:00:00.000Z" }, { problem: "limit", resetsAt: Date.parse("2026-12-29T03:00:00.000Z") }],
+    ["there is no network", { end: "failed", code: "NETWORK_UNAVAILABLE" }, { problem: "offline" }],
+    ["the answer breaks off", { end: "interrupted" }, { problem: "failed" }],
+  ])("tells why there is none when %s, and takes no part of one", async (_when, end, why) => {
+    expect(await start({ events: () => [{ text: "x=" }, end] }).answer).toEqual({ state: "blocked", ...why });
+  });
+  it("tells why there is none when the app does not even send it", async () => {
+    expect(await start({ refuse: "NETWORK_UNAVAILABLE" }).answer).toEqual({ state: "blocked", problem: "offline" });
+  });
+
+  it("ends without a word when it is stopped, and tells the app so", async () => {
+    const { answer, stop, methods } = start({ events: () => [{ text: "x" }] });
+    await tick();
+    stop();
+    expect(await answer).toBeUndefined();
+    expect(methods()).toEqual(["aiAsk", "aiStop"]);
+  });
+  it("asks nothing when it is stopped already", async () => {
+    const side = nativeSide();
+    expect(await askOnce("書き写して", { actorId: alice, about: { writing }, system, channel: side.channel }, AbortSignal.abort())).toBeUndefined();
+    expect(side.calls).toEqual([]);
+  });
+
+  it("ends when somebody else signs in, or nobody is signed in any more: the app sends no answer then", async () => {
+    for (const other of ["00000000-0000-4000-8000-0000000000b2", null]) {
+      const { answer, methods } = start({});
+      account(alice);
+      await tick();
+      expect(methods()).toEqual(["aiAsk"]);
+      account(other);
+      expect(await answer).toBeUndefined();
+      expect(methods()).toEqual(["aiAsk", "aiStop"]);
+    }
   });
 });
 

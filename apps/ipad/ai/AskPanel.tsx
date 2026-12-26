@@ -18,12 +18,10 @@ import { Conversation, readAccess, type Access, type Problem, type Turn } from "
 import { choicesFor } from "./choices";
 import { buildInsertion, toolDefinitions, type Built } from "./insert";
 import { PartPicture } from "./PartPicture";
-import { preferences, useAiPreferences } from "./preferences";
+import { pictureNotice, preferences, useAiPreferences } from "./preferences";
 import { askSystem } from "./prompt";
 
 export interface Selection { id: string; image: string; available: boolean }
-/** Shown once on this iPad: what is sent, before the first question. */
-const NOTICE_KEY = "sigma-ai-picture-notice";
 /** これより小さい絵 (長い辺の画素数) は出さない。 */
 const PICTURE_MIN = 24;
 const INSERTED = "Added to the note by the person.";
@@ -49,7 +47,7 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
   const [copied, setCopied] = useState<number>();
   const [picture, setPicture] = useState(true);
   const [device, setDevice] = useState<{ pending: boolean; answer?: string }>();
-  const [notice] = useState(() => { try { return !localStorage.getItem(NOTICE_KEY); } catch { return true; } });
+  const [notice] = useState(() => !pictureNotice.seen());
   const panel = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null);
   /** A whiteboard has no body text to paste into. */
   const [board] = useState(() => !!document.querySelector(".editor-canvas .whiteboard-canvas"));
@@ -58,7 +56,7 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
   const [origin] = useState(() => currentNote()?.docId);
   const [tools] = useState(() => board ? [] : toolDefinitions());
   const conversation = useMemo(() => actorId
-    ? new Conversation({ actorId, selection: selection.id, system: askSystem(locale), tools, changed: render,
+    ? new Conversation({ actorId, about: { selection: selection.id }, system: askSystem(locale), tools, changed: render,
       settings: () => {
         const value = preferences(actorId);
         const insert = board ? "never" : value.insert;
@@ -144,7 +142,7 @@ export function AskPanel({ selection, account, close }: { selection: Selection; 
   const canAsk = access.state === "ready" && !!conversation && !(problem && lasting.includes(problem.problem));
   const send = (question: string) => {
     if (!canAsk || busy || !question.trim()) return;
-    try { localStorage.setItem(NOTICE_KEY, "shown"); } catch { /* It shows once more. */ }
+    pictureNotice.keep();
     setText("");
     void conversation!.ask(question);
   };

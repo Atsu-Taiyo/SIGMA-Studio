@@ -6,7 +6,7 @@ import {
   FileCode, FileCog, FileDown, FileImage, FilePen, FilePlus, FileQuestion, FileText, FlaskConical, FlipHorizontal2, FlipVertical2, Folder, FolderInput, FolderOpen, FolderPlus, FolderSync, Funnel, Globe, Grid3x3, GripVertical, Group,
   Highlighter, Image as ImageIcon, Italic, Keyboard, Lasso, Layers, LayoutGrid, LayoutTemplate, Library, Link, Link2, List, ListChevronsUpDown, ListOrdered, ListPlus, Loader2, Lock, LockOpen, LogIn, LogOut,
   MapPin, Maximize2, Merge, MessageSquare, MessageSquarePlus, MessagesSquare, Minus, MinusCircle, Move, MoveDown, MoveUp, NotebookPen, PackagePlus, PaintBucket, Palette, PanelBottom, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight, PanelTop, PanelTopOpen,
-  Pencil, PenLine, PenTool, Pilcrow, Pin, Play, Plus, PlusCircle, Pointer, Presentation, Printer, Puzzle, Quote, RectangleVertical, Redo2, RefreshCw, Replace, RotateCcw, RotateCw, Rows3, Scan, ScanEye, ScanText, Search, SearchX, SendToBack, SeparatorHorizontal, Settings, Settings2,
+  Pencil, PenLine, PenTool, Pilcrow, Pin, Play, Plus, PlusCircle, Pointer, Presentation, Printer, Puzzle, Quote, Radical, RectangleVertical, Redo2, RefreshCw, Replace, RotateCcw, RotateCw, Rows3, Scan, ScanEye, ScanText, Search, SearchX, SendToBack, SeparatorHorizontal, Settings, Settings2,
   Shapes, Share, Share2, ShieldCheck, Sigma, Slash, SlidersHorizontal, Sparkles, Split, Square, SquareDashed, SquareFunction, SquarePlus, TableOfContents, Tablet, Trash2, TrendingUp, Type, Underline, Undo2, Ungroup, UserPen, Users, Video, X, Zap,
   createLucideIcon, type LucideIcon, type LucideIconNode,
 } from "lucide-react";
@@ -282,6 +282,8 @@ export const ICONS = {
   smaller: { picture: Minus, word: ["editor", "notebook.smaller"] },
   larger: { picture: Plus, word: ["editor", "notebook.larger"] },
   insertInBody: { picture: ArrowDownToLine, word: ["editor", "notebook.insert"] },
+  /** 数式の絵は Σ だが、これは SIGMA AI の印 (黒い丸の Σ) の隣に並び、見分けが付かないので、根号にする。 */
+  toMath: { picture: Radical, word: ["editor", "notebook.toMath"] },
   references: { picture: Link2, word: ["editor", "notebook.references"] },
   copyPlace: { picture: Link, word: ["editor", "notebook.copyPlace"] },
   pastePlace: { picture: ClipboardPaste, word: ["editor", "notebook.pastePlace"] },

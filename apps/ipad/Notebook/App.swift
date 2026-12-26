@@ -306,7 +306,7 @@ final class NotebookController: UIViewController, WKScriptMessageHandler, WKNavi
     }
 
     func clearQuestion() {
-        shared.ai.reset()
+        shared.ai.closeSelection()
         answerTask?.cancel()
         answerTask = nil
         selectionID = nil

@@ -107,7 +107,7 @@ enum InkParts {
 
     static func cut(_ strokes: [Handwriting.Stroke]) -> [InkPart] {
         let paths = placed(strokes), boxes = paths.map { $0.map(bounds) ?? .null }
-        let all = paths.indices.filter { paths[$0] != nil && [boxes[$0].minX, boxes[$0].minY, boxes[$0].maxX, boxes[$0].maxY].allSatisfy { abs($0) < farthest } }
+        let all = paths.indices.filter { paths[$0] != nil && isNear(boxes[$0]) }
         guard !all.isEmpty else { return [] }
         let letter = size(all.map { boxes[$0] }), fits = all.filter { isLetter(boxes[$0], letter) }
         return split(fits, boxes, letter).map { own in
@@ -118,7 +118,8 @@ enum InkParts {
         }
     }
 
-    private static func bounds(_ points: [CGPoint]) -> CGRect {
+    static func isNear(_ box: CGRect) -> Bool { [box.minX, box.minY, box.maxX, box.maxY].allSatisfy { abs($0) < farthest } }
+    static func bounds(_ points: [CGPoint]) -> CGRect {
         var (left, top, right, bottom) = (points[0].x, points[0].y, points[0].x, points[0].y)
         for p in points.dropFirst() {
             left = min(left, p.x); right = max(right, p.x)
@@ -127,7 +128,7 @@ enum InkParts {
         return CGRect(x: left, y: top, width: right - left, height: bottom - top)
     }
     /// Most letters have a stroke which is nearly as high as they are.
-    private static func size(_ boxes: [CGRect]) -> CGFloat {
+    static func size(_ boxes: [CGRect]) -> CGFloat {
         let heights = boxes.map(\.height).sorted()
         return max(8, 1.8 * heights[heights.count * 85 / 100])
     }
@@ -188,6 +189,50 @@ enum InkParts {
     }
 }
 
+/// Draws writing for whoever reads it: black on white, all lines equally thick, whatever pen and color it was written with.
+enum InkPicture {
+    struct Part {
+        let paths: [[CGPoint]]
+        /// What the paths take up on their sheet, how large it is drawn, and where in the picture its corner lies.
+        let box: CGRect, scale: CGFloat, corner: CGPoint
+    }
+
+    static func draw(_ parts: [Part], line: CGFloat, width: CGFloat, height: CGFloat) -> CGImage? {
+        guard let context = CGContext(data: nil, width: Int(width.rounded(.up)), height: Int(height.rounded(.up)), bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: context.width, height: context.height))
+        context.translateBy(x: 0, y: CGFloat(context.height))
+        context.scaleBy(x: 1, y: -1)
+        context.setStrokeColor(gray: 0, alpha: 1)
+        context.setLineWidth(line)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        for part in parts {
+            for path in part.paths {
+                let points = path.map { CGPoint(x: ($0.x - part.box.minX) * part.scale + part.corner.x, y: ($0.y - part.box.minY) * part.scale + part.corner.y) }
+                context.move(to: points[0])
+                if points.count == 1 { context.addLine(to: points[0]) } else { context.addLines(between: points) }
+                context.strokePath()
+            }
+        }
+        return context.makeImage()
+    }
+
+    /// How high the letters are drawn where some strokes are read as a whole, with room for the small ones in an exponent, and the white around them.
+    private static let letter: CGFloat = 96, margin: CGFloat = 32
+
+    /// Some strokes of a sheet, as they lie to each other. No side is longer than `longest`. `nil`: there are none, or one of them cannot be drawn.
+    static func whole(_ strokes: [Handwriting.Stroke], longest: CGFloat) -> CGImage? {
+        let paths = InkParts.placed(strokes).compactMap { $0 }, boxes = paths.map(InkParts.bounds)
+        guard !strokes.isEmpty, paths.count == strokes.count, boxes.allSatisfy(InkParts.isNear) else { return nil }
+        let box = boxes.reduce(CGRect.null) { $0.union($1) }, size = InkParts.size(boxes)
+        let scale = min(letter / size, (longest - 2 * margin) / max(1, box.width, box.height))
+        return draw([Part(paths: paths, box: box, scale: scale, corner: CGPoint(x: margin, y: margin))], line: max(1.5, size * scale * 0.065),
+                    width: min(longest, box.width * scale + 2 * margin), height: min(longest, box.height * scale + 2 * margin))
+    }
+}
+
 /// Reads the parts with the text recognition of the system. It works on the iPad itself, without a network.
 enum InkReader {
     /// To be counted up when the parts are cut, drawn or put together in another way: then all of them are read again.
@@ -220,7 +265,8 @@ enum InkReader {
             defer { top += part.box.height * scale(part) + margin }
             return top
         }
-        guard let image = draw(parts, at: places, width: width, height: top) else { throw CocoaError(.coderInvalidValue) }
+        let drawn = zip(parts, places).map { InkPicture.Part(paths: $0.paths, box: $0.box, scale: scale($0), corner: CGPoint(x: margin, y: $1)) }
+        guard let image = InkPicture.draw(drawn, line: letter * 0.065, width: width, height: top) else { throw CocoaError(.coderInvalidValue) }
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.recognitionLanguages = ["ja-JP", "en-US"]
@@ -258,30 +304,6 @@ enum InkReader {
 
     private struct Letter { let text: String; let box: CGRect }
     private struct Line { let letters: [Letter]; let box: CGRect }
-
-    /// Black on white, all lines equally thick, whatever pen and color they were written with.
-    private static func draw(_ parts: [InkPart], at places: [CGFloat], width: CGFloat, height: CGFloat) -> CGImage? {
-        guard let context = CGContext(data: nil, width: Int(width.rounded(.up)), height: Int(height.rounded(.up)), bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
-        context.setFillColor(gray: 1, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: context.width, height: context.height))
-        context.translateBy(x: 0, y: CGFloat(context.height))
-        context.scaleBy(x: 1, y: -1)
-        context.setStrokeColor(gray: 0, alpha: 1)
-        context.setLineWidth(letter * 0.065)
-        context.setLineCap(.round)
-        context.setLineJoin(.round)
-        for (part, top) in zip(parts, places) {
-            let scale = scale(part)
-            for path in part.paths {
-                let points = path.map { CGPoint(x: ($0.x - part.box.minX) * scale + margin, y: ($0.y - part.box.minY) * scale + top) }
-                context.move(to: points[0])
-                if points.count == 1 { context.addLine(to: points[0]) } else { context.addLines(between: points) }
-                context.strokePath()
-            }
-        }
-        return context.makeImage()
-    }
 
     /// The lines of a part as one text, with the letter at which each stroke stands.
     private static func put(together lines: [Line], of part: InkPart) -> ReadInk {

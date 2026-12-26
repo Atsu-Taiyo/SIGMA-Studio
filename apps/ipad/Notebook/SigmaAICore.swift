@@ -1,8 +1,9 @@
 import Foundation
 
 /// Questions about a lasso selection, answered by SIGMA AI through its gateway (docs/sigma-ai.md, 中継).
-/// The page sends the words of the conversation only. This side adds the selection's picture, the model and the
-/// sign-in, so the page can neither send another picture nor reach another model or address.
+/// The page sends the words of the conversation only, or with them the strokes they are about. This side makes the
+/// picture, of the selection or of the strokes, and adds the model and the sign-in, so the page can neither send
+/// another picture nor reach another model or address.
 enum SigmaAI {
     /// The gateway serves this model only (its `ALLOWED_MODELS`). It reads pictures.
     static let model = "deepseek/deepseek-v4.1-flash-1017"
@@ -12,6 +13,8 @@ enum SigmaAI {
     static let maxOutput = 4096
     /// The longest side of the picture sent. Handwriting stays legible, and the request stays small.
     static let maxPicture: CGFloat = 1280
+    /// The strokes of a picture which is made of them: far more than fit on a sheet.
+    static let maxWriting = 4 * 1024 * 1024
     /// The tools the answer may call: each only adds a part to the note, and only after the person has seen it.
     /// Their definitions come from the page (the desktop's own), and the page runs them on its copy of the note.
     static let tools: Set<String> = ["insert_content", "insert_shape", "insert_table", "insert_graph"]
