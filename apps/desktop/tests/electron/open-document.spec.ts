@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
+import { openImport, openOutput, pressImport, pressOutput } from "../e2e/paged-surface";
 import { openMaterial } from "./open-material";
 import { handleSessionPrompts } from "./session-prompts";
 
@@ -12,6 +13,12 @@ const MAIN_ENTRY = path.join(APP_ROOT, "dist-electron/main.cjs");
 const DEV_URL = process.env.SIGMA_STUDIO_DEV_SERVER_URL;
 const PREPARED = existsSync(MAIN_ENTRY) && (Boolean(DEV_URL) || existsSync(path.join(APP_ROOT, "out/index.html")));
 const BODY = ".page-flow .ProseMirror";
+
+/** One figure which cannot be read. Opening leaves it out and says so. */
+const BROKEN_FIGURE = { preset: "A4", overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [
+  { id: "shape_broken", type: "", x: 10, y: 40, props: {} },
+] } } };
+const LEFT_OUT = "一部を除外して読み込みました";
 
 function source(text: string): SigmaDocument {
   return {
@@ -151,9 +158,9 @@ test("keeps an unknown figure read-only through quit and only edits a confirmed 
     await app.evaluate(({ dialog }, file) => {
       dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [file] })) as typeof dialog.showOpenDialog;
     }, original);
-    const menu = page.getByRole("button", { name: "ファイル", exact: true });
-    await menu.click();
-    await page.getByRole("menuitem", { name: "インポート（.sigma / TeX）" }).click();
+    const importing = await openImport(page, "sigmaファイル");
+    await importing.getByRole("button", { name: "新しい教材", exact: true }).click();
+    await pressImport(importing);
     const message = /この版では表示できない種類の図.*読み取り専用.*更新/;
     await expect(page.getByRole("status").filter({ hasText: message })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "教材タイトル" })).toBeDisabled();
@@ -173,14 +180,11 @@ test("keeps an unknown figure read-only through quit and only edits a confirmed 
     await app.evaluate(({ dialog }, filePath) => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath });
     }, pdf);
-    await menu.click();
-    await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-    await page.getByRole("menuitem", { name: "PDFを書き出し" }).click();
-    const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
-    await expect(preview.getByTestId("figure-problems")).toContainText("図は書き出されません");
-    await preview.getByRole("button", { name: "PDF保存", exact: true }).click({ timeout: 60_000 });
+    const preview = await openOutput(page, "PDF");
+    await expect(preview.getByTestId("figure-problems")).toContainText("図は出力されません");
+    await pressOutput(preview);
     const saved = page.getByRole("dialog", { name: "PDFを保存しました" });
-    await expect(saved.getByTestId("saved-figure-problems")).toContainText("図は書き出されません", { timeout: 60_000 });
+    await expect(saved.getByTestId("saved-figure-problems")).toContainText("図は出力されません", { timeout: 60_000 });
     expect(readFileSync(pdf).subarray(0, 5).toString()).toBe("%PDF-");
     await app.close();
     app = undefined;
@@ -193,24 +197,20 @@ test("keeps an unknown figure read-only through quit and only edits a confirmed 
     await app.evaluate(({ dialog }, file) => {
       dialog.showSaveDialog = (async () => ({ canceled: false, filePath: file })) as typeof dialog.showSaveDialog;
     }, exported);
-    const fileMenu = reopened.getByRole("button", { name: "ファイル", exact: true });
-    const exportCopy = async () => {
-      await fileMenu.click();
-      await reopened.getByRole("menuitem", { name: "エクスポート" }).hover();
-      await reopened.getByRole("menuitem", { name: "sigmaファイルをエクスポート" }).click();
-    };
-    await exportCopy();
+    const output = await openOutput(reopened, "sigmaファイル");
+    await pressOutput(output);
     const confirmation = reopened.getByRole("dialog", { name: "一部の図を除いてコピーしますか？" });
     await expect(confirmation).toContainText("コピーに含まれません");
     await reopened.screenshot({ path: testInfo.outputPath("confirm-copy.png"), animations: "disabled" });
     await confirmation.getByRole("button", { name: "キャンセル" }).click();
     await expect(confirmation).toHaveCount(0);
     expect(existsSync(exported)).toBe(false);
-    await exportCopy();
+    // Saying no comes back to the output dialog, which still has the format chosen.
+    await pressOutput(output);
     await confirmation.getByRole("button", { name: "図を除いてコピー" }).click();
     await expect.poll(() => existsSync(exported) ? readFileSync(exported, "utf8") : "").toContain("次の図");
     expect(readFileSync(exported, "utf8")).not.toContain("futureDiagram");
-    await fileMenu.click();
+    await reopened.getByRole("button", { name: "ファイル", exact: true }).click();
     await reopened.getByRole("menuitem", { name: "現在の教材を複製" }).click();
     await confirmation.getByRole("button", { name: "図を除いてコピー" }).click();
     const copy = reopened.locator("[data-workspace-editor-file]:visible");
@@ -225,6 +225,58 @@ test("keeps an unknown figure read-only through quit and only edits a confirmed 
     app = undefined;
     expect(readFileSync(managed, "utf8")).toBe(before);
     expect(readFileSync(original, "utf8")).toBe(raw);
+  } finally {
+    await app?.close();
+    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test("取り込む in the workspace makes the material in the folder on view, and the editor keeps saying what was left out", async ({}, testInfo) => {
+  expect(PREPARED).toBe(true);
+  test.setTimeout(150_000);
+  const profile = testInfo.outputPath("profile");
+  const original = testInfo.outputPath("図のある演習.sigma");
+  writeFileSync(original, JSON.stringify({ ...source("WORKSPACE_IMPORT"), pageLayout: BROKEN_FIGURE }));
+  const env: Record<string, string> = {
+    ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+    SIGMA_STUDIO_USER_DATA_DIR: profile, SIGMA_STUDIO_CODEX_BIN: path.join(profile, "no-codex"),
+    SIGMA_COLLABORATION_URL: "", SIGMA_SUPABASE_URL: "", SIGMA_SUPABASE_ANON_KEY: "",
+  };
+  delete env.ELECTRON_RUN_AS_NODE;
+  let app: ElectronApplication | undefined;
+  try {
+    app = await electron.launch({ args: [APP_ROOT], cwd: APP_ROOT, env, chromiumSandbox: true });
+    const page = await app.firstWindow();
+    await handleSessionPrompts(page);
+    await expect(page.locator(BODY).first()).toBeVisible({ timeout: 60_000 });
+    const folderId = await page.evaluate(async () => {
+      localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true }));
+      await window.desktopAPI!.settings!.setUiLocale!("ja");
+      const { storage } = window.desktopAPI!;
+      const current = await storage.getWorkspaceOverview();
+      if (current.state !== "ready") throw new Error("No workspace");
+      const made = await storage.createFolder(current.overview.activeWorkspaceId, "数学 I");
+      if (made.state !== "ready") throw new Error("No folder");
+      return made.overview.folders.find((folder) => folder.name === "数学 I")!.id;
+    });
+    await page.goto(DEV_URL ? new URL("/workspace", DEV_URL).href : new URL("workspace.html", page.url()).href);
+    await page.locator(`.workspace-content [data-item-key="folder:${folderId}"]`).dblclick();
+    await app.evaluate(({ dialog }, file) => {
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [file] })) as typeof dialog.showOpenDialog;
+    }, original);
+    await page.getByRole("button", { name: "新規", exact: true }).click();
+    await page.getByRole("menuitem", { name: "取り込む…", exact: true }).click();
+    const importing = page.getByRole("dialog", { name: "取り込む", exact: true });
+    await importing.getByRole("radio", { name: "sigmaファイル", exact: true }).click();
+    await expect(importing.getByText("「数学 I」の新しい教材", { exact: true })).toBeVisible();
+    await pressImport(importing);
+
+    await expect(page.locator(BODY).first()).toContainText("WORKSPACE_IMPORT", { timeout: 60_000 });
+    // The start-up's last word (「準備完了」) comes together with dropping the material from the address.
+    await expect.poll(() => new URL(page.url()).searchParams.has("fileId")).toBe(false);
+    await expect(page.locator(".save-state.warning")).toContainText(LEFT_OUT);
+    const files = await page.evaluate(() => window.desktopAPI!.storage.listFiles());
+    expect(files.filter((file) => file.title === "図のある演習")).toEqual([expect.objectContaining({ folderId })]);
   } finally {
     await app?.close();
     rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
@@ -272,9 +324,8 @@ test("quitting after a managed document fails to open preserves its bytes and re
     const failedPage = await app.firstWindow();
     await expect(failedPage.getByTestId("document-open-failure")).toBeVisible({ timeout: 30_000 });
     await failedPage.getByRole("button", { name: "ファイル", exact: true }).click();
-    await failedPage.getByRole("menuitem", { name: "エクスポート" }).hover();
-    await failedPage.getByRole("menuitem", { name: "PDFを書き出し" }).click();
-    await expect(failedPage.getByRole("dialog", { name: "PDFプレビュー" })).toHaveCount(0);
+    await failedPage.getByRole("menuitem", { name: "出力する…", exact: true }).click();
+    await expect(failedPage.getByRole("dialog", { name: "出力する", exact: true })).toHaveCount(0);
     await expect(failedPage.getByTestId("document-open-failure")).toBeVisible();
     expect(readFileSync(filePath)).toEqual(damaged);
     const child = app.process();
@@ -283,16 +334,16 @@ test("quitting after a managed document fails to open preserves its bytes and re
     expect(child.exitCode).toBe(0);
     expect(readFileSync(filePath)).toEqual(damaged);
 
-    writeFileSync(filePath, original);
+    // Repaired but for one figure, which the start-up leaves out.
+    writeFileSync(filePath, JSON.stringify({ ...JSON.parse(original.toString("utf8")), pageLayout: BROKEN_FIGURE }));
     app = await launch();
     const repairedPage = await app.firstWindow();
     await expect(repairedPage.locator(BODY).first()).toContainText("RECOVERED_BODY", { timeout: 30_000 });
     await expect(repairedPage.getByTestId("document-open-failure")).toHaveCount(0);
-    await repairedPage.getByRole("button", { name: "ファイル", exact: true }).click();
-    await repairedPage.getByRole("menuitem", { name: "エクスポート" }).hover();
-    await repairedPage.getByRole("menuitem", { name: "PDFを書き出し" }).click();
-    const preview = repairedPage.getByRole("dialog", { name: "PDFプレビュー" });
+    const preview = await openOutput(repairedPage, "PDF");
     await expect(preview.locator('.paged-surface[data-paged-surface-state="ready"]')).toContainText("RECOVERED_BODY");
+    // Being ready (「準備完了」) does not take back what was said about the figure.
+    await expect(repairedPage.locator(".save-state.warning")).toContainText(LEFT_OUT);
   } finally {
     try {
       await app?.close();

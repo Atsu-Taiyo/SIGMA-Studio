@@ -84,7 +84,7 @@ export async function installDocumentTabMock(
       if (!document || revision === undefined) {
         return {
           ok: false as const,
-          error: "教材を読み込めませんでした。",
+          error: "教材を読み込めませんでした",
           failureKind: "missing" as const,
         };
       }
@@ -102,7 +102,7 @@ export async function installDocumentTabMock(
     ) => {
       const currentRevision = revisions.get(fileId);
       if (currentRevision === undefined) {
-        return { ok: false, error: "教材が見つかりません。" };
+        return { ok: false, error: "教材が見つかりません" };
       }
       if (options.expectedRevision !== currentRevision) {
         return {

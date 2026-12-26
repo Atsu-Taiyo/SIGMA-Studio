@@ -102,7 +102,7 @@ export function AssistantActivity({
           {turn.isRunning && (
             <span className="ai-activity-time" aria-hidden="true">{formatDuration(elapsedMs, t)}</span>
           )}
-          {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
         </button>
       )}
 
@@ -131,9 +131,9 @@ export function AssistantActivity({
                       {spinning ? (
                         <Shimmer variant="marker" className="ai-activity-item-shimmer">…</Shimmer>
                       ) : event.kind === "error" ? (
-                        <X size={12} />
+                        <X size={14} />
                       ) : (
-                        <Check size={12} />
+                        <Check size={14} />
                       )}
                     </span>
                     <span className="ai-activity-item-message">{formatAgentActivityLabel(event, t)}</span>

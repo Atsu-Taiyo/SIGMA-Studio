@@ -468,7 +468,7 @@ describe("edge line styles", () => {
 });
 
 describe("grabbing a solid", () => {
-  it("grabs an unfilled solid only where a line is drawn, not in the empty space inside it", () => {
+  it("grabs the edges and interior of an unfilled solid", () => {
     const shape = solid("prism", 4, { w: 100, h: 100 });
     const [a, b] = getSolidStrokes(shape)[0].points;
     const onEdge = { x: shape.x + (a.x + b.x) / 2, y: shape.y + (a.y + b.y) / 2 };
@@ -477,7 +477,7 @@ describe("grabbing a solid", () => {
     // 枠の中だが、どの線からも離れた場所。
     const empty = { x: shape.x + 50, y: shape.y + 50 };
     expect(hitTestSolidEdge(shape, { x: 50, y: 50 }, 6)).toBeNull();
-    expect(hitTestShape(shape, empty)).toBe(false);
+    expect(hitTestShape(shape, empty)).toBe(true);
     expect(hitTestShape(shape, { x: shape.x - 40, y: shape.y - 40 })).toBe(false);
   });
 

@@ -68,7 +68,7 @@ const seededContent = (): SigmaDocument["content"] => [paragraph("p_target", "�
  * AI が新しく書いた式の ID。新しく作るものの ID はアプリが付け、AI が書いた ID は使わない (MISS R29) ので、
  * 検査の文言は、アプリが付けた ID で式を指す。
  */
-const APP_FORMULA_ID = /ai_math_[0-9a-f-]{36}/;
+const APP_FORMULA_ID = /m_inline_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/;
 
 /**
  * 更新ツールが書き換える表・図形・グラフ・問題を、描ける中身だけで置いた教材。入れるものの ID はアプリが付ける
@@ -263,6 +263,7 @@ describe("the bundled MCP server checks AI-written TeX like the screen draws it"
       })],
       ["edit_problem", "答えの式 (update answerTex)", (tex) => ({ edit: { action: "update", targetId: "problem_seed", answerTex: tex } })],
       ["insert_table", "表のセル", (tex) => ({ targetId: "p_target", kind: "plain", cells: [[{ tex }, "b"], ["1", "2"]] })],
+      ["insert_table", "表のセル (runs)", (tex) => ({ targetId: "p_target", kind: "plain", cells: [[{ runs: ["式 ", { type: "math", tex }] }, "b"], ["1", "2"]] })],
       ["update_table", "表のセル (cellPatches)", (tex) => ({ shapeId: "tbl_seed", cellPatches: [{ row: 1, col: 1, content: { tex } }] })],
       ["update_table", "表のセル (cells)", (tex) => ({ shapeId: "tbl_seed", kind: "plain", cells: [[{ tex }, "b"], ["1", "2"]] })],
       ["insert_shape", "文字の図形 (tex)", (tex) => ({ targetId: "p_target", kind: "text", tex, x: 100, y: 100 })],

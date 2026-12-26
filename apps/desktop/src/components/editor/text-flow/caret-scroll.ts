@@ -1,3 +1,4 @@
+import { shownClientRects } from "@/components/editor/page-canvas/layout-snapshot";
 import type { EditorView } from "@tiptap/pm/view";
 
 /** キャレットを可視域へ入れるときに空ける余白 (client px)。 */
@@ -285,6 +286,24 @@ export function scrollCaretIntoView(
 }
 
 /**
+ * 本文の面の、切り取られて見えない行にあるキャレットを、その行が実際に見えている続きの紙面の位置で
+ * 可視域へ入れる。範囲選択はキャレットを見せている面へ移さない (起点が失われる) ので、これで追う。
+ */
+export function scrollShownCaretIntoView(view: EditorView): void {
+  const host = caretHostElement(view);
+  if (!host) {
+    return;
+  }
+  try {
+    const caret = view.coordsAtPos(view.state.selection.head);
+    const rect = new DOMRect(caret.left, caret.top, 0, caret.bottom - caret.top);
+    scrollRectIntoScroller(view.dom as HTMLElement, shownClientRects(host, rect)[0]);
+  } catch {
+    // 描き直しの途中で測れない位置。次の移動で追う。
+  }
+}
+
+/**
  * 矩形をスクローラーの可視域へ入れる。**断片の viewport は決してスクローラーにしない** —
  * `translateY` で上へ押し出された内容は `scrollTop` では戻せないため。
  */
@@ -306,6 +325,18 @@ function scrollRectIntoScroller(
   const delta = resolveScrollDelta(rect, viewport, CARET_SCROLL_MARGIN_PX);
   if (delta !== 0) {
     scroller.scrollTop += delta;
+  }
+}
+
+/** その位置が今の窓に見えているか。見えていれば `scrollCaretIntoView` は紙面を動かさない。 */
+export function isPositionShown(view: EditorView, position: number): boolean {
+  const scroller = findCaretScroller(view.dom as HTMLElement);
+  try {
+    return scroller !== null
+      && resolveScrollDelta(view.coordsAtPos(position), scroller.getBoundingClientRect(), 0) === 0;
+  } catch {
+    // 描き直しの途中で測れない位置。
+    return false;
   }
 }
 
@@ -374,6 +405,5 @@ function findClippedSource(viewDom: HTMLElement, blockId: string): HTMLElement |
  * スクロール可能な箱 (断片の viewport) まで動かしてしまうため。
  */
 export function scrollElementIntoCanvasView(element: HTMLElement): void {
-  const rect = element.getBoundingClientRect();
-  scrollRectIntoScroller(element, { bottom: rect.bottom, top: rect.top });
+  scrollRectIntoScroller(element, shownClientRects(element)[0]);
 }

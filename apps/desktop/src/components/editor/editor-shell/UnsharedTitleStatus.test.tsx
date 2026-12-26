@@ -77,7 +77,7 @@ it("retries the node it shows, the latest one", () => {
 
 it("says when the account may not rename the material", () => {
   change(status(title({ state: "denied" })));
-  expect(shown()!.textContent).toContain("権限がなく共有できません");
+  expect(shown()!.textContent).toContain("共有の権限がありません");
   expect(shown()!.getAttribute("title")).toContain("「B」");
   expect(button().disabled).toBe(false);
 });

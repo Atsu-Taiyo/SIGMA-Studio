@@ -10,6 +10,9 @@ import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
 import { Grid, Inline, Stack } from "@/components/ui/layout";
 import { Select } from "@/components/ui/Select";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
+import { Slider } from "@/components/ui/Slider";
+import { Segmented } from "@/components/ui/Segmented";
+import { SwitchField } from "@/components/ui/settings";
 import type {
   BoxBlockChildBlock,
   BoxBlockNode,
@@ -191,11 +194,8 @@ export function BoxSettingsDialog({
           <Stack gap="xl" className={styles.controls}>
             <Stack as="section" gap="sm" aria-labelledby="box-settings-title-heading">
               <SectionHeading id="box-settings-title-heading" title={t("box.titleSection")} />
-              <label className={styles.fieldHint}>
-                <input type="checkbox" checked={boxBlock.frame?.titleVisible !== false}
-                  onChange={event => onFrameChange({ titleVisible: event.target.checked })} />
-                {t("box.showTitle")}
-              </label>
+              <SwitchField label={t("box.showTitle")} checked={boxBlock.frame?.titleVisible !== false}
+                onCheckedChange={(titleVisible) => onFrameChange({ titleVisible })} />
               {boxBlock.frame?.titleVisible !== false && <BoxTitleEditor
                 value={title}
                 mathFractionSizing={mathFractionSizing}
@@ -380,7 +380,7 @@ export function BoxSettingsDialog({
                       selected={!titleAtEnds && (resolvedFrame.titlePosition ?? "l") === value}
                       onClick={() => onFrameChange({ titlePosition: value })}
                     >
-                      <Icon size={15} aria-hidden="true" />
+                      <Icon size={14} aria-hidden="true" />
                       {label}
                     </SegmentedButton>
                   ))}
@@ -389,7 +389,7 @@ export function BoxSettingsDialog({
                     title={t("box.titleEndsHint")}
                     onClick={() => onFrameChange({ titlePosition: undefined, titleAlign: "justify" })}
                   >
-                    <AlignJustify size={15} aria-hidden="true" />
+                    <AlignJustify size={14} aria-hidden="true" />
                     {t("box.titleEnds")}
                   </SegmentedButton>
                 </ControlGroup>
@@ -417,14 +417,14 @@ export function BoxSettingsDialog({
                 <Stack as="section" gap="md" aria-labelledby="box-settings-padding-heading">
                   <Inline justify="between" align="center">
                     <SectionHeading id="box-settings-padding-heading" title={t("box.padding")} />
-                    <div className={styles.modeSwitch} role="group" aria-label={t("box.paddingModeAria")}>
+                    <Segmented role="group" aria-label={t("box.paddingModeAria")}>
                       <SegmentedButton selected={paddingMode === "all"} onClick={() => setPaddingMode("all")}>
                         {t("box.paddingAll")}
                       </SegmentedButton>
                       <SegmentedButton selected={paddingMode === "sides"} onClick={() => setPaddingMode("sides")}>
                         {t("box.paddingEach")}
                       </SegmentedButton>
-                    </div>
+                    </Segmented>
                   </Inline>
 
                   {paddingMode === "all" ? (
@@ -554,6 +554,7 @@ function renderFields(
                   {field.id === "borderStyle" ? (
                     <span className={styles.lineSample} style={{ borderTopStyle: option as CSSProperties["borderTopStyle"] }} aria-hidden="true" />
                   ) : field.id === "titleFontWeight" ? (
+                    // eslint-disable-next-line design-system/font-weight-scale -- 教材の囲み枠の見出しと同じ 700 と 400 を選択肢で見比べる
                     <span aria-hidden="true" style={{ fontWeight: option === "bold" ? 700 : 400 }}>Aa</span>
                   ) : null}
                   {t(`box.fieldOption.${option}` as never) as string}
@@ -725,15 +726,12 @@ function NumberField({
         </button>
       </div>
       {slider ? (
-        <input
-          className={styles.radiusSlider}
-          type="range"
+        <Slider
           aria-label={t("box.cornerRadiusSlider")}
           min={min}
           max={max}
           step={step}
           value={value === "" ? min : value}
-          style={{ "--slider-fill": `${(Number(value) - min) / (max - min) * 100}%` } as CSSProperties}
           onChange={(event) => commit(Number(event.target.value))}
         />
       ) : null}
@@ -745,9 +743,9 @@ function ControlGroup({ label, children }: { label: string; children: ReactNode 
   return (
     <div className={styles.controlGroup}>
       <span>{label}</span>
-      <div className={styles.segmentedControl} role="group" aria-label={label}>
+      <Segmented fill role="group" aria-label={label}>
         {children}
-      </div>
+      </Segmented>
     </div>
   );
 }
@@ -767,8 +765,6 @@ function SegmentedButton({
     <button
       type="button"
       title={title}
-      className={styles.segmentedButton}
-      data-selected={selected}
       aria-pressed={selected}
       onClick={onClick}
     >

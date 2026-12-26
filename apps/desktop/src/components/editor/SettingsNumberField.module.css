@@ -31,8 +31,8 @@
 }
 
 .control:focus-within {
-  border-color: var(--border-strong);
-  box-shadow: 0 0 0 2px var(--surface-strong);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-focus-ring);
 }
 
 .control input {
@@ -94,6 +94,6 @@
 }
 
 .stepButton:focus-visible {
-  outline: 2px solid var(--border-strong);
-  outline-offset: 1px;
+  outline: var(--outline-focus);
+  outline-offset: 2px;
 }

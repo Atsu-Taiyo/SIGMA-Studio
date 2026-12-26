@@ -1,3 +1,4 @@
+import type { InkBrush, InkPin } from "./model/ink";
 import type { TikzImageSource } from "./model/tikz";
 import type { InlineNode, LineHeight, TextAlign } from "./model/rich-text";
 import type { CodeBlockNode, DividerNode, QuoteBlockNode, RichBlock } from "./model/blocks";
@@ -125,10 +126,15 @@ export type OverlayShape =
   | OverlayGraph3DShape
   | OverlayChemicalStructureShape
   | OverlayTableShape
-  | OverlayChartShape;
+  | OverlayChartShape
+  | OverlayInkLayerShape;
 
 export type OverlayAnchor =
-  | { type: "block"; blockId: string; dy: number; dx?: number; line?: OverlayLineAnchor; reserveSpace?: boolean }
+  | {
+    type: "block"; blockId: string; dy: number; dx?: number; line?: OverlayLineAnchor; reserveSpace?: boolean;
+    /** 2.1: 次のページへ続く段落の行を、描いた所に付いていく。無ければ今までどおり組んだ時の行に付く。 */
+    follow?: "text";
+  }
   | { type: "shape"; shapeId: OverlayShapeId; dx: number; dy: number; rx?: number; ry?: number }
   | { type: "page" };
 
@@ -184,6 +190,7 @@ export type OverlayGroupShape = OverlayBaseShape<"group", {
 }>;
 
 export type OverlayGeoShape = OverlayBaseShape<"geo", {
+  roughness?: 0 | 1;
   /** Multiplier for the selected stroke size; imports retain the original line weight. */
   strokeScale?: number;
   /** Rectangle only: select its outline so enclosed shapes remain clickable. */
@@ -216,6 +223,7 @@ export type OverlayGeoShape = OverlayBaseShape<"geo", {
   shaftRatio?: number;
   /** 角丸半径(px)。rectangle のみ有効。未指定は角あり。 */
   radius?: number;
+  roundedDiamond?: boolean;
   fill: "none" | "solid";
   color: string;
   fillColor?: string;
@@ -260,6 +268,7 @@ export interface OverlayConnection {
 }
 
 export type OverlayArrowShape = OverlayBaseShape<"arrow", {
+  roughness?: 0 | 1;
   startConnection?: OverlayConnection;
   endConnection?: OverlayConnection;
   /** Multiplier for the selected stroke size; imports retain the original line weight. */
@@ -280,7 +289,34 @@ export type OverlayArrowShape = OverlayBaseShape<"arrow", {
   label?: string;
 }>;
 
+/**
+ * 編集面だけで使う手書きの線の見え方 (保存しない)。保存される形は文書直下の `ink` (model/ink.ts) と
+ * `inkLayer` 図形で、編集面はそれを `freehand` の線に広げて描き、書くときに畳み直す (lib/notebook-ink.ts)。
+ */
+export interface InkStyle {
+  brush: InkBrush;
+  width: number;
+  /** 点ごとの筆圧・傾き・方位・最初の点からの ms を 4 つずつ。 */
+  samples?: number[];
+  /** 点ごとの軸まわりの回転 (ラジアン、Apple Pencil Pro)。測れないペンの線には無い。 */
+  roll?: number[];
+  pin?: InkPin;
+  /** 広げる前のまとまりと層。新しい線には無い。 */
+  chunkId?: string;
+  layerId?: string;
+}
+
+/**
+ * 手書きの層 (SigmaDoc 2.1)。まとまり `props.chunkId` の線を、図形の並びのこの位置に描く。
+ * 前後・グループ・ロック・非表示・不透明度は図形と同じ共通の項目で持つ。本文の図形の並びにだけ置ける。
+ */
+export type OverlayInkLayerShape = OverlayBaseShape<"inkLayer", {
+  chunkId: string;
+}>;
+
 export type OverlayLineShape = OverlayBaseShape<"line", {
+  ink?: InkStyle;
+  roughness?: 0 | 1;
   startConnection?: OverlayConnection;
   endConnection?: OverlayConnection;
   /** Multiplier for the selected stroke size; imports retain the original line weight. */

@@ -12,6 +12,8 @@ describe("stepFontSize", () => {
   it("never reaches zero and falls back for a broken value", () => {
     expect(stepFontSize(1, -1)).toBe(0.1);
     expect(stepFontSize(Number.NaN, 1)).toBe(13);
+    expect(stepFontSize(511.5, 1)).toBe(512);
+    expect(stepFontSize(512, 1)).toBe(512);
   });
 
   it("offers ascending presets", () => {

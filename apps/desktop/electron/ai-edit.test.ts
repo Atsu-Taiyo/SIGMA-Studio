@@ -388,7 +388,7 @@ describe("runAiEditForIpc", () => {
     expect(capturedParams).toHaveLength(1 + MAX_REFUSAL_CONTINUATIONS);
     expect(result.status).toBe("draft");
     expect(result.draft.summary).toContain("シェルが使えませんでした。");
-    expect(result.draft.summary).toContain("一部の操作は許可されていないため実行しませんでした。");
+    expect(result.draft.summary).toContain("一部の操作は許可されていないため実行しませんでした");
     expect(events.some((event) => event.kind === "phase" && event.phase === "complete")).toBe(true);
   });
 
@@ -436,7 +436,7 @@ describe("runAiEditForIpc", () => {
     expect(capturedParams).toHaveLength(1);
     // ターン間のキャンセルは cancelByRunId が捕まえられないので、ここで cancelled として確定させる。
     expect(result.status).toBe("cancelled");
-    expect(result.draft.summary).toBe("ユーザーの操作により中断しました。");
+    expect(result.draft.summary).toBe("ユーザーの操作により中断しました");
   });
 
   it("reports a refusal that happens inside a visual-review continuation turn", async () => {
@@ -463,7 +463,7 @@ describe("runAiEditForIpc", () => {
     });
 
     expect(call).toBeGreaterThan(1);
-    expect(result.draft.summary).toContain("一部の操作は許可されていないため実行しませんでした。");
+    expect(result.draft.summary).toContain("一部の操作は許可されていないため実行しませんでした");
   });
 
   it("keeps the refused turn's result when the continuation turn itself throws", async () => {
@@ -489,7 +489,7 @@ describe("runAiEditForIpc", () => {
 
     expect(result.status).toBe("draft");
     expect(result.draft.summary).toContain("途中まで作りました。");
-    expect(result.draft.summary).toContain("一部の操作は許可されていないため実行しませんでした。");
+    expect(result.draft.summary).toContain("一部の操作は許可されていないため実行しませんでした");
     expect(events.some((event) => event.message === "拒否後の継続ターンに失敗しました")).toBe(true);
   });
 
@@ -547,7 +547,7 @@ describe("runAiEditForIpc", () => {
         selectedId: "p_1",
       },
       onEvent: () => undefined,
-    })).rejects.toThrow("Codexでの編集には教材ファイルが必要です。");
+    })).rejects.toThrow("Codexでの編集には教材ファイルが必要です");
 
     await expect(runAiEditForIpc({ locale: "ja",
       codex,
@@ -557,19 +557,19 @@ describe("runAiEditForIpc", () => {
         selectedId: "p_1",
       },
       onEvent: () => undefined,
-    })).rejects.toThrow("Codexでの編集には教材ファイルが必要です。");
+    })).rejects.toThrow("Codexでの編集には教材ファイルが必要です");
   });
 
   it("preserves login/availability gating", async () => {
     const unavailableCodex = createFakeCodex({
       turn: async () => "ok",
-      status: { available: false, error: "`codex` コマンドが見つかりません。" },
+      status: { available: false, error: "`codex` コマンドが見つかりません" },
     });
     await expect(runAiEditForIpc({ locale: "ja",
       codex: unavailableCodex,
       payload: { instruction: "編集して", document: createDocument(), fileId: "file_1" },
       onEvent: () => undefined,
-    })).rejects.toThrow("`codex` コマンドが見つかりません。");
+    })).rejects.toThrow("`codex` コマンドが見つかりません");
 
     const loggedOutCodex = createFakeCodex({
       turn: async () => "ok",
@@ -653,6 +653,34 @@ describe("runAiEditForIpc", () => {
     expect(capturedInput.filter((item) => item.type === "image")).toHaveLength(0);
   });
 
+  it("attaches the prepared PDF pages after the user's images and says where the rest is", async () => {
+    let turn: CodexRunTurnParams | undefined;
+    const codex = createFakeCodex({ turn: async (params) => { turn = params; return "読みました。"; } });
+    await runAiEditForIpc({ locale: "ja",
+      codex,
+      payload: {
+        instruction: "教材にして",
+        document: createDocument(),
+        fileId: "file_1",
+        model: "gpt-5.5-mini",
+        attachments: [{
+          id: "att_pdf", name: "練習.pdf", mimeType: "application/pdf", dataUrl: "data:application/pdf;base64,", filePath: "/data/a.pdf",
+          pdf: { delivery: "pages", pageCount: 21, pages: [1, 2, 3, 4].map((pageNumber) => ({ pageNumber, text: `本文${pageNumber}`, previewFile: `/pages/${pageNumber}.png` })) },
+        }, { id: "photo", name: "photo.png", mimeType: "image/png", dataUrl: "data:image/png;base64,AAAA" }],
+      },
+      onEvent: () => undefined,
+    });
+    expect(turn?.input.slice(1)).toEqual([
+      { type: "image", url: "data:image/png;base64,AAAA" },
+      ...[1, 2, 3, 4].map((page) => ({ type: "localImage", path: `/pages/${page}.png` })),
+    ]);
+    expect(turn?.model).toBe("gpt-5.5");
+    const text = turn?.input[0] as { text: string };
+    expect(text.text).toContain("2〜5枚目");
+    expect(text.text).toContain("pageStart=5");
+    expect(text.text).toContain("本文4");
+  });
+
   it("resumes a thread, falls back to a fresh start on resume failure, and sends the shared invariant guidance as developerInstructions", async () => {
     const developerInstructionsSeen: Array<string | null | undefined> = [];
     const codex = createFakeCodex({
@@ -708,7 +736,7 @@ describe("runAiEditForIpc", () => {
     });
 
     const activity = events.find((event) => event.kind === "activity" && event.itemType === "mcpToolCall");
-    expect(activity?.message).toBe("ツール実行中... (insert_shape)");
+    expect(activity?.message).toBe("ツール実行中… (insert_shape)");
     expect(activity?.itemId).toBe("item_1");
     expect(events.some((event) => event.kind === "plan")).toBe(true);
     expect(events.some((event) => event.kind === "stream" && event.channel === "reasoning")).toBe(true);
@@ -896,9 +924,9 @@ describe("runAiEditForIpc", () => {
       turn: async (params) => {
         params.onNotification?.({
           method: "error",
-          params: { error: { message: "Codex turnでエラーが発生しました。" } },
+          params: { error: { message: "Codex turnでエラーが発生しました" } },
         });
-        throw new Error("Codex turnでエラーが発生しました。");
+        throw new Error("Codex turnでエラーが発生しました");
       },
     });
 
@@ -910,7 +938,7 @@ describe("runAiEditForIpc", () => {
         fileId: "file_1",
       },
       onEvent: () => undefined,
-    })).rejects.toThrow("Codex turnでエラーが発生しました。");
+    })).rejects.toThrow("Codex turnでエラーが発生しました");
   });
 });
 

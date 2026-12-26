@@ -103,7 +103,7 @@ export function BlockContextMenuItems({
     <>
       {canWrapInColumns && (
         <ContextMenuSub>
-          <ContextMenuSubTrigger icon={<Columns3 size={15} />}>
+          <ContextMenuSubTrigger icon={<Columns3 size={16} />}>
             {tEditor(selectionBlockIds.length > 1 ? "pageMenu.wrapSelectionInColumns" : "pageMenu.wrapInColumns")}
           </ContextMenuSubTrigger>
           <ContextMenuSubContent className="page-context-menu-submenu-panel" aria-labelledby={undefined} aria-label={tEditor("pageMenu.columns")}>
@@ -126,11 +126,11 @@ export function BlockContextMenuItems({
       )}
       {canEditColumns && layoutSection && (
         <>
-          <ContextMenuItem icon={<Settings2 size={15} />} onSelect={() => { onColumnRuleSettings(layoutSection.id, targetBlockId); onClose(); }}>
+          <ContextMenuItem icon={<Settings2 size={16} />} onSelect={() => { onColumnRuleSettings(layoutSection.id, targetBlockId); onClose(); }}>
             {tSettings("columnRule.title")}
           </ContextMenuItem>
           <ContextMenuSub>
-            <ContextMenuSubTrigger icon={<Columns3 size={15} />}>{tEditor("pageMenu.changeColumns")}</ContextMenuSubTrigger>
+            <ContextMenuSubTrigger icon={<Columns3 size={16} />}>{tEditor("pageMenu.changeColumns")}</ContextMenuSubTrigger>
             <ContextMenuSubContent className="page-context-menu-submenu-panel" aria-labelledby={undefined} aria-label={tEditor("pageMenu.changeColumns")}>
               <ContextMenuRadioGroup
                 value={String(layoutSectionColumnCount)}
@@ -149,7 +149,7 @@ export function BlockContextMenuItems({
           </ContextMenuSub>
           {onUnwrapColumns && (
             <ContextMenuItem
-              icon={<Columns3 size={15} />}
+              icon={<Columns3 size={16} />}
               onSelect={() => {
                 onUnwrapColumns(layoutSection.id);
                 onClose();
@@ -164,7 +164,7 @@ export function BlockContextMenuItems({
         handlers={{ editTitle: onBoxTitleEditRequest, settings: onBoxSettingsRequest, copy: onBoxCopy, unwrap: onBoxUnwrap, delete: onBoxDelete }} />}
       {(selectionBlockIds.length > 1 && onSelectionMaterialSaveRequest) || onMaterialSaveRequest ? (
         <ContextMenuItem
-          icon={<PackagePlus size={15} />}
+          icon={<PackagePlus size={16} />}
           onSelect={() => {
             if (selectionBlockIds.length > 1 && onSelectionMaterialSaveRequest) {
               onSelectionMaterialSaveRequest(selectionBlockIds);
@@ -178,12 +178,12 @@ export function BlockContextMenuItems({
         </ContextMenuItem>
       ) : null}
       {showInsertBreak && (
-        <ContextMenuItem icon={<CornerDownRight size={15} />} onSelect={onInsertBreak}>
+        <ContextMenuItem icon={<CornerDownRight size={16} />} onSelect={onInsertBreak}>
           {tEditor("pagination.insertBreak", { kind: breakLabel })}
         </ContextMenuItem>
       )}
       {showRemoveBreak && (
-        <ContextMenuItem icon={<CornerDownRight size={15} />} onSelect={onRemoveBreak}>
+        <ContextMenuItem icon={<CornerDownRight size={16} />} onSelect={onRemoveBreak}>
           {tEditor("pagination.removeBreak", { kind: breakLabel })}
         </ContextMenuItem>
       )}

@@ -241,13 +241,15 @@ test("math-only selection has text tools and mixed formatting toggles together a
     await paletteMath.dblclick();
     await page.getByRole("button", { name: "数式", exact: true }).first().hover();
     await page.getByRole("button", { name: "to", exact: true }).click();
+    // The template goes into the formula being written, which stays open until it is done.
+    await page.getByRole("dialog", { name: "TeX数式を編集" }).getByRole("button", { name: "完了", exact: true }).click();
     const savedPalette = () => page.evaluate(async (id) => {
       const block = (await window.desktopAPI!.storage.loadDocument(id))?.content.find((block) => block.id === "math-only");
       return block?.type === "paragraph" ? block.children.find((child) => child.type === "mathInline")?.tex : null;
     }, fileId);
-    await expect.poll(savedPalette).toBe(String.raw`\boldsymbol{y^2\to}`);
+    await expect.poll(savedPalette).toBe(String.raw`\boldsymbol{y^2\to }`);
     await page.reload();
-    await expect(paletteMath).toHaveAttribute("data-tex", String.raw`\boldsymbol{y^2\to}`);
+    await expect(paletteMath).toHaveAttribute("data-tex", String.raw`\boldsymbol{y^2\to }`);
   } finally {
     await app.close();
     rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

@@ -6,7 +6,7 @@ import {
   type DocumentMergeReport,
   type MergeExternalDocumentChangeResult,
 } from "@/lib/document-block-merge";
-import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
+import { areWholeDocumentsEquivalent } from "@/lib/whole-document-equivalence";
 
 export type InFlightSavePromiseRef = {
   current: Promise<unknown> | null;
@@ -126,11 +126,11 @@ export function decideAiApprovedDocument(params: {
   // 内容の比較には updatedAt のような記録用フィールドを混ぜない。保存経路が新しい updatedAt を
   // 押した別コピーを lastSynced として覚えるため、素の構造比較では「承認のたびに人手編集あり」
   // と誤判定し、必ずマージ経路へ落ちていた。
-  if (areSigmaDocumentsEquivalent(currentDocument, documentAtApprovalStart)) {
+  if (areWholeDocumentsEquivalent(currentDocument, documentAtApprovalStart)) {
     return {
       kind: "adopt",
       document: normalizedApprovedDocument,
-      adoptedDocumentMatchesDisk: areSigmaDocumentsEquivalent(normalizedApprovedDocument, diskDocument),
+      adoptedDocumentMatchesDisk: areWholeDocumentsEquivalent(normalizedApprovedDocument, diskDocument),
     };
   }
 
@@ -146,7 +146,7 @@ export function decideAiApprovedDocument(params: {
     return {
       kind: "merge",
       document: normalizedApprovedDocument,
-      adoptedDocumentMatchesDisk: areSigmaDocumentsEquivalent(normalizedApprovedDocument, diskDocument),
+      adoptedDocumentMatchesDisk: areWholeDocumentsEquivalent(normalizedApprovedDocument, diskDocument),
       resolvedConflicts: [mergeResult.reason],
       mergeReport: {
         ...toProposalMergeReport(undefined),
@@ -159,7 +159,7 @@ export function decideAiApprovedDocument(params: {
   return {
     kind: "merge",
     document: mergeResult.merged,
-    adoptedDocumentMatchesDisk: areSigmaDocumentsEquivalent(mergeResult.merged, diskDocument),
+    adoptedDocumentMatchesDisk: areWholeDocumentsEquivalent(mergeResult.merged, diskDocument),
     resolvedConflicts: mergeResult.resolvedConflicts ?? [],
     mergeReport: toProposalMergeReport(mergeResult.report),
   };

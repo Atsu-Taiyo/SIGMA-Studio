@@ -15,6 +15,7 @@ import type { Metadata } from "next";
 import { SharedLinkHandler } from "@/components/workspace/SharedLinkHandler";
 import { AppDocumentLanguage } from "@/components/AppDocumentLanguage";
 import { LinkConfirmationDialog } from "@/components/LinkConfirmationDialog";
+import { DiagnosticsReporting } from "@/components/DiagnosticsReporting";
 
 import { buildContentSecurityPolicyMeta } from "./content-security-policy";
 
@@ -38,6 +39,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <AppDocumentLanguage />
         <SharedLinkHandler />
         <LinkConfirmationDialog />
+        <DiagnosticsReporting />
         {children}
       </body>
     </html>

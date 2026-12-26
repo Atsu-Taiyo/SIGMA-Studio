@@ -941,6 +941,6 @@ describe("LocalAiResourceStore", () => {
   });
 
   it("deleteManagedResourceByName fails for a name that doesn't exist", async () => {
-    await expect(store.deleteManagedResourceByName("skill", "no-such-skill")).rejects.toThrow("AIリソースが見つかりません。");
+    await expect(store.deleteManagedResourceByName("skill", "no-such-skill")).rejects.toThrow("AIリソースが見つかりません");
   });
 });

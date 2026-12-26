@@ -96,6 +96,22 @@ describe("TextFlowStaticBlock ordered list markers", () => {
     expect(markup).toContain('data-sigma-doc-id="li_1_left"');
     expect(markup.match(/<li/g)).toHaveLength(1);
   });
+
+  it("draws a continuation after the nested list when nestedAfter says so (print, PDF, viewer)", () => {
+    const block = orderedList("paren");
+    block.items[0].continuations = [{ type: "paragraph", id: "li_1_after", children: [{ type: "text", text: "ことを示せ。" }] }];
+    block.items[0].nested = [{
+      type: "list", id: "li_1_cases", listType: "bullet",
+      items: [{ type: "listItem", id: "li_1_case", children: [{ type: "text", text: "頂点 A" }] }],
+    }];
+    const before = renderToStaticMarkup(<TextFlowStaticBlock block={block} />);
+    expect(before.indexOf('data-sigma-doc-id="li_1_after"')).toBeLessThan(before.indexOf('data-sigma-doc-id="li_1_cases"'));
+
+    block.items[0].nestedAfter = [0];
+    const after = renderToStaticMarkup(<TextFlowStaticBlock block={block} />);
+    expect(after.indexOf('data-sigma-doc-id="li_1_cases"')).toBeLessThan(after.indexOf('data-sigma-doc-id="li_1_after"'));
+    expect(after.match(/<li/g)).toHaveLength(2);
+  });
 });
 
 /**

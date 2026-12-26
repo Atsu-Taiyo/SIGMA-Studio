@@ -134,7 +134,7 @@ test("profile name and picture changes reach the header, comment authors and men
 
     // 2. 自分の名前とアイコンを変える。
     await page.getByRole("button", { name: "Atsushi Kim のアカウント" }).click();
-    await page.getByRole("button", { name: "名前とアイコンを変更" }).click();
+    await page.getByRole("menuitem", { name: "名前とアイコンを変更" }).click();
     const dialog = page.getByRole("dialog", { name: "名前とアイコン" });
     await expect(dialog).toBeVisible();
     const nameInput = dialog.getByLabel("表示名");

@@ -10,7 +10,9 @@ import {
 import { getTextRunSpanPaintModel, subscribeTextRunSpan } from "./text-run-span";
 import {
   getBoxFragmentSelectionRanges,
+  hasFragmentMirrorWork,
   subscribeBoxFragmentSelection,
+  syncFragmentMirrors,
 } from "./box-fragment-selection";
 
 /**
@@ -34,6 +36,7 @@ export function TextRunSelectionOverlay() {
       setCustomHighlight(TEXT_RUN_SPAN_HIGHLIGHT_NAME, [
         ...model.ranges,
         ...getBoxFragmentSelectionRanges(),
+        ...syncFragmentMirrors(),
       ]);
       const next = mergeSelectionHighlightRects(model.emptyLineRects);
       setRects((current) => (sameRects(current, next) ? current : next));
@@ -48,12 +51,22 @@ export function TextRunSelectionOverlay() {
     const unsubscribeBoxFragments = subscribeBoxFragmentSelection(schedule);
     // Highlight の Range は live なのでスクロールには自動で追従する。ここで追い直すのは
     // 空行の印 (fixed の矩形) だけ。
+    // 面 1 つに収まる選択は span を通らない。枠の続きへの写しは選択とフォーカスの変化で作り直す。
+    const scheduleMirrors = () => {
+      if (hasFragmentMirrorWork()) schedule();
+    };
+    window.document.addEventListener("selectionchange", scheduleMirrors);
+    window.document.addEventListener("focusin", scheduleMirrors);
+    window.document.addEventListener("focusout", scheduleMirrors);
     window.addEventListener("scroll", schedule, true);
     window.addEventListener("resize", schedule);
     return () => {
       unsubscribe();
       unsubscribeBoxFragments();
       window.cancelAnimationFrame(frame);
+      window.document.removeEventListener("selectionchange", scheduleMirrors);
+      window.document.removeEventListener("focusin", scheduleMirrors);
+      window.document.removeEventListener("focusout", scheduleMirrors);
       window.removeEventListener("scroll", schedule, true);
       window.removeEventListener("resize", schedule);
       setCustomHighlight(TEXT_RUN_SPAN_HIGHLIGHT_NAME, []);

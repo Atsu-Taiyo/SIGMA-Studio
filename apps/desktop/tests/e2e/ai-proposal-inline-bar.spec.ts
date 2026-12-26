@@ -542,7 +542,13 @@ test("hiding the before state drops the hidden shape from the current selection"
   await grabShapeFromBody(page, before);
   await expect(selectedShape(page, "bar_shape")).toHaveCount(1);
 
-  await page.locator('[data-ai-proposal-card="overlay"]').getByRole("button", { name: "変更前を隠す", exact: true }).click();
+  // カードは、選んだ図形の回転ハンドルを避けて上へ動く。動く前に押すと、離した時にはボタンが外れている。
+  const card = page.locator('[data-ai-proposal-card="overlay"]');
+  await expect.poll(async () => {
+    const [{ y, height }, handle] = [(await card.boundingBox())!, (await page.locator(".overlay-rotate-handle").boundingBox())!];
+    return handle.y - (y + height);
+  }).toBeGreaterThanOrEqual(0);
+  await card.getByRole("button", { name: "変更前を隠す", exact: true }).click();
   await expect(selectedShape(page, "bar_shape")).toHaveCount(0);
   await expect(page.locator(".overlay-canvas-editor .overlay-shape.selected")).toHaveCount(0);
 });
@@ -591,7 +597,7 @@ test("a proposal whose target the human edited previews the merged content and s
 
   const card = pageCard(page, "para_target").locator("[data-ai-proposal-card]");
   await expect(card.locator("[data-ai-proposal-content]")).toContainText("The dog sat on the red mat.");
-  await expect(pageProposalControls(page).locator("[data-ai-proposal-bar-details] [data-ai-proposal-merge-notice]")).toHaveText("現在の編集内容に合わせて提案を調整しました。");
+  await expect(pageProposalControls(page).locator("[data-ai-proposal-bar-details] [data-ai-proposal-merge-notice]")).toHaveText("現在の編集内容に合わせて提案を調整しました");
   // 合成で解決できる変更なので、競合の通知 (破棄・上書き・作り直し) は出さない。
   await expect(page.locator(".ai-stale-proposals")).toHaveCount(0);
 });

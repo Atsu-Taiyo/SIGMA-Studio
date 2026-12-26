@@ -1,4 +1,5 @@
 import {
+  listItemBodyBlocks,
   PROBLEM_AREA_ORDER,
   type InlineNode,
   type ListItemNode,
@@ -518,7 +519,7 @@ function holdsAnchoredShape(block: EditableBlock, shapeAnchorBlockIds: ReadonlyS
   }
   // リストの項目は、その下の続きの段落と入れ子のリストを持つ。
   const inner: readonly SigmaBlock[] = block.type === "listItem"
-    ? [...(block.continuations ?? []), ...(block.nested ?? [])] as SigmaBlock[]
+    ? listItemBodyBlocks(block) as SigmaBlock[]
     : [block as SigmaBlock];
   for (const id of collectBlocksById(inner).keys()) {
     if (shapeAnchorBlockIds.has(id)) {

@@ -88,7 +88,7 @@
 
 .amount {
   color: var(--text-primary);
-  font-size: 36px;
+  font-size: 22px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
@@ -168,9 +168,4 @@
   color: var(--danger);
   font-size: 13px;
   line-height: 1.5;
-}
-
-.menuPlan {
-  padding-block: var(--space-sm);
-  border-block: 1px solid var(--border-subtle);
 }

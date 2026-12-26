@@ -1,10 +1,11 @@
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { build } from "esbuild";
 import ts from "typescript-compiler-api";
 import { describe, expect, it } from "vitest";
 
-import { createBuildOptions } from "../scripts/build-options.mjs";
+import { createBuildOptions, mathLiveFiles } from "../scripts/build-options.mjs";
 
 const FORBIDDEN_BUNDLE_INPUTS = [
   { label: "Tiptap", pattern: /(?:^|\/)node_modules\/@tiptap\//u },
@@ -46,6 +47,20 @@ describe("viewer package boundary", () => {
     expect(javascriptOutputs.length).toBeGreaterThan(0);
     const bundledJavaScript = javascriptOutputs.map((output) => output.text).join("\n");
     expect(bundledJavaScript).not.toMatch(FORBIDDEN_BUNDLE_TEXT);
+  });
+
+  it("ships MathLive with this repository's fixes instead of importing the consumer's copy", async () => {
+    const result = await build({ ...createBuildOptions(), logLevel: "silent", metafile: true, write: false });
+    const imported = Object.values(result.metafile.outputs).flatMap(({ imports }) => imports.map(({ path: name }) => name));
+    expect(imported).toContain("#mathlive");
+    expect(imported.filter((name) => /^mathlive/u.test(name))).toEqual([]);
+
+    const { imports } = JSON.parse(await readFile(path.resolve(import.meta.dirname, "../package.json"), "utf8"));
+    expect(new Set(Object.values(imports["#mathlive"]))).toEqual(new Set(Object.keys(mathLiveFiles).map((name) => `./dist/${name}`)));
+    for (const source of Object.values(mathLiveFiles)) {
+      // Named in scripts/patch-mathlive.mjs.
+      expect(await readFile(source, "utf8")).toContain("sigmaIsPrescript");
+    }
   });
 
   it("ships the browser viewer and the DOM-free HTML renderer as two entries over one shared chunk", async () => {

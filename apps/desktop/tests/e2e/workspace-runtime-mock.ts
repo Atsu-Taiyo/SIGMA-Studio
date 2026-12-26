@@ -2,6 +2,12 @@ import type { Page } from "@playwright/test";
 import type { SigmaDocument } from "@/types/sigma-doc";
 import type { TemplateItem } from "@/types/template";
 import type { LedgerSchemaFailure } from "@/lib/library-schema";
+import type { DesktopStorageChangeEvent } from "@/types/desktop";
+
+import { installDesktopBridgeMock, type MockedLibrary } from "./desktop-bridge-mock";
+
+/** 承認した提案を戻す操作は、編集画面だけが使う。 */
+type ProposalHistory = "markMcpEditProposalsReapplied" | "markMcpEditProposalsReverted" | "revertMcpEditProposal";
 
 // Stateful `window.desktopAPI` mock for the /workspace browser. Unlike the
 // old per-spec-file inline mocks (which stubbed createFolder/updateFolder/
@@ -160,6 +166,7 @@ export async function installWorkspaceRuntimeMock(
   seed: WorkspaceRuntimeMockSeed,
   options: InstallWorkspaceRuntimeMockOptions = {},
 ): Promise<void> {
+  await installDesktopBridgeMock(page, { platform: "darwin", aiConnected: false });
   await page.addInitScript(({ seed, renameDelayMs, initialLedgerSchemaFailure }: {
     seed: WorkspaceRuntimeMockSeed;
     renameDelayMs: number;
@@ -251,7 +258,7 @@ export async function installWorkspaceRuntimeMock(
       }
       const folder = findFolder(workspaceId, normalized);
       if (!folder) {
-        return { ok: false, error: "フォルダが見つかりません。" };
+        return { ok: false, error: "フォルダが見つかりません" };
       }
       return { ok: true, folderId: folder.id };
     };
@@ -330,7 +337,7 @@ export async function installWorkspaceRuntimeMock(
     ) => {
       const workspace = resolveWorkspace(workspaceIdInput ?? null);
       if (!workspace) {
-        throw new Error("ワークスペースが見つかりません。");
+        throw new Error("ワークスペースが見つかりません");
       }
       const folderResult = resolveFolderId(workspace.id, folderIdInput ?? null);
       if (!folderResult.ok) {
@@ -357,43 +364,12 @@ export async function installWorkspaceRuntimeMock(
       return { file: mapMetadata(file), document: structuredClone(document) };
     };
 
-    const changeHandlers = new Set<(event: unknown) => void>();
+    const changeHandlers = new Set<(event: DesktopStorageChangeEvent) => void>();
     (window as unknown as { __triggerWorkspaceChange?: () => void }).__triggerWorkspaceChange = () => {
       changeHandlers.forEach((handler) => handler({ type: "workspace", timestamp: Date.now() }));
     };
 
-    window.desktopAPI = {
-      isDesktop: true,
-      platform: "darwin",
-      app: {
-        getInfo: async () => ({ version: "0.1.0", releaseUrl: "https://github.com/Atsu-Taiyo/SIGMA-Studio/releases/latest" }),
-        openLatestReleasePage: async () => ({ ok: true }),
-      },
-      shell: {
-        openExternal: async () => ({ ok: true }),
-      },
-      codex: {
-        getStatus: async () => ({
-          available: false, running: false, loggedIn: false, codexHome: "", codexBin: "codex",
-          configuredCodexBin: null, account: null, error: null,
-        }),
-        setBin: async () => ({
-          available: false, running: false, loggedIn: false, codexHome: "", codexBin: "codex",
-          configuredCodexBin: null, account: null, error: null,
-        }),
-        selectBin: async () => ({ canceled: true }),
-        login: async () => ({ ok: false, error: "disabled in e2e" }),
-        openInstallPage: async () => ({ ok: true }),
-        logout: async () => ({ ok: true }),
-        onStatusChange: () => () => undefined,
-      },
-      aiEdit: {
-        run: async () => ({ ok: false }),
-      },
-      file: {
-        openSigmaDoc: async () => null,
-        saveSigmaDoc: async () => null,
-      },
+    const library = {
       materials: {
         listMaterials: async () => [],
         createMaterial: async () => {
@@ -429,7 +405,7 @@ export async function installWorkspaceRuntimeMock(
         renameTemplate: async (id: string, name: string) => {
           const template = currentTemplates.find((item) => item.id === id);
           if (!template) {
-            throw new Error("テンプレートが見つかりません。");
+            throw new Error("テンプレートが見つかりません");
           }
           template.name = name.trim() || "無題のテンプレート";
           template.updatedAt = now();
@@ -438,7 +414,7 @@ export async function installWorkspaceRuntimeMock(
         deleteTemplate: async (id: string) => {
           const next = currentTemplates.filter((item) => item.id !== id);
           if (next.length === currentTemplates.length) {
-            return { ok: false, error: "テンプレートが見つかりません。" };
+            return { ok: false, error: "テンプレートが見つかりません" };
           }
           currentTemplates = next;
           return { ok: true };
@@ -467,7 +443,7 @@ export async function installWorkspaceRuntimeMock(
                 revision: file.revision,
                 recoveryIssues: [],
               }
-            : { ok: false as const, error: "教材を読み込めませんでした。" };
+            : { ok: false as const, error: "教材を読み込めませんでした" };
         },
         saveDocument: async (
           fileId: string,
@@ -479,7 +455,7 @@ export async function installWorkspaceRuntimeMock(
           }
           const file = findFile(fileId);
           if (!file) {
-            return { ok: false, error: "保存先の教材ファイルが見つかりません。" };
+            return { ok: false, error: "保存先の教材ファイルが見つかりません" };
           }
           if (
             saveOptions?.expectedRevision !== undefined
@@ -512,7 +488,7 @@ export async function installWorkspaceRuntimeMock(
           const source = findFile(fileId);
           const sourceDocument = documentsByFileId.get(fileId);
           if (!source || !sourceDocument) {
-            throw new Error("複製する教材ファイルが見つかりません。");
+            throw new Error("複製する教材ファイルが見つかりません");
           }
           const copy: SigmaDocument = {
             ...structuredClone(sourceDocument),
@@ -528,7 +504,7 @@ export async function installWorkspaceRuntimeMock(
         deleteFile: async (fileId: string) => {
           const file = findFile(fileId);
           if (!file) {
-            return { ok: false, error: "削除する教材ファイルが見つかりません。" };
+            return { ok: false, error: "削除する教材ファイルが見つかりません" };
           }
           const timestamp = now();
           file.deletedAt = timestamp;
@@ -549,7 +525,7 @@ export async function installWorkspaceRuntimeMock(
           }
           const workspace = resolveWorkspace(workspaceId ?? null);
           if (!workspace) {
-            return { state: "error", error: "ワークスペースが見つかりません。" };
+            return { state: "error", error: "ワークスペースが見つかりません" };
           }
           if (activeWorkspaceId !== workspace.id) {
             activeWorkspaceId = workspace.id;
@@ -572,7 +548,7 @@ export async function installWorkspaceRuntimeMock(
         renameWorkspace: async (workspaceId: string, name: string) => {
           const workspace = findWorkspace(workspaceId);
           if (!workspace) {
-            return { state: "error", error: "ワークスペースが見つかりません。" };
+            return { state: "error", error: "ワークスペースが見つかりません" };
           }
           workspace.name = name.trim() || workspace.name;
           workspace.updatedAt = now();
@@ -581,12 +557,12 @@ export async function installWorkspaceRuntimeMock(
         deleteWorkspace: async (workspaceId: string) => {
           const workspace = findWorkspace(workspaceId);
           if (!workspace) {
-            return { state: "error", error: "ワークスペースが見つかりません。" };
+            return { state: "error", error: "ワークスペースが見つかりません" };
           }
           const remaining = workspaces.filter((candidate) =>
             !candidate.deletedAt && candidate.id !== workspaceId);
           if (remaining.length === 0) {
-            return { state: "error", error: "最後のワークスペースは削除できません。" };
+            return { state: "error", error: "最後のワークスペースは削除できません" };
           }
           const timestamp = now();
           folders.forEach((folder) => {
@@ -610,7 +586,7 @@ export async function installWorkspaceRuntimeMock(
         createFolder: async (workspaceId: string, name: string, parentFolderId?: string | null) => {
           const workspace = resolveWorkspace(workspaceId);
           if (!workspace) {
-            return { state: "error", error: "ワークスペースが見つかりません。" };
+            return { state: "error", error: "ワークスペースが見つかりません" };
           }
           const parentResult = resolveFolderId(workspace.id, parentFolderId ?? null);
           if (!parentResult.ok) {
@@ -633,11 +609,11 @@ export async function installWorkspaceRuntimeMock(
         updateFolder: async (workspaceId: string, folderId: string, patch: { name?: string; parentFolderId?: string | null }) => {
           const workspace = resolveWorkspace(workspaceId);
           if (!workspace) {
-            return { state: "error", error: "ワークスペースが見つかりません。" };
+            return { state: "error", error: "ワークスペースが見つかりません" };
           }
           const folder = findFolder(workspace.id, folderId);
           if (!folder) {
-            return { state: "error", error: "フォルダが見つかりません。" };
+            return { state: "error", error: "フォルダが見つかりません" };
           }
           let nextParentFolderId = folder.parentFolderId;
           if (patch.parentFolderId !== undefined) {
@@ -648,7 +624,7 @@ export async function installWorkspaceRuntimeMock(
             nextParentFolderId = parentResult.folderId;
           }
           if (nextParentFolderId && (nextParentFolderId === folder.id || isFolderDescendant(workspace.id, nextParentFolderId, folder.id))) {
-            return { state: "error", error: "自分自身または配下のフォルダへ移動できません。" };
+            return { state: "error", error: "自分自身または配下のフォルダへ移動できません" };
           }
           const timestamp = now();
           if (patch.name !== undefined) {
@@ -662,18 +638,18 @@ export async function installWorkspaceRuntimeMock(
         deleteFolder: async (workspaceId: string, folderId: string) => {
           const workspace = resolveWorkspace(workspaceId);
           if (!workspace) {
-            return { state: "error", error: "ワークスペースが見つかりません。" };
+            return { state: "error", error: "ワークスペースが見つかりません" };
           }
           const folder = findFolder(workspace.id, folderId);
           if (!folder) {
-            return { state: "error", error: "フォルダが見つかりません。" };
+            return { state: "error", error: "フォルダが見つかりません" };
           }
           const hasChildFolder = folders.some((candidate) =>
             candidate.workspaceId === workspace.id && candidate.parentFolderId === folderId && !candidate.deletedAt);
           const hasFile = files.some((candidate) =>
             candidate.workspaceId === workspace.id && candidate.folderId === folderId && !candidate.deletedAt);
           if (hasChildFolder || hasFile) {
-            return { state: "error", error: "中身があるフォルダは削除できません。" };
+            return { state: "error", error: "中身があるフォルダは削除できません" };
           }
           const timestamp = now();
           folder.deletedAt = timestamp;
@@ -684,11 +660,11 @@ export async function installWorkspaceRuntimeMock(
         moveFileToFolder: async (workspaceId: string, fileId: string, folderId?: string | null) => {
           const workspace = resolveWorkspace(workspaceId);
           if (!workspace) {
-            return { state: "error", error: "ワークスペースが見つかりません。" };
+            return { state: "error", error: "ワークスペースが見つかりません" };
           }
           const file = findFile(fileId);
           if (!file || file.workspaceId !== workspace.id) {
-            return { state: "error", error: "教材ファイルが見つかりません。" };
+            return { state: "error", error: "教材ファイルが見つかりません" };
           }
           const folderResult = resolveFolderId(workspace.id, folderId ?? null);
           if (!folderResult.ok) {
@@ -703,11 +679,11 @@ export async function installWorkspaceRuntimeMock(
         moveFileToWorkspace: async (fileId: string, targetWorkspaceId: string, folderId?: string | null) => {
           const file = findFile(fileId);
           if (!file) {
-            return { state: "error", error: "教材ファイルが見つかりません。" };
+            return { state: "error", error: "教材ファイルが見つかりません" };
           }
           const targetWorkspace = resolveWorkspace(targetWorkspaceId);
           if (!targetWorkspace) {
-            return { state: "error", error: "ワークスペースが見つかりません。" };
+            return { state: "error", error: "ワークスペースが見つかりません" };
           }
           const folderResult = resolveFolderId(targetWorkspace.id, folderId ?? null);
           if (!folderResult.ok) {
@@ -723,20 +699,23 @@ export async function installWorkspaceRuntimeMock(
           activeWorkspaceId = targetWorkspace.id;
           return { state: "ready", overview: buildOverview(targetWorkspace.id) };
         },
+        listDocumentVersions: async () => [],
+        getDocumentVersion: async () => null,
+        captureDocumentVersion: async () => ({ ok: false, error: "disabled in e2e" }),
         getDataDir: async () => ({ path: "/tmp/e2e-workspace-mock" }),
         listMcpEditProposals: async () => [],
         approveMcpEditProposal: async () => ({ ok: false, error: "disabled in e2e" }),
         approveMcpEditProposals: async () => ({ ok: false, error: "disabled in e2e" }),
         rejectMcpEditProposal: async () => ({ ok: false, error: "disabled in e2e" }),
-        onChange: (handler: (event: unknown) => void) => {
+        onChange: (handler: (event: DesktopStorageChangeEvent) => void) => {
           changeHandlers.add(handler);
           return () => {
             changeHandlers.delete(handler);
           };
         },
       },
-      onMenuAction: () => () => undefined,
-    } as unknown as Window["desktopAPI"];
+    } satisfies Omit<MockedLibrary, "storage"> & { storage: Omit<MockedLibrary["storage"], ProposalHistory> };
+    window.desktopAPI = { ...window.desktopAPI!, ...library };
 
     // Local helper (module-scope `createWorkspaceMockDocument` above runs in
     // Node, not in the page -- this browser-side twin builds the same shape

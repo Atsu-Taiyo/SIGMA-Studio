@@ -80,7 +80,7 @@ export function AiModelMenuContents({ t, provider, selectedProviderLabel, select
         data-kind="effort"
         disabled={!reasoningEffortSupported}
       >
-        <Gauge size={13} />
+        <Gauge size={14} />
         <span className="ai-chat-model-submenu-copy">
           <span>{t("composer.effort")}</span>
           <small>{reasoningEffortSupported
@@ -94,7 +94,7 @@ export function AiModelMenuContents({ t, provider, selectedProviderLabel, select
           <MenuRadioGroup value={reasoningEffort} onValueChange={onSelectEffort}>
             {reasoningEfforts.map((item) => (
               <MenuRadioItem key={item} value={item} className="ai-chat-model-menu-item">
-                <Gauge size={13} />
+                <Gauge size={14} />
                 <span className="ai-chat-model-submenu-copy">
                   <span>{formatReasoningEffortLabel(item, t)}</span>
                   <small>{item || t("model.effortUnset")}</small>

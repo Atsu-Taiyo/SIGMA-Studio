@@ -1,9 +1,9 @@
 "use client";
 
-import { KeyRound, LogIn, LogOut, Sparkles, Trash2, UserPen } from "lucide-react";
+import { FolderSync, KeyRound, LogIn, LogOut, Sparkles, Trash2, UserPen } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
-import { Stack } from "@/components/ui/layout";
+import { Menu, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuSeparator } from "@/components/ui/Menu";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { navigateToAppRoute, prepareAppNavigation } from "@/lib/app-navigation";
 import { useT } from "@/lib/i18n/react";
@@ -15,7 +15,6 @@ import { AgentTokensDialog } from "./AgentTokensDialog";
 import { CollaborationPlanDialog } from "./CollaborationPlanDialog";
 import { CollaborationProfileDialog } from "./CollaborationProfileDialog";
 import { CollaborationProfileAvatar, collaborationProfileLabel } from "./CollaborationProfileAvatar";
-import planStyles from "./plan.module.css";
 import styles from "./sharing.module.css";
 
 export function CollaborationAccountControl({ info, refresh }: {
@@ -40,7 +39,6 @@ export function CollaborationAccountControl({ info, refresh }: {
   const [profileOpen, setProfileOpen] = useState(false);
   const [agentTokenActor, setAgentTokenActor] = useState<string | null>(null);
   const [deletionActor, setDeletionActor] = useState<string | null>(null);
-  const root = useRef<HTMLDivElement>(null);
   const accountButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!catalog || !agentTokenActor) return;
@@ -48,25 +46,6 @@ export function CollaborationAccountControl({ info, refresh }: {
       if (status.actorId !== agentTokenActor) setAgentTokenActor(null);
     });
   }, [catalog, agentTokenActor]);
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    };
-    window.addEventListener("pointerdown", close);
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setOpen(false);
-        accountButton.current?.focus();
-      }
-    };
-    window.addEventListener("keydown", escape);
-    return () => {
-      window.removeEventListener("pointerdown", close);
-      window.removeEventListener("keydown", escape);
-    };
-  }, [open]);
   useEffect(() => {
     if (!catalog || !actorId) return;
     let active = true;
@@ -112,7 +91,7 @@ export function CollaborationAccountControl({ info, refresh }: {
               .finally(() => setBusy(false));
           }}
         >
-          <LogIn size={15} aria-hidden="true" />
+          <LogIn size={14} aria-hidden="true" />
           {busy ? t("collaboration.waitingForGoogle") : t("collaboration.login")}
         </Button>
         {error && <span className={styles.authError} role="alert">{t("collaboration.error")}</span>}
@@ -134,13 +113,14 @@ export function CollaborationAccountControl({ info, refresh }: {
       .catch(() => setCapabilities(undefined));
   };
   return (
-    <div className={styles.account} ref={root}>
+    <div className={styles.account}>
       <button
         ref={accountButton}
         type="button"
         className={plan === "pro" ? `${styles.accountButton} ${styles.accountButtonPro}` : styles.accountButton}
         title={name}
         aria-label={t("collaboration.accountLabel", { name })}
+        aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => {
           if (!open) { setLocked(null); setRecovered(null); loadPlan(); }
@@ -150,72 +130,62 @@ export function CollaborationAccountControl({ info, refresh }: {
         <CollaborationProfileAvatar profile={info.user} label={name} />
         {plan === "pro" && <span className={styles.accountProBadge}>{t("collaboration.plan.menuLabel.pro")}</span>}
       </button>
-      {open && (
-        <div className={styles.accountMenu} role="dialog" aria-label={t("collaboration.accountLabel", { name })}>
-          <div className={styles.accountNameRow}>
-            <strong>{name}</strong>
-            {plan === "pro" && <span className={styles.accountMenuProBadge}>{t("collaboration.plan.menuLabel.pro")}</span>}
+      <Menu open={open} anchorRef={accountButton} onOpenChange={setOpen}>
+        <MenuContent align="end" aria-label={t("collaboration.accountLabel", { name })} className={styles.accountMenu}>
+          <div className={styles.accountSummary} role="presentation">
+            <div className={styles.accountNameRow}>
+              <strong>{name}</strong>
+              {plan === "pro" && <span className={styles.accountMenuProBadge}>{t("collaboration.plan.menuLabel.pro")}</span>}
+            </div>
+            {info.user.email && info.user.email !== name ? <span>{info.user.email}</span> : null}
+            {capabilities?.paymentWarning && <p role="alert">{t("collaboration.plan.paymentWarning")}</p>}
+            {recovered && <p role="status">{t("collaboration.plan.recovered", recovered)}</p>}
+            {error && <p className={styles.error} role="alert">{t("collaboration.error")}</p>}
           </div>
-          {capabilities?.paymentWarning && <p role="alert">{t("collaboration.plan.paymentWarning")}</p>}
-          {locked && locked.actorId === actorId && locked.count > 0 && <Button tone="ghost" disabled={busy} onClick={() => {
-            setBusy(true); setError(false); setRecovered(null);
-            void catalog?.recoverLocked().then(async result => {
-              setRecovered(result);
-              const count = await catalog.lockedDocumentCount?.();
-              setLocked(count === undefined || !actorId ? null : { actorId, count });
-              await refresh();
-            }).catch(() => setError(true)).finally(() => setBusy(false));
-          }}>{t("collaboration.plan.recovery")}</Button>}
-          {recovered && <p role="status">{t("collaboration.plan.recovered", recovered)}</p>}
-          {info.user.email && info.user.email !== name ? <span>{info.user.email}</span> : null}
-          {bridge.updateProfile && (
-            <Button
-              size="sm"
-              tone="ghost"
-              onClick={() => {
-                setOpen(false);
-                setProfileOpen(true);
+          <MenuSeparator />
+          {locked && locked.actorId === actorId && locked.count > 0 && (
+            <MenuItem
+              icon={<FolderSync size={16} />}
+              disabled={busy}
+              onSelect={(event) => {
+                // 結果をこの面に出すので閉じない。
+                event.preventDefault();
+                setBusy(true);
+                setError(false);
+                setRecovered(null);
+                void catalog?.recoverLocked().then(async result => {
+                  setRecovered(result);
+                  const count = await catalog.lockedDocumentCount?.();
+                  setLocked(count === undefined || !actorId ? null : { actorId, count });
+                  await refresh();
+                }).catch(() => setError(true)).finally(() => setBusy(false));
               }}
             >
-              <UserPen size={15} aria-hidden="true" />
-              {t("collaboration.editProfile")}
-            </Button>
+              {t("collaboration.plan.recovery")}
+            </MenuItem>
+          )}
+          {bridge.updateProfile && (
+            <MenuItem icon={<UserPen size={16} />} onSelect={() => setProfileOpen(true)}>{t("collaboration.editProfile")}</MenuItem>
           )}
           {bridge.agentTokens && (
-            <Button
-              size="sm"
-              tone="ghost"
-              onClick={() => {
-                accountButton.current?.focus();
-                setOpen(false);
-                setAgentTokenActor(actorId ?? null);
-              }}
-            >
-              <KeyRound size={15} aria-hidden="true" />
-              {t("collaboration.agentTokens.title")}
-            </Button>
+            <MenuItem icon={<KeyRound size={16} />} onSelect={() => setAgentTokenActor(actorId ?? null)}>{t("collaboration.agentTokens.title")}</MenuItem>
           )}
           {plan !== "unavailable" && plan !== "pro" && (
-            <Stack gap="xs" className={planStyles.menuPlan}>
-              <span>{t(`collaboration.plan.menuLabel.${plan}`)}</span>
-              <Button
-                size="sm"
-                tone="ghost"
-                onClick={() => {
-                  setOpen(false);
-                  setPlanOpen(true);
-                }}
-              >
-                <Sparkles size={15} aria-hidden="true" />
+            <MenuGroup aria-label={t(`collaboration.plan.menuLabel.${plan}`)}>
+              <MenuSeparator />
+              <MenuLabel aria-hidden="true">{t(`collaboration.plan.menuLabel.${plan}`)}</MenuLabel>
+              <MenuItem icon={<Sparkles size={16} />} onSelect={() => setPlanOpen(true)}>
                 {t(plan === "free" ? "collaboration.plan.upgrade" : "collaboration.plan.viewPlan")}
-              </Button>
-            </Stack>
+              </MenuItem>
+            </MenuGroup>
           )}
-          <Button
-            size="sm"
-            tone="ghost"
+          <MenuSeparator />
+          <MenuItem
+            icon={<LogOut size={16} />}
             disabled={busy}
-            onClick={() => {
+            onSelect={(event) => {
+              // 済むまで閉じない。失敗したらこの面に理由を出す。
+              event.preventDefault();
               setBusy(true);
               setError(false);
               void bridge.signOut()
@@ -225,27 +195,15 @@ export function CollaborationAccountControl({ info, refresh }: {
                 .finally(() => setBusy(false));
             }}
           >
-            <LogOut size={15} aria-hidden="true" />
             {t("collaboration.signOut")}
-          </Button>
+          </MenuItem>
           {bridge.accountDeletion && (
-            <Button
-              size="sm"
-              tone="danger"
-              disabled={busy}
-              onClick={() => {
-                accountButton.current?.focus();
-                setOpen(false);
-                setDeletionActor(actorId ?? null);
-              }}
-            >
-              <Trash2 size={15} aria-hidden="true" />
+            <MenuItem danger icon={<Trash2 size={16} />} disabled={busy} onSelect={() => setDeletionActor(actorId ?? null)}>
               {t("collaboration.accountDeletion.menu")}
-            </Button>
+            </MenuItem>
           )}
-          {error && <span className={styles.error} role="alert">{t("collaboration.error")}</span>}
-        </div>
-      )}
+        </MenuContent>
+      </Menu>
       {deletionActor && deletionActor === actorId && bridge.accountDeletion && (
         <AccountDeletionDialog
           actorId={deletionActor}

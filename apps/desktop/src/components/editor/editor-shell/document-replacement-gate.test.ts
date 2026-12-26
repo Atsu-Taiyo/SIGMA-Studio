@@ -150,6 +150,57 @@ describe("document replacement gate", () => {
       "lock:open@0", "announce:outsideChange@0", "lock:none@0", "announce:open@0",
     ]);
   });
+
+  it("keeps strokes instead of refusing them, and writes them in order once the new document is in (MISS.md R41)", async () => {
+    const h = harness();
+    const stroke = (name: string) => h.gate.keepUntilAccepting(() => { h.events.push(`${name}:${h.gate.lockReason() ?? "none"}`); });
+    await h.gate.run("outsideChange", h.capture, async ({ setAside, replace }) => {
+      stroke("1本目");
+      await setAside();
+      stroke("2本目");
+      replace("外で書き換えた教材");
+      h.events.push("cleanup");
+    });
+    expect(h.events).toEqual([
+      "flush@0", "lock:outsideChange@0", "set-aside@0", "replace:外で書き換えた教材@0", "lock:none@0", "1本目:none", "2本目:none", "cleanup",
+    ]);
+  });
+
+  it("writes the kept strokes when nothing was replaced after all, and only after every overlapping replacement", async () => {
+    const h = harness();
+    const write = vi.fn();
+    await expect(h.gate.run("outsideChange", h.capture, async () => {
+      h.gate.keepUntilAccepting(write);
+      throw new Error("読み込めません");
+    })).rejects.toThrow("読み込めません");
+    expect(write).toHaveBeenCalledTimes(1);
+
+    const first = await h.gate.enter("outsideChange"), second = await h.gate.enter("outsideChange");
+    h.gate.keepUntilAccepting(write);
+    first!.finish();
+    expect(write).toHaveBeenCalledTimes(1);
+    second!.landed();
+    expect(write).toHaveBeenCalledTimes(2);
+    second!.finish();
+    expect(write).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes over a stop that the material has made already: at once, also during a conversion, with refused input told and strokes kept (MISS.md R44)", () => {
+    const h = harness([{ from: 0, to: Infinity }]);
+    const hold = h.gate.hold("outsideChange");
+    expect(h.gate.lockReason()).toBe("outsideChange");
+    h.gate.noteRefusedInput();
+    h.gate.keepUntilAccepting(() => { h.events.push(`1本目:${h.gate.lockReason() ?? "none"}`); });
+    // 続けて止まったら、新しいほうが終わるまで断る。
+    const next = h.gate.hold("outsideChange");
+    hold.landed();
+    hold.finish();
+    expect(h.gate.lockReason()).toBe("outsideChange");
+    next.landed();
+    next.finish();
+    expect(h.gate.lockReason()).toBeNull();
+    expect(h.events).toEqual(["lock:outsideChange@0(変換中)", "announce:outsideChange@0(変換中)", "lock:none@0(変換中)", "1本目:none"]);
+  });
 });
 
 describe("document replacement lock extension", () => {

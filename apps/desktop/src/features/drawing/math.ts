@@ -1,4 +1,4 @@
-import type { OverlayBounds, OverlayPoint, OverlayShape } from "@/features/document";
+import type { OverlayBounds, OverlayPoint } from "@/features/document";
 
 export function angleFromCenter(center: OverlayPoint, point: OverlayPoint): number {
   return Math.atan2(point.y - center.y, point.x - center.x);
@@ -130,13 +130,6 @@ function projectOntoAxis(
     max = Math.max(max, projection);
   }
   return { min, max };
-}
-
-export function shapePointToSelectionLocal(shape: OverlayShape, bounds: OverlayBounds, point: OverlayPoint): OverlayPoint {
-  return {
-    x: shape.x + point.x - bounds.x,
-    y: shape.y + point.y - bounds.y,
-  };
 }
 
 /**

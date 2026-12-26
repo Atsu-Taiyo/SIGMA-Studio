@@ -157,6 +157,12 @@ export const AiEditAttachmentItemSchema = z.object({
   fileSize: z.number().optional(),
   sourceReferenceKey: z.string().optional(),
   annotations: z.array(AiImageAnnotationItemSchema).max(MAX_AI_IMAGE_ANNOTATIONS).optional(),
+  // PDF は中身をここへ書かず、メインプロセスが保存したファイルを指す (ai-edit-pdf-attachments.ts)。
+  filePath: z.string().min(1).optional(),
+  pdf: z.object({
+    delivery: z.enum(["document", "pages", "conversation", "available"]),
+    pageCount: z.number().int().nullable(),
+  }).optional(),
 }) satisfies z.ZodType<AiEditAttachment>;
 
 export const AiEditMentionedDocumentItemSchema = z.object({
@@ -434,6 +440,8 @@ export interface PrepareAiEditRunContextPayload {
   selectedId?: string | null;
   references?: { kind: string; targetId: string; [key: string]: unknown }[];
   attachments?: AiEditAttachment[];
+  /** この会話に前に添付された PDF。この依頼の添付ではないが、道具では読める。 */
+  conversationPdfs?: AiEditAttachment[];
   mentionedDocuments?: AiEditMentionedDocumentContext[];
   /**
    * 提案の帰属情報 (LocalMcpEditProposalAttribution) 用の任意フィールド。renderer→main の
@@ -598,7 +606,7 @@ export async function prepareAiEditRunContext(
   }
 
   const sanitizedAttachments = filterValidItems(
-    (input.payload.attachments ?? []).slice(0, 8),
+    [...(input.payload.attachments ?? []), ...(input.payload.conversationPdfs ?? [])].slice(0, 8),
     AiEditAttachmentItemSchema,
     (item) => `attachment id=${item.id}`,
   );

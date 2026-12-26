@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setAppLocale } from "@/lib/i18n/react";
-import type { DesktopAPI } from "@/types/desktop";
+import type { DesktopAPI, DesktopUpdateState } from "@/types/desktop";
 
 import { DesktopSettingsModal, LanguageChangeDialog, LanguageSettingButton } from "./DesktopSettingsModal";
 
@@ -124,8 +124,8 @@ describe("DesktopSettingsModal on the web", () => {
 });
 
 describe("DesktopSettingsModal updates", () => {
-  function installBridge(supported: boolean) {
-    const status = { phase: "idle" as const, supported, currentVersion: "0.515.1", releaseUrl: "https://github.com/Atsu-Taiyo/SIGMA-Studio/releases/latest" };
+  function installBridge(supported: boolean, more: Partial<DesktopUpdateState> = {}) {
+    const status = { phase: "idle" as const, supported, currentVersion: "0.515.1", releaseUrl: "https://github.com/Atsu-Taiyo/SIGMA-Studio/releases/latest", ...more };
     const updater = {
       getStatus: vi.fn().mockResolvedValue(status),
       checkForUpdates: vi.fn().mockResolvedValue({ ...status, phase: "not-available" }),
@@ -154,7 +154,7 @@ describe("DesktopSettingsModal updates", () => {
     });
 
     const section = document.getElementById("desktop-settings-app-update");
-    expect(section?.textContent).toContain("更新は Microsoft Store から自動的にインストールされます。");
+    expect(section?.textContent).toContain("更新は Microsoft Store から自動的にインストールされます");
     const buttons = [...section!.querySelectorAll<HTMLButtonElement>("button")];
     expect(buttons.map(button => button.textContent)).toEqual(["手動で開く"]);
     expect(updater.checkForUpdates).not.toHaveBeenCalled();
@@ -171,7 +171,18 @@ describe("DesktopSettingsModal updates", () => {
 
     expect(updater.checkForUpdates).toHaveBeenCalledOnce();
     const section = document.getElementById("desktop-settings-app-update");
-    expect(section?.textContent).toContain("現在のバージョンは最新版です。");
+    expect(section?.textContent).toContain("現在のバージョンは最新版です");
     expect(section?.textContent).toContain("最新版を確認");
+  });
+
+  it("draws how far the download has come only while an update is downloading", async () => {
+    const bar = () => document.querySelector("#desktop-settings-app-update [role=progressbar]");
+    installBridge(true, { phase: "downloading", progress: { percent: 37.4, transferred: 374, total: 1000, bytesPerSecond: 100 } });
+    await act(async () => root.render(<DesktopSettingsModal key="downloading" open onClose={vi.fn()} />));
+    expect([bar()?.getAttribute("aria-label"), bar()?.getAttribute("aria-valuenow")]).toEqual(["更新ダウンロードの進行状況", "37"]);
+
+    installBridge(true, { phase: "downloaded" });
+    await act(async () => root.render(<DesktopSettingsModal key="downloaded" open onClose={vi.fn()} />));
+    expect(bar()).toBeNull();
   });
 });

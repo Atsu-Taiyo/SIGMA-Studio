@@ -168,7 +168,7 @@ function emptyManualBreakOwner(block: TextFlowBlock): TextFlowBlock {
     const first = block.items[0];
     return {
       ...block,
-      items: first ? [{ ...first, children: [], continuations: undefined, nested: undefined }] : [],
+      items: first ? [{ ...first, children: [], continuations: undefined, nested: undefined, nestedAfter: undefined }] : [],
     };
   }
   if (block.type === "quote") {

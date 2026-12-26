@@ -265,10 +265,10 @@ for (const width of PAPER_WIDTHS) {
         await mountViewer(page, "material", createDocument(withMath ? addMathToItems(content) : content, columnCount));
 
         expect(await page.locator(".print-a4-page").count()).toBeGreaterThan(1);
-        expect(await page.locator(".print-a4-page .print-block-slice").count()).toBeGreaterThan(1);
-        const columns = page.locator(".print-page-column").filter({ has: page.locator("li") });
-        expect(await columns.count()).toBeGreaterThan(1);
-        expect(await columns.filter({ has: page.locator(".inline-math-node") }).count()).toBe(withMath ? await columns.count() : 0);
+        expect(await page.locator(".print-a4-page .print-flow-piece.is-split").count()).toBeGreaterThan(1);
+        const pieces = page.locator(".print-a4-page .print-flow-piece").filter({ has: page.locator("li") });
+        expect(await pieces.count()).toBeGreaterThan(1);
+        expect(await pieces.filter({ has: page.locator(".inline-math-node") }).count()).toBe(withMath ? await pieces.count() : 0);
         await expectWholeMarkers(page, ".print-a4-page");
       });
     }
@@ -326,7 +326,7 @@ async function placeReferenceMarkers(page: Page, rootSelector: string) {
   return page.evaluate((selector) => {
     const isVisible = (rect: DOMRect, element: Element) => {
       // 続きの断片は、同じ中身をずらして描いて帯で切る。帯の外の項目は見えていない。
-      for (const clip of [element.closest(".print-block-slice"), element.closest(".print-a4-page")]) {
+      for (const clip of [element.closest(".print-flow-piece.is-split"), element.closest(".print-a4-page")]) {
         const bounds = clip?.getBoundingClientRect();
         if (bounds && (rect.top < bounds.top - 1 || rect.bottom > bounds.bottom + 1)) {
           return false;

@@ -1,0 +1,60 @@
+/* 値を連続して変えるつまみ。高さ 20px の押せる範囲に、4px の帯と 14px の黒いつまみを置く。 */
+.slider {
+  appearance: none;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--radius-inner);
+  background: transparent;
+  cursor: pointer;
+}
+
+.slider:focus-visible {
+  outline: var(--outline-focus);
+  outline-offset: 2px;
+}
+
+.slider:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--radius-round);
+  background: linear-gradient(to right, var(--text-primary) var(--slider-fill), var(--surface-strong) var(--slider-fill));
+}
+
+.slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  /* eslint-disable-next-line design-system/spacing-token -- 14px のつまみを 4px の帯の中央に合わせる光学補正。要素の間隔ではない */
+  margin-top: -5px;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: var(--text-primary);
+}
+
+.slider::-moz-range-track {
+  height: 4px;
+  border-radius: var(--radius-round);
+  background: var(--surface-strong);
+}
+
+.slider::-moz-range-progress {
+  height: 4px;
+  border-radius: var(--radius-round);
+  background: var(--text-primary);
+}
+
+.slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: var(--text-primary);
+}

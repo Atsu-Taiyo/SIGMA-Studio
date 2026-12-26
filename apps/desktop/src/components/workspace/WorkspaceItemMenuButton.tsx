@@ -23,5 +23,5 @@ export function WorkspaceItemMenuButton({ name, expanded = false, disabled, onCl
     onDoubleClick={(event) => event.stopPropagation()}
     onKeyDown={(event) => event.stopPropagation()}
     onClick={(event) => { event.stopPropagation(); onClick(event); }}
-  ><MoreHorizontal size={15} /></IconButton>;
+  ><MoreHorizontal size={14} /></IconButton>;
 }

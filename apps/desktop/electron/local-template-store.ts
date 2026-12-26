@@ -1,4 +1,3 @@
-import fs from "node:fs/promises";
 import path from "node:path";
 
 import { createId } from "@/lib/id";
@@ -7,30 +6,46 @@ import type { SigmaDocument } from "@/features/document";
 import type { TemplateItem } from "@/types/template";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 
+import { UserListFile } from "./user-list-file";
+
 const te = createCurrentLocaleTranslator("error");
 
 const DATA_DIR_NAME = "data";
 const TEMPLATES_FILE_NAME = "templates.json";
 
-interface LocalTemplateLibrary {
-  version: 1;
-  templates: TemplateItem[];
+export class DuplicateTemplateIdError extends Error {
+  constructor(readonly templateId: string, readonly matchCount: number) {
+    super(`Duplicate template ID: ${templateId} (${matchCount})`);
+    this.name = "DuplicateTemplateIdError";
+  }
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function countUnreadMatchingId(unreadRows: readonly unknown[], id: string): number {
+  let count = 0;
+  for (const row of unreadRows) {
+    if (isPlainRecord(row) && row.id === id) count += 1;
+  }
+  return count;
 }
 
 export class LocalTemplateStore {
-  private readonly dataDir: string;
-  private readonly templatesPath: string;
+  private readonly file: UserListFile<TemplateItem>;
 
   constructor(userDataPath: string) {
-    this.dataDir = path.join(userDataPath, DATA_DIR_NAME);
-    this.templatesPath = path.join(this.dataDir, TEMPLATES_FILE_NAME);
+    this.file = new UserListFile({
+      filePath: path.join(userDataPath, DATA_DIR_NAME, TEMPLATES_FILE_NAME),
+      listKey: "templates",
+      parseItem: parseTemplateItem,
+    });
   }
 
   async listTemplates(workspaceId?: string | null): Promise<TemplateItem[]> {
-    const library = await this.readLibrary();
-    const templates = workspaceId
-      ? library.templates.filter((template) => template.workspaceId === workspaceId)
-      : [...library.templates];
+    const all = await this.file.list();
+    const templates = workspaceId ? all.filter((template) => template.workspaceId === workspaceId) : all;
     return templates.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
@@ -48,7 +63,6 @@ export class LocalTemplateStore {
       throw new Error(te("electron.template.invalidContent"));
     }
 
-    const library = await this.readLibrary();
     const now = new Date().toISOString();
     const template: TemplateItem = {
       version: 1,
@@ -59,68 +73,76 @@ export class LocalTemplateStore {
       createdAt: now,
       updatedAt: now,
     };
-    await this.writeLibrary({
-      version: 1,
-      templates: [template, ...library.templates],
+    return this.file.update((templates) => ({ items: [template, ...templates], result: template }));
+  }
+
+  async updateTemplate(
+    id: string,
+    input: { name?: string; document?: SigmaDocument },
+  ): Promise<TemplateItem> {
+    let document: SigmaDocument | undefined;
+    if (input.document !== undefined) {
+      const parsed = parseTemplateDocument(input.document);
+      if (!parsed) {
+        throw new Error(te("electron.template.invalidContent"));
+      }
+      document = parsed;
+    }
+
+    return this.file.update((templates, context) => {
+      const matchedIndices: number[] = [];
+      for (let i = 0; i < templates.length; i += 1) {
+        if (templates[i]!.id === id) matchedIndices.push(i);
+      }
+      const unreadMatches = countUnreadMatchingId(context.unreadRows, id);
+      const totalMatches = matchedIndices.length + unreadMatches;
+      if (totalMatches > 1) {
+        throw new DuplicateTemplateIdError(id, totalMatches);
+      }
+      if (matchedIndices.length !== 1) {
+        throw new Error(te("electron.template.notFound"));
+      }
+
+      const index = matchedIndices[0]!;
+      const existing = templates[index]!;
+      const nextName = input.name === undefined ? existing.name : normalizeTemplateName(input.name);
+      const updatedAt = new Date().toISOString();
+      const template: TemplateItem = {
+        ...existing,
+        name: nextName,
+        ...(document === undefined ? {} : { document }),
+        updatedAt,
+      };
+      const rawExisting = context.rawRowOf(existing);
+      if (isPlainRecord(rawExisting)) {
+        context.preserveRaw(template, {
+          ...rawExisting,
+          name: nextName,
+          updatedAt,
+          ...(document === undefined ? {} : { document }),
+        });
+      }
+      return { items: templates.with(index, template), result: template };
     });
-    return template;
   }
 
   async renameTemplate(id: string, name: string): Promise<TemplateItem> {
-    const library = await this.readLibrary();
-    const index = library.templates.findIndex((template) => template.id === id);
-    if (index < 0) {
-      throw new Error(te("electron.template.notFound"));
-    }
-
-    const template: TemplateItem = {
-      ...library.templates[index],
-      name: normalizeTemplateName(name),
-      updatedAt: new Date().toISOString(),
-    };
-    const templates = [...library.templates];
-    templates[index] = template;
-    await this.writeLibrary({ version: 1, templates });
-    return template;
+    return this.updateTemplate(id, { name });
   }
 
   async deleteTemplate(id: string): Promise<{ ok: boolean; error?: string }> {
-    const library = await this.readLibrary();
-    const templates = library.templates.filter((template) => template.id !== id);
-    if (templates.length === library.templates.length) {
-      return { ok: false, error: te("electron.template.notFound") };
-    }
-
-    await this.writeLibrary({ version: 1, templates });
-    return { ok: true };
-  }
-
-  private async readLibrary(): Promise<LocalTemplateLibrary> {
-    await fs.mkdir(this.dataDir, { recursive: true });
-    try {
-      const raw = await fs.readFile(this.templatesPath, "utf8");
-      const parsed = JSON.parse(raw) as unknown;
-      if (!isRecord(parsed) || parsed.version !== 1 || !Array.isArray(parsed.templates)) {
-        return { version: 1, templates: [] };
+    return this.file.update<{ ok: boolean; error?: string }>((templates, context) => {
+      const matchedCount = templates.filter((template) => template.id === id).length;
+      const unreadMatches = countUnreadMatchingId(context.unreadRows, id);
+      const totalMatches = matchedCount + unreadMatches;
+      if (totalMatches > 1) {
+        throw new DuplicateTemplateIdError(id, totalMatches);
       }
-
-      return {
-        version: 1,
-        templates: parsed.templates
-          .map(parseTemplateItem)
-          .filter((template): template is TemplateItem => Boolean(template)),
-      };
-    } catch {
-      return { version: 1, templates: [] };
-    }
+      if (matchedCount === 0) {
+        return { result: { ok: false, error: te("electron.template.notFound") } };
+      }
+      const remaining = templates.filter((template) => template.id !== id);
+      return { items: remaining, result: { ok: true } };
+    });
   }
-
-  private async writeLibrary(library: LocalTemplateLibrary): Promise<void> {
-    await fs.mkdir(this.dataDir, { recursive: true });
-    await fs.writeFile(this.templatesPath, JSON.stringify(library, null, 2), "utf8");
-  }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

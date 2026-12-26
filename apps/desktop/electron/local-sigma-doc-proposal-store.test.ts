@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import type { FSWatcher } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   assertAppliedProposalHasRealChanges,
   findProposalFreshnessConflict,
@@ -555,8 +555,24 @@ describe("LocalMcpEditProposalStore", () => {
     });
   });
 
+  /**
+   * Stops the poll of the folder: it looks only in `lookAtFolder` and while `vi.waitFor` waits. A write makes a temporary
+   * file and then renames it. A busy machine can take longer in between than the poll does, which then finds two changes.
+   */
+  const stopPolling = () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    onTestFinished(() => { vi.useRealTimers(); });
+  };
+  const lookAtFolder = async (times: number, changePollMs: number) => {
+    for (let look = 0; look < times; look += 1) {
+      vi.advanceTimersByTime(changePollMs);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  };
+
   it("reports another process's proposal while fs.watch delivers nothing, once per change", async () => {
     type FakeWatcher = EventEmitter & { close: ReturnType<typeof vi.fn> };
+    stopPolling();
     // A watcher that stays attached and never reports, as when fseventsd is too busy to deliver.
     const silentStore = new LocalMcpEditProposalStore(userDataDir, {
       watchFactory: () => {
@@ -568,7 +584,7 @@ describe("LocalMcpEditProposalStore", () => {
     });
     const events: Array<{ type: string; change: string }> = [];
     const unwatch = silentStore.watch((event) => events.push(event));
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await lookAtFolder(5, 20);
     expect(events, "nothing changed yet").toEqual([]);
 
     // The MCP server and the CLI write with their own store, in their own process.
@@ -587,7 +603,7 @@ describe("LocalMcpEditProposalStore", () => {
     await vi.waitFor(() => expect(events).toEqual([expect.objectContaining({ type: "mcpProposal", change: "changed" })]));
     expect((await silentStore.listProposals({ status: "pending" })).map((proposal) => proposal.proposalId))
       .toEqual([created.proposalId]);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await lookAtFolder(5, 20);
     expect(events, "one event for one change").toHaveLength(1);
 
     await externalStore.rejectProposals([created.proposalId]);
@@ -596,12 +612,14 @@ describe("LocalMcpEditProposalStore", () => {
 
     unwatch();
     await externalStore.deleteProposalsForFile("file_unwatched");
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await lookAtFolder(5, 20);
     expect(events, "no events after the last listener left").toHaveLength(2);
   });
 
   it("does not repeat a change the watcher reported in time", async () => {
     type FakeWatcher = EventEmitter & { close: ReturnType<typeof vi.fn> };
+    stopPolling();
+    const reported = Promise.withResolvers<void>();
     let report!: (eventType: "rename", filename: string) => void;
     const events: Array<{ type: string; change: string }> = [];
     const watchedStore = new LocalMcpEditProposalStore(userDataDir, {
@@ -613,7 +631,10 @@ describe("LocalMcpEditProposalStore", () => {
       },
       changePollMs: 200,
     });
-    const unwatch = watchedStore.watch((event) => events.push(event));
+    const unwatch = watchedStore.watch((event) => {
+      events.push(event);
+      reported.resolve();
+    });
     const externalStore = new LocalMcpEditProposalStore(userDataDir);
     const created = await externalStore.createProposal({
       fileId: "file_watched",
@@ -627,9 +648,9 @@ describe("LocalMcpEditProposalStore", () => {
       nextDocument: sampleDocument,
     });
     report("rename", `${encodeURIComponent(created.proposalId)}.proposal.json`);
-    await vi.waitFor(() => expect(events).toHaveLength(1));
+    await reported.promise;
     expect(events[0]).toMatchObject({ type: "mcpProposal", change: "changed", proposalId: created.proposalId });
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await lookAtFolder(3, 200);
     expect(events).toHaveLength(1);
     unwatch();
   });
@@ -1366,7 +1387,7 @@ describe("LocalMcpEditProposalStore#rejectProposals (reject with reason)", () =>
     const { rejected, failed } = await store.rejectProposals([a.proposalId, b.proposalId], "理由。");
 
     expect(rejected.map((p) => p.proposalId)).toEqual([a.proposalId]);
-    expect(failed).toEqual([{ proposalId: b.proposalId, error: "このMCP編集提案はすでに処理済みです。" }]);
+    expect(failed).toEqual([{ proposalId: b.proposalId, error: "このMCP編集提案はすでに処理済みです" }]);
   });
 });
 
@@ -1657,13 +1678,13 @@ describe("LocalMcpEditProposalStore#rebaseProposal", () => {
 
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.reason).toBe("処理済みの提案は再適用(rebase)できません。");
+      expect(result.reason).toBe("処理済みの提案は再適用(rebase)できません");
     }
   });
 
   it("returns a Japanese not-found reason for an unknown proposalId", async () => {
     const result = await store.rebaseProposal("mcp_proposal_missing", sampleDocument, 1);
-    expect(result).toEqual({ ok: false, reason: "MCP編集提案が見つかりません。" });
+    expect(result).toEqual({ ok: false, reason: "MCP編集提案が見つかりません" });
   });
 });
 
@@ -1765,7 +1786,7 @@ describe("LocalMcpEditProposalStore approve extras (appliedRevision/revertDocume
 
     await expect(
       store.resolveProposal(proposal.proposalId, "approved", "二重承認しようとした。", { appliedRevision: 2, revertDocument: sampleDocument }),
-    ).rejects.toThrow("このMCP編集提案はすでに処理済みです。");
+    ).rejects.toThrow("このMCP編集提案はすでに処理済みです");
   });
 
   it("getRevertPlan/markReverted: happy path (mode: full) when revisions still match", async () => {
@@ -1846,14 +1867,14 @@ describe("LocalMcpEditProposalStore approve extras (appliedRevision/revertDocume
     const conflictPlan = await store.getRevertPlan(proposal.proposalId, 3, currentWithConflict);
     expect(conflictPlan).toEqual({
       ok: false,
-      reason: "適用後にAIが変更した箇所へ編集が加えられているため取り消せません。",
+      reason: "適用後にAIが変更した箇所へ編集が加えられているため取り消せません",
     });
   });
 
   it("getRevertPlan refuses for a proposal that was never approved", async () => {
     const proposal = await createPending();
     const plan = await store.getRevertPlan(proposal.proposalId, 1, sampleDocument);
-    expect(plan).toEqual({ ok: false, reason: "承認済みの提案のみ取り消せます。" });
+    expect(plan).toEqual({ ok: false, reason: "承認済みの提案のみ取り消せます" });
   });
 
   it("getRevertPlan refuses for a legacy proposal approved without recording appliedRevision", async () => {
@@ -1861,7 +1882,7 @@ describe("LocalMcpEditProposalStore approve extras (appliedRevision/revertDocume
     await store.resolveProposal(proposal.proposalId, "approved", "承認しました。");
 
     const plan = await store.getRevertPlan(proposal.proposalId, 1, sampleDocument);
-    expect(plan).toEqual({ ok: false, reason: "この適用には取り消しに必要な情報が記録されていません。" });
+    expect(plan).toEqual({ ok: false, reason: "この適用には取り消しに必要な情報が記録されていません" });
   });
 
   it("getRevertPlan groups the whole approval batch (same fileId + appliedRevision) and reverts all of it in one call", async () => {
@@ -2889,9 +2910,9 @@ describe("LocalMcpEditProposalStore#autoRebaseProposalsForFile", () => {
     const paragraph = (id: string, text: string): ParagraphNode => ({ type: "paragraph", id, children: [{ type: "text", text }] });
     const baseDocument: SigmaDocument = { ...paragraphDocument([]), content: [box([paragraph("c", "c"), paragraph("d", "d")]), paragraph("tail", "tail")] };
     const draft: AiEditSessionDraft = {
-      summary: "箱",
-      plan: ["箱"],
-      operations: [{ operation: "replace", summary: "箱", targetId: "box", replacementBlock: box([paragraph("c", "c by AI"), paragraph("d", "d")]) }],
+      summary: "囲み枠",
+      plan: ["囲み枠"],
+      operations: [{ operation: "replace", summary: "囲み枠", targetId: "box", replacementBlock: box([paragraph("c", "c by AI"), paragraph("d", "d")]) }],
       warnings: [],
     };
     const proposal = await store.createProposal({

@@ -359,3 +359,39 @@ export function structureParityMaterial(): SigmaDocument {
 }
 
 export { BENCHMARK_TIKZ, pdfBenchmarkFixture };
+
+/**
+ * Bullet lists whose items hold inline formulas, as the layout audit's minimal cases had them
+ * (`pnpm run layout:audit`): one item of only a formula, and items mixing long text, a short
+ * line, fractions and a long formula. The paper and margins are the audit's.
+ */
+export function bulletMathParityMaterial(): SigmaDocument {
+  const sentence = "放物線 y=x² の頂点を求め、軸と定義域の位置関係で3つの場合に分けて最大値と最小値を調べる。";
+  const longMath = (terms: number) => Array.from({ length: terms }, (_, index) => `a_{${index + 1}}x^{${index + 1}}`).join("+");
+  const fraction = String.raw`\frac{x^2+2x+1}{x-1}`;
+  const item = (id: string, children: InlineNode[]) => ({ type: "listItem" as const, id, children });
+  return {
+    version: "2.0",
+    docId: "pdf_parity_bullet_math",
+    metadata: { title: "箇条書きの数式" },
+    content: [
+      paragraph("bm_lead", [text("箇条書きの数式")]),
+      { type: "list", id: "bm_list_1", listType: "bullet", items: [item("bm_li_1", [math("bm_m_1", longMath(2))])] },
+      {
+        type: "list", id: "bm_list_3", listType: "bullet", items: [
+          item("bm_li_2", [text(sentence.slice(0, 45)), text(sentence.slice(0, 3)), math("bm_m_2", longMath(2))]),
+          item("bm_li_3", [text(sentence.slice(0, 7))]),
+          item("bm_li_4", [math("bm_m_3", fraction), math("bm_m_4", fraction), math("bm_m_5", longMath(4))]),
+        ],
+      },
+    ] as SigmaDocument["content"],
+    outputProfiles,
+    pageLayout: {
+      preset: "custom",
+      orientation: "portrait",
+      pageSize: { widthMm: 182, heightMm: 100 },
+      marginsMm: { top: 12, right: 12, bottom: 12, left: 12 },
+      flow: { type: "columns", columnCount: 1, columnGapMm: 8 },
+    },
+  };
+}

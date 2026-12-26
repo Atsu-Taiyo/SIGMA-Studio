@@ -1,9 +1,12 @@
 "use client";
 
-import { Library, Loader2, MoreHorizontal, Plus, PlusCircle } from "lucide-react";
+import { isApparatusMaterial } from "@/features/apparatus/catalog";
+import { Library, Loader2, MoreHorizontal, Plus, PlusCircle, SearchX } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { SearchField } from "@/components/ui/SearchField";
+import { TextField } from "@/components/ui/TextField";
 
 import { MaterialContentPreview, MaterialPreview } from "@/components/editor/MaterialPreview";
 import { useT } from "@/lib/i18n/react";
@@ -22,7 +25,7 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
     setMaterialSearch,
     materialError,
     materials,
-    visibleMaterials,
+    visibleMaterials: matches,
     materialActionMenu,
     setMaterialActionMenu,
     openMaterialActionMenu,
@@ -50,6 +53,12 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
     setMaterialAddDraft,
     openMaterialAddDialog,
   } = controller;
+  const tShape = useT("shape");
+  const categories = (["title", "part", "preset", "particle"] as const).map(key => tShape(`apparatus.${key}`));
+  const { apparatusCategory: category, setApparatusCategory } = controller;
+  const visibleMaterials = category
+    ? matches.filter(item => isApparatusMaterial(item) && item.tags?.includes(category))
+    : matches;
   const searching = materialSearch.trim().length > 0;
 
   return (
@@ -73,7 +82,7 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
               aria-label={tE("material.search")}
               onChange={setMaterialSearch}
               onKeyDown={(event) => {
-                if (event.key === "Escape" && materialSearch && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                if (event.key === "Escape" && materialSearch) {
                   event.stopPropagation();
                   setMaterialSearch("");
                 }
@@ -81,10 +90,20 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
             />
             {/* 名前や使う場面は追加ダイアログでプレビューを見ながら決める。一覧の上に常設の入力欄は置かない。 */}
             <Button tone="secondary" disabled={materialsLoading} onClick={() => openMaterialAddDialog()}>
-              <Plus size={15} aria-hidden="true" />
+              <Plus size={14} aria-hidden="true" />
               {tE("material.saveSelection")}
             </Button>
           </div>
+          {category && (
+            <div className="material-library-toolbar" role="group" aria-label={categories[0]}>
+              {categories.map(name => (
+                <Button key={name} size="sm" tone="secondary"
+                  aria-pressed={category === name} onClick={() => setApparatusCategory(name)}>
+                  {name}
+                </Button>
+              ))}
+            </div>
+          )}
           {materialError && <p className="material-library-error" role="alert">{materialError}</p>}
           <div className="material-library-list">
             {materialsLoading && materials.length === 0 ? (
@@ -95,11 +114,12 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
                 </div>
               ))
             ) : visibleMaterials.length === 0 ? (
-              <div className="material-library-empty">
-                <span className="material-library-empty-icon" aria-hidden="true"><Library size={20} /></span>
-                <strong>{tE(searching ? "material.noMatches" : "material.empty")}</strong>
-                {!searching && <span>{tE("material.emptyHint")}</span>}
-              </div>
+              <EmptyState
+                className="material-library-empty"
+                icon={searching ? SearchX : Library}
+                message={tE(searching ? "material.noMatches" : "material.empty")}
+                detail={searching ? undefined : tE("material.emptyHint")}
+              />
             ) : (
               visibleMaterials.map((material) => {
                 const labels = [...(material.tags ?? []), ...(material.visualConcepts ?? [])].slice(0, 3);
@@ -140,7 +160,7 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
                         aria-expanded={materialActionMenu?.materialId === material.id}
                         onClick={(event) => openMaterialActionMenu(event, material)}
                       >
-                        <MoreHorizontal size={15} aria-hidden="true" />
+                        <MoreHorizontal size={14} aria-hidden="true" />
                       </IconButton>
                     </div>
                   </article>
@@ -199,15 +219,14 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
               <MaterialContentPreview content={materialAddContent} title={materialAddName || tE("material.title")} />
               <label className="material-add-name-field">
                 <span>{tE("material.name")}</span>
-                <input
+                <TextField
                   type="text"
                   value={materialAddName}
                   aria-label={tE("material.name")}
                   data-modal-initial-focus
                   onChange={(event) => setMaterialAddName(event.target.value)}
                   onKeyDown={(event) => {
-                    // 変換を確定する Enter では追加しない。
-                    if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                    if (event.key === "Enter") {
                       event.preventDefault();
                       void confirmMaterialAddDialog();
                     }
@@ -231,7 +250,7 @@ export function MaterialLibraryDialogs({ controller }: { controller: MaterialLib
             {tE("common.cancel")}
           </Button>
           <Button tone="primary" disabled={materialsLoading} onClick={() => void confirmMaterialAddDialog()}>
-            {materialsLoading ? <Loader2 className="save-state-spinner" size={14} aria-hidden="true" /> : <PlusCircle size={15} aria-hidden="true" />}
+            {materialsLoading ? <Loader2 className="save-state-spinner" size={14} aria-hidden="true" /> : <PlusCircle size={14} aria-hidden="true" />}
             {tE("material.add")}
           </Button>
         </footer>

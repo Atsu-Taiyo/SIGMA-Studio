@@ -118,7 +118,7 @@ describe("PocketBar", () => {
     const id = cards()[1]!.closest<HTMLElement>("[data-pocket-item]")!.dataset.pocketItem!;
     await act(async () => removeFromPocket([id]));
     expect(cards()).toHaveLength(1);
-    await act(async () => buttonByLabel("元に戻す").click());
+    await act(async () => buttonByLabel("ポケットに戻す").click());
     expect(cards()).toHaveLength(2);
   });
 
@@ -294,7 +294,7 @@ describe("PocketBar", () => {
     expect(cards().map((card) => card.dataset.kind)).toEqual(["shapes"]);
     expect(container.textContent).toContain("1件を外しました");
 
-    await act(async () => buttonByLabel("元に戻す").click());
+    await act(async () => buttonByLabel("ポケットに戻す").click());
     expect(cards().map((card) => card.dataset.kind)).toEqual(["blocks", "shapes"]);
     expect(container.textContent).not.toContain("1件を外しました");
   });

@@ -80,6 +80,17 @@ test("forwards the signed-in user's authority to the fixed existing backend and 
   assert.equal(response.status, 200); assert.equal(response.headers.get("x-sigma-actor"), "fixture-actor");
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
+test("forwards an image whichever way it is named: by its content when the share began with it, or by a UUID when it was added later", async () => {
+  const cookie = await login(), image = name => `/api/collaboration/documents/${documentId}/assets/${name}`;
+  const ask = (name, method, seen) => handleRequest(request(image(name), { method, headers: { Cookie: cookie, "Content-Type": "image/png" }, ...(method === "PUT" ? { body: "bytes", duplex: "half" } : {}) }), env,
+    async url => { seen?.push(url); return new Response("bytes", { headers: { "content-type": "image/png" } }); });
+  for (const name of ["9f".repeat(32), "00000000-0000-4000-8000-00000000000a"]) for (const method of ["GET", "PUT"]) {
+    const seen = [];
+    assert.equal((await ask(name, method, seen)).status, 200);
+    assert.deepEqual(seen, [`${env.SIGMA_COLLABORATION_URL}/documents/${documentId}/assets/${name}`]);
+  }
+  for (const name of ["a/b", "a.b", "%2e%2e", "a".repeat(181)]) assert.equal((await ask(name, "GET")).status, 404);
+});
 test("does not expose new-document creation, share creation, billing or arbitrary forwarding", async () => {
   const cookie = await login();
   for (const route of ["documents", "catalog/share/begin", "billing/checkout", "https://evil.test"])

@@ -3,6 +3,7 @@ import {
   recoverOverlaySnapshot,
 } from "@sigma-studio/viewer-internal/schema";
 
+import { dropUnknownBoxColors } from "./box-colors.js";
 import type { OverlayAsset, OverlayShape, OverlaySnapshot } from "./overlay-types.js";
 import type {
   AnswerDefinition,
@@ -72,7 +73,7 @@ export function parseSigmaDocument(input: unknown): SigmaDocument {
     // file-open path already does. Everything else in the document still
     // goes through the normal strict schema below.
     const recoveredInput = recoverOverlaySnapshotsBeforeParse(input);
-    const document = parseInternalSigmaDocument(recoveredInput) as unknown as SigmaDocument;
+    const document = dropUnknownBoxColors(parseInternalSigmaDocument(recoveredInput) as unknown as SigmaDocument);
     assertViewerSafeDocument(document);
     return document;
   } catch (cause) {
@@ -205,15 +206,25 @@ function projectFullViewerBlock(block: SigmaBlock, hideProblemNumbers: boolean):
     return block;
   }
 
-  const numbering = hideProblemNumbers ? { ...block.numbering, enabled: false } : block.numbering;
-  if (!block.answer) {
-    return numbering === block.numbering ? block : { ...block, numbering };
+  const problem = hideProblemNumbers ? withoutProblemNumber(block) : block;
+  if (!problem.answer) {
+    return problem;
   }
 
   return {
-    ...block,
-    numbering,
-    prompt: [...block.prompt, createViewerAnswerBlock(block.id, block.answer)],
+    ...problem,
+    prompt: [...problem.prompt, createViewerAnswerBlock(problem.id, problem.answer)],
+  };
+}
+
+/** 番号を出さない問題。番号だけが載っていた空の導入の行も、番号と一緒に消す。 */
+function withoutProblemNumber(problem: ProblemNode): ProblemNode {
+  return {
+    ...problem,
+    numbering: { ...problem.numbering, enabled: false },
+    ...(problem.lead.length === 0
+      ? { areaLayout: { ...problem.areaLayout, lead: { ...problem.areaLayout?.lead, hidden: true } } }
+      : {}),
   };
 }
 
@@ -252,7 +263,7 @@ function projectPartialViewerProblem(
     visibleAreas.has(area as ProblemAreaKind)
   ));
 
-  return {
+  const projected: ProblemNode = {
     ...problem,
     lead: showProblem ? problem.lead : [],
     prompt: showProblem ? problem.prompt : [],
@@ -262,10 +273,8 @@ function projectPartialViewerProblem(
     areaLayout: areaLayoutEntries.length > 0
       ? Object.fromEntries(areaLayoutEntries) as ProblemNode["areaLayout"]
       : undefined,
-    numbering: hideProblemNumbers || !showProblem
-      ? { ...problem.numbering, enabled: false }
-      : problem.numbering,
   };
+  return hideProblemNumbers || !showProblem ? withoutProblemNumber(projected) : projected;
 }
 
 function collectVisibleProblemBlockIds(problems: readonly ProblemNode[]): Set<string> {

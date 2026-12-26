@@ -17,10 +17,11 @@
   min-height: 28px;
   padding: 5px 7px 5px 9px;
   border: 1px solid rgb(255 255 255 / 14%);
-  border-radius: 7px;
+  /* eslint-disable-next-line design-system/floating-radius -- 高さ 28px の一行の説明。control (10px) では丸い札に見えるので、道具の行と同じ tool にする */
+  border-radius: var(--radius-tool);
   background: var(--tooltip-surface);
-  box-shadow: 0 8px 24px rgb(17 17 17 / 18%);
-  color: #ffffff;
+  box-shadow: var(--shadow-floating);
+  color: var(--background);
   font-size: 11px;
   line-height: 1.25;
   pointer-events: none;
@@ -29,7 +30,7 @@
 
 .label {
   overflow: hidden;
-  font-weight: 600;
+  font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -42,7 +43,7 @@
   min-height: 18px;
   padding: 1px 5px;
   border: 1px solid rgb(255 255 255 / 20%);
-  border-radius: 4px;
+  border-radius: var(--radius-inner);
   background: rgb(255 255 255 / 10%);
   color: rgb(255 255 255 / 88%);
   font: inherit;

@@ -176,7 +176,7 @@ export function GraphAddCard({
 }) {
   return (
     <button type="button" className={styles.addCard} disabled={disabled} onClick={onClick}>
-      <Plus size={17} aria-hidden="true" />
+      <Plus size={16} aria-hidden="true" />
       <span>{label}</span>
     </button>
   );
@@ -223,8 +223,8 @@ export function GraphWidgetCard({
               onClick={() => visibility.onChange(!visibility.visible)}
             >
               {visibility.visible
-                ? <Eye size={15} aria-hidden="true" />
-                : <EyeOff size={15} aria-hidden="true" />}
+                ? <Eye size={14} aria-hidden="true" />
+                : <EyeOff size={14} aria-hidden="true" />}
             </IconButton>
           )}
           <span className={visibility ? styles.detailsTriggerHidden : undefined}>

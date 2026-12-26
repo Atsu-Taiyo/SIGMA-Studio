@@ -52,7 +52,7 @@ it("explains flow-only constraints before starting a paper export", async () => 
 
 it("accepts the bundled skill's first problem on a new document", async () => {
   const start = (await readSkill()).split("## 手元の .sigma")[0];
-  expect(start.split("\n").slice(0, 45).join("\n")).toMatch(/targetId[\s\S]+spaceAfterPx[\s\S]+local fit[\s\S]+local check[\s\S]+画像/);
+  expect(start.split("## まず 1 問")[1].split("\n").slice(0, 45).join("\n")).toMatch(/targetId[\s\S]+spaceAfterPx[\s\S]+local fit[\s\S]+local check[\s\S]+画像/);
   const input = JSON.parse(start.split("call('edit_problem',")[1].split(")\n")[0]);
   const result = await local("call", file, "edit_problem", "--input", JSON.stringify({ ...input, expectedRevision: revision }));
   expect(result).toMatchObject({ output: { ok: true } });

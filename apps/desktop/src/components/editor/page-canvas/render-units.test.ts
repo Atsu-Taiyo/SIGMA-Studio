@@ -3,12 +3,15 @@ import { describe, expect, it } from "vitest";
 import type { SigmaBlock, SigmaCommentThread } from "@/features/document";
 import type { TextFlowBlock } from "@/features/text-editing";
 
+import { getFlowExtensionNodeId } from "./inline-content-composition";
 import {
+  buildFragmentTypesetting,
   buildRenderUnits,
   getProblemAreaUnitGapKey,
   getRenderUnitManualBreakEdges,
   getSingleColumnProblemLayoutSectionMinHeightMm,
   pickUnitBreakGaps,
+  pickFragmentCommentThreads,
   pickUnitCommentThreads,
   reconcileRenderUnits,
 } from "./render-units";
@@ -27,6 +30,39 @@ function pageBreakParagraph(id: string, text = "本文"): TextFlowBlock {
 function thread(id: string, anchor: SigmaCommentThread["anchor"]): SigmaCommentThread {
   return { id, anchor, messages: [], createdAt: "2026-01-01T00:00:00.000Z" };
 }
+
+describe("buildFragmentTypesetting", () => {
+  const FONT = '"Noto Serif JP", serif';
+  const section = {
+    type: "layoutSection", id: "section", layout: { columnCount: 2, columnStartIds: ["left", "right"] },
+    children: [paragraph("left"), paragraph("right")],
+  };
+  const content = [
+    { type: "heading", id: "heading", level: 1, children: [{ type: "text", text: "見出し" }] },
+    { type: "problem", id: "problem", tags: [], lead: [], prompt: [paragraph("prompt")], solution: [paragraph("solution"), section], hints: [], fontFamily: FONT },
+    { type: "problem", id: "plain", tags: [], lead: [], prompt: [paragraph("plain_prompt")], solution: [], hints: [] },
+  ] as unknown as SigmaBlock[];
+  const units = buildRenderUnits(content, null, null, { enabled: true });
+
+  it("hands a continuation the problem font and the heading numbers its source gets from the unit", () => {
+    const typesetting = buildFragmentTypesetting(units, new Map());
+    expect(typesetting.get("prompt")?.style).toEqual({ "--problem-font-family": FONT });
+    expect(typesetting.get("solution")?.style).toEqual({ "--problem-font-family": FONT });
+    expect(typesetting.get("plain_prompt")?.style).toEqual({});
+    expect(typesetting.get("heading")?.headingNumbers?.heading).toBeTruthy();
+    // 問題の中の部分段組は、正本も問題の書体を受け取らない。
+    expect(typesetting.get("left")?.style).toBeUndefined();
+  });
+
+  it("gives an inserted card the font of the area it sits in, but not a card placed after the whole problem", () => {
+    const typesetting = buildFragmentTypesetting(units, new Map([
+      ["solution", [{ key: "inside" }]],
+      ["problem", [{ key: "after" }]],
+    ]));
+    expect(typesetting.get(getFlowExtensionNodeId("inside"))?.style).toEqual({ "--problem-font-family": FONT });
+    expect(typesetting.get(getFlowExtensionNodeId("after"))).toBeUndefined();
+  });
+});
 
 describe("reconcileRenderUnits", () => {
   it("keeps the editor key after deleting its anchor, without changing the new measurement ID", () => {
@@ -433,5 +469,29 @@ describe("buildRenderUnits with the lead line turned off", () => {
     const units = problemAreas(buildRenderUnits([problemWith([], false)]));
 
     expect(units.map((unit) => unit.area)).toEqual(["lead", "prompt"]);
+  });
+});
+
+describe("pickFragmentCommentThreads", () => {
+  const blocks = [paragraph("p1"), paragraph("p2"), paragraph("p3")];
+  const range = (id: string, start: [string, number], end: [string, number]) => thread(id, {
+    type: "textRange",
+    start: { blockId: start[0], offset: start[1] },
+    end: { blockId: end[0], offset: end[1] },
+    quote: "本文",
+  });
+
+  it("fits a range that runs through the split block into the one block its continuation holds", () => {
+    const [through, backwards, own] = pickFragmentCommentThreads(blocks[1], blocks, [
+      range("t1", ["p1", 1], ["p3", 1]),
+      range("t2", ["p3", 1], ["p2", 1]),
+      range("t3", ["p2", 0], ["p2", 2]),
+      range("t4", ["p1", 0], ["p1", 2]),
+      thread("t5", { type: "block", blockId: "p3" }),
+    ]);
+    expect(through.anchor).toMatchObject({ start: { blockId: "p2", offset: 0 }, end: { blockId: "p2", offset: Number.MAX_SAFE_INTEGER } });
+    expect(backwards.anchor).toMatchObject({ start: { blockId: "p2", offset: 1 }, end: { blockId: "p2", offset: Number.MAX_SAFE_INTEGER } });
+    expect(own.anchor).toMatchObject({ start: { blockId: "p2", offset: 0 }, end: { blockId: "p2", offset: 2 } });
+    expect(pickFragmentCommentThreads(blocks[1], blocks, [range("t4", ["p1", 0], ["p1", 2])])).toEqual([]);
   });
 });

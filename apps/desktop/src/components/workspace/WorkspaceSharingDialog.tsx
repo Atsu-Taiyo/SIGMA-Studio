@@ -1,12 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Copy, Share2, X } from "lucide-react";
+import { Check, Share2, X } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Select, type SelectOption } from "@/components/ui/Select";
 import { Inline, Stack } from "@/components/ui/layout";
+import { TextField } from "@/components/ui/TextField";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
+import { ipcFailureReason } from "@/lib/ipc-failure-reason";
 import { useT } from "@/lib/i18n/react";
 import type { Translate } from "@/lib/i18n/translator";
 import type { CatalogMember, CatalogSharingDetails, LibrarySharingTarget, SharedCatalogStatus } from "@/lib/runtime/shared-catalog";
@@ -17,6 +20,7 @@ import {
   type PlanPaywallReason,
 } from "@/features/collaboration/model/plan";
 import type { MemberRole } from "@/features/collaboration/model/protocol";
+import { unshareableReason, type UnshareableReason } from "@/features/collaboration/model/unshareable";
 import { CollaborationPlanDialog } from "@/features/collaboration/renderer/CollaborationPlanDialog";
 import { createShareLink } from "@/features/collaboration/model/share-link";
 import styles from "@/features/collaboration/renderer/sharing.module.css";
@@ -48,7 +52,7 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
-  const [refused, setRefused] = useState(false);
+  const [refused, setRefused] = useState<UnshareableReason | null>(null);
   const [invite, setInvite] = useState<{ token: string; tokenHash: string } | null>(null);
   const [role, setRole] = useState<GrantRole>("editor");
   const [copied, setCopied] = useState(false);
@@ -102,17 +106,24 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
 
   /**
    * A plan limit is not an error to report under the form: the paywall opens
-   * at once and says what the plan did not allow.
+   * at once and says what the plan did not allow. Failures are told apart by
+   * their code, never by a part of their text.
    */
   const run = async (action: () => Promise<unknown>, attempted?: Attempt) => {
     if (busy) return;
     setBusy(true); setError(false);
     try { await action(); if (alive.current) { await refresh(); onChanged(); } }
     catch (cause) {
-      if (!alive.current || (cause instanceof Error && cause.message.includes("AUTH_CANCELLED"))) return;
-      if (cause instanceof Error && cause.message.includes("LINKED_MATERIALS_NOT_SHAREABLE")) { setRefused(true); return; }
+      const code = ipcFailureReason(cause);
+      if (!alive.current || code === "AUTH_CANCELLED") return;
+      const starting = attempted === "documentShare" || attempted === "hierarchyShare";
+      const refusal = starting ? unshareableReason(cause) : undefined;
+      if (refusal) { setRefused(refusal); return; }
       const reason = attempted ? planPaywallReasonFromError(cause, attempted) : null;
-      if (reason) setPaywall(reason); else setError(true);
+      if (reason) { setPaywall(reason); return; }
+      // The server refuses what the plan does not allow without saying so. The plan read again opens the paywall when it is that.
+      if (starting && code === "ACCESS_DENIED") await catalog?.refresh().then(refresh).catch(() => {});
+      if (alive.current) setError(true);
     }
     finally { if (alive.current) setBusy(false); }
   };
@@ -127,7 +138,7 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
         await catalog.refresh();
         await refresh();
       }).catch((cause) => {
-        if (alive.current && !(cause instanceof Error && cause.message.includes("AUTH_CANCELLED"))) setError(true);
+        if (alive.current && ipcFailureReason(cause) !== "AUTH_CANCELLED") setError(true);
       }).finally(() => { if (alive.current) { setSigningIn(false); setBusy(false); } });
     }, 0);
     return () => window.clearTimeout(timer);
@@ -181,23 +192,24 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
   // Trying to share what the plan does not allow opens the paywall directly.
   // The sharing dialog would only have repeated the same limit in words.
   // Signing in or a plan would not help here: this place is never shared.
-  const linkedMaterials = (notShareable || refused) && !details;
-  const blockedStart = loaded && !details && !unavailable && !confirmation && needsUpgrade && paywallPlan !== null && !linkedMaterials;
+  const refusedReason: UnshareableReason | null = details ? null : notShareable ? "linkedMaterialsNotShareable" : refused;
+  const shareRefused = refusedReason !== null;
+  const blockedStart = loaded && !details && !unavailable && !confirmation && needsUpgrade && paywallPlan !== null && !shareRefused;
   if (blockedStart && paywallPlan) {
     return <CollaborationPlanDialog billingAvailable={status?.capabilities?.billingAvailable} plan={paywallPlan} reason={startReason} onClose={onClose} />;
   }
 
   const title = t("collaboration.shareTitle", { name: details?.name ?? name });
-  const body = linkedMaterials ? <p role="status" className={styles.message}>{t("collaboration.linkedMaterialsNotShareable")}</p>
+  const body = shareRefused ? <p role="status" className={styles.message}>{t(`collaboration.${refusedReason === "tooLargeToShare" && !isDocument ? "containsTooLargeToShare" : refusedReason!}`)}</p>
     : !catalog || !auth || configured === false ? <p className={styles.message}>{t("collaboration.unconfigured")}</p>
     : configured === null ? <SharingSkeleton />
     : status?.state === "signed-out" ? <Stack gap="md">
       <p className={styles.message}>{t("collaboration.signInRequired")}</p>
-      <Button className={styles.googleButton} disabled={busy} onClick={() => {
+      <Button size="lg" className={styles.googleButton} disabled={busy} onClick={() => {
         setSigningIn(true);
         void run(async () => { await auth.signInWithGoogle(); await catalog.refresh(); }).finally(() => { if (alive.current) setSigningIn(false); });
       }}><span className={styles.googleMark} aria-hidden="true" />{signingIn ? t("collaboration.waitingForGoogle") : t("collaboration.signInWithGoogle")}</Button>
-      {signingIn && <Button tone="ghost" onClick={() => void auth.cancelSignIn()}>{t("collaboration.cancel")}</Button>}
+      {signingIn && <Button onClick={() => void auth.cancelSignIn()}>{t("collaboration.cancel")}</Button>}
     </Stack>
     : !loaded ? <SharingSkeleton />
     : unavailable ? <p role="alert" className={styles.message}>{t("collaboration.unavailableTarget")}</p>
@@ -220,8 +232,8 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
       <section className={styles.section} aria-label={t("collaboration.itemLink")}>
         <h3 className={styles.sectionTitle}>{t("collaboration.itemLink")}</h3>
         <div className={styles.codeRow}>
-          <a className={styles.code} href={createShareLink(details.target)}>{details.name}</a>
-          <IconButton size="sm" tone="ghost" label={t(linkCopied ? "collaboration.copied" : "collaboration.copyLink")} onClick={() => void run(async () => { await navigator.clipboard.writeText(createShareLink(details.target)); setLinkCopied(true); })}>{linkCopied ? <Check size={15} /> : <Copy size={15} />}</IconButton>
+          <a className={styles.itemLink} href={createShareLink(details.target)}>{details.name}</a>
+          <IconButton size="sm" tone="ghost" label={t(linkCopied ? "collaboration.copied" : "collaboration.copyLink")} onClick={() => void run(async () => { await navigator.clipboard.writeText(createShareLink(details.target)); setLinkCopied(true); })}>{linkCopied ? <Check size={14} /> : <Icon name="copy" size={14} />}</IconButton>
         </div>
         <span className={styles.caption}>{t("collaboration.itemLinkDescription")}</span>
       </section>
@@ -235,9 +247,9 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
         </div>
         {invite && <Stack gap="xs">
           <div className={styles.codeRow}>
-            <input className={styles.code} aria-label={t("collaboration.invitationLinkOrCode")} readOnly value={createShareLink(details.target, invite.token)} onFocus={(event) => event.currentTarget.select()} />
-            <IconButton size="sm" tone="ghost" label={t(copied ? "collaboration.copied" : "collaboration.copyInvitationLink")} onClick={() => void run(async () => { await navigator.clipboard.writeText(createShareLink(details.target, invite.token)); setCopied(true); })}>{copied ? <Check size={15} /> : <Copy size={15} />}</IconButton>
-            <IconButton size="sm" tone="ghost" label={t("collaboration.revokeInvitation")} disabled={busy || !online} onClick={() => void run(async () => { await catalog.revokeInvitation(details.target, invite.tokenHash); setInvite(null); })}><X size={15} /></IconButton>
+            <TextField className={styles.code} aria-label={t("collaboration.invitationLinkOrCode")} readOnly value={createShareLink(details.target, invite.token)} onFocus={(event) => event.currentTarget.select()} />
+            <IconButton size="sm" tone="ghost" label={t(copied ? "collaboration.copied" : "collaboration.copyInvitationLink")} onClick={() => void run(async () => { await navigator.clipboard.writeText(createShareLink(details.target, invite.token)); setCopied(true); })}>{copied ? <Check size={14} /> : <Icon name="copy" size={14} />}</IconButton>
+            <IconButton size="sm" tone="ghost" label={t("collaboration.revokeInvitation")} disabled={busy || !online} onClick={() => void run(async () => { await catalog.revokeInvitation(details.target, invite.tokenHash); setInvite(null); })}><X size={14} /></IconButton>
           </div>
           <span className={styles.caption}>{t("collaboration.expires")}</span>
         </Stack>}
@@ -259,15 +271,15 @@ export function WorkspaceSharingDialog({ target, name, onClose, onChanged, start
       {(onOpenDetails || canLeave || capabilities?.stopRootShare || capabilities?.deleteRootShare) && <div className={styles.footer}>
         {onOpenDetails ? <Button tone="ghost" size="sm" disabled={busy} onClick={onOpenDetails}>{t("collaboration.details")}</Button> : <span />}
         <Inline gap="xs">
-          {canLeave && <Button tone="ghost" size="sm" className={styles.dangerText} disabled={busy || !online} onClick={() => setConfirmation("leave")}>{t("collaboration.leave")}</Button>}
-          {capabilities?.stopRootShare && <Button tone="ghost" size="sm" className={styles.dangerText} disabled={busy || !online} onClick={() => setConfirmation("stop")}>{t("collaboration.stop")}</Button>}
-          {capabilities?.deleteRootShare && <Button tone="ghost" size="sm" className={styles.dangerText} disabled={busy || !online} onClick={() => setConfirmation("delete")}>{t("collaboration.delete")}</Button>}
+          {canLeave && <Button tone="danger" size="sm" disabled={busy || !online} onClick={() => setConfirmation("leave")}>{t("collaboration.leave")}</Button>}
+          {capabilities?.stopRootShare && <Button tone="danger" size="sm" disabled={busy || !online} onClick={() => setConfirmation("stop")}>{t("collaboration.stop")}</Button>}
+          {capabilities?.deleteRootShare && <Button tone="danger" size="sm" disabled={busy || !online} onClick={() => setConfirmation("delete")}>{t("collaboration.delete")}</Button>}
         </Inline>
       </div>}
     </Stack>
     : <Stack gap="lg">
       <div className={styles.startState}>
-        <span className={styles.startIcon} aria-hidden="true"><Share2 size={20} /></span>
+        <span className={styles.startIcon} aria-hidden="true"><Share2 size={18} /></span>
         <strong>{t("collaboration.localTarget")}</strong>
         {target.source === "local" && target.local.kind !== "document" && <span className={styles.caption}>{t("collaboration.confirmStartDescription")}</span>}
       </div>

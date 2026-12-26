@@ -6,10 +6,12 @@ import {
   blockSpaceAfterPx,
   blockSpaceAfterStyleVars,
   listIndentStyleVars,
+  listItemBody,
   listItemSpaceAfterStyleVars,
   normalizeBlockSpaceAfterPx,
   normalizeCodeBlockTheme,
   orderedListMarkerDataAttr,
+  splitAtFixedLineStarts,
   type CodeBlockNode,
   type TextAlign,
   type DividerNode,
@@ -31,6 +33,7 @@ import {
   useBoxedInlineRunAlignment,
 } from "@/features/rendering/adapters/react/static";
 import { stripWrappingMarkdownCodeFence } from "@/features/rendering/core";
+import { FIXED_LINE_BREAK_ATTRIBUTE } from "@/components/editor/page-canvas/flow-probe";
 import { capInlineNodesForEditorLayout } from "./editor-layout-cap";
 import { useHeadingNumber } from "./HeadingNumberingContext";
 
@@ -73,6 +76,8 @@ export type TextFlowStaticBlockNode = RichBlock | QuoteBlockNode | CodeBlockNode
 interface TextFlowStaticBlockProps {
   /** The editor paragraph-mark widget makes ProseMirror append a measurable break. */
   editorTrailingBreak?: boolean;
+  /** Leaves the places of the formulas empty, for `measureInlineMath` to give them their size. */
+  measureMath?: boolean;
   block: TextFlowStaticBlockNode;
   classNames?: TextFlowStaticBlockClassNames;
   mathFractionSizing?: MathFractionSizing | null;
@@ -107,6 +112,8 @@ interface TextFlowStaticBlockProps {
 interface TextFlowStaticSharedProps {
   /** The editor paragraph-mark widget makes ProseMirror append a measurable break. */
   editorTrailingBreak?: boolean;
+  /** Leaves the places of the formulas empty, for `measureInlineMath` to give them their size. */
+  measureMath?: boolean;
   classNames: TextFlowStaticBlockClassNames;
   defaultTextAlign: TextAlign | null;
   mathFractionSizing?: MathFractionSizing | null;
@@ -132,6 +139,7 @@ function selfContainedSpaceAfterStyle(
   selfContained: boolean,
 ): CSSProperties | undefined {
   const px = selfContained ? blockSpaceAfterPx(block) : 0;
+  // eslint-disable-next-line design-system/spacing-token -- スタイルシートを含まない SVG にも教材の段落後の余白を残す
   return px > 0 ? { paddingBottom: `${px}px` } : undefined;
 }
 
@@ -144,6 +152,7 @@ function selfContainedListIndentStyle(
   selfContained: boolean,
 ): CSSProperties | undefined {
   return selfContained && block.indentEm !== undefined
+    // eslint-disable-next-line design-system/spacing-token -- スタイルシートを含まない SVG にも教材のリストの字下げ量を残す
     ? { paddingInlineStart: `${block.indentEm}em` }
     : undefined;
 }
@@ -180,6 +189,7 @@ function blockIdAttr(id: string, omitBlockIds: boolean): string | undefined {
  */
 export function TextFlowStaticBlock({
   editorTrailingBreak,
+  measureMath,
   block,
   classNames = NO_CLASS_NAMES,
   defaultTextAlign = "left",
@@ -191,6 +201,7 @@ export function TextFlowStaticBlock({
 }: TextFlowStaticBlockProps) {
   const shared: TextFlowStaticSharedProps = {
     editorTrailingBreak,
+    measureMath,
     classNames,
     defaultTextAlign,
     mathFractionSizing,
@@ -277,7 +288,7 @@ function TextFlowStaticHeading({
     >
       {headingNumber ? <span className="heading-number-prefix">{headingNumber} </span> : null}
       {renderInlineContent(layoutChildren.children, {
-        measureMath: shared.editorTrailingBreak,
+        measureMath: shared.measureMath,
         preserveInheritedFontSize: Boolean(typographyVars),
         alignmentStyles,
         keyPrefix: block.id,
@@ -301,6 +312,10 @@ function TextFlowStaticParagraph({
   const typographyVars = inlineNodesTextBlockTypographyVars(layoutChildren.children);
   const dependencyKey = useInlineAlignmentDependencyKey(layoutChildren.children);
   const { aligned, alignmentStyles, ref } = useBoxedInlineRunAlignment<HTMLParagraphElement>(dependencyKey);
+  // 固定行は固定した行の始まりで改行する (編集面の `FixedLineBreakExtension` と同じ位置・同じ印)。
+  const lineSegments = layoutChildren.capped
+    ? [layoutChildren.children]
+    : splitAtFixedLineStarts(layoutChildren.children, block.fixedLine);
 
   return (
     <p
@@ -319,15 +334,18 @@ function TextFlowStaticParagraph({
         ...shared.styles.paragraph,
       } as CSSProperties}
     >
-      {renderInlineContent(layoutChildren.children, {
-        measureMath: shared.editorTrailingBreak,
-        preserveInheritedFontSize: Boolean(typographyVars),
-        alignmentStyles,
-        keyPrefix: block.id,
-        mathFractionSizing: shared.mathFractionSizing,
-        resolveText: shared.resolveText,
-        selfContained: shared.selfContained,
-      })}
+      {lineSegments.map((segment, index) => [
+        index > 0 ? <br key={`fixed-line-break-${index}`} {...{ [FIXED_LINE_BREAK_ATTRIBUTE]: "" }} /> : null,
+        renderInlineContent(segment, {
+          measureMath: shared.measureMath,
+          preserveInheritedFontSize: Boolean(typographyVars),
+          alignmentStyles,
+          keyPrefix: index === 0 ? block.id : `${block.id}:line${index}`,
+          mathFractionSizing: shared.mathFractionSizing,
+          resolveText: shared.resolveText,
+          selfContained: shared.selfContained,
+        }),
+      ])}
       {shared.editorTrailingBreak ? <br className="ProseMirror-trailingBreak" /> : !paragraphHasVisibleContent(layoutChildren.children) && <br key="trailing-break" />}
     </p>
   );
@@ -519,17 +537,16 @@ function TextFlowStaticList({
             edgePaddingPx={continuations.length === 0 ? edgePx : undefined}
           />
         )}
-        {continuations.map((continuation, index) => (
+        {listItemBody(item).map((entry) => (entry.kind === "nested" ? (
+          <TextFlowStaticList key={entry.block.id} block={entry.block} shared={shared} markerTypographies={ownMarkerTypographies} />
+        ) : (
           <TextFlowStaticBlock
-            key={continuation.id}
-            block={continuation}
+            key={entry.block.id}
+            block={entry.block}
             {...shared}
-            styles={edgePx && index === continuations.length - 1 ? withEdgePadding(shared.styles, edgePx) : shared.styles}
+            styles={edgePx && entry.index === continuations.length - 1 ? withEdgePadding(shared.styles, edgePx) : shared.styles}
           />
-        ))}
-        {(item.nested ?? []).map((nested) => (
-          <TextFlowStaticList key={nested.id} block={nested} shared={shared} markerTypographies={ownMarkerTypographies} />
-        ))}
+        )))}
       </li>
     );
   });
@@ -583,6 +600,7 @@ function TextFlowStaticListItemContent({
         display: "block",
         textAlign: item.align ?? shared.defaultTextAlign ?? undefined,
         ...typographyVars,
+        // eslint-disable-next-line design-system/spacing-token -- リスト項目の最終行に教材の項目間隔を反映する
         ...(edgePaddingPx ? { paddingBottom: `${edgePaddingPx}px` } : {}),
       }}
       data-sigma-doc-list-item-text=""

@@ -8,6 +8,7 @@ import { useT } from "@/lib/i18n/react";
 import type { WorkspaceBookmarkEntry } from "./workspace-panels-model";
 import { WorkspaceBookmarkButton } from "./WorkspaceBookmarkButton";
 import { WorkspaceSharedBadge } from "./WorkspaceSharedBadge";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 /**
  * What the user has bookmarked, across all workspaces. Choosing a material opens it and choosing a folder goes
@@ -56,15 +57,11 @@ export function WorkspaceBookmarksPanel({ entries, loading, failed, onOpen, onRe
           ))}
         </ul>
       ) : loading ? (
-        <p className="workspace-panel-status" role="status"><Loader2 className="workspace-spin" size={15} aria-hidden="true" />{t("status.loading")}</p>
+        <p className="workspace-panel-status" role="status"><Loader2 className="workspace-spin" size={14} aria-hidden="true" />{t("status.loading")}</p>
       ) : failed ? (
         <p className="workspace-panel-status" role="alert">{t("error.loadFailed")}</p>
       ) : (
-        <div className="workspace-empty-state" data-empty-variant="bookmarks">
-          <Bookmark size={26} aria-hidden="true" />
-          <p>{t("bookmarks.emptyTitle")}</p>
-          <small>{t("bookmarks.emptyHint")}</small>
-        </div>
+        <EmptyState className="workspace-empty-state" data-empty-variant="bookmarks" icon={Bookmark} message={t("bookmarks.emptyTitle")} detail={t("bookmarks.emptyHint")} />
       )}
     </>
   );

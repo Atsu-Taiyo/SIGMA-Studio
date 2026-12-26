@@ -120,3 +120,83 @@ test("opening a material connects figures fixed to the page to the body text at 
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });
+
+/** 改ページで後ろの段落が次のページ (2 段なら隣の段) へ送られる教材。図は、送られた後の空いた所に置いてある。 */
+function lessonWithBreak(docId: string, columnCount: number): SigmaDocument {
+  const lesson = structuredClone(sampleDocument);
+  lesson.docId = docId;
+  lesson.metadata = { title: docId };
+  lesson.content = Array.from({ length: 40 }, (_, index) => ({
+    type: "paragraph", id: `p${index}`, children: text(`本文の${index + 1}行目です。`),
+    ...(index === 3 ? { pagination: { break: true } } : {}),
+  }));
+  lesson.pageLayout = {
+    ...lesson.pageLayout!, flow: { type: "columns", columnCount, columnGapMm: 8 },
+    overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [rect("fixed", 420, 420, { type: "page" }), rect("loose", 560, 420)] } },
+  };
+  return lesson;
+}
+
+test("figures stay in place when the window is slow to redraw while a material opens", async () => {
+  const profile = await mkdtemp(path.join(tmpdir(), "sigma-connect-slow-redraw-"));
+  const env: Record<string, string> = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
+  delete env.ELECTRON_RUN_AS_NODE;
+  env.SIGMA_STUDIO_USER_DATA_DIR = profile;
+  if (process.env.SIGMA_STUDIO_E2E_BASE_URL) env.SIGMA_STUDIO_DEV_SERVER_URL = process.env.SIGMA_STUDIO_E2E_BASE_URL;
+  const launch = () => electron.launch({ args: [root, `--user-data-dir=${profile}`], cwd: root, env });
+  const ready = async (page: Page) => {
+    await handleSessionPrompts(page);
+    await page.waitForFunction(() => Boolean(window.desktopAPI?.storage));
+  };
+  const anchors = (page: Page, fileId: string) => page.evaluate(async (id) => {
+    const saved = await window.desktopAPI!.storage.loadDocument(id);
+    return saved!.pageLayout!.overlay!.overlaySnapshot!.shapes.map(({ anchor }) => anchor);
+  }, fileId);
+  const places = (page: Page) => Promise.all(["fixed", "loose"].map(async (id) => {
+    const { x, y } = await offset(page, `.page-stack .overlay-shape[data-overlay-shape-id="${id}"]`);
+    return [Math.round(x), Math.round(y)];
+  }));
+  const placed = [[420, 420], [560, 420]];
+
+  let app = await launch();
+  try {
+    let page = await app.firstWindow();
+    await ready(page);
+    await page.evaluate(() => {
+      localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true }));
+    });
+    // 隠れた窓は 1 秒に 1 回しか描かず、大きい教材は最初の描画に 1 秒を超える仕事がある。Playwright は隠れた窓も
+    // 描き続けるので、描画の予約だけを同じだけ遅らせる。
+    await page.addInitScript(() => {
+      const request = window.requestAnimationFrame.bind(window), cancel = window.cancelAnimationFrame.bind(window);
+      const timers = new Map<number, number>();
+      window.requestAnimationFrame = (run) => {
+        const id = request(() => timers.set(id, window.setTimeout(() => { timers.delete(id); run(performance.now()); }, 1000)));
+        return id;
+      };
+      window.cancelAnimationFrame = (id) => { cancel(id); window.clearTimeout(timers.get(id)); };
+    });
+    const opened: { fileId: string; saved: OverlayShape["anchor"][] }[] = [];
+    for (const columnCount of [1, 2]) {
+      const fileId = await openDocument(page, lessonWithBreak(`slow_redraw_${columnCount}`, columnCount));
+      await expect.poll(async () => (await anchors(page, fileId)).map((anchor) => anchor?.type), { timeout: 30_000 }).toEqual(["block", "block"]);
+      expect(await places(page)).toEqual(placed);
+      opened.push({ fileId, saved: await anchors(page, fileId) });
+    }
+
+    // ふつうに起動し直しても、図は同じ場所に出て、結び付きも変わらない。
+    await app.close();
+    app = await launch();
+    page = await app.firstWindow();
+    await ready(page);
+    for (const { fileId, saved } of opened) {
+      await openMaterial(page, fileId);
+      await expect(page.locator(".startup-splash")).toBeHidden();
+      await expect.poll(() => places(page)).toEqual(placed);
+      expect(await anchors(page, fileId)).toEqual(saved);
+    }
+  } finally {
+    await app.close();
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});

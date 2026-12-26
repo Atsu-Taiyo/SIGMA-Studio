@@ -27,6 +27,7 @@ export const ChemicalStructureView = memo(function ChemicalStructureView({ spec,
       <g stroke="black" strokeWidth={1.6} strokeLinecap="round">
         {layout.lines.map((line, i) => <line key={i} {...line} />)}
       </g>
+      {layout.wedges.map((points, i) => <polygon key={i} points={points} />)}
       {layout.dots.map((dot, i) => <circle key={i} cx={dot.x} cy={dot.y} r={dot.r} />)}
       {layout.labels.map(({ x, y, text, size, width: advance, italic }, i) => (
         <text

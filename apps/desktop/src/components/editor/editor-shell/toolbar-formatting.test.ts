@@ -4,6 +4,7 @@ import {
   clampBoxedTextPaddingY,
   getFontFamilyLabel,
   normalizeBoxedTextVariant,
+  normalizeFontSizeInput,
   normalizeToolbarFontFamily,
 } from "@/components/editor/editor-shell/toolbar-formatting";
 import {
@@ -28,6 +29,12 @@ describe("editor toolbar formatting", () => {
     // 混在選択はツールバーを空欄にする。ここで既定名が出ると「実際に描かれる書体」の嘘になる。
     expect(getFontFamilyLabel("")).toBe("");
     expect(getFontFamilyLabel("system-ui, serif")).toBe("system-ui");
+  });
+
+  it("reads a size typed with Japanese input still on", () => {
+    expect(normalizeFontSizeInput("２０")).toBe("20");
+    expect(normalizeFontSizeInput("１０．５　")).toBe("10.5");
+    expect(normalizeFontSizeInput(" 12 ")).toBe("12");
   });
 
   it("rounds and clamps boxed-text vertical padding", () => {

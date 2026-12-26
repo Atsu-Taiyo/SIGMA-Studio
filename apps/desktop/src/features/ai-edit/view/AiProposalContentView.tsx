@@ -268,7 +268,7 @@ function ProposalHunk({
       <div className={styles.hunkBody}>
         {marked && hunk.notes.map((note, index) => (
           <p key={index} className={styles.note} data-ai-proposal-note="">
-            <History size={13} aria-hidden="true" />
+            <History size={14} aria-hidden="true" />
             <span>{note || t("card.title.edit")}</span>
           </p>
         ))}

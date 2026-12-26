@@ -50,7 +50,7 @@ test("the skill delete confirmation shows a red run button and deletes the skill
     await settings.getByRole("button", { name: "スキルを追加" }).click();
     await settings.getByPlaceholder("スキル名（例: 図の作図ルール）").fill("確認用スキル");
     await settings.getByPlaceholder("このスキルをいつ使うかを一言で").fill("削除の確認を試すとき");
-    await settings.getByPlaceholder("AIに従わせる手順やルールをMarkdownで書けます。").fill("テスト用の本文");
+    await settings.getByPlaceholder("AIに従わせる手順やルールをMarkdownで書けます").fill("テスト用の本文");
     await settings.getByRole("button", { name: "保存", exact: true }).click();
 
     const openDelete = settings.locator('footer button[data-tone="danger"]', { hasText: "削除" });

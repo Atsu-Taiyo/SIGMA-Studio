@@ -9,6 +9,7 @@ import type {
   TextMark,
 } from "./model";
 import { overlayTextBlockInlineRuns } from "./overlay-inline-projection";
+import { parseFontSizeStepDirection, stepFontSize } from "./font-size-step";
 import type {
   OverlayTextBlock,
   OverlayTextSize,
@@ -28,6 +29,7 @@ export type OverlayTextCommand =
   | "backgroundColor"
   | "fontFamily"
   | "fontSize"
+  | "fontSizeStep"
   | "lineHeight"
   | "textAlign";
 
@@ -240,6 +242,13 @@ function formatInline(
   if (command === "fontSize") {
     const fontSize = Number(value);
     return Number.isFinite(fontSize) && fontSize > 0 ? { ...node, fontSize } : node;
+  }
+  if (command === "fontSizeStep") {
+    // A run without its own size follows the shape's size, which the caller steps once.
+    const direction = parseFontSizeStepDirection(value);
+    return direction && typeof node.fontSize === "number" && Number.isFinite(node.fontSize) && node.fontSize > 0
+      ? { ...node, fontSize: stepFontSize(node.fontSize, direction) }
+      : node;
   }
   if (node.type === "mathInline") {
     return node;

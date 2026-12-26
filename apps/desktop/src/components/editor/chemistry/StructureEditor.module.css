@@ -1,7 +1,7 @@
 .body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 276px;
-  gap: var(--space-xl);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-sm);
 }
 
 .canvas {
@@ -52,13 +52,18 @@
   fill: var(--background);
 }
 
+.section {
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: var(--space-sm);
+}
+
 .tools {
   font-size: 13px;
 }
 
 .tools button[aria-pressed="true"] {
-  background: var(--primary-50);
-  color: var(--primary-600);
+  background: var(--primary-surface-selected);
+  color: var(--text-primary);
 }
 
 .label {
@@ -68,19 +73,7 @@
 }
 
 .input {
-  min-width: 0;
-  flex: 1;
-  height: 34px;
-  padding: 0 var(--space-sm);
-  font-size: 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-}
-
-.input:focus {
-  border-color: var(--primary);
-  box-shadow: var(--shadow-focus-ring);
-  outline: none;
+  width: 10em;
 }
 
 .charges {
@@ -110,4 +103,26 @@
   .body {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.viewport {
+  height: clamp(235px, 40vh, 440px);
+  overflow: auto;
+}
+
+/* 指で押すボタンは背が高い。その分を引いて、下の原子団まで隠さずに収める。 */
+.viewport[data-touch] {
+  height: clamp(235px, 36vh, 380px);
+}
+
+.viewport[data-touch][data-charges] {
+  height: clamp(235px, 30vh, 310px);
+}
+
+.canvas { touch-action: none; }
+circle.guide { cursor: pointer; }
+circle.guide:hover, circle.guide:focus-visible { fill: var(--primary-500); }
+
+.footerActions {
+  margin-inline-start: auto;
 }

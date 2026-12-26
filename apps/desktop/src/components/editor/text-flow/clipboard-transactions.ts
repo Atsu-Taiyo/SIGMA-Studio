@@ -155,31 +155,34 @@ export function cutTextFlowSelection(view: EditorView, event: ClipboardEvent, pr
     window.setTimeout(() => replaceActiveTextRunSpan([], { historyGroup }), 0);
     return true;
   }
-  if (view.state.selection.empty) {
+  if (view.state.selection.empty || !view.editable) {
     return false;
   }
-  // PM 本体の cut はこの後で `clipboardData.clearData()` を呼ぶので、private MIME
-  // ではなくモジュール側の印で overlay へ渡す (混在切り取りの本文側)。
-  const slice = view.state.selection.content();
+  const selectionSlice = view.state.selection.content();
+  const slice = boxContentsClipboardSlice(selectionSlice);
   const crossesManualBreak = selectionCrossesManualBreak(view.state);
-  if (crossesManualBreak) {
-    // この経路は native cut を止めて独自 transaction で構造を保つため、PM は
-    // clipboard を書かない。copy と同じ直列化を削除前に完了させる。
-    writeTextFlowSelectionClipboard(view, event.clipboardData, previousBlocks);
-  }
+  // PM の既定の cut に戻すと、元の選択から枠付きの HTML が書き直される。
+  // 枠内の切り取りと改ページを跨ぐ切り取りは、削除前にコピーと同じ形式で書く。
+  const wroteClipboard = (crossesManualBreak || slice !== selectionSlice)
+    && writeTextFlowSliceClipboard(view, event.clipboardData, previousBlocks, slice);
+  // 既定の cut は private MIME を消すので、図形との混在切り取りには同じ slice を印で渡す。
   markBodyTextCut(event, {
     slice: slice.toJSON(),
     text: sliceTextForClipboard(slice),
     historyGroup,
   });
-  // 単一エディタ経路は必ず PM 本体の cut が view.dispatch を続けるので、
-  // 本文側は onUpdate でこの印を読む。
+  // 単一エディタでは削除の dispatch に続く onUpdate でこの印を読む。
   markBodyCutHistoryGroup(historyGroup);
   if (crossesManualBreak && deleteManualBreakSpanningSelection(view, "", {
     historyGroup,
     uiEvent: "cut",
   })) {
     event.preventDefault();
+    return true;
+  }
+  if (wroteClipboard) {
+    event.preventDefault();
+    view.dispatch(view.state.tr.deleteSelection().scrollIntoView().setMeta("uiEvent", "cut"));
     return true;
   }
   return false;
@@ -433,19 +436,19 @@ export function textFlowBlocksForSelectionClipboard(
   }, ...blocks.slice(1)];
 }
 
-/** Open box ancestors describe selection context, not a selected box. Keep closed boxes intact. */
+/** 両端が共有する最深の枠本文までを外す。途中に問題や段組があっても、その中の枠まで辿る。 */
 function boxContentsClipboardSlice(slice: Slice): Slice {
   let { content, openStart, openEnd } = slice;
+  let result = slice;
   while (openStart > 0 && openEnd > 0 && content.childCount === 1) {
     const node = content.firstChild!;
-    if (node.type.name !== "boxBlock" && node.type.name !== "boxBlockBody") break;
-    // A selection crossing title/body is structural; only unwrap a shared body ancestor.
-    if (node.type.name === "boxBlock" && (node.childCount !== 1 || node.firstChild?.type.name !== "boxBlockBody")) break;
     content = node.content;
     openStart--;
     openEnd--;
+    // タイトルと本文を跨ぐ選択や、閉じた子枠、本文内のリストなどはそのまま残す。
+    if (node.type.name === "boxBlockBody") result = new Slice(content, openStart, openEnd);
   }
-  return content === slice.content ? slice : new Slice(content, openStart, openEnd);
+  return result;
 }
 
 /** React's later copy handler must attach the same content for the overlay listener. */
@@ -459,7 +462,15 @@ export function writeTextFlowSelectionClipboard(
   clipboardData: DataTransfer,
   previousBlocks: TextFlowBlock[],
 ): boolean {
-  const slice = boxContentsClipboardSlice(view.state.selection.content());
+  return writeTextFlowSliceClipboard(view, clipboardData, previousBlocks, boxContentsClipboardSlice(view.state.selection.content()));
+}
+
+function writeTextFlowSliceClipboard(
+  view: EditorView,
+  clipboardData: DataTransfer,
+  previousBlocks: TextFlowBlock[],
+  slice: Slice,
+): boolean {
   const copiedBlocks = textFlowBlocksForSelectionClipboard(slice, previousBlocks);
   if (copiedBlocks.length === 0) {
     return false;

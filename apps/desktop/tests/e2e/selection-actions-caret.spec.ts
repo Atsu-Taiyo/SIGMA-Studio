@@ -171,12 +171,15 @@ test("a block picked with its handle keeps the chip, and clicking into its text 
     wiggle += 1;
     return handle.isVisible();
   }, { timeout: 10_000, intervals: [100, 200, 300] }).toBe(true);
+  // つまみはブロックを選び、操作のメニューも開く。メニューを閉じると、選んだブロックのチップが出る。
   await handle.click();
+  await expect(page.getByRole("menuitem", { name: "この段落を削除" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.locator(".selection-action-popover--trailing")).toBeVisible();
   await expect(aiButton(page)).toBeVisible();
   await expect(commentButton(page)).toBeVisible();
 
-  // 本文をクリックすればカーソルだけの状態に戻り、チップは消える (つまみのメニューは左側に開くので右端を押す)。
+  // 本文をクリックすればカーソルだけの状態に戻り、チップは消える。
   await clickIntoText(page, "p_text", "right");
   await expect(popover(page)).toHaveCount(0);
 });

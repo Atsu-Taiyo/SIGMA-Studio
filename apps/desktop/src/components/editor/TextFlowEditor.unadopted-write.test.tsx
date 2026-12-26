@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act, useEffect, useState } from "react";
+import { act, startTransition, useEffect, useInsertionEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Editor } from "@tiptap/core";
@@ -236,5 +236,80 @@ describe("opening a document", () => {
     expect(editorOf("open-blank").state.doc.firstChild?.attrs.emptyTextStyle ?? null).toBeNull();
     expect(changes).toEqual([]);
     expect(isTextFlowMeasurementReady(container)).toBe(true);
+  });
+});
+
+/**
+ * Typed text is drawn after more urgent changes (automatic heading numbers, a saved figure), so the render
+ * of such a change can still hold the text from before the last input. The surface went back to that text,
+ * and what had been typed after it was lost.
+ */
+describe("a render that is older than the surface's last write", () => {
+  const writes: { version: number; blocks: TextFlowBlock[] }[] = [];
+  let draw: (index: number) => void;
+  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+  const shown = (editor: Editor) => editor.state.doc.content.content
+    .map((node) => `${node.type.name}${node.attrs.level ?? ""}:${node.textContent}`).join(" ");
+
+  async function mountHost(): Promise<Editor> {
+    const report = new DocumentWriteReport();
+    writes.splice(0, writes.length, { version: 1, blocks: [paragraph("p1", "本")] });
+    function Host() {
+      const [drawn, setDrawn] = useState(writes[0]);
+      useEffect(() => { draw = (index) => setDrawn(writes.at(index)!); }, []);
+      useInsertionEffect(() => report.markDrawn(drawn.version), [drawn]);
+      return <DocumentWriteReportContext.Provider value={report}><TextFlowEditor
+        blocks={drawn.blocks} selectedId={null} historyRevision={0} onSelect={() => {}} textRunGroupId="older" textRunUnitId="unit" textRunScopeId="document" textRunOrder={0}
+        onChange={(_ids, blocks) => {
+          writes.push({ version: writes.length + 1, blocks });
+          report.markWritten(writes.length);
+        }}
+      /></DocumentWriteReportContext.Provider>;
+    }
+    await act(async () => root.render(<Host />));
+    const editor = editorOf("older");
+    await act(async () => { editor.view.focus(); editor.commands.setTextSelection(2); });
+    return editor;
+  }
+
+  it("does not take away what was typed", async () => {
+    const editor = await mountHost();
+    await act(async () => { editor.commands.insertContent("文"); });
+    // Another block type and another paragraph both make a focused surface take the document's text.
+    await act(async () => { editor.commands.setNode("heading", { level: 2 }); });
+    await act(async () => draw(-2));
+    await settle();
+    expect(shown(editor)).toBe("heading2:本文");
+
+    await act(async () => { editor.commands.splitBlock(); });
+    await act(async () => { editor.commands.insertContent("続き"); });
+    await act(async () => draw(-3));
+    await settle();
+    expect(shown(editor)).toBe("heading2:本文 paragraph:続き");
+
+    await act(async () => draw(-1));
+    await settle();
+    expect(shown(editor)).toBe("heading2:本文 paragraph:続き");
+    expect(isTextFlowMeasurementReady(container)).toBe(true);
+  });
+
+  it("is only waited out: the surface follows the document again once its write is drawn", async () => {
+    const editor = await mountHost();
+    await act(async () => { editor.commands.setNode("heading", { level: 2 }); });
+    // The document goes back to the text on the screen before the write is drawn (a paragraph typed into the
+    // emptied body and deleted at once): what is drawn does not change, but the surface still shows the write.
+    await act(async () => {
+      editor.commands.setNode("heading", { level: 1 });
+      writes.push({ version: writes.length + 1, blocks: writes[0].blocks });
+      startTransition(() => draw(-1));
+    });
+    await settle();
+    expect(shown(editor)).toBe("paragraph:本");
+    expect(isTextFlowMeasurementReady(container)).toBe(true);
+
+    writes.push({ version: writes.length + 1, blocks: [{ ...paragraph("p1", "外から"), type: "heading", level: 3 } as TextFlowBlock] });
+    await act(async () => draw(-1));
+    await settle();
+    expect(shown(editor)).toBe("heading3:外から");
   });
 });

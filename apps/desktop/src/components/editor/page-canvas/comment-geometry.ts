@@ -1,6 +1,8 @@
 import { type SigmaCommentAnchor,type SigmaCommentThread } from "@/features/document";
 
+import { shownClientRects } from "./layout-snapshot";
 import { isUndrawnElement } from "./undrawn-blocks";
+import { firstVisibleElement, scrollToShownElement, sourceElements } from "./visible-block-pieces";
 
 export function getMathTexFromRange(range: Range): string[] {
   const fragment = range.cloneContents();
@@ -10,10 +12,34 @@ export function getMathTexFromRange(range: Range): string[] {
   return Array.from(new Set(values));
 }
 
+function blockSelector(blockId: string): string {
+  return `#${CSS.escape(blockId)}, [data-sigma-doc-id="${CSS.escape(blockId)}"]`;
+}
+
+/** The block in the main flow; a split block's continuation shares its id but comes later. */
 export function findBlockElement(root: HTMLElement, blockId: string): HTMLElement | null {
-  return root.querySelector<HTMLElement>(
-    `#${CSS.escape(blockId)}, [data-sigma-doc-id="${CSS.escape(blockId)}"]`,
-  );
+  return root.querySelector<HTMLElement>(blockSelector(blockId));
+}
+
+/**
+ * `findBlockElement` for many blocks of a flow that does not change in between. A selector list has no fast path in
+ * Chromium, so each `querySelector` walks the whole flow: once per figure, that was the largest part of opening a
+ * material with 2,200 figures. This walks it once, on the first lookup, and keeps the first element in document order
+ * for each id, as `querySelector` returns.
+ */
+export function blockElementFinder(root: HTMLElement): (blockId: string) => HTMLElement | null {
+  let blocks: Map<string, HTMLElement> | undefined;
+  return (blockId) => {
+    if (!blocks) {
+      blocks = new Map();
+      for (const element of root.querySelectorAll<HTMLElement>("[id], [data-sigma-doc-id]")) {
+        for (const id of [element.id, element.getAttribute("data-sigma-doc-id")]) {
+          if (id && !blocks.has(id)) blocks.set(id, element);
+        }
+      }
+    }
+    return blocks.get(blockId) ?? null;
+  };
 }
 
 export function measureCommentThreadTop(canvas: HTMLElement, thread: SigmaCommentThread, zoom: number): number | null {
@@ -55,10 +81,36 @@ export function measureCommentAnchorTop(canvas: HTMLElement, anchor: SigmaCommen
 }
 
 export function findCommentThreadElement(canvas: HTMLElement, threadId: string): HTMLElement | null {
+  return sourceElements(canvas, commentThreadSelector(threadId))[0] ?? null;
+}
+
+function commentThreadSelector(threadId: string): string {
   const escaped = CSS.escape(threadId);
-  return canvas.querySelector<HTMLElement>(
-    `[data-comment-thread-id="${escaped}"], [data-comment-thread-ids~="${escaped}"]`,
-  );
+  return `[data-comment-thread-id="${escaped}"], [data-comment-thread-ids~="${escaped}"]`;
+}
+
+/**
+ * コメントの印が見えている矩形 (画面座標) を、スレッドごとに。ページ・段をまたぐ印は帯ごとに分かれる。
+ * スクロールの間は毎フレーム測るので、本文をスレッドの数だけ引き直さず、1回だけ辿る。
+ */
+export function commentMarkRects(canvas: HTMLElement): ReadonlyMap<string, DOMRect[]> {
+  const marks = new Map<string, DOMRect[]>();
+  for (const element of sourceElements(canvas, "[data-comment-thread-id], [data-comment-thread-ids]")) {
+    const { commentThreadId = "", commentThreadIds = "" } = element.dataset;
+    const rects = shownClientRects(element);
+    for (const threadId of new Set([commentThreadId, ...commentThreadIds.split(" ")])) {
+      if (threadId) marks.set(threadId, (marks.get(threadId) ?? []).concat(rects));
+    }
+  }
+  return marks;
+}
+
+/** コメントの印の始まりを、本文の窓の中ほどへ送る。見えている印の要素を返す。 */
+export function scrollToCommentMark(scroller: HTMLElement, threadId: string): HTMLElement | null {
+  const source = findCommentThreadElement(scroller, threadId);
+  if (!source) return null;
+  scrollToShownElement(source);
+  return firstVisibleElement(scroller, commentThreadSelector(threadId));
 }
 
 export function findOverlayShapeElement(canvas: HTMLElement, shapeId: string): HTMLElement | null {
@@ -84,7 +136,7 @@ const isUndrawn = (element: Element) => isUndrawnElement(element, element.getBou
  */
 function drawnTopOf(element: HTMLElement): number | null {
   if (!isUndrawn(element)) {
-    return element.getBoundingClientRect().top;
+    return shownClientRects(element)[0].top;
   }
   let folded: Element = element;
   while (folded.parentElement && isUndrawn(folded.parentElement)) {

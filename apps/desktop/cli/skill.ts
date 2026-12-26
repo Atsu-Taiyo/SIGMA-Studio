@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseSkillFile } from "@/lib/ai/skill-frontmatter";
+import { materialDesign } from "@/lib/i18n/dictionaries/ja/material-design";
 import { OFFICIAL_SKILL_DEFINITIONS, type OfficialSkillDefinition } from "../electron/official-skill-definitions";
 
 declare const __SIGMA_CLI_SKILL__: string;
@@ -25,10 +26,14 @@ export interface CliSkillDocument extends CliSkillSummary {
   content: string;
 }
 
+/** Where the manual shows the design guide. SIGMA AI sends the same text, so the manual holds no copy. */
+const DESIGN_GUIDE_MARK = "<!-- material-design -->";
+
 export async function readSkill(): Promise<string> {
-  return typeof __SIGMA_CLI_SKILL__ === "string"
+  const manual = typeof __SIGMA_CLI_SKILL__ === "string"
     ? __SIGMA_CLI_SKILL__
-    : readFile(path.join(__dirname, "skill", "SKILL.md"), "utf8");
+    : await readFile(path.join(__dirname, "skill", "SKILL.md"), "utf8");
+  return manual.replace(DESIGN_GUIDE_MARK, () => materialDesign);
 }
 
 function officialSkillName(definition: OfficialSkillDefinition): string {

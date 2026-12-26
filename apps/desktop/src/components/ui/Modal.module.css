@@ -40,27 +40,20 @@
   width: min(100%, var(--content-width-xl));
 }
 
-/* 画面全体を覆う面 (印刷プレビューなど)。面が背面を隠すので、背面の余白も暗幕も、面の枠・角丸・影も持たない
-   (暗幕があると、開くときに面が透けている間だけ画面が暗く瞬く)。
-   高さは画面いっぱいに固定し、中身 (ツールバーとスクロールする本体) は面の中で縦に並べる。
-   開くときは縮めずに下から上げるだけにする。印刷プレビューは開いている間に紙面を組むので、縮小が掛かっていると
-   測った寸法が縮み、紙面と書き出す PDF の組版がずれる。
-   背面はフェードさせない。透明な背面の不透明度は面ごと掛かり、面自身のフェードと重なって現れ方が遅くなる。 */
-.backdrop[data-size="fullscreen"] {
-  padding: var(--space-none);
-  background: transparent;
-  place-items: stretch;
-  animation: none;
+/* 紙面の見本を載せる面 (出力する)。左に選ぶ欄、右に A4 の紙 (794px) がそのままの大きさで入る幅にする。
+   右には、幅のあるスクロールバー (Windows の 17px) の場所も要る。
+   高さは中身によらず決めておき、紙面は面の中で送る。
+   開くときは縮めずに下から上げるだけにする。開いている間に紙面を組むので、縮小が掛かっていると
+   測った寸法が縮み、紙面と出力する PDF の組版がずれる。 */
+.backdrop[data-size="paper"] {
+  padding: var(--space-xl);
 }
 
-.surface[data-size="fullscreen"] {
-  width: 100%;
-  height: 100%;
+.surface[data-size="paper"] {
+  width: min(100%, 1128px);
+  height: min(100%, 900px);
   max-height: none;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  animation: fullscreenIn 200ms ease both;
+  animation-name: paperIn;
 }
 
 .surface[data-embedded="true"] {
@@ -74,35 +67,43 @@
   animation: none;
 }
 
+/* 見出しと × を1行に収める。右の余白は、16px の × の字の右端が本文の右端 (xl) にそろう幅にする。 */
 .header {
   display: flex;
   flex: 0 0 auto;
   align-items: flex-start;
   gap: var(--space-lg);
-  padding: var(--space-xl);
-  border-bottom: 1px solid var(--border-subtle);
+  /* 下の線は1px分の場所をいつも取り、出たり消えたりしても高さを変えない。 */
+  padding: var(--space-md) var(--space-lg) calc(var(--space-md) - 1px) var(--space-xl);
+  border-bottom: 1px solid transparent;
+}
+
+/* 線が出るのは、送った本文が見出しの下へ入っている間 (ModalBody が印を付ける) と、
+   余白を持たない本文 (区切った面・一覧・検索欄) の上だけ。 */
+.header:has(+ .body:is([data-scrolled], [data-padding="none"])) {
+  border-bottom-color: var(--border-subtle);
 }
 
 .heading {
-  display: grid;
   flex: 1 1 auto;
-  gap: var(--space-xs);
   min-width: 0;
 }
 
+/* 上下の余白は、1行目の中心を高さ30pxの × と操作にそろえる分。折り返しても × は1行目に残る。 */
 .title {
   margin: 0;
+  padding-block: calc(var(--space-xs) - 1px);
   color: var(--text-primary);
   font-size: 18px;
   font-weight: 650;
-  line-height: 1.35;
+  line-height: 24px;
 }
 
 .description {
   margin: 0;
   color: var(--text-muted);
   font-size: 12px;
-  line-height: 1.55;
+  line-height: 18px;
 }
 
 .actions {
@@ -110,6 +111,18 @@
   flex: 0 0 auto;
   align-items: center;
   gap: var(--space-xs);
+}
+
+/* 指とペンでも押せるように、× の押せる範囲だけを44px四方へ広げる (枠線の内側の28pxから数える)。
+   左隣の操作には重ねない。 */
+.close {
+  position: relative;
+}
+
+.close::after {
+  position: absolute;
+  inset: -8px -13px -8px -3px;
+  content: "";
 }
 
 .body {
@@ -137,6 +150,17 @@
   padding: var(--space-xl);
 }
 
+/* 見出しの下の本文。間に線を引かず、間を詰めて左右の端を見出しにそろえる。 */
+.header + .body:not([data-padding="none"]) {
+  padding-top: var(--space-xs);
+  padding-inline: var(--space-xl);
+}
+
+/* 段落の間は Stack の gap で決める。ブラウザの既定の余白を足すと、見出しの下と段落の間が空きすぎる。 */
+:where(.body > div > p) {
+  margin: 0;
+}
+
 @keyframes backdropIn {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -147,31 +171,45 @@
   to { opacity: 1; transform: none; }
 }
 
-@keyframes fullscreenIn {
+@keyframes paperIn {
   from { opacity: 0; transform: translateY(16px); }
   to { opacity: 1; transform: none; }
 }
 
-/* 全画面の面 (印刷プレビュー) は、印刷では中身をそのまま紙へ流す。ほかのダイアログは印刷の CSS が隠す。 */
+/* 紙面の面は、印刷では中身をそのまま紙へ流す。ほかのダイアログは印刷の CSS が隠す。 */
 @media print {
-  .backdrop[data-size="fullscreen"] {
+  .backdrop[data-size="paper"] {
     position: static;
     display: block;
+    padding: 0;
+    place-items: normal;
+    background: none;
     animation: none;
   }
 
-  .surface[data-size="fullscreen"] {
+  .surface[data-size="paper"] {
     display: block;
+    width: auto;
     height: auto;
     overflow: visible;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
     animation: none;
+  }
+
+  .surface[data-size="paper"] > .header {
+    display: none;
+  }
+
+  .surface[data-size="paper"] > .body {
+    overflow: visible;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .backdrop,
-  .surface,
-  .surface[data-size="fullscreen"] {
+  .surface {
     animation: none;
   }
 }

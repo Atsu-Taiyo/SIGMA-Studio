@@ -55,7 +55,7 @@ describe("AiConnectionGate", () => {
     expect(html).toContain("Codex CLI が見つかりません");
     expect(html).toContain("which codex");
     expect(html).toContain("Codex CLI");
-    expect(html).toContain("再確認");
+    expect(html).toContain("もう一度確認");
   });
 
   it("keeps a visible keyboard focus ring on the login and recheck buttons", () => {
@@ -73,9 +73,9 @@ describe("AiConnectionGate", () => {
         })}
       />,
     );
-    // ログインと「再確認」は同じ .ai-connection-login で描く。
+    // ログインと「もう一度確認」は同じ .ai-connection-login で描く。
     expect(loginHtml).toMatch(/<button[^>]*class="ai-connection-login"[^>]*>[\s\S]*?ChatGPT/);
-    expect(recheckHtml).toMatch(/<button[^>]*class="ai-connection-login"[^>]*>[\s\S]*?再確認<\/span><\/button>/);
+    expect(recheckHtml).toMatch(/<button[^>]*class="ai-connection-login"[^>]*>[\s\S]*?もう一度確認<\/span><\/button>/);
 
     // ホバーの影と持ち上がりは外したので、キーボードのフォーカスは共通の輪 (DESIGN.md の --shadow-focus-ring) で示す。
     // 明るさを変えるだけ (outline: none のまま) に戻ると、黒いボタンのどこにいるか分からなくなる。
@@ -136,7 +136,7 @@ describe("GeminiConnectionGate", () => {
     );
     expect(html).toContain("agy");
     expect(html).toContain("Google OAuth");
-    expect(html).toContain("再確認");
+    expect(html).toContain("もう一度確認");
     expect(html).not.toMatch(/API\s*key|APIキー/i);
   });
 

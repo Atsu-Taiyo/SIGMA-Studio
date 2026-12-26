@@ -306,7 +306,8 @@ function normalizeAttachmentSummary(value: unknown): LocalAiEditChatAttachmentSu
     width: asNumber(record.width) ?? null,
     height: asNumber(record.height) ?? null,
     fileSize: asNumber(record.fileSize) ?? null,
-    dataUrl: asString(record.dataUrl) ?? null,
+    // 画面で使うのは画像だけ。以前の版が残した PDF などの中身は、次の保存で消える。
+    dataUrl: asString(record.dataUrl)?.startsWith("data:image/") ? asString(record.dataUrl) : null,
     sourceReferenceKey: asString(record.sourceReferenceKey) ?? null,
     ...withAnnotations(normalizeAiImageAnnotations(record.annotations)),
   };

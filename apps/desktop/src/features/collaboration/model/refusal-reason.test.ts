@@ -51,6 +51,7 @@ describe("a refusal's reason as this app shows and logs it", () => {
     expect(readRefusalReason("custom@*.#.*.*.* in validate < approve < fetch")).toBe("custom@*.#.*.*.*");
     expect(readRefusalReason("custom@")).toBe("custom@");
     expect(readRefusalReason("MISSING_PRECONDITION")).toBe("MISSING_PRECONDITION");
+    expect(readRefusalReason("UNDRAWABLE_FORMULA")).toBe("UNDRAWABLE_FORMULA");
     expect(readRefusalReason("Error in applyDraft")).toBe("Error");
     expect(readRefusalReason("Error in unknown")).toBe("Error");
     expect(readRefusalReason("SigmaValidationError(fontSizeRange) in validate")).toBe("SigmaValidationError(fontSizeRange)");

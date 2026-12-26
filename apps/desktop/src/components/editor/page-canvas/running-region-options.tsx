@@ -1,6 +1,7 @@
 "use client";
 import { Button } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/settings";
+import { Segmented } from "@/components/ui/Segmented";
 import {
   describeRunningRegionPageExceptions,
   getRunningRegionPageRange,
@@ -201,7 +202,7 @@ export function RunningRegionOptions({
           setOpen((current) => !current);
         }}
       >
-        <Icon size={15} aria-hidden="true" />
+        <Icon size={14} aria-hidden="true" />
       </button>
       {open && createPortal(
         <div
@@ -237,21 +238,20 @@ export function RunningRegionOptions({
           )}
           <section className="page-running-options-section">
             <p className="page-running-options-caption" id={`${cardId}-range`}>{t("running.range.caption")}</p>
-            <div className="page-running-options-range" role="radiogroup" aria-labelledby={`${cardId}-range`}>
+            <Segmented fill className="page-running-options-range" role="radiogroup" aria-labelledby={`${cardId}-range`}>
               {RANGES.map((option) => (
                 <button
                   key={option}
                   type="button"
                   role="radio"
                   aria-checked={range === option}
-                  className="page-running-options-range-option"
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => onPageRangeChange(option)}
                 >
                   {t(`running.range.${option}`)}
                 </button>
               ))}
-            </div>
+            </Segmented>
             <label className="page-running-options-row">
               <span>{t("running.showOnPage", { replace: { region: label } })}</span>
               <Switch

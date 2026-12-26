@@ -51,7 +51,7 @@ export function LedgerSchemaFailurePanel({ failure, reloading = false, onReload 
       <div className={styles.card}>
         <header className={styles.header}>
           <span className={styles.headerIcon} aria-hidden="true">
-            <AlertTriangle size={20} />
+            <AlertTriangle size={18} />
           </span>
           <div className={styles.headerText}>
             <h2 className={styles.title}>{t("ledger.title")}</h2>
@@ -104,7 +104,7 @@ export function LedgerSchemaFailurePanel({ failure, reloading = false, onReload 
               <span className={styles.promptHint}>{t("ledger.promptHint")}</span>
             </div>
             <Button tone="primary" onClick={() => void copyPrompt()}>
-              {copyState === "copied" ? <Check size={15} /> : <ClipboardCopy size={15} />}
+              {copyState === "copied" ? <Check size={14} /> : <ClipboardCopy size={14} />}
               {copyState === "copied" ? t("ledger.copied") : t("ledger.copyPrompt")}
             </Button>
           </div>
@@ -123,7 +123,7 @@ export function LedgerSchemaFailurePanel({ failure, reloading = false, onReload 
 
         <div className={styles.actions}>
           <Button onClick={onReload} disabled={reloading}>
-            <RotateCcw size={15} />
+            <RotateCcw size={14} />
             {reloading ? t("ledger.reloading") : t("action.reloadShort")}
           </Button>
         </div>

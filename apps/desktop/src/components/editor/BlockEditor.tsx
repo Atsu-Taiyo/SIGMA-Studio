@@ -90,6 +90,9 @@ export function BlockEditor(props: BlockEditorProps) {
     return <CodeBlockEditor {...props} block={block} nested={false} />;
   }
 
+  // 区間の開始は中身を持たない。紙の境目は紙面が描く。
+  if (block.type === "pageSection") return null;
+
   return <ProblemEditor {...props} block={block} />;
 }
 
@@ -169,16 +172,16 @@ function BlockFrame({
       {!nested && (
         <div className="block-actions">
           <button type="button" className="icon-button small" title={t("block.moveUp")} aria-label={t("block.moveUp")} onClick={() => onMove(block.id, "up")}>
-            <ArrowUp size={15} />
+            <ArrowUp size={14} />
           </button>
           <button type="button" className="icon-button small" title={t("block.moveDown")} aria-label={t("block.moveDown")} onClick={() => onMove(block.id, "down")}>
-            <ArrowDown size={15} />
+            <ArrowDown size={14} />
           </button>
           <button type="button" className="icon-button small" title={t("block.duplicate")} aria-label={t("block.duplicate")} onClick={() => onDuplicate(block.id)}>
-            <Copy size={15} />
+            <Copy size={14} />
           </button>
           <button type="button" className="icon-button small danger" title={t("block.delete")} aria-label={t("block.delete")} onClick={() => onDelete(block.id)}>
-            <Trash2 size={15} />
+            <Trash2 size={14} />
           </button>
         </div>
       )}
@@ -190,7 +193,7 @@ function BlockFrame({
 function SectionEditor({ block, onChange, ...props }: TypedBlockProps<SigmaBlock & { type: "section" }>) {
   const t = useT("editor");
   return (
-    <BlockFrame {...props} block={block} label={t("block.section")} icon={<ListPlus size={15} />}>
+    <BlockFrame {...props} block={block} label={t("block.section")} icon={<ListPlus size={14} />}>
       <input
         className="section-title-input"
         style={{ textAlign: block.align ?? "left" }}
@@ -208,7 +211,7 @@ function SectionEditor({ block, onChange, ...props }: TypedBlockProps<SigmaBlock
 function HeadingEditor({ block, onChange, ...props }: TypedBlockProps<HeadingNode>) {
   const t = useT("editor");
   return (
-    <BlockFrame {...props} block={block} label={t("block.headingLevel", { level: block.level })} icon={<PenLine size={15} />}>
+    <BlockFrame {...props} block={block} label={t("block.headingLevel", { level: block.level })} icon={<PenLine size={14} />}>
       <RichTextEditor
         block={block}
         className={`rich-text heading-editor heading-${block.level}`}
@@ -230,7 +233,7 @@ function HeadingEditor({ block, onChange, ...props }: TypedBlockProps<HeadingNod
 function ParagraphEditor({ block, onChange, nested, ...props }: TypedBlockProps<ParagraphNode>) {
   const t = useT("editor");
   return (
-    <BlockFrame {...props} nested={nested} block={block} label={nested ? "" : t("block.paragraph")} icon={<PenLine size={15} />}>
+    <BlockFrame {...props} nested={nested} block={block} label={nested ? "" : t("block.paragraph")} icon={<PenLine size={14} />}>
       <RichTextEditor
         block={block}
         placeholder={t("block.paragraph")}
@@ -254,7 +257,7 @@ function QuoteBlockEditor({ block, onChange, nested, ...props }: TypedBlockProps
   const t = useT("editor");
 
   return (
-    <BlockFrame {...props} nested={nested} block={block} label={nested ? "" : t("block.quote")} icon={<Quote size={15} />}>
+    <BlockFrame {...props} nested={nested} block={block} label={nested ? "" : t("block.quote")} icon={<Quote size={14} />}>
       <TextFlowEditor
         blocks={[block]}
         selectedId={props.selectedId}
@@ -278,7 +281,7 @@ function CodeBlockEditor({ block, onChange, nested, ...props }: TypedBlockProps<
   const t = useT("editor");
 
   return (
-    <BlockFrame {...props} nested={nested} block={block} label={nested ? "" : t("block.code")} icon={<Code size={15} />}>
+    <BlockFrame {...props} nested={nested} block={block} label={nested ? "" : t("block.code")} icon={<Code size={14} />}>
       <TextFlowEditor
         blocks={[block]}
         selectedId={props.selectedId}
@@ -304,7 +307,7 @@ function ListEditor({ block, onChange, nested, ...props }: TypedBlockProps<Extra
   const editPolicy = useTextFlowEditPolicy();
 
   return (
-    <BlockFrame {...props} nested={nested} block={block} label={nested ? "" : t("block.list")} icon={<ListPlus size={15} />}>
+    <BlockFrame {...props} nested={nested} block={block} label={nested ? "" : t("block.list")} icon={<ListPlus size={14} />}>
       <TextFlowEditor
         blocks={[block]}
         selectedId={props.selectedId}
@@ -328,7 +331,7 @@ function BoxBlockEditor({ block, onChange, ...props }: TypedBlockProps<BoxBlockN
   const editPolicy = useTextFlowEditPolicy();
 
   return (
-    <BlockFrame {...props} block={block} label={t("block.box")} icon={<PenLine size={15} />}>
+    <BlockFrame {...props} block={block} label={t("block.box")} icon={<PenLine size={14} />}>
       <TextFlowEditor
         blocks={block.blocks}
         selectedId={props.selectedId}
@@ -363,7 +366,7 @@ function textFlowBlockToBoxBlockChild(block: TextFlowBlock, t: Translate<"editor
 function ProblemEditor({ block, onChange, ...props }: TypedBlockProps<ProblemNode>) {
   const t = useT("editor");
   return (
-    <BlockFrame {...props} block={block} label={t("block.problem")} icon={<FileQuestion size={15} />}>
+    <BlockFrame {...props} block={block} label={t("block.problem")} icon={<FileQuestion size={14} />}>
       <div className="semantic-block-header">
         <div className="semantic-block-title">
           <span>{t("block.problem")}</span>

@@ -50,6 +50,16 @@ export interface FlowFramePiece {
   openBottom: boolean;
 }
 
+/** ユニットのうち 1 つの領域 (ページ・段) に見えている部分。座標は紙面の絶対値。 */
+export interface FlowUnitPiece {
+  /** 領域の通し番号。別のユニットの片が同じ領域にあるかの判定に使う。 */
+  region: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface FlowColumnRulePiece {
   x: number;
   y: number;
@@ -65,6 +75,11 @@ export interface FlowRenderPlan {
   fragmentSources: Record<string, FlowFragmentSource>;
   fragmentReplicas: Record<string, FlowFragmentReplica[]>;
   framePieces: Record<string, FlowFramePiece[]>;
+  /**
+   * ユニットが見えている領域ごとの矩形 (読む順)。ユニットの要素は切り取られず自然配置の高さのまま
+   * なので、分かれたユニットの上に重ねる操作はこの矩形を使う。
+   */
+  unitPieces: Record<string, FlowUnitPiece[]>;
   /**
    * 複数の領域に分かれたユニットの、描かれた内容の末尾 (ユニット上端からの相対 y)。
    * サイド注の括弧とリサイズつまみを、自然配置の高さではなく実際に描いた末尾に合わせる。
@@ -125,6 +140,7 @@ export function planFlowRender(
     fragmentSources: {},
     fragmentReplicas: {},
     framePieces: {},
+    unitPieces: {},
     visualEnds: {},
     sideNoteLabelYs: {},
     markerDisplacements: {},
@@ -282,8 +298,18 @@ function planFramePieces(
       note(piece.regionIndex, piece.y, piece.y + piece.height + (blank.closingChrome ?? 0), region?.dx ?? 0);
     }
   }
-  const segments = [...byRegion.entries()].sort(([a], [b]) => a - b).map(([, extent]) => extent);
+  const segments = [...byRegion.entries()].sort(([a], [b]) => a - b).map(([region, extent]) => ({ region, ...extent }));
   const unitTop = unit.top + unitDisplacement.dy;
+  plan.unitPieces[unit.id] = segments.map((segment, index) => {
+    const top = index === 0 ? Math.min(segment.top, unitTop) : segment.top;
+    return {
+      region: segment.region,
+      x: round(unit.left + segment.x),
+      y: round(top),
+      width: round(unit.width),
+      height: round(Math.max(1, segment.bottom - top)),
+    };
+  });
   const columnOrigin = unit.columnOrigin;
   if (columnOrigin) {
     plan.columnRulePieces[unit.id] = segments.map(segment => ({

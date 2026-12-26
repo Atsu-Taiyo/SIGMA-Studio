@@ -1,10 +1,11 @@
 "use client";
 
-import { ChevronRight, FileText, Folder, FolderOpen, LayoutGrid, RefreshCw, Search } from "lucide-react";
+import { ChevronRight, CircleAlert, FileText, Folder, FolderOpen, LayoutGrid, RefreshCw, Search, SearchX } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 
-import { IconButton } from "@/components/ui/Button";
+import { Button, IconButton } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { SearchField } from "@/components/ui/SearchField";
 import { Select } from "@/components/ui/Select";
 import { DocumentTitleText } from "@/features/rendering/adapters/react";
@@ -281,13 +282,10 @@ function FilesPanelView({ documents, activeFileId, openFileIds, onOpenFile, onOp
         </div>
       )}
       {state.kind === "error" && (
-        <div className={styles.state} role="alert">
-          <span>{t("rightDock.files.loadFailed")}</span>
-          <button type="button" className="button" onClick={reload}>{t("rightDock.files.retry")}</button>
-        </div>
+        <EmptyState role="alert" icon={CircleAlert} message={t("rightDock.files.loadFailed")} action={<Button onClick={reload}>{t("rightDock.files.retry")}</Button>} />
       )}
       {data && rows.length === 0 && (
-        <div className={styles.state}>{searching ? t("rightDock.files.noResults") : t("rightDock.files.empty")}</div>
+        <EmptyState icon={searching ? SearchX : FileText} message={searching ? t("rightDock.files.noResults") : t("rightDock.files.empty")} />
       )}
       {data && rows.length > 0 && (
         <FileTreeList
@@ -316,8 +314,8 @@ function FilesPanelView({ documents, activeFileId, openFileIds, onOpenFile, onOp
                     style={style}
                     onClick={() => toggleFolder(node.id)}
                   >
-                    <ChevronRight size={13} className={styles.chevron} data-open={open} aria-hidden="true" />
-                    {open ? <FolderOpen size={15} className={styles.icon} aria-hidden="true" /> : <Folder size={15} className={styles.icon} aria-hidden="true" />}
+                    <ChevronRight size={14} className={styles.chevron} data-open={open} aria-hidden="true" />
+                    {open ? <FolderOpen size={14} className={styles.icon} aria-hidden="true" /> : <Folder size={14} className={styles.icon} aria-hidden="true" />}
                     <span className={styles.label}><span className={styles.title}>{node.name}</span></span>
                     <span className={styles.count}>{node.fileCount}</span>
                   </button>
@@ -343,7 +341,7 @@ function FilesPanelView({ documents, activeFileId, openFileIds, onOpenFile, onOp
                   onClick={() => onOpenFile(node.id)}
                 >
                   {searching ? null : <span style={{ width: 13 }} aria-hidden="true" />}
-                  <FileText size={15} className={styles.icon} aria-hidden="true" />
+                  <FileText size={14} className={styles.icon} aria-hidden="true" />
                   <span className={styles.label}>
                     <span className={styles.title}><DocumentTitleText title={node.title} /></span>
                     {searching && node.folderPath.length > 0 && <span className={styles.path}>{node.folderPath.join(" / ")}</span>}

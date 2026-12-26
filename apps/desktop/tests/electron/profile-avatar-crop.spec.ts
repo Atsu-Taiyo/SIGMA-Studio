@@ -82,7 +82,7 @@ test("the picture crop picks the part of tall and wide photos, cancels cleanly a
 
     const openProfile = async () => {
       await account.click();
-      await page.getByRole("button", { name: "名前とアイコンを変更" }).click();
+      await page.getByRole("menuitem", { name: "名前とアイコンを変更" }).click();
       const dialog = page.getByRole("dialog", { name: "名前とアイコン" });
       await expect(dialog).toBeVisible();
       return dialog;

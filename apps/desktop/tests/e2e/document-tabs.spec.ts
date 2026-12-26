@@ -4,6 +4,7 @@ import { sampleDocument } from "@/lib/sample-document";
 import type { SigmaDocument } from "@/types/sigma-doc";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { openMaterialList } from "./material-list";
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 820 });
@@ -68,7 +69,7 @@ test.beforeEach(async ({ page }) => {
       if (!document || revision === undefined) {
         return {
           ok: false as const,
-          error: "教材を読み込めませんでした。",
+          error: "教材を読み込めませんでした",
           failureKind: "missing" as const,
         };
       }
@@ -86,7 +87,7 @@ test.beforeEach(async ({ page }) => {
     ) => {
       const currentRevision = revisions.get(fileId);
       if (currentRevision === undefined) {
-        return { ok: false, error: "教材が見つかりません。" };
+        return { ok: false, error: "教材が見つかりません" };
       }
       if (options.expectedRevision !== currentRevision) {
         return {
@@ -211,12 +212,10 @@ test("creates, switches, closes, and reopens Chrome-like document tabs", async (
   await expect(page.locator(".document-tab")).toHaveCount(1);
   await expect(page.getByLabel("教材タイトル")).toHaveValue("教材A");
 
-  await page.getByRole("button", { name: "教材一覧" }).click();
-  const libraryDialog = page.getByRole("dialog", { name: "教材一覧" });
-  await expect(libraryDialog).toBeVisible();
+  const libraryDialog = await openMaterialList(page);
   await expect(libraryDialog.getByRole("button", { name: "閉じる", exact: true })).toHaveCount(1);
   expect(await libraryDialog.evaluate((element) => element.parentElement?.parentElement === document.body)).toBe(true);
-  const documentBRow = page.locator(".document-library-item").filter({ hasText: "教材B" });
+  const documentBRow = libraryDialog.getByRole("listitem").filter({ hasText: "教材B" });
   await expect(documentBRow).toBeVisible();
   await documentBRow.hover();
   await documentBRow.getByRole("button", { name: "削除" }).click();

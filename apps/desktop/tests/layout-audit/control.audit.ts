@@ -1,0 +1,206 @@
+import { createCanvas, loadImage } from "@napi-rs/canvas";
+import { expect, test, type Page } from "@playwright/test";
+import { auditPagination, EXCLUDED_SELECTOR, FRAGMENT_ROOT_SELECTOR } from "../e2e/pagination-audit";
+import { captureEditorPages, comparePageTextPositions, type EditorTextRun, type PdfTextItem } from "../electron/pdf-parity-metrics";
+import { checkFrameEdges, type Picture } from "./box-checks";
+import { measureBoxes } from "./box-measure";
+import { readScreenRules } from "./design-rules";
+import { MATERIAL_SELECTOR } from "./material";
+import { measureScreen } from "./screen-measure";
+
+/**
+ * The detector's own control: a page that keeps every rule shows nothing, and a page with one seeded
+ * break per rule shows exactly that break, measured. Runs in Chromium in a few seconds, before the tour.
+ */
+const RULES = readScreenRules();
+const ROOT = ":root { --space-xs: 4px; --space-sm: 8px; --space-md: 12px; --space-lg: 16px; --space-xl: 24px; --radius-control: 10px; --radius-round: 999px; --radius-tool: 7px; }";
+const GOOD = `
+  <style>${ROOT} body { margin: 0; font: 13px sans-serif; }
+    .row { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-md); }
+    .button { height: 34px; padding: 0 var(--space-md); border-radius: var(--radius-control); font-size: 12px; border: 1px solid #ccc; background: #fff; }
+    .label { font-size: 13px; }
+  </style>
+  <div class="row"><span class="label">名前</span><button class="button" data-tone="secondary" data-size="md">保存</button><button class="button" data-tone="secondary" data-size="md">閉じる</button></div>
+  <div class="page-canvas"><p style="font-size: 15.5px; padding: 7px">教材の本文は対象外</p></div>`;
+
+const BAD = `
+  <style>${ROOT} body { margin: 0; font: 13px sans-serif; }
+    .row { display: flex; align-items: center; gap: 20px; padding: var(--space-md); }
+    .button { height: 34px; padding: 0 var(--space-md); border-radius: var(--radius-control); font-size: 12px; border: 1px solid #ccc; background: #fff; }
+    .short { height: 31px; }
+    .odd { font-size: 15px; }
+    .low { margin-top: 9px; }
+    .clip { width: 60px; overflow: hidden; white-space: nowrap; }
+    .pill { width: 40px; white-space: nowrap; border: 1px solid #ccc; }
+    .cover { position: relative; left: -30px; }
+    .off { position: fixed; left: 780px; top: 10px; width: 80px; height: 34px; }
+  </style>
+  <div class="row"><span class="odd">名前</span><button class="button short" data-tone="secondary" data-size="md">保存</button><button class="button low" data-tone="secondary" data-size="sm">閉じる</button><button class="button cover" data-tone="secondary" data-size="md">戻る</button></div>
+  <div class="clip">とても長い説明文がここで切れてしまう</div>
+  <button class="pill">はみ出すラベルです</button>
+  <button class="off">外</button>`;
+
+test("the screen detector stays quiet on a page that keeps the rules", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 400 });
+  await page.setContent(GOOD);
+  const { issues } = await page.evaluate(measureScreen, { rules: RULES, exclude: MATERIAL_SELECTOR });
+  expect(issues).toEqual([]);
+});
+
+test("the screen detector names each seeded break with how far it is off", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 400 });
+  await page.setContent(BAD);
+  const { issues } = await page.evaluate(measureScreen, { rules: RULES, exclude: MATERIAL_SELECTOR });
+  const found = (rule: string, property?: string) => issues.filter((issue) => issue.rule === rule && (!property || issue.property.startsWith(property)));
+  expect(found("font-size-scale")[0]).toMatchObject({ value: 15, deviation: 1 });
+  expect(found("spacing-scale", "column-gap")[0]).toMatchObject({ value: 20, deviation: 2 });
+  expect(found("button-height").map((issue) => [issue.value, issue.expected])).toEqual(expect.arrayContaining([[31, 34], [34, 30]]));
+  expect(found("row-align", "center")[0]!.deviation).toBeGreaterThan(0);
+  expect(found("text-clipped")[0]!.deviation).toBeGreaterThan(20);
+  expect(found("text-spill")[0]!.deviation).toBeGreaterThan(5);
+  expect(found("overlap").length).toBeGreaterThan(0);
+  expect(found("outside-window")[0]).toMatchObject({ value: 60 });
+  // Each finding carries a signature without positions, so the same rule on the same CSS keeps its id.
+  for (const issue of issues) expect(issue.signature).not.toMatch(/\d+px|\d+,\d+/);
+});
+
+/**
+ * A page as the editor lays it out, cut down: a scroll area shorter than the page (as on screen), and a
+ * box whose piece is cut with the same kind of `clip-path` the app writes (`max()` with `%`).
+ */
+const PAPER = `
+  <style>body { margin: 0; font: 16px/20px sans-serif; } .shell { height: 300px; overflow: hidden; }
+    .editor-canvas { height: 300px; overflow: auto; } .page-canvas { position: relative; width: 400px; height: 1000px; }
+    .page-flow { position: absolute; inset: 0; overflow-y: clip; }
+    .sigma-doc-box-block { margin: 40px 20px 0; border: 2px solid #111; clip-path: inset(-10px 0px max(0px, 100% - 150px) -20px); }
+    p { margin: 0; }
+  </style>
+  <div class="shell"><section class="editor-canvas"><div class="page-canvas" data-page-count="1" data-page-height="1000" data-page-stride="1000"><div class="page-flow">
+    <section class="sigma-doc-box-block" data-sigma-doc-id="box">${Array.from({ length: 10 }, (_, index) => `<p data-sigma-doc-id="p${index}">行${index}</p>`).join("")}</section>
+    <p data-sigma-doc-id="after" style="margin-top: 500px">画面の外の行</p>
+  </div></div></section></div>`;
+
+test("pieces are cut where clip-path's max() and % put the cut, and the scroll area does not cut the page", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 300 });
+  await page.setContent(PAPER);
+  const measured = await page.evaluate(measureBoxes, { excluded: EXCLUDED_SELECTOR, fragmentRoots: FRAGMENT_ROOT_SELECTOR, marginsMm: { top: 0, right: 0, bottom: 0, left: 0 }, columns: 1, columnGapMm: 0 });
+  // The box starts at 40px and its piece shows its top 150px: lines past 190px are hidden.
+  expect(measured.frames).toHaveLength(1);
+  expect(measured.frames[0]!.visBottom).toBeCloseTo(190, 0);
+  const texts = measured.items.map((item) => item.text);
+  expect(texts).toContain("行6");
+  expect(texts).not.toContain("行8");
+  // Below the 300px scroll area, still on the page.
+  expect(texts).toContain("画面の外の行");
+  const audit = await auditPagination(page, { marginTopMm: 0, marginBottomMm: 0, pageHeightMm: 1000 * 25.4 / 96 });
+  expect(audit.lines.map((line) => line.text)).toContain("画面の外の行");
+  expect(audit.lines.map((line) => line.text)).not.toContain("行8");
+});
+
+/**
+ * A framed problem area cut by a page break, as `problem-area-view.tsx` draws it: the section keeps its
+ * box model with a transparent border (`.frame-split`) and runs past the cut, and each visible piece is
+ * an `aria-hidden` child (`ProblemAreaFrameFragmentPieces`) with the engine's rect, open at the cut.
+ * MISS.md R8: the piece ends at its last line, not at the body's edge. Beside it, an uncut framed area.
+ */
+const SPLIT_FRAME = (coverLeftLine: boolean) => `
+  <style>body { margin: 0; font: 16px/20px sans-serif; background: #fff; }
+    .page-canvas { position: relative; width: 800px; height: 1000px; }
+    .page-flow { position: absolute; inset: 0; overflow-y: clip; }
+    p { margin: 0; }
+    .problem-area-flow-unit.with-frame { box-sizing: border-box; padding: 8px 10px; border-left: 2px solid #111; border-right: 2px solid #111; }
+    .problem-area-flow-unit.with-frame.first-frame-area { border-top: 2px solid #111; }
+    .problem-area-flow-unit.with-frame.last-frame-area { border-bottom: 2px solid #111; }
+    .problem-area-flow-unit.with-frame.frame-split { border-color: transparent; }
+  </style>
+  <section class="editor-canvas"><div class="page-canvas" data-page-count="1" data-page-height="1000" data-page-stride="1000"><div class="page-flow">
+    <section class="problem-area-flow-unit with-frame frame-split first-frame-area last-frame-area" data-problem-area="prompt" data-problem-id="q_split"
+      style="position: absolute; left: 20px; top: 40px; width: 360px; height: 1200px">
+      <div aria-hidden="true" class="problem-area-flow-unit with-frame first-frame-area" style="position: absolute; left: -2px; top: -2px; width: 360px; height: 250px; margin: 0; padding: 0; pointer-events: none"></div>
+      ${Array.from({ length: 11 }, (_, index) => `<p data-sigma-doc-id="s${index}">行${index}</p>`).join("")}
+    </section>
+    <section class="problem-area-flow-unit with-frame first-frame-area last-frame-area" data-problem-area="prompt" data-problem-id="q_whole"
+      style="position: absolute; left: 420px; top: 40px; width: 360px">
+      ${Array.from({ length: 4 }, (_, index) => `<p data-sigma-doc-id="w${index}">行${index}</p>`).join("")}
+    </section>
+    ${coverLeftLine ? `<div style="position: absolute; left: 10px; top: 150px; width: 20px; height: 80px; background: #fff"></div>` : ""}
+  </div></div></section>`;
+
+async function measureSplitFrame(page: Page, coverLeftLine: boolean) {
+  await page.setViewportSize({ width: 800, height: 1000 });
+  await page.setContent(SPLIT_FRAME(coverLeftLine));
+  const measured = await page.evaluate(measureBoxes, { excluded: EXCLUDED_SELECTOR, fragmentRoots: FRAGMENT_ROOT_SELECTOR, marginsMm: { top: 0, right: 0, bottom: 0, left: 0 }, columns: 1, columnGapMm: 0 });
+  const image = await loadImage(await page.screenshot({ clip: { x: 0, y: 0, width: 800, height: 1000 } }));
+  const canvas = createCanvas(image.width, image.height);
+  const context = canvas.getContext("2d");
+  context.drawImage(image, 0, 0);
+  const picture: Picture = { width: image.width, height: image.height, rgba: context.getImageData(0, 0, image.width, image.height).data };
+  return { measured, issues: checkFrameEdges(measured.frames, new Map([[0, picture]]), "editor") };
+}
+
+test("a cut framed problem area is measured by the pieces it draws, not by its lineless section", async ({ page }) => {
+  const { measured, issues } = await measureSplitFrame(page, false);
+  const split = measured.frames.filter((frame) => frame.key === "q_split:prompt");
+  // One piece, from the section's top edge to the piece's open bottom (40 + 250), not to the paper's edge.
+  expect(split).toHaveLength(1);
+  expect(split[0]!.visTop).toBeCloseTo(40, 0);
+  expect(split[0]!.visBottom).toBeCloseTo(290, 0);
+  expect(split[0]!.bottom).toBeGreaterThan(split[0]!.visBottom);
+  // The lines inside still belong to the cut area's frame.
+  expect(measured.items.find((item) => item.text === "行3")?.frames).toEqual(["q_split:prompt"]);
+  expect(measured.frames.filter((frame) => frame.key === "q_whole:prompt")).toHaveLength(1);
+  expect(issues).toEqual([]);
+});
+
+test("a cut piece whose side line really breaks is still reported", async ({ page }) => {
+  const { issues } = await measureSplitFrame(page, true);
+  expect(issues.map((issue) => [issue.kind, issue.property, issue.detail.split(":")[0]])).toEqual([["side-gap-at-cut", "left line drawn", "q_split"]]);
+});
+
+/**
+ * Lists cut by a page break, as the editor draws them: the source on page 1 shows only its top through
+ * `--text-flow-box-fragment-visible-height` (and the `clip-path` the app writes from it, which also cuts a
+ * line wider than the list at its right edge), and page 2 shows the rest in a viewport over a copy moved
+ * up. The PDF holds each item once, on the page it is seen on, and nothing of what is cut at the side.
+ */
+const SPLIT = `
+  <style>body { margin: 0; font: 16px/20px sans-serif; } .editor-canvas { height: 400px; overflow: auto; }
+    .page-canvas { position: relative; width: 400px; height: 640px; }
+    .page-flow { position: absolute; inset: 0; }
+    ul, ol { position: absolute; left: 40px; margin: 0; padding-left: 24px; width: 300px; }
+    li { height: 20px; }
+    .text-flow-box-fragment-source { clip-path: inset(-300px 0 max(0px, 100% - var(--text-flow-box-fragment-visible-height, 100%)) 0); }
+    .page-flow-extension-fragment { position: absolute; left: 0; width: 400px; height: 40px; top: 340px; overflow: hidden; }
+  </style>
+  <section class="editor-canvas"><div class="page-canvas" data-page-count="2" data-page-height="300" data-page-stride="320"><div class="page-flow">
+    <ol class="text-flow-box-fragment-source" style="top: 60px; --text-flow-box-fragment-visible-height: 40px"><li>一の項目</li><li>二の項目</li><li>隠れた番号</li></ol>
+    <ul class="text-flow-box-fragment-source" style="top: 180px; --text-flow-box-fragment-visible-height: 40px"><li style="white-space: nowrap">見える項目${"の続き".repeat(10)}</li><li>次の項目</li><li>続きの項目</li><li>最後の項目</li></ul>
+    <div class="page-flow-extension-fragment"><ul style="top: -40px"><li>見える項目</li><li>次の項目</li><li>続きの項目</li><li>最後の項目</li></ul></div>
+  </div></div></section>`;
+
+const textOf = (runs: readonly EditorTextRun[] | undefined) => (runs ?? []).map((run) => run.str);
+
+test("the PDF comparison counts only the part of a cut list that its page shows", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 400 });
+  await page.setContent(SPLIT);
+  const { textRuns } = await captureEditorPages(page, [0, 1], { captureImages: false });
+  // Page 1: the first two items of each list and their numbers. The rest is drawn on page 2.
+  const [wide, ...others] = textRuns.get(0)!.splice(2, 1);
+  expect(others).toEqual([]);
+  expect(textOf(textRuns.get(0))).toEqual(["一の項目", "二の項目", "次の項目", "1.", "2."]);
+  // The wide line keeps only what shows left of the list's right edge (40 + 24 + 300 px).
+  expect(wide!.str.startsWith("見える項目の続き")).toBe(true);
+  expect(wide!.str.length).toBeLessThan(35);
+  expect(Math.max(...wide!.chars!.map((char) => char.x + char.width / 2))).toBeLessThanOrEqual(364);
+  expect(wide!.x + wide!.width).toBeGreaterThan(340);
+  expect(textOf(textRuns.get(1))).toEqual(["続きの項目", "最後の項目"]);
+
+  // With the PDF holding what page 1 shows, nothing is off; a character the PDF really lacks is still found.
+  const pdfOf = (runs: readonly EditorTextRun[]): PdfTextItem[] => runs.map((run) => ({
+    pageIndex: run.pageIndex, str: run.str, x: run.x, baselineY: run.baselineY, width: run.width, height: run.height, fontName: "f",
+  }));
+  const shown = [wide!, ...textRuns.get(0)!];
+  expect(comparePageTextPositions(0, shown, pdfOf(shown)).charCountMismatches).toEqual([]);
+  const missing = comparePageTextPositions(0, shown, pdfOf(shown.filter((run) => run.str !== "次の項目")));
+  expect(missing.charCountMismatches.map((entry) => entry.char)).toContain("次");
+});

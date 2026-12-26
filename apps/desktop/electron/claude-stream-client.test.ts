@@ -301,11 +301,18 @@ describe("ClaudeStreamClient", () => {
 
   it("sends PDF document blocks alongside images and forwards the selected Fable model", async () => {
     const { client, dir } = createClient();
+    // 読む単位 (3MB) をまたいでも、base64 の境目がずれないこと。
+    const large = Buffer.alloc(3 * 1024 * 1024 + 1, 7);
+    writeFileSync(path.join(dir, "worksheet.pdf"), "%PDF");
+    writeFileSync(path.join(dir, "large.pdf"), large);
     await client.runTurn({
       instruction: "Read the worksheet",
       model: "claude-fable-5-1",
       images: [{ mediaType: "image/png", dataBase64: "AAAA" }],
-      documents: [{ title: "worksheet.pdf", dataBase64: "JVBERg==" }],
+      documents: [
+        { title: "worksheet.pdf", filePath: path.join(dir, "worksheet.pdf") },
+        { title: "large.pdf", filePath: path.join(dir, "large.pdf") },
+      ],
     });
     client.dispose();
     const message = JSON.parse(readFileSync(path.join(dir, "fake-last-message.json"), "utf8"));
@@ -313,8 +320,18 @@ describe("ClaudeStreamClient", () => {
       { type: "text", text: "Read the worksheet" },
       { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } },
       { type: "document", title: "worksheet.pdf", source: { type: "base64", media_type: "application/pdf", data: "JVBERg==" } },
+      { type: "document", title: "large.pdf", source: { type: "base64", media_type: "application/pdf", data: large.toString("base64") } },
     ]);
     expect(readFakeCapture(dir).argv).toContain("claude-fable-5-1");
+  });
+
+  it("fails the turn instead of hanging when an attached PDF can no longer be read", async () => {
+    const { client, dir } = createClient();
+    await expect(client.runTurn({
+      instruction: "Read the worksheet",
+      documents: [{ title: "gone.pdf", filePath: path.join(dir, "gone.pdf") }],
+    })).rejects.toThrow("ENOENT");
+    client.dispose();
   });
 
   it("sends only a text block when no images are provided", async () => {

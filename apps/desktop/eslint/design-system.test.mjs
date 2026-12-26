@@ -29,6 +29,71 @@ const exceptionJsxTester = new RuleTester({
 const value = { messageId: "value" };
 const component = { messageId: "component" };
 
+describe("JSX の style で組み立てた値", () => {
+  jsxTester.run("spacing-token", rules["spacing-token"], {
+    valid: [
+      'const gap = "var(--space-sm)"; <div style={{ padding: gap, left: `${x}px`, width: w + "px", "--x": `${x}px` }} />',
+      'const gap = "13px"; function Panel(gap) { return <div style={{ gap }} />; }',
+      'let gap = "13px"; gap = props.gap; <div style={{ gap }} />',
+      'const a = b; const b = a; <div style={{ padding: a }} />',
+      '<div style={{ padding: compact ? "var(--space-sm)" : "var(--space-md)", margin: offset ?? 1 }} />',
+      '<div style={{ gap: active && "var(--space-sm)", padding: `var(--space-${size})`, margin: `${ratio}%` }} />',
+      'const base = { padding: "13px" }; <div style={{ ...base, padding: "var(--space-sm)" }} />',
+      'const styles = { panel: { padding: 1 }, other: { padding: 13 } }; <div style={styles.panel} />',
+      'const style = useMemo(() => ({ padding: "var(--space-sm)", left: `${x}px` }), [x]); <div style={style} />',
+      'const padding = "var(--space-sm)"; <div style={{ padding: padding ?? 13, gap: false && 7, margin: 1 || 8 }} />',
+      'import { useMemo } from "./other"; <div style={useMemo(() => ({ padding: 13 }))} />',
+      'const gap = 1; <div style={{ padding: `${gap}px`, margin: `${n}vw`, gap: "var(--space-" + size + ")" }} />',
+      'function panel(w) { function other() { return { padding: 9 }; } return { width: `${w}px`, gap: 2 }; } <div style={panel(width)} />',
+      'function panel() { return panel(); } <div style={panel()} />',
+    ],
+    invalid: [
+      { code: 'const gap = "13px"; const inset = gap; <div style={{ padding: inset }} />', errors: [value] },
+      { code: 'let gap = 13; <div style={{ gap }} />', errors: [value] },
+      { code: '<div style={{ padding: compact ? "6px" : "10px" }} />', errors: [value] },
+      { code: '<div style={{ gap: active && 8, margin: offset || "9px", padding: size ?? 10 }} />', errors: [value, value, value] },
+      { code: '<div style={{ padding: `${n}px`, gap: n + "px", margin: "1" + "3px" }} />', errors: [value, value, value] },
+      { code: 'const n = compact ? 1 : 13; <div style={{ padding: `${n}px` }} />', errors: [value] },
+      { code: 'const base = { padding: "13px" }; <><div style={base} /><div style={{ ...base }} /></>', errors: [value] },
+      { code: 'const styles = { panel: { padding: "13px" } }; <div style={styles.panel} />', errors: [value] },
+      { code: 'const base = { margin: 5 }; <div style={{ ...(active && base), ...props.style }} />', errors: [value] },
+      { code: 'const style = useMemo(() => ({ padding: "13px" }), []); <div style={style} />', errors: [value] },
+      { code: 'function panel(w) { if (!w) return { gap: 1 }; return { padding: "13px", width: w }; } <div style={panel(width)} />', errors: [value] },
+      { code: 'const style = gap => ({ gap }); <div style={style(13)} />', errors: [value] },
+      { code: '<div style={panel()} />; function panel() { return { gap: 13 }; }', errors: [value] },
+      { code: 'const gap = 4; <div style={{ padding: gap + 1 }} />', errors: [value] },
+    ],
+  });
+
+  tsxTester.run("color-token", rules["color-token"], {
+    valid: [
+      'const ink = "var(--text-primary)"; <div style={{ border: "1px solid " + ink, color: active ? ink : "currentColor" }} />',
+      'const base = { width: `${w}px`, "--x": x + "px" }; <div style={{ ...base, color: props.color }} />',
+      'const panel = (w: number) => ({ left: `${x}px`, width: w, color: "var(--accent)" }); <div style={React.useMemo(() => panel(w), [w])} />',
+    ],
+    invalid: [
+      { code: 'const color = "#123456" as const; <div style={{ border: "1px solid " + color }} />', errors: [value] },
+      { code: '<div style={{ border: w + "px solid #123456", background: `rgb(${r} 0 0)` }} />', errors: [value, value] },
+      { code: 'const base = { background: "#fff" } satisfies CSSProperties; <div style={{ ...base, color: "#123456" }} />', errors: [value, value] },
+      { code: 'const style = React.useMemo(() => { const color = "#abc"; return { color }; }, []); <div style={style} />', errors: [value] },
+      { code: 'import { useMemo as memo } from "react"; const style = memo(() => ({ color: "#abc" }), []); <div style={style} />', errors: [value] },
+      { code: 'const style = (color: string) => ({ color }); <div style={style("#fff")} />', errors: [value] },
+      { code: 'const style = { "--ink": active ? "var(--accent)" : "#abc" }; <div style={style} />', errors: [value] },
+    ],
+  });
+
+  for (const [rule, key, bad, good] of [
+    ["radius-token", "borderRadius", "6px", "var(--radius-panel)"],
+    ["font-size-scale", "fontSize", 15, 13],
+    ["font-weight-scale", "fontWeight", 700, 650],
+    ["shadow-token", "boxShadow", "0 2px 8px var(--accent)", "var(--shadow-floating)"],
+    ["z-index-token", "zIndex", 99, "var(--z-modal)"],
+  ]) {
+    const panel = (v) => `const panel = () => ({ ${key}: ${JSON.stringify(v)}, width: w + "px" }); <div style={active ? panel() : undefined} />`;
+    jsxTester.run(rule, rules[rule], { valid: [panel(good)], invalid: [{ code: panel(bad), errors: [value] }] });
+  }
+});
+
 describe("design-system/closable-tab", () => {
   const decoration = { messageId: "decoration" };
   const dock = "src/features/right-dock/view/RightDock.module.css";
@@ -405,6 +470,68 @@ describe("design-system/z-index-token", () => {
   });
 });
 
+describe("design-system/font-weight-scale", () => {
+  cssTester.run("css", rules["font-weight-scale"], {
+    valid: ["a { font-weight: 400; }", "a { font-weight: 650; }", "a { font-weight: inherit; }", "a { font-weight: var(--weight, 650); }", "a { font: 650 12px system-ui; }", "a { font: 0/0 a; }", "a { font: caption; }"],
+    invalid: [
+      { code: "a { font-weight: 600; }", errors: [value] },
+      { code: "a { font-weight: bold; }", errors: [value] },
+      { code: "a { font-weight: var(--weight, 700); }", errors: [value] },
+      { code: "a { font: 700 12px system-ui; }", errors: [value] },
+      { code: "a { font: italic bold 12px/1.4 system-ui; }", errors: [value] },
+    ],
+  });
+
+  jsxTester.run("inline style", rules["font-weight-scale"], {
+    valid: ["<div style={{ fontWeight: 650 }} />", "<div style={{ fontWeight: weight }} />"],
+    invalid: [{ code: "<div style={{ fontWeight: 700 }} />", errors: [value] }],
+  });
+});
+
+describe("design-system/floating-radius", () => {
+  const radius = { messageId: "radius" };
+  cssTester.run("css", rules["floating-radius"], {
+    valid: [
+      "a { border-radius: var(--radius-control); box-shadow: var(--shadow-floating); }",
+      "a { border-radius: var(--radius-dialog); box-shadow: var(--shadow-floating); }",
+      "a { border-radius: var(--radius-round); box-shadow: var(--shadow-floating); }",
+      "a { box-shadow: var(--shadow-floating); }",
+      // 影の無い面は見ない。
+      "a { border-radius: var(--radius-panel); }",
+      "a { border-radius: var(--radius-tool); box-shadow: none; }",
+    ],
+    invalid: [
+      { code: "a { border-radius: var(--radius-panel); box-shadow: var(--shadow-floating); }", errors: [radius] },
+      { code: "a { box-shadow: var(--shadow-floating); border-radius: var(--radius-tool); }", errors: [radius] },
+    ],
+  });
+});
+
+describe("design-system/icon-scale", () => {
+  const size = { messageId: "size" };
+  const stroke = { messageId: "stroke" };
+  const lucide = 'import { X } from "lucide-react";';
+  jsxTester.run("jsx", rules["icon-scale"], {
+    valid: [
+      `${lucide} <X size={14} />`,
+      `${lucide} <X size={16} strokeWidth={2} />`,
+      `${lucide} <X size="18" />`,
+      `${lucide} <X size={ICON_SIZE} />`,
+      'import { Icon } from "@/components/ui/Icon"; <Icon name="close" size={14} />',
+      // Lucide ではない部品の size は見ない。
+      "<Logo size={34} />",
+      "<Icon size={34} />",
+    ],
+    invalid: [
+      { code: 'import { Icon } from "@/components/ui/Icon"; <Icon name="close" size={15} />', errors: [size] },
+      { code: `${lucide} <X size={15} />`, errors: [size] },
+      { code: `${lucide} <X size={24} />`, errors: [size] },
+      { code: `${lucide} <X size={menu ? 15 : 18} />`, errors: [size] },
+      { code: `${lucide} <X size={14} strokeWidth={2.4} />`, errors: [stroke] },
+    ],
+  });
+});
+
 // 値の規則の許す形は、検査 (VALUE_FORMS) と DESIGN.md > Checks > 許す形 とテストで同じ一覧を使う。
 describe("allowed value forms", () => {
   for (const [rule, forms] of Object.entries(VALUE_FORMS)) {
@@ -477,12 +604,76 @@ describe("design-system/use-button", () => {
   });
 });
 
+describe("design-system/use-toast", () => {
+  jsxTester.run("jsx", rules["use-toast"], {
+    valid: ["<Toast kind='error'>x</Toast>", "<div className='toaster-grid' />"],
+    invalid: [
+      { code: "<div className='toast' />", errors: [component] },
+      { code: "<div className={`workspace-status-toast ${status}`} />", errors: [component] },
+    ],
+  });
+});
+
+describe("design-system/plain-modal-title", () => {
+  const icons = "import { Keyboard } from 'lucide-react';";
+  jsxTester.run("jsx", rules["plain-modal-title"], {
+    valid: [
+      "<ModalHeader title={t('x')} />",
+      `${icons} <ModalHeader title={t('x')} actions={<Keyboard size={16} />} />`,
+      "<ModalHeader title={<MathText text={name} />} />",
+    ],
+    invalid: [
+      { code: `${icons} <ModalHeader title={<span><Keyboard size={18} />{t('x')}</span>} />`, errors: [component] },
+      { code: `${icons} <ModalHeader title={open ? <Keyboard /> : t('x')} />`, errors: [component] },
+      { code: "import { Icon } from '@/components/ui/Icon'; <ModalHeader title={<><Icon name='shortcuts' />{t('x')}</>} />", errors: [component] },
+    ],
+  });
+});
+
+describe("design-system/cancel-tone", () => {
+  jsxTester.run("jsx", rules["cancel-tone"], {
+    valid: [
+      "<Button>{t('actions.cancel')}</Button>",
+      "<Button tone='secondary'>{t('actions.cancel')}</Button>",
+      "<Button tone='ghost'>{t('actions.details')}</Button>",
+    ],
+    invalid: [
+      { code: "<Button tone='ghost'>{t('collaboration.cancel')}</Button>", errors: [component] },
+      { code: "<Button tone='primary'>{t('versionHistory.cancelRestore')}</Button>", errors: [component] },
+    ],
+  });
+});
+
+describe("design-system/delete-tone", () => {
+  const icons = "import { Trash2, Trash2 as Bin, Copy } from 'lucide-react'; import { Icon } from '@/components/ui/Icon';";
+  jsxTester.run("jsx", rules["delete-tone"], {
+    valid: [
+      `${icons} <MenuItem danger icon={<Trash2 size={16} />}>x</MenuItem>`,
+      `${icons} <MenuItem icon={<Copy size={16} />}>x</MenuItem>`,
+      `${icons} <IconButton tone='danger' label='x'><Trash2 size={14} /></IconButton>`,
+      `${icons} <Button tone='danger-solid'><Trash2 size={14} />x</Button>`,
+      `${icons} <MenuItem danger icon={<Icon name='delete' />}>x</MenuItem>`,
+      `${icons} <MenuItem icon={<Icon name='duplicate' />}>x</MenuItem>`,
+      `${icons} <MenuItem icon={<Icon name={icon} />}>x</MenuItem>`,
+    ],
+    invalid: [
+      { code: `${icons} <ContextMenuItem icon={<Trash2 size={16} />}>x</ContextMenuItem>`, errors: [component] },
+      { code: `${icons} <IconButton tone='ghost' label='x'><Bin size={14} /></IconButton>`, errors: [component] },
+      { code: `${icons} <Button>{busy ? <Trash2 size={14} /> : null}x</Button>`, errors: [component] },
+      { code: `${icons} <ContextMenuItem icon={<Icon name='delete' />}>x</ContextMenuItem>`, errors: [component] },
+      { code: `${icons} <Button><Icon name={busy ? 'loading' : 'delete'} size={14} />x</Button>`, errors: [component] },
+    ],
+  });
+});
+
 describe("design-system/use-icon-button", () => {
   jsxTester.run("jsx", rules["use-icon-button"], {
     valid: [
       "import { X } from 'lucide-react'; <IconButton label='close'><X /></IconButton>",
       "import { Bold } from 'lucide-react'; <button className='icon-button'><Bold /></button>",
       "import { X } from 'lucide-react'; <button><X />{label}</button>",
+      "import { Icon } from '@/components/ui/Icon'; <button className='icon-button'><Icon name='bold' /></button>",
+      "import { Icon } from '@/components/ui/Icon'; <button><Icon name='close' />{label}</button>",
       // lucide のアイコンでなければ判断しない (図形の見本など)。
       "<button><Swatch /></button>",
       "import { Bold } from 'lucide-react'; <button className={joinClassNames('icon-button', active && 'active')}><Bold /></button>",
@@ -495,6 +686,8 @@ describe("design-system/use-icon-button", () => {
       { code: "import { X } from 'lucide-react'; <button className={`${prefix}icon-button`}><X /></button>", errors: [component] },
       { code: "import { X } from 'lucide-react'; <button aria-label='close'><X size={14} /></button>", errors: [component] },
       { code: "import * as Icons from 'lucide-react'; <button>\n  <Icons.Trash2 />\n</button>", errors: [component] },
+      { code: "import { Icon } from '@/components/ui/Icon'; <button aria-label='close'><Icon name='close' size={14} /></button>", errors: [component] },
+      { code: "import { Icon } from '../../ui/Icon'; <button><Icon name={open ? 'openUp' : 'openDown'} /></button>", errors: [component] },
     ],
   });
 });
@@ -505,6 +698,30 @@ describe("design-system/use-search-field", () => {
     invalid: [
       { code: "<input type='search' />", errors: [component] },
       { code: "<input type='Search' />", errors: [component] },
+    ],
+  });
+});
+
+describe("design-system/use-form-control", () => {
+  jsxTester.run("jsx", rules["use-form-control"], {
+    valid: ["<Checkbox checked={on} />", "<Slider min={0} max={1} value={v} />", "<input type='text' />", "<input type={kind} />"],
+    invalid: ["checkbox", "radio", "range"].map((type) => ({ code: `<input type="${type}" />`, errors: [component] })),
+  });
+});
+
+describe("design-system/focus-ring", () => {
+  cssTester.run("css", rules["focus-ring"], {
+    valid: [
+      ".a:focus-visible { outline: var(--outline-focus); outline-offset: 2px; }",
+      ".a:focus { outline: none; box-shadow: var(--shadow-focus-ring); }",
+      ".a:focus-within { outline: 0; }",
+      // 焦点の印でない outline (紙面の選択枠など) は見ない。
+      ".a.selected { outline: 1px solid var(--accent); }",
+    ],
+    invalid: [
+      { code: ".a:focus-visible { outline: 2px solid var(--accent); }", errors: [{ messageId: "outline" }] },
+      { code: ".a:hover, .b:focus { outline: 1px solid var(--border-strong); }", errors: [{ messageId: "outline" }] },
+      { code: ".a:focus-visible { outline: auto; }", errors: [{ messageId: "outline" }] },
     ],
   });
 });

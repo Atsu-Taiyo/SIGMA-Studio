@@ -456,7 +456,7 @@ describe("AiTaskDockPanel (expanded panel content)", () => {
     expect(html).toContain('aria-label="適用"');
     expect(html).toContain("ui-shimmer-text");
     expect(html).toContain("ai-task-dock-action--stop");
-    expect(html).toContain('width="8"');
+    expect(html).toContain('width="14"');
     expect(html).toContain("lucide-check");
     expect(html).toContain('fill="currentColor"');
     expect(html).not.toContain(">停止</button>");
@@ -601,7 +601,7 @@ describe("AiTaskDockPanel (Web版のWebMCP区画)", () => {
 
     expect(html).toContain("ai-task-dock-webmcp");
     expect(html).toContain("エージェントへの指示");
-    expect(html).toContain("ai-task-dock-webmcp-input");
+    expect(html).toMatch(/<textarea[^>]*placeholder=/);
   });
 
   it("shows nothing web-specific on desktop", () => {

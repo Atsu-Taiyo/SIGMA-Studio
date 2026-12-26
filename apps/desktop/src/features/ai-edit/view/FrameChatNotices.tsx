@@ -71,7 +71,7 @@ function FrameChatBusy({ documentIdentityKey }: Pick<NoticesProps, "documentIden
         size="sm"
         onClick={() => working.forEach((session) => frameChatStore.cancel(session.key))}
       >
-        <Square size={12} fill="currentColor" aria-hidden="true" />
+        <Square size={14} fill="currentColor" aria-hidden="true" />
       </IconButton>
     </div>
   );

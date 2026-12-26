@@ -32,6 +32,20 @@ function group(id: string): OverlayShape {
 const CANVAS = { canvasWidth: 800, canvasHeight: 1000 };
 
 describe("prepareOverlayShapesForPaste", () => {
+  it("fits the turned height against the footer, without resizing or shifting a smaller drawing", () => {
+    const target = {
+      canvasWidth: 600, canvasHeight: 50,
+      runningRegion: { kind: "footer" as const, page: { x: -40, y: -900, w: 680, h: 970 } },
+    };
+    const shape = geo("box", 60, -15);
+    const paste = (source: OverlayShape) => prepareOverlayShapesForPaste({
+      ...target, payload: createOverlayClipboardPayload([source], {}),
+    }).shapes[0];
+    expect(paste(shape)).toMatchObject({ x: 80, y: 5 });
+    // Turned 90 degrees, the 80 x 40 box extends 20 px above and below its unturned box.
+    expect(paste({ ...shape, rotation: Math.PI / 2 })).toMatchObject({ x: 80, y: -10 });
+  });
+
   it("selects only the top-level shapes of a pasted group", () => {
     // 子まで選択に入れると、貼り付け直後のドラッグでグループが分解される。
     const payload = createOverlayClipboardPayload(

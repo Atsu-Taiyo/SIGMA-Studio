@@ -101,10 +101,13 @@ test("moves through the problem menu with the keyboard, runs the focused item, a
   await expect(menu).toBeVisible();
   // 開くと焦点がメニューへ移り、矢印キーは本文ではなくメニューの中を動く。
   await expect(menu).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await expect(menu.getByRole("menuitem").first()).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await expect(menu.getByRole("menuitem", { name: "問題をコピー" })).toBeFocused();
+  const items = menu.getByRole("menuitem");
+  const copyIndex = (await items.allInnerTexts()).indexOf("問題をコピー");
+  expect(copyIndex).toBeGreaterThan(0);
+  for (let index = 0; index <= copyIndex; index += 1) {
+    await page.keyboard.press("ArrowDown");
+    await expect(items.nth(index)).toBeFocused();
+  }
   await page.keyboard.press("Enter");
   await expect(menu).toHaveCount(0);
 

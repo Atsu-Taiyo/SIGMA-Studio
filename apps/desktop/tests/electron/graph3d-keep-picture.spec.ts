@@ -213,10 +213,9 @@ async function switchGrid(page: Page, id: string): Promise<void> {
 async function typeInequality(page: Page, panel: Locator, tex: string): Promise<void> {
   const details = page.getByRole("dialog", { name: "立体1 の詳細設定" });
   if (!(await details.isVisible())) {
-    const trigger = panel.getByRole("button", { name: "立体1 の詳細設定" });
-    // Pointing at the card may open them by itself, and then they lie over the button.
-    await trigger.locator("xpath=ancestor::*[contains(@class, 'graph-curve-editor')][1]").hover();
-    if (!(await details.isVisible())) await trigger.click();
+    // They open beside the card once the pointer has rested on it. The button is there for the keyboard only.
+    await panel.getByRole("button", { name: "立体1 の詳細設定" })
+      .locator("xpath=ancestor::*[contains(@class, 'graph-curve-editor')][1]").hover();
     await expect(details).toBeVisible();
   }
   await details.getByTestId("graph3d-inequality-1").click();
@@ -850,7 +849,7 @@ test("a right click that comes before its figure is selected opens a menu that s
     await selectFigure(page, "figure");
     await page.waitForTimeout(SETTLED_MS);
     expect(await page.evaluate(() => document.documentElement.dataset.selectedFirst)).toBe("false");
-    await expect(page.getByRole("menuitem", { name: "PDFを書き出し", exact: true })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "PDFを出力する", exact: true })).toBeVisible();
   } finally {
     await session.close();
   }

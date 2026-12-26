@@ -542,7 +542,7 @@ describe("CodexAppServerClient", () => {
       threadId: thread.threadId,
       model: "gpt-test",
       input: [{ type: "text", text: "TURN_ERROR_EMPTY", text_elements: [] }],
-    })).rejects.toThrow("Codex turnでエラーが発生しました。");
+    })).rejects.toThrow("Codex turnでエラーが発生しました");
     client.dispose();
   });
 

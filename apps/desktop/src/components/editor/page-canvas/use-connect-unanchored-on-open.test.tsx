@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { act, useEffect } from "react";
+import { act, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeOverlaySnapshot, type OverlayShape, type PageOverlay } from "@/features/document";
 import { useConnectUnanchoredOnOpen } from "./use-connect-unanchored-on-open";
 
@@ -17,7 +17,12 @@ const shape = (id: string): OverlayShape => ({
 const overlay = (shapes: OverlayShape[]): PageOverlay => ({ overlaySnapshot: normalizeOverlaySnapshot({ version: 1, assets: {}, shapes }) });
 const pending: { current: () => boolean } = { current: () => false };
 const isPending = () => pending.current();
-function Probe() { const read = useConnectUnanchoredOnOpen(inputs); useEffect(() => { pending.current = read; }); return null; }
+/** Shows how often the figures have been connected. */
+function Probe() {
+  const read = useConnectUnanchoredOnOpen(inputs), [times, setTimes] = useState(0);
+  useEffect(() => { pending.current = read; commit.mockImplementation(() => setTimes(commit.mock.calls.length)); });
+  return times;
+}
 const render = () => act(async () => root.render(<Probe />));
 const settle = () => act(async () => { vi.advanceTimersByTime(300); });
 
@@ -30,6 +35,7 @@ beforeEach(() => {
     flowRef: { current: document.createElement("div") },
     blocks: [{ id: "body", top: 100, left: 40, width: 600, height: 100,
       lines: [{ index: 0, top: 100, left: 40, width: 600, height: 100 }] }],
+    linesAreSettled: () => true, settleLines: () => inputs.blocks,
     band: { pageStridePx: 1159, contentTopPx: 76, contentHeightPx: 971 },
     overlayRef: { current: overlay([shape("original")]) },
     onReanchorOverlayRef: { current: commit }, untouchableShapeIdsRef: { current: new Set() },
@@ -45,6 +51,54 @@ it("connects an original figure once after settling and keeps its coordinates", 
   const result = inputs.overlayRef.current!.overlaySnapshot!.shapes[0];
   expect(result).toMatchObject({ x: 400, y: 125, anchor: { type: "block", blockId: "body" } });
   await render(); await settle(); expect(commit).toHaveBeenCalledOnce();
+});
+
+it("waits until the measured lines are the drawn ones, however long that takes, and connects to those", async () => {
+  const [before] = inputs.blocks;
+  inputs.linesAreSettled = () => false;
+  await render();
+  for (let wait = 0; wait < 40; wait += 1) await settle();
+  expect(commit).not.toHaveBeenCalled();
+  expect(isPending()).toBe(true);
+  inputs.linesAreSettled = () => true;
+  inputs.blocks = [{ ...before, top: 97, lines: [{ ...before.lines![0], top: 97 }] }];
+  await render(); await settle();
+  expect(commit).toHaveBeenCalledOnce();
+  expect(inputs.overlayRef.current!.overlaySnapshot!.shapes[0]).toMatchObject({ y: 125, anchor: { blockId: "body", dy: 28 } });
+});
+
+// After the edit the text beside a figure is at another height: the figure would be left behind, or go with other words.
+describe("an edit before the page has settled", () => {
+  const at = (top: number) => inputs.blocks.map(block => ({ ...block, top, lines: [{ ...block.lines![0], top }] }));
+  const edit = (type = "keydown") => act(async () => { inputs.flowRef.current!.firstElementChild!.dispatchEvent(new Event(type, { bubbles: true })); });
+  beforeEach(() => { inputs.flowRef.current!.append(document.createElement("p")); });
+
+  it.each(["keydown", "beforeinput", "paste", "cut", "drop"])("finds the figures connected to the lines from before it, and drawn (%s)", async (type) => {
+    let drawn: string | null = null;
+    inputs.flowRef.current!.firstElementChild!.addEventListener(type, () => { drawn = host.textContent; });
+    inputs.settleLines = () => at(97);
+    await render(); await edit(type);
+    expect(drawn).toBe("1");
+    expect(inputs.overlayRef.current!.overlaySnapshot!.shapes[0]).toMatchObject({ y: 125, anchor: { blockId: "body", dy: 28 } });
+    expect(isPending()).toBe(false);
+    inputs.blocks = at(160);
+    await render(); await edit(type); await settle();
+    expect(commit).toHaveBeenCalledOnce();
+  });
+
+  it("does not connect them while nobody knows where the lines are", async () => {
+    inputs.settleLines = () => null;
+    await render(); await edit();
+    expect(commit).not.toHaveBeenCalled();
+    expect(isPending()).toBe(true);
+  });
+
+  it("does not wait for a measurement without a figure to connect", async () => {
+    inputs.settleLines = vi.fn(() => inputs.blocks);
+    inputs.overlayRef.current = overlay([{ ...shape("connected"), anchor: { type: "block", blockId: "body", dy: 25 } }]);
+    await render(); await edit();
+    expect(inputs.settleLines).not.toHaveBeenCalled();
+  });
 });
 
 it("does not reanchor a figure inserted during the opening settle delay", async () => {

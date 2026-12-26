@@ -1,3 +1,4 @@
+import { ipcFailureReason } from "@/lib/ipc-failure-reason";
 import type { ServerCollaborationCapabilities } from "./catalog";
 
 /**
@@ -70,25 +71,21 @@ export function formatUsd(amount: number): string {
  */
 export type PlanPaywallReason = "hierarchyShare" | "documentLimit" | "participantLimit" | "adminRole";
 
-/** Server codes that mean "this owner's plan does not allow it". */
-const PLAN_LIMIT_CODES = ["DOCUMENT_LIMIT", "PARTICIPANT_LIMIT", "PRO_REQUIRED"] as const;
-
 /**
  * Maps a failed owner-side sharing action to the paywall reason, or `null` when
- * the failure is not about the plan. `PRO_REQUIRED` is ambiguous on the server
- * (hierarchy share or admin role), so the caller says what it attempted.
+ * the failure is not about the plan. The whole code decides: `DOCUMENT_LIMIT`,
+ * a part of `FREE_DOCUMENT_LIMIT`, says that one material is too large
+ * (`unshareable.ts`). `PRO_REQUIRED` is ambiguous on the server (hierarchy share
+ * or admin role), so the caller says what it attempted.
  */
 export function planPaywallReasonFromError(
   error: unknown,
   attempted: "hierarchyShare" | "documentShare" | "adminRole" | "invite",
 ): PlanPaywallReason | null {
-  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  const code = PLAN_LIMIT_CODES.find((candidate) => message.includes(candidate));
-  if (!code) return null;
-  if (code === "DOCUMENT_LIMIT") return "documentLimit";
+  const code = ipcFailureReason(error);
+  if (code === "FREE_DOCUMENT_LIMIT") return "documentLimit";
   if (code === "PARTICIPANT_LIMIT") return "participantLimit";
-  if (attempted === "adminRole") return "adminRole";
-  if (attempted === "hierarchyShare") return "hierarchyShare";
+  if (code === "PRO_REQUIRED" && (attempted === "adminRole" || attempted === "hierarchyShare")) return attempted;
   return null;
 }
 

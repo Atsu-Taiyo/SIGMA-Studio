@@ -46,7 +46,7 @@ function PocketAddTool({ menu = false }: { menu?: boolean }) {
   const t = useT("editor");
   if (menu) {
     return (
-      <ContextMenuItem icon={<PocketIcon size={14} />} onSelect={() => { addSelectionToPocket(); }}>
+      <ContextMenuItem icon={<PocketIcon size={16} />} onSelect={() => { addSelectionToPocket(); }}>
         {t("pocket.addToPocket")}
       </ContextMenuItem>
     );

@@ -9,6 +9,7 @@ import {
 } from "@/components/print/paged-render/PagedRenderSurface";
 import { findPagedFirstPage, rasterizePagedPageTopHalf } from "@/components/print/rasterize-print-thumbnail";
 import type { OutputProfileName, SigmaDocument } from "@/features/document";
+import { getDesktopBridge } from "@/lib/desktop-bridge";
 
 /**
  * A late decorating pass can rebuild the page windows after the surface first
@@ -42,23 +43,76 @@ function acquireRenderSlot(): Promise<() => void> {
   });
 }
 
+interface ThumbnailRendererProps {
+  document: SigmaDocument;
+  profile?: OutputProfileName;
+  onRendered: (dataUrl: string) => void;
+  onFailed: () => void;
+}
+
+/**
+ * Draws the top half of a document's first page as a PNG.
+ *
+ * The desktop app draws it in a hidden window of its own print page (`templates.renderThumbnail`):
+ * mounting a page canvas creates every text editor of the page and lays the whole page out in one go,
+ * which froze the window for seconds on a slow computer. The hidden window runs in another process
+ * and draws with this same component, so the picture does not change. The browser has no such
+ * window and draws in this page.
+ */
+export function PagedThumbnailRenderer(props: ThumbnailRendererProps) {
+  const renderThumbnail = getDesktopBridge()?.templates?.renderThumbnail;
+  return renderThumbnail
+    ? <HiddenWindowThumbnail {...props} renderThumbnail={renderThumbnail} />
+    : <InPageThumbnail {...props} />;
+}
+
+function HiddenWindowThumbnail({
+  document,
+  profile = "teacher",
+  onRendered,
+  onFailed,
+  renderThumbnail,
+}: ThumbnailRendererProps & { renderThumbnail: (document: SigmaDocument, profile: OutputProfileName) => Promise<string | null> }) {
+  const callbacksRef = useRef({ onRendered, onFailed });
+  useEffect(() => {
+    callbacksRef.current = { onRendered, onFailed };
+  }, [onRendered, onFailed]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void acquireRenderSlot().then(async (release) => {
+      if (cancelled) {
+        release();
+        return;
+      }
+      // The slot is held until the hidden window is done even if this card goes away, so closing the
+      // gallery leaves at most one drawing behind instead of starting every queued card.
+      const dataUrl = await renderThumbnail(document, profile).catch(() => null);
+      release();
+      if (cancelled) return;
+      if (dataUrl) callbacksRef.current.onRendered(dataUrl);
+      else callbacksRef.current.onFailed();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [document, profile, renderThumbnail]);
+
+  return null;
+}
+
 /**
  * Renders a document's first page with the print preview's own surface
  * (`PagedRenderSurface`, the editor canvas cut into paper windows) off screen, and
  * reports the top half as a PNG. There is no thumbnail-specific layout: a
  * thumbnail is exactly what the print preview and the PDF show.
  */
-export function PagedThumbnailRenderer({
+export function InPageThumbnail({
   document,
   profile = "teacher",
   onRendered,
   onFailed,
-}: {
-  document: SigmaDocument;
-  profile?: OutputProfileName;
-  onRendered: (dataUrl: string) => void;
-  onFailed: () => void;
-}) {
+}: ThumbnailRendererProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [slotHeld, setSlotHeld] = useState(false);
   const releaseRef = useRef<(() => void) | null>(null);

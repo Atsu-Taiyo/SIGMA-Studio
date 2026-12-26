@@ -1,11 +1,13 @@
 "use client";
 
 import { X } from "lucide-react";
-import { createContext, useContext, useEffect, useId, useRef, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { HTMLAttributes, MouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { IconButton } from "./Button";
+import { wasLastInputKey } from "./last-input";
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
 import { useT } from "@/lib/i18n/react";
 
 import styles from "./Modal.module.css";
@@ -13,12 +15,12 @@ import styles from "./Modal.module.css";
 interface ModalFrameProps extends Omit<HTMLAttributes<HTMLDivElement>, "title"> {
   open: boolean;
   onDismiss: () => void;
-  /** `fullscreen` は画面全体を覆う面 (印刷プレビューなど)。背面の余白・枠・角丸・影を持たない。 */
-  size?: "sm" | "md" | "lg" | "xl" | "fullscreen";
+  /** `paper` は紙面の見本を載せる面 (出力する)。高さが決まっていて、開くときに縮めず、印刷では紙面だけを紙へ流す。 */
+  size?: "sm" | "md" | "lg" | "xl" | "paper";
   embedded?: boolean;
   /**
-   * false のときは body へ移さず、置いた場所に描く。印刷で紙面をアプリの中の位置に流す全画面の面
-   * (印刷プレビュー) だけが使う。背面の隔離は、面から body までの各段で面を含まない兄弟を対象にする。
+   * false のときは body へ移さず、置いた場所に描く。印刷で紙面をアプリの中の位置に流す面
+   * (出力する) だけが使う。背面の隔離は、面から body までの各段で面を含まない兄弟を対象にする。
    */
   portal?: boolean;
   layer?: "base" | "nested";
@@ -57,24 +59,41 @@ const FOCUSABLE_SELECTOR = [
   "input:not([disabled])",
   "select:not([disabled])",
   "textarea:not([disabled])",
+  "summary",
   "[tabindex]",
 ].join(", ");
 
+/** 中の部品ごと焦点を受けない所。最後の1つは、閉じた `<details>` の見出しより下。 */
+const UNREACHABLE_SELECTOR = '[hidden], [inert], [aria-hidden="true"], details:not([open]) > :not(summary)';
+
+/**
+ * いま焦点を受けられる部品か。受けられない部品を面の端と数えると、Tab がそこで折り返せずに面の外へ抜ける。
+ * `visibility: hidden` の部品 (「出力する」の紙面のつまみなど) と閉じた `<details>` の中は、見えなくても
+ * 大きさを持ったままなので、`getClientRects` だけでは見分けられない。
+ */
 function isAvailableFocusTarget(element: HTMLElement): boolean {
-  if (!element.isConnected || element.closest('[hidden], [inert], [aria-hidden="true"]')) {
+  if (!element.isConnected || element.matches(":disabled") || element.closest(UNREACHABLE_SELECTOR)) {
     return false;
   }
-  return element.getClientRects().length > 0;
+  return element.getClientRects().length > 0 && !["hidden", "collapse"].includes(getComputedStyle(element).visibility);
 }
 
+/** ラジオの群で Tab が止まるのは選んである1つだけで、ほかへは矢印キーで移る。 */
+function isSkippedRadio(element: HTMLElement): boolean {
+  return element instanceof HTMLInputElement && element.type === "radio" && !element.checked && element.name !== ""
+    && Array.from(document.querySelectorAll<HTMLInputElement>('input[type="radio"]:checked'))
+      .some((chosen) => chosen.name === element.name && chosen.form === element.form);
+}
+
+/** Tab で止まる部品を、DOM の順に返す。 */
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
-    .filter((element) => element.tabIndex >= 0 && isAvailableFocusTarget(element));
+    .filter((element) => element.tabIndex >= 0 && isAvailableFocusTarget(element) && !isSkippedRadio(element));
 }
 
 /**
  * 面を、同じ段 (`layer`) の中で見た目の下から上の順に積む。同じ段の面は z-index が同じなので、DOM で後ろにある面が
- * 手前に描かれる。body へ移す面は開いた順に body の末尾へ足されるが、置いた場所に描く面 (印刷プレビュー) はアプリの
+ * 手前に描かれる。body へ移す面は開いた順に body の末尾へ足されるが、置いた場所に描く面 (「出力する」) はアプリの
  * 中にあるので、先に開いた body の面より下に描かれる。開いた順に積むと、見た目で手前の面が隔離されて焦点も `Esc` も
  * 届かなくなる。DOM での位置は開いたあと変わらないので、開いたときに一度だけ比べればよい。
  */
@@ -219,25 +238,28 @@ function syncModalIsolation(): void {
   observeIsolationScope(getIsolationScope(topModal.backdrop));
 }
 
-function focusElement(element: HTMLElement | null): boolean {
+function focusElement(element: HTMLElement | null, options?: FocusOptions): boolean {
   if (!element || !isAvailableFocusTarget(element)) {
     return false;
   }
-  element.focus({ preventScroll: true });
+  element.focus({ preventScroll: true, ...options });
   return document.activeElement === element;
+}
+
+/**
+ * 開いたときの焦点。本文を書いている途中にマウスで開くと、ブラウザはキーで動いた焦点とみなし、× などの
+ * ボタンに焦点の輪を出す。直前の操作がポインターなら、ボタンの輪は出さない。入力欄の枠は変えない。
+ */
+function focusOnOpen(element: HTMLElement | null): boolean {
+  const options: FocusOptions & { focusVisible?: boolean } | undefined = wasLastInputKey() || !element?.matches("button, a")
+    ? undefined
+    : { focusVisible: false };
+  return focusElement(element, options);
 }
 
 function focusModal(entry: OpenModalEntry): boolean {
   const preferred = entry.surface.querySelector<HTMLElement>("[data-modal-initial-focus]");
-  if (focusElement(preferred)) {
-    return true;
-  }
-  for (const element of getFocusableElements(entry.surface)) {
-    if (focusElement(element)) {
-      return true;
-    }
-  }
-  return focusElement(entry.surface);
+  return focusOnOpen(preferred) || getFocusableElements(entry.surface).some(focusOnOpen) || focusElement(entry.surface);
 }
 
 /**
@@ -412,7 +434,7 @@ function OpenModalFrame({
       }
       if (event.key === "Escape" && closeOnEscapeRef.current) {
         // 変換中の Esc は変換の取り消し。ダイアログは閉じない。
-        if (event.isComposing || event.keyCode === 229) {
+        if (isComposingKeyboardEvent(event)) {
           return;
         }
         // The open Select handles Escape at document capture too. Let it close
@@ -446,18 +468,19 @@ function OpenModalFrame({
       const first = focusable[0];
       const last = focusable.at(-1);
       const activeElement = document.activeElement;
+      // 送る向きに部品が残っていなければ折り返す。いまの焦点が一覧に無いとき (スクロールする面、
+      // `tabindex="-1"` の部品) もあるので、端の部品と同じかどうかではなく DOM の前後で見る。
+      const ahead = event.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
       if (!first || !last) {
         event.preventDefault();
         focusElement(surface);
-      } else if (!backdrop.contains(activeElement)) {
+      } else if (
+        !activeElement
+        || !backdrop.contains(activeElement)
+        || !focusable.some((element) => (activeElement.compareDocumentPosition(element) & ahead) !== 0)
+      ) {
         event.preventDefault();
         focusElement(event.shiftKey ? last : first);
-      } else if (event.shiftKey && (activeElement === first || activeElement === surface)) {
-        event.preventDefault();
-        focusElement(last);
-      } else if (!event.shiftKey && activeElement === last) {
-        event.preventDefault();
-        focusElement(first);
       }
     };
     const onDocumentFocusIn = (event: FocusEvent) => {
@@ -593,8 +616,8 @@ export function ModalHeader({
         <div className={styles.actions}>
           {actions}
           {!hideCloseButton ? (
-            <IconButton label={t("actions.close")} tone="ghost" size="sm" onClick={onClose}>
-              <X size={17} aria-hidden="true" />
+            <IconButton className={styles.close} label={t("actions.close")} tone="ghost" size="sm" onClick={onClose}>
+              <X size={16} aria-hidden="true" />
             </IconButton>
           ) : null}
         </div>
@@ -611,14 +634,22 @@ export function ModalBody({
   className,
   padding = "xl",
   scroll = "auto",
+  onScroll,
   ...props
 }: HTMLAttributes<HTMLDivElement> & { padding?: "none" | "lg" | "xl"; scroll?: "auto" | "hidden" | "visible" }) {
+  // 見出しの下の線は、本文を送っている間だけ出す。
+  const [scrolled, setScrolled] = useState(false);
   return (
     <div
       {...props}
+      onScroll={(event) => {
+        setScrolled(event.currentTarget.scrollTop > 0);
+        onScroll?.(event);
+      }}
       className={[styles.body, className].filter(Boolean).join(" ")}
       data-padding={padding}
       data-scroll={scroll}
+      data-scrolled={scrolled || undefined}
     />
   );
 }

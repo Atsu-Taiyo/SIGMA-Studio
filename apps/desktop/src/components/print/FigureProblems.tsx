@@ -1,9 +1,10 @@
 "use client";
 
-import { AlertTriangle, X } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import { useId, useState } from "react";
 
-import { Button, IconButton } from "@/components/ui/Button";
+import { Button } from "@/components/ui/Button";
+import { Toast } from "@/components/ui/Toast";
 import { useT } from "@/lib/i18n/react";
 
 import styles from "./FigureProblems.module.css";
@@ -41,20 +42,9 @@ export function FigureProblemsToast({ problems }: { problems: readonly string[] 
   const shown = problems.join("\n");
   if (problems.length === 0 || closed === shown) return null;
   return (
-    <div className="print-status-toast is-error" role="alert" data-testid="figure-problems">
-      <AlertTriangle size={16} aria-hidden="true" />
+    <Toast kind="warning" data-testid="figure-problems" closeLabel={t("figureProblems.close")} onClose={() => setClosed(shown)}>
       <FigureProblemList problems={problems} className={styles.scroll} />
-      <IconButton
-        className="print-status-toast-close"
-        label={t("figureProblems.close")}
-        tooltip={{ label: t("figureProblems.close") }}
-        size="sm"
-        tone="ghost"
-        onClick={() => setClosed(shown)}
-      >
-        <X size={14} aria-hidden="true" />
-      </IconButton>
-    </div>
+    </Toast>
   );
 }
 

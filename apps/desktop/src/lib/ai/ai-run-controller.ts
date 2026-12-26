@@ -374,7 +374,9 @@ export function summarizeAttachments(attachments: AiEditAttachment[]): DesktopAi
     width: attachment.width ?? null,
     height: attachment.height ?? null,
     fileSize: attachment.fileSize ?? null,
-    dataUrl: attachment.dataUrl,
+    // 会話に残すのは、画面で見せる画像だけ。PDF などの中身まで残すと、会話を保存するたびに
+    // 全部がメインプロセスを通り、rooms.json が膨らむ。
+    dataUrl: attachment.dataUrl.startsWith("data:image/") ? attachment.dataUrl : null,
     sourceReferenceKey: attachment.sourceReferenceKey ?? null,
     ...(attachment.annotations && attachment.annotations.length > 0
       ? { annotations: attachment.annotations }
@@ -712,6 +714,11 @@ const runSeqByRoom = new Map<string, number>();
 // (attachments, resolved reference, model settings, ...) lives here so that
 // store stays a plain, provider-agnostic data store.
 const pendingRunParams = new Map<string, RunParams>();
+
+/** 順番待ちの発言に付けた添付の中身。送った後は null (会話に残した側から読む)。 */
+export function getQueuedAttachmentDataUrl(turnId: string, attachmentId: string): string | null {
+  return pendingRunParams.get(turnId)?.turnAttachments.find((attachment) => attachment.id === attachmentId)?.dataUrl ?? null;
+}
 
 // assistantTurnId -> the underlying desktop IPC runId for that turn's
 // in-flight ai-edit:run call. Populated via runAiEditViaDesktopRuntime's

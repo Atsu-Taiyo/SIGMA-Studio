@@ -1,4 +1,5 @@
 import type { InlineNode, SigmaCommentAnchor, SigmaDocument } from "@/features/document";
+import { commentOffsetAt } from "@/lib/comments";
 import { walkDocumentBlocks, type EditableBlock } from "@/lib/document-tree";
 
 /** カードの引用は 2 行で切るので、長い範囲を全部組まない。 */
@@ -6,8 +7,8 @@ const MAX_QUOTE_LENGTH = 400;
 
 /**
  * コメントが指している本文を、本文と同じインラインノード (書式・数式つき) で切り出す。表示側は
- * 本文の静的な描画 (`InlineContent`) にそのまま渡せる。文字の範囲は `$tex$` を含む平文の文字数で数える
- * (本文のハイライト `getTextRangeForBlock` と同じ座標系)。本文から引けない付け先 (図形・領域・消えた所)
+ * 本文の静的な描画 (`InlineContent`) にそのまま渡せる。文字の範囲は `$tex$` を含む平文の文字数で数え、改行は
+ * 数えない (本文のハイライト `getTextRangeForBlock` と同じ座標系。`commentOffsetAt`)。本文から引けない付け先 (図形・領域・消えた所)
  * は null を返すので、保存してある引用の文字列を使う。
  */
 export function getCommentQuoteContent(document: SigmaDocument, anchor: SigmaCommentAnchor): InlineNode[] | null {
@@ -74,13 +75,31 @@ function findInlineBlock(document: SigmaDocument, blockId: string): InlineBlock 
   return null;
 }
 
-/** 平文での長さ。数式は `$tex$` の長さ (空の数式は 1)。 */
+/** 平文での長さ。数式は `$tex$` の長さ (空の数式は 1)。改行は数えない。 */
 function nodeLength(node: InlineNode): number {
-  return node.type === "mathInline" ? (node.tex ? node.tex.length + 2 : 1) : node.text.length;
+  return node.type === "mathInline" ? (node.tex ? node.tex.length + 2 : 1) : commentOffsetAt(node.text, node.text.length);
 }
 
 function plainLength(nodes: readonly InlineNode[]): number {
   return nodes.reduce((total, node) => total + nodeLength(node), 0);
+}
+
+/** 範囲 [from, to) の文字。範囲の内側の改行は残し、端の改行は入れない。 */
+function sliceText(text: string, from: number, to: number): string {
+  let result = "";
+  let breaks = "";
+  let offset = 0;
+  for (const char of text.split("")) {
+    if (char === "\n") {
+      breaks += char;
+      continue;
+    }
+    if (offset >= to) break;
+    if (offset >= from) result += offset > from ? breaks + char : char;
+    breaks = "";
+    offset += 1;
+  }
+  return offset < to && offset > from ? result + breaks : result;
 }
 
 /** 範囲 [from, to) に掛かる部分を返す。数式は一部だけ掛かっても丸ごと入れる (途中で切れない)。 */
@@ -98,7 +117,7 @@ export function sliceInlineNodes(nodes: readonly InlineNode[], from: number, to:
       result.push(node);
       continue;
     }
-    const text = node.text.slice(Math.max(0, from - start), Math.min(node.text.length, to - start));
+    const text = sliceText(node.text, from - start, to - start);
     if (text) {
       result.push({ ...node, text });
     }

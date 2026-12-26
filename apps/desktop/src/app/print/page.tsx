@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ArrowLeft, Check, Loader2, RotateCcw, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import {
@@ -9,9 +9,12 @@ import {
 } from "@/components/print/paged-render/PagedRenderSurface";
 import { PrintPaperShimmer } from "@/components/print/PrintPaperShimmer";
 import { PrintPreviewToolbar } from "@/components/print/PrintPreviewToolbar";
+import { PrintThumbnailTask } from "@/components/print/thumbnail-task";
 import { FigureProblemsToast } from "@/components/print/FigureProblems";
 import { PdfExportSuccessDialog, type ExportedFile } from "@/components/print/PdfExportSuccessDialog";
-import { Button, IconButton } from "@/components/ui/Button";
+import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Toast } from "@/components/ui/Toast";
 import { navigateToAppRoute } from "@/lib/app-navigation";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { createCurrentLocaleTranslator, type Translate } from "@/lib/i18n";
@@ -47,6 +50,7 @@ export default function PrintPage() {
   const [profile, setProfile] = useState<OutputProfileName>("teacher");
   const [measurementOnly, setMeasurementOnly] = useState(false);
   const [renderedForTool, setRenderedForTool] = useState(false);
+  const [thumbnailRenderId, setThumbnailRenderId] = useState<string | null>(null);
   const [renderState, setRenderState] = useState<PagedRenderStateSnapshot>({
     state: "pending",
     surfaceId: "",
@@ -81,6 +85,12 @@ export default function PrintPage() {
             const { runSvgConversionTask } = await import("@/components/print/svg-conversion-task");
             return runSvgConversionTask(renderDocument, shapeId);
           })();
+          return;
+        }
+
+        // The template gallery's thumbnails: this hidden page draws one picture after another for the main process.
+        if (renderId && params.get("task") === "thumbnail") {
+          setThumbnailRenderId(renderId);
           return;
         }
 
@@ -207,6 +217,10 @@ export default function PrintPage() {
     }
   };
 
+  if (thumbnailRenderId) {
+    return <PrintThumbnailTask renderId={thumbnailRenderId} />;
+  }
+
   return (
     <MathEnvironmentProvider
       mathFractionSizing={document?.metadata.mathFractionSizing}
@@ -229,58 +243,43 @@ export default function PrintPage() {
           measurementOnly={measurementOnly}
         />
       ) : loadState === "error" ? (
-        <section className="print-load-error" data-print-load-state="error" role="alert">
-          <AlertTriangle size={24} aria-hidden="true" />
-          <h2>{t("load.failedTitle")}</h2>
-          <p>{loadError ?? t("load.failed")}</p>
-          <button type="button" className="button secondary" onClick={() => navigateToAppRoute("/")}>
-            <ArrowLeft size={16} aria-hidden="true" />
-            {t("load.backToEditor")}
-          </button>
-        </section>
+        <EmptyState
+          className="print-load-error"
+          data-print-load-state="error"
+          role="alert"
+          icon={AlertTriangle}
+          message={t("load.failedTitle")}
+          detail={loadError ?? t("load.failed")}
+          action={
+            <Button onClick={() => navigateToAppRoute("/")}>
+              <ArrowLeft size={14} aria-hidden="true" />
+              {t("load.backToEditor")}
+            </Button>
+          }
+        />
       ) : (
         <section className="print-load-pending" role="status" aria-label={t("load.pending")} aria-busy="true">
           <PrintPaperShimmer widthMm={210} heightMm={297} />
         </section>
       )}
-      <div
-        className={`print-status-toast${exportNotice ? ` is-${exportNotice.kind}` : " is-empty"}`}
-        role={exportNotice?.kind === "error" ? "alert" : "status"}
-      >
-        {exportNotice?.kind === "progress" && (
-          <Loader2 className="save-state-spinner" size={16} aria-hidden="true" />
-        )}
-        {exportNotice?.kind === "success" && <Check size={16} aria-hidden="true" />}
-        {exportNotice?.kind === "error" && <AlertTriangle size={16} aria-hidden="true" />}
-        <span className="print-status-toast-message">{exportNotice?.message}</span>
-        {shouldShowExportRetry(exportNotice) && (
+      <Toast
+        kind={exportNotice ? (exportNotice.kind === "cancelled" ? "info" : exportNotice.kind) : null}
+        closeLabel={t("export.closeError")}
+        onClose={exportNotice?.kind === "error" ? () => setExportNotice(null) : undefined}
+        action={shouldShowExportRetry(exportNotice) && (
           <Button
-            className="print-status-toast-retry"
             disabled={isExporting || renderState.state !== "ready"}
             size="sm"
             title={renderState.state !== "ready" ? t("export.retryAfterReady") : undefined}
-            tone="secondary"
             onClick={() => void exportPdf()}
           >
             <RotateCcw size={14} aria-hidden="true" />
             {t("export.retry")}
           </Button>
         )}
-        {exportNotice?.kind === "error" && (
-          <>
-            <IconButton
-              className="print-status-toast-close"
-              label={t("export.closeError")}
-              tooltip={{ label: t("export.closeError") }}
-              size="sm"
-              tone="ghost"
-              onClick={() => setExportNotice(null)}
-            >
-              <X size={14} aria-hidden="true" />
-            </IconButton>
-          </>
-        )}
-      </div>
+      >
+        {exportNotice?.message}
+      </Toast>
       {/* A hidden window (AI page images, the CLI) photographs these pages and reads the problems itself. */}
       {!exportNotice && !renderedForTool && <FigureProblemsToast problems={renderState.problems} />}
       {exportedFile && <PdfExportSuccessDialog file={exportedFile} onClose={() => setExportedFile(null)} />}

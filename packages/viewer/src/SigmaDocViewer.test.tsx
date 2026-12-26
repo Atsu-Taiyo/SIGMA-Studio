@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { chargedStructures } from "../../../apps/desktop/tests/helpers/charged-structures";
-import { CHEMISTRY_CASES, methanol, visibleFormulaText } from "../../../apps/desktop/tests/helpers/chemistry";
+import { apparatusReactions, CHEMISTRY_CASES, methanol, visibleFormulaText } from "../../../apps/desktop/tests/helpers/chemistry";
 import {
   SigmaDocViewer,
   parseSigmaDocument,
@@ -30,6 +30,24 @@ afterEach(async () => {
 });
 
 describe("SigmaDocViewer", () => {
+  it("renders the four notebook papers, including blank sections and a return to the default", async () => {
+    const doc = createDocument({ bodyText: "本文" });
+    const content = [
+      { type: "pageSection", id: "s0" }, ...doc.content,
+      { type: "pageSection", id: "s1", background: "halves" },
+      { type: "pageSection", id: "s2", background: "checklist" },
+      { type: "pageSection", id: "s3", background: "staff" },
+      { type: "pageSection", id: "s4" },
+    ];
+    const note = parseSigmaDocument({ ...doc, version: "2.2", content, pageLayout: { ...doc.pageLayout, background: "cornell" } });
+    const { container } = await renderViewer(<SigmaDocViewer document={note} />);
+    const pages = Array.from(container.querySelectorAll<HTMLElement>(".print-a4-page"), page => page.style.backgroundImage);
+    expect(pages).toHaveLength(5);
+    for (const image of pages) expect(image).toContain("data:image/svg+xml");
+    expect(new Set(pages).size).toBe(4);
+    expect(pages[4]).toBe(pages[0]);
+  });
+
   it("renders a stable loading shell during SSR", () => {
     const html = renderToStaticMarkup(
       <SigmaDocViewer document={createDocument({ bodyText: "SSR_DOCUMENT" })} />,
@@ -96,6 +114,42 @@ describe("SigmaDocViewer", () => {
       expect(math.querySelectorAll("svg")).toHaveLength(arrows);
     });
     expect(document).toEqual(before);
+  });
+
+  it("typesets chemical labels in ordinary text shapes", async () => {
+    const document = createDocument({ bodyText: "APPARATUS" });
+    document.pageLayout = {
+      preset: "A4", orientation: "portrait", pageSize: { widthMm: 210, heightMm: 297 },
+      marginsMm: { top: 20, right: 20, bottom: 20, left: 20 },
+      flow: { type: "columns", columnCount: 1, columnGapMm: 8 },
+      overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: apparatusReactions.map(({ tex }, i) => ({
+        id: "label_" + i, type: "text" as const, x: 20, y: 40 + i * 40,
+        anchor: { type: "block" as const, blockId: "prompt", dy: 40 + i * 40 },
+        props: { w: 240, h: 30, size: "s" as const, color: "#000000", blocks: [{
+          type: "paragraph" as const, id: "p_" + i, children: [
+            { type: "mathInline" as const, id: "formula_" + i, tex, display: "inline" as const },
+          ],
+        }] },
+      })) } },
+    };
+    const { container } = await renderViewer(<SigmaDocViewer document={document} />);
+    apparatusReactions.forEach(({ text, tex }, i) => {
+      const math = container.querySelector('[data-id="formula_' + i + '"] .ML__latex')!;
+      expect(visibleFormulaText(math)).toBe(text);
+      expect(math.querySelectorAll("svg")).toHaveLength(Number(tex.includes("->")));
+    });
+  });
+
+  it("draws a 2.1 note (sections and ink layers) without reporting it or changing it", async () => {
+    const source = JSON.parse(readFileSync(path.join(__dirname, "../../../apps/desktop/tests/fixtures/sigmadoc-2.1/ipad-note.sigma"), "utf8")) as SigmaDocument;
+    const before = structuredClone(source);
+    const onError = vi.fn<(error: SigmaDocViewerError) => void>();
+    const { container } = await renderViewer(<SigmaDocViewer document={source} onError={onError} />);
+    expect(onError).not.toHaveBeenCalled();
+    const strokes = new Set(Array.from(container.querySelectorAll("path[stroke]"), (stroke) => stroke.getAttribute("stroke")));
+    // Every stroke color of the note's ink is drawn (the tape and the highlighter too).
+    for (const color of ["#222c40", "#ffdd00", "#47a098", "#444444", "#18293e", "#c03030"]) expect(strokes).toContain(color);
+    expect(source).toEqual(before);
   });
 
   it("draws a chemical structure from the saved overlay without mutating it", async () => {

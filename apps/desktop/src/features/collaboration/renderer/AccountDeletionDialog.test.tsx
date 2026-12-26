@@ -135,3 +135,10 @@ it("has the same copy in English", () => {
   expect(en("collaboration.accountDeletion.shared.members", { count: 3 })).toBe("Members: 3");
   expect(en("collaboration.accountDeletion.kept.localMaterials")).toContain("only on this device");
 });
+
+it("asks the server once even when the screen behind it renders again with a new callback", async () => {
+  const bridge = bridgeFor(fakeAccountServer());
+  await mount(bridge);
+  await mount(bridge);
+  expect(bridge.preview).toHaveBeenCalledTimes(1);
+});

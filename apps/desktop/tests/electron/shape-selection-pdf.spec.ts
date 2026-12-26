@@ -39,7 +39,7 @@ async function readPdf(file: string) {
   }
 }
 
-test("exports only the selected shapes as a PDF from the card and the context menu", async ({}, testInfo) => {
+test("exports only the selected shapes as a PDF from the card's 「…」 and the context menu", async ({}, testInfo) => {
   test.setTimeout(180_000);
   const shapes: OverlayShape[] = [
     { id: "svg", type: "image", x: 120, y: 200, props: { assetId: "asset", w: 200, h: 100 } },
@@ -105,9 +105,9 @@ test("exports only the selected shapes as a PDF from the card and the context me
 
     const svgCenter = await center("svg");
     await page.mouse.click(svgCenter.x, svgCenter.y, { button: "right" });
-    await expect(page.getByRole("menuitem", { name: "PDFを書き出し", exact: true })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "PDFを出力する", exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("context-menu.png") });
-    const svgPdf = await exportTo("svg.pdf", () => page.getByRole("menuitem", { name: "PDFを書き出し", exact: true }).click());
+    const svgPdf = await exportTo("svg.pdf", () => page.getByRole("menuitem", { name: "PDFを出力する", exact: true }).click());
     expect(svgPdf.pages).toBe(1);
     expect(svgPdf.raster).toBe(false);
     expect(svgPdf.widthPx).toBeCloseTo(220, 0);
@@ -118,7 +118,7 @@ test("exports only the selected shapes as a PDF from the card and the context me
 
     const tinyCenter = await center("tiny");
     await page.mouse.click(tinyCenter.x, tinyCenter.y, { button: "right" });
-    const tinyPdf = await exportTo("tiny.pdf", () => page.getByRole("menuitem", { name: "PDFを書き出し", exact: true }).click());
+    const tinyPdf = await exportTo("tiny.pdf", () => page.getByRole("menuitem", { name: "PDFを出力する", exact: true }).click());
     expect(tinyPdf.pages).toBe(1);
     expect(tinyPdf.heightPx).toBeLessThan(50);
     expect(tinyPdf.pixel(8, 8)).toEqual([255, 0, 255]);
@@ -140,7 +140,11 @@ test("exports only the selected shapes as a PDF from the card and the context me
     const zoom = svgBox.width / 200;
     const origin = { x: svgBox.x, y: Math.min(svgBox.y, rectBox.y) };
     const onPaper = (box: typeof svgBox, dx: number, dy: number): [number, number] => [(box.x - origin.x) / zoom + dx, (box.y - origin.y) / zoom + dy];
-    const groupPdf = await exportTo("group.pdf", () => card.getByRole("button", { name: "PDFを書き出し", exact: true }).click());
+    const groupPdf = await exportTo("group.pdf", async () => {
+      // カードの「…」は、右クリックと同じ図形のメニューを開く。
+      await card.getByRole("button", { name: "その他", exact: true }).click();
+      await page.getByRole("menuitem", { name: "PDFを出力する", exact: true }).click();
+    });
     expect(groupPdf.pages).toBe(1);
     expect(groupPdf.text).toContain("図の説明");
     expect(groupPdf.text).not.toContain("本文は含めない");

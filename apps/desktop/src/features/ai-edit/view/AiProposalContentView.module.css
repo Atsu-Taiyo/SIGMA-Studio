@@ -32,7 +32,7 @@
   border-right: 1px solid color-mix(in srgb, var(--border-strong) 62%, transparent);
   color: var(--text-muted);
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 650;
   line-height: 1.35;
 }
 

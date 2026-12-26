@@ -49,6 +49,7 @@ export function scrollEditorCanvasToPage(
   document: SigmaDocument,
   zoom: number,
   pageNumber: number,
+  behavior: ScrollBehavior = "smooth",
 ): boolean {
   const canvas = scroller?.querySelector<HTMLElement>(".page-canvas");
   if (!scroller || !canvas || !Number.isFinite(pageNumber)) {
@@ -66,7 +67,7 @@ export function scrollEditorCanvasToPage(
 
   scroller.scrollTo({
     top: Math.max(0, canvasTopInScroller + pageTop - PAGE_NAVIGATOR_SCROLL_PADDING_PX),
-    behavior: "smooth",
+    behavior,
   });
   return true;
 }

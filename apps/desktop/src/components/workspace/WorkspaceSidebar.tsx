@@ -175,7 +175,7 @@ export function WorkspaceSidebar({
               }
             }}
           >
-            <Folder size={15} />
+            <Folder size={14} />
             <span>{folder.name}</span>
           </button>
           <WorkspaceItemMenuButton expanded={menuKey === `folder:${folder.id}`} name={folder.name} onClick={(event) => onFolderContextMenu(event, folder.id)} />

@@ -1,10 +1,12 @@
-import { Check, HelpCircle, Loader2, PenLine, PlusCircle, Trash2 } from "lucide-react";
+import { Check, HelpCircle, Loader2, PlusCircle, Trash2 } from "lucide-react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 
 import { MaterialEditSurface } from "@/components/editor/materials/MaterialEditSurface";
 import { Button, IconButton } from "@/components/ui/Button";
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
+import { Icon } from "@/components/ui/Icon";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
+import { TextArea, TextField } from "@/components/ui/TextField";
 import { isOfficialMaterial } from "@/lib/official-materials";
 import type { Graph3DPictureRequests } from "@/components/editor/overlay-canvas/graph3d-picture";
 import type { MaterialContent, MaterialItem } from "@/types/material";
@@ -64,7 +66,7 @@ export function MaterialEditDialog({
         onClose={onClose}
         actions={(
           <IconButton label={t("asset.aiInfo")} tone="ghost" size="sm" onClick={onOpenInfo}>
-            <HelpCircle size={17} aria-hidden="true" />
+            <HelpCircle size={16} aria-hidden="true" />
           </IconButton>
         )}
       />
@@ -147,7 +149,7 @@ export function MaterialMetadataDraftFields({
       {!hideName && (
         <label>
           <span>{nameLabel}</span>
-          <input
+          <TextField
             type="text"
             value={value.name}
             aria-label={nameLabel}
@@ -159,7 +161,7 @@ export function MaterialMetadataDraftFields({
       )}
       <label>
         <span>{t("asset.useCasesShort")}</span>
-        <textarea
+        <TextArea
           value={value.description}
           aria-label={t("asset.useCases")}
           rows={compact ? 2 : 3}
@@ -169,7 +171,7 @@ export function MaterialMetadataDraftFields({
       </label>
       <label>
         <span>{t("asset.useCasesExampleShort")}</span>
-        <textarea
+        <TextArea
           value={value.useCases}
           aria-label={t("asset.useCasesExample")}
           rows={compact ? 2 : 3}
@@ -180,7 +182,7 @@ export function MaterialMetadataDraftFields({
       </label>
       <label>
         <span>{t("asset.imageTagsShort")}</span>
-        <input
+        <TextField
           type="text"
           value={value.visualConcepts}
           aria-label={t("asset.imageTags")}
@@ -191,7 +193,7 @@ export function MaterialMetadataDraftFields({
       </label>
       <label>
         <span>{t("asset.aliasesShort")}</span>
-        <input
+        <TextField
           type="text"
           value={value.aliases}
           aria-label={t("asset.aliases")}
@@ -203,7 +205,7 @@ export function MaterialMetadataDraftFields({
       {!compact && (
         <label>
           <span>{t("asset.avoidWhenShort")}</span>
-          <textarea
+          <TextArea
             value={value.avoidWhen}
             aria-label={t("asset.avoidWhen")}
             rows={2}
@@ -243,15 +245,15 @@ export function MaterialActionMenu({ material, x, y, opener, onInsert, onRename,
       className="material-action-menu"
       aria-label={t("action.itemMenu", { replace: { name: material.name } })}
     >
-      <ContextMenuItem icon={<PlusCircle size={15} />} onSelect={() => onInsert(material)}>
+      <ContextMenuItem icon={<PlusCircle size={16} />} onSelect={() => onInsert(material)}>
         {t("action.insert")}
       </ContextMenuItem>
       {!readOnly && (
         <>
-          <ContextMenuItem icon={<PenLine size={15} />} onSelect={() => onRename(material)}>
+          <ContextMenuItem icon={<Icon name="edit" />} onSelect={() => onRename(material)}>
             {t("action.edit")}
           </ContextMenuItem>
-          <ContextMenuItem icon={<Trash2 size={15} />} danger onSelect={() => void onDelete(material)}>
+          <ContextMenuItem icon={<Trash2 size={16} />} danger onSelect={() => void onDelete(material)}>
             {t("action.deleteShort")}
           </ContextMenuItem>
         </>

@@ -1,0 +1,60 @@
+/* 文字と数の入力欄 (DESIGN.md > Inputs)。画面の CSS には幅と配置だけを書く。 */
+input:where(.field),
+textarea:where(.field) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 0 var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--background);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+input:where(.field[data-size="sm"]) {
+  height: 30px;
+  padding: 0 var(--space-sm);
+  font-size: 12px;
+}
+
+textarea:where(.area) {
+  height: auto;
+  min-height: 64px;
+  padding: var(--space-sm) var(--space-md);
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.field::placeholder {
+  color: var(--text-muted);
+}
+
+.field:focus {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: var(--shadow-focus-ring);
+}
+
+.field[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.field:disabled {
+  background: var(--surface-soft);
+  color: var(--text-disabled);
+}
+
+/* 増減は SettingsNumberField のボタンか ↑↓ のキーで行い、OS のつまみは見せない。 */
+.field[type="number"] {
+  appearance: textfield;
+}
+
+.field[type="number"]::-webkit-inner-spin-button,
+.field[type="number"]::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}

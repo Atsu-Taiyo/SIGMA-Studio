@@ -7,6 +7,7 @@ import { ColorPalette } from "@/components/editor/ColorPalette";
 import { ToolbarPopover } from "@/components/editor/ToolbarPopover";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Select, type SelectItem } from "@/components/ui/Select";
+import { TextField } from "@/components/ui/TextField";
 import { normalizeLineHeight } from "@/features/document";
 import {
   CUSTOM_BLOCK_STYLE_VALUES,
@@ -121,7 +122,7 @@ export function CustomCommandComposer({
         <strong>{t("commands.customPanelTitle")}</strong>
         <span>{t("commands.customPanelHint")}</span>
       </div>
-      <input
+      <TextField
         className="custom-command-name"
         value={label}
         aria-label={t("commands.customName")}
@@ -163,7 +164,7 @@ export function CustomCommandComposer({
                 size="sm"
                 onClick={() => setSteps((current) => current.filter((item) => item.key !== step.key))}
               >
-                <X size={15} />
+                <X size={14} />
               </IconButton>
             ) : <span aria-hidden="true" />}
           </li>
@@ -174,11 +175,11 @@ export function CustomCommandComposer({
           tone="secondary"
           onClick={() => setSteps((current) => [...current, createStep("textFormat")])}
         >
-          <Plus size={15} />
+          <Plus size={14} />
           {t("commands.addStep")}
         </Button>
         <Button tone="primary" onClick={submit}>
-          <Plus size={15} />
+          <Plus size={14} />
           {t("commands.add")}
         </Button>
       </div>
@@ -317,7 +318,7 @@ function CustomCommandValueField({
 
   if (actionKind === "fontSize") {
     return (
-      <input
+      <TextField
         type="number"
         min={8}
         max={96}
@@ -331,7 +332,7 @@ function CustomCommandValueField({
 
   if (actionKind === "lineHeight") {
     return (
-      <input
+      <TextField
         type="number"
         min={0.8}
         max={3}

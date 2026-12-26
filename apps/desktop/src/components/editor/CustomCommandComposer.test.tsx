@@ -79,7 +79,7 @@ describe("CustomCommandComposer", () => {
 
   it("chooses the font from a grouped list by name, added fonts first, and names the command after it", async () => {
     const onSubmit = vi.fn();
-    const added = { label: "数研ゴシック", value: "\"Sigma Plugin Font 9f8e7d\"" };
+    const added = { label: "みかんゴシック", value: "\"Sigma Plugin Font 9f8e7d\"" };
     await act(async () => {
       root.render(
         <CustomCommandComposer
@@ -103,17 +103,17 @@ describe("CustomCommandComposer", () => {
     // 値は CSS を打たせず、書体名のメニューから選ぶ。既定は先頭 (追加フォント) の書体。
     expect(container.querySelector("input[list]")).toBeNull();
     const fontSelect = button("フォント");
-    expect(fontSelect.textContent).toContain("数研ゴシック");
+    expect(fontSelect.textContent).toContain("みかんゴシック");
     await act(async () => fontSelect.click());
     const groups = [...document.querySelectorAll<HTMLElement>('[role="group"]')].map((group) => group.getAttribute("aria-label") ?? group.textContent?.split("\n")[0]);
     expect(groups.join(" ")).toContain("追加フォント");
     const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(item => item.textContent?.trim() === "M PLUS 1p");
     expect(option?.style.fontFamily).toContain("M PLUS 1p");
     await act(async () => option!.click());
-    await choose("フォント", "数研ゴシック");
+    await choose("フォント", "みかんゴシック");
     await act(async () => button("追加").click());
     expect(onSubmit).toHaveBeenCalledWith({
-      label: "フォントを 数研ゴシック に変更",
+      label: "フォントを みかんゴシック に変更",
       actions: [{ type: "fontFamily", value: added.value }],
     });
   });

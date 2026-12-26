@@ -1,3 +1,4 @@
+import type { PageGeometry } from "@/lib/pdf-import/page-geometry";
 import { encodeAiSvg, MAX_AI_SVG_BYTES } from "./svg-image";
 import type { AiImageAnnotation } from "./ai-image-annotations";
 import { resolveValidationLocale, tv } from "@/lib/ai/validation-locale";
@@ -27,6 +28,7 @@ import {
   TEXT_SHAPE_LINE_HEIGHT,
 } from "@/features/drawing";
 import { createGraphLabelLayoutPort, measureTexBoxEm } from "@/features/rendering/adapters";
+import { fitTableColumnsToContent, fitTableRowsToContent, tableMinimumHeight, tableMinimumWidth } from "@/lib/table-content-fit";
 import { DEFAULT_MATH_RENDER_ENVIRONMENT } from "@/lib/math-environment";
 import {
   clearMaterializedGraphLabelTexts,
@@ -40,6 +42,7 @@ import {
   isWhiteboardPageLayout,
   migrateLegacyGraphShapeToPlotBounds,
   normalizeListIndentEm,
+  normalizeListItemNestedAfter,
   normalizeOrderedListMarkerStyle,
   normalizeOverlaySnapshot,
   overlayTextSizeToPx,
@@ -47,6 +50,7 @@ import {
   rewriteContent,
   rewriteInlineNodeRange,
   settleContent,
+  type ListItemNode,
   type SigmaTableBorderStyle,
   type SigmaTableCell,
   type SigmaTableCellContent,
@@ -117,6 +121,7 @@ import {
   type ListNode,
   type TextAlign,
   type TextMark,
+  formatOverlayTextBlocks,
 } from "@/features/document";
 import { readDocumentReference, referenceTargetId } from "@/lib/document-reference";
 import { resolveDocumentTitle } from "@/lib/document-title";
@@ -187,6 +192,25 @@ import { ProblemLayoutPatchSchema, patchProblemLayout } from "@/lib/ai/problem-l
 import { normalizeProblemFrameInput } from "@/lib/problem-frame";
 import type { MaterialItem } from "@/types/material";
 
+/**
+ * 添付した PDF を AI へどう渡したか (メインプロセスが送る直前に決める)。
+ * - `document`: PDF そのものをこの依頼に付けた (Claude)。
+ * - `pages`: 最初のページを文字と画像にして、この依頼に付けた。
+ * - `conversation`: 同じ会話で前に渡したので、付け直していない。
+ * - `available`: この依頼には付けていない。AI が道具で読める。
+ */
+export type AiEditPdfDelivery = "document" | "pages" | "conversation" | "available";
+
+export interface AiEditPdfAttachmentInfo {
+  delivery: AiEditPdfDelivery;
+  /** 数えられなかったときは null。 */
+  pageCount: number | null;
+  /** `delivery` が `pages` のときだけ。依頼に付けるページで、文字はプロンプト、画像は AI ごとの入力に載る。 */
+  pages?: Array<{ pageNumber: number; text: string; previewFile: string }>;
+  /** 紙面の再現を頼まれた依頼でだけ付ける、最初の数ページの寸法。 */
+  pageGeometry?: Array<{ pageNumber: number; geometry: PageGeometry }>;
+}
+
 export interface AiEditAttachment {
   id: string;
   name: string;
@@ -199,6 +223,13 @@ export interface AiEditAttachment {
   sourceReferenceKey?: string;
   /** 画像の中の場所を指したコメント。送信直前に印を描き込んだ画像へ差し替え、文章でも渡す。 */
   annotations?: AiImageAnnotation[];
+  /**
+   * メインプロセスが PDF を保存した場所。あるとき `dataUrl` の中身は空 (大きな文字列を持ち回らない)。
+   * renderer からは受け取らない (electron/ai-edit-pdf-attachments.ts が消してから付ける)。
+   */
+  filePath?: string;
+  /** PDF の渡し方。`filePath` と同じくメインプロセスだけが付ける。 */
+  pdf?: AiEditPdfAttachmentInfo;
 }
 
 export interface AiEditMentionedDocumentContext {
@@ -713,6 +744,12 @@ export const DraftInsertTableArgsSchema = z.object({
   }
 });
 
+/** 外接矩形の w/h で大きさが決まる図形。円・弧は半径、線は点で決まる。 */
+const BOX_SIZED_SHAPE_KINDS: ReadonlySet<string> = new Set(["rectangle", "triangle", "diamond", "pentagon", "blockArrow", "highlight"]);
+export function isBoxSizedShapeKind(kind: string): boolean {
+  return BOX_SIZED_SHAPE_KINDS.has(kind);
+}
+
 export const DraftInsertShapeArgsSchema = z.object({
   targetId: z.string().min(1).optional(),
   area: ProblemAreaSchema.optional(),
@@ -741,6 +778,7 @@ export const DraftInsertShapeArgsSchema = z.object({
   dash: z.enum(["solid", "dashed", "dotted"]).optional(),
   size: z.enum(["xs", "s", "m", "l", "xl"]).optional(),
   fontSize: z.number().positive().optional(),
+  textAlign: z.enum(["left", "center", "right"]).optional(),
   arrowheadStart: z.enum(OVERLAY_ARROWHEADS).optional(),
   arrowheadEnd: z.enum(OVERLAY_ARROWHEADS).optional(),
   tailBaseStart: AiOverlayPointSchema.optional(),
@@ -765,13 +803,14 @@ export const DraftInsertShapeArgsSchema = z.object({
     });
   }
 
-  if (value.kind !== "text" && value.kind !== "callout" && value.w !== undefined) {
+  const isTextKind = value.kind === "text" || value.kind === "callout";
+  if (!isTextKind && !isBoxSizedShapeKind(value.kind) && value.w !== undefined) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       message: tv("tools.insertShape2"),
     });
   }
-  if (value.kind !== "text" && value.kind !== "callout" && value.fontSize !== undefined) {
+  if (value.kind !== "text" && value.kind !== "callout" && (value.fontSize !== undefined || value.textAlign !== undefined)) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       message: tv("tools.insertShape3"),
@@ -780,13 +819,13 @@ export const DraftInsertShapeArgsSchema = z.object({
   // A text shape's height is its content's, so a caller naming one is asking for something that
   // cannot be honoured — the editor overwrites it with the measured height the first time it
   // draws the shape. Refused rather than accepted and dropped.
-  if (value.kind !== "callout" && value.h !== undefined) {
+  if (value.kind !== "callout" && !isBoxSizedShapeKind(value.kind) && value.h !== undefined) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       message: tv("tools.insertShape4"),
     });
   }
-  if (value.kind !== "callout" && value.cornerRadius !== undefined) {
+  if (value.kind !== "callout" && value.kind !== "rectangle" && value.cornerRadius !== undefined) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       message: tv("tools.insertShape5"),
@@ -1792,7 +1831,14 @@ function draftInsertTable(session: SigmaDocAgentSession, rawArgs: Record<string,
   const target = resolveOverlayInsertionTarget(session, args.targetId, args.area);
   const isVariationTemplateRequest = args.kind === "variation" && !args.table && !args.cells && !args.rows;
   const isSemanticVariationTable = !args.table && (isVariationTemplateRequest || hasVariationTableSemanticArgs(args));
-  const table = settleContent(args.table ?? (isSemanticVariationTable ? createVariationTableSpecFromToolArgs(args) : createTableSpecFromToolArgs(args)));
+  const built = settleContent(args.table ?? (isSemanticVariationTable ? createVariationTableSpecFromToolArgs(args) : createTableSpecFromToolArgs(args)));
+  // A variation table made here shows each cell whole, such as `f'(x)` in its label column; widths the caller gave
+  // are kept as they are (a variation table made from its values takes none). Other tables keep their widths.
+  const fitsColumns = isSemanticVariationTable || (!args.table && args.kind === "variation" && !args.columns);
+  // Its rows likewise hold a fraction or a root whole, unless the caller gave row heights.
+  const fitsRows = (isSemanticVariationTable || (!args.table && args.kind === "variation")) && !args.rows?.some((row) => row.height !== undefined);
+  const widened = fitsColumns ? fitTableColumnsToContent(built) : built;
+  const table = fitsRows ? fitTableRowsToContent(widened) : widened;
   const canvasDefault = target.targetId === "CANVAS" ? { x: 320, y: 240 } : {};
   const placed = resolveAiOverlayPlacement({
     document: session.draftDocument,
@@ -1810,8 +1856,8 @@ function draftInsertTable(session: SigmaDocAgentSession, rawArgs: Record<string,
     rotation: 0,
     anchor: placed.anchor,
     props: {
-      w: args.w ?? getDefaultAiTableShapeWidth(table),
-      h: args.h ?? getDefaultAiTableShapeHeight(table),
+      w: args.w ?? Math.max(getDefaultAiTableShapeWidth(table), Math.ceil(tableMinimumWidth(table))),
+      h: args.h ?? Math.max(getDefaultAiTableShapeHeight(table), Math.ceil(tableMinimumHeight(table))),
       table,
     },
   });
@@ -1944,9 +1990,10 @@ export function applyAiTableCellPatches(table: SigmaTableSpec, patches: AiTableC
       throw new Error(tv("tools.applyAiTableCellPatches3", { p0: patch.row, p1: patch.col }));
     }
     const cell = cells[cellIndex]!;
+    const content = hasContent ? writeInPlaceOf(cell.content, createTableCellContentFromAiInput(input, table.kind), discardFormatting) : cell.content;
     const updated = {
       ...cell,
-      ...(hasContent ? { content: writeInPlaceOf(cell.content, createTableCellContentFromAiInput(input, table.kind), discardFormatting) } : {}),
+      content: style?.align ? content.map((item) => item.type === "paragraph" ? { ...item, align: style.align } : item) : content,
       ...(hasStyle ? { style: { ...cell.style, ...style } } : {}),
     };
     cells = cells.map((other, index) => index === cellIndex ? updated : other);
@@ -2007,8 +2054,9 @@ export interface AiShapeGeometryPatch {
 // resolveAiOverlayPlacement (lib/ai/ai-overlay-placement.ts), which is likewise clamp-free, so the
 // insert and update paths share one coordinate contract — a clamp would itself shift the shape.
 // dx is optional on a block anchor; when absent, resolveX falls back to shape.x, so we leave it
-// absent (setting it would reintroduce the blockLeft offset). Only block anchors carry an origin
-// offset; page/shape anchors (and non-block) are left untouched.
+// absent (setting it would reintroduce the blockLeft offset). An anchor the editor wrote names the
+// line the shape hangs from, and is drawn from `line.dy` instead of `dy`: both move. Only block
+// anchors carry an origin offset; page/shape anchors (and non-block) are left untouched.
 export function recomputeBlockAnchorForMovedOrigin(
   shape: Pick<OverlayShape, "x" | "y" | "anchor">,
   newOrigin: OverlayPoint,
@@ -2017,10 +2065,12 @@ export function recomputeBlockAnchorForMovedOrigin(
   if (anchor?.type !== "block") {
     return undefined;
   }
+  const movedY = newOrigin.y - shape.y;
   return {
     ...anchor,
-    dy: anchor.dy + (newOrigin.y - shape.y),
+    dy: anchor.dy + movedY,
     ...(anchor.dx === undefined ? {} : { dx: anchor.dx + (newOrigin.x - shape.x) }),
+    ...(anchor.line === undefined ? {} : { line: { ...anchor.line, dy: anchor.line.dy + movedY } }),
   };
 }
 
@@ -3502,7 +3552,7 @@ function normalizeAiRichBlockInput(
     }
     const style = getBoxStyleDefinition(styleId);
     if (!style) {
-      const validIds = BUILTIN_BOX_STYLES.map(s => s.id).join(", ");
+      const validIds = BUILTIN_BOX_STYLES.map(s => s.commandName).join(", ");
       throw new Error(tv("tools.normalizeAiRichBlockInput2", { p0: styleId, p1: validIds }));
     }
     const blocksList = Array.isArray(source.blocks) ? source.blocks : [];
@@ -3582,6 +3632,10 @@ function normalizeAiRichBlockInput(
   };
 }
 
+function nestedAfterField(nestedAfter: number[] | undefined, continuationCount: number): Pick<ListItemNode, "nestedAfter"> {
+  return nestedAfter?.some((position) => position < continuationCount) ? { nestedAfter } : {};
+}
+
 function normalizeAiListInput(
   source: Record<string, unknown>,
   idPrefix: string,
@@ -3624,6 +3678,8 @@ function normalizeAiListInput(
       ...(normalizeTextAlign(itemRecord.align) ? { align: normalizeTextAlign(itemRecord.align) } : {}),
       ...(continuations.length > 0 ? { continuations } : {}),
       ...(nested.length > 0 ? { nested } : {}),
+      // 入れ子のリストの後に続く文の位置。省略・すべて続きの後なら書かない (`listItemBodyFields` と同じ形)。
+      ...(nested.length > 0 ? nestedAfterField(normalizeListItemNestedAfter(itemRecord.nestedAfter), continuations.length) : {}),
     };
   });
   const start = positiveIntegerOrUndefined(source.start);
@@ -4309,6 +4365,8 @@ function createTableSpecFromToolArgs(args: z.infer<typeof DraftInsertTableArgsSc
   const rows = Array.from({ length: rowCount }, (_, index) =>
     normalizeTableRow(rowInputs[index], index, kind, baseTable?.rows[index])
   );
+  const defaultCellStyle = normalizeTableCellStyle(args.defaultCellStyle, false, baseTable?.defaultCellStyle);
+  const defaultAlign = defaultCellStyle.align === "center" ? undefined : defaultCellStyle.align;
 
   return {
     version: 1,
@@ -4318,11 +4376,11 @@ function createTableSpecFromToolArgs(args: z.infer<typeof DraftInsertTableArgsSc
     cells: rows.flatMap((row, rowIndex) =>
       columns.map((column, columnIndex) => {
         const cellInput = matrix[rowIndex]?.[columnIndex] ?? getRowLabelCellInput(rowInputs[rowIndex], columnIndex);
-        return createTableCell(row.id, column.id, cellInput, kind, rowIndex, columnIndex);
+        return createTableCell(row.id, column.id, cellInput, kind, rowIndex, columnIndex, defaultAlign);
       }),
     ),
     grid: normalizeTableGridStyle(args.grid, baseTable?.grid),
-    defaultCellStyle: normalizeTableCellStyle(args.defaultCellStyle, false, baseTable?.defaultCellStyle),
+    defaultCellStyle,
   };
 }
 
@@ -4727,17 +4785,24 @@ function createTableCell(
   kind: SigmaTableKind,
   rowIndex: number,
   columnIndex: number,
+  defaultAlign: SigmaTableCellStyle["align"],
 ): SigmaTableCell {
   const source = isRecord(input) ? input : {};
+  const style = isRecord(source.style) ? normalizeTableCellStyle(source.style, true) : undefined;
   return {
     id: nonEmptyStringOr(source.id, `ai_table_cell_${rowIndex + 1}_${columnIndex + 1}`),
     rowId,
     columnId,
     ...(positiveIntegerOrUndefined(source.rowSpan) ? { rowSpan: positiveIntegerOrUndefined(source.rowSpan) } : {}),
     ...(positiveIntegerOrUndefined(source.colSpan) ? { colSpan: positiveIntegerOrUndefined(source.colSpan) } : {}),
-    content: normalizeTableCellContent(input, kind),
-    ...(isRecord(source.style) ? { style: normalizeTableCellStyle(source.style, true) } : {}),
+    content: alignTableCellContent(normalizeTableCellContent(input, kind), style?.align ?? defaultAlign),
+    ...(style ? { style } : {}),
   };
+}
+
+/** A paragraph's own alignment wins over the cell's, and saving gives every paragraph one: write the cell's there. */
+function alignTableCellContent(content: SigmaTableCellContent[], align: SigmaTableCellStyle["align"]): SigmaTableCellContent[] {
+  return align ? content.map((item) => item.type === "paragraph" && !item.align ? { ...item, align } : item) : content;
 }
 
 function normalizeTableCellContent(
@@ -4982,7 +5047,8 @@ function createGraphSpecFromToolArgs(args: z.infer<typeof DraftInsertGraphArgsSc
     title: args.title ?? "",
     width: args.width ?? (args.w === undefined ? 560 : args.w + plotBox.left + plotBox.right),
     height: args.height ?? (args.h === undefined ? (kind === "numberLine" ? 150 : 320) : args.h + plotBox.top + plotBox.bottom),
-    viewBox: normalizeGraphViewBox(args.viewBox, getDefaultGraphViewBox(kind)),
+    // A new graph given only the range to show draws its axes and curves over that range, not the default one.
+    viewBox: normalizeGraphViewBox(args.viewBox ?? args.graphViewBox, getDefaultGraphViewBox(kind)),
     ...(args.graphViewBox ? { graphViewBox: normalizeGraphViewBox(args.graphViewBox, getDefaultGraphViewBox(kind)) } : {}),
     axes: normalizeGraphAxes(args.axes, kind),
     curves: (args.curves ?? []).map((curve, index, curves) => normalizeGraphCurve(curve, index, curves.length)),
@@ -5587,10 +5653,11 @@ function createOverlayShapeFromShapeToolArgs(
   const dash = normalizeOverlayDash(args.dash);
   const size = normalizeOverlayTextSize(args.size);
   const opacity = args.opacity ?? (args.kind === "highlight" ? 0.45 : undefined);
+  const stackLayer = args.stackLayer ?? (args.kind === "highlight" ? "background" : undefined);
   const common = {
     id,
     rotation: args.rotation ?? 0,
-    ...(args.stackLayer ? { stackLayer: args.stackLayer } : {}),
+    ...(stackLayer ? { stackLayer } : {}),
     ...(opacity === undefined ? {} : { opacity }),
   };
 
@@ -5626,6 +5693,9 @@ function createOverlayShapeFromShapeToolArgs(
         labelColor: color,
         dash,
         size,
+        ...(args.kind === "rectangle" && args.cornerRadius !== undefined
+          ? { radius: normalizeCalloutCornerRadius(args.cornerRadius, w, h) }
+          : {}),
         ...(args.label ? { label: args.label } : {}),
         ...(args.kind === "triangle" ? { apexX: w / 2 } : {}),
       },
@@ -5720,9 +5790,7 @@ function createOverlayShapeFromShapeToolArgs(
   }
 
   if (args.kind === "text") {
-    const blocks = args.markdown !== undefined
-      ? createShapeToolMarkdownBlocks(args.markdown)
-      : inlineNodesToOverlayTextBlocks(createShapeToolInlineContent(args));
+    const blocks = alignShapeToolTextBlocks(createShapeToolTextBlocks(args), args.textAlign);
     // `h` is never taken from the caller: it is a cache of the measured DOM, and a number invented
     // here would be overwritten the first time the editor draws the shape.
     const defaultBox = getShapeToolTextBox(blocks, size, args.fontSize, args.w);
@@ -5750,17 +5818,18 @@ function createOverlayShapeFromShapeToolArgs(
     };
   }
 
-  const children = createShapeToolInlineContent(args);
-  const calloutBlocks = inlineNodesToOverlayTextBlocks(children);
+  const calloutBlocks = alignShapeToolTextBlocks(createShapeToolTextBlocks(args), args.textAlign);
   // A callout is sized to the words it holds, not to the default a text shape takes: its width is
   // part of a drawn bubble with a tail on it, and a bubble that is always the same width whatever
   // it says is not a bubble anyone drew. So this keeps estimating the caption, which is what it
   // did before the text shape stopped estimating anything.
   const estimatedTextSize = {
-    w: estimateShapeToolContentWidth(children, size, args.fontSize),
+    w: Math.max(...calloutBlocks.map((block) => (
+      "children" in block ? estimateShapeToolContentWidth(block.children, size, args.fontSize) : 0
+    ))),
     h: getShapeToolTextBox(calloutBlocks, size, args.fontSize).h,
   };
-  const hasContent = Boolean(args.text || args.tex || args.label);
+  const hasContent = Boolean(args.text || args.tex || args.label || args.markdown);
   const defaultWidth = hasContent
     ? Math.max(80, estimatedTextSize.w + AI_CALLOUT_PADDING * 2)
     : 180;
@@ -5768,8 +5837,7 @@ function createOverlayShapeFromShapeToolArgs(
     ? Math.max(48, estimatedTextSize.h + AI_CALLOUT_PADDING * 2)
     : 68;
   const box = getShapeToolBox(args, { w: args.w ?? defaultWidth, h: args.h ?? defaultHeight });
-  const defaultBaseStart = { x: box.w * 0.22, y: box.h };
-  const defaultBaseEnd = { x: box.w * 0.42, y: box.h };
+  const [defaultBaseStart, defaultBaseEnd] = defaultCalloutTailBase(box, args.tailTip);
   const defaultTip = { x: box.w * 0.14, y: box.h + AI_CALLOUT_DEFAULT_TAIL_DEPTH };
   const placed = resolveShapeToolPlacement(args, document, targetId, box);
   return {
@@ -5787,14 +5855,37 @@ function createOverlayShapeFromShapeToolArgs(
         baseEnd: args.tailBaseEnd ?? defaultBaseEnd,
         tip: args.tailTip ?? defaultTip,
       },
-      blocks: inlineNodesToOverlayTextBlocks(children),
+      blocks: calloutBlocks,
       color,
       ...(args.fontSize === undefined ? {} : { fontSize: args.fontSize }),
       size,
       dash,
-      strokeWidth: "m",
+      strokeWidth: args.size ?? "m",
     },
   };
+}
+
+/**
+ * 口の麓を指定しない吹き出しの、麓の位置。先だけを指定したときは、先に向いた辺に置く。
+ * いつも下の辺に置くと、横や上へ伸ばした口が本文を横切る。
+ */
+function defaultCalloutTailBase(
+  box: { w: number; h: number },
+  tip: { x: number; y: number } | undefined,
+): [{ x: number; y: number }, { x: number; y: number }] {
+  const outside = tip ? { left: -tip.x, right: tip.x - box.w, top: -tip.y, bottom: tip.y - box.h } : null;
+  const farthest = outside ? Math.max(outside.left, outside.right, outside.top, outside.bottom) : 0;
+  if (!tip || !outside || farthest <= 0) return [{ x: box.w * 0.22, y: box.h }, { x: box.w * 0.42, y: box.h }];
+  const onSide = farthest === outside.left || farthest === outside.right;
+  const length = onSide ? box.h : box.w;
+  const half = Math.min(length * 0.2, 16) / 2;
+  const center = Math.min(length * 0.8, Math.max(length * 0.2, onSide ? tip.y : tip.x));
+  if (onSide) {
+    const x = farthest === outside.left ? 0 : box.w;
+    return [{ x, y: center - half }, { x, y: center + half }];
+  }
+  const y = farthest === outside.top ? 0 : box.h;
+  return [{ x: center - half, y }, { x: center + half, y }];
 }
 
 function createArcShapeFromBoxArgs(
@@ -5847,13 +5938,25 @@ export function createShapeToolInlineContent(args: { text?: string; tex?: string
   });
 }
 
+/** text・callout の中身。複数段落や、文と数式の混ざった注記は markdown で受け取る。 */
+export function createShapeToolTextBlocks(args: { markdown?: string; text?: string; tex?: string; label?: string }): OverlayTextBlock[] {
+  return args.markdown !== undefined
+    ? createShapeToolMarkdownBlocks(args.markdown)
+    : inlineNodesToOverlayTextBlocks(createShapeToolInlineContent(args));
+}
+
+/** 文字揃えは段落ごとに持つので、図形の全段落に同じ揃えを書く。省略時は元のまま。 */
+export function alignShapeToolTextBlocks(blocks: OverlayTextBlock[], textAlign: unknown): OverlayTextBlock[] {
+  return typeof textAlign === "string" ? formatOverlayTextBlocks(blocks, "textAlign", textAlign) : blocks;
+}
+
 function getShapeToolMarkdownIssues(
   args: { markdown?: unknown; text?: unknown; tex?: unknown; label?: unknown },
   kind: string,
 ): string[] {
   if (args.markdown === undefined) return [];
   return [
-    ...(kind === "text" ? [] : [tv("tools.insertShapeMarkdownTextOnly")]),
+    ...(kind === "text" || kind === "callout" ? [] : [tv("tools.insertShapeMarkdownTextOnly")]),
     ...(args.text === undefined && args.tex === undefined && args.label === undefined
       ? []
       : [tv("tools.insertShapeMarkdownExclusive")]),
@@ -5879,8 +5982,18 @@ function isOverlayTextBlock(block: ParsedMarkdownBlock): block is OverlayTextBlo
     block.type === "divider";
 }
 
+/** 続けて書いた2行を別の段落にする。図形の狭い枠では、書き分けた行がそのまま行の区切りになる。 */
+function separateMarkdownLines(markdown: string): string {
+  const plain = (line: string | undefined) => line !== undefined && line.trim() !== "" && !/^\s*([-*+>#|]|\d+[.)]\s|```|\$\$)|^\s{2,}/.test(line);
+  let fenced = false;
+  return markdown.split("\n").flatMap((line, index, lines) => {
+    if (/^\s*(```|\$\$)/.test(line) && !/^\s*\$\$.+\$\$\s*$/.test(line)) fenced = !fenced;
+    return !fenced && plain(line) && plain(lines[index + 1]) ? [line, ""] : [line];
+  }).join("\n");
+}
+
 export function createShapeToolMarkdownBlocks(markdown: string): OverlayTextBlock[] {
-  const parsed = parseMarkdownToTextFlowBlocks(markdown, { requireMarkdownSyntax: false });
+  const parsed = parseMarkdownToTextFlowBlocks(separateMarkdownLines(markdown), { requireMarkdownSyntax: false });
   if (!parsed || parsed.length === 0) {
     throw new Error(tv("tools.createShapeToolMarkdownEmpty"));
   }
@@ -6070,6 +6183,7 @@ function getRequestedGeoShapeToolSize(
       h: (args.ry ?? fallback.h / 2) * 2,
     };
   }
+  if (isBoxSizedShapeKind(args.kind)) return { w: args.w ?? fallback.w, h: args.h ?? fallback.h };
   return fallback;
 }
 
@@ -6290,7 +6404,16 @@ function validateGraphSpec(spec: Graph2DSpec, nodeId = "ai_graph"): void {
     // AI がどの曲線・点・塗りが不正なのか分からなくなる。必ず整形を通す。
     // AI には**どの曲線・点・塗りか**を渡す (id で対象を特定して自己修正できる)。
     // 利用者向けパネルは id を出さない — あちらの id は UUID で手掛かりにならない。
-    throw new Error(tv("tools.validateGraphSpec1", { p0: formatGraphIssue(issues[0], undefined, { withTarget: true }) }));
+    const first = issues[0];
+    let formatted = formatGraphIssue(first, undefined, { withTarget: true });
+    if (first.code === "curveEvaluate" && first.targetId) {
+      const failingCurve = spec.curves.find((curve) => curve.id === first.targetId);
+      const rawExpr = `${failingCurve?.expr ?? ""} ${failingCurve?.yExpr ?? ""}`;
+      if (rawExpr.includes("\\")) {
+        formatted += tv("tools.validateGraphSpecTexHint");
+      }
+    }
+    throw new Error(tv("tools.validateGraphSpec1", { p0: formatted }));
   }
 
   assertUniqueGraphIds(spec, nodeId);

@@ -109,7 +109,7 @@ test("deletes the account from the account menu after confirming shared material
 
     // 1. The server does not offer deletion yet.
     await account.click();
-    await page.getByRole("dialog", { name: "木村 先生 のアカウント" }).getByRole("button", { name: "アカウントを削除" }).click();
+    await page.getByRole("menu", { name: "木村 先生 のアカウント" }).getByRole("menuitem", { name: "アカウントを削除" }).click();
     let dialog = page.getByRole("dialog", { name: "アカウントを削除" });
     await expect(dialog.getByRole("alert")).toContainText("まだ使えません。何も削除していません。");
     await expect(dialog.getByRole("alert")).toContainText("X @chocoschools");
@@ -125,7 +125,7 @@ test("deletes the account from the account menu after confirming shared material
     // 2. The server offers it.
     state.enabled = true;
     await account.click();
-    await page.getByRole("dialog", { name: "木村 先生 のアカウント" }).getByRole("button", { name: "アカウントを削除" }).click();
+    await page.getByRole("menu", { name: "木村 先生 のアカウント" }).getByRole("menuitem", { name: "アカウントを削除" }).click();
     dialog = page.getByRole("dialog", { name: "アカウントを削除" });
     await expect(dialog.getByText("削除されるもの")).toBeVisible();
     await expect(dialog.getByText("削除されないもの")).toBeVisible();

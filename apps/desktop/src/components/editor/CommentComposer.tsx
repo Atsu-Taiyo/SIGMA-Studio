@@ -83,8 +83,8 @@ export function CommentComposer({
                 onClick={submit}
               >
                 {submitIcon === "save"
-                  ? <Check size={15} strokeWidth={2.4} aria-hidden="true" />
-                  : <ArrowUp size={15} strokeWidth={2.4} aria-hidden="true" />}
+                  ? <Check size={14} aria-hidden="true" />
+                  : <ArrowUp size={14} aria-hidden="true" />}
               </button>
             </div>
           </div>

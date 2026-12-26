@@ -6,6 +6,7 @@ import type {
   OverlayDistributeAxis,
   OverlayQuickTransformAction,
 } from "../page-overlay-types";
+import { getTopmostSelectedShapes } from "@/features/drawing";
 import { canChangeOverlayShapeType } from "./shape-type-change";
 import type { OverlayShape } from "./types";
 
@@ -43,6 +44,9 @@ export type ShapeMenuItemId =
   | "unlock"
   | "saveAsMaterial"
   | "exportPdf"
+  | "exportPng"
+  | "exportSvg"
+  | "copyImage"
   | "duplicate"
   | "delete";
 
@@ -66,7 +70,7 @@ export type ShapeMenuEntry =
   | { kind: "opacity"; value: number; disabled: boolean };
 
 export interface ShapeMenuInput {
-  /** 選んでいる図形 (グループはグループ 1 つ)。 */
+  /** 選んでいる図形。グループの中身を一緒に渡してもよい (書式は中身にも効く)。数えるときはグループで 1 つ。 */
   shapes: readonly OverlayShape[];
   /** 選んだ図形がすべてロックされている。 */
   locked: boolean;
@@ -76,7 +80,7 @@ export interface ShapeMenuInput {
   writable: boolean;
   /** 1 つだけ選んだ画像が SVG で、図形に分解できる。 */
   svgConvertible: boolean;
-  /** この面が「素材に追加」「PDFを書き出し」を受けられる (ヘッダー・フッターと素材の編集面は受けない)。 */
+  /** この面が「素材に追加」「PDFを出力する」を受けられる (ヘッダー・フッターと素材の編集面は受けない)。 */
   canSaveAsMaterial: boolean;
   canExportPdf: boolean;
   /** 選んだ図の位置とサイズを数値で指定するダイアログを開ける (書き換えられて、ロックされていない図だけ)。 */
@@ -93,7 +97,8 @@ export function buildShapeActionMenu(input: ShapeMenuInput): ShapeMenuEntry[] {
   if (shapes.length === 0) {
     return [];
   }
-  const only = shapes.length === 1 ? shapes[0] : null;
+  const units = getTopmostSelectedShapes(shapes);
+  const only = units.length === 1 ? units[0] : null;
   // 教材を書き換える項目。ロック中・ほかの機能が押さえている間・閲覧だけのときは灰色にする。
   const canChange = input.writable && !input.policyLocked;
   const canEdit = canChange && !input.locked;
@@ -139,8 +144,8 @@ export function buildShapeActionMenu(input: ShapeMenuInput): ShapeMenuEntry[] {
 
   const grouping: ShapeMenuItem[] = [];
   if (input.canPlace) grouping.push(item("placement", false));
-  if (shapes.length >= 2) grouping.push(item("group"));
-  if (shapes.some((shape) => shape.type === "group")) grouping.push(item("ungroup"));
+  if (units.length >= 2) grouping.push(item("group"));
+  if (units.some((shape) => shape.type === "group")) grouping.push(item("ungroup"));
   if (grouping.length > 0) sections.push(grouping);
 
   if (only && canChangeOverlayShapeType(only)) {
@@ -151,19 +156,20 @@ export function buildShapeActionMenu(input: ShapeMenuInput): ShapeMenuEntry[] {
     { kind: "submenu", id: "order", items: ARRANGE_ACTIONS.map((action) => item(`arrange.${action}`)) },
     { kind: "submenu", id: "rotate", items: TRANSFORM_ACTIONS.map((action) => item(`transform.${action}`)) },
   ]);
-  if (shapes.length >= 2) {
+  if (units.length >= 2) {
     sections.push([{ kind: "grid", id: "align", items: ALIGN_ACTIONS.map((action) => item(`align.${action}`)) }]);
   }
-  if (shapes.length >= 3) {
+  if (units.length >= 3) {
     sections.push(DISTRIBUTE_AXES.map((axis) => item(`distribute.${axis}`)));
   }
 
   sections.push([
     // ロックの切り替えと複製は、ロックしたままでもできる (複製はロックを外した写しを作る)。
     item(input.locked ? "unlock" : "lock", !canChange),
-    // 素材への追加と PDF の書き出しは教材を書き換えないので、閲覧だけでも使える。
+    // 素材への追加と PDF の出力は教材を書き換えないので、閲覧だけでも使える。
     ...(input.canSaveAsMaterial ? [item("saveAsMaterial", false)] : []),
     ...(input.canExportPdf ? [item("exportPdf", false)] : []),
+    item("exportPng", false), item("exportSvg", false), item("copyImage", false),
     item("duplicate", !canChange),
     item("delete"),
   ]);
@@ -178,6 +184,7 @@ export type ShapeMenuAction =
   | { type: "svgConvert" }
   | { type: "saveAsMaterial" }
   | { type: "exportPdf" }
+  | { type: "exportPng" | "exportSvg" | "copyImage" }
   | { type: "placement" };
 
 /** 項目の操作。図形の種類の変更 (`changeShapeType`) は、種類の一覧をメニューの中に開くので、ここには無い。 */
@@ -201,6 +208,9 @@ export function shapeMenuItemAction(id: Exclude<ShapeMenuItemId, "changeShapeTyp
     case "placement":
     case "saveAsMaterial":
     case "exportPdf":
+    case "exportPng":
+    case "exportSvg":
+    case "copyImage":
     case "duplicate":
     case "delete":
     case "group":

@@ -19,6 +19,8 @@ const AI_REFERENCE_DOCUMENT: SigmaDocument = {
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await installDesktopRuntimeMock(page, AI_REFERENCE_DOCUMENT, { ai: { enabled: true } });
+  // 既定の SIGMA AI は接続の確認から始まる。代役の実行環境が持つのは ChatGPT なので、それを選んでおく。
+  await page.addInitScript(() => localStorage.setItem("sigma-studio:ai-edit-model-preferences", JSON.stringify({ provider: "chatgpt" })));
   await page.goto("/");
   await expect(page.locator(".text-flow-editor").first()).toBeVisible();
   await expect(page.locator(".startup-splash")).toBeHidden();

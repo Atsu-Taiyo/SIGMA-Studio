@@ -73,6 +73,9 @@ import type { OverlayPoint, OverlayShape, OverlayTool } from "@/components/edito
 import { useT } from "@/lib/i18n/react";
 import type { Translate } from "@/lib/i18n/translator";
 import { applyRememberedBoxFrame } from "@/lib/remembered-box-style";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Button } from "@/components/ui/Button";
+import { TextField } from "@/components/ui/TextField";
 
 const INSERT_INLINE_MATH_EVENT = "sigma-studio:insert-inline-math";
 const FORMAT_TEXT_EVENT = "sigma-studio:format-text";
@@ -378,10 +381,7 @@ export function MaterialEditSurface({
                     ))}
                   </div>
                 ) : (
-                  <div className="material-edit-empty">
-                    <Type size={18} />
-                    <span>{t("asset.noBodyBlocks")}</span>
-                  </div>
+                  <EmptyState className="material-edit-empty" icon={Type} message={t("asset.noBodyBlocks")} />
                 )}
               </div>
 
@@ -618,7 +618,7 @@ function MaterialShapeEditor({ shape, saving, onChange, onDelete }: MaterialShap
       <div className="material-edit-number-grid">
         <label>
           <span>X</span>
-          <input
+          <TextField
             type="number"
             value={formatMaterialNumber(shape.x)}
             disabled={saving}
@@ -627,7 +627,7 @@ function MaterialShapeEditor({ shape, saving, onChange, onDelete }: MaterialShap
         </label>
         <label>
           <span>Y</span>
-          <input
+          <TextField
             type="number"
             value={formatMaterialNumber(shape.y)}
             disabled={saving}
@@ -636,7 +636,7 @@ function MaterialShapeEditor({ shape, saving, onChange, onDelete }: MaterialShap
         </label>
         <label>
           <span>{t("asset.width")}</span>
-          <input
+          <TextField
             type="number"
             min={1}
             disabled={saving || !canResize}
@@ -648,7 +648,7 @@ function MaterialShapeEditor({ shape, saving, onChange, onDelete }: MaterialShap
         </label>
         <label>
           <span>{t("asset.height")}</span>
-          <input
+          <TextField
             type="number"
             min={1}
             disabled={saving || !canResize}
@@ -660,7 +660,7 @@ function MaterialShapeEditor({ shape, saving, onChange, onDelete }: MaterialShap
         </label>
         <label>
           <span>{t("asset.rotation")}</span>
-          <input
+          <TextField
             type="number"
             step={5}
             disabled={saving || !canRotate}
@@ -671,10 +671,10 @@ function MaterialShapeEditor({ shape, saving, onChange, onDelete }: MaterialShap
           />
         </label>
       </div>
-      <button type="button" className="button danger subtle material-edit-delete-shape" disabled={saving} onClick={onDelete}>
+      <Button tone="danger" size="sm" className="material-edit-delete-shape" disabled={saving} onClick={onDelete}>
         <Trash2 size={14} />
         {t("asset.deleteShape")}
-      </button>
+      </Button>
     </div>
   );
 }

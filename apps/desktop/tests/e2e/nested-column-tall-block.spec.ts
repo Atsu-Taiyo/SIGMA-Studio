@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { collectConsoleErrors } from "./console-errors";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 import type { LayoutSectionNode, ParagraphNode, ProblemNode, SigmaDocument } from "@/types/sigma-doc";
 
@@ -240,14 +241,6 @@ function longText(label: string): string {
 
 function paragraph(id: string, text: string): ParagraphNode {
   return { type: "paragraph", id, children: [{ type: "text", text }] };
-}
-
-function collectConsoleErrors(page: Page): string[] {
-  const errors: string[] = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
-  });
-  return errors;
 }
 
 function relevantConsoleErrors(errors: string[]): string[] {

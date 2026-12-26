@@ -101,6 +101,15 @@ function isSameFillState(a: SharedFillState, b: SharedFillState): boolean {
   return true;
 }
 
+export function canSketch(shape: OverlayShape) {
+  return shape.type === "arrow" || (shape.type === "line" && (shape.props.kind ?? "polyline") === "polyline") ||
+    (shape.type === "geo" && !isSolidShape(shape));
+}
+
+export function canRound(shape: OverlayShape) {
+  return shape.type === "geo" && (shape.props.geo === "rectangle" || shape.props.geo === "diamond");
+}
+
 export function applyStylePatchToShape(shape: OverlayShape, style: OverlaySelectionStylePatch): OverlayShape {
   if (shape.type === "geo") {
     const base = applyShapeOpacity(shape, style.opacity);
@@ -108,11 +117,14 @@ export function applyStylePatchToShape(shape: OverlayShape, style: OverlaySelect
       ...base,
       props: {
         ...shape.props,
+        ...(style.roughness !== undefined && canSketch(shape) ? { roughness: style.roughness || undefined } : {}),
         color: style.color ?? shape.props.color,
         fillColor: style.fillColor ?? shape.props.fillColor,
         strokeOpacity: style.strokeOpacity ?? shape.props.strokeOpacity,
         fillOpacity: style.fillOpacity ?? shape.props.fillOpacity,
         labelColor: style.color ?? shape.props.labelColor,
+        ...(style.rounded !== undefined && shape.props.geo === "rectangle" ? { radius: style.rounded ? 12 : undefined } : {}),
+        ...(style.rounded !== undefined && shape.props.geo === "diamond" ? { roundedDiamond: style.rounded || undefined } : {}),
         fill: style.fill ?? shape.props.fill,
         dash: style.dash ?? shape.props.dash,
         ...(style.dash !== undefined ? { dashPattern: undefined } : {}),
@@ -133,6 +145,7 @@ export function applyStylePatchToShape(shape: OverlayShape, style: OverlaySelect
       ...base,
       props: {
         ...shape.props,
+        ...(style.roughness !== undefined && canSketch(shape) ? { roughness: style.roughness || undefined } : {}),
         color: style.color ?? shape.props.color,
         strokeOpacity: style.strokeOpacity ?? shape.props.strokeOpacity,
         labelColor: style.color ?? shape.props.labelColor,
@@ -152,6 +165,7 @@ export function applyStylePatchToShape(shape: OverlayShape, style: OverlaySelect
       ...base,
       props: {
         ...shape.props,
+        ...(style.roughness !== undefined && canSketch(shape) ? { roughness: style.roughness || undefined } : {}),
         color: style.color ?? shape.props.color,
         fillColor: closed ? style.fillColor ?? shape.props.fillColor : shape.props.fillColor,
         strokeOpacity: style.strokeOpacity ?? shape.props.strokeOpacity,

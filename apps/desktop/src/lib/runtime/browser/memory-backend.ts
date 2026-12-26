@@ -1,7 +1,6 @@
 import {
   BROWSER_STORE_NAMES,
   type BrowserStoreBackend,
-  type BrowserStoreName,
   type BrowserStoreTransaction,
 } from "./store-backend";
 
@@ -15,14 +14,18 @@ import {
  *
  * `write()` は例外時に丸ごと巻き戻す。IndexedDB のトランザクションと同じ体験にして、
  * テストで書きかけの状態が残らないようにする。
+ *
+ * `names` を渡さなければ、教材のライブラリの置き場を持つ。
  */
-export function createMemoryStoreBackend(): BrowserStoreBackend {
-  const stores = new Map<BrowserStoreName, Map<string, unknown>>(
-    BROWSER_STORE_NAMES.map((name) => [name, new Map<string, unknown>()]),
+export function createMemoryStoreBackend(): BrowserStoreBackend;
+export function createMemoryStoreBackend<Store extends string>(names: readonly Store[]): BrowserStoreBackend<Store>;
+export function createMemoryStoreBackend(names: readonly string[] = BROWSER_STORE_NAMES): BrowserStoreBackend<string> {
+  const stores = new Map<string, Map<string, unknown>>(
+    names.map((name) => [name, new Map<string, unknown>()]),
   );
   let queue: Promise<unknown> = Promise.resolve();
 
-  function storeOf(name: BrowserStoreName): Map<string, unknown> {
+  function storeOf(name: string): Map<string, unknown> {
     const store = stores.get(name);
     if (!store) {
       throw new Error(`Unknown store: ${name}`);
@@ -30,23 +33,23 @@ export function createMemoryStoreBackend(): BrowserStoreBackend {
     return store;
   }
 
-  const transaction: BrowserStoreTransaction = {
-    async get<T>(store: BrowserStoreName, key: string): Promise<T | undefined> {
+  const transaction: BrowserStoreTransaction<string> = {
+    async get<T>(store: string, key: string): Promise<T | undefined> {
       const value = storeOf(store).get(key);
       return value === undefined ? undefined : structuredClone(value) as T;
     },
-    async getAll<T>(store: BrowserStoreName): Promise<T[]> {
+    async getAll<T>(store: string): Promise<T[]> {
       return [...storeOf(store).values()].map((value) => structuredClone(value) as T);
     },
-    async put(store: BrowserStoreName, key: string, value: unknown): Promise<void> {
+    async put(store: string, key: string, value: unknown): Promise<void> {
       storeOf(store).set(key, structuredClone(value));
     },
-    async delete(store: BrowserStoreName, key: string): Promise<void> {
+    async delete(store: string, key: string): Promise<void> {
       storeOf(store).delete(key);
     },
   };
 
-  function enqueue<T>(run: (tx: BrowserStoreTransaction) => Promise<T>, rollback: boolean): Promise<T> {
+  function enqueue<T>(run: (tx: BrowserStoreTransaction<string>) => Promise<T>, rollback: boolean): Promise<T> {
     const result = queue.then(async () => {
       const snapshot = rollback
         ? new Map([...stores].map(([name, store]) => [name, new Map(store)] as const))

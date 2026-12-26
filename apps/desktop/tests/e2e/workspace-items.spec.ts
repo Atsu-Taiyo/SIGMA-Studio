@@ -209,7 +209,7 @@ test("disables deleting the workspace from the nav context menu when it is the l
   const deleteMenuItem = workspaceMenu.getByRole("menuitem", { name: "ワークスペースを削除" });
   await expect(deleteMenuItem).toBeVisible();
   await expect(deleteMenuItem).toBeDisabled();
-  await expect(deleteMenuItem).toHaveAttribute("title", "最後のワークスペースは削除できません。");
+  await expect(deleteMenuItem).toHaveAttribute("title", "最後のワークスペースは削除できません");
 });
 
 test("uses the workspace row action menu for rename, template add, and delete", async ({ page }) => {

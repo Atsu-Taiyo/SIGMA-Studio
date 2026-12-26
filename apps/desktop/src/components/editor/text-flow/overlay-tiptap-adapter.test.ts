@@ -1,3 +1,4 @@
+import { findApparatus } from "@/features/apparatus/catalog";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -252,4 +253,19 @@ describe("a shape's blocks through the editor", () => {
 
     expect(restored).toEqual(document);
   });
+});
+
+it("retains editable apparatus formulas through the shape editor", () => {
+  const saved: string[] = [];
+  for (const name of ["daniell", "electrolysis", "reaction"]) {
+    for (const shape of findApparatus(name)!.content.overlaySnapshot.shapes) {
+      if (shape.type !== "text") continue;
+      const blocks = shape.props.blocks;
+      const restored = tiptapDocToOverlayTextBlocks(overlayTextBlocksToTiptapDoc(blocks), blocks);
+      for (const block of restored) if (block.type === "paragraph") {
+        for (const node of block.children) if (node.type === "mathInline") saved.push(node.tex);
+      }
+    }
+  }
+  expect(saved).toEqual(expect.arrayContaining(["\\ce{Cu^2+ + 2e- -> Cu}", "\\ce{H2SO4 (aq)}", "\\ce{2H2 + O2 -> 2H2O}"]));
 });

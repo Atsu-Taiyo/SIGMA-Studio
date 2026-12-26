@@ -18,7 +18,7 @@ const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".
 const outDir = path.join(desktopDir, "out");
 
 const child = spawn(
-  path.join(desktopDir, "node_modules", ".bin", "next"),
+  path.join(desktopDir, "..", "..", "node_modules", ".bin", "next"),
   ["build"],
   {
     cwd: desktopDir,

@@ -30,6 +30,8 @@ const OVERLAY_MACRO_TEXT_SELECTOR = `.overlay-shape-text[data-overlay-shape-id="
 const OVERLAY_PREAMBLE_MACRO_MATH_ID = "math_parity_overlay_preamble_macro";
 const BOXED_TEXT_ID = "shape_parity_boxed";
 const BOXED_TEXT_SELECTOR = `.overlay-shape-text[data-overlay-shape-id="${BOXED_TEXT_ID}"]`;
+/** Deliberately not what the text measures. */
+const BOXED_TEXT_STALE_HEIGHT = 90;
 const TABLE_ID = "shape_parity_table";
 const TABLE_SELECTOR = `.overlay-shape-tableShape[data-overlay-shape-id="${TABLE_ID}"]`;
 const TREND_TABLE_ID = "shape_parity_trend";
@@ -144,7 +146,7 @@ function parityDocument(): SigmaDocument {
               rotation: 0,
               props: {
                 w: 300,
-                h: 90,
+                h: BOXED_TEXT_STALE_HEIGHT,
                 color: "#111111",
                 size: "m",
                 blocks: [
@@ -522,20 +524,6 @@ function geometryDelta(a: ShapeGeometry, b: ShapeGeometry): number {
   }));
 }
 
-/** The saved `props.h` of an overlay shape, as the runtime mock last persisted it. */
-async function savedShapeHeight(page: Page, shapeId: string): Promise<number | undefined> {
-  return page.evaluate((id) => {
-    const raw = window.localStorage.getItem("sigma-studio:e2e-document");
-    if (!raw) {
-      return undefined;
-    }
-    const shapes = (JSON.parse(raw) as {
-      pageLayout?: { overlay?: { overlaySnapshot?: { shapes?: Array<{ id: string; props?: { h?: number } }> } } };
-    }).pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
-    return shapes.find((shape) => shape.id === id)?.props?.h;
-  }, shapeId);
-}
-
 /**
  * A fresh page renders overlay shapes through the read-only preview layer until the page's overlay
  * editing session activates, and the first pointerdown swaps in the interactive editor
@@ -543,15 +531,20 @@ async function savedShapeHeight(page: Page, shapeId: string): Promise<number | u
  * while Chromium still reads them as a double-click (see overlay-callout-rich-text.spec.ts).
  */
 async function dblclickIntoTextShape(page: Page, shape: Locator): Promise<void> {
-  const box = await shape.boundingBox();
-  expect(box).not.toBeNull();
-  const point = {
-    x: box!.x + Math.min(16, box!.width * 0.3),
-    y: box!.y + Math.min(7, box!.height * 0.15),
-  };
+  const point = await textShapeEntryPoint(shape);
   // 本文モードでは未選択の図形が透過するので、明示操作で掴んでからもう一度押して編集に入る。
   await grabShapeFromBody(page, point);
   await page.mouse.click(point.x, point.y);
+}
+
+/** 図形の左上寄り。中央に出る操作の札や、下の行の文字に掛からないところ。 */
+async function textShapeEntryPoint(shape: Locator): Promise<{ x: number; y: number }> {
+  const box = await shape.boundingBox();
+  expect(box).not.toBeNull();
+  return {
+    x: box!.x + Math.min(16, box!.width * 0.3),
+    y: box!.y + Math.min(7, box!.height * 0.15),
+  };
 }
 
 test("keeps overlay text line boxes identical between the focused editor and the idle view", async ({ page }) => {
@@ -632,23 +625,29 @@ test("keeps every glyph and boxed frame in a text shape put when it takes focus"
   const shape = page.locator(BOXED_TEXT_SELECTOR);
   await expect(shape).toBeVisible();
   await expect(shape.locator(".boxed-text")).toHaveCount(4);
-  const savedHeight = await savedShapeHeight(page, BOXED_TEXT_ID);
+  // One rectangle per connected run, drawn once the run has been measured.
+  await expect(shape.locator(".boxed-run-frame")).toHaveCount(2);
   const idle = await settledShapeGeometry(page, BOXED_TEXT_SELECTOR, ".overlay-text-shape-content");
   expect(idle.items.length).toBeGreaterThan(8);
 
-  await dblclickIntoTextShape(page, shape);
+  // The stored height is a cache of what the text needs, and a shape on the interactive canvas has
+  // it corrected. So grab the shape first and compare against the corrected value: opening the
+  // editor must not write another one, or merely clicking into a shape would dirty the document.
+  const point = await textShapeEntryPoint(shape);
+  await grabShapeFromBody(page, point);
+  const storedHeight = () => shape.locator(".overlay-text-shape").evaluate((element) => element.style.minHeight);
+  await expect.poll(storedHeight).not.toBe(`${BOXED_TEXT_STALE_HEIGHT}px`);
+  const correctedHeight = await storedHeight();
+
+  await page.mouse.click(point.x, point.y);
   await expect(page.locator(`${BOXED_TEXT_SELECTOR} .ProseMirror[contenteditable="true"]`)).toBeVisible();
   // The same four boxed spans, from the Tiptap mark this time instead of the static renderer.
   await expect(shape.locator(".boxed-text")).toHaveCount(4);
+  await expect(shape.locator(".boxed-run-frame")).toHaveCount(2);
 
   const focused = await settledShapeGeometry(page, BOXED_TEXT_SELECTOR, ".overlay-text-shape-content");
   expect(geometryDelta(idle, focused)).toBeLessThanOrEqual(PARITY_TOLERANCE_PX);
-  // A drawn rectangle for the whole run is only allowed where the static twin draws one too, and
-  // this shape's twin paints per-segment borders.
-  await expect(shape.locator(".boxed-run-frame")).toHaveCount(0);
-  // `handleTextAutoSize` writes `props.h` back whenever the measured height differs, which would
-  // mark the document dirty just for having clicked into a shape.
-  expect(await savedShapeHeight(page, BOXED_TEXT_ID)).toBe(savedHeight);
+  expect(await storedHeight()).toBe(correctedHeight);
 });
 
 test("keeps a table cell's content put through all three of its renderers", async ({ page }) => {

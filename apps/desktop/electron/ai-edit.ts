@@ -37,6 +37,7 @@ import {
   type CodexAppServerClient,
   type CodexTurnImageInput,
   type CodexTurnInput,
+  type CodexTurnLocalImageInput,
 } from "./codex-app-server-client";
 import type { AiResourceRunContext } from "./ai-resource-store";
 import { enforceVisualLoop, stripVisualLoopExhausted } from "./visual-loop-enforcer";
@@ -50,6 +51,8 @@ interface IncomingPayload {
   selectedId?: string | null;
   references?: AiEditReference[];
   attachments?: AiEditAttachment[];
+  /** この会話に前に添付された PDF (ai-edit-pdf-attachments.ts が付ける)。 */
+  conversationPdfs?: AiEditAttachment[];
   mentionedDocuments?: AiEditMentionedDocumentContext[];
   agentThreadId?: string | null;
   // 提案の帰属 (electron/local-sigma-doc-proposal-store.ts の LocalMcpEditProposalAttribution)。
@@ -118,6 +121,8 @@ function inferReasoningEffort(
 }
 
 const MAX_CODEX_IMAGE_ATTACHMENTS = 4;
+
+type CodexInput = Array<CodexTurnInput | CodexTurnImageInput | CodexTurnLocalImageInput>;
 
 /**
  * How many extra turns we spend telling the agent to redo the work with MCP
@@ -191,7 +196,8 @@ export async function runAiEditForIpc(args: {
   const document = payload.document;
 
   const attachments = Array.isArray(payload.attachments) ? payload.attachments : [];
-  const hasImage = attachments.some((a) => typeof a?.dataUrl === "string" && a.dataUrl.startsWith("data:image/"));
+  // PDF はページの画像にして付けるので、画像の添付と同じに扱う。
+  const hasImage = attachments.some((a) => (typeof a?.dataUrl === "string" && a.dataUrl.startsWith("data:image/")) || a?.pdf?.delivery === "pages");
   const rawInstruction = typeof payload.instruction === "string" ? payload.instruction.trim() : "";
   const instruction = rawInstruction || getAttachmentDefaultInstruction(attachments, tPrompt);
   if (instruction.length === 0) {
@@ -243,6 +249,7 @@ export async function runAiEditForIpc(args: {
     aiResources: args.aiResources,
     mentionedDocuments: payload.mentionedDocuments,
     attachments,
+    conversationPdfs: payload.conversationPdfs,
     runId: args.runId,
     webSearchEnabled: args.webSearchEnabled,
     subagents: args.subagents,
@@ -255,10 +262,13 @@ export async function runAiEditForIpc(args: {
     message: tv("run.providerThinking", { p0: "Codex" }),
   });
 
-  const input: Array<CodexTurnInput | CodexTurnImageInput> = [
+  const input: CodexInput = [
     { type: "text", text: prompt, text_elements: [] },
     ...toCodexImageInputUrls(attachments, MAX_CODEX_IMAGE_ATTACHMENTS)
       .map((url): CodexTurnImageInput => ({ type: "image", url })),
+    // 並びは、プロンプトが伝える「何枚目がどのページか」と同じ (利用者の画像 → PDF のページ順)。
+    ...attachments.flatMap((attachment) => attachment?.pdf?.pages ?? [])
+      .map((page): CodexTurnLocalImageInput => ({ type: "localImage", path: page.previewFile })),
   ];
 
   const generatedImages = args.userDataPath && args.runId ? new CodexGeneratedImageStore(path.join(args.userDataPath, "data")) : null;
@@ -269,7 +279,7 @@ export async function runAiEditForIpc(args: {
   }) : null;
   let toolCount = 0;
   let generatedImageProposalCount = 0;
-  const runCodexTurn = async (turnInput: Array<CodexTurnInput | CodexTurnImageInput>, turnThreadId: string) => {
+  const runCodexTurn = async (turnInput: CodexInput, turnThreadId: string) => {
     try {
       const turnResult = await args.codex.runTurn({
         threadId: turnThreadId,

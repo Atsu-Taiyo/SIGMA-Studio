@@ -4,6 +4,7 @@ import type { SigmaDocument } from "@/features/document";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 import { waitForPagedSurfaceSettled } from "./paged-surface";
+import { waitForSelectionCard } from "./selection-card";
 
 /**
  * マーカー (`(1)` / `•`) は `li` の font を継ぐので、項目本文の run に指定した書体・大きさは
@@ -89,14 +90,16 @@ test("follows a font family and size chosen from the toolbar", async ({ page }) 
   await item.click();
   await page.keyboard.press("Home");
   await page.keyboard.press("Shift+End");
+  // ツールバーは選択が落ち着いてから変わる。その前に大きさを打つと、入力の途中で欄が書き直される。
+  await waitForSelectionCard(page);
 
-  const fontSizeButton = page.getByLabel("フォントサイズ", { exact: true });
-  await expect(fontSizeButton).toBeEnabled();
-  await fontSizeButton.click();
-  await page.getByRole("spinbutton", { name: "サイズ (pt)" }).fill("18");
-  await page.getByRole("spinbutton", { name: "サイズ (pt)" }).press("Enter");
+  const toolbar = page.locator(".editor-menubar");
+  const fontSize = toolbar.getByRole("textbox", { name: "フォントサイズ", exact: true });
+  await expect(fontSize).toBeEnabled();
+  await fontSize.fill("18");
+  await fontSize.press("Enter");
 
-  const fontFamilyButton = page.getByRole("button", { name: /^フォント:/ });
+  const fontFamilyButton = toolbar.getByRole("button", { name: /^フォント:/ });
   await expect(fontFamilyButton).toBeEnabled();
   await fontFamilyButton.click();
   await page.getByRole("searchbox", { name: "フォントを検索" }).fill("Hiragino Mincho");

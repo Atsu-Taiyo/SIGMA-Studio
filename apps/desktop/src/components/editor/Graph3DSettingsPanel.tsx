@@ -16,6 +16,9 @@ import { MathExpressionInput } from "@/components/math/MathExpressionInput";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Inline, Inset, Stack } from "@/components/ui/layout";
 import { Select } from "@/components/ui/Select";
+import { TextArea, TextField } from "@/components/ui/TextField";
+import { Checkbox } from "@/components/ui/Checkable";
+import { SwitchField } from "@/components/ui/settings";
 import { getGraph3DAxisColors, resolveGraph3DDimensionEndStyle } from "@/features/document";
 import type {
   Graph3DAnnotation,
@@ -62,6 +65,7 @@ import {
 } from "@/features/rendering/adapters/three";
 import { createGraph3DDisplayAnnotations } from "@/features/rendering/core";
 import { downloadGeneratedFile } from "@/lib/download-file";
+import { isRedoAliasShortcut } from "@/lib/editor-command-shortcuts";
 import { createId } from "@/lib/id";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
@@ -243,11 +247,12 @@ export function Graph3DSettingsPanel({
    * 数式欄だけは MathLive の入力履歴に任せる — まだ spec に確定していない打鍵を戻す先はそちらしかない。
    */
   const handleUndoShortcut = (event: ReactKeyboardEvent<HTMLElement>) => {
-    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "z") return;
+    const redoAlias = isRedoAliasShortcut(event);
+    if (!redoAlias && (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "z")) return;
     if (event.target instanceof Element && event.target.closest("math-field")) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.shiftKey) onRedo();
+    if (redoAlias || event.shiftKey) onRedo();
     else onUndo();
   };
 
@@ -633,6 +638,7 @@ export function Graph3DSettingsPanel({
                 if (element) videoLabelRefs.current.set(draft.id, element);
                 else videoLabelRefs.current.delete(draft.id);
               }}
+              // eslint-disable-next-line design-system/color-token -- 動画に書き出す注記の色を教材の既定色も含めて再現する
               style={{ color: draft.color ?? "#1f2937" }}
             >
               <MathPreview tex={draft.tex} />
@@ -677,7 +683,6 @@ function LineStyleButtons({
           onLineStyleChange(value);
           setOpenMenu(null);
         }}
-        popoverZIndex={GRAPH_SETTINGS_POPOVER_Z_INDEX}
       />
       <LineEndpointMenuButton
         endpoint="end"
@@ -689,7 +694,6 @@ function LineStyleButtons({
           onEndStyleChange(value);
           setOpenMenu(null);
         }}
-        popoverZIndex={GRAPH_SETTINGS_POPOVER_Z_INDEX}
       />
     </Inline>
   );
@@ -715,7 +719,7 @@ function AddObjectCard({ onAdd }: { onAdd: (choice: string) => void }) {
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
       >
-        <Plus size={17} aria-hidden="true" />
+        <Plus size={16} aria-hidden="true" />
         <span>{tShape("graph3dUi.addObject")}</span>
       </button>
       <ToolbarPopover
@@ -862,7 +866,7 @@ const ObjectEditor = memo(function ObjectEditor({
         onChange: (visible) => update((current) => ({ ...current, visible })),
       }}
       title={(
-        <input
+        <TextField size="sm"
           className={styles.titleInput}
           aria-label={tShape("graph3dUi.objectName")}
           value={object.name ?? objectKindLabel(object.kind)}
@@ -898,7 +902,7 @@ const ObjectEditor = memo(function ObjectEditor({
       )}
       {object.kind === "parametricCurve" && (
         <>
-          <label className={styles.field}><span>{tShape("graph3dUi.parameterLabel")}</span><input value={object.parameter} onChange={(event) => patch("parametricCurve", (current) => ({ ...current, parameter: event.target.value }))} /></label>
+          <label className={styles.field}><span>{tShape("graph3dUi.parameterLabel")}</span><TextField size="sm" value={object.parameter} onChange={(event) => patch("parametricCurve", (current) => ({ ...current, parameter: event.target.value }))} /></label>
           <RangeFields label={tShape("graph3dFormat.range", { name: object.parameter })} variableTex={object.parameter} range={object.range} onChange={(range) => patch("parametricCurve", (current) => ({ ...current, range }))} />
           <NumberField label={tShape("graph3dUi.plotCount")} value={object.range.samples ?? 36} min={2} max={256} step={1} onChange={(samples) => patch("parametricCurve", (current) => ({ ...current, range: { ...current.range, samples: Math.round(samples) } }))} />
         </>
@@ -937,7 +941,7 @@ const ObjectEditor = memo(function ObjectEditor({
             <>
               <ExpressionField mode="equation" label={tShape("graph3dUi.axisFirstPlane")} value={object.axis.equations[0]} onChange={(expression) => patch("solidOfRevolution", (current) => typeof current.axis === "string" ? current : ({ ...current, axis: { ...current.axis, equations: [expression, current.axis.equations[1]] } }))} />
               <ExpressionField mode="equation" label={tShape("graph3dUi.axisSecondPlane")} value={object.axis.equations[1]} onChange={(expression) => patch("solidOfRevolution", (current) => typeof current.axis === "string" ? current : ({ ...current, axis: { ...current.axis, equations: [current.axis.equations[0], expression] } }))} />
-              <label className={styles.field}><span>{tShape("graph3dUi.axisParameter")}</span><input value={object.axis.parameter ?? "t"} onChange={(event) => patch("solidOfRevolution", (current) => {
+              <label className={styles.field}><span>{tShape("graph3dUi.axisParameter")}</span><TextField size="sm" value={object.axis.parameter ?? "t"} onChange={(event) => patch("solidOfRevolution", (current) => {
                 if (typeof current.axis === "string") return current;
                 const parameter = event.target.value.trim() || "t";
                 return {
@@ -1052,7 +1056,7 @@ const ObjectEditor = memo(function ObjectEditor({
           />
           <label className={styles.field}>
             <span>{tShape("graph3dUi.facesInput")}</span>
-            <textarea
+            <TextArea
               rows={4}
               value={object.faces.map((face) => face.join(",")).join("\n")}
               onChange={(event) => patch("polyhedron", (current) => ({
@@ -1363,7 +1367,7 @@ const IntersectionEditor = memo(function IntersectionEditor({
         onChange: (visible) => update((current) => ({ ...current, visible })),
       }}
       title={(
-        <input
+        <TextField size="sm"
           className={styles.titleInput}
           aria-label={tShape("graph3dUi.intersectionName")}
           value={label}
@@ -1384,10 +1388,11 @@ const IntersectionEditor = memo(function IntersectionEditor({
             step={0.05}
             onChange={(opacity) => patchFill({ opacity })}
           />
-          <CheckboxField
+          <SwitchField
+            className={styles.styleSwitch}
             label={tShape("graph3dUi.outline")}
             checked={region.showEdges !== false}
-            onChange={(showEdges) => update((current) => ({ ...current, showEdges }))}
+            onCheckedChange={(showEdges) => update((current) => ({ ...current, showEdges }))}
           />
           <ColorField
             label={tShape("graph3dUi.outlineColor")}
@@ -1746,6 +1751,7 @@ function InequalityFields({
             aria-hidden="true"
             className={styles.inequalityBrace}
             data-testid="graph3d-inequality-brace"
+            // eslint-disable-next-line design-system/font-size-scale -- 連立不等式全体を囲む括弧の高さを行数に合わせる
             style={{ fontSize: `${Math.max(44, inequalities.length * 34)}px` }}
           >{"{"}</span>
           <Stack gap="xs">
@@ -1804,7 +1810,7 @@ function InequalityRow({
         onChange={onChange}
       />
       {onDelete && (
-        <IconButton label={tShape("graph3dFormat.deleteNamed", { name: rowLabel })} size="sm" tone="ghost" onClick={onDelete}>
+        <IconButton label={tShape("graph3dFormat.deleteNamed", { name: rowLabel })} size="sm" tone="danger" onClick={onDelete}>
           <Trash2 size={14} />
         </IconButton>
       )}
@@ -1884,10 +1890,11 @@ function ObjectStyleRow({
           step={0.05}
           onChange={(opacity) => onChange((current) => ({ ...current, style: { ...current.style, opacity } }))}
         />
-        <CheckboxField
+        <SwitchField
+          className={styles.styleSwitch}
           label={tShape("graph3dUi.wireframe")}
           checked={wireframe}
-          onChange={(next) => onChange((current) => ({ ...current, style: { ...current.style, wireframe: next } }))}
+          onCheckedChange={(next) => onChange((current) => ({ ...current, style: { ...current.style, wireframe: next } }))}
         />
         <ColorField
           label={tShape("graph3dUi.wireframeColor")}
@@ -1945,7 +1952,7 @@ function NumberField({
   return (
     <label className={styles.field}>
       <span>{label}</span>
-      <input
+      <TextField size="sm"
         type="number"
         value={value}
         min={min}
@@ -1988,8 +1995,9 @@ function ColorField({
         disabled={disabled}
         onClick={() => setOpen((current) => !current)}
       >
+        {/* eslint-disable-next-line design-system/color-token -- 図形の色の見本。無効な指定では代替色を見せる */}
         <span className={styles.colorSwatch} style={{ backgroundColor: safeValue }} aria-hidden="true" />
-        <ChevronDown size={12} aria-hidden="true" />
+        <ChevronDown size={14} aria-hidden="true" />
       </button>
       <ToolbarPopover
         open={open && !disabled}
@@ -2086,7 +2094,7 @@ function CheckboxField({
 }) {
   return (
     <label className={styles.checkbox}>
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+      <Checkbox checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
       <span>{label}</span>
     </label>
   );

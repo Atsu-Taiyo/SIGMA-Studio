@@ -101,7 +101,7 @@ describe("MCP error classification", () => {
     const result = toolErrorResult(new SigmaValidationError("unsafeFontFamily", "developer-only detail"));
     const payload = envelope(result);
     expect(payload.error?.message).not.toContain("developer-only detail");
-    expect(payload.error?.message).toBe("このフォント指定は使用できません。");
+    expect(payload.error?.message).toBe("このフォント指定は使用できません");
   });
 
   it("formats bounded, field-addressable Zod errors and handles non-Error throws", async () => {

@@ -13,7 +13,7 @@
   gap: var(--space-xs);
   padding: var(--space-sm);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-control);
   background: var(--background);
   box-shadow: var(--shadow-floating);
   animation: peek-in 180ms ease both;
@@ -102,8 +102,8 @@
 }
 
 .row:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 32%, transparent);
-  outline-offset: 1px;
+  outline: var(--outline-focus);
+  outline-offset: 2px;
 }
 
 .icon {
@@ -115,7 +115,7 @@
   width: 16px;
   height: 16px;
   flex: 0 0 auto;
-  border-radius: 3px;
+  border-radius: var(--radius-inner);
   object-fit: contain;
 }
 
@@ -172,6 +172,6 @@
   background: var(--text-primary);
   color: var(--background);
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 650;
   line-height: 1;
 }

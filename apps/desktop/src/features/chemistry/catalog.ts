@@ -1,5 +1,7 @@
 import type { ChemicalStructureSpec } from "@/features/document";
 import { chemicalNames } from "@/lib/i18n/dictionaries/chemical-names";
+import { orientGroups } from "./group-orientation";
+import { haworth } from "./haworth";
 import { chain, diagram, hydride, polymer, ring, sugar } from "./structures";
 
 export interface ChemicalTemplate {
@@ -12,7 +14,7 @@ export interface ChemicalTemplate {
 }
 
 function entry(id: ChemicalTemplate["id"], cid: number | null, formula: string, spec: ChemicalStructureSpec, charge = 0): ChemicalTemplate {
-  return { id, cid, formula, charge, spec };
+  return { id, cid, formula, charge, spec: orientGroups(spec) };
 }
 
 const carbonyl = (groups: string[], at: number) => chain(groups, [], [[at, "O", 2]]);
@@ -29,6 +31,13 @@ export const chemicalTemplates = [
   entry("pentane", 8003, "C5H12", chain(["CH3", "CH2", "CH2", "CH2", "CH3"])),
   entry("hexane", 8058, "C6H14", chain(["CH3", "CH2", "CH2", "CH2", "CH2", "CH3"])),
   entry("cyclohexane", 8078, "C6H12", ring(undefined, undefined, 2, true)),
+  entry("glucoseChair", 64689, "C6H12O6", diagram(480, 290,
+    [["CH", 332, 176], ["CH", 245, 151], ["CH", 148, 194], ["CH", 80, 91], ["CH", 162, 114], ["O", 267, 70],
+      ["OH", 410, 139], ["OH", 284, 227], ["OH", 57, 175], ["OH", 26, 144], ["CH2OH", 162, 32]],
+    [[0,1],[1,2],[2,3],[3,4],[4,5],[5,0],[0,6],[1,7],[2,8],[3,9],[4,10]])),
+  entry("chair", 8078, "C6H12", diagram(340, 160,
+    [["CH2", 20, 30], ["CH2", 95, 100], ["CH2", 205, 80], ["CH2", 285, 130], ["CH2", 230, 36], ["CH2", 115, 56]],
+    [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 0]])),
   entry("ethene", 6325, "C2H4", chain(["CH2", "CH2"], [2])),
   entry("propene", 8252, "C3H6", chain(["CH2", "CH", "CH3"], [2])),
   entry("butene", 7844, "C4H8", chain(["CH2", "CH", "CH2", "CH3"], [2])),
@@ -76,6 +85,12 @@ export const chemicalTemplates = [
   entry("alanine", 5950, "C3H7NO2", chain(["CH3", "CH", "COOH"], [], [[1, "NH2"]])),
   entry("serine", 5951, "C3H7NO3", chain(["CH2", "CH", "COOH"], [], [[0, "OH"], [1, "NH2"]])),
   entry("glucose", 5793, "C6H12O6", sugar("RLRR")),
+  entry("alphaGlucose", 79025, "C6H12O6", haworth("alphaGlucose")),
+  entry("betaGlucose", 64689, "C6H12O6", haworth("betaGlucose")),
+  entry("fructose", 439709, "C6H12O6", haworth("fructose")),
+  entry("sucrose", 5988, "C12H22O11", haworth("sucrose")),
+  entry("maltose", 6255, "C12H22O11", haworth("maltose")),
+  entry("cellulose", null, "C6H10O5", haworth("cellulose")),
   entry("galactose", 6036, "C6H12O6", sugar("RLLR")),
   entry("polyethylene", null, "C2H4", polymer()),
   entry("polypropylene", null, "C3H6", polymer("CH3")),

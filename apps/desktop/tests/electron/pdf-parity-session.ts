@@ -6,6 +6,7 @@ import { _electron as electron, expect, type ElectronApplication, type Page } fr
 import type { SigmaDocument } from "@/features/document";
 import { ADDED_FONT_FAMILY, ADDED_FONT_ID } from "./pdf-output-regression.fixture";
 import type { PdfProfileRecord } from "./pdf-parity-metrics";
+import { openOutput, pressOutput } from "../e2e/paged-surface";
 
 /**
  * Opens a material in the real desktop app the way the PDF parity checks need it (96 DPI, 100% zoom,
@@ -106,17 +107,13 @@ export async function openForParity(material: SigmaDocument, readyBlockId: strin
   };
 }
 
-export async function openPreviewAndExportTwice(
-  app: ElectronApplication,
-  page: Page,
-  coldOutput: string,
-  warmOutput: string,
-) {
+/**
+ * Opens the output dialog on PDF from the File menu and waits until its pages stop changing. `previewMs`
+ * is the time until the preview is ready, without the wait for late passes.
+ */
+export async function openPdfPreview(page: Page): Promise<{ previewPages: number; previewMs: number }> {
   const previewStart = performance.now();
-  await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "エクスポート" }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出し" }).click();
-  const preview = page.getByRole("dialog", { name: "PDFプレビュー" });
+  const preview = await openOutput(page, "PDF");
   await page.waitForFunction(() => document.querySelector('.paged-surface[data-paged-surface-state="ready"]'), null, { timeout: 120_000 });
   const previewMs = performance.now() - previewStart;
   const previewPages = await preview.locator(".paged-surface-page").count();
@@ -131,33 +128,47 @@ export async function openPreviewAndExportTwice(
     previous = rev ?? "";
     await page.waitForTimeout(150);
   }
+  return { previewPages, previewMs };
+}
 
-  const runSave = async (outputPath: string): Promise<number> => {
-    await app.evaluate(({ dialog }, filePath) => {
-      dialog.showSaveDialog = async () => ({ canceled: false, filePath });
-    }, outputPath);
-    const start = performance.now();
-    await preview.getByRole("button", { name: "PDF保存", exact: true }).click();
-    const outcome = await page.waitForFunction(() => {
-      if (document.querySelector(".pdf-export-success-dialog")) return { ok: true };
-      const err = document.querySelector(".print-status-toast.is-error .print-status-toast-message");
-      if (err && err.textContent?.trim()) return { ok: false, error: err.textContent.trim() };
-      return null;
-    }, null, { timeout: 120_000 });
-    const outcomeValue = await outcome.jsonValue();
-    if (!outcomeValue?.ok) {
-      throw new Error(`PDF export failed: ${outcomeValue?.error ?? "unknown"}`);
-    }
-    const ms = performance.now() - start;
-    const saved = page.getByRole("dialog", { name: "PDFを保存しました" });
-    await expect(saved).toBeVisible({ timeout: 5_000 });
-    await saved.getByRole("button", { name: "閉じる", exact: true }).click();
-    await expect(saved).toBeHidden({ timeout: 5_000 });
-    return ms;
-  };
+/** Saves the open dialog's PDF to `outputPath` (the OS save dialog answers with it) and closes the notice. Saving closes the dialog. */
+export async function savePdfFromPreview(app: ElectronApplication, page: Page, outputPath: string): Promise<number> {
+  const preview = page.getByRole("dialog", { name: "出力する", exact: true });
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  }, outputPath);
+  const start = performance.now();
+  await pressOutput(preview);
+  const outcome = await page.waitForFunction(() => {
+    if (document.querySelector(".pdf-export-success-dialog")) return { ok: true };
+    const reason = document.querySelector('.preview-drawer [role="alert"]:not([data-toast])')?.textContent?.trim();
+    if (reason) return { ok: false, error: reason };
+    return null;
+  }, null, { timeout: 120_000 });
+  const outcomeValue = await outcome.jsonValue();
+  if (!outcomeValue?.ok) {
+    throw new Error(`PDF export failed: ${outcomeValue?.error ?? "unknown"}`);
+  }
+  const ms = performance.now() - start;
+  const saved = page.getByRole("dialog", { name: "PDFを保存しました" });
+  await expect(saved).toBeVisible({ timeout: 5_000 });
+  await saved.getByRole("button", { name: "閉じる", exact: true }).click();
+  await expect(saved).toBeHidden({ timeout: 5_000 });
+  await expect(preview).toHaveCount(0);
+  return ms;
+}
 
-  const coldSaveMs = await runSave(coldOutput);
-  const warmSaveMs = await runSave(warmOutput);
+/** Saves twice, each time from the menu, and ends with the dialog closed: `openPdfPreview` shows the paper again. */
+export async function openPreviewAndExportTwice(
+  app: ElectronApplication,
+  page: Page,
+  coldOutput: string,
+  warmOutput: string,
+) {
+  const { previewPages, previewMs } = await openPdfPreview(page);
+  const coldSaveMs = await savePdfFromPreview(app, page, coldOutput);
+  await openPdfPreview(page);
+  const warmSaveMs = await savePdfFromPreview(app, page, warmOutput);
 
   return { previewMs, previewPages, coldSaveMs, warmSaveMs };
 }

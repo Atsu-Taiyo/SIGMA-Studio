@@ -16,7 +16,6 @@ import type {
   BlockStyleToolbarState,
 } from "@/components/editor/editor-shell/toolbar-formatting";
 import type { ColorStylePanel, EditorMenu } from "@/components/editor/editor-shell/types";
-import type { ExtensionMenuGroup } from "@/lib/extension-contracts";
 import type { ShapeGallerySection } from "@/components/editor/overlay-canvas/shape-gallery";
 import type { ShapeTypeChangeCommand } from "@/components/editor/overlay-canvas/shape-type-change";
 import type { SharedFillState } from "@/components/editor/overlay-canvas/style-patch";
@@ -129,7 +128,7 @@ export interface EditorChromeFormat {
   applyBoxedTextPaddingY: (paddingY: number) => void;
   /** 角丸の囲み文字の丸め具合 (%) を決める。 */
   applyBoxedTextRoundness: (roundness: number) => void;
-  applyInlineFormat: (command: "color" | "backgroundColor" | "fontFamily" | "fontSize" | "lineHeight" | "boxedPaddingY" | "boxedVariant" | "boxedRoundness", value: string, options?: { restoreFocus?: boolean; focusOnly?: boolean }) => boolean;
+  applyInlineFormat: (command: "color" | "backgroundColor" | "fontFamily" | "fontSize" | "fontSizeStep" | "lineHeight" | "boxedPaddingY" | "boxedVariant" | "boxedRoundness", value: string, options?: { restoreFocus?: boolean; focusOnly?: boolean }) => boolean;
   applyLineHeight: (nextLineHeightValue: string, options?: { updateInput?: boolean; }) => boolean;
   applyBlockStructure: (value: BlockStyleCommandValue) => void;
   applyTextAlign: (align: TextAlign) => void;
@@ -313,19 +312,13 @@ export interface EditorChromeAppMenu {
   /** 「新規教材」のメニューに出す作成先のワークスペース (メニューを開いている間だけ読む)。 */
   newMaterialTargets: NewMaterialTargets;
   createWhiteboardDocumentTab: () => Promise<void>;
-  /** 教材をクリップボードのテキストとして書き出す。 */
-  copyDocumentText: () => Promise<void>;
   degradedWatcherScopes: ("library" | "mcpProposal" | "documents")[];
   deleteActiveDocument: () => Promise<void>;
   documentMetadatas: DocumentMetadata[];
   documentTitle: ResolvedDocumentTitle;
   duplicateActiveDocument: () => Promise<void>;
-  exportJson: () => Promise<void>;
-  exportMenuOpen: boolean;
   fileMenuButtonRef: RefObject<HTMLButtonElement | null>;
   handleTitleUpdateAction: () => Promise<void>;
-  importDocumentFile: (file: File) => Promise<void>;
-  importInputRef: RefObject<HTMLInputElement | null>;
   insertMenuButtonRef: RefObject<HTMLButtonElement | null>;
   loadingFileId: string | null;
   newDocButtonRef: RefObject<HTMLButtonElement | null>;
@@ -334,18 +327,11 @@ export interface EditorChromeAppMenu {
   openDocumentInWorkspace: (fileId: string, options?: { nextOpenFileIds?: string[]; status?: string; saveCurrent?: boolean; }) => Promise<void>;
   openDocumentListDialog: () => Promise<void>;
   openDocumentTabs: { fileId: string; title: string; updatedAt: string; }[];
-  openImportDialog: () => void;
+  /** 「取り込む」を開く。 */
+  openImport: () => void;
   openNewDocMenu: () => void;
-  openOtherImportDialog: () => void;
-  /** メニューバーの「拡張機能」に出す内容。空ならメニュー自体を出さない。 */
-  extensionMenu?: ExtensionMenuGroup[];
-  /** 拡張機能の項目を実行する (ファイル選択から取り込みまで)。 */
-  runExtensionItem?: (extensionId: string, itemId: string) => void;
-  extensionsMenuButtonRef: RefObject<HTMLButtonElement | null>;
-  openPrintPreview: (format?: "pdf" | "tex") => void;
-  /** 貼り付けたテキストから教材を取り込む面を開く。 */
-  openTextImportDialog: () => void;
-  otherImportInputRef: RefObject<HTMLInputElement | null>;
+  /** 「出力する」を開く。 */
+  openOutput: () => void;
   openWorkspaceScreen: () => Promise<void>;
   openVersionHistory: () => void;
   versionHistoryOpen: boolean;
@@ -357,7 +343,6 @@ export interface EditorChromeAppMenu {
   setAiSettingsOpen: Dispatch<SetStateAction<boolean>>;
   setDesktopSettingsOpen: Dispatch<SetStateAction<boolean>>;
   setExtensionsOpen: Dispatch<SetStateAction<boolean>>;
-  setExportMenuOpen: Dispatch<SetStateAction<boolean>>;
   setNewDocMenuOpen: Dispatch<SetStateAction<boolean>>;
   setOverlayEditing: Dispatch<SetStateAction<boolean>>;
   setPageSettingsOpen: Dispatch<SetStateAction<boolean>>;

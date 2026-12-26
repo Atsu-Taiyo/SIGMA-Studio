@@ -17,10 +17,11 @@ import {
   MOCK_FILE_K2_ID,
   MOCK_FOLDER_A_ID,
   MOCK_FOLDER_A_NAME,
+  MOCK_WORKSPACE_1_NAME,
   MOCK_WORKSPACE_2_NAME,
 } from "./workspace-runtime-mock";
 
-// 教材一覧の作成・削除の確かめ・ワークスペースの削除 (どれも ModalFrame)。開く・焦点・Tab・Esc・重なり・
+// 教材一覧の作成・取り込み・削除の確かめ・ワークスペースの削除 (どれも ModalFrame)。開く・焦点・Tab・Esc・重なり・
 // 閉じたあとに一覧のキー操作を続けられることを、行・ボタン・メニューのそれぞれから開いて確かめる。
 
 function appUrl(path: string): string {
@@ -46,7 +47,7 @@ async function focusedRowKey(page: Page): Promise<string | null> {
   return page.evaluate(() => (document.activeElement as HTMLElement | null)?.getAttribute("data-item-key") ?? null);
 }
 
-test("Delete で開く削除の確かめは「取消」に焦点を置き、キーを一覧へ渡さず、Esc で閉じて行へ戻る", async ({ page }) => {
+test("Delete で開く削除の確かめは「キャンセル」に焦点を置き、キーを一覧へ渡さず、Esc で閉じて行へ戻る", async ({ page }) => {
   await gotoWorkspace(page);
   const target = row(page, MOCK_FILE_K2_ID);
   await target.locator(".workspace-list-name-text").click();
@@ -55,7 +56,7 @@ test("Delete で開く削除の確かめは「取消」に焦点を置き、キ�
 
   const dialog = page.getByRole("dialog", { name: "まとめて削除" });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "取消" })).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "キャンセル" })).toBeFocused();
   expect(await openDialogs(page)).toEqual([{ name: "まとめて削除", modal: true, inert: false, zIndex: "5000" }]);
   await expectPaintedInFront(dialog);
   // 背面 (一覧) は隔離し、矢印キーも一覧の選択を動かさない。
@@ -83,14 +84,14 @@ test("消したあとは、消した行の位置の行へ焦点を移し、一�
   await row(page, MOCK_FILE_K10_ID).locator(".workspace-list-name-text").click();
   await page.keyboard.press("Delete");
   const dialog = page.getByRole("dialog", { name: "まとめて削除" });
-  await expect(dialog.getByRole("button", { name: "取消" })).toBeFocused();
-  // 「取消」に焦点があるので、続けて押した Enter では消さない。
+  await expect(dialog.getByRole("button", { name: "キャンセル" })).toBeFocused();
+  // 「キャンセル」に焦点があるので、続けて押した Enter では消さない。
   await page.keyboard.press("Enter");
   await expect(dialog).toBeHidden();
   await expect(row(page, MOCK_FILE_K10_ID)).toHaveCount(1);
 
   await page.keyboard.press("Delete");
-  await expect(dialog.getByRole("button", { name: "取消" })).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "キャンセル" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(dialog.getByRole("button", { name: "削除する" })).toBeFocused();
   await page.keyboard.press("Enter");
@@ -115,15 +116,15 @@ test("行の「…」と右クリックのメニューから開いた削除の�
   await menuButton.click();
   await page.getByRole("menuitem", { name: "削除", exact: true }).click();
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "取消" })).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "キャンセル" })).toBeFocused();
   await expectPaintedInFront(dialog);
-  await dialog.getByRole("button", { name: "取消" }).click();
+  await dialog.getByRole("button", { name: "キャンセル" }).click();
   await expect(dialog).toBeHidden();
   await expect(menuButton).toBeFocused();
 
   await menuButton.click();
   await page.getByRole("menuitem", { name: "削除", exact: true }).click();
-  await expect(dialog.getByRole("button", { name: "取消" })).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "キャンセル" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(menuButton).toBeFocused();
@@ -134,7 +135,7 @@ test("行の「…」と右クリックのメニューから開いた削除の�
   await folderRow.locator(".workspace-list-name-text").click({ button: "right" });
   await page.getByRole("menu", { name: `${MOCK_FOLDER_A_NAME} の操作` }).getByRole("menuitem", { name: "削除", exact: true }).click();
   await expect(folderDialog).toContainText(MOCK_FOLDER_A_NAME);
-  await expect(folderDialog.getByRole("button", { name: "取消" })).toBeFocused();
+  await expect(folderDialog.getByRole("button", { name: "キャンセル" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(folderDialog).toBeHidden();
   await expect(folderRow).toBeFocused();
@@ -188,7 +189,30 @@ test("作成のダイアログは名前を全選択して開き、変換中の E
   await expect.poll(() => focusedDescription(page)).toBe("BUTTON:新規");
 });
 
-test("ワークスペースの削除の確かめは「取消」に焦点を置き、Esc で閉じて「…」へ戻る", async ({ page }) => {
+test("「取り込む」は入る場所の名前を見せ、Esc で閉じて開いた所へ戻る", async ({ page }) => {
+  await gotoWorkspace(page);
+  const newButton = page.getByRole("button", { name: "新規", exact: true }).first();
+  const dialog = page.getByRole("dialog", { name: "取り込む", exact: true });
+  await newButton.click();
+  await page.getByRole("menuitem", { name: "取り込む…", exact: true }).click();
+  await expect(dialog).toContainText(`「${MOCK_WORKSPACE_1_NAME}」の新しい教材`);
+  await expectPaintedInFront(dialog);
+  await expectTabStaysInside(page, dialog, 8);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(newButton).toBeFocused();
+
+  // フォルダの右クリックからは、そのフォルダへ。
+  const folderRow = page.locator(`tr[data-item-key="folder:${MOCK_FOLDER_A_ID}"]`);
+  await folderRow.locator(".workspace-list-name-text").click({ button: "right" });
+  await page.getByRole("menu", { name: `${MOCK_FOLDER_A_NAME} の操作` }).getByRole("menuitem", { name: "取り込む…", exact: true }).click();
+  await expect(dialog).toContainText(`「${MOCK_FOLDER_A_NAME}」の新しい教材`);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(folderRow).toBeFocused();
+});
+
+test("ワークスペースの削除の確かめは「キャンセル」に焦点を置き、Esc で閉じて「…」へ戻る", async ({ page }) => {
   await gotoWorkspace(page);
   const menuButton = page.getByRole("button", { name: `${MOCK_WORKSPACE_2_NAME} の操作` });
   await menuButton.click();
@@ -197,7 +221,7 @@ test("ワークスペースの削除の確かめは「取消」に焦点を置�
   const dialog = page.getByRole("dialog", { name: "ワークスペースを削除" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText(MOCK_WORKSPACE_2_NAME);
-  await expect(dialog.getByRole("button", { name: "取消" })).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "キャンセル" })).toBeFocused();
   expect(await openDialogs(page)).toEqual([{ name: "ワークスペースを削除", modal: true, inert: false, zIndex: "5000" }]);
   await expectPaintedInFront(dialog);
   await expectTabStaysInside(page, dialog, 6);

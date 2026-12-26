@@ -601,7 +601,7 @@ function useAiPageCanvasExtension({
       desiredWidthPx: OVERLAY_APPROVAL_WIDGET_WIDTH,
       gapPx: OVERLAY_APPROVAL_WIDGET_GAP,
       marginPx: OVERLAY_APPROVAL_WIDGET_MARGIN,
-    }, context.selectionControlsRect ? [context.selectionControlsRect] : []);
+    }, context.selectionControlsRects);
     const widgets = floating.map(({ preview, conversationKey, displayState, summaryLines }, index) => {
       const placement = placements[index];
       return (
@@ -700,6 +700,7 @@ function useAiPageCanvasExtension({
         openCardRequest={activeRunCardOpenRequest}
         onFocusSession={onFocusSession}
         pageArrangement={context.pageArrangement}
+        splitLayouts={context.splitLayouts}
       />
     );
   }, [activeRunCardOpenRequest, documentIdentityKey, documentWorkspaceId, onFocusSession, roomIdsWithCards]);
@@ -834,7 +835,7 @@ function createSelectionAction({
       };
       if (surface === "menu") {
         return (
-          <ContextMenuItem icon={<WandSparkles size={14} />} data-reference-kind={referenceKind} onSelect={request}>
+          <ContextMenuItem icon={<WandSparkles size={16} />} data-reference-kind={referenceKind} onSelect={request}>
             {t("reference.addToAiShort")}
           </ContextMenuItem>
         );

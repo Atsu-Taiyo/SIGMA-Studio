@@ -119,12 +119,6 @@ function CommandPaletteBody({
             autoComplete="off"
             onChange={setQuery}
             onKeyDown={(event) => {
-              // IME 変換中の Enter は「確定」であって「実行」ではない。日本語で
-              // 「たいじ」→変換→Enter が、そのままコマンド実行になってはいけない。
-              // ↑↓ も変換候補の送りと取り合いになる。
-              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
-                return;
-              }
               // ⌘P をもう一度押したら閉じる。ここで拾わないと web ビルドでは
               // ブラウザの印刷ダイアログが出る。
               if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "p") {

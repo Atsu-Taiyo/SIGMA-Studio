@@ -107,7 +107,7 @@ test("empty whiteboard region comments survive real Electron storage and restart
     await expect(page.locator('[data-retained-region="true"]')).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath("electron-region-restored.png") });
     await card.locator(".comment-thread-menu-button").click();
-    await card.getByRole("menuitem", { name: "削除", exact: true }).click();
+    await page.getByRole("menuitem", { name: "削除", exact: true }).click();
     await expect(card).toHaveCount(0);
     await expect(marker).toHaveCount(0);
     await expect.poll(() => page.evaluate(async (id) => (await window.desktopAPI!.storage.loadDocument(id))?.comments ?? [], fileId)).toEqual([]);

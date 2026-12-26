@@ -21,7 +21,7 @@ describe("generateQrDataUrl", () => {
 
   it("rejects empty input", async () => {
     setAppLocale("ja");
-    await expect(generateQrDataUrl("   ")).rejects.toThrow("QRコードにする文字列を入力してください。");
+    await expect(generateQrDataUrl("   ")).rejects.toThrow("QRコードにする文字列を入力してください");
     setAppLocale("en");
     await expect(generateQrDataUrl("   ")).rejects.toThrow("Enter text to create a QR code.");
     setAppLocale("ja");

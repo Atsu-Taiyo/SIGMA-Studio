@@ -5,6 +5,7 @@ import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { KeyboardEvent, Ref } from "react";
 
 import type { DesktopBrowserAPI } from "@/lib/browser/in-app-browser-contract";
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
 import { useT } from "@/lib/i18n/react";
 import { nextHighlight } from "../model/browser-format";
 import styles from "./BrowserPanel.module.css";
@@ -84,7 +85,7 @@ export function BrowserOmnibox({ bridge, engineId, display, fullValue, faviconDa
     onSubmit(text);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (isComposingKeyboardEvent(event.nativeEvent)) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       if (!suggestions.length) return;
       event.preventDefault();
@@ -156,7 +157,7 @@ export function BrowserOmnibox({ bridge, engineId, display, fullValue, faviconDa
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => submit(suggestion)}
               >
-                <Search size={13} className={styles.suggestionIcon} aria-hidden="true" />
+                <Search size={14} className={styles.suggestionIcon} aria-hidden="true" />
                 <span>{suggestion}</span>
               </button>
             </li>

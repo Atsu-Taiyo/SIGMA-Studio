@@ -1,14 +1,11 @@
-import { listItemContinuationInlineNodes } from "@/features/document";
 import type {
   SigmaBlock,
   SigmaCommentAnchor,
   SigmaCommentThread,
   SigmaDocument,
   InlineNode,
-  LayoutSectionChildBlock,
-  ProblemNode,
-  RichBlock,
 } from "@/features/document";
+import { collectBlocksById, findBlock } from "@/lib/document-tree";
 import { createTranslator, DEFAULT_LOCALE, type Translate } from "@/lib/i18n";
 
 export const DEFAULT_COMMENT_COLOR = "#f2b705";
@@ -137,6 +134,29 @@ export function isCommentAnchorOrphan(document: SigmaDocument, anchor: SigmaComm
   return !anchor.shapeIds.some((shapeId) => hasOverlayShape(document, shapeId));
 }
 
+/**
+ * 文字の範囲の `offset` は、`$tex$` を含む平文の文字数。段落の中の改行 (`\n`) は数えない — 編集面では
+ * 改行が文字ではなく `<br>` で、選択も本文の印も文字だけを数える。`text` の中の位置を `offset` に直す。
+ */
+export function commentOffsetAt(text: string, index: number): number {
+  return text.slice(0, index).replaceAll("\n", "").length;
+}
+
+/**
+ * `commentOffsetAt` の逆。`offset` が指す `text` の中の位置を返す。改行の前と後ろは同じ `offset` なので、
+ * 範囲の始まりは改行の後ろ、終わりは改行の前に取る (選んだ文字だけを囲む)。
+ */
+export function commentTextIndexAt(text: string, offset: number, side: "start" | "end"): number {
+  let index = 0;
+  for (let seen = 0; index < text.length && seen < offset; index += 1) {
+    if (text[index] !== "\n") seen += 1;
+  }
+  if (side === "start") {
+    while (text[index] === "\n") index += 1;
+  }
+  return index;
+}
+
 export function createTextCommentAnchor(input: {
   endBlockId: string;
   endOffset: number;
@@ -163,89 +183,21 @@ export function createTextCommentAnchor(input: {
 }
 
 function hasBlock(document: SigmaDocument, blockId: string): boolean {
-  return Boolean(findBlockById(document.content, blockId));
+  return findBlock(document, blockId) !== null;
 }
 
 function hasInlineMath(document: SigmaDocument, blockId: string, mathInlineId: string): boolean {
-  const block = findBlockById(document.content, blockId);
+  const block = findBlock(document, blockId);
   if (!block) {
     return false;
   }
-  const richBlocks = blockToRichBlocks(block);
-  return richBlocks.some((richBlock) => richBlockHasInlineMath(richBlock, mathInlineId));
-}
-
-function richBlockHasInlineMath(block: RichBlock, mathInlineId: string): boolean {
-  if (block.type === "list") {
-    return block.items.some((item) =>
-      item.children.some((child) => child.type === "mathInline" && child.id === mathInlineId) ||
-      (item.continuations ?? []).some((continuation) =>
-        listItemContinuationInlineNodes(continuation).some((child) => child.type === "mathInline" && child.id === mathInlineId)
-      ) ||
-      (item.nested ?? []).some((nested) => richBlockHasInlineMath(nested, mathInlineId)),
-    );
-  }
-
-  return block.children.some((child) => child.type === "mathInline" && child.id === mathInlineId);
-}
-
-function findBlockById(blocks: readonly SigmaBlock[], blockId: string): SigmaBlock | RichBlock | null {
-  for (const block of blocks) {
-    if (block.id === blockId) {
-      return block;
-    }
-    if (block.type === "problem") {
-      const found = problemRichBlocks(block).find((richBlock) => richBlock.id === blockId);
-      if (found) {
-        return found;
-      }
-    }
-    if (block.type === "layoutSection") {
-      const found = block.children.find((child) => child.id === blockId);
-      if (found) {
-        return found;
-      }
-    }
-  }
-  return null;
-}
-
-function blockToRichBlocks(block: SigmaBlock | RichBlock): RichBlock[] {
-  if (block.type === "heading" || block.type === "paragraph" || block.type === "list") {
-    return [block];
-  }
-  if (block.type === "problem") {
-    return problemRichBlocks(block);
-  }
-  if (block.type === "layoutSection") {
-    return block.children.flatMap(layoutSectionChildToRichBlocks);
-  }
-  return [];
-}
-
-function problemRichBlocks(problem: ProblemNode): RichBlock[] {
-  return [...problem.lead, ...problem.prompt, ...problem.hints, ...problem.solution].flatMap((block) => (
-    block.type === "layoutSection"
-      ? block.children.flatMap(layoutSectionChildToRichBlocks)
-      : block.type === "boxBlock" || block.type === "divider"
-        ? []
-        : layoutSectionChildToRichBlocks(block)
+  const root: SigmaBlock = block.type === "listItem"
+    ? { type: "list", id: blockId, listType: "bullet", items: [block] }
+    : block;
+  return [...collectBlocksById([root]).values()].some((candidate) => (
+    "children" in candidate
+    && candidate.children.some((child) => child.type === "mathInline" && child.id === mathInlineId)
   ));
-}
-
-function layoutSectionChildToRichBlocks(block: LayoutSectionChildBlock): RichBlock[] {
-  if (block.type === "section" || block.type === "boxBlock" || block.type === "divider") {
-    return [];
-  }
-  // コードブロックはコメントの引用に使える文章を持つが `RichBlock` ではないので、
-  // 段落として写す。引用は入れ物なので中身へ降りる。
-  if (block.type === "codeBlock") {
-    return [{ type: "paragraph", id: block.id, children: block.children }];
-  }
-  if (block.type === "quote") {
-    return block.blocks.flatMap(layoutSectionChildToRichBlocks);
-  }
-  return [block];
 }
 
 function hasOverlayShape(document: SigmaDocument, shapeId: string): boolean {

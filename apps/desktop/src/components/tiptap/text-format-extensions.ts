@@ -2,8 +2,10 @@ import { Extension, Mark, mergeAttributes } from "@tiptap/core";
 import type { MarkType } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { createTextBlockTypographyPlugin } from "./text-block-typography";
+import { readSelectionFontSize, stepSelectedRunFontSizes } from "./text-format-font-size";
 
 import { parseCssFontSizeToPt } from "@/lib/font-size-units";
+import { stepFontSize, type FontSizeStepDirection } from "@/features/document/font-size-step";
 import {
   DEFAULT_BOXED_ROUNDNESS,
   normalizeBoxedRoundness,
@@ -39,6 +41,8 @@ declare module "@tiptap/core" {
       setTextBackgroundColor: (color: string) => ReturnType;
       setFontFamily: (fontFamily: string) => ReturnType;
       setFontSize: (fontSize: number) => ReturnType;
+      /** Each selected run one size up or down from its own size (not one size for all). */
+      stepFontSize: (direction: FontSizeStepDirection) => ReturnType;
       unsetTextColor: () => ReturnType;
       unsetTextBackgroundColor: () => ReturnType;
       unsetFontFamily: () => ReturnType;
@@ -347,6 +351,15 @@ export const StyledTextExtension = Mark.create({
         (fontSize) =>
         ({ commands }) =>
           commands.setMark(this.name, { fontSize }),
+      stepFontSize:
+        (direction) =>
+        ({ tr, view, commands, dispatch }) => {
+          if (!dispatch) return true;
+          if (stepSelectedRunFontSizes(tr, view, direction)) return true;
+          // A caret or empty paragraphs: step the one size the next keystroke would use.
+          const current = readSelectionFontSize(view, tr.selection).fontSize;
+          return current !== null && commands.setMark(this.name, { fontSize: stepFontSize(current, direction) });
+        },
       unsetTextColor:
         () =>
         ({ commands }) =>

@@ -1,5 +1,6 @@
 export * from "./block-rect-estimate";
 export * from "./block-space-after";
+export * from "./fixed-line";
 export * from "./list-marker";
 export * from "./comment-relations";
 export * from "./comment-operations";

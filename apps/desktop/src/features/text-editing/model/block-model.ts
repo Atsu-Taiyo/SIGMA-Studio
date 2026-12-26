@@ -1,6 +1,7 @@
 import {
   PROBLEM_AREA_ORDER,
   inlineNodesToPlainText,
+  listItemBody,
   listItemContinuationInlineNodes,
   type BoxBlockChildBlock,
   type InlineNode,
@@ -216,10 +217,12 @@ export function cloneInlineNode(child: InlineNode): InlineNode {
 }
 
 function listItemToInlineNodes(item: ListItemNode): InlineNode[] {
-  const continuationText = (item.continuations ?? []).flatMap((continuation) => listItemContinuationInlineNodes(continuation));
-  const nestedText = (item.nested ?? [])
-    .flatMap((list) => list.items.flatMap(listItemToInlineNodes));
-  return [...item.children, ...continuationText, ...nestedText];
+  const bodyText = listItemBody(item).flatMap((entry) => (
+    entry.kind === "nested"
+      ? entry.block.items.flatMap(listItemToInlineNodes)
+      : listItemContinuationInlineNodes(entry.block)
+  ));
+  return [...item.children, ...bodyText];
 }
 
 export function isNonEmptyInlineNode(child: InlineNode): boolean {

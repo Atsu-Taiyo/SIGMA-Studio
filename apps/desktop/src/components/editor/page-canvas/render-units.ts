@@ -4,7 +4,6 @@ import {
   type TextFlowBoxFragmentSourceLayout,
 } from "@/components/editor/TextFlowEditor";
 import {
-  isProblemAreaFlowEligible,
   type ProblemDisplayFilter,
   type TextFlowColumnBlockLayout,
 } from "@/features/rendering/core";
@@ -14,6 +13,7 @@ import {
   type TextFlowBlock,
 } from "@/features/text-editing";
 import {
+  getProblemFontStyle,
   mmToPx,
   type PageMetrics,
   type LayoutSectionNode,
@@ -41,6 +41,7 @@ import {
   problemAreaDraftKey,
   shouldShowProblemArea,
 } from "./block-ops";
+import { getFlowExtensionNodeId, splitTextFlowBlocksByInlineContent } from "./inline-content-composition";
 import type { FlowUnitLayout, RenderUnit } from "./types";
 
 export function buildProblemAreaOwnerByBlockId(
@@ -62,6 +63,41 @@ export function buildProblemAreaOwnerByBlockId(
     }
   }
   return owners;
+}
+
+/** 続きの複製が正本から引き継ぐ、組版に効く条件。 */
+export interface FragmentTypesetting {
+  /** 正本を囲む要素から継承する書体。 */
+  style?: CSSProperties;
+  headingNumbers?: Readonly<Record<string, string>>;
+}
+
+/**
+ * 最上位ブロックと、その後ろの差し込み (`getFlowExtensionNodeId`) の id → 続きの複製に渡す条件。
+ *
+ * 続きの複製は本文フローの外の層に描くので、正本がユニットから受け取るものは継承されない。行の切れ目は
+ * 正本で測るため、複製の組み方が違うと切れ目が行の途中に当たり、行が上下に分かれて描かれる。
+ * ユニットが本文の組版に効く条件を新しく渡すときは、ここにも足す。
+ */
+export function buildFragmentTypesetting(
+  units: readonly RenderUnit[],
+  inlineContentByTargetId: ReadonlyMap<string, readonly { key: string }[]>,
+): Map<string, FragmentTypesetting> {
+  const result = new Map<string, FragmentTypesetting>();
+  for (const unit of units) {
+    if (!("blocks" in unit)) continue;
+    // 問題の中の部分段組は、正本も問題の書体を受け取らない。複製も正本に合わせる。
+    const typesetting: FragmentTypesetting = {
+      style: unit.type === "problemArea" ? getProblemFontStyle(unit.problem.fontFamily) as CSSProperties : undefined,
+      headingNumbers: "headingNumbers" in unit ? unit.headingNumbers : undefined,
+    };
+    for (const block of unit.blocks) result.set(block.id, typesetting);
+    if (inlineContentByTargetId.size === 0) continue;
+    for (const part of splitTextFlowBlocksByInlineContent(unit.blocks, inlineContentByTargetId)) {
+      if (part.type === "content") for (const item of part.items) result.set(getFlowExtensionNodeId(item.key), typesetting);
+    }
+  }
+  return result;
 }
 
 /**
@@ -119,6 +155,11 @@ export function buildRenderUnits(
     }
 
     flushTextRun();
+    if (block.type === "pageSection") {
+      // 区間の開始は高さ 0 の印のユニット。紙を改めるのは組版 (place-flow の sectionStart) が決める。
+      units.push({ type: "block", id: block.id, block });
+      continue;
+    }
     if (block.type === "layoutSection") {
       units.push({
         type: "layoutSection",
@@ -436,20 +477,6 @@ export function isFullSpanUnit(unit: RenderUnit): boolean {
     getProblemAreaColumnSpan(unit.problem, unit.area) === "full";
 }
 
-export function isProblemAreaColumnBlockFlowEligible(
-  unit: Extract<RenderUnit, { type: "problemArea" }>,
-  gapFreeHeightPx: number,
-  segmentHeightPx: number,
-): boolean {
-  return isProblemAreaFlowEligible({
-    isFullSpan: isFullSpanUnit(unit),
-    isFramedArea: unit.problem.frame?.enabled === true && isProblemFrameArea(unit.area),
-    blocks: unit.blocks,
-    gapFreeHeightPx,
-    segmentHeightPx,
-  });
-}
-
 function getProblemAreaColumnSpan(problem: ProblemNode, area: ProblemAreaKind): ProblemAreaColumnSpan {
   return problem.areaLayout?.[area]?.columnSpan ?? "column";
 }
@@ -657,4 +684,38 @@ export function pickUnitCommentThreads(
   });
 
   return picked.length > 0 ? picked : EMPTY_UNIT_COMMENT_THREADS;
+}
+
+/**
+ * 続きの複製が描くコメント。複製は分かれたブロック 1 つだけを持つので、前後のブロックへ伸びる範囲は
+ * そのブロックの中に収めて渡す (装飾は両端が自分の中にある範囲しか描けない)。
+ */
+export function pickFragmentCommentThreads(
+  block: TextFlowBlock,
+  unitBlocks: TextFlowBlock[],
+  threads: readonly SigmaCommentThread[],
+): SigmaCommentThread[] {
+  const unitThreads = pickUnitCommentThreads(unitBlocks, threads);
+  if (unitThreads.length === 0) return unitThreads;
+  const order = new Map(getTextFlowBlockIds(unitBlocks).map((id, index) => [id, index]));
+  const ids = getTextFlowBlockIds([block]);
+  const first = order.get(ids[0]) ?? 0;
+  const last = order.get(ids[ids.length - 1]) ?? first;
+  return unitThreads.flatMap((thread): SigmaCommentThread[] => {
+    const { anchor } = thread;
+    if (anchor.type !== "textRange") {
+      return pickUnitCommentThreads([block], [thread]);
+    }
+    const points = [anchor.start, anchor.end].map((point) => ({ point, index: order.get(point.blockId)! }));
+    const [start, end] = points[0].index <= points[1].index ? points : [points[1], points[0]];
+    if (end.index < first || start.index > last) return [];
+    return [{
+      ...thread,
+      anchor: {
+        ...anchor,
+        start: start.index < first ? { blockId: ids[0], offset: 0 } : start.point,
+        end: end.index > last ? { blockId: ids[ids.length - 1], offset: Number.MAX_SAFE_INTEGER } : end.point,
+      },
+    }];
+  });
 }

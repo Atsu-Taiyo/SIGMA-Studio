@@ -47,12 +47,14 @@ import { useAiChatRoomsForDocument, type AssistantTurn } from "@/lib/ai/ai-run-c
 import type { AiRunAnchor, AiRunSession, AiRunStatus } from "@/lib/ai/ai-run-session-store";
 import { isAiRunStatusActive, useAiRunSessions } from "@/lib/ai/ai-run-session-store";
 import type { SigmaDocument } from "@/features/document";
-import { pageIndexForModelY, pageShift, type PageArrangement } from "@/features/rendering/core";
+import type { PageArrangement } from "@/features/rendering/core";
 
 import { AiRunCardComposer } from "./ai-run-card-composer";
 import { AiStreamRenderer } from "@/features/ai-edit/view";
 import { UserTurnView } from "./AiEditPanel";
 import type { MeasuredBlock } from "./overlay-canvas/anchor";
+import { shownBlockRects, type SplitBlockLayouts } from "./page-canvas/layout-snapshot";
+import { blockPieceRects, flowUnitPieces, nearestPiece } from "./page-canvas/visible-block-pieces";
 
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
@@ -597,7 +599,11 @@ interface AiRunAnchorLayerProps {
    * 錨はそのページのずらしで描く。
    */
   pageArrangement?: PageArrangement | null;
+  /** ページ・段に分かれたブロックの帯。続きの行の錨は、隠れた正本ではなく見えている帯に置く。 */
+  splitLayouts?: SplitBlockLayouts;
 }
+
+const NO_SPLIT_LAYOUTS: SplitBlockLayouts = { boxFragmentSourceLayouts: {}, boxBlockFragmentLayouts: {} };
 
 export function AiRunAnchorLayer({
   documentIdentityKey,
@@ -610,6 +616,7 @@ export function AiRunAnchorLayer({
   openCardRequest = null,
   onFocusSession,
   pageArrangement = null,
+  splitLayouts = NO_SPLIT_LAYOUTS,
 }: AiRunAnchorLayerProps) {
   const sessions = useAiRunSessions();
   const [now, setNow] = useState(() => Date.now());
@@ -672,7 +679,13 @@ export function AiRunAnchorLayer({
     };
   }, [documentIdentityKey, openCardRequest, visibleSessions]);
 
-  if (visibleSessions.length === 0 && !requestedFallbackSession) {
+  const hasAnchors = visibleSessions.length > 0 || requestedFallbackSession !== null;
+  const shownRects = useMemo(
+    () => hasAnchors ? shownBlockRects(blockRects, splitLayouts, pageArrangement) : null,
+    [blockRects, hasAnchors, pageArrangement, splitLayouts],
+  );
+
+  if (!shownRects) {
     return null;
   }
 
@@ -687,11 +700,10 @@ export function AiRunAnchorLayer({
           documentIdentityKey={documentIdentityKey}
           document={document}
           documentWorkspaceId={documentWorkspaceId}
-          blockRects={blockRects}
+          blockRects={shownRects}
           canvasElement={canvasElement}
           openCardRequest={openCardRequest?.roomId === roomId ? openCardRequest : null}
           onFocusSession={onFocusSession}
-          pageArrangement={pageArrangement}
         />
       ))}
       {requestedFallbackSession && openCardRequest && (
@@ -703,11 +715,10 @@ export function AiRunAnchorLayer({
           documentIdentityKey={documentIdentityKey}
           document={document}
           documentWorkspaceId={documentWorkspaceId}
-          blockRects={blockRects}
+          blockRects={shownRects}
           canvasElement={canvasElement}
           openCardRequest={openCardRequest}
           onFocusSession={onFocusSession}
-          pageArrangement={pageArrangement}
         />
       )}
     </div>
@@ -725,7 +736,6 @@ function AiRunAnchorWidget({
   canvasElement,
   openCardRequest,
   onFocusSession,
-  pageArrangement = null,
 }: {
   roomId: string;
   session: AiRunSession;
@@ -733,11 +743,11 @@ function AiRunAnchorWidget({
   documentIdentityKey: string;
   document: SigmaDocument;
   documentWorkspaceId?: string | null;
+  /** 描かれている位置のブロック (`shownBlockRects`)。 */
   blockRects: ReadonlyMap<string, MeasuredBlock>;
   canvasElement: HTMLElement | null;
   openCardRequest: AiRunCardOpenRequest | null;
   onFocusSession: (roomId: string) => void;
-  pageArrangement?: PageArrangement | null;
 }) {
   const t = useT("ai");
   const badgeElementsRef = useRef(new Map<string, HTMLDivElement>());
@@ -772,10 +782,10 @@ function AiRunAnchorWidget({
     () => viewportAnchorToCanvasPoint(session.anchor?.canvas ?? null, canvasElement),
     [session.anchor?.canvas, canvasElement],
   );
-  const fallbackPoint = toDisplayAnchor(resolveAiRunAnchorPoint(session.anchor, blockRects, fallbackCanvasPoint), pageArrangement);
+  const fallbackPoint = resolveAiRunAnchorPoint(session.anchor, blockRects, fallbackCanvasPoint);
   const measuredAnchorRegions = useMemo(
-    () => resolveAiRunAnchorRegions(session.anchor, blockRects).map((region) => toDisplayAnchor(region, pageArrangement)),
-    [blockRects, pageArrangement, session.anchor],
+    () => resolveAiRunAnchorRegions(session.anchor, blockRects),
+    [blockRects, session.anchor],
   );
   const anchorRegions = useMemo<AiRunAnchorRegion[]>(
     () => measuredAnchorRegions.length > 0
@@ -831,28 +841,21 @@ function AiRunAnchorWidget({
     const placementBlockId = requestAnchor
       ? anchorBlockId
       : anchorElement.dataset.anchorBlockId ?? anchorBlockId;
-    const targetBlockRect = (renderAnchorBadge || requestedAnchorElement) && placementBlockId
-      ? findAiRunTargetBlockElement(canvasElement, placementBlockId)?.getBoundingClientRect()
+    const anchorRect = anchorElement.getBoundingClientRect();
+    const anchorCenter = { x: (anchorRect.left + anchorRect.right) / 2, y: (anchorRect.top + anchorRect.bottom) / 2 };
+    const pieceAtAnchor = (pieces: readonly DOMRect[]) => nearestPiece(pieces, anchorCenter, (piece) => piece);
+    const targetBlockRect = (renderAnchorBadge || requestedAnchorElement) && placementBlockId && canvasElement
+      ? pieceAtAnchor(blockPieceRects(canvasElement, placementBlockId))
       : null;
     // Compute problem area bounds if the target block is inside a problem block
-    let problemAreaBounds: { top: number; bottom: number; left: number; right: number } | undefined;
-    if (placementBlockId && canvasElement) {
-      const targetBlockElement = findAiRunTargetBlockElement(canvasElement, placementBlockId);
-      if (targetBlockElement) {
-        const problemContainer = targetBlockElement.closest('[data-problem-area][data-problem-id]');
-        if (problemContainer) {
-          const bounds = problemContainer.getBoundingClientRect();
-          problemAreaBounds = {
-            top: bounds.top,
-            bottom: bounds.bottom,
-            left: bounds.left,
-            right: bounds.right,
-          };
-        }
-      }
-    }
+    const problemArea = placementBlockId && canvasElement
+      ? findAiRunTargetBlockElement(canvasElement, placementBlockId)?.closest<HTMLElement>("[data-problem-area][data-problem-id]")
+      : null;
+    const problemAreaBounds = problemArea
+      ? pieceAtAnchor(flowUnitPieces([problemArea]).map(({ rect }) => rect))
+      : undefined;
     const placement = getAiRunAnchorCardPlacement(
-      anchorElement.getBoundingClientRect(),
+      anchorRect,
       {
         width: AI_RUN_CARD_FALLBACK_WIDTH_PX,
         height: cardRect?.height || AI_RUN_CARD_FALLBACK_HEIGHT_PX,
@@ -1096,7 +1099,7 @@ function AiRunAnchorWidget({
           onDragEnd={handleCardDragEnd}
           style={cardStyle}
           side={cardPlacement?.side ?? "bottom"}
-          onMouseEnter={openCard}
+          onMouseOver={openCard}
           onMouseLeave={scheduleCloseCard}
           onFocus={openCard}
           onBlur={handleBlur}
@@ -1126,7 +1129,8 @@ function AiRunAnchorWidget({
             data-anchor-block-ids={region.blockIds.join(" ") || undefined}
             data-anchor-region-index={index}
             style={getAiRunAnchorBadgeStyle(region)}
-            onMouseEnter={(event) => {
+            // Not `onMouseEnter`: React leaves that out when what covered the badge goes away under a resting pointer.
+            onMouseOver={(event) => {
               activateBodyAnchor(event.currentTarget);
               openCard();
             }}
@@ -1167,7 +1171,7 @@ function AiRunAnchorWidget({
                   className={`ai-run-anchor-badge-status${isFailed ? " ai-run-anchor-badge-status--failed" : ""}`}
                   aria-hidden="true"
                 >
-                  {isFailed ? <X size={9} strokeWidth={3} /> : <Check size={9} strokeWidth={3} />}
+                  {isFailed ? <X size={14} /> : <Check size={14} />}
                 </span>
               )}
             </button>
@@ -1200,7 +1204,7 @@ function AiRunAnchorCard({
   onDragEnd,
   style,
   side,
-  onMouseEnter,
+  onMouseOver,
   onMouseLeave,
   onFocus,
   onBlur,
@@ -1223,7 +1227,7 @@ function AiRunAnchorCard({
   onDragEnd: (event: ReactPointerEvent<HTMLElement>) => void;
   style: CSSProperties;
   side: AiRunAnchorCardPlacement["side"];
-  onMouseEnter: () => void;
+  onMouseOver: () => void;
   onMouseLeave: () => void;
   onFocus: () => void;
   onBlur: (event: ReactFocusEvent<HTMLElement>) => void;
@@ -1253,7 +1257,7 @@ function AiRunAnchorCard({
       data-side={side}
       data-pinned={pinned ? "true" : "false"}
       style={style}
-      onMouseEnter={onMouseEnter}
+      onMouseOver={onMouseOver}
       onMouseLeave={onMouseLeave}
       onFocus={onFocus}
       onBlur={onBlur}
@@ -1278,7 +1282,12 @@ function AiRunAnchorCard({
           size="xs"
           className="ai-activity-popover-sidebar-button"
           label={t("run.openInSideChat")}
-          onClick={() => onFocusSession(roomId)}
+          // The conversation moves to the side chat, as from the ⌘K field: a card left pinned here
+          // would keep a second composer for the room and cover the marks of the runs below it.
+          onClick={() => {
+            onFocusSession(roomId);
+            onClose();
+          }}
         >
           <PanelRight size={14} />
         </IconButton>
@@ -1289,7 +1298,7 @@ function AiRunAnchorCard({
 
       <div ref={transcriptRef} className="ai-run-anchor-card-transcript" aria-label={t("run.conversationHistory")}>
         {room?.turns.map((turn) => turn.role === "user" ? (
-          <UserTurnView key={turn.id} turn={turn} />
+          <UserTurnView key={turn.id} turn={turn} roomId={roomId} />
         ) : (
           <CompactAssistantTurn key={turn.id} turn={turn} session={session} document={document} />
         ))}
@@ -1339,7 +1348,7 @@ function CompactAssistantTurn({ turn, session, document }: { turn: AssistantTurn
           {events.map((event, index) => (
             <li key={`${event.timestamp}:${index}`} className="ai-run-anchor-card-item" data-kind={event.kind}>
               <span className="ai-run-anchor-card-item-icon">
-                {event.kind === "error" ? <X size={11} /> : <Shimmer variant="marker">…</Shimmer>}
+                {event.kind === "error" ? <X size={14} /> : <Shimmer variant="marker">…</Shimmer>}
               </span>
               <span className="ai-run-anchor-card-item-text">{formatAgentActivityLabel(event, t)}</span>
             </li>
@@ -1360,18 +1369,6 @@ function findAiRunTargetBlockElement(canvasElement: HTMLElement | null, blockId:
   }
   return Array.from(canvasElement.querySelectorAll<HTMLElement>("[data-sigma-doc-id]"))
     .find((element) => element.dataset.sigmaDocId === blockId) ?? null;
-}
-
-/**
- * 本文の実測 (紙面のモデル座標) から求めた錨を、描く位置 (2 ページ並びならそのページのずらし) へ移す。
- * 画面の点から求めた錨 (`source: "canvas"`) は既に描かれた位置なので動かさない。
- */
-function toDisplayAnchor<T extends AiRunAnchorPoint>(point: T, arrangement: PageArrangement | null): T {
-  if (!arrangement || point.source !== "block") {
-    return point;
-  }
-  const shift = pageShift(arrangement, pageIndexForModelY(arrangement, point.top));
-  return shift.x === 0 && shift.y === 0 ? point : { ...point, left: point.left + shift.x, top: point.top + shift.y };
 }
 
 function viewportAnchorToCanvasPoint(

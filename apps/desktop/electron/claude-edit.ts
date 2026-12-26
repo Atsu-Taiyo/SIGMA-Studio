@@ -7,7 +7,7 @@ import {
 } from "@/lib/ai/ai-edit-runtime";
 import type { AiEditAttachment, AiEditMentionedDocumentContext } from "@/lib/ai/sigma-doc-agent-tools";
 import type { AiSubagentPolicy } from "@/lib/ai/subagent-settings";
-import { parseAttachedFileDataUrl, parseAttachedImageDataUrl } from "./ai-edit-image";
+import { parseAttachedImageDataUrl } from "./ai-edit-image";
 import {
   buildMcpEditPromptForProvider,
   runMcpEditForIpc,
@@ -33,9 +33,10 @@ function buildClaudeImages(attachments: AiEditAttachment[] | undefined): ClaudeI
 function buildClaudeDocuments(attachments: AiEditAttachment[] | undefined): ClaudePdfInput[] {
   if (!Array.isArray(attachments)) return [];
   return attachments.flatMap((attachment) => {
-    const file = parseAttachedFileDataUrl(attachment.dataUrl ?? "");
-    if (file?.mimeType !== "application/pdf") return [];
-    return [{ title: attachment.name, dataBase64: file.base64 }];
+    // 中身は送るときに client がファイルから読む (大きな PDF を文字列で持たない)。
+    return attachment.pdf?.delivery === "document" && attachment.filePath
+      ? [{ title: attachment.name, filePath: attachment.filePath }]
+      : [];
   }).slice(0, 4);
 }
 

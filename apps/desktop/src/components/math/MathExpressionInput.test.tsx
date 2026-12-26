@@ -345,7 +345,7 @@ describe("MathExpressionInput", () => {
       expect(field.commands.filter((command) => command === "moveToMathfieldEnd")).toHaveLength(1);
       expect(container.querySelector('[data-testid="graph-expression-field"]')).toBe(field);
       expect(container.querySelector(".graph-expression-error")?.textContent)
-        .toBe("数値や変数を使った式を入力してください。");
+        .toBe("数値や変数を使った式を入力してください");
 
       await editInside(field, "x^2");
       expect(field.valueWrites).toEqual(["\\sin(x)"]);

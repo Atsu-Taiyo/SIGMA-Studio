@@ -1,94 +1,16 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import type { SigmaDocument } from "@sigma-studio/viewer";
+import { box, createDocument, fillText, heading, list, MATERIALS, paragraph, problem, readMaterial, section, type Block } from "./paper-materials.js";
 import { bundleViewer, mountViewer, openViewerHost } from "./viewer-page.js";
 
 /**
  * 紙面の本文が、どのページでも 1 字も欠けず、2 度も出ないこと。ページ割りは測った高さと余白から段に入る量を決め、
- * 段からあふれた行は紙の下で切れて見えなくなる。数え方が描き方と 1px でも食い違うと、段の下端ちょうどに来た行が切れる
+ * 段からあふれた行は見えなくなる。数え方が描き方と 1px でも食い違うと、段の下端ちょうどに来た行が切れる
  * ので、紙の高さと前置きの行数を少しずつ変えて、境目のいろいろな場所に行を置く。長いブロックは測った行の切れ目で
  * 切り、同じ中身をずらして描くので、描いたときの折り返しが測ったときと違うと、切れ目の前後の字が消えるか 2 度出る。
  */
 const COLUMN_COUNTS = [1, 2];
 const PAGE_HEIGHTS_MM = [90, 96, 102, 106, 110, 118];
 const FILLERS = [0, 1, 2, 5];
-
-type Block = Record<string, unknown>;
-const paragraph = (id: string, text: string): Block => ({ type: "paragraph", id, children: [{ type: "text", text }] });
-const heading = (id: string, text: string, level = 2): Block => ({ type: "heading", id, level, children: [{ type: "text", text }] });
-const list = (id: string, texts: string[]): Block => ({
-  type: "list",
-  id,
-  listType: "ordered",
-  items: texts.map((text, index) => ({ type: "listItem", id: `${id}_${index}`, children: [{ type: "text", text }] })),
-});
-const box = (id: string, title: string, blocks: Block[]): Block => ({
-  type: "boxBlock",
-  id,
-  styleId: "fancybox",
-  title: [{ type: "text", text: title }],
-  frame: {
-    borderWidthPx: 1.4,
-    borderColor: "#111111",
-    borderStyle: "solid",
-    backgroundColor: "#ffffff",
-    cornerStyle: "sharp",
-    paddingPx: { top: 12, right: 14, bottom: 12, left: 14 },
-  },
-  blocks,
-});
-const section = (columns: Block[][]): Block => ({
-  type: "layoutSection",
-  id: "section",
-  layout: { columnCount: columns.length, columnStartIds: columns.map((column) => column[0]!.id) },
-  children: columns.flat(),
-});
-const problem = (rest: Block): Block => ({ type: "problem", id: "problem", tags: [], lead: [], prompt: [], hints: [], solution: [], ...rest });
-
-const mixedLines = (name: string, count: number) => Array.from({ length: count }, (_, index) => (
-  index % 3 === 1 ? heading(`${name}_h${index}`, `${name} の見出し ${index}`, (index % 3) + 1) : paragraph(`${name}_p${index}`, `${name} の行 ${index}`)
-));
-const shortItems = (count: number) => Array.from({ length: count }, (_, index) => `項目 ${index}`);
-/** 見出しで始まる解答。 */
-const solution = Array.from({ length: 14 }, (_, index) => (
-  index % 2 === 0 ? heading(`solution_h${index}`, `解答の見出し ${index}`) : paragraph(`solution_p${index}`, `解答の行 ${index}`)
-));
-
-const MATERIALS: Record<string, Block[]> = {
-  ...Object.fromEntries(["doublebox", "cornerbox"].map((styleId) => [
-    `a framed problem (${styleId}) before a solution that starts with a heading`,
-    [problem({ prompt: mixedLines("枠の中", 12), solution, frame: { enabled: true, styleId } })],
-  ])),
-  "a problem with a box and a list inside its frame": [
-    problem({
-      prompt: [
-        paragraph("prompt", "枠の中の行"),
-        box("box", "折り返して二行になる、とても長い囲み枠の見出しの文章を続けて書いておく", mixedLines("囲みの中", 8)),
-        list("list", shortItems(6)),
-      ],
-      solution,
-      frame: { enabled: true, styleId: "doublebox" },
-    }),
-  ],
-  "a numbered problem whose lead runs onto the next pages": [
-    problem({
-      lead: [
-        paragraph("lead", "ページをまたぐほど長い導入文をここに書いておく".repeat(24)),
-        list("list", Array.from({ length: 12 }, (_, index) => `導入文の項目 ${index} はこのように折り返すほど長い文にしておく。`.repeat(3))),
-      ],
-      prompt: mixedLines("問題文", 4),
-      numbering: { enabled: true, value: 12, fontSize: 20 },
-    }),
-  ],
-  "a box and a list in a section with columns": [
-    section([
-      [paragraph("left", "左の列"), box("box", "折り返す囲み枠の見出し", mixedLines("囲みの中", 5))],
-      [paragraph("right", "右の列"), heading("right_heading", "右の見出し"), list("list", shortItems(18))],
-    ]),
-    ...solution,
-  ],
-};
 
 let viewerScript: string;
 
@@ -259,16 +181,15 @@ test("the title plate on a box's top edge is whole when the box is split", async
 test("a formula wider than its column does not cover the next column", async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 900 });
   await mountViewer(page, "paper", readMaterial("long-formula"));
-  const formula = page.locator(".print-page-column .inline-math-node");
+  const formula = page.locator(".print-flow-piece .inline-math-node");
   const formulaBox = (await formula.boundingBox())!;
-  const columnBox = (await page.locator(".print-page-column").first().boundingBox())!;
-  const nextColumnBox = (await page.locator(".print-page-column").nth(1).boundingBox())!;
-  const neighborBox = (await page.locator(".print-page-column").nth(1).locator(".print-paragraph").boundingBox())!;
+  const columnBox = (await page.locator(".print-flow-piece", { has: page.locator(".inline-math-node") }).boundingBox())!;
+  const neighborBox = (await page.locator(".print-flow-piece:not(.before-column) .print-paragraph").first().boundingBox())!;
   // 切らなければ、右の段の先頭の文に届く長さと高さ。
   expect(formulaBox.x + formulaBox.width).toBeGreaterThan(neighborBox.x + 16);
   expect(formulaBox.y).toBeLessThan(neighborBox.y + neighborBox.height);
 
-  const columnEnd = Math.ceil((columnBox.x + columnBox.width + nextColumnBox.x) / 2) + 1;
+  const columnEnd = Math.ceil((columnBox.x + columnBox.width + neighborBox.x) / 2) + 1;
   const capture = (left: number, right: number) => page.screenshot({
     clip: { x: left, y: formulaBox.y - 8, width: right - left, height: formulaBox.height + 16 },
   });
@@ -282,16 +203,15 @@ test("a formula wider than its column does not cover the next column", async ({ 
   expect(neighborWithFormula.equals(neighborWithout)).toBe(true);
 });
 
-// 測った後に中身が伸びても、段はページの本文の高さのままで、あふれた行をページの下に出さない。
-test("a column keeps the height of the page when its content grows", async ({ page }) => {
-  await mountViewer(page, "paper", createDocument([paragraph("text", "本文")], { heightMm: 130, columnCount: 2 }));
-  const heights = await page.locator(".print-page-column").first().evaluate((column) => {
-    const before = column.getBoundingClientRect().height;
-    (column.firstElementChild as HTMLElement).style.height = "3000px";
-    return { before, after: column.getBoundingClientRect().height };
-  });
-  expect(heights.before).toBeGreaterThan(300);
-  expect(heights.after).toBe(heights.before);
+// 測った後に中身の高さが変わったら (遅れて届いた書体や数式)、測り直してページを割り直す。
+test("pages are laid out again when the content grows after the first measurement", async ({ page }) => {
+  const content = [paragraph("first", "最初の行"), paragraph("grown", "伸びる行"), paragraph("last", "最後の行")];
+  await mountViewer(page, "paper", createDocument(content, { heightMm: 130, columnCount: 1 }));
+  await expect(page.locator(".print-a4-page")).toHaveCount(1);
+  await page.addStyleTag({ content: '[data-sigma-doc-id="grown"] { padding-top: 330px !important; }' });
+  await expect(page.locator(".print-a4-page")).toHaveCount(2);
+  await expect(page.locator(".print-a4-page").nth(1).locator(`[data-sigma-doc-id="last"]`)).toBeVisible();
+  expect((await inspectPaper(page)).problems).toEqual([]);
 });
 
 /**
@@ -305,8 +225,7 @@ async function inspectPaper(page: Page) {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       while (walker.nextNode()) {
         const node = walker.currentNode as Text;
-        // 続きの断片の、見せない問題番号は数えない。
-        if (node.data.trim() && !node.parentElement!.closest(".is-continued")) {
+        if (node.data.trim()) {
           const block = node.parentElement!.closest("[data-sigma-doc-list-item-text], .print-paragraph, .print-heading, .print-code, .print-box-title");
           read(node, (block ?? node.parentElement!).getBoundingClientRect().width);
         }
@@ -341,6 +260,11 @@ async function inspectPaper(page: Page) {
           if (overflowX !== "visible") {
             left = Math.max(left, clip.left);
             right = Math.min(right, clip.right);
+          }
+          // 分かれたブロックは、片の箱の高さに切って見せる (最初の片の上は切らない)。
+          if (element.matches(".print-flow-piece.is-split")) {
+            bottom = Math.min(bottom, clip.bottom);
+            top = element.matches('[data-print-piece="0"]') ? top : Math.max(top, clip.top);
           }
           if (element.matches(".print-a4-page")) {
             break;
@@ -389,38 +313,4 @@ async function readWrapWidth(page: Page) {
     const text = block.matches(".print-paragraph") ? block : block.querySelector("[data-sigma-doc-list-item-text], .print-paragraph")!;
     return text.getBoundingClientRect().width;
   });
-}
-
-/** 句読点の無い全角の文。行頭や行末に置けない字で折り返しが動かない。 */
-function fillText(length: number, offset: number) {
-  const characters = "漢字仮名交文章組版折返確認用例行幅段紙面測定描画同一値検査";
-  return Array.from({ length }, (_, index) => characters[(index * 7 + length + offset) % characters.length]).join("");
-}
-
-function readMaterial(name: string) {
-  return JSON.parse(readFileSync(join(__dirname, "materials", `${name}.sigma`), "utf8")) as SigmaDocument;
-}
-
-function createDocument(
-  content: Block[],
-  { widthMm = 180, heightMm, columnCount }: { widthMm?: number; heightMm: number; columnCount: number },
-): SigmaDocument {
-  return {
-    version: "2.0",
-    docId: `doc_paper_pagination_${widthMm}_${heightMm}_${content.length}`,
-    metadata: { title: "Paper pagination" },
-    content,
-    outputProfiles: {
-      student: { showSolutions: false, showHints: false, includeAnswers: false },
-      teacher: { showSolutions: true, showHints: true, includeAnswers: true },
-      answerBook: { onlySolutions: true, showSolutions: true, showHints: false, includeAnswers: true },
-    },
-    pageLayout: {
-      preset: "custom",
-      orientation: "portrait",
-      pageSize: { widthMm, heightMm },
-      marginsMm: { top: 12, right: 12, bottom: 12, left: 12 },
-      flow: { type: "columns", columnCount, columnGapMm: 8 },
-    },
-  } as unknown as SigmaDocument;
 }

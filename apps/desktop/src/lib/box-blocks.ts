@@ -9,7 +9,6 @@ import {
   type BoxBlockNode,
   type BoxDecorationSpec,
   type BoxFrameSpec,
-  type BoxSpacingPx,
   type CustomFrame,
   type InlineNode,
   type RichBlock,
@@ -28,6 +27,8 @@ import {
 } from "@/lib/custom-frame";
 
 const MINCHO_FONT_STACK = DEFAULT_SERIF_BODY_FONT_FAMILY;
+/** 箱の上下の空き。紙面の CSS の `--doc-box-margin` と同じ値。 */
+const DEFAULT_BOX_MARGIN_Y_PX = 10;
 const DEFAULT_CORNERBOX_TITLE_FONT_SIZE_PX = 32;
 const DEFAULT_CORNERBOX_BODY_FONT_SIZE_PX = 21;
 const DEFAULT_NOTEBOOK_FRAME_HEIGHT_PX = 57.35;
@@ -722,58 +723,6 @@ export function boxBlockSubtitleText(block: Pick<BoxBlockNode, "subtitle">): str
   return block.subtitle ? inlineNodesToPlainText(block.subtitle).trim() : "";
 }
 
-/** 見出しの帯を描く必要があるか。2 欄の箱はどちらかに文字があれば帯を出す。 */
-export function boxBlockHasHeader(block: Pick<BoxBlockNode, "title" | "subtitle" | "frame">): boolean {
-  if (block.frame?.titleVisible === false) return false;
-  return boxBlockTitleText(block).length > 0 || boxBlockSubtitleText(block).length > 0;
-}
-
-const DEFAULT_BOX_BODY_LINE_HEIGHT_PX = 22;
-
-function parseBoxBodyLineHeightPx(frame: Pick<BoxFrameSpec, "bodyLineHeight" | "bodyFontSizePx">): number {
-  const raw = frame.bodyLineHeight;
-  if (raw) {
-    const pxMatch = /(-?\d*\.?\d+)\s*px/.exec(raw);
-    if (pxMatch) {
-      return Math.max(12, Number.parseFloat(pxMatch[1] ?? "") || DEFAULT_BOX_BODY_LINE_HEIGHT_PX);
-    }
-    const numeric = Number.parseFloat(raw);
-    if (Number.isFinite(numeric) && numeric > 0) {
-      return Math.max(12, numeric * (frame.bodyFontSizePx ?? 15));
-    }
-  }
-  return frame.bodyFontSizePx ? Math.max(12, frame.bodyFontSizePx * 1.45) : DEFAULT_BOX_BODY_LINE_HEIGHT_PX;
-}
-
-/**
- * The minimum height a box's first fragment needs before it is worth starting the
- * box on the current page/column. When less room than this remains, the box is
- * pushed to the next page/column and flows from there. This mirrors how body text
- * behaves: it keeps filling the current page until only a sliver of space is left.
- * Room for the top chrome plus roughly two body lines reads as "started cleanly".
- */
-export function boxFragmentMinStartHeightPx(frame: BoxFrameSpec, hasTitle: boolean): number {
-  const lineHeight = parseBoxBodyLineHeightPx(frame);
-  const titleHeight = hasTitle ? 24 : 0;
-  return Math.round(boxFrameChromeInsetPx(frame).top + titleHeight + lineHeight * 2);
-}
-
-/**
- * How far a box's content sits inside its outer edge, for the estimates that lay out boxes before
- * they are measured. Built-in boxes count their padding only (their thin rules never moved those
- * estimates); a custom frame's border is as thick as the drawing, so it counts too.
- */
-export function boxFrameChromeInsetPx(frame: BoxFrameSpec): BoxSpacingPx {
-  const padding = frame.paddingPx ?? { top: 12, right: 14, bottom: 12, left: 14 };
-  const border = frame.custom ? frame.borderWidthPx ?? 0 : 0;
-  return {
-    top: padding.top + border,
-    right: padding.right + border,
-    bottom: padding.bottom + border,
-    left: padding.left + border,
-  };
-}
-
 export function findBoxDecoration<T extends BoxDecorationSpec["type"]>(
   frame: Pick<BoxFrameSpec, "decorations"> | undefined,
   type: T,
@@ -884,6 +833,7 @@ export function boxFrameStyleVars(frame: BoxFrameSpec, customImages: CustomFrame
 
 function builtInBoxFrameStyleVars(frame: BoxFrameSpec): Record<string, string> {
   const padding = frame.paddingPx ?? { top: 12, right: 14, bottom: 12, left: 14 };
+  const margin = frame.marginPx;
   const cornerSquares = findBoxDecoration(frame, "cornerSquares");
   const doubleRule = findBoxDecoration(frame, "doubleRule");
   const titleDoubleRule = findBoxDecoration(frame, "titleDoubleRule");
@@ -922,6 +872,11 @@ function builtInBoxFrameStyleVars(frame: BoxFrameSpec): Record<string, string> {
     ...(frame.bodyFontSizePx ? { "--sigma-doc-box-body-font-size": `${frame.bodyFontSizePx}px` } : {}),
     ...(frame.bodyLineHeight ? { "--sigma-doc-box-body-line-height": frame.bodyLineHeight } : {}),
     "--sigma-doc-box-radius": `${frame.cornerStyle === "round" ? frame.radiusPx ?? 8 : 0}px`,
+    // 中の箱へ引き継がないよう、CSS 側は箱ごとに initial へ戻してから受け取る。
+    ...(margin ? {
+      "--box-margin": `${margin.top ?? DEFAULT_BOX_MARGIN_Y_PX}px ${margin.right}px ${margin.bottom ?? DEFAULT_BOX_MARGIN_Y_PX}px ${margin.left}px`,
+      "--box-margin-x": `${margin.left + margin.right}px`,
+    } : {}),
     "--sigma-doc-box-padding-top": `${padding.top}px`,
     "--sigma-doc-box-padding-right": `${padding.right}px`,
     "--sigma-doc-box-padding-bottom": `${padding.bottom}px`,

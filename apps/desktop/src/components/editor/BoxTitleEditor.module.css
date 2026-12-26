@@ -9,9 +9,9 @@
 }
 
 .shell:focus-within {
-  border-color: var(--border-strong);
-  outline: 2px solid color-mix(in srgb, var(--accent) 16%, transparent);
-  outline-offset: 1px;
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: var(--shadow-focus-ring);
 }
 
 .input {

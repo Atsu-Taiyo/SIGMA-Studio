@@ -8,7 +8,7 @@ import { createContext, useContext, type ReactNode } from "react";
 import type { FontFamilyMenuModel } from "@/components/editor/editor-shell/FontFamilyMenuContent";
 import type { OverlayActionRequestInput, OverlaySelectionStylePatch, OverlaySelectionSummary } from "@/components/editor/page-overlay-types";
 import type { BoxedVariant } from "@/features/document";
-import type { TextAlign } from "@/features/document";
+import type { FontSizeStepDirection, TextAlign } from "@/features/document";
 
 import type { BlockStructureOptionValue, BlockStyleOptionValue } from "../constants";
 import type { BlockStyleToolbarState } from "../toolbar-formatting";
@@ -49,7 +49,10 @@ export interface SelectionToolbarTextBinding {
   toggleInline: (command: "bold" | "italic" | "underline") => void;
   applyBlockStyle: (style: BlockStyleOptionValue) => void;
   applyBlockStructure: (value: BlockStructureOptionValue | "divider") => void;
+  /** 数値の指定。選択全体をこの大きさにそろえる。 */
   setFontSize: (size: number) => void;
+  /** ＋ / −。選択の各部分をそれぞれの大きさから 1 段動かす (違いを保つ)。 */
+  stepFontSize: (direction: FontSizeStepDirection) => void;
   toggleBoxed: () => void;
   selectBoxedVariant: (variant: BoxedVariant) => void;
   setBoxedPaddingY: (paddingY: number) => void;
@@ -61,6 +64,7 @@ export interface SelectionToolbarTextBinding {
 }
 
 export interface SelectionToolbarShapeBinding {
+  whiteboardStylesVisible?: boolean;
   /** 図形を編集できる状況か (AI による編集ロック中は false)。 */
   enabled: boolean;
   selection: OverlaySelectionSummary;
@@ -72,7 +76,7 @@ export interface SelectionToolbarShapeBinding {
   request: (request: OverlayActionRequestInput) => void;
   /** 素材として保存できる文脈のときだけ渡る。 */
   saveAsMaterial?: () => void;
-  /** 選択中の図形だけを PDF に書き出す。書き出せる環境でだけ渡る。 */
+  /** 選択中の図形だけを PDF に出力する。出力できる環境でだけ渡る。 */
   exportPdf?: () => void;
 }
 

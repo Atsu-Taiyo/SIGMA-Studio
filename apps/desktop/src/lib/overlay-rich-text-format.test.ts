@@ -25,6 +25,26 @@ function firstInline(blocks: OverlayTextBlock[]): InlineNode {
 }
 
 describe("formatOverlayTextBlocks", () => {
+  it("steps each run's own size by one and leaves unsized runs to follow the shape", () => {
+    const blocks: OverlayTextBlock[] = [{ type: "quote", id: "quote", blocks: [{
+      type: "paragraph", id: "paragraph", children: [
+        { type: "text", text: "小", fontSize: 10, marks: ["bold"] },
+        { type: "text", text: "大", fontSize: 14 },
+        { type: "text", text: "既定" },
+        { type: "mathInline", id: "math", tex: "x", display: "inline", fontSize: 0.5 },
+      ],
+    }] }];
+    expect(overlayTextBlockInlineRuns(formatOverlayTextBlocks(blocks, "fontSizeStep", "1")[0])).toEqual([
+      { type: "text", text: "小", fontSize: 11, marks: ["bold"] },
+      { type: "text", text: "大", fontSize: 15 },
+      { type: "text", text: "既定" },
+      { type: "mathInline", id: "math", tex: "x", display: "inline", fontSize: 1.5 },
+    ]);
+    expect(overlayTextBlockInlineRuns(formatOverlayTextBlocks(blocks, "fontSizeStep", "-1")[0]).map((run) => run.fontSize))
+      .toEqual([9, 13, undefined, 0.1]);
+    expect(formatOverlayTextBlocks(blocks, "fontSizeStep", "3")).toEqual(blocks);
+  });
+
   it("sets a numeric size on every run in a selected shape, including math and nested blocks", () => {
     const blocks: OverlayTextBlock[] = [{ type: "quote", id: "quote", blocks: [{
       type: "paragraph", id: "paragraph", children: [

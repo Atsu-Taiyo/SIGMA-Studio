@@ -115,7 +115,7 @@ test("selects body text when dragging from the expanded text gutter", async ({ p
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? "")).toContain(expectedText);
 });
 
-test("anchors gutter drag selection where the pointer enters body text", async ({ page }) => {
+test("anchors a gutter drag at the row beside the press, not where the pointer enters body text", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await openEditor(page);
 
@@ -186,9 +186,8 @@ test("anchors gutter drag selection where the pointer enters body text", async (
   await page.mouse.move(dragTarget.endX, dragTarget.enterY, { steps: 10 });
   await page.mouse.up();
 
-  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? "")).not.toBe("");
-  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? ""))
-    .not.toContain("複素数平面");
+  // 余白の点は、押した側でも離した側でも、見えている一番近い行に直す (どちら向きでも同じ範囲になる)。
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? "")).toContain("複素数平面");
 });
 
 test("returning a gutter drag to its origin clears selection in a short document", async ({ page }) => {

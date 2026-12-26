@@ -300,7 +300,7 @@ test.describe("ホワイトボードのカメラ", () => {
     await page.locator(".whiteboard-canvas").evaluate((canvas) => {
       const scroller = window.document.createElement("div");
       scroller.id = "e2e-inner-scroller";
-      scroller.style.cssText = "position:absolute;left:40px;top:40px;width:200px;height:60px;overflow:auto;background:#fff;z-index:99";
+      scroller.style.cssText = "position:absolute;left:400px;top:200px;width:200px;height:60px;overflow:auto;background:#fff;z-index:99";
       const tall = window.document.createElement("div");
       tall.style.cssText = "height:600px";
       scroller.append(tall);
@@ -326,7 +326,7 @@ test.describe("ホワイトボードのカメラ", () => {
     await page.locator(".whiteboard-canvas").evaluate((canvas) => {
       const scroller = window.document.createElement("div");
       scroller.id = "e2e-inner-scroller";
-      scroller.style.cssText = "position:absolute;left:40px;top:40px;width:200px;height:60px;overflow-x:auto;overflow-y:hidden;background:#fff;z-index:99";
+      scroller.style.cssText = "position:absolute;left:400px;top:200px;width:200px;height:60px;overflow-x:auto;overflow-y:hidden;background:#fff;z-index:99";
       const wide = window.document.createElement("div");
       wide.style.cssText = "width:900px;height:20px";
       scroller.append(wide);
@@ -356,7 +356,7 @@ test.describe("ホワイトボードのカメラ", () => {
     await page.locator(".whiteboard-canvas").evaluate((canvas) => {
       const scroller = window.document.createElement("div");
       scroller.id = "e2e-inner-scroller";
-      scroller.style.cssText = "position:absolute;left:40px;top:40px;width:200px;height:60px;overflow:auto;background:#fff;z-index:99";
+      scroller.style.cssText = "position:absolute;left:400px;top:200px;width:200px;height:60px;overflow:auto;background:#fff;z-index:99";
       const tall = window.document.createElement("div");
       tall.style.cssText = "height:600px";
       scroller.append(tall);

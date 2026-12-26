@@ -34,7 +34,7 @@ import type { MaterialItem } from "@/types/material";
 import type { CSSProperties,ReactElement } from "react";
 import { TextFlowStaticBlock, type TextFlowStaticBlockNode } from "../text-flow/TextFlowStaticBlock";
 import { createContext,memo,useContext,useEffect,useMemo,useRef,useState } from "react";
-import { measuredText, type MeasuredText } from "./measured-text";
+import { measuredText, shellText, type MeasuredText, type ShellText } from "./measured-text";
 import { hasBreakBefore } from "./block-ops";
 import type { PageCanvasInlineContent } from "./editor-extension";
 import { FlowExtensionReplicaContext } from "./flow-extension-replica";
@@ -46,6 +46,8 @@ import {
 } from "./flow-probe";
 import { getFlowExtensionNodeId,splitTextFlowBlocksByInlineContent } from "./inline-content-composition";
 import {
+  type FragmentTypesetting,
+  pickFragmentCommentThreads,
   pickTextFlowBoxFragmentSourceLayouts,
   pickTextFlowColumnBlockLayouts,
   pickUnitBreakGaps,
@@ -142,15 +144,19 @@ const MeasureTextFlow = memo(function MeasureTextFlow({ blocks, mathFractionSizi
   return (
     <div data-measure-text={blocks[0].id} className="text-flow-shell" aria-hidden="true" style={{ visibility: "hidden" }}>
       <div><div className="tiptap ProseMirror text-flow-editor">
-        {blocks.map(block => <TextFlowStaticBlock editorTrailingBreak key={block.id} block={block} mathFractionSizing={mathFractionSizing} />)}
+        {blocks.map(block => <TextFlowStaticBlock editorTrailingBreak measureMath key={block.id} block={block} mathFractionSizing={mathFractionSizing} />)}
       </div></div>
     </div>
   );
 });
 
-const MeasuredTextShell = memo(function MeasuredTextShell({ saved }: { saved: MeasuredText }) {
+const MeasuredTextShell = memo(function MeasuredTextShell({ saved, blocks, mathFractionSizing, headingNumbers }: { saved: MeasuredText } & ShellText) {
   return <div className="text-flow-shell" data-measured-text="" aria-hidden="true"
-    ref={el => { if (el) measuredText.set(el, saved); }}
+    ref={el => {
+      if (!el) return;
+      measuredText.set(el, saved);
+      shellText.set(el, { blocks, mathFractionSizing, headingNumbers });
+    }}
     style={{ height: saved.height, boxSizing: "border-box", visibility: "hidden" }} />;
 });
 
@@ -161,7 +167,8 @@ export function TextFlowWithInlineContent(props: Parameters<typeof EditableTextF
   const measureOnly = useContext(MeasureOnlyContext);
   if (measureOnly && blocks.length > 0) {
     const saved = typeof measureOnly !== "string" && measureOnly.get(blocks[0].id);
-    if (saved) return <MeasuredTextShell saved={saved} />;
+    // Only text which passed the test below was ever measured like this.
+    if (saved) return <MeasuredTextShell saved={saved} blocks={blocks as TextFlowStaticBlockNode[]} mathFractionSizing={mathFractionSizing} headingNumbers={props.headingNumbers} />;
     if (blocks.every((block): block is TextFlowStaticBlockNode =>
       ((block.type === "paragraph" || block.type === "heading") && !block.children.some(child => child.marks?.includes("boxed")))
         || (block.type === "list" && block.items.every(item => !item.nested?.length && !item.continuations?.length
@@ -255,7 +262,7 @@ function EditableTextFlow({
     activeBlockId?: string | null,
     selection?: TextFlowSelectionBookmark | null,
   ) => void;
-  onSelect: (blockId: string | null) => void;
+  onSelect: (blockId: string | null, takenIn?: boolean) => void;
   onCommentThreadSelect?: (threadId: string) => void;
   onChange: (
     previousIds: string[],
@@ -497,15 +504,18 @@ function FlowExtensionNode({
 export function FlowExtensionFragmentPreview({
   item,
   fragment,
+  typesetting,
 }: {
   item: PageCanvasInlineContent;
   fragment: EditorBoxBlockFragmentLayout;
+  typesetting?: FragmentTypesetting;
 }) {
   return (
     <div
       className="page-flow-extension-fragment"
       {...{ [FLOW_EXTENSION_REPLICA_ATTRIBUTE]: fragment.blockId }}
       data-flow-extension-fragment-index={fragment.fragmentIndex}
+      data-fragment-end={endsBlock(fragment) ? "" : undefined}
       inert
       aria-hidden="true"
       style={{
@@ -517,7 +527,7 @@ export function FlowExtensionFragmentPreview({
     >
       <div
         className="page-flow-extension-fragment-content"
-        style={{ position: "relative", top: `${-fragment.sourceOffsetY}px`, width: `${fragment.width}px` }}
+        style={{ ...typesetting?.style, position: "relative", top: `${-fragment.sourceOffsetY}px`, width: `${fragment.width}px` }}
       >
         <FlowExtensionReplicaContext.Provider value>
           {item.content}
@@ -527,6 +537,14 @@ export function FlowExtensionFragmentPreview({
   );
 }
 
+/**
+ * ブロックの終わりまで見せる最後の帯か。この帯の下は切らない (`page-and-selection.css`)。帯の高さとブロックの高さは
+ * 別々に 1/64px へ丸まるので、ちょうどで切ると枠の下の線が 1 本まるごと消えることがある。
+ */
+function endsBlock(fragment: EditorBoxBlockFragmentLayout): boolean {
+  return fragment.sourceOffsetY + fragment.height >= fragment.totalHeight - 0.5;
+}
+
 /** Replica projections have no SigmaDoc write capability. */
 export function ignoreFragmentProjectionChange() {}
 
@@ -534,6 +552,7 @@ export function EditorBoxBlockFragmentPreview({
   textRunOrder,
   block,
   fragment,
+  typesetting,
   historyRevision,
   selectedId,
   onSelect,
@@ -541,16 +560,29 @@ export function EditorBoxBlockFragmentPreview({
   pagedRender,
   fragmentPageIndex,
   paginationMarkerKind,
+  unitBlocks,
+  commentThreads,
+  activeCommentThreadId,
+  highlightedCommentThreadId,
+  onCommentThreadSelect,
 }: {
   block: TextFlowBlock;
   fragment: EditorBoxBlockFragmentLayout;
+  /** 正本がユニットから受け取る、組版に効く条件。 */
+  typesetting: FragmentTypesetting | undefined;
   historyRevision: number;
   selectedId: string | null;
-  onSelect: (blockId: string | null) => void;
+  onSelect: (blockId: string | null, takenIn?: boolean) => void;
   changeDecorationState?: TextFlowChangeDecorationState;
   pagedRender: boolean;
   fragmentPageIndex: number;
   paginationMarkerKind: PageBreakMarkerKind;
+  /** 分かれたブロックと同じ編集面に並ぶブロック。 */
+  unitBlocks: TextFlowBlock[] | undefined;
+  commentThreads: readonly SigmaCommentThread[];
+  activeCommentThreadId: string | null;
+  highlightedCommentThreadId: string | null;
+  onCommentThreadSelect?: (threadId: string) => void;
   /** この複製が続きを見せているブロックを持つユニットの文書順。 */
   textRunOrder?: number;
 }) {
@@ -588,6 +620,10 @@ export function EditorBoxBlockFragmentPreview({
       setIsNearViewport(true);
     }
   }), [fragment.blockId, fragment.fragmentIndex]);
+  const fragmentCommentThreads = useMemo(
+    () => pickFragmentCommentThreads(block, unitBlocks ?? [block], commentThreads),
+    [block, commentThreads, unitBlocks],
+  );
   const selected = selectedId === block.id
     || (block.type === "boxBlock" && bodyTextFlowBlockContainsId(block, selectedId));
   const viewportStyle: CSSProperties = {
@@ -599,6 +635,7 @@ export function EditorBoxBlockFragmentPreview({
   // 続きの帯は相対配置で上へずらして viewport で切る。transform にするとブラウザ自身の
   // キャレット追従がずらす前の位置を見て、打鍵のたびに紙面を跳ばす。
   const editorStyle = {
+    ...typesetting?.style,
     minHeight: `${fragment.totalHeight}px`,
     position: "relative",
     top: `${-fragment.sourceOffsetY}px`,
@@ -611,6 +648,7 @@ export function EditorBoxBlockFragmentPreview({
       className={`editor-box-fragment-viewport ${selected ? "selected" : ""}`}
       data-box-source-id={fragment.blockId}
       data-box-fragment-index={fragment.fragmentIndex}
+      data-fragment-end={endsBlock(fragment) ? "" : undefined}
       data-paged-code-fragment={pagedRender && block.type === "codeBlock" ? "" : undefined}
       data-fragment-page-index={pagedRender && block.type === "codeBlock" ? fragmentPageIndex : undefined}
       style={viewportStyle}
@@ -623,6 +661,7 @@ export function EditorBoxBlockFragmentPreview({
             : (
               <TextFlowEditor
                 blocks={[block]}
+                headingNumbers={typesetting?.headingNumbers}
                 selectedId={selectedId}
                 historyRevision={historyRevision}
                 showPlaceholder={false}
@@ -637,6 +676,10 @@ export function EditorBoxBlockFragmentPreview({
                 enableBoxCommands={false}
                 readOnlyBoxTitle
                 changeDecorationState={changeDecorationState}
+                commentThreads={fragmentCommentThreads}
+                activeCommentThreadId={activeCommentThreadId}
+                highlightedCommentThreadId={highlightedCommentThreadId}
+                onCommentThreadSelect={onCommentThreadSelect}
                 editPolicy={textFlowEditPolicy}
                 boxFragmentReplicaId={fragment.blockId}
                 boxFragmentReplicaIndex={fragment.fragmentIndex}

@@ -165,6 +165,183 @@ test("the built-in AI edits through DeepSeek Harness: reads the material, propos
   }
 });
 
+// 改行のある段落の一部を選んで頼む。選択の位置は改行を数えず、教材の本文は数えるので、行の数だけ前を
+// 書きかえることがあった。選ぶ・頼む・置換・承認・保存までを実アプリで通す。
+test("the built-in AI edits through a selection after line breaks: exactly the selected words are held and replaced", async ({}, testInfo) => {
+  test.setTimeout(300_000);
+  let lockSeen!: () => void;
+  const lockChecked = new Promise<void>((resolve) => { lockSeen = resolve; });
+  const gateway = await startGatewayFixture(async (request, index) => {
+    const { fileId, runId } = identifiers(request);
+    if (index === 0) return { tool: TOOL("get_edit_context"), arguments: { fileId, runId } };
+    if (index === 1) {
+      await lockChecked;
+      const revision = Number(/"(?:revision|fileRevision)"\s*:\s*(\d+)/u.exec(toolResults(request)[0] ?? "")?.[1] ?? "0");
+      return {
+        tool: TOOL("edit_text"),
+        arguments: {
+          fileId, runId, expectedRevision: revision,
+          edit: { action: "patch", operations: [{ op: "replace_text", target: { type: "activeSelection" }, replacement: "用語" }] },
+        },
+      };
+    }
+    return { text: "選んだ所を直しました。" };
+  });
+  const profile = mkdtempSync(path.join(os.tmpdir(), "sigma-ai-breaks-"));
+  const env = launchEnv(profile, gateway);
+  const source = ensurePageLayout({
+    ...sampleDocument,
+    docId: "sigma_ai_breaks",
+    metadata: { title: "改行のある段落" },
+    content: [{ type: "paragraph", id: "lines", children: [{ type: "text", text: "一行目です\n二行目です\n三行目の語句です\n四行目です" }] }],
+  });
+  const sourceFile = path.join(profile, "改行のある段落.sigma");
+  writeFileSync(sourceFile, JSON.stringify(source));
+
+  const app = await electron.launch({ args: [APP_ROOT, sourceFile], cwd: APP_ROOT, env });
+  try {
+    const page = await app.firstWindow();
+    await page.waitForURL(/^(https?|file):/u, { timeout: 120_000 });
+    await page.waitForFunction(() => Boolean(window.desktopAPI));
+    await page.evaluate(() => {
+      localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true, ribbonCollapsed: false }));
+      localStorage.setItem("sigma-studio:usage-guide-dismissed:v1", "1");
+      localStorage.setItem("sigma-studio:github-star-dismissed:v1", "1");
+    });
+    await page.reload();
+    const paragraph = page.locator('.text-flow-editor [data-sigma-doc-id="lines"]').first();
+    await expect(paragraph).toContainText("三行目の語句です", { timeout: 180_000 });
+    await expect(page.locator(".startup-splash")).toBeHidden();
+
+    // 「語句」を、マウスでなぞって選ぶ。
+    const words = await paragraph.evaluate((element) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const at = (walker.currentNode as Text).data.indexOf("語句");
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(walker.currentNode, at);
+        range.setEnd(walker.currentNode, at + 2);
+        const { left, right, top, bottom } = range.getBoundingClientRect();
+        return { left, right, y: (top + bottom) / 2 };
+      }
+      throw new Error("語句 not found");
+    });
+    await page.mouse.move(words.left + 1, words.y);
+    await page.mouse.down();
+    await page.mouse.move(words.right - 1, words.y, { steps: 5 });
+    await page.mouse.up();
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toBe("語句");
+    await page.locator('.selection-action-popover button[aria-label="AIに追加"][data-reference-kind="textSelection"]').click();
+    const composer = page.locator(".ai-chat-composer--inline");
+    await composer.locator("textarea").fill("別の言い方に直して。");
+    await composer.locator(".ai-chat-send-button").click();
+
+    // 実行中に手を入れられなくなるのは、選んだ文字だけ。光るのも同じ文字。
+    const held = page.locator('[data-sigma-doc-id="lines"] [data-edit-guard-range="true"]');
+    await expect(held.first()).toBeVisible({ timeout: 120_000 });
+    expect.soft((await held.allTextContents()).join("")).toBe("語句");
+    expect.soft((await page.locator('[data-sigma-doc-id="lines"] .ai-edit-lock-char').allTextContents()).join("")).toBe("語句");
+    const running = await page.screenshot();
+    await keep(testInfo, "selection-after-breaks-running", running);
+    lockSeen();
+
+    const fileId = (await page.evaluate(() => window.desktopAPI!.storage.listFiles())).find((file) => file.title === "改行のある段落")!.fileId;
+    const pending = async () => (await page.evaluate(() => window.desktopAPI!.storage.listMcpEditProposals({ status: "pending" })))
+      .filter((proposal) => proposal.fileId === fileId);
+    await expect.poll(async () => (await pending()).length, { timeout: 180_000 }).toBe(1);
+    // 送った入力欄は、外を 1 回押すと閉じる。
+    await page.locator(".ai-inline-catcher").click({ position: { x: 4, y: 450 } });
+    await expect(page.locator(".ai-inline-catcher")).toHaveCount(0);
+    await page.getByRole("button", { name: "適用", exact: true }).first().click();
+    await expect.poll(async () => (await pending()).length, { timeout: 60_000 }).toBe(0);
+    await keep(testInfo, "selection-after-breaks-applied", await page.screenshot());
+    const saved = await page.evaluate((id) => window.desktopAPI!.storage.loadDocument(id), fileId);
+    const block = saved!.content.find((item) => item.id === "lines") as { children: Array<{ text?: string }> };
+    expect(block.children.map((node) => node.text ?? "").join("")).toBe("一行目です\n二行目です\n三行目の用語です\n四行目です");
+    expect(gateway.rejected).toBe(0);
+  } finally {
+    lockSeen();
+    await app.close().catch(() => undefined);
+    await gateway.close();
+    rmSync(profile, { recursive: true, force: true });
+  }
+});
+
+// dsh は公開されたツールの定義を 1 ステップごとに全部送る。使う機会の少ないツールは load_tools で求めたときだけ
+// 公開する。本物の dsh が知らせを受けて一覧を取り直し、求めた次のステップで呼び出せることを確かめる。
+// 続きの依頼では MCP サーバーが起動し直すので、前に読み込んだツールが最初から使えることも見る。
+test("the built-in AI edits through a tool it loads on demand, and the next request in the chat keeps that tool", async ({}, testInfo) => {
+  test.setTimeout(300_000);
+  const revisionOf = (result: string | undefined) => Number(/"(?:revision|fileRevision)"\s*:\s*(\d+)/u.exec(result ?? "")?.[1] ?? "0");
+  const gateway = await startGatewayFixture((request, index) => {
+    const { fileId, runId } = identifiers(request);
+    if (index === 0) return { tool: TOOL("get_edit_context"), arguments: { fileId, runId } };
+    if (index === 1) return { tool: TOOL("load_tools"), arguments: { tools: ["insert_table"] } };
+    if (index === 2) {
+      return {
+        tool: TOOL("insert_table"),
+        arguments: { fileId, runId, expectedRevision: revisionOf(toolResults(request)[1]), targetId: "before_table", cells: [["x", "y"], ["1", "2"]] },
+      };
+    }
+    return { text: index === 3 ? "表を入れました。" : "続きの依頼を受けました。" };
+  });
+  const profile = mkdtempSync(path.join(os.tmpdir(), "sigma-ai-on-demand-"));
+  const env = launchEnv(profile, gateway);
+  const source = ensurePageLayout({
+    ...sampleDocument,
+    docId: "sigma_ai_on_demand",
+    metadata: { title: "内蔵AIの道具の読み込み" },
+    content: [{ type: "paragraph", id: "before_table", children: [{ type: "text", text: "次の表を見て答えなさい。" }] }],
+  });
+  const sourceFile = path.join(profile, "内蔵AIの道具の読み込み.sigma");
+  writeFileSync(sourceFile, JSON.stringify(source));
+  const toolsOf = (request: GatewayRequest | undefined) => (request?.tools ?? []).map((tool) => tool.function.name);
+
+  const app = await electron.launch({ args: [APP_ROOT, sourceFile], cwd: APP_ROOT, env });
+  try {
+    const page = await app.firstWindow();
+    await page.waitForURL(/^(https?|file):/u, { timeout: 120_000 });
+    await page.waitForFunction(() => Boolean(window.desktopAPI));
+    await page.evaluate(() => {
+      localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true, ribbonCollapsed: false }));
+      localStorage.setItem("sigma-studio:usage-guide-dismissed:v1", "1");
+      localStorage.setItem("sigma-studio:github-star-dismissed:v1", "1");
+    });
+    await page.reload();
+    await expect(page.getByText("次の表を見て答えなさい。").first()).toBeVisible({ timeout: 180_000 });
+    await expect(page.locator(".startup-splash")).toBeHidden();
+    const sidebar = await openSideChat(page);
+    const composer = sidebar.locator(".ai-chat-composer textarea");
+    await composer.fill("x と y の表を入れて。");
+    await sidebar.locator(".ai-chat-send-button").click();
+
+    const pending = () => page.evaluate(() => window.desktopAPI!.storage.listMcpEditProposals({ status: "pending" }));
+    await expect.poll(async () => (await pending()).length, { timeout: 180_000 }).toBe(1);
+    await expect.poll(() => gateway.requests.length, { timeout: 60_000 }).toBe(4);
+    const [first, , afterLoad] = gateway.requests;
+    expect(toolsOf(first)).toEqual(expect.arrayContaining([TOOL("load_tools"), TOOL("edit_text"), TOOL("insert_svg_image")]));
+    expect(toolsOf(first)).not.toContain(TOOL("insert_table"));
+    expect(toolsOf(afterLoad)).toEqual(expect.arrayContaining([TOOL("insert_table"), TOOL("update_table")]));
+    expect(toolsOf(afterLoad)).not.toContain(TOOL("insert_graph"));
+    // 求めた表のツールが、提案として残る (ツールの失敗ではない)。
+    expect(toolResults(gateway.requests[3]!)[0]).toContain("\"ok\":true");
+    await keep(testInfo, "on-demand-table-proposal", await page.screenshot());
+    await page.getByRole("button", { name: "適用", exact: true }).first().click();
+    await expect.poll(async () => (await pending()).length, { timeout: 60_000 }).toBe(0);
+
+    await composer.fill("ありがとう。");
+    await sidebar.locator(".ai-chat-send-button").click();
+    await expect.poll(() => gateway.requests.length, { timeout: 120_000 }).toBe(5);
+    expect(toolsOf(gateway.requests[4])).toEqual(toolsOf(afterLoad));
+    expect(gateway.rejected).toBe(0);
+  } finally {
+    await app.close().catch(() => undefined);
+    await gateway.close();
+    rmSync(profile, { recursive: true, force: true });
+  }
+});
+
 // サブエージェント (AI設定で内蔵AIのスイッチをオンにしたとき)。本物の dsh がサブエージェントを動かし、
 // 子が教材の MCP ツールで提案を作り、親が完了の知らせを受けて仕上げるまでを通す。
 //   - 子は親と同じ道具 (教材ツール・skill) を持つ
@@ -400,7 +577,7 @@ test("the built-in AI never overwrites a person's concurrent edit: edits made af
 // ローカル中継・dsh・MCP サーバー・設定ファイルは本物。
 //   (1) 権限「読み取りのみ」: 設定に保存され、AI が編集ツールを呼んでも MCP サーバーが断り、提案は作られない。
 //   (2) 応答の使用量がコンテキストの輪に出て、中継の利用枠が入力欄と AI設定に出る。
-//   (3) 利用枠を使い切ると、送る前に一行で分かり、送っても上限の文で止まる (再試行で粘らない)。
+//   (3) 利用枠を使い切ると、送る前に一行で分かり、送っても上限の文で止まる (何度も送り直さない)。
 test("the built-in AI shows context and allowance, obeys the read-only permission, and stops when the week's allowance is used up", async ({}, testInfo) => {
   test.setTimeout(300_000);
   const triangle = /```svg\r?\n([\s\S]*?)```/u.exec(readFileSync(SVG_SKILL, "utf8"))![1]!.trim();
@@ -493,7 +670,7 @@ test("the built-in AI shows context and allowance, obeys the read-only permissio
     const sigmaRow = settings.locator('.ai-usage-provider[data-provider="sigma"]');
     await expect(sigmaRow).toContainText("プラン: Pro");
     await expect(sigmaRow.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "42");
-    await expect(settings.locator('.ai-usage-provider[data-provider="antigravity"]')).toContainText("このAIは利用枠を知らせません。");
+    await expect(settings.locator('.ai-usage-provider[data-provider="antigravity"]')).toContainText("このAIは利用枠を知らせません");
     await keep(testInfo, "usage-settings", await page.screenshot());
     // 同じ画面の「接続・動作」で権限を戻すと、入力欄のピルも同じ値になる。
     await settings.getByRole("button", { name: "接続・動作" }).click();
@@ -509,7 +686,7 @@ test("the built-in AI shows context and allowance, obeys the read-only permissio
     await usage.click();
     await expect(page.getByRole("dialog", { name: "使用状況" })).toContainText("上限に達しています");
     await page.keyboard.press("Escape");
-    await expect(sidebar.getByRole("status")).toContainText("SIGMA AI の利用枠を使い切りました。");
+    await expect(sidebar.getByRole("status")).toContainText("SIGMA AI の利用枠を使い切りました");
     await expect(usage).toHaveAccessibleName(/SIGMA AI: 上限に達しています$/u);
     const requestsBefore = gateway.requests.length;
     await composer.fill("続けて、段落を直して。");

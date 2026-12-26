@@ -239,6 +239,19 @@ describe("moveBlocksByDrag — list items", () => {
     const document = doc([list, p("z")]);
     expect(canDropUnits(document, ["z"], { kind: "sibling", anchorId: "n1", position: "after" })).toBe(false);
   });
+
+  it("puts a paragraph dropped after the last nested item under the parent item, after the nested list", () => {
+    const list: ListNode = ordered("list", ["i1"]);
+    list.items[0].nested = [ordered("nested", ["n1", "n2"])];
+    const document = doc([list, p("z")]);
+    const target = { kind: "sibling", anchorId: "n2", position: "after" } as const;
+    expect(canDropUnits(document, ["z"], target)).toBe(true);
+    const item = (moveBlocksByDrag(document, { unitIds: ["z"], target }).content[0] as ListNode).items[0];
+    expect(item.nested?.map((nested) => nested.items.map((child) => child.id))).toEqual([["n1", "n2"]]);
+    expect(item.continuations?.map((block) => block.id)).toEqual(["z"]);
+    expect(item.nestedAfter).toEqual([0]);
+    expect(canDropUnits(document, ["z"], { kind: "sibling", anchorId: "n1", position: "before" })).toBe(true);
+  });
 });
 
 describe("moveBlocksByDrag — columns", () => {

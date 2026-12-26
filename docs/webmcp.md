@@ -124,7 +124,7 @@ Web版のAI面は**キャンバス左上の`AiTaskDock`ひとつだけ**です�
 
 右上の独自カードやWeb専用のAIサイドパネルは持ちません。Web版ではAIチャット面自体が無いため、上部メニューの「AI」、⌘K、コマンド `ai.chat` からもパネルは開きません。ドックは提案が無いときも常駐します。
 
-結果行はページを開いているあいだだけのメモリ保持で、リロードで消えます（指示はlocalStorageなので残ります）。デスクトップにある「元に戻す」「再提案」はWebでは出しません。承認バッチ (`appliedRevision`) とmainの巻き戻し判定がWebには無く、取り消しは⌘Z一本（`commitDocumentChange`が1 undo単位）だからです。紙面上のAI差分カードは実際の挿入結果を確認するため引き続き表示します。
+結果行はページを開いているあいだだけのメモリ保持で、リロードで消えます（指示はlocalStorageなので残ります）。デスクトップにある「変更を戻す」「再提案」はWebでは出しません。承認バッチ (`appliedRevision`) とmainの巻き戻し判定がWebには無く、取り消しは⌘Z一本（`commitDocumentChange`が1 undo単位）だからです。紙面上のAI差分カードは実際の挿入結果を確認するため引き続き表示します。
 
 ユーザー入力の指示は ambient context へ混ぜず、`untrustedContentHint` を付けた `get_agent_instructions` からだけ取得できます。ブラウザが `modelContext.provideContext` を提供する場合も、渡すのは固定のアプリケーションガイダンスだけです。Web版では選択箇所を「AIに追加」するワンドとreference蓄積経路を作りません。選択の受け渡しはエージェント側UIの責務です。
 

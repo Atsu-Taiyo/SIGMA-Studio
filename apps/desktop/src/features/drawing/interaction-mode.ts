@@ -26,7 +26,10 @@ export type PointHandle =
   | { type: "calloutTailBase"; endpoint: "start" | "end" }
   | { type: "calloutCornerRadius" };
 
-export type InsertTool = Extract<OverlayTool, { kind: "insert" }>;
+export type InsertTool = Extract<OverlayTool, { kind: "insert" }> & {
+  /** Reserved at the first pointer down. Sketch outlines use the shape ID as their seed. */
+  draftShapeId?: OverlayShapeId;
+};
 
 export type OverlayInteractionMode =
   | { id: "overlay.select"; tool: OverlayTool }
@@ -270,6 +273,24 @@ export function resolveRotatePointerDelta(
     ? getInteractionShapeRotation(mode.shapes[0])
     : 0;
   return snapRotationDeltaToAbsoluteStep(startRotation, delta);
+}
+
+/**
+ * 回している間に見せる角度 (度)。図形が1つなら、いまの向き。いくつもあれば、回し始めてからの角度。
+ * ポインターではなく図形の向きから読むので、Shift で 15° ごとに止まっている間も、見えている向きと同じ数になる。
+ */
+export function getRotateReadoutDegrees(
+  mode: Pick<Extract<OverlayInteractionMode, { id: "overlay.rotate" }>, "shapes">,
+  shapes: readonly OverlayShape[],
+): number | null {
+  // 表は向きを持たない (一緒に回しても立ったまま動く)。
+  const before = mode.shapes.find((shape) => shape.type !== "tableShape");
+  const now = before && shapes.find((shape) => shape.id === before.id);
+  if (!before || !now) {
+    return null;
+  }
+  const from = mode.shapes.length === 1 ? 0 : getInteractionShapeRotation(before);
+  return Math.round(normalizeAngle(getInteractionShapeRotation(now) - from) * 180 / Math.PI);
 }
 
 export type OverlayMovePointerUpResolution =

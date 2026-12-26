@@ -68,12 +68,18 @@ export class DocumentChangeRefused extends Error {}
 /** Host-neutral editing authority. Public editors need neither cloud nor Yjs. */
 export interface DocumentSession {
   readonly writable: boolean;
+  /**
+   * Not writable for a moment only: another record is taking the place of this one, and the document takes input again without
+   * anyone doing something. The editor holds it like any document that is being replaced, and does not show it as one to read.
+   */
+  readonly replacing?: boolean;
   project(): SigmaDocument;
   /**
    * `derived`: the picture of a 3D figure. It belongs to the step that last changed the figure, whatever was done since, and a redo stays.
    * `historyGroup`: the change is one step of undo with the last step, when that step was written with the same group.
+   * `coalesce`: it follows by itself from the last step (a figure goes along with its text). It belongs to that step, however late it comes, and a redo stays.
    */
-  change(before: SigmaDocument, after: SigmaDocument, options?: { derived?: boolean; historyGroup?: string }): SigmaDocument;
+  change(before: SigmaDocument, after: SigmaDocument, options?: { derived?: boolean; coalesce?: boolean; historyGroup?: string }): SigmaDocument;
   restore(direction: "undo" | "redo"): SigmaDocument | null;
   restoreOperations?(operationIds: string[]): Promise<boolean>;
   /**
@@ -100,6 +106,8 @@ export interface DocumentSession {
   subscribeBeforeUpdate?(listener: () => void): () => void;
   /** The session rejected this operation and kept the previous document. */
   subscribeUpdateFailure?(listener: (operation: "undo" | "redo" | "receive") => void): () => void;
+  /** Calls the listener when an undo left a page that it would have taken away: someone else has written on it since. */
+  subscribeKeptPages?(listener: () => void): () => void;
   remoteSelections?(): RemoteSessionSelection[];
   setOverlayPresence?(presence: SessionOverlayPresence | null): void;
   remoteOverlayPresence?(): RemoteSessionOverlayPresence[];

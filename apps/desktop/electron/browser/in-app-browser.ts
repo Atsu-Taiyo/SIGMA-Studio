@@ -43,6 +43,8 @@ export interface InAppBrowserOptions {
   openSharedLink(url: string): boolean;
   /** レンダラへ通知する。ウィンドウが無いときは何もしない。 */
   send(channel: string, payload?: unknown): void;
+  /** バックグラウンド検証モード時は macOS Dock への通知を抑止する。 */
+  suppressDockNotifications?: boolean;
 }
 
 interface TabRecord {
@@ -82,7 +84,9 @@ export class InAppBrowser {
         if (window && !window.isDestroyed()) window.setProgressBar(fraction ?? -1);
       },
       onCompleted: (download) => {
-        if (process.platform === "darwin" && download.savePath) app.dock?.downloadFinished(download.savePath);
+        if (process.platform === "darwin" && download.savePath && !this.options.suppressDockNotifications) {
+          app.dock?.downloadFinished(download.savePath);
+        }
       },
     });
     this.session.on("will-download", (_event, item) => {

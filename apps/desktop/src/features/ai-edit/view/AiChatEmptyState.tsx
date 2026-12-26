@@ -1,6 +1,7 @@
 "use client";
 import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { Center, Stack } from "@/components/ui/layout";
 import { useT } from "@/lib/i18n/react";
 import { AI_ACTION_PRESET_ICONS, buildAiActionPresets } from "./ai-chat-presets";
@@ -18,13 +19,7 @@ export function ChatEmptyState({
   return (
     <Center className="ai-chat-empty" size="sm" gutter="none">
       <Stack className="ai-chat-empty-stack" gap="md">
-        <Stack className="ai-chat-empty-intro" gap="xs">
-          <span className="ai-chat-empty-mark" aria-hidden="true">
-            <Sparkles size={16} strokeWidth={1.75} />
-          </span>
-          <h3>{t("panel.emptyTitle")}</h3>
-          <p>{t("panel.emptyBody")}</p>
-        </Stack>
+        <EmptyState className="ai-chat-empty-intro" icon={Sparkles} message={t("panel.emptyTitle")} detail={t("panel.emptyBody")} />
         <div className="ai-chat-empty-presets" role="group" aria-label={t("panel.quickActions")}>
           {buildAiActionPresets(t).map((preset) => {
             const PresetIcon = AI_ACTION_PRESET_ICONS[preset.id];
@@ -37,7 +32,7 @@ export function ChatEmptyState({
                 data-preset={preset.id}
                 onClick={() => onSelectPreset(preset.prompt)}
               >
-                <PresetIcon size={14} strokeWidth={1.75} aria-hidden="true" />
+                <PresetIcon size={14} aria-hidden="true" />
                 <span>{preset.label}</span>
               </Button>
             );

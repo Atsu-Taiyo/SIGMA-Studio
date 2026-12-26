@@ -174,6 +174,18 @@ it("undoing the first figure keeps the unread selection and a peer's delayed fig
   check(["other"]);
 });
 
+it("the next key starts from the caret the browser has already moved", async () => {
+  await act(async () => root.render(<Body />));
+  const [{ editor }] = getTextRunEditors("body");
+  const start = editor.state.doc.firstChild!.nodeSize + 1;
+  await act(async () => { editor.view.focus(); editor.commands.setTextSelection(1); });
+  window.addEventListener("selectionchange", holdBack, true);
+  selectInBrowser(editor, 0);
+  expect(editor.state.selection.head).toBe(1);
+  await act(async () => { editor.view.dom.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", keyCode: 40, bubbles: true, cancelable: true })); });
+  expect(editor.state.selection.head).toBe(start);
+});
+
 it("text that is still being converted is not read", async () => {
   const editor = await selectLess();
   await act(async () => { editor.view.dom.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });

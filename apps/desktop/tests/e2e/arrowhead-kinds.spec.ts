@@ -66,9 +66,9 @@ test("offers every head as a drawn preview rather than a name alone", async ({ p
 
   const menu = await openEndpointMenu(page, "end");
   const options = menu.getByRole("menuitemradio");
-  // Seven shapes at two sizes, plus "なし".
-  await expect(options).toHaveCount(15);
-  const shapes = ["矢印", "三角", "矢印（開）", "矢印（細）", "ひし形", "丸", "バー"];
+  // Every shape at two sizes, plus "なし".
+  const shapes = ["矢印", "細い三角", "塗り矢印", "三角", "矢印（開）", "矢印（細）", "ひし形", "丸", "バー"];
+  await expect(options).toHaveCount(shapes.length * 2 + 1);
   for (const name of ["なし", ...shapes, ...shapes.map((shape) => `${shape}（小）`)]) {
     await expect(menu.getByRole("menuitemradio", { name, exact: true })).toBeVisible();
   }
@@ -76,7 +76,7 @@ test("offers every head as a drawn preview rather than a name alone", async ({ p
   const drawn = await options.evaluateAll((nodes) => nodes.filter((node) => (
     node.querySelectorAll(".line-endpoint-preview path, .line-endpoint-preview circle:not(.endpoint-side-cue)").length > 0
   )).length);
-  expect(drawn).toBe(14);
+  expect(drawn).toBe(shapes.length * 2);
 
   // …and a small head really is drawn smaller, not merely named so.
   const widths = await Promise.all(["三角", "三角（小）"].map((name) => (
@@ -224,8 +224,11 @@ test("trims an arc's ink without moving its angle handles", async ({ page }) => 
   // The ink now stops short of the stored end angle so the triangle's point can take its place.
   await expect.poll(async () => path.getAttribute("d")).not.toBe(before);
   // The angle handle is the only way to reshape an arc. It reads the stored angle, not the drawn
-  // one, so it has to stay exactly where it was.
-  expect(await handle.boundingBox()).toEqual(handleBefore);
+  // one, so it has to stay where it was. The frame around it grows by the head, and the browser
+  // rounds a frame to 1/64px, so that much may differ.
+  const handleAfter = await handle.boundingBox();
+  expect(handleAfter!.x).toBeCloseTo(handleBefore!.x, 1);
+  expect(handleAfter!.y).toBeCloseTo(handleBefore!.y, 1);
 });
 
 test("keeps a very short two-headed line drawn and pointing the right way", async ({ page }) => {

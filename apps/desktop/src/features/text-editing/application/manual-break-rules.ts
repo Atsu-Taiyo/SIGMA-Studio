@@ -24,6 +24,7 @@ interface FlowEntry {
 
 function childGroups(block: FlowBlock): FlowBlock[][] {
   if (block.type === "quote" || block.type === "boxBlock") return [block.blocks as FlowBlock[]];
+  if (block.type === "pageSection") return [];
   if (block.type === "layoutSection") return [block.children as FlowBlock[]];
   if (block.type === "problem") {
     return PROBLEM_AREA_ORDER
@@ -179,7 +180,7 @@ export function canInsertManualPageBreakAt(
 ): boolean {
   const entries = flattenFlow(blocks);
   const entry = entries.find((candidate) => candidate.block.id === point.blockId);
-  if (!entry || entry.ancestors.some(isMultiColumnSection)) return false;
+  if (!entry || entry.ancestors.some(isMultiColumnSection) || entry.block.type === "pageSection") return false;
   // `resolveManualTextPageBreakBlocks` と同じ長さで先頭・途中・末尾を決める。
   const length = getTextFlowBlockEditorLength(entry.block);
   const offset = Math.max(0, Math.min(point.offset ?? length, length));
@@ -210,6 +211,8 @@ function hasBoxTitle(block: Extract<FlowBlock, { type: "boxBlock" }>): boolean {
  * だけを前のページに残すと、空のページと同じに見える)。箱は枠そのものが見えるので占める。
  */
 function occupiesBody(block: FlowBlock): boolean {
+  // 区間の開始は紙を改めるだけで、本文の領域を占めない。
+  if (block.type === "pageSection") return false;
   if (isTextLeaf(block)) return getTextFlowBlockEditorLength(block) > 0;
   if (block.type === "quote" || block.type === "layoutSection" || block.type === "problem") return false;
   // 箱・リスト・区切り線など。

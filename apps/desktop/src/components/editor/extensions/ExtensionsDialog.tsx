@@ -1,6 +1,5 @@
 "use client";
 
-import { Puzzle } from "lucide-react";
 
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { useT } from "@/lib/i18n/react";
@@ -36,12 +35,7 @@ function ExtensionsDialogBody({ onClose, onFontsChanged, focusEntryId }: Omit<Ex
   return (
     <ModalFrame open onDismiss={onClose} size="md" ariaLabel={t("extensions.title")}>
       <ModalHeader
-        title={(
-          <span className={styles.title}>
-            <Puzzle size={18} aria-hidden="true" />
-            <span>{t("extensions.title")}</span>
-          </span>
-        )}
+        title={t("extensions.title")}
         onClose={onClose}
       />
       <ModalBody className={styles.body} padding="xl">

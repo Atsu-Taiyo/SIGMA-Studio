@@ -105,7 +105,7 @@ function PreviewBadge({ preview }: { preview: PocketPreview }) {
     : preview.kind === "shapes" || preview.kind === "mixed" ? preview.shapeCount : 1;
   return (
     <span className={styles.badge} aria-hidden="true">
-      <PreviewKindIcon preview={preview} size={11} />
+      <PreviewKindIcon preview={preview} size={14} />
       {count > 1 && <span>{count}</span>}
     </span>
   );
@@ -197,7 +197,7 @@ function PocketCard({
         title={t("pocket.remove")}
         onClick={() => removeFromPocket([item.id])}
       >
-        <X size={12} />
+        <X size={14} />
       </button>
     </li>
   );
@@ -549,13 +549,12 @@ export function PocketBar({ addShortcut }: { addShortcut?: string | null }) {
           )}
           {state.items.length > 1 && (
             <IconButton
-              tone="ghost"
+              tone="danger"
               size="sm"
               label={t("pocket.clear")}
-              className={styles.dangerOnHover}
               onClick={clearPocket}
             >
-              <Trash2 size={15} />
+              <Trash2 size={14} />
             </IconButton>
           )}
           <IconButton

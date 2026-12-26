@@ -5,7 +5,7 @@ import { bundleViewer, mountViewer, openViewerHost } from "./viewer-page.js";
 /**
  * 影付きの箱は、どの段にあっても右と下の影が切れない。数式のある段は、長い数式が隣の段に重ならないように段の右端の
  * 近くで切るので、そこで箱の右の影まで切れていた (右の段や、段が 1 つで紙の幅いっぱいの箱)。影の帯を撮り、影を
- * 消した箱と比べて、影が描かれていることを確かめる。
+ * 消した箱と比べて、影が描かれていることを確かめる。ページや段をまたぐ箱は、PDF と同じく影を描かないので数えない。
  */
 const SHADOW = { offsetPx: 4, color: "#c2410c" };
 
@@ -49,17 +49,18 @@ for (const columnCount of [1, 2]) {
     const content = Array.from({ length: 6 }, (_, index) => [mathParagraph(`p_${index}`), shadowBox(`box_${index}`)]).flat();
     await mountViewer(page, "paper", createDocument(content, columnCount));
 
-    const boxes = page.locator(".print-page-column .print-box-block");
+    const boxes = page.locator(".print-flow-piece:not(.is-split) .print-box-block");
     const count = await boxes.count();
-    expect(count).toBeGreaterThanOrEqual(6);
+    expect(count).toBeGreaterThanOrEqual(4);
     const columns = new Set<number>();
     const clipped: string[] = [];
     for (let index = 0; index < count; index += 1) {
       const box = boxes.nth(index);
       await box.scrollIntoViewIfNeeded();
       const column = await box.evaluate((element) => {
-        const parent = element.closest(".print-page-column")!;
-        return Array.from(parent.parentElement!.children).indexOf(parent);
+        const piece = element.closest<HTMLElement>(".print-flow-piece")!;
+        const page = element.closest<HTMLElement>(".print-a4-page")!;
+        return piece.offsetLeft < page.offsetWidth / 2 ? 0 : 1;
       });
       columns.add(column);
       const rect = (await box.boundingBox())!;

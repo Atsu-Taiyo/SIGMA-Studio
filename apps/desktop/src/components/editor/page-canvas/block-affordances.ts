@@ -28,7 +28,11 @@ export interface TopLevelBlockBox {
 export type BlockNeighborKind = "none" | "atomic" | "body";
 
 export interface HoveredTopLevelBlock {
+  /** ポインタのある帯。ページ・段をまたぐブロックでは、その領域に見えている部分だけ。 */
   box: TopLevelBlockBox;
+  /** 帯の上端・下端がブロックの本当の端か。切れ目 (false) は文書の境目ではないので、何も足せない。 */
+  hasVisibleStart?: boolean;
+  hasVisibleEnd?: boolean;
   /**
    * 下端を伸ばすハンドルの対象。トップレベルのブロック、または問題エリア・局所段組の中の
    * ブロック (入れ物ではなく、その中のポインタに対応する 1 ブロックへ降ろす)。
@@ -405,6 +409,8 @@ export function resolveBlockAffordanceHover(
   const distanceToTop = Math.abs(point.y - box.top);
   const distanceToBottom = Math.abs(point.y - box.bottom);
   const width = box.right - box.left;
+  const startsHere = hovered.hasVisibleStart !== false;
+  const endsHere = hovered.hasVisibleEnd !== false;
   const nearTop = hovered.gapEdge === "top" || distanceToTop <= edgeThresholdPx;
   const nearBottom = hovered.gapEdge === "bottom" || distanceToBottom <= edgeThresholdPx;
 
@@ -412,8 +418,8 @@ export function resolveBlockAffordanceHover(
   // at the very top of the document. Both sides of one gap agree, because the test looks at
   // the pair of blocks around it rather than at whichever one the pointer happens to be on.
   // The document's own end is left to the trailing click zone.
-  const atTopEdge = nearTop && (hovered.isAtomic || hovered.aboveKind !== "body");
-  const atBottomEdge = nearBottom && (hovered.isAtomic || hovered.belowKind === "atomic");
+  const atTopEdge = startsHere && nearTop && (hovered.isAtomic || hovered.aboveKind !== "body");
+  const atBottomEdge = endsHere && nearBottom && (hovered.isAtomic || hovered.belowKind === "atomic");
 
   // One gap must resolve to one insert point no matter which side the pointer approached
   // from, so "after this block" is expressed as "before the next one" whenever there is one.
@@ -433,8 +439,8 @@ export function resolveBlockAffordanceHover(
   // 見た目の同じ ＋ が数 px 違いで「問題の後」と「領域の中」を出し分けても、人には区別できない。
   const areaEnds = hovered.isAtomic
     ? hovered.areaEnds?.filter((end) => (
-      Math.abs(end.bottom - box.bottom) > edgeThresholdPx * 2
-      && Math.abs(end.bottom - box.top) > edgeThresholdPx * 2
+      (!endsHere || Math.abs(end.bottom - box.bottom) > edgeThresholdPx * 2)
+      && (!startsHere || Math.abs(end.bottom - box.top) > edgeThresholdPx * 2)
     ))
     : hovered.areaEnds;
   const insertPoint = hovered.nestedInsertPoint ?? pickInsertPoint(

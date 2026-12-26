@@ -46,6 +46,30 @@ it("rejects an old account response even if the transport completes after cancel
   response.resolve(Response.json({ privateOldAccount: true }));
   await rejected;
 });
+
+it.each([
+  { name: "deletion preview", run: (sessions: CollaborationSessions) => sessions.previewAccountDeletion(),
+    response: () => new Response(null, { status: 410 }) },
+  { name: "deletion confirmation", run: (sessions: CollaborationSessions) => sessions.deleteAccount({
+    deleteSharedMaterials: false, cancelSubscription: false,
+  }), response: () => Response.json({ deleted: true }) },
+])("keeps the current sign-in when a previous account's $name completes", async ({ run, response }) => {
+  const { sessions, account, switchActor } = fixture();
+  const signOut = vi.spyOn(sessions, "signOut").mockResolvedValue(undefined);
+  const started = Promise.withResolvers<void>();
+  const settled = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", vi.fn(() => { started.resolve(); return settled.promise; }));
+
+  const pending = run(sessions);
+  await started.promise;
+  account.abort();
+  switchActor();
+  settled.resolve(response());
+
+  await expect(pending).rejects.toThrow("ACCOUNT_CHANGED");
+  expect(signOut).not.toHaveBeenCalled();
+});
+
 it("retains the HTTP status and Retry-After on a server error", async () => {
   const { sessions } = fixture();
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "RATE_LIMIT" }, { status: 429, headers: { "Retry-After": "90" } })));

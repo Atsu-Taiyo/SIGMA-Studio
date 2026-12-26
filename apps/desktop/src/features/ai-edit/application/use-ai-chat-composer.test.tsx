@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, StrictMode, useLayoutEffect } from "react";
+import { act, Fragment, StrictMode, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createBlankDocument } from "@/lib/blank-document";
@@ -32,13 +32,19 @@ function options(overrides: Partial<AiChatComposerOptions> = {}): AiChatComposer
 function file(fileId: string, title = fileId): DesktopDocumentMetadata {
   return { fileId, title, workspaceId: "workspace", folderId: null, docId: fileId, revision: 1, createdAt: "2026-01-01", updatedAt: "2026-01-01" };
 }
-function mount(props = options()) {
-  function Probe() {
-    const current = useAiChatComposer(props);
-    useLayoutEffect(() => { composer = current; renders++; });
-    return null;
-  }
-  root!.render(<StrictMode><Probe /></StrictMode>);
+function Probe(props: AiChatComposerOptions) {
+  const current = useAiChatComposer(props);
+  useLayoutEffect(() => { composer = current; renders++; });
+  return null;
+}
+function mount(props = options(), Mode: typeof StrictMode | typeof Fragment = StrictMode) {
+  root!.render(<Mode><Probe {...props} /></Mode>);
+}
+/** Closes the field, and opens the next one. */
+async function openAnew(props = options(), Mode?: typeof StrictMode | typeof Fragment) {
+  await act(async () => root!.unmount());
+  root = createRoot(container);
+  await act(async () => mount(props, Mode));
 }
 function selectFile() {
   composer.view.handleAttachmentFiles([new File(["%PDF"], "worksheet.pdf", { type: "application/pdf" })] as unknown as FileList);
@@ -88,6 +94,83 @@ it("accepts a current PDF attachment and clears the submitted draft", async () =
   await act(async () => composer.actions.clearComposerAfterSubmit());
   expect(composer.draft.instruction).toBe("");
   expect(composer.draft.attachments).toEqual([]);
+});
+
+it("hands the unsent files and text over once, to the next field of the same document", async () => {
+  await act(async () => mount());
+  await act(async () => selectFile());
+  await act(async () => pendingReaders[0].finish());
+  const { attachments, instruction } = composer.draft;
+  await act(async () => composer.actions.handOverDraft());
+  await openAnew();
+  expect(composer.draft).toMatchObject({ attachments, instruction });
+  await openAnew();
+  expect(composer.draft).toMatchObject({ attachments: [], instruction: "" });
+
+  await act(async () => composer.actions.setInstruction("この教材への指示"));
+  await act(async () => composer.actions.handOverDraft());
+  await openAnew(options({ documentIdentityKey: "file-other" }));
+  expect(composer.draft.instruction).toBe("");
+});
+
+it("brings the unsent files and text back when the chat which was closed is opened again", async () => {
+  const chat = options({ chatKey: "file-current" });
+  const inlineField = options();
+  await act(async () => mount(chat));
+  await act(async () => selectFile());
+  await act(async () => pendingReaders[0].finish());
+  await act(async () => composer.actions.setInstruction("書きかけ"));
+  const { attachments } = composer.draft;
+  expect(attachments).toHaveLength(1);
+
+  await openAnew(inlineField);
+  expect(composer.draft).toMatchObject({ attachments: [], instruction: "" });
+  await openAnew(options({ chatKey: "file-other", documentIdentityKey: "file-other" }));
+  expect(composer.draft).toMatchObject({ attachments: [], instruction: "" });
+  await openAnew(chat);
+  expect(composer.draft).toMatchObject({ attachments, instruction: "書きかけ" });
+
+  await act(async () => composer.actions.clearComposerAfterSubmit());
+  await openAnew(chat);
+  expect(composer.draft).toMatchObject({ attachments: [], instruction: "" });
+});
+
+it("shows what comes from the inline field first, and the chat's own draft once that is sent", async () => {
+  const chat = options({ chatKey: "file-current" });
+  await act(async () => mount(chat));
+  await act(async () => composer.actions.setInstruction("前の書きかけ"));
+  await openAnew();
+  await act(async () => composer.actions.setInstruction("その場で書いた分"));
+  await act(async () => composer.actions.handOverDraft());
+  // StrictMode closes a field once more right after it opens, which leaves the newer of the two.
+  await openAnew(chat, Fragment);
+  expect(composer.draft.instruction).toBe("その場で書いた分");
+  await act(async () => composer.actions.clearComposerAfterSubmit());
+  await openAnew(chat);
+  expect(composer.draft.instruction).toBe("前の書きかけ");
+
+  await act(async () => composer.actions.clearComposerAfterSubmit());
+});
+
+it("keeps the draft of each document while the open chat goes from one to the other", async () => {
+  const chatOf = (fileId: string) => options({ chatKey: fileId, documentIdentityKey: fileId });
+  const goTo = async (fileId: string) => {
+    await act(async () => mount(chatOf(fileId)));
+    // As the panel does (`AiEditPanel`).
+    await act(async () => { composer.actions.resetComposerState(); composer.actions.resumeDraft(); });
+  };
+  await act(async () => mount(chatOf("a")));
+  await act(async () => composer.actions.setInstruction("A の書きかけ"));
+  await goTo("b");
+  expect(composer.draft.instruction).toBe("");
+  await act(async () => composer.actions.setInstruction("B の書きかけ"));
+  await goTo("a");
+  expect(composer.draft.instruction).toBe("A の書きかけ");
+  await act(async () => composer.actions.clearComposerAfterSubmit());
+  await goTo("b");
+  expect(composer.draft.instruction).toBe("B の書きかけ");
+  await goTo("a");
+  expect(composer.draft.instruction).toBe("");
 });
 
 it("loads picker candidates once per opening and filters without more IPC", async () => {
@@ -222,4 +305,32 @@ it("drops shape-preview comments once the shape's preview changes, so they never
   // 図形を動かしてプレビューが変わった / 選択が外れた。
   expect(selectVisibleOverlayAnnotations(stored, [preview("<svg>moved</svg>")])).toEqual({});
   expect(selectVisibleOverlayAnnotations(stored, [])).toEqual({});
+});
+
+it("refuses an iPhone HEIC photo with a clear message and still attaches the other files", async () => {
+  await act(async () => mount());
+  await act(async () => composer.view.handleAttachmentFiles([
+    new File(["heic"], "IMG_0001.HEIC", { type: "" }),
+    new File(["%PDF"], "練習問題1.pdf", { type: "application/pdf" }),
+  ] as unknown as FileList));
+  // HEIC は読み込みもしない (FileReader は PDF の 1 つだけ)。
+  expect(pendingReaders).toHaveLength(1);
+  await act(async () => pendingReaders[0].finish());
+  expect(composer.draft.attachments.map((attachment) => attachment.name)).toEqual(["練習問題1.pdf"]);
+  expect(composer.composerError).toContain("IMG_0001.HEIC");
+  expect(composer.composerError).toContain("HEIC");
+
+  await act(async () => composer.view.handleAttachmentFiles([new File(["heif"], "photo.jpg.heif", { type: "image/heif" })] as unknown as FileList));
+  expect(pendingReaders).toHaveLength(1);
+  expect(composer.composerError).toContain("photo.jpg.heif");
+});
+
+it("refuses an oversized PDF before reading it, and says what to do", async () => {
+  await act(async () => mount());
+  const huge = new File(["%PDF"], "教科書.pdf", { type: "application/pdf" });
+  Object.defineProperty(huge, "size", { value: 90 * 1024 * 1024 + 1 });
+  await act(async () => composer.view.handleAttachmentFiles([huge] as unknown as FileList));
+  expect(pendingReaders).toHaveLength(0);
+  expect(composer.composerError).toContain("教科書.pdf");
+  expect(composer.composerError).toContain("90MB");
 });

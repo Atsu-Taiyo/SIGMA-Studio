@@ -1,5 +1,7 @@
+import { equipment } from "./equipment";
+import { separation } from "./separation";
 import type { Drawing, Point } from "./drawing";
-import { glassware } from "./glassware";
+import { bowl, glassware } from "./glassware";
 
 export function stand(d: Drawing, attached = false) {
   const h = attached ? 372 : 260;
@@ -24,7 +26,7 @@ export function stand(d: Drawing, attached = false) {
 export function electrode(d: Drawing, label = "Pt", bubbles = 0, reverse = false) {
   const w = label === "Pt" ? 28 : 34, h = bubbles ? 148 : label === "Pt" ? 120 : 145;
   d.rect(0, 0, w, h);
-  d.label(w / 2, 13, label);
+  d.formula(w / 2, 13, label, label === "PbO2" ? 11 : 14);
   for (let i = 0; i < bubbles; i++) {
     const gap = 6 + i % 2 * 4;
     d.circle(reverse ? -gap : w + gap, h * (.94 - .48 * i / bubbles), 2.2);
@@ -51,13 +53,13 @@ export function bridge(d: Drawing, w = 144, h = 75) {
   d.tube([[5, h], [5, 10], [6, 7], [10, 5], [w - 10, 5], [w - 6, 7], [w - 5, 10], [w - 5, h]]);
 }
 
-export function thermometer(d: Drawing, temperature = 90) {
+export function thermometer(d: Drawing, temperature = 90, showReading = true) {
   const level = 99 - 92 * (temperature + 20) / 220;
   d.rect(3, 0, 6, 106, "#ffffff", 3);
   d.line([[6, 106], [6, level]], { size: "m" });
   d.circle(6, 105, 4, "#000000");
   for (let i = 0; i < 12; i++) d.line([[3, 7 + i * 8], [7, 7 + i * 8]], { size: "xs" });
-  d.label(33, level, temperature + " °C", 12);
+  if (showReading) d.label(33, level, temperature + " °C", 12, temperature + "^{\\circ}\\mathrm{C}");
 }
 
 export function stopper(d: Drawing) {
@@ -82,10 +84,16 @@ export function condenser(d: Drawing, angle = 0) {
 
 export const parts = {
   ...glassware,
+  ...separation,
+  ...equipment,
   stand: (d: Drawing) => stand(d),
   electrode: (d: Drawing) => electrode(d),
   source: (d: Drawing) => source(d, true),
   meter: (d: Drawing) => meter(d, "A"),
+  heater(d: Drawing) {
+    d.polygon([[0, 0], ...bowl(65, 0, 53, 28), [130, 0], [130, 44], [0, 44]]);
+    d.circle(115, 33, 5);
+  },
   burner(d: Drawing) {
     d.polygon([[0, 96], [4, 90], [52, 90], [56, 96]]);
     d.rect(23, 44, 10, 46);

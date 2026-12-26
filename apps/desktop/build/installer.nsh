@@ -3,15 +3,9 @@
 ; インストール時に登録し、アプリを一度も起動していなくても、共有リンクと公開サイトの「SIGMA Studio で開く」が
 ; このアプリに届くようにする。
 ;
-; 書く範囲は、起動時の登録 (main の app.setAsDefaultProtocolClient) と揃える。Electron は HKCU だけに
-; `"<exe>" "%1"` を書き、Windows は同じ名前なら HKCU を HKLM より優先する。そこで:
-; - インストール: SHELL_CONTEXT (「このユーザーだけ」なら HKCU、「すべてのユーザー」なら HKLM。ほかの利用者が
-;   起動する前から届くように) と、HKCU (前に「このユーザーだけ」で入れた版や起動時の登録が残した、別の exe を
-;   指す行を、この exe に向け直す) の両方に、Electron と同じ値を書く。
-; - アンインストールと更新: SHELL_CONTEXT と HKCU のうち、消す exe を指している行だけを消す。ほかの exe
-;   (別の場所に入れた版) を指す行には触らない。更新では、この後に新しい版のインストールがもう一度書く。
-; 起動時の登録をやめない理由: 古い版は起動のたびに各利用者の HKCU に書いている。インストーラーが直せるのは
-; 入れた利用者の HKCU だけなので、ほかの利用者の行は、新しい版を起動したときの登録でしか向け直せない。
+; SHELL_CONTEXT は「このユーザーだけ」なら HKCU、「すべてのユーザー」なら HKLM。
+; HKCU は HKLM より優先されるため、全ユーザー版のパスを HKCU に複製しない。
+; ほかの利用者の HKCU は各自の起動時に electron/link-protocol.ts が移行する。
 
 !macro sigmaStudioWriteLink ROOT
   WriteRegStr ${ROOT} "Software\Classes\sigma-studio" "" "URL:sigma-studio"
@@ -34,8 +28,45 @@
 !macroend
 
 !macro customInstall
+  ClearErrors
   !insertmacro sigmaStudioWriteLink SHELL_CONTEXT
-  !insertmacro sigmaStudioWriteLink HKCU
+  ; 初回起動前にもリンクが届くよう、インストールした利用者の重複・消滅済みの旧登録を片付ける。
+  ${if} $installMode == "all"
+  ${andIfNot} ${Errors}
+    Push $0
+    Push $1
+    Push $2
+    Push $3
+    ReadRegStr $3 HKCU "Software\Classes\sigma-studio" ""
+    ReadRegStr $0 HKCU "Software\Classes\sigma-studio\shell\open\command" ""
+    ; Electron と同じ引用形式だけを扱う。先頭の " と末尾の " "%1" を除く。
+    StrCpy $1 $0 -6 1
+    StrCpy $2 $1 2 1
+    ${if} $3 == "URL:sigma-studio"
+    ${andIf} $0 == '"$1" "%1"'
+    ${andIf} $2 == ":\"
+      ${StrContains} $2 '"' $1
+      ${GetFileName} $3 "$1"
+      ${if} $2 == ""
+      ${andIf} $3 == "${APP_EXECUTABLE_FILENAME}"
+        ; ファイル・パスがない場合 (2, 3) だけを旧版とみなし、アクセス拒否などは残す。
+        System::Call 'kernel32::GetFileAttributesW(w r1)i.r2 ?e'
+        Pop $3
+        ${if} $2 != -1
+          StrCpy $3 0
+        ${endIf}
+        ${if} $1 == "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+        ${orIf} $3 == 2
+        ${orIf} $3 == 3
+          DeleteRegKey HKCU "Software\Classes\sigma-studio"
+        ${endIf}
+      ${endIf}
+    ${endIf}
+    Pop $3
+    Pop $2
+    Pop $1
+    Pop $0
+  ${endIf}
 !macroend
 
 !macro customUnInstall

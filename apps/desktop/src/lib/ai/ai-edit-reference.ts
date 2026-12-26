@@ -1,8 +1,9 @@
 import { SELECTED_SHAPES_ATTACHMENT_PREFIX } from "@/lib/ai/ai-edit-attachment-names";
 import { tv, tvStable } from "@/lib/ai/validation-locale";
 import { createCurrentLocaleTranslator, type Translate } from "@/lib/i18n";
+import { commentOffsetAt, commentTextIndexAt } from "@/lib/comments";
 import { findBlock, type EditableBlock } from "@/lib/document-tree";
-import { listItemContinuationInlineNodes } from "@/features/document";
+import { listItemBody, listItemContinuationInlineNodes, type ListItemBodyEntry } from "@/features/document";
 import { estimateBlockRects, getPageMetrics, PAGE_GAP_PX } from "@/features/document";
 import type {
   EstimatedBlockRect,
@@ -401,7 +402,7 @@ export function resolveAiEditTextRangeBlockIds(
   const selectedIds = documentBlockIds.slice(from, to + 1);
 
   const firstBlock = findBlock(document, firstPosition.blockId);
-  if (firstBlock && firstPosition.offset >= blockToStableReferenceText(firstBlock).length) {
+  if (firstBlock && firstPosition.offset >= textRangeBlockLength(firstBlock)) {
     selectedIds.shift();
   }
   if (lastPosition.offset <= 0) {
@@ -411,6 +412,38 @@ export function resolveAiEditTextRangeBlockIds(
   return uniqueNonEmpty(selectedIds);
 }
 
+/** 選択の位置で数えたブロックの長さ (改行は数えない。`commentOffsetAt`)。 */
+function textRangeBlockLength(block: EditableBlock): number {
+  return textRangePieces(block).reduce((length, piece) => length + piece.length, 0);
+}
+
+/** 本文の文字列を、選択の位置での長さと並べる。改行を数えないのは文字だけで、数式の TeX は丸ごと数える。 */
+function textRangePieces(block: EditableBlock): Array<{ text: string; length: number; math: boolean }> {
+  if (block.type === "paragraph" || block.type === "heading" || block.type === "codeBlock") {
+    return block.children.map((node) => {
+      const text = inlineNodesToReferenceText([node]);
+      const math = node.type === "mathInline";
+      return { text, math, length: math ? text.length : commentOffsetAt(text, text.length) };
+    });
+  }
+  const text = blockToStableReferenceText(block);
+  return [{ text, math: false, length: commentOffsetAt(text, text.length) }];
+}
+
+/** 選択の位置 `offset` が指す、`blockToStableReferenceText(block)` の中の位置 (こちらは改行を数える)。 */
+function textRangeIndexInBlock(block: EditableBlock, offset: number, side: "start" | "end"): number {
+  let index = 0;
+  let rest = Math.max(0, offset);
+  for (const piece of textRangePieces(block)) {
+    if (rest < piece.length || (side === "end" && rest === piece.length)) {
+      return index + (piece.math ? rest : commentTextIndexAt(piece.text, rest, side));
+    }
+    index += piece.text.length;
+    rest -= piece.length;
+  }
+  return index;
+}
+
 export interface AiEditTextRangeBlockSpan {
   blockId: string;
   from: number;
@@ -418,10 +451,11 @@ export interface AiEditTextRangeBlockSpan {
 }
 
 /**
- * Resolves a SigmaDoc text selection into block-local plain-text spans. These
- * offsets use the same `$TeX$` representation as the DOM range capture path,
- * so the renderer can shimmer only the characters/math atoms actually selected
- * instead of widening the visual target to whole boundary blocks.
+ * Resolves a SigmaDoc text selection into block-local spans of
+ * `blockToStableReferenceText`. The selection counts no line breaks (the editor
+ * holds them as `<br>`, see `commentOffsetAt`), while that text does, so the
+ * offsets are converted here. The renderer shimmers and reserves only these
+ * characters, and `activeSelection` edits rewrite only them.
  */
 export function resolveAiEditTextRangeBlockSpans(
   document: SigmaDocument,
@@ -452,9 +486,10 @@ export function resolveAiEditTextRangeBlockSpans(
     if (!block || blockOrder < startOrder || blockOrder > endOrder) {
       return [];
     }
-    const length = blockToStableReferenceText(block).length;
-    const from = blockOrder === startOrder ? Math.max(0, Math.min(length, start.offset)) : 0;
-    const to = blockOrder === endOrder ? Math.max(0, Math.min(length, end.offset)) : length;
+    const from = blockOrder === startOrder ? textRangeIndexInBlock(block, start.offset, "start") : 0;
+    const to = blockOrder === endOrder
+      ? textRangeIndexInBlock(block, end.offset, "end")
+      : blockToStableReferenceText(block).length;
     return to > from ? [{ blockId, from, to }] : [];
   });
 }
@@ -652,7 +687,7 @@ export function blockToReferenceText(block: EditableBlock, translate: ReferenceT
     ].filter(Boolean).join("\n");
   }
 
-  if (block.type === "divider") {
+  if (block.type === "divider" || block.type === "pageSection") {
     return "";
   }
 
@@ -795,11 +830,20 @@ function problemAreaBlockToReferenceText(block: ProblemAreaBlock, translate: Ref
 function listToReferenceText(items: ListItemNode[], depth = 0): string {
   return items.map((item) => {
     const marker = `${"  ".repeat(depth)}- `;
-    const nested = (item.nested ?? []).map((list) => listToReferenceText(list.items, depth + 1)).filter(Boolean);
-    return [marker + listItemToReferenceText(item), ...nested].filter(Boolean).join("\n");
+    // 項目の文と、最初の入れ子のリストより前の続きの文を 1 行目に、その後ろは描く順に並べる。
+    const body = listItemBody(item);
+    const firstNested = body.findIndex((entry) => entry.kind === "nested");
+    const cut = firstNested < 0 ? body.length : firstNested;
+    const entryText = (entry: ListItemBodyEntry) => (entry.kind === "nested"
+      ? listToReferenceText(entry.block.items, depth + 1)
+      : inlineNodesToReferenceText(listItemContinuationInlineNodes(entry.block)));
+    const lead = [inlineNodesToReferenceText(item.children), ...body.slice(0, cut).map(entryText)].filter(Boolean).join("\n");
+    const rest = body.slice(cut).map(entryText).filter(Boolean);
+    return [marker + lead, ...rest].filter(Boolean).join("\n");
   }).join("\n");
 }
 
+/** 項目 1 つを参照したときの文。項目の文と続きの文 (入れ子のリストは含めない)。 */
 function listItemToReferenceText(item: ListItemNode): string {
   return [
     inlineNodesToReferenceText(item.children),

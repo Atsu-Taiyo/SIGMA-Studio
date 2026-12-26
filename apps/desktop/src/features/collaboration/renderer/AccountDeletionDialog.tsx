@@ -1,10 +1,11 @@
 "use client";
 
 import { Loader2, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Inline, Stack } from "@/components/ui/layout";
+import { Checkbox } from "@/components/ui/Checkable";
 import { useT } from "@/lib/i18n/react";
 import {
   ACCOUNT_DELETION_SUPPORT_CONTACT,
@@ -40,13 +41,16 @@ export function AccountDeletionDialog({ actorId, bridge, onClose, onDeleted, ope
   const [sharedAgreed, setSharedAgreed] = useState(false);
   const [subscriptionAgreed, setSubscriptionAgreed] = useState(false);
 
+  // 開いた側が描き直すたびに変わる関数なので、問い合わせのやり直しの理由にしない。
+  const onDeletedRef = useRef(onDeleted);
+  useEffect(() => { onDeletedRef.current = onDeleted; }, [onDeleted]);
   const request = useCallback(() => {
     void bridge.preview(actorId).then(result => {
       if (result.state === "ready") setPhase({ state: "ready", preview: result.preview });
-      else if (result.state === "deleted") void onDeleted();
+      else if (result.state === "deleted") void onDeletedRef.current();
       else setPhase({ state: "failed", failure: result });
     }).catch(() => setPhase({ state: "failed", failure: { state: "rejected", code: "UNKNOWN" } }));
-  }, [actorId, bridge, onDeleted]);
+  }, [actorId, bridge]);
   useEffect(request, [request]);
   const load = () => { setPhase({ state: "loading" }); request(); };
 
@@ -126,7 +130,7 @@ export function AccountDeletionDialog({ actorId, bridge, onClose, onDeleted, ope
                 </li>)}
               </ul>
               <label className={styles.check}>
-                <input type="checkbox" name="deleteSharedMaterials" checked={sharedAgreed} disabled={busy}
+                <Checkbox name="deleteSharedMaterials" checked={sharedAgreed} disabled={busy}
                   onChange={event => setSharedAgreed(event.currentTarget.checked)} />
                 {t("collaboration.accountDeletion.shared.confirm")}
               </label>
@@ -138,14 +142,14 @@ export function AccountDeletionDialog({ actorId, bridge, onClose, onDeleted, ope
                 ? t("collaboration.accountDeletion.subscription.descriptionUntil", { date: subscriptionUntil })
                 : t("collaboration.accountDeletion.subscription.description")}</p>
               <label className={styles.check}>
-                <input type="checkbox" name="cancelSubscription" checked={subscriptionAgreed} disabled={busy}
+                <Checkbox name="cancelSubscription" checked={subscriptionAgreed} disabled={busy}
                   onChange={event => setSubscriptionAgreed(event.currentTarget.checked)} />
                 {t("collaboration.accountDeletion.subscription.confirm")}
               </label>
             </section>}
 
             <label className={styles.check}>
-              <input type="checkbox" name="understood" checked={understood} disabled={busy}
+              <Checkbox name="understood" checked={understood} disabled={busy}
                 onChange={event => setUnderstood(event.currentTarget.checked)} />
               {t("collaboration.accountDeletion.understood")}
             </label>
@@ -160,8 +164,8 @@ export function AccountDeletionDialog({ actorId, bridge, onClose, onDeleted, ope
             </Button>}
             {preview && <Button tone="danger-solid" disabled={!ready || busy} onClick={remove}>
               {phase.state === "deleting"
-                ? <Loader2 className={styles.spin} size={15} aria-hidden="true" />
-                : <Trash2 size={15} aria-hidden="true" />}
+                ? <Loader2 className={styles.spin} size={14} aria-hidden="true" />
+                : <Trash2 size={14} aria-hidden="true" />}
               {t(phase.state === "deleting" ? "collaboration.accountDeletion.deleting" : "collaboration.accountDeletion.confirm")}
             </Button>}
           </Inline>

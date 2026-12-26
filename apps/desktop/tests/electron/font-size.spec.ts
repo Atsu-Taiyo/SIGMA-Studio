@@ -150,9 +150,18 @@ test("font sizes use the real Electron bridge and survive an app restart", async
       const document = await window.desktopAPI!.storage.loadDocument(id);
       return document?.pageLayout?.overlay?.overlaySnapshot?.shapes.find((shape) => shape.id === "shape_math_size");
     }, created.file.fileId);
-    await expect.poll(savedMathShape).toMatchObject({ props: { fontSize: 12, blocks: [{ children: [
-      { type: "mathInline", tex: "\\frac{x_i}{y^2}", fontSize: 12 }, { type: "text", fontSize: 12 },
-    ] }] } });
+    // ＋ / − moves the shape's size and each run's own size by one step. These runs carry no size
+    // of their own, so they keep following the shape's size instead of having it copied into them.
+    const savedMathSizes = async () => {
+      const shape = await savedMathShape();
+      if (shape?.type !== "text") return null;
+      const [block] = shape.props.blocks;
+      return {
+        shape: shape.props.fontSize,
+        runs: block?.type === "paragraph" ? block.children.map((run) => [run.type, run.fontSize ?? null]) : null,
+      };
+    };
+    await expect.poll(savedMathSizes).toEqual({ shape: 12, runs: [["mathInline", null], ["text", null]] });
     await page.screenshot({ path: testInfo.outputPath("font-size-electron.png") });
     await app.close();
 
@@ -166,9 +175,7 @@ test("font sizes use the real Electron bridge and survive an app restart", async
     await expect(sizeInput()).toHaveValue("17");
     await expect(page.locator(".toolbar-font-size-control")).toHaveAttribute("title", "17.04pt");
     await expect.poll(savedShape).toMatchObject({ props: { blocks: [{ children: [{ fontSize: 14 }] }] } });
-    await expect.poll(savedMathShape).toMatchObject({ props: { fontSize: 12, blocks: [{ children: [
-      { type: "mathInline", fontSize: 12 }, { type: "text", fontSize: 12 },
-    ] }] } });
+    await expect.poll(savedMathSizes).toEqual({ shape: 12, runs: [["mathInline", null], ["text", null]] });
     const files = await page.evaluate(() => window.desktopAPI!.storage.listFiles());
     const file = files.find((file) => file.fileId === created.file.fileId)!;
     const documentPath = path.resolve(userData, "data", file.documentPath!);

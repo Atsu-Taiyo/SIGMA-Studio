@@ -8,9 +8,11 @@ import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { createId } from "@/lib/id";
 import { normalizeDocumentTitleText, resolveDocumentTitle } from "@/lib/document-title";
 import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
+import { areWholeDocumentsEquivalent } from "@/lib/whole-document-equivalence";
 import type { LocalSigmaDocStore } from "../local-sigma-doc-store";
 import { REPAIR_RESERVE_BYTES, SharedDocument } from "../../src/features/collaboration/model/shared-document";
-import { applyMarks, isRepeatedIdError, isWrittenAfter, REPEATED_ID, separateMergedReferences } from "../../src/features/collaboration/model/repeated-references";
+import { applyMarks, isWrittenAfter } from "../../src/features/collaboration/model/repeated-references";
+import { isMergeReason, readMerged, readWithEdit, SETTLE_ATTEMPTS, type Settled } from "../../src/features/collaboration/model/merged-document";
 import { repairIdsForSharing } from "../../src/features/collaboration/model/shareable-ids";
 import {
   fromBase64,
@@ -45,8 +47,9 @@ import { readRefusalCode, readRefusalReason } from "../../src/features/collabora
 import { CollaborationAuth, collaborationConfig } from "./auth";
 import { PersonalDataClient } from "./personal-data";
 import { CollaborationProfiles } from "./profiles";
-import { ASSET_RECOVERY_REQUIRED, CollaborationHttpError, HeldRefusal, isAssetRefusal, isAssetUploadRefusal, isEditRefusal, readResponseBytes, readResponseJson, responseError, retryDelay, syncFailureStatus } from "./transport";
+import { ASSET_RECOVERY_REQUIRED, CollaborationHttpError, HeldRefusal, isAssetRefusal, isServerRejection, isAssetUploadRefusal, isEditRefusal, readResponseBytes, readResponseJson, responseError, retryDelay, syncFailureStatus } from "./transport";
 import { documentImageReferences, documentVersion, mergedOperationId, mergeOperationUpdates, MISSING_IMAGE_PLACEHOLDER, updateAssetReferences } from "./asset-repair";
+import { assertShareable } from "./shareable";
 import { contentAssetId, parseSharedImage, prepareSharedAssets, sharedImageSource, STORAGE_SOURCE, storageAssetIds } from "./shared-assets";
 import { durableWrite, SharedDocumentJournal, type JournalSummary } from "./journal";
 import { logLedgerEvent } from "../ledger-log";
@@ -62,6 +65,18 @@ import {
   type AccountDeletionTransport,
 } from "@/features/collaboration/model/account-deletion";
 import type { DeviceProtocolAction, DeviceProtocolMove } from "@/features/collaboration/model/sync-protocol";
+import type { InkStroke } from "@/features/document";
+import type { SharedInkState } from "@/features/collaboration/model/bridge";
+import { isNewerSigmaDocVersion, isNotebookVersion, isSigmaDocVersion, requiredSigmaDocVersion } from "@/features/document/model/version";
+import { afterUpgrade, prepareUpgrade, type UpgradeRequest } from "@/features/collaboration/model/upgrade";
+import { notebookSharingEnabled, serverVersions } from "./notebook-start";
+import { acceptInkCommit, initialNotebookBody, nextStartInkCommit, withMissingChunks, type InkCommitAccepted, type InkIntent, type SharedNotebook } from "@/features/collaboration/model/ink-commit";
+import { InkSession, inkChoiceOf } from "./ink-session";
+import { carryInkStash, hasUnsentInk } from "./ink-outbox";
+import { readLatestNotebook, type InkChunksPage } from "./ink-sync";
+import {
+  inkChunkSharedId, joinInkFromSharing, matchesInkSet, placedChunkIds, sharedTextPositions, type InkSet, type SharedInkChunk,
+} from "@/features/collaboration/model/ink-units";
 
 import { isNetworkUnavailable, transportFailure } from "../network-unavailable";
 import { SharedVersionCache } from "./version-cache";
@@ -80,6 +95,14 @@ interface Session {
   assets: Record<string, string>;
   stopped?: boolean;
   failed?: boolean;
+  /** The material is in a later epoch than this record (`leaveEpoch`). */
+  outdated?: boolean;
+  /** This device has, or may have, what the material lacks: only the person goes on from this record (`followEpoch`). */
+  held?: boolean;
+  /** The material as it is now is being opened in place of this record (`openEpoch`). */
+  opening?: Promise<void>;
+  /** When the server was last asked at once whether the epoch is over (`askEpoch`). */
+  askedAt?: number;
   viewing?: boolean;
   clientId?: string;
   connectionGeneration?: number;
@@ -112,8 +135,8 @@ interface Session {
   refusal?: EditRefusal;
   /** The user asked to sync (the retry button): refused edits are sent once more. */
   retryRefused?: boolean;
-  /** How often this sync had marks refused because another writer had moved on (`SEPARATION_ATTEMPTS`). */
-  refusedMarks?: number;
+  /** How often this sync had edits refused with what they need, because another writer had moved on (`SETTLE_ATTEMPTS`). */
+  refusedSettled?: number;
   /** Input is stopped for this record while it is switched (`pauseInput`). */
   inputPause?: InputPause;
   /**
@@ -129,6 +152,10 @@ interface Session {
    * never build on it, so it is not in the journal: a refused one is dropped, a newer one replaces it.
    */
   repair?: { update: string; operationId: string };
+  /** The ink of a shared 2.1 material: the accepted state and the unsent combined writes (`InkSession`). */
+  ink?: InkSession;
+  stagingInk?: string;
+  startingNotebook?: SigmaDocument;
 }
 /** Input stopped for a switch of a record, until every window that may write has answered (`inputPaused`). */
 interface InputPause {
@@ -138,21 +165,23 @@ interface InputPause {
 }
 /** How long windows get to stop input and save what they took before a switch of a record is given up. */
 const INPUT_PAUSE_TIMEOUT_MS = 15_000;
-/** Whether a saved document is `device` (its id and title aside, which a copy has its own of). */
+/** The material went on to a format that only a newer app reads. */
+const NEWER_FORMAT = "NEWER_FORMAT_REQUIRES_UPDATE";
+/** Whether a saved document is `device`, its strokes too (its id and title aside, which a copy has its own of). */
 function holdsVersion(saved: SigmaDocument | null | undefined, device: SigmaDocument): boolean {
-  return Boolean(saved && areSigmaDocumentsEquivalent(saved, { ...device, docId: saved.docId, metadata: { ...device.metadata, title: saved.metadata.title } }));
+  return Boolean(saved && areWholeDocumentsEquivalent(saved, { ...device, docId: saved.docId, metadata: { ...device.metadata, title: saved.metadata.title } }));
 }
 /**
  * Unsent edits the server refused (`isEditRefusal`), also as one merged update (MISS.md R21). Kept beside
  * the document's journal, so a restart does not send them again either: they are tried again when they
  * change (`key`), when the app or the server is updated, or when the user retries. Edits refused only for
- * repeating a reference are also tried again when another writer's edit arrives (`document`).
+ * what they make together with another writer's are also tried again when another one arrives (`document`).
  */
 interface EditRefusal {
   version: 1;
   /** The unsent edits that were refused (`outboxKey`). */
   key: string;
-  /** What this device's document held at that try (`documentVersion`), when the references alone were refused. */
+  /** What this device's document held at that try (`documentVersion`), for a `MergeRefusal`. */
   document?: string;
   appVersion: string | null;
   /**
@@ -171,22 +200,17 @@ interface EditRefusal {
   at: string;
 }
 const REFUSAL_FILE = "refused.json";
-/** The server refused an edit for repeating an id: a reference's (MISS.md R37), or another one. */
-const isRepeatedIdRefusal = (error: unknown): error is CollaborationHttpError => isEditRefusal(error) && error.details.reason === REPEATED_ID;
+/** The server refused an edit for what it makes together with another writer's: a repeated id (MISS.md R37), or text before the first page (R43). */
+const isMergeRefusal = (error: unknown): error is CollaborationHttpError => isEditRefusal(error) && isMergeReason(error.details.reason);
 /**
- * The server refused edits for nothing but a reference they repeat with another writer's edit, and they could not be
- * sent separated either (`sendSeparated`). `document`: what this device's document held then.
+ * The server refused edits for nothing but what they make together with another writer's, and they could not be sent with
+ * what that needs either (`sendSettled`). `document`: what this device's document held then.
  */
-class RepeatedReferenceRefusal extends CollaborationHttpError {
+class MergeRefusal extends CollaborationHttpError {
   constructor(refusal: CollaborationHttpError, readonly document: string) {
     super(refusal.message, refusal.status, refusal.retryAfterMs, refusal.details);
   }
 }
-/**
- * How many times one sync, whichever edits it sends and however, gets marks refused by writers who keep moving the
- * reference. The edits then wait for what those writers did.
- */
-const SEPARATION_ATTEMPTS = 3;
 /** A refusal's code, status and reason as they are kept and logged: the reason rebuilt from known words only. */
 function refusalCause(error: CollaborationHttpError): Pick<EditRefusal, "code" | "status" | "reason"> {
   const reason = readRefusalReason(error.details.reason);
@@ -430,7 +454,8 @@ export class CollaborationSessions {
       this.retry = setInterval(() => {
         if (this.auth?.user())
           for (const [fileId, session] of this.sessions)
-            if (this.needsRetry(fileId, session))
+            if (session.outdated) this.followEpoch(fileId, session);
+            else if (this.needsRetry(fileId, session))
               void this.backgroundFlush(fileId);
       }, 5000);
       this.retry.unref();
@@ -439,8 +464,8 @@ export class CollaborationSessions {
   private needsRetry(fileId: string, session: Session): boolean {
     const entry = this.registry.files[fileId];
     if (Date.now() < (session.retryAt ?? 0)) return false;
-    if (session.stopped || session.failed || entry.staged || entry.actorId !== this.auth?.user()?.id) return false;
-    if (!entry.initialized || session.journal.outbox().length || session.repair ||
+    if (session.stopped || session.failed || session.outdated || entry.staged || entry.actorId !== this.auth?.user()?.id) return false;
+    if (!entry.initialized || session.journal.outbox().length || session.ink?.pending().length || session.repair ||
       (session.pendingAssetRevision ?? 0) !== (session.uploadedAssetRevision ?? 0)) return true;
     // Closed, clean documents catch up when viewed again. Only mounted views
     // need periodic reconciliation; durable pending work is retried above.
@@ -463,6 +488,7 @@ export class CollaborationSessions {
   }
   private async mayHavePendingWork(entry: Registry["files"][string], summary: JournalSummary): Promise<boolean> {
     if (!entry.initialized || entry.staged || summary.pending > 0) return true;
+    if (await hasUnsentInk(path.join(this.directory, "documents", entry.journalDirectory ?? entry.sharedDocumentId, "ink")).catch(() => true)) return true;
     const folder = path.join(this.directory, "assets", summary.binding.sharedDocumentId);
     const files = await fs.readdir(folder).catch(() => []);
     for (const file of files.filter((name) => name.endsWith(".json"))) {
@@ -486,6 +512,7 @@ export class CollaborationSessions {
       tail: Promise.resolve(),
       viewing: (this.viewedFileId === fileId || this.visibleFileIds.has(fileId)) && entry.actorId === this.auth?.user()?.id,
     };
+    if (!entry.initialized) session.startingNotebook = await this.readStartingNotebook(journal);
     const restriction = this.catalogRoles;
     if (restriction && entry.actorId === this.actorId() && restriction.actorId === this.actorId()) {
       const role = restriction.allowed.get(entry.sharedDocumentId);
@@ -499,6 +526,10 @@ export class CollaborationSessions {
       await durableWrite(path.join(journal.directory, REFUSAL_FILE), JSON.stringify(session.refusal)).catch(() => {});
     this.sessions.set(fileId, session);
     if (session.status === "permission-error") this.invalidateCachedVersions(fileId);
+    else if (entry.initialized && entry.actorId === this.actorId() && isSharedNotebook(journal.document)) {
+      const cached = await this.cachedInk(journal);
+      if (cached) await this.openInk(fileId, session, cached);
+    }
     this.dormant.delete(fileId);
     try {
       await this.loadAssets(fileId, false);
@@ -600,9 +631,11 @@ export class CollaborationSessions {
     const session = this.sessions.get(fileId);
     if (!session && this.has(fileId))
       throw new Error("SHARED_SESSION_UNAVAILABLE");
-    return session
-      ? parseSigmaDocument(session.journal.document.project())
-      : undefined;
+    return session && this.deviceDocument(session);
+  }
+  /** What this device has of a record: the body and, of a 2.1 material, its strokes. What is not sent yet is in both. */
+  private deviceDocument(session: Session): SigmaDocument {
+    return session.startingNotebook ?? session.ink?.project(session.journal.document) ?? parseSigmaDocument(session.journal.document.project());
   }
   async boundarySave(
     fileId: string,
@@ -612,7 +645,7 @@ export class CollaborationSessions {
     await session.tail;
     await session.journal.flush();
     // A legacy JSON save is never promoted into a CRDT mutation.
-    if (!areSigmaDocumentsEquivalent(document, this.project(fileId)!))
+    if (!areWholeDocumentsEquivalent(document, this.project(fileId)!))
       return { ok: false, error: "SHARED_SESSION_WRITE_REQUIRED" };
     return { ok: true, revision: 1 };
   }
@@ -666,8 +699,10 @@ export class CollaborationSessions {
       await this.flush(fileId, true);
       return this.describe(fileId);
     }
+    await this.checkNotebookStart(document);
+    await assertShareable(document);
     const local = await this.local.loadDocumentForSharing(fileId);
-    if (!local || local.docId !== document.docId)
+    if (!local || local.docId !== document.docId || local.version !== document.version)
       throw new Error("INVALID_DOCUMENT");
     const intentPath = path.join(this.directory, `initialize-${fileId}.json`);
     let operationId: string;
@@ -711,7 +746,7 @@ export class CollaborationSessions {
         throw error;
       const shared = new SharedDocument();
       const normalized = await this.prepareInitialAssets(created.id, document);
-      shared.initialize(shareableValue(normalized), {
+      shared.initialize(await this.initialValue(directory, normalized), {
         sharedDocumentId: created.id,
         epoch: created.epoch,
       });
@@ -740,6 +775,7 @@ export class CollaborationSessions {
     this.sessions.set(fileId, {
       journal,
       role: "owner",
+      startingNotebook: await this.readStartingNotebook(journal),
       status: "syncing",
       tail: Promise.resolve(),
       assets: {},
@@ -763,9 +799,12 @@ export class CollaborationSessions {
     let savedCount = 0, failedCount = 0;
     for (const item of documents) {
       try {
-      const snapshot = await this.request<{ state: string }>(`/documents/${item.id}/recovery`);
+      const snapshot = await this.request<RecoverySnapshot>(`/documents/${item.id}/recovery`);
       const shared = new SharedDocument(fromBase64(snapshot.state, MAX_DOCUMENT_BYTES));
       try {
+        // 2.1 の手書きは本文の外 (まとまりの状態) にある。組が揃わなければ、本文だけで移したことにしない。
+        const chunks = await this.recoveryChunks(item.id, snapshot);
+        const value = withRecoveredInk(item.id, shared, snapshot, chunks);
         const replace = async (value: unknown): Promise<unknown> => {
           if (typeof value === "string" && value.startsWith("sigma-doc-storage://")) {
             const id = value.slice(20);
@@ -777,11 +816,11 @@ export class CollaborationSessions {
           if (!isObject(value)) return value;
           return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([key, child]) => [key, await replace(child)])));
         };
-        const document = parseSigmaDocument(await replace(shared.project()));
+        const document = parseSigmaDocument(await replace(value));
         if (actor !== this.actorId()) throw new Error("ACCOUNT_CHANGED");
         // Stable identity makes a failed online deletion retryable after restart
         // without repeatedly creating the same local copy.
-        const docId = `doc_recovered_${createHash("sha256").update(JSON.stringify([actor, item.id, snapshot.state])).digest("hex")}`;
+        const docId = `doc_recovered_${createHash("sha256").update(JSON.stringify([actor, item.id, snapshot.state, ...(chunks.length ? [chunks] : [])])).digest("hex")}`;
         // Not into a workspace I share, where the catalog would upload it again.
         const place = await this.local.privateFilePlace();
         await this.local.withLocalLibrary(async () => {
@@ -789,12 +828,13 @@ export class CollaborationSessions {
           let verified = false;
           for (const file of candidates) {
             const saved = await this.local.loadDocument(file.fileId).catch(() => null);
-            if (saved && areSigmaDocumentsEquivalent(saved, { ...document, docId, metadata: { ...document.metadata, title: saved.metadata.title } })) { verified = true; break; }
+            if (saved && matchesInkSet(saved, snapshot.ink?.set) && areSigmaDocumentsEquivalent(saved, { ...document, docId, metadata: { ...document.metadata, title: saved.metadata.title } })) { verified = true; break; }
           }
           if (!verified) {
             const created = await this.local.createFileFromDocument({ ...place, document: { ...document, docId } });
             const saved = await this.local.loadDocument(created.file.fileId);
-            if (!saved || !areSigmaDocumentsEquivalent(saved, created.document)) throw new Error("LOCAL_RECOVERY_VERIFY_FAILED");
+            // 線は組と ID・本数・hash まで揃っていること (手書きが欠けたまま削除へ進まない)。
+            if (!saved || !areSigmaDocumentsEquivalent(saved, created.document) || !matchesInkSet(saved, snapshot.ink?.set)) throw new Error("LOCAL_RECOVERY_VERIFY_FAILED");
           }
         });
         if (actor !== this.actorId()) throw new Error("ACCOUNT_CHANGED");
@@ -809,6 +849,21 @@ export class CollaborationSessions {
       }
     }
     return { saved: savedCount, failed: failedCount };
+  }
+  /** ロックされた 2.1 の教材の、組に並ぶまとまりの状態 (`GET recovery/chunks` をページごとに)。組が無ければ空。 */
+  private async recoveryChunks(id: string, snapshot: RecoverySnapshot): Promise<RecoveryChunk[]> {
+    const set = snapshot.ink?.set;
+    if (!set?.chunks.length) return [];
+    const chunks: RecoveryChunk[] = [];
+    let after: string | undefined;
+    for (let page = 0; page <= set.chunks.length; page++) {
+      const query = `set=${encodeURIComponent(String(set.revision))}${after ? `&after=${encodeURIComponent(after)}` : ""}`;
+      const response = await this.request<{ chunks: RecoveryChunk[]; next?: string }>(`/documents/${id}/recovery/chunks?${query}`);
+      chunks.push(...response.chunks);
+      if (!response.next) return chunks;
+      after = response.next;
+    }
+    throw new Error("PROTOCOL_ERROR");
   }
   async retainLocal(fileId: string): Promise<void> {
     const entry = this.registry.files[fileId];
@@ -894,6 +949,8 @@ export class CollaborationSessions {
       if (this.registry.files[fileId].actorId !== actorId || this.registry.files[fileId].sharedDocumentId !== sharedDocumentId) throw new Error("SESSION_IDENTITY_MISMATCH");
       return;
     }
+    await this.checkNotebookStart(document);
+    await assertShareable(document);
     const directory = path.join(this.directory, "documents", sharedDocumentId);
     let journal: SharedDocumentJournal;
     try { journal = await SharedDocumentJournal.open(directory); }
@@ -901,7 +958,7 @@ export class CollaborationSessions {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       const normalized = await this.prepareInitialAssets(sharedDocumentId, document);
       const shared = new SharedDocument();
-      shared.initialize(shareableValue(normalized), { sharedDocumentId, epoch: 1 });
+      shared.initialize(await this.initialValue(directory, normalized), { sharedDocumentId, epoch: 1 });
       journal = await SharedDocumentJournal.create(directory, { localFileId: fileId, docId: document.docId, sharedDocumentId, epoch: 1, protocol: 1 }, shared);
     }
     if (journal.binding.localFileId !== fileId || journal.binding.docId !== document.docId) throw new Error("SESSION_IDENTITY_MISMATCH");
@@ -914,7 +971,7 @@ export class CollaborationSessions {
     await this.commitRegistry((draft) => {
       draft.files[fileId] = { sharedDocumentId, actorId, role: "editor", operationId, initialized: false, staged };
     });
-    this.sessions.set(fileId, { journal, role: "editor", status: "syncing", tail: Promise.resolve(), assets: {}, viewing: (this.viewedFileId === fileId || this.visibleFileIds.has(fileId)) });
+    this.sessions.set(fileId, { journal, startingNotebook: await this.readStartingNotebook(journal), role: "editor", status: "syncing", tail: Promise.resolve(), assets: {}, viewing: (this.viewedFileId === fileId || this.visibleFileIds.has(fileId)) });
     await this.loadAssets(fileId, false);
   }
   async activateCatalogDocuments(fileIds: string[]): Promise<void> {
@@ -966,7 +1023,7 @@ export class CollaborationSessions {
         if (useLocal && session) for (const pending of session.journal.outbox()) {
           shared.applyUpdate(fromBase64(pending.update, MAX_UPDATE_BYTES));
         }
-        document = parseMergedDocument(shared);
+        ({ document } = readMerged(shared));
       } finally { shared.destroy(); }
     } catch (error) {
       // Offline access keeps the same account's already-opened document available.
@@ -1141,11 +1198,12 @@ export class CollaborationSessions {
     kind: "manual" | "undo" | "redo",
     epoch: number,
     journal?: string,
+    pairedInk?: InkIntent,
     /** False for a title that comes from the catalog's side (`retitle`). */
     reportTitle = true,
   ): Promise<void> {
     const session = this.sessions.get(fileId);
-    if (!session) return this.session(fileId).then(() => this.update(fileId, encoded, operationId, kind, epoch, journal, reportTitle));
+    if (!session) return this.session(fileId).then(() => this.update(fileId, encoded, operationId, kind, epoch, journal, pairedInk, reportTitle));
     // An edit of the record this one replaced by following the server's version: its window had not
     // taken the new record yet. It is kept in that record and its copy, in that record's order.
     const from = session.followedFrom;
@@ -1163,29 +1221,12 @@ export class CollaborationSessions {
         session.role === "viewer" ||
         session.stopped ||
         session.failed ||
-        session.status === "permission-error" ||
-        session.status === "epoch-error"
+        session.status === "permission-error"
       )
         throw new Error("READ_ONLY");
       this.status(fileId, "local-saving");
       try {
-        const check = (content: Uint8Array) => session.journal.document.prepareUpdate(
-          content,
-          (document) => {
-            parseSigmaDocument(document);
-          },
-        ).destroy();
-        const written = fromBase64(encoded);
-        let update = written;
-        let marks: Uint8Array | undefined;
-        try {
-          check(written);
-        } catch (error) {
-          if (!isRepeatedIdError(error)) throw error;
-          marks = separateWrittenReferences(session.journal.document, written);
-          if (marks) update = mergeOperationUpdates([written, marks]);
-          check(update);
-        }
+        const { update, marks } = this.checkWritten(fileId, session, encoded);
         await this.adoptForeignAssets(fileId, updateAssetReferences([update]));
         const identity: OperationIdentity = {
           operationId,
@@ -1193,10 +1234,18 @@ export class CollaborationSessions {
           kind,
         };
         const title = session.journal.document.title();
+        // queue-ink follows update over IPC. An in-flight sync can see the journal before that
+        // second call. Persist its other half first so even a restart cannot send the page alone.
+        if (pairedInk) {
+          if (!session.ink || !pairedInk.unplace.length) throw new Error("INVALID_INK_INTENT");
+          session.stagingInk = operationId;
+          await durableWrite(path.join(session.journal.directory, "paired-ink.json"), JSON.stringify({ operationId, intent: pairedInk, kind }));
+        }
         await session.journal.append(update, identity, true);
+        if (pairedInk) await this.finishInkPair(session);
         this.contentChanged(fileId, "edit", operationId);
         if (reportTitle) await this.titleChanged(fileId, title, kind !== "manual");
-        this.emit({ type: "update", fileId, epoch: session.journal.binding.epoch, update: toBase64(written), ...(marks ? { marks: toBase64(marks) } : {}), identity });
+        this.emit({ type: "update", fileId, epoch: session.journal.binding.epoch, update: encoded, ...(marks ? { marks: toBase64(marks) } : {}), identity });
         // Refused edits keep saying so (and where to look) until they are tried again.
         this.status(fileId, session.refusal ? "sync-rejected" : "local-saved");
         void this.backgroundFlush(fileId);
@@ -1207,6 +1256,26 @@ export class CollaborationSessions {
         throw error;
       }
     });
+  }
+  /** An edit of a window as the journal takes it: with the `marks` that it needs beside edits which that window had not received. */
+  private checkWritten(fileId: string, { journal }: Session, encoded: string): { update: Uint8Array; marks?: Uint8Array } {
+    const check = (update: Uint8Array) => journal.document.prepareUpdate(update, (document) => { parseSigmaDocument(document); }).destroy();
+    const written = fromBase64(encoded);
+    try {
+      check(written);
+      return { update: written };
+    } catch (error) {
+      const candidate = new SharedDocument(journal.document.snapshot());
+      try {
+        const { settled, update } = readWithEdit(candidate, written);
+        if (!settled) throw error;
+        check(update);
+        this.logSettled(fileId, settled, "write");
+        return { update, marks: settled.update };
+      } finally {
+        candidate.destroy();
+      }
+    }
   }
   /** Reports a move of the sync to `protocolTrace`. */
   private traced(action: DeviceProtocolAction, fileId?: string, operationId?: string): void {
@@ -1243,6 +1312,7 @@ export class CollaborationSessions {
     check();
     if (session.journal.document.title() !== from) return false;
     if (to === from) return true;
+    if (session.outdated) throw new Error("READ_ONLY");
     const writer = new SharedDocument(session.journal.document.snapshot());
     let update: Uint8Array;
     try {
@@ -1253,7 +1323,7 @@ export class CollaborationSessions {
     } finally {
       writer.destroy();
     }
-    await this.update(fileId, toBase64(update), randomUUID(), "manual", session.journal.binding.epoch, undefined, false);
+    await this.update(fileId, toBase64(update), randomUUID(), "manual", session.journal.binding.epoch, undefined, undefined, false);
     return true;
   }
   /**
@@ -1290,6 +1360,7 @@ export class CollaborationSessions {
       return;
     }
     if (session.stopped) throw new Error("DOCUMENT_UNAVAILABLE");
+    if (session.outdated) throw new Error("EPOCH_CHANGED");
     if (session.syncing && !manual) return session.syncing;
     if (manual) {
       await session.syncing?.catch(() => {});
@@ -1308,7 +1379,10 @@ export class CollaborationSessions {
             : {});
         session.retryFailures = (session.retryFailures ?? 0) + 1;
         session.retryAt = Date.now() + retryDelay(session.retryFailures, error);
-        this.status(fileId, session.recovery && isAssetRefusal(error) ? "needs-recovery" : syncFailureStatus(error));
+        const refusedInk = session.role === "viewer" && session.refusal?.code === "READ_ONLY" && session.ink?.pending().length;
+        const status = syncFailureStatus(error);
+        if (status === "epoch-error") this.leaveEpoch(fileId, session);
+        else this.status(fileId, refusedInk ? "sync-rejected" : session.recovery && isAssetRefusal(error) ? "needs-recovery" : status);
         throw error;
       })
       .finally(() => {
@@ -1322,9 +1396,9 @@ export class CollaborationSessions {
     if (!this.auth?.user() || this.auth.user()!.id !== entry.actorId)
       throw new Error("AUTH_REQUIRED");
     const prefix = `/documents/${entry.sharedDocumentId}`;
-    session.refusedMarks = 0;
-    // Edits waiting for the user's repair keep saying so while remote changes are pulled (#251).
-    if ((session.status !== "saved" || session.journal.pendingCount()) && !session.recovery && !session.refusal)
+    session.refusedSettled = 0;
+    // Edits waiting for the user's repair keep saying so while remote changes are pulled (#251). After 4409, input stays stopped.
+    if ((session.status !== "saved" || session.journal.pendingCount()) && !session.recovery && !session.refusal && session.status !== "epoch-error")
       this.status(fileId, "syncing");
     await session.tail;
     await this.uploadCachedAssets(fileId);
@@ -1349,7 +1423,10 @@ export class CollaborationSessions {
         state = toBase64(session.journal.document.snapshot());
         await durableWrite(initialFile, state);
       }
+      const target = session.startingNotebook;
+      if (target) await this.checkNotebookStart(target);
       await this.initializeRemote(fileId, prefix, initialFile, state);
+      if (target) await this.finishNotebookStart(fileId, prefix, target);
       await this.changeEntry(fileId, entry, { initialized: true });
     }
     if (session.viewing && !entry.staged) await this.connect(fileId);
@@ -1374,8 +1451,33 @@ export class CollaborationSessions {
     this.traced("sync", fileId);
     // A viewer sends nothing: a repair kept from before is dropped like one the server refuses.
     if (session.role === "viewer") session.repair = undefined;
-    if (session.role === "viewer" && session.journal.outbox().length)
+    if (session.role === "viewer" && session.journal.outbox().length && !isSharedNotebook(session.journal.document))
       throw new Error("READ_ONLY");
+    // A shared 2.1 material: the ink's accepted state is read now, and its unsent writes go with the body edits.
+    if (isSharedNotebook(session.journal.document)) {
+      if (session.ink) await session.ink.refresh();
+      else await this.openInk(fileId, session);
+      await this.cacheInk(session);
+      if (session.startingNotebook) {
+        session.startingNotebook = undefined;
+        await fs.rm(path.join(session.journal.directory, "starting-notebook.json"), { force: true });
+      }
+      // What fails here is tried again at the next exchange. It must not keep the user's edits from being sent.
+      if (session.role !== "viewer")
+        await session.ink!.settlePages().catch((error) => this.logSaveFailure("shared-document-sync-failed", fileId, error, { step: "ink-pages" }));
+      this.emitInk(fileId);
+    }
+    if (session.role === "viewer" && session.ink) {
+      const pending = session.ink.list()[0];
+      if (pending) {
+        const error = new CollaborationHttpError("READ_ONLY", 403, 0, { action: "ink", operationId: pending.request.operationId });
+        if (session.refusal?.operationId !== pending.request.operationId || session.refusal.code !== "READ_ONLY" || session.refusal.status !== error.status) {
+          await this.holdRefusal(fileId, error, [error], false);
+        }
+        throw error;
+      }
+      if (session.journal.pendingCount()) throw new Error("READ_ONLY");
+    }
     await this.sendOutbox(fileId, prefix);
     // A repair goes only after every edit before it: it may build on them. Edits taken meanwhile go first.
     while (session.repair) {
@@ -1389,15 +1491,22 @@ export class CollaborationSessions {
       session.journal.outbox().length ? "local-saved" : "saved",
     );
   }
-  /** Sends the unsent edits in order, in batches. One the server refuses for a repeated reference goes separated. */
+  /** Sends the unsent edits in order, in batches. One the server refuses beside another writer's goes with what the two need together. */
   private async sendBatches(fileId: string, prefix: string): Promise<void> {
     const session = this.require(fileId);
-    // A separated edit leaves at most one behind it, for what its marks wrote over; more than that has no end.
-    let separations = 2 * session.journal.pendingCount();
-    while (session.journal.outbox().length) {
+    // An edit sent so leaves at most one behind it, for what its marks wrote over; more than that has no end.
+    let settled = 2 * session.journal.pendingCount();
+    for (;;) {
+      // Ink and body edits go in the order they were made: the ink waits for the body edits before it, and the
+      // body edits after the first unsent ink write wait for it (`InkSession.bodyLimit`).
+      if (session.ink) await this.sendInk(fileId);
+      const sendable = this.sendableBody(session);
+      if (!sendable.length) {
+        if (session.journal.pendingCount() && !session.stagingInk) throw new Error("INK_PENDING");
+        break;
+      }
       let size = 0;
-      const pending = session.journal
-        .outbox()
+      const pending = sendable
         .slice(0, 32)
         .filter((item) => {
           size += item.update.length + 256;
@@ -1419,43 +1528,220 @@ export class CollaborationSessions {
           })),
         });
       } catch (error) {
-        const refused = isRepeatedIdRefusal(error) && pending.find((item) => item.identity.operationId === error.details.operationId);
-        if (!refused || separations-- === 0) throw error;
-        await this.sendSeparated(fileId, prefix, error, refused.identity, fromBase64(refused.update), [refused.identity.operationId]);
+        const refused = isMergeRefusal(error) && pending.find((item) => item.identity.operationId === error.details.operationId);
+        if (!refused || settled-- === 0) throw error;
+        await this.sendSettled(fileId, prefix, error, refused.identity, fromBase64(refused.update), [refused.identity.operationId]);
         continue;
       }
       validateAcknowledgements(result, pending.map(item => item.identity.operationId));
       for (let index = 0; index < pending.length; index++) {
         const ack = result.acks[index];
         await session.journal.acknowledge(ack.operationId);
+        if (session.ink) {
+          session.ink.applyBody(fromBase64(pending[index].update, MAX_DOCUMENT_BYTES));
+          await session.ink.bodyAccepted(ack.operationId);
+        }
         this.traced("ack", fileId, ack.operationId);
       }
     }
   }
+  private async checkNotebookStart(document: SigmaDocument) {
+    if (!isSigmaDocVersion(document.version)) throw new Error("NEWER_FORMAT_NOT_SHAREABLE");
+    const version = requiredSigmaDocVersion(document);
+    if (version === "2.0" || notebookSharingEnabled(await this.request("/contract"), version)) return;
+    throw new Error("NEWER_FORMAT_NOT_SHAREABLE");
+  }
+  private async initialValue(directory: string, document: SigmaDocument): Promise<ObjectValue> {
+    const value = shareableValue(document);
+    if (document.version === "2.0") return value;
+    const target = parseSigmaDocument(value);
+    await fs.mkdir(directory, { recursive: true });
+    await durableWrite(path.join(directory, "starting-notebook.json"), JSON.stringify(target));
+    return shareableValue(initialNotebookBody(target));
+  }
+  private async readStartingNotebook(journal: SharedDocumentJournal) {
+    if (!isSharedNotebook(journal.document)) return;
+    const value = await fs.readFile(path.join(journal.directory, "starting-notebook.json"), "utf8");
+    const target = parseSigmaDocument(JSON.parse(value));
+    if (target.docId !== journal.binding.docId) throw new Error("SESSION_IDENTITY_MISMATCH");
+    return target;
+  }
+  /** On restart read the accepted set first, including any batch whose response was lost. */
+  private async finishNotebookStart(fileId: string, prefix: string, target: SigmaDocument) {
+    const { sharedDocumentId, epoch } = this.require(fileId).journal.binding;
+    let accepted = await readLatestNotebook(sharedDocumentId, epoch, body => this.ownRequest<InkChunksPage>(fileId, `${prefix}/chunks`, body));
+    try {
+      for (;;) {
+        const made = nextStartInkCommit(accepted, target);
+        if (!made) break;
+        try {
+          const ack = await this.ownRequest<InkCommitAccepted>(fileId, `${prefix}/ink/commit`, made.request);
+          accepted = acceptInkCommit(accepted, made, ack);
+        } catch (error) {
+          made.body.destroy();
+          for (const unit of made.units.values()) unit.destroy();
+          throw error;
+        }
+      }
+    } finally {
+      accepted.body.destroy();
+      for (const unit of accepted.units.values()) unit.destroy();
+    }
+  }
   /**
-   * Sends `update`, which the server refused with `refusal` because it repeats a reference with another writer's edit
-   * (MISS.md R37), as one update with the marks that tell the two apart. The marks `receive` wrote wait after every
-   * other unsent edit, so a server that checks edit by edit meets the repeat first, and all of them may be too large
-   * for one update. `covers`: the unsent edits `update` holds. Throws the refusal when `update` cannot be sent so.
+   * Opens the ink of a shared 2.1 material: the accepted state read from the server (`POST chunks`) and the unsent
+   * combined writes kept beside the journal (`ink/`).
+   */
+  private async openInk(fileId: string, session: Session, cached?: SharedNotebook): Promise<InkSession> {
+    if (session.ink) return session.ink;
+    const { sharedDocumentId, epoch } = session.journal.binding;
+    const prefix = `/documents/${sharedDocumentId}`;
+    const latest = () => readLatestNotebook(sharedDocumentId, epoch, (body) => this.ownRequest<InkChunksPage>(fileId, `${prefix}/chunks`, body));
+    const ink = await InkSession.open(path.join(session.journal.directory, "ink"), cached ?? await latest(), {
+      post: async (request) => {
+        try {
+          return { status: "ok", accepted: await this.ownRequest<InkCommitAccepted>(fileId, `${prefix}/ink/commit`, request) };
+        } catch (error) {
+          if (!isServerRejection(error)) throw error;
+          return { status: "refused", error: error.message, ...(error.details.chunkIds ? { chunkIds: error.details.chunkIds } : {}) };
+        }
+      },
+      latest,
+      choice: inkChoiceOf,
+      // An exchange that is under way then may have begun too early.
+      wake: (after) => void setTimeout(() => void Promise.resolve(session.syncing).catch(() => {}).then(() => {
+        if (!this.lifetime.signal.aborted) return this.backgroundFlush(fileId);
+      }), after).unref(),
+    });
+    session.ink = ink;
+    await this.finishInkPair(session);
+    return ink;
+  }
+  private async finishInkPair(session: Session) {
+    const file = path.join(session.journal.directory, "paired-ink.json");
+    const raw = await fs.readFile(file, "utf8").catch(error => {
+      if (error.code !== "ENOENT") throw error;
+      return undefined;
+    });
+    if (!raw) return;
+    const { operationId, intent, kind } = JSON.parse(raw) as { operationId: string; intent: InkIntent; kind: "manual" | "undo" | "redo" };
+    const outbox = session.journal.outbox();
+    const index = outbox.findIndex(item => item.identity.operationId === operationId);
+    if (index >= 0 && !session.ink!.paired(operationId)) {
+      await session.ink!.queue(intent, outbox[index - 1]?.identity.operationId ?? null, { pairedBody: operationId, kind });
+    }
+    await fs.rm(file, { force: true });
+    session.stagingInk = undefined;
+  }
+  /** Sends the combined ink writes whose body edits before them are taken. A stopped one waits like a refused edit. */
+  private async sendInk(fileId: string): Promise<void> {
+    const session = this.require(fileId);
+    const previous = session.ink!.accepted;
+    const result = await session.ink!.flush(
+      operationId => session.journal.outbox().some(item => item.identity.operationId === operationId),
+      request => this.receive(fileId, request.body!, { operationId: request.operationId, actorId: "remote", kind: request.kind }),
+    );
+    if (session.ink!.accepted !== previous) await this.cacheInk(session);
+    if (result.status === "lost") throw new Error("INK_COMMIT_LOST");
+    if (result.status === "reload") throw new Error("EPOCH_CHANGED");
+    if (result.status === "stopped") {
+      const error = new CollaborationHttpError(result.error, 400, 0, { action: "ink", operationId: result.operationId });
+      await this.holdRefusal(fileId, error, [error], false);
+      throw error;
+    }
+    this.emitInk(fileId);
+  }
+  /** Keep a complete accepted base for offline reopen, separate from the unsent body in the journal. */
+  private cacheInk(session: Session) {
+    return this.serial(session, async () => {
+      const { body, units, revisions, epoch } = session.ink!.accepted;
+      const page: InkChunksPage = {
+        epoch, body: toBase64(body.snapshot()),
+        chunks: [...units].map(([id, unit]) => ({
+          id, state: toBase64(unit.snapshot()), revision: revisions.get(id) ?? 0,
+          strokes: (unit.project() as unknown as SharedInkChunk).strokes.length,
+        })),
+      };
+      await durableWrite(path.join(session.journal.directory, "ink", "accepted.json"), JSON.stringify(page));
+    });
+  }
+  /** The ink as it was last read. `whole`: only when it has every layer that the body places. A missing one is empty. */
+  private async cachedInk(journal: SharedDocumentJournal, whole = true) {
+    const { sharedDocumentId, epoch } = journal.binding;
+    try {
+      const page = JSON.parse(await fs.readFile(path.join(journal.directory, "ink", "accepted.json"), "utf8")) as InkChunksPage;
+      if (page.next) return;
+      const known = new Set(page.chunks.map(chunk => chunk.id));
+      if (whole && placedChunkIds(journal.document.project() as unknown as SigmaDocument).some(id => !known.has(id))) return;
+      const read = await readLatestNotebook(sharedDocumentId, epoch, async () => page);
+      return { ...read, units: withMissingChunks({ body: journal.document, units: read.units }).units };
+    } catch {
+      // A missing or incomplete cache must be fetched again. The outbox remains intact.
+      return;
+    }
+  }
+  private emitInk(fileId: string): void {
+    const ink = this.sessions.get(fileId)?.ink;
+    if (ink) this.emit({ type: "ink", fileId, pending: ink.pending().length, stash: ink.stash().length });
+  }
+  /** The ink a window shows: accepted chunk states, unsent intents and kept strokes. Null for a material without it. */
+  async inkState(fileId: string): Promise<SharedInkState | null> {
+    const ink = this.require(fileId).ink;
+    if (!ink) return null;
+    return {
+      chunks: [...ink.accepted.units].map(([id, unit]) => ({ id, state: toBase64(unit.snapshot()), revision: ink.accepted.revisions.get(id) ?? 0 })),
+      pending: ink.pending(),
+      stash: ink.stash(),
+    };
+  }
+  async takeInkStash(fileId: string): Promise<InkStroke[]> {
+    const ink = this.require(fileId).ink;
+    if (!ink) return [];
+    const strokes = await ink.takeStash();
+    this.emitInk(fileId);
+    return strokes;
+  }
+  /**
+   * Takes an ink edit of a shared 2.1 material from a window: the intent goes after the body edits made before it.
+   * `pairedBody`: the body edit that goes with it (a page removal), which waits for it and takes it back if refused.
+   */
+  async queueInk(fileId: string, intent: InkIntent, options: { kind?: "manual" | "undo" | "redo"; pairedBody?: string } = {}): Promise<void> {
+    const session = this.require(fileId);
+    if (!session.ink) throw new Error("INK_UNAVAILABLE");
+    if (session.role === "viewer" || session.stopped || session.failed) throw new Error("READ_ONLY");
+    const outbox = session.journal.outbox();
+    if (options.pairedBody && (session.ink.paired(options.pairedBody) || !outbox.some(item => item.identity.operationId === options.pairedBody))) return;
+    const after = outbox.filter((item) => item.identity.operationId !== options.pairedBody).at(-1)?.identity.operationId ?? null;
+    await session.ink.queue(intent, after, options);
+    this.status(fileId, session.refusal ? "sync-rejected" : "local-saved");
+    this.emitInk(fileId);
+    void this.backgroundFlush(fileId);
+  }
+  /**
+   * Sends `update`, which the server refused with `refusal` for what it makes together with another writer's edit, as one
+   * update with what the two need (`settleMerge`): marks that tell a repeated reference apart, or the first page. What `receive`
+   * wrote for this waits after every other unsent edit, so a server that checks edit by edit meets the refused one first, and
+   * all of them may be too large for one update. `covers`: the unsent edits `update` holds. Throws the refusal when `update`
+   * cannot be sent so.
    *
-   * The marks are made on the server's document with `update` alone, so they need no later edit. Another writer can
-   * move the reference again before they arrive: they are then made anew, each time on a document that has moved on,
-   * until the sync has had `SEPARATION_ATTEMPTS` of them refused.
+   * It is made on the server's document with `update` alone, so it needs no later edit. Another writer can change the
+   * same place again before it arrives: it is then made anew, each time on a document that has moved on, until the sync has
+   * had `SETTLE_ATTEMPTS` of them refused.
    * Both go under an id of their own: `identity` keeps naming `update` alone. If the answer is lost, the edits are
    * sent again under their own ids, which the server, having them, accepts as nothing.
    */
-  private async sendSeparated(fileId: string, prefix: string, refusal: CollaborationHttpError, identity: OperationIdentity, update: Uint8Array, covers: string[]): Promise<void> {
+  private async sendSettled(fileId: string, prefix: string, refusal: CollaborationHttpError, identity: OperationIdentity, update: Uint8Array, covers: string[]): Promise<void> {
     const session = this.require(fileId);
     let cause = refusal;
     let refusedOn: string | undefined;
     for (let attempt = 1; ; attempt++) {
       // Read before the server's document, which then has all of it: whatever arrives later calls for another try.
       const document = documentVersion(session.journal.document);
-      const made = await this.separateOnServer(fileId, update);
-      // Refused on this very document, or nothing to tell apart: the server means something else.
-      if (made.version === refusedOn || (!made.marks && !made.readable)) throw cause;
+      const made = await this.settleOnServer(fileId, update);
+      // Refused on this very document, or still not to be read: the server means something else.
+      if (!made || made.version === refusedOn) throw cause;
       refusedOn = made.version;
-      if (made.update.byteLength > MAX_UPDATE_BYTES) throw made.readable ? new RepeatedReferenceRefusal(cause, document) : cause;
+      if (made.update.byteLength > MAX_UPDATE_BYTES) throw new MergeRefusal(cause, document);
       const sent: OperationIdentity = { ...identity, operationId: randomUUID() };
       let result: { acks: { operationId: string; seq: number }[] };
       try {
@@ -1468,16 +1754,18 @@ export class CollaborationSessions {
         if (!(error instanceof CollaborationHttpError) || error.details.operationId !== sent.operationId) throw error;
         // The user is told which of the unsent edits it is.
         cause = new CollaborationHttpError(error.message, error.status, error.retryAfterMs, { ...error.details, operationId: identity.operationId });
-        if (!isRepeatedIdRefusal(cause) || !made.readable) throw cause;
-        session.refusedMarks = (session.refusedMarks ?? 0) + 1;
-        if (session.refusedMarks >= SEPARATION_ATTEMPTS) throw new RepeatedReferenceRefusal(cause, document);
+        if (!isMergeRefusal(cause)) throw cause;
+        session.refusedSettled = (session.refusedSettled ?? 0) + 1;
+        if (session.refusedSettled >= SETTLE_ATTEMPTS) throw new MergeRefusal(cause, document);
         continue;
       }
       validateAcknowledgements(result, [sent.operationId]);
       this.logRefusal("shared-document-edit-separated", fileId, refusalCause(refusal), { pending: session.journal.pendingCount(), attempt });
       // Kept before the edits are taken as sent: what the marks wrote over is put back by an edit of its own.
       if (made.marks) await this.receive(fileId, toBase64(made.theirs), sent, made.marks);
+      session.ink?.applyBody(made.update);
       for (const operationId of covers) {
+        await session.ink?.bodyAccepted(operationId);
         await session.journal.acknowledge(operationId);
         this.traced("ack", fileId, operationId);
       }
@@ -1486,10 +1774,10 @@ export class CollaborationSessions {
   }
   /**
    * `update` on the document the server has now: that document's version, the marks it needs there, if any, and both
-   * as one update. `theirs`: what this device lacks of that document; the marks build on it. `readable`: with the
-   * marks, no id is repeated; otherwise it repeats more than references.
+   * as one update. `theirs`: what this device lacks of that document; the marks build on it. Undefined when the two
+   * cannot be read together with marks either.
    */
-  private async separateOnServer(fileId: string, update: Uint8Array): Promise<{ version: string; theirs: Uint8Array; marks?: Uint8Array; update: Uint8Array; readable: boolean }> {
+  private async settleOnServer(fileId: string, update: Uint8Array): Promise<{ version: string; theirs: Uint8Array; marks?: Uint8Array; update: Uint8Array } | undefined> {
     const snapshot = await this.action<{ state: string; role: MemberRole; epoch: number }>(fileId, "snapshot");
     const { journal } = this.require(fileId);
     validateSnapshot(snapshot, journal.binding.sharedDocumentId);
@@ -1497,12 +1785,10 @@ export class CollaborationSessions {
     try {
       const version = documentVersion(document);
       const theirs = document.difference(journal.document.vector());
-      const isOwn = isWrittenAfter(document.vector());
-      document.applyUpdate(update);
-      const marks = separateMergedReferences(document, (character) => !isOwn(character));
-      let readable = true;
-      try { document.project(); } catch { readable = false; }
-      return { version, theirs, marks, update: marks ? mergeOperationUpdates([update, marks]) : update, readable };
+      const { settled, update: together } = readWithEdit(document, update);
+      return { version, theirs, marks: settled?.update, update: together };
+    } catch {
+      return undefined;
     } finally {
       document.destroy();
     }
@@ -1546,7 +1832,7 @@ export class CollaborationSessions {
     }
     await this.receive(fileId, repair.update, identity);
   }
-  /** `marks`: what `separateOnServer` made on the state `encoded` brings, for an edit that others here may follow. */
+  /** `marks`: what `settleOnServer` made on the state `encoded` brings, for an edit that others here may follow. */
   private async receive(
     fileId: string,
     encoded: string,
@@ -1559,38 +1845,37 @@ export class CollaborationSessions {
       const update = marks ? mergeOperationUpdates([received, marks]) : received;
       // Snapshots/differences may be larger than a single outbound edit.
       const candidate = new SharedDocument(session.journal.document.snapshot());
-      let separated: Uint8Array | undefined;
+      let own: Uint8Array | undefined;
       try {
         candidate.applyUpdate(received);
-        if (marks) separated = applyMarks(candidate, marks);
-        try {
-          parseSigmaDocument(candidate.project());
-        } catch (error) {
-          // The server's own document never repeats a reference: an edit waiting on this device does.
-          if (!isRepeatedIdError(error) || session.role === "viewer") throw error;
-          const written = separateMergedReferences(candidate, isWrittenAfter(session.journal.document.vector()));
-          separated = separated && written ? mergeOperationUpdates([separated, written]) : written ?? separated;
-          parseSigmaDocument(candidate.project());
+        if (marks) own = applyMarks(candidate, marks);
+        // The server's own document can always be read: what cannot is an edit waiting on this device beside it.
+        const { settled } = readMerged(candidate, isWrittenAfter(session.journal.document.vector()));
+        if (settled) {
+          this.logSettled(fileId, settled, "receive");
+          own = own ? mergeOperationUpdates([own, settled.update]) : settled.update;
         }
       } finally {
         candidate.destroy();
       }
       if (update.length <= 2) return;
-      // This device's own edit, sent after the ones it follows from. Kept first: without `update` it changes
-      // nothing yet, while `update` without it could not be read back after a stop between the two.
-      if (separated) {
+      // This device's own edit, sent after the ones it follows from. Kept first: without `update` the material can
+      // still be read, while `update` without it could not be read back after a stop between the two.
+      if (own) {
         const operationId = randomUUID();
-        await session.journal.append(separated, { operationId, actorId: this.registry.files[fileId].actorId, kind: "manual" }, true);
+        await session.journal.append(own, { operationId, actorId: this.registry.files[fileId].actorId, kind: "manual" }, true);
         this.contentChanged(fileId, "edit", operationId);
       }
       await session.journal.append(update, identity, false);
+      // The server's edit is accepted state: the ink's copy takes it too (never this device's unsent edits).
+      session.ink?.applyBody(received);
       let approvalIds: string[] | undefined;
       if (identity.kind === "ai" && identity.actorId === this.registry.files[fileId].actorId && /^[0-9a-f-]{36}$/i.test(identity.operationId)) {
         try { approvalIds = JSON.parse(await fs.readFile(path.join(session.journal.directory, `approval-${identity.operationId}.json`), "utf8")) as string[]; } catch { /* A different local window may not own this private proposal. */ }
       }
-      const written = [marks, separated].filter((part) => part !== undefined);
+      const written = [marks, own].filter((part) => part !== undefined);
       this.emit({ type: "update", fileId, epoch: session.journal.binding.epoch, update: encoded, ...(written.length ? { marks: toBase64(mergeOperationUpdates(written)) } : {}), identity, approvalIds }, this.approvalWindows.get(identity.operationId));
-      if (separated) void this.backgroundFlush(fileId);
+      if (own) void this.backgroundFlush(fileId);
     });
   }
   private async connect(fileId: string): Promise<void> {
@@ -1600,7 +1885,7 @@ export class CollaborationSessions {
       session.socket?.readyState === WebSocket.CONNECTING
     )
       return;
-    if (!session.viewing) return;
+    if (!session.viewing || session.outdated) return;
     const generation = (session.connectionGeneration ?? 0) + 1;
     session.connectionGeneration = generation;
     const url = new URL(
@@ -1620,6 +1905,8 @@ export class CollaborationSessions {
       handshakeTimeout: 10_000,
     });
     session.socket = socket;
+    /** The server's first word on a connection (`ready`) says which epoch the connection is of. */
+    let greeted = false;
     socket.on("message", (data) => {
       if (this.sessions.get(fileId) !== session || session.stopped || session.socket !== socket) return;
       try {
@@ -1634,15 +1921,36 @@ export class CollaborationSessions {
           participants?: PresenceParticipant[];
           state?: unknown;
         };
+        if (event.type === "ready" && Number.isInteger(event.epoch)) {
+          if (event.epoch !== session.journal.binding.epoch) return this.leaveEpoch(fileId, session);
+          greeted = true;
+        }
         if (event.type === "update" && event.update && event.identity) {
           // The server took this edit just now: the material changed now, whether or not it can be read here.
           this.contentChanged(fileId, "push", event.identity.operationId);
-          void this.receive(fileId, event.update, event.identity).catch(() => {
-            // Taken at the next retry (`needsRetry`) with the rest of the server's edits, not a minute later.
+          if (greeted) {
+            void this.receive(fileId, event.update, event.identity).catch(() => {
+              // Taken at the next retry (`needsRetry`) with the rest of the server's edits, not a minute later.
+              session.lastSynchronizedAt = 0;
+              this.status(fileId, "save-error");
+            });
+          } else {
+            // So is what comes before `ready`. It can be of the next epoch, and fits this one too: where it removes text, what was
+            // written there and not sent yet would go from the record, and so from the copy.
             session.lastSynchronizedAt = 0;
-            this.status(fileId, "save-error");
-          });
+          }
         }
+        if (event.type === "inkUpdate" && session.ink) {
+          const message = event as unknown as { chunkId?: unknown; update?: unknown; seq?: unknown };
+          if (typeof message.chunkId === "string" && typeof message.update === "string" && Number.isInteger(message.seq)) {
+            // A chunk this device has not read yet is read with the rest at the next sync. So is what comes before `ready`: a
+            // stroke of the next epoch takes the mark of this one away from its chunk, which then could not be read any more.
+            const applied = greeted && session.ink.applyChunk({ chunkId: message.chunkId, update: message.update, seq: message.seq as number });
+            void (applied ? Promise.resolve() : session.ink.refresh()).then(() => this.cacheInk(session))
+              .then(() => this.emitInk(fileId), () => { session.lastSynchronizedAt = 0; });
+          }
+        }
+        if (event.type === "inkSet") this.emitInk(fileId);
         if (event.type === "role" && event.role) {
           session.role = event.role;
           if (this.registry.files[fileId].role !== event.role) {
@@ -1683,6 +1991,8 @@ export class CollaborationSessions {
       if (this.sessions.get(fileId) === session && !session.stopped && session.socket === socket) {
         session.socket = undefined;
         if (session.clientId) this.emit({ type: "roster", fileId, ownClientId: session.clientId, participants: [] });
+        // 4409 only stops the input, and the next request tells whether the epoch is over (`leaveEpoch`). The server can close
+        // a connection of the present epoch like this, for a request that it let in before the switch and comes to after it.
         this.status(
           fileId,
           code === 4409
@@ -1691,11 +2001,93 @@ export class CollaborationSessions {
               ? "permission-error"
               : "offline",
         );
+        if (code === 4409) void this.askEpoch(fileId, session);
       }
     });
     await new Promise<void>((resolve, reject) => {
       socket.once("open", resolve);
       socket.once("error", reject);
+    });
+  }
+  /** Asks at once whether the epoch is over (4409), also while a failed request waits for its next try: input is stopped until the answer. */
+  private async askEpoch(fileId: string, session: Session): Promise<void> {
+    // A server that closes every connection like this is asked at the usual pace. Whoever has stopped input opens the server's version next.
+    if (session.inputPause || Date.now() - (session.askedAt ?? 0) < 5000) return;
+    session.askedAt = Date.now();
+    await session.syncing?.catch(() => {});
+    if (this.sessions.get(fileId) === session) await this.flush(fileId, true).catch(() => {});
+  }
+  /**
+   * The server has said that it is in another epoch than this record (`EPOCH_CHANGED` to a request, or `ready` on a new
+   * connection): the material was restored to an earlier version, or moved to a later format. The server takes nothing of the
+   * record any more, and what it sends is not for it. So nothing more is asked of it, and it takes no input. A window can still
+   * write for the moment until it hears of this: that is kept with the unsent edits. The material as it is now takes its place
+   * at once when nothing is unsent (`followEpoch`), and otherwise when the person wants it (`reload`, `keepCopyAndFollowServer`).
+   */
+  private leaveEpoch(fileId: string, session: Session): void {
+    if (this.sessions.get(fileId) !== session) return;
+    // The server hears nothing more of this record. Since when it waits, and with what, is known here only.
+    if (!session.outdated) {
+      this.logEpoch("shared-document-epoch-ended", fileId, session);
+      // What was refused is the record, not the way on from it.
+      session.retryFailures = 0;
+      session.retryAt = 0;
+    }
+    session.outdated = true;
+    session.connectionGeneration = (session.connectionGeneration ?? 0) + 1;
+    const { socket } = session;
+    if (socket) {
+      this.traced("disconnect", fileId);
+      session.socket = undefined;
+      socket.close(1000, "EPOCH_CHANGED");
+      if (session.clientId) this.emit({ type: "roster", fileId, ownClientId: session.clientId, participants: [] });
+    }
+    this.status(fileId, "epoch-error");
+    this.followEpoch(fileId, session);
+  }
+  /**
+   * Opens the material as it is now in place of a record whose epoch is over, without asking the person: only when it is
+   * certain that this device has nothing which the material lacks (`openEpoch`). Tried again later when the server cannot be reached.
+   */
+  private followEpoch(fileId: string, session: Session): void {
+    if (
+      this.sessions.get(fileId) !== session || !session.outdated || session.held || session.opening || session.inputPause ||
+      session.stopped || session.failed || Date.now() < (session.retryAt ?? 0) || this.registry.files[fileId]?.actorId !== this.actorId()
+    )
+      return;
+    void this.openEpoch(fileId, session, true).catch((error: unknown) => {
+      // Once the material is open, only its first exchange has failed: that is tried again as always.
+      if (this.sessions.get(fileId) !== session || this.lifetime.signal.aborted) return;
+      this.logSaveFailure("shared-document-sync-failed", fileId, error, { step: "next-epoch" });
+      session.retryFailures = (session.retryFailures ?? 0) + 1;
+      // A newer app reads it. Until then the person can still ask, and is told so.
+      session.retryAt = String(error).includes(NEWER_FORMAT) ? Infinity : Date.now() + retryDelay(session.retryFailures, error);
+      if (syncFailureStatus(error) === "permission-error") this.status(fileId, "permission-error");
+    });
+  }
+  /** The record stays until the person has chosen: `unsent`, this device has what the material lacks; `unsure`, that could not be found out. */
+  private holdEpoch(fileId: string, session: Session, cause: "unsent" | "unsure"): void {
+    session.held = true;
+    this.logEpoch("shared-document-epoch-held", fileId, session, { cause });
+    this.status(fileId, "epoch-error");
+    this.emitInk(fileId);
+  }
+  /** Whether a record whose epoch is over has edits, strokes or images that the server does not. */
+  private async hasUnsent(fileId: string, session: Session): Promise<boolean> {
+    const entry = this.registry.files[fileId];
+    if (!entry.initialized || entry.staged) return true;
+    // The app was closed before all strokes of others had come. The server does not give them for this epoch any more, so the
+    // record is shown, and copied, with the ones that are here.
+    if (!session.ink && isSharedNotebook(session.journal.document)) {
+      const cached = await this.cachedInk(session.journal, false);
+      if (cached) await this.openInk(fileId, session, cached);
+    }
+    const { pendingOperations, pendingAssets } = this.syncDetail(session);
+    return pendingOperations + pendingAssets > 0 || (!session.ink && await hasUnsentInk(path.join(session.journal.directory, "ink")));
+  }
+  private logEpoch(event: "shared-document-epoch-ended" | "shared-document-epoch-held" | "shared-document-epoch-followed", fileId: string, session: Session, fields: Record<string, unknown> = {}): void {
+    logLedgerEvent(path.join(path.dirname(this.directory), "data"), event, {
+      fileId, epoch: session.journal.binding.epoch, pending: this.syncDetail(session).pendingOperations, ...fields,
     });
   }
   async approve(fileId: string, approval: SharedApproval, approvalIds?: string[]): Promise<{ seq: number }> {
@@ -1848,6 +2240,70 @@ export class CollaborationSessions {
     session.versionAssets = assets;
     return version;
   }
+  /** 移行だけを行う。用紙は移行後に新しい epoch で選び直す。 */
+  async upgradePaper(fileId: string): Promise<void> {
+    const session = await this.session(fileId);
+    if (session.role === "viewer") throw new Error("READ_ONLY");
+    if (session.ink?.stash().length) throw new Error("DOCUMENT_BUSY");
+    const versions = serverVersions(await this.request("/contract"));
+    if (!versions.includes("2.2")) throw new Error("NEWER_FORMAT_NOT_SHAREABLE");
+    const resume = await this.pauseInput(fileId, session);
+    try {
+      const { journal } = session;
+      const { epoch, sharedDocumentId } = journal.binding;
+      const intent = path.join(journal.directory, "upgrade-2.2.json");
+      // 応答が届かなかった要求は同じ ID と同じ状態で再送。受理済みなら再移行しない。
+      let request: UpgradeRequest | undefined;
+      try {
+        request = JSON.parse(await fs.readFile(intent, "utf8")) as UpgradeRequest;
+        if (request.epoch !== epoch + 1) throw new Error("EPOCH_CHANGED");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+      if (request && (journal.pendingCount() || session.ink?.pending().length)) await this.flush(fileId, true);
+      // Only a refused revision gets a fresh operation. A lost reply must replay the durable request.
+      for (let attempt = 0; ; attempt++) {
+        if (!request) {
+          await this.flush(fileId, true);
+          const snapshot = await this.action<{ state: string; revision: number; epoch: number; role: MemberRole }>(fileId, "snapshot");
+          validateSnapshot(snapshot, sharedDocumentId);
+          if (snapshot.epoch !== epoch) return await this.reload(fileId);
+          if (snapshot.role === "viewer") throw new Error("READ_ONLY");
+          if (!Number.isSafeInteger(snapshot.revision) || snapshot.revision < 0) throw new Error("INVALID_SNAPSHOT_RESPONSE");
+          const body = new SharedDocument(fromBase64(snapshot.state, MAX_DOCUMENT_BYTES));
+          try {
+            const value = body.project();
+            if (value.docId !== journal.binding.docId || value.version !== journal.document.project().version || !isSigmaDocVersion(value.version))
+              throw new Error("DOCUMENT_IDENTITY_CHANGED");
+            request = prepareUpgrade({
+              document: value as unknown as SigmaDocument, sharedDocumentId, epoch, revision: snapshot.revision,
+              targetVersion: "2.2", sigmaDocVersions: versions,
+              pending: journal.pendingCount() + (session.ink?.pending().length ?? 0),
+            });
+          } finally { body.destroy(); }
+          await durableWrite(intent, JSON.stringify(request));
+        }
+        if (this.require(fileId) !== session || session.stopped || session.failed || journal.pendingCount()
+          || session.ink?.pending().length || session.ink?.stash().length) throw new Error("DOCUMENT_BUSY");
+        try {
+          const answer = await this.action<{ epoch: number; revision: number }>(fileId, "upgrade", request);
+          if (answer.epoch !== request.epoch || answer.revision !== 0) throw new Error("INVALID_UPGRADE_RESPONSE");
+        } catch (error) {
+          if (!isServerRejection(error)) throw error;
+          const next = afterUpgrade(request, { status: "refused", error: error.message });
+          if (next !== "reload") {
+            await fs.unlink(intent);
+            if (next !== "retry" || attempt > 0) throw error;
+            request = undefined;
+            continue;
+          }
+        }
+        // 同時移行と再送でも、サーバーが採用した Yjs の状態だけを開く。旧 journal は残る。
+        await this.reload(fileId);
+        return;
+      }
+    } finally { resume(); }
+  }
   async restore(fileId: string, backupId: string): Promise<void> {
     const session = await this.session(fileId);
     const intent = path.join(
@@ -1882,9 +2338,29 @@ export class CollaborationSessions {
     }
   }
   async reload(fileId: string): Promise<void> {
-    const previous = await this.session(fileId);
+    await this.openEpoch(fileId, await this.session(fileId));
+  }
+  /**
+   * Opens the material as it is now in place of `previous`. `unattended`: by the app itself, and only when this device has
+   * nothing that the material lacks (`followEpoch`). One at a time, as two would open the same new record: the second one
+   * finds the material open.
+   */
+  private openEpoch(fileId: string, previous: Session, unattended = false): Promise<void> {
+    const opening = (previous.opening ?? Promise.resolve()).catch(() => {}).then(async () => {
+      if (this.sessions.get(fileId) === previous) await this.openServerEpoch(fileId, previous, unattended);
+    }).finally(() => { if (previous.opening === opening) previous.opening = undefined; });
+    return previous.opening = opening;
+  }
+  private async openServerEpoch(fileId: string, previous: Session, unattended: boolean): Promise<void> {
+    const stays = async () => {
+      if (!unattended) return false;
+      const cause = await this.hasUnsent(fileId, previous).then((unsent) => unsent && "unsent" as const, () => "unsure" as const);
+      if (cause) this.holdEpoch(fileId, previous, cause);
+      return Boolean(cause);
+    };
     await previous.syncing?.catch(() => {});
     await previous.tail;
+    if (await stays()) return;
     const snapshot = await this.action<{
       state: string;
       role: MemberRole;
@@ -1892,19 +2368,49 @@ export class CollaborationSessions {
     }>(fileId, "snapshot");
     validateSnapshot(snapshot, previous.journal.binding.sharedDocumentId);
     if (snapshot.epoch === previous.journal.binding.epoch) {
+      previous.outdated = previous.held = false;
+      previous.retryAt = 0;
       await this.flush(fileId, true);
       return;
     }
     const { journal, journalDirectory } = await this.snapshotJournal(previous, snapshot, `${previous.journal.binding.sharedDocumentId}-epoch-${snapshot.epoch}`);
-    // The old epoch, including unsent edits, remains on disk for explicit local recovery.
-    await previous.journal.compact();
-    await this.commitRegistry((draft) => {
-      const entry = draft.files[fileId];
-      if (!entry) throw new Error("SHARED_SESSION_REQUIRED");
-      draft.files[fileId] = { ...entry, journalDirectory, role: snapshot.role, initialized: true };
-    });
-    this.replaceSession(fileId, previous, journal, snapshot.role);
-    await this.flush(fileId, true);
+    const next = nextSession(previous, journal, snapshot.role);
+    let resume = () => {};
+    let opened = false;
+    try {
+      await carryInkStash(path.join(previous.journal.directory, "ink"), path.join(journal.directory, "ink"));
+      // With its strokes, so that the windows can draw them as soon as they have the material.
+      if (isSharedNotebook(journal.document)) {
+        await this.openInk(fileId, next);
+        await this.cacheInk(next);
+      }
+      // The old epoch, including unsent edits, remains on disk for explicit local recovery.
+      await previous.journal.compact();
+      if (unattended) {
+        const paused = await this.pauseInput(fileId, previous).catch((error: Error) => {
+          // The person is on the way there already.
+          if (error.message !== "DOCUMENT_BUSY" && !this.lifetime.signal.aborted) this.holdEpoch(fileId, previous, "unsure");
+        });
+        if (!paused) return;
+        resume = paused;
+      }
+      // One step in the record's queue: nothing is written into it between the last look at it and the switch.
+      opened = await this.serial(previous, async () => {
+        if (this.sessions.get(fileId) !== previous || await stays()) return false;
+        await this.commitRegistry((draft) => {
+          const entry = draft.files[fileId];
+          if (!entry) throw new Error("SHARED_SESSION_REQUIRED");
+          draft.files[fileId] = { ...entry, journalDirectory, role: snapshot.role, initialized: true };
+        });
+        this.logEpoch("shared-document-epoch-followed", fileId, previous, { to: snapshot.epoch, unattended });
+        this.replaceSession(fileId, previous, next);
+        return true;
+      });
+    } finally {
+      resume();
+      if (!opened) journal.document.destroy();
+    }
+    if (opened) await this.flush(fileId, true);
   }
   /**
    * A journal of the server's `snapshot`, in `journalDirectory`. A journal an earlier attempt prepared there
@@ -1918,12 +2424,19 @@ export class CollaborationSessions {
       fromBase64(snapshot.state, MAX_DOCUMENT_BYTES),
     );
     const binding = { ...previous.journal.binding, epoch: snapshot.epoch };
-    if (
-      shared.identity().sharedDocumentId !== binding.sharedDocumentId ||
-      shared.identity().epoch !== binding.epoch
-    ) {
+    try {
+      if (
+        shared.identity().sharedDocumentId !== binding.sharedDocumentId ||
+        shared.identity().epoch !== binding.epoch
+      )
+        throw new Error("SESSION_IDENTITY_MISMATCH");
+      // A later format is for a newer app. This one keeps the record that it can show.
+      const value = shared.project();
+      if (isNewerSigmaDocVersion(value.version)) throw new Error(NEWER_FORMAT);
+      parseSigmaDocument(value);
+    } catch (error) {
       shared.destroy();
-      throw new Error("SESSION_IDENTITY_MISMATCH");
+      throw error;
     }
     for (let name = journalDirectory; ; name = `${journalDirectory}-${randomUUID().slice(0, 8)}`) {
       const directory = path.join(this.directory, "documents", name);
@@ -1950,19 +2463,12 @@ export class CollaborationSessions {
           .catch(() => console.error("[collaboration] a superseded prepared journal is left unmarked"));
     }
   }
-  /** The file's session continues with `journal`; open editors take it from `reset`. */
-  private replaceSession(fileId: string, previous: Session, journal: SharedDocumentJournal, role: MemberRole, followedFrom?: Session): void {
+  /** The file's session continues with `next`; open editors take it from `reset`. */
+  private replaceSession(fileId: string, previous: Session, next: Session): void {
     previous.stopped = true;
     previous.socket?.close();
-    this.sessions.set(fileId, {
-      journal,
-      role,
-      status: "syncing",
-      tail: Promise.resolve(),
-      assets: previous.assets,
-      viewing: previous.viewing,
-      ...(followedFrom ? { followedFrom } : {}),
-    });
+    next.viewing = previous.viewing;
+    this.sessions.set(fileId, next);
     this.emit({ type: "reset", fileId });
   }
   /** A window that can reach the shared sessions, and so may write to them: `pauseInput` waits for it. */
@@ -2102,6 +2608,7 @@ export class CollaborationSessions {
     }
     let switched: boolean;
     try {
+      await carryInkStash(path.join(previous.journal.directory, "ink"), path.join(journal.directory, "ink"));
       // One step, in the record's queue (no edit lands between the check and the switch: one that came
       // after the copy was made changed the unsent edits, so the next call makes a copy that has it) and
       // in the copy's queue of local saves (no save of the copy lands between them either).
@@ -2122,7 +2629,7 @@ export class CollaborationSessions {
           fileId, copyFileId, pending, retiredJournal: from, journal: intent.journalDirectory,
         });
         previous.followed = { copyFileId, device, title };
-        this.replaceSession(fileId, previous, journal, snapshot.role, previous);
+        this.replaceSession(fileId, previous, { ...nextSession(previous, journal, snapshot.role), followedFrom: previous });
         return true;
       }));
     } catch (error) {
@@ -2149,8 +2656,7 @@ export class CollaborationSessions {
   private async keepFollowedEdit(fileId: string, session: Session, encoded: string, operationId: string, kind: "manual" | "undo" | "redo", epoch: number): Promise<void> {
     const followed = session.followed!;
     if (epoch !== session.journal.binding.epoch) throw new Error("EPOCH_CHANGED");
-    const update = fromBase64(encoded);
-    session.journal.document.prepareUpdate(update, (document) => { parseSigmaDocument(document); }).destroy();
+    const { update } = this.checkWritten(fileId, session, encoded);
     const actorId = this.registry.files[fileId]?.actorId ?? this.actorId();
     if (!actorId) throw new Error("ACCOUNT_CHANGED");
     await session.journal.append(update, { operationId, actorId, kind }, true);
@@ -2254,16 +2760,23 @@ export class CollaborationSessions {
    * The shared document with its images inlined as data URLs (downloading the ones not cached yet).
    * Its `sigma-doc-storage://` ids name images of this shared document only: a local file cannot
    * read them once this session is closed, and another shared document's server refuses them
-   * (`MISSING_ASSET`). A copy made from this carries its own images (#250).
+   * (`MISSING_ASSET`). A copy made from this carries its own images (#250), and its strokes
+   * (MISS.md R41): the first sync reads the ones of a material not opened on this device before.
    */
   async exportDocument(fileId: string): Promise<SigmaDocument> {
     const session = await this.session(fileId);
     await session.tail;
     await this.loadAssets(fileId, true);
+    if (this.lacksInk(session)) await this.flush(fileId, true).catch((error) => { if (this.lacksInk(session)) throw error; });
     return this.exportRecord(session);
+  }
+  /** The body of a 2.1 material places strokes that this device has not read yet. */
+  private lacksInk(session: Session): boolean {
+    return !session.startingNotebook && !session.ink && placedChunkIds(session.journal.document.project() as unknown as SigmaDocument).length > 0;
   }
   /** A record's document with its images inside (`exportDocument`, for a record no longer the file's). */
   private exportRecord(session: Session): SigmaDocument {
+    if (this.lacksInk(session)) throw new Error("INK_UNAVAILABLE");
     const replace = (value: unknown): unknown => {
       if (Array.isArray(value)) return value.map(replace);
       if (!isObject(value)) return value;
@@ -2281,7 +2794,7 @@ export class CollaborationSessions {
         ]),
       );
     };
-    return parseSigmaDocument(replace(parseSigmaDocument(session.journal.document.project())));
+    return parseSigmaDocument(replace(this.deviceDocument(session)));
   }
   async asset(
     fileId: string,
@@ -2576,8 +3089,9 @@ export class CollaborationSessions {
   }
   private syncDetail(session: Session): SyncDetail {
     return {
-      pendingOperations: session.journal.pendingCount(),
+      pendingOperations: session.journal.pendingCount() + (session.ink?.pending().length ?? 0),
       pendingAssets: [...session.unsentAssets ?? []].filter((id) => !session.refusedAssets?.has(id)).length,
+      ...(session.held ? { held: true } : {}),
       ...(session.recovery ? { recovery: { images: session.recovery.images.map((image) => ({ ...image })) } } : {}),
       ...(session.refusal ? { refusal: {
         code: session.refusal.code,
@@ -2601,7 +3115,7 @@ export class CollaborationSessions {
    */
   private async sendOutbox(fileId: string, prefix: string): Promise<void> {
     const session = this.require(fileId);
-    if (!session.journal.pendingCount()) {
+    if (!session.journal.pendingCount() && !session.ink?.pending().length) {
       session.recovery = undefined;
       await this.clearRefusal(session);
       return;
@@ -2621,6 +3135,10 @@ export class CollaborationSessions {
           const count = await this.sendMerged(fileId, prefix);
           if (merged === "asset") this.logAssetRepair(fileId, { merged: count });
           else this.logRefusal("shared-document-edits-merged", fileId, refused ? refusalCause(refused) : held, { merged: count, held: Boolean(held) });
+          if (session.ink) {
+            merged = undefined;
+            continue;
+          }
         } else await this.sendBatches(fileId, prefix);
         session.recovery = undefined;
         session.unresolvedAssets = undefined;
@@ -2642,8 +3160,14 @@ export class CollaborationSessions {
         }
         if (!isEditRefusal(error)) throw error;
         refused ??= error;
-        // Out of tries with marks, they wait for what the other writers did.
-        const mayTry = (session.refusedMarks ?? 0) < SEPARATION_ATTEMPTS;
+        // A refused page removal whose layer already came off: the layer and its strokes go back (`InkSession.bodyRefused`).
+        const refusedId = error.details.operationId;
+        if (session.ink && refusedId && await session.ink.bodyRefused(refusedId, null)) {
+          await this.sendInk(fileId).catch(() => undefined);
+          this.emitInk(fileId);
+        }
+        // Out of tries, they wait for what the other writers did.
+        const mayTry = (session.refusedSettled ?? 0) < SETTLE_ATTEMPTS;
         if (!merged && mayTry && session.journal.pendingCount() > 1 && this.mergedOutbox(session)) {
           merged = "refusal";
           continue;
@@ -2653,19 +3177,39 @@ export class CollaborationSessions {
       }
     }
   }
-  /** Which unsent edits wait: their operation ids, in order. */
+  /** Keep the existing refusal key encoding so a persisted refusal still holds after an upgrade. */
   private outboxKey(session: Session): string {
-    return createHash("sha256").update(JSON.stringify(session.journal.outbox().map((item) => item.identity.operationId))).digest("hex");
+    return createHash("sha256").update(JSON.stringify(this.pendingIds(session))).digest("hex");
+  }
+  private pendingIds(session: Session) {
+    return [...session.journal.outbox().map(item => item.identity.operationId), ...(session.ink?.list().map(item => item.request.operationId) ?? [])];
+  }
+  /** The display position follows the same body/ink ordering as sendableBody and InkSession.flush. */
+  private pendingIdsInSendOrder(session: Session): string[] {
+    const bodyIds = session.journal.outbox().map(item => item.identity.operationId);
+    const bodyPositions = new Map(bodyIds.map((id, index) => [id, index + 1]));
+    const ordered: string[] = [];
+    let bodyIndex = 0;
+    for (const ink of session.ink?.list() ?? []) {
+      const limit = ink.after === null ? 0 : bodyPositions.get(ink.after) ?? 0;
+      while (bodyIndex < limit) ordered.push(bodyIds[bodyIndex++]);
+      ordered.push(ink.request.operationId);
+    }
+    return ordered.concat(bodyIds.slice(bodyIndex));
   }
   /**
    * Whether refused edits are sent again now: they changed, the app or the server was updated, the user asked, or,
-   * for a repeated reference, another writer's edit arrived, which may have moved it out of their way.
+   * for a `MergeRefusal`, another writer's edit arrived, which may have cleared their way.
    */
   private async retriesRefusal(session: Session, held: EditRefusal): Promise<boolean> {
     if (session.retryRefused) {
       session.retryRefused = false;
       return true;
     }
+    // A viewer-only ink refusal was recorded from /sync, not from the ink commit itself.
+    // Once /sync confirms write access again, let the server decide the pending write.
+    if (session.role !== "viewer" && held.code === "READ_ONLY" && held.status === 403 && held.operationId &&
+      session.ink?.list()[0]?.request.operationId === held.operationId) return true;
     if (held.key !== this.outboxKey(session) || held.appVersion !== this.appVersion) return true;
     if (held.document && held.document !== documentVersion(session.journal.document)) return true;
     const revision = await this.serverRevisionHash();
@@ -2678,13 +3222,13 @@ export class CollaborationSessions {
    */
   private async holdRefusal(fileId: string, error: CollaborationHttpError, named: (CollaborationHttpError | string | undefined)[], merged: boolean): Promise<void> {
     const session = this.require(fileId);
-    const ids = session.journal.outbox().map((item) => item.identity.operationId);
+    const ids = this.pendingIdsInSendOrder(session);
     const operationId = named.map((item) => item instanceof CollaborationHttpError ? item.details.operationId : item)
       .find((id): id is string => Boolean(id && ids.includes(id)));
     const refusal: EditRefusal = {
       version: 1,
       key: this.outboxKey(session),
-      ...(error instanceof RepeatedReferenceRefusal ? { document: error.document } : {}),
+      ...(error instanceof MergeRefusal ? { document: error.document } : {}),
       appVersion: this.appVersion,
       serverRevisionHash: await this.serverRevisionHash(),
       ...refusalCause(error),
@@ -2725,6 +3269,10 @@ export class CollaborationSessions {
     this.serverRevisionRead = { value, at: Date.now() };
     return value;
   }
+  /** Counts what this device had to write so that edits made at once can be read together (`settleMerge`, MISS.md R3). */
+  private logSettled(fileId: string, { reason }: Settled, during: "write" | "receive"): void {
+    logLedgerEvent(path.join(path.dirname(this.directory), "data"), "shared-document-merge-settled", { fileId, during, reason });
+  }
   /** Codes and identifiers only (never the material), like every refusal (MISS.md R3, R21). */
   private logRefusal(event: "shared-document-edit-separated" | "shared-document-edits-merged" | "shared-document-edits-held", fileId: string, cause: Pick<EditRefusal, "code" | "status" | "reason"> | undefined, fields: Record<string, unknown>): void {
     logLedgerEvent(path.join(path.dirname(this.directory), "data"), event, {
@@ -2733,9 +3281,18 @@ export class CollaborationSessions {
       ...(cause ? { code: cause.code, status: cause.status, reason: readRefusalReason(cause.reason) ?? cause.code } : {}),
     });
   }
-  /** The unsent edits as one update, when that fits in one operation. */
+  /** Neither batching nor retrying a refusal may move a body edit ahead of an ink write. */
+  private sendableBody(session: Session) {
+    const limit = session.ink?.bodyLimit();
+    const outbox = session.journal.outbox();
+    const staging = session.stagingInk && outbox.findIndex(item => item.identity.operationId === session.stagingInk);
+    const ready = typeof staging === "number" && staging >= 0 ? outbox.slice(0, staging) : outbox;
+    return limit === undefined ? ready : ready.slice(0, limit === null ? 0 : ready.findIndex((item) => item.identity.operationId === limit) + 1);
+  }
+  /** The sendable edits as one update, when that fits in one operation. */
   private mergedOutbox(session: Session): { operationIds: string[]; update: Uint8Array } | undefined {
-    const pending = session.journal.outbox();
+    const pending = this.sendableBody(session);
+    if (pending.length < 2) return undefined;
     const update = mergeOperationUpdates(pending.map((item) => fromBase64(item.update)));
     return update.byteLength > MAX_UPDATE_BYTES ? undefined : { operationIds: pending.map((item) => item.identity.operationId), update };
   }
@@ -2753,14 +3310,16 @@ export class CollaborationSessions {
         operations: [{ ...identity, update: toBase64(merged.update) }],
       });
     } catch (error) {
-      if (!isRepeatedIdRefusal(error)) throw error;
-      await this.sendSeparated(fileId, prefix, error, identity, merged.update, merged.operationIds);
+      if (!isMergeRefusal(error)) throw error;
+      await this.sendSettled(fileId, prefix, error, identity, merged.update, merged.operationIds);
       return merged.operationIds.length;
     }
     validateAcknowledgements(result, [identity.operationId]);
     // The server holds every merged edit now; a crash before the last acknowledgement resends the
     // rest, which the server accepts again as nothing.
+    session.ink?.applyBody(merged.update);
     for (const id of merged.operationIds) {
+      await session.ink?.bodyAccepted(id);
       await session.journal.acknowledge(id);
       this.traced("ack", fileId, id);
     }
@@ -2970,7 +3529,7 @@ export class CollaborationSessions {
   }
   private status(fileId: string, status: SaveState): void {
     const session = this.require(fileId);
-    session.status = session.failed ? "save-error" : status;
+    session.status = session.failed ? "save-error" : session.outdated && status !== "permission-error" ? "epoch-error" : status;
     if (status === "permission-error") this.invalidateCachedVersions(fileId);
     this.emit({
       type: "status",
@@ -3102,14 +3661,18 @@ export class CollaborationSessions {
     return readAccountDeletionFetchResponse(response);
   };
   async previewAccountDeletion(): Promise<AccountDeletionPreviewResult> {
+    const checkAccount = this.accountCheck();
     const result = await previewAccountDeletion(this.accountTransport);
+    checkAccount();
     // Deleted already (e.g. from the CLI): this device keeps a sign-in that no longer works.
     if (result.state === "deleted") await this.signOut();
     return result;
   }
   /** Deletes the account and, once the server has, signs out and forgets the sign-in on this device. */
   async deleteAccount(consent: AccountDeletionConsent): Promise<AccountDeletionResult> {
+    const checkAccount = this.accountCheck();
     const result = await deleteAccount(this.accountTransport, consent);
+    checkAccount();
     if (result.state === "deleted") await this.signOut();
     return result;
   }
@@ -3146,6 +3709,10 @@ export class CollaborationSessions {
     this.lifetime.abort();
     this.auth?.cancelSignIn();
     if (this.retry) clearInterval(this.retry);
+    for (const session of [...this.sessions.values()]) {
+      session.inputPause?.settle(new Error("APP_CLOSED"));
+      await session.opening?.catch(() => {});
+    }
     for (const session of this.sessions.values()) {
       session.socket?.close();
       await session.syncing?.catch(() => {});
@@ -3156,26 +3723,13 @@ export class CollaborationSessions {
   }
 }
 
-/** The document two writers made together, with the references it repeats told apart in `shared`. */
-function parseMergedDocument(shared: SharedDocument): SigmaDocument {
-  try {
-    return parseSigmaDocument(shared.project());
-  } catch (error) {
-    if (!isRepeatedIdError(error)) throw error;
-    separateMergedReferences(shared);
-    return parseSigmaDocument(shared.project());
-  }
+/** The session that goes on with another record of the file (`replaceSession`). */
+function nextSession(previous: Session, journal: SharedDocumentJournal, role: MemberRole): Session {
+  return { journal, role, status: "syncing", tail: Promise.resolve(), assets: previous.assets };
 }
-/** The marks for the references of `update` that repeat those of edits its window had not received. */
-function separateWrittenReferences(document: SharedDocument, update: Uint8Array): Uint8Array | undefined {
-  const candidate = new SharedDocument(document.snapshot());
-  try {
-    candidate.applyUpdate(update);
-    const isOwn = isWrittenAfter(document.vector());
-    return separateMergedReferences(candidate, (character) => !isOwn(character));
-  } finally {
-    candidate.destroy();
-  }
+/** A shared 2.1 material: its ink is synchronized apart from the body (`InkSession`). */
+function isSharedNotebook(shared: SharedDocument): boolean {
+  return isNotebookVersion(shared.project().version);
 }
 /**
  * The first shared state of a local document. A document imported from the problem library repeats
@@ -3199,3 +3753,27 @@ function isPresenceParticipant(value: unknown): value is PresenceParticipant {
 
 const MAX_VERSION_ASSETS = 500;
 
+
+/** ロックされた共有教材の取り出しの応答 (`GET recovery`)。2.1 では組の本文と、確定した組が返る。 */
+interface RecoverySnapshot {
+  state: string;
+  revision?: number;
+  ink?: { set: (InkSet & { revision: number }) | null; pending: boolean };
+}
+interface RecoveryChunk { id: string; state: string }
+
+/** 共有の本文に、組どおりのまとまりの線を戻す。手書きの層があるのに組が無い・揃わない・確定待ちのときは止める。 */
+function withRecoveredInk(sharedDocumentId: string, body: SharedDocument, snapshot: RecoverySnapshot, chunks: readonly RecoveryChunk[]): ObjectValue {
+  const value = body.project();
+  const set = snapshot.ink?.set;
+  if (!placedChunkIds(value as unknown as SigmaDocument).length && !set?.chunks.length && !snapshot.ink?.pending) return value;
+  if (!set || snapshot.ink?.pending) throw new Error("INK_SET_INCOMPLETE");
+  const units = chunks.map((chunk) => {
+    const room = new SharedDocument(fromBase64(chunk.state, MAX_UPDATE_BYTES));
+    try {
+      if (room.identity().sharedDocumentId !== inkChunkSharedId(sharedDocumentId, chunk.id)) throw new Error("PROTOCOL_ERROR");
+      return room.project() as unknown as SharedInkChunk;
+    } finally { room.destroy(); }
+  });
+  return joinInkFromSharing(value as unknown as SigmaDocument, units, set, sharedTextPositions(body)) as unknown as ObjectValue;
+}

@@ -5,6 +5,7 @@ import { SPLASH_MARKER_ATTRIBUTE } from "@/components/StartupSplash";
 import type { SigmaCommentAnchor, SigmaDocument } from "@/features/document";
 import { EXTERNAL_TEXT_RANGE_HIGHLIGHT_EVENT } from "@/features/text-editing";
 import { getShapeBounds } from "@/features/drawing/shape-bounds";
+import { scrollToShownElement } from "@/components/editor/page-canvas/visible-block-pieces";
 import { decodeDocumentLocation } from "@/lib/document-location";
 import { isCommentAnchorOrphan } from "@/lib/comments";
 import { useStableCallback } from "@/lib/react/use-stable-callback";
@@ -33,6 +34,8 @@ export function locationElements(root: HTMLElement, anchor: SigmaCommentAnchor):
     default: return [];
   }
 }
+
+const RANGE_MARK_SELECTOR = ".external-text-range-highlight, .external-text-range-inline-math-highlight";
 
 /** Wait for the requested material and its actual canvas, then reveal once and consume the URL. */
 export function useRequestedDocumentLocation({ ready, fileId, document, root, selectBlock, revealRegion, unavailable }: {
@@ -77,7 +80,7 @@ export function useRequestedDocumentLocation({ ready, fileId, document, root, se
             const shapeId = first.closest("[data-overlay-shape-id]")?.getAttribute("data-overlay-shape-id");
             const shape = doc.current.pageLayout?.overlay?.overlaySnapshot?.shapes.find(s => s.id === shapeId);
             if (shape) region(getShapeBounds(shape));
-          } else first.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+          }
           if (anchor.type === "block" || anchor.type === "inlineMath") select(anchor.blockId);
           if (anchor.type === "textRange") {
             select(anchor.start.blockId);
@@ -86,6 +89,8 @@ export function useRequestedDocumentLocation({ ready, fileId, document, root, se
             window.addEventListener(EXTERNAL_TEXT_RANGE_HIGHLIGHT_EVENT, otherRange);
             window.dispatchEvent(rangeEvent);
           }
+          // 範囲の印は上で付いた。印の行へ送る (段落の始まりは、別のページ・段にあることがある)。
+          if (!whiteboard) scrollToShownElement(first.querySelector<HTMLElement>(RANGE_MARK_SELECTOR) ?? first);
           highlighted = [...new Set(elements)];
           highlighted.forEach(element => element.classList.add("source-reference-focus-pulse"));
         }

@@ -11,6 +11,7 @@
  */
 
 import { stripWrappingMarkdownCodeFence } from "@/features/rendering/core";
+import { FLOW_DX_ATTRIBUTE, FLOW_DY_ATTRIBUTE } from "@/components/editor/page-canvas/flow-probe";
 import { visibleBlockClientRect } from "@/components/editor/page-canvas/visible-block-rect";
 import { getEffectiveZoom } from "@/features/rendering/adapters";
 
@@ -152,6 +153,11 @@ interface FlowPrunePlan {
   units: FlowUnitPruneInfo[];
 }
 
+/** The paragraph whose first line carries the item's marker. */
+function listItemText(element: Element): Element | null {
+  return element.matches("li") ? element.firstElementChild : null;
+}
+
 function cloneVisiblePage(
   source: HTMLElement,
   pageIndex: number,
@@ -183,6 +189,13 @@ function cloneVisiblePage(
       // clipped ink is omitted; an empty text line avoids :empty CSS changing it.
       clone.appendChild(node.ownerDocument!.createTextNode("\u200b"));
       return clone;
+    }
+    const itemText = node instanceof Element ? listItemText(node) : null;
+    const itemRange = itemText ? textPages.get(itemText) : undefined;
+    if (itemRange && (pageIndex < itemRange[0] || pageIndex > itemRange[1])) {
+      // The marker hangs on the first line. A marker larger than the empty line left below would push the
+      // paragraph down, and every following item with it. Its ink is off this page together with the text.
+      (clone as HTMLElement).style.listStyleType = "none";
     }
     for (const child of Array.from(node.childNodes)) {
       const copied = cloneNode(child);
@@ -263,7 +276,7 @@ function appendPrunedFlowChildren(
       }
     }
   }
-  // Preserve `[data-text-run-group]:has(+ [data-text-run-group])` when trailing run units are omitted.
+  // Keep the trailing margin boundary. The cloned unit itself carries data-text-run-continues.
   const trailingGroup = units[lastVisible + 1]?.textRunGroup;
   if (trailingGroup && units[lastVisible].textRunGroup) {
     const sentinel = ownerDoc.createElement("div");
@@ -455,6 +468,9 @@ function measureTextPages(
       || element.querySelector("svg, img:not(.ProseMirror-separator:not([src]):not([srcset])), canvas, video, table, style, math-field")) return;
     const rect = element.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
+    // A marker that already pushes its paragraph down cannot be dropped with the text: keep the item whole.
+    const item = element.parentElement;
+    if (item && listItemText(item) === element && Math.abs(rect.top - item.getBoundingClientRect().top) > 0.5) return;
     // Include descendant boxes (raised formula parts, decorations, transforms),
     // not just the paragraph border. Retain a conservative ink bleed as for shapes.
     let top = rect.top, bottom = rect.bottom;
@@ -525,6 +541,10 @@ export function hydratePagedCodeFragment(clonedCanvas: Element, pageIndex: numbe
     clone.classList.remove("text-flow-box-fragment-source");
     clone.style.removeProperty("--text-flow-box-fragment-visible-height");
     clone.style.removeProperty("--text-flow-box-fragment-hidden-bottom");
+    // 続きの位置は viewport と editor が決める。元のブロックに付いたページ割りのずらしが残ると、二重にずれて帯の外へ出る。
+    for (const property of ["position", "top", "left"]) clone.style.removeProperty(property);
+    clone.removeAttribute(FLOW_DX_ATTRIBUTE);
+    clone.removeAttribute(FLOW_DY_ATTRIBUTE);
     target.replaceChildren(clone);
   });
 }
@@ -537,7 +557,9 @@ export function hydratePagedCodeFragment(clonedCanvas: Element, pageIndex: numbe
  */
 export function compactPagedCodeBlocks(root: Element): void {
   root.querySelectorAll<HTMLElement>(".print-code").forEach((code) => {
-    code.querySelectorAll("[data-code-block-action-button='true']").forEach((button) => button.remove());
+    code.querySelectorAll("[data-code-block-action-button='true']").forEach((button) => {
+      (button.closest(".editor-control-anchor") ?? button).remove();
+    });
     const original = readCodeDomText(code);
     const text = stripWrappingMarkdownCodeFence(original);
     if (hasStyledCodeContent(code)) {

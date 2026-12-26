@@ -10,7 +10,14 @@ import { AgentCliError } from "./agent-client";
 
 const roles = ["body", "heading", "number", "figure", "table"] as const;
 type Role = typeof roles[number];
-const presets = ["juku-print", "tex-print"] as const;
+const presets = ["juku-print", "tex-print", "textbook"] as const;
+/**
+ * `textbook` is the design guide's page (`i18n/dictionaries/ja/material-design.ts`): one text face everywhere but the
+ * headings, and the guide's sizes (pt) where the material names none. The other presets set faces only.
+ */
+export const TEXTBOOK_SIZES = { body: 10.5, title: 18, heading: 12, running: 9 } as const;
+/** What `insert_table` stores for a table given no size. */
+const UNSET_TABLE_SIZE = 15;
 const options = z.object({
   roles: z.array(z.enum(roles)).nonempty().optional(),
   replace: z.enum(["keep", "bundled"]).default("keep"),
@@ -23,7 +30,7 @@ function settings(preset: string, input?: string) {
     return { preset: name, roles: new Set<Role>(parsed.roles ?? roles), replace: parsed.replace };
   } catch {
     throw new AgentCliError("INVALID_INPUT", "書体プリセットまたは対象の指定が正しくありません。",
-      'juku-print / tex-print を選んでください。--input は例として \'{\"roles\":[\"body\",\"heading\",\"number\",\"figure\",\"table\"],\"replace\":\"keep\"}\'、replace は keep / bundled です。');
+      'textbook / juku-print / tex-print を選んでください。--input は例として \'{\"roles\":[\"body\",\"heading\",\"number\",\"figure\",\"table\"],\"replace\":\"keep\"}\'、replace は keep / bundled です。');
   }
 }
 
@@ -59,9 +66,13 @@ export function planTypography(original: SigmaDocument, name: string, input?: st
     fontFamily, changed: 0, matching: 0, preserved: 0, firstPreserved: null as null | { id: string; fontFamily: string },
   });
   const targets = {
-    body: role(config.preset === "tex-print" ? TEX_BODY_FONT_FAMILY : DEFAULT_SERIF_BODY_FONT_FAMILY),
-    heading: role(), number: role(), figure: role(), table: role(),
+    body: role(config.preset === "juku-print" ? DEFAULT_SERIF_BODY_FONT_FAMILY : TEX_BODY_FONT_FAMILY),
+    heading: role(), number: role(),
+    figure: role(config.preset === "textbook" ? TEX_BODY_FONT_FAMILY : undefined),
+    table: role(config.preset === "textbook" ? TEX_BODY_FONT_FAMILY : undefined),
   };
+  const sized = config.preset === "textbook";
+  let sizedRuns = 0;
   const changedIds = new Set<string>();
   let mathRuns = 0;
   let skippedShapes = 0;
@@ -83,8 +94,13 @@ export function planTypography(original: SigmaDocument, name: string, input?: st
     }
   }
 
-  function runs(key: Role, id: string, children?: InlineNode[], inherited?: string) {
+  function runs(key: Role, id: string, children?: InlineNode[], inherited?: string, size?: number) {
     for (const run of children ?? []) {
+      if (sized && size && config.roles.has(key) && run.fontSize === undefined && (run.type === "mathInline" || run.text)) {
+        run.fontSize = size;
+        sizedRuns++;
+        changedIds.add(id);
+      }
       if (run.type === "mathInline") {
         mathRuns++;
       } else if (run.text.trim()) {
@@ -94,17 +110,20 @@ export function planTypography(original: SigmaDocument, name: string, input?: st
     }
   }
 
+  // The running head and foot are the only small text of the page.
+  let bodySize: number = TEXTBOOK_SIZES.body;
   function visit(blocks: SigmaBlock[], inherited?: string, figureId?: string) {
     for (const block of blocks) {
       const id = figureId ?? block.id;
       switch (block.type) {
         case "paragraph":
         case "heading":
-          runs(figureId ? "figure" : block.type === "heading" ? "heading" : "body", id, block.children, inherited);
+          runs(figureId ? "figure" : block.type === "heading" ? "heading" : "body", id, block.children, inherited,
+            figureId ? undefined : block.type === "paragraph" || block.level > 2 ? bodySize : TEXTBOOK_SIZES[block.level === 1 ? "title" : "heading"]);
           break;
         case "list":
           for (const item of block.items) {
-            runs(figureId ? "figure" : "body", figureId ?? item.id, item.children, inherited);
+            runs(figureId ? "figure" : "body", figureId ?? item.id, item.children, inherited, figureId ? undefined : bodySize);
             visit(item.continuations ?? [], inherited, figureId);
             visit(item.nested ?? [], inherited, figureId);
           }
@@ -119,8 +138,8 @@ export function planTypography(original: SigmaDocument, name: string, input?: st
           const frame = resolveBoxFrame(block);
           const styled = boxFrameAppliesFontFamily(block.styleId, frame);
           const titleFamily = styled ? frame.titleFontFamily ?? inherited : inherited;
-          runs("heading", id, block.title, titleFamily);
-          runs("heading", id, block.subtitle, titleFamily);
+          runs("heading", id, block.title, titleFamily, bodySize);
+          runs("heading", id, block.subtitle, titleFamily, bodySize);
           visit(block.blocks, styled ? frame.bodyFontFamily ?? inherited : inherited);
           break;
         }
@@ -138,6 +157,10 @@ export function planTypography(original: SigmaDocument, name: string, input?: st
   }
 
   visit(document.content);
+  if (sized) {
+    bodySize = TEXTBOOK_SIZES.running;
+    for (const region of [document.pageLayout?.header, document.pageLayout?.footer]) visit(region?.blocks ?? []);
+  }
   const shapes = document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
   const blocked = protectedShapes(shapes);
   for (const shape of shapes) {
@@ -146,6 +169,12 @@ export function planTypography(original: SigmaDocument, name: string, input?: st
       skippedShapes++;
     } else if (shape.type === "tableShape") {
       const table = shape.props.table;
+      const cellSize = table.defaultCellStyle.fontSize;
+      if (sized && config.roles.has("table") && (cellSize === undefined || cellSize === UNSET_TABLE_SIZE)) {
+        table.defaultCellStyle.fontSize = TEXTBOOK_SIZES.body;
+        sizedRuns++;
+        changedIds.add(shape.id);
+      }
       for (const cell of table.cells) {
         if (getTableCellFormulaSource(cell) !== null) {
           formulaCells++;
@@ -162,7 +191,7 @@ export function planTypography(original: SigmaDocument, name: string, input?: st
   }
   const typography = {
     preset: config.preset, replace: config.replace, roles: [...config.roles], targets,
-    math: { mode: "preserve", runs: mathRuns }, skippedShapes, formulaCells, changedIds: [...changedIds],
+    math: { mode: "preserve", runs: mathRuns }, ...(sized ? { sizedRuns } : {}), skippedShapes, formulaCells, changedIds: [...changedIds],
   };
   return { document, typography };
 }

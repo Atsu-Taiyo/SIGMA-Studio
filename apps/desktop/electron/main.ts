@@ -1,6 +1,11 @@
 import { authorizePreviewSender, configureTrustedIpc, holdTrustedIpcUntil, ipcMain, isTrustedRendererUrl } from "./trusted-ipc";
 import { fetchProblemSearch } from "./problem-search-client";
-import { app, BrowserWindow, Menu, nativeImage, shell, protocol } from "electron";
+import { app, BrowserWindow, crashReporter, dialog, Menu, nativeImage, shell, protocol } from "electron";
+import {
+  applyEarlyBackgroundLaunchSetup,
+  applyReadyBackgroundLaunchSetup,
+  resolveBackgroundLaunchPolicy,
+} from "./background-launch";
 import crypto from "node:crypto";
 import { fetchProblemSolution } from "./problem-solution-client";
 import { fetchLibraryAccess, fetchLibraryCounts, fetchLibraryPage, fetchLibraryFacets, fetchLibraryProblem, fetchLibrarySearch } from "./problem-library-client";
@@ -12,6 +17,7 @@ import { existsSync, readFileSync, watch, type FSWatcher } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 import { LocalAiEditChatRoomStore } from "./ai-edit-chat-room-store";
+import { AiEditPdfStore } from "./ai-edit-pdf-store";
 import { LocalAiEditRunContextStore, sweepOrphanPerRunContextFiles } from "./ai-edit-run-context";
 import { LocalAiEditRunLogStore } from "./ai-edit-run-log-store";
 import {
@@ -53,7 +59,9 @@ import {
   resolveDesktopPromptLocale,
 } from "./desktop-settings";
 import { AUTO_APPLY_DEFER_MS, shouldDeferAutoApply } from "./auto-apply-defer";
-import { LocalSigmaDocStore, type LocalStoreChangeEvent } from "./local-sigma-doc-store";
+import { DATA_DIR_NAME, LocalSigmaDocStore, type LocalStoreChangeEvent } from "./local-sigma-doc-store";
+import { logRendererConsole, startCrashReporting } from "./crash-reporting";
+import { exportDiagnosticsLogs, registerDiagnosticsIpc } from "./ipc/diagnostics";
 import { appSettingsPart } from "./app-settings-sync";
 import { workspaceKey } from "./authoring-style-sync";
 import { LocalAuthoringStyleStore } from "./authoring-style-store";
@@ -73,20 +81,21 @@ import { registerSettingsIpc } from "./ipc/settings";
 import { registerTikzIpc } from "./ipc/tikz";
 import { assertUsableCliBinPath } from "./cli-spawn";
 import { registerCodexIpc } from "./ipc/codex";
+import { AiEditPdfPreviews } from "./ai-edit-pdf-preview";
 import { registerAiEditIpc } from "./ipc/ai-edit";
 import { registerAiUsageIpc } from "./ipc/ai-usage";
 import { AiUsageStore } from "./ai-usage-store";
 import { claudeUsageFromRateLimitInfo, codexUsageFromRateLimits } from "@/lib/ai/ai-usage";
 import type { AiProvider } from "@/lib/ai/ai-providers";
 import { registerAuthoringStyleIpc } from "./ipc/authoring-style";
-import { runToollessPrompt } from "./ai-skill-draft";
+import { runToollessPrompt, stopCodexDrafts } from "./ai-skill-draft";
 import { registerAiResourcesIpc } from "./ipc/ai-resources";
 import { registerFileIpc } from "./ipc/file";
 import { ApplicationFontStore } from "./application-font-store";
 import { extensionsBuildConfig } from "./plugins/config";
 import { PluginHost } from "./plugins/host";
 import { printPreviewReadyScript } from "./print-preview-ready";
-import { DOCUMENT_MEASUREMENT_TIMEOUT_MS, PRINT_PREVIEW_TIMEOUT_MS } from "@/lib/print-preparation";
+import { DOCUMENT_MEASUREMENT_TIMEOUT_MS, PRINT_PREPARATION_TIMEOUT_MS, PRINT_PREVIEW_TIMEOUT_MS } from "@/lib/print-preparation";
 import { documentMeasurementScript } from "./plugins/document-measurement";
 import { registerPluginIpc } from "./ipc/plugins";
 import { ExternalDocumentOpenQueue, forwardedLaunchRequests, launchRequestsFromArgv } from "./external-document-open";
@@ -96,7 +105,7 @@ import { registerMaterialsIpc } from "./ipc/materials";
 import { registerStorageIpc } from "./ipc/storage";
 import { DesktopSharedCatalog } from "./collaboration/catalog";
 import { catalogSessionsPort } from "./collaboration/catalog-port";
-import { SHARE_LINK_SCHEME } from "@/features/collaboration/model/share-link";
+import { registerLinkProtocol } from "./link-protocol";
 import { ShareLinkQueue } from "./collaboration/share-link-queue";
 import { registerCatalogIpc } from "./collaboration/catalog-ipc";
 import { CollaborationSessions } from "./collaboration/sessions";
@@ -108,10 +117,12 @@ import { createProposalApprovalCoordinator } from "./proposal-approval";
 import { registerWorkspacePreviewIpc, removeRetiredWorkspacePreviewCaches } from "./ipc/workspace-preview";
 import { registerWorkspaceSearchIpc } from "./ipc/workspace-search";
 import { createWorkspaceBodySearchService } from "./workspace-body-search";
+import { createRendererCrashRecovery } from "./renderer-crash-recovery";
 import { createWindowCloseHandshake, type WindowCloseHandshake } from "./window-close-handshake";
 import {
   getPageMetrics,
   PAGE_GAP_PX,
+  type OutputProfileName,
   type SigmaDocument,
 } from "@/features/document";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
@@ -130,14 +141,18 @@ const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 app.setName(APP_NAME);
 loadElectronEnvFiles();
 const DEV_SERVER_URL = resolveDevServerUrl(app.isPackaged, process.env.SIGMA_STUDIO_DEV_SERVER_URL);
-// Unpackaged launches (electron:dev restarts, electron:preview, Playwright specs and manual
-// verification) must not take focus from the editor or terminal the developer is typing in.
-// Windows appear without activating the app; Playwright's focus emulation keeps the page focused.
-const OPEN_WINDOWS_INACTIVE = !app.isPackaged;
-// Automated runs can also keep the window out of the way: the app starts hidden like ⌘H, keeps
-// rendering for Playwright, and its Dock icon brings it back for watching.
-let hideOnFirstWindow = OPEN_WINDOWS_INACTIVE && process.platform === "darwin"
-  && process.env.SIGMA_STUDIO_LAUNCH_HIDDEN === "1";
+// Background test mode: explicit SIGMA env/flags (SIGMA_HEADLESS=1 / SIGMA_BACKGROUND_TEST=1 /
+// SIGMA_STUDIO_LAUNCH_HIDDEN=1 / --headless / --background-test) apply to both unpackaged and
+// packaged builds; generic PLAYWRIGHT=1 / NODE_ENV=test apply only to unpackaged builds (explicitly
+// overridden by SIGMA_SHOW_WINDOW=1 / SIGMA_STUDIO_LAUNCH_HIDDEN=0 / --show-window).
+// Must run synchronously before `app.whenReady()` so macOS never activates or flashes a Dock icon.
+const BACKGROUND_LAUNCH = resolveBackgroundLaunchPolicy({
+  env: process.env,
+  argv: process.argv,
+  isPackaged: app.isPackaged,
+  platform: process.platform,
+});
+applyEarlyBackgroundLaunchSetup(app, BACKGROUND_LAUNCH);
 if (DEV_SERVER_URL) {
   createInterface({ input: process.stdin }).on("line", (line) => {
     if (line === "sigma:quit") app.quit();
@@ -155,6 +170,20 @@ if (!hasSingleInstanceLock) {
     console.error("[desktop] This development data directory is already open in another instance.");
     app.exit(1);
   } else app.exit(0);
+}
+// 落ちたときとエラーの記録 (手元のログと Sentry)。ほかの準備より先、ready の前に始める。
+// 2つ目の起動は依頼を渡して終わるだけなので始めない (1つ目とクラッシュの記録を取り合わない)。
+if (hasSingleInstanceLock) {
+  startCrashReporting({
+    app,
+    crashReporter,
+    userDataPath: USER_DATA_PATH,
+    settingsDir: path.join(USER_DATA_PATH, DATA_DIR_NAME),
+    distribution: process.windowsStore ? "store" : "direct",
+  });
+  app.on("web-contents-created", (_event, contents) => {
+    logRendererConsole(contents, url => isTrustedRendererUrl(url, DIST_RENDERER_DIR, DEV_SERVER_URL));
+  });
 }
 let mainWindow: BrowserWindow | null = null;
 const linkConfirmation = new LinkConfirmation(() => {
@@ -210,9 +239,9 @@ app.on("second-instance", (_event, argv, workingDirectory, additionalData) => {
 function focusDocumentWindow(): void {
   if (!app.isReady()) return;
   if (!mainWindow || mainWindow.isDestroyed()) createWindow();
+  // In background test mode windows stay hidden; in unpackaged dev mode they appear inactive without stealing focus.
+  if (BACKGROUND_LAUNCH.background || BACKGROUND_LAUNCH.openWindowsInactive) return;
   if (mainWindow?.isMinimized()) mainWindow.restore();
-  // A new window reveals itself on ready-to-show; an existing one is left where it is.
-  if (OPEN_WINDOWS_INACTIVE) return;
   mainWindow?.show();
   mainWindow?.focus();
 }
@@ -220,7 +249,7 @@ let activeWindowCloseHandshake: WindowCloseHandshake | null = null;
 let allowMainWindowClose = false;
 let quitAfterMainWindowClose = false;
 let installUpdateAfterMainWindowClose = false;
-let stopLocalStoreWatch: (() => void) | null = null;
+let stopLocalStoreWatch: (() => Promise<void>) | null = null;
 let stopLocalProposalWatch: (() => void) | null = null;
 let stopAiResourceWatch: (() => void) | null = null;
 let stopAiSettingsWatch: (() => void) | null = null;
@@ -299,6 +328,12 @@ const localTemplateStore = new LocalTemplateStore(USER_DATA_PATH);
 const localMcpProposalStore = new LocalMcpEditProposalStore(USER_DATA_PATH);
 const localAiEditRunLogStore = new LocalAiEditRunLogStore(USER_DATA_PATH);
 const localAiEditChatRoomStore = new LocalAiEditChatRoomStore(USER_DATA_PATH);
+const aiEditPdfStore = new AiEditPdfStore(USER_DATA_PATH);
+const aiEditPdfPreviews = new AiEditPdfPreviews({
+  store: aiEditPdfStore,
+  temporaryRoot: path.join(USER_DATA_PATH, "data", "ai-pdf-previews"),
+  openPath: (filePath) => shell.openPath(filePath),
+});
 const localAiResourceStore = new LocalAiResourceStore(USER_DATA_PATH);
 const SIGMA_STUDIO_DATA_PATH = localSigmaDocStore.getDataDir();
 const applicationFontStore = new ApplicationFontStore(path.join(SIGMA_STUDIO_DATA_PATH, "font-resources"));
@@ -445,6 +480,11 @@ void sweepOrphanPerRunContextFiles(USER_DATA_PATH, "claude");
 void sweepOrphanPerRunContextFiles(USER_DATA_PATH, "chatgpt");
 void sweepOrphanPerRunContextFiles(USER_DATA_PATH, "antigravity");
 void sweepOrphanPerRunContextFiles(USER_DATA_PATH, "sigma");
+// もう無い会話に添付された PDF を消す。会話の一覧が読めないときは何も消さない。
+void aiEditPdfPreviews.sweep();
+void localAiEditChatRoomStore.listRooms()
+  .then((rooms) => aiEditPdfStore.sweep(rooms.map((room) => room.id)))
+  .catch((error) => console.warn("[ai-edit] failed to sweep the PDFs of deleted chats", error));
 // 教材一覧のサムネイル画像は廃止した。以前の版が端末に残した画像を消す。
 void removeRetiredWorkspacePreviewCaches(USER_DATA_PATH);
 void localAiRenderBridgeStore.clear();
@@ -562,9 +602,19 @@ function getAppIconPath(): string | undefined {
 }
 
 function applyDockIcon(): void {
+  if (BACKGROUND_LAUNCH.hideFromDock) return;
   const iconPath = getAppIconPath();
   if (process.platform === "darwin" && iconPath) {
     app.dock?.setIcon(iconPath);
+  }
+}
+
+/** アプリの画面の URL から、その名前 ("index"・"workspace"・"recovery" など) を取り出す。 */
+function rendererRouteName(value: string): string {
+  try {
+    return path.posix.basename(new URL(value).pathname, ".html") || "index";
+  } catch {
+    return "";
   }
 }
 
@@ -580,12 +630,14 @@ function createWindow() {
     minHeight: 600,
     title: APP_NAME,
     icon: iconPath,
-    show: !OPEN_WINDOWS_INACTIVE,
+    show: !BACKGROUND_LAUNCH.openWindowsInactive,
+    paintWhenInitiallyHidden: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
+      ...(BACKGROUND_LAUNCH.background ? { backgroundThrottling: false } : {}),
     },
   });
   mainWindow = win;
@@ -593,12 +645,11 @@ function createWindow() {
     if (event.isMainFrame && !event.isSameDocument) linkConfirmation.cancel();
   });
   win.once("closed", () => linkConfirmation.cancel());
-  if (OPEN_WINDOWS_INACTIVE) {
+  // Interactive unpackaged dev runs show the window without activating it. Background test runs keep
+  // `show: false` permanently so macOS never activates the app or steals focus.
+  if (!BACKGROUND_LAUNCH.background && BACKGROUND_LAUNCH.openWindowsInactive) {
     win.once("ready-to-show", () => {
       win.showInactive();
-      if (!hideOnFirstWindow) return;
-      hideOnFirstWindow = false;
-      app.hide();
     });
   }
   activeWindowCloseHandshake = createWindowCloseHandshake({
@@ -631,9 +682,43 @@ function createWindow() {
     event.preventDefault();
     if (!openAppLink(url)) openExternalUrl(url);
   });
-  win.webContents.on("render-process-gone", () => {
-    activeWindowCloseHandshake?.forceFinish();
+  const loadRoute = (route: "" | "workspace" | "recovery", query: Record<string, string> = {}) => {
+    if (!DEV_SERVER_URL) return win.loadFile(path.join(DIST_RENDERER_DIR, `${route || "index"}.html`), { query });
+    const url = new URL(route, DEV_SERVER_URL);
+    url.search = new URLSearchParams(query).toString();
+    return win.loadURL(url.href);
+  };
+  let sessionEnding = false;
+  win.on("session-end", () => { sessionEnding = true; });
+  const crashRecovery = createRendererCrashRecovery({
+    isClosing: () => win.isDestroyed() || allowMainWindowClose || sessionEnding,
+    isNoticeUrl: (url) => rendererRouteName(url) === "recovery",
+    loadNotice: ({ repeated, crashedUrl }) => loadRoute("recovery", {
+      ...(repeated ? { repeated: "1" } : {}),
+      ...(rendererRouteName(crashedUrl) === "workspace" ? { from: "workspace" } : {}),
+    }),
+    showFallback: async () => {
+      // eslint-disable-next-line no-restricted-properties -- 案内を描くプロセスも動かないときだけの最後の手段 (DESIGN.md)。
+      const { response } = await dialog.showMessageBox(win, {
+        type: "error",
+        message: te("rendererCrash.title"),
+        detail: `${te("rendererCrash.kept")}\n${te("rendererCrash.lost")}`,
+        buttons: [te("rendererCrash.reopen"), te("rendererCrash.close")],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      return response === 0;
+    },
+    reopen: () => loadRoute(""),
+    closeWindow: () => win.close(),
   });
+  // 落ちた理由は logRendererConsole が、どの窓の分もまとめて残す。
+  win.webContents.on("render-process-gone", () => {
+    // 閉じる途中なら、画面の返事を待たずに閉じる。
+    if (activeWindowCloseHandshake?.forceFinish()) return;
+    crashRecovery.processGone(win.webContents.getURL());
+  });
+  win.webContents.on("did-navigate", (_event, url) => crashRecovery.navigated(url));
 
   win.webContents.on("will-redirect", (event, url) => {
     if (!isTrustedRendererUrl(url, DIST_RENDERER_DIR, DEV_SERVER_URL)) {
@@ -641,17 +726,18 @@ function createWindow() {
     }
   });
 
-  const initialRoute = shareLinkQueue.peek() ? "workspace" : "";
-  const indexPath = path.join(DIST_RENDERER_DIR, initialRoute ? "workspace.html" : "index.html");
-  (DEV_SERVER_URL ? win.loadURL(new URL(initialRoute, DEV_SERVER_URL).href) : win.loadFile(indexPath)).catch((err) => {
+  loadRoute(shareLinkQueue.peek() ? "workspace" : "").catch((err) => {
     console.error("Failed to load renderer", err);
   });
   win.on("close", (event) => {
     if (allowMainWindowClose) return;
     event.preventDefault();
     activeWindowCloseHandshake?.requestClose();
+    // 落ちた後の案内には保存するものも返事をする編集画面も無いので、待たずに閉じる。
+    if (crashRecovery.isShowingNotice()) setImmediate(() => activeWindowCloseHandshake?.forceFinish());
   });
   win.on("closed", () => {
+    closeTemplateThumbnailPage();
     activeWindowCloseHandshake?.dispose();
     activeWindowCloseHandshake = null;
     if (mainWindow === win) {
@@ -946,6 +1032,145 @@ async function convertAiSvgImage(request: ConvertSvgImageRequest): Promise<Conve
   }
 }
 
+/** The page's own preparation deadline, plus drawing the picture. */
+const TEMPLATE_THUMBNAIL_TIMEOUT_MS = PRINT_PREPARATION_TIMEOUT_MS + 15_000;
+/** How long the hidden thumbnail page stays open after its last picture, for the next card. */
+const TEMPLATE_THUMBNAIL_IDLE_CLOSE_MS = 15_000;
+/** Pictures waiting for the hidden page. The gallery asks for one at a time; this only bounds a misbehaving caller. */
+const TEMPLATE_THUMBNAIL_MAX_QUEUED = 4;
+
+interface TemplateThumbnailPage {
+  window: BrowserWindow;
+  renderId: string;
+  ready: Promise<void>;
+  revoke: () => void;
+}
+let templateThumbnailPage: TemplateThumbnailPage | null = null;
+let templateThumbnailQueue: Promise<unknown> = Promise.resolve();
+let templateThumbnailsQueued = 0;
+let templateThumbnailIdleTimer: ReturnType<typeof setTimeout> | undefined;
+
+function closeTemplateThumbnailPage(): void {
+  if (templateThumbnailIdleTimer) clearTimeout(templateThumbnailIdleTimer);
+  templateThumbnailIdleTimer = undefined;
+  const page = templateThumbnailPage;
+  templateThumbnailPage = null;
+  if (!page) return;
+  page.revoke();
+  pendingRenderDocuments.delete(page.renderId);
+  if (!page.window.isDestroyed()) page.window.destroy();
+}
+
+/**
+ * One hidden window of the app's own print page (`task=thumbnail` in `src/app/print/page.tsx`), kept
+ * open while the gallery is drawing: loading the page costs more than drawing one picture on a slow
+ * computer. Its one `renderId` is the only document it can read; each picture replaces that document.
+ */
+function openTemplateThumbnailPage(): TemplateThumbnailPage {
+  const renderId = createRenderId();
+  const window = new BrowserWindow({
+    width: 1200,
+    height: 900,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, "preview-preload.cjs"),
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      backgroundThrottling: false,
+    },
+  });
+  const taskUrl = DEV_SERVER_URL ? new URL("/print", DEV_SERVER_URL) : pathToFileURL(path.join(DIST_RENDERER_DIR, "print.html"));
+  taskUrl.search = new URLSearchParams({ renderId, task: "thumbnail" }).toString();
+  const revoke = authorizePreviewSender(window.webContents, renderId, taskUrl.href);
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.on("will-navigate", (event) => event.preventDefault());
+  window.webContents.on("will-redirect", (event) => event.preventDefault());
+  const page: TemplateThumbnailPage = {
+    window,
+    renderId,
+    revoke,
+    ready: window.loadURL(taskUrl.href),
+  };
+  window.webContents.once("render-process-gone", () => {
+    if (templateThumbnailPage === page) closeTemplateThumbnailPage();
+  });
+  return page;
+}
+
+async function drawTemplateThumbnail(document: SigmaDocument, profile: OutputProfileName): Promise<string | null> {
+  if (templateThumbnailIdleTimer) clearTimeout(templateThumbnailIdleTimer);
+  templateThumbnailIdleTimer = undefined;
+  templateThumbnailPage ??= openTemplateThumbnailPage();
+  const page = templateThumbnailPage;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    pendingRenderDocuments.set(page.renderId, document);
+    const result = await Promise.race([
+      (async () => {
+        await page.ready;
+        // The page publishes `__sigmaDrawThumbnail` once it has started; it reads the document again on every call.
+        return await page.window.webContents.executeJavaScript(`
+          new Promise((resolve) => {
+            const tick = () => {
+              if (typeof window.__sigmaDrawThumbnail === "function") {
+                Promise.resolve(window.__sigmaDrawThumbnail(${JSON.stringify(profile)})).then(resolve, () => resolve(null));
+                return;
+              }
+              setTimeout(tick, 50);
+            };
+            tick();
+          })
+        `, true) as unknown;
+      })(),
+      new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => resolve("timeout"), TEMPLATE_THUMBNAIL_TIMEOUT_MS);
+      }),
+    ]);
+    // A page that did not answer may still be drawing; the next picture starts from a fresh one.
+    if (result === "timeout" && templateThumbnailPage === page) closeTemplateThumbnailPage();
+    return typeof result === "string" && result.startsWith("data:image/png;base64,") ? result : null;
+  } catch (error) {
+    console.warn("[template-thumbnail] Could not draw a template thumbnail.", error);
+    if (templateThumbnailPage === page) closeTemplateThumbnailPage();
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (templateThumbnailPage === page) {
+      pendingRenderDocuments.delete(page.renderId);
+      templateThumbnailIdleTimer = setTimeout(closeTemplateThumbnailPage, TEMPLATE_THUMBNAIL_IDLE_CLOSE_MS);
+    }
+  }
+}
+
+/**
+ * Draws a template gallery thumbnail in a hidden window, so the app's window stays responsive while it
+ * is drawn: mounting the page canvas and laying the page out froze the window for seconds on a slow
+ * computer. The hidden page draws it with the same component and surface as the print preview and the
+ * PDF. `null` when it could not be drawn: the card then shows its fallback.
+ */
+async function renderTemplateThumbnail(document: unknown, profile: unknown): Promise<string | null> {
+  if (templateThumbnailsQueued >= TEMPLATE_THUMBNAIL_MAX_QUEUED) return null;
+  let parsed: SigmaDocument;
+  try {
+    parsed = parseSigmaDocument(document);
+  } catch {
+    return null;
+  }
+  templateThumbnailsQueued += 1;
+  const drawn = templateThumbnailQueue.then(() => drawTemplateThumbnail(parsed, toOutputProfileName(profile)));
+  templateThumbnailQueue = drawn.catch(() => undefined);
+  try {
+    return await drawn;
+  } finally {
+    templateThumbnailsQueued -= 1;
+  }
+}
+
+function toOutputProfileName(value: unknown): OutputProfileName {
+  return value === "student" || value === "answerBook" ? value : "teacher";
+}
+
 async function renderAiPageContextPng(request: RenderPageContextRequest): Promise<RenderPageContextResult> {
   const document = parseSigmaDocument(request.document);
   const pageMetrics = getPageMetrics(document.pageLayout);
@@ -1221,7 +1446,7 @@ function buildMenu() {
   // 無視されれば修正が効かず、効けば cut / copy / paste から macOS のキー等価
   // (AppKit のメニューキー等価 → NSResponder の copy: / paste:) が消えてクリップボードが
   // アプリ全体で壊れる。二択のどちらも受け入れられないので、この不確実性に依存しない形にする。
-  // (File > PDF Preview… の registerAccelerator: false は Windows / Linux 向けの既存指定で、
+  // (File > Export… の registerAccelerator: false は Windows / Linux 向けの既存指定で、
   //  こちらはメニュー click が同じコマンドへ配られるため本 WI では触らない。)
   //
   // cut / copy / paste 等は **素の role のまま**。キー等価も OS ローカライズされたラベルも
@@ -1291,25 +1516,31 @@ function buildMenu() {
       label: "File",
       submenu: [
         { label: "New Document", accelerator: "CmdOrCtrl+N", click: sendMenuAction("new-document") },
-        { label: "Open…", accelerator: "CmdOrCtrl+O", click: sendMenuAction("open-document") },
         { type: "separator" },
-        { label: "Save As…", accelerator: "CmdOrCtrl+Shift+S", click: sendMenuAction("save-document") },
-        { type: "separator" },
+        // 取り込みと出力は1行ずつ。行を選ぶと前に使った形式で、キーで呼ぶとそのキーの形式で、同じダイアログが開く
+        // (⌘O と ⌘⇧S は sigmaファイル、⌘⇧P は PDF)。
+        {
+          label: "Import…",
+          accelerator: "CmdOrCtrl+O",
+          click: (_item, _window, event) => (event.triggeredByAccelerator ? sendMenuAction("open-document") : sendMenuAction("import-document"))(),
+        },
         // ⌘P はコマンドパレットへ譲った (src/lib/editor-command-bindings.ts)。
         // ネイティブメニューの accelerator は **レンダラの keydown より先に発火する**ので、
         // ここが古いままだとレンダラのパレットには永久に届かない。
         // ずれは electron/menu-accelerator-parity.test.ts が落とす。
         //
         // `registerAccelerator: false` はメニューに**表記だけ残してキー処理をしない**指定。
-        // これが無いと、ユーザーがショートカット設定で PDF プレビューを付け替えても
+        // これが無いと、ユーザーがショートカット設定で「出力する」を付け替えても
         // メニューが ⌘⇧P を握り続け、逆に ⌘⇧P を別のコマンドに割り当てると
         // メニューが先に発火してユーザーの割り当てが黙って負ける。
         {
-          label: "PDF Preview…",
+          label: "Export…",
           accelerator: "CmdOrCtrl+Shift+P",
           registerAccelerator: false,
-          click: sendMenuAction("print-document"),
+          click: (_item, _window, event) => (event.triggeredByAccelerator ? sendMenuAction("print-document") : sendMenuAction("export-document"))(),
         },
+        // 行は増やさず、キーだけを残す。隠した項目のキーは、どの OS でも効く。
+        { label: "Export Sigma File…", visible: false, accelerator: "CmdOrCtrl+Shift+S", click: sendMenuAction("save-document") },
         ...(isMac ? [] : [
           { type: "separator" as const },
           { label: "Settings…", accelerator: "Ctrl+,", click: sendMenuAction("open-settings") },
@@ -1336,6 +1567,15 @@ function buildMenu() {
         {
           label: "Check for Updates…",
           click: sendMenuAction("check-updates"),
+        },
+        // 画面が落ちていても書き出せるよう、main が直接保存先を聞く。書けなかったときだけ画面に知らせる。
+        {
+          label: "Export Logs…",
+          click: () => {
+            void exportDiagnosticsLogs(mainWindow).then((result) => {
+              if (!result.ok && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("diagnostics:export-failed", result.error);
+            });
+          },
         },
         { type: "separator" },
         {
@@ -1727,6 +1967,7 @@ function registerIpc() {
     getMainWindow: () => mainWindow,
     confirmLink: (url, signal) => linkConfirmation.confirm(url, "browser", signal),
     openSharedLink: openAppLink,
+    suppressDockNotifications: BACKGROUND_LAUNCH.hideFromDock,
   });
 
   registerSettingsIpc({
@@ -1758,6 +1999,8 @@ function registerIpc() {
     localAuthoringStyleStore,
     localAiEditRunLogStore,
     localAiEditChatRoomStore,
+    aiEditPdfStore,
+    aiEditPdfPreviews,
     localMcpProposalStore,
     localChatgptRunContextStore,
     localGeminiRunContextStore,
@@ -1795,6 +2038,7 @@ function registerIpc() {
   registerMaterialsIpc({
     localMaterialStore,
     localTemplateStore,
+    renderTemplateThumbnail,
   });
 
   registerStorageIpc({
@@ -1815,6 +2059,8 @@ function registerIpc() {
   });
 
   registerWorkspaceSearchIpc(workspaceBodySearch);
+
+  registerDiagnosticsIpc({ getMainWindow: () => mainWindow });
 }
 
 app.whenReady().then(async () => {
@@ -1839,6 +2085,11 @@ app.whenReady().then(async () => {
     if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error("MAIN_FRAME_REQUIRED");
     if (typeof id === "string") shareLinkQueue.acknowledge(id);
   });
+  // GPU・utility などの子プロセスが落ちた理由。Windows でウィンドウが消える不具合を調べるために残す
+  // (console.error は手元のログにも書かれる。diagnostics-log.ts)。
+  app.on("child-process-gone", (_event, details) => {
+    console.error("[desktop] child process gone", details);
+  });
   codexAppServerClient.on("statusChanged", broadcastCodexStatusChange);
   claudeStreamClient.on("statusChanged", broadcastClaudeStatusChange);
   // 利用枠の知らせ。Claude は変わった窓だけ、Codex も変わった分だけを送るので、前の値に重ねる。
@@ -1852,6 +2103,7 @@ app.whenReady().then(async () => {
   });
   registerIpc();
   buildMenu();
+  applyReadyBackgroundLaunchSetup(app, BACKGROUND_LAUNCH);
   applyDockIcon();
   createWindow();
   app.on("activate", () => {
@@ -1873,8 +2125,8 @@ app.whenReady().then(async () => {
     failStartup(error);
     return;
   }
-  // Development instances must not take over the installed app's URL association.
-  if (app.isPackaged) app.setAsDefaultProtocolClient(SHARE_LINK_SCHEME);
+  // Registry access can be blocked by Windows policy. Keep the installer's association in that case.
+  void registerLinkProtocol(app).catch(() => console.warn("[desktop] Could not register application links"));
   void sharedCatalog.refresh().then(status => status.state === "ready" ? sharedCatalog.recoverPending() : undefined).catch(() => {});
   startLocalStoreWatch();
   startLocalProposalWatch();
@@ -1911,8 +2163,8 @@ let authoringStyleQuitFlush: Promise<void> | undefined;
 const WORKSPACE_RECORD_QUIT_WAIT_MS = 2000;
 let workspaceRecordsSettledForQuit = false;
 let workspaceRecordQuitWait: Promise<unknown> | undefined;
-let sigmaAiStoppedForQuit = false;
-let sigmaAiQuitStop: Promise<void> | undefined;
+let servicesStoppedForQuit = false;
+let quitServicesStop: Promise<void> | undefined;
 app.on("before-quit", (event) => {
   if (mainWindow && !mainWindow.isDestroyed() && !allowMainWindowClose) {
     event.preventDefault();
@@ -1940,18 +2192,21 @@ app.on("before-quit", (event) => {
     return;
   }
   // 内蔵AIの橋渡しが dsh を畳み終えるまで (上限つきで) 待つ。待たないと dsh が孤児で残る。
-  if (!sigmaAiStoppedForQuit) {
+  if (!servicesStoppedForQuit) {
     event.preventDefault();
-    sigmaAiQuitStop ??= dshHarnessClient.dispose().finally(() => {
-      sigmaAiStoppedForQuit = true;
+    // 監視中に始まった台帳更新もロック解放まで待ってから終了する。
+    quitServicesStop ??= Promise.allSettled([dshHarnessClient.dispose(), stopLocalStoreWatch?.()]).then(() => {
+      stopLocalStoreWatch = null;
+      servicesStoppedForQuit = true;
       app.quit();
     });
     return;
   }
   codexAppServerClient.dispose();
   claudeStreamClient.dispose();
-  stopLocalStoreWatch?.();
-  stopLocalStoreWatch = null;
+  geminiHeadlessClient.dispose();
+  geminiSkillDraftClient.dispose();
+  stopCodexDrafts();
   stopLocalProposalWatch?.();
   stopLocalProposalWatch = null;
   stopAiResourceWatch?.();

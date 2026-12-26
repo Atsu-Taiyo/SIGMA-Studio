@@ -42,8 +42,8 @@ export function WorkspaceConfirmDialog({
             </Button>
             <Button tone="danger-solid" disabled={saving} onClick={onConfirm}>
               {saving
-                ? <Loader2 className="workspace-spin" size={15} aria-hidden="true" />
-                : <Trash2 size={15} aria-hidden="true" />}
+                ? <Loader2 className="workspace-spin" size={14} aria-hidden="true" />
+                : <Trash2 size={14} aria-hidden="true" />}
               {confirmLabel}
             </Button>
           </Inline>

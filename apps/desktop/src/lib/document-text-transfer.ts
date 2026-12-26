@@ -6,10 +6,10 @@ import { omitEmptyOutputOverlays } from "./output-overlays";
  *
  * 「ファイルを保存して渡す / ファイルを選んで開く」しか無いと、チャットやメールへ
  * 教材を貼るだけの用途にファイルの往復が要る。ここは **クリップボードのテキスト 1 本**
- * で書き出し・取り込みを閉じるための、画面に依存しない判定だけを持つ。
+ * で出力・取り込みを閉じるための、画面に依存しない判定だけを持つ。
  *
  * 取り込みの実体 (スキーマ復旧・タブを開く・ワークスペース保存) は
- * `EditorShell.importDocumentFile` が唯一の出典なので、ここは
+ * `editor-shell/use-document-file-commands.ts` が唯一の出典なので、ここは
  * 「貼られたテキストがどの形式か」を決めて File へ載せ替えるところまでで止める。
  */
 
@@ -24,7 +24,7 @@ export type PastedDocumentText =
   /** JSON のつもりで書かれているが構文が壊れている。 */
   | { kind: "invalidJson"; text: string };
 
-/** 教材 1 件をテキストにする。書き出し経路 (ファイル保存・テキストコピー) の唯一の出典。 */
+/** 教材 1 件をテキストにする。出力 (sigmaファイル・テキストでコピー) の唯一の出典。 */
 export function serializeDocumentText(document: SigmaDocument): string {
   return JSON.stringify(omitEmptyOutputOverlays(pruneUnusedDocumentOverlayAssets(document)), null, 2);
 }
@@ -55,15 +55,17 @@ export function classifyPastedDocumentText(input: string): PastedDocumentText {
 /**
  * 貼り付けテキストを取り込み経路へ渡す File にする。
  *
- * `importDocumentFile` は拡張子で形式を判定するので、見立てに合う拡張子を必ず付ける。
- * `baseName` は取り込み後の教材名の既定値にもなる (JSON 側にタイトルがあればそちらが勝つ)。
+ * `convertImportFile` (`components/transfer/import-files.ts`) は拡張子で形式を判定し、拡張子を除いたファイル名を
+ * 教材名にする。貼り付けにはファイル名が無いので、JSON に題名があればそれを、無ければ `baseName` をファイル名にする。
  */
 export function pastedDocumentFile(
   pasted: Extract<PastedDocumentText, { kind: "sigmadoc" | "tex" }>,
   baseName: string,
 ): File {
-  const extension = pasted.kind === "tex" ? ".tex" : ".sigmadoc.json";
-  return new File([pasted.text], `${baseName}${extension}`, {
-    type: pasted.kind === "tex" ? "text/plain" : "application/json",
-  });
+  if (pasted.kind === "tex") {
+    return new File([pasted.text], `${baseName}.tex`, { type: "text/plain" });
+  }
+  const { metadata } = (pasted.value ?? {}) as { metadata?: { title?: unknown } | null };
+  const title = typeof metadata?.title === "string" ? metadata.title.trim() : "";
+  return new File([pasted.text], `${title || baseName}.sigmadoc.json`, { type: "application/json" });
 }

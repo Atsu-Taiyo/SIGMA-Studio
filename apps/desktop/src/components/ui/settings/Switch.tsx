@@ -29,3 +29,13 @@ export function Switch({ checked, label, onCheckedChange, className, ...props }:
     </SwitchPrimitive.Root>
   );
 }
+
+/** 隣に名前を見せる1つだけの入り切り。押した時に効くものに使い、同意や複数選びには `Checkbox` を使う。 */
+export function SwitchField({ className, ...props }: SwitchProps) {
+  return (
+    <label className={[styles.switchField, className].filter(Boolean).join(" ")}>
+      <Switch {...props} />
+      <span>{props.label}</span>
+    </label>
+  );
+}

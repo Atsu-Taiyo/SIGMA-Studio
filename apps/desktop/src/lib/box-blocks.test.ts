@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   applyBoxFrameDrawing,
   BUILTIN_BOX_STYLES,
-  boxFrameChromeInsetPx,
   boxBlockSubtitleText,
   boxBlockTitleText,
   boxFrameHasSubtitle,
@@ -25,6 +24,13 @@ import {
 } from "@/lib/box-blocks";
 import type { BoxBlockNode, BoxFrameSpec, CustomFrame } from "@/features/document";
 import { getCustomFrameStyle } from "@/lib/custom-frame";
+
+it("insets a box narrower than its column only when it says so", () => {
+  expect(boxFrameStyleVars({ marginPx: { left: 25, right: 110, top: 0 } })).toMatchObject({
+    "--box-margin": "0px 110px 10px 25px", "--box-margin-x": "135px",
+  });
+  expect(boxFrameStyleVars({})).not.toHaveProperty("--box-margin");
+});
 
 describe("cornerbox frame", () => {
   it("uses default editor text size unless the user customizes it", () => {
@@ -490,11 +496,5 @@ describe("custom box frame", () => {
     expect(box).toMatchObject({ id: "box_shelf", styleId: "custom", frame: { borderWidthPx: 1.4, custom: CUSTOM } });
     expect(box.title).toBeUndefined();
     expect(box.blocks).toHaveLength(1);
-  });
-
-  it("counts a custom frame's border in the layout estimates, but not a built-in box's thin rule", () => {
-    const custom = resolveBoxFrame(setBoxCustomFrame(createBoxBlock("fancybox"), CUSTOM));
-    expect(boxFrameChromeInsetPx(custom)).toEqual({ top: 30, right: 30, bottom: 30, left: 30 });
-    expect(boxFrameChromeInsetPx(resolveBoxFrame(createBoxBlock("fancybox")))).toEqual({ top: 12, right: 14, bottom: 12, left: 14 });
   });
 });

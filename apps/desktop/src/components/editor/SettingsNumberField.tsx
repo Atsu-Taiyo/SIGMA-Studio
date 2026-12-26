@@ -85,7 +85,7 @@ export function SettingsNumberField({
           onClick={() => stepBy(-1)}
           onFocus={onFocus}
         >
-          <Minus size={13} aria-hidden="true" />
+          <Minus size={14} aria-hidden="true" />
         </button>
         <input
           id={id}
@@ -140,7 +140,7 @@ export function SettingsNumberField({
           onClick={() => stepBy(1)}
           onFocus={onFocus}
         >
-          <Plus size={13} aria-hidden="true" />
+          <Plus size={14} aria-hidden="true" />
         </button>
       </div>
     </div>

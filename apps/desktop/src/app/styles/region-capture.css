@@ -26,11 +26,11 @@ html[data-region-capturing] .ai-chat-host--inline {
   top: 16px;
   left: 50%;
   padding: 8px 12px;
-  border: 1px solid #dadada;
-  border-radius: 999px;
-  color: #555555;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-round);
+  color: var(--text-secondary);
+  background: var(--background);
+  box-shadow: var(--shadow-floating);
   font-size: 12px;
   transform: translateX(-50%);
 }
@@ -39,8 +39,8 @@ html[data-region-capturing] .ai-chat-host--inline {
 .region-capture-frame {
   position: fixed;
   box-sizing: border-box;
-  border: 1px solid #111111;
-  border-radius: 2px;
+  border: 1px solid var(--text-primary);
+  border-radius: var(--radius-inner);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85), 0 0 0 100vmax rgba(17, 17, 17, 0.22);
 }
 
@@ -54,10 +54,10 @@ html[data-region-capturing] .ai-chat-host--inline {
   align-items: center;
   gap: 2px;
   padding: 4px 5px;
-  border: 1px solid #dadada;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-round);
+  background: var(--background);
+  box-shadow: var(--shadow-floating);
   pointer-events: auto;
   animation: region-capture-bar-in 120ms ease-out;
 }
@@ -76,33 +76,33 @@ html[data-region-capturing] .ai-chat-host--inline {
   gap: 5px;
   padding: 0 9px;
   border: 0;
-  border-radius: 999px;
-  color: #111111;
+  border-radius: var(--radius-round);
+  color: var(--text-primary);
   background: transparent;
   cursor: pointer;
 }
 
 .region-capture-bar button:hover:not(:disabled),
 .region-capture-bar button:focus-visible {
-  background: #f1f1f1;
+  background: var(--surface-muted);
   outline: none;
 }
 
 .region-capture-bar button:disabled {
-  color: #b0b0b0;
+  color: var(--text-disabled);
   cursor: default;
 }
 
 .region-capture-bar button[data-state="done"] {
-  color: #111111;
-  background: #e9e9e9;
+  color: var(--text-primary);
+  background: var(--surface-strong);
 }
 
 /* 文字ラベル付きの操作 (AIに聞く)。アイコンだけでは何が起きるか分からないので言葉を添える。 */
 .region-capture-bar .region-capture-labeled {
   padding: 0 11px 0 9px;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 400;
   white-space: nowrap;
 }
 
@@ -110,12 +110,12 @@ html[data-region-capturing] .ai-chat-host--inline {
   width: 1px;
   height: 18px;
   margin: 0 4px;
-  background: #dadada;
+  background: var(--border);
 }
 
 .region-capture-error {
   padding: 0 8px;
-  color: #b42318;
+  color: var(--danger);
   font-size: 12px;
   white-space: nowrap;
 }

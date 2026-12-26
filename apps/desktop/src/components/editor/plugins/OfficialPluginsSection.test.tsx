@@ -44,11 +44,11 @@ const button = (label: string) => [...container.querySelectorAll("button")].find
 const allDisabled = () => [...container.querySelectorAll("button")].every(item => item.disabled);
 const success = () => container.querySelector('[data-tone="success"]');
 const errorText = () => container.querySelector('[role="alert"]')?.textContent;
-const added = "教材変換の追加が完了しました。";
+const added = "教材変換の追加が完了しました";
 describe("official plugin settings", () => {
   it("shows unavailable without a privileged host", async () => {
     await act(async () => root.render(<OfficialPluginsSection />));
-    expect(container.textContent).toContain("このアプリではプラグインを利用できません。");
+    expect(container.textContent).toContain("このアプリではプラグインを利用できません");
     expect(container.querySelector("button")).toBeNull();
   });
   it("installs through the host, observes updates, and removes its subscription", async () => {
@@ -73,14 +73,14 @@ describe("official plugin settings", () => {
     expect(bar?.getAttribute("aria-valuenow")).toBe("25");
     expect(bar?.getAttribute("aria-label")).toBe("教材変換の準備の進み具合");
     expect(container.textContent).toContain("ダウンロード中：1 MB / 4 MB（25%）");
-    expect(container.textContent).toContain("前に取得した315個のファイルは、ダウンロードせずに使います。");
+    expect(container.textContent).toContain("前に取得した315個のファイルは、ダウンロードせずに使います");
     expect(container.textContent).not.toContain(ja("plugins.working"));
     expect(allDisabled()).toBe(true);
     await act(async () => push({ ...installed, phase: "installing", progress: { ...progress, stage: "registering", completedFiles: 316, receivedBytes: progress.downloadBytes } }));
     expect(container.querySelector('[role="progressbar"]')).toBeNull();
-    expect(container.textContent).toContain("フォントを登録しています。");
+    expect(container.textContent).toContain("フォントを登録しています");
     await act(async () => push(installed));
-    expect(container.textContent).not.toContain("フォントを登録しています。");
+    expect(container.textContent).not.toContain("フォントを登録しています");
     expect(container.textContent).not.toContain("ダウンロード中");
   });
   it("ignores malformed progress and falls back to the generic message", async () => {
@@ -122,7 +122,7 @@ describe("official plugin settings", () => {
   it("localizes host failures and keeps the installed version visible", async () => {
     provide({ ...available, error: "verification-failed", plugins: [{ ...available.plugins[0], installedVersion: "0.9.0" }] });
     await act(async () => root.render(<OfficialPluginsSection />));
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe("プラグインを検証できませんでした。");
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("プラグインを検証できませんでした");
     expect(container.textContent).toContain("インストール済み：0.9.0");
     expect(createTranslator("en", "settings")("plugins.title")).toBe("Official plugins");
   });
@@ -202,12 +202,12 @@ describe("official plugin settings", () => {
     expect(success()).toBeNull(); expect(errorText()).toBe(ja("plugins.errors.unavailable"));
     expect(container.textContent).toContain(ja("plugins.notInstalled"));
     await act(async () => button("追加")?.click());
-    expect(success()).toBeNull(); expect(errorText()).toBe("プラグインを検証できませんでした。");
+    expect(success()).toBeNull(); expect(errorText()).toBe("プラグインを検証できませんでした");
   });
   it("uses update copy when a newer version replaces the installed one", async () => {
     await mount({ ...available, plugins: [{ ...available.plugins[0], installedVersion: "0.9.0", enabled: true }] });
     await act(async () => button(ja("plugins.update"))?.click());
-    expect(success()?.textContent).toBe("教材変換の更新が完了しました。");
+    expect(success()?.textContent).toBe("教材変換の更新が完了しました");
   });
   it("confirms a check through host progress and reports available updates", async () => {
     const { bridge, push } = await mount(installed), check = deferred();
@@ -218,9 +218,9 @@ describe("official plugin settings", () => {
     expect(container.textContent).toContain(ja("plugins.checking"));
     await act(async () => push(installed));
     await act(async () => check.resolve(installed));
-    expect(success()?.textContent).toBe("確認が完了しました。");
+    expect(success()?.textContent).toBe("確認が完了しました");
     await act(async () => button(ja("plugins.check"))?.click());
-    expect(success()?.textContent).toBe("1件の更新があります。");
+    expect(success()?.textContent).toBe("1件の更新があります");
   });
   it("reports loading only once the host has enabled the plugin", async () => {
     const disabled: OfficialPluginStatus = { ...installed, plugins: [{ ...installed.plugins[0], enabled: false }] };
@@ -231,7 +231,7 @@ describe("official plugin settings", () => {
     expect(bridge.setEnabled).toHaveBeenLastCalledWith("example", true);
     expect(success()).toBeNull();
     await act(async () => toggle()?.click());
-    expect(success()?.textContent).toBe("教材変換の読み込みが完了しました。");
+    expect(success()?.textContent).toBe("教材変換の読み込みが完了しました");
     await act(async () => toggle()?.click());
     expect(bridge.setEnabled).toHaveBeenLastCalledWith("example", false);
     expect(success()).toBeNull();
@@ -239,11 +239,11 @@ describe("official plugin settings", () => {
   it("clears completion when the host reports an error or access is lost", async () => {
     const { push } = await mount(installed);
     await act(async () => button(ja("plugins.check"))?.click());
-    expect(success()?.textContent).toBe("確認が完了しました。");
+    expect(success()?.textContent).toBe("確認が完了しました");
     await act(async () => push({ ...installed, error: "busy" }));
     expect(success()).toBeNull();
     await act(async () => button(ja("plugins.check"))?.click());
-    expect(success()?.textContent).toBe("確認が完了しました。");
+    expect(success()?.textContent).toBe("確認が完了しました");
     await act(async () => push({ ...installed, requiresRole: true }));
     expect(success()).toBeNull();
   });

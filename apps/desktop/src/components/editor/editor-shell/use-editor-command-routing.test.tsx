@@ -91,6 +91,7 @@ function fixture() {
       setSettingsFocusEntryId: record("settings-focus"),
       setCommandPaletteOpen: record("palette"),
       openPrintPreview: record("print"),
+      openImport: record("import"),
       toggleCommentsPanel: record("comments"),
       openOutlineDock: record("outline-dock"),
       promoteAiToSidebar: record("chat"),
@@ -202,7 +203,7 @@ describe("command execution ports", () => {
   it("applies an added font's own family like the built-in font commands", () => {
     const f = fixture();
     const fonts = createAddedFontCommands([
-      { id: "plugin-9f8e7d", displayName: "数研ゴシック", cssFamily: "\"Sigma Plugin Font 9f8e7d\"" },
+      { id: "plugin-9f8e7d", displayName: "みかんゴシック", cssFamily: "\"Sigma Plugin Font 9f8e7d\"" },
     ]);
     createEditorCommandRunner(fonts, f.actions)("format.font.added.plugin-9f8e7d");
     expect(f.calls[0]).toEqual(["close-transient"]);
@@ -214,7 +215,7 @@ describe("command execution ports", () => {
   it("dispatches a key assigned to an added font through the shared runner", () => {
     const f = fixture();
     const fonts = createAddedFontCommands([
-      { id: "plugin-9f8e7d", displayName: "数研ゴシック", cssFamily: "\"Sigma Plugin Font 9f8e7d\"" },
+      { id: "plugin-9f8e7d", displayName: "みかんゴシック", cssFamily: "\"Sigma Plugin Font 9f8e7d\"" },
     ]);
     f.options.configuration = {
       ...f.options.configuration,
@@ -347,6 +348,58 @@ describe("mounted command routing", () => {
     expect(f.calls).toEqual([["close-transient"], ["undo"]]);
   });
 
+  describe("Ctrl+Y", () => {
+    const ctrlY = { key: "y", code: "KeyY" };
+    const on = (platform: string) => vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+
+    it.each(["Win32", "Linux x86_64"])("redoes on %s, in the body as well as on the canvas", (platform) => {
+      on(platform);
+      const f = fixture();
+      render(f.options);
+      const body = document.createElement("div");
+      body.contentEditable = "true";
+      container.appendChild(body);
+      expect(press(ctrlY).defaultPrevented).toBe(true);
+      expect(press(ctrlY, body).defaultPrevented).toBe(true);
+      expect(f.calls).toEqual([["close-transient"], ["redo"], ["close-transient"], ["redo"]]);
+    });
+
+    it.each(["math-field", "input", "comment draft"])("stays with a focused %s", (kind) => {
+      on("Win32");
+      const f = fixture();
+      render(f.options);
+      const field = document.createElement(kind === "comment draft" ? "div" : kind);
+      if (kind === "comment draft") field.setAttribute("data-local-edit-history", "true");
+      container.appendChild(field);
+      expect(press(ctrlY, field).defaultPrevented).toBe(false);
+      expect(f.calls).toEqual([]);
+    });
+
+    it("yields to a command that was given the key, and to a changed or removed redo key", () => {
+      on("Win32");
+      const f = fixture();
+      const withOverrides = (shortcutOverrides: EditorCommandRoutingOptions["configuration"]["shortcutOverrides"]) => (
+        render({ ...f.options, configuration: { ...f.options.configuration, shortcutOverrides } })
+      );
+      withOverrides({ "edit.undo": { key: "y", ctrl: true } });
+      press(ctrlY);
+      expect(f.calls).toEqual([["close-transient"], ["undo"]]);
+      for (const redoKey of [null, { key: "j", ctrl: true }]) {
+        withOverrides({ "edit.redo": redoKey });
+        expect(press(ctrlY).defaultPrevented).toBe(false);
+      }
+      expect(f.calls).toHaveLength(2);
+    });
+
+    it("leaves the key to the math template on macOS", () => {
+      on("MacIntel");
+      const f = fixture();
+      render(f.options);
+      expect(press(ctrlY).defaultPrevented).toBe(false);
+      expect(f.calls).toEqual([]);
+    });
+  });
+
   it("honours a DOM modal even when the host flag is false", () => {
     const f = fixture();
     render(f.options);
@@ -443,4 +496,23 @@ describe("mounted command routing", () => {
     expect(press().defaultPrevented).toBe(false);
     expect(f.calls).toEqual([]);
   });
+});
+
+it("routes pen and diamond shortcuts and reserves digit aliases for the whiteboard", () => {
+  const f = fixture();
+  render(f.options);
+  const key = (key: string) => press({ key, ctrlKey: false }).defaultPrevented;
+  expect(key("7")).toBe(false);
+  expect(key("d")).toBe(true);
+  expect(key("p")).toBe(true);
+  const keyboard = { ...f.options.keyboard, whiteboard: true };
+  render({ ...f.options, keyboard });
+  for (const digit of "12345678") expect(key(digit)).toBe(true);
+  expect(press({ key: "7", ctrlKey: false, isComposing: true }).defaultPrevented).toBe(false);
+  const input = document.createElement("input");
+  container.append(input);
+  expect(press({ key: "3", ctrlKey: false }, input).defaultPrevented).toBe(false);
+  render({ ...f.options, keyboard, configuration: { ...f.options.configuration, shortcutOverrides: { "overlay.freehand": null } } });
+  expect(key("7")).toBe(false);
+  expect(key("p")).toBe(false);
 });

@@ -1,6 +1,6 @@
 import { execFile, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer as createHttpsServer } from "node:https";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
@@ -1063,10 +1063,32 @@ it("install-sigma.sh places verified sigma.cjs atomically on macOS and Linux, ch
     expect(runConflict.status).toBe(2);
     expect(existsSync(destConflict)).toBe(false);
 
-    // 2. Existing destination with a DIFFERENT digest is NOT overwritten.
-    const overwriteAttempt = await runInstall(["--skip-chromium", otherAssetUrl, otherDigest, dest1]);
-    expect(overwriteAttempt.status).toBe(1);
-    expect(readFileSync(dest1)).toEqual(payload);
+    // 2. A verified new release atomically replaces an older regular sigma.cjs.
+    const replaceOld = await runInstall(["--skip-chromium", otherAssetUrl, otherDigest, dest1]);
+    expect(replaceOld.status, `${replaceOld.stdout}\n${replaceOld.stderr}`).toBe(0);
+    expect(readFileSync(dest1)).toEqual(otherPayload);
+
+    // 2b. A failed checksum leaves the prior version intact.
+    const oldPayload = Buffer.from("// old cli build\n", "utf8");
+    const protectedDest = path.join(directory, "install-protected", "sigma.cjs");
+    mkdirSync(path.dirname(protectedDest), { recursive: true });
+    writeFileSync(protectedDest, oldPayload);
+    const badReplacement = await runInstall(["--skip-chromium", assetUrl, "0".repeat(64), protectedDest]);
+    expect(badReplacement.status).toBe(1);
+    expect(readFileSync(protectedDest)).toEqual(oldPayload);
+
+    // 2c. A destination symlink and its target are never replaced or followed.
+    const linkTarget = path.join(directory, "install-protected", "target.txt");
+    const sidecar = path.join(directory, "install-protected", "notes.txt");
+    const symlinkDest = path.join(directory, "install-protected", "sigma-link.cjs");
+    writeFileSync(linkTarget, oldPayload);
+    writeFileSync(sidecar, "keep this file\n");
+    symlinkSync(linkTarget, symlinkDest);
+    const refuseSymlink = await runInstall(["--skip-chromium", otherAssetUrl, otherDigest, symlinkDest]);
+    expect(refuseSymlink.status).toBe(1);
+    expect(lstatSync(symlinkDest).isSymbolicLink()).toBe(true);
+    expect(readFileSync(linkTarget)).toEqual(oldPayload);
+    expect(readFileSync(sidecar, "utf8")).toBe("keep this file\n");
 
     // 3. --skip-chromium skips Chromium check/setup.
     rmSync(markerFile, { force: true });

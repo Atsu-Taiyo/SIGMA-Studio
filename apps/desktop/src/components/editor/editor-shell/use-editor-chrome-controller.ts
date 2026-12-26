@@ -32,7 +32,6 @@ export function useEditorChromeController({ contextualVisible, uiLayoutPreferenc
   const [lineEndpointMenu, setLineEndpointMenu] = useState<"start" | "end" | null>(null);
   const [activeMenu, setActiveMenu] = useState<EditorMenu>(null);
   const [newDocMenuOpen, setNewDocMenuOpen] = useState(false);
-  const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [ribbonTabState, setRibbonTabState] = useState(DEFAULT_RIBBON_TAB_STATE);
   // ファイルタブ = Backstage（編集画面を覆う全画面）。リボンのタブ状態とは混ぜない
   // ので、閉じれば自動的に「直前に自分で選んだタブ」へ戻る。
@@ -44,7 +43,6 @@ export function useEditorChromeController({ contextualVisible, uiLayoutPreferenc
   // SDK は EditorShell を埋め込むので、1ページに2つ載っても id が衝突しないようにする。
   const ribbonIdPrefix = useId();
   const toggleMenu = (menu: NonNullable<EditorMenu>) => {
-    setExportMenuOpen(false);
     setShapeMenuOpen(false);
     setLineToolMenuOpen(false);
     setFontFamilyMenuOpen(false);
@@ -88,7 +86,6 @@ export function useEditorChromeController({ contextualVisible, uiLayoutPreferenc
   // アンカーが無いもの（検索置換・数式・新規教材）も含める。Backstage の開閉でも
   // リボン本体ごと unmount するので、同じ集合を閉じる。
   const closeRibbonAnchoredPopovers = () => {
-    setExportMenuOpen(false);
     setShapeMenuOpen(false);
     setLineToolMenuOpen(false);
     setFontFamilyMenuOpen(false);
@@ -262,7 +259,6 @@ export function useEditorChromeController({ contextualVisible, uiLayoutPreferenc
       }
 
       setActiveMenu(null);
-      setExportMenuOpen(false);
       setShapeMenuOpen(false);
       setLineToolMenuOpen(false);
       setFontFamilyMenuOpen(false);
@@ -286,5 +282,5 @@ export function useEditorChromeController({ contextualVisible, uiLayoutPreferenc
     return () => window.removeEventListener("keydown", closeTransientUi);
   }, [closeMaterialMenu, setSearchOpen]);
 
-  return { shapeMenuOpen, setShapeMenuOpen, lineToolMenuOpen, setLineToolMenuOpen, inlineMathMenuOpen, setInlineMathMenuOpen, fontFamilyMenuOpen, setFontFamilyMenuOpen, blockStyleMenuOpen, setBlockStyleMenuOpen, boxedTextMenuOpen, setBoxedTextMenuOpen, lineHeightMenuOpen, setLineHeightMenuOpen, textAlignMenuOpen, setTextAlignMenuOpen, orderedListMenuOpen, setOrderedListMenuOpen, moreBlocksMenuOpen, setMoreBlocksMenuOpen, lineDashMenuOpen, setLineDashMenuOpen, lineWidthMenuOpen, setLineWidthMenuOpen, colorStylePanel, setColorStylePanel, lineEndpointMenu, setLineEndpointMenu, activeMenu, setActiveMenu, newDocMenuOpen, setNewDocMenuOpen, exportMenuOpen, setExportMenuOpen, ribbonTabState, ribbonBackstageState, ribbonBackstageOpen, ribbonCollapse, ribbonContextualTabVisible, ribbonIdPrefix, setRibbonBackstage, setRibbonOverlayOpen, selectRibbonTab, toggleRibbonCollapse, toggleRibbonBackstage, closeRibbonBackstage, selectRibbonBackstageSection, toggleMenu };
+  return { shapeMenuOpen, setShapeMenuOpen, lineToolMenuOpen, setLineToolMenuOpen, inlineMathMenuOpen, setInlineMathMenuOpen, fontFamilyMenuOpen, setFontFamilyMenuOpen, blockStyleMenuOpen, setBlockStyleMenuOpen, boxedTextMenuOpen, setBoxedTextMenuOpen, lineHeightMenuOpen, setLineHeightMenuOpen, textAlignMenuOpen, setTextAlignMenuOpen, orderedListMenuOpen, setOrderedListMenuOpen, moreBlocksMenuOpen, setMoreBlocksMenuOpen, lineDashMenuOpen, setLineDashMenuOpen, lineWidthMenuOpen, setLineWidthMenuOpen, colorStylePanel, setColorStylePanel, lineEndpointMenu, setLineEndpointMenu, activeMenu, setActiveMenu, newDocMenuOpen, setNewDocMenuOpen, ribbonTabState, ribbonBackstageState, ribbonBackstageOpen, ribbonCollapse, ribbonContextualTabVisible, ribbonIdPrefix, setRibbonBackstage, setRibbonOverlayOpen, selectRibbonTab, toggleRibbonCollapse, toggleRibbonBackstage, closeRibbonBackstage, selectRibbonBackstageSection, toggleMenu };
 }

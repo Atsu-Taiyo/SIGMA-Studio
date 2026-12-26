@@ -55,13 +55,13 @@ describe("Electron AI runtime i18n", () => {
     }).error?.issues[0]?.message).toBe("The dataUrl format is invalid.");
 
     setAppLocale("ja");
-    await expect(chatRooms.deleteRoom("")).resolves.toEqual({ ok: false, error: "AI会話履歴のIDがありません。" });
+    await expect(chatRooms.deleteRoom("")).resolves.toEqual({ ok: false, error: "AI会話履歴のIDがありません" });
     expect(resolvePageContextCapturePage({
       requestedPageIndex: 0,
       pageCount: 0,
       targetId: null,
       anchorBlockFound: false,
       anchorPageIndex: null,
-    })).toEqual({ ok: false, error: "レンダリング対象のページがありません。" });
+    })).toEqual({ ok: false, error: "レンダリング対象のページがありません" });
   });
 });

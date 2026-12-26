@@ -1456,6 +1456,9 @@ describe("SigmaDoc draft mutation tools", () => {
       type: "list",
       items: [{ children: [{ type: "text", text: "一つ" }] }, { children: [{ type: "text", text: "二つ" }] }],
     });
+    expect(createShapeToolMarkdownBlocks("分母は $a$ を●\n$b$ を▲とみて").map((block) => block.type)).toEqual(["paragraph", "paragraph"]);
+    expect(createShapeToolMarkdownBlocks("- 一つ\n- 二つ").map((block) => block.type)).toEqual(["list"]);
+    expect(createShapeToolMarkdownBlocks("$$\nx\n+1\n$$")).toHaveLength(1);
     expect(() => createShapeToolMarkdownBlocks("")).toThrow();
   });
 
@@ -1481,6 +1484,39 @@ describe("SigmaDoc draft mutation tools", () => {
     for (const shape of built) {
       expect(isOverlayShape(shape)).toBe(true);
     }
+  });
+
+  it("mixes Japanese and math in a callout and gives its outline the asked weight", () => {
+    const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+    const result = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+      targetId: "p_1", kind: "callout", markdown: "分母は $1+\\sqrt{2}$ を●とみて", size: "s", textAlign: "left",
+    });
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    const callout = createdShape<OverlayShape & { props: { blocks: Array<{ children?: Array<{ type: string }> }>; strokeWidth?: unknown } }>(session, result, "callout");
+    expect(callout?.props.blocks[0]?.children?.map((node) => node.type)).toEqual(["text", "mathInline", "text"]);
+    expect(callout?.props.blocks).toMatchObject([{ align: "left" }]);
+    expect(callout?.props.strokeWidth).toBe("s");
+    expect(isOverlayShape(callout)).toBe(true);
+  });
+
+  it.each([
+    ["left", { x: -60, y: 40 }, { x: 0 }],
+    ["right", { x: 260, y: 40 }, { x: 200 }],
+    ["top", { x: 90, y: -30 }, { y: 0 }],
+    ["bottom", { x: 90, y: 130 }, { y: 80 }],
+  ])("puts the mouth of a callout on the side its tip points to (%s)", (_side, tailTip, onSide) => {
+    const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+    const result = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", { targetId: "p_1", kind: "callout", text: "注意", x: 300, y: 300, w: 200, h: 80, tailTip });
+    const callout = createdShape<OverlayShape & { props: { tail: { baseStart: object; baseEnd: object } } }>(session, result, "callout");
+    expect(callout?.props.tail).toMatchObject({ baseStart: onSide, baseEnd: onSide, tip: tailTip });
+  });
+
+  it("sizes a rectangle by w and h", () => {
+    const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+    const result = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", { targetId: "p_1", kind: "rectangle", x: 120, y: 440, w: 380, h: 54, size: "s", stackLayer: "background" });
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    expect(createdShape(session, result, "geo")).toMatchObject({ x: 120, y: 440, props: { w: 380, h: 54 } });
+    expect(executeSigmaDocAgentDraftTool(session, "draft_insert_shape", { targetId: "p_1", kind: "circle", x: 0, y: 0, w: 10, h: 10 }).ok).toBe(false);
   });
 
   it("gives an inserted text shape the default width when the AI names none", () => {
@@ -1632,7 +1668,7 @@ describe("SigmaDoc draft mutation tools", () => {
     const result = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
       targetId: "p_1",
       id: "shape_old_size_args",
-      kind: "rectangle",
+      kind: "circle",
       w: 120,
       h: 80,
       label: "旧サイズ指定",
@@ -1791,6 +1827,46 @@ describe("SigmaDoc draft mutation tools", () => {
     expect(snapshot?.shapes).toHaveLength(1);
   });
 
+  it("defaults highlight shapes to stackLayer:'background' and supports cornerRadius on rectangle", () => {
+    const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+
+    const highlightResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+      targetId: "p_1",
+      kind: "highlight",
+      x: 120,
+      y: 120,
+      w: 140,
+      h: 28,
+    });
+    expect(highlightResult.ok).toBe(true);
+    const highlightShape = createdShape<OverlayGeoShape>(session, highlightResult, "geo");
+    expect(highlightShape?.stackLayer).toBe("background");
+
+    const roundedRectResult = executeSigmaDocAgentDraftTool(session, "draft_insert_shape", {
+      targetId: "p_1",
+      kind: "rectangle",
+      x: 120,
+      y: 200,
+      w: 160,
+      h: 60,
+      cornerRadius: 12,
+    });
+    expect(roundedRectResult.ok).toBe(true);
+    const roundedRect = createdShape<OverlayGeoShape>(session, roundedRectResult, "geo");
+    expect(roundedRect?.props.radius).toBe(12);
+  });
+
+  it("gives a TeX syntax hint when insert_graph receives TeX commands in expr", () => {
+    const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+    const badGraph = executeSigmaDocAgentDraftTool(session, "draft_insert_graph", {
+      targetId: "p_1",
+      viewBox: { xMin: "-5", xMax: "5", yMin: "-2", yMax: "2" },
+      curves: [{ id: "c1", expr: "\\sin(x)", mode: "yOfX" }],
+    });
+    expect(badGraph.ok).toBe(false);
+    expect(badGraph.message).toContain("評価式");
+  });
+
 
   it("inserts table and graph from high-level AI tool arguments", () => {
     const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
@@ -1866,6 +1942,19 @@ describe("SigmaDoc draft mutation tools", () => {
       .find((shape): shape is OverlayGraphShape => shape.type === "graph2dShape");
     expect(graph?.props.spec.axes.grid).toBe(false);
     expect(graph?.props.spec.axes.showTicks).toBe(false);
+  });
+
+  it("uses graphViewBox as the axis range when a new graph has no viewBox", () => {
+    const session = createSigmaDocAgentSession({ document: createDocument(), selectedId: "p_1" });
+    const result = executeSigmaDocAgentDraftTool(session, "draft_insert_graph", {
+      id: "graph_ai_graph_view_box_only",
+      graphViewBox: { xMin: "-8", xMax: "12", yMin: "-3", yMax: "7" },
+      curves: [{ id: "curve_ai_graph_view_box_only", expr: "x" }],
+    });
+    expect(result.ok).toBe(true);
+    const graph = session.draftDocument.pageLayout?.overlay?.overlaySnapshot?.shapes
+      .find((shape): shape is OverlayGraphShape => shape.type === "graph2dShape");
+    expect(graph?.props.spec.viewBox).toEqual({ xMin: "-8", xMax: "12", yMin: "-3", yMax: "7" });
   });
 
   it("keeps implicit graph curve mode for AI graph insertions", () => {
@@ -2590,6 +2679,19 @@ describe("createTableSpecFromAiToolArgs: baseTable inheritance (update_table con
     expect(inserted.columns[0]!.width).toMatchObject({ mode: "auto" });
     expect(inserted.grid.borderColor).toBe("#111827");
     expect(inserted.defaultCellStyle.color).toBe("#111827");
+  });
+});
+
+describe("table cell alignment", () => {
+  const align = (table: SigmaTableSpec) => table.cells.map((cell) => cell.content[0]?.type === "paragraph" ? cell.content[0].align : null);
+
+  it("writes the cell's alignment on the paragraph, which is what the page is drawn with", () => {
+    const table = createTableSpecFromAiToolArgs({ cells: [[{ text: "語", style: { align: "left" } }, "意味"], ["a", "b"]] });
+    expect(align(table)).toEqual(["left", undefined, undefined, undefined]);
+    expect(align(createTableSpecFromAiToolArgs({ defaultCellStyle: { align: "left" }, cells: [["a", { text: "1", style: { align: "right" } }]] })))
+      .toEqual(["left", "right"]);
+    expect(align(applyAiTableCellPatches(table, [{ row: 1, col: 1, content: { style: { align: "right" } } }])))
+      .toEqual(["left", undefined, undefined, "right"]);
   });
 });
 

@@ -31,6 +31,7 @@ const CHROME_SOURCES = [
   "src/features/ai-edit/application/use-ai-proposal-actions.ts",
   "src/components/editor/VersionHistoryPanel.tsx",
   "src/components/LinkConfirmationDialog.tsx",
+  "src/components/DiagnosticsReporting.tsx",
   // クロームと語彙を共有する面。線種・文字揃えの語は `chrome.format.*` が唯一の出典なので、
   // ここを入れておかないと「使っているのに辞書に無い」も「誰も使っていない」も見逃す。
   "src/components/editor/EditorSettings.tsx",
@@ -85,6 +86,14 @@ for (const match of collaborationSource.matchAll(/`(collaboration\.[a-zA-Z0-9_.]
 const rightDockSource = productionSources(path.join(desktopRoot, "src/features/right-dock")).join("\n");
 for (const match of rightDockSource.matchAll(/["'](rightDock\.[a-zA-Z0-9_.]+)["']/g)) staticKeys.add(match[1]);
 for (const match of rightDockSource.matchAll(/`(rightDock\.[a-zA-Z0-9_.]*?)\$\{/g)) dynamicPrefixes.push(match[1]);
+
+// 「出力する」「取り込む」のダイアログの文言は components/transfer が引く。教材一覧が渡す取り込み先の名前は components/workspace。
+const transferSource = [
+  ...productionSources(path.join(desktopRoot, "src/components/transfer")),
+  ...productionSources(path.join(desktopRoot, "src/components/workspace")),
+].join("\n");
+for (const match of transferSource.matchAll(/["'](transfer\.[a-zA-Z0-9_.]+)["']/g)) staticKeys.add(match[1]);
+for (const match of transferSource.matchAll(/`(transfer\.[a-zA-Z0-9_.]*?)\$\{/g)) dynamicPrefixes.push(match[1]);
 
 const dictionaryKeys = flattenKeys(jaChrome as unknown as DictionaryValue);
 

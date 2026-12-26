@@ -14,12 +14,13 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { MenuPortalHostProvider, MenuSubTrigger } from "./Menu";
+import { keepOpenWhenAppMovesFocus, MenuPortalHostProvider, restoreFocusAfterMenu } from "./Menu";
 import styles from "./Menu.module.css";
-import { returnModalFocusTo } from "./Modal";
 import { POPOVER_LAYER_PROPS, stopEscapePropagation } from "./popover-layer";
 
 export {
+  MenuItem as ContextMenuItem,
+  MenuSubTrigger as ContextMenuSubTrigger,
   MenuGroup as ContextMenuGroup,
   MenuLabel as ContextMenuLabel,
   MenuRadioGroup as ContextMenuRadioGroup,
@@ -243,6 +244,7 @@ export function ContextMenu({
               sideOffset={0}
               collisionPadding={collisionPadding}
               className={join("ui-menu", styles.content, className)}
+              onFocusOutside={keepOpenWhenAppMovesFocus}
               onEscapeKeyDown={stopEscapePropagation(onEscapeKeyDown)}
               onKeyDown={(event) => {
                 onKeyDown?.(event);
@@ -253,12 +255,7 @@ export function ContextMenu({
                 // 開き直して古い面が消えただけなら焦点を動かさない。ここで戻すと、焦点が新しい面の外へ出たとして
                 // 新しいメニューまで閉じる。
                 if (openMenuKeyRef.current !== menuKey) return;
-                const active = document.activeElement;
-                const focusLeftWithMenu = !active || active === document.body || Boolean(contentRef.current?.contains(active));
-                const target = returnFocus;
-                if (focusLeftWithMenu && target?.isConnected) target.focus({ preventScroll: true });
-                // 項目がダイアログを開いたときは、閉じたら開く前の場所へ戻るように、その場所をダイアログに渡す。
-                else if (!focusLeftWithMenu && active && target?.isConnected) returnModalFocusTo(active, target);
+                restoreFocusAfterMenu(contentRef.current, returnFocus);
               }}
             >
               {children}
@@ -267,48 +264,5 @@ export function ContextMenu({
         </MenuPrimitive.Portal>
       </MenuPrimitive.Root>
     </MenuPortalHostProvider>
-  );
-}
-
-/**
- * 右クリックメニューの項目。アイコン・文言・ショートカットを並べ、`danger` で削除などの取り消しにくい
- * 操作を赤で示す。読み上げの名前は文言だけ (アイコンとショートカットは読ませない)。
- */
-export function ContextMenuItem({
-  icon,
-  shortcut,
-  danger = false,
-  className,
-  children,
-  ...props
-}: Omit<ComponentPropsWithoutRef<typeof MenuPrimitive.Item>, "children"> & {
-  icon?: ReactNode;
-  shortcut?: string;
-  danger?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <MenuPrimitive.Item {...props} className={join(styles.item, danger && styles.danger, className)}>
-      {icon && <span className={styles.icon} aria-hidden="true">{icon}</span>}
-      <span className={styles.text}>{children}</span>
-      {shortcut && <kbd className={styles.shortcut} aria-hidden="true">{shortcut}</kbd>}
-    </MenuPrimitive.Item>
-  );
-}
-
-/** サブメニューを開く項目。`ContextMenuItem` と同じくアイコンを前に置ける。 */
-export function ContextMenuSubTrigger({
-  icon,
-  children,
-  ...props
-}: Omit<ComponentPropsWithoutRef<typeof MenuSubTrigger>, "children"> & {
-  icon?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <MenuSubTrigger {...props}>
-      {icon && <span className={styles.icon} aria-hidden="true">{icon}</span>}
-      <span className={styles.text}>{children}</span>
-    </MenuSubTrigger>
   );
 }

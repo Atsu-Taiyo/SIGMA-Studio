@@ -15,6 +15,9 @@ import {
   Crop,
   Crosshair,
   FileDown,
+  FileImage,
+  FileCode,
+  ClipboardCopy,
   FlipHorizontal2,
   FlipVertical2,
   Group,
@@ -47,6 +50,7 @@ import {
   ContextMenuSubContent,
   ContextMenuSubTrigger,
 } from "@/components/ui/ContextMenu";
+import { Slider } from "@/components/ui/Slider";
 import { type OverlayArrangeAction } from "./reorder-shapes";
 import type { ShapeMenuEntry, ShapeMenuItem, ShapeMenuItemId } from "./shape-action-menu";
 import { buildShapeTypeChangeSections } from "./shape-gallery";
@@ -56,7 +60,7 @@ import {
 } from "./shape-type-change";
 
 /** 項目ごとのアイコン。id が増えたら、ここと文言 (`useShapeMenuLabels`) に足さないと型で止まる。 */
-const SHAPE_MENU_ICONS: Record<ShapeMenuItemId, LucideIcon> = {
+export const SHAPE_MENU_ICONS: Record<ShapeMenuItemId, LucideIcon> = {
   chartFromTable: ChartColumnBig,
   chartSettings: Settings2,
   editChemistry: Settings2,
@@ -94,6 +98,9 @@ const SHAPE_MENU_ICONS: Record<ShapeMenuItemId, LucideIcon> = {
   unlock: LockOpen,
   saveAsMaterial: PackagePlus,
   exportPdf: FileDown,
+  exportPng: FileImage,
+  exportSvg: FileCode,
+  copyImage: ClipboardCopy,
   duplicate: Copy,
   delete: Trash2,
 };
@@ -141,6 +148,9 @@ export function useShapeMenuLabels(): Record<ShapeMenuItemId, string> & { order:
     unlock: tEditor("selectionToolbar.unlock"),
     saveAsMaterial: tShape("menu.saveAsMaterial"),
     exportPdf: tShape("menu.exportPdf"),
+    exportPng: tShape("menu.exportPng"),
+    exportSvg: tShape("menu.exportSvg"),
+    copyImage: tShape("menu.copyImage"),
     duplicate: tShape("menu.duplicate"),
     delete: tShape("menu.delete"),
     order: tShape("menu.order"),
@@ -191,7 +201,7 @@ export function OverlayShapeContextMenu({
       return (
         <ContextMenuItem
           key={item.id}
-          icon={<Icon size={14} />}
+          icon={<Icon size={16} />}
           disabled={item.disabled}
           onSelect={(event) => {
             // 種類の一覧をこのメニューの中に開く。選んでも閉じない。
@@ -208,7 +218,7 @@ export function OverlayShapeContextMenu({
       <ContextMenuItem
         key={id}
         className={className}
-        icon={<Icon size={14} />}
+        icon={<Icon size={16} />}
         shortcut={shortcutFor(id)}
         disabled={item.disabled}
         danger={id === "delete"}
@@ -239,7 +249,7 @@ export function OverlayShapeContextMenu({
           case "submenu":
             return (
               <ContextMenuSub key={entry.id}>
-                <ContextMenuSubTrigger icon={entry.id === "order" ? <Layers size={14} /> : <RotateCw size={14} />}>
+                <ContextMenuSubTrigger icon={entry.id === "order" ? <Layers size={16} /> : <RotateCw size={16} />}>
                   {labels[entry.id]}
                 </ContextMenuSubTrigger>
                 <ContextMenuSubContent className="overlay-shape-context-submenu-panel">
@@ -259,11 +269,10 @@ export function OverlayShapeContextMenu({
             return (
               <label key="opacity" className="overlay-shape-context-menu-opacity">
                 <span>{labels.opacity}</span>
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.01"
+                <Slider
+                  min={0}
+                  max={1}
+                  step={0.01}
                   value={entry.value}
                   disabled={entry.disabled}
                   aria-label={labels.opacityAria}

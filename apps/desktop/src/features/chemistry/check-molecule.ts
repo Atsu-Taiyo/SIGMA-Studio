@@ -1,18 +1,19 @@
 import { isOverlayShape, type ChemicalNode, type ChemicalStructureSpec } from "@/features/document";
 
-// Number of external bonds for a neutral group. The atom facing the bond is
-// listed first, except for groups drawn backwards (H3C and HO).
+import { forwardGroup } from "./group-orientation";
+
+// Number of external bonds for a neutral group, indexed by its forward spelling.
 const valences = new Map(Object.entries({
   H: 1, F: 1, Cl: 1, Br: 1, I: 1, O: 2, S: 2, N: 3, P: 3, B: 3, C: 4, Si: 4,
-  CH: 3, CH2: 2, CH3: 1, H3C: 1, CH4: 0, NH: 2, NH2: 1, NH3: 0, NH4: -1,
-  OH: 1, HO: 1, SH: 1, COOH: 1, CHO: 1, CH2OH: 1, CN: 1,
+  CH: 3, CH2: 2, CH3: 1, CH4: 0, NH: 2, NH2: 1, NH3: 0, NH4: -1,
+  OH: 1, SH: 1, COOH: 1, CHO: 1, CH2OH: 1, CN: 1,
 }));
 const ions = new Map(Object.entries({ Na: 1, K: 1, Li: 1, Mg: 2, Ca: 2, Al: 3, Zn: 2, Ag: 1 }));
 // Valence electrons remaining after internal bonds in supported condensed labels.
 const available = new Map(Object.entries({
   H: 1, F: 7, Cl: 7, Br: 7, I: 7, O: 6, S: 6, N: 5, P: 5, B: 3, C: 4, Si: 4,
-  CH: 3, CH2: 2, CH3: 1, H3C: 1, CH4: 0, NH: 4, NH2: 3, NH3: 2, NH4: 1,
-  OH: 5, HO: 5, SH: 5,
+  CH: 3, CH2: 2, CH3: 1, CH4: 0, NH: 4, NH2: 3, NH3: 2, NH4: 1,
+  OH: 5, SH: 5,
 }));
 const sides = ["top", "bottom", "left", "right"] as const;
 type Side = typeof sides[number];
@@ -24,13 +25,14 @@ function addFormula(counts: Map<string, number>, formula: string) {
   return true;
 }
 
-function expectedBonds(label: string, charge: number): number | undefined {
+export function expectedBonds(label: string, charge: number): number | undefined {
+  label = forwardGroup(label);
   if (ions.has(label)) return charge === ions.get(label) ? 0 : undefined;
   const neutral = valences.get(label);
   if (neutral === undefined || Math.abs(charge) > 2) return undefined;
   if (!charge) return neutral;
-  if (["H", "C", "CH", "CH2", "CH3", "H3C"].includes(label)) return Math.abs(charge) === 1 ? neutral - 1 : undefined;
-  if (["N", "NH", "NH2", "NH3", "NH4", "P", "O", "OH", "HO", "S", "SH"].includes(label) && charge <= 1) return neutral + charge;
+  if (["H", "C", "CH", "CH2", "CH3"].includes(label)) return Math.abs(charge) === 1 ? neutral - 1 : undefined;
+  if (["N", "NH", "NH2", "NH3", "NH4", "P", "O", "OH", "S", "SH"].includes(label) && charge <= 1) return neutral + charge;
   if (["F", "Cl", "Br", "I"].includes(label) && charge === -1) return 0;
   return undefined;
 }
@@ -106,8 +108,9 @@ export function checkMolecule(spec: ChemicalStructureSpec, formula: string, char
   let ends = 0;
   let assigned = 0;
   for (const atom of nodes) {
-    const { key, label, electrons } = atom;
-    const identity = { key, label: label || "C" };
+    const { key, electrons } = atom;
+    const label = forwardGroup(atom.label);
+    const identity = { key, label: atom.label || "C" };
     if (!reached.has(key)) issue("disconnected", { ...identity, first: nodes[0].key });
     const order = Array.from(edges.get(key)!.values()).reduce((a, b) => a + b, 0);
     if (!label) {

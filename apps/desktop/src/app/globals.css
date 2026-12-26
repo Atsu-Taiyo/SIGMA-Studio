@@ -20,6 +20,7 @@
 @import "./styles/math-and-comments.css";
 @import "./styles/task-and-command-overlays.css";
 @import "./styles/region-capture.css";
+@import "./styles/notebook.css";
 
 @media print {
   .text-formatting-mark { display: none; }

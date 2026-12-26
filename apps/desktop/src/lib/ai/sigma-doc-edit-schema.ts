@@ -43,6 +43,7 @@ import {
   expandMarginsForRunningRegions,
   getPageLayoutIssues,
   isWhiteboardPageLayout,
+  normalizeColumnRule,
   normalizePageLayout,
   type PageLayoutInput,
   type SigmaBlock,
@@ -54,7 +55,7 @@ import {
   type RichBlock,
   type TextAlign,
 } from "@/features/document";
-import { settleAnchorHolders } from "@/features/document/model/id-references";
+import { settleNotebookEdit } from "@/lib/notebook";
 import { areStructurallyEqual } from "@/lib/structural-equality";
 
 import {
@@ -300,11 +301,19 @@ const SigmaDocUpdatePageLayoutOpSchema = z.object({
   newParagraphIds: z.object({ header: z.string().min(1).optional(), footer: z.string().min(1).optional() }).strict().optional(),
 });
 
+/** 段の間に引く罫線。`style: "none"` で消す。省略した太さと色は既定 (1px・黒)。 */
+export const ColumnRuleInputSchema = z.object({
+  style: z.enum(["none", "solid", "dashed", "dotted", "double"]),
+  widthPx: z.number().min(0.5).max(8).optional(),
+  color: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
+}).strict();
+
 const SigmaDocSetDocumentColumnsOpSchema = z.object({
   operation: z.literal("setDocumentColumns"),
   summary: z.string().min(1),
   columnCount: z.number().int().min(1).max(4),
   columnGapMm: z.number().nonnegative().optional(),
+  columnRule: ColumnRuleInputSchema.optional(),
 });
 
 export const LocalColumnWidthsSchema = z.array(z.number().positive()).min(1).max(4);
@@ -407,8 +416,31 @@ export function primarySigmaDocMutationOpTargetId(op: SigmaDocMutationOp | Recor
  * `parseSigmaDocument`/math validation on the result the same way the existing AiEditDraft
  * pipeline does.
  */
+function touchesInkLayer(document: SigmaDocument, op: SigmaDocMutationOp): boolean {
+  const layers = new Set(
+    (document.pageLayout?.overlay?.overlaySnapshot?.shapes ?? []).flatMap((shape) => (shape.type === "inkLayer" ? [shape.id] : [])),
+  );
+  const isLayer = (shape: unknown) => isRecord(shape) && shape.type === "inkLayer";
+  switch (op.operation) {
+    case "replaceOverlayShape": return layers.has(op.shapeId) || op.shapes.some(isLayer);
+    case "updateOverlayShape": return layers.has(op.shapeId);
+    case "alignOverlayShapes":
+    case "deleteOverlayShapes": return op.shapeIds.some((id) => layers.has(id));
+    default: return false;
+  }
+}
+
 export function applySigmaDocMutationOp(document: SigmaDocument, input: unknown): SigmaDocMutationResult {
   const op = parseSigmaDocMutationOp(input);
+  // 区間の開始は本文要素ではない (docs/sigma-doc-schema.md「区間の操作」)。ID を指定して消す・動かすことはできない。
+  if (op.operation === "deleteBlocks" || op.operation === "moveBlocks") {
+    const starts = new Set(document.content.flatMap((block) => (block.type === "pageSection" ? [block.id] : [])));
+    const targets = [...op.blockIds, ...(op.operation === "moveBlocks" ? [op.targetId] : [])];
+    if (targets.some((id) => starts.has(id))) throw new Error(tv("schema.pageSectionNotEditable"));
+  }
+  // 手書きの層 (inkLayer) は線のまとまりの置き場で、図形として消す・動かす・置き換えることはできない (docs/sigma-doc-schema.md「手書き」)。
+  // 消しても整えると層が戻る。黙って起こさず、断る。新しい図形としては AI の図形の形が受け付けない。
+  if (touchesInkLayer(document, op)) throw new Error(tv("schema.inkLayerNotEditable"));
 
   if (op.operation === "unwrapBoxBlock") {
     const result = unwrapBoxBlock(document, op.boxId);
@@ -568,6 +600,8 @@ function applySetDocumentColumns(
       ...currentLayout.flow,
       columnCount: op.columnCount,
       ...(op.columnGapMm === undefined ? {} : { columnGapMm: op.columnGapMm }),
+      // ページごとに変えた罫線も、全体の指定にそろえる。
+      ...(op.columnRule === undefined ? {} : { columnRule: normalizeColumnRule(op.columnRule), pageColumnRules: undefined }),
     },
   });
   assertValidColumnLayout(pageLayout);
@@ -997,7 +1031,7 @@ export function createAiEditSessionDocumentDraft(
     // What holds the item each anchor points at, followed once the whole draft is in, where the draft
     // says where the item went (MISS R29). The session, a preview and an approval all apply a draft
     // here, so all follow it alike.
-    nextDocument: parseSigmaDocument(settleAnchorHolders(nextDocument, document)),
+    nextDocument: parseSigmaDocument(settleNotebookEdit(nextDocument, document)),
     operationResults,
   };
 }

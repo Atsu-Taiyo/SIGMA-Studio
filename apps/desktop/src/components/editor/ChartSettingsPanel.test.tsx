@@ -155,6 +155,7 @@ describe("the chart panel follows the design rules it is measured by", () => {
   });
 
   it("gives the title field the shared control styling instead of a bare input", () => {
-    expect(source).toContain("chart-settings-text-input");
+    expect(source).toContain("<TextField");
+    expect(source).not.toMatch(/<input\b/);
   });
 });

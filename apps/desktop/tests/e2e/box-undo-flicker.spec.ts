@@ -239,7 +239,7 @@ test("restores the box to its exact pre-edit geometry after undoing its removal"
   const before = await settleGeometry(page);
   await page.locator('.page-flow [data-sigma-doc-id="undo_flicker_box_2"]').first().click({ button: "right" });
   await page.getByRole("menu", { name: "本文操作" })
-    .getByRole("menuitem", { name: "boxを削除", exact: true })
+    .getByRole("menuitem", { name: "囲み枠を削除", exact: true })
     .click();
   await expect(page.locator(BOX_SELECTOR)).toHaveCount(0);
   const removed = await settleGeometry(page);

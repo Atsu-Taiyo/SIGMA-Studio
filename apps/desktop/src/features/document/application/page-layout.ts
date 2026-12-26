@@ -1,7 +1,10 @@
 import { normalizeColumnRule, type ColumnRule } from "../model/column-rule";
+import { isPageTemplate, PAGE_BACKGROUNDS } from "../model/page-layout";
 import type {
   BoxBlockChildBlock,
   InlineNode,
+  ListItemContinuationNode,
+  ListNode,
   PageBackground,
   PageLayout,
   PageOrientation,
@@ -14,12 +17,20 @@ import type {
   SigmaBlock,
   SigmaDocument,
 } from "../model";
-import { listItemContinuationInlineNodes, normalizeListIndentEm, normalizeOrderedListMarkerStyle } from "../model/blocks";
+import {
+  listItemBodyBlocks,
+  listItemBodyFields,
+  listItemContinuationInlineNodes,
+  normalizeListIndentEm,
+  normalizeListItemNestedAfter,
+  normalizeOrderedListMarkerStyle,
+} from "../model/blocks";
 import { normalizeBoxedRoundness } from "../boxed-roundness";
 import { blockSpaceAfterPx } from "./block-space-after";
 import { normalizeOverlaySnapshot } from "../overlay-snapshot";
 import { normalizeLineHeight } from "./line-height";
 import { DEFAULT_PAGE_NUMBER_START, normalizePageNumberStart } from "./running-region-fields";
+import { requiredSigmaDocVersion } from "../model/version";
 import type { SigmaValidationCode } from "../validation-error";
 
 type PageRunningRegionInput = Partial<PageRunningRegion>;
@@ -175,8 +186,6 @@ export function getPageSizeForPreset(
   };
 }
 
-const PAGE_BACKGROUNDS: readonly PageBackground[] = ["grid", "dots", "none"];
-
 function normalizePageBackground(value: unknown): PageBackground | undefined {
   return PAGE_BACKGROUNDS.includes(value as PageBackground) ? value as PageBackground : undefined;
 }
@@ -217,7 +226,7 @@ export function normalizePageLayout(input?: PageLayoutInput): PageLayout {
       flow: { type: "columns", columnCount: 1, columnGapMm: 0 },
       overlay: normalizePageOverlay(input?.overlay),
       // 未知の値も、フィールドが無い既存の教材も「点」に倒す (現状の見た目を維持する)。
-      background: normalizePageBackground(input?.background) ?? "dots",
+      background: isPageTemplate(input?.background) ? "dots" : normalizePageBackground(input?.background) ?? "dots",
     };
   }
 
@@ -262,7 +271,7 @@ export function ensurePageLayout(document: SigmaDocument): SigmaDocument {
   const pageLayout = expandMarginsForRunningRegions(normalizePageLayout(document.pageLayout));
   return {
     ...document,
-    version: "2.0",
+    version: requiredSigmaDocVersion({ ...document, pageLayout }),
     content: document.content,
     pageLayout,
   };
@@ -844,20 +853,23 @@ function normalizeListItems(input: unknown[]): Extract<RichBlock, { type: "list"
       return [];
     }
 
-    const nested = Array.isArray(item.nested)
-      ? normalizePageRunningBlocks(item.nested)?.filter((block): block is Extract<RichBlock, { type: "list" }> => block.type === "list")
-      : undefined;
-    const continuations = Array.isArray(item.continuations)
-      ? normalizePageRunningBlocks(item.continuations)?.filter((block): block is Extract<RichBlock, { type: "paragraph" | "heading" }> => block.type === "paragraph" || block.type === "heading")
-      : undefined;
+    // 続きの文と入れ子のリストは描く順のまま 1 つずつ確かめ、落ちたものを除いて並びを作り直す。
+    const body = listItemBodyBlocks({
+      continuations: Array.isArray(item.continuations) ? item.continuations as ListItemContinuationNode[] : undefined,
+      nested: Array.isArray(item.nested) ? item.nested as ListNode[] : undefined,
+      nestedAfter: normalizeListItemNestedAfter(item.nestedAfter),
+    }).flatMap((block): Array<ListItemContinuationNode | ListNode> => (
+      normalizePageRunningBlocks([block])?.filter((normalized): normalized is ListNode | Extract<RichBlock, { type: "paragraph" | "heading" }> => (
+        block.type === "list" ? normalized.type === "list" : normalized.type === "paragraph" || normalized.type === "heading"
+      )) ?? []
+    ));
 
     return [{
       type: "listItem" as const,
       id: typeof item.id === "string" && item.id ? item.id : "running_list_item",
       children: normalizeInlineNodes(item.children),
       align: normalizeTextAlign(item.align),
-      ...(continuations && continuations.length > 0 ? { continuations } : {}),
-      ...(nested && nested.length > 0 ? { nested } : {}),
+      ...listItemBodyFields(body),
     }];
   });
 }

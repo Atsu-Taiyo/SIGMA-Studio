@@ -4,7 +4,7 @@ import { usePersistentWorkspacePane } from "./persistent-workspace";
 import { type WorkspacePaneHandoff } from "@/components/editor/WorkspaceTabGroupGrid";
 import { createId } from "@/lib/id";
 import { saveWorkspaceState as persistWorkspaceState } from "@/lib/storage";
-import { closeWorkspaceTabInLayout,createSingleGroupWorkspaceLayout,focusWorkspaceTab,moveWorkspaceTab,splitWorkspaceGroupWithTab,updateWorkspaceSplitRatio,workspaceLayoutOpenFileIds,type WorkspaceDropEdge,type WorkspaceLayoutV2,type WorkspaceTab } from "@/lib/workspace-tab-groups";
+import { closeOtherWorkspaceTabsInLayout,closeWorkspaceTabInLayout,createSingleGroupWorkspaceLayout,focusWorkspaceTab,moveWorkspaceTab,splitWorkspaceGroupWithTab,updateWorkspaceSplitRatio,workspaceLayoutOpenFileIds,type WorkspaceDropEdge,type WorkspaceLayoutV2,type WorkspaceTab } from "@/lib/workspace-tab-groups";
 import { useCallback,useEffect,useRef,useState } from "react";
 import { type DocumentTabOpenOptions } from "./document-tab-commands";
 
@@ -18,8 +18,10 @@ interface WorkspaceTabPorts {
   rememberPaneHandoff: (fileId: string, handoff: WorkspacePaneHandoff) => void;
   /** タブの並び・選択を書き換えるたびに呼ぶ (AI のタブを選んだときも)。起動の処理は、これで利用者の操作を知る。 */
   noteLayoutChange: () => void;
+  /** 「ほかを閉じる」で並びから外れた教材のうち、作ったまま何も書いていない教材を消す (1 枚ずつ閉じたときと同じ)。 */
+  discardClosedDrafts?: (fileIds: string[]) => Promise<void>;
 }
-export function useWorkspaceTabCoordination({ initialDocumentId, getActiveFileId, setOpenFileIds, openDocumentInWorkspace, closeDocumentTab, rememberPaneHandoff, prepareDocumentReplacement, noteLayoutChange }: WorkspaceTabPorts) {
+export function useWorkspaceTabCoordination({ initialDocumentId, getActiveFileId, setOpenFileIds, openDocumentInWorkspace, closeDocumentTab, rememberPaneHandoff, prepareDocumentReplacement, noteLayoutChange, discardClosedDrafts }: WorkspaceTabPorts) {
   const persistent = usePersistentWorkspacePane();
   const [localWorkspaceLayout, setStoredWorkspaceLayout] = useState<WorkspaceLayoutV2>(() => (
     createSingleGroupWorkspaceLayout([initialDocumentId], initialDocumentId)
@@ -95,15 +97,42 @@ export function useWorkspaceTabCoordination({ initialDocumentId, getActiveFileId
   }, [getActiveFileId, getWorkspaceLayout, openDocumentInWorkspace, persistTabGroupLayout, persistent, prepareDocumentReplacement]);
 
   const closeWorkspaceGroupTab = useCallback((_groupId: string, tab: WorkspaceTab) => {
-    const nextLayout = closeWorkspaceTabInLayout(getWorkspaceLayout(), tab.id);
-    if (nextLayout === getWorkspaceLayout()) return;
+    const layout = getWorkspaceLayout();
     if (tab.kind === "document") {
+      if (!workspaceLayoutOpenFileIds(layout).includes(tab.fileId)) return;
+      // 並びから外せない最後の 1 枚も渡す。空の教材なら消してワークスペースへ戻り、ほかは閉じられないと知らせる。
       const owner = persistent?.workspace.findFile(tab.fileId);
       void (owner?.close ?? closeDocumentTab)(tab.fileId);
       return;
     }
+    const nextLayout = closeWorkspaceTabInLayout(layout, tab.id);
+    if (nextLayout === layout) return;
     persistTabGroupLayout(nextLayout);
   }, [closeDocumentTab, getWorkspaceLayout, persistTabGroupLayout, persistent]);
+
+  /**
+   * 「ほかを閉じる」(iPad と同じ)。その組のほかのタブを閉じ、残すタブを前に出す。教材のタブだけが持つ操作。
+   * 残すタブを前に出すのは、タブを押したときと同じ道を通す。開いていた教材の保存と、IME の変換中・書きかけの入力は
+   * その入口 (MISS.md R36) が守り、保存できなければ何も閉じない。閉じるほかのタブは前に出ていないので、離れたときに保存済み。
+   */
+  const closeOtherWorkspaceGroupTabs = useCallback((groupId: string, tab: WorkspaceTab) => {
+    if (tab.kind !== "document") return;
+    const layout = getWorkspaceLayout();
+    const nextLayout = closeOtherWorkspaceTabsInLayout(layout, groupId, tab.id);
+    if (nextLayout === layout) return;
+    const remaining = new Set(workspaceLayoutOpenFileIds(nextLayout));
+    const closed = workspaceLayoutOpenFileIds(layout).filter((fileId) => !remaining.has(fileId));
+    const commit = () => {
+      persistTabGroupLayout(nextLayout);
+      if (closed.length > 0) void discardClosedDrafts?.(closed);
+    };
+    // 別のペインに出ている教材でも、編集中の教材が並びから外れるなら、開く処理が保存の境目を通す。
+    if (tab.fileId !== getActiveFileId()) {
+      void openDocumentInWorkspace(tab.fileId, { nextOpenFileIds: [...remaining], onOpened: commit });
+      return;
+    }
+    commit();
+  }, [discardClosedDrafts, getActiveFileId, getWorkspaceLayout, openDocumentInWorkspace, persistTabGroupLayout]);
 
   const resizeWorkspaceGroupSplit = useCallback((splitId: string, ratio: number) => {
     const nextLayout = updateWorkspaceSplitRatio(getWorkspaceLayout(), splitId, ratio);
@@ -126,5 +155,5 @@ export function useWorkspaceTabCoordination({ initialDocumentId, getActiveFileId
   }, [activateWorkspaceGroupTab, getActiveFileId, getWorkspaceLayout, rememberPaneHandoff, persistent]);
 
   useEffect(() => () => { if (workspaceLayoutSaveTimerRef.current !== null) window.clearTimeout(workspaceLayoutSaveTimerRef.current); }, []);
-  return { workspaceLayout, getWorkspaceLayout, setWorkspaceLayout, persistTabGroupLayout, activateWorkspaceGroupTab, moveWorkspaceGroupTab, splitWorkspaceGroupTab, closeWorkspaceGroupTab, resizeWorkspaceGroupSplit, focusWorkspaceGroup };
+  return { workspaceLayout, getWorkspaceLayout, setWorkspaceLayout, persistTabGroupLayout, activateWorkspaceGroupTab, moveWorkspaceGroupTab, splitWorkspaceGroupTab, closeWorkspaceGroupTab, closeOtherWorkspaceGroupTabs, resizeWorkspaceGroupSplit, focusWorkspaceGroup };
 }

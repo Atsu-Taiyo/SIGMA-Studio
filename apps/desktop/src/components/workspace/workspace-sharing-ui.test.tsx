@@ -4,10 +4,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
 import { WorkspaceItemList } from "./WorkspaceItemList";
-import { WorkspaceFileActionMenu } from "./WorkspaceContextMenus";
+import { WorkspaceCreateContextMenu, WorkspaceFileActionMenu, WorkspaceNavContextMenu } from "./WorkspaceContextMenus";
 import { WorkspaceSharingDialog } from "./WorkspaceSharingDialog";
-import type { CatalogSharingDetails, SharedCatalogBridge, SharedCatalogStatus } from "@/lib/runtime/shared-catalog";
+import type { CatalogSharingDetails, LocalSharingTarget, SharedCatalogBridge, SharedCatalogStatus } from "@/lib/runtime/shared-catalog";
 import * as bridgeModule from "@/lib/desktop-bridge";
+import { createTranslator } from "@/lib/i18n";
 vi.mock("@/features/rendering/adapters/react", () => ({ DocumentTitleText: ({ title }: { title: string }) => <>{title}</> }));
 let root: Root;
 let container: HTMLDivElement;
@@ -101,6 +102,39 @@ describe("workspace menu targets", () => {
     await click(removeFile);
     expect(onToggleBookmark.mock.calls).toEqual([["folder", "f"], ["file", "d"]]);
     expect(onItemClick).not.toHaveBeenCalled(); expect(onOpenFolder).not.toHaveBeenCalled(); expect(onOpenFile).not.toHaveBeenCalled();
+  });
+  it("the 新規 menu holds only making operations, also inside a folder; the folder's own menu keeps its operations", async () => {
+    const making = ["新しい教材", "取り込む…", "新しいフォルダ"];
+    const menu = () => document.querySelector('[role="menu"]')!;
+    const rows = () => Array.from(menu().querySelectorAll('[role="menuitem"]'), (item) => item.textContent);
+    const onCreateDocument = vi.fn();
+    const folderMenu = (createOnly: boolean) => (
+      <WorkspaceCreateContextMenu
+        key={String(createOnly)} menu={{ x: 40, y: 60, folderId: folder.id, createOnly }} folderName={folder.name} onClose={vi.fn()}
+        onCreateFolder={vi.fn()} onCreateDocument={onCreateDocument} onImport={vi.fn()} onCreateWorkspace={vi.fn()}
+        onShare={vi.fn()} onToggleFolderBookmark={vi.fn()} onRenameFolder={vi.fn()} onDeleteFolder={vi.fn()}
+      />
+    );
+    act(() => root.render(folderMenu(true)));
+    expect(menu().getAttribute("aria-label")).toBe("新規");
+    expect(rows()).toEqual([...making, "新しいワークスペース"]);
+    // 作る先は、開いているフォルダのまま。
+    await press("ArrowDown"); await press("Enter"); await settle();
+    expect(onCreateDocument.mock.calls).toEqual([[folder.id]]);
+
+    act(() => root.render(folderMenu(false)));
+    expect(menu().getAttribute("aria-label")).toBe("数学 の操作");
+    // 消す操作は、教材・ワークスペースのメニューと同じく一番下。
+    expect(rows()).toEqual(["共有する", "ブックマークに追加", "名前を変更", ...making, "新しいワークスペース", "削除"]);
+
+    act(() => root.render(
+      <WorkspaceNavContextMenu
+        menu={{ x: 40, y: 60, workspaceId: workspace.id }} workspace={workspace} targetIsActive saving={false} deleteDisabled={false} deleteDisabledReason={null}
+        onClose={vi.fn()} onShare={vi.fn()} onRename={vi.fn()} onCreateFolder={vi.fn()} onCreateDocument={vi.fn()} onImport={vi.fn()} onDelete={vi.fn()}
+      />,
+    ));
+    expect(menu().getAttribute("aria-label")).toBe("授業 の操作");
+    expect(rows()).toEqual(["共有する", "名前を変更", ...making, "ワークスペースを削除"]);
   });
   it("file menu is a named menu: arrows skip disabled actions and Escape gives focus back to the trigger", async () => {
     const trigger = document.createElement("button"); document.body.append(trigger); trigger.focus();
@@ -304,6 +338,16 @@ describe("workspace for materials opened from links", () => {
     expect(document.body.textContent).toContain(copy);
     expect(document.querySelector('[role="alert"]')).toBeNull();
   });
+  it("says why a material with sections or handwriting (2.1) is not shared yet", async () => {
+    const f = setupCatalog();
+    vi.mocked(f.catalog.start).mockRejectedValue(new Error("Error invoking remote method 'shared-catalog:start': Error: NEWER_FORMAT_NOT_SHAREABLE"));
+    const local = { kind: "document" as const, fileId: "note" };
+    act(() => root.render(<WorkspaceSharingDialog target={{ source: "local", local }} name="手書きのノート" onClose={vi.fn()} onChanged={vi.fn()} />));
+    await settle(); await click(button("共有を開始")); await settle();
+    expect(f.catalog.start).toHaveBeenCalledWith(local);
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(createTranslator("ja", "chrome")("collaboration.newerFormatNotShareable"));
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
 });
 
 describe("Pro paywall entry", () => {
@@ -334,16 +378,75 @@ describe("Pro paywall entry", () => {
     expect(dialogs()[0].querySelector("h2")?.textContent).toBe("この教材は共有できません");
     expect(dialogs()[0].textContent).toContain("同時に共有できる教材は1件です");
   });
-  it("turns a plan-limit failure from the server into the paywall instead of an error line", async () => {
+  const refusal = (code: string) => new Error(`Error invoking remote method 'shared-catalog:start': Error: ${code}`);
+  /** The person starts to share, and the app or the server refuses it with this code. */
+  const startRefused = async (code: string, local: LocalSharingTarget = { kind: "document", fileId: "d" }, before = free) => {
     const f = setupCatalog();
-    f.change({ state: "ready", actorId: "owner", revision: 1, capabilities: free });
-    vi.mocked(f.catalog.start).mockRejectedValue(new Error("Error invoking remote method 'shared-catalog:start': Error: DOCUMENT_LIMIT"));
-    act(() => root.render(<WorkspaceSharingDialog target={{ source: "local", local: { kind: "document", fileId: "d" } }} name="問題" onClose={vi.fn()} onChanged={vi.fn()} />));
-    await settle();
-    await click(button("共有を開始"));
+    f.change({ state: "ready", actorId: "owner", revision: 1, capabilities: before });
+    vi.mocked(f.catalog.start).mockRejectedValue(refusal(code));
+    return { ...f, start: async () => {
+      act(() => root.render(<WorkspaceSharingDialog target={{ source: "local", local }} name="問題" onClose={vi.fn()} onChanged={vi.fn()} />));
+      await settle(); await click(button("共有を開始")); await settle();
+      expect(f.catalog.start).toHaveBeenCalledWith(local);
+    } };
+  };
+  const heading = () => dialogs().at(-1)?.querySelector("h2")?.textContent;
+  const errorLine = () => document.querySelector('[role="alert"]')?.textContent;
+  it.each(["DOCUMENT_LIMIT", "PAYLOAD_LIMIT"])("size: says that a material is too large, and offers no plan (%s)", async (code) => {
+    const { start } = await startRefused(code);
+    await start();
+    expect(dialogs()).toHaveLength(1);
+    expect(heading()).toBe("「問題」を共有");
+    expect(document.querySelector('[role="status"]')?.textContent).toBe("この教材は大きすぎるため共有できません");
+    expect(errorLine()).toBeUndefined();
+  });
+  it("size: says it of a material inside a folder or workspace", async () => {
+    const { start } = await startRefused("DOCUMENT_LIMIT", { kind: "workspace", workspaceId: "w" }, { ...free, canStartHierarchyShare: true });
+    await start();
+    expect(dialogs()).toHaveLength(1);
+    expect(document.querySelector('[role="status"]')?.textContent).toBe("大きすぎて共有できない教材が入っています");
+  });
+  it("number of materials: opens the paywall instead of an error line", async () => {
+    const { start } = await startRefused("FREE_DOCUMENT_LIMIT");
+    await start();
     expect(dialogs()).toHaveLength(2);
-    expect(dialogs()[1].querySelector("h2")?.textContent).toBe("この教材は共有できません");
-    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(heading()).toBe("この教材は共有できません");
+    expect(dialogs()[1].textContent).toContain("同時に共有できる教材は1件です");
+    expect(errorLine()).toBeUndefined();
+  });
+  it("number of materials: opens the paywall when the server refuses without a reason and the plan read again does not allow it", async () => {
+    // Another device of the person has shared a material since this dialog opened.
+    const { start, catalog, change } = await startRefused("ACCESS_DENIED");
+    vi.mocked(catalog.refresh).mockImplementation(async () => { change({ state: "ready", actorId: "owner", revision: 1, capabilities: { ...free, canStartDocumentShare: false } }); return catalog.status(); });
+    await start();
+    expect(dialogs()).toHaveLength(1);
+    expect(heading()).toBe("この教材は共有できません");
+    expect(dialogs()[0].textContent).toContain("同時に共有できる教材は1件です");
+    expect(errorLine()).toBeUndefined();
+  });
+  it("number of people: opens the paywall when the server refuses the invitation for it", async () => {
+    const f = setupCatalog();
+    f.change({ state: "ready", actorId: "owner", revision: 1, capabilities: { ...free, participantLimit: undefined } });
+    const details = { target: { kind: "document", catalogNodeId: "node" }, name: "問題", sharing: { role: "owner", placement: "owned", capabilities: { invite: true } }, members: [] } as unknown as CatalogSharingDetails;
+    vi.mocked(f.catalog.details).mockResolvedValue(details);
+    vi.mocked(f.catalog.invite).mockRejectedValue(refusal("PARTICIPANT_LIMIT"));
+    act(() => root.render(<WorkspaceSharingDialog target={{ source: "shared", shared: details.target }} name="問題" onClose={vi.fn()} onChanged={vi.fn()} />));
+    await settle(); await click(button("招待リンクを作成")); await settle();
+    expect(f.catalog.invite).toHaveBeenCalled();
+    expect(dialogs()).toHaveLength(2);
+    expect(heading()).toBe("これ以上招待できません");
+    expect(errorLine()).toBeUndefined();
+  });
+  // Codes which have one of the others as a part, and a refusal without a reason while the plan allows the share.
+  it.each(["AUTH_PROVIDER_PAYLOAD_LIMIT", "PRESENCE_PAYLOAD_LIMIT", "RATE_LIMIT", "NETWORK_UNAVAILABLE", "ACCESS_DENIED"])("anything else: keeps the start and says that it failed (%s)", async (code) => {
+    const { start, catalog } = await startRefused(code);
+    await start();
+    expect(dialogs()).toHaveLength(1);
+    expect(errorLine()).toBe(createTranslator("ja", "chrome")("collaboration.error"));
+    // It can be tried again, and then works.
+    vi.mocked(catalog.start).mockResolvedValue({} as CatalogSharingDetails);
+    await click(button("共有を開始")); await settle();
+    expect(errorLine()).toBeUndefined();
   });
   it("opens the paywall when a free owner invites a second participant or picks the admin role", async () => {
     const f = setupCatalog();
@@ -377,7 +480,7 @@ describe("Pro paywall entry", () => {
     act(() => root.render(<WorkspaceSharingDialog target={{ source: "local", local: { kind: "workspace", workspaceId: "w" } }} name="授業" onClose={vi.fn()} onChanged={vi.fn()} />));
     await settle();
     expect(button("共有を開始").disabled).toBe(true);
-    expect(document.body.textContent).toContain("この項目の共有を開始できません。");
+    expect(document.body.textContent).toContain("この項目の共有を開始できません");
     expect(dialogs()).toHaveLength(1);
   });
 });

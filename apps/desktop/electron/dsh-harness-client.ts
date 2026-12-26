@@ -19,7 +19,10 @@ import { chatCompletionContextUsage, sigmaUsageFromGateway, type AiAccountUsage,
 import { getProcessPathEnv } from "./cli-child-env";
 import { startDshGatewaySession, type DshGatewayAccount, type DshGatewayRefusal } from "./dsh-gateway-session";
 import { spawnCliProcess, type CliChildProcess } from "./cli-spawn";
-import { buildSigmaStudioMcpEnv, SIGMA_DOC_MCP_SERVER_NAME, type SigmaStudioMcpLaunchSpec } from "./sigma-studio-mcp-launch";
+import {
+  buildSigmaStudioMcpEnv, LOAD_TOOLS_NAME, SIGMA_DOC_MCP_SERVER_NAME, SIGMA_STUDIO_MCP_ON_DEMAND_ENV,
+  SIGMA_STUDIO_MCP_PRELOADED_TOOLS_ENV, type SigmaStudioMcpLaunchSpec,
+} from "./sigma-studio-mcp-launch";
 import type { AiSubagentPolicy } from "@/lib/ai/subagent-settings";
 
 /** 内蔵AIが使うモデル (OpenRouter の ID)。中継の許可リストと揃える。 */
@@ -53,6 +56,9 @@ const TURN_IDLE_TIMEOUT_MS = 10 * 60_000;
 // 開始前に届いた中断を覚えておく件数の上限。
 const MAX_REMEMBERED_CANCELS = 64;
 const STDERR_TAIL_CHARS = 4_000;
+// 会話ごとに読み込んだ教材ツールの記録 (dshHome の中)。覚えておく会話の数の上限。
+const LOADED_TOOLS_FILE = "sigma-loaded-tools.json";
+const MAX_REMEMBERED_SESSIONS = 200;
 const USAGE_REQUEST_TIMEOUT_MS = 10_000;
 // 中継がこの理由で断ったら、DSH の再試行を待たずに実行を止める (待っても通らない)。
 const TERMINAL_REFUSAL_CODES = new Set(["USAGE_LIMIT_REACHED", "PRO_REQUIRED"]);
@@ -204,6 +210,8 @@ export function readDshGatewayConfig(env: DshEnvironment): DshGatewayConfig | nu
 export function buildDshPatch(args: {
   gatewayUrl: string;
   mcp: SigmaStudioMcpLaunchSpec | null;
+  /** この会話で前に読み込んだ教材ツール。最初から公開させ、続きの依頼で読み込み直さずに済ませる。 */
+  preloadedTools?: readonly string[];
   systemPrompt: string;
   /** 公式スキル・利用者のスキルが置かれたディレクトリ (run の作業ディレクトリ配下)。 */
   skillDirs: string[];
@@ -248,7 +256,13 @@ export function buildDshPatch(args: {
           transport: "stdio",
           command: args.mcp.execPath,
           args: [args.mcp.scriptPath],
-          env: buildSigmaStudioMcpEnv(args.mcp),
+          env: {
+            ...buildSigmaStudioMcpEnv(args.mcp),
+            // dsh は公開された定義を 1 ステップごとに全部送る。よく使うツール以外は、モデルが load_tools で
+            // 求めたときだけ公開させる (mcp/sigma-doc-mcp-on-demand-tools.ts)。
+            [SIGMA_STUDIO_MCP_ON_DEMAND_ENV]: "1",
+            ...(args.preloadedTools?.length ? { [SIGMA_STUDIO_MCP_PRELOADED_TOOLS_ENV]: args.preloadedTools.join(",") } : {}),
+          },
           toolCallTimeoutMs: MCP_TOOL_CALL_TIMEOUT_MS,
           // 編集ツールが無いまま走ると「回答だけして何も直さない」になるので、起動で落とす。
           failOnStartupError: true,
@@ -342,11 +356,47 @@ export class DshHarnessClient {
   private entitlement: { value: boolean; at: number; account: string | null } | null = null;
   /** 開始前 (子プロセスを起こす前) に届いた中断。次にその runId を始めるときに使い切る。 */
   private readonly cancelledBeforeStart = new Set<string>();
+  /** 読み込んだ教材ツールの記録への書き込みを、1 つずつ行う (同時に終わった turn が互いの記録を消さない)。 */
+  private loadedToolsWrites: Promise<void> = Promise.resolve();
 
   constructor(options: DshHarnessClientOptions) {
     this.options = options;
     this.env = options.env ?? process.env;
     this.platform = options.platform ?? process.platform;
+  }
+
+  /**
+   * 会話 (dsh のセッション) ごとに読み込んだ教材ツール。MCP サーバーはターンごとに起動し直すので、記録して次のターンに渡す。
+   * 会話の履歴 (dshHome) と同じ場所に置き、アプリを再起動して続きを頼んでも、前に使ったツールを読み込み直させない。
+   */
+  private loadedToolsFile(): string {
+    return path.join(this.options.dshHome, LOADED_TOOLS_FILE);
+  }
+
+  private async readLoadedTools(): Promise<Record<string, string[]>> {
+    try {
+      const parsed = JSON.parse(await fs.readFile(this.loadedToolsFile(), "utf8")) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+      return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, string[]] =>
+        Array.isArray(entry[1]) && entry[1].every(name => typeof name === "string")));
+    } catch {
+      return {};
+    }
+  }
+
+  private rememberLoadedTools(sessionId: string, names: readonly string[]): Promise<void> {
+    this.loadedToolsWrites = this.loadedToolsWrites.then(async () => {
+      const record = await this.readLoadedTools();
+      const merged = [...new Set([...record[sessionId] ?? [], ...names])];
+      delete record[sessionId];
+      // 新しい会話を後ろに置き、古い会話から忘れる。
+      const kept = Object.entries({ ...record, [sessionId]: merged }).slice(-MAX_REMEMBERED_SESSIONS);
+      await fs.mkdir(this.options.dshHome, { recursive: true });
+      await fs.writeFile(this.loadedToolsFile(), JSON.stringify(Object.fromEntries(kept)), { encoding: "utf8", mode: 0o600 });
+    }).catch(() => {
+      // 記録できなくても turn は終わっている。次のターンでモデルが読み込み直すだけ。
+    });
+    return this.loadedToolsWrites;
   }
 
   private getGatewayConfig(): DshGatewayConfig | null {
@@ -596,6 +646,7 @@ export class DshHarnessClient {
     await fs.writeFile(patchPath, JSON.stringify(buildDshPatch({
       gatewayUrl: gateway.url,
       mcp: params.mcp,
+      preloadedTools: params.resumeSessionId ? (await this.readLoadedTools())[params.resumeSessionId] : undefined,
       systemPrompt: params.systemPrompt,
       skillDirs: [path.join(params.cwd, ".agents", "skills")],
       subagents: params.subagents,
@@ -652,6 +703,8 @@ export class DshHarnessClient {
     let settled = false;
     let resumeFailed = false;
     let stderrTail = "";
+    // この turn でモデルが load_tools で求めたツール。
+    const loadedTools: string[] = [];
 
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk: string) => {
@@ -715,6 +768,10 @@ export class DshHarnessClient {
           } catch {
             input = undefined;
           }
+          if (event.name === `mcp__${SIGMA_DOC_MCP_SERVER_NAME}__${LOAD_TOOLS_NAME}`) {
+            const tools = (input as { tools?: unknown } | undefined)?.tools;
+            if (Array.isArray(tools)) loadedTools.push(...tools.filter((name): name is string => typeof name === "string"));
+          }
           params.onToolUse({ id: String(event.id ?? ""), name: String(event.name ?? ""), input });
           break;
         }
@@ -764,6 +821,7 @@ export class DshHarnessClient {
       child.once("close", code => resolve(code));
     });
     if (idleTimer) clearTimeout(idleTimer);
+    if (sessionId && loadedTools.length > 0) await this.rememberLoadedTools(sessionId, loadedTools);
 
     if (entry.cancelled) {
       return { finalText: finalText || lastText, sessionId, isError: false, errorMessage: null, cancelled: true };

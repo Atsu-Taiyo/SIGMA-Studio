@@ -52,6 +52,12 @@ export function SigmaDocViewer({
   const [hydrated, setHydrated] = useState(false);
   const [fontRevision, setFontRevision] = useState(0);
   const normalizedVisibleParts = useMemo(() => normalizeVisibleParts(visibleParts), [visibleParts]);
+  // 見せない部分は、空の行も残さない。紙面の `hints` は、公開の名前では `comments`。
+  const problemDisplay = useMemo(() => normalizedVisibleParts && {
+    problem: normalizedVisibleParts.includes("problem"),
+    solution: normalizedVisibleParts.includes("solution"),
+    hints: normalizedVisibleParts.includes("comments"),
+  }, [normalizedVisibleParts]);
   const prepared = useMemo(
     () => prepareViewerDocument(document, normalizedVisibleParts, hideProblemNumbers),
     [document, normalizedVisibleParts, hideProblemNumbers],
@@ -154,6 +160,7 @@ export function SigmaDocViewer({
           <SigmaDocPrintSurface
             document={prepared.document}
             referenceDocument={prepared.referenceDocument}
+            problemDisplay={problemDisplay}
             displayMode="vertical"
             includePrintPageStyle={false}
             stackClassName="sigma-viewer__pages"

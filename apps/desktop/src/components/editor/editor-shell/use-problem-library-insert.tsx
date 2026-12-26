@@ -1,5 +1,6 @@
 "use client";
 
+import { scrollToShownElement } from "@/components/editor/page-canvas/visible-block-pieces";
 import { useCallback, useMemo, useState, type ReactNode, type RefObject } from "react";
 import type { DocumentBlockClock, SigmaDocument } from "@/features/document";
 import type { Translate } from "@/lib/i18n";
@@ -89,7 +90,8 @@ export function useProblemLibraryInsert({
     setStatusMessage(tEditor("problemLibrary.inserted"));
     // The result is the report: once the page has laid the problem out, bring it into view.
     window.setTimeout(() => {
-      window.document.getElementById(firstId)?.scrollIntoView({ block: "center", behavior: "smooth" });
+      const inserted = window.document.getElementById(firstId);
+      if (inserted) scrollToShownElement(inserted);
     }, 150);
     return "inserted";
   }, [clock, commitDocumentChange, selectedIdRef, setSelectedId, setSelectedInlineMath, setStatusMessage, tEditor]);

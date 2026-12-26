@@ -16,8 +16,6 @@ import  {
 import type { RenderUnit } from "@/components/editor/page-canvas/types";
 import { calculateVisiblePageRange, getVisiblePageIndexes } from "@/components/editor/page-canvas/virtualization";
 import { groupPendingProposalContentByAnchor } from "@/features/ai-edit";
-import { isFlowBlockFragmentable } from "@/features/rendering/core";
-import { BUILTIN_BOX_STYLES, createBoxBlock } from "@/lib/box-blocks";
 import { collectBlocksById } from "@/lib/document-tree";
 import  {
   getPageMetrics,
@@ -511,39 +509,4 @@ describe("collectBlocksById (single-column break-before lookup)", () => {
     expect(sibling && sibling.type !== "listItem" ? sibling.pagination?.break : undefined).toBeUndefined();
     expect(blockById.get("problem_1")?.type).toBe("problem");
   });
-});
-
-describe("isFlowBlockFragmentable", () => {
-  it("routes every built-in box style through the shared fragmentation engine", () => {
-    expect(BUILTIN_BOX_STYLES.map((style) => style.id)).toEqual([
-      "fancybox",
-      "titlebox",
-      "bandbox",
-      "itembox",
-      "splitbox",
-      "theorembox",
-      "tabbox",
-      "tcolorbox",
-      "tcolorbox-note",
-      "doublebox",
-      "shadebox",
-      "leftbar",
-      "dashedbox",
-      "ruledbox",
-      "screenbox",
-      "ovalbox",
-      "cornerbox",
-      "chart-red-rei",
-      "chart-red-reidai",
-      "chart-red-juyo",
-      "chart-blue-kihon",
-      "focus-gold-reidai",
-      "focus-gold-focus",
-      "kyotsu-choices",
-    ]);
-    expect(BUILTIN_BOX_STYLES.every((style) =>
-      isFlowBlockFragmentable(createBoxBlock(style.id, "", { id: `box_${style.id}` }), 20, 400),
-    )).toBe(true);
-  });
-
 });

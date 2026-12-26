@@ -34,7 +34,7 @@ test("workspace deletes nested folders after explicit confirmation and recovers 
     url.pathname = process.env.SIGMA_STUDIO_DEV_SERVER_URL ? "/workspace" : url.pathname.replace(/index\.html$/, "workspace.html");
     await page.goto(url.href);
     await expect(page.getByRole("button", { name: "ワークスペースを再読み込み", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "再試行", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "もう一度読み込む", exact: true })).toHaveCount(0);
     const parent = page.locator(`[data-item-key="folder:${fixture.parent}"]`);
     await parent.click({ button: "right" });
     await page.getByRole("menuitem", { name: "削除", exact: true }).click();
@@ -55,7 +55,7 @@ test("workspace deletes nested folders after explicit confirmation and recovers 
       ipcMain.handle("storage:get-workspace-overview", () => ({ state: "error", error: "NETWORK_UNAVAILABLE" }));
     });
     await page.reload();
-    const retry = page.getByRole("button", { name: "再試行", exact: true });
+    const retry = page.getByRole("button", { name: "もう一度読み込む", exact: true });
     await expect(retry).toBeVisible();
     await app.evaluate(({ ipcMain }, overview) => {
       ipcMain.removeHandler("storage:get-workspace-overview");

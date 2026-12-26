@@ -45,16 +45,16 @@ export function NewMaterialCreatedDialog({ notice, onClose }: NewMaterialCreated
             {notice.sourceHost && <div className={styles.row}>
               <dt>{t("createdDialog.source")}</dt>
               <dd data-new-material-source="">
-                <Globe size={15} aria-hidden="true" />
+                <Globe size={14} aria-hidden="true" />
                 <span>{notice.sourceHost}</span>
               </dd>
             </div>}
             <div className={styles.row}>
               <dt>{t("createdDialog.workspace")}</dt>
               <dd data-new-material-workspace="">
-                <Building2 size={15} aria-hidden="true" />
+                <Building2 size={14} aria-hidden="true" />
                 <span>{workspaceName ?? t("createdDialog.unknown")}</span>
-                {cloud && <Share2 size={13} aria-hidden="true" className={styles.muted} />}
+                {cloud && <Share2 size={14} aria-hidden="true" className={styles.muted} />}
               </dd>
             </div>
             <div className={styles.row}>
@@ -67,7 +67,7 @@ export function NewMaterialCreatedDialog({ notice, onClose }: NewMaterialCreated
                     : notice.folderPath.map((name, index) => (
                       <Fragment key={`${index}:${name}`}>
                         {index > 0 && <>
-                          <ChevronRight size={13} aria-hidden="true" className={styles.muted} />
+                          <ChevronRight size={14} aria-hidden="true" className={styles.muted} />
                           <span className="visually-hidden"> / </span>
                         </>}
                         <Folder size={14} aria-hidden="true" />

@@ -149,6 +149,7 @@ export function buildInsertShape(
       props: {
         w: bounds.w,
         h: bounds.h,
+        ...(style.roughness ? { roughness: style.roughness } : {}),
         geo: "ellipse",
         fill: style.fill ?? "none",
         color: style.color ?? "black",
@@ -204,6 +205,7 @@ export function buildInsertShape(
       props: {
         w: length,
         h: thickness,
+        ...(style.roughness ? { roughness: style.roughness } : {}),
         geo: "blockArrow",
         fill: style.fill ?? "solid",
         color: style.color ?? "black",
@@ -241,6 +243,9 @@ export function buildInsertShape(
       props: {
         w,
         h,
+        ...(style.roughness ? { roughness: style.roughness } : {}),
+        ...(style.rounded && geo === "rectangle" ? { radius: 12 } : {}),
+        ...(style.rounded && geo === "diamond" ? { roundedDiamond: true } : {}),
         geo,
         fill: command === "highlight" ? "solid" : style.fill ?? "none",
         color: command === "highlight" ? "#facc15" : style.color ?? "black",
@@ -310,6 +315,7 @@ export function buildInsertShape(
       y: start.y,
       rotation: 0,
       props: {
+        ...(style.roughness ? { roughness: style.roughness } : {}),
         start: { x: 0, y: 0 },
         end: { x: end.x - start.x, y: end.y - start.y },
         arrowheadStart: style.arrowheadStart ?? "none",
@@ -351,6 +357,7 @@ export function buildInsertShape(
       y: start.y,
       rotation: 0,
       props: {
+        ...(style.roughness ? { roughness: style.roughness } : {}),
         kind,
         points: linePoints,
         closed: command === "polyline" && closed && linePoints.length >= 3,

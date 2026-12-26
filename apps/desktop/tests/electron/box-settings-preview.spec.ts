@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type Page } from "@playwright/test";
 import { BUILTIN_BOX_STYLES, createBoxBlock } from "@/lib/box-blocks";
-import type { BoxBlockNode, SigmaDocument } from "@/features/document";
+import { getDefaultPageLayout, type BoxBlockNode, type SigmaDocument } from "@/features/document";
 import { openMaterial } from "./open-material";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
@@ -43,6 +43,8 @@ test("box settings preview shows the box as it is drawn on the page", async ({},
     content.push(numbered);
     const document: SigmaDocument = {
       version: "2.0", docId: "box-settings-preview", metadata: { title: "箱の設定のプレビュー" }, content,
+      // One long page: a box cut in two at a page break has no height to compare with its preview.
+      pageLayout: { ...getDefaultPageLayout("custom"), pageSize: { widthMm: 210, heightMm: 1400 } },
       outputProfiles: { student: {}, teacher: {}, answerBook: {} },
     };
     const fileId = await page.evaluate(async (document) => {
@@ -58,12 +60,14 @@ test("box settings preview shows the box as it is drawn on the page", async ({},
     await expect(page.locator('.page-flow [data-sigma-doc-id="fancybox"]')).toBeVisible();
     await page.evaluate(async () => { await window.document.fonts.ready; });
 
-    const dialog = page.getByRole("dialog", { name: "ボックス設定" });
+    const dialog = page.getByRole("dialog", { name: "囲み枠の設定" });
     const previewBox = dialog.getByTestId("box-live-preview").locator(".print-box-block");
     for (const box of content.filter((box) => box.id !== "numbered")) {
       const paperBox = await openSettings(page, box.id);
       await expect(previewBox).toBeVisible();
-      await expect(previewBox.locator(".print-box-title:not(.print-box-subtitle)")).toHaveText(box.id === "styled" ? "色と角を変えた箱" : `${box.id} の見出し`);
+      const title = previewBox.locator(".print-box-title:not(.print-box-subtitle)");
+      if (box.frame?.titleVisible === false) await expect(title).toHaveCount(0);
+      else await expect(title).toHaveText(box.id === "styled" ? "色と角を変えた箱" : `${box.id} の見出し`);
       await expect(previewBox.locator(".print-box-body")).toContainText(box.id === "styled" ? "赤い本文" : "本文の1行目です。");
       await dialog.getByTestId("box-live-preview").screenshot({ path: testInfo.outputPath(`${box.id}-preview.png`) });
       const preview = (await previewBox.boundingBox())!;
@@ -121,7 +125,7 @@ async function openSettings(page: Page, boxId: string) {
   await element.evaluate((el) => el.scrollIntoView({ block: "center" }));
   const bounds = (await element.boundingBox())!;
   await page.locator(`.page-flow [data-sigma-doc-id="${boxId}"] .sigma-doc-box-body p`).first().click({ button: "right" });
-  await page.locator(".page-context-menu").getByRole("menuitem", { name: "boxの設定…" }).click();
-  await expect(page.getByRole("dialog", { name: "ボックス設定" })).toBeVisible();
+  await page.locator(".page-context-menu").getByRole("menuitem", { name: "囲み枠の設定…" }).click();
+  await expect(page.getByRole("dialog", { name: "囲み枠の設定" })).toBeVisible();
   return bounds;
 }

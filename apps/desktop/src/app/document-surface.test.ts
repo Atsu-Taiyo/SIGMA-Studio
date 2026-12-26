@@ -50,6 +50,8 @@ const GLOBALS_EXCEPTIONS: Record<string, string> = {
   ".ProseMirror":
     "エディタ本体の基底クラス。共有ファイルは `.overlay-text-shape .ProseMirror` を持つので"
     + "所有クラス扱いになるが、単独の `.ProseMirror` は文書面ではなく編集面のもの",
+  ".boxed-run-measuring .boxed-text > .ProseMirror-separator":
+    "囲みの高さを測る間だけ、ProseMirror が編集面に置く幅0の画像を外す。ビューアの文書面にはこの画像が無い",
   ".print-a4-page .page-running-region":
     "エディタ側 .a4-page-sheet と同一ルールの双子指定。viewer は自前の既定色を持つ (styles-sync.test.ts の INTENTIONAL_OVERRIDES)",
 };
@@ -90,11 +92,9 @@ const EDITOR_CHROME_CLASSES = new Set([
   "boxed-text-style-preview-thick",
   "boxed-text-toggle-button",
   "boxed-text-toolbar-control",
-  "graph2d-block",
   "graph2d-container",
   // 切り取り中だけ図の下に出す一時的なガイド (編集専用。viewer の文書面には出ない)。
   "graph2d-crop-hint",
-  "graph2d-preview-button",
   // 範囲外の注意書きを印刷・PDF の paged-render でだけ隠す規則 (編集用の注意なので viewer の文書面の規則にはしない)。
   "graph2d-visibility-warning",
   "page-running-direct-editor",
@@ -110,7 +110,6 @@ const EDITOR_CHROME_CLASSES = new Set([
   "page-running-options-item",
   "page-running-options-link",
   "page-running-options-range",
-  "page-running-options-range-option",
   "page-running-options-row",
   "page-running-options-section",
   "page-running-options-toggle",
@@ -123,7 +122,6 @@ const EDITOR_CHROME_CLASSES = new Set([
   "print-page",
   "print-page-nav-stack",
   "print-page-stack",
-  "print-page-toolbar",
   "print-preview-toolbar",
   "print-preview-toolbar-actions",
   "print-preview-toolbar-heading",
@@ -136,18 +134,12 @@ const EDITOR_CHROME_CLASSES = new Set([
   "print-preview-page-nav-scaler",
   "print-preview-page-nav-viewport",
   "print-preview-page-navigator",
-  "print-sheet",
-  "print-status-toast",
-  "print-status-toast-close",
-  "print-status-toast-message",
-  "print-status-toast-retry",
   "sigma-doc-box-action-button",
   "sigma-doc-box-split-handle",
   "sigma-doc-box-content",
   // `.text-flow-editor` itself is shared (the body typography the viewer needs); everything else in
   // the family is editing chrome — selection, comments, AI diff/lock states, column and box
   // fragment plumbing.
-  "text-flow-ai-lock-notice",
   "text-flow-box-fragment-source",
   "text-flow-change-added",
   "text-flow-change-before",

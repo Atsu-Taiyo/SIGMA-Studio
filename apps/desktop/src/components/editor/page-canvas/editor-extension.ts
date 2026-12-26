@@ -7,6 +7,7 @@ import type { OverlaySelectionSummary } from "@/components/editor/page-overlay-t
 import type { OverlayPoint, SigmaCommentAnchor, SigmaDocument } from "@/features/document";
 import type { PageArrangement } from "@/features/rendering/core";
 
+import type { SplitBlockLayouts } from "./layout-snapshot";
 import type { SelectionActionPopoverPosition } from "./popover-anchors";
 
 /**
@@ -52,10 +53,10 @@ export interface PageCanvasOverlayPresentationContext {
   pageHeightPx: number;
   /**
    * 図形の選択の操作 (選択ポップオーバーと回転ハンドル) が占める矩形 (紙面の座標)。図形の選択
-   * ポップオーバーが出ていないときは `null`。紙面に浮かべる部品はこれを覆わない
-   * (`getOverlaySelectionControlsCanvasRect`)。
+   * ポップオーバーが出ていないときは空。紙面に浮かべる部品はこれを覆わない
+   * (`getOverlaySelectionControlsCanvasRect`・`getOverlayRotateHandleCanvasRect`)。
    */
-  selectionControlsRect: { x: number; y: number; w: number; h: number } | null;
+  selectionControlsRects: readonly { x: number; y: number; w: number; h: number }[];
   /**
    * ページの並び (2 ページずつ横に並べているときだけ。1 列では null)。上の座標はすべて紙面の
    * モデル座標 (縦 1 列) なので、`floatingContent` は描くときにそのページのずらしを足す
@@ -141,6 +142,8 @@ export interface PageCanvasLayerContext {
   canvasElement: HTMLElement | null;
   /** ページの並び (2 ページ並びのときだけ)。`blockRects` はモデル座標なので、描く位置へはずらしを足す。 */
   pageArrangement: PageArrangement | null;
+  /** ページ・段に分かれたブロックの帯 (`shownBlockRects` に渡す)。 */
+  splitLayouts: SplitBlockLayouts;
 }
 
 export interface PageCanvasEditorExtension {

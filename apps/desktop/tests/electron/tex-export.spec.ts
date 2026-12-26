@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import { exportFile } from "./export-file";
+import { openMaterial as openOnlyMaterial } from "./open-material";
 import { titrationShapes } from "../helpers/apparatus";
 import { chargedStructures } from "../helpers/charged-structures";
 import { inspectPdf } from "./pdf-parity-metrics";
@@ -88,10 +89,9 @@ async function openMaterial(material: SigmaDocument, readyId: string, options: {
     await window.desktopAPI!.settings!.setUiLocale!("ja");
     const storage = window.desktopAPI!.storage;
     const { file } = await storage.createFileFromDocument({ document: doc });
-    await storage.saveWorkspace({ openFileIds: [file.fileId], activeFileId: file.fileId });
     return file.fileId;
   }, material);
-  await page.reload();
+  await openOnlyMaterial(page, fileId);
   await expect(page.locator(`.page-flow [data-id="${readyId}"]`).first()).toBeVisible({ timeout: 60_000 });
   const close = async () => {
     await app.close();

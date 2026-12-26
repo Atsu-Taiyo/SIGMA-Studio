@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, SquarePen, Tag, X } from "lucide-react";
+import { Plus, Tag, X } from "lucide-react";
 import { useId, useMemo, useRef, useState, type ChangeEvent, type CSSProperties } from "react";
 
 import { Disclosure } from "@/components/ui/Disclosure";
@@ -12,6 +12,7 @@ import type { ProblemAreaKind, ProblemNode } from "@/features/document";
 import { isSafeCssFontFamily } from "@/features/document/css-safety";
 import { isProblemLeadBlank, isProblemLeadFolded } from "@/features/rendering/core";
 import { getProblemNumberFontSize } from "@/features/text-editing";
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
 import { localFontMenuGroups } from "@/lib/local-font-menu";
 import { useCustomFonts } from "@/lib/use-custom-fonts";
 import {
@@ -78,12 +79,7 @@ export function ProblemSettingsDialog({ problem, onChange, onClose }: ProblemSet
       surfaceClassName={styles.dialog}
     >
       <ModalHeader
-        title={(
-          <span className={styles.title}>
-            <SquarePen size={18} aria-hidden="true" />
-            <span>{t("problem.title")}</span>
-          </span>
-        )}
+        title={t("problem.title")}
         onClose={onClose}
       />
       <ModalBody padding="none" scroll="hidden" className={styles.body}>
@@ -470,7 +466,7 @@ function ProblemTagsInput({
     >
       {problem.tags.map((tag, index) => (
         <span className="problem-tag-tip" key={`${tag}-${index}`}>
-          <Tag size={12} aria-hidden="true" />
+          <Tag size={14} aria-hidden="true" />
           <span className="problem-tag-tip-label">{tag}</span>
           <button
             type="button"
@@ -479,7 +475,7 @@ function ProblemTagsInput({
             aria-label={t("problem.tagDeleteNamed", { tag })}
             onClick={() => updateTags((tags) => tags.filter((_, tagIndex) => tagIndex !== index))}
           >
-            <X size={12} aria-hidden="true" />
+            <X size={14} aria-hidden="true" />
           </button>
         </span>
       ))}
@@ -497,7 +493,7 @@ function ProblemTagsInput({
           // and writes the confirmed text into the field after this keydown. Committing here made the
           // chip and then had the same word written back into the emptied field, behind the chip.
           // A Backspace that edits the composition belongs to the IME too, not to the last chip.
-          if (event.nativeEvent.isComposing || event.keyCode === 229) {
+          if (isComposingKeyboardEvent(event.nativeEvent)) {
             return;
           }
           if (event.key === "Enter") {

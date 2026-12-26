@@ -1,6 +1,13 @@
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import * as Y from "yjs";
-import type { SigmaDocument } from "@/features/document";
+import { InkHistory, InkView } from "./ink-view";
+import { isEmptyInkIntent, type InkIntent } from "../model/ink-commit";
+import { placeStrokesOnNewSheet } from "@/lib/ink-stash";
+import type { InkStroke, SigmaDocument } from "@/features/document";
+import { isPageSection } from "@/features/document/model/page-section";
+import { DocumentChangeRefused } from "@/features/document-session/contracts";
+import { isNotebookVersion, requiredSigmaDocVersion } from "@/features/document/model/version";
+import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import type {
   DocumentSession,
   DocumentSessionVersionEntry,
@@ -34,6 +41,7 @@ import type {
 import { isObject, type ObjectValue } from "../model/value";
 import { listChangedFigures } from "./changed-figures";
 import { putBackImages } from "./returned-images";
+import { leaveWrittenPages, takeOutSparePage } from "./written-pages";
 import { richText } from "../model/rich-text";
 import type { PresenceState } from "../model/bridge";
 import {
@@ -45,7 +53,8 @@ import { sessionCheckpoint } from "./session-checkpoint";
 import { shareProjection } from "./projection";
 import { textBlockComesFirst } from "./text-block-order";
 import { deletedEntityIds, reassignDeletedEntityIds } from "../model/reinserted-ids";
-import { isRepeatedIdError, isWrittenAfter, separateMergedReferences, separateReferences } from "../model/repeated-references";
+import { settleMerge } from "../model/merged-document";
+import { isWrittenAfter, separateReferences } from "../model/repeated-references";
 import { createId } from "@/lib/id";
 import { collaborationAvatarSource } from "../model/profile-avatar";
 import { countPerformanceEvent, measurePerformance } from "@/lib/performance";
@@ -57,6 +66,9 @@ const STEP_FIGURES = "figures";
 /** The history group a step was written with (`DocumentSession.change`). */
 const STEP_GROUP = "historyGroup";
 type Step = Y.UndoManager["undoStack"][number];
+/** A step that was taken back or done again. `keptPages`: its pages stay, as someone else has written on them, and `changed` tells whether anything else of it went. */
+interface Restored { step: Step; changed: boolean; keptPages: boolean }
+type ChangeOptions = NonNullable<Parameters<DocumentSession["change"]>[2]>;
 const readStepFigures = (step: Step | null | undefined) => (step?.meta.get(STEP_FIGURES) ?? []) as string[];
 /** Makes what `written` did a part of `step`. */
 function joinStep(step: Step, written: Step): void {
@@ -126,6 +138,7 @@ export class RendererDocumentSession implements DocumentSession {
   private listeners = new Set<() => void>();
   private unreportedReceiveFailure = false;
   private updateFailureListeners = new Set<(operation: "undo" | "redo" | "receive") => void>();
+  private keptPagesListeners = new Set<() => void>();
   private beforeUpdateListeners = new Set<() => void>();
   private approvalListeners = new Set<(proposalIds: readonly string[]) => void>();
   private pending: Promise<unknown> = Promise.resolve();
@@ -137,6 +150,15 @@ export class RendererDocumentSession implements DocumentSession {
   private activeApprovalIds?: string[];
   private kind: "manual" | "undo" | "redo" = "manual";
   private composing = false;
+  private drawingNow = false;
+  private ink?: InkView;
+  /** The view has the ink of every layer, and every edit made here. */
+  private inkShown = false;
+  private readonly inkHistory = new InkHistory();
+  private inkRead = 0;
+  private refreshDeferred = false;
+  private sentBody?: string;
+  private pairing?: InkIntent;
   /** What `sendTogether` has to send so far. */
   private together?: Uint8Array[];
   private queued: CollaborationEvent[] = [];
@@ -203,6 +225,8 @@ export class RendererDocumentSession implements DocumentSession {
     readonly info: SessionInfo,
     private readonly bridge: CollaborationBridge,
     private readonly commitView: (notify: () => void) => void = notify => notify(),
+    /** What was on screen of the record that this one takes the place of. It stays until the strokes of this one are read. */
+    private before?: SigmaDocument,
   ) {
     this.replica = new SharedDocument(
       fromBase64(info.state, MAX_DOCUMENT_BYTES),
@@ -212,6 +236,10 @@ export class RendererDocumentSession implements DocumentSession {
     this.syncDetail = info.detail;
     this.inputPaused = Boolean(info.inputPaused);
     this.undo = this.trackReplica();
+    if (bridge.inkState && bridge.queueInk && isNotebookVersion(this.shared.project().version)) {
+      this.ink = new InkView();
+      void this.refreshInk();
+    }
   }
   private trackReplica(): Y.UndoManager {
     const undo = this.shared.createUndoManager(
@@ -225,6 +253,7 @@ export class RendererDocumentSession implements DocumentSession {
     this.shared.doc.on("update", (update: Uint8Array, origin: unknown) => {
       this.projectionVersion += 1;
       if (origin !== LOCAL_ORIGIN && origin !== this.undo) return;
+      this.inkShown = false;
       if (this.together) this.together.push(update);
       else this.send(update);
     });
@@ -234,18 +263,29 @@ export class RendererDocumentSession implements DocumentSession {
     const { binding, journal } = this.info;
     const operationId = crypto.randomUUID();
     const kind = this.kind;
+    this.sentBody = operationId;
     this.status = "local-saving";
     this.notifyStatus();
-    this.enqueueWrite(() => this.bridge.update(binding.localFileId, toBase64(update), operationId, kind, binding.epoch, journal));
+    const paired = this.pairing;
+    this.enqueueWrite(() => this.bridge.update(binding.localFileId, toBase64(update), operationId, kind, binding.epoch, journal,
+      ...(paired ? [paired] as const : [] as const)));
   }
   get writable(): boolean {
     return (
       this.role !== "viewer" &&
-      !this.writeFailed &&
+      !this.writeFailed && (!this.ink || this.ink.ready) &&
       !this.inputPaused &&
       !["permission-error", "save-error", "epoch-error"].includes(this.status)
     );
   }
+  get replacing(): boolean {
+    return !this.writable && this.role !== "viewer" && !this.writeFailed && !this.syncDetail?.held
+      && !["permission-error", "save-error"].includes(this.status)
+      // A material that is being opened has not been written to yet.
+      && (!this.ink || this.ink.ready || Boolean(this.before));
+  }
+  /** The view of the document as it is now, when an editor has taken it. */
+  get shown(): SigmaDocument | undefined { return this.projectedVersion === this.projectionVersion ? this.projection : undefined; }
   /** Stops input while main switches the document's record, or gives it back. */
   setInputPaused(paused: boolean): void {
     if (this.inputPaused === paused) return;
@@ -266,21 +306,45 @@ export class RendererDocumentSession implements DocumentSession {
   }
   project(): SigmaDocument {
     if (this.projectedVersion !== this.projectionVersion || !this.projection) {
-      this.projection = measurePerformance("DocumentSession.project", () => shareProjection(
-        this.projection,
-        parseSigmaDocument(this.shared.project()),
-      ));
+      this.projection = measurePerformance("DocumentSession.project", () => shareProjection(this.projection, this.readDocument()));
       this.projectedVersion = this.projectionVersion;
     }
     return this.projection;
   }
+  private readDocument(): SigmaDocument {
+    if (!this.ink?.ready) return (this.ink && this.before) ?? parseSigmaDocument(this.shared.project());
+    const whole = this.ink.project(this.shared);
+    this.inkShown ||= Boolean(whole);
+    // The body can come before a chunk that it places. The last whole view stays until both are here, or until an edit made here
+    // has to be seen. At first, without a connection, there may be none: what is here is shown.
+    return whole ?? (this.inkShown ? this.projection! : this.ink.project(this.shared, true)!);
+  }
   /** Writes all of the change, or throws and leaves the document, what is sent and the undo steps as they were (MISS.md R39). */
-  change(before: SigmaDocument, after: SigmaDocument, { derived = false, historyGroup }: { derived?: boolean; historyGroup?: string } = {}): SigmaDocument {
+  change(before: SigmaDocument, after: SigmaDocument, options: ChangeOptions = {}): SigmaDocument {
     if (!this.writable) throw new Error("READ_ONLY");
+    // 新しい版を要する操作は、本文と筆跡を分ける前に断る。
+    if (after.version !== before.version || requiredSigmaDocVersion(after) !== before.version) throw new DocumentChangeRefused(createCurrentLocaleTranslator("chrome")("collaboration.newerFormatInSharedMaterial"));
     const { selection } = this;
     const addedAssetIds: string[] = [];
     try {
-      return this.writeChange(before, after, derived, addedAssetIds, historyGroup);
+      if (!this.ink) return this.writeChange(before, after, addedAssetIds, options);
+      const edit = this.ink.split(before, after);
+      const intent = isEmptyInkIntent(edit.intent) ? undefined : edit.intent;
+      if (intent) this.undo.stopCapturing();
+      this.sentBody = undefined;
+      const depth = this.undo.undoStack.length;
+      this.pairing = intent?.unplace.length ? intent : undefined;
+      try {
+        this.writeChange(edit.before, edit.after, addedAssetIds, options);
+      } finally { this.pairing = undefined; }
+      // What follows by itself leaves what can be redone, of the ink too.
+      if (intent || (this.sentBody && !options.coalesce)) this.inkHistory.record(this.undo.undoStack.length, this.undo.undoStack.length > depth, structuredClone(intent));
+      if (intent) {
+        this.undo.stopCapturing();
+        this.undo.redoStack.length = 0;
+        this.saveInk(intent, "manual");
+      }
+      return this.project();
     } catch (error) {
       // An image that stays known here passes for one the others can get, and is not sent the next time.
       for (const assetId of addedAssetIds) {
@@ -291,7 +355,67 @@ export class RendererDocumentSession implements DocumentSession {
       throw error;
     }
   }
-  private writeChange(before: SigmaDocument, after: SigmaDocument, derived: boolean, addedAssetIds: string[], historyGroup?: string): SigmaDocument {
+  private saveInk(intent: InkIntent, kind: "manual" | "undo" | "redo") {
+    const ink = this.ink!;
+    const file = this.info.binding.localFileId;
+    const pairedBody = intent.unplace.length ? this.sentBody : undefined;
+    ink.saving.push(intent);
+    this.inkShown = false;
+    this.projectionVersion++;
+    this.status = "local-saving";
+    this.notifyStatus();
+    this.enqueueWrite(async () => {
+      await this.bridge.queueInk!(file, intent, { kind, ...(pairedBody && { pairedBody }) });
+      // Keep the local intent visible until the read covering this IPC replaces it.
+      await this.refreshInk(intent);
+    });
+  }
+
+  private async refreshInk(saved?: InkIntent) {
+    const ink = this.ink;
+    if (!ink || this.destroyed) return;
+    if (saved) ink.saved++;
+    const read = ++this.inkRead;
+    if (this.composing || this.drawingNow || ink.saving.length > ink.saved) {
+      this.refreshDeferred = true;
+      return;
+    }
+    try {
+      const state = await this.bridge.inkState!(this.info.binding.localFileId);
+      if (!state || this.destroyed || read !== this.inkRead) return;
+      if (this.composing || this.drawingNow || ink.saving.length > ink.saved) {
+        this.refreshDeferred = true;
+        return;
+      }
+      const before = this.project();
+      const ready = ink.ready;
+      this.announceUpdate();
+      ink.replace(state);
+      this.before = undefined;
+      this.projectionVersion++;
+      if (!ready || this.project() !== before) this.notifyDocument();
+      this.notifyStatus();
+    } catch {
+      this.updateFailureListeners.forEach(listener => listener("receive"));
+    }
+  }
+
+  get stashCount() { return this.ink?.stashCount ?? 0; }
+  async resolveStash(place: boolean) {
+    if (!this.ink || !this.stashCount || !this.writable || !this.bridge.takeInkStash) return;
+    const strokes = await this.bridge.takeInkStash(this.info.binding.localFileId) as InkStroke[];
+    this.ink.stashCount = 0;
+    this.notifyStatus();
+    if (place && strokes.length) {
+      this.announceUpdate();
+      const before = this.project();
+      // A removed layer can still own these IDs on the server.
+      this.change(before, placeStrokesOnNewSheet(before, strokes.map(stroke => ({ ...stroke, id: createId("stroke") }))));
+      this.notifyDocument();
+    }
+  }
+
+  private writeChange(before: SigmaDocument, after: SigmaDocument, addedAssetIds: string[], { derived, coalesce, historyGroup }: ChangeOptions): SigmaDocument {
     const next = JSON.parse(JSON.stringify(after)) as ObjectValue;
     const assets: (() => Promise<unknown>)[] = [];
     const visit = (value: unknown): void => {
@@ -359,9 +483,10 @@ export class RendererDocumentSession implements DocumentSession {
     this.writeWhole(vector, () => {
       if (derived) this.writeInStepOf(figures, write);
       else if (historyGroup) this.writeInGroup(historyGroup, write);
+      else if (coalesce) this.writeInLastStep(write);
       else write();
       // Text put at the start of a formatted part of a reference stays a run of its own, with the same reference.
-      this.separateMergedReferences((character) => !isWritten(character), this.keepInStep);
+      this.settleMerge((character) => !isWritten(character), this.keepInStep);
       this.project();
       if (!derived) this.noteStepFigures(figures);
       // The change names these images: they go first.
@@ -388,15 +513,19 @@ export class RendererDocumentSession implements DocumentSession {
    * saved on its way, however long it rested), else as a step that carries the group.
    */
   private writeInGroup(group: string, write: () => void): void {
-    const last = this.undo.undoStack.at(-1);
-    if (last?.meta.get(STEP_GROUP) === group) {
-      this.writeApart(write, (written) => joinStep(last, written));
+    if (this.undo.undoStack.at(-1)?.meta.get(STEP_GROUP) === group) {
+      this.writeInLastStep(write);
       return;
     }
     const { lastChange } = this.undo;
     write();
     // Nothing written leaves no step of the group: a step from before must not take in the group's next change.
     if (this.undo.lastChange !== lastChange) this.undo.undoStack.at(-1)?.meta.set(STEP_GROUP, group);
+  }
+  /** Writes a change into the last step, however long ago that was, and leaves what can be redone. Without a step it is nobody's to undo. */
+  private writeInLastStep(write: () => void): void {
+    const last = this.undo.undoStack.at(-1);
+    this.writeApart(write, (written) => { if (last) joinStep(last, written); });
   }
   private noteStepFigures(figures: string[]): void {
     const step = this.undo.undoStack.at(-1);
@@ -431,17 +560,20 @@ export class RendererDocumentSession implements DocumentSession {
     }
   }
   /**
-   * Gives the references that a merge, an undo or an edit made one their own marks again. `isOthers` tells the text that is not
-   * of this device by its first character; `keep` gets what was written.
+   * Writes what a merge, an undo or an edit left the document without: marks for references that are one again, or the first
+   * page. `isOthers` tells the text that is not of this device by its first character; `keep` gets what was written.
    */
-  private separateMergedReferences(isOthers: ReturnType<typeof isWrittenAfter>, keep: (written: Step) => void): void {
+  private settleMerge(isOthers: ReturnType<typeof isWrittenAfter>, keep: (written: Step) => void): void {
     if (!this.writable) return;
+    let failure: unknown;
     try {
-      this.project();
+      const [first] = this.project().content;
+      // With the ink, the view shows a page of its own before text that has none (`settleSections`). The others need one too.
+      if (!first || !isPageSection(first) || this.shared.doc.getMap("entities").has(first.id)) return;
     } catch (error) {
-      if (!isRepeatedIdError(error)) throw error;
-      this.writeApart(() => separateMergedReferences(this.shared, isOthers), keep);
+      failure = error;
     }
+    this.writeApart(() => { if (!settleMerge(this.shared, isOthers) && failure) throw failure; }, keep);
   }
   /**
    * Makes marks a part of the step that wrote the reference they mark: they go when an undo takes it away, and come
@@ -543,29 +675,58 @@ export class RendererDocumentSession implements DocumentSession {
       }
     }
   }
-  private restoreStep(direction: "undo" | "redo"): Step | null {
+  private restoreStep(direction: "undo" | "redo", ink?: InkIntent): Restored | null {
     this.undo.stopCapturing();
     const stack = direction === "undo" ? this.undo.undoStack : this.undo.redoStack;
-    this.activeApprovalIds = stack.at(-1)?.meta.get("approvalIds") as string[] | undefined;
+    const step = stack.at(-1);
+    this.activeApprovalIds = step?.meta.get("approvalIds") as string[] | undefined;
+    const ownStrokes = new Set(ink && [...ink.added.map(({ stroke }) => stroke.id), ...ink.changed.map(({ after }) => after.id)]);
+    const before = this.project();
+    const rest = direction === "undo" && step ? leaveWrittenPages(this.shared, step, before, ownStrokes) : undefined;
+    // Yjs goes on to the step before when nothing is left of this one. That one is for the next undo.
+    const earlier = rest ? stack.splice(0, stack.length, rest).slice(0, -1) : [];
+    // The layer of a page that stays does too.
+    if (rest) this.pairing = undefined;
     const followSelection = this.followSelectionThroughUpdate();
     const isRestored = isWrittenAfter(this.shared.vector());
     const item = this.undo[direction]();
     followSelection();
+    stack.unshift(...earlier);
     const reverse = (direction === "undo" ? this.undo.redoStack : this.undo.undoStack).at(-1);
     if (item && reverse) {
-      this.separateMergedReferences(character => !isRestored(character), written => joinStep(reverse, written));
-      this.writeApart(() => putBackImages(this.shared, this.project()), written => joinStep(reverse, written));
+      const keep = (written: Step) => joinStep(reverse, written);
+      this.settleMerge(character => !isRestored(character), keep);
+      this.writeApart(() => takeOutSparePage(this.shared, before, this.project()), keep);
+      this.writeApart(() => putBackImages(this.shared, this.project()), keep);
     }
     this.undo.stopCapturing();
-    return item;
+    const restored = item ?? rest;
+    return restored ? { step: restored, changed: Boolean(item), keptPages: Boolean(rest) } : null;
   }
   restore(direction: "undo" | "redo"): SigmaDocument | null {
     if (!this.writable) return null;
     this.announceUpdate();
-    const item = this.tryUpdate(direction, () => this.restoreStep(direction));
-    if (!item) return null;
+    const step = this.ink && this.inkHistory.next(direction, this.undo.undoStack.length);
+    const current = step && this.project();
+    this.sentBody = undefined;
+    const ink = step?.body ? this.inkHistory.inverse(step, current!) : undefined;
+    this.pairing = ink?.unplace.length ? ink : undefined;
+    let restored: Restored | null | undefined;
+    try {
+      restored = step && !step.body ? null : this.tryUpdate(direction, () => this.restoreStep(direction, step?.intent));
+    } finally { this.pairing = undefined; }
+    if (!restored && (!step || step.body)) return null;
+    const { changed = true, keptPages = false } = restored ?? {};
+    if (!changed) this.inkHistory.dropBody();
+    if (step) {
+      // Of the ink only what the step drew goes with it: strokes moved for a page that stays, and its layer, stay too.
+      const taken = keptPages ? { ...step, body: changed, intent: { ...step.intent, changed: [], placed: [] } } : step;
+      const intent = this.inkHistory.reverse(direction, taken, this.undo.undoStack.length, current!);
+      if (!isEmptyInkIntent(intent)) this.saveInk(intent, direction);
+    }
     this.offerRepair();
-    const ids = item.meta.get("approvalIds") as string[] | undefined;
+    if (keptPages) this.keptPagesListeners.forEach(listener => listener());
+    const ids = restored?.step.meta.get("approvalIds") as string[] | undefined;
     const storage = getDesktopBridge()?.storage;
     if (ids?.length && storage) {
       void this.pending.then(() => direction === "undo" ? storage.markMcpEditProposalsReverted?.(ids) : storage.markMcpEditProposalsReapplied?.(ids)).catch(() => {});
@@ -575,6 +736,10 @@ export class RendererDocumentSession implements DocumentSession {
   receive(event: CollaborationEvent): void {
     if (this.destroyed) return;
     if (event.fileId !== this.info.binding.localFileId) return;
+    if (event.type === "ink") {
+      void this.refreshInk();
+      return;
+    }
     if (event.type === "roster") {
       if (!this.active) return;
       this.ownClientId = event.ownClientId;
@@ -586,12 +751,12 @@ export class RendererDocumentSession implements DocumentSession {
       return;
     }
     if (event.type === "status") {
-      const writable = this.writable;
+      const { writable, replacing } = this;
       this.status = this.writeFailed ? "save-error" : event.status;
       this.role = event.role;
       this.syncDetail = event.detail;
       this.notifyStatus();
-      if (writable !== this.writable)
+      if (writable !== this.writable || replacing !== this.replacing)
         this.notifyDocument();
       return;
     }
@@ -605,7 +770,7 @@ export class RendererDocumentSession implements DocumentSession {
     }
     if (event.type !== "update") return;
     if (event.epoch !== this.info.binding.epoch) return;
-    if (this.composing) {
+    if (this.composing || this.drawingNow) {
       this.queued.push(event);
       return;
     }
@@ -614,6 +779,7 @@ export class RendererDocumentSession implements DocumentSession {
       event.identity.actorId === this.info.actorId &&
       event.identity.kind === "ai" && Boolean(event.approvalIds?.length);
     const version = this.projectionVersion;
+    const { length } = this.undo.undoStack;
     const applied = this.tryUpdate("receive", () => {
       if (ownApproval) this.undo.stopCapturing();
       this.activeApprovalIds = ownApproval ? event.approvalIds : undefined;
@@ -629,11 +795,13 @@ export class RendererDocumentSession implements DocumentSession {
       if (ownApproval) this.undo.stopCapturing();
       const { marks } = event;
       if (marks) this.writeApart(() => this.shared.applyUpdate(fromBase64(marks, MAX_DOCUMENT_BYTES), this.aiOrigin), this.keepInStep);
-      if (version !== this.projectionVersion) this.separateMergedReferences(isReceived, this.keepInStep);
+      if (version !== this.projectionVersion) this.settleMerge(isReceived, this.keepInStep);
       if (beforeApproval) this.noteStepFigures(listChangedFigures(beforeApproval, this.project()));
       return true;
     });
     if (!applied) return;
+    // An approval is a step like those written here: what was undone before it cannot be redone, the ink neither.
+    if (this.undo.undoStack.length > length) this.inkHistory.record(this.undo.undoStack.length, true);
     // Main persistence and the server both echo local updates. Yjs already
     // deduplicates them; do not re-project or synchronously render that echo.
     if (version === this.projectionVersion) {
@@ -648,7 +816,19 @@ export class RendererDocumentSession implements DocumentSession {
   }
   composition(active: boolean): void {
     this.composing = active;
-    if (!active) {
+    this.resumeUpdates();
+  }
+  drawing(active: boolean): void {
+    if (!this.ink) return;
+    this.drawingNow = active;
+    this.resumeUpdates();
+  }
+  private resumeUpdates() {
+    if (!this.composing && !this.drawingNow) {
+      if (this.refreshDeferred) {
+        this.refreshDeferred = false;
+        void this.refreshInk();
+      }
       const events = this.queued;
       this.queued = [];
       events.forEach((event) => this.receive(event));
@@ -661,17 +841,21 @@ export class RendererDocumentSession implements DocumentSession {
     const selected = original.filter((item) => (item.meta.get("approvalIds") as string[] | undefined)?.some((id) => requested.has(id)));
     const covered = new Set(selected.flatMap((item) => item.meta.get("approvalIds") as string[]));
     if (operationIds.some((id) => !covered.has(id))) return false;
+    const redoable = this.undo.redoStack.length;
     // The whole selection must succeed before any proposal is marked reverted.
     this.announceUpdate();
+    let keptPages = false;
     const applied = this.tryUpdate("undo", () => {
       this.undo.undoStack = [...selected];
-      while (this.undo.undoStack.length) this.restoreStep("undo");
+      while (this.undo.undoStack.length) if (this.restoreStep("undo")?.keptPages) keptPages = true;
       this.undo.undoStack = original.filter(item => !selected.includes(item));
       return true;
     });
     if (!applied) return false;
+    this.inkHistory.leaveOut(selected.map(item => original.indexOf(item)), this.undo.redoStack.length - redoable);
     this.offerRepair();
     this.notifyDocument();
+    if (keptPages) this.keptPagesListeners.forEach(listener => listener());
     await this.pending;
     await getDesktopBridge()?.storage.markMcpEditProposalsReverted?.([...covered]);
     return true;
@@ -704,6 +888,10 @@ export class RendererDocumentSession implements DocumentSession {
       listener("receive");
     }
     return () => { this.updateFailureListeners.delete(listener); };
+  }
+  subscribeKeptPages(listener: () => void): () => void {
+    this.keptPagesListeners.add(listener);
+    return () => { this.keptPagesListeners.delete(listener); };
   }
   subscribeBeforeUpdate(listener: () => void): () => void {
     this.beforeUpdateListeners.add(listener);
@@ -985,6 +1173,8 @@ export class RendererDocumentSession implements DocumentSession {
         await this.pendingWrites[0]!();
         this.pendingWrites.shift();
       }
+      // In the same turn as the last look at the queue: a write that came between the two would wait for the next one.
+      this.drainingWrites = false;
       if (this.writeFailed) {
         this.writeFailed = false;
         if (this.status === "save-error") this.status = "local-saved";
@@ -992,12 +1182,13 @@ export class RendererDocumentSession implements DocumentSession {
         this.notifyDocument();
       }
     })().catch((error: unknown) => {
+      this.drainingWrites = false;
       this.writeFailed = true;
       this.status = "save-error";
       this.notifyStatus();
       this.notifyDocument();
       throw error;
-    }).finally(() => { this.drainingWrites = false; });
+    });
     void this.pending.catch(() => {});
   }
   async exportDocument(): Promise<SigmaDocument> {
@@ -1024,6 +1215,7 @@ export class RendererDocumentSession implements DocumentSession {
   }
   destroy(): void {
     this.destroyed = true;
+    this.ink?.destroy();
     clearInterval(this.heartbeat);
     clearTimeout(this.presenceTimer);
     if (this.active) this.queueExplicitPresence(null, true);

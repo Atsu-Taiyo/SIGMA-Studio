@@ -38,10 +38,10 @@ describe('visible fragment interaction geometry', () => {
     const { canvas, sourceRow, copyRow } = fixture();
     rect(sourceRow, 150, 120); rect(sourceRow.parentElement!, 150, 120);
     rect(copyRow, 550, 200); rect(copyRow.parentElement!, 550, 200);
-    expect(measureDragUnit(canvas, 'item', 'listItem', 175)?.box).toMatchObject({ top: 150, bottom: 200 });
-    expect(measureDragUnit(canvas, 'item', 'listItem', 650)?.box).toMatchObject({ top: 600, bottom: 750 });
-    expect(measureDragUnit(canvas, 'item', 'listItem', 175)?.hasVisibleEnd).toBe(false);
-    expect(measureDragUnit(canvas, 'item', 'listItem', 650)?.hasVisibleEnd).toBe(true);
+    expect(measureDragUnit(canvas, 'item', 'listItem', { x: 120, y: 175 })?.box).toMatchObject({ top: 150, bottom: 200 });
+    expect(measureDragUnit(canvas, 'item', 'listItem', { x: 120, y: 650 })?.box).toMatchObject({ top: 600, bottom: 750 });
+    expect(measureDragUnit(canvas, 'item', 'listItem', { x: 120, y: 175 })?.hasVisibleEnd).toBe(false);
+    expect(measureDragUnit(canvas, 'item', 'listItem', { x: 120, y: 650 })?.hasVisibleEnd).toBe(true);
     expect(measureDragUnitPieces(canvas, 'item', 'listItem').map(({ box }) => [box.top, box.bottom]))
       .toEqual([[150, 200], [600, 750]]);
   });

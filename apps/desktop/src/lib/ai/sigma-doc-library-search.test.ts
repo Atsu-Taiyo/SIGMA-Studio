@@ -1,3 +1,4 @@
+import type { ProblemNode } from "@/features/document";
 import { describe, expect, it } from "vitest";
 
 import { searchSigmaDocLibrary, type LibrarySearchDocumentInput } from "@/lib/ai/sigma-doc-library-search";
@@ -201,7 +202,7 @@ function richParagraph(id: string, text: string): RichBlock {
 function createProblem(
   id: string,
   overrides: { tags?: string[]; prompt?: ProblemAreaBlock[]; solution?: ProblemAreaBlock[] } = {},
-): SigmaBlock {
+): ProblemNode {
   return {
     type: "problem",
     id,

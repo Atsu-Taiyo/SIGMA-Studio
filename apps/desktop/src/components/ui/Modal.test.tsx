@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act, StrictMode } from "react";
+import { act, StrictMode, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,21 +36,58 @@ describe("ModalFrame", () => {
     document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   }
 
-  it("marks the fullscreen size on the backdrop and the surface", async () => {
+  it("marks the paper size on the backdrop and the surface", async () => {
     await act(async () => {
       root.render(
-        <ModalFrame open onDismiss={() => {}} size="fullscreen" ariaLabel="PDFプレビュー" surfaceClassName="preview-drawer">
+        <ModalFrame open onDismiss={() => {}} size="paper" ariaLabel="出力する" surfaceClassName="preview-drawer">
           <button type="button">閉じる</button>
         </ModalFrame>,
       );
     });
     const surface = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
 
-    expect(surface.dataset.size).toBe("fullscreen");
-    expect(surface.parentElement?.dataset.size).toBe("fullscreen");
+    expect(surface.dataset.size).toBe("paper");
+    expect(surface.parentElement?.dataset.size).toBe("paper");
     expect(surface.parentElement?.hasAttribute("data-modal-backdrop")).toBe(true);
     expect(surface.classList.contains("preview-drawer")).toBe(true);
-    expect(surface.getAttribute("aria-label")).toBe("PDFプレビュー");
+    expect(surface.getAttribute("aria-label")).toBe("出力する");
+  });
+
+  it("asks for no focus ring on the first button when a pointer opened it, and keeps the ring for a key", async () => {
+    const focus = vi.spyOn(HTMLButtonElement.prototype, "focus");
+    for (const [input, ring] of [[new PointerEvent("pointerdown"), false], [new KeyboardEvent("keydown", { key: "Enter" }), undefined]] as const) {
+      window.dispatchEvent(input);
+      focus.mockClear();
+      await act(async () => root.render(<ModalFrame open onDismiss={() => {}} size="sm" ariaLabel="確認"><button type="button">閉じる</button></ModalFrame>));
+      await nextFrame();
+      expect((focus.mock.calls[0]?.[0] as { focusVisible?: boolean }).focusVisible).toBe(ring);
+      await act(async () => root.render(null));
+    }
+    focus.mockRestore();
+  });
+
+  it("marks the body only while it is scrolled, so the line under the header shows then", async () => {
+    const onScroll = vi.fn();
+    await act(async () => {
+      root.render(
+        <ModalFrame open onDismiss={() => {}} ariaLabel="設定">
+          <ModalHeader title="設定" onClose={() => {}} />
+          <ModalBody onScroll={onScroll}><p>本文</p></ModalBody>
+        </ModalFrame>,
+      );
+    });
+    const body = document.body.querySelector<HTMLElement>("[data-padding]")!;
+    const scrollTo = (top: number) => act(async () => {
+      body.scrollTop = top;
+      body.dispatchEvent(new Event("scroll"));
+    });
+
+    expect(body.hasAttribute("data-scrolled")).toBe(false);
+    await scrollTo(12);
+    expect(body.hasAttribute("data-scrolled")).toBe(true);
+    await scrollTo(0);
+    expect(body.hasAttribute("data-scrolled")).toBe(false);
+    expect(onScroll).toHaveBeenCalledTimes(2);
   });
 
   it("describes the surface with the given element and keeps the header title as its name", async () => {
@@ -69,11 +106,11 @@ describe("ModalFrame", () => {
     expect(surface.querySelector("button")).toBeNull();
   });
 
-  it("puts a dialog opened from a fullscreen surface on top and leaves Escape to it", async () => {
+  it("puts a dialog opened from the paper surface on top and leaves Escape to it", async () => {
     const closePreview = vi.fn();
     const closeChild = vi.fn();
     const render = (childOpen: boolean) => root.render(
-      <ModalFrame open onDismiss={closePreview} size="fullscreen" closeOnEscape={false} ariaLabel="PDFプレビュー">
+      <ModalFrame open onDismiss={closePreview} size="paper" closeOnEscape={false} ariaLabel="出力する">
         <button type="button" data-modal-initial-focus>プレビューを閉じる</button>
         <ModalFrame open={childOpen} onDismiss={closeChild} size="sm" ariaLabel="保存しました">
           <button type="button">閉じる</button>
@@ -151,7 +188,7 @@ describe("ModalFrame", () => {
       <div className="app">
         <main><button type="button">本文</button></main>
         {toast ? <aside className="toast">通知</aside> : null}
-        <ModalFrame open={open} portal={false} onDismiss={() => {}} size="fullscreen" closeOnEscape={false} ariaLabel="PDFプレビュー">
+        <ModalFrame open={open} portal={false} onDismiss={() => {}} size="paper" closeOnEscape={false} ariaLabel="出力する">
           <button type="button" data-modal-initial-focus>プレビューを閉じる</button>
           <ModalFrame open={childOpen} onDismiss={() => {}} size="sm" ariaLabel="保存しました">
             <button type="button">閉じる</button>
@@ -196,6 +233,71 @@ describe("ModalFrame", () => {
     expect([main, hostChrome, app.querySelector(".toast")!].map((element) => element.hasAttribute("inert") || element.hasAttribute("aria-hidden")))
       .toEqual([false, false, false]);
     expect(document.activeElement).toBe(main.querySelector("button"));
+  });
+});
+
+describe("ModalFrame keeps Tab inside", () => {
+  let root: Root;
+
+  beforeEach(() => {
+    // happy-dom は配置をしない。実際のブラウザでも、下の「止まらない部品」はどれも大きさを持っている。
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList);
+    const container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    document.body.replaceChildren();
+    vi.restoreAllMocks();
+  });
+
+  /** 面の中の `from` から Tab を押し、折り返した先を返す。折り返さずブラウザに任せたときは null。 */
+  function tab(from: string, shiftKey = false): string | null {
+    document.getElementById(from)!.focus();
+    expect(document.activeElement?.id).toBe(from);
+    const event = new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true });
+    document.activeElement!.dispatchEvent(event);
+    return event.defaultPrevented ? document.activeElement!.id : null;
+  }
+
+  async function open(children: ReactNode) {
+    await act(async () => root.render(
+      <ModalFrame open onDismiss={() => {}} size="sm" ariaLabel="設定"><button type="button" id="first">閉じる</button>{children}</ModalFrame>,
+    ));
+  }
+
+  // `fieldset[disabled]` の中は、happy-dom の `:disabled` が見ないので `tests/e2e/dialog-focus.spec.ts` で確かめる。
+  it.each<[string, () => ReactNode]>([
+    ["hidden with visibility", () => <><button type="button" id="last">保存</button><button type="button" style={{ visibility: "hidden" }}>高さ</button></>],
+    ["inside a hidden part", () => <><button type="button" id="last">保存</button><div style={{ visibility: "hidden" }}><button type="button">高さ</button></div></>],
+    ["inside closed details", () => <details><summary id="last" tabIndex={0}>詳細</summary><p><button type="button">控えを作る</button></p></details>],
+    ["a radio next to the chosen one", () => <><input type="radio" name="scope" id="last" defaultChecked /><input type="radio" name="scope" /></>],
+  ])("wraps at the last part that takes focus when the end is %s", async (_, children) => {
+    await open(children());
+    expect(tab("last")).toBe("first");
+    expect(tab("first", true)).toBe("last");
+    // 途中では折り返さず、ブラウザの順に任せる。
+    expect(tab("first")).toBeNull();
+    expect(tab("last", true)).toBeNull();
+  });
+
+  it("wraps from a focused part that is not a Tab stop itself", async () => {
+    await open(<><button type="button" id="save">保存</button><div id="page" tabIndex={-1}>紙面</div></>);
+    expect(tab("page")).toBe("first");
+    expect(tab("page", true)).toBeNull();
+    expect(tab("save")).toBe("first");
+  });
+
+  it("goes on to the parts of details that are open and to every radio while none is chosen", async () => {
+    await open(<>
+      <input type="radio" name="scope" id="all" /><input type="radio" name="scope" id="some" />
+      <details open><summary>詳細</summary><p><button type="button" id="copy">控えを作る</button></p></details>
+    </>);
+    expect(tab("some")).toBeNull();
+    expect(tab("copy")).toBe("first");
+    expect(tab("first", true)).toBe("copy");
   });
 });
 
@@ -351,7 +453,7 @@ describe("ModalFrame paint order across placements", () => {
     act(() => root.render(<>
       <div className="app">
         <main><button type="button" id="modal-trigger">本文</button></main>
-        <ModalFrame open={preview} portal={false} size="fullscreen" ariaLabel="PDFプレビュー" onDismiss={closePreview}>
+        <ModalFrame open={preview} portal={false} size="paper" ariaLabel="出力する" onDismiss={closePreview}>
           <button type="button" data-modal-initial-focus>プレビューを閉じる</button>
         </ModalFrame>
       </div>
@@ -405,7 +507,7 @@ describe("ModalFrame paint order across placements", () => {
 
     // 設定を開いたまま、メニューなどからプレビューを開く。
     renderApp({ settings: true, preview: true });
-    expect({ settings: state("設定"), preview: state("PDFプレビュー"), focused: document.activeElement?.textContent }).toEqual({
+    expect({ settings: state("設定"), preview: state("出力する"), focused: document.activeElement?.textContent }).toEqual({
       settings: { ariaModal: "true", isolated: false },
       preview: { ariaModal: "false", isolated: true },
       focused: "設定の次の操作",
@@ -415,7 +517,7 @@ describe("ModalFrame paint order across placements", () => {
     pressEscape();
     expect({ settings: closeSettings.mock.calls.length, preview: closePreview.mock.calls.length }).toEqual({ settings: 1, preview: 0 });
     renderApp({ settings: false, preview: true });
-    expect(state("PDFプレビュー")).toEqual({ ariaModal: "true", isolated: false });
+    expect(state("出力する")).toEqual({ ariaModal: "true", isolated: false });
     expect(container.querySelector("main")!.hasAttribute("inert")).toBe(true);
     expect(document.activeElement?.textContent).toBe("プレビューを閉じる");
 
@@ -432,7 +534,7 @@ describe("ModalFrame paint order across placements", () => {
     expect(document.activeElement?.textContent).toBe("プレビューを閉じる");
 
     renderApp({ settings: true, preview: true });
-    expect({ settings: state("設定"), preview: state("PDFプレビュー"), focused: document.activeElement?.textContent }).toEqual({
+    expect({ settings: state("設定"), preview: state("出力する"), focused: document.activeElement?.textContent }).toEqual({
       settings: { ariaModal: "true", isolated: false },
       preview: { ariaModal: "false", isolated: true },
       focused: "設定の最初の操作",
@@ -441,7 +543,7 @@ describe("ModalFrame paint order across placements", () => {
     pressEscape();
     expect({ settings: closeSettings.mock.calls.length, preview: closePreview.mock.calls.length }).toEqual({ settings: 1, preview: 0 });
     renderApp({ settings: false, preview: true });
-    expect(state("PDFプレビュー")).toEqual({ ariaModal: "true", isolated: false });
+    expect(state("出力する")).toEqual({ ariaModal: "true", isolated: false });
     expect(document.activeElement?.textContent).toBe("プレビューを閉じる");
 
     pressEscape();
@@ -470,7 +572,7 @@ describe("ModalFrame focus return across a chain of surfaces", () => {
           <div id="body-editor" tabIndex={0}>本文</div>
           {menuItem ? <button type="button" id="menu-item">メニューの項目</button> : null}
         </main>
-        <ModalFrame open={preview} portal={false} size="fullscreen" ariaLabel="PDFプレビュー" onDismiss={closePreview}>
+        <ModalFrame open={preview} portal={false} size="paper" ariaLabel="出力する" onDismiss={closePreview}>
           <button type="button" data-modal-initial-focus>プレビューを閉じる</button>
         </ModalFrame>
       </div>
@@ -508,7 +610,7 @@ describe("ModalFrame focus return across a chain of surfaces", () => {
     renderApp({ settings: true, language: true, preview: false });
     expect(document.activeElement?.textContent).toBe("Englishへ切り替える");
     renderApp({ settings: true, language: true, preview: true });
-    expect({ language: state("表示言語を選択"), settings: state("設定"), preview: state("PDFプレビュー") }).toEqual({
+    expect({ language: state("表示言語を選択"), settings: state("設定"), preview: state("出力する") }).toEqual({
       language: { ariaModal: "true", isolated: false },
       settings: { ariaModal: "false", isolated: true },
       preview: { ariaModal: "false", isolated: true },
@@ -547,7 +649,7 @@ describe("ModalFrame focus return across a chain of surfaces", () => {
     pressEscape();
     expect(closeSettings).toHaveBeenCalledTimes(1);
     renderApp({ settings: false, language: false, preview: true });
-    expect(state("PDFプレビュー")).toEqual({ ariaModal: "true", isolated: false });
+    expect(state("出力する")).toEqual({ ariaModal: "true", isolated: false });
     expect(document.activeElement?.textContent).toBe("プレビューを閉じる");
 
     // プレビューが受け継いだ戻り先 (設定の中の「表示言語を変更」) はもう無い。たどった先の本文へ戻り、

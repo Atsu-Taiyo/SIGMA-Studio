@@ -5,6 +5,7 @@
 // ツールの数え方・目視確認ループ・結果の形は他のプロバイダと同じになる。
 // 違いは dsh-harness-client.ts の中 (起動する相手と、教材を触れる道具が MCP だけなこと)。
 
+import fs from "node:fs/promises";
 import type { AppLocale } from "@/lib/i18n";
 import { createTranslator } from "@/lib/i18n";
 import { tv } from "@/lib/ai/validation-locale";
@@ -22,14 +23,25 @@ import { enforceVisualLoop, stripVisualLoopExhausted } from "./visual-loop-enfor
 export const SIGMA_AI_DISPLAY_NAME = "SIGMA AI";
 const MAX_SIGMA_IMAGE_ATTACHMENTS = 4;
 
-function buildSigmaImages(attachments: AiEditAttachment[] | undefined): DshImageInput[] {
+async function buildSigmaImages(attachments: AiEditAttachment[] | undefined): Promise<DshImageInput[]> {
   if (!Array.isArray(attachments)) return [];
-  return attachments
+  const images = attachments
     .flatMap((attachment) => {
       const image = parseAttachedImageDataUrl(attachment.dataUrl ?? "");
       return image ? [{ mimeType: image.mimeType, base64: image.base64, name: attachment.name }] : [];
     })
     .slice(0, MAX_SIGMA_IMAGE_ATTACHMENTS);
+  // 並びは、プロンプトが伝える「何枚目がどのページか」と同じ (利用者の画像 → PDF のページ順)。
+  for (const attachment of attachments) {
+    for (const page of attachment.pdf?.pages ?? []) {
+      images.push({
+        mimeType: page.previewFile.endsWith(".jpg") ? "image/jpeg" : "image/png",
+        base64: (await fs.readFile(page.previewFile)).toString("base64"),
+        name: `${attachment.name} p.${page.pageNumber}`,
+      });
+    }
+  }
+  return images;
 }
 
 /** 利用できない理由を、利用者へ見せる文にする (設定の変数名などの詳細は添えるだけ)。 */
@@ -192,7 +204,7 @@ export async function runSigmaEditForIpc(args: {
   subagents?: AiSubagentPolicy;
 }): Promise<AiEditRunResult> {
   const payload = (args.payload ?? {}) as { attachments?: AiEditAttachment[] };
-  const images = buildSigmaImages(payload.attachments);
+  const images = await buildSigmaImages(payload.attachments);
   const systemPrompt = createTranslator(args.locale, "prompt")("turn.assistantIntro");
 
   const runTurn = async (turnPayload: unknown, turnImages: DshImageInput[]): Promise<AiEditRunResult> => {

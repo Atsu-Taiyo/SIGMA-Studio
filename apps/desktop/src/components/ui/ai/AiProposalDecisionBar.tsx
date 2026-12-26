@@ -162,7 +162,7 @@ export function AiProposalDecisionBar({
               aria-pressed={afterOnly}
               onClick={() => onAfterOnlyChange(!afterOnly)}
             >
-              {afterOnly ? <FileDiff size={15} aria-hidden="true" /> : <FileCheck size={15} aria-hidden="true" />}
+              {afterOnly ? <FileDiff size={14} aria-hidden="true" /> : <FileCheck size={14} aria-hidden="true" />}
             </IconButton>
           )}
           {onBeforeHiddenChange && (
@@ -174,7 +174,7 @@ export function AiProposalDecisionBar({
               aria-pressed={beforeHidden}
               onClick={() => onBeforeHiddenChange(!beforeHidden)}
             >
-              {beforeHidden ? <Eye size={15} aria-hidden="true" /> : <EyeOff size={15} aria-hidden="true" />}
+              {beforeHidden ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}
             </IconButton>
           )}
           {onContentHiddenChange && (
@@ -187,7 +187,7 @@ export function AiProposalDecisionBar({
               aria-controls={contentId}
               onClick={() => onContentHiddenChange(!contentHidden)}
             >
-              {contentHidden ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronUp size={15} aria-hidden="true" />}
+              {contentHidden ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronUp size={14} aria-hidden="true" />}
             </IconButton>
           )}
           <AiProposalActions

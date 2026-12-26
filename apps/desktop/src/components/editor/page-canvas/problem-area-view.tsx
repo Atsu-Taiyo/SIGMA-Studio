@@ -40,7 +40,7 @@ import { getProblemNumberLayoutStyle, getProblemAreaLayoutStyle, getProblemFontS
 import type { MaterialItem } from "@/types/material";
 import { MoreHorizontal } from "lucide-react";
 import type { CSSProperties,PointerEvent as ReactPointerEvent } from "react";
-import { useCallback,useContext,useMemo } from "react";
+import { memo,useCallback,useContext,useMemo } from "react";
 import { resolvePageBreakMarkerKind } from "./block-context-menu";
 import { hasBreakBefore,isProblemFrameArea } from "./block-ops";
 import type { PageCanvasInlineContent } from "./editor-extension";
@@ -54,7 +54,7 @@ import { InlineContentStack,MeasureOnlyContext,precedingBlockDisplacement,TextFl
 import { type TextRunGroupAssignment } from "./text-run-groups";
 import type { ProblemAreaFrameFragmentLayout,RenderUnit } from "./types";
 
-export function ProblemAreaFlowUnit({
+export const ProblemAreaFlowUnit = memo(function ProblemAreaFlowUnit({
   unit,
   manualBreakEdges,
   onManualBreakCommand,
@@ -115,7 +115,7 @@ export function ProblemAreaFlowUnit({
   spaceAfterFollowerClass: string;
   draftMinHeightMm: number | undefined;
   pageContentHeightPx: number;
-  onSelect: (blockId: string | null) => void;
+  onSelect: (blockId: string | null, takenIn?: boolean) => void;
   onChange: (
     problemId: string,
     area: ProblemAreaKind,
@@ -171,10 +171,11 @@ export function ProblemAreaFlowUnit({
   // 番号は問題の先頭の領域に付く。ふだんは導入文だが、「解答だけ」のように導入文を
   // 隠した表示では、いちばん上に出る領域が番号を持つ (どの問題の解答か分からなくなるため)。
   const showNumber = isFirstArea && typeof problemNumber === "number";
+  // eslint-disable-next-line design-system/font-size-scale -- 教材の問題番号に設定したポイント数を紙面に反映する
   const problemNumberStyle = showNumber ? { fontSize: `${getProblemNumberFontSize(problem)}pt` } : undefined;
   const frameClasses = hasFrame ? problemFrameClassName("with-frame", frameStyleId) : "";
-  // A manual break can split a framed area into several page/column segments (see
-  // isProblemAreaColumnBlockFlowEligible). When that happens, the border can no
+  // A framed area can be split into several page/column segments (`planFlowRender`).
+  // When that happens, the border can no
   // longer be a single CSS box around the whole (now multi-segment) section — it
   // is drawn instead as one open-ended overlay piece per segment, reusing the
   // exact same with-frame/first-frame-area/last-frame-area CSS that already draws
@@ -223,19 +224,20 @@ export function ProblemAreaFlowUnit({
         onSelect(problem.id);
       }}
     >
+      {/* Also far from the view, where the text is only measured: the small picture of the page shows the frame. */}
+      {splitFrameFragments && (
+        <ProblemAreaFrameFragmentPieces
+          fragments={splitFrameFragments}
+          frameClasses={frameClasses}
+          frameStyleId={frameStyleId}
+          frameCustom={frameCustom}
+          areaLayout={problem.areaLayout?.[area]}
+          frame={problem.frame}
+          isFirstProblemFrameArea={unit.isFirstProblemFrameArea}
+          isLastProblemFrameArea={unit.isLastProblemFrameArea}
+        />
+      )}
       {!measureOnly && (<>
-        {splitFrameFragments && (
-          <ProblemAreaFrameFragmentPieces
-            fragments={splitFrameFragments}
-            frameClasses={frameClasses}
-            frameStyleId={frameStyleId}
-            frameCustom={frameCustom}
-            areaLayout={problem.areaLayout?.[area]}
-            frame={problem.frame}
-            isFirstProblemFrameArea={unit.isFirstProblemFrameArea}
-            isLastProblemFrameArea={unit.isLastProblemFrameArea}
-          />
-        )}
         {isFirstArea && (
           <BlockCommentBackground
             threads={getCommentThreadsForBlock(commentThreads, problem.id)}
@@ -336,7 +338,7 @@ export function ProblemAreaFlowUnit({
       )}
     </section>
   );
-}
+});
 
 /**
  * Decorative frame-border pieces for a framed problem area split by a manual
@@ -432,7 +434,7 @@ export function ProblemAreaFrameFragmentPieces({
 }
 
 /** 区分の呼び名は `editor.block.problem*` が唯一の出典。ここはそれを引くだけ。 */
-export function problemAreaLabel(area: ProblemAreaKind, t: Translate<"editor">): string {
+function problemAreaLabel(area: ProblemAreaKind, t: Translate<"editor">): string {
   if (area === "lead") {
     return t("block.problemLead");
   }
@@ -446,6 +448,14 @@ export function problemAreaLabel(area: ProblemAreaKind, t: Translate<"editor">):
   }
 
   return t("block.problemPrompt");
+}
+
+/**
+ * 右クリックのメニューの「〜を追加」「〜を削除」で使う呼び名。コメントの区分だけは欄と呼ぶ。同じメニューに、
+ * 選んだ所へ意見を付ける「コメントを追加」も並び、区分の名前のままだと同じ文が2つになる。
+ */
+export function problemAreaMenuLabel(area: ProblemAreaKind, t: Translate<"editor">): string {
+  return area === "hints" ? t("pageMenu.hintsArea") : problemAreaLabel(area, t);
 }
 
 /** compact: 段の間に縦書きで出すとき。高さが限られるので、問題文は何問目かだけにする。 */

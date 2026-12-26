@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { BoxBlockNode, ParagraphNode, SigmaBlock, SigmaDocument } from "@/features/document";
+import type { SigmaBodyBlock, BoxBlockNode, ParagraphNode, SigmaBlock, SigmaDocument } from "@/features/document";
 import { SharedDocument, collectIds } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
@@ -7,7 +7,7 @@ import { unwrapBoxBlock } from "./unwrap-box";
 
 const p = (id: string, text = id): ParagraphNode => ({ id, type: "paragraph", children: [{ type: "text", text }] });
 const box = (id: string, blocks: SigmaBlock[], extra?: Partial<BoxBlockNode>): BoxBlockNode =>
-  ({ id, type: "boxBlock", styleId: "fancybox", blocks, ...extra });
+  ({ id, type: "boxBlock", styleId: "fancybox", blocks: blocks as SigmaBodyBlock[], ...extra });
 const doc = (...content: SigmaBlock[]): SigmaDocument =>
   ({ version: "2.0", docId: "unwrap-fixture", metadata: { title: "Synthetic" }, content, outputProfiles: { student: {}, teacher: {}, answerBook: {} } });
 

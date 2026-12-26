@@ -4,7 +4,6 @@ import {
   Check,
   Cloud,
   CloudOff,
-  Copy,
   Share2,
   UserRound,
   RefreshCw,
@@ -15,11 +14,15 @@ import {
 import { WorkspaceSharingDialog } from "@/components/workspace/WorkspaceSharingDialog";
 import { useMemo } from "react";
 import { Button, IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { ModalFrame, ModalHeader, ModalBody } from "@/components/ui/Modal";
 import { Select } from "@/components/ui/Select";
 import { Stack, Inline } from "@/components/ui/layout";
 import { Shimmer } from "@/components/ui/Shimmer";
+import { TextField } from "@/components/ui/TextField";
+import { ipcFailureReason } from "@/lib/ipc-failure-reason";
 import { useT } from "@/lib/i18n/react";
+import { useLasting } from "@/lib/use-lasting";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { resolveDocumentTitle } from "@/lib/document-title";
 import type { EditorShellProps } from "@/components/editor/EditorShell";
@@ -30,8 +33,17 @@ import type { ObjectValue } from "../model/value";
 import type { RendererDocumentSession } from "./session";
 import styles from "./sharing.module.css";
 import { CollaborationProfileAvatar, collaborationProfileLabel } from "./CollaborationProfileAvatar";
+import { SharedInkStash } from "./SharedInkStash";
 
 const EMPTY_ROSTER: ReturnType<RendererDocumentSession["roster"]> = [];
+/** How long the app may take to open a new version of the material by itself before that is said. */
+const NEW_VERSION_NOTICE_MS = 1000;
+/** What an action failed for, where that can be said. */
+const FAILURES = {
+  // 接続先がこの教材の形式に対応していないとき。
+  NEWER_FORMAT_NOT_SHAREABLE: "collaboration.newerFormatNotShareable",
+  NEWER_FORMAT_REQUIRES_UPDATE: "collaboration.epochNeedsUpdate",
+} as const;
 
 interface Props {
   context: Parameters<
@@ -49,14 +61,15 @@ export function SharingControls({ context, info, session, refresh }: Props) {
   const [catalogOpen, setCatalogOpen] = useState(false);
   const target = useMemo(() => ({ source: "local" as const, local: { kind: "document" as const, fileId: context.fileId } }), [context.fileId]);
   const [open, setOpen] = useState(false);
+  const [confirmUpgrade, setConfirmUpgrade] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<"collaboration.error" | (typeof FAILURES)[keyof typeof FAILURES] | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [invite, setInvite] = useState("");
   const [inviteHash, setInviteHash] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [copied, setCopied] = useState(false);
-  /** The copy this device's version was kept in, after following the server's version. */
+  /** What was said of the copy this device's version was kept in, after following the server's version. */
   const [kept, setKept] = useState<string | null>(null);
   const [joined, setJoined] = useState(false);
   const [role, setRole] = useState<"editor" | "viewer">("editor");
@@ -80,6 +93,11 @@ export function SharingControls({ context, info, session, refresh }: Props) {
     () => session?.syncDetail,
     () => undefined,
   );
+  // The material went on to another version, and the app opens it by itself in a moment. Words are for when that takes
+  // longer, and for when this device has edits that are not in it (MISS.md R44).
+  const moved = status === "epoch-error", held = Boolean(detail?.held);
+  const ended = useLasting(moved, NEW_VERSION_NOTICE_MS) || (moved && held);
+  const shown = moved && !ended ? "syncing" : status;
   const roster = useSyncExternalStore(
     (listener) => session?.subscribePresence(listener) ?? (() => {}),
     () => session?.roster() ?? EMPTY_ROSTER,
@@ -87,12 +105,14 @@ export function SharingControls({ context, info, session, refresh }: Props) {
   );
   const run = async (action: () => Promise<unknown>): Promise<void> => {
     setBusy(true);
-    setError(false);
+    setError(null);
     try {
       await action();
       await refresh();
     } catch (cause) {
-      if (!(cause instanceof Error && cause.message.includes("AUTH_CANCELLED"))) setError(true);
+      const code = ipcFailureReason(cause);
+      if (code === "AUTH_CANCELLED") return;
+      setError(FAILURES[code as keyof typeof FAILURES] ?? "collaboration.error");
     } finally {
       setBusy(false);
     }
@@ -106,9 +126,19 @@ export function SharingControls({ context, info, session, refresh }: Props) {
       void bridge
         .members(context.fileId)
         .then(setMembers)
-        .catch(() => setError(true));
+        .catch(() => setError("collaboration.error"));
   }, [open, session, context.fileId, bridge]);
   if (!bridge) return null;
+  const followServer = bridge.keepCopyAndFollowServer ? () => void run(async () => {
+    // The editor's last edits reach this device's record first, so the copy has them.
+    const saved = await context.flush();
+    if (saved && typeof saved === "object" && "ok" in saved && saved.ok === false) throw new Error("SAVE_FAILED");
+    const { title } = await bridge.keepCopyAndFollowServer!(context.fileId, tw("duplicatedTitle", { title: resolveDocumentTitle(context.document) }));
+    setKept(t(ended ? "collaboration.epochKeptCopy" : "collaboration.sync.keptCopy", { title }));
+  }) : undefined;
+  // Edits that could not be sent are out of sight once the material is open as it is now. A copy with them comes first,
+  // also while the app has not found out yet that it is there.
+  const keepsCopy = ended && Boolean(followServer && (held || detail?.pendingOperations || detail?.pendingAssets));
   const roleOptions = [
     { value: "editor", label: t("collaboration.editor") },
     { value: "viewer", label: t("collaboration.viewer") },
@@ -116,6 +146,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
   const close = () => {
     if (!busy) {
       setOpen(false);
+      setConfirmUpgrade(false);
       setEnding(null);
       setRemoving(null);
       setKept(null);
@@ -123,6 +154,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
   };
   return (
     <>
+      <SharedInkStash session={session} />
       <Inline gap="sm">
         {roster.length > 0 && (
           <span className={styles.roster} role="group" aria-label={t("collaboration.viewers", { count: roster.length })}>
@@ -142,27 +174,27 @@ export function SharingControls({ context, info, session, refresh }: Props) {
           const indicator = (
             <span
               className={styles.status}
-              title={t(`collaboration.status.${status}`)}
-              aria-label={t(`collaboration.status.${status}`)}
+              title={t(`collaboration.status.${shown}`)}
+              aria-label={t(`collaboration.status.${shown}`)}
               role="status"
             >
-              {status === "saved" ? (
+              {shown === "saved" ? (
                 <Cloud size={16} />
-              ) : status === "offline" ||
-                status === "sync-rejected" ||
-                status === "needs-recovery" ||
-                status === "permission-error" ||
-                status === "save-error" ||
-                status === "epoch-error" ? (
+              ) : shown === "offline" ||
+                shown === "sync-rejected" ||
+                shown === "needs-recovery" ||
+                shown === "permission-error" ||
+                shown === "save-error" ||
+                shown === "epoch-error" ? (
                 <CloudOff size={16} />
               ) : (
                 <Shimmer>{<Cloud size={16} />}</Shimmer>
               )}
             </span>
           );
-          // Someone else restored the material: editing stops here until it is reopened. Say so in words
-          // where the status is, and open the details that hold "復元後の教材を開く" and the local copy.
-          if (status === "epoch-error") return (
+          // Editing stops here until the new version is open. Say so in words where the status is, and open the
+          // details that hold "新しい版を開く" and the copy.
+          if (ended) return (
             <button type="button" className={styles.statusAlert} onClick={() => setOpen(true)}>
               {indicator}
               <span aria-hidden="true">{t("collaboration.status.epoch-error")}</span>
@@ -177,10 +209,10 @@ export function SharingControls({ context, info, session, refresh }: Props) {
             </button>
           ) : indicator;
         })()}
-        <button type="button" className={styles.shareButton} onClick={() => catalog ? setCatalogOpen(true) : setOpen(true)}>
+        <Button tone="primary" size="sm" onClick={() => catalog ? setCatalogOpen(true) : setOpen(true)}>
           <Share2 size={14} aria-hidden="true" />
           {t("collaboration.share")}
-        </button>
+        </Button>
       </Inline>
       {catalogOpen && catalog && <WorkspaceSharingDialog target={target} name={context.document.metadata.title}
         onClose={() => setCatalogOpen(false)} onChanged={() => void refresh()}
@@ -258,6 +290,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
             ) : !info.user ? (
               <>
                 <Button
+                  size="lg"
                   className={styles.googleButton}
                   disabled={busy}
                   onClick={() => {
@@ -269,7 +302,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                   {signingIn ? t("collaboration.waitingForGoogle") : t("collaboration.signInWithGoogle")}
                 </Button>
                 {signingIn && (
-                  <Button tone="ghost" onClick={() => void bridge.cancelSignIn()}>
+                  <Button onClick={() => void bridge.cancelSignIn()}>
                     {t("collaboration.cancel")}
                   </Button>
                 )}
@@ -278,7 +311,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
               <>
                 <Inline gap="sm" className={styles.syncRow}>
                   <Cloud size={16} aria-hidden="true" />
-                  <span className={styles.member}>{t(`collaboration.status.${status}`)}</span>
+                  <span className={styles.member}>{t(`collaboration.status.${shown}`)}</span>
                   <IconButton
                     label={t("collaboration.retry")}
                     tone="ghost"
@@ -288,15 +321,20 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                       void run(() => bridge.flush(context.fileId, true))
                     }
                   >
-                    <RefreshCw size={15} />
+                    <RefreshCw size={14} />
                   </IconButton>
                 </Inline>
-                {status === "epoch-error" && (
+                {ended && (
                   // The way out of the stopped editor, so it comes first and is the main action here.
                   <Stack gap="sm">
-                    <p>{t("collaboration.epochDescription")}</p>
+                    <p>{t(keepsCopy ? "collaboration.epochHeldDescription" : "collaboration.epochDescription")}</p>
+                    {keepsCopy && (
+                      <Button tone="primary" disabled={busy} onClick={followServer}>
+                        {t("collaboration.epochKeepCopy")}
+                      </Button>
+                    )}
                     <Button
-                      tone="primary"
+                      tone={keepsCopy ? "secondary" : "primary"}
                       disabled={busy}
                       onClick={() =>
                         void run(() => bridge.reload(context.fileId))
@@ -308,20 +346,15 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                 )}
                 {detail && (detail.pendingOperations > 0 || detail.pendingAssets > 0 || detail.recovery || detail.refusal) && (
                   <SyncDetailSection
-                    detail={detail}
+                    // Nothing of it can be sent any more, so why it was not is of no use.
+                    detail={ended ? { pendingOperations: detail.pendingOperations, pendingAssets: detail.pendingAssets } : detail}
                     busy={busy}
                     onReplace={bridge.replaceMissingImages ? () => void run(() => bridge.replaceMissingImages!(context.fileId)) : undefined}
-                    onFollowServer={bridge.keepCopyAndFollowServer ? () => void run(async () => {
-                      // The editor's last edits reach this device's record first, so the copy has them.
-                      const saved = await context.flush();
-                      if (saved && typeof saved === "object" && "ok" in saved && saved.ok === false) throw new Error("SAVE_FAILED");
-                      const copy = await bridge.keepCopyAndFollowServer!(context.fileId, tw("duplicatedTitle", { title: resolveDocumentTitle(context.document) }));
-                      setKept(copy.title);
-                    }) : undefined}
+                    onFollowServer={followServer}
                   />
                 )}
                 {kept && (
-                  <p className={styles.caption} role="status" data-kept-copy="">{t("collaboration.sync.keptCopy", { title: kept })}</p>
+                  <p className={styles.caption} role="status" data-kept-copy="">{kept}</p>
                 )}
                 {!catalog && <Stack gap="sm">
                   <span className={styles.caption}>
@@ -405,7 +438,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                     {invite && (
                       <>
                         <Inline gap="sm">
-                          <input
+                          <TextField
                             className={styles.code}
                             aria-label={t("collaboration.invitation")}
                             readOnly
@@ -424,7 +457,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                               })
                             }
                           >
-                            {copied ? <Check size={16} /> : <Copy size={16} />}
+                            {copied ? <Check size={16} /> : <Icon name="copy" />}
                           </IconButton>
                         </Inline>
                         <Inline gap="sm">
@@ -445,7 +478,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                               })
                             }
                           >
-                            <X size={15} />
+                            <X size={14} />
                           </IconButton>
                         </Inline>
                       </>
@@ -461,6 +494,24 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                     >
                       {t("collaboration.localCopy")}
                     </Button>
+                    {bridge.upgradePaper && session.role !== "viewer" && context.document.version !== "2.2" && (
+                      confirmUpgrade ? (
+                        <Stack gap="sm">
+                          <p className={styles.caption}>{t("collaboration.upgradePaperNotice")}</p>
+                          <Inline gap="sm">
+                            <Button disabled={busy} onClick={() => setConfirmUpgrade(false)}>{t("collaboration.cancel")}</Button>
+                            <Button tone="primary" disabled={busy || status !== "saved"} onClick={() => void run(async () => {
+                              await bridge.upgradePaper!(context.fileId);
+                              setConfirmUpgrade(false);
+                            })}>{t("collaboration.upgradePaper")}</Button>
+                          </Inline>
+                        </Stack>
+                      ) : (
+                        <Button disabled={busy || status !== "saved"} onClick={() => setConfirmUpgrade(true)}>
+                          {t("collaboration.upgradePaper")}
+                        </Button>
+                      )
+                    )}
                     {session.role === "owner" && (
                       // 保存した版は自動の版と同じく「過去の版」で中身を見てから戻す (#244)。
                       <Inline gap="sm" justify="between" className={styles.syncRow}>
@@ -470,7 +521,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                           disabled={busy || status !== "saved"}
                           onClick={() => void run(() => bridge.backup(context.fileId))}
                         >
-                          <History size={15} />
+                          <History size={14} />
                           {t("collaboration.backup")}
                         </Button>
                       </Inline>
@@ -479,14 +530,14 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                       {session.role === "owner" ? (
                         <>
                           <Button
-                            tone="ghost"
+                            tone="danger"
                             disabled={busy}
                             onClick={() => setEnding("stop")}
                           >
                             {t("collaboration.stop")}
                           </Button>
                           <Button
-                            tone="ghost"
+                            tone="danger"
                             disabled={busy}
                             onClick={() => setEnding("delete")}
                           >
@@ -495,7 +546,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                         </>
                       ) : (
                         <Button
-                          tone="ghost"
+                          tone="danger"
                           disabled={busy}
                           onClick={() => setEnding("leave")}
                         >
@@ -525,7 +576,7 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                 </Button>
                 <label className={styles.field}>
                   {t("collaboration.invitation")}
-                  <input
+                  <TextField
                     value={joinCode}
                     onChange={(event) => setJoinCode(event.target.value.trim())}
                   />
@@ -555,14 +606,14 @@ export function SharingControls({ context, info, session, refresh }: Props) {
                   disabled={busy}
                   onClick={() => void run(() => bridge.signOut())}
                 >
-                  <LogOut size={15} />
+                  <LogOut size={14} />
                 </IconButton>
               </Inline>
             )}
             {busy && <Shimmer>{t("collaboration.working")}</Shimmer>}
             {error && (
               <p role="alert" className={styles.error}>
-                {t("collaboration.error")}
+                {t(error)}
               </p>
             )}
           </Stack>
@@ -646,7 +697,9 @@ function SyncDetailSection({ detail, busy, onReplace, onFollowServer }: {
           <p className={styles.recoveryText}>{t("collaboration.sync.refusedDescription")}</p>
           <span className={`${styles.caption} ${styles.refusalReply}`}>
             {t("collaboration.sync.refusedReply", {
-              reply: refusal.reason ? t("collaboration.sync.replyWithReason", { code: refusal.code, reason: refusal.reason }) : refusal.code,
+              reply: refusal.reason === "UNDRAWABLE_FORMULA"
+                ? t("collaboration.sync.undrawableFormula")
+                : refusal.reason ? t("collaboration.sync.replyWithReason", { code: refusal.code, reason: refusal.reason }) : refusal.code,
             })}
           </span>
           {refusal.position !== undefined && (

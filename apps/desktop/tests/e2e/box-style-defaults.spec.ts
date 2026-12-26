@@ -99,13 +99,13 @@ test("exposes every decoration of the current style, and only that style's", asy
 
 async function openBoxSettings(page: Page, bodyBlockId: string): Promise<void> {
   await page.locator(`[data-sigma-doc-id="${bodyBlockId}"]`).first().click({ button: "right" });
-  await page.locator(".page-context-menu").getByRole("menuitem", { name: "boxの設定…" }).click();
-  await expect(page.getByRole("dialog", { name: "ボックス設定" })).toBeVisible();
+  await page.locator(".page-context-menu").getByRole("menuitem", { name: "囲み枠の設定…" }).click();
+  await expect(page.getByRole("dialog", { name: "囲み枠の設定" })).toBeVisible();
 }
 
 async function closeDialog(page: Page): Promise<void> {
-  await page.getByRole("dialog", { name: "ボックス設定" }).getByRole("button", { name: "閉じる" }).click();
-  await expect(page.getByRole("dialog", { name: "ボックス設定" })).toHaveCount(0);
+  await page.getByRole("dialog", { name: "囲み枠の設定" }).getByRole("button", { name: "閉じる" }).click();
+  await expect(page.getByRole("dialog", { name: "囲み枠の設定" })).toHaveCount(0);
 }
 
 async function pickColor(page: Page, fieldId: string, swatch: string): Promise<void> {

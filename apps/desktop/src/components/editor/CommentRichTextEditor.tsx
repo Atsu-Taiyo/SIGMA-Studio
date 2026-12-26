@@ -86,6 +86,7 @@ export function CommentRichTextEditor({
         localHistory: true,
         mathEnvironment,
         placeholder: resolvedPlaceholder,
+        singleBlock: true,
       }),
       // 段落の分割より先に取る。IME の変換確定の Enter は ProseMirror がここへ渡さない。
       Extension.create({

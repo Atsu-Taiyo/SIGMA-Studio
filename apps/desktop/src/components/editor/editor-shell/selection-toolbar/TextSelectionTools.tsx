@@ -1,9 +1,10 @@
 "use client";
 
+import { Icon } from "@/components/ui/Icon";
+import { MenuCheckboxItem, MenuItem, MenuRadioGroup, MenuRadioItem } from "@/components/ui/Menu";
 import { textActions } from "./text-actions";
 
 import {
-  Check,
   ChevronDown,
   Code,
   Highlighter,
@@ -13,16 +14,15 @@ import {
   Minus,
   MoreHorizontal,
   Plus,
-  PlusCircle,
   Quote,
   SeparatorHorizontal,
   Square,
   Bold,
   Underline,
 } from "lucide-react";
-import { useRef, type ReactNode } from "react";
+import { useRef } from "react";
 
-import { EditorToolbarMenuButton } from "@/components/editor/EditorToolbar";
+import { EditorToolbarIconButton, EditorToolbarMenuButton } from "@/components/editor/EditorToolbar";
 import { FontFamilyMenuContent } from "@/components/editor/editor-shell/FontFamilyMenuContent";
 import { BoxedTextIcon, BoxedTextStylePreview } from "@/components/editor/editor-shell/formatting-icons";
 import { useT } from "@/lib/i18n/react";
@@ -43,10 +43,11 @@ import {
   ToolDivider,
   ToolIconButton,
   ToolMenu,
+  ToolPopover,
   TOOLBAR_ICON_SIZE,
   useToolbarMenus,
 } from "./controls";
-import { FONT_SIZE_PRESETS, formatFontSize, stepFontSize } from "./text-model";
+import { FONT_SIZE_PRESETS, formatFontSize } from "./text-model";
 
 type TextMenuId = "font" | "size" | "boxed" | "color" | "highlight" | "align" | "more";
 
@@ -155,9 +156,9 @@ export function TextSelectionTools({
               menus.toggle("boxed");
             }}
           >
-            <ChevronDown size={13} />
+            <ChevronDown size={14} />
           </EditorToolbarMenuButton>
-          <ToolMenu id="boxed" openId={openId} onClose={onClose} buttonRef={boxedRef} className="shape-menu boxed-text-menu" role="dialog" ariaLabel={t("format.boxedText.menu")}>
+          <ToolPopover id="boxed" openId={openId} onClose={onClose} buttonRef={boxedRef} className="shape-menu boxed-text-menu" ariaLabel={t("format.boxedText.menu")}>
             <div className="boxed-text-style-options" role="group" aria-label={t("format.boxedText.styles")}>
               {BOXED_TEXT_STYLE_OPTIONS.map((option) => {
                 const selected = text.boxedVariant === option.variant;
@@ -200,7 +201,7 @@ export function TextSelectionTools({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => text.setBoxedPaddingY(text.boxedPaddingY + 1)}
               >
-                <PlusCircle size={14} />
+                <Icon name="plus" size={14} />
               </button>
             </div>
             {/* 丸め具合は角丸だけが読む。他の種類の角は尖っている。並びは上下余白と同じ。 */}
@@ -226,11 +227,11 @@ export function TextSelectionTools({
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => text.setBoxedRoundness(text.boxedRoundness + BOXED_TEXT_ROUNDNESS_STEP)}
                 >
-                  <PlusCircle size={14} />
+                  <Icon name="plus" size={14} />
                 </button>
               </div>
             ) : null}
-          </ToolMenu>
+          </ToolPopover>
         </div>}
 
         {visible.includes("color") && <ToolColorMenu
@@ -304,29 +305,36 @@ export function TextSelectionTools({
             }}
           >
             <span className="selection-toolbar-font-label">{font.mixed ? "–" : font.label}</span>
-            <ChevronDown size={13} aria-hidden="true" />
+            <ChevronDown size={14} aria-hidden="true" />
           </button>
-          <ToolMenu id="font" openId={openId} onClose={(id) => { onClose(id); font.setQuery(""); }} buttonRef={fontRef} className="shape-menu font-family-menu" ariaLabel={t("format.font.aria")}>
+          {/* eslint-disable-next-line design-system/use-menu -- 中に検索欄がある。共通の Menu は打った文字で項目へ焦点を移すので、検索欄に打てない */}
+          <ToolPopover
+            id="font"
+            openId={openId}
+            onClose={(id) => { onClose(id); font.setQuery(""); }}
+            buttonRef={fontRef}
+            className="shape-menu font-family-menu"
+            role="menu"
+            ariaLabel={t("format.font.aria")}
+          >
             <FontFamilyMenuContent font={font} onClose={() => menus.close("font")} />
-          </ToolMenu>
+          </ToolPopover>
         </div>}
         {/* フォントサイズ: − 12 ＋。数字を押すと候補の一覧。入力欄は置かない (フォーカスが移ると選択が外れる)。 */}
         {visible.includes("size") && <div className="selection-toolbar-size" title={sizeReason ?? (text.fontSizeMixed ? t("format.fontSize.mixedHelp") : text.fontSize === null ? t("format.fontSize.aria") : `${displayFontSize}pt`)}>
-          <button
-            type="button"
+          <EditorToolbarIconButton
             className="selection-toolbar-step"
             aria-label={t("format.fontSize.decrease")}
             title={sizeReason ?? t("format.fontSize.decrease")}
             disabled={!text.enabled || text.fontSize === null}
-            onMouseDown={(event) => event.preventDefault()}
             onClick={(event) => {
               event.stopPropagation();
               if (text.fontSize === null) return;
-              text.setFontSize(stepFontSize(text.fontSize, -1));
+              text.stepFontSize(-1);
             }}
           >
-            <Minus size={12} aria-hidden="true" />
-          </button>
+            <Minus size={14} aria-hidden="true" />
+          </EditorToolbarIconButton>
           <button
             ref={sizeRef}
             type="button"
@@ -343,42 +351,25 @@ export function TextSelectionTools({
           >
             {sizeLabel}
           </button>
-          <button
-            type="button"
+          <EditorToolbarIconButton
             className="selection-toolbar-step"
             aria-label={t("format.fontSize.increase")}
             title={sizeReason ?? t("format.fontSize.increase")}
             disabled={!text.enabled || text.fontSize === null}
-            onMouseDown={(event) => event.preventDefault()}
             onClick={(event) => {
               event.stopPropagation();
               if (text.fontSize === null) return;
-              text.setFontSize(stepFontSize(text.fontSize, 1));
+              text.stepFontSize(1);
             }}
           >
-            <Plus size={12} aria-hidden="true" />
-          </button>
-          <ToolMenu id="size" openId={openId} onClose={onClose} buttonRef={sizeRef} className="shape-menu selection-toolbar-size-menu" ariaLabel={t("format.fontSize.aria")}>
-            {FONT_SIZE_PRESETS.map((size) => {
-              const checked = !text.fontSizeMixed && displayFontSize === formatFontSize(size);
-              return (
-                <button
-                  key={size}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={checked}
-                  className={checked ? "active" : undefined}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => {
-                    text.setFontSize(size);
-                    menus.close("size");
-                  }}
-                >
-                  <span className="font-family-menu-option-label">{size}</span>
-                  {checked ? <Check size={14} className="font-family-menu-check" /> : <span className="font-family-menu-check" aria-hidden="true" />}
-                </button>
-              );
-            })}
+            <Plus size={14} aria-hidden="true" />
+          </EditorToolbarIconButton>
+          <ToolMenu id="size" openId={openId} onClose={onClose} buttonRef={sizeRef} className="selection-toolbar-size-menu" ariaLabel={t("format.fontSize.aria")}>
+            <MenuRadioGroup value={text.fontSizeMixed ? "" : displayFontSize ?? ""}>
+              {FONT_SIZE_PRESETS.map((size) => (
+                <MenuRadioItem key={size} value={formatFontSize(size)} onSelect={() => text.setFontSize(size)}>{size}</MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
           </ToolMenu>
         </div>}
         {/* 文字揃え */}
@@ -400,31 +391,16 @@ export function TextSelectionTools({
             }}
           >
             <ActiveAlignIcon size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
-            <ChevronDown size={13} aria-hidden="true" />
+            <ChevronDown size={14} aria-hidden="true" />
           </EditorToolbarMenuButton>
-          <ToolMenu id="align" openId={openId} onClose={onClose} buttonRef={alignRef} className="shape-menu selection-toolbar-icon-menu" ariaLabel={t("format.align.label")}>
-            {TEXT_ALIGN_OPTIONS.map((option) => {
-              const Icon = option.icon;
-              const label = t(`format.align.${option.value}`);
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={text.textAlign === option.value}
-                  className={text.textAlign === option.value ? "active" : undefined}
-                  title={label}
-                  aria-label={label}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => {
-                    text.applyTextAlign(option.value);
-                    menus.close("align");
-                  }}
-                >
-                  <Icon size={16} aria-hidden="true" />
-                </button>
-              );
-            })}
+          <ToolMenu id="align" openId={openId} onClose={onClose} buttonRef={alignRef} ariaLabel={t("format.align.label")}>
+            <MenuRadioGroup value={text.textAlign ?? ""}>
+              {TEXT_ALIGN_OPTIONS.map(({ value, icon: Icon }) => (
+                <MenuRadioItem key={value} value={value} icon={<Icon size={16} />} onSelect={() => text.applyTextAlign(value)}>
+                  {t(`format.align.${value}`)}
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
           </ToolMenu>
         </div>}
 
@@ -447,71 +423,28 @@ export function TextSelectionTools({
           >
             <MoreHorizontal size={TOOLBAR_ICON_SIZE} aria-hidden="true" />
           </EditorToolbarMenuButton>
-          <ToolMenu id="more" openId={openId} onClose={onClose} buttonRef={moreRef} className="shape-menu block-structure-menu" ariaLabel={t("format.blockStructure.more")}>
-            <BlockMenuItem
-              icon={<List size={16} />}
-              active={text.blockStructure.listType === "bullet"}
-              label={t("format.blockStructure.bulletList")}
-              onSelect={() => { text.applyBlockStructure("bulletList"); menus.close("more"); }}
-            />
-            <BlockMenuItem
-              icon={<ListOrdered size={16} />}
-              active={text.blockStructure.listType === "ordered"}
-              label={t("format.blockStructure.orderedList")}
-              onSelect={() => { text.applyBlockStructure("orderedList"); menus.close("more"); }}
-            />
-            <BlockMenuItem
-              icon={<Quote size={16} />}
-              active={text.blockStructure.inQuoteBlock}
-              label={text.blockStructure.inQuoteBlock ? t("format.blockStructure.removeQuote") : t("format.blockStructure.quote")}
-              onSelect={() => { text.applyBlockStructure("quote"); menus.close("more"); }}
-            />
-            <BlockMenuItem
-              icon={<Code size={16} />}
-              active={text.blockStructure.inCodeBlock}
-              label={text.blockStructure.inCodeBlock ? t("format.blockStructure.removeCode") : t("format.blockStructure.code")}
-              onSelect={() => { text.applyBlockStructure("code"); menus.close("more"); }}
-            />
-            <BlockMenuItem
-              icon={<SeparatorHorizontal size={16} />}
-              active={text.blockStructure.onDivider}
-              label={text.blockStructure.onDivider ? t("format.blockStructure.removeDivider") : t("format.blockStructure.divider")}
-              onSelect={() => { text.applyBlockStructure("divider"); menus.close("more"); }}
-            />
-            <BlockMenuItem
-              icon={<Square size={16} />}
-              active={false}
-              label={t("format.blockStructure.fancybox")}
-              onSelect={() => { text.insertBoxBlock(); menus.close("more"); }}
-            />
+          <ToolMenu id="more" openId={openId} onClose={onClose} buttonRef={moreRef} ariaLabel={t("format.blockStructure.more")}>
+            <MenuCheckboxItem icon={<List size={16} />} checked={text.blockStructure.listType === "bullet"} onSelect={() => text.applyBlockStructure("bulletList")}>
+              {t("format.blockStructure.bulletList")}
+            </MenuCheckboxItem>
+            <MenuCheckboxItem icon={<ListOrdered size={16} />} checked={text.blockStructure.listType === "ordered"} onSelect={() => text.applyBlockStructure("orderedList")}>
+              {t("format.blockStructure.orderedList")}
+            </MenuCheckboxItem>
+            <MenuItem icon={<Quote size={16} />} onSelect={() => text.applyBlockStructure("quote")}>
+              {text.blockStructure.inQuoteBlock ? t("format.blockStructure.removeQuote") : t("format.blockStructure.quote")}
+            </MenuItem>
+            <MenuItem icon={<Code size={16} />} onSelect={() => text.applyBlockStructure("code")}>
+              {text.blockStructure.inCodeBlock ? t("format.blockStructure.removeCode") : t("format.blockStructure.code")}
+            </MenuItem>
+            <MenuItem icon={<SeparatorHorizontal size={16} />} onSelect={() => text.applyBlockStructure("divider")}>
+              {text.blockStructure.onDivider ? t("format.blockStructure.removeDivider") : t("format.blockStructure.divider")}
+            </MenuItem>
+            <MenuItem icon={<Square size={16} />} onSelect={() => text.insertBoxBlock()}>
+              {t("format.blockStructure.fancybox")}
+            </MenuItem>
           </ToolMenu>
         </div>}
       </div>
     </>
-  );
-}
-
-function BlockMenuItem({
-  icon,
-  label,
-  active,
-  onSelect,
-}: {
-  icon: ReactNode;
-  label: string;
-  active: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      className={active ? "active" : ""}
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={onSelect}
-    >
-      {icon}
-      <span>{label}</span>
-    </button>
   );
 }

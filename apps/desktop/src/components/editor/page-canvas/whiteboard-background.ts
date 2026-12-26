@@ -1,4 +1,5 @@
-import { WHITEBOARD_BASE_CELL_PX, type PageBackground } from "@/features/document";
+import { WHITEBOARD_BASE_CELL_PX, type PageBackground, type SigmaDocument } from "@/features/document";
+import { isPageTemplate, paperTemplateUrl, RULED_SPACING_PX, type TemplateSheet } from "./paper-templates";
 
 export { WHITEBOARD_BASE_CELL_PX };
 
@@ -26,6 +27,7 @@ export const WHITEBOARD_PATTERN_FADE_SPACING_PX = 15;
 /** 点の濃さ。線より濃いのは、点のほうが面積が小さく同じ濃度だと見えないため。 */
 const DOT_ALPHA = 0.22;
 const GRID_LINE_ALPHA = 0.16;
+const RULED_LINE_ALPHA = 0.24;
 
 /** フェードは要素の opacity ではなくパターンのアルファに載せる (理由は下の patternImage)。 */
 function ink(alpha: number, fade: number): string {
@@ -39,6 +41,8 @@ export interface WhiteboardBackgroundInput {
   /** パン (画面px)。 */
   panX: number;
   panY: number;
+  /** 用紙 1 枚の大きさ。用紙ごとに引く紙面 (コーネルなど) に要る。ホワイトボードには無い。 */
+  sheet?: TemplateSheet;
 }
 
 export interface WhiteboardBackgroundStyle {
@@ -50,22 +54,22 @@ export interface WhiteboardBackgroundStyle {
 /**
  * 点も線も **画面 px 固定** で描く。ワールド単位で描くと、拡大するほど点が太って
  * 「下地」ではなく「模様」になる。間隔だけが倍率に連動する。
- */
-/**
- * 点も線も **画面 px 固定** で描く。ワールド単位で描くと、拡大するほど点が太って
- * 「下地」ではなく「模様」になる。間隔だけが倍率に連動する。
  *
  * しきい値付近のフェードは要素の `opacity` ではなくここのアルファに載せる。
  * `.whiteboard-background` は下地色 (`background-color`) の唯一の出典でもあるので、
  * 要素ごと薄くすると**下地の色まで一緒に消えて**キャンバスの地が透ける。
  */
-function patternImage(background: Exclude<PageBackground, "none">, fade: number): string {
+function patternImage(background: "grid" | "dots" | "lines", fade: number): string {
   if (background === "grid") {
     const line = ink(GRID_LINE_ALPHA, fade);
     return [
       `linear-gradient(to right, ${line} 0 1px, transparent 1px)`,
       `linear-gradient(to bottom, ${line} 0 1px, transparent 1px)`,
     ].join(", ");
+  }
+
+  if (background === "lines") {
+    return `linear-gradient(to top, ${ink(RULED_LINE_ALPHA, fade)} 0 1px, transparent 1px)`;
   }
 
   return `radial-gradient(circle, ${ink(DOT_ALPHA, fade)} 0 1px, transparent 1.25px)`;
@@ -76,12 +80,17 @@ export function getWhiteboardBackgroundStyle({
   zoom,
   panX,
   panY,
+  sheet,
 }: WhiteboardBackgroundInput): WhiteboardBackgroundStyle | null {
-  if (background !== "grid" && background !== "dots") {
+  if (isPageTemplate(background)) {
+    return sheet ? { backgroundImage: paperTemplateUrl(background, sheet), backgroundSize: "100% 100%", backgroundPosition: "0 0" } : null;
+  }
+
+  if (background !== "grid" && background !== "dots" && background !== "lines") {
     return null;
   }
 
-  const spacing = WHITEBOARD_BASE_CELL_PX * (zoom / 100);
+  const spacing = (background === "lines" ? RULED_SPACING_PX : WHITEBOARD_BASE_CELL_PX) * (zoom / 100);
   if (!Number.isFinite(spacing)) {
     return null;
   }
@@ -98,4 +107,29 @@ export function getWhiteboardBackgroundStyle({
     backgroundSize: `${spacing}px ${spacing}px`,
     backgroundPosition: `${panX}px ${panY}px`,
   };
+}
+
+/** Use the page numbers from the existing layout. A marker without a background resets to
+ * the document default. Reuse one SVG per distinct paper, even across long sections. */
+export function sheetBackgrounds(
+  content: SigmaDocument["content"], fallback: PageBackground | undefined, count: number,
+  sectionPages: Readonly<Record<string, number>>, sheet: TemplateSheet,
+) {
+  const starts = new Map<number, PageBackground | undefined>();
+  for (const block of content) {
+    if (block.type !== "pageSection") continue;
+    const index = sectionPages[block.id] ?? (block === content[0] ? 0 : undefined);
+    if (index !== undefined) starts.set(index, block.background ?? fallback);
+  }
+  const styles = new Map<PageBackground | undefined, WhiteboardBackgroundStyle | null>();
+  const pages: Array<WhiteboardBackgroundStyle | null> = [];
+  let background = fallback;
+  for (let i = 0; i < count; i++) {
+    if (starts.has(i)) background = starts.get(i);
+    if (!styles.has(background)) {
+      styles.set(background, getWhiteboardBackgroundStyle({ background, sheet, zoom: 100, panX: 0, panY: 0 }));
+    }
+    pages.push(styles.get(background) ?? null);
+  }
+  return pages;
 }

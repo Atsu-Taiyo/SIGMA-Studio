@@ -47,6 +47,20 @@ describe("resolveDropFromHit", () => {
     expect(resolveDropFromHit(hit, { x: 200, y: 101 }, targets(allow))?.target).toMatchObject({ position: "after" });
   });
 
+  it("never anchors to a cut: it uses the edge this band really shows, or nothing", () => {
+    const container = { id: "box", box, hasVisibleStart: true, hasVisibleEnd: false };
+    const first = unit({ hasVisibleStart: true, hasVisibleEnd: false, isLastInContainer: true, ancestors: [container] });
+    expect(resolveDropFromHit(first, { x: 200, y: 138 }, targets(allow)))
+      .toMatchObject({ target: { anchorId: "p1", position: "before" }, indicator: { top: 100 } });
+    expect(resolveDropFromHit({ ...first, gapEdge: "bottom" }, { x: 200, y: 150 }, targets(allow))).toBeNull();
+
+    const last = unit({ hasVisibleStart: false, hasVisibleEnd: true });
+    expect(resolveDropFromHit(last, { x: 200, y: 102 }, targets(allow)))
+      .toMatchObject({ target: { anchorId: "p1", position: "after" }, indicator: { top: 140 } });
+    const middle = unit({ hasVisibleStart: false, hasVisibleEnd: false });
+    expect(resolveDropFromHit(middle, { x: 200, y: 120 }, targets(allow))).toBeNull();
+  });
+
   it("creates columns at the left/right edge when the container allows it", () => {
     const right = resolveDropFromHit(unit(), { x: 470, y: 120 }, targets(allow));
     expect(right?.target).toEqual({ kind: "newColumns", anchorId: "p1", side: "right" });

@@ -1,6 +1,7 @@
 import { normalizeOverlaySnapshot } from "../overlay-snapshot";
 import { overlayTextBlockInlineRuns } from "../overlay-inline-projection";
-import type { InlineNode, PageOverlay, SigmaDocument } from "../model";
+import type { InlineNode, ListItemContinuationNode, ListNode, PageOverlay, SigmaDocument } from "../model";
+import { listItemBodyBlocks } from "../model/blocks";
 
 /**
  * 教材の中で人が読む文字を、文書の順に 1 本の文字列へ並べる (ワークスペースの本文検索の索引)。
@@ -90,9 +91,18 @@ function collectListItems(items: unknown, lines: string[]): void {
     const item = value as Record<string, unknown>;
     pushInline(lines, item.children);
     // 続きブロックは見出し・段落・区切り線だけなので、ブロックとして読めば区切り線は自然に飛ぶ。
-    collectBlocks(item.continuations, lines);
-    if (Array.isArray(item.nested)) {
-      for (const nested of item.nested) collectListItems((nested as { items?: unknown } | null)?.items, lines);
+    // 入れ子のリストとの順は描く順 (`listItemBody`)。
+    const body = listItemBodyBlocks({
+      continuations: Array.isArray(item.continuations) ? item.continuations as ListItemContinuationNode[] : undefined,
+      nested: Array.isArray(item.nested) ? item.nested as ListNode[] : undefined,
+      nestedAfter: Array.isArray(item.nestedAfter) ? item.nestedAfter as number[] : undefined,
+    });
+    for (const block of body) {
+      if (block !== null && typeof block === "object" && block.type === "list") {
+        collectListItems((block as { items?: unknown }).items, lines);
+      } else {
+        collectBlocks([block], lines);
+      }
     }
   }
 }

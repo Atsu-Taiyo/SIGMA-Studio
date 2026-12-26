@@ -31,7 +31,8 @@ export function settleOwnSurfaces(ownSurfaces: EventTarget): void {
  *
  * A window event rather than an overlay action: an action is shell state, so a slider would update
  * the whole shell on every tick, and a preview dispatched while the palette unmounts would race the
- * commit that replaced it in the same batch. `null` drops the preview.
+ * commit that replaced it in the same batch. `null` ends the preview: a style action asked for along
+ * with it takes over without the old look showing in between.
  */
 export const OVERLAY_STYLE_PREVIEW_EVENT = "sigma-studio:overlay-style-preview";
 
@@ -139,6 +140,8 @@ export interface OverlaySelectionStylePatch {
   fillOpacity?: number;
   fill?: "none" | "solid";
   dash?: OverlayDash;
+  roughness?: 0 | 1;
+  rounded?: boolean;
   size?: OverlayTextSize;
   opacity?: number;
   arrowheadStart?: OverlayArrowhead;

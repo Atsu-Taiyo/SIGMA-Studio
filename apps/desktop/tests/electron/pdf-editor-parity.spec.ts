@@ -5,7 +5,7 @@ import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
 import { titrationShapes } from "../helpers/apparatus";
-import { chemistryParityMaterial, mathHeavyParityMaterial, richParityMaterial, shortParityMaterial, structureParityMaterial } from "./pdf-parity-fixtures";
+import { bulletMathParityMaterial, chemistryParityMaterial, mathHeavyParityMaterial, richParityMaterial, shortParityMaterial, structureParityMaterial } from "./pdf-parity-fixtures";
 import {
   captureEditorPages,
   chemistryComparison,
@@ -94,6 +94,13 @@ const PARITY_CASES: ParityCase[] = [
     material: () => mathHeavyParityMaterial(8),
     readyBlockId: "mh_lead_0",
     expectedFonts: [/^MPLUS1p-Regular$/, /^MPLUS1p-Bold$/, /^NotoSerifJP/, /^KaTeX_Main-Regular$/, /^KaTeX_Math-Italic$/],
+    ...PAGE_PARITY_THRESHOLDS,
+  },
+  {
+    // Bullet items that hold formulas (the layout audit's minimal cases).
+    name: "bullet-math",
+    material: bulletMathParityMaterial,
+    readyBlockId: "bm_lead",
     ...PAGE_PARITY_THRESHOLDS,
   },
 ];
@@ -298,8 +305,23 @@ ${hideFracCss}
   writeFileSync(
     mainScript,
     `const { app, BrowserWindow } = require("electron");
+app.commandLine.appendSwitch("disable-background-timer-throttling");
+app.commandLine.appendSwitch("disable-renderer-backgrounding");
+app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
+app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
+if (process.platform === "darwin") {
+  app.setActivationPolicy?.("accessory");
+  app.dock?.hide();
+}
 app.whenReady().then(() => {
-  const win = new BrowserWindow({ width: 900, height: 920, show: true, webPreferences: { sandbox: false } });
+  if (process.platform === "darwin") app.dock?.hide();
+  const win = new BrowserWindow({
+    width: 900,
+    height: 920,
+    show: process.platform !== "darwin",
+    paintWhenInitiallyHidden: true,
+    webPreferences: { sandbox: false, backgroundThrottling: false },
+  });
   win.loadFile(process.argv[2]);
 });
 app.on("window-all-closed", () => app.quit());

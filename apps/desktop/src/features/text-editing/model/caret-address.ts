@@ -1,4 +1,4 @@
-import type { InlineNode } from "@/features/document";
+import { listItemBodyBlocks, type InlineNode } from "@/features/document";
 
 import { getInlineEditorLength, getTextFlowBlockEditorLength } from "./block-model";
 import type { CaretAddress, CaretAffinity, TextFlowSelectionBookmark } from "./caret-bookmark";
@@ -54,13 +54,9 @@ export function caretAddressAtBlockEnd(block: TextFlowBlock): CaretAddress {
   if (block.type === "list") {
     const item = block.items.at(-1);
     if (item) {
-      const nested = item.nested?.at(-1);
-      if (nested) {
-        return caretAddressAtBlockEnd(nested);
-      }
-      const continuation = item.continuations?.at(-1);
-      if (continuation) {
-        return caretAddressAtBlockEnd(continuation);
+      const last = listItemBodyBlocks(item).at(-1);
+      if (last) {
+        return caretAddressAtBlockEnd(last);
       }
       return textCaretAddress(item.id, inlineEditorLength(item.children));
     }

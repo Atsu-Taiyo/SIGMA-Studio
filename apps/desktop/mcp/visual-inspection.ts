@@ -1,15 +1,19 @@
-import { getShapeBounds } from "@/features/drawing";
+import { getShapeBounds, pageIndexForY } from "@/features/drawing";
 import {
+  estimateBlockRects,
+  getPageMetrics,
+  normalizeOverlaySnapshot,
+  PAGE_GAP_PX,
   type OverlayBounds,
   type OverlayLineShape,
   type OverlayPoint,
   type OverlayShape,
-  getPageMetrics,
-  PAGE_GAP_PX,
   type SigmaDocument,
 } from "@/features/document";
-import { pageIndexForY } from "@/features/drawing";
+import { inspectAiSvgDiagnostics } from "@/lib/ai/svg-diagnostics";
 import { findBlock } from "@/lib/document-tree";
+import { inspectGraphFillLeak } from "@/lib/graph-fill";
+import { decodeSvgDataUrl, isSvgImageAsset } from "@/lib/svg-to-sigma";
 
 // Thresholds for detecting circular polyline approximations (Kåsa method)
 const CIRCULAR_POLYLINE_MIN_POINTS = 6;
@@ -349,4 +353,141 @@ export function segmentsIntersect(a1: OverlayPoint, a2: OverlayPoint, b1: Overla
 
 export function orientation(a: OverlayPoint, b: OverlayPoint, c: OverlayPoint): number {
   return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+const RAW_TEX_LABEL_REGEX = /\$(?:[^$\n]|\\\$)+\$|\\(?:frac|dfrac|tfrac|sqrt|theta|alpha|beta|gamma|pi|sin|cos|tan|log|vec|angle|triangle|circ|cdot|times|pm|leq|leqq|geq|geqq|neq|ne|infty|to|rightarrow)\b/;
+const MAX_DIRECT_DIAGNOSTICS = 16;
+
+function isHighlightLikeGeo(shape: Extract<OverlayShape, { type: "geo" }>): boolean {
+  return (
+    shape.props.geo === "rectangle" &&
+    shape.props.fill === "solid" &&
+    ((shape.opacity ?? 1) <= 0.6 || (shape.props.fillOpacity ?? 1) <= 0.6)
+  );
+}
+
+/**
+ * Post-write self-check diagnostics for direct overlay writes (insert_shape, update_shape,
+ * insert_svg_image, update_svg_image, insert_graph, update_graph). Non-blocking: surfaces
+ * concrete geometric/typography/layout hazards in `verification.diagnostics` so the AI can
+ * self-correct in one turn instead of relying on vision alone.
+ */
+export function inspectDirectWriteDiagnostics(
+  document: SigmaDocument,
+  changedIds: readonly string[],
+): VisualInspectionIssue[] {
+  if (changedIds.length === 0) return [];
+  const snapshot = normalizeOverlaySnapshot(document.pageLayout?.overlay?.overlaySnapshot);
+  const changedSet = new Set(changedIds);
+  const targetShapes = snapshot.shapes.filter((shape) => changedSet.has(shape.id));
+  if (targetShapes.length === 0) return [];
+
+  const isWhiteboard = document.pageLayout?.preset === "whiteboard";
+  const blockRects = isWhiteboard ? null : estimateBlockRects(document);
+  const issues: VisualInspectionIssue[] = [];
+  const push = (issue: VisualInspectionIssue) => {
+    if (issues.length < MAX_DIRECT_DIAGNOSTICS) issues.push(issue);
+  };
+
+  for (const shape of targetShapes) {
+    // 1. Reuse standard shape geometry/page-bounds checks on paginated documents.
+    if (!isWhiteboard) {
+      const shapeBasics: VisualInspectionIssue[] = [];
+      inspectShapeBasics(shape, shapeBasics, document);
+      for (const item of shapeBasics) {
+        // Direct writes are already saved/proposed; surface as actionable diagnostics.
+        push(item);
+      }
+    }
+
+    // 2. Raw TeX inside plain shape `label` (arrow / line / geo) renders literally, not via MathLive.
+    if (shape.type === "arrow" || shape.type === "line" || shape.type === "geo") {
+      const rawLabel = shape.props.label;
+      if (rawLabel && RAW_TEX_LABEL_REGEX.test(rawLabel)) {
+        push({
+          severity: "warning",
+          code: "raw_tex_in_shape_label",
+          message: `${shape.type} の label「${rawLabel}」にはTeX記法が含まれていますが、labelはTeXを解釈せずそのまま文字として表示されます。数式付き注記には insert_shape(kind:"text", tex) または callout を使ってください。`,
+          shapeId: shape.id,
+        });
+      }
+    }
+
+    // 3. Static SVG self-check diagnostics (viewBox overflow, raw TeX, tiny text, overlaps, fill="none").
+    if (shape.type === "image") {
+      const asset = snapshot.assets[shape.props.assetId];
+      if (asset && isSvgImageAsset(asset)) {
+        try {
+          const svgSource = decodeSvgDataUrl(asset.props.src);
+          for (const diag of inspectAiSvgDiagnostics(svgSource, {
+            displayWidth: shape.props.w,
+            displayHeight: shape.props.h,
+          })) {
+            push({
+              severity: "warning",
+              code: diag.code,
+              message: diag.message,
+              shapeId: shape.id,
+            });
+          }
+        } catch {
+          // Non-base64/external storage refs are skipped cleanly.
+        }
+      }
+    }
+
+    // 4. Graph2D fill boundary leak detection (seed outside enclosed region or curve domain gap).
+    if (shape.type === "graph2dShape" && shape.props.spec.fills?.length) {
+      for (const fill of shape.props.spec.fills) {
+        const leak = inspectGraphFillLeak(shape.props.spec, fill);
+        if (leak && leak.touchesFrame && leak.areaRatioToPlot >= 0.2) {
+          push({
+            severity: "warning",
+            code: "graph_fill_leaks_to_frame",
+            message: `グラフの塗りつぶし ${fill.id} がプロット外枠まで広がっています（領域比 ${Math.round(leak.areaRatioToPlot * 100)}%）。fills の内部点 (x, y) が閉領域の内側にあるか、境界曲線の domain が交点まで届いているか確認してください。`,
+            shapeId: shape.id,
+          });
+        }
+      }
+    }
+
+    // 5. Foreground overlay rectangle / SVG image overlapping body blocks (reflow crossing hazard).
+    if (
+      blockRects &&
+      shape.stackLayer !== "background" &&
+      (shape.type === "image" || (shape.type === "geo" && shape.props.geo === "rectangle" && !isHighlightLikeGeo(shape)))
+    ) {
+      const bounds = getShapeBounds(shape);
+      const shapeRight = bounds.x + bounds.w;
+      const shapeBottom = bounds.y + bounds.h;
+      for (const [blockId, rect] of blockRects) {
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        const ox = Math.max(0, Math.min(shapeRight, rect.left + rect.width) - Math.max(bounds.x, rect.left));
+        const oy = Math.max(0, Math.min(shapeBottom, rect.top + rect.height) - Math.max(bounds.y, rect.top));
+        if (ox <= 0 || oy <= 0) continue;
+        const widthOverlap = ox / Math.min(bounds.w, rect.width);
+        const heightOverlap = oy / Math.min(bounds.h, rect.height);
+        if (widthOverlap >= 0.35 && heightOverlap >= 0.35) {
+          if (shape.type === "geo") {
+            push({
+              severity: "warning",
+              code: "shape_overlaps_body_block",
+              message: `四角形 ${shape.id} が本文ブロック ${blockId} の推定領域と重なっています。段落や公式を囲む場合は本文に追従する insert_content の boxBlock を使ってください（overlay矩形は行ずれで本文を貫通します）。部分強調なら stackLayer:"background" を指定してください。`,
+              shapeId: shape.id,
+            });
+          } else {
+            push({
+              severity: "warning",
+              code: "shape_overlaps_body_block",
+              message: `画像 ${shape.id} が本文ブロック ${blockId} の推定領域と重なっています。SVG画像は本文を回り込まないため、previewを確認し必要なら update_shape で位置 (x, y) を調整してください。`,
+              shapeId: shape.id,
+            });
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  return issues;
 }

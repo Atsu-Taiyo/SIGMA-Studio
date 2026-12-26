@@ -167,7 +167,8 @@ describe("design tokens", () => {
     expect(base).toContain("color: var(--text-secondary);");
     // A ring mixed down to a pale tint cannot carry the focus indicator on its own, and arrow keys
     // move focus onto the already-grey selected card — so it has to be a solid accent.
-    expect(focus).toMatch(/outline:\s*2px solid var\(--accent\);/);
+    expect(focus).toContain("outline: var(--outline-focus);");
+    expect(rootCustomProperties().get("--outline-focus")).toBe("2px solid var(--accent)");
   });
 
   it("wraps a long choice label instead of clipping it", () => {
@@ -203,19 +204,15 @@ describe("design tokens", () => {
     }
   });
 
-  it("gives the chart title input exactly one focus treatment", () => {
-    // A second `:focus-visible` block at the same specificity does not replace the first, it wins
-    // per-property: the later `outline` overrode `outline: none` and the field drew a ring *and*
-    // an outline at once. Counting the rule is what catches that, since both blocks look fine
-    // read on their own.
-    const globalCss = readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8");
-    const blocks = [...globalCss.matchAll(/\.chart-settings-text-input:focus-visible\s*\{([^}]*)\}/g)];
+  it("draws one focus treatment on text fields: the accent border and the shared ring", () => {
+    // 同じ詳細度の :focus が2つあると、後の outline が `outline: none` を上書きし、輪と枠が二重に出る。
+    const css = readFileSync(new URL("./TextField.module.css", import.meta.url), "utf8");
+    const blocks = [...css.matchAll(/\.field:focus[\w-]*\s*\{([^}]*)\}/g)];
 
     expect(blocks).toHaveLength(1);
-    // The house idiom for this family of inputs (`.graph-number-input`): move the border to the
-    // accent and add a soft ring, rather than painting a separate outline.
     expect(blocks[0][1]).toContain("border-color: var(--accent);");
     expect(blocks[0][1]).toContain("outline: none;");
+    expect(blocks[0][1]).toContain("box-shadow: var(--shadow-focus-ring);");
   });
 
   it("keeps modal stacking on shared tokens instead of feature-level overrides", () => {
@@ -227,6 +224,24 @@ describe("design tokens", () => {
     expect(rulesOf(modalCss, '.backdrop[data-layer="nested"]')[0].body).toContain("z-index: var(--z-modal-nested);");
     expect(resolveZIndex("var(--z-modal-nested)", root)).toBeGreaterThan(resolveZIndex("var(--z-modal)", root));
     expect(globalCss).not.toMatch(/\.ai-chat-room-dialog-backdrop[^{}]*\{[^}]*z-index:/);
+  });
+
+  it("keeps every dialog header compact, in one place", () => {
+    const modalCss = readFileSync(new URL("./Modal.module.css", import.meta.url), "utf8");
+    const header = rulesOf(modalCss, ".header")[0].body;
+
+    // 上下12px (下は線の1pxを含む) + 30px の × = 54px。見出しの行と × を同じ1行にそろえる。
+    expect(header).toContain("padding: var(--space-md) var(--space-lg) calc(var(--space-md) - 1px) var(--space-xl);");
+    expect(header).toContain("align-items: flex-start;");
+    expect(rulesOf(modalCss, ".title")[0].body).toContain("line-height: 24px;");
+    // 線の場所はいつも取り、見えるのは本文を送っている間と、余白を持たない本文の上だけ。
+    expect(header).toContain("border-bottom: 1px solid transparent;");
+    expect(rulesOf(modalCss, '.header:has(+ .body:is([data-scrolled], [data-padding="none"]))')[0].body).toContain("border-bottom-color: var(--border-subtle);");
+    // × の見た目は30px (枠線の内側は28px) のまま、押せる範囲を44px四方にする。
+    const [top, right, bottom, left] = /inset: -(\d+)px -(\d+)px -(\d+)px -(\d+)px;/.exec(rulesOf(modalCss, ".close::after")[0].body)!.slice(1).map(Number);
+    expect([28 + left + right, 28 + top + bottom]).toEqual([44, 44]);
+    // 画面ごとの見出しの上書きを残さない。
+    expect(appCss()).not.toMatch(/(?:dialog|modal)[^{},]*(?:-head\b|> header)[^{}]*\{/u);
   });
 
   it("keeps cards left floating over the page below dialogs opened later", () => {
@@ -248,6 +263,72 @@ describe("design tokens", () => {
       expect(zIndexOf(card), card).toBeLessThan(dialog);
       expect(zIndexOf(card), card).toBeLessThan(lightbox);
     }
+  });
+
+  it("leaves the top right corner to the round button of the handwriting tools, and lets popovers cover it", () => {
+    // 丸いボタンが上に重なると、コメントの操作の「…」や、検索の「次へ」「閉じる」を押せない。
+    const root = rootCustomProperties();
+    const css = appCss();
+    const button = rulesOf(css, ".app-shell .notebook-activate")[0].body;
+    // 出力の紙面を開いている間に隠す決まり (印刷用) も同じ要素にあるので、重なりの順を書いた決まりから選ぶ。
+    const paper = rulesOf(css, ".workspace-persistent-grid").filter(({ body }) => body.includes("z-index:")).at(-1)!.body;
+    const buttonCss = readFileSync(new URL("./Button.module.css", import.meta.url), "utf8");
+    const railCss = readFileSync(new URL("../editor/CommentRail.module.css", import.meta.url), "utf8");
+    const popover = /\bzIndex = (\d+),/.exec(readFileSync(new URL("../editor/ToolbarPopover.tsx", import.meta.url), "utf8"))![1];
+    /** `top: calc(var(--editor-chrome-height) + …)` の、道具列の下端からの距離 (px)。 */
+    const below = (body: string) => [.../top:\s*calc\(var\(--editor-chrome-height\)([^;]*)\);/.exec(body)![1].matchAll(/\+ (?:var\((--[\w-]+)\)|(\d+)px)/g)]
+      .reduce((sum, [, token, length]) => sum + Number.parseInt(token ? root.get(token)! : length, 10), 0);
+    const size = Number(/width:\s*(\d+)px;/.exec(rulesOf(buttonCss, '.button[data-icon-only="true"]')[0].body)![1]);
+
+    const layer = (body: string) => resolveZIndex(/z-index:\s*([^;]+);/.exec(body)![1], root);
+    expect(layer(button)).toBeGreaterThan(layer(paper));
+    expect(layer(button)).toBeLessThan(Number(popover));
+    expect(below(rulesOf(railCss, ":global(.notebook-activate) ~ .rail")[0].body)).toBeGreaterThanOrEqual(below(button) + size);
+  });
+
+  it("keeps what floats at the top right clear of the opened pocket, and of the history beside the paper", () => {
+    // 避けないと、「ポケットを閉じる」と、過去の版の「×」に丸いボタンが重なって、どちらも押せない。
+    const css = appCss();
+    const railCss = readFileSync(new URL("../editor/CommentRail.module.css", import.meta.url), "utf8");
+    const button = rulesOf(css, ".app-shell .notebook-activate")[0].body;
+    const rail = rulesOf(railCss, ".rail")[0].body;
+    const belowButton = rulesOf(railCss, ":global(.notebook-activate) ~ .rail")[0].body;
+    for (const body of [button, rail, belowButton]) {
+      expect(body).toMatch(/top:\s*calc\(var\(--editor-chrome-height\) \+ var\(--editor-pocket-height\) \+ /);
+    }
+    for (const body of [button, rail]) expect(body).toMatch(/right:\s*calc\(var\(--right-dock-column, 0px\) \+ /);
+    // 過去の版は本文の中の列なので、サイドバーと同じ名前で、その列の幅を伝える。
+    const history = rulesOf(css, ".app-shell:has(> .workspace.ai-sidebar-open)")[0].body;
+    const [, least, width] = /minmax\((\d+px), (var\(--ai-sidebar-width\))\);/.exec(rulesOf(css, ".workspace.ai-sidebar-open")[0].body)!;
+    expect(history).toContain(`--right-dock-column: max(${least}, ${width});`);
+    // 畳んだポケットのチップも、残った紙面の真ん中に置く。
+    expect(rulesOf(css, '.app-shell:has(> .workspace.ai-sidebar-open) > [data-pocket-root][data-phase="collapsed"]')[0].body)
+      .toContain("margin-right: var(--right-dock-column);");
+  });
+
+  it("ends the chip of the display filter before the round button, however narrow the paper is", () => {
+    const root = rootCustomProperties();
+    const css = appCss();
+    /** `calc(… - var(--x) - 34px)` の、引いている長さの合計 (px)。 */
+    const lengths = (value: string) => [...value.matchAll(/(?:var\((--space-[\w-]+)\)|\b(\d+)px)/g)]
+      .reduce((sum, [, token, length]) => sum + Number.parseInt(token ? root.get(token)! : length, 10), 0);
+    const chip = rulesOf(css, '.app-shell[data-pocket="collapsed"] .problem-display-chip')[0].body;
+    const fromMiddle = lengths(/translate:\s*calc\(50% \+ ([^;]+)\);/.exec(chip)![1]);
+    const room = lengths(/max-width:\s*calc\(50% - ([^;]+)\);/.exec(chip)![1]);
+    const button = rulesOf(css, ".app-shell .notebook-activate")[0].body;
+    const inset = lengths(/right:\s*calc\(var\(--right-dock-column, 0px\) \+ ([^;]+)\);/.exec(button)![1]);
+    const buttonCss = readFileSync(new URL("./Button.module.css", import.meta.url), "utf8");
+    const size = Number(/width:\s*(\d+)px;/.exec(rulesOf(buttonCss, '.button[data-icon-only="true"]')[0].body)![1]);
+    // チップは真ん中の線から始まり、右端は、紙面の右端から (room - fromMiddle) だけ手前になる。
+    expect(room - fromMiddle).toBeGreaterThan(inset + size);
+  });
+
+  it("keeps a chosen comment clear of the faded edge of the list", () => {
+    const railCss = readFileSync(new URL("../editor/CommentRail.module.css", import.meta.url), "utf8");
+    const list = rulesOf(railCss, ".list")[0].body;
+    const faded = rulesOf(railCss, '.list[data-more-below="true"]')[0].body;
+    const room = rootCustomProperties().get(/scroll-padding-bottom:\s*var\((--[\w-]+)\);/.exec(list)![1])!;
+    expect(Number.parseInt(room, 10)).toBeGreaterThanOrEqual(Number(/#000 calc\(100% - (\d+)px\)/.exec(faded)![1]));
   });
 
   it("keeps the yellow adjustment handle a diamond over the round point handle", () => {

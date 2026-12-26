@@ -9,7 +9,7 @@ import {
   type ProposalMergeReport,
 } from "@/lib/ai/proposal-merge-basis";
 import { createAiEditSessionDocumentDraft } from "@/lib/ai/sigma-doc-edit-schema";
-import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
+import { wholeDocumentFingerprint } from "@/lib/whole-document-equivalence";
 import type { Translate } from "@/lib/i18n";
 import { computeDocumentBlockHashes } from "@/lib/sigma-doc-block-hash";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
@@ -82,7 +82,7 @@ export type ApproveProposalResult =
  * 一致せず、レンダラはふつうの外部の変更として取り込む (退避する側に倒れる)。
  */
 export function savedContentFingerprint(document: SigmaDocument): string {
-  return sigmaDocumentContentFingerprint(ensurePageLayout(parseSigmaDocument(document)));
+  return wholeDocumentFingerprint(ensurePageLayout(parseSigmaDocument(document)));
 }
 
 export function createProposalApprovalCoordinator({

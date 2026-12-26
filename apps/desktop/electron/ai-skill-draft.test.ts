@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,7 @@ import {
   parseCodexExecJsonLine,
   sanitizeFrameDrawing,
   sanitizeSkillDraftText,
+  stopCodexDrafts,
   type AiSkillDraftDeps,
 } from "./ai-skill-draft";
 import type { CodexAppServerClient } from "./codex-app-server-client";
@@ -255,7 +256,22 @@ describe("generateAiSkillDraft (codex provider, via a fake `codex exec --json` b
     const cancelled = cancelAiSkillDraftCodexRun(runId);
     expect(cancelled).toBe(true);
     const result = await pending;
-    expect(result).toEqual({ ok: false, error: "生成を中止しました。" });
+    expect(result).toEqual({ ok: false, error: "生成を中止しました" });
+  });
+
+  it("ends the in-flight process when the app quits", async () => {
+    const { deps, codexHome } = createFakeCodexDeps(FAKE_CODEX_EXEC_BIN_HANGING);
+    const runId = "test-run-quit";
+    const pending = generateAiSkillDraft(
+      { provider: "chatgpt", prompt: "何か作って", context: { title: "", description: "", currentContent: "" } },
+      deps,
+      runId,
+    );
+    await vi.waitFor(() => expect(existsSync(path.join(path.dirname(codexHome), "started"))).toBe(true), 10_000);
+    stopCodexDrafts();
+    expect(await pending).toMatchObject({ ok: false });
+    // 終わった後は、止める相手が残っていない。
+    expect(cancelAiSkillDraftCodexRun(runId)).toBe(false);
   });
 
   it("cancelAiSkillDraftCodexRun returns false for an unknown runId", () => {
@@ -306,6 +322,7 @@ process.exit(1);
 
 const FAKE_CODEX_EXEC_BIN_HANGING = `#!/usr/bin/env node
 process.stdin.resume();
+require("node:fs").writeFileSync(require("node:path").join(process.cwd(), "..", "started"), "");
 process.stdout.write(JSON.stringify({ type: "thread.started", thread_id: "t1" }) + "\\n");
 process.stdout.write(JSON.stringify({ type: "turn.started" }) + "\\n");
 // Hang until killed, simulating a long-running turn so the test can exercise cancellation.
@@ -328,8 +345,8 @@ describe("frame drawing (purpose: frameDrawing)", () => {
   it("tells the model it frames a problem, or a titled box whose title is not part of the drawing", () => {
     expect(buildFrameDrawingPrompt("枠", "")).toContain("問題を囲む枠線");
     const box = buildFrameDrawingPrompt("枠", "", [], "box");
-    expect(box).toContain("タイトル付きの箱");
-    expect(box).toContain("四辺は箱の大きさに合わせて");
+    expect(box).toContain("囲み枠 (タイトル付き)");
+    expect(box).toContain("四辺は囲み枠の大きさに合わせて");
     expect(box).toContain("タイトルの文字は描かないでください");
     expect(box).not.toContain("問題を囲む枠線");
   });
@@ -410,7 +427,7 @@ describe("frame drawing (purpose: frameDrawing)", () => {
       deps,
       "box-run",
     );
-    expect(runTurn.mock.calls[0][0].instruction).toContain("タイトル付きの箱");
+    expect(runTurn.mock.calls[0][0].instruction).toContain("囲み枠 (タイトル付き)");
   });
 
   it("runs the model the caller chose, and the provider default when none is given", async () => {

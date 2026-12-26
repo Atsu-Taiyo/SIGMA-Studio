@@ -20,6 +20,8 @@ const nextConfig: NextConfig = {
     },
   } : {}),
   assetPrefix: isDesktopBuild ? "./" : undefined,
+  // 配布の手順で Sentry へ送るときだけ作る (scripts/sentry-release-artifacts.mjs が送ってから消す)。
+  productionBrowserSourceMaps: process.env.SIGMA_STUDIO_RENDERER_SOURCEMAP === "true",
   images: {
     unoptimized: true,
   },

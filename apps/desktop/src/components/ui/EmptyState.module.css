@@ -1,0 +1,32 @@
+/* 画面側の CSS が高さや余白を上書きできるよう、枠組みは詳細度 0 で書く。 */
+:where(.root) {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: var(--space-sm);
+  padding: var(--space-2xl) var(--space-lg);
+}
+
+.root {
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.message,
+.detail {
+  max-width: var(--content-width-sm);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.message {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.detail {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}

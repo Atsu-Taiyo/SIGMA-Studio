@@ -99,6 +99,7 @@ export function RichTextEditor({ block, placeholder, className, style, selected 
       lineHeight: true,
       placeholder: resolvedPlaceholder,
       searchHighlight: true,
+      singleBlock: true,
     }),
     content: initialContent,
     immediatelyRender: false,

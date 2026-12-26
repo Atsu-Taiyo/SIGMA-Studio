@@ -157,7 +157,11 @@ test("new materials follow the previous material's workspace, can be placed from
     const items = await menu.getByRole("menuitem").allTextContents();
     const homeIndex = items.findIndex((text) => text.trim() === "マイ教材に作成");
     expect(homeIndex).toBeGreaterThan(0);
-    for (let step = 0; step < homeIndex; step += 1) await page.keyboard.press("ArrowDown");
+    for (let step = 1; step <= homeIndex; step += 1) {
+      await page.keyboard.press("ArrowDown");
+      // The menu moves focus a tick after the key; a person never outruns it, but this loop would.
+      await expect(menu.getByRole("menuitem").nth(step)).toBeFocused();
+    }
     await expect(home).toBeFocused();
     const byKeyboard = await createdBy(page, () => page.keyboard.press("Enter"));
     expect(byKeyboard).toMatchObject({ workspaceId: fixture.home, folderId: null });

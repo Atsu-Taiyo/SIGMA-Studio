@@ -78,6 +78,32 @@ describe("buildPageWindows", () => {
     expect(stageRoot.outerHTML).toBe(original);
   });
 
+  it("drops the marker with an off-page item's text so it cannot push the frozen paragraph down", () => {
+    const stageRoot = document.createElement("div");
+    stageRoot.innerHTML = `<div class="page-canvas"><div class="text-flow-editor"><ol>
+      <li><p>first</p><ol><li><p>nested</p></li></ol></li><li><p>pushed by its marker</p></li><li><p>last</p></li>
+    </ol></div></div>`;
+    const canvas = stageRoot.querySelector<HTMLElement>(".page-canvas")!;
+    stageRoot.getBoundingClientRect = canvas.getBoundingClientRect = () => domRect(0, 0, 200, 420);
+    const tops = [20, 50, 90, 300];
+    stageRoot.querySelectorAll("li").forEach((item, index) => {
+      item.getBoundingClientRect = () => domRect(0, tops[index], 180, 30);
+      item.querySelector("p")!.getBoundingClientRect = () => domRect(0, tops[index] + (index === 2 ? 4 : 0), 180, 20);
+    });
+    const container = document.createElement("div");
+    buildPageWindows({ stageRoot, canvas, container, metrics: {
+      pageCount: 2, pageHeightPx: 200, pageStridePx: 220, pageWidthPx: 200,
+    } });
+    const pages = Array.from(container.querySelectorAll(".paged-surface-page"), (page) => Array.from(page.querySelectorAll("li"), (item) => (
+      [item.firstElementChild!.textContent, item.style.listStyleType]
+    )));
+    const empty = ["\u200b", "none"];
+    expect(pages).toEqual([
+      [["first", ""], ["nested", ""], ["pushed by its marker", ""], empty],
+      [empty, empty, ["pushed by its marker", ""], ["last", ""]],
+    ]);
+  });
+
   it("keeps a continued paragraph's identity on the page showing its visible lines", () => {
     const canvas = document.createElement("div");
     canvas.className = "page-canvas";
@@ -179,7 +205,7 @@ describe("buildPageWindows", () => {
     canvas.className = "page-canvas";
     canvas.innerHTML = `
       <pre class="print-code text-flow-box-fragment-source" data-sigma-doc-id="large_code"
-        style="--text-flow-box-fragment-visible-height:100px;--text-flow-box-fragment-hidden-bottom:100px"><button data-code-block-action-button="true">⋯</button><span class="hljs-keyword">line 1</span><br><span style="color: red">line 2</span></pre>
+        data-flow-dx="0" data-flow-dy="267" style="position:relative;top:267px;left:0px;--text-flow-box-fragment-visible-height:100px;--text-flow-box-fragment-hidden-bottom:100px"><span class="editor-control-anchor" contenteditable="false" data-editor-only="true"><button data-code-block-action-button="true">⋯</button></span><span class="hljs-keyword">line 1</span><br><span style="color: red">line 2</span></pre>
       <div class="editor-box-fragment-viewport" data-paged-code-fragment
         data-fragment-page-index="1" data-box-source-id="large_code">
         <div class="editor-box-fragment-editor"></div>
@@ -204,10 +230,14 @@ describe("buildPageWindows", () => {
     expect(continuation?.querySelector("br")).not.toBeNull();
     expect(continuation?.querySelector(".hljs-keyword")?.textContent).toBe("line 1");
     expect(continuation?.querySelector<HTMLElement>("span[style]")?.style.color).toBe("red");
-    expect(continuation?.querySelector("[data-code-block-action-button]")).toBeNull();
+    expect(continuation?.querySelector("[data-code-block-action-button], .editor-control-anchor")).toBeNull();
     expect(continuation?.classList.contains("text-flow-box-fragment-source")).toBe(false);
     expect(continuation?.style.getPropertyValue("--text-flow-box-fragment-visible-height")).toBe("");
     expect(continuation?.hasAttribute("data-sigma-doc-id")).toBe(false);
+    // ページ割りのずらしは続きには付かない (残ると、次のページのコードが消える)。
+    expect(continuation?.style.position).toBe("");
+    expect(continuation?.style.top).toBe("");
+    expect(continuation?.hasAttribute("data-flow-dy")).toBe(false);
   });
 
   it("prunes off-page backdrop sheets and collapses off-page flow units with exact collapsed-margin spacers", () => {
@@ -220,7 +250,7 @@ describe("buildPageWindows", () => {
         <div class="a4-page-sheet" data-sheet="2"></div>
       </div>
       <div class="page-flow" style="display: block">
-        <div data-unit="u0" data-text-run-group="g1" style="display: block; margin-top: -6px"><svg><path d="M0 0 L10 10" /></svg></div>
+        <div data-unit="u0" data-text-run-group="g1" data-text-run-continues="true" style="display: block; margin-top: -6px"><svg><path d="M0 0 L10 10" /></svg></div>
         <div data-unit="u1" data-text-run-group="g1" style="display: block; margin-top: 10px">page 2 lead</div>
         <div data-unit="u2" style="display: block"><div style="display: grid; margin-top: 8px">page 3 grid child</div></div>
         <div data-unit="u3" style="display: block"><svg><defs><linearGradient id="shared-grad"></linearGradient></defs></svg></div>
@@ -269,6 +299,8 @@ describe("buildPageWindows", () => {
     expect(Array.from(pages[0].querySelectorAll("[data-unit]"), (el) => el.getAttribute("data-unit")))
       .toEqual(["u0", "u3"]);
 
+    expect(pages[0].querySelector('[data-unit="u0"]')?.hasAttribute("data-text-run-continues")).toBe(true);
+
     // Page 1: preceding u0 collapsed into a spacer preserving data-text-run-group, then u1, then spacer + protected u3.
     expect(Array.from(pages[1].querySelectorAll("[data-unit]"), (el) => el.getAttribute("data-unit")))
       .toEqual(["u1", "u3"]);
@@ -291,19 +323,19 @@ describe("buildPageWindows", () => {
 describe("compactPagedCodeBlocks", () => {
   it("removes the editing action without adding its label to compacted plain code", () => {
     const root = document.createElement("div");
-    root.innerHTML = '<pre class="print-code"><button data-code-block-action-button="true">⋯</button>one<br>two</pre>';
+    root.innerHTML = '<pre class="print-code"><span class="editor-control-anchor" contenteditable="false" data-editor-only="true"><button data-code-block-action-button="true">⋯</button></span>one<br>two</pre>';
 
     compactPagedCodeBlocks(root);
 
     const code = root.querySelector(".print-code")!;
     expect(code.textContent).toBe("one\ntwo");
     expect(code.childNodes).toHaveLength(1);
-    expect(code.querySelector("button")).toBeNull();
+    expect(code.querySelector("button, .editor-control-anchor")).toBeNull();
   });
 
   it("keeps syntax highlighting and inline styles in the cloned code", () => {
     const root = document.createElement("div");
-    root.innerHTML = '<pre class="print-code"><button data-code-block-action-button="true">⋯</button><span class="hljs-keyword">const</span> <span style="font-size: 18pt; color: red">answer</span><br><strong>42</strong></pre>';
+    root.innerHTML = '<pre class="print-code"><span class="editor-control-anchor" contenteditable="false" data-editor-only="true"><button data-code-block-action-button="true">⋯</button></span><span class="hljs-keyword">const</span> <span style="font-size: 18pt; color: red">answer</span><br><strong>42</strong></pre>';
 
     compactPagedCodeBlocks(root);
 

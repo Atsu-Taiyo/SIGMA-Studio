@@ -6,6 +6,8 @@ import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/
 import { z } from "zod";
 
 import type { BodyImplementationName, BodyToolImplementation } from "./sigma-doc-mcp-app-tools";
+import { LOAD_TOOLS_NAME } from "../electron/sigma-studio-mcp-launch";
+import type { OnDemandTools } from "./sigma-doc-mcp-on-demand-tools";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { ToolOutputEnvelopeSchema, toolErrorResult, toolFailure, withFigureWarning } from "./sigma-doc-mcp-response";
 import { recordDocumentRead } from "./sigma-doc-mcp-source-ledger";
@@ -22,6 +24,7 @@ const READ_ONLY_TOOL_NAMES = new Set([
   "search_library", "validate_local_document", "list_materials", "get_material", "render_block_context", "render_page",
   "get_selected_block", "get_insertion_candidates", "get_neighbor_blocks", "get_active_reference",
   "get_attached_media", "get_mentioned_sigma_docs", "list_generated_images", "get_image_reference",
+  LOAD_TOOLS_NAME,
 ]);
 const DESTRUCTIVE_TOOL_NAMES = new Set([
   "delete_ai_resource", "delete_shapes", "visual_remove_shape", "discard_visual_edit_session",
@@ -61,6 +64,8 @@ export interface McpToolRegistrarOptions {
   activityLogger: ToolActivityLogger;
   confirmDestructiveTools?: () => boolean;
   isToolAvailable?: (name: string) => boolean;
+  /** 一部のツールを、求められてから公開する (SIGMA AI だけ)。省略すると全部を公開する。 */
+  onDemandTools?: OnDemandTools | null;
   runTool?: (
     name: string,
     args: Record<string, unknown>,
@@ -168,6 +173,7 @@ export function createMcpToolRegistrar(server: McpServer, options: McpToolRegist
       annotations,
     }, wrappedHandler as ToolCallback<InputSchema>);
     if (options.isToolAvailable?.(name) === false) registered.disable();
+    else options.onDemandTools?.adopt(name, registered);
     return registered;
   }
 

@@ -63,9 +63,9 @@ describe("the permission pill", () => {
     expect(document.querySelector('[role="menu"]')?.getAttribute("aria-label")).toBe("権限");
     const items = menuItems();
     expect(items.map(item => [item.getAttribute("aria-checked"), item.textContent])).toEqual([
-      ["false", "読み取りのみ教材を読んで答えるだけ。編集案は作りません"],
-      ["true", "承認を求める編集は提案になり、承認すると教材に入ります"],
-      ["false", "自動で適用検証を通った提案を、確認なしで教材に入れます"],
+      ["false", "読み取りのみ教材を読んで答えるだけです。編集案は作りません。"],
+      ["true", "承認を求める編集は提案になり、承認すると教材に入ります。"],
+      ["false", "自動で適用検証を通った提案を、確認なしで教材に入れます。"],
     ]);
     await act(async () => items[0]!.click());
     expect(api.setAiPermissionMode).toHaveBeenCalledWith("readOnly");
@@ -79,7 +79,7 @@ describe("the permission pill", () => {
     await act(async () => root.render(<AiPermissionPicker />));
     await openMenu(button(/^AIの権限/));
     await act(async () => menuItems()[2]!.click());
-    expect(button(/^AIの権限: 承認を求める$/).title).toBe("権限を変更できませんでした。");
+    expect(button(/^AIの権限: 承認を求める$/).title).toBe("権限を変更できませんでした");
   });
 
   it("follows a change made elsewhere — the settings screen, or the AI changing its own setting", async () => {
@@ -137,6 +137,15 @@ describe("the usage button", () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it.each([[0.42, "neutral", "42% 使用"], [0.8, "warning", "80% 使用"], [1, "danger", "上限に達しています"]])(
+    "colors the bar and says the same in words at %s of the allowance", async (used, tone, words) => {
+      usage({ sigma: weekly(used) });
+      await act(async () => root.render(<AiUsageButton provider="sigma" contextUsage={null} />));
+      await act(async () => button(/^使用状況/).click());
+      const bar = document.querySelector('[role="dialog"] [role="progressbar"][aria-label="1週間"]')!;
+      expect([bar.getAttribute("data-tone"), bar.getAttribute("aria-valuetext")]).toEqual([tone, words]);
+    });
+
   it("refreshes once per opening under React Strict Mode", async () => {
     const api = usage({ sigma: weekly(0.42) });
     await act(async () => root.render(
@@ -164,14 +173,14 @@ describe("the usage button", () => {
     const trigger = button(/^使用状況$/);
     expect(trigger.querySelector(".ai-chat-usage-ring-value")).toBeNull();
     await act(async () => trigger.click());
-    expect(document.querySelector('[role="dialog"]')!.textContent).toContain("AIが次に応答すると表示されます。");
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain("AIが次に応答すると表示されます");
     expect(document.querySelector('[role="dialog"]')!.textContent).toContain("まだ分かりません。このAIを次に実行すると表示されます。");
     await act(async () => trigger.click());
 
     await act(async () => root.render(<AiUsageButton provider="antigravity" contextUsage={null} />));
     await act(async () => button(/^使用状況$/).click());
-    expect(document.querySelector('[role="dialog"]')!.textContent).toContain("このAIはコンテキストの使用量を知らせません。");
-    expect(document.querySelector('[role="dialog"]')!.textContent).toContain("このAIは利用枠を知らせません。");
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain("このAIはコンテキストの使用量を知らせません");
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain("このAIは利用枠を知らせません");
   });
 
   it("marks the button and warns before sending once the allowance is used up", async () => {

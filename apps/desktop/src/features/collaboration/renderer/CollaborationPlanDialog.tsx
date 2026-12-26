@@ -133,7 +133,7 @@ function PlanCard({ emphasized = false, mark, name, tagline, price, priceNote, a
           {features.map((feature) => (
             <li key={feature}>
               <Inline gap="sm" align="start">
-                <Check size={15} className={styles.check} aria-hidden="true" />
+                <Check size={14} className={styles.check} aria-hidden="true" />
                 <span>{feature}</span>
               </Inline>
             </li>

@@ -110,7 +110,7 @@ function AiSourceReferenceChip({
           });
         }}
       >
-        <FileText size={11} aria-hidden="true" />
+        <FileText size={14} aria-hidden="true" />
         <span>{label}</span>
       </button>
     );
@@ -126,7 +126,7 @@ function AiSourceReferenceChip({
           void getDesktopBridge()?.shell.openExternal(reference.url);
         }}
       >
-        <Globe size={11} aria-hidden="true" />
+        <Globe size={14} aria-hidden="true" />
         <span>{label}</span>
       </button>
     );
@@ -136,11 +136,11 @@ function AiSourceReferenceChip({
   return (
     <span className="ai-source-ref-chip" title={tooltip}>
       {reference.type === "document" ? (
-        <FileText size={11} aria-hidden="true" />
+        <FileText size={14} aria-hidden="true" />
       ) : reference.type === "webSearch" ? (
-        <Search size={11} aria-hidden="true" />
+        <Search size={14} aria-hidden="true" />
       ) : (
-        <Package size={11} aria-hidden="true" />
+        <Package size={14} aria-hidden="true" />
       )}
       <span>{label}</span>
     </span>

@@ -2,7 +2,7 @@
 import {
   type BoxedVariant
 } from "@/features/document";
-import { getCurveDrawingHint, getShapeBounds, getTablePlacementBounds, pickStyleDefaultsForInsert, type ClickPointDrawingCommand, type OverlayShapeStyleDefaults } from "@/features/drawing";
+import { getCurveDrawingHint, getRotateReadoutDegrees, getShapeBounds, getTablePlacementBounds, pickStyleDefaultsForInsert, type ClickPointDrawingCommand, type OverlayShapeStyleDefaults } from "@/features/drawing";
 import type { PageArrangement } from "@/features/rendering/core";
 import type { Translate } from "@/lib/i18n";
 import { OverlayPageShift } from "./page-shift";
@@ -34,6 +34,7 @@ import {
 import {
   TABLE_SHAPE_TYPE
 } from "./shapes/table";
+import { measuredShapeHeight } from "./text-shape-measure";
 import type {
   OverlayAsset,
   OverlayBounds,
@@ -160,6 +161,7 @@ export function InsertDragPreview({
   /** The remembered style, already filtered for this tool, so the preview looks like the result. */
   styleDefaults: Partial<OverlayShapeStyleDefaults>;
 }) {
+  const [calloutHeight, setCalloutHeight] = useState<number | null>(null);
   if (tool.command === "table" && tool.tableCellSize) {
     return <TableGridPlacementPreview start={start} current={current} cellSize={tool.tableCellSize} />;
   }
@@ -167,7 +169,7 @@ export function InsertDragPreview({
     tool,
     start,
     current,
-    PREVIEW_SHAPE_ID,
+    tool.draftShapeId ?? PREVIEW_SHAPE_ID,
     points,
     closed,
     styleDefaults,
@@ -176,6 +178,10 @@ export function InsertDragPreview({
     return null;
   }
 
+  // Even an empty callout has a line of text. Only grow the preview, never the stored shape.
+  if (previewShape.type === "callout" && calloutHeight !== null) {
+    previewShape.props.h = measuredShapeHeight(previewShape, calloutHeight);
+  }
   const shapeBounds = getShapeBounds(previewShape);
   if (previewShape.type === TABLE_SHAPE_TYPE) {
     // Only the temporary view is dashed; the canonical table retains its solid grid.
@@ -211,6 +217,7 @@ export function InsertDragPreview({
           bounds={shapeBounds}
           externalRevision={0}
           editing={false}
+          onTextMeasuredHeight={previewShape.type === "callout" ? (_, height) => setCalloutHeight(height) : undefined}
           disableGraphCrop
           hideGraphAxes={previewShape.type === GRAPH_SHAPE_TYPE}
           originPickPreview={null}
@@ -279,6 +286,11 @@ export function getAdjustmentDragReadout(
       text: t(`adjustment.${readout.id}` as never, { replace: readout.values } as never) as unknown as string,
       position: pointerPosition,
     };
+  }
+
+  if (mode.id === "overlay.rotate") {
+    const degrees = getRotateReadoutDegrees(mode, shapes);
+    return degrees === null ? null : { text: `${degrees}°`, position: pointerPosition };
   }
 
   if (mode.id === "overlay.insertDrag" && isArcInsertTool(mode.tool)) {

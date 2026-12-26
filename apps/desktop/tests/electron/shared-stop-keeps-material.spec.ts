@@ -213,11 +213,11 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
     expect(bodyTitle()).toBe("名前を変えた教材");
     expect(catalogName()).toBe("最初の名前");
     await page.screenshot({ path: testInfo.outputPath("00-rename-failed.png") });
-    await renameFailure.getByRole("button", { name: "再試行" }).click();
+    await renameFailure.getByRole("button", { name: "もう一度共有" }).click();
     await expect.poll(() => renames.slice(3)).toEqual(["名前を変えた教材", "名前を変えた教材"]);
-    await expect(renameFailure.getByRole("button", { name: "再試行" })).toBeEnabled();
+    await expect(renameFailure.getByRole("button", { name: "もう一度共有" })).toBeEnabled();
     answerRename = async () => "taken";
-    await renameFailure.getByRole("button", { name: "再試行" }).click();
+    await renameFailure.getByRole("button", { name: "もう一度共有" }).click();
     await expect(renameFailure).toBeHidden();
     expect(catalogName()).toBe("名前を変えた教材");
     await expect.poll(listedName).toBe("名前を変えた教材");
@@ -264,15 +264,15 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
 
       // Not allowed to rename the material, the retry sends nothing, and the window says so.
       changeNode(material.id, { capabilities: { ...capabilities, rename: false } });
-      await renameFailure.getByRole("button", { name: "再試行" }).click();
-      const denied = page.getByRole("status").filter({ hasText: "権限がなく共有できません" });
+      await renameFailure.getByRole("button", { name: "もう一度共有" }).click();
+      const denied = page.getByRole("status").filter({ hasText: "共有の権限がありません" });
       await expect(denied).toHaveAttribute("title", new RegExp(`「${name}」`));
       await expectReadable(denied);
       await page.screenshot({ path: testInfo.outputPath("00-rename-denied.png") });
       expect(renames).toEqual([name]);
       changeNode(material.id, { capabilities });
       answerRename = async () => "taken";
-      await denied.getByRole("button", { name: "再試行" }).click();
+      await denied.getByRole("button", { name: "もう一度共有" }).click();
       await expect(denied).toBeHidden();
       await expect(renameFailure).toBeHidden();
       expect(renames).toEqual([name, name]);
@@ -293,7 +293,7 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
     expect(await listedName()).toBe("名前を変えた教材");
     answerRename = async () => "taken";
     catalogDown = false;
-    await renameFailure.getByRole("button", { name: "再試行" }).click();
+    await renameFailure.getByRole("button", { name: "もう一度共有" }).click();
     await expect(renameFailure).toBeHidden();
     expect(renames).toEqual(["届いたか分からない名前", "名前を変えた教材"]);
     expect(catalogName()).toBe("名前を変えた教材");
@@ -318,7 +318,7 @@ test("keeps a renamed shared material on this PC after its share is stopped", as
     await expect(renameFailure).toBeVisible();
     await expect(tab(fileId).locator(".document-tab-title")).toHaveText("二番目の名前");
     answerRename = async () => "taken";
-    await renameFailure.getByRole("button", { name: "再試行" }).click();
+    await renameFailure.getByRole("button", { name: "もう一度共有" }).click();
     await expect(renameFailure).toBeHidden();
     expect(catalogName()).toBe("四番目の名前");
     await expect(tab(fileId).locator(".document-tab-title")).toHaveText("四番目の名前");

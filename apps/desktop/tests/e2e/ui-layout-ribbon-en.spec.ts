@@ -63,7 +63,7 @@ test.describe("Google-Docs-style chrome in English", () => {
   });
 
   test("names the app menus and the quick toolbar in English", async ({ page }) => {
-    await expect(page.locator(".app-menu-list button")).toHaveText(["File", "Insert", "AI", "Settings"]);
+    await expect(page.locator(".app-menu-list button")).toHaveText(["File", "Insert", "AI", "Problems", "Settings"]);
     await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Redo", exact: true })).toBeVisible();
   });
@@ -74,6 +74,7 @@ test.describe("Google-Docs-style chrome in English", () => {
   });
 
   test("leaves no Japanese in the app menus", async ({ page }) => {
+    // 「Problems」はメニューではなく、問題の画面を開くボタン。
     for (const menuName of ["File", "Insert", "AI", "Settings"]) {
       await page.locator(".app-menu-list").getByRole("button", { name: menuName, exact: true }).click();
       const menu = page.getByRole("menu", { name: menuName });

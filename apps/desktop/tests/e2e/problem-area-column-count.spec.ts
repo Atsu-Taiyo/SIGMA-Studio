@@ -4,6 +4,8 @@ import { sampleDocument } from "@/lib/sample-document";
 import type { SigmaDocument } from "@/types/sigma-doc";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { readLocalColumns } from "./local-columns";
+import { openEditor } from "./open-editor";
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => window.localStorage.clear());
@@ -13,8 +15,7 @@ test("wraps part of a solution in a local column section", async ({ page }) => {
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createProblemSolutionDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   const target = page.locator('[data-problem-area="solution"] [data-sigma-doc-id="solution_column_target"]').first();
   await expect(target).toBeVisible();
@@ -33,25 +34,31 @@ test("wraps part of a solution in a local column section", async ({ page }) => {
 
   const section = page.locator('[data-problem-area="solution"][data-sigma-doc-type="layoutSection"]').first();
   await expect(section).toBeVisible();
-  await expect.poll(async () => (
-    section.locator(".layout-section-paper-body.with-layout-columns .text-flow-shell").first().evaluate((element) => getComputedStyle(element).columnCount)
-  )).toBe("2");
+  // 選んだ段落が1段目に、書き足すための空の段落が2段目に入る。
+  await expect.poll(async () => (await readLocalColumns(section)).map((column) => column.length)).toEqual([1, 1]);
 
   await expect.poll(() => page.evaluate(() => {
     const raw = window.localStorage.getItem("sigma-studio:e2e-document");
-    const document = raw ? JSON.parse(raw) : null;
-    const problem = document?.content?.find((block: { id?: string }) => block.id === "problem_solution_columns");
-    const solution = Array.isArray(problem?.solution) ? problem.solution : [];
-    const layoutSection = solution.find((block: { type?: string }) => block.type === "layoutSection");
+    const document = raw ? JSON.parse(raw) as SigmaDocument : null;
+    const problem = document?.content.find((block) => block.id === "problem_solution_columns");
+    const solution = problem?.type === "problem" ? problem.solution : [];
+    const layoutSection = solution.find((block) => block.type === "layoutSection");
     return {
-      solutionTypes: solution.map((block: { type?: string }) => block.type),
-      columnCount: layoutSection?.layout?.columnCount ?? null,
-      childIds: layoutSection?.children?.map((block: { id?: string }) => block.id) ?? [],
+      solutionTypes: solution.map((block) => block.type),
+      columnCount: layoutSection?.type === "layoutSection" ? layoutSection.layout.columnCount : null,
+      startsWithTarget: layoutSection?.type === "layoutSection"
+        && layoutSection.children.length === 2
+        && layoutSection.children[0].id === "solution_column_target"
+        && layoutSection.layout.columnStartIds?.join() === layoutSection.children.map((child) => child.id).join(),
+      addedText: layoutSection?.type === "layoutSection" && layoutSection.children[1]?.type === "paragraph"
+        ? layoutSection.children[1].children.map((child) => (child.type === "text" ? child.text : child.type)).join("")
+        : null,
     };
   })).toEqual({
     solutionTypes: ["paragraph", "layoutSection", "paragraph"],
     columnCount: 2,
-    childIds: ["solution_column_target"],
+    startsWithTarget: true,
+    addedText: "",
   });
 });
 

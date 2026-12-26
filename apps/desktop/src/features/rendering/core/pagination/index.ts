@@ -10,6 +10,7 @@ export {
   type FlowFragmentSource,
   type FlowFramePiece,
   type FlowColumnRulePiece,
+  type FlowUnitPiece,
   type FlowRenderPlan,
   type PlanFlowRenderOptions,
 } from "./plan-render";

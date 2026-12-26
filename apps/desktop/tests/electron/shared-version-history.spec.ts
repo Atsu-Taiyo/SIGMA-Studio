@@ -248,7 +248,7 @@ test("a shared document's server versions are listed, previewed, and restored fo
     await expect(preview.locator(".paged-surface[data-paged-surface-state='ready']")).toHaveCount(1);
     await expect(preview.getByRole("button", { name: "この版に戻す" })).toHaveCount(0);
     await expect(preview.getByRole("button", { name: "現在の版に戻る" })).toBeVisible();
-    await expect(preview.locator(".version-history-preview-note")).toHaveText("版を戻せるのは編集者以上です。");
+    await expect(preview.locator(".version-history-preview-note")).toHaveText("版を戻せるのは編集者以上です");
     expect(restoreRequests).toHaveLength(1);
     await page.screenshot({ path: testInfo.outputPath("shared-version-viewer.png") });
 

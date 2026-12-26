@@ -28,6 +28,17 @@ afterEach(async () => {
 });
 
 describe("PageSettingsDialog", () => {
+  it.each(["cornell", "halves", "checklist", "staff"])("previews and applies %s as the default paper", async background => {
+    const onChange = vi.fn();
+    await act(async () => root.render(<PageSettingsDialog layout={getDefaultPageLayout("A4")} onClose={vi.fn()} onChange={onChange} />));
+    await act(async () => document.querySelector<HTMLButtonElement>("#page-background")!.click());
+    await act(async () => document.querySelector<HTMLElement>(`[role="option"][data-value="${background}"]`)!.click());
+    expect(document.querySelector('[data-testid="page-setup-preview"] image')?.getAttribute("href")).toMatch(/^data:image\/svg/);
+    expect(onChange).not.toHaveBeenCalled();
+    await act(async () => findButton("適用").click());
+    expect(onChange.mock.calls[0][0]).toMatchObject({ preset: "A4", background });
+  });
+
   it("draws B4 landscape separators in the paper preview without a duplicate diagram", async () => {
     const layout = getDefaultPageLayout("B4");
     layout.orientation = "landscape";
@@ -81,6 +92,7 @@ describe("PageSettingsDialog", () => {
     expect(html).toContain("すべてのオブジェクトが収まる1枚に切り出します。");
     expect(html).not.toContain("利用できません");
     expect(html).not.toContain("印刷タイルサイズ");
+    expect(html).not.toContain('id="page-background"');
     expect(html).not.toContain('id="page-custom-width"');
     expect(html).not.toContain('id="margin-top"');
     expect(html).not.toContain('<option value="A4"');

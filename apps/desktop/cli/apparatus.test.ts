@@ -53,3 +53,18 @@ it("searches, dry-runs and persists a full apparatus group by name", async () =>
   expect(both.filter(s => !s.parentId)).toMatchObject([root, { type: "group", props: { name: "ビーカー" } }]);
   expect(new Set(both.map(s => s.id)).size).toBe(both.length);
 });
+
+it("finds by use and saves an editable particle diagram by Japanese name", async () => {
+  expect(await call("search_apparatus", { query: "質量保存" })).toMatchObject({
+    data: { candidates: [{ name: "水の生成（粒子モデル）" }] },
+  });
+  expect(await call("insert_apparatus", { targetId, expectedRevision, name: "水の生成（粒子モデル）", x: 100, y: 100 }))
+    .toMatchObject({ ok: true });
+  expect(await saved()).toContainEqual(expect.objectContaining({
+    type: "text", props: expect.objectContaining({
+      blocks: [expect.objectContaining({ children: [expect.objectContaining({
+        type: "mathInline", tex: "\\ce{2H2 + O2 -> 2H2O}",
+      })] })],
+    }),
+  }));
+});

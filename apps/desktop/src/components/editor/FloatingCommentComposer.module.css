@@ -16,9 +16,10 @@
   height: 32px;
   flex: 0 0 auto;
   place-items: center;
-  border: 2px solid #2563eb;
-  border-radius: 50% 50% 50% 4px;
-  background: #ffffff;
+  border: 2px solid var(--accent);
+  /* eslint-disable-next-line design-system/floating-radius -- 左下のとがった角で、選んだ所を指す涙形のピン。丸にすると指す向きが消える */
+  border-radius: var(--radius-round) var(--radius-round) var(--radius-round) var(--radius-inner);
+  background: var(--background);
   box-shadow: var(--shadow-floating);
 }
 
@@ -41,5 +42,5 @@
 }
 
 .card :global(.comment-composer) {
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06), 0 12px 32px rgba(15, 23, 42, 0.14);
+  box-shadow: var(--shadow-floating);
 }

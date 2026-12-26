@@ -133,6 +133,14 @@ interface SigmaDocViewerProps {
 
 本文は選択・コピーできます。URL形式の本文も自動リンク化せず、通常の文字列として表示します。オーバーレイは表示専用で、編集ハンドルやツールバーは描画されません。問題の問題文、解答、ヒント、解説はすべて表示し、制作コメントは表示しません。
 
+ページ割りはアプリのPDFと同じ計算です。ただし書体は同梱しないので、読む人の環境の書体で字の幅が変わると、折り返しとページの切れ目も変わります。PDFと同じ行とページにそろえるには、教材と同じ書体をホストのページで読み込み、紙面と、その裏で寸法を測る層の両方に指定します。
+
+```css
+.sigma-viewer :is(.print-a4-page, .print-measure-layer) {
+  font-family: "M PLUS 1p", sans-serif !important;
+}
+```
+
 `visibleParts`を指定すると、problem外の本文を除外して、次の問題領域だけを組み合わせて表示できます。未指定時は従来どおり全内容を表示します。
 
 - `problem`: 導入文と問題文 (`lead` / `prompt`)
@@ -189,6 +197,10 @@ const document = parseSigmaDocument(await response.json());
 PNG、JPEG、WebPはbase64形式と実ファイル署名を検証します。SVGはbase64またはpercent-encoded UTF-8を受け付け、script、event属性、外部resource参照を含まない自己完結した内容だけを表示します。SVG文字列はDOMへ展開せず、SVGの`<image>`として描画します。位置、寸法、crop、回転、透明度、前景・背景、anchorをSigmaDocの指定どおり再現します。
 
 外部URL、`blob:`、`sigma-doc-storage://`、空のsource、存在しないassetは取得しません。同じ画像枠にplaceholderを表示し、`onError`へ`unsupported-asset`を通知します。
+
+## 枠の色
+
+アプリで選べる枠の色は、見出しの帯のグラデーションも含めてそのまま表示します。知らない形の色 (`var()`やほかのグラデーションなど) は、その色だけを外し、枠の既定の色で表示します。宣言を抜け出す文字列や`url()`を含む文書は、これまでどおり`invalid-document`として開きません。
 
 ## 互換性
 

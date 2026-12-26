@@ -37,10 +37,10 @@ test("desktop account shows a Pro badge instead of a plan-view button", async ({
     const account = page.getByRole("button", { name: "Owner のアカウント", exact: true });
     await expect(account.getByText("Pro", { exact: true })).toBeVisible();
     await account.click();
-    const menu = page.getByRole("dialog", { name: "Owner のアカウント" });
+    const menu = page.getByRole("menu", { name: "Owner のアカウント" });
     await expect(menu.getByText("Pro", { exact: true })).toBeVisible();
-    await expect(menu.getByRole("button", { name: "Proプランを見る" })).toHaveCount(0);
-    await expect(menu.getByRole("button", { name: "Proにアップグレード" })).toHaveCount(0);
+    await expect(menu.getByRole("menuitem", { name: "Proプランを見る" })).toHaveCount(0);
+    await expect(menu.getByRole("menuitem", { name: "Proにアップグレード" })).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("pro-account-badge.png") });
   } finally {
     await app.close();

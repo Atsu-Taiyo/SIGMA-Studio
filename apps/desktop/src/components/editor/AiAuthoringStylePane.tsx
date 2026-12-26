@@ -1,14 +1,16 @@
 "use client";
 
-import { ArrowRight, Copy, Info, Laptop, PenLine, RefreshCw, RotateCcw, ShieldCheck, Trash2, Undo2, Users } from "lucide-react";
+import { ArrowRight, Info, Laptop, PenLine, RefreshCw, RotateCcw, ShieldCheck, Trash2, Undo2, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { CSSProperties, HTMLAttributes, ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Disclosure } from "@/components/ui/Disclosure";
+import { Icon } from "@/components/ui/Icon";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { Inline, Stack } from "@/components/ui/layout";
 import { SettingsRow, SettingsSection, SettingsStatus, Switch } from "@/components/ui/settings";
+import { TextArea } from "@/components/ui/TextField";
 import {
   AUTHORING_STYLE_LEARNED_LIMIT, AUTHORING_STYLE_NOTE_LIMIT, AUTHORING_STYLE_SECTIONS,
   type AuthoringStyleAPI, type AuthoringStyleItemView, type AuthoringStyleOutcomes, type AuthoringStyleProfile,
@@ -96,7 +98,7 @@ function ChangeRow({ kind, before, after, meta, actions, t }: {
       <div className={styles.rowMain}>
         <span className={styles.change}>
           {kind !== "add" && <span className={styles.itemText} data-struck={kind === "remove" || undefined} data-before={kind === "rewrite" || undefined}><InlineText text={before} /></span>}
-          {kind === "rewrite" && <ArrowRight size={13} className={styles.arrow} aria-hidden="true" />}
+          {kind === "rewrite" && <ArrowRight size={14} className={styles.arrow} aria-hidden="true" />}
           {kind !== "remove" && <span className={styles.itemText}><InlineText text={after} /></span>}
         </span>
         {meta && <span className={styles.meta}>{meta}</span>}
@@ -310,7 +312,7 @@ export function AiAuthoringStylePane({ api, workspaceId, id }: { id: string; api
   const fileMenu = (name: string, file: string, extra: ExtensionItemAction[] = []) => file && (
     <ExtensionItemMenu label={t("authoringStyle.fileMenu", { name })} disabled={busy}
       details={[{ label: t("authoringStyle.fileLocation"), value: file, mono: true }]}
-      actions={[...extra, { key: "copy", label: t("authoringStyle.copyPath"), icon: <Copy size={14} />, onSelect: () => void navigator.clipboard?.writeText(file).catch(() => {}) }]} />
+      actions={[...extra, { key: "copy", label: t("authoringStyle.copyPath"), icon: <Icon name="copy" size={14} />, onSelect: () => void navigator.clipboard?.writeText(file).catch(() => {}) }]} />
   );
 
   const itemRow = (item: AuthoringStyleItemView) => {
@@ -330,7 +332,7 @@ export function AiAuthoringStylePane({ api, workspaceId, id }: { id: string; api
             ...dates.flatMap(([label, value]) => item.origin === "auto" && value ? [{ label, value }] : [])]}
           actions={item.origin === "auto"
             ? [{ key: "remove", label: t("authoringStyle.itemRemove"), icon: <Trash2 size={14} />, tone: "danger", onSelect: () => void run(() => api.removeItem({ workspaceId: workspaceId!, id: item.id }), "learned") }]
-            : [{ key: "edit", label: t("authoringStyle.editLearned"), icon: <PenLine size={14} />, onSelect: startEditing }]} />
+            : [{ key: "edit", label: t("authoringStyle.editLearned"), icon: <Icon name="edit" size={14} />, onSelect: startEditing }]} />
       </li>
     );
   };
@@ -340,7 +342,7 @@ export function AiAuthoringStylePane({ api, workspaceId, id }: { id: string; api
       meta={<Usage characters={editing ? learned.length : profile.usage.characters} limit={editing ? AUTHORING_STYLE_LEARNED_LIMIT : profile.usage.limit} t={t} />}
       actions={<>
         {!editing && <>
-          <Button tone="ghost" size="sm" disabled={busy} onClick={startEditing}><PenLine size={14} aria-hidden="true" />{t("authoringStyle.editLearned")}</Button>
+          <Button tone="ghost" size="sm" disabled={busy} onClick={startEditing}><Icon name="edit" size={14} />{t("authoringStyle.editLearned")}</Button>
           <Button tone="ghost" size="sm" disabled={busy || learnedDirty || !profile.canUndo} onClick={() => void run(() => api.undo(workspaceId))}><Undo2 size={14} aria-hidden="true" />{t("authoringStyle.undo")}</Button>
         </>}
         {fileMenu(t("authoringStyle.learned"), profile.generatedPath)}
@@ -348,12 +350,12 @@ export function AiAuthoringStylePane({ api, workspaceId, id }: { id: string; api
       {editing ? (
         <Stack gap="sm">
           {/* The memo is edited as the Markdown file it is kept in; saving goes through the same adoption as an external edit. */}
-          <textarea id="authoring-style-learned" aria-label={t("authoringStyle.learned")} className={`ai-settings-textarea ${styles.textarea}`} rows={14}
+          <TextArea id="authoring-style-learned" aria-label={t("authoringStyle.learned")} className={`ai-settings-textarea ${styles.textarea}`} rows={14}
             value={learned} maxLength={AUTHORING_STYLE_LEARNED_LIMIT} disabled={busy} placeholder={t("authoringStyle.empty")} autoFocus onChange={event => setLearned(event.target.value)} />
           <div className={styles.editorFooter}>
             <p className={styles.hint}>{t("authoringStyle.learnedHint")}</p>
             <Inline gap="sm">
-              <Button tone="ghost" size="sm" disabled={busy} onClick={stopEditing}>{tCommon("actions.cancel")}</Button>
+              <Button tone="secondary" size="sm" disabled={busy} onClick={stopEditing}>{tCommon("actions.cancel")}</Button>
               <Button tone="primary" size="sm" disabled={busy || !learnedDirty} onClick={saveLearned}>{t("authoringStyle.saveLearned")}</Button>
             </Inline>
           </div>
@@ -396,7 +398,7 @@ export function AiAuthoringStylePane({ api, workspaceId, id }: { id: string; api
   const note = profile && (
     <Block title={t("authoringStyle.manual")} titleFor="authoring-style-note" meta={<Usage characters={content.length} limit={AUTHORING_STYLE_NOTE_LIMIT} t={t} />}
       actions={fileMenu(t("authoringStyle.manual"), profile.userPath, [{ key: "reload", label: t("authoringStyle.reload"), icon: <RotateCcw size={14} />, onSelect: () => void run(() => api.read(workspaceId), "all") }])}>
-      <textarea id="authoring-style-note" className={`ai-settings-textarea ${styles.noteTextarea}`} rows={5} value={content} maxLength={AUTHORING_STYLE_NOTE_LIMIT} disabled={busy} onChange={event => setContent(event.target.value)} />
+      <TextArea id="authoring-style-note" className={`ai-settings-textarea ${styles.noteTextarea}`} rows={5} value={content} maxLength={AUTHORING_STYLE_NOTE_LIMIT} disabled={busy} onChange={event => setContent(event.target.value)} />
       <Inline gap="sm" justify="end">
         <Button tone="primary" size="sm" disabled={busy || !dirty} onClick={() => void run(() => api.save({ workspaceId, content, expectedRevision: draftRevision }), "note")}>{t("authoringStyle.save")}</Button>
       </Inline>

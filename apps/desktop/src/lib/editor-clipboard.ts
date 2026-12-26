@@ -5,6 +5,7 @@ import { SigmaBlockSchema } from "@/lib/sigma-doc-schema";
 import { isTextFlowBlock } from "@/features/text-editing";
 import { inlineNodesToPlainText } from "@/lib/tiptap-adapter";
 import {
+  listItemBodyBlocks,
   listItemContinuationInlineNodes,
   isValidOverlaySnapshot,
   normalizeOrderedListMarkerStyle,
@@ -44,6 +45,21 @@ const EDITOR_CLIPBOARD_VERSION = 1;
 const EDITOR_CLIPBOARD_ATTRIBUTE = "data-sigma-studio-clipboard";
 const EDITOR_CLIPBOARD_PAYLOAD_ATTRIBUTE = "data-sigma-studio-payload";
 let localEditorClipboardPayload: EditorClipboardPayload | null = null;
+
+// Whether the last block copied in this window is a problem, so that every editor pane (both sides of a split) offers
+// to paste it: the paste reads the same window-wide copy (`getLocalEditorClipboardPayload`).
+let problemPasteAvailable = false;
+const problemPasteListeners = new Set<() => void>();
+export function setProblemPasteAvailable(available: boolean): void {
+  if (available === problemPasteAvailable) return;
+  problemPasteAvailable = available;
+  problemPasteListeners.forEach(listener => listener());
+}
+export const isProblemPasteAvailable = (): boolean => problemPasteAvailable;
+export function subscribeProblemPasteAvailable(listener: () => void): () => void {
+  problemPasteListeners.add(listener);
+  return () => { problemPasteListeners.delete(listener); };
+}
 
 export type ClipboardTextFlowBlock =
   | SectionNode
@@ -1130,6 +1146,7 @@ function textFlowBlockToPlainText(block: ClipboardTextFlowBlock): string {
 }
 
 function documentBlockToPlainText(block: ClipboardDocumentBlock): string {
+  if (block.type === "pageSection") return "";
   if (block.type !== "problem") {
     return textFlowBlockToPlainText(block);
   }
@@ -1296,11 +1313,12 @@ function listBlockToPlainText(list: ListNode, depth = 0): string {
       : `${orderedListMarkerText(list.markerStyle, number)} `;
     const indent = "  ".repeat(depth);
     const body = `${indent}${marker}${inlineNodesToPlainText(item.children)}`;
-    const continuations = (item.continuations ?? []).map((continuation) => (
-      `${indent}  ${inlineNodesToPlainText(listItemContinuationInlineNodes(continuation))}`
-    ));
-    const nested = (item.nested ?? []).map((child) => listBlockToPlainText(child, depth + 1)).filter(Boolean);
-    return [body, ...continuations, ...nested].join("\n");
+    const rest = listItemBodyBlocks(item).map((child) => (
+      child.type === "list"
+        ? listBlockToPlainText(child, depth + 1)
+        : `${indent}  ${inlineNodesToPlainText(listItemContinuationInlineNodes(child))}`
+    )).filter((line) => line !== "");
+    return [body, ...rest].join("\n");
   }).join("\n");
 }
 

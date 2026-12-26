@@ -71,6 +71,8 @@ export function suggestVisualConceptsForMaterialContent(content: MaterialContent
   const concepts = new Set<string>();
   for (const block of content.blocks) {
     if (block.type === "boxBlock") {
+      concepts.add("囲み枠");
+      // 古い呼び名。保存済みの素材と、その言葉で探す人のために残す。
       concepts.add("箱");
       concepts.add("box");
     }

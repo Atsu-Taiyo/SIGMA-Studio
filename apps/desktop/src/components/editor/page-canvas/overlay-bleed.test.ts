@@ -2,28 +2,49 @@ import { readStylesheet as readFileSync } from "../../../../tests/helpers/read-s
 
 import { describe, expect, it } from "vitest";
 
-import { resolveOverlayBleed } from "./overlay-bleed";
+import { keepMoveWithinReach, OFF_PAPER_REACH_PX, resolveOverlayBleed } from "./overlay-bleed";
 
 describe("resolveOverlayBleed", () => {
-  it("returns the exact larger horizontal overflow for symmetric bleed", () => {
-    expect(resolveOverlayBleed({ left: 90.25, right: 42.5, top: 18.75 })).toEqual({
-      x: 90.25,
-      top: 18.75,
-    });
+  const paperWidth = 1000;
+  const box = (x: number, y: number, w = 100, h = 50) => ({ x, y, w, h });
+
+  it("keeps room for shapes that stick out of the paper, the same on both sides", () => {
+    expect(resolveOverlayBleed([box(-90.25, 20), box(942.5, -18.75)], paperWidth)).toEqual({ x: 90.25, top: 18.75 });
+    expect(resolveOverlayBleed([box(-12, 0), box(964, 0)], paperWidth)).toEqual({ x: 64, top: 0 });
   });
 
-  it("uses the right overflow when it is larger", () => {
-    expect(resolveOverlayBleed({ left: 12, right: 64, top: 0 })).toEqual({
-      x: 64,
-      top: 0,
-    });
+  it("keeps no room for shapes inside the paper or on later pages", () => {
+    expect(resolveOverlayBleed([box(0, 0), box(900, 5000)], paperWidth)).toEqual({ x: 0, top: 0 });
   });
 
-  it("clamps non-overflow values to zero", () => {
-    expect(resolveOverlayBleed({ left: -1, right: 0, top: -12 })).toEqual({
-      x: 0,
-      top: 0,
-    });
+  it("keeps room for a shape just off the paper, so it can still be grabbed", () => {
+    expect(resolveOverlayBleed([box(10, -50 - OFF_PAPER_REACH_PX)], paperWidth)).toEqual({ x: 0, top: 50 + OFF_PAPER_REACH_PX });
+  });
+
+  it("does not push page one down for a shape lost far away from the paper", () => {
+    // Two 19 px lines 1,136 px above page one opened a gap of the same height over the page.
+    expect(resolveOverlayBleed([box(329, -1161, 2, 19), box(442, -1142, 2, 19)], paperWidth)).toEqual({ x: 0, top: 0 });
+    expect(resolveOverlayBleed([box(-3000, 10), box(4000, 10)], paperWidth)).toEqual({ x: 0, top: 0 });
+    // It does not take the room from a neighbor that only sticks out.
+    expect(resolveOverlayBleed([box(329, -1161, 2, 19), box(10, -20)], paperWidth)).toEqual({ x: 0, top: 20 });
+  });
+
+  it("stops a move before the canvas would stop making room for the shape", () => {
+    const shape = box(100, 200);
+    for (const offset of [{ x: 0, y: -5000 }, { x: -5000, y: 0 }, { x: 5000, y: 0 }]) {
+      const kept = keepMoveWithinReach([shape], offset, paperWidth);
+      const moved = { ...shape, x: shape.x + kept.x, y: shape.y + kept.y };
+      const bleed = resolveOverlayBleed([moved], paperWidth);
+      expect(bleed.x + bleed.top).toBeGreaterThan(0);
+    }
+    expect(keepMoveWithinReach([shape], { x: -120, y: 700 }, paperWidth)).toEqual({ x: -120, y: 700 });
+  });
+
+  it("lets a shape already off the paper come back, and never moves it by itself", () => {
+    const near = box(100, -140);
+    expect(keepMoveWithinReach([near], { x: 0, y: -10 }, paperWidth)).toEqual({ x: 0, y: 0 });
+    expect(keepMoveWithinReach([near], { x: 0, y: 30 }, paperWidth)).toEqual({ x: 0, y: 30 });
+    expect(keepMoveWithinReach([box(100, -1142)], { x: 0, y: -10 }, paperWidth)).toEqual({ x: 0, y: -10 });
   });
 
   it("keeps the measured canvas page-sized inside the expanded event surface", () => {

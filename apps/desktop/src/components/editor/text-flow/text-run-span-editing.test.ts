@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import { Editor } from "@tiptap/core";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -38,11 +39,20 @@ import {
   handleTextRunSpanKeyDown,
   handleTextRunSpanTextInput,
   selectEntireTextRun,
+  startTextRunPointerSelection,
   type TextRunEditorHandle,
 } from "./text-run-span";
+import type * as TextRunHitTest from "./text-run-hit-test";
 import { registerCaretSurface } from "./caret-router";
 import { cutTextFlowSelection } from "./clipboard-transactions";
 import { peekBodyCutHistoryGroup } from "./clipboard-history-group";
+
+/** 行の位置を測れないので、押した所を試験から渡す。 */
+const pressed = vi.hoisted(() => ({ target: null as TextRunHitTest.TextRunPointerTarget | null }));
+vi.mock("./text-run-hit-test", async (importOriginal) => ({
+  ...await importOriginal<typeof TextRunHitTest>(),
+  textRunTargetAtPoint: () => pressed.target,
+}));
 
 interface TestUnit {
   editor: Editor;
@@ -184,6 +194,31 @@ afterEach(() => {
   while (cleanups.length > 0) {
     cleanups.pop()?.();
   }
+});
+
+describe("startTextRunPointerSelection", () => {
+  function press({ editor, handle }: TestUnit, position: number): void {
+    pressed.target = { unitId: handle.unitId, handle, editor, from: position, to: position };
+    expect(startTextRunPointerSelection({
+      button: 0, detail: 1, clientX: 0, clientY: 0, target: editor.view.dom, preventDefault: () => {},
+    } as unknown as ReactMouseEvent<HTMLElement>, editor, handle.groupId)).toBe(true);
+    window.dispatchEvent(new MouseEvent("mouseup"));
+  }
+
+  it("keeps a format armed at the caret when the same place is pressed again, and drops it elsewhere", () => {
+    const unit = createUnit("unit-a", 0, [{ id: "p1", text: "前半一" }]);
+    cleanups.push(() => { unit.unregister(); unit.editor.destroy(); });
+    unit.editor.commands.setTextSelection(3);
+    unit.editor.commands.setFontSize(20);
+
+    press(unit, 3);
+    expect(unit.editor.state.selection.from).toBe(3);
+    expect(unit.editor.state.storedMarks?.map(mark => mark.attrs.fontSize)).toEqual([20]);
+
+    press(unit, 2);
+    expect(unit.editor.state.selection.from).toBe(2);
+    expect(unit.editor.state.storedMarks).toBeNull();
+  });
 });
 
 describe("handleTextRunSpanTextInput", () => {

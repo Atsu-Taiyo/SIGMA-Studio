@@ -53,6 +53,21 @@ describe("column separator placement", () => {
   });
 });
 
+describe("the bands a unit is drawn in", () => {
+  it("lists one rectangle per page or column, on the canvas, for split and unsplit units", () => {
+    const built = buildFlowModel(columns(2, 12), { breakTarget: "column" });
+    const plan = planFlowRender(built, placeFlow(built.model, {
+      ...geometry, contentWidth: 420, columnCount: 2, columnGap: 20,
+    }));
+    expect(plan.unitPieces.columns.map(({ x, width }) => [x, width])).toEqual([[20, 200], [240, 200], [20, 200]]);
+    expect(plan.unitPieces.columns.map(({ y, height }) => y + height)).toEqual([110, 110, 206]);
+    expect(new Set(plan.unitPieces.columns.map(({ region }) => region)).size).toBe(3);
+
+    const short = buildFlowModel(columns(2, 2), { breakTarget: "page" });
+    expect(planFlowRender(short, placeFlow(short.model, geometry)).unitPieces.columns).toHaveLength(1);
+  });
+});
+
 describe("fragments split by a manual break inside a block", () => {
   // 引用の 2 行目と 3 行目の間に改ページ。印は y=62〜86、3 行目の子は y=96 から。
   const tree: ProbeTree = { units: [{

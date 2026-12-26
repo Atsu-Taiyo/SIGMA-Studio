@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import type { SigmaDocument } from "@/features/document";
 import { createBlankDocument } from "@/lib/blank-document";
 import type { CollaborationBridge, CollaborationInfo, SessionInfo } from "../model/bridge";
 import { SharedDocument } from "../model/shared-document";
@@ -7,8 +8,7 @@ import type { ObjectValue } from "../model/value";
 import { readCollaborationInfo, reconcileRendererSessions } from "./DesktopEditor";
 import type { RendererDocumentSession } from "./session";
 
-function snapshot(fileId: string): SessionInfo {
-  const document = createBlankDocument();
+function snapshot(fileId: string, document = createBlankDocument()): SessionInfo {
   const shared = new SharedDocument();
   shared.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId: "shared", epoch: 1 });
   const result: SessionInfo = {
@@ -43,6 +43,22 @@ it("starts the editor over when the document moves to a new record in the same e
   reconcileRendererSessions(sessions, [{ ...first, journal: "shared-followed-1a2b3c4d" }], bridge, "file", (notify) => notify());
   expect(sessions.get("file")).not.toBe(before);
   expect(sessions.get("file")?.info.journal).toBe("shared-followed-1a2b3c4d");
+  reconcileRendererSessions(sessions, [], bridge, "file", (notify) => notify());
+});
+
+// MISS.md R44: strokes are read after the record. Without them the pages were shown bare until then.
+it("keeps what is on screen while the strokes of the new record are read", () => {
+  const sessions = new Map<string, RendererDocumentSession>();
+  const bridge = { presence: vi.fn(async () => {}), inkState: vi.fn(() => new Promise(() => {})), queueInk: vi.fn() } as unknown as CollaborationBridge;
+  const version = (title: string, epoch: number) => {
+    const info = snapshot("file", { ...createBlankDocument(title), version: "2.1", content: [{ type: "pageSection", id: "s0" }, { type: "paragraph", id: "a", children: [] }] } as SigmaDocument);
+    return { ...info, binding: { ...info.binding, epoch } };
+  };
+  reconcileRendererSessions(sessions, [version("前の版", 1)], bridge, "file", (notify) => notify());
+  const shown = sessions.get("file")!.project();
+  reconcileRendererSessions(sessions, [version("新しい版", 2)], bridge, "file", (notify) => notify());
+  expect(sessions.get("file")!.info.binding.epoch).toBe(2);
+  expect(sessions.get("file")!.project()).toEqual(shown);
   reconcileRendererSessions(sessions, [], bridge, "file", (notify) => notify());
 });
 

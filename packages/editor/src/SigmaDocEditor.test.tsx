@@ -23,6 +23,15 @@ afterEach(async () => {
 });
 
 describe("SigmaDocEditor", () => {
+  it("keeps SigmaDoc 2.2 paper when editing a title", async () => {
+    const doc = createDocument();
+    const onChange = vi.fn();
+    const note: SigmaDocument = { ...doc, version: "2.2", pageLayout: { ...doc.pageLayout!, background: "staff" } };
+    const { container } = await renderEditor(<SigmaDocEditor document={note} onChange={onChange} />);
+    await changeValue(container.querySelector("input[aria-label='教材タイトル']"), "五線譜");
+    expect(onChange.mock.calls[0][0]).toMatchObject({ version: "2.2", pageLayout: { background: "staff" } });
+  });
+
   it("uses the desktop editor UI and returns controlled SigmaDoc changes", async () => {
     const changes: SigmaDocEditorChange[] = [];
     const onSave = vi.fn<(document: SigmaDocument) => void>();
@@ -126,7 +135,7 @@ describe("SigmaDocEditor", () => {
     expect(card().textContent).not.toContain("接続されていません");
 
     await clickButton(card().querySelector<HTMLButtonElement>(".comment-message.root .comment-thread-menu-button") ?? undefined);
-    await clickButton(findButton(card(), "編集"));
+    await clickMenuItem("編集");
     await setCommentText(card().querySelector(".comment-message-edit .ProseMirror"), "変更したコメント");
     await clickButton(findButton(card(), "保存"));
     expect(editorRef.current?.getDocument().comments?.[0].messages[0].body).toEqual([{ type: "text", text: "変更したコメント" }]);
@@ -134,7 +143,7 @@ describe("SigmaDocEditor", () => {
     await clickButton(findButton(card(), "解決"));
     expect(editorRef.current?.getDocument().comments?.[0].resolved).toBe(true);
     await clickButton(card().querySelector<HTMLButtonElement>(".comment-message.root .comment-thread-menu-button") ?? undefined);
-    await clickButton(findButton(card(), "削除"));
+    await clickMenuItem("削除");
     expect(editorRef.current?.getDocument().comments).toEqual([]);
     expect(card()).toBeNull();
     expect(changes).toHaveLength(4);
@@ -157,12 +166,12 @@ describe("SigmaDocEditor", () => {
     );
 
     await clickButton(findButton(container, "ファイル"));
-    await clickButton(findButton(document, "PDFを書き出し"));
+    await clickMenuItem("出力する…");
 
-    expect(document.querySelector("[role='dialog'][aria-label='PDFプレビュー']")).not.toBeNull();
-    expect(findButton(document, "別画面")).toBeUndefined();
+    const dialog = document.querySelector<HTMLElement>("[role='dialog'].preview-drawer")!;
+    expect(dialog.querySelector("[role='radio'][aria-checked='true']")?.textContent).toBe("印刷");
 
-    await clickButton(await waitForButtonEnabled(document, "PDF保存"));
+    await clickButton(await waitForButtonEnabled(dialog, "出力する"));
 
     expect(print).toHaveBeenCalledTimes(1);
     expect(open).not.toHaveBeenCalled();
@@ -316,6 +325,20 @@ async function waitForButtonEnabled(root: ParentNode, label: string) {
     });
   }
   throw new Error(`enabled button not found: ${label}`);
+}
+
+/** メニューの項目 (`role="menuitem"`)。面は body に置かれるので document から探す。 */
+async function clickMenuItem(label: string) {
+  const item = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+    (element) => element.textContent?.trim() === label,
+  );
+  if (!item) {
+    throw new Error(`menu item not found: ${label}`);
+  }
+  await act(async () => {
+    item.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await Promise.resolve();
+  });
 }
 
 async function clickButton(button: HTMLButtonElement | undefined) {

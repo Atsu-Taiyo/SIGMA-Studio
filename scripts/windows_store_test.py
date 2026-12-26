@@ -5,6 +5,7 @@ import copy
 import hashlib
 import io
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -484,6 +485,55 @@ class StoreTests(unittest.TestCase):
         self.assertNotIn(PRIVATE_URL, str(raised.exception))
         self.assertEqual(client.calls.count(("POST", "/submissions")), 1)
         self.assertFalse(any(method == "DELETE" for method, _ in client.calls))
+
+
+class ElectronTestSelectionTest(unittest.TestCase):
+    """The Store package runs the release's own Electron test unless it predates the Windows launch fix."""
+
+    def git(self, *args):
+        return subprocess.run(["git", *args], cwd=self.repo, check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    def commit(self, text):
+        self.spec.write_text(text, encoding="utf-8")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", text)
+        return self.git("rev-parse", "HEAD")
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.repo = Path(temporary.name) / "repo"
+        self.spec = self.repo / store.ELECTRON_TEST
+        self.spec.parent.mkdir(parents=True)
+        self.git("init", "-q")
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("config", "user.name", "Test")
+        self.old_release = self.commit("old release launches through cmd.exe")
+        self.fix = self.commit("Windows launch fix")
+        self.release = self.commit("release names its menus エクスポート")
+        self.main_test = Path(temporary.name) / "main.spec.ts"
+        self.main_test.write_text("main names its menus 書き出す", encoding="utf-8")
+
+    def select(self, release):
+        self.git("checkout", "-q", "--detach", release)
+        with redirect_stdout(io.StringIO()):
+            store.select_electron_test(release, self.main_test, repo=self.repo, harness_fix=self.fix)
+        return self.spec.read_text(encoding="utf-8")
+
+    def test_release_with_the_launch_fix_keeps_its_own_test(self):
+        self.assertEqual(self.select(self.release), "release names its menus エクスポート")
+
+    def test_release_before_the_launch_fix_uses_main_test(self):
+        self.assertEqual(self.select(self.old_release), "main names its menus 書き出す")
+
+    def test_unknown_launch_fix_stops_instead_of_guessing(self):
+        self.git("checkout", "-q", "--detach", self.release)
+        with self.assertRaisesRegex(store.StoreError, "Electron test"):
+            store.select_electron_test(self.release, self.main_test, repo=self.repo, harness_fix="0" * 40)
+
+    def test_launch_fix_is_the_reviewed_commit(self):
+        self.assertEqual(store.ELECTRON_HARNESS_FIX, "0db8283169bf30db8dc56ecb2cc24eb1f775754f")
 
 
 if __name__ == "__main__":

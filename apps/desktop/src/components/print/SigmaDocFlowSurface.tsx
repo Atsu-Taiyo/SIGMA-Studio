@@ -5,8 +5,7 @@ import { Fragment, useMemo, type CSSProperties } from "react";
 import { HeadingNumberingProvider } from "@/components/editor/text-flow/HeadingNumberingContext";
 import { ProblemNumberingProvider } from "@/components/editor/text-flow/ProblemNumberingContext";
 import { planFlowFigures, type FlowFigure } from "@/components/print/flow-figures";
-import { buildPrintContent } from "@/components/print/PrintPreview";
-import { PrintBlock } from "@/components/print/print-static-blocks";
+import { buildPrintContent, PrintBlock } from "@/components/print/print-static-blocks";
 import {
   StaticBlockDecorationProvider,
   type StaticBlockDecoration,

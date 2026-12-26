@@ -1,4 +1,5 @@
 import path from "node:path";
+import { pdfJsResourceDirs } from "./pdfjs-resource-dirs";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import { buildPdfGraphicsSvg, type PdfClip, type PdfDraw, type PdfMatrix } from "@/lib/pdf-import/graphics-svg";
 import { groupGlyphsIntoRuns, type PdfGlyph } from "@/lib/pdf-import/text-runs";
@@ -470,10 +471,8 @@ export async function extractPdfForImport(
   const { pdfjs, napi, packageRoot } = await loadPdfJs();
   const loading = pdfjs.getDocument({
     data: Uint8Array.from(bytes),
-    cMapUrl: path.join(packageRoot, "cmaps") + path.sep,
+    ...pdfJsResourceDirs(packageRoot),
     cMapPacked: true,
-    standardFontDataUrl: path.join(packageRoot, "standard_fonts") + path.sep,
-    wasmUrl: path.join(packageRoot, "wasm") + path.sep,
     // 書体名 (太字・明朝の判定に使う) は、これを有効にしないと描画側へ渡ってこない。
     fontExtraProperties: true,
     verbosity: 0,

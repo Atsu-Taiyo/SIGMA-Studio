@@ -61,6 +61,7 @@ const NEVER_WRITTEN: readonly [place: RegExp, value: RegExp][] = [
   [/^(content|pageLayout\.header\.blocks)\.markerStyle$/, /^"roman"$/],
   [/^content\.spaceAfterPx$/, /^("24"|null)$/],
   [/^pageLayout\.pageNumberStart$/, /^(-1|1\.5|10000|"0"|"abc"|false|null)$/],
+  [/^content\.items\.nestedAfter$/, /^("0"|\[-1\]|\[0\.5\]|\{"0":0\}|null)$/],
   // What would break out of the page or reach for a file.
   [/\.(\w*[cC]olor|fontFamily|seriesColors\.\w+)$/, /red;position:fixed|url\(|html\{display:none/],
   [/\.assets\.asset_1$/, /"src":"(file|https|javascript):/],

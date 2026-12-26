@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   runGetActiveReference,
+  loadAttachedPage,
   runGetAttachedMedia,
   runGetInsertionCandidates,
   runGetMentionedSigmaDocs,
@@ -181,7 +182,7 @@ describe("sigma-doc-mcp-app-context", () => {
           sourceReferenceKey: "block:p_1:::overlay:shape_1",
         },
         { id: "att_svg", name: "a.svg", mimeType: "image/svg+xml", dataUrl: "data:image/svg+xml;base64,AAAA" },
-        { id: "att_pdf", name: "worksheet.pdf", mimeType: "application/pdf", dataUrl: "data:application/pdf;base64,JVBERg==" },
+        { id: "att_zip", name: "worksheet.zip", mimeType: "application/zip", dataUrl: "data:application/zip;base64,JVBERg==" },
       ],
     }));
     const outcome = await runGetAttachedMedia(deps(runContextStore.getRunContextFilePath()));
@@ -194,7 +195,7 @@ describe("sigma-doc-mcp-app-context", () => {
     });
     expect(outcome.extraContent[2]).toMatchObject({
       type: "resource",
-      resource: { mimeType: "application/pdf", blob: "JVBERg==" },
+      resource: { mimeType: "application/zip", blob: "JVBERg==" },
     });
 
     const data = outcome.payload.data as {
@@ -208,7 +209,7 @@ describe("sigma-doc-mcp-app-context", () => {
     };
     const png = data.attachments.find((item) => item.id === "att_png");
     const svg = data.attachments.find((item) => item.id === "att_svg");
-    const pdf = data.attachments.find((item) => item.id === "att_pdf");
+    const zip = data.attachments.find((item) => item.id === "att_zip");
     expect(png?.imageContentIncluded).toBe(true);
     expect(png?.contentType).toBe("image");
     expect(png?.sourceReferenceKey).toBe("block:p_1:::overlay:shape_1");
@@ -216,7 +217,7 @@ describe("sigma-doc-mcp-app-context", () => {
     expect(svg?.contentIncluded).toBe(true);
     expect(svg?.contentType).toBe("resource");
     expect(svg?.sourceReferenceKey).toBeNull();
-    expect(pdf?.contentType).toBe("resource");
+    expect(zip?.contentType).toBe("resource");
   });
 
   it("get_attached_media emits image content for WEBP attachments", async () => {
@@ -256,7 +257,7 @@ describe("sigma-doc-mcp-app-context", () => {
     await expect(fs.readFile(filePath)).resolves.toEqual(Buffer.from([0, 0, 0]));
   });
 
-  it.each(["chatgpt", "antigravity"] as const)("makes every PDF page readable for %s through the run-scoped MCP tool", async (provider) => {
+  it.each(["chatgpt", "antigravity", "claude"] as const)("makes every PDF page readable for %s through the run-scoped MCP tool", async (provider) => {
     const pdf = await PDFDocument.create();
     for (let number = 1; number <= 5; number += 1) {
       pdf.addPage([200, 300]).drawText(`Page ${number}`, { x: 20, y: 200, size: 16 });
@@ -272,7 +273,6 @@ describe("sigma-doc-mcp-app-context", () => {
     const data = result.payload.data as { attachments: Array<{ filePath: string; contentType: string; pdf: AttachedPdfPages }> };
     expect(result.payload.warnings).toBeUndefined();
     expect(data.attachments[0].contentType).toBe("pdf");
-    await expect(fs.readFile(data.attachments[0].filePath)).resolves.toEqual(Buffer.from(bytes));
     const rendered = data.attachments[0].pdf;
     expect(rendered.pageCount).toBe(5);
     expect(rendered.nextPageStart).toBe(5);
@@ -287,6 +287,56 @@ describe("sigma-doc-mcp-app-context", () => {
     expect(nextData.attachments[0].pdf.pages.map((page) => page.pageNumber)).toEqual([5]);
     expect(nextData.attachments[0].pdf.pages[0].text).toContain("Page 5");
     expect(nextData.attachments[0].pdf.nextPageStart).toBeNull();
+  });
+
+  it("loads one attached page to compare with: a PDF with its measurements, an image without", async () => {
+    const pdf = await PDFDocument.create();
+    pdf.addPage([200, 300]);
+    pdf.addPage([842, 595]).drawText("Page 2", { x: 60, y: 400, size: 16 });
+    const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+    await runContextStore.write(baseContext({ attachments: [
+      { id: "pdf", name: "a.pdf", mimeType: "application/pdf", dataUrl: `data:application/pdf;base64,${Buffer.from(await pdf.save()).toString("base64")}` },
+      { id: "photo", name: "a.png", mimeType: "image/png", dataUrl: `data:image/png;base64,${png.toString("base64")}` },
+      { id: "note", name: "a.txt", mimeType: "text/plain", dataUrl: "data:text/plain;base64,QQ==" },
+    ] }));
+    const { env } = deps(runContextStore.getRunContextFilePath());
+    const page = await loadAttachedPage(env, { runId: "run_1", attachmentId: "pdf", pageNumber: 2 });
+    expect(page.image.subarray(0, 8)).toEqual(png);
+    expect(page.geometry?.pageLayout).toMatchObject({ preset: "A4", orientation: "landscape" });
+    await expect(loadAttachedPage(env, { runId: "run_1", attachmentId: "photo", pageNumber: 1 })).resolves.toEqual({ image: png, geometry: null });
+    await expect(loadAttachedPage(env, { runId: "run_1", attachmentId: "note", pageNumber: 1 })).rejects.toThrow("PDFと画像");
+    await expect(loadAttachedPage(env, { runId: "run_1", attachmentId: "gone", pageNumber: 1 })).rejects.toThrow("pdf, photo, note");
+  });
+
+  it("reads a PDF kept outside the run context, and never repeats what the request already carries", async () => {
+    const pdf = await PDFDocument.create();
+    for (let number = 1; number <= 5; number += 1) pdf.addPage([200, 300]).drawText(`Page ${number}`, { x: 20, y: 200, size: 16 });
+    const filePath = path.join(userDataDir, "stored.pdf");
+    await fs.writeFile(filePath, await pdf.save());
+    const attachment = (id: string, delivery: "document" | "pages" | "conversation") => ({
+      id, name: `${id}.pdf`, mimeType: "application/pdf", dataUrl: "data:application/pdf;base64,", filePath, pdf: { delivery, pageCount: 5 },
+    });
+    await runContextStore.write(baseContext({ attachments: [
+      attachment("native", "document"), attachment("pages", "pages"), attachment("earlier", "conversation"),
+    ] }));
+    const toolDeps = deps(runContextStore.getRunContextFilePath());
+    type Data = { attachments: Array<{ id: string; note?: string; pdf?: AttachedPdfPages }> };
+
+    const all = await runGetAttachedMedia(toolDeps);
+    expect(all.extraContent).toEqual([]);
+    expect((all.payload.data as Data).attachments.every((item) => item.note && !item.pdf)).toBe(true);
+
+    const native = await runGetAttachedMedia(toolDeps, { attachmentId: "native" });
+    expect(native.extraContent).toEqual([]);
+    expect((native.payload.data as Data).attachments[0].note).toContain("付いている文書");
+
+    const rest = await runGetAttachedMedia(toolDeps, { attachmentId: "pages", pageStart: 5 });
+    expect((rest.payload.data as Data).attachments[0].pdf?.pages.map((page) => page.text.trim())).toEqual(["Page 5"]);
+    expect(rest.extraContent.filter((part) => part.type === "image")).toHaveLength(1);
+    expect(rest.extraContent.some((part) => part.type === "resource")).toBe(false);
+
+    const earlier = await runGetAttachedMedia(toolDeps, { attachmentId: "earlier" });
+    expect((earlier.payload.data as Data).attachments[0].pdf?.pages).toHaveLength(4);
   });
 
   it("reports a broken PDF without losing other attachments", async () => {

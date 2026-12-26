@@ -146,8 +146,11 @@ export function getProblemAfterInlineContent<T>(
   contentByTargetId: ReadonlyMap<string, readonly T[]>,
 ): readonly T[] {
   if (!hostsProblemAfterContent) {
-    return [];
+    return NO_CONTENT;
   }
 
-  return contentByTargetId.get(problemId) ?? [];
+  return contentByTargetId.get(problemId) ?? NO_CONTENT;
 }
+
+// Keep unchanged problem areas memoized when another editor changes.
+const NO_CONTENT: readonly never[] = [];

@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { sampleDocument } from "../../src/lib/sample-document";
 import type { SigmaDocument } from "../../src/types/sigma-doc";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { openEditor } from "./open-editor";
 
 /**
  * 図形に覆われた文章の図形も、ダブルクリックで編集に入れる。
@@ -138,11 +139,7 @@ test.beforeEach(async ({ page }) => {
   });
   await page.setViewportSize({ width: 1600, height: 1100 });
   await installDesktopRuntimeMock(page, underShapesDocument());
-  await page.goto("/");
-  await expect(page.locator(`[data-sigma-doc-id="${BODY_BLOCK_ID}"]`).first()).toBeVisible();
-  await page.locator(".startup-splash").waitFor({ state: "hidden", timeout: 15_000 }).catch(() => undefined);
-  // 図形の位置はアンカー解決とブリード適用が終わるまで動くので、落ち着いてから座標を採る。
-  await page.waitForTimeout(1200);
+  await openEditor(page);
 });
 
 interface Box { x: number; y: number; width: number; height: number }
@@ -245,7 +242,7 @@ test("edits the text under an image when the double-click arrives at the body-mo
 
 test("edits the text under a rectangle", async ({ page }) => {
   const point = await overlapPoint(page, TEXT_UNDER_RECT, COVER_RECT);
-  await grabTopmost(page, point, COVER_RECT);
+  await grabTopmost(page, point, TEXT_UNDER_RECT);
 
   await page.mouse.dblclick(point.x, point.y);
 

@@ -1,10 +1,8 @@
 import { arrowheadMarkerId } from "@/features/rendering/core";
 import { getArcDrawnAngles, getArcMidAngle, getArcRadii } from "@/features/drawing";
 
-import { clamp, normalizePositiveAngle } from "./math";
-import { getBlockArrowPolygonPoints } from "./shapes/block-arrow";
-import { getRegularPolygonPoints, normalizeRegularPolygonSides } from "./shapes/regular-polygon";
-import type { OverlayArrowhead, OverlayDash, OverlayPoint, OverlayRegularPolygonSides, OverlayShape, OverlayShapeId } from "./types";
+import { normalizePositiveAngle } from "./math";
+import type { OverlayArrowhead, OverlayDash, OverlayPoint, OverlayShape, OverlayShapeId } from "./types";
 
 export {
   overlayLabelFontSize,
@@ -22,36 +20,7 @@ export function dashToStrokeDasharray(dash: OverlayDash, pattern?: readonly numb
   return undefined;
 }
 
-export function getGeoPolygonPoints(
-  geo: "triangle" | "diamond" | "pentagon" | "regularPolygon" | "blockArrow",
-  width: number,
-  height: number,
-  apexX?: number,
-  headLengthRatio?: number,
-  shaftRatio?: number,
-  polygonSides?: OverlayRegularPolygonSides,
-): string {
-  if (geo === "blockArrow") {
-    return getBlockArrowPolygonPoints(width, height, headLengthRatio, shaftRatio, 1)
-      .map((point) => `${point.x},${point.y}`)
-      .join(" ");
-  }
-
-  if (geo === "triangle") {
-    return `${clamp(apexX ?? width / 2, 1, Math.max(1, width - 1))},1 ${Math.max(1, width - 1)},${Math.max(1, height - 1)} 1,${Math.max(1, height - 1)}`;
-  }
-
-  if (geo === "diamond") {
-    return `${width / 2},1 ${Math.max(1, width - 1)},${height / 2} ${width / 2},${Math.max(1, height - 1)} 1,${height / 2}`;
-  }
-
-  return getRegularPolygonPoints(
-    width,
-    height,
-    geo === "pentagon" ? 5 : normalizeRegularPolygonSides(polygonSides),
-    1,
-  ).map((point) => `${point.x},${point.y}`).join(" ");
-}
+export { getGeoPolygonPoints } from "@/features/drawing/polygon-points";
 
 /**
  * Where an arc's stored endpoint is, in shape-local coordinates.

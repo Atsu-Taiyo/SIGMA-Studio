@@ -5,6 +5,7 @@ import { buildSelectedShapesAttachmentName } from "@/lib/ai/ai-edit-attachment-n
 import { prepareSvgForImage } from "@/lib/svg-embedded-styles";
 import { type AiEditOverlaySelectionContext } from "@/lib/ai/ai-edit-reference";
 import { buildShapesSvgPreview, type AiEditShapeOnlyPreview } from "@/lib/ai/ai-edit-shape-preview";
+import { MAX_AI_EDIT_PDF_BYTES } from "@/lib/ai/ai-edit-attachment-limits";
 import type { AiEditAttachment } from "@/lib/ai/sigma-doc-agent-tools";
 import type { AiImageAnnotation } from "@/lib/ai/ai-image-annotations";
 import { tAiNow } from "./ai-chat-translator";
@@ -200,6 +201,39 @@ function estimateDataUrlSize(dataUrl: string): number {
   const commaIndex = dataUrl.indexOf(",");
   const base64 = commaIndex >= 0 ? dataUrl.slice(commaIndex + 1) : dataUrl;
   return Math.floor(base64.length * 0.75);
+}
+
+const HEIC_MIME_TYPES: ReadonlySet<string> = new Set([
+  "image/heic",
+  "image/heif",
+  "image/heic-sequence",
+  "image/heif-sequence",
+]);
+
+/**
+ * iPhone の写真 (HEIC / HEIF) か。アプリの中に HEIC を読めるものが無い (Chromium・Electron の
+ * nativeImage・@napi-rs/canvas のどれも読めない) ので、添付する前に断って JPEG・PNG を頼む。
+ * 送ると AI にも読めず、「表示できない」と返るだけになる。OS が種類を付けないこともあるので拡張子も見る。
+ */
+export function isHeicFile(file: Pick<File, "name" | "type">): boolean {
+  return HEIC_MIME_TYPES.has(file.type.toLowerCase()) || /\.(heic|heif)$/i.test(file.name.trim());
+}
+
+/** 添付できるファイルと、HEIC で断るファイルに分ける。 */
+export function splitHeicFiles<T extends Pick<File, "name" | "type">>(files: readonly T[]): { accepted: T[]; heic: T[] } {
+  const accepted: T[] = [];
+  const heic: T[] = [];
+  for (const file of files) {
+    (isHeicFile(file) ? heic : accepted).push(file);
+  }
+  return { accepted, heic };
+}
+
+/** 添付できるファイルと、大きすぎて断る PDF に分ける。読み込む前に断り、画面もメインプロセスも重くしない。 */
+export function splitTooLargePdfFiles<T extends Pick<File, "name" | "type" | "size">>(files: readonly T[]): { accepted: T[]; tooLarge: T[] } {
+  const isTooLarge = (file: T) => file.size > MAX_AI_EDIT_PDF_BYTES
+    && (file.type === "application/pdf" || /\.pdf$/i.test(file.name));
+  return { accepted: files.filter((file) => !isTooLarge(file)), tooLarge: files.filter(isTooLarge) };
 }
 
 export function isImageFile(file: File): boolean {

@@ -109,6 +109,7 @@ function startRelay(viewer?: string): Promise<Relay> {
     sockets.handleUpgrade(request, socket, head, (client) => {
       owners.set(client, request.headers.authorization);
       client.on("close", () => owners.delete(client));
+      client.send(JSON.stringify({ type: "ready", clientId: crypto.randomUUID(), role: "editor", epoch: 1, protocol: 1 }));
     });
   });
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => {
@@ -315,7 +316,9 @@ test("a footer change and its undo keep another editor's move", async () => {
       const area = page.locator(".page-running-editor-band.footer");
       await area.dblclick({ position: { x: 80, y: 14 } });
       const figure = area.locator(`[data-overlay-shape-id="${id}"]`);
-      await figure.click({ position: { x: 40, y: 1 } });
+      // The canvas around it takes the press and picks the figure whose line lies under the pointer.
+      const { x, y } = (await figure.boundingBox())!;
+      await page.mouse.click(x + 40, y + 1);
       await expect(figure).toHaveClass(/selected/);
       return figure;
     };

@@ -33,6 +33,7 @@ export type LedgerEvent =
   | "ledger-lock-timeout"
   | "ledger-lock-lost"
   | "document-save-revision-mismatch"
+  | "document-save-failed"
   | "document-save-recovered"
   | "document-save-recovery-failed"
   | "document-save-body-unavailable"
@@ -48,13 +49,22 @@ export type LedgerEvent =
   | "shared-asset-save-failed"
   | "shared-asset-repair-attempted"
   | "shared-document-sync-failed"
+  // 教材が次の世代に移り (過去の版への復元、形式の更新)、この端末の記録はもう送れない (MISS R44)。送れずに残った編集の数つき。
+  // ended の後は、今の教材を開いた (followed。アプリが自分で開いたか、利用者が開いたか) か、利用者が選ぶまで待つ (held。
+  // 送れなかった編集がある unsent、有無を確かめられなかった unsure)。待つ間は何も送らないので、サーバーの側の記録には残らない。
+  | "shared-document-epoch-ended"
+  | "shared-document-epoch-followed"
+  | "shared-document-epoch-held"
   // 共有教材のAI提案の承認の失敗。断られた段階 (承認前の同期・承認の送信)、サーバーのコードと理由。
   | "shared-proposal-approval-failed"
   // 画像以外の理由で断られた未同期の編集 (MISS R21)。1つにまとめて送り直して通ったもの (merged)、
   // それでも断られて送り直しを止めたもの (held)、この端末の版をコピーに残してサーバーの版に戻したもの
   // (followed-server)、戻した後に古い記録あてに届いた編集をコピーに入れたもの (followed-edit-kept)。
   // edit-separated は、相手の編集と合わせて同じ参照が 2 つになった編集を、分ける印と一緒に送ったもの (R37)。
+  // 最初の紙が消えた編集を、補った紙と一緒に送ったものも含む (R43)。
+  // merge-settled は、サーバーへ送る前に、届いた編集・窓の編集に印や最初の紙を足したもの (R37・R43)。
   // MISS R3: 通常の同期ではどれも出ない。
+  | "shared-document-merge-settled"
   | "shared-document-edit-separated"
   | "shared-document-edits-merged"
   | "shared-document-edits-held"

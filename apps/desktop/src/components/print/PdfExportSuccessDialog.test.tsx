@@ -37,7 +37,7 @@ afterEach(async () => {
 async function renderDialog(format?: "pdf" | "tex", problems: string[] = []) {
   const onClose = vi.fn();
   await act(async () => {
-    root.render(<PdfExportSuccessDialog format={format} file={{ filePath: "/Users/test/Downloads/教材.pdf", problems }} onClose={onClose} />);
+    root.render(<PdfExportSuccessDialog file={{ filePath: "/Users/test/Downloads/教材.pdf", problems, format }} onClose={onClose} />);
   });
   await act(async () => {
     await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
@@ -59,7 +59,7 @@ describe("PdfExportSuccessDialog", () => {
     expect(surface.getAttribute("aria-modal")).toBe("true");
     expect(surface.querySelector("h2")?.textContent).toBe("PDFを保存しました");
     expect(document.getElementById(surface.getAttribute("aria-labelledby")!)?.textContent).toBe("PDFを保存しました");
-    expect(surface.textContent).toContain("PDFをこのPCに保存しました。");
+    expect(surface.textContent).toContain("PDFをこのPCに保存しました");
     expect(surface.querySelector("code")?.getAttribute("title")).toBe("/Users/test/Downloads/教材.pdf");
     expect(surface.querySelectorAll('[aria-label="閉じる"]')).toHaveLength(1);
     expect(surface.querySelector("footer")).toBeNull();

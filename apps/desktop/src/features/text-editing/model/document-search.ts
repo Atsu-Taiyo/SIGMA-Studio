@@ -1,4 +1,4 @@
-import { listItemContinuationInlineNodes } from "@/features/document";
+import { listItemBodyBlocks, listItemContinuationInlineNodes } from "@/features/document";
 import type {
   BoxBlockChildBlock,
   BoxBlockNode,
@@ -110,10 +110,13 @@ function flattenSearchableBlocks(blocks: SigmaBlock[]): Array<{ id: string; text
   const addListBlock = (list: ListNode) => {
     for (const item of list.items) {
       result.push({ id: item.id, text: inlineNodesToSearchText(item.children) });
-      for (const continuation of item.continuations ?? []) {
-        result.push({ id: continuation.id, text: inlineNodesToSearchText(listItemContinuationInlineNodes(continuation)) });
+      for (const block of listItemBodyBlocks(item)) {
+        if (block.type === "list") {
+          addListBlock(block);
+        } else {
+          result.push({ id: block.id, text: inlineNodesToSearchText(listItemContinuationInlineNodes(block)) });
+        }
       }
-      item.nested?.forEach(addListBlock);
     }
   };
   const addBoxBlock = (box: BoxBlockNode) => {

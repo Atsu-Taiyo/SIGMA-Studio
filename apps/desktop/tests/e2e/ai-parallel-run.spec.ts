@@ -4,6 +4,7 @@ import { installDesktopRuntimeMock, type DesktopRuntimeMockOptions } from "./des
 import { normalizePageLayout } from "@/lib/page-layout";
 import type { ParagraphNode, SigmaBlock, SigmaDocument } from "@/types/sigma-doc";
 import { cardProposalControls, pageProposalControls } from "./ai-proposal-controls";
+import { waitForSelectionCard } from "./selection-card";
 
 // Review harness for the parallel AI chat features (R1-R5 + proposal card).
 // Uses the desktop runtime mock's fake AI runtime: instruction keywords control
@@ -131,6 +132,12 @@ async function setup(
     ...options,
     ai: { ...options.ai, enabled: true },
   });
+  // 既定の SIGMA AI は接続の確認から始まる。代役の実行環境が持つのは ChatGPT なので、それを選んでおく。
+  // 再読み込みで利用者の選択を確かめる spec があるので、すでにある選択は上書きしない。
+  await page.addInitScript(() => {
+    const key = "sigma-studio:ai-edit-model-preferences";
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify({ provider: "chatgpt" }));
+  });
   await page.goto("/");
   await expect(page.locator(".text-flow-editor").first()).toBeVisible();
   // The startup splash overlays the whole page for a moment and would swallow
@@ -210,12 +217,8 @@ async function selectParagraphTextRangeProgrammatically(
 // selection-action popover, and sends the given instruction.
 async function startInlineRun(page: Page, blockId: string, instruction: string): Promise<void> {
   await selectParagraphText(page, blockId);
-  // Not filtered on data-reference-kind: the first selection yields
-  // kind="textSelection", but while another run's inline anchor is pinned a
-  // new selection is offered as a block reference (kind="block").
-  const aiButton = page.locator('.selection-action-popover button[aria-label="AIに追加"]');
-  await expect(aiButton).toBeVisible();
-  await aiButton.click();
+  await waitForSelectionCard(page);
+  await page.locator('.selection-action-popover button[aria-label="AIに追加"]').click();
 
   const composer = page.locator(".ai-chat-composer--inline");
   await expect(composer).toBeVisible();
@@ -247,13 +250,8 @@ async function startInlineRunForParagraphRange(
   }, { startBlockId, endBlockId });
   await expect.poll(async () => page.evaluate(() => window.getSelection()?.toString().length ?? 0)).toBeGreaterThan(0);
 
-  // The block-level action can still be visible during the text-selection
-  // debounce. Wait for the action bound to the actual multi-block range.
-  const aiButton = page.locator(
-    '.selection-action-popover button[aria-label="AIに追加"][data-reference-kind="textSelection"]',
-  );
-  await expect(aiButton).toBeVisible();
-  await aiButton.click();
+  await waitForSelectionCard(page);
+  await page.locator('.selection-action-popover button[aria-label="AIに追加"]').click();
   const composer = page.locator(".ai-chat-composer--inline");
   await expect(composer).toBeVisible();
   await composer.locator("textarea").fill(instruction);
@@ -414,12 +412,10 @@ test("the portalled model menu supports keyboard navigation and restores trigger
   await page.keyboard.press("ControlOrMeta+K");
   const composer = page.locator(".ai-chat-composer--inline");
   const modelButton = composer.locator(".ai-chat-model-button");
-  // Control+K focuses the inline composer asynchronously. Wait for that
-  // initialization before deliberately moving focus to the model trigger,
-  // otherwise its pending focus task can race the focus-restoration check.
+  // ボタンを再フォーカスせず、利用者が押す Enter の届き先を確かめる。
   await expect(composer.locator("textarea")).toBeFocused();
   await modelButton.focus();
-  await modelButton.press("Enter");
+  await page.keyboard.press("Enter");
 
   const menu = page.locator(".ai-chat-model-menu");
   // キーボードで開くと先頭の項目に焦点が入る (WAI-ARIA のメニューの決まり)。
@@ -429,9 +425,15 @@ test("the portalled model menu supports keyboard navigation and restores trigger
   await expect(menu).toHaveCount(0);
   await expect(modelButton).toBeFocused();
 
-  await modelButton.press("Enter");
+  await page.keyboard.press("Enter");
   await expect(firstProvider).toBeFocused();
-  for (let step = 0; step < 4; step += 1) await page.keyboard.press("ArrowDown");
+  // 1 回押すごとに 1 つ下へ移る。メニューは焦点を次のタスクで移すので、移ったのを見てから次を押す
+  // (続けて送ると、同じ項目の上で何度も押したことになる。人のキーの連打ではこの間隔は縮まらない)。
+  for (const provider of ["ChatGPT", "Claude", "Antigravity"]) {
+    await page.keyboard.press("ArrowDown");
+    await expect(menu.getByRole("menuitemradio", { name: provider, exact: true })).toBeFocused();
+  }
+  await page.keyboard.press("ArrowDown");
   const modelTrigger = menu.locator(".ai-chat-model-submenu-trigger").filter({ hasText: "モデル" });
   await expect(modelTrigger).toBeFocused();
   // サブメニューは → (または Enter) で開き、その先頭へ焦点が移る。
@@ -440,6 +442,7 @@ test("the portalled model menu supports keyboard navigation and restores trigger
   await expect(modelSubmenu.getByRole("menuitemradio", { name: "GPT E2E Runtime" })).toBeVisible();
   await expect(modelSubmenu.getByRole("menuitemradio").first()).toBeFocused();
   await page.keyboard.press("ArrowDown");
+  await expect(modelSubmenu.getByRole("menuitemradio", { name: "GPT E2E Runtime" })).toBeFocused();
   await page.keyboard.press("Enter");
 
   await expect(modelButton).toContainText("GPT E2E Runtime");
@@ -632,29 +635,22 @@ test("a one-character AI reference lets the rest of its paragraph edit and persi
   await expect(unrelatedBlock.locator(".ai-edit-lock-char, .ai-edit-lock-atom")).toHaveCount(0);
   await expect(targetBlock).not.toHaveAttribute("contenteditable", "false");
   // Real browser input at the editable tail, followed by an edit before the reserved character.
-  const placeCaret = async (atStart: boolean) => targetBlock.evaluate((block, start) => {
+  await targetBlock.evaluate((block) => {
     const editor = block.closest<HTMLElement>('[contenteditable="true"]');
     editor?.focus();
     const range = document.createRange();
-    if (start) {
-      const firstCharacter = block.querySelector(".ai-edit-lock-char");
-      if (!firstCharacter?.firstChild) throw new Error("reserved character missing");
-      range.setStart(firstCharacter.firstChild, 0);
-    } else {
-      const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
-      let last: Node | null = null;
-      while (walker.nextNode()) {
-        if (!walker.currentNode.parentElement?.closest('[contenteditable="false"]')) last = walker.currentNode;
-      }
-      if (!last) throw new Error("editable tail missing");
-      range.setStart(last, last.textContent?.length ?? 0);
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    let last: Node | null = null;
+    while (walker.nextNode()) {
+      if (!walker.currentNode.parentElement?.closest('[contenteditable="false"]')) last = walker.currentNode;
     }
+    if (!last) throw new Error("editable tail missing");
+    range.setStart(last, last.textContent?.length ?? 0);
     range.collapse(true);
     window.getSelection()?.removeAllRanges();
     window.getSelection()?.addRange(range);
     document.dispatchEvent(new Event("selectionchange"));
-  }, atStart);
-  await placeCaret(false);
+  });
   const ime = await page.context().newCDPSession(page);
   await ime.send("Input.imeSetComposition", { text: "n", selectionStart: 1, selectionEnd: 1 });
   await ime.send("Input.imeSetComposition", { text: "の", selectionStart: 1, selectionEnd: 1 });
@@ -672,8 +668,12 @@ test("a one-character AI reference lets the rest of its paragraph edit and persi
   await page.keyboard.insertText("誤った置換");
   await expect(targetBlock.locator(".ai-edit-lock-char")).toHaveText("一");
   await expect(targetBlock).not.toContainText("誤った置換");
-  await placeCaret(true);
-  // Commit the DOM caret through a browser key event after the rejected replacement.
+  // The reserved character is still selected after the refused replacement: ← moves the caret in front of it.
+  // ← from a caret already at the paragraph start is covered by caret-before-block-controls.spec.ts.
+  await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe("一");
+  // Within 200 ms of a focus without a click, ProseMirror takes a caret at the document start for the browser's own reset
+  // and puts the old selection back (`flush` in prosemirror-view). The script above is faster than that; a person is not.
+  await page.waitForTimeout(250);
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.insertText("先頭への追記");
   await expect(targetBlock).toContainText("先頭への追記");
@@ -764,6 +764,21 @@ test("one body run shows a centered AI icon on every disconnected reference isla
     expect(centerY).toBeLessThanOrEqual(blockBox!.y + blockBox!.height);
   }
 });
+
+/**
+ * 実行のカードは段の幅によらず標準の幅 (320px) で、対象の段の左端より左へは出ない。段のほうが広ければ
+ * 段の中に収まり、狭ければ足りない分だけ右へはみ出す (`getAiRunAnchorCardPlacement`)。
+ */
+async function expectRunCardInColumn(card: Locator, column: { x: number; width: number }): Promise<void> {
+  await expect(card).toBeVisible();
+  // 開くときの動き (少し縮んだ所から広がる) が終わってから測る。
+  await card.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
+  const cardBox = await card.boundingBox();
+  expect(cardBox).not.toBeNull();
+  expect(cardBox!.width).toBeCloseTo(320, 0);
+  expect(cardBox!.x).toBeGreaterThanOrEqual(column.x - 2);
+  expect(cardBox!.x + cardBox!.width).toBeLessThanOrEqual(column.x + Math.max(column.width, 320) + 2);
+}
 
 async function widgetForBlock(page: Page, blockId: string): Promise<Locator> {
   // Widgets carry no room identifier; match by vertical position against the
@@ -869,20 +884,12 @@ test("two-column AI activity stays inside the target column", async ({ page }) =
 
   await leftBadge.click();
   const leftCard = page.locator(".ai-run-anchor-card");
-  await expect(leftCard).toBeVisible();
-  const leftCardBox = await leftCard.boundingBox();
-  expect(leftCardBox).not.toBeNull();
-  expect(leftCardBox!.x).toBeGreaterThanOrEqual(leftBlockBox!.x - 2);
-  expect(leftCardBox!.x + leftCardBox!.width).toBeLessThanOrEqual(leftBlockBox!.x + leftBlockBox!.width + 2);
+  await expectRunCardInColumn(leftCard, leftBlockBox!);
   await leftCard.getByRole("button", { name: "閉じる" }).click();
 
   await rightBadge.click();
   const rightCard = page.locator(".ai-run-anchor-card");
-  await expect(rightCard).toBeVisible();
-  const rightCardBox = await rightCard.boundingBox();
-  expect(rightCardBox).not.toBeNull();
-  expect(rightCardBox!.x).toBeGreaterThanOrEqual(rightBlockBox!.x - 2);
-  expect(rightCardBox!.x + rightCardBox!.width).toBeLessThanOrEqual(rightBlockBox!.x + rightBlockBox!.width + 2);
+  await expectRunCardInColumn(rightCard, rightBlockBox!);
 });
 
 test("two-column body replacement proposal sits in the target column's flow and can hide its content", async ({ page }) => {
@@ -1047,12 +1054,7 @@ test("local layout-section columns keep AI activity and body insertion in their 
   const activeRightBox = await page.locator(`[data-sigma-doc-id="${rightTarget.id}"]`).first().boundingBox();
   expect(activeRightBox).not.toBeNull();
   await rightBadge.click();
-  const rightCardBox = await page.locator(".ai-run-anchor-card").boundingBox();
-  expect(rightCardBox).not.toBeNull();
-  expect(rightCardBox!.x).toBeGreaterThanOrEqual(activeRightBox!.x - 2);
-  expect(rightCardBox!.x + rightCardBox!.width).toBeLessThanOrEqual(
-    activeRightBox!.x + activeRightBox!.width + 3,
-  );
+  await expectRunCardInColumn(page.locator(".ai-run-anchor-card"), activeRightBox!);
 });
 
 test("parallel inline runs create separate rooms with simultaneous widgets, and widgets focus their room", async ({ page }) => {
@@ -1090,6 +1092,10 @@ test("parallel inline runs create separate rooms with simultaneous widgets, and 
   const sidebar = page.locator(".ai-sidebar-panel");
   await expect(sidebar).toBeVisible();
   await expect(sidebar.locator(".ai-chat-turn.user")).toContainText("一次関数");
+
+  // Opening the room in the sidebar closes the pinned card, so it no longer covers run B's
+  // widget two lines below (ai-run-card-side-chat.spec.ts).
+  await expect(cardA).toHaveCount(0);
 
   // Opening run B's widget card in the sidebar switches the already-open
   // sidebar to room B.

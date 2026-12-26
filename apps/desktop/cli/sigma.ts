@@ -30,9 +30,12 @@ import { installChromium } from "./chromium";
 import { applyCliDraftToDocument, loadCliDraftFile, saveCliDraftFile, SIGMA_CLI_DRAFT_FORMAT } from "./draft";
 import { endProcessAfterInterruptedRuns } from "./interruption";
 import { localHelp, runLocal } from "./local";
+import { reviewNotebook } from "./notebook-review";
 import { assertCreationAllowed, createShared, registerCreationTools } from "./create-shared";
 import { registerRecoveryTools } from "./recovery-tools";
 import { renderDocumentPreview, type PrintOutputProfile } from "./pdf-export";
+import { previewClips } from "./local-layout";
+import { nextReviewRound, reviewBaseline, saveReviewRound } from "./review";
 import { buildPrintInspection, parseOverlapPair, readToolDocumentTarget, type PrintInspection } from "./print-inspection";
 import {
   isKnownPreflightProfile,
@@ -48,9 +51,11 @@ import { listSharedFolder, searchShared } from "./shared-search";
 import { checkSharedPdfRevision } from "./shared-pdf-revision";
 import { sharedPdfExport, sharedTools } from "./shared-tools";
 import { exportAllSkills, exportNamedSkill, exportSkill, listBundledSkills, readBundledSkill, readSkill } from "./skill";
+import { runTemplateCommand, templateHelp } from "./templates";
 
 const BATCH_SYNTAX = "batch plan <input.json> <dir> | batch apply|resume|undo|status <manifest.json> [--document <fileId>] [--yes]";
 
+const NOTEBOOK_REVIEW = "notebook-review <base.sigma> <current.sigma> <fileId|returned.sigma> <new.sigma>";
 const commands = [
   "create <title> [--parent <nodeId>] [--from <file.sigma>] [--operation-id <uuid>]",
   "create-folder <title> --parent <nodeId> [--operation-id <uuid>]",
@@ -67,6 +72,7 @@ const commands = [
   "skill show <id> [--json]",
   "skill print",
   "skill export <directory> [--skill <id> | --all]",
+  templateHelp.usage,
   "login < token-from-stdin",
   "account delete [--yes] [--delete-shared-materials] [--cancel-subscription]",
   "check-server",
@@ -78,9 +84,10 @@ const commands = [
   "call <tool> [--input <json> | --input-file <path>] [--dry-run] [--draft-out <file>] [--yes] [--inspect] [--ignore-overlap <id1,id2>]",
   "operations [id]",
   "resume <id> --yes",
-  "preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>] [--confirm-revision <confirmation>]",
+  "preview <draft.json|fileId> [--review <dir>] [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>] [--confirm-revision <confirmation>]",
   "pdf <fileId> <output.pdf> [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite] [--confirm-revision <confirmation>]",
   "mcp [--yes]",
+  NOTEBOOK_REVIEW,
 ];
 
 interface CommandHelpEntry {
@@ -90,6 +97,12 @@ interface CommandHelpEntry {
 }
 
 const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
+  "notebook-review": {
+    usage: NOTEBOOK_REVIEW,
+    summary: "共有した時点のコピー・現在のノート・dotsなどの編集結果を照合し、新しい確認用ファイルに保存します。元ファイルは変更しません。",
+    examples: ["node sigma.cjs notebook-review base.sigma current.sigma <fileId> review.sigma",
+      "node sigma.cjs notebook-review base.sigma current.sigma returned.sigma review.sigma"],
+  },
   create: {
     usage: commands[0],
     summary: "新規作成を許可したトークンで共有教材を作ります。同じ引数で再開できます。同名の別の教材には新しい --operation-id を指定してください。",
@@ -131,6 +144,7 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
     ],
   },
   local: localHelp,
+  template: templateHelp,
   doctor: {
     usage: "node sigma.cjs doctor [--chromium-only] [--verify-chromium]",
     summary: "Node.js 24、Chromium、PDF 表示部品、同梱フォント、同梱スキル、認証設定の有無をローカルで確認します。",
@@ -233,9 +247,11 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
     examples: ["node sigma.cjs operations <operationId>", "node sigma.cjs resume <operationId> --yes"],
   },
   preview: {
-    usage: "node sigma.cjs preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>] [--confirm-revision <confirmation>]",
-    summary: "call --dry-run --draft-out で保存した下書きを、共有先へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG に出力します。--inspect は出力先なしで単独実行でき、ページ基準 CSS px の実測矩形・段組・図形のアンカー・検査結果を返します。--ignore-overlap は承認済みの1組だけ重なり指摘から除外します。見た目は必ず目視で確認してください。PDF の版確認は --allow-stale では省けません。SIGINT・SIGTERM で止めると、その実行の出力を片付けて INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
+    usage: "node sigma.cjs preview <draft.json|fileId> [--review <dir>] [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>] [--confirm-revision <confirmation>]",
+    summary: "call --dry-run --draft-out で保存した下書きを、共有先へ書き込まず SIGMA の実レンダラーで PDF / ページ PNG に出力します。--review <dir> は下書きの代わりに共有教材の fileId も受け取り、実行するたびに前の回との違いとデザインの検査を返します。--inspect は出力先なしで単独実行でき、ページ基準 CSS px の実測矩形・段組・図形のアンカー・検査結果を返します。--ignore-overlap は承認済みの1組だけ重なり指摘から除外します。見た目は必ず目視で確認してください。PDF の版確認は --allow-stale では省けません。SIGINT・SIGTERM で止めると、その実行の出力を片付けて INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
     examples: [
+      "node sigma.cjs preview <fileId> --review ./review",
+      "node sigma.cjs preview draft.json --review ./review",
       "node sigma.cjs preview draft.json --compare-with base --png-dir ./diff",
       "node sigma.cjs preview draft.json --pdf preview.pdf --png-dir ./pages",
       "node sigma.cjs preview draft.json --inspect",
@@ -244,7 +260,7 @@ const COMMAND_HELP: Readonly<Record<string, CommandHelpEntry>> = {
   },
   pdf: {
     usage: "node sigma.cjs pdf <fileId> <output.pdf> [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite] [--confirm-revision <confirmation>]",
-    summary: "共有教材をアプリの「PDF を書き出し」と同じ紙面で PDF ファイルへ書き出します。--no-clobber は同名のファイルを保護します。既定は上書きです。別アカウントの変更や履歴不明で停止したら、利用者が確認した版だけ error.details.confirmation を --confirm-revision に渡します。SIGINT・SIGTERM で止めると、元のファイルを残して INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
+    summary: "共有教材をアプリの「出力する」の PDF と同じ紙面で PDF ファイルへ書き出します。--no-clobber は同名のファイルを保護します。既定は上書きです。別アカウントの変更や履歴不明で停止したら、利用者が確認した版だけ error.details.confirmation を --confirm-revision に渡します。SIGINT・SIGTERM で止めると、元のファイルを残して INTERRUPTED（終了コード 130・143）で終わり、同じコマンドで実行し直せます。",
     examples: ["node sigma.cjs pdf <fileId> ./教材.pdf"],
   },
   mcp: {
@@ -367,6 +383,11 @@ const SIGMA_CLI_OPTIONS = {
   title: { type: "string" },
   "paper-size": { type: "string", multiple: true },
   template: { type: "string", multiple: true },
+  "templates-dir": { type: "string" },
+  source: { type: "string" },
+  query: { type: "string" },
+  "sample-blocks": { type: "string" },
+  update: { type: "string" },
   parent: { type: "string" },
   name: { type: "string" },
   organization: { type: "string" },
@@ -401,6 +422,7 @@ const SIGMA_CLI_OPTIONS = {
   "output-profile": { type: "string" },
   "allow-stale": { type: "boolean" },
   inspect: { type: "boolean" },
+  review: { type: "string" },
   "ignore-overlap": { type: "string" },
   "no-clobber": { type: "boolean" },
   overwrite: { type: "boolean" },
@@ -437,7 +459,15 @@ const LIST_FOLDER_OPTION_NAMES = new Set([
 ]);
 const SEARCH_PAGING_OPTION_NAMES = ["folder", "limit", "cursor", "exclude-file-id", "progress"] as const;
 const LOCAL_SEARCH_OPTION_NAMES = ["recursive", "scope"] as const;
-const CATALOG_ONLY_OPTION_NAMES = ["name", "organization", "plan"] as const;
+const CATALOG_ONLY_OPTION_NAMES = ["organization", "plan"] as const;
+const TEMPLATE_ONLY_OPTION_NAMES = ["source", "query", "sample-blocks", "update"] as const;
+const TEMPLATE_SUBCOMMAND_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
+  list: new Set(["help", "version", "source", "workspace", "query", "templates-dir", "json"]),
+  show: new Set(["help", "version", "full", "sample-blocks", "png-dir", "output-profile", "templates-dir", "json"]),
+  save: new Set(["help", "version", "name", "workspace", "update", "input-file", "dry-run", "allow-loss", "templates-dir", "json"]),
+  rename: new Set(["help", "version", "name", "templates-dir", "json"]),
+  delete: new Set(["help", "version", "dry-run", "yes", "templates-dir", "json"]),
+};
 const ORGANIZE_OPTION_NAMES = new Set([
   "help", "version", "profile", "state-dir", "parent", "name", "operation-id", "yes", "dry-run", "plan",
 ]);
@@ -507,8 +537,14 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
   if ((values["paper-size"] || values.template) && !(command === "local" && argument === "create")) {
     return failed("INVALID_INPUT", "--paper-size と --template は local create で指定してください。");
   }
-  if (values["allow-loss"] && command !== "local") {
-    return failed("INVALID_INPUT", "--allow-loss は手元の .sigma に書き込むときだけ使えます。共有教材には使えません。");
+  if (values["templates-dir"] !== undefined && command !== "template" && !(command === "local" && argument === "create")) {
+    return failed("INVALID_INPUT", "--templates-dir は template または local create でのみ使えます。");
+  }
+  if (values["templates-dir"] !== undefined && !values["templates-dir"].trim()) {
+    return failed("INVALID_INPUT", "--templates-dir に空でない保存先ディレクトリを指定してください。");
+  }
+  if (values["allow-loss"] && command !== "local" && !(command === "template" && argument === "save")) {
+    return failed("INVALID_INPUT", "--allow-loss は手元の .sigma への書き込みまたは template save のみ使えます。共有教材には使えません。");
   }
   const version = desktopPackage.version;
   if (values.version) return ok({ version });
@@ -613,6 +649,20 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
         });
       }
     }
+    if (values.name !== undefined && command !== "template") {
+      return failed("INVALID_INPUT", "--name は organize または template でのみ使えます。", {
+        nextAction: "`node sigma.cjs --help` で利用できるコマンドとオプションを確認してください。",
+      });
+    }
+  }
+  if (command !== "template") {
+    for (const name of TEMPLATE_ONLY_OPTION_NAMES) {
+      if (values[name] !== undefined) {
+        return failed("INVALID_INPUT", `--${name} は template でのみ使えます。`, {
+          nextAction: "`node sigma.cjs help template` で利用できるオプションを確認してください。",
+        });
+      }
+    }
   }
 
   if (values["no-clobber"] || values.overwrite) {
@@ -633,6 +683,15 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
     return failed("INVALID_INPUT", "--document に共有教材の fileId を指定してください。");
   }
 
+  if (values.review !== undefined) {
+    const others = ["pdf", "png-dir", "compare-with", "compare-dir", "flow-width", "inspect"] as const;
+    if (!values.review.trim() || !((command === "local" && argument === "preview") || command === "preview") ||
+        others.some(name => values[name] !== undefined)) {
+      return failed("INVALID_INPUT", "--review は local preview と preview の確認用です。フォルダ名を1つ指定し、--pdf・--png-dir・--compare-with・--compare-dir・--flow-width・--inspect は外してください。", {
+        nextAction: "local preview a.sigma --review review または preview <fileId> --review review を実行してください。",
+      });
+    }
+  }
   const compareWith = values["compare-with"];
   if (compareWith !== undefined) {
     const valid = command === "local" && argument === "preview" ? /\.sigma$/i.test(compareWith)
@@ -682,6 +741,21 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
       return ok({ file: await exportSkill(detail) });
     }
     return usage("skill list | show <id> [--json] | print | export <directory> [--skill <id> | --all]", "skill");
+  }
+
+  if (command === "template") {
+    if (!argument || argument === "help") return helpResponse(version, "template");
+    const allowed = TEMPLATE_SUBCOMMAND_OPTIONS[argument];
+    if (!allowed) {
+      return usage(templateHelp.usage, "template");
+    }
+    const unsupported = optionNames.filter((name) => !allowed.has(name));
+    if (unsupported.length > 0) {
+      return failed("INVALID_INPUT", `template ${argument} では ${[...new Set(unsupported)].map((name) => `--${name}`).join("、")} を使えません。`, {
+        nextAction: "`node sigma.cjs help template` で利用できるオプションを確認してください。",
+      });
+    }
+    return runTemplateCommand(positionals.slice(1), values);
   }
 
   if (command === "doctor") {
@@ -789,7 +863,15 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
       runClient(server, verb, args, values, () => usage(localHelp.usage, "local"), undefined, "ja", fileId));
   }
 
-  if (!["login", "status", "list", "search", "read", "tools", "call", "operations", "resume", "preview", "pdf", "mcp", "create", "create-folder", "organize", "create-workspace", "batch"].includes(command)) {
+  if (command === "notebook-review") {
+    if (positionals.length !== 5 || optionNames.some(name=>!["state-dir","profile","json"].includes(name))) {
+      return usage(NOTEBOOK_REVIEW,"notebook-review");
+    }
+    if (/\.sigma$/i.test(positionals[3])) {
+      return ok({data:await reviewNotebook(argument,detail,positionals[3],positionals[4])});
+    }
+  }
+  if (!["notebook-review", "login", "status", "list", "search", "read", "tools", "call", "operations", "resume", "preview", "pdf", "mcp", "create", "create-folder", "organize", "create-workspace", "batch"].includes(command)) {
     return usage("--help");
   }
 
@@ -824,6 +906,9 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
   delete process.env[SIGMA_STUDIO_EXTERNAL_AGENT_ENV];
 
   const library = new SharedLibrary(userDataDir, agent);
+  if (command === "notebook-review") {
+    return ok({data:await reviewNotebook(argument,detail,positionals[3],positionals[4],library)});
+  }
   if (command === "batch") {
     if (argument === "plan") {
       const inputFile = positionals[2];
@@ -918,13 +1003,38 @@ export async function runSigma(argv: string[], setOutputRedactor?: (redact: Agen
 
   if (command === "preview") {
     if (!argument || positionals.length !== 2) {
-      return usage("preview <draft.json> [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>] [--confirm-revision <confirmation>]", "preview");
+      return usage("preview <draft.json|fileId> [--review <dir>] [--pdf <output.pdf>] [--png-dir <dir>] [--output-profile teacher|student|answerBook] [--no-clobber | --overwrite] [--allow-stale] [--inspect] [--ignore-overlap <id1,id2>] [--confirm-revision <confirmation>]", "preview");
     }
     const outputProfile = parseOutputProfile(values["output-profile"]);
     if (!outputProfile) {
       return failed("INVALID_INPUT", `--output-profile には teacher / student / answerBook を指定してください（指定値: ${values["output-profile"]}）。`);
     }
     const inspect = values.inspect === true;
+    if (values.review !== undefined) {
+      const reviewDirectory = values.review;
+      const record = /\.json$/iu.test(argument) ? await loadCliDraftFile(argument) : undefined;
+      const fileId = record?.fileId ?? argument;
+      const data = await library.run(async () => {
+        const snapshot = await library.snapshot(fileId);
+        if (record && snapshot.revision !== record.baseRevision && !values["allow-stale"]) {
+          throw new AgentCliError("REVISION_MISMATCH", `下書きの基準 revision（${record.baseRevision}）と現在の共有教材 revision（${snapshot.revision}）が一致しません。`);
+        }
+        const document = record ? applyCliDraftToDocument(snapshot.document, record.draft) : snapshot.document;
+        const round = await nextReviewRound(reviewDirectory, document.docId);
+        const { inspection, ...result } = await renderDocumentPreview({
+          inspect: true, timings: true, locale, profile: outputProfile,
+          review: { directory: round.directory, baseline: reviewBaseline(round, snapshot.revision) },
+          load: async () => ({ document, readImage: source => library.readImageSource(fileId, source) }),
+        });
+        if (!inspection) throw new AgentCliError("INSPECTION_FAILED", "印刷検査の結果を取得できませんでした。");
+        await saveReviewRound(round, document, snapshot.revision);
+        return { fileId, revision: snapshot.revision, draft: !!record, outputProfile, round: round.round,
+          ...(round.previous ? { previousRound: round.previous.round } : {}), ...result, issues: previewClips(document, outputProfile, inspection) };
+      });
+      return data.issues.length
+        ? failed("PDF_LAYOUT_FAILED", "紙面で切れている図や文字があります。", { data, nextAction: "data.issues の ID を直し、同じ --review をもう一度実行してください。" })
+        : ok({ data });
+    }
     if (!values.pdf && !values["png-dir"] && !inspect) {
       return failed("INVALID_INPUT", "preview には --pdf <output.pdf>・--png-dir <dir>・--inspect の少なくとも一方を指定してください。", {
         nextAction: "`node sigma.cjs preview draft.json --pdf preview.pdf --png-dir ./pages` または `node sigma.cjs preview draft.json --inspect` の形式で実行してください。",

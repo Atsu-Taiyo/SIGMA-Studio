@@ -25,7 +25,7 @@ export function MaterialLinkFailureDialog({ failure, onClose }: { failure: Mater
             <div className={styles.row}>
               <dt>{t("materialLink.source")}</dt>
               <dd data-material-link-source="">
-                <Globe size={15} aria-hidden="true" />
+                <Globe size={14} aria-hidden="true" />
                 <span>{failure.host}</span>
               </dd>
             </div>

@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
+
 interface WorkspaceInlineRenameInputProps {
   original: string;
   ariaLabel: string;
@@ -71,6 +73,10 @@ export function WorkspaceInlineRenameInput({
         // arrow-key handling a later step adds to the row must never see
         // keystrokes meant for this input.
         event.stopPropagation();
+        // 変換を確定する Enter と、変換を取り消す Esc は、入力欄のもの。
+        if (isComposingKeyboardEvent(event.nativeEvent)) {
+          return;
+        }
         if (event.key === "Enter") {
           event.preventDefault();
           commit();

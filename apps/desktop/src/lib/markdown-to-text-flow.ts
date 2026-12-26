@@ -1,11 +1,14 @@
 import {
   CIRCLED_NUMBER_CHARACTER_CLASS,
   circledNumberValue,
+  listItemBodyFields,
   type InlineNode,
+  type ListItemContinuationNode,
   type ListNode,
   type TextMark,
 } from "@/features/document";
 import { normalizeCodeLanguage } from "@/features/rendering/adapters";
+import { splitDelimitedInlineMathText } from "@/features/rendering/core";
 import type { TextFlowBlock } from "@/features/text-editing";
 import { createId } from "@/lib/id";
 
@@ -276,7 +279,16 @@ function parseMarkdownList(
     }
 
     const itemTextLines = [itemLine.text];
-    const nested: ListNode[] = [];
+    // 入れ子のリストより後の字下げした行は、その入れ子の後に続く段落にする (項目の 1 行目へ戻さない)。
+    const body: Array<ListItemContinuationNode | ListNode> = [];
+    let trailingLines: string[] = [];
+    const flushTrailing = () => {
+      if (trailingLines.length > 0) {
+        body.push({ type: "paragraph", id: createId("p"), children: parseInlineMarkdown(joinParagraphLines(trailingLines)) });
+        trailingLines = [];
+      }
+    };
+    const textLines = () => (body.length > 0 ? trailingLines : itemTextLines);
     const firstLineEnd = multilineMathEnd(lines, lineIndex) ?? lineIndex + 1;
     lineIndex += 1;
     while (lineIndex < firstLineEnd) itemTextLines.push(lines[lineIndex++].trim());
@@ -298,7 +310,8 @@ function parseMarkdownList(
           nextItem.indent,
           { listType: nextItem.listType, markerStyle: nextItem.markerStyle },
         );
-        nested.push(parsedNested.list);
+        flushTrailing();
+        body.push(parsedNested.list);
         lineIndex = parsedNested.nextLineIndex;
         continue;
       }
@@ -309,18 +322,20 @@ function parseMarkdownList(
       }
       const mathEnd = multilineMathEnd(lines, lineIndex);
       if (mathEnd !== undefined) {
-        while (lineIndex < mathEnd) itemTextLines.push(lines[lineIndex++].trim());
+        const target = textLines();
+        while (lineIndex < mathEnd) target.push(lines[lineIndex++].trim());
         continue;
       }
-      itemTextLines.push(line.trim());
+      textLines().push(line.trim());
       lineIndex += 1;
     }
+    flushTrailing();
 
     items.push({
       type: "listItem",
       id: createId("li"),
       children: parseInlineMarkdown(joinParagraphLines(itemTextLines)),
-      ...(nested.length > 0 ? { nested } : {}),
+      ...listItemBodyFields(body),
     });
 
     if (!lines[lineIndex]?.trim()) {
@@ -563,24 +578,28 @@ function isWordCharacter(character: string | undefined): boolean {
   return character !== undefined && /[\p{L}\p{N}]/u.test(character);
 }
 
+/**
+ * The text given here is text: what was a formula has become a `mathInline` already. But the layers that
+ * write an AI's blocks, the sharing server's among them, look for `$…$` inside each text node once more,
+ * so a pair they would find is parted: `\$5 と \$3` is the two nodes `$5 と ` and `$3`, which read as one text.
+ */
 function pushTextNode(nodes: InlineNode[], text: string, marks: readonly TextMark[]): void {
-  if (!text) {
-    return;
-  }
-
   const normalizedMarks = marks.length > 0 ? [...marks] : undefined;
-  const previous = nodes[nodes.length - 1];
-  if (
-    previous?.type === "text" &&
-    (previous.marks ?? []).join("|") === (normalizedMarks ?? []).join("|")
-  ) {
-    previous.text += text;
-    return;
-  }
+  for (const part of text ? text.split(/(?=\$)/) : []) {
+    const previous = nodes[nodes.length - 1];
+    if (
+      previous?.type === "text" &&
+      (previous.marks ?? []).join("|") === (normalizedMarks ?? []).join("|") &&
+      !(part.startsWith("$") && splitDelimitedInlineMathText(previous.text + part).some(({ type }) => type === "math"))
+    ) {
+      previous.text += part;
+      continue;
+    }
 
-  nodes.push({
-    type: "text",
-    text,
-    ...(normalizedMarks ? { marks: normalizedMarks } : {}),
-  });
+    nodes.push({
+      type: "text",
+      text: part,
+      ...(normalizedMarks ? { marks: normalizedMarks } : {}),
+    });
+  }
 }

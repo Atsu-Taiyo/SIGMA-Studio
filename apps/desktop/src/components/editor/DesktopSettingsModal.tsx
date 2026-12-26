@@ -8,9 +8,11 @@ import { AntigravityMark, ClaudeMark, OpenAiMark } from "@/components/branding/p
 import { Button, IconButton } from "@/components/ui/Button";
 import { Disclosure } from "@/components/ui/Disclosure";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
+import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { Inline, Stack } from "@/components/ui/layout";
 import { SettingsField, SettingsRow, SettingsSection, SettingsStatus, Switch, Tabs } from "@/components/ui/settings";
+import { TextField } from "@/components/ui/TextField";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { SUPPORTED_LOCALES, type AppLocale } from "@/lib/i18n";
 import type { Translate } from "@/lib/i18n";
@@ -158,6 +160,7 @@ function WebSettingsBody({
         .web-settings-modal .language-setting-trigger {
           min-width: 152px;
           justify-content: flex-start;
+          padding-block: var(--space-xs);
           padding-inline: var(--space-sm);
           box-shadow:
             0 0 0 1px color-mix(in srgb, var(--text-primary) 4%, transparent),
@@ -165,8 +168,8 @@ function WebSettingsBody({
         }
         .web-settings-modal .language-setting-trigger-code {
           display: grid;
-          width: 26px;
-          height: 26px;
+          width: 24px;
+          height: 24px;
           flex: 0 0 auto;
           place-items: center;
           border-radius: calc(var(--radius-control) - var(--space-xs));
@@ -763,7 +766,6 @@ function DesktopSettingsBody({
     || updateBusy
     || updatePhase === "checking"
     || updatePhase === "downloading";
-  const updateProgressPercent = formatUpdatePercent(updateState);
   const isWindows = bridge.platform === "win32";
   const codexBinPlaceholder = isWindows ? t("provider.hint.codexPathWindows") : t("provider.hint.codexPathPosix");
   const codexBinHelp = isWindows ? t("provider.hint.codexHelpWindows") : t("provider.hint.codexHelpPosix");
@@ -797,7 +799,7 @@ function DesktopSettingsBody({
   }) => (
     <SettingsField className="desktop-settings-field" label={label} htmlFor={id} description={help}>
       <Inline className="desktop-settings-input-row" gap="sm" align="center">
-        <input
+        <TextField
           id={id}
           value={value}
           onChange={(event) => onChange(event.target.value)}
@@ -805,7 +807,7 @@ function DesktopSettingsBody({
           spellCheck={false}
         />
         <IconButton tone="secondary" label={t("provider.select", { label })} onClick={onSelect} disabled={busy}>
-          <FolderOpen size={15} />
+          <FolderOpen size={14} />
         </IconButton>
       </Inline>
       <Inline className="desktop-settings-button-row" gap="sm" justify="end">
@@ -899,7 +901,8 @@ function DesktopSettingsBody({
                 id="desktop-settings-codex-version"
                 name="Codex CLI"
                 provider="codex"
-                available={codexStatus.available}
+                // 古すぎて使えない CLI も、ここから最新にできるようにする。
+                available={codexStatus.available || Boolean(codexStatus.outdatedVersion)}
                 binPath={codexStatus.codexBin}
                 disabled={codexBusy}
               />
@@ -1099,11 +1102,7 @@ function DesktopSettingsBody({
             </Inline>
             )}
           />
-          {updateState?.phase === "downloading" && (
-            <div className="desktop-settings-progress" aria-label={t("app.update.progressAria")}>
-              <span style={{ width: updateProgressPercent }} />
-            </div>
-          )}
+          {updateState?.phase === "downloading" && <ProgressBar label={t("app.update.progressAria")} percent={updateState.progress?.percent ?? 0} />}
           {updateStatusMessage && <SettingsStatusMessage message={updateStatusMessage} />}
           {appActionStatus && <SettingsStatusMessage message={appActionStatus} />}
         </SettingsSection>
@@ -1112,10 +1111,12 @@ function DesktopSettingsBody({
           <SettingsRow
             id="desktop-settings-data-dir"
             label={t("app.localData.path")}
-            icon={<FolderOpen size={13} aria-hidden="true" />}
+            icon={<FolderOpen size={14} aria-hidden="true" />}
             description={<span className="desktop-settings-path">{dataDir ?? t("app.localData.checking")}</span>}
           />
         </SettingsSection>
+
+        <DiagnosticsSettingsSection />
         </>)}
       </ModalBody>
       <LanguageChangeDialog
@@ -1132,6 +1133,7 @@ function DesktopSettingsBody({
         .language-setting-trigger {
           min-width: 152px;
           justify-content: flex-start;
+          padding-block: var(--space-xs);
           padding-inline: var(--space-sm);
           box-shadow:
             0 0 0 1px color-mix(in srgb, var(--text-primary) 4%, transparent),
@@ -1139,8 +1141,8 @@ function DesktopSettingsBody({
         }
         .language-setting-trigger-code {
           display: grid;
-          width: 26px;
-          height: 26px;
+          width: 24px;
+          height: 24px;
           flex: 0 0 auto;
           place-items: center;
           border-radius: calc(var(--radius-control) - var(--space-xs));
@@ -1237,21 +1239,6 @@ function DesktopSettingsBody({
           font-size: 11px;
           line-height: 1.4;
         }
-        .desktop-settings-progress {
-          overflow: hidden;
-          height: 6px;
-          margin: var(--space-md) var(--space-none) var(--space-none);
-          border-radius: 999px;
-          background: var(--surface-muted, #f1f1f1);
-        }
-        .desktop-settings-progress span {
-          display: block;
-          height: 100%;
-          min-width: 5%;
-          border-radius: inherit;
-          background: var(--accent, #2563eb);
-          transition: width 160ms ease;
-        }
         @media (max-width: 600px) {
           .desktop-settings-provider {
             grid-template-columns: 40px minmax(0, 1fr);
@@ -1287,7 +1274,7 @@ export function LanguageSettingButton({
     >
       <span className="language-setting-trigger-code" aria-hidden="true">{locale.toUpperCase()}</span>
       <span lang={locale}>{t(`language.options.${locale}`)}</span>
-      <ChevronRight className="language-setting-trigger-chevron icon-directional" size={15} strokeWidth={2} aria-hidden="true" />
+      <ChevronRight className="language-setting-trigger-chevron icon-directional" size={14} aria-hidden="true" />
     </Button>
   );
 }
@@ -1338,7 +1325,7 @@ export function LanguageChangeDialog({
             ))}
           </div>
           <Inline className="language-change-note" gap="md" align="start">
-            <Languages size={18} strokeWidth={1.5} aria-hidden="true" />
+            <Languages size={18} aria-hidden="true" />
             <p>{t("language.changeImpact")}</p>
           </Inline>
           <Inline className="language-change-actions" gap="sm" justify="end" wrap>
@@ -1346,7 +1333,7 @@ export function LanguageChangeDialog({
               {tCommon("actions.cancel")}
             </Button>
             <Button tone="primary" onClick={onConfirm} disabled={selectedLocale === currentLocale}>
-              <Check size={15} strokeWidth={2} aria-hidden="true" />
+              <Check size={14} aria-hidden="true" />
               {t("language.changeAction", { language: t(`language.options.${selectedLocale}`) })}
             </Button>
           </Inline>
@@ -1475,7 +1462,7 @@ function LanguageOptionCard({
     >
       <span className="language-option-card-header">
         {current ? <span className="language-option-card-current">{t("language.currentLabel")}</span> : <span />}
-        {selected ? <Check className="language-option-card-check" size={16} strokeWidth={2} aria-hidden="true" /> : null}
+        {selected ? <Check className="language-option-card-check" size={16} aria-hidden="true" /> : null}
       </span>
       <span className="language-option-card-language">
         <span className="language-option-card-code" aria-hidden="true">{locale.toUpperCase()}</span>
@@ -1598,7 +1585,87 @@ function getUpdateStatusMessage(state: DesktopUpdateState | null, t: Translate<"
   return null;
 }
 
-function formatUpdatePercent(state: DesktopUpdateState | null): string {
-  const percent = state?.progress?.percent ?? 0;
-  return `${Math.max(0, Math.min(100, percent)).toFixed(1)}%`;
+/** 落ちたときとエラーの記録 (Sentry) を送るかどうかと、手元のログの出力。 */
+function DiagnosticsSettingsSection() {
+  const t = useT("settings");
+  const diagnostics = getDesktopBridge()?.diagnostics;
+  const [enabled, setEnabled] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<SettingsMessage | null>(null);
+
+  useEffect(() => {
+    if (!diagnostics) return;
+    let cancelled = false;
+    void diagnostics.getState().then((state) => {
+      if (!cancelled) setEnabled(state.enabled);
+    }).catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [diagnostics]);
+
+  if (!diagnostics) return null;
+
+  const changeEnabled = async (next: boolean) => {
+    setEnabled(next);
+    setBusy(true);
+    setMessage(null);
+    try {
+      const state = await diagnostics.setEnabled(next);
+      setEnabled(state.enabled);
+      // 入れたとき、この起動で動いていなければ次の起動から送る。
+      if (state.enabled && !state.active && state.inactiveReason === "opted-out") {
+        setMessage({ kind: "info", text: t("app.diagnostics.enabledNextLaunch") });
+      }
+    } catch {
+      setEnabled(!next);
+      setMessage({ kind: "error", text: t("app.diagnostics.saveFailed") });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportLogs = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const result = await diagnostics.exportLogs();
+      if (!result.ok) setMessage({ kind: "error", text: result.error });
+      else if (!result.canceled) setMessage({ kind: "success", text: t("app.diagnostics.exported") });
+    } catch {
+      setMessage({ kind: "error", text: t("app.diagnostics.exportFailed") });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SettingsSection id="desktop-settings-diagnostics" title={t("app.diagnostics.section")}>
+      <SettingsRow
+        id="desktop-settings-crash-reports"
+        label={t("app.diagnostics.sendLabel")}
+        description={t("app.diagnostics.sendDescription")}
+        control={(
+          <Switch
+            label={t("app.diagnostics.sendLabel")}
+            checked={enabled}
+            disabled={busy}
+            onCheckedChange={(next) => void changeEnabled(next)}
+          />
+        )}
+      />
+      <SettingsRow
+        id="desktop-settings-export-logs"
+        label={t("app.diagnostics.exportLabel")}
+        description={t("app.diagnostics.exportDescription")}
+        control={(
+          <Button tone="secondary" onClick={() => void exportLogs()} disabled={busy}>
+            <Download size={14} />
+            {t("app.diagnostics.exportAction")}
+          </Button>
+        )}
+      />
+      {message && <SettingsStatusMessage message={message} />}
+    </SettingsSection>
+  );
 }

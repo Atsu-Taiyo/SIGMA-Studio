@@ -13,7 +13,8 @@ import type { Editor as TiptapEditor } from "@tiptap/core";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import {
   useCallback,
-  useEffect
+  useEffect,
+  useRef
 } from "react";
 import {
   type OverlayActionRequest,
@@ -90,8 +91,7 @@ interface Dependencies {
   handledSelectPointRequestIdRef: RefObject<number | null>;
   focusOverlayCanvas: () => void;
   onSelectPointHandled: (requestId: number, hitShape: boolean) => void;
-  getShapeAtPoint: (point: OverlayPoint, margin?: number) => OverlayShape | undefined;
-  getOpenStrokeShapeAtPoint: (point: OverlayPoint) => OverlayShape | undefined;
+  getShapeAtPoint: (point: OverlayPoint, pointerType?: string) => OverlayShape | undefined;
   /** 点の下にある、編集に入れる文章の図形のうち一番手前のもの (一番手前が別の図形でも拾う)。 */
   getEditableTextShapeAtPoint: (point: OverlayPoint) => OverlayShape | undefined;
   focusedGroupIdRef: RefObject<string | null>;
@@ -138,7 +138,6 @@ export function useOverlayExternalRequests({
   focusOverlayCanvas,
   onSelectPointHandled,
   getShapeAtPoint,
-  getOpenStrokeShapeAtPoint,
   getEditableTextShapeAtPoint,
   focusedGroupIdRef,
   setShapes,
@@ -242,11 +241,19 @@ export function useOverlayExternalRequests({
     onActionHandled(request.id);
   }, [handledActionRequestIdRef, onActionHandled, duplicateSelectedShapes, deleteSelectedShapes, arrangeSelectedShapes, alignSelectedShapes, distributeSelectedShapes, groupSelectedShapes, ungroupSelectedShapes, shapesRef, selectedIdsRef, setSelectedShapesLocked, setSelectedShapesHidden, setPreview, editPolicyLockedShapeIdsRef, applyStyleToSelectedShapes, solidEdgeRef, learnShapeStyleDefaults, applyPastedOverlayShapes, setFocusedGroupId, setSelectedShapeIds, refreshAnchorMeasurements, transitionMode, extendedActionRunnerRef, activeTextEditorRef, createShapeFromInsertDrag, openShapeContextMenu, closeButtonShapeContextMenu]);
 
+  const waitingActionRef = useRef<OverlayActionRequest | null>(null);
   useEffect(() => {
-    if (actionRequest) {
-      const timeoutId = window.setTimeout(() => handleActionRequest(actionRequest), 0);
-      return () => window.clearTimeout(timeoutId);
-    }
+    const earlier = waitingActionRef.current;
+    waitingActionRef.current = actionRequest;
+    if (!actionRequest) return;
+    // 依頼は1件ずつ届く。前の依頼をまだ実行していないうちに次が来たら、捨てずに先に実行する
+    // (線の太さを選んですぐ線種を選ぶと、太さが消えることがあった)。
+    if (earlier && earlier.id !== actionRequest.id) handleActionRequest(earlier);
+    const timeoutId = window.setTimeout(() => {
+      waitingActionRef.current = null;
+      handleActionRequest(actionRequest);
+    }, 0);
+    return () => window.clearTimeout(timeoutId);
   }, [actionRequest, handleActionRequest]);
 
   const handleSelectPointRequest = useCallback((request: OverlaySelectPointRequest) => {
@@ -272,7 +279,7 @@ export function useOverlayExternalRequests({
             additive: true,
           }), editPolicyUnselectableShapeIdsRef?.current));
         } else {
-          const hit = getShapeAtPoint(end, 8) ?? getOpenStrokeShapeAtPoint(end);
+          const hit = getShapeAtPoint(end);
           if (hit) selectShape(hit.id);
           else setSelectedShapeIds([]);
         }
@@ -307,7 +314,7 @@ export function useOverlayExternalRequests({
         !isOverlayShapeUnselectable(item.id, editPolicyUnselectableShapeIdsRef?.current)
       ))
       : undefined;
-    const hitShape = requestedShape ?? getShapeAtPoint(request.point, 8) ?? getOpenStrokeShapeAtPoint(request.point);
+    const hitShape = requestedShape ?? getShapeAtPoint(request.point);
     // 本文の編集中に図形をダブルクリックしたとき (`startCrop`)。一番手前が文字を直さない図形
     // (画像・図・四角形など) でも、その下に隠れた文章の図形があればそちらの編集に入る。
     // 押下の選択 (`targetShapeId` つき) は一番手前が勝つままで、抜けるのはダブルクリックだけ。
@@ -365,7 +372,7 @@ export function useOverlayExternalRequests({
       transitionMode({ type: "select" });
       onSelectPointHandled(request.id, false);
     }
-  }, [handledSelectPointRequestIdRef, shapesRef, getShapeAtPoint, getOpenStrokeShapeAtPoint, getEditableTextShapeAtPoint, focusOverlayCanvas, transitionMode, onSelectPointHandled, activeTextEditorRef, selectShape, editPolicyLockedShapeIdsRef, editPolicyUnselectableShapeIdsRef, focusedGroupIdRef, refreshAnchorMeasurements, setSelectedShapeIds, setShapes, queueOverlaySave, documentId, openShapeContextMenu, selectedIdsRef, capturePointer]);
+  }, [handledSelectPointRequestIdRef, shapesRef, getShapeAtPoint, getEditableTextShapeAtPoint, focusOverlayCanvas, transitionMode, onSelectPointHandled, activeTextEditorRef, selectShape, editPolicyLockedShapeIdsRef, editPolicyUnselectableShapeIdsRef, focusedGroupIdRef, refreshAnchorMeasurements, setSelectedShapeIds, setShapes, queueOverlaySave, documentId, openShapeContextMenu, selectedIdsRef, capturePointer]);
 
   useEffect(() => {
     if (selectPointRequest) {

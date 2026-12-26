@@ -154,16 +154,16 @@ test.describe("Googleドキュメント風クローム", () => {
     expect(controls!.y + controls!.height).toBeLessThanOrEqual(geometry.canvas.bottom);
   });
 
-  test("余白が消えてもAIタスクDockとコメントDockは端に貼り付かない", async ({ page }) => {
+  test("AIタスクと書式カードが重ならず、デスクトップのコメントはレールを使う", async ({ page }) => {
     await openWhiteboard(page);
 
     const geometry = await measureWhiteboardViewport(page);
     const aiDock = await page.locator(".ai-task-dock-toggle").boundingBox();
-    const commentDock = await page.locator(".comment-dock-toggle").boundingBox();
+    const card = (await page.locator(".whiteboard-style-card").boundingBox())!;
     expect(aiDock).not.toBeNull();
-    expect(commentDock).not.toBeNull();
+    await expect(page.locator("[data-comment-rail][data-whiteboard=true]")).toBeAttached();
     expect(aiDock!.x - geometry.canvas.left).toBeGreaterThanOrEqual(8);
-    expect(geometry.canvas.right - (commentDock!.x + commentDock!.width)).toBeGreaterThanOrEqual(8);
+    expect(aiDock!.y + aiDock!.height).toBeLessThanOrEqual(card.y);
   });
 
   test("狭い画面でもメディアクエリの12pxパディングに負けない", async ({ page }) => {
@@ -229,9 +229,9 @@ test.describe("紙モードの退行防止", () => {
     await expect(page.locator(".page-canvas")).toBeVisible();
 
     const canvas = page.locator(".editor-canvas");
-    await expect(canvas).toHaveCSS("padding-left", "38px");
-    await expect(canvas).toHaveCSS("padding-right", "38px");
-    await expect(canvas).toHaveCSS("padding-bottom", "36px");
+    await expect(canvas).toHaveCSS("padding-left", "32px");
+    await expect(canvas).toHaveCSS("padding-right", "32px");
+    await expect(canvas).toHaveCSS("padding-bottom", "32px");
     await expect(canvas).toHaveCSS("overflow-y", "auto");
     await expect(canvas).not.toHaveAttribute("data-whiteboard", "true");
   });

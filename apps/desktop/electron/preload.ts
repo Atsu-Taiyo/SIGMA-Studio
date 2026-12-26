@@ -83,8 +83,11 @@ const desktopAPI = {
     signOut: () => ipcRenderer.invoke("collaboration:sign-out"),
     start: (fileId: string, document: unknown) => ipcRenderer.invoke("collaboration:start", fileId, document),
     join: (token: string) => ipcRenderer.invoke("collaboration:join", token),
-    update: (fileId: string, update: string, operationId: string, kind: string, epoch: number, journal?: string) => ipcRenderer.invoke("collaboration:update", fileId, update, operationId, kind, epoch, journal),
+    update: (fileId: string, update: string, operationId: string, kind: string, epoch: number, journal?: string, pairedInk?: unknown) => ipcRenderer.invoke("collaboration:update", fileId, update, operationId, kind, epoch, journal, pairedInk),
     repair: (fileId: string, update: string, operationId: string, epoch: number, journal?: string) => ipcRenderer.invoke("collaboration:repair", fileId, update, operationId, epoch, journal),
+    queueInk: (fileId: string, intent: unknown, options?: unknown) => ipcRenderer.invoke("collaboration:queue-ink", fileId, intent, options),
+    inkState: (fileId: string) => ipcRenderer.invoke("collaboration:ink-state", fileId),
+    takeInkStash: (fileId: string) => ipcRenderer.invoke("collaboration:take-ink-stash", fileId),
     flush: (fileId: string, online?: boolean) => ipcRenderer.invoke("collaboration:flush", fileId, online),
     approve: (fileId: string, approval: unknown) => ipcRenderer.invoke("collaboration:approve", fileId, approval),
     members: (fileId: string) => ipcRenderer.invoke("collaboration:members", fileId),
@@ -95,6 +98,7 @@ const desktopAPI = {
     backups: (fileId: string) => ipcRenderer.invoke("collaboration:backups", fileId),
     version: (fileId: string, backupId: string) => ipcRenderer.invoke("collaboration:version", fileId, backupId),
     backup: (fileId: string) => ipcRenderer.invoke("collaboration:backup", fileId),
+    upgradePaper: (fileId: string) => ipcRenderer.invoke("collaboration:upgrade-paper", fileId),
     restore: (fileId: string, backupId: string) => ipcRenderer.invoke("collaboration:restore", fileId, backupId),
     reload: (fileId: string) => ipcRenderer.invoke("collaboration:reload", fileId),
     visibleFiles: (fileIds: string[]) => ipcRenderer.invoke("collaboration:visible-files", fileIds),
@@ -148,6 +152,9 @@ const desktopAPI = {
     },
     captureRegion(request: unknown): Promise<unknown> {
       return ipcRenderer.invoke("app:capture-region", request);
+    },
+    keepDrawing(keep: boolean): Promise<void> {
+      return ipcRenderer.invoke("app:keep-drawing", keep);
     },
   },
 
@@ -226,6 +233,19 @@ const desktopAPI = {
       const listener = () => handler();
       ipcRenderer.on("ai-settings:changed", listener);
       return () => ipcRenderer.removeListener("ai-settings:changed", listener);
+    },
+  },
+
+  /** 落ちたときとエラーの記録 (Sentry) の設定と、手元のログの書き出し。 */
+  diagnostics: {
+    getState: () => ipcRenderer.invoke("diagnostics:get-state"),
+    setEnabled: (enabled: boolean) => ipcRenderer.invoke("diagnostics:set-enabled", enabled),
+    acknowledgeNotice: () => ipcRenderer.invoke("diagnostics:acknowledge-notice"),
+    exportLogs: () => ipcRenderer.invoke("diagnostics:export-logs"),
+    onExportFailed(handler: (message: string) => void): () => void {
+      const listener = (_: unknown, message: string) => handler(message);
+      ipcRenderer.on("diagnostics:export-failed", listener);
+      return () => ipcRenderer.removeListener("diagnostics:export-failed", listener);
     },
   },
 
@@ -397,6 +417,18 @@ const desktopAPI = {
     getGeneratedImage(runId: string, imageId: string): Promise<{ dataUrl: string | null }> {
       return ipcRenderer.invoke("ai-edit:generated-image", runId, imageId);
     },
+    openPdfPreview(source: unknown): Promise<unknown> {
+      return ipcRenderer.invoke("ai-edit:pdf-preview-open", source);
+    },
+    getPdfPreviewPage(previewId: string, pageNumber: number): Promise<unknown> {
+      return ipcRenderer.invoke("ai-edit:pdf-preview-page", previewId, pageNumber);
+    },
+    openPdfPreviewExternally(previewId: string): Promise<{ ok: boolean }> {
+      return ipcRenderer.invoke("ai-edit:pdf-preview-open-externally", previewId);
+    },
+    closePdfPreview(previewId: string): Promise<void> {
+      return ipcRenderer.invoke("ai-edit:pdf-preview-close", previewId);
+    },
     run(
       payload: unknown,
       onEvent: (event: AiEditEvent) => void,
@@ -536,6 +568,9 @@ const desktopAPI = {
         ipcRenderer.removeListener("file:import-pdf-progress", receive);
       });
     },
+    pdfFirstPage(bytes: Uint8Array): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
+      return ipcRenderer.invoke("file:pdf-first-page", bytes);
+    },
     saveSigmaDoc(payload: { suggestedName?: string; data: string }): Promise<{ filePath: string } | null> {
       return ipcRenderer.invoke("file:save-sigma-doc", payload);
     },
@@ -589,6 +624,9 @@ const desktopAPI = {
     },
     deleteTemplate(id: string): Promise<unknown> {
       return ipcRenderer.invoke("templates:delete", id);
+    },
+    renderThumbnail(document: unknown, profile: unknown): Promise<unknown> {
+      return ipcRenderer.invoke("templates:render-thumbnail", document, profile);
     },
   },
 

@@ -4,6 +4,10 @@ import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { Check, MessageSquarePlus, MoreHorizontal, Pencil, Reply, RotateCcw, Smile, Trash2 } from "lucide-react";
 import { SearchField } from "@/components/ui/SearchField";
+import { Button, IconButton } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Menu, MenuContent, MenuItem } from "@/components/ui/Menu";
+import { Segmented } from "@/components/ui/Segmented";
 
 import { CommentAuthorAvatar } from "@/components/editor/CommentAuthorAvatar";
 import { CommentComposer } from "@/components/editor/CommentComposer";
@@ -271,14 +275,15 @@ export function CommentThreadsPanel({
         )}
 
         {threads.length === 0 && !pendingAnchor && (
-          <div className="comment-empty-state" data-comment-card-key="empty" style={positionedItems.emptyStyle}>
-            <MessageSquarePlus size={20} aria-hidden="true" />
-            <strong>{t("comment.none")}</strong>
-            <span>{t("comment.emptyHint")}</span>
-            <button type="button" onClick={() => onStartThread(candidateAnchor)}>
-              {t("comment.addComment")}
-            </button>
-          </div>
+          <EmptyState
+            className="comment-empty-state"
+            data-comment-card-key="empty"
+            style={positionedItems.emptyStyle}
+            icon={MessageSquarePlus}
+            message={t("comment.none")}
+            detail={t("comment.emptyHint")}
+            action={<Button onClick={() => onStartThread(candidateAnchor)}>{t("comment.addComment")}</Button>}
+          />
         )}
 
         {positionedItems.threads.map(({ style, thread }) => {
@@ -327,7 +332,7 @@ export function CommentThreadsPanel({
                     }
                   }}
                 >
-                  {thread.resolved ? <RotateCcw size={14} /> : <Check size={15} />}
+                  {thread.resolved ? <RotateCcw size={14} /> : <Check size={14} />}
                 </button>
               </div>
               <CommentThreadStatus anchor={thread.anchor} document={document} resolved={Boolean(thread.resolved)} />
@@ -406,6 +411,7 @@ export function CommentThreadsPanel({
                           }
                         }}
                         onEdit={startEditing}
+                        onMenuClose={() => setOpenMenuMessageKey(null)}
                         onMenuToggle={() => {
                           setReactionPickerTarget(null);
                           setOpenMenuMessageKey((current) => current === messageKey ? null : messageKey);
@@ -461,7 +467,7 @@ export function CommentThreadsPanel({
                         ))}
                       </span>
                     )
-                    : <Reply size={13} />}
+                    : <Reply size={14} />}
                   <span>{replyCount > 0 ? t("comment.replyCount", { replies: replyCount }) : t("comment.reply")}</span>
                   {replyCount > 0 && <LatestReplyTime thread={thread} />}
                 </button>
@@ -502,7 +508,7 @@ export function CommentThreadsPanel({
                     setExpandedReplyThreadIds((current) => toggleSetValue(current, thread.id));
                   }}
                 >
-                  <Reply size={13} />
+                  <Reply size={14} />
                   <span>{t("comment.close")}</span>
                   {replyCount > 0 && <em>{t("comment.replyCount", { replies: replyCount })}</em>}
                 </button>
@@ -514,10 +520,9 @@ export function CommentThreadsPanel({
 
       {resolvedCount > 0 && (
         <div className="comment-thread-panel-footer">
-          <div className="comment-filter-switch" role="group" aria-label={t("comment.filterAria")}>
+          <Segmented fill className="comment-filter-switch" role="group" aria-label={t("comment.filterAria")}>
             <button
               type="button"
-              className={showResolved ? "" : "is-active"}
               aria-pressed={!showResolved}
               onClick={() => onShowResolvedChange(false)}
             >
@@ -526,14 +531,13 @@ export function CommentThreadsPanel({
             </button>
             <button
               type="button"
-              className={showResolved ? "is-active" : ""}
               aria-pressed={showResolved}
               onClick={() => onShowResolvedChange(true)}
             >
               <span>{t("comment.filterAll")}</span>
               <em>{allThreads.length}</em>
             </button>
-          </div>
+          </Segmented>
         </div>
       )}
     </aside>
@@ -603,6 +607,7 @@ function CommentMessageToolbar({
   showMenu,
   onDelete,
   onEdit,
+  onMenuClose,
   onMenuToggle,
   onPickerToggle,
   onReactionSearchChange,
@@ -617,11 +622,13 @@ function CommentMessageToolbar({
   showMenu: boolean;
   onDelete: () => void;
   onEdit: () => void;
+  onMenuClose: () => void;
   onMenuToggle: () => void;
   onPickerToggle: () => void;
   onReactionSearchChange: (query: string) => void;
   onToggleReaction: (emoji: string) => void;
 }) {
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const t = useT("editor");
   return (
     <div
@@ -651,10 +658,10 @@ function CommentMessageToolbar({
         </button>
       ))}
       <div className="comment-reaction-picker-root">
-        <button
-          type="button"
-          className="comment-toolbar-icon-button"
-          aria-label={t("comment.pickReaction")}
+        <IconButton
+          label={t("comment.pickReaction")}
+          tone="ghost"
+          size="sm"
           aria-expanded={pickerOpen}
           onMouseDown={(event) => {
             event.preventDefault();
@@ -668,8 +675,8 @@ function CommentMessageToolbar({
             }
           }}
         >
-          <Smile size={15} />
-        </button>
+          <Smile size={14} />
+        </IconButton>
         {pickerOpen && (
           <CommentReactionPicker
             frequentEmojis={frequentEmojis}
@@ -682,11 +689,13 @@ function CommentMessageToolbar({
       </div>
       {showMenu && (
         <div className={`comment-thread-menu-root ${menuOpen ? "open" : ""}`}>
-          <button
-            type="button"
-            className="comment-toolbar-icon-button comment-thread-menu-button"
-            title={t("comment.menu")}
-            aria-label={t("comment.menu")}
+          <IconButton
+            ref={menuButtonRef}
+            label={t("comment.menu")}
+            tone="ghost"
+            size="sm"
+            className="comment-thread-menu-button"
+            aria-haspopup="menu"
             aria-expanded={menuOpen}
             onMouseDown={(event) => {
               event.preventDefault();
@@ -701,19 +710,14 @@ function CommentMessageToolbar({
             }}
           >
             <MoreHorizontal size={16} />
-          </button>
-          {menuOpen && (
-            <div className="comment-thread-menu" role="menu">
-              <button type="button" role="menuitem" onClick={(event) => { event.stopPropagation(); onEdit(); }}>
-                <Pencil size={13} />
-                <span>{t("comment.edit")}</span>
-              </button>
-              <button type="button" role="menuitem" className="danger" onClick={(event) => { event.stopPropagation(); onDelete(); }}>
-                <Trash2 size={13} />
-                <span>{t("comment.delete")}</span>
-              </button>
-            </div>
-          )}
+          </IconButton>
+          <Menu open={menuOpen} anchorRef={menuButtonRef} onOpenChange={onMenuClose}>
+            {/* 面は body に描かれるが、操作は React の親 (コメントのカード) へ伝わる。カードを選ぶ操作にしない。 */}
+            <MenuContent align="end" aria-label={t("comment.menu")} onClick={(event) => event.stopPropagation()}>
+              <MenuItem icon={<Pencil size={16} />} onSelect={onEdit}>{t("comment.edit")}</MenuItem>
+              <MenuItem danger icon={<Trash2 size={16} />} onSelect={onDelete}>{t("comment.delete")}</MenuItem>
+            </MenuContent>
+          </Menu>
         </div>
       )}
     </div>

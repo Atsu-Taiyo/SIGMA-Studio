@@ -118,8 +118,8 @@ describe("FrameChatNotices", () => {
     act(() => startRun("box_1", "doc", "box"));
     await finish({ ok: true, text: SVG });
 
-    expect(dialog()?.textContent).toContain("この箱に使いますか？");
-    expect(useButton()?.textContent).toBe("この箱に使う");
+    expect(dialog()?.textContent).toContain("この囲み枠に使いますか？");
+    expect(useButton()?.textContent).toBe("この囲み枠に使う");
     act(() => useButton()!.click());
 
     const [blockId, updater] = onChange.mock.calls[0];
@@ -157,10 +157,10 @@ describe("FrameChatNotices", () => {
   it("reports a failure without offering to use anything", async () => {
     mount();
     act(() => startRun());
-    await finish({ ok: false, error: "生成がタイムアウトしました。" });
+    await finish({ ok: false, error: "生成がタイムアウトしました" });
 
     expect(dialog()?.textContent).toContain("枠を描けませんでした");
-    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe("生成がタイムアウトしました。");
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe("生成がタイムアウトしました");
     expect(useButton()).toBeNull();
   });
 

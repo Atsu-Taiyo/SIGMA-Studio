@@ -6,6 +6,7 @@ import { useEffect, useId, useState } from "react";
 import { WEBMCP_STATUS_EVENT, type WebMcpUiStatus } from "@/features/webmcp/model/ui-status";
 import { getWebMcpAgentInstructionsStorageKey } from "@/lib/webmcp-tools";
 import { useT } from "@/lib/i18n/react";
+import { TextArea } from "@/components/ui/TextField";
 
 const EMPTY_STATUS: WebMcpUiStatus = { state: "loading", registeredToolCount: 0, failedToolNames: [], operationCount: 0, changedIds: [], conflictTargetIds: [], conflictTargets: "" };
 
@@ -38,11 +39,11 @@ export function WebMcpDockSection({ instructionScopeId, onDismissProposal }: { i
 
   const connectionStatus = (() => {
     switch (status.state) {
-      case "loading": return { icon: <LoaderCircle size={13} aria-hidden="true" />, text: t("webPlaceholder.loading") };
-      case "connected": return { icon: <CircleCheck size={13} aria-hidden="true" />, text: t("webPlaceholder.connected", { tools: status.registeredToolCount }) };
-      case "partial": return { icon: <CircleAlert size={13} aria-hidden="true" />, text: t("webPlaceholder.partial", { tools: status.registeredToolCount, failedTools: status.failedToolNames.join(", ") }) };
-      case "failed": return { icon: <CircleAlert size={13} aria-hidden="true" />, text: t("webPlaceholder.failed", { failedTools: status.failedToolNames.join(", ") }) };
-      case "unavailable": return { icon: <CircleHelp size={13} aria-hidden="true" />, text: t("webPlaceholder.unavailable") };
+      case "loading": return { icon: <LoaderCircle size={14} aria-hidden="true" />, text: t("webPlaceholder.loading") };
+      case "connected": return { icon: <CircleCheck size={14} aria-hidden="true" />, text: t("webPlaceholder.connected", { tools: status.registeredToolCount }) };
+      case "partial": return { icon: <CircleAlert size={14} aria-hidden="true" />, text: t("webPlaceholder.partial", { tools: status.registeredToolCount, failedTools: status.failedToolNames.join(", ") }) };
+      case "failed": return { icon: <CircleAlert size={14} aria-hidden="true" />, text: t("webPlaceholder.failed", { failedTools: status.failedToolNames.join(", ") }) };
+      case "unavailable": return { icon: <CircleHelp size={14} aria-hidden="true" />, text: t("webPlaceholder.unavailable") };
     }
   })();
 
@@ -54,7 +55,7 @@ export function WebMcpDockSection({ instructionScopeId, onDismissProposal }: { i
       </p>
       {status.conflictTargetIds.length > 0 && (
         <div className="ai-task-dock-webmcp-conflict" role="status">
-          <CircleAlert size={13} aria-hidden="true" />
+          <CircleAlert size={14} aria-hidden="true" />
           <span>{tEditor("webMcpProposal.previewConflict", { targets: status.conflictTargets })}</span>
           <button type="button" className="ai-task-dock-action" onClick={() => onDismissProposal()}>
             {tEditor("webMcpProposal.discardDraft")}
@@ -63,9 +64,8 @@ export function WebMcpDockSection({ instructionScopeId, onDismissProposal }: { i
       )}
       {status.state === "unavailable" && <p className="ai-task-dock-webmcp-note">{t("webPlaceholder.enableSteps")}</p>}
       <h3 id={`${instructionsId}-title`} className="ai-task-dock-webmcp-title">{t("webPlaceholder.instructionsTitle")}</h3>
-      <textarea
+      <TextArea
         id={instructionsId}
-        className="ai-task-dock-webmcp-input"
         aria-label={t("webPlaceholder.instructionsDescription")}
         value={instructions}
         onChange={(event) => saveInstructions(event.target.value)}

@@ -66,15 +66,15 @@ describe("plan paywall", () => {
   it("keeps checkout disabled until a purchase handler exists", async () => {
     act(() => root.render(<CollaborationPlanDialog plan="trial" onClose={vi.fn()} />));
     expect(button("Proにアップグレード").disabled).toBe(true);
-    expect(document.body.textContent).toContain("お支払い手続きは準備中です。");
-    expect(document.body.textContent).toContain("Proを試用中です。");
+    expect(document.body.textContent).toContain("お支払い手続きは準備中です");
+    expect(document.body.textContent).toContain("Proを試用中です");
     expect(Array.from(document.querySelectorAll("button")).some((item) => item.textContent === "現在のプラン")).toBe(false);
 
     const onUpgrade = vi.fn();
     act(() => root.render(<CollaborationPlanDialog plan="free" onClose={vi.fn()} onUpgrade={onUpgrade} />));
     await click(button("Proにアップグレード"));
     expect(onUpgrade).toHaveBeenCalledOnce();
-    expect(document.body.textContent).not.toContain("お支払い手続きは準備中です。");
+    expect(document.body.textContent).not.toContain("お支払い手続きは準備中です");
   });
 
   it("confirms an active Pro plan without an upgrade action", async () => {
@@ -119,8 +119,8 @@ describe("account menu plan entry", () => {
     await click(button("Owner のアカウント"));
     await settle();
     expect(document.body.textContent).toContain("無料プラン");
-    await click(button("Proにアップグレード"));
-    expect(document.querySelector('[aria-label="Owner のアカウント"][role="dialog"]')).toBeNull();
+    await click(Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(item => item.textContent === "Proにアップグレード")!);
+    expect(document.querySelector('[aria-label="Owner のアカウント"][role="menu"]')).toBeNull();
     expect(document.body.textContent).toContain("$9");
     expect(document.body.textContent).toContain("チームで共同編集するなら、Proプランがおすすめです。");
   });
@@ -135,8 +135,8 @@ describe("account menu plan entry", () => {
     const account = button("Owner のアカウント");
     expect(account.textContent?.trim()).toBe("Pro");
     await click(account);
-    expect(document.querySelector('[aria-label="Owner のアカウント"][role="dialog"]')?.textContent).toContain("OwnerPro");
-    expect(Array.from(document.querySelectorAll("button")).some(item => item.textContent === "Proプランを見る")).toBe(false);
+    expect(document.querySelector('[aria-label="Owner のアカウント"][role="menu"]')?.textContent).toContain("OwnerPro");
+    expect(Array.from(document.querySelectorAll('button, [role="menuitem"]')).some(item => item.textContent === "Proプランを見る")).toBe(false);
   });
 
   it("refreshes missing capabilities and hides plans on servers without hierarchy sharing", async () => {

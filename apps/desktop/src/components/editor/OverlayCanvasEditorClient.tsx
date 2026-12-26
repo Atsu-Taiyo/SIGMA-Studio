@@ -1,4 +1,5 @@
 "use client";
+import { useSelectionImageExport } from "./overlay-canvas/use-selection-image-export";
 import { GripVertical } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/settings";
@@ -33,6 +34,7 @@ import { useOverlayImageController } from "./overlay-canvas/use-image-controller
 import { useOverlayImageImport } from "./overlay-canvas/use-image-import";
 import { useOverlayInsertionController } from "./overlay-canvas/use-insertion-controller";
 import { useOverlayKeyboardController } from "./overlay-canvas/use-keyboard-controller";
+import { useNewTextBoxes } from "./overlay-canvas/use-new-text-boxes";
 import { useOverlayClipboard } from "./overlay-canvas/use-overlay-clipboard";
 import { useOverlayMutations } from "./overlay-canvas/use-overlay-mutations";
 import { useOverlaySaveController } from "./overlay-canvas/use-overlay-save-controller";
@@ -45,6 +47,7 @@ import { useOverlaySelectionCommands } from "./overlay-canvas/use-selection-comm
 import { useOverlaySelectionPresentation } from "./overlay-canvas/use-selection-presentation";
 import { useOverlayShapeEditorController } from "./overlay-canvas/use-shape-editor-controller";
 import { useOverlaySnapshotState } from "./overlay-canvas/use-snapshot-state";
+import { useTextBoxWidths } from "./overlay-canvas/use-text-box-widths";
 import { useOverlayTextCommands } from "./overlay-canvas/use-text-commands";
 import { useOverlayVisibleShapes } from "./overlay-canvas/use-visible-shapes";
 
@@ -69,11 +72,12 @@ import {
   createOverlaySnapGeometry,
   resolveConnectorEndpoints,
   getShapeSelectionBounds,
-  hitTestShape,
   isOverlayRichTextShape,
+  getRotatedShapeVisualBounds,
   getShapeBounds,
   mergeShapesById,
   pickStyleDefaultsForInsert,
+  type ImageInsertionPlace,
   type OverlayShapeStyleDefaults,
   type OverlaySnapGuide
 } from "@/features/drawing";
@@ -96,8 +100,7 @@ import {
   type MeasuredBlock
 } from "./overlay-canvas/anchor";
 import { isOverlayActionBlockedByEditPolicy, isOverlayShapeUnselectable, pruneUnselectableSelection } from "./overlay-canvas/edit-policy";
-import { hasRenderedGraphInk } from "./overlay-canvas/graph-ink-hit-test";
-import { pickShapeAtPoint } from "./overlay-canvas/pick-shape-at-point";
+import { pickOnSurface, createShapeHover, overBodyText } from "./overlay-canvas/pick-shape-at-point";
 import { findEditableTextShapeAtPoint } from "./overlay-canvas/double-click-target";
 import { EMPTY_OVERLAY_EDIT_POLICY, type OverlayEditPolicy, type OverlayShapeDecoration } from "./overlay-canvas/editor-extension";
 import { focusOverlaySurface } from "./overlay-canvas/focus-overlay-surface";
@@ -150,9 +153,6 @@ import {
   DEFAULT_TABLE_COLUMN_WIDTH,
   DEFAULT_TABLE_ROW_HEIGHT
 } from "./overlay-canvas/shapes/table";
-import {
-  isOpenStrokeShape
-} from "./overlay-canvas/style-patch";
 import type {
   OverlayBounds,
   OverlayPoint,
@@ -161,6 +161,7 @@ import type {
   OverlayTool
 } from "./overlay-canvas/types";
 import { calculateReserveSpaceGaps } from "./page-canvas/layout-measure";
+import { keepMoveWithinReach } from "./page-canvas/overlay-bleed";
 import {
   type OverlayActionRequest,
   type OverlayActionRequestInput,
@@ -181,9 +182,9 @@ export {
 } from "./overlay-canvas/shape-editors";
 export { OverlayShapeReadOnlyView } from "./overlay-canvas/shape-renderer";
 
-const OPEN_STROKE_POINTER_HIT_MARGIN = 14;
 const OVERLAY_SNAP_THRESHOLD_PX = 8;
 const IMAGE_INSERT_GAP = 16;
+const alwaysSettled = () => true;
 const EMPTY_ANCHOR_MEASUREMENTS: AnchorMeasurements = { rects: new Map(), ordered: [] };
 /** Pointer slop that keeps a click on the grip from rewriting the anchor. */
 // 8px は押下位置の微小な揺れと本物のドラッグを分ける値。本文選択の
@@ -223,6 +224,8 @@ interface OverlayCanvasEditorClientProps {
   imageInsertAreaWidth: number;
   /** Height of the page content area used to fit newly inserted images. */
   imageInsertAreaHeight: number;
+  /** Where an image put in without a point goes. Read when the image is ready; without it, near the top of the canvas. */
+  getImagePlace?: () => ImageInsertionPlace | undefined;
   /** DOM scope used to measure text-flow blocks for body overlay anchors. */
   blockAnchorScopeElement?: HTMLElement | null;
   /**
@@ -240,6 +243,11 @@ interface OverlayCanvasEditorClientProps {
    * `bodyBlockRects` と揃って渡された時だけ、overlay は自前の全件計測をやめてこれを使う。
    */
   bodyAnchorableBlocks?: readonly MeasuredBlock[] | null;
+  /**
+   * 本文の行が、いま測っても動かないか (`usePageCanvasMeasurement` の `linesAreSettled`)。違う間は、錨の無い図形を
+   * 繋がない。落ち着いた後に本文側が繋ぐ。
+   */
+  bodyLinesAreSettled?: () => boolean;
   /**
    * 表示中のページ範囲 (overscan 込み)。渡された時だけ編集モードの図形も窓化する。
    * 読み取り専用プレビューと同じ範囲・同じページ判定を使う。
@@ -297,7 +305,7 @@ interface OverlayCanvasEditorClientProps {
   onSelectedCountChange?: (count: number) => void;
   onActiveToolChange?: (tool: OverlayTool) => void;
   onMaterialSaveRequest?: () => void;
-  /** 選択中の図形だけを PDF に書き出す。書き出せる環境でだけ渡る。 */
+  /** 選択中の図形だけを PDF に出力する。出力できる環境でだけ渡る。 */
   onSelectionPdfExport?: () => void;
   placementMetrics?: PageMetrics;
   runningPlacement?: { kind: "header" | "footer"; onReturnToBody: () => void };
@@ -323,9 +331,11 @@ export default function OverlayCanvasEditorClient({
   bleedValues,
   imageInsertAreaWidth,
   imageInsertAreaHeight,
+  getImagePlace,
   blockAnchorScopeElement,
   bodyBlockRects = null,
   bodyAnchorableBlocks = null,
+  bodyLinesAreSettled = alwaysSettled,
   visiblePageRange = null,
   textRepaint = null,
   pageHeightPx = 0,
@@ -380,8 +390,9 @@ export default function OverlayCanvasEditorClient({
     pendingOverlaySaveHistoryGroupRef,
     imageCropDirtyRef,
     mountedRef,
-    suppressNextSaveRef,
     explicitlySavedShapeStatesRef,
+    savedOrQueuedRef,
+    hasUnqueuedEdit,
     externalRevisionRef,
     lastEmittedSnapshotRef,
     seenDocumentSnapshotRef,
@@ -425,8 +436,12 @@ export default function OverlayCanvasEditorClient({
    *
    * The target ids are captured when the preview starts, so it stays on the figures it was started
    * on instead of following a selection that moves underneath it.
+   *
+   * A released preview stays until the change that was asked for along with the release is in the
+   * figures: that takes a moment, and the old look must not show in between. Without a change it goes now.
    */
-  const [preview, setPreview] = useState<{ style: OverlaySelectionStylePatch; targetIds: Set<string> } | null>(null);
+  const [preview, setPreview] = useState<{ style: OverlaySelectionStylePatch; targetIds: Set<string>; released?: boolean } | null>(null);
+  if (preview?.released && actionRequest?.type !== "style") setPreview(null);
   const insertedTableFocusRef = useRef<OverlayShapeId | null>(null);
   const [contextMenu, setContextMenu] = useState<OverlayContextMenuState | null>(null);
   const [focusedGroupId, setFocusedGroupId] = useState<OverlayShapeId | null>(null);
@@ -719,7 +734,7 @@ export default function OverlayCanvasEditorClient({
   useEffect(() => {
     onActiveToolChange?.(mode.tool);
   }, [mode.tool, onActiveToolChange]);
-  // 最後の固定先の計測 (本文側の実測か自前の計測)。畳んだブロックが最後に描かれていた場所の出どころ。
+  // 最後の固定先の計測 (本文側の実測か自前の計測)。図形の位置と、畳んだブロックが最後に描かれていた場所の出どころ。
   const getLastDrawnBlockRects = useCallback(() => anchorMeasurementsRef.current.rects, []);
   const getPreservedShapeIds = useCallback(() => editPolicyPreservedShapeIdsRef.current, []);
   const graph3DPictureRequests = useGraph3DPictureRequests();
@@ -731,8 +746,10 @@ export default function OverlayCanvasEditorClient({
     canvasWidthRef,
     getBlockAnchorScope,
     getLastDrawnBlockRects,
+    bodyLinesAreSettled,
     getPreservedShapeIds,
-    suppressNextSaveRef,
+    explicitlySavedShapeStatesRef,
+    savedOrQueuedRef,
     setShapes,
     assetsRef,
     extensionsRef,
@@ -759,12 +776,13 @@ export default function OverlayCanvasEditorClient({
     }
 
     const currentShapes = shapesRef.current;
-    const anchored = normalizeOverlayGroups(attachUnanchoredShapesToMeasuredBlocks(
+    const attached = attachUnanchoredShapesToMeasuredBlocks(
       currentShapes,
       orderedBlocks,
       undefined,
       editPolicyPreservedShapeIdsRef.current,
-    ));
+    );
+    const anchored = normalizeOverlayGroups(attached === currentShapes || bodyLinesAreSettled() ? attached : currentShapes);
     const currentShapeById = new Map(currentShapes.map((shape) => [shape.id, shape]));
     const anchorsChanged = anchored.some((shape) => (
       !areOverlayAnchorsEqual(currentShapeById.get(shape.id)?.anchor, shape.anchor)
@@ -784,24 +802,26 @@ export default function OverlayCanvasEditorClient({
       return false;
     }
 
+    // Moved along with the text, a shape is not edited: nothing of it is saved. An edit among them still is.
+    if (!hasUnqueuedEdit()) {
+      explicitlySavedShapeStatesRef.current.add(resolved);
+    }
     shapesRef.current = resolved;
     if (anchorsChanged) {
       // An AI/imported shape may arrive without an anchor. Once body blocks are
       // measurable, persist the inferred block anchor without adding a separate
       // undo step. The shape coordinates remain unchanged.
-      explicitlySavedShapeStatesRef.current.add(resolved);
       queueOverlaySave({ history: "coalesce" });
-    } else {
-      suppressNextSaveRef.current = true;
     }
     setShapes(resolved);
     return true;
-  }, [explicitlySavedShapeStatesRef, queueOverlaySave, setShapes, shapesRef, suppressNextSaveRef]);
+  }, [bodyLinesAreSettled, explicitlySavedShapeStatesRef, hasUnqueuedEdit, queueOverlaySave, setShapes, shapesRef]);
   useDocumentSnapshotSync({
     setPreview,
     clearQueuedOverlaySave,
     imageCropDirtyRef,
-    suppressNextSaveRef,
+    explicitlySavedShapeStatesRef,
+    hasUnqueuedEdit,
     modeRef,
     selectedIdsRef,
     shapesRef,
@@ -827,7 +847,7 @@ export default function OverlayCanvasEditorClient({
     seenDocumentSnapshotRef,
     mode,
   });
-  useOverlaySaveEffects({ assets, shapes, assetsRef, shapesRef, mountedRef, pendingOverlaySaveHistoryGroupRef, explicitlySavedShapeStatesRef, suppressNextSaveRef, commitOverlayChangeNow, queueOverlaySave, flushOverlayChange, saveTimeoutRef, imageCropDirtyRef });
+  useOverlaySaveEffects({ assets, shapes, assetsRef, shapesRef, mountedRef, pendingOverlaySaveHistoryGroupRef, explicitlySavedShapeStatesRef, savedOrQueuedRef, commitOverlayChangeNow, queueOverlaySave, flushOverlayChange, saveTimeoutRef, imageCropDirtyRef });
 
   // On entering overlay editing, re-derive anchored shapes' y from the current
   // block layout so figures sit where the text now flows (text may have reflowed
@@ -878,6 +898,7 @@ export default function OverlayCanvasEditorClient({
     modeRef,
     activeTextEditorRef,
     explicitlySavedShapeStatesRef,
+    hasUnqueuedEdit,
     setShapes,
     commitOverlayChangeNow,
     queueOverlaySave,
@@ -914,14 +935,28 @@ export default function OverlayCanvasEditorClient({
     imageInsertAreaRef,
     updateShape
   });
+  const onTextBoxPlaced = useNewTextBoxes({
+    canvasRef,
+    selectedIds,
+    selectedIdsRef,
+    setSelectedShapeIds,
+    modeRef,
+    transitionMode,
+    shapesRef,
+    setShapes,
+    explicitlySavedShapeStatesRef,
+    editPolicyLockedShapeIdsRef,
+    commitOverlayChangeNow,
+  });
   const { createShapeFromInsertDrag, finishCurveDrawing, createChartFromTable } = useOverlayInsertionController({
     lastCalloutCornerRadiusRef,
     focusedGroupIdRef,
     shapesRef,
     canvasWidthRef,
     canvasHeightRef,
-    suppressNextSaveRef,
+    explicitlySavedShapeStatesRef,
     insertedTableFocusRef,
+    onTextBoxPlaced,
     setShapes,
     selectKnownShape,
     commitOverlayChangeNow,
@@ -1009,6 +1044,7 @@ export default function OverlayCanvasEditorClient({
     documentId,
     imageInsertAreaWidth,
     imageInsertAreaHeight,
+    getImagePlace,
     canvasWidthRef,
     canvasHeightRef,
     focusedGroupIdRef,
@@ -1168,35 +1204,20 @@ export default function OverlayCanvasEditorClient({
     return () => window.removeEventListener("resize", refreshAnchorMeasurements);
   }, [refreshAnchorMeasurements]);
 
-  const getShapeAtPoint = useCallback((point: OverlayPoint, margin = 8): OverlayShape | undefined => {
-    let emptyGraph: OverlayShape | undefined;
+  const hoverShape = useMemo(() => createShapeHover(), []);
+  const getShapeAtPoint = useCallback((point: OverlayPoint, pointerType = "mouse"): OverlayShape | undefined => {
     const client = clientPointFromPage(point);
-    const picked = pickShapeAtPoint(getRenderableShapesInReverseVisualStackOrder(shapesRef.current), point, margin, (shape) => {
-      if (isOverlayShapeUnselectable(shape.id, editPolicyUnselectableShapeIdsRef.current)) {
-        return false;
-      }
-      if (shape.type === "graph2dShape" && !hasRenderedGraphInk(canvasRef.current, shape.id, client)) {
-        emptyGraph ??= shape;
-        return false;
-      }
-      return true;
+    const scale = OVERLAY_SNAP_THRESHOLD_PX / getOverlaySnapThreshold();
+    const shape = pickOnSurface(canvasRef.current, getRenderableShapesInReverseVisualStackOrder(shapesRef.current), point, client, {
+      scale, pointerType,
+      eligible: item => !isOverlayShapeUnselectable(item.id, editPolicyUnselectableShapeIdsRef.current),
     });
-
-    return picked ?? emptyGraph;
-  }, [clientPointFromPage, shapesRef]);
-
-  const getOpenStrokeShapeAtPoint = useCallback((point: OverlayPoint): OverlayShape | undefined => {
-    for (const shape of getRenderableShapesInReverseVisualStackOrder(shapesRef.current)) {
-      if (!isOpenStrokeShape(shape) || isOverlayShapeUnselectable(shape.id, editPolicyUnselectableShapeIdsRef.current)) {
-        continue;
-      }
-      if (hitTestShape(shape, point, OPEN_STROKE_POINTER_HIT_MARGIN)) {
-        return shape;
-      }
-    }
-
-    return undefined;
-  }, [shapesRef]);
+    // A selected frame stays draggable even where it crosses a body line.
+    if (shape && syncBlockAnchors && !selectedIdsRef.current.includes(shape.id) &&
+      (shape.type === "callout" || ((shape.type === "geo" || shape.type === "line" || shape.type === "arc") &&
+        (shape.props.fill !== "solid" || shape.props.fillOpacity === 0))) && overBodyText(client)) return undefined;
+    return shape;
+  }, [clientPointFromPage, getOverlaySnapThreshold, shapesRef, syncBlockAnchors]);
 
   /** ダブルクリックで下に隠れた文章の図形を直すための探索。選択は一番手前のまま (`double-click-target.ts`)。 */
   const getEditableTextShapeAtPoint = useCallback((point: OverlayPoint): OverlayShape | undefined => (
@@ -1224,6 +1245,8 @@ export default function OverlayCanvasEditorClient({
     getRemovableSelectedShapeIds,
     applyQuickTransformToSelectedShapes,
   } = useOverlaySelectionCommands({
+    runningPage: runningPlacement ? insertionBounds : undefined,
+    runningRegion: runningPlacement?.kind,
     shapesRef,
     selectedIdsRef,
     editPolicyLockedShapeIdsRef,
@@ -1297,7 +1320,6 @@ export default function OverlayCanvasEditorClient({
     focusOverlayCanvas,
     onSelectPointHandled,
     getShapeAtPoint,
-    getOpenStrokeShapeAtPoint,
     getEditableTextShapeAtPoint,
     focusedGroupIdRef,
     setShapes,
@@ -1363,14 +1385,28 @@ export default function OverlayCanvasEditorClient({
     window.addEventListener(GRAPH_SHAPE_EDIT_EVENT, handleGraphEdit);
     return () => window.removeEventListener(GRAPH_SHAPE_EDIT_EVENT, handleGraphEdit);
   }, [selectShape]);
+  const { getTextBoxSpan, updateChosenText } = useTextBoxWidths({
+    shapes,
+    shapesRef,
+    canvasRef,
+    backgroundLayer: backgroundLayerElement,
+    metrics: placementMetrics,
+    sheetX: insertionBounds?.x,
+    updateShape,
+  });
   useOverlayTextCommands({
     shapesRef,
     selectedIdsRef,
     editingShapeId,
-    updateShape,
+    updateShape: updateChosenText,
     activeTextEditorRef,
     modeRef
   });
+  /** Only the body overlay of a paper page has an edge to stay near; whiteboards and headers have none. */
+  const paperWidth = placementMetrics && !runningPlacement ? canvasWidth : null;
+  const limitMove = useCallback((shapes: readonly OverlayShape[], offset: OverlayPoint): OverlayPoint => (
+    paperWidth === null ? offset : keepMoveWithinReach(shapes.map(getRotatedShapeVisualBounds), offset, paperWidth)
+  ), [paperWidth]);
   const editingPort = useMemo(() => ({
     shapesRef,
     updateShape,
@@ -1412,19 +1448,19 @@ export default function OverlayCanvasEditorClient({
     pagePointFromClient,
     getOverlaySnapThreshold,
     getShapeAtPoint,
-    getOpenStrokeShapeAtPoint,
     clientPointFromPage,
     refreshAnchorMeasurements,
     createSnapGeometry,
+    limitMove,
     anchorMeasurementsRef,
   }), [
     pagePointFromClient,
     getOverlaySnapThreshold,
     getShapeAtPoint,
-    getOpenStrokeShapeAtPoint,
     clientPointFromPage,
     refreshAnchorMeasurements,
     createSnapGeometry,
+    limitMove,
     anchorMeasurementsRef,
   ]);
   const {
@@ -1471,6 +1507,7 @@ export default function OverlayCanvasEditorClient({
     notifyEditPolicyBlocked,
     arrangeSelectedShapes,
     refreshAnchorMeasurements,
+    limitMove,
     setShapes,
     deleteSelectedShapes,
     mode
@@ -1483,7 +1520,9 @@ export default function OverlayCanvasEditorClient({
 
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest(".overlay-shape-context-menu, .overlay-shape-context-submenu-panel")) {
+      // メニューから開く面 (下位メニュー・色の一覧・書体・線の種類) は body に描かれ、同じ印を持つ。外側と見なして
+      // 閉じると、選んだものが効く前に消える。
+      if (target?.closest("[data-toolbar-popover]")) {
         return;
       }
       // 「…」から開いたメニューで「…」を押し直したときは、ボタンが閉じる (`closeShapeMenu`)。ここで先に
@@ -1587,6 +1626,7 @@ export default function OverlayCanvasEditorClient({
     originPickShapeId,
     updateOriginPickPreviewFromEvent,
     setHoverSolidEdge,
+    hoverShape: graphFillPickShapeId ? undefined : hoverShape,
     mode,
     cancelTablePlacement,
     restoreTransientInteraction,
@@ -1603,6 +1643,7 @@ export default function OverlayCanvasEditorClient({
   const {
     movingShapeIds,
     selectedShapes,
+    selectedContextShapes,
     currentTool,
     selectionChromeHidden,
     selectionImageCropShape,
@@ -1676,6 +1717,7 @@ export default function OverlayCanvasEditorClient({
     explicitlySavedShapeStatesRef, flushOverlayChange, commitOverlayChangeNow,
   });
   const contextMenuSelectionCount = contextMenu ? selectedShapes.length : 0;
+  const { exportSelectionImage, imageMessage } = useSelectionImageExport(tShape);
   const { convertSvg, svgConversionMessage } = useSvgConversion({
     documentId, shapesRef, assetsRef, extensionsRef, editPolicyLockedShapeIdsRef, explicitlySavedShapeStatesRef,
     notifyEditPolicyBlocked, setShapes, setAssets, setSelectedShapeIds, commitOverlayChangeNow,
@@ -1687,7 +1729,8 @@ export default function OverlayCanvasEditorClient({
     : null;
   const contextMenuEntries = contextMenuSelectionCount > 0
     ? buildShapeActionMenu({
-      shapes: selectedShapes,
+      // グループの線・塗りは中身のもの。中身を渡さないと、帯にはある「枠線」「塗り」がメニューから消える。
+      shapes: selectedContextShapes,
       locked: selectedShapes.every((shape) => isShapeLockedInTree(shapes, shape)),
       policyLocked: selectedShapes.some((shape) => isShapeEditPolicyLockedInTree(shapes, shape, editPolicyLockedShapeIds)),
       writable: documentWritable,
@@ -1723,7 +1766,6 @@ export default function OverlayCanvasEditorClient({
     selectShape,
     modeRef,
     getShapeAtPoint,
-    getOpenStrokeShapeAtPoint,
     getEditableTextShapeAtPoint,
     setContextMenu,
     settleSelectPointRequest,
@@ -1770,6 +1812,12 @@ export default function OverlayCanvasEditorClient({
       case "saveAsMaterial":
         onMaterialSaveRequest?.();
         break;
+      case "exportPng":
+      case "exportSvg":
+      case "copyImage":
+        void exportSelectionImage(action.type, selectedShapes, shapes, assets,
+          async source => await documentSession?.readAssetSource?.(source) ?? documentSession?.resolveAssetSource?.(source) ?? source);
+        break;
       case "exportPdf":
         onSelectionPdfExport?.();
         break;
@@ -1784,6 +1832,7 @@ export default function OverlayCanvasEditorClient({
     handleTableFirstCellReady,
     handleTableResize,
     handleTextMeasuredHeight,
+    handleTextMeasuredWidth,
     handleTextChange,
     handleTextEditorCancel,
     handleTextEditorFocus,
@@ -1816,7 +1865,9 @@ export default function OverlayCanvasEditorClient({
     onTableEditorFocus: handleTableEditorFocus,
     onTableFirstCellReady: handleTableFirstCellReady,
     onTableResize: handleTableResize,
+    getTextBoxSpan,
     onTextMeasuredHeight: handleTextMeasuredHeight,
+    onTextMeasuredWidth: handleTextMeasuredWidth,
     onTextChange: handleTextChange,
     onTextEditorCancel: handleTextEditorCancel,
     onTextEditorFocus: handleTextEditorFocus,
@@ -1836,6 +1887,7 @@ export default function OverlayCanvasEditorClient({
       onPointerMove={handlePointerMove}
       onPointerCancel={handlePointerCancel}
       onPointerLeave={() => {
+        hoverShape();
         setHoverSolidEdge(null);
         if (mode.id === "overlay.select") clearSnapGuides();
         if (originPickShapeId) {
@@ -2054,9 +2106,9 @@ export default function OverlayCanvasEditorClient({
           </div>
         ), document.body)}
 
-        {svgConversionMessage && typeof document !== "undefined" && createPortal((
+        {(imageMessage || svgConversionMessage) && typeof document !== "undefined" && createPortal((
           <div className="overlay-drawing-hint" role="status" aria-live="polite" data-testid="svg-conversion-message">
-            {svgConversionMessage}
+            {imageMessage || svgConversionMessage}
           </div>
         ), document.body)}
 

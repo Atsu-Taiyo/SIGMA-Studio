@@ -1,3 +1,4 @@
+import { nibOutline } from "@/features/drawing";
 import { memo, useCallback, useContext, useMemo, useState } from "react";
 import type {
   MouseEvent as ReactMouseEvent,
@@ -12,6 +13,9 @@ import {
   Graph2DPreview,
   OverlayChartStaticView,
   OverlayTableStaticView,
+  sketchArrowhead,
+  sketchLine,
+  styledGeoPath,
 } from "@/features/rendering/adapters/react";
 import {
   arrowheadOrient,
@@ -100,12 +104,12 @@ const ORIGIN_PICK_MARKER_RADIUS = 14;
 /**
  * The `transform-origin` for a div laid out on the reference box.
  *
- * `"center"` for an un-rotated shape, so nothing about the layout of the un-rotated case changes.
- * Once a shape is turned, it turns about the middle of what it draws — for an arc that is 25px
+ * `"center"` for a shape which is neither turned nor mirrored: nothing about its layout changes.
+ * Every other one turns and is mirrored about the middle of what it draws — for an arc that is 25px
  * away from the middle of the box this div occupies. See `getShapeRotationPivot`.
  */
-function shapeTransformOrigin(shape: OverlayShape, bounds: OverlayBounds, rotation: number): string {
-  if (!rotation) {
+function shapeTransformOrigin(shape: OverlayShape, bounds: OverlayBounds): string {
+  if (!getShapeRotation(shape) && !shape.flipX && !shape.flipY) {
     return "center";
   }
 
@@ -338,6 +342,7 @@ export const OverlayShapeView = memo(function OverlayShapeView({
   return (
     <div
       data-overlay-shape-id={shape.id}
+      data-ink-brush={shape.type === "line" ? shape.props.ink?.brush : undefined}
       className={className}
       style={{
         left: bounds.x,
@@ -345,7 +350,7 @@ export const OverlayShapeView = memo(function OverlayShapeView({
         width: bounds.w,
         height: bounds.h,
         transform: composeShapeTransform(rotation, dragTranslate, shape.flipX, shape.flipY),
-        transformOrigin: shapeTransformOrigin(shape, bounds, rotation),
+        transformOrigin: shapeTransformOrigin(displayedShape, bounds),
         opacity: shape.opacity,
         isolation: textBoxDecoration ? "isolate" : undefined,
         // Pointer routing for outline-only frames uses the canvas geometry
@@ -469,6 +474,7 @@ export const OverlayShapeHitTarget = memo(function OverlayShapeHitTarget({
   return (
     <div
       data-overlay-shape-id={shape.id}
+      data-ink-brush={shape.type === "line" ? shape.props.ink?.brush : undefined}
       className={`overlay-shape overlay-shape-hit-target ${selected ? "selected" : ""}`}
       style={{
         left: bounds.x,
@@ -476,7 +482,7 @@ export const OverlayShapeHitTarget = memo(function OverlayShapeHitTarget({
         width: bounds.w,
         height: bounds.h,
         transform: composeShapeTransform(rotation, dragTranslate, shape.flipX, shape.flipY),
-        transformOrigin: shapeTransformOrigin(shape, bounds, rotation),
+        transformOrigin: shapeTransformOrigin(shape, bounds),
         ...((shape.type === "geo" || shape.type === "line") && shape.props.hitTestMode === "stroke"
           ? { pointerEvents: "none" as const } : {}),
       }}
@@ -564,6 +570,7 @@ export function ShapeBody({
     const strokeWidth = overlayStrokeWidth(shape.props.size, shape.props.strokeScale);
     const plan = getShapeArrowheadPlan(shape);
     const [drawnStart, drawnEnd] = trimPolylinePoints([start, end], plan.start.trimPx, plan.end.trimPx);
+    const sketch = sketchLine(shape, [drawnStart, drawnEnd]);
     return (
       <svg
         className="overlay-vector-svg"
@@ -577,12 +584,16 @@ export function ShapeBody({
       >
         <defs>
           <ArrowMarkerDefs
+            sketchShape={sketch ? shape : undefined}
             shapeId={shape.id}
             color={shape.props.color}
             opacity={shape.props.strokeOpacity}
             plan={plan}
           />
         </defs>
+        {sketch ? <path d={sketch} fill="none" strokeOpacity={shape.props.strokeOpacity}
+          markerStart={markerUrl(shape.id, "start", plan.start.spec?.kind)}
+          markerEnd={markerUrl(shape.id, "end", plan.end.spec?.kind)} /> : (
         <line
           x1={drawnStart.x}
           y1={drawnStart.y}
@@ -592,6 +603,7 @@ export function ShapeBody({
           markerStart={markerUrl(shape.id, "start", plan.start.spec?.kind)}
           markerEnd={markerUrl(shape.id, "end", plan.end.spec?.kind)}
         />
+        )}
         {labelPoint && (
           <text
             x={labelPoint.x}
@@ -618,6 +630,8 @@ export function ShapeBody({
     // polyline can never end up shortened at an end that declares no marker.
     const plan = getShapeArrowheadPlan(shape);
     const drawnPoints = trimPolylinePoints(points, plan.start.trimPx, plan.end.trimPx);
+    const sketch = sketchLine(shape, closed ? points : drawnPoints, closed);
+    const nib = shape.props.ink && nibOutline(shape.props.ink,points);
     const markerStart = markerUrl(shape.id, "start", plan.start.spec?.kind);
     const markerEnd = markerUrl(shape.id, "end", plan.end.spec?.kind);
     const patternId = `fill-${shape.id}`;
@@ -639,6 +653,7 @@ export function ShapeBody({
       >
         <defs>
           <ArrowMarkerDefs
+            sketchShape={sketch ? shape : undefined}
             shapeId={shape.id}
             color={shape.props.color}
             opacity={shape.props.strokeOpacity}
@@ -657,7 +672,9 @@ export function ShapeBody({
             </pattern>
           )}
         </defs>
-        {closed ? (
+        {nib ? <path d={nib} fill={shape.props.color} fillOpacity={shape.props.strokeOpacity} stroke="none" /> :
+        sketch ? <path d={sketch} fill={fill} fillOpacity={shape.props.fillOpacity} strokeOpacity={shape.props.strokeOpacity}
+          markerStart={markerStart} markerEnd={markerEnd} /> : closed ? (
           <polygon
             points={getLinePolylinePoints(points)}
             fill={fill}
@@ -674,6 +691,7 @@ export function ShapeBody({
         ) : (
           <path
             d={getLineSvgPath(points, kind, getArrowheadPathTrim(plan))}
+            strokeLinecap={shape.props.ink && !["highlighter","tape"].includes(shape.props.ink.brush) ? "round" : "butt"}
             strokeOpacity={shape.props.strokeOpacity}
             markerStart={markerStart}
             markerEnd={markerEnd}
@@ -886,7 +904,7 @@ export function ShapeBody({
     return <ChemicalStructureView spec={shape.props.spec} width={shape.props.w} height={shape.props.h} />;
   }
 
-  if (shape.type === "group") {
+  if (shape.type === "group" || shape.type === "inkLayer") {
     return null;
   }
 
@@ -939,6 +957,9 @@ export function GeoSvgBody({ shape }: { shape: Extract<OverlayShape, { type: "ge
   if (isSolidShape(shape)) {
     return <SolidSvgBody shape={shape} fill={fill} />;
   }
+
+  const path = styledGeoPath(shape);
+  if (path) return <path d={path} {...commonProps} />;
 
   if (shape.props.geo === "ellipse") {
     return (
@@ -1036,11 +1057,13 @@ function SolidSvgBody({ shape, fill }: { shape: Extract<OverlayShape, { type: "g
  * gave up at this end, which is what puts the head's point on the stored endpoint.
  */
 export function ArrowMarkerDefs({
+  sketchShape,
   shapeId,
   color,
   opacity,
   plan,
 }: {
+  sketchShape?: Parameters<typeof sketchArrowhead>[0];
   shapeId: OverlayShapeId;
   color: string;
   opacity?: number;
@@ -1070,7 +1093,7 @@ export function ArrowMarkerDefs({
             />
           ) : (
             <path
-              d={arrowheadPathData(spec.geometry)}
+              d={(spec.kind === "arrow" ? sketchArrowhead(sketchShape, endpoint, spec.geometry.points) : undefined) ?? arrowheadPathData(spec.geometry)}
               fill={spec.geometry.filled ? color : "none"}
               opacity={opacity}
               stroke={spec.geometry.filled ? "none" : color}
@@ -1127,6 +1150,7 @@ export function OverlayTextShapeStaticView({
         minWidth: isCallout ? 0 : MIN_TEXT_SHAPE_WIDTH,
         minHeight: isCallout ? lineHeightPx : Math.max(shape.props.h, lineHeightPx),
         color: shape.props.color,
+        // eslint-disable-next-line design-system/font-size-scale -- 図中のテキストに設定したポイント数を紙面に反映する
         fontSize: `${getTextShapeFontSizePt(shape)}pt`,
         pointerEvents: "none",
       }}

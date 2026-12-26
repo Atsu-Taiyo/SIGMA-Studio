@@ -51,6 +51,12 @@ export interface DesktopSettings {
   uiLocale?: AppLocale;
   // 新しい空の教材が引き継ぐ用紙設定 (直前に開いていた教材のもの)。ホワイトボードは入らない。
   newDocumentPageSetup?: NewDocumentPageSetup;
+  // エラーの記録 (落ちたときとエラー) を Sentry へ送る。既定は有効 (true) で、未設定 (キー欠落) も
+  // true として扱い、false のときだけキーを書く (isCrashReportingEnabled 参照)。この端末だけの設定で、
+  // アカウントの同期には載せない。
+  crashReportsEnabled?: boolean;
+  // 送ることを最初の起動で一度だけ知らせた。true のときだけキーを書く。
+  crashReportsNoticeShown?: boolean;
 }
 
 export interface DesktopCustomFont {
@@ -202,6 +208,20 @@ async function writeDesktopSettingsNow(dataDir: string, settings: DesktopSetting
       next.newDocumentPageSetup = pageSetup;
     } else {
       delete next.newDocumentPageSetup;
+    }
+  }
+  if ("crashReportsEnabled" in settings) {
+    if (settings.crashReportsEnabled === false) {
+      next.crashReportsEnabled = false;
+    } else {
+      delete next.crashReportsEnabled;
+    }
+  }
+  if ("crashReportsNoticeShown" in settings) {
+    if (settings.crashReportsNoticeShown) {
+      next.crashReportsNoticeShown = true;
+    } else {
+      delete next.crashReportsNoticeShown;
     }
   }
   if ("uiLocale" in settings) {
@@ -419,6 +439,12 @@ function normalizeDesktopSettings(value: unknown): DesktopSettings {
   if (newDocumentPageSetup) {
     next.newDocumentPageSetup = newDocumentPageSetup;
   }
+  if (parsed.crashReportsEnabled === false) {
+    next.crashReportsEnabled = false;
+  }
+  if (parsed.crashReportsNoticeShown === true) {
+    next.crashReportsNoticeShown = true;
+  }
 
   return next;
 }
@@ -431,6 +457,11 @@ export function normalizeUiLocale(value: unknown): AppLocale | undefined {
 /** Web検索設定の既定値 (true) を含めて解決する。未設定 (キー欠落) は true として扱う。 */
 export function isAiWebSearchEnabled(settings: DesktopSettings): boolean {
   return settings.aiWebSearchEnabled !== false;
+}
+
+/** エラーの記録を送る設定。未設定 (キー欠落) は true として扱う。 */
+export function isCrashReportingEnabled(settings: DesktopSettings): boolean {
+  return settings.crashReportsEnabled !== false;
 }
 
 /** サブエージェント設定の既定値を含めて解決する。未設定 (キー欠落) は既定値として扱う。 */

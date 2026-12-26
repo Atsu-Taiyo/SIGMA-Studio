@@ -205,7 +205,7 @@ test("typing ③ or picking ① ② ③ makes a circled list that saves and reop
     // ツールバーの番号の形式から選ぶ。
     await placeCaretAtEnd(page, "p_1");
     await page.getByRole("button", { name: "番号付きリスト" }).click();
-    await page.getByRole("menuitem", { name: "① ② ③" }).click();
+    await page.getByRole("menuitemcheckbox", { name: "① ② ③" }).click();
     await expect.poll(async () => (await savedLists(page, fileId)).map((list) => list.markerStyle))
       .toEqual(["circled", "paren", "circled"]);
 

@@ -5,7 +5,6 @@ import { Tabs } from "@/components/ui/settings";
 import { Inline, Stack } from "@/components/ui/layout";
 import { TikzEnvironmentFields } from "./tikz/TikzEnvironmentFields";
 import { useSettingsEntryFocus } from "./settings-entry-focus";
-import { Braces } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
 import {
@@ -15,6 +14,7 @@ import {
 } from "@/features/rendering/adapters/react";
 import { Button } from "@/components/ui/Button";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
+import { TextArea, TextField } from "@/components/ui/TextField";
 import { createMathMacroSet } from "@/lib/math-macros";
 import { parseTexPreamble } from "@/lib/tex-preamble";
 import { applyTexBracketEditToTextarea, resolveTexBracketEdit } from "@/lib/tex-bracket-pairs";
@@ -72,12 +72,7 @@ export function TexEnvironmentSettingsDialog({ preamble, onChange, onClose, tikz
   return (
     <ModalFrame open onDismiss={onClose} size="lg" ariaLabel={t("tex.title")}>
       <ModalHeader
-        title={(
-          <span className={styles.title}>
-            <Braces size={18} aria-hidden="true" />
-            <span>{t("tex.title")}</span>
-          </span>
-        )}
+        title={t("tex.title")}
         description={tab === "tikz" ? t("tikz.settingsDescription") : t("tex.description")}
         onClose={onClose}
       />
@@ -109,7 +104,7 @@ export function TexEnvironmentSettingsDialog({ preamble, onChange, onClose, tikz
               {t("tex.insertExample")}
             </Button>
           </div>
-          <textarea
+          <TextArea
             ref={editorRef}
             id="tex-preamble-editor"
             data-modal-initial-focus
@@ -151,7 +146,7 @@ export function TexEnvironmentSettingsDialog({ preamble, onChange, onClose, tikz
 
         <section className={styles.previewSection} aria-labelledby="tex-preview-label">
           <label id="tex-preview-label" className={styles.label} htmlFor="tex-environment-preview-input">{t("tex.preview")}</label>
-          <input
+          <TextField
             id="tex-environment-preview-input"
             className={styles.previewInput}
             value={previewTex}

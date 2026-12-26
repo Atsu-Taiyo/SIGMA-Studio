@@ -69,13 +69,20 @@ import  {
   focusCaretAddress,
   moveCaretHorizontally,
   moveCaretVertically,
+  getCaretSurfaceByViewDom,
   registerCaretSurface,
   requestCaret,
   updateCaretSurfaceFacets,
   type CaretSurfaceFacets,
 } from "@/components/editor/text-flow/caret-router";
-import { flushDeferredCaretScroll, getCaretSurfaceBand, getCaretZoomScale, scrollCaretIntoView } from "@/components/editor/text-flow/caret-scroll";
-import { resolveTextFormatRecipient } from "./text-flow/text-format-recipient";
+import { flushDeferredCaretScroll, getCaretSurfaceBand, getCaretZoomScale, scrollCaretIntoView, scrollShownCaretIntoView } from "@/components/editor/text-flow/caret-scroll";
+import {
+  clearTextFormatTarget,
+  holdCaretForTextFormat,
+  holdsCaretForTextFormat,
+  isBlockChosenForTextFormat,
+  resolveTextFormatRecipient,
+} from "./text-flow/text-format-recipient";
 import { writeMathTextFormat } from "@/lib/math-text-format";
 import { posAtClientPoint } from "@/components/editor/text-flow/pos-at-client-point";
 import type { TextFlowChangeDecorationState } from "@/components/tiptap/change-decoration";
@@ -87,6 +94,7 @@ import  {
 } from "@/components/tiptap/edit-guard-extension";
 import { ExternalTextRangeHighlightExtension, getPlainTextBlockLength, getTextRangeForBlock } from "@/components/tiptap/external-text-range-highlight-extension";
 import { registerAtomPointerSelectionStarter } from "@/components/tiptap/atom-pointer-selection";
+import { isWritingInlineMath } from "@/components/tiptap/inline-math-draft-commit";
 import { requestInlineMathEdit } from "@/components/tiptap/inline-math-extension";
 // `refreshPageBreakGaps` (個別 dispatch) は使わない: 装飾の更新は 1 本の transaction に
 // まとめてあるので、meta キー (`paginationGapKey`) だけを取る。
@@ -102,6 +110,13 @@ import { useProblemNumbers } from "./text-flow/ProblemNumberingContext";
 import { HeadingNumberingExtension, headingNumberingKey } from "@/components/tiptap/heading-numbering-extension";
 import { RunningFieldExtension, runningFieldKey } from "@/components/tiptap/running-field-extension";
 import { PageBreakGapExtension, paginationGapKey, type PageBreakMarkerLayout } from "@/components/tiptap/page-break-gap-extension";
+import {
+  collectFixedLineBreaks,
+  FixedLineBreakExtension,
+  fixedLineBreakKey,
+  fixedLineBreaksKey,
+  type FixedLineBreaks,
+} from "@/components/tiptap/fixed-line-break-extension";
 import { FormattingMarksExtension } from "@/components/tiptap/formatting-marks-extension";
 import { findAncestorNodeDepth, isBoxTitleNodeName, isEmptyEditorTextBlock } from "@/components/tiptap/node-queries";
 import {
@@ -116,6 +131,7 @@ import { createRichTextEngineExtensions } from "@/components/tiptap/rich-text-en
 import  {
   applyTextFormatCommand,
   dispatchTextFormatState,
+  isCaretScopedTextFormatCommand,
   isTextFormatTargetNodeType,
   isValidTextFormatSelection,
   type TextFormatCommandOptions,
@@ -194,7 +210,10 @@ import { inlineNodesToTiptapNodes, tiptapNodesToInlineNodes, type TiptapDoc, typ
 import { SELECT_BODY_WITH_SHAPES_EVENT, collectSelectedBlockIds, requestBodySelectionShapes } from "./text-flow/body-shape-selection";
 import  {
   clearBoxFragmentSelection,
+  fragmentReplicaOwner,
   getBoxFragmentSelectionRanges,
+  selectWithinBoxFragments,
+  SELECTION_MIRROR_META,
   validateBoxFragmentSelectionTransaction,
   refreshBoxFragmentSelectionSurfaces,
   clearBoxFragmentSelectionOnOutsideFocus,
@@ -269,6 +288,7 @@ import  {
   handleTextRunSpanTextInput,
   isMultiEditorTextRunSpan,
   selectEntireTextRun,
+  getFragmentTextRunGroupId,
   startTextRunAtomPointerSelection,
   startTextRunPointerSelection,
   subscribeTextRunSpan,
@@ -756,6 +776,38 @@ function styleVarsToInlineCss(vars: Record<string, string>): string[] {
   return Object.entries(vars).map(([property, value]) => `${property}:${value}`);
 }
 
+/** ブラウザがカーソルを動かすキー。 */
+const CARET_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
+
+/** 動いたカーソルに紙面を付いて行かせる。 */
+function followCaret(view: EditorView): boolean {
+  return scrollCaretIntoView(view, () => {
+    // この面が見せていない位置へキャレットが動いた (矢印・Home/End・クリック)。
+    // 紙面を動かすのではなく、見せている面へ配り直す。PM の更新中なので次のフレームで。
+    // その間に次の打鍵で動いていることがあるので、位置は配るときに読む。
+    window.requestAnimationFrame(() => {
+      // 続きの面で段落の末尾の Enter を押すと、カーソルは次のフレームまでに新しい段落の面へ移っている。
+      // この面に残る選択は元の段落の末尾なので、配り直すとカーソルを引き戻す。
+      if (view.isDestroyed || !view.hasFocus()) return;
+      const { doc, selection } = view.state;
+      const head = getTextFlowCaretAddress(doc, selection.head, DEFAULT_CARET_AFFINITY);
+      if (!head) return;
+      if (selection.empty) {
+        focusCaretAddress(head);
+        return;
+      }
+      // 範囲を 1 点に畳むと、Shift+矢印で選んできた起点が失われる。本文の面の範囲は続きの複製へ
+      // 写されるのでそのまま残し、複製の面の範囲は枠の断片すべてへ張る。
+      const surface = getCaretSurfaceByViewDom(view.dom);
+      const boxId = surface?.surface.kind === "fragmentReplica" ? surface.surface.blockId : undefined;
+      const anchor = getTextFlowCaretAddress(doc, selection.anchor, DEFAULT_CARET_AFFINITY);
+      if (surface && boxId && anchor) selectWithinBoxFragments(boxId, anchor, head, surface);
+      const owner = surface && boxId ? fragmentReplicaOwner(surface)?.editor.view : view;
+      if (owner) scrollShownCaretIntoView(owner);
+    });
+  });
+}
+
 function TextFlowEditorImpl({
   blocks,
   selectedId,
@@ -869,6 +921,18 @@ function TextFlowEditorImpl({
   const followsDocumentRef = useRef(false);
   const followedBlocksKeyRef = useRef<string | null>(null);
   const [documentFollowRequest, setDocumentFollowRequest] = useState(0);
+  /**
+   * この面の最後の書き込みが入った、教材の版。打った文字は後回しで描くので、先に描く変更 (見出し番号の自動付け・
+   * 図形の保存など) の描画には、打つ前の本文が入っていることがある。それを入れ直すと、あとから打った文字が消える。
+   * だから、書き込みより古い描画では面を変えず、書き込みの入った描画が届いたら必ず一度比べる。描かれる前に教材が
+   * 元の中身へ戻ると `blocks` は変わらないので、比べるきっかけはこれしか無い。
+   */
+  const lastWriteVersionRef = useRef(0);
+  const [drawnWriteVersion, setDrawnWriteVersion] = useState(0);
+  const isOlderThanLastWrite = useCallback(
+    () => documentWriteReport.drawnVersion < lastWriteVersionRef.current,
+    [documentWriteReport],
+  );
   const onChange = useCallback<TextFlowEditorProps["onChange"]>((ids, nextBlocks, activeId, context) => {
     const unsettledBefore = documentWriteReport.unsettled;
     try {
@@ -886,6 +950,10 @@ function TextFlowEditorImpl({
         // (transition) がまだ届いていないことがあるので、それより後に突き合わせる。
         if (documentSessionRef.current) setDocumentFollowRequest((request) => request + 1);
         else startTransition(() => setDocumentFollowRequest((request) => request + 1));
+      } else {
+        const { writtenVersion } = documentWriteReport;
+        lastWriteVersionRef.current = writtenVersion;
+        startTransition(() => setDrawnWriteVersion(writtenVersion));
       }
     }
   }, [boxFragmentReplicaId, documentWriteReport, onDocumentChange]);
@@ -962,6 +1030,8 @@ function TextFlowEditorImpl({
   const lastTextSelectionRef = useRef<SavedTextFlowFormatSelection | null>(null);
   const selectionBeforeTransactionRef = useRef<TextFlowSelectionBookmark | null>(null);
   const verticalNavigationXRef = useRef<number | null>(null);
+  /** カーソルを動かすキーが押され、動いた知らせをまだ受けていない。 */
+  const caretKeyPressedRef = useRef(false);
   const [clipboardSession] = useState(() => new TextFlowClipboardSession());
   const previousHistoryRevisionRef = useRef(historyRevision);
   /** Blocks key the history-restore layout effect has already pushed into the editor. */
@@ -989,11 +1059,17 @@ function TextFlowEditorImpl({
   // paid a full textFlowToTiptap() per unit for a value nothing reads. **This dependency list
   // must stay identical to the `useEditor` one below**: if the editor is recreated without
   // recomputing this, the new editor starts from the blocks of an older render.
-  const initialContent = useMemo(
-    () => textFlowToTiptap(blocks),
+  // `useEditor` と同じ依存で作り直す。作られた面に入る中身と、その内容の印を必ず組にする。
+  const { content: initialContent, key: initialContentKey } = useMemo(
+    () => ({ content: textFlowToTiptap(blocks), key: blocksSyncKey }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [mathEnvironment, mathFractionSizing, readOnlyBoxTitle, showPlaceholder, singleBlock],
   );
+  const initialContentKeyRef = useRef(initialContentKey);
+  const createdEditorRef = useRef<TiptapEditor | null>(null);
+  useLayoutEffect(() => {
+    initialContentKeyRef.current = initialContentKey;
+  }, [initialContentKey]);
   const breakGapsRef = useRef<Record<string, number>>(breakGaps ?? {});
   const paginationBeforeIdsRef = useRef<string[]>(paginationBeforeIds ?? []);
   // 区切りの**種別**を受け取り、表示文言はここで解決する
@@ -1028,6 +1104,8 @@ function TextFlowEditorImpl({
   const paginationMarkerLayoutsRef = useRef<Record<string, PageBreakMarkerLayout>>(paginationMarkerLayouts ?? {});
   const columnFlowBlockLayoutsRef = useRef<Record<string, TextFlowColumnBlockLayout>>(columnFlowBlockLayouts ?? {});
   const nodeDisplacementsRef = useRef(nodeDisplacements);
+  const fixedLineBreaksRef = useRef<FixedLineBreaks>(new Map());
+  const getFixedLineBreaks = useCallback(() => fixedLineBreaksRef.current, []);
   const problemNumbers = useProblemNumbers();
   const problemNumbersRef = useRef(problemNumbers);
   const getProblemNumbers = useCallback(() => problemNumbersRef.current, []);
@@ -1290,6 +1368,9 @@ function TextFlowEditorImpl({
         isReplicaSurface: () => isBoxFragmentReplicaRef.current,
         getBreakBeforeMarkerLayouts: getPageBreakMarkerLayouts,
       }),
+      // 固定行の改行は文書の外 (渡されたブロックの `fixedLine`) から、装飾を作るときに読む。
+      // eslint-disable-next-line react-hooks/refs
+      FixedLineBreakExtension.configure({ getBreaks: getFixedLineBreaks }),
       // Column-flow positions are computed outside the editor and read by this
       // decoration plugin without changing the SigmaDoc/Tiptap document.
       // eslint-disable-next-line react-hooks/refs
@@ -1353,19 +1434,14 @@ function TextFlowEditorImpl({
       // ProseMirror の既定のスクロール追従を止める。既定は `overflow` を見ずに全ての祖先へ
       // `scrollTop += moveY` を試みるので、断片の viewport を動かして「見えない場所へ
       // スクロールした状態」を作ってしまう。
-      handleScrollToSelection: (view) => scrollCaretIntoView(view, () => {
-        // この面が見せていない位置へキャレットが動いた (矢印・Home/End・クリック)。
-        // 紙面を動かすのではなく、見せている面へ配り直す。PM の更新中なので次のフレームで。
-        const address = getTextFlowCaretAddress(
-          view.state.doc,
-          view.state.selection.head,
-          DEFAULT_CARET_AFFINITY,
-        );
-        if (address) {
-          window.requestAnimationFrame(() => focusCaretAddress(address));
-        }
-      }),
+      handleScrollToSelection: followCaret,
       handleKeyDown: (view, event) => {
+        // 押し続けると、前の打鍵で動いたカーソルを ProseMirror が知る (`selectionchange`) より先に次の打鍵が来る。
+        // 古い位置から行き先を決めると、ページを跨ぐ枠の切れ目や端で止まる。
+        // WebKit (iPad) の Enter は、ブラウザが先に DOM を割り、ProseMirror がその変化を読む途中で素の Event を渡してくる。
+        // そこで読み直すと割れた後の DOM の位置を拾い、カーソルが段落の先頭へ飛んでから割れる。
+        if (event instanceof KeyboardEvent) readBrowserSelection(view);
+        caretKeyPressedRef.current = CARET_KEYS.has(event.key);
         if (handleTextRunSpanKeyDown(event, view.dom)) {
           return true;
         }
@@ -1538,6 +1614,7 @@ function TextFlowEditorImpl({
       handleDOMEvents: {
         mousedown: () => {
           verticalNavigationXRef.current = null;
+          caretKeyPressedRef.current = false;
           return false;
         },
         compositionstart: (view) => {
@@ -1668,7 +1745,17 @@ function TextFlowEditorImpl({
         dispatchDocumentTextFormatState(activeEditor);
       }
     },
-    onSelectionUpdate: ({ editor: activeEditor }) => {
+    onSelectionUpdate: ({ editor: activeEditor, transaction }) => {
+      if (transaction.getMeta(SELECTION_MIRROR_META)) return;
+      // 数式を書いている人は、本文を選び直していない。教材を入れ直して動いた選択を知らせると、数式が選ばれていないことに
+      // なり、ポインタを乗せたままの数式パレットが閉じる。入力欄はこの面に無いこともある (下の段落が次の面へ移ったとき)。
+      if (editorsTakingDocument.has(activeEditor) && isWritingInlineMath()) return;
+      if (caretKeyPressedRef.current && !transaction.docChanged) {
+        caretKeyPressedRef.current = false;
+        // ProseMirror は、打鍵から 50 ミリ秒を過ぎて知った動きをキーによるものと見なさず、スクロールを頼まない。重い教材や
+        // 遅い機械では毎回過ぎる。ブラウザも紙面を動かすが、ページをまたぐ枠の、切り取られた行が見えている場所は知らない。
+        if (!transaction.scrolledIntoView) followCaret(activeEditor.view);
+      }
       refreshInlineQueries(activeEditor);
       const selectedBlockId = getSelectedTextBlockId(activeEditor);
       const selectionBookmark = getTextFlowSelectionBookmark(activeEditor, verticalNavigationXRef.current);
@@ -1677,8 +1764,10 @@ function TextFlowEditorImpl({
         documentSessionRef.current?.setSelection?.(selectionBookmark);
       }
       if (selectedBlockId) {
-        selectedIdRef.current = selectedBlockId;
-        onSelect(selectedBlockId);
+        const takenIn = editorsTakingDocument.has(activeEditor) && !activeEditor.isFocused;
+        // 従うかは、教材の全体を持つ側が決める。従ったときは `selectedId` で戻ってくる。
+        if (!takenIn) selectedIdRef.current = selectedBlockId;
+        onSelect(selectedBlockId, takenIn);
         refreshSelectedTextBlock(activeEditor.view);
         const { from, to, empty } = activeEditor.state.selection;
         if (!empty && (activeEditor.isFocused || lastTextSelectionRef.current !== "invalidated")) {
@@ -1689,6 +1778,7 @@ function TextFlowEditorImpl({
     onFocus: ({ editor: activeEditor }) => {
       // A deliberate return to the editor establishes a new formatting target.
       lastTextSelectionRef.current = null;
+      clearTextFormatTarget();
       seedPreferredFont(activeEditor);
       // 跨ぎ選択のグループ外エディタ (ヘッダー/フッター・box 継続 fragment・素材ダイアログ)
       // に焦点が移ったら span を解除する。残すと本文に選択帯が出たままになる。
@@ -1718,6 +1808,12 @@ function TextFlowEditorImpl({
       );
     },
     onBlur: ({ editor: activeEditor }) => {
+      if (activeEditor.state.selection.empty) {
+        // 範囲を選んでいない。前に選んでいた範囲へ書式が戻らないよう、その記録を捨ててカーソルを覚える。
+        // 位置は ProseMirror が持ち続けるので写さない (変換の最後の文字は、焦点が離れた後に届くことがある)。
+        lastTextSelectionRef.current = null;
+        holdCaretForTextFormat(activeEditor);
+      }
       window.setTimeout(() => {
         if (!activeEditor.isDestroyed && !activeEditor.isFocused) {
           setSlashCommandQuery(null);
@@ -1728,6 +1824,10 @@ function TextFlowEditorImpl({
     onUpdate: ({ editor: activeEditor, transaction }) => measurePerformance("TextFlowEditor.onUpdate", () => {
       // この入力が新しい書き込みになる。前の書き込みの結果に従う状態は、ここで終わる。
       followsDocumentRef.current = false;
+      // 最後に教材から入れた中身も、開いたときの中身も、もう面に無い。印を残すと、教材が同じ中身へ戻ったときに
+      // 「入れてある」とみなし、打った文字が画面にだけ残る。
+      syncedContentKeyRef.current = null;
+      mountContentKeyRef.current = null;
       // このエディタ自身の編集が始まった時点で、未消化の跨ぎ置換マークは古い (置換がこの
       // ユニットの内容を変えなかったときだけ残る)。放置すると、この編集の blocksSyncKey
       // 変化でタイピング途中の setContent + 古い選択復元が走り、キャレットが飛ぶ。
@@ -2036,8 +2136,16 @@ function TextFlowEditorImpl({
 
   useLayoutEffect(() => {
     if (!editor || editor.isDestroyed) return;
+    // 設定 (先頭の段落だけが持つ見本の文字など) が変わると、Tiptap は面を作り直す。新しい面にあるのは
+    // 作られたときの中身で、前の面へ同期した内容でも、最初に開いたときの内容でもない。
+    if (createdEditorRef.current !== editor) {
+      createdEditorRef.current = editor;
+      mountContentKeyRef.current = initialContentKeyRef.current;
+      syncedContentKeyRef.current = null;
+    }
     const root = readMountedEditorDom(editor);
-    if (root) acknowledgeTextFlowContent(root, mountContentKeyRef.current ?? getTextFlowBlocksSyncKey(blocksRef.current));
+    if (root) acknowledgeTextFlowContent(root,
+      syncedContentKeyRef.current ?? mountContentKeyRef.current ?? getTextFlowBlocksSyncKey(blocksRef.current));
   }, [editor]);
 
   /**
@@ -2056,6 +2164,10 @@ function TextFlowEditorImpl({
    * `setTextFlowContentPreservingSelection` uses `setContent(..., { emitUpdate: false })`, so this
    * cannot loop back through `onUpdate` → `onReplaceTextFlow` and push the undo result onto the
    * history as a fresh change.
+   *
+   * The paper does not follow the caret here (`reveal: false`): every surface takes the restored
+   * content, also when the step changed a figure four pages below the caret. The shell knows what the
+   * step changed and asks the caret router to show it.
    */
   useLayoutEffect(() => {
     if (!editor || previousHistoryRevisionRef.current === historyRevision) {
@@ -2074,7 +2186,7 @@ function TextFlowEditorImpl({
     // 無関係な編集が古い mixed_clipboard_history_* キーで刻印される。
     clipboardSession.resetHistory();
     if (!editor.isDestroyed) {
-      setTextFlowContentPreservingSelection(editor, blocks);
+      setTextFlowContentPreservingSelection(editor, blocks, { reveal: false });
       // Tell the passive sync below that this render's content is already in the editor, so it
       // does not apply the very same blocks a second time (once per unit, after paint).
       syncedContentKeyRef.current = blocksSyncKey;
@@ -2098,7 +2210,7 @@ function TextFlowEditorImpl({
       syncedContentKeyRef.current,
       mountContentKeyRef.current,
       blocksSyncKey,
-    )) {
+    ) || isOlderThanLastWrite()) {
       return;
     }
     if (documentSession) applySharedTextFlowProjection(editor, blocks);
@@ -2106,7 +2218,7 @@ function TextFlowEditorImpl({
     syncedContentKeyRef.current = blocksSyncKey;
     // `blocks` はこのレンダーが渡されたものを使い、同期対象のリビジョンを揃える。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blocksSyncKey, editor, documentSession]);
+  }, [blocksSyncKey, documentSession, drawnWriteVersion, editor]);
 
   // The document did not take this surface's write as written (MISS R26): bring the view back
   // to the document, so the measured DOM and the rendered blocks cannot stay apart. The ordinary
@@ -2158,14 +2270,14 @@ function TextFlowEditorImpl({
     if (!editor || editor.isDestroyed || editor.view.composing || crossEditorSyncRef.current) {
       return;
     }
-    if (areTextFlowBlockIdSequencesEqual(getEditorTextBlockIds(editor), getTextFlowBlockIds(blocks))) {
+    if (areTextFlowBlockIdSequencesEqual(getEditorTextBlockIds(editor), getTextFlowBlockIds(blocks)) || isOlderThanLastWrite()) {
       return;
     }
     setTextFlowContentPreservingSelection(editor, blocks);
     syncedContentKeyRef.current = blocksSyncKey;
     // The key includes all blocks assigned to this render's editing surface.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blocksSyncKey, editor]);
+  }, [blocksSyncKey, drawnWriteVersion, editor]);
 
   useEffect(() => {
     if (!editor) {
@@ -2179,7 +2291,7 @@ function TextFlowEditorImpl({
       syncedContentKeyRef.current,
       mountContentKeyRef.current,
       blocksSyncKey,
-    )) {
+    ) || isOlderThanLastWrite()) {
       return;
     }
     // 以降このエディタの内容はマウント時のものではない (下でこのレンダーの blocks を入れるか、
@@ -2249,7 +2361,7 @@ function TextFlowEditorImpl({
         (shouldSyncFocusedTextFlowContent(getEditorTextBlockIds(editor), blocksRef.current)
           || hasTextFlowBlockKindChange(getEditorTextBlockKinds(editor), blocksRef.current)
           || hasTextFlowBlockAttributeChange(getEditorTextBlockAttributes(editor), blocksRef.current));
-      if (!editor.isDestroyed && (!editor.isFocused || shouldSyncFocusedEditor)) {
+      if (!editor.isDestroyed && (!editor.isFocused || shouldSyncFocusedEditor) && !isOlderThanLastWrite()) {
         applySync(() => {
           setTextFlowContentPreservingSelection(editor, blocksRef.current);
           if (crossEditorSync?.selection) {
@@ -2271,7 +2383,7 @@ function TextFlowEditorImpl({
         window.clearTimeout(retryTimeoutId);
       }
     };
-  }, [blocksSyncKey, editor, syncFocusedContent]);
+  }, [blocksSyncKey, drawnWriteVersion, editor, isOlderThanLastWrite, syncFocusedContent]);
 
   useLayoutEffect(() => {
     if (!editor || editor.isDestroyed) return;
@@ -2331,6 +2443,17 @@ function TextFlowEditorImpl({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, columnFlowBlockLayoutsKey, boxFragmentSourceLayoutsKey, nodeDisplacementsKey]);
+  const fixedLineBreaks = useMemo(() => collectFixedLineBreaks(blocks), [blocks]);
+  const fixedLineBreaksSignature = useMemo(() => fixedLineBreaksKey(fixedLineBreaks), [fixedLineBreaks]);
+  const appliedFixedLineBreaksSignatureRef = useRef("");
+  useLayoutEffect(() => {
+    fixedLineBreaksRef.current = fixedLineBreaks;
+    // 固定行の無い面 (ほとんどの教材) では合図を打たない。
+    if (!editor || editor.isDestroyed || appliedFixedLineBreaksSignatureRef.current === fixedLineBreaksSignature) return;
+    appliedFixedLineBreaksSignatureRef.current = fixedLineBreaksSignature;
+    dispatchTextFlowDecorationRefresh(editor.view, new Set(["fixedLines"]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, fixedLineBreaksSignature]);
   useEffect(() => {
     headingNumbersRef.current = headingNumbers;
     if (editor && !editor.isDestroyed) {
@@ -2592,7 +2715,7 @@ function TextFlowEditorImpl({
           scrollCaretIntoView(editor.view);
         }
       },
-      applyCaret: (selection) => {
+      applyCaret: (selection, reveal) => {
         if (editor.isDestroyed) {
           return false;
         }
@@ -2600,7 +2723,7 @@ function TextFlowEditorImpl({
         if (!restored.applied) {
           return false;
         }
-        focusTextFlowSurface(editor, restored.activeMarks);
+        focusTextFlowSurface(editor, restored.activeMarks, { reveal });
         selectedIdRef.current = selection.head.blockId;
         onSelectRef.current(selection.head.blockId);
         return true;
@@ -2894,15 +3017,17 @@ function TextFlowEditorImpl({
       })) {
         return;
       }
+      const holdsCaret = (candidate: TiptapEditor) => holdsCaretForTextFormat(candidate) && isCaretInBlock(candidate, selectedId);
       const candidates = getCaretSurfaces().map(handle => ({
         editor: handle.editor,
         focused: handle.editor.isFocused,
+        holdsCaret: holdsCaret(handle.editor),
         replica: handle.surface.kind === "fragmentReplica",
         ownsSelectedBlock: !!selectedId && handle.ownsBlock(selectedId),
       }));
       // Standalone rich-text surfaces can opt out of the caret registry.
       if (!candidates.some(candidate => candidate.editor === editor)) {
-        candidates.push({ editor, focused: editor.isFocused, replica: !!boxFragmentReplicaId,
+        candidates.push({ editor, focused: editor.isFocused, holdsCaret: holdsCaret(editor), replica: !!boxFragmentReplicaId,
           ownsSelectedBlock: !!selectedId && textFlowBlocksContainId(blocks, selectedId) });
       }
       const bodyHasFocus = !!window.document.activeElement?.closest(".ProseMirror");
@@ -2915,9 +3040,11 @@ function TextFlowEditorImpl({
         const hasFragmentRange = getBoxFragmentSelectionRanges().some(range => editor.view.dom.contains(range.commonAncestorContainer));
         // An idle tab's caret / selected-block fallback is not a selection to
         // return to. Cross-unit ranges were handled by the span path above.
-        if (!hasSavedRange && !hasFragmentRange) return;
+        if (!hasSavedRange && !hasFragmentRange && !holdsCaret(editor) && !isBlockChosenForTextFormat(selectedId)) return;
       }
-      const options = resolveTextFlowFormatCommandOptions(editor, selectedId, lastTextSelectionRef.current);
+      const atCaret = isCaretScopedTextFormatCommand(detail.command)
+        && !isBlockChosenForTextFormat(selectedId) && isCaretInBlock(editor, selectedId);
+      const options = resolveTextFlowFormatCommandOptions(editor, selectedId, lastTextSelectionRef.current, atCaret);
       if (!options) return;
       if (detail.focusOnly && options.selection) editor.commands.setTextSelection(options.selection);
       if (!detail.focusOnly) applyTextFormatCommand(editor, {
@@ -2928,8 +3055,12 @@ function TextFlowEditorImpl({
         // Inline formatting keeps the current focus and must not request scrollIntoView.
         focusEditor: detail.command === "blockStyle",
       });
+      // カーソルに用意した書式は次に打つ字から効くので、本文へ戻る。大きさだけは、欄で ↑↓ を
+      // 続けて押せるよう Enter (restoreFocus) を待つ。
+      const returnsToCaret = atCaret && !options.selection && !editor.isFocused
+        && detail.command !== "fontSize" && detail.command !== "fontSizeStep";
       // PM restores its held selection and focuses with preventScroll synchronously.
-      if (restoreFocus) editor.view.focus();
+      if (restoreFocus || returnsToCaret) editor.view.focus();
 
       dispatchDocumentTextFormatState(editor);
 
@@ -3265,8 +3396,10 @@ function TextFlowEditorImpl({
           event.stopPropagation();
           return;
         }
+        // 枠の続きの複製も、本文の連なりの一部として同じ追跡に渡す。
+        const runGroupId = textRunGroupId ?? (editor ? getFragmentTextRunGroupId(editor) : null);
         if (
-          !editor || !textRunGroupId || event.button !== 0 || event.defaultPrevented
+          !editor || !runGroupId || event.button !== 0 || event.defaultPrevented
           || event.metaKey || event.ctrlKey || event.altKey
           || isDirectControlTarget(event.target)
           || (event.target instanceof Element && event.target.closest("[contenteditable='false']"))
@@ -3277,9 +3410,7 @@ function TextFlowEditorImpl({
         // 連続クリックの preventDefault によって追跡が始まらず、押したままでも範囲が伸びない。
         verticalNavigationXRef.current = null;
         clearBoxFragmentSelection();
-        if (!startBoxFragmentPointerSelection(event, editor)) {
-          startTextRunPointerSelection(event, editor, textRunGroupId);
-        }
+        startTextRunPointerSelection(event, editor, runGroupId);
       }}
       onKeyDownCapture={(event) => {
         const button = getClosestBoxActionButton(event.target);
@@ -3510,6 +3641,7 @@ export type TextFlowDecorationRefreshKind =
   | "changes"
   | "columnFlow"
   | "comments"
+  | "fixedLines"
   | "gaps"
   | "headingNumbers"
   | "guards"
@@ -3540,6 +3672,9 @@ function dispatchTextFlowDecorationRefresh(
   }
   if (kinds.has("gaps")) {
     transaction.setMeta(paginationGapKey, stamp);
+  }
+  if (kinds.has("fixedLines")) {
+    transaction.setMeta(fixedLineBreakKey, stamp);
   }
   if (kinds.has("headingNumbers")) {
     transaction.setMeta(headingNumberingKey, stamp);
@@ -3839,10 +3974,17 @@ function validateTextFlowFormatSelection(
     ? saved : "invalidated";
 }
 
+/** 範囲を選ばず、カーソルだけがそのブロックにあるか。 */
+function isCaretInBlock(editor: TiptapEditor, blockId: string | null): boolean {
+  return !!blockId && editor.state.selection.empty && getSelectedTextBlockId(editor) === blockId;
+}
+
+/** `atCaret`: 焦点の無い面でも、選択中のブロック全体ではなく、置いてあるカーソルに書式を用意する。 */
 export function resolveTextFlowFormatCommandOptions(
   editor: TiptapEditor,
   selectedId: string | null,
   lastSelection: SavedTextFlowFormatSelection | null,
+  atCaret = false,
 ): TextFormatCommandOptions | null {
   lastSelection = validateTextFlowFormatSelection(editor.state.doc, lastSelection);
   // Invalidated offsets must not fall through to an entire block or a projected
@@ -3871,7 +4013,7 @@ export function resolveTextFlowFormatCommandOptions(
       const to = getTextFlowSelectionPosition(editor, lastSelection.head);
       if (from === null || to === null || !isValidTextFormatSelection({ from, to }, editor.state.doc.content.size)) return null;
       selection = { from, to };
-    } else {
+    } else if (!atCaret) {
       const selectedRange = getTextBlockRange(editor.state.doc, selectedId);
       selection = selectedRange
         ? { from: selectedRange.from, to: selectedRange.to }
@@ -4435,6 +4577,7 @@ function createTextFlowSelection(
 export function focusTextFlowSurface(
   editor: TiptapEditor,
   activeMarks: readonly ProseMirrorMark[] | null,
+  { reveal = true }: { reveal?: boolean } = {},
 ): void {
   // `view.focus()` は内部で引数なしの `dom.focus()` を呼ぶ。先に同じ DOM を
   // preventScroll 付きでフォーカスし、ブラウザのネイティブスクロールを発生させない。
@@ -4451,7 +4594,7 @@ export function focusTextFlowSurface(
   // 配り直したキャレットは ProseMirror のスクロール追従を通らない (transaction に
   // `scrollIntoView` を立てていない)。焦点を取った面で必ず可視域へ入れる。既に見えていれば
   // 差分 0 で何も動かさないので、ユーザーのスクロール位置を奪わない。
-  scrollCaretIntoView(editor.view);
+  if (reveal) scrollCaretIntoView(editor.view);
 }
 
 /**
@@ -4729,14 +4872,32 @@ function focusTextFlowCaretAtClientPoint(
   return true;
 }
 
+/** 教材の中身を入れている最中の面。その間に選択は末尾へ動いて戻るが、人が選び直したのではない。 */
+const editorsTakingDocument = new WeakSet<TiptapEditor>();
+
+function takeDocument(editor: TiptapEditor, write: () => void): void {
+  editorsTakingDocument.add(editor);
+  try {
+    write();
+  } finally {
+    editorsTakingDocument.delete(editor);
+  }
+}
+
+/** 焦点のある面なら、入れ直した後も焦点を持つ。`reveal: false` なら、カーソルが見えていなくても紙面を動かさない。 */
 export function setTextFlowContentPreservingSelection(
   editor: TiptapEditor,
   blocks: TextFlowBlock[],
+  { reveal = true }: { reveal?: boolean } = {},
 ): void {
   if (sessionProjectionEditors.has(editor)) {
     applySharedTextFlowProjection(editor, blocks);
     return;
   }
+  takeDocument(editor, () => resetTextFlowContent(editor, blocks, reveal));
+}
+
+function resetTextFlowContent(editor: TiptapEditor, blocks: TextFlowBlock[], reveal: boolean): void {
   countPerformanceEvent("TextFlowEditor.fullProjectionReset");
   const selection = getTextFlowSelectionBookmark(editor, null);
   const wasFocused = editor.isFocused;
@@ -4747,13 +4908,16 @@ export function setTextFlowContentPreservingSelection(
         : null
     )
     : null;
+  const previousDoc = editor.state.doc;
   editor.commands.setContent(textFlowToTiptap(blocks), { emitUpdate: false });
   const measuredDom = readMountedEditorDom(editor);
   if (measuredDom) acknowledgeTextFlowContent(measuredDom, getTextFlowBlocksSyncKey(blocks));
   if (selection) {
     const restored = applyTextFlowSelectionBookmark(editor, selection);
     if (restored.applied && wasFocused) {
-      focusTextFlowSurface(editor, restored.activeMarks);
+      focusTextFlowSurface(editor, restored.activeMarks, { reveal });
+    } else if (wasFocused) {
+      placeCaretBesideRemovedBlock(editor, previousDoc, selection.head.blockId);
     }
   }
   if (activeMarks && editor.state.selection.empty) {
@@ -4761,12 +4925,48 @@ export function setTextFlowContentPreservingSelection(
   }
 }
 
+/**
+ * カーソルの居たブロックが無くなったら、すぐ手前 (無ければすぐ後ろ) に残ったブロックへ移す。`setContent` は選択を面の
+ * 末尾へ落とすので、そのままだと次の 1 文字が何ページも下に入る。
+ */
+function placeCaretBesideRemovedBlock(
+  editor: TiptapEditor,
+  previousDoc: ProseMirrorModelNode,
+  blockId: string,
+): void {
+  const previousIds = getCaretBlockIds(previousDoc);
+  const remaining = new Set(getCaretBlockIds(editor.state.doc));
+  const at = previousIds.indexOf(blockId);
+  const above = previousIds.slice(0, Math.max(at, 0)).findLast((id) => remaining.has(id));
+  const beside = above ?? previousIds.slice(at + 1).find((id) => remaining.has(id));
+  if (at < 0 || !beside) {
+    return;
+  }
+  const address: CaretAddress = {
+    affinity: DEFAULT_CARET_AFFINITY,
+    blockId: beside,
+    kind: "text",
+    offset: above ? Number.MAX_SAFE_INTEGER : 0,
+  };
+  applyTextFlowSelectionBookmark(editor, { anchor: address, head: address, preferredX: null });
+}
+
+/** カーソルを置けるブロックの id を、文書の並びで返す。 */
+function getCaretBlockIds(doc: ProseMirrorModelNode): string[] {
+  const ids: string[] = [];
+  doc.descendants((node, position) => {
+    const address = node.isTextblock ? getTextFlowCaretAddress(doc, position + 1, DEFAULT_CARET_AFFINITY) : null;
+    if (address) ids.push(address.blockId);
+  });
+  return ids;
+}
+
 /** Bind a logical CRDT projection to this view with mapped ProseMirror positions.
  * Continuations still dispatch through FragmentEditSession; they own no Y.Doc.
  */
 export function applySharedTextFlowProjection(editor: TiptapEditor, blocks: TextFlowBlock[]): void {
   const selection = editor.isFocused ? sessionProjectionEditors.get(editor)?.getSelection?.() : null;
-  applyEditorDocumentProjection(editor, textFlowToTiptap(blocks), selection);
+  takeDocument(editor, () => applyEditorDocumentProjection(editor, textFlowToTiptap(blocks), selection));
   const dom = readMountedEditorDom(editor);
   if (dom) acknowledgeTextFlowContent(dom, getTextFlowBlocksSyncKey(blocks));
 }

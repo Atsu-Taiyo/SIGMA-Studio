@@ -9,6 +9,8 @@ import {
   normalizeListIndentEm,
   normalizeOrderedListMarkerStyle,
   inlineNodesToPlainText,
+  listItemBody,
+  listItemBodyFields,
   PROBLEM_AREA_ORDER,
   type ProblemNode,
   type ProblemAreaBlock,
@@ -195,7 +197,23 @@ function withCarriedBlockFields<T extends TextFlowBlock>(
   keepNodeSpaceAfter = false,
 ): T {
   const paginated = withPagination(block, previous?.pagination);
-  return keepNodeSpaceAfter ? paginated : withSpaceAfter(paginated, previous?.spaceAfterPx);
+  const spaced = keepNodeSpaceAfter ? paginated : withSpaceAfter(paginated, previous?.spaceAfterPx);
+  return withFixedLine(spaced, previous);
+}
+
+/**
+ * 固定行は編集面 (PM) に載せない。SigmaDoc 側だけが持ち、同じ id の段落へ載せ直す。分割の後半
+ * (`previous` が無い) と段落でなくなったブロックは持たない。編集で外す判断は
+ * `releaseEditedFixedLines` が、問題の中の並びを見て行う。
+ */
+function withFixedLine<T extends TextFlowBlock>(block: T, previous: TextFlowBlock | undefined): T {
+  if (block.type !== "paragraph") return block;
+  const fixedLine = previous?.type === "paragraph" ? previous.fixedLine : undefined;
+  if (fixedLine) return { ...block, fixedLine };
+  if (!("fixedLine" in block)) return block;
+  const next = { ...block };
+  delete (next as { fixedLine?: unknown }).fixedLine;
+  return next;
 }
 
 function withPagination<T extends TextFlowBlock>(block: T, pagination: PaginationHints | undefined): T {
@@ -486,8 +504,9 @@ function listItemNodeToTiptapNode(item: ListItemNode): TiptapNode {
         },
         content: inlineNodesToTiptapNodes([...capInlineNodesForEditorLayout(item.children).children]),
       },
-      ...(item.continuations ?? []).map(textFlowBlockToTiptapNode),
-      ...(item.nested ?? []).map(listNodeToTiptapNode),
+      ...listItemBody(item).map((entry) => (
+        entry.kind === "nested" ? listNodeToTiptapNode(entry.block) : textFlowBlockToTiptapNode(entry.block)
+      )),
     ],
   };
 }
@@ -929,15 +948,20 @@ function tiptapListItemNodeToSigmaNode(node: TiptapNode): ListItemNode {
   const children = tiptapTextBlockChildren(firstBody).filter(node => isNonEmptyInlineNode(node) || (node.type === "text" && (node.fontSize !== undefined || node.fontFamily !== undefined)));
   const align = normalizeTextAlign(firstBody?.attrs?.textAlign);
   const spaceAfterPx = normalizeBlockSpaceAfterPx(firstBody?.attrs?.listItemSpaceAfterPx);
-  const continuations = bodyBlocks
-    .filter((_, index) => index !== firstTextBlock)
-    .map(tiptapNodeToTextBlock)
-    .filter((body): body is ListItemContinuationNode => (
-      body.type === "paragraph" || body.type === "heading" || body.type === "divider"
-    ));
-  const nested = (node.content ?? [])
-    .filter(isTiptapListNode)
-    .map(tiptapListNodeToTextBlock);
+  // 続きの文と入れ子のリストは、編集面に並んだ順のまま残す (入れ子の後にも文を続けられる)。
+  const body = (node.content ?? []).flatMap((child): Array<ListItemContinuationNode | ListNode> => {
+    if (child === firstBody) {
+      return [];
+    }
+    if (isTiptapListNode(child)) {
+      return [tiptapListNodeToTextBlock(child)];
+    }
+    if (!bodyBlocks.includes(child)) {
+      return [];
+    }
+    const block = tiptapNodeToTextBlock(child);
+    return block.type === "paragraph" || block.type === "heading" || block.type === "divider" ? [block] : [];
+  });
 
   return {
     type: "listItem",
@@ -945,8 +969,7 @@ function tiptapListItemNodeToSigmaNode(node: TiptapNode): ListItemNode {
     children,
     ...(align && align !== "left" ? { align } : {}),
     ...(spaceAfterPx ? { spaceAfterPx } : {}),
-    ...(continuations.length > 0 ? { continuations } : {}),
-    ...(nested.length > 0 ? { nested } : {}),
+    ...listItemBodyFields(body),
   };
 }
 

@@ -7,14 +7,16 @@ import {
   Check,
   LayoutTemplate,
   Loader2,
-  PenLine,
   Plus,
-  Search,
+  SearchX,
   Trash2,
 } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Icon } from "@/components/ui/Icon";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { SearchField } from "@/components/ui/SearchField";
+import { TextField } from "@/components/ui/TextField";
 
 import { PagedThumbnailRenderer } from "@/components/print/paged-render/PagedThumbnailRenderer";
 import { getAppRuntime } from "@/lib/runtime";
@@ -321,7 +323,7 @@ export function TemplateGallery({
             aria-label={t("template.searchPlaceholder")}
             onChange={setSearch}
             onKeyDown={(event) => {
-              if (event.key === "Escape" && search && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+              if (event.key === "Escape" && search) {
                 event.stopPropagation();
                 setSearch("");
               }
@@ -333,7 +335,7 @@ export function TemplateGallery({
               disabled={busy || !selectedWorkspaceId}
               onClick={() => void saveCurrentAsTemplate()}
             >
-              {busy ? <Loader2 className="save-state-spinner" size={14} aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />}
+              {busy ? <Loader2 className="save-state-spinner" size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
               <span>{t("action.saveCurrentDocument")}</span>
             </Button>
           )}
@@ -352,11 +354,12 @@ export function TemplateGallery({
               ))}
             </div>
           ) : visibleTemplates.length === 0 ? (
-            <div className="template-gallery-empty">
-              <span className="template-gallery-empty-icon" aria-hidden="true">{searchActive ? <Search size={20} /> : <LayoutTemplate size={20} />}</span>
-              <strong>{searchActive ? t("template.noMatches") : t("template.emptyTitle")}</strong>
-              {!searchActive && <span>{mode === "insert" ? t("template.emptyInsert") : t("template.emptyCreate")}</span>}
-            </div>
+            <EmptyState
+              className="template-gallery-empty"
+              icon={searchActive ? SearchX : LayoutTemplate}
+              message={searchActive ? t("template.noMatches") : t("template.emptyTitle")}
+              detail={searchActive ? undefined : mode === "insert" ? t("template.emptyInsert") : t("template.emptyCreate")}
+            />
           ) : (
             <div className="template-gallery-grid">
               {visibleTemplates.map((template) => (
@@ -383,8 +386,8 @@ export function TemplateGallery({
 
                   {editingId === template.id && (
                     <div className="template-gallery-card-rename">
-                      {/* Esc は名前の変更だけを取り消す (ダイアログは閉じない)。変換を確定する Enter では保存しない。 */}
-                      <input
+                      {/* Esc は名前の変更だけを取り消す (ダイアログは閉じない)。 */}
+                      <TextField size="sm"
                         type="text"
                         value={editingName}
                         aria-label={t("template.editName")}
@@ -392,9 +395,6 @@ export function TemplateGallery({
                         data-owns-escape=""
                         onChange={(event) => setEditingName(event.target.value)}
                         onKeyDown={(event) => {
-                          if (event.nativeEvent.isComposing || event.keyCode === 229) {
-                            return;
-                          }
                           if (event.key === "Enter") {
                             event.preventDefault();
                             void renameTemplate(template);
@@ -421,7 +421,7 @@ export function TemplateGallery({
                         setEditingName(template.name);
                       }}
                     >
-                      <PenLine size={14} aria-hidden="true" />
+                      <Icon name="rename" size={14} />
                     </IconButton>
                     <IconButton
                       label={t("action.deleteShort")}
@@ -472,7 +472,7 @@ function TemplateThumbnail({ template }: { template: TemplateItem }) {
   return (
     <>
       {current.failed
-        ? <span className="template-gallery-card-fallback"><LayoutTemplate size={24} /></span>
+        ? <span className="template-gallery-card-fallback"><LayoutTemplate size={18} /></span>
         : <span className="template-gallery-card-shimmer ui-shimmer-surface" />}
       {!current.failed && (
         // 公式テンプレートは指針・解答まで含めた紙面が見本なので、それも見える版で描く。

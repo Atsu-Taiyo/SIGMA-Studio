@@ -17,6 +17,7 @@ const NOT_ID_REFERENCES: Record<string, string> = {
   authorId: "a user who wrote a comment",
   byCellId: "computed results of a table's formulas, keyed by cell; never saved",
   docId: "the document itself",
+  layerId: "the handwriting layer of a line in the editor (lib/notebook-ink.ts); never saved",
   mentionUserId: "a user mentioned in a comment",
   styleId: "a box style from the style catalog",
 };

@@ -48,6 +48,20 @@ describe("workspace layout owner", () => {
     expect(owner.getWorkspaceLayout().groups).toHaveLength(1);
     expect(owner.getWorkspaceLayout().lastDocumentFileId).toBe("one");
   });
+  it("hands even the last material tab to the closing code, which decides what happens to it", () => {
+    let owner!: ReturnType<typeof useWorkspaceTabCoordination>;
+    const close = vi.fn(async () => {});
+    function Probe() {
+      owner = useWorkspaceTabCoordination({ initialDocumentId: "one", getActiveFileId: () => "one", setOpenFileIds: vi.fn(), openDocumentInWorkspace: vi.fn(async () => {}), closeDocumentTab: close, rememberPaneHandoff: vi.fn(), noteLayoutChange: vi.fn() });
+      return null;
+    }
+    act(() => root.render(<Probe />));
+    const [last] = owner.getWorkspaceLayout().groups[0].tabs;
+    act(() => owner.closeWorkspaceGroupTab("group-1", last));
+    expect(close).toHaveBeenCalledExactlyOnceWith("one");
+    act(() => owner.closeWorkspaceGroupTab("group-1", { ...last, id: "document:gone", kind: "document", fileId: "gone" }));
+    expect(close).toHaveBeenCalledOnce();
+  });
   it("counts every tab change, selecting an AI tab included, so startup does not take it back", async () => {
     // Choosing an AI tab while startup was loading used to be undone: only replacing the shown material counted.
     let changes = 0;
@@ -78,5 +92,62 @@ describe("workspace layout owner", () => {
     }
     expect(open).not.toHaveBeenCalled();
     expect(screen.activateDocument).not.toHaveBeenCalled();
+  });
+
+  describe("「ほかを閉じる」", () => {
+    function mount(activeFileId: string, open: (fileId: string, options?: DocumentTabOpenOptions) => Promise<void>) {
+      let owner!: ReturnType<typeof useWorkspaceTabCoordination>;
+      const setOpenFileIds = vi.fn();
+      const discardClosedDrafts = vi.fn(async () => {});
+      function Probe() {
+        owner = useWorkspaceTabCoordination({ initialDocumentId: activeFileId, getActiveFileId: () => activeFileId, setOpenFileIds, openDocumentInWorkspace: open, closeDocumentTab: vi.fn(async () => {}), rememberPaneHandoff: vi.fn(), noteLayoutChange: vi.fn(), discardClosedDrafts });
+        return null;
+      }
+      act(() => root.render(<Probe />));
+      const base = createSingleGroupWorkspaceLayout(["one", "two", "three"], activeFileId);
+      act(() => owner.setWorkspaceLayout({ ...base, groups: [{ ...base.groups[0], tabs: [...base.groups[0].tabs, aiWorkspaceTab("room", "one")] }] }));
+      return { owner: () => owner, setOpenFileIds, discardClosedDrafts };
+    }
+    const tabIds = (owner: ReturnType<typeof useWorkspaceTabCoordination>) => owner.getWorkspaceLayout().groups.map((group) => group.tabs.map((tab) => tab.id));
+
+    it("閉じるのが前に出ている教材だけなら、そのまま閉じ、作ったままの教材を消す処理に閉じた教材を渡す", async () => {
+      const open = vi.fn(async () => {});
+      const { owner, setOpenFileIds, discardClosedDrafts } = mount("two", open);
+      await act(async () => owner().closeOtherWorkspaceGroupTabs("group-1", owner().getWorkspaceLayout().groups[0].tabs[1]));
+      expect(open).not.toHaveBeenCalled();
+      expect(tabIds(owner())).toEqual([["document:two"]]);
+      expect(setOpenFileIds).toHaveBeenLastCalledWith(["two"]);
+      expect(discardClosedDrafts).toHaveBeenCalledExactlyOnceWith(["one", "three"]);
+    });
+
+    it("編集中の教材を閉じるときは、タブを押したときと同じ開く処理で保存してから閉じる", async () => {
+      const open = vi.fn(async (_fileId: string, options?: DocumentTabOpenOptions) => { options?.onOpened?.(); });
+      const { owner, discardClosedDrafts } = mount("one", open);
+      await act(async () => owner().closeOtherWorkspaceGroupTabs("group-1", owner().getWorkspaceLayout().groups[0].tabs[2]));
+      expect(open).toHaveBeenCalledExactlyOnceWith("three", expect.objectContaining({ nextOpenFileIds: ["three"] }));
+      expect(tabIds(owner())).toEqual([["document:three"]]);
+      expect(owner().getWorkspaceLayout().lastDocumentFileId).toBe("three");
+      expect(discardClosedDrafts).toHaveBeenCalledExactlyOnceWith(["one", "two"]);
+    });
+
+    it("保存できずに開く処理が断ったら、どのタブも閉じず、何も消さない", async () => {
+      const open = vi.fn(async () => {});
+      const { owner, discardClosedDrafts } = mount("one", open);
+      const before = owner().getWorkspaceLayout();
+      await act(async () => owner().closeOtherWorkspaceGroupTabs("group-1", before.groups[0].tabs[2]));
+      expect(open).toHaveBeenCalledOnce();
+      expect(owner().getWorkspaceLayout()).toBe(before);
+      expect(discardClosedDrafts).not.toHaveBeenCalled();
+    });
+
+    it("AI のタブには使わない", async () => {
+      const open = vi.fn(async () => {});
+      const { owner, discardClosedDrafts } = mount("one", open);
+      const before = owner().getWorkspaceLayout();
+      await act(async () => owner().closeOtherWorkspaceGroupTabs("group-1", before.groups[0].tabs[3]));
+      expect(owner().getWorkspaceLayout()).toBe(before);
+      expect(open).not.toHaveBeenCalled();
+      expect(discardClosedDrafts).not.toHaveBeenCalled();
+    });
   });
 });

@@ -6,7 +6,6 @@ import {
   getSelectionRotationPivot,
   getShapeRotation,
   getShapeRotationPivot,
-  hitTestShape,
   hitTestSolidEdgeAtPagePoint,
   insertLinePointAt,
   isEditableLineKind,
@@ -32,6 +31,7 @@ import {
   isShapeEditPolicyLockedInTree,
   isShapeLockedInTree
 } from "./grouping";
+import { createOverlayShapeId } from "./ids";
 import {
   getOverlayTool,
   type InsertTool,
@@ -79,7 +79,6 @@ interface Dependencies {
     "pagePointFromClient"
     | "getOverlaySnapThreshold"
     | "getShapeAtPoint"
-    | "getOpenStrokeShapeAtPoint"
   >;
   drawing: Pick<OverlayPointerDrawingPort, "getSnappedDrawingPoint" | "finishCurveDrawing">;
   focusOverlayCanvas: () => void;
@@ -117,7 +116,7 @@ export function useOverlayPointerStart({
     setSolidEdge,
     duplicateSelectedShapes,
   } = selection;
-  const { pagePointFromClient, getOverlaySnapThreshold, getShapeAtPoint, getOpenStrokeShapeAtPoint } = geometry;
+  const { pagePointFromClient, getOverlaySnapThreshold, getShapeAtPoint } = geometry;
   const { getSnappedDrawingPoint, finishCurveDrawing } = drawing;
   const captureDragPointer = session.capturePointer;
 
@@ -133,7 +132,7 @@ export function useOverlayPointerStart({
     }
     transitionMode({
       type: "startInsertDrag",
-      tool,
+      tool: { ...tool, draftShapeId: createOverlayShapeId() },
       start: isPointSnappedInsertDragTool(tool) ? getSnappedDrawingPoint(point) : point,
       points: tool.command === "freehand" ? [point] : undefined,
     });
@@ -183,7 +182,7 @@ export function useOverlayPointerStart({
     }
 
     setSelectedShapeIds([]);
-    transitionMode({ type: "startCurveDrawing", tool, point });
+    transitionMode({ type: "startCurveDrawing", tool: { ...tool, draftShapeId: createOverlayShapeId() }, point });
   }, [finishCurveDrawing, focusOverlayCanvas, getSnappedDrawingPoint, modeRef, pagePointFromClient, setSelectedShapeIds, suppressNextShapeDoubleClickRef, transitionMode]);
 
   const handleCurveDrawingDoubleClick = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
@@ -340,9 +339,9 @@ export function useOverlayPointerStart({
     const point = pagePointFromClient(event.clientX, event.clientY);
     if (!target?.closest("[data-overlay-shape-id]")) {
       focusOverlayCanvas();
-      const hitOpenStrokeShape = getOpenStrokeShapeAtPoint(point);
-      if (hitOpenStrokeShape) {
-        startShapePointerInteraction(event, hitOpenStrokeShape, point);
+      const hitShape = getShapeAtPoint(point, event.pointerType);
+      if (hitShape) {
+        startShapePointerInteraction(event, hitShape, point);
         return;
       }
       if (selectedRegion && !event.shiftKey && !event.metaKey && !event.ctrlKey &&
@@ -353,7 +352,7 @@ export function useOverlayPointerStart({
       }
       beginEmptySpacePointerInteraction(event, point);
     }
-  }, [graphFillPickShapeId, modeRef, pagePointFromClient, startInsertDragFromEvent, handleCurveInsertPointerDown, focusOverlayCanvas, getOpenStrokeShapeAtPoint, selectedRegion, beginEmptySpacePointerInteraction, startShapePointerInteraction]);
+  }, [graphFillPickShapeId, modeRef, pagePointFromClient, startInsertDragFromEvent, handleCurveInsertPointerDown, focusOverlayCanvas, getShapeAtPoint, selectedRegion, beginEmptySpacePointerInteraction, startShapePointerInteraction]);
 
   /**
    * 図形の DIV が受け取った押下。押された DIV が持ち主だとは決めつけず、必ず幾何で選び直す
@@ -383,7 +382,7 @@ export function useOverlayPointerStart({
     }
 
     const point = pagePointFromClient(event.clientX, event.clientY);
-    const targetShape = getShapeAtPoint(point, 8) ?? getOpenStrokeShapeAtPoint(point);
+    const targetShape = getShapeAtPoint(point, event.pointerType);
     if (!targetShape) {
       // DIV には当たったがインクには当たっていない (円弧の内側など)。図形の中に置かれた
       // 操作系 — AI ロックの停止ボタンのような — だけは素通しし、それ以外は空白面と同じに扱う。
@@ -392,9 +391,6 @@ export function useOverlayPointerStart({
         return;
       }
       beginEmptySpacePointerInteraction(event, point);
-      return;
-    }
-    if (targetShape.type === "graph2dShape" && !hitTestShape(targetShape, point, 0)) {
       return;
     }
 
@@ -410,7 +406,7 @@ export function useOverlayPointerStart({
     }
 
     startShapePointerInteraction(event, targetShape, point);
-  }, [beginEmptySpacePointerInteraction, captureDragPointer, focusOverlayCanvas, getOpenStrokeShapeAtPoint, getShapeAtPoint, graphFillPickShapeId, handleCurveInsertPointerDown, modeRef, pagePointFromClient, selectShape, startInsertDragFromEvent, startShapePointerInteraction, transitionMode]);
+  }, [beginEmptySpacePointerInteraction, captureDragPointer, focusOverlayCanvas, getShapeAtPoint, graphFillPickShapeId, handleCurveInsertPointerDown, modeRef, pagePointFromClient, selectShape, startInsertDragFromEvent, startShapePointerInteraction, transitionMode]);
 
   const handleResizePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>, handle: ResizeHandle) => {
     event.preventDefault();
@@ -477,6 +473,7 @@ export function useOverlayPointerStart({
     }
 
     const point = pagePointFromClient(event.clientX, event.clientY);
+    setAdjustmentDragReadoutPointerPosition(point);
     transitionMode({
       type: "startRotate",
       shapes: selectedShapes,
@@ -484,7 +481,7 @@ export function useOverlayPointerStart({
       startAngle: angleFromCenter(center, point),
     });
     captureDragPointer(event);
-  }, [captureDragPointer, editPolicyLockedShapeIdsRef, focusOverlayCanvas, notifyEditPolicyBlocked, pagePointFromClient, selectedIdsRef, shapesRef, transitionMode]);
+  }, [captureDragPointer, editPolicyLockedShapeIdsRef, focusOverlayCanvas, notifyEditPolicyBlocked, pagePointFromClient, selectedIdsRef, setAdjustmentDragReadoutPointerPosition, shapesRef, transitionMode]);
 
   const handleAnchorPointerDown = useCallback((event: ReactPointerEvent<HTMLButtonElement>, shape: OverlayShape, origin: OverlayPoint) => {
     if (event.button !== 0 || shape.locked) {

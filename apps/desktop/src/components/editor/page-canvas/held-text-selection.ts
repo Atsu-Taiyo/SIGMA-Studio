@@ -9,6 +9,8 @@ export function hasHeldCanvasTextSelection(canvas: HTMLElement | null, activeEle
   return getCaretSurfaces().some(({ editor }) => (
     canvas.contains(editor.view.dom)
     && !editor.state.selection.empty
+    // 枠の続きに写した選択は、本文の面の選択の写し。元が消えた後の写しを「選択中」と数えない。
+    && !editor.view.dom.hasAttribute("data-selection-mirror")
     && (chromeFocused || (includeSpan && (editor.view.dom.hasAttribute("data-text-run-span") || editor.view.dom.hasAttribute("data-box-fragment-span"))))
   ));
 }

@@ -4,7 +4,6 @@ import {
   Columns2,
   Columns3,
   Columns4,
-  FileCog,
   FileMinus,
   FileText,
   Files,
@@ -24,6 +23,7 @@ import { Inline, Stack } from "@/components/ui/layout";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { Select } from "@/components/ui/Select";
 import { SettingsField, SettingsRow, SettingsSection, Switch } from "@/components/ui/settings";
+import { Segmented } from "@/components/ui/Segmented";
 import {
   applyPageMarginPreset,
   expandMarginsForRunningRegions,
@@ -36,6 +36,7 @@ import {
   isWhiteboardPageLayout,
   MAX_PAGE_NUMBER_START,
   normalizePageLayout,
+  PAGE_BACKGROUNDS,
   PAGE_MARGIN_PRESETS_MM,
   setPageMarginMm,
   getRunningRegionPageRange,
@@ -104,6 +105,7 @@ export function PageSettingsDialog({
   hasContent,
 }: PageSettingsDialogProps) {
   const t = useT("settings");
+  const tEditor = useT("editor");
   const tShape = useT("shape");
   const tCommon = useT("common");
   useSettingsEntryFocus(focusEntryId);
@@ -189,12 +191,7 @@ export function PageSettingsDialog({
       ariaLabel={t("page.title")}
     >
       <ModalHeader
-        title={(
-          <span className={styles.title}>
-            <FileCog size={18} aria-hidden="true" />
-            <span>{t("page.title")}</span>
-          </span>
-        )}
+        title={t("page.title")}
         onClose={onClose}
       />
 
@@ -243,6 +240,17 @@ export function PageSettingsDialog({
                     </SettingsField>
                   ) : null}
                 </div>
+                {!isWhiteboard && (
+                  <SettingsField label={t("page.paperBackground")} htmlFor="page-background">
+                    <Select
+                      id="page-background"
+                      className={styles.select}
+                      value={draft.background ?? "none"}
+                      options={PAGE_BACKGROUNDS.map(value => ({ value, label: tEditor(`notebook.papers.${value}`) }))}
+                      onChange={value => update(current => ({ ...current, background: PAGE_BACKGROUNDS.find(item => item === value) }))}
+                    />
+                  </SettingsField>
+                )}
                 {draft.preset === "custom" ? (
                   <div className={styles.fieldGrid} data-columns="2">
                     <MmField
@@ -275,12 +283,11 @@ export function PageSettingsDialog({
                     id="page-settings-margins"
                     title={t("page.margins")}
                     actions={(
-                      <div className={styles.segmented} role="group" aria-label={t("page.marginPresets")}>
+                      <Segmented role="group" aria-label={t("page.marginPresets")}>
                         {MARGIN_PRESETS.map((preset) => (
                           <button
                             key={preset}
                             type="button"
-                            className={styles.segment}
                             aria-pressed={activeMarginPreset === preset}
                             title={formatMarginPreset(PAGE_MARGIN_PRESETS_MM[preset])}
                             onClick={() => update((current) => applyPageMarginPreset(current, preset))}
@@ -288,7 +295,7 @@ export function PageSettingsDialog({
                             {t(MARGIN_PRESET_LABEL_KEYS[preset])}
                           </button>
                         ))}
-                      </div>
+                      </Segmented>
                     )}
                   >
                     <div className={styles.fieldGrid} data-columns="4">

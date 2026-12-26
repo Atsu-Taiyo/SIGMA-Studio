@@ -17,9 +17,9 @@ description: "問題文・導入文・解答・解説・ヒント（コメント
 | `solution` | 解答・解説 | 「解答」エリア |
 | `hints` | ヒント（画面上の「コメント」） | 「コメント」エリア |
 
-- `edit_problem` には段落・見出し・リストを渡す。`prompt` `solution` `hints` は複数ブロックにできる。`solution` のみ囲みも使える。例：`{"type":"boxBlock","styleId":"itembox","title":"要点","blocks":[{"type":"paragraph","text":"両辺の符号を確かめる。"}]}`。生徒版で隠す解説は本文の `insert_content` に出さない。
+- `edit_problem` には段落・見出し・リストを渡す。`prompt` `solution` `hints` は複数ブロックにできる。`solution` のみ囲み枠も使える。例：`{"type":"boxBlock","styleId":"itembox","title":"要点","blocks":[{"type":"paragraph","text":"両辺の符号を確かめる。"}]}`。生徒版で隠す解説は本文の `insert_content` に出さない。
 - 解説だけ2段にするには `solution` に見出しと段落を作り、保存後に段落の ID を調べる。見出しを除いた連続する段落を `update_column_layout` の `scope:"blocks"` と `blockIds` で指定する。段の切り替えは次の段の最初の段落に `pagination:{"break":true}` を付ける。
-- 問題番号は本文順で自動的に付く。編集画面の「解答」などの区分名は印刷されない。解答つきの紙面は `solution` の先頭に「解法」などの見出しを置く。
+- 問題番号は本文順で自動的に付く。編集画面の「解答」などの区分名は印刷されない。解答を `solution` に入れるか、問題の後にまとめて本文に書くかは「よい紙面」の「解答の場所」に従う。`solution` に入れて紙面に出すときは、先頭に「解答」などの見出しを置く。
 - 新規作成では `edit.frame` に `{"enabled":true}` を指定すると `prompt` が枠で囲まれる。導入文の行の表示はアプリの問題設定で変更する。
 
 ## 新規作成（create）
@@ -37,15 +37,16 @@ description: "問題文・導入文・解答・解説・ヒント（コメント
 - `targetId` は problem のID、またはその内側のブロックID。指定した項目だけが変わり、指定しない項目と problem のIDは保たれる。
 - `solution` `hints` `lead` は空配列で消せる。`answer` は null か空の `answerText` / `answerTex` で消せる。`answer` `answerText` `answerTex` は1つだけ指定する。
 - 紙面だけ直す場合は本文を再送しない。例：`{"action":"update","targetId":"ai_problem_1","areaLayout":{"prompt":{"minHeightMm":35,"paddingPx":{"top":8,"right":12,"bottom":8,"left":12}}},"frame":{"enabled":true},"numbering":{"value":3}}` を `edit` に渡す。各領域の最小高さは本文込みの mm、内側余白は4辺セットの px。`numbering.value:null` で自動採番に戻す。下書きの差分と生徒版・講師版の紙面を確かめる。
-- 解説を書き足すなら `solution` に**既存ブロック＋新ブロック**を渡す（渡した配列が丸ごと置き換わる）。先に `get_blocks` で現状を読み、残す段落・囲み・囲みの中身は ID を保つ。図表のアンカーも確認する。
+- 解説を書き足すなら `solution` に**既存ブロック＋新ブロック**を渡す（渡した配列が丸ごと置き換わる）。先に `get_blocks` で現状を読み、残す段落・囲み枠・その中身は ID を保つ。図表のアンカーも確認する。
 - 1か所の文言修正なら、`edit_text` の patch（`replace_text`）で差分だけ送る。problem 全体を作り直さない。
 - 改ページ指定は `pagination:{break:true}`。解除は `pagination:null`。
 
 ## 書き方
 
 - 問題文は条件・設問・答え方（「最も簡単な形で」「小数第2位まで」）が分かる形にする。条件は元資料のとおりに写し、変えない。
-- 解説は、方針 → 計算 → 結論の順に短く。式変形は1行ずつ paragraph に分け、式の途中の説明文を数式の `\text{}` へ押し込まない。
+- 式の途中の説明文を数式の `\text{}` へ押し込まない。解説の順序と式の並べ方は「よい紙面」に従う。
 - 解答欄に入れる `answer` は最終結果だけ。途中式は `solution` に置く。
+- 記入欄は、広さだけなら `areaLayout.prompt.minHeightMm`、罫線が要るなら全角の「＿」を行いっぱいに並べた段落にする（空白に下線を引くと空欄として指摘される）。
 - 図が要る問題は、problem を作ってから、`insert_svg_image`（図）/ `insert_graph`（グラフ）/ `insert_table`（表）を `targetId` に problem のID、`area` に置き先（prompt など）を指定して入れる。図は本文と独立した画像レイヤーなので、書き込み欄や本文と重ならない位置か確認する。
 - 数学的な内容（計算結果、場合分け、答えの形）は、書いたあとにもう一度自分で検算する。
 

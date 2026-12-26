@@ -8,7 +8,7 @@ import type {
 } from "./overlay-model";
 import type { InlineNode } from "./model";
 import { normalizeBlockSpaceAfterPx } from "./application/block-space-after";
-import { normalizeCodeBlockTheme } from "./model/blocks";
+import { normalizeCodeBlockTheme, normalizeListItemNestedAfter } from "./model/blocks";
 import { isAllowedOverlayAssetSource, normalizeOverlayAssetSource } from "./asset-source";
 import { isSafeCssColor, isSafeCssFontFamily, SAFE_FALLBACK_COLOR } from "./css-safety";
 import { normalizeOverlayGroups } from "./overlay-group-normalization";
@@ -28,10 +28,11 @@ const SHAPE_KEYS = [
 ] as const;
 const SHAPE_PROP_KEYS: Record<OverlayShape["type"], readonly string[]> = {
   group: ["w", "h", "name"],
-  geo: ["strokeScale", "hitTestMode", "w", "h", "geo", "polygonSides", "baseSides", "solidPoints", "solidEdgeDash", "solidEdgeSize", "apexX", "headLengthRatio", "shaftRatio", "radius", "fill", "color", "fillColor", "strokeOpacity", "fillOpacity", "labelColor", "dash", "dashPattern", "size", "label"],
+  geo: ["roughness", "roundedDiamond", "strokeScale", "hitTestMode", "w", "h", "geo", "polygonSides", "baseSides", "solidPoints", "solidEdgeDash", "solidEdgeSize", "apexX", "headLengthRatio", "shaftRatio", "radius", "fill", "color", "fillColor", "strokeOpacity", "fillOpacity", "labelColor", "dash", "dashPattern", "size", "label"],
   arc: ["strokeScale", "kind", "r", "rx", "ry", "startAngle", "endAngle", "arrowheadScale", "arrowheadStart", "arrowheadEnd", "fill", "fillColor", "fillOpacity", "fillPattern", "color", "strokeOpacity", "dash", "dashPattern", "size"],
-  arrow: ["strokeScale", "start", "end", "arrowheadScale", "arrowheadStart", "arrowheadEnd", "fill", "color", "strokeOpacity", "labelColor", "dash", "dashPattern", "size", "label"],
-  line: ["strokeScale", "hitTestMode", "kind", "points", "closed", "arrowheadScale", "arrowheadStart", "arrowheadEnd", "fill", "fillColor", "fillOpacity", "fillPattern", "color", "strokeOpacity", "labelColor", "dash", "dashPattern", "size", "label"],
+  arrow: ["roughness", "strokeScale", "start", "end", "arrowheadScale", "arrowheadStart", "arrowheadEnd", "fill", "color", "strokeOpacity", "labelColor", "dash", "dashPattern", "size", "label"],
+  // `ink` は編集面だけの線 (保存前に lib/notebook-ink.ts の withInkShapes が `ink` と層に畳む)。
+  line: ["ink", "roughness", "strokeScale", "hitTestMode", "kind", "points", "closed", "arrowheadScale", "arrowheadStart", "arrowheadEnd", "fill", "fillColor", "fillOpacity", "fillPattern", "color", "strokeOpacity", "labelColor", "dash", "dashPattern", "size", "label"],
   text: ["w", "h", "blocks", "color", "fontSize", "size", "textScaleX", "textWrap", "fill", "fillColor", "fillOpacity", "strokeColor", "strokeOpacity", "dash", "strokeWidth"],
   image: ["assetId", "w", "h", "crop", "tikz"],
   callout: ["w", "h", "radius", "tail", "blocks", "color", "fontSize", "size", "dash", "strokeWidth"],
@@ -40,6 +41,7 @@ const SHAPE_PROP_KEYS: Record<OverlayShape["type"], readonly string[]> = {
   chemicalStructureShape: ["w", "h", "spec"],
   tableShape: ["w", "h", "table"],
   chartShape: ["w", "h", "spec", "sourceTableShapeId", "dataSnapshot"],
+  inkLayer: ["chunkId"],
 };
 
 export function createEmptyOverlaySnapshot(): OverlaySnapshot {
@@ -531,6 +533,7 @@ function canonicalizeOverlayShape(shape: OverlayShape): OverlayShape {
     props.end = canonicalizePoint(shape.props.end);
   } else if (shape.type === "line") {
     props.points = shape.props.points.map(canonicalizePoint);
+    if (shape.props.ink) props.ink = structuredClone(shape.props.ink);
   } else if (shape.type === "image" && shape.props.crop) {
     props.crop = {
       topLeft: canonicalizePoint(shape.props.crop.topLeft),
@@ -631,7 +634,8 @@ function canonicalizeOverlayTextBlock(block: OverlayTextBlock): OverlayTextBlock
         ...pickDefined({
           ...(item as unknown as Record<string, unknown>),
           spaceAfterPx: normalizeBlockSpaceAfterPx(item.spaceAfterPx),
-        }, ["type", "id", "align", "spaceAfterPx"]),
+          nestedAfter: normalizeListItemNestedAfter(item.nestedAfter),
+        }, ["type", "id", "align", "spaceAfterPx", "nestedAfter"]),
         children: item.children.map(canonicalizeInlineNode),
         ...(item.continuations === undefined
           ? {}
@@ -694,6 +698,7 @@ function canonicalizeOverlayAnchor(anchor: NonNullable<OverlayShape["anchor"]>):
         },
       }),
       ...(anchor.reserveSpace === undefined ? {} : { reserveSpace: anchor.reserveSpace }),
+      ...(anchor.follow === undefined ? {} : { follow: anchor.follow }),
     };
   }
   if (anchor.type === "shape") {

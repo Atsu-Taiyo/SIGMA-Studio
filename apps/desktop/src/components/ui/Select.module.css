@@ -38,9 +38,9 @@
 }
 
 .field:focus-visible {
-  border-color: var(--border-strong);
+  border-color: var(--accent);
   outline: none;
-  box-shadow: 0 0 0 2px var(--surface-strong);
+  box-shadow: var(--shadow-focus-ring);
 }
 
 .field:disabled {
@@ -123,7 +123,7 @@
   gap: var(--space-xs);
   min-height: 28px;
   padding: 3px var(--space-sm) 3px 4px;
-  border-radius: 7px;
+  border-radius: var(--radius-tool);
   outline: none;
   cursor: pointer;
   user-select: none;

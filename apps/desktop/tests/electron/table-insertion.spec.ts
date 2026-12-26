@@ -40,8 +40,6 @@ test("click and drag table placement survive real Electron storage and an app re
     await page.evaluate(() => localStorage.setItem("sigma-studio:ui-locale", "ja"));
     await page.reload();
     await expect(page.locator("[data-startup-splash]")).toHaveCount(0, { timeout: 60_000 });
-    const onboarding = page.locator('[data-ui-layout-choice="docs"]');
-    if (await onboarding.isVisible()) await onboarding.click();
     await expect(page.getByRole("button", { name: "表", exact: true }).first()).toBeVisible();
     expect(await page.evaluate(() => window.desktopAPI?.isDesktop)).toBe(true);
     if (DEV_URL) expect(new URL(page.url()).origin).toBe(new URL(DEV_URL).origin);

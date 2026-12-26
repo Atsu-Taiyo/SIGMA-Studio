@@ -69,6 +69,7 @@ Sigma CLI (`sigma.cjs`) を作って配るときの手順と、本番との互�
 
 インストーラと自動更新メタデータは同じバージョンのビルドから作成します。
 公開前に対象コミット・検証結果・配布ファイルを確認し、公開後はインストールと更新を検証してください。
+公開・配信確認と後続検証がすべて完了したら、ローカルに残った今回分の再生成可能な一時ビルドを `pnpm run release:clean-scratch --version <版> --scope pc`（事前に `--dry-run` で確認）で削除し、前後空き容量と保護・保留内容を報告してください（詳細は [testing-strategy.md](testing-strategy.md#配布後のクリーンアップ毎回必須)）。
 既存のタグや配布物を、ソースの移行に伴って自動的に変更・削除しないでください。
 
 WindowsのStore版（AppX）はMicrosoft Storeが更新を管理します。アプリ側ではGitHub経由の
@@ -81,10 +82,40 @@ WindowsのStore版（AppX）はMicrosoft Storeが更新を管理します。ア�
 Microsoft Storeへのアップロード・審査提出・状態確認は、ビルドとは独立した
 [Microsoft Storeへの提出と審査](windows-store-deployment.md) を参照してください。
 
+正式Releaseを公開すると、**Microsoft Store continuous delivery** がAppXを作って審査に出します（毎時41分にも確認します）。
+commitがエラーコード `InvalidState` だけの `CommitFailed` になったときは、このCDが作った同じ版の下書きに限り、
+版ごとに1回だけ自動で下書きを消し、2時間あけて次の毎時の確認で出し直します。2回目も失敗したら下書きを残してActionsを失敗にするので、
+Partner Centerで原因を確かめて手動で復旧します。条件・数え方・待つ時間の理由・ログに出す内容は
+[CommitFailedからの自動の出し直し](windows-store-deployment.md#commitfailedからの自動の出し直し) にあります。
+
 署名用の `MAC_CSC_LINK`・`MAC_CSC_KEY_PASSWORD`、公証用の `APPLE_ID`・`APPLE_APP_SPECIFIC_PASSWORD`・`APPLE_TEAM_ID` をリポジトリSecretsに設定します。
 配布物の混入検査には `RELEASE_CONTENT_RULES` を設定します。値は正規表現文字列のJSON配列で、ソースへ含めません。Releaseビルドでは設定がない場合も検査に失敗します。
 同じリポジトリの下書きReleaseへのアップロードには、workflowの `contents: write` と `GITHUB_TOKEN` を使います。
 署名と混入検査はインストーラのアップロード前に実行されます。全OSのビルドと配布物を確認した後、下書きを公開します。
+
+## エラーの記録 (Sentry)
+
+デスクトップ版は、落ちたとき (main・画面・GPUなど子プロセスのネイティブのクラッシュ) と捕まえていない例外を Sentry へ送ります。実装は `apps/desktop/electron/crash-reporting*.ts`、送る前に消す処理は `src/lib/diagnostics/report-scrub.ts` です。
+
+- DSN はビルド時の `SIGMA_SENTRY_DSN` だけから main bundle に埋め込みます (`build-electron.mjs`)。無ければ何も送りません。開発版 (パッケージしていない起動) とテストは DSN があっても送りません。
+- エラーの文・発生箇所・直前の操作の記録からは、送る前に、教材の本文・AIへの指示と返事 (引用された文字列・console の breadcrumb・局所変数)、パスのユーザー名、メールアドレス、トークン類、IPアドレス、PC名を消します。決まった形 (引用符で囲まれた文字列など) を探して消すので、引用符の無い教材の文などは残ることがあります。設定「エラーの記録を送る」(既定はオン) を切ると、その場から新しい記録を送りません。
+- エラーがなくても、Sentry の既定の連携 (MainProcessSession) が起動ごとの記録を送ります。中身は起動の日時、使っていた時間、終わり方、エラーの件数、版です。
+- アプリ全体・画面・GPUなどの子プロセスがネイティブに落ちたときは、その瞬間のメモリの一部 (minidump) も添付して送ります。main が落ちた分は次の起動で送ります。minidump には上の消す処理が効かないので、開いていた教材・入力中の文・AIとのやりとりなどの断片が混ざることがあります。最初の起動のお知らせ (`chrome.diagnostics`) と設定の説明 (`settings.app.diagnostics`) でもそう伝えているので、送る中身を変えたら文も合わせます。
+- Sentry のコードは別の束 `dist-electron/crash-reporting-sentry.cjs` にあり、送る起動のときだけ読みます。送る起動で増える時間は、main の最初の約0.1秒 (多くは crashReporter の起動) です。
+- 手元のログは `userData/logs/sigma-studio-YYYY-MM-DD.log` (1ファイル1MB、7日、合計16MBまで)。「ヘルプ > Export Logs…」か設定の「ログを出力する」で、版の情報と一緒に ZIP にします。
+- 送らない起動 (DSN なし・開発版・設定で切ったとき) では、minidump を手元の `userData/CrashpadLocal` にだけ残します。Sentry は始まるときに既定の `userData/Crashpad` の minidump をすべて送って消すので、場所を分けています。`crashReporter.start` は、送る起動では Sentry、送らない起動では `crash-reporting.ts` が1度だけ呼びます。
+- 送る起動の途中で設定を切った後に落ちた分も、後で設定を戻しても送りません。minidump は `userData/CrashpadLocal/opted-out` (新しい20件まで) に移し、終わらなかった起動の記録は消します (`crash-dump-files.ts`)。
+- 実アプリでの確認は `tests/electron/local-crash-records.spec.ts` (送らない起動) と `tests/electron/crash-reporting.spec.ts`・`tests/electron/crash-reporting-opt-out.spec.ts` (送る起動と、途中で切った起動)。後の2つは、`SIGMA_STUDIO_CRASH_REPORTING=force` と仮の `SIGMA_SENTRY_DSN` で開発版を送らせ、手元の受け口で中身を確かめます。
+
+リリースの設定:
+
+| 置き場所 | 名前 | 用途 |
+| --- | --- | --- |
+| Secrets | `SIGMA_SENTRY_DSN` | 送り先。無ければ送らない配布物になる |
+| Secrets | `SENTRY_AUTH_TOKEN` | ソースマップと Windows のデバッグ情報を送る。無ければ飛ばす |
+| Variables | `SENTRY_ORG`・`SENTRY_PROJECT` | 送り先の組織とプロジェクトの slug |
+
+トークンがあると、Release は `SIGMA_STUDIO_ELECTRON_SOURCEMAP`・`SIGMA_STUDIO_RENDERER_SOURCEMAP` でソースマップを作り、`scripts/sentry-release-artifacts.mjs sourcemaps` で送ってから消します (配布物には入れません)。Windows の実行ファイルと DLL のデバッグ情報は afterPack (`finalize-desktop-package.cjs`) で送ります。Electron 本体の記号は、Sentry のプロジェクト設定で Electron の記号サーバーを有効にして引きます。
 
 ## npmパッケージの公開準備
 

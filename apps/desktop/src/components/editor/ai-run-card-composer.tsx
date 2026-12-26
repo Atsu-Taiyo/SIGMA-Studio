@@ -51,6 +51,7 @@ import  {
   MentionedDocumentChip,
   SigmaDocMentionPopover,
   createAiEditAttachmentFromFile,
+  splitHeicFiles,
   createMentionedDocumentContext,
   filterAiResourceSlashCandidates,
   filterSigmaDocMentionCandidates,
@@ -323,8 +324,11 @@ export function AiRunCardComposer({
     updateQueriesFromInput(event.currentTarget.value, event.currentTarget.selectionStart);
   };
 
-  const addFileAttachments = async (files: File[]) => {
+  const addFileAttachments = async (requestedFiles: File[]) => {
+    const { accepted: files, heic } = splitHeicFiles(requestedFiles);
+    const heicError = heic.length > 0 ? t("composer.heicUnsupported", { replace: { name: heic[0].name } }) : null;
     if (files.length === 0) {
+      if (heicError) setError(heicError);
       return;
     }
     const remaining = MAX_AI_EDIT_ATTACHMENTS - attachments.length;
@@ -337,7 +341,7 @@ export function AiRunCardComposer({
         files.slice(0, remaining).map((file) => createAiEditAttachmentFromFile(file, "file")),
       );
       setAttachments((current) => [...current, ...next].slice(0, MAX_AI_EDIT_ATTACHMENTS));
-      setError(files.length > remaining ? t("composer.attachmentLimit", { replace: { max: MAX_AI_EDIT_ATTACHMENTS } }) : null);
+      setError(heicError ?? (files.length > remaining ? t("composer.attachmentLimit", { replace: { max: MAX_AI_EDIT_ATTACHMENTS } }) : null));
     } catch {
       setError(t("composer.fileReadFailed"));
     }
@@ -640,7 +644,7 @@ export function AiRunCardComposer({
               </MenuTrigger>
               <MenuContent className="ai-chat-add-menu" side="top" align="start" sideOffset={8} aria-label={t("composer.addContext")}>
                 <MenuItem onSelect={() => fileInputRef.current?.click()}>
-                  <Paperclip size={15} aria-hidden="true" />
+                  <Paperclip size={14} aria-hidden="true" />
                   <span>{t("composer.addFile")}</span>
                 </MenuItem>
               </MenuContent>
@@ -678,7 +682,7 @@ export function AiRunCardComposer({
                     modelId={selectedModel} modelLabel={selectedModelLabel}
                     effortLabel={!builtIn && reasoningEffortSupported ? selectedReasoningEffortLabel : null} t={t}
                   />
-                  {!builtIn && <ChevronDown size={12} />}
+                  {!builtIn && <ChevronDown size={14} />}
                 </button>
               </MenuTrigger>
               <MenuContent
@@ -716,7 +720,7 @@ export function AiRunCardComposer({
             label={t("composer.send")}
             onClick={submit}
           >
-            <ArrowUp size={16} strokeWidth={2.5} aria-hidden="true" />
+            <ArrowUp size={16} aria-hidden="true" />
           </IconButton>
         </div>
       </div>
