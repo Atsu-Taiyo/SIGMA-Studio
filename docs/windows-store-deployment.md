@@ -118,8 +118,10 @@ descriptionやreleaseNotesは前回のままなので、機能・申告・掲載
    Windowsジョブ自身が `windows-store` Environmentを使い、識別情報をSecretsから直接渡します。
    配布内容の機密情報検査、Windows Electronの保存・再読込テスト、manifest検証を通します。
 4. 同じrunの成功した作成jobが返したartifact IDとSHA-256だけを受け渡し、別runnerで再検証します。
-5. Store状態を再確認してからアップロード・審査提出します。
+5. Store状態を再確認してから下書きを作り、その記録（artifact）を残してからアップロード・審査提出します。
    既定は審査通過後の公開を保留する `Manual` です。`WINDOWS_STORE_PUBLISH_MODE=Immediate` の場合は自動公開します。
+6. commitが `InvalidState` だけの `CommitFailed` になったら、版ごとに1回だけ下書きを消し、
+   2時間あけて次の毎時の確認で出し直します（[CommitFailedからの自動の出し直し](#commitfailedからの自動の出し直し)）。
 
 GitHub ReleaseへAppXを手動追加したり、run ID・ハッシュを手で入力する必要はありません。
 Store APIキーは状態確認・提出のstepだけに渡し、パッケージ作成・テストには渡しません。
@@ -129,7 +131,7 @@ Store APIキーは状態確認・提出のstepだけに渡し、パッケージ�
 公開イベントを起こさないため、この定期確認で拾います（GitHubの混雑時は遅れることがあります）。
 前版が受付処理中・審査中・公開処理中なら上書きせず延期し、次の定期確認で再判定します。
 同じ版・新しい版がStoreで公開済みなら何もしません。複数版が待つ場合、定期確認では最新の正式版を選びます。
-未提出下書き、審査失敗、公開保留は自動破棄しません。下書き・失敗は復旧が必要なエラー、
+未提出下書き、審査失敗、公開保留は自動破棄しません（例外は下の `CommitFailed` の1回だけ）。下書き・失敗は復旧が必要なエラー、
 公開保留は保留中の提出として扱います。手動公開または復旧の完了後、次回定期確認で続行します。
 
 Actionsから `verify_only=true`（手動起動の既定値）で実行すると、
@@ -149,19 +151,65 @@ Actionsから `verify_only=true`（手動起動の既定値）で実行すると
 
 commit後は最大約20分、30秒間隔で受付を確認します。時間切れを成功とは扱いません。
 タイムアウトや通信失敗の後は、必ず `status` とPartner Centerを確認してください。
-POSTを自動再試行せず、残った下書きや審査中提出も自動削除しません。
+POSTを自動再試行せず、審査中提出も自動削除しません。残った下書きを消すのは、下の条件をすべて満たす `CommitFailed` だけです。
 同じ版・古い版の再提出は拒否します。APIで作成した下書きはPartner Centerの編集画面で
 変更せず、障害調査後にAPIで復旧するか、明示的に破棄して新しい提出を作る方針を決めます。
-本workflowには無条件削除・commitだけの再実行機能はありません。
+どのworkflowにも無条件削除・commitだけの再実行機能はありません。
 
 状態のログには、Microsoftが定めるエラー・警告のコード名（`InvalidState`、`ServiceError` など）だけを
 `codes=` として出します。一覧にないコードは `Other` と表示し、詳細文は出しません。
 
 `CommitFailed` の提出はそのまま進められず、残っている間はCDが毎回失敗して新版を提出しません。
-コードで原因を確かめ、パッケージ側の問題でなければ **Microsoft Store deployment** を
-`operation=discard-failed` で手動実行します。進行中の提出が `CommitFailed` のときだけ削除し、
-それ以外の状態では何も消しません。その後 **Microsoft Store continuous delivery** を
-`verify_only=false` で実行するか、次回の定期確認で最新の正式版が提出されます。
+
+### CommitFailedからの自動の出し直し
+
+0.2026.977 と 0.2026.1012 は、1回目のcommitがどちらも `InvalidState` だけの `CommitFailed` になり、
+コードもパッケージも変えずに下書きを消して作り直すと受け付けられました。原因は分かっていません。
+そこでCDは、この形の失敗に限り、版ごとに1回だけ自分で下書きを消して出し直します。
+
+**消す条件**（1つでも違う・読めないときは消さずに止まり、Actionsを失敗にします）
+
+- 進行中の提出が、このCDが作った下書きである。CDは下書きを作った直後、commitより前に
+  `windows-store-cd-created-<タグ>-<識別子>` というartifactを残す。識別子は提出IDをClient secretで
+  HMACしたもので、提出IDそのものは公開しない。main上のこのworkflowのschedule・手動実行が作った
+  artifactだけを信用する（PRや別workflowのものは数えない）
+- 状態が `CommitFailed` で、エラーのコードが `InvalidState` の1件だけ（警告は問わない）
+- 下書きのパッケージが今出そうとしている版のAppX（`Sigma-Studio-Store-<版>-x64.appx`、版が読めるときは一致）
+- この版がまだ出し直しを使っていない
+
+公開済みの提出、審査中の提出、Partner Centerで人が作った下書き、手動の **Microsoft Store deployment** で
+作った下書きは対象になりません。Client secretを入れ替えると、それより前の記録とは一致しなくなり、消しません。
+
+**数え方**: 消す前に `windows-store-cd-retry-<タグ>` というartifact（中身は版と識別子だけ）を残し、
+それが見えてから消します。このartifactが1つでもあれば、その版の出し直しは使用済みです。
+artifactは実行をまたいで残るので（保存90日）、毎時のCDや手動の再実行でも2回目は消しません。
+記録した直後に実行が止まった場合は、同じ下書き（識別子が一致）に限って次の実行が消し直します。
+
+**待つ時間**: 消した後、2時間たつまでCDはその版を出しません（Summaryに「〜 UTC 以降の最初の毎時の実行」と出ます）。
+毎時41分の確認なので、実際の出し直しは失敗から2〜3時間後です。2時間にしたのは、分かっている事実のうち
+失敗から受け付けまでが最も短かったのが 0.2026.1012 の約1時間55分（977は約6.5時間）で、
+すぐ出し直して通るかは試していないためです。どちらの回も、消してから出し直すまでの間隔
+（1012は約6分、977は約1時間43分）ではなく、失敗からの経過時間のほうが共通していました。
+
+**2回目も失敗したら**: 下書きは消さずに残し、Actionsを失敗にします。以後の毎時の確認も失敗し続けるので、
+Partner Centerで原因を確かめてから、下の手動の手順で復旧します。
+
+**失敗の中身**: Microsoftの資料は、エラーの `details` を「問題の詳細を示すメッセージ」とだけ説明し、
+公開してよいとはしていません（[状態の取得](https://learn.microsoft.com/en-us/windows/uwp/monetize/get-status-for-an-app-submission)）。
+そのため本文は出さず、手元で決まった種類に当てはめた結果だけを出します:
+`api-hidden-validation`（APIで見せられない検証エラー）、`agreement`（契約・規約の同意）、`overlap`（別の提出との重なり）、
+`package-validation`、`unsupported-feature`（APIが扱えない機能）、`transient-service`（一時的なサービスの失敗）、
+どれにも当たらなければ `unclassified`。相関用の番号（correlation ID など）も、公開してよいとする資料が見つからないので、
+値は出さず「ある・ない」だけを出します。
+値と本文はPartner Centerで確かめてください。審査レポートは件数だけ出します（URLは出しません）。
+
+### 手動での復旧
+
+自動の対象外の `CommitFailed` は、コードで原因を確かめ、パッケージ側の問題でなければ
+**Microsoft Store deployment** を `operation=discard-failed` で手動実行します。進行中の提出が
+`CommitFailed` のときだけ削除し、それ以外の状態では何も消しません。その後
+**Microsoft Store continuous delivery** を `verify_only=false` で実行するか、次回の定期確認で最新の正式版が提出されます。
+手動で消した場合は出し直しの記録が残らないので、2時間の待ちはなく、次の提出が失敗したときはもう1回だけ自動で出し直します。
 
 ## 公開済みバージョンにAppXがない場合
 

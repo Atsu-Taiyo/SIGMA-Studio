@@ -7,7 +7,8 @@ import {
   getShapeRotationPivot,
   getSnappedArcInsertDragPoint,
   getSolidPoints,
-  isSolidShape
+  isSolidShape,
+  shapePointTransform
 } from "@/features/drawing";
 import type {
   PointerEvent as ReactPointerEvent
@@ -138,23 +139,23 @@ export function areGraphViewBoxesEqual(a: Graph2DSpec["viewBox"], b: Graph2DSpec
     a.yMax === b.yMax;
 }
 
+/** ほかの図形に吸い付く点が、紙の上で描かれている所。回転・反転した図形では、点の座標そのままの所には無い。 */
 export function getSnappablePointHandlePagePoint(shape: OverlayShape, handle: PointHandle): OverlayPoint | null {
+  const point = getSnappablePoint(shape, handle);
+  return point ? shapePointTransform(shape)({ x: shape.x + point.x, y: shape.y + point.y }) : null;
+}
+
+function getSnappablePoint(shape: OverlayShape, handle: PointHandle): OverlayPoint | undefined {
   if (shape.type === "geo" && isSolidShape(shape) && handle.type === "solidVertex") {
-    const point = getSolidPoints(shape)[handle.index];
-    return point ? { x: shape.x + point.x, y: shape.y + point.y } : null;
+    return getSolidPoints(shape)[handle.index];
   }
-
   if (shape.type === "line" && handle.type === "line") {
-    const point = shape.props.points[handle.index];
-    return point ? { x: shape.x + point.x, y: shape.y + point.y } : null;
+    return shape.props.points[handle.index];
   }
-
   if (shape.type === "arrow" && handle.type === "arrow") {
-    const point = shape.props[handle.endpoint];
-    return { x: shape.x + point.x, y: shape.y + point.y };
+    return shape.props[handle.endpoint];
   }
-
-  return null;
+  return undefined;
 }
 
 export function getConstrainedInsertDragPoint(

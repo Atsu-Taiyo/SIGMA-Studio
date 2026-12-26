@@ -41,3 +41,4 @@ export {
 } from "./text-flow-boundary";
 
 export { unwrapBoxBlock, type BoxUnwrapResult } from "./unwrap-box";
+export { releaseEditedFixedLines } from "./fixed-line-release";

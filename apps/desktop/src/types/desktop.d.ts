@@ -92,8 +92,24 @@ export type DesktopAiEditChatRoomSaveResult =
   | { ok: true; room: DesktopAiEditChatRoom }
   | { ok: false; error: string };
 
+export type DesktopPdfPreviewFailure = "missing" | "password" | "invalid" | "failed";
+
+/** 送る前の PDF は中身を渡し、送った後は会話に残した PDF を指す。 */
+export type DesktopPdfPreviewSource =
+  | { kind: "draft"; name: string; bytes: Uint8Array }
+  | { kind: "sent"; name: string; roomId: string; attachmentId: string; fileSize: number | null };
+
 export interface DesktopAiEditAPI {
   getGeneratedImage?(runId: string, imageId: string): Promise<{ dataUrl: string | null }>;
+
+  /** 添付した PDF をアプリの中で見る。使い終えたら必ず closePdfPreview を呼ぶ。 */
+  openPdfPreview?(source: DesktopPdfPreviewSource): Promise<{ ok: true; previewId: string } | { ok: false; reason: DesktopPdfPreviewFailure }>;
+  getPdfPreviewPage?(previewId: string, pageNumber: number): Promise<
+    | { ok: true; bytes: Uint8Array; mimeType: string; pageCount: number }
+    | { ok: false; reason: DesktopPdfPreviewFailure }
+  >;
+  openPdfPreviewExternally?(previewId: string): Promise<{ ok: boolean }>;
+  closePdfPreview?(previewId: string): Promise<void>;
 
   run(
     payload: unknown,
@@ -344,6 +360,8 @@ export interface DesktopFileAPI {
   openImportOtherDocument?(): Promise<{ filePath: string; dataBase64: string } | null>;
   /** PDF を読み、ページごとの文字と図を返す (`PdfImportResult`)。描画側で形を検査してから使う。 */
   importPdf?(bytes: Uint8Array, onProgress?: (progress: { page: number; pageCount: number }) => void): Promise<unknown>;
+  /** PDF の1ページ目の絵。取り込む前に見せる。描けない PDF では null。 */
+  pdfFirstPage?(bytes: Uint8Array): Promise<{ bytes: Uint8Array; mimeType: string } | null>;
   saveSigmaDoc(payload: { suggestedName?: string; data: string }): Promise<{ filePath: string } | null>;
   exportTex?: DesktopFileAPI["exportPdf"];
   exportPdf?(payload: DesktopPageExportPayload): Promise<{ filePath: string; pageCount: number } | null>;
@@ -575,6 +593,8 @@ export interface DesktopAppAPI {
   cancelCloseRequest?(): Promise<boolean>;
   /** 描画済みの画面の一部をPNGで返す。撮れなかったときは null。 */
   captureRegion?(request: DesktopCaptureRegionRequest): Promise<DesktopCaptureRegionResult | null>;
+  /** ウィンドウが隠れていても描画を続けさせるか。呼ぶのは `lib/keep-window-drawing.ts` だけ。 */
+  keepDrawing?(keep: boolean): Promise<void>;
 }
 
 export type DesktopUpdatePhase =
@@ -678,7 +698,7 @@ export type DesktopStorageChangeEvent =
       timestamp: number;
       /**
        * 検証済み提案の自動承認による変更なら、その承認を1手のundoへ関連付けるID群と、その保存で書いた
-       * 中身の指紋 (`sigmaDocumentContentFingerprint`)。読んだ版の指紋が一致したときだけ自分の操作とみなす。
+       * 中身の指紋 (`wholeDocumentFingerprint`)。読んだ版の指紋が一致したときだけ自分の操作とみなす。
        */
       autoAppliedWrite?: { proposalIds: string[]; contentFingerprint: string };
     }

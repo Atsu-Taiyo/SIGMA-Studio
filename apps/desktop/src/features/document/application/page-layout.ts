@@ -1,4 +1,5 @@
 import { normalizeColumnRule, type ColumnRule } from "../model/column-rule";
+import { isPageTemplate, PAGE_BACKGROUNDS } from "../model/page-layout";
 import type {
   BoxBlockChildBlock,
   InlineNode,
@@ -29,6 +30,7 @@ import { blockSpaceAfterPx } from "./block-space-after";
 import { normalizeOverlaySnapshot } from "../overlay-snapshot";
 import { normalizeLineHeight } from "./line-height";
 import { DEFAULT_PAGE_NUMBER_START, normalizePageNumberStart } from "./running-region-fields";
+import { requiredSigmaDocVersion } from "../model/version";
 import type { SigmaValidationCode } from "../validation-error";
 
 type PageRunningRegionInput = Partial<PageRunningRegion>;
@@ -184,8 +186,6 @@ export function getPageSizeForPreset(
   };
 }
 
-const PAGE_BACKGROUNDS: readonly PageBackground[] = ["grid", "dots", "none"];
-
 function normalizePageBackground(value: unknown): PageBackground | undefined {
   return PAGE_BACKGROUNDS.includes(value as PageBackground) ? value as PageBackground : undefined;
 }
@@ -226,7 +226,7 @@ export function normalizePageLayout(input?: PageLayoutInput): PageLayout {
       flow: { type: "columns", columnCount: 1, columnGapMm: 0 },
       overlay: normalizePageOverlay(input?.overlay),
       // 未知の値も、フィールドが無い既存の教材も「点」に倒す (現状の見た目を維持する)。
-      background: normalizePageBackground(input?.background) ?? "dots",
+      background: isPageTemplate(input?.background) ? "dots" : normalizePageBackground(input?.background) ?? "dots",
     };
   }
 
@@ -271,7 +271,7 @@ export function ensurePageLayout(document: SigmaDocument): SigmaDocument {
   const pageLayout = expandMarginsForRunningRegions(normalizePageLayout(document.pageLayout));
   return {
     ...document,
-    version: "2.0",
+    version: requiredSigmaDocVersion({ ...document, pageLayout }),
     content: document.content,
     pageLayout,
   };

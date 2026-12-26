@@ -4,6 +4,7 @@ import { sampleDocument } from "@/lib/sample-document";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 import { createPlainTableSpec } from "@/components/editor/overlay-canvas/shapes/table";
 import { grabShapeFromBody } from "./body-overlay-entry";
+import { waitForPointOnPage } from "./hit-testing";
 
 async function armTable(page: Page) {
   await page.getByRole("button", { name: "表", exact: true }).first().click();
@@ -50,6 +51,30 @@ test("an immediate preview buffers a drag completed before the canvas is ready",
   });
   expect(immediate).toEqual({ previewVisible: true, pending: true, solid: "none", actualTables: 0 });
   await expect(page.locator(".overlay-table-shape")).toHaveCount(1);
+  await expect(page.locator(".overlay-table-shape td")).toHaveCount(25);
+  await expect(page.locator(".overlay-table-shape [contenteditable=true]")).toBeFocused();
+  await expect(page.locator("[data-table-placement-feedback]")).toHaveCount(0);
+});
+
+test("the table tool is kept when other work runs while the drawing editor opens", async ({ page }) => {
+  // Chrome holds timers back right after a press, so a render can come between two timers set together.
+  // Leave a gap after each such timer, so that it always does.
+  await page.evaluate(() => {
+    const setTimer = window.setTimeout.bind(window);
+    let setBefore = 0;
+    window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) => {
+      const gap = setBefore * 20;
+      setBefore += 1;
+      queueMicrotask(() => { setBefore = 0; });
+      return setTimer(handler, delay || gap, ...args);
+    }) as typeof window.setTimeout;
+  });
+  await page.getByRole("button", { name: "表", exact: true }).first().click();
+  const sheet = (await page.locator(".page-canvas").first().boundingBox())!;
+  await page.mouse.move(sheet.x + 80, sheet.y + 180);
+  await page.mouse.down();
+  await page.mouse.move(sheet.x + 380, sheet.y + 360, { steps: 4 });
+  await page.mouse.up();
   await expect(page.locator(".overlay-table-shape td")).toHaveCount(25);
   await expect(page.locator(".overlay-table-shape [contenteditable=true]")).toBeFocused();
   await expect(page.locator("[data-table-placement-feedback]")).toHaveCount(0);
@@ -146,14 +171,15 @@ test("clicking a later paragraph in an inactive cell edits that paragraph", asyn
   const staticTable = page.locator('.page-overlay-preview [data-overlay-shape-id="table_multi"]').first();
   const bounds = await staticTable.boundingBox();
   if (!bounds) throw new Error("Seeded table is missing");
-  await grabShapeFromBody(page, { x: bounds.x + 30, y: bounds.y + 30 });
-  await page.mouse.click(bounds.x + 30, bounds.y + 30);
+  // 書式のカードは押した所の右下へ開く。表の右端で入れば、下の行のセルは見えたまま残る。
+  const entry = { x: bounds.x + bounds.width - 20, y: bounds.y + 30 };
+  await grabShapeFromBody(page, entry);
+  await page.mouse.click(entry.x, entry.y);
   const table = page.locator(".overlay-table-shape.editing");
   await expect(table).toBeVisible();
   const second = table.locator('[data-table-content-id="paragraph_second"]');
-  const paragraphBounds = await second.boundingBox();
-  if (!paragraphBounds) throw new Error("Second paragraph is missing");
-  await page.mouse.click(paragraphBounds.x + paragraphBounds.width / 2, paragraphBounds.y + paragraphBounds.height / 2);
+  const spot = await waitForPointOnPage(page, second);
+  await page.mouse.click(spot.x, spot.y);
   await expect(second.locator("[contenteditable=true]")).toBeFocused();
   await page.keyboard.type("X");
   await expect(second).toContainText("X");

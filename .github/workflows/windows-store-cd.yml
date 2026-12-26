@@ -60,6 +60,7 @@ jobs:
       release_tag: ${{ steps.plan.outputs.release_tag }}
       build: ${{ steps.plan.outputs.build }}
       submit: ${{ steps.plan.outputs.submit }}
+      recover: ${{ steps.plan.outputs.recover }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -149,9 +150,12 @@ jobs:
         env:
           WINDOWS_STORE_IDENTITY_NAME: ${{ secrets.WINDOWS_STORE_IDENTITY_NAME }}
           WINDOWS_STORE_PUBLISHER: ${{ secrets.WINDOWS_STORE_PUBLISHER }}
-      - name: Submit the verified release for certification
+      # The draft is recorded before its commit, so a later run can tell CD's own
+      # drafts from ones made in Partner Center (see docs/windows-store-deployment.md).
+      - name: Create the Store draft
+        id: create
         if: needs.plan.outputs.submit == 'true'
-        run: python3 scripts/windows_store.py submit "$RUNNER_TEMP/store-package/Sigma-Studio-Store-${STORE_RELEASE_TAG#v}-x64.appx"
+        run: python3 scripts/windows_store_cd.py create "$RUNNER_TEMP/store-package/Sigma-Studio-Store-${STORE_RELEASE_TAG#v}-x64.appx" "$RUNNER_TEMP/store-cd"
         env:
           WINDOWS_STORE_TENANT_ID: ${{ secrets.WINDOWS_STORE_TENANT_ID }}
           WINDOWS_STORE_CLIENT_ID: ${{ secrets.WINDOWS_STORE_CLIENT_ID }}
@@ -159,10 +163,75 @@ jobs:
           WINDOWS_STORE_APPLICATION_ID: ${{ secrets.WINDOWS_STORE_APPLICATION_ID }}
           WINDOWS_STORE_IDENTITY_NAME: ${{ secrets.WINDOWS_STORE_IDENTITY_NAME }}
           WINDOWS_STORE_PUBLISHER: ${{ secrets.WINDOWS_STORE_PUBLISHER }}
+      - name: Record the draft as created by CD
+        if: needs.plan.outputs.submit == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ steps.create.outputs.record_name }}
+          path: ${{ steps.create.outputs.record_path }}
+          if-no-files-found: error
+          retention-days: 90
+      - name: Submit the verified release for certification
+        id: complete
+        if: needs.plan.outputs.submit == 'true'
+        run: python3 scripts/windows_store_cd.py complete "$RUNNER_TEMP/store-package/Sigma-Studio-Store-${STORE_RELEASE_TAG#v}-x64.appx" "$RUNNER_TEMP/store-cd"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WINDOWS_STORE_TENANT_ID: ${{ secrets.WINDOWS_STORE_TENANT_ID }}
+          WINDOWS_STORE_CLIENT_ID: ${{ secrets.WINDOWS_STORE_CLIENT_ID }}
+          WINDOWS_STORE_CLIENT_SECRET: ${{ secrets.WINDOWS_STORE_CLIENT_SECRET }}
+          WINDOWS_STORE_APPLICATION_ID: ${{ secrets.WINDOWS_STORE_APPLICATION_ID }}
+          WINDOWS_STORE_IDENTITY_NAME: ${{ secrets.WINDOWS_STORE_IDENTITY_NAME }}
+          WINDOWS_STORE_PUBLISHER: ${{ secrets.WINDOWS_STORE_PUBLISHER }}
           WINDOWS_STORE_CERTIFICATION_NOTES: ${{ secrets.WINDOWS_STORE_CERTIFICATION_NOTES }}
+      # First InvalidState-only CommitFailed for this version: delete the draft now;
+      # plan waits 2 hours before the next hourly run submits again. Otherwise red.
+      - name: Discard the draft whose commit failed
+        if: steps.complete.outputs.commit_failed == 'true'
+        uses: ./.github/actions/discard-store-commit-failed
+        with:
+          release_tag: ${{ needs.plan.outputs.release_tag }}
+          github_token: ${{ github.token }}
+          WINDOWS_STORE_TENANT_ID: ${{ secrets.WINDOWS_STORE_TENANT_ID }}
+          WINDOWS_STORE_CLIENT_ID: ${{ secrets.WINDOWS_STORE_CLIENT_ID }}
+          WINDOWS_STORE_CLIENT_SECRET: ${{ secrets.WINDOWS_STORE_CLIENT_SECRET }}
+          WINDOWS_STORE_APPLICATION_ID: ${{ secrets.WINDOWS_STORE_APPLICATION_ID }}
+          WINDOWS_STORE_IDENTITY_NAME: ${{ secrets.WINDOWS_STORE_IDENTITY_NAME }}
+          WINDOWS_STORE_PUBLISHER: ${{ secrets.WINDOWS_STORE_PUBLISHER }}
       - name: Report verification-only completion
         if: needs.plan.outputs.submit != 'true'
         run: echo 'Store CD package handoff verified. No submission was created.' >> "$GITHUB_STEP_SUMMARY"
       - name: Remove temporary package data
         if: always()
-        run: rm -rf -- "$RUNNER_TEMP/store-package"
+        run: rm -rf -- "$RUNNER_TEMP/store-package" "$RUNNER_TEMP/store-cd"
+
+  # A CommitFailed draft found by a later run (for example after the submit job
+  # stopped while polling). Same conditions and lock as the in-job recovery.
+  recover:
+    needs: plan
+    if: needs.plan.outputs.recover == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: windows-store
+    concurrency:
+      group: microsoft-store-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Discard the draft whose commit failed
+        uses: ./.github/actions/discard-store-commit-failed
+        with:
+          release_tag: ${{ needs.plan.outputs.release_tag }}
+          github_token: ${{ github.token }}
+          WINDOWS_STORE_TENANT_ID: ${{ secrets.WINDOWS_STORE_TENANT_ID }}
+          WINDOWS_STORE_CLIENT_ID: ${{ secrets.WINDOWS_STORE_CLIENT_ID }}
+          WINDOWS_STORE_CLIENT_SECRET: ${{ secrets.WINDOWS_STORE_CLIENT_SECRET }}
+          WINDOWS_STORE_APPLICATION_ID: ${{ secrets.WINDOWS_STORE_APPLICATION_ID }}
+          WINDOWS_STORE_IDENTITY_NAME: ${{ secrets.WINDOWS_STORE_IDENTITY_NAME }}
+          WINDOWS_STORE_PUBLISHER: ${{ secrets.WINDOWS_STORE_PUBLISHER }}

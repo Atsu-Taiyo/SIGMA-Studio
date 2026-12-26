@@ -117,17 +117,6 @@
   }
 }
 
-@keyframes ui-panel-in-right {
-  from {
-    opacity: 0;
-    transform: translateX(10px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 @keyframes ui-spin {
   to {
     transform: rotate(360deg);
@@ -163,12 +152,10 @@
 
 /* --- Modal backdrops and dialogs --- */
 
-.file-access-backdrop,
 .desktop-settings-overlay {
   animation: ui-fade-in 140ms ease both;
 }
 
-.file-access-dialog,
 .desktop-settings-modal {
   animation: ui-dialog-in 170ms ease both;
 }
@@ -186,7 +173,6 @@
 .shape-menu button,
 .find-icon-button,
 .find-action-button,
-.outline-list button,
 .print-preview-page-nav-button,
 .toolbar-icon-color,
 .workspace-nav-item {
@@ -277,15 +263,6 @@
   animation: ui-shimmer-sweep 1.8s ease-in-out infinite;
 }
 
-/* --- Outline loading skeleton --- */
-
-.outline-skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 10px 8px;
-}
-
 /* --- Editor canvas loading skeleton and document switching --- */
 
 .editor-canvas {
@@ -346,7 +323,9 @@
   box-shadow: var(--shadow-floating);
 }
 
-.selection-action-popover button {
+/* 書体と大きさのボタンは素の button なので、右クリックのメニューの書式 (.overlay-menu-format) でも帯と同じ形にする。 */
+.selection-action-popover button,
+.overlay-menu-format :is(.selection-toolbar-font, .selection-toolbar-size-value) {
   display: inline-flex;
   min-width: 30px;
   height: 30px;
@@ -362,7 +341,8 @@
 }
 
 .selection-action-popover button:hover,
-.selection-action-popover button:focus-visible {
+.selection-action-popover button:focus-visible,
+.overlay-menu-format :is(.selection-toolbar-font, .selection-toolbar-size-value):is(:hover, :focus-visible) {
   background: var(--surface-muted);
   outline: none;
 }
@@ -434,20 +414,23 @@
   white-space: nowrap;
 }
 
-.selection-action-popover .selection-toolbar-size {
+.selection-action-popover .selection-toolbar-size,
+.overlay-menu-format .selection-toolbar-size {
   display: inline-flex;
   align-items: center;
   gap: 1px;
 }
 
-.selection-action-popover .selection-toolbar-step {
+.selection-action-popover .selection-toolbar-step,
+.overlay-menu-format .selection-toolbar-step {
   min-width: 22px;
   height: 26px;
   padding: 0;
   border-radius: var(--radius-tool-sm);
 }
 
-.selection-action-popover .selection-toolbar-size-value {
+.selection-action-popover .selection-toolbar-size-value,
+.overlay-menu-format .selection-toolbar-size-value {
   min-width: 34px;
   height: 26px;
   padding: 0 4px;
@@ -497,13 +480,18 @@
   line-height: 0;
 }
 
-.selection-action-popover--card:has(> .selection-toolbar-more-anchor) > * {
+/* 「…」の子を持つカードの子 = 「…」とその前後の兄弟。`カード:has(> 「…」) > *` と書くと、
+   ドキュメント全体のスタイルを計算し直させる (document-surface.css の下線の規則の注を参照)。 */
+.selection-action-popover--card > .selection-toolbar-more-anchor,
+.selection-action-popover--card > .selection-toolbar-more-anchor ~ *,
+.selection-action-popover--card > :has(~ .selection-toolbar-more-anchor) {
   margin: 1px;
   line-height: normal;
   vertical-align: middle;
 }
 
-.selection-action-popover--card:has(> .selection-toolbar-more-anchor) > button,
+.selection-action-popover--card > .selection-toolbar-more-anchor ~ button,
+.selection-action-popover--card > button:has(~ .selection-toolbar-more-anchor),
 .selection-action-popover--card:has(> .selection-toolbar-more-anchor) > .shape-menu-anchor {
   display: inline-flex;
 }
@@ -538,7 +526,8 @@
 }
 
 /* 書体: 書体名をその書体で見せる。長い名前は省略する。 */
-.selection-action-popover .selection-toolbar-font {
+.selection-action-popover .selection-toolbar-font,
+.overlay-menu-format .selection-toolbar-font {
   max-width: 104px;
   min-width: 0;
   gap: 2px;
@@ -591,9 +580,7 @@
    四角い帯に見えるように揃える。padding-block はインライン背景を選択帯の
    高さに近づけ、box-decoration-break: clone は複数行の各断片に同じ帯を複製する。 */
 .external-text-range-highlight,
-.external-text-range-inline-math-highlight,
-.ai-reference-text-highlight,
-.ai-reference-inline-math-highlight {
+.external-text-range-inline-math-highlight {
   padding-block: 0.15em;
   background: var(--ai-reference-highlight-background);
   box-decoration-break: clone;
@@ -700,7 +687,6 @@
   background: rgba(245, 158, 11, 0.28);
 }
 
-.page-flow-unit,
 .problem-area-flow-unit,
 [data-page-block] {
   position: relative;
@@ -1614,21 +1600,18 @@
 .shape-menu,
 .color-popover,
 .find-widget,
-.file-access-backdrop,
 .desktop-settings-overlay,
 .slash-command-popover,
 .slash-command-preview,
-.file-access-dialog,
 .desktop-settings-modal,
 .outline-resize-handle,
 .ai-sidebar-panel,
 .editor-canvas,
 .workspace,
-.text-flow-change-removing,
-.text-flow-change-added,
-.ai-apply-removing,
-.ai-apply-added,
-.ai-apply-added-shape {
+.text-flow-editor .text-flow-change-removing,
+.text-flow-editor .text-flow-change-added,
+.overlay-shape.ai-apply-removing-shape,
+.overlay-shape.ai-apply-added-shape {
     animation: none;
     transition: none;
   }

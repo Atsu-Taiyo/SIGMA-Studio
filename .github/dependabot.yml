@@ -3,8 +3,14 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: daily
-    open-pull-requests-limit: 10
+      interval: weekly
+      day: monday
+      time: "03:00"
+      timezone: Asia/Tokyo
+    open-pull-requests-limit: 4
+    # Avoid rebasing every open Dependabot PR on each merge to main, which
+    # previously launched ~200 CI jobs per merge and evicted the 10 GB cache.
+    rebase-strategy: disabled
     # Fetch every workspace manifest so pnpm keeps its complete dependency graph.
     # React 18 fixtures and React 19 consumers must stay on their current majors.
     # Minor/patch updates remain enabled; major migrations need explicit review.
@@ -25,8 +31,23 @@ updates:
       desktop-runtime:
         patterns: ["electron", "electron-builder", "electron-updater"]
       test-toolchain:
-        patterns: ["vitest", "vite", "@vitejs/*", "esbuild"]
+        patterns: ["vitest", "vite", "@vitejs/*", "esbuild", "@playwright/*"]
+      eslint-and-types:
+        patterns: ["eslint*", "@eslint/*", "typescript", "@types/*"]
+        update-types: ["minor", "patch"]
+      minor-and-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+      day: monday
+      time: "03:00"
+      timezone: Asia/Tokyo
+    open-pull-requests-limit: 2
+    rebase-strategy: disabled
+    groups:
+      github-actions:
+        patterns: ["*"]

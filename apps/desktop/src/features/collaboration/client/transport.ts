@@ -80,6 +80,8 @@ export interface RefusalDetails extends AssetRefusalDetails {
   reason?: string;
   /** The document request that was refused (`updates`, `sync`, `approve`, `assets`…), as the server logs it. */
   action?: string;
+  /** The ink chunks a combined ink write (`ink/commit`) was refused for (SigmaDoc 2.1). */
+  chunkIds?: string[];
 }
 
 export class CollaborationHttpError extends Error {
@@ -92,7 +94,8 @@ function documentAction(route: string | undefined): string | undefined {
   return action || undefined;
 }
 
-const ASSET_ID = /^[A-Za-z0-9_-]{1,180}$/;
+/** The name of a shared image: its content (SHA-256) when the share began with it, or a UUID when it was added later. */
+export const ASSET_ID = /^[A-Za-z0-9_-]{1,180}$/;
 function boundedIds(value: unknown, pattern: RegExp): string[] | undefined {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && pattern.test(item)).slice(0, 100) : undefined;
 }
@@ -106,6 +109,7 @@ export async function responseError(response: Response, route?: string): Promise
     && Number.isFinite(Date.parse(body.retryAt)) ? body.retryAt : body.retryAt === null ? null : undefined;
   const missingAssetIds = boundedIds(body.missingAssetIds, ASSET_ID);
   const invalidAssetReferences = boundedIds(body.invalidAssetReferences, /^[^\0]{0,200}$/);
+  const chunkIds = boundedIds(body.chunkIds, /^[A-Za-z0-9_-]{1,120}$/);
   const operationId = typeof body.operationId === "string" && /^[0-9a-f-]{36}$/i.test(body.operationId) ? body.operationId : undefined;
   const reason = readRefusalReason(body.reason);
   const action = documentAction(route);
@@ -116,6 +120,7 @@ export async function responseError(response: Response, route?: string): Promise
     {
       ...(missingAssetIds ? { missingAssetIds } : {}), ...(invalidAssetReferences ? { invalidAssetReferences } : {}), ...(operationId ? { operationId } : {}),
       ...(reason ? { reason } : {}), ...(action ? { action } : {}), ...(retryAt !== undefined ? { retryAt } : {}),
+      ...(chunkIds ? { chunkIds } : {}),
     },
   );
 }

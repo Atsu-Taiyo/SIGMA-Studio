@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
+import type { ImportPlace } from "@/components/transfer/import-kinds";
+import type { OutputFormat } from "@/components/transfer/output-formats";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { deliverHistoryShortcutToFocusedSurface } from "./command-shortcut-targets";
 
@@ -10,9 +12,9 @@ export interface DesktopMenuActionOptions {
   isImeCompositionActive(): boolean;
   runShortcutCommandRef: RefObject<(commandId: "edit.undo" | "edit.redo") => void>;
   createDocumentTab(): unknown;
-  openDocumentViaDesktop(): unknown;
-  exportJson(): unknown;
-  openPrintPreview(): unknown;
+  /** 「取り込む」「出力する」のダイアログ。キーで呼んだときは、そのキーの形式を選んだ状態で開く。 */
+  openImport(wanted?: { kind: string; place: ImportPlace }): unknown;
+  openOutput(format?: OutputFormat): unknown;
   setDesktopSettingsUpdateCheckRequest: Dispatch<SetStateAction<number>>;
   setDesktopSettingsOpen: Dispatch<SetStateAction<boolean>>;
 }
@@ -20,7 +22,7 @@ export interface DesktopMenuActionOptions {
 /** 購読は維持し、確定した最新 render のアクションをネイティブメニューへ配送する。 */
 export function useDesktopMenuActions({
   isDesktopApp, isModalSurfaceOpen, isImeCompositionActive, runShortcutCommandRef,
-  createDocumentTab, openDocumentViaDesktop, exportJson, openPrintPreview,
+  createDocumentTab, openImport, openOutput,
   setDesktopSettingsUpdateCheckRequest, setDesktopSettingsOpen,
 }: DesktopMenuActionOptions) {
 
@@ -52,6 +54,8 @@ export function useDesktopMenuActions({
 
   const desktopMenuHandlersRef = useRef({
     newDocument: () => undefined as unknown,
+    importDocument: () => undefined as unknown,
+    exportDocument: () => undefined as unknown,
     openDocument: () => undefined as unknown,
     saveDocument: () => undefined as unknown,
     printDocument: () => undefined as unknown,
@@ -64,9 +68,11 @@ export function useDesktopMenuActions({
   useEffect(() => {
     desktopMenuHandlersRef.current = {
       newDocument: createDocumentTab,
-      openDocument: openDocumentViaDesktop,
-      saveDocument: exportJson,
-      printDocument: openPrintPreview,
+      importDocument: () => openImport(),
+      exportDocument: () => openOutput(),
+      openDocument: () => openImport({ kind: "sigma", place: "fresh" }),
+      saveDocument: () => openOutput("sigma"),
+      printDocument: () => openOutput("pdf"),
       // Edit メニューの Undo / Redo は ⌘Z / ⇧⌘Z を持ったままで、**キー押下もクリックも
       // 同じ click ハンドラを通って**ここへ来る (ネイティブメニューが role: "undo" だった頃は
       // click が無視されて webContents.undo() が走っていた。electron/main.ts 参照)。
@@ -99,6 +105,10 @@ export function useDesktopMenuActions({
       const h = desktopMenuHandlersRef.current;
       if (action === "new-document") {
         void h.newDocument();
+      } else if (action === "import-document") {
+        h.importDocument();
+      } else if (action === "export-document") {
+        h.exportDocument();
       } else if (action === "open-document") {
         void h.openDocument();
       } else if (action === "save-document") {

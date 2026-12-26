@@ -65,6 +65,7 @@ import {
 } from "@/features/rendering/adapters/three";
 import { createGraph3DDisplayAnnotations } from "@/features/rendering/core";
 import { downloadGeneratedFile } from "@/lib/download-file";
+import { isRedoAliasShortcut } from "@/lib/editor-command-shortcuts";
 import { createId } from "@/lib/id";
 import { buildGraph3DPresetNames } from "@/lib/graph3d-preset-names";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
@@ -246,11 +247,12 @@ export function Graph3DSettingsPanel({
    * 数式欄だけは MathLive の入力履歴に任せる — まだ spec に確定していない打鍵を戻す先はそちらしかない。
    */
   const handleUndoShortcut = (event: ReactKeyboardEvent<HTMLElement>) => {
-    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "z") return;
+    const redoAlias = isRedoAliasShortcut(event);
+    if (!redoAlias && (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "z")) return;
     if (event.target instanceof Element && event.target.closest("math-field")) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.shiftKey) onRedo();
+    if (redoAlias || event.shiftKey) onRedo();
     else onUndo();
   };
 
@@ -636,6 +638,7 @@ export function Graph3DSettingsPanel({
                 if (element) videoLabelRefs.current.set(draft.id, element);
                 else videoLabelRefs.current.delete(draft.id);
               }}
+              // eslint-disable-next-line design-system/color-token -- 動画に書き出す注記の色を教材の既定色も含めて再現する
               style={{ color: draft.color ?? "#1f2937" }}
             >
               <MathPreview tex={draft.tex} />
@@ -1386,6 +1389,7 @@ const IntersectionEditor = memo(function IntersectionEditor({
             onChange={(opacity) => patchFill({ opacity })}
           />
           <SwitchField
+            className={styles.styleSwitch}
             label={tShape("graph3dUi.outline")}
             checked={region.showEdges !== false}
             onCheckedChange={(showEdges) => update((current) => ({ ...current, showEdges }))}
@@ -1747,6 +1751,7 @@ function InequalityFields({
             aria-hidden="true"
             className={styles.inequalityBrace}
             data-testid="graph3d-inequality-brace"
+            // eslint-disable-next-line design-system/font-size-scale -- 連立不等式全体を囲む括弧の高さを行数に合わせる
             style={{ fontSize: `${Math.max(44, inequalities.length * 34)}px` }}
           >{"{"}</span>
           <Stack gap="xs">
@@ -1886,6 +1891,7 @@ function ObjectStyleRow({
           onChange={(opacity) => onChange((current) => ({ ...current, style: { ...current.style, opacity } }))}
         />
         <SwitchField
+          className={styles.styleSwitch}
           label={tShape("graph3dUi.wireframe")}
           checked={wireframe}
           onCheckedChange={(next) => onChange((current) => ({ ...current, style: { ...current.style, wireframe: next } }))}
@@ -1989,6 +1995,7 @@ function ColorField({
         disabled={disabled}
         onClick={() => setOpen((current) => !current)}
       >
+        {/* eslint-disable-next-line design-system/color-token -- 図形の色の見本。無効な指定では代替色を見せる */}
         <span className={styles.colorSwatch} style={{ backgroundColor: safeValue }} aria-hidden="true" />
         <ChevronDown size={14} aria-hidden="true" />
       </button>

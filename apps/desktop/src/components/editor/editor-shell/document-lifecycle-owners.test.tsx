@@ -9,6 +9,7 @@ import { TEXT_FORMAT_STATE_EVENT } from "./constants";
 import { useDocumentRecovery } from "./use-document-recovery";
 import { useEmbeddedDocumentSync } from "./use-embedded-document-sync";
 import { useTextFormattingState } from "./use-text-formatting-state";
+import { noteWithStrokes, writeStrokes } from "../../../../tests/helpers/handwriting";
 
 let root: Root;
 beforeEach(() => {
@@ -75,6 +76,26 @@ describe("controlled embedded document reconciliation", () => {
     const switched = { ...edited, docId: "another-document" };
     await act(async () => root.render(<Probe input={switched} value={latest} />));
     expect(acceptDocument).toHaveBeenCalledWith(switched);
+  });
+
+  it("accepts strokes that the host adds, and still knows the echo of strokes written here (MISS.md R41)", async () => {
+    const initial = noteWithStrokes("a1"), acceptDocument = vi.fn(), onChange = vi.fn();
+    let currentDocument = initial;
+    const getDocument = () => currentDocument;
+    function Probe({ input }: { input: typeof initial }) {
+      useEmbeddedDocumentSync({ embeddedHost: { document: input, onChange }, document: currentDocument, initialDocument: initial, currentDocument: getDocument, acceptDocument }); return null;
+    }
+    await act(async () => root.render(<Probe input={initial} />));
+    const written = writeStrokes(initial, "a2");
+    for (const next of [written, writeStrokes(written, "a3")]) {
+      currentDocument = next;
+      await act(async () => root.render(<Probe input={initial} />));
+    }
+    await act(async () => root.render(<Probe input={structuredClone(written)} />));
+    expect(acceptDocument).not.toHaveBeenCalled();
+    const fromHost = writeStrokes(currentDocument, "host");
+    await act(async () => root.render(<Probe input={fromHost} />));
+    expect(acceptDocument).toHaveBeenCalledWith(fromHost);
   });
 });
 

@@ -486,7 +486,7 @@ describe("page background", () => {
     expect(normalizePageLayout({ preset: "whiteboard" }).background).toBe("dots");
     expect(normalizePageLayout({
       preset: "whiteboard",
-      background: "lines" as unknown as "grid",
+      background: "stripes" as unknown as "grid",
     }).background).toBe("dots");
   });
 
@@ -502,7 +502,7 @@ describe("page background", () => {
     expect(normalizePageLayout({ preset: "A4" }).background).toBeUndefined();
     expect(normalizePageLayout({
       preset: "A4",
-      background: "lines" as unknown as "grid",
+      background: "stripes" as unknown as "grid",
     }).background).toBeUndefined();
   });
 
@@ -533,7 +533,7 @@ describe("page background", () => {
         pageSize: { widthMm: 210, heightMm: 297 },
         marginsMm: { top: 0, right: 0, bottom: 0, left: 0 },
         flow: { type: "columns", columnCount: 1, columnGapMm: 0 },
-        background: "lines",
+        background: "stripes",
       },
     })).toThrow();
   });

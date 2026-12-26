@@ -1,3 +1,4 @@
+import { isSigmaDocVersion } from "@/features/document/model/version";
 import { classifyFigureIssues, hasUnknownFigures, importedFigureSource, parseStoredJson } from "@/lib/figure-compatibility";
 import { splitFileName } from "@/lib/file-name";
 import { mkdirSync, watch, type FSWatcher, type WatchEventType } from "node:fs";
@@ -48,6 +49,7 @@ import {
 import { getLocksDir, getLogsDir, logLedgerEvent } from "./ledger-log";
 import { acquireFileLock, type FileLockHandle } from "./file-lock";
 import { LedgerSchemaError, toLedgerSchemaFailure } from "./ledger-schema-error";
+import { saveFailureMessage } from "./save-failure";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import {
   shouldCaptureDocumentVersion,
@@ -416,7 +418,6 @@ export class LocalSigmaDocStore {
   // 直前に実際に .bak へ書き込んだ内容。lastGoodLibraryRaw と一致する間は
   // 書き込み済みなので、同じ内容で.bakを何度も書き直さないための節約用。
   private lastBackedUpLibraryRaw: string | null = null;
-  private watchTimers = new Map<string, NodeJS.Timeout>();
   // per-fileId の非同期直列化キュー (runExclusive)。値は「そのfileIdの直前のタスクが
   // 完了した(成功/失敗いずれでも)ことを表す、常に resolve するマーカー」。
   private readonly fileLockQueues = new Map<string, Promise<unknown>>();
@@ -733,6 +734,8 @@ export class LocalSigmaDocStore {
     const result = await this.loadDocumentWithRecovery(fileId);
     if (!result.ok) return null;
     if (result.readOnlyReason) throw new Error(te("unsupportedFigures"));
+    // The catalog checks server support before staging. Sessions check it again at initialization.
+    if (!isSigmaDocVersion(result.document.version)) throw new Error("NEWER_FORMAT_NOT_SHAREABLE");
     return result.document;
   }
 
@@ -917,8 +920,8 @@ export class LocalSigmaDocStore {
     return this.runExclusive(fileId, async () => {
       const currentAuthority = this.rawLibraryContext.getStore() ? undefined : await this.documentAuthority?.save(fileId, document);
       if (currentAuthority) return currentAuthority;
-      return this.withLedger("saveDocument", async (tx) => {
-        try {
+      try {
+        return await this.withLedger("saveDocument", async (tx) => {
           const library = tx.library;
           const file = this.findVisibleFile(library, fileId);
           if (!file) {
@@ -939,7 +942,7 @@ export class LocalSigmaDocStore {
           };
           if (file.revision !== options.expectedRevision) return mismatch(file.revision);
 
-          if (tx.recoveryError) return { ok: false, error: tx.recoveryError.message };
+          if (tx.recoveryError) throw tx.recoveryError;
           const now = new Date().toISOString();
           const previousRaw = await fs.readFile(this.resolveDocumentPath(file), "utf8");
           const previous = parseStoredJson(previousRaw);
@@ -1046,13 +1049,12 @@ export class LocalSigmaDocStore {
             }
           }
           return { ok: true, revision: nextFile.revision, metadata: mapFileMetadata(nextFile), versionCaptured, versionCaptureError };
-        } catch (error) {
-          return {
-            ok: false,
-            error: error instanceof Error ? error.message : te("electron.storage.saveFailed"),
-          };
-        }
-      });
+        });
+      } catch (error) {
+        // ロックや台帳に届かない失敗もここへ来る。元の文は記録にだけ残す (MISS R30)。
+        logLedgerEvent(this.dataDir, "document-save-failed", { fileId, error: String(error) });
+        return { ok: false, error: saveFailureMessage(error) };
+      }
     });
   }
 
@@ -1855,7 +1857,7 @@ export class LocalSigmaDocStore {
       : { state: "error", error: error instanceof Error ? error.message : fallback };
   }
 
-  watch(onChange: (event: LocalStoreChangeEvent) => void): () => void {
+  watch(notify: (event: LocalStoreChangeEvent) => void): () => Promise<void> {
     this.ensureBaseDirsSync();
     type WatchScope = "documents" | "library";
     type WatchListener = (eventType: WatchEventType, filename: string | Buffer | null) => void;
@@ -1925,21 +1927,30 @@ export class LocalSigmaDocStore {
       }, delay);
       retryTimers.add(timer);
     };
-    const schedule = (key: string, callback: () => void) => {
-      const current = this.watchTimers.get(key);
+    const onChange = (event: LocalStoreChangeEvent) => {
+      if (!stopped) notify(event);
+    };
+    const watchTimers = new Map<string, NodeJS.Timeout>();
+    const pending = new Set<Promise<void>>();
+    const schedule = (key: string, callback: () => Promise<void>) => {
+      if (stopped) return;
+      const current = watchTimers.get(key);
       if (current) {
         clearTimeout(current);
       }
       const timer = setTimeout(() => {
-        this.watchTimers.delete(key);
-        callback();
+        watchTimers.delete(key);
+        const task = callback().catch(error => {
+          logLedgerEvent(this.dataDir, "local-store-watch-failed", { key, error: String(error) });
+        }).finally(() => pending.delete(task));
+        pending.add(task);
       }, WATCH_DEBOUNCE_MS);
-      this.watchTimers.set(key, timer);
+      watchTimers.set(key, timer);
     };
 
     const watchDocumentFile = (filename: string | Buffer | null) => {
       if (!filename) {
-        schedule("documents", () => void this.reconcileAllDocumentFiles(onChange));
+        schedule("documents", () => this.reconcileAllDocumentFiles(onChange));
         return;
       }
       const name = filename.toString();
@@ -1950,13 +1961,13 @@ export class LocalSigmaDocStore {
       if (!fileId) {
         return;
       }
-      schedule(`document:${fileId}`, () => void this.reconcileDocumentFile(fileId, onChange));
+      schedule(`document:${fileId}`, () => this.reconcileDocumentFile(fileId, onChange));
     };
 
     startWatcher("documents", this.documentsDir, (_event, filename) => watchDocumentFile(filename));
     startWatcher("library", this.dataDir, (_event, filename) => {
       if (!filename) {
-        schedule("library", () => void (async () => {
+        schedule("library", async () => {
           const [libraryIsInternal, workspaceIsInternal] = await Promise.all([
             this.writeIdentity.matchesFile(this.libraryPath),
             this.writeIdentity.matchesFile(this.workspacePath),
@@ -1965,28 +1976,28 @@ export class LocalSigmaDocStore {
             return;
           }
           onChange({ type: "library", timestamp: Date.now() });
-        })());
+        });
         return;
       }
       const name = filename.toString();
       if (name === WORKSPACE_FILE_NAME) {
-        schedule("workspace", () => void (async () => {
+        schedule("workspace", async () => {
           if (await this.writeIdentity.matchesFile(this.workspacePath)) {
             return;
           }
           onChange({ type: "workspace", timestamp: Date.now() });
-        })());
+        });
       } else if (name === LIBRARY_FILE_NAME) {
-        schedule("library", () => void (async () => {
+        schedule("library", async () => {
           if (await this.writeIdentity.matchesFile(this.libraryPath)) {
             return;
           }
           onChange({ type: "library", timestamp: Date.now() });
-        })());
+        });
       }
     });
 
-    return () => {
+    return async () => {
       stopped = true;
       for (const watcher of watchers.values()) {
         watcher.close();
@@ -1996,10 +2007,12 @@ export class LocalSigmaDocStore {
         clearTimeout(timer);
       }
       retryTimers.clear();
-      for (const timer of this.watchTimers.values()) {
+      for (const timer of watchTimers.values()) {
         clearTimeout(timer);
       }
-      this.watchTimers.clear();
+      watchTimers.clear();
+      // 通知後も台帳の書き込みやロック解放が続くため、開始済みの処理を待つ。
+      await Promise.all(pending);
     };
   }
 

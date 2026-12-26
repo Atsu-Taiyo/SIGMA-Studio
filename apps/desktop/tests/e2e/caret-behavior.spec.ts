@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { normalizePageLayout } from "@/lib/page-layout";
 import { sampleDocument } from "@/lib/sample-document";
 import type { SigmaDocument } from "@/types/sigma-doc";
+import { grabShapeFromBody } from "./body-overlay-entry";
 import { readCaretSurface } from "./caret-surface";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 
@@ -36,7 +37,7 @@ test("Undo restores both the document and the caret offset", async ({ page }) =>
   await page.keyboard.insertText("X");
   await expect.poll(async () => savedBlockText(page, "boundary_0")).toBe("境界X0");
 
-  await page.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+  await page.keyboard.press("ControlOrMeta+z");
 
   await expect.poll(async () => savedBlockText(page, "boundary_0")).toBe("境界0");
   await expect.poll(async () => readCaretSurface(page)).toMatchObject({
@@ -44,13 +45,52 @@ test("Undo restores both the document and the caret offset", async ({ page }) =>
     offset: 2,
   });
 
-  await page.keyboard.press(process.platform === "darwin" ? "Meta+Shift+z" : "Control+y");
+  await page.keyboard.press("ControlOrMeta+Shift+z");
 
   await expect.poll(async () => savedBlockText(page, "boundary_0")).toBe("境界X0");
   await expect.poll(async () => readCaretSurface(page)).toMatchObject({
     blockId: "boundary_0",
     offset: 3,
   });
+});
+
+/**
+ * 履歴の 1 手は、変えた場所ではなく「そのとき本文に置いていたカーソル」を覚えている。いつもそこへ配ると、
+ * 4 ページ目の図形を戻しただけで紙面が 1 ページ目へ飛ぶ。
+ */
+test("1 ページ目にカーソルを残して 4 ページ目の図形を元に戻しても、やり直しても、紙面は動かない", async ({ page }) => {
+  await installDesktopRuntimeMock(page, createFourPageDocument());
+  await page.goto("/");
+  await expect(page.locator(".startup-splash")).toBeHidden();
+
+  const page4 = page.locator('.page-flow [data-sigma-doc-id="page_4"]').first();
+  await page4.scrollIntoViewIfNeeded();
+  await grabShapeFromBody(page, page.locator('.page-canvas [data-overlay-shape-id="rect_page_4"]').first());
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => savedShapeX(page, "rect_page_4")).toBeGreaterThan(120);
+  const movedX = await savedShapeX(page, "rect_page_4");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+
+  await placeCaret(page, "page_1", 2);
+  await expect.poll(async () => readCaretSurface(page)).toMatchObject({ blockId: "page_1", caretVisible: true });
+  await page4.scrollIntoViewIfNeeded();
+
+  const paper = page.locator(".editor-canvas");
+  const scrollTop = await paper.evaluate((element) => element.scrollTop);
+  expect(scrollTop).toBeGreaterThan(3000);
+  const menubar = page.locator(".editor-menubar");
+  for (const [press, x] of [
+    [() => menubar.getByRole("button", { name: "元に戻す", exact: true }).click(), 120],
+    [() => menubar.getByRole("button", { name: "やり直す", exact: true }).click(), movedX],
+    [() => page.keyboard.press("ControlOrMeta+z"), 120],
+    [() => page.keyboard.press("ControlOrMeta+Shift+z"), movedX],
+  ] as const) {
+    await press();
+    // 保存は描き直しより後に来るので、カーソルを追うスクロールがあれば、もう終わっている。
+    await expect.poll(() => savedShapeX(page, "rect_page_4")).toBe(x);
+    expect(await paper.evaluate((element) => element.scrollTop)).toBe(scrollTop);
+  }
 });
 
 test("vertical movement crosses a render-unit boundary without jumping to the document end", async ({ page }) => {
@@ -126,7 +166,7 @@ test("区切り線を選んだ状態で undo/redo してもキャレットを失
   await page.keyboard.press("Backspace");
   await expect.poll(async () => savedBlockIds(page)).toEqual(["p_before", "p_after"]);
 
-  await page.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+  await page.keyboard.press("ControlOrMeta+z");
 
   await expect.poll(async () => savedBlockIds(page)).toEqual(["p_before", "divider_1", "p_after"]);
   await expect.poll(async () => readCaretSurface(page)).toMatchObject({
@@ -135,7 +175,7 @@ test("区切り線を選んだ状態で undo/redo してもキャレットを失
   });
   expect((await readCaretSurface(page)).blockId).not.toBeNull();
 
-  await page.keyboard.press(process.platform === "darwin" ? "Meta+Shift+z" : "Control+y");
+  await page.keyboard.press("ControlOrMeta+Shift+z");
 
   await expect.poll(async () => savedBlockIds(page)).toEqual(["p_before", "p_after"]);
   await expect.poll(async () => readCaretSurface(page)).toMatchObject({
@@ -281,6 +321,14 @@ async function savedBlockText(page: Page, blockId: string): Promise<string | nul
   }, blockId);
 }
 
+async function savedShapeX(page: Page, shapeId: string): Promise<number | null> {
+  return page.evaluate((targetShapeId) => {
+    const raw = window.localStorage.getItem("sigma-studio:e2e-document");
+    const shapes: { id: string; x: number }[] = raw ? JSON.parse(raw).pageLayout?.overlay?.overlaySnapshot?.shapes ?? [] : [];
+    return shapes.find((shape) => shape.id === targetShapeId)?.x ?? null;
+  }, shapeId);
+}
+
 /**
  * 2 つのブロックが**別の描画ユニット**に載っていることを確かめる。
  *
@@ -317,6 +365,32 @@ function createBoundaryDocument(): SigmaDocument {
   const pageLayout = normalizePageLayout(document.pageLayout);
   pageLayout.overlay = undefined;
   document.pageLayout = pageLayout;
+  return document;
+}
+
+/** 1 ページに 1 段落ずつの 4 ページ。4 ページ目に四角形がある。 */
+function createFourPageDocument(): SigmaDocument {
+  const document = createBoundaryDocument();
+  document.docId = "caret_four_pages_e2e";
+  document.content = [1, 2, 3, 4].map((page) => ({
+    type: "paragraph" as const,
+    id: `page_${page}`,
+    children: [{ type: "text" as const, text: `${page}ページ目の文章` }],
+    ...(page > 1 ? { pagination: { break: true } } : {}),
+  })) as SigmaDocument["content"];
+  document.pageLayout!.overlay = {
+    overlaySnapshot: {
+      version: 1,
+      assets: {},
+      shapes: [{
+        id: "rect_page_4",
+        type: "geo",
+        x: 120,
+        y: 3700,
+        props: { w: 160, h: 90, geo: "rectangle", fill: "solid", color: "#1133cc", labelColor: "#111111", dash: "solid", size: "m" },
+      }],
+    },
+  } as unknown as NonNullable<SigmaDocument["pageLayout"]>["overlay"];
   return document;
 }
 

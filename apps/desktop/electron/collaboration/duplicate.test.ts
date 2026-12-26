@@ -6,9 +6,13 @@ import { randomUUID } from "node:crypto";
 import { createBlankDocument } from "@/lib/blank-document";
 import type { SigmaDocument } from "@/features/document";
 import type { CatalogNode, CatalogNodeId, SharedCapabilities, SharedDocumentId } from "@/features/collaboration/model/catalog";
+import { prepareInkCommit, readSharedNotebook, type InkCommitRequest } from "@/features/collaboration/model/ink-commit";
 import { SharedDocument } from "@/features/collaboration/model/shared-document";
 import type { ObjectValue } from "@/features/collaboration/model/value";
 import { fromBase64, toBase64 } from "@/features/collaboration/model/protocol";
+import { allInkStrokes, createInkLine, withInkShapes } from "@/lib/notebook-ink";
+import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
+import { InkServer } from "../../tests/helpers/ink-server-role";
 import { LocalSigmaDocStore } from "../local-sigma-doc-store";
 import { DesktopSharedCatalog } from "./catalog";
 import { CatalogCache } from "./catalog-cache";
@@ -83,7 +87,7 @@ const paragraphText = (document: SigmaDocument) =>
 class FakeServer {
   revision = 1;
   nodes = new Map<string, CatalogNode>();
-  documents = new Map<string, { shared?: SharedDocument; assets: Map<string, { type: string; bytes: Uint8Array }> }>();
+  documents = new Map<string, { shared?: SharedDocument; assets: Map<string, { type: string; bytes: Uint8Array }>; ink?: InkServer }>();
   creates = new Map<string, { nodeId: CatalogNodeId; sharedDocumentId: string | null }>();
   createRequests: string[] = [];
   failAssetUploads = 0;
@@ -99,6 +103,13 @@ class FakeServer {
     shared.initialize(JSON.parse(JSON.stringify(document)) as ObjectValue, { sharedDocumentId, epoch: 1 });
     this.documents.set(sharedDocumentId, { shared, assets: new Map(Object.entries(assets).map(([id, bytes]) => [id, { type: "image/png", bytes }])) });
     cleanups.push(async () => shared.destroy());
+  }
+  /** A 2.1 material: its strokes are kept apart from the body. */
+  startNotebook(sharedDocumentId: string, body: SigmaDocument): InkServer {
+    const ink = new InkServer(body, sharedDocumentId);
+    this.documents.set(sharedDocumentId, { assets: new Map(), ink, get shared() { return ink.body; } });
+    cleanups.push(async () => { ink.body.destroy(); ink.units.forEach((unit) => unit.doc.destroy()); });
+    return ink;
   }
   project(sharedDocumentId: string): SigmaDocument {
     return JSON.parse(JSON.stringify(this.documents.get(sharedDocumentId)!.shared!.project())) as SigmaDocument;
@@ -117,6 +128,7 @@ class FakeServer {
   }
   async request(route: string, body?: unknown): Promise<unknown> {
     if (this.offline) throw new TypeError("fetch failed");
+    if (route === "/contract") return { protocol: 1, sigmaDocVersions: ["2.0", "2.1"] };
     if (route === "/catalog/capabilities") return { hierarchySharingEnabled: true, canStartDocumentShare: true, documentShareSource: "entitlement", canStartHierarchyShare: true, hierarchyShareSource: "entitlement" };
     if (route === "/catalog/delta") {
       const known = (body as { knownIds?: string[] }).knownIds ?? [];
@@ -145,8 +157,14 @@ class FakeServer {
       if (document.shared) return { seq: 0 };
       const candidate = new SharedDocument(fromBase64((body as { state: string }).state));
       try { this.validate(target.id, candidate.project()); } catch (error) { candidate.destroy(); throw error; }
-      document.shared = candidate;
-      cleanups.push(async () => candidate.destroy());
+      if (candidate.project().version === "2.1") {
+        const { body } = this.startNotebook(target.id, candidate.project() as unknown as SigmaDocument);
+        this.documents.get(target.id)!.ink!.body = candidate;
+        body.destroy();
+      } else {
+        document.shared = candidate;
+        cleanups.push(async () => candidate.destroy());
+      }
       const node = [...this.nodes.values()].find((item) => item.sharedDocumentId === target.id)!;
       node.state = "active";
       node.revision = ++this.revision;
@@ -164,6 +182,12 @@ class FakeServer {
         document.shared!.applyUpdate(fromBase64(operation.update));
         return { operationId: operation.operationId, seq: index + 1 };
       }) };
+    }
+    if (target.action === "chunks" && document.ink) return { ...document.ink.chunks(body as Parameters<InkServer["chunks"]>[0]), role: node.role };
+    if (target.action === "ink/commit" && document.ink) {
+      const result = document.ink.commit(body as InkCommitRequest);
+      if (result.status !== "ok") throw new Error(`UNEXPECTED_REFUSAL ${JSON.stringify(result)}`);
+      return result.accepted;
     }
     throw new Error(`UNEXPECTED_ROUTE ${route}`);
   }
@@ -281,6 +305,36 @@ it("duplicates a material in an editable shared folder into that folder, with it
   const served = await restarted.sessions.assetResponse(copiedSource);
   expect(served.status).toBe(200);
   expect(Buffer.from(await served.arrayBuffer())).toEqual(IMAGE_BYTES);
+});
+
+// MISS.md R41: the copy was made of the body alone.
+it.each(["editor", "viewer"] as const)("duplicates a note with its strokes, from a folder shared with me as %s", async (role) => {
+  const { directory, server } = await fixture();
+  const allowed = capabilities(role === "viewer" ? { editDocument: false, createChildren: false } : {});
+  const folder = server.addNode({ id: randomUUID() as CatalogNodeId, kind: "folder", parentId: null, ownerId: "owner", name: "共有フォルダ", sharedDocumentId: null, state: "active", role, capabilities: allowed });
+  const sharedDocumentId = randomUUID();
+  const material = server.addNode({ id: randomUUID() as CatalogNodeId, kind: "document", parentId: folder.id, ownerId: "owner", name: "手書きのノート", sharedDocumentId: sharedDocumentId as SharedDocumentId, state: "active", role, capabilities: allowed });
+  const blank = createBlankDocument("手書きのノート");
+  const ink = server.startNotebook(sharedDocumentId, parseSigmaDocument({ ...blank, version: "2.1", content: [{ type: "pageSection", id: "s0" }, ...blank.content] }));
+  const line = createInkLine([{ x: 40, y: 60, pressure: 0.5, time: 0 }, { x: 80, y: 90, pressure: 0.5, time: 20 }], "pen", "#222222", 2);
+  const start = ink.fetch(), body = readSharedNotebook(start);
+  expect(ink.commit(prepareInkCommit(start, body, withInkShapes(body, [line])).request).status).toBe("ok");
+  const app = await launch(directory, server);
+
+  // Straight from the list: the note was never opened on this PC.
+  const copy = await app.local.duplicateFile((await fileOf(app.local, material)).fileId);
+
+  const strokes = (document: SigmaDocument) => allInkStrokes(document).map(({ data }) => data), written = strokes(ink.check());
+  expect(written).toHaveLength(1);
+  expect(strokes(copy.document)).toEqual(written);
+  if (role === "viewer") {
+    expect(copy.file.sharing).toBeUndefined();
+    expect(strokes((await app.local.loadDocument(copy.file.fileId))!)).toEqual(written);
+  } else {
+    const copyNode = server.nodes.get(copy.file.sharing!.target.catalogNodeId)!;
+    await app.sessions.flush(copy.file.fileId, true);
+    expect(strokes(server.documents.get(copyNode.sharedDocumentId!)!.ink!.check())).toEqual(written);
+  }
 });
 
 it("copies a material shared with me on its own into my own workspace, carrying its images", async () => {

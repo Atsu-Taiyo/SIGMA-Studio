@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, RotateCw, X } from "lucide-react";
+import { ChevronDown, ChevronRight, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Inline, Stack } from "@/components/ui/layout";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
@@ -31,11 +32,15 @@ export function useFacetTree(enabled: boolean) {
     const bridge = getDesktopBridge()?.problems?.library;
     void (bridge ? bridge.facets({ parent }) : Promise.resolve({ ok: false as const, error: "" }))
       .catch(() => ({ ok: false as const, error: "" }))
-      .then(result => setLevels(current => ({ ...current, [key]: result.ok ? { status: "ready", facets: result.facets } : { status: "error" } })));
+      .then(result => {
+        // A failed level may be asked for again; a loaded one is kept.
+        if (!result.ok) requested.current.delete(key);
+        setLevels(current => ({ ...current, [key]: result.ok ? { status: "ready", facets: result.facets } : { status: "error" } }));
+      });
   }, []);
   useEffect(() => {
     if (!enabled || requested.current.has(ROOT)) return;
-    // Deferred so the first level is requested after the panel has painted, not during the render that showed it.
+    // Deferred so the first problems are requested before the classifications.
     const timer = setTimeout(() => load(null), 0);
     return () => clearTimeout(timer);
   }, [enabled, load]);
@@ -70,7 +75,7 @@ export function FacetPanel({ tree, selected, counts, disabled, onToggle }: Panel
     ) : root.status === "error" ? (
       <Stack gap="sm" align="start">
         <span className={styles.facetMessage} role="alert">{t("problemLibrary.facetsFailed")}</span>
-        <Button size="sm" tone="ghost" onClick={() => tree.load(null, true)}><RotateCw size={14} aria-hidden="true" />{t("problemLibrary.retry")}</Button>
+        <Button size="sm" tone="ghost" onClick={() => tree.load(null, true)}><Icon name="retry" size={14} />{t("problemLibrary.retry")}</Button>
       </Stack>
     ) : sections.length === 0 ? (
       <span className={styles.facetMessage}>{t("problemLibrary.facetsEmpty")}</span>

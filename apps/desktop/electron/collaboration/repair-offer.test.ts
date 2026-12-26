@@ -106,16 +106,21 @@ const shapeIds = (document: { pageLayout?: unknown }) =>
 const textOf = (document: { content?: unknown }, id: string) =>
   (((document.content as ObjectValue[]).find((block) => block.id === id)!.children as ObjectValue[])[0]?.text as string | undefined) ?? "";
 function withText(document: ObjectValue, id: string, text: string): ObjectValue {
-  const next = structuredClone(document);
-  (next.content as ObjectValue[]).find((block) => block.id === id)!.children = [{ type: "text", text }];
-  return next;
+  const content = (document.content as ObjectValue[]).map((block) =>
+    block.id === id ? { ...block, children: [{ type: "text", text }] } : block,
+  );
+  return { ...document, content };
 }
+
+const materialSnapshots = new Map<number, Uint8Array>();
 
 /**
  * A material with this device's paragraph, the other device's and `filler` characters, on which two
  * devices of this version added the first shape at once: "shape_2" is no longer shown.
  */
 function material(filler: number): Uint8Array {
+  const cached = materialSnapshots.get(filler);
+  if (cached) return cached;
   const paragraph = (id: string, text: string) => ({ type: "paragraph", id, children: [{ type: "text", text }] });
   const document = JSON.parse(JSON.stringify(createBlankDocument())) as ObjectValue;
   document.content = [paragraph("p_mine", "本文"), paragraph("p_other", "相手の段落"), paragraph("p_filler", "x".repeat(filler))];
@@ -127,11 +132,16 @@ function material(filler: number): Uint8Array {
     const device = new SharedDocument(seed);
     device.doc.clientID = clientID;
     const before = device.project();
-    const after = structuredClone(before);
-    (after.pageLayout as ObjectValue).overlay = { overlaySnapshot: { version: 1, assets: {}, shapes: [{
-      id: `shape_${clientID}`, type: "geo", x: clientID * 100, y: 20, rotation: 0,
-      props: { w: 100, h: 60, geo: "rectangle", fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" },
-    }] } };
+    const after: ObjectValue = {
+      ...before,
+      pageLayout: {
+        ...(before.pageLayout as ObjectValue),
+        overlay: { overlaySnapshot: { version: 1, assets: {}, shapes: [{
+          id: `shape_${clientID}`, type: "geo", x: clientID * 100, y: 20, rotation: 0,
+          props: { w: 100, h: 60, geo: "rectangle", fill: "none", color: "black", labelColor: "black", dash: "solid", size: "m" },
+        }] } },
+      },
+    };
     device.change(before, after);
     origin.applyUpdate(device.difference(origin.vector()));
     device.destroy();
@@ -139,6 +149,7 @@ function material(filler: number): Uint8Array {
   expect(shapeIds(origin.project())).toEqual(["shape_3"]);
   const state = origin.snapshot();
   origin.destroy();
+  materialSnapshots.set(filler, state);
   return state;
 }
 /** The other device writes a line in its paragraph: on the server only, until this device syncs. */

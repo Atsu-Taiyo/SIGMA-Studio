@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect } from "@playwright/test";
+import { openOutput, pressImport } from "../../e2e/paged-surface";
 import { body, boxOf, resetClock, type Mark } from "../harness";
 import { finishedSample, SAMPLE_TITLE } from "../fixtures";
 import { row, seedLibrary, toWorkspace, workspaceButton } from "../library";
@@ -60,6 +61,8 @@ export const workspaceScenes: Scenes = {
     await session.shot("ws-open-1.jpg", { marks: [{ target: sample.getByRole("cell").first(), label: "ダブルクリックで開く" }] });
     await sample.dblclick();
     await expect(body(page)).toContainText("二次関数のグラフは放物線");
+    // The text is there before the editor is: the start-up screen covers it for a moment.
+    await expect(page.locator(".startup-splash")).toBeHidden({ timeout: 60_000 });
     await page.mouse.move(800, 900);
     await session.shot("ws-open-2.jpg");
     await session.shot("ed-to-ws.jpg", { marks: [{ target: workspaceButton(page), label: "教材の一覧へ", side: "bottom" }] });
@@ -194,12 +197,8 @@ export const workspaceScenes: Scenes = {
   files: async (session) => {
     const { page, app } = session;
     await seedLibrary(session);
-    await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    await page.getByRole("menuitem", { name: "書き出す" }).hover();
-    const exportMenu = page.getByRole("menu").last();
-    await expect(exportMenu.getByRole("menuitem", { name: "sigmaファイルを書き出す" })).toBeVisible();
-    await session.shot("ed-export-1.jpg", { marks: [{ target: exportMenu, label: "書き出し方を選ぶ" }] });
-    await page.keyboard.press("Escape");
+    const output = await openOutput(page, "sigmaファイル");
+    await session.shot("ed-export-1.jpg", { marks: [{ target: output.getByRole("radiogroup"), label: "形式を選ぶ", side: "left" }] });
     await page.keyboard.press("Escape");
 
     // The OS file picker is the one thing a test cannot click: answer it with a .sigma file.
@@ -209,10 +208,14 @@ export const workspaceScenes: Scenes = {
       dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [filePath] })) as typeof dialog.showOpenDialog;
     }, sigmaFile);
     await page.getByRole("button", { name: "ファイル", exact: true }).click();
-    const importItem = page.getByRole("menuitem", { name: "取り込む（.sigma / TeX）" });
-    await session.shot("ed-import-1.jpg", { marks: [{ target: importItem, label: ".sigma を取り込む" }] });
-    await resetClock(session);
+    const importItem = page.getByRole("menuitem", { name: "取り込む…", exact: true });
+    await session.shot("ed-import-1.jpg", { marks: [{ target: importItem, label: "取り込む" }] });
     await importItem.click();
+    const input = page.getByRole("dialog", { name: "取り込む", exact: true });
+    await input.getByRole("radio", { name: "sigmaファイル", exact: true }).click();
+    await input.getByRole("button", { name: "新しい教材", exact: true }).click();
+    await resetClock(session);
+    await pressImport(input);
     const importedTab = page.getByRole("tab", { name: `${SAMPLE_TITLE}-2` });
     await expect(importedTab).toBeVisible({ timeout: 30_000 });
     await page.mouse.move(800, 900);
@@ -239,6 +242,8 @@ export const workspaceScenes: Scenes = {
     const gallery = page.getByRole("dialog");
     await expect(gallery).toBeVisible();
     await expect(gallery).toContainText(SAMPLE_TITLE);
+    // The small picture of the page is grey until it is drawn.
+    await expect(gallery.locator("img").first()).toBeVisible({ timeout: 60_000 });
     await session.shot("ws-template-2.jpg");
   },
 };

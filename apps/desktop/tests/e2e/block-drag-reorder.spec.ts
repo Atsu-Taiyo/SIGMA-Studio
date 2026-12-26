@@ -4,6 +4,7 @@ import { sampleDocument } from "@/lib/sample-document";
 import type { ParagraphNode, SigmaBlock, SigmaDocument } from "@/types/sigma-doc";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { nextFrame } from "./frames";
 
 /**
  * グリップを掴んでブロックを動かす (Notion 風)。
@@ -91,11 +92,11 @@ async function pressHandle(page: Page, handle: Locator): Promise<{ x: number; y:
   return { x, y };
 }
 
-/** 掴んだまま `to` まで刻んで動かす。離さない。 */
+/** 掴んだまま `to` まで、1 コマずつ動かす。離さない。落とし先は、動かした次のコマで決まる。 */
 async function dragTo(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, steps = 12) {
   for (let step = 1; step <= steps; step += 1) {
     await page.mouse.move(from.x + ((to.x - from.x) * step) / steps, from.y + ((to.y - from.y) * step) / steps);
-    await page.waitForTimeout(16);
+    await nextFrame(page);
   }
 }
 

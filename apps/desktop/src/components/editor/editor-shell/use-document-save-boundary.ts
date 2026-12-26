@@ -1,4 +1,5 @@
 "use client";
+import { saveUntilClean } from "@/components/editor/editor-shell/boundary-save-policy";
 import { type DocumentOpenFailure } from "@/components/editor/editor-shell/document-open-failure";
 import {
 recordSuccessfulDocumentSave,
@@ -296,8 +297,12 @@ export function useDocumentSaveBoundary({
 
 
   const attemptBoundarySave = useCallback((origin: "tab-switch" | "app-close") => {
-    return saveCurrentDocumentBoundary(origin);
-  }, [saveCurrentDocumentBoundary]);
+    const fileId = activeFileIdRef.current;
+    return saveUntilClean(() => saveCurrentDocumentBoundary(origin), () => {
+      flushPendingEdits();
+      return activeFileIdRef.current === fileId && isCurrentDocumentDirty();
+    });
+  }, [activeFileIdRef, flushPendingEdits, isCurrentDocumentDirty, saveCurrentDocumentBoundary]);
   useEffect(() => {
     if (!workspaceReady || ledgerFailure || isUnsupportedFile?.(activeFileId)) {
       return;
@@ -321,11 +326,16 @@ export function useDocumentSaveBoundary({
     // 承認後に古いrender snapshotをIPCへ渡さない。
     void document;
     const saveRevision = documentDirtyRevisionRef.current;
+    const isSaved = () => saveRevision <= lastSavedDirtyRevisionRef.current;
+    // 別の保存 (一覧を開く前・AI提案の承認前など) が先に書き終えたとき、前のtimerが付けた「保存中」の印だけが
+    // 残らないようにする。先に保存した側が出した警告は消さない。
+    const settleSavingMark = () => setSaveState((current) => (current === "saving" ? "saved" : current));
     // A clean document has nothing to persist; skipping keeps the save indicator
     // quiet (no saving→saved flicker) when switching tabs or opening documents.
     // Use a numeric dirty revision here so typing does not stringify the whole
     // SigmaDoc on every document state update.
-    if (saveRevision <= lastSavedDirtyRevisionRef.current) {
+    if (isSaved()) {
+      settleSavingMark();
       return;
     }
 
@@ -369,6 +379,10 @@ export function useDocumentSaveBoundary({
 
     let cancelled = false;
     const savingTimeoutId = window.setTimeout(() => {
+      // 走っていた書き込みが、この編集まで書き終えていることがある (下の `leftToNextSave`)。
+      if (isSaved()) {
+        return;
+      }
       if (
         externalChangeFileIdsRef.current.has(activeFileId)
         || mcpPreviewBusyRef.current
@@ -397,7 +411,11 @@ export function useDocumentSaveBoundary({
       // 明示save（AI提案承認前のflush/save等）がこのtimerより先に同revisionを保存した
       // 場合、古いdocument snapshotで後から上書きしない。timer作成時の判定だけでは、
       // 承認IPC中に450msを跨いだときstale autosaveがAI適用結果の後へ並ぶraceが残る。
-      if (isUnsupportedFile?.(activeFileId) || saveRevision <= lastSavedDirtyRevisionRef.current) {
+      if (isUnsupportedFile?.(activeFileId)) {
+        return;
+      }
+      if (isSaved()) {
+        settleSavingMark();
         return;
       }
       if (
@@ -426,6 +444,13 @@ export function useDocumentSaveBoundary({
         document: nextDocument,
         observedRevision,
       });
+      // 書き込みの間に別の操作 (sigma ファイルの書き出しなど) が出した報告を、後から終わった
+      // 自動保存の決まり文句で消さないよう、書き込み前の表示を覚えておく。失敗と警告は上書きする。
+      let statusBeforeSave: string | undefined;
+      setStatusMessage((current) => {
+        statusBeforeSave = current;
+        return current;
+      });
       const saveTask = saveDocumentRecord(write)
         .then(async (result) => {
           updateVersionHistoryCaptureStatus(activeFileId, result);
@@ -447,26 +472,38 @@ export function useDocumentSaveBoundary({
             // Effect cleanup means its UI snapshot is stale, not that the completed
             // write did not happen. Same-file refs above must advance even when a
             // newer keystroke has already created the next autosave effect.
-            if (cancelled || !savedFileIsActive) {
+            //
+            // The mark and the list are left to that next autosave only while it has something to
+            // save. `revisionToSave` comes from the ref, ahead of the render, so this write may hold
+            // the very edit whose render re-ran the effect: nothing would follow it, and the mark
+            // would stay on "saving".
+            const leftToNextSave = () => cancelled && (
+              disposedRef.current
+              || activeFileIdRef.current !== activeFileId
+              || documentDirtyRevisionRef.current > lastSavedDirtyRevisionRef.current
+            );
+            if (!savedFileIsActive || leftToNextSave()) {
               return;
             }
-            if (!openFileIds.includes(activeFileId)) {
+            // `openFileIds` is this render's: once cancelled, the tab may have been closed on purpose.
+            if (!cancelled && !openFileIds.includes(activeFileId)) {
               const nextOpenFileIds = uniqueStringIds([...openFileIds, activeFileId]);
               setOpenFileIds(nextOpenFileIds);
               await saveWorkspaceState({ openFileIds: nextOpenFileIds, activeFileId });
             }
             await refreshDocumentMetadatas(result.metadata);
-            if (cancelled) {
+            if (leftToNextSave()) {
               return;
             }
             setSaveState(result.versionCaptureError ? "warning" : "saved");
-            setStatusMessage(result.versionCaptureError
-              ? t("versionHistory.captureWarning")
-              : result.error
-                ? tEditor("status.localAutosavedWith", { reason: result.error })
-                : isDesktopApp
-                  ? tEditor("status.localAutosavedThisPc")
-                  : tEditor("status.localAutosaved"));
+            if (result.versionCaptureError) {
+              setStatusMessage(t("versionHistory.captureWarning"));
+            } else if (result.error) {
+              setStatusMessage(tEditor("status.localAutosavedWith", { reason: result.error }));
+            } else {
+              const autosaved = isDesktopApp ? tEditor("status.localAutosavedThisPc") : tEditor("status.localAutosaved");
+              setStatusMessage((current) => (current === statusBeforeSave ? autosaved : current));
+            }
           } else if (result.code === "revision-mismatch") {
             // queued済みの古いpayloadは一切mergeせず破棄する。metadataだけを読み直して
             // revisionを進めると同じstale payloadがCASを通るため、documentRefを外部変更
@@ -486,7 +523,7 @@ export function useDocumentSaveBoundary({
           } else {
             if (!cancelled && activeFileIdRef.current === activeFileId) {
               setSaveState("error");
-              setStatusMessage(result.error ?? tEditor("status.saveFailedShort"));
+              setStatusMessage(result.error ?? tEditor("status.autosaveFailed"));
             }
           }
         })
@@ -494,8 +531,9 @@ export function useDocumentSaveBoundary({
           if (cancelled) {
             return;
           }
+          console.error("Autosave failed.", error);
           setSaveState("error");
-          setStatusMessage(error instanceof Error ? error.message : tEditor("status.saveFailedShort"));
+          setStatusMessage(tEditor("status.autosaveFailed"));
         });
       void trackInFlightSave(inFlightSavePromiseRef, saveTask);
     }, 450);

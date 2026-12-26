@@ -36,9 +36,12 @@ test("gives a box a title with math from the ⋯ menu, then hands the caret back
 
   // 数式は本文と同じインライン数式ノードとして入る。
   await dialog.getByRole("button", { name: "タイトルに数式を挿入" }).click();
-  await expect(dialog.locator("math-field")).toHaveCount(1);
+  await expect(dialog.locator("math-field")).toBeFocused();
   await page.keyboard.type("x^2+1");
   await page.keyboard.press("Enter");
+  // 確定すると数式の入力欄が消え、キャレットがタイトルへ戻る。
+  await expect(dialog.locator("math-field")).toHaveCount(0);
+  await expect.poll(() => activeElementClassName(page)).toContain("ProseMirror-focused");
   await page.keyboard.type("を確認");
 
   await expect.poll(() => savedBoxTitle(page)).toEqual([
@@ -53,6 +56,7 @@ test("gives a box a title with math from the ⋯ menu, then hands the caret back
   // 教材タイトル) のままだと、次の 1 打鍵が教材名の書き換えになる。
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
+  await expect.poll(() => activeElementClassName(page)).toContain("ProseMirror-focused");
   await page.keyboard.type("！");
   await expect.poll(() => savedBoxTitle(page)).toEqual([
     { type: "text", text: "重要公式" },

@@ -2,6 +2,12 @@ import type { Page } from "@playwright/test";
 import type { SigmaDocument } from "@/types/sigma-doc";
 import type { TemplateItem } from "@/types/template";
 import type { LedgerSchemaFailure } from "@/lib/library-schema";
+import type { DesktopStorageChangeEvent } from "@/types/desktop";
+
+import { installDesktopBridgeMock, type MockedLibrary } from "./desktop-bridge-mock";
+
+/** 承認した提案を戻す操作は、編集画面だけが使う。 */
+type ProposalHistory = "markMcpEditProposalsReapplied" | "markMcpEditProposalsReverted" | "revertMcpEditProposal";
 
 // Stateful `window.desktopAPI` mock for the /workspace browser. Unlike the
 // old per-spec-file inline mocks (which stubbed createFolder/updateFolder/
@@ -160,6 +166,7 @@ export async function installWorkspaceRuntimeMock(
   seed: WorkspaceRuntimeMockSeed,
   options: InstallWorkspaceRuntimeMockOptions = {},
 ): Promise<void> {
+  await installDesktopBridgeMock(page, { platform: "darwin", aiConnected: false });
   await page.addInitScript(({ seed, renameDelayMs, initialLedgerSchemaFailure }: {
     seed: WorkspaceRuntimeMockSeed;
     renameDelayMs: number;
@@ -357,43 +364,12 @@ export async function installWorkspaceRuntimeMock(
       return { file: mapMetadata(file), document: structuredClone(document) };
     };
 
-    const changeHandlers = new Set<(event: unknown) => void>();
+    const changeHandlers = new Set<(event: DesktopStorageChangeEvent) => void>();
     (window as unknown as { __triggerWorkspaceChange?: () => void }).__triggerWorkspaceChange = () => {
       changeHandlers.forEach((handler) => handler({ type: "workspace", timestamp: Date.now() }));
     };
 
-    window.desktopAPI = {
-      isDesktop: true,
-      platform: "darwin",
-      app: {
-        getInfo: async () => ({ version: "0.1.0", releaseUrl: "https://github.com/Atsu-Taiyo/SIGMA-Studio/releases/latest" }),
-        openLatestReleasePage: async () => ({ ok: true }),
-      },
-      shell: {
-        openExternal: async () => ({ ok: true }),
-      },
-      codex: {
-        getStatus: async () => ({
-          available: false, running: false, loggedIn: false, codexHome: "", codexBin: "codex",
-          configuredCodexBin: null, account: null, error: null,
-        }),
-        setBin: async () => ({
-          available: false, running: false, loggedIn: false, codexHome: "", codexBin: "codex",
-          configuredCodexBin: null, account: null, error: null,
-        }),
-        selectBin: async () => ({ canceled: true }),
-        login: async () => ({ ok: false, error: "disabled in e2e" }),
-        openInstallPage: async () => ({ ok: true }),
-        logout: async () => ({ ok: true }),
-        onStatusChange: () => () => undefined,
-      },
-      aiEdit: {
-        run: async () => ({ ok: false }),
-      },
-      file: {
-        openSigmaDoc: async () => null,
-        saveSigmaDoc: async () => null,
-      },
+    const library = {
       materials: {
         listMaterials: async () => [],
         createMaterial: async () => {
@@ -723,20 +699,23 @@ export async function installWorkspaceRuntimeMock(
           activeWorkspaceId = targetWorkspace.id;
           return { state: "ready", overview: buildOverview(targetWorkspace.id) };
         },
+        listDocumentVersions: async () => [],
+        getDocumentVersion: async () => null,
+        captureDocumentVersion: async () => ({ ok: false, error: "disabled in e2e" }),
         getDataDir: async () => ({ path: "/tmp/e2e-workspace-mock" }),
         listMcpEditProposals: async () => [],
         approveMcpEditProposal: async () => ({ ok: false, error: "disabled in e2e" }),
         approveMcpEditProposals: async () => ({ ok: false, error: "disabled in e2e" }),
         rejectMcpEditProposal: async () => ({ ok: false, error: "disabled in e2e" }),
-        onChange: (handler: (event: unknown) => void) => {
+        onChange: (handler: (event: DesktopStorageChangeEvent) => void) => {
           changeHandlers.add(handler);
           return () => {
             changeHandlers.delete(handler);
           };
         },
       },
-      onMenuAction: () => () => undefined,
-    } as unknown as Window["desktopAPI"];
+    } satisfies Omit<MockedLibrary, "storage"> & { storage: Omit<MockedLibrary["storage"], ProposalHistory> };
+    window.desktopAPI = { ...window.desktopAPI!, ...library };
 
     // Local helper (module-scope `createWorkspaceMockDocument` above runs in
     // Node, not in the page -- this browser-side twin builds the same shape

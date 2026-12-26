@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { CircleAlert, CircleCheck, CircleHelp, ExternalLink, FilePlus, Minus, RotateCw, SearchX, Tag } from "lucide-react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { CircleAlert, CircleCheck, CircleHelp, ExternalLink, FilePlus, Minus, SearchX, Tag } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { Icon } from "@/components/ui/Icon";
 import { Grid, Inline, Inset, Stack } from "@/components/ui/layout";
 import { SearchField } from "@/components/ui/SearchField";
 import { Select } from "@/components/ui/Select";
@@ -67,8 +68,12 @@ const PROBLEM_SOURCE = { id: "jukenmath", originalUrl: problemSourceUrl } as con
 interface JukenRequest { query: ProblemLibraryQuery; mode: RequestMode }
 interface JukenState { for: JukenRequest; problems: LibraryProblem[]; error: string | null }
 type LibraryRequest = LibrarySearchRequest & { facets: string[]; limit: number };
-interface LibraryState { for: LibraryRequest; results: LibraryProblemSummary[]; total: number | null; facetCounts: Record<string, number> | null; hasMore: boolean; progressive: boolean; countsError: string | null; error: string | null }
+interface LibraryState { for: LibraryRequest; results: LibraryProblemSummary[]; hasMore: boolean; progressive: boolean; error: string | null }
+type LibraryCounts = { status: "loading" } | { status: "failed" } | { status: "ready"; total: number; facetCounts: Record<string, number> };
 type Item = { kind: "jukenmath"; problem: LibraryProblem } | { kind: "library"; problem: LibraryProblemSummary };
+
+/** What is searched for, whatever the page size: the same condition has the same first results and the same counts. */
+const libraryCondition = ({ q, facets }: LibraryRequest) => JSON.stringify([q ?? "", [...facets].sort()]);
 
 export function ProblemLibraryDialog({ onImport, destination, onInsert, onClose }: Props) {
   const t = useT("editor");
@@ -82,21 +87,31 @@ export function ProblemLibraryDialog({ onImport, destination, onInsert, onClose 
   const [juken, setJuken] = useState<JukenState | null>(null);
   const [libraryRequest, setLibraryRequest] = useState<LibraryRequest>({ facets: [], limit: RECOMMENDED_LIMIT });
   const [library, setLibrary] = useState<LibraryState | null>(null);
+  /** Per condition, kept for the dialog's lifetime: aggregation is the slowest call and does not depend on the page size. */
+  const [libraryCounts, setLibraryCounts] = useState<Record<string, LibraryCounts>>({});
+  const countsRequested = useRef(new Set<string>());
   const [more, setMore] = useState<"idle" | "loading" | "failed">("idle");
   const [importError, setImportError] = useState<string | null>(null);
   const [importing, setImporting] = useState<string | null>(null);
   const [choosing, setChoosing] = useState<PendingImport | null>(null);
   const canInsert = destination !== undefined && onInsert !== undefined;
   const importingRef = useRef(false);
-  const libraryRequestRef = useRef(libraryRequest);
-  useEffect(() => { libraryRequestRef.current = libraryRequest; }, [libraryRequest]);
+  /** The library request on screen; null while no library results are shown or the dialog is closed. */
+  const libraryRequestRef = useRef<LibraryRequest | null>(null);
+  const libraryRef = useRef(library);
+  useEffect(() => { libraryRef.current = library; }, [library]);
 
   // Members only: without a confirmed, named library nothing about it appears.
   const libraryLabel = access?.available ? access.label : undefined;
   const active: Source = libraryLabel ? source : "jukenmath";
   const showJuken = active !== "library";
   const showLibrary = active !== "jukenmath";
-  const facetTree = useFacetTree(active === "library");
+  useEffect(() => {
+    libraryRequestRef.current = showLibrary ? libraryRequest : null;
+    return () => { libraryRequestRef.current = null; };
+  }, [libraryRequest, showLibrary]);
+  // Read ahead as soon as the library is known to be available, so its tab opens with the classifications in place.
+  const facetTree = useFacetTree(libraryLabel !== undefined);
 
   useEffect(() => {
     let live = true;
@@ -127,53 +142,67 @@ export function ProblemLibraryDialog({ onImport, destination, onInsert, onClose 
     return () => { live = false; };
   }, [jukenRequest, showJuken, t]);
 
+  const loadCounts = useCallback((request: LibraryRequest) => {
+    const condition = libraryCondition(request);
+    const bridge = getDesktopBridge()?.problems?.library;
+    if (!bridge?.counts || countsRequested.current.has(condition)) return;
+    countsRequested.current.add(condition);
+    setLibraryCounts(current => ({ ...current, [condition]: { status: "loading" } }));
+    void bridge.counts({ q: request.q, facets: request.facets })
+      .catch(() => ({ ok: false as const }))
+      .then(result => {
+        if (!result.ok) countsRequested.current.delete(condition);
+        setLibraryCounts(current => ({ ...current, [condition]: result.ok ? { status: "ready", ...result.counts } : { status: "failed" } }));
+      });
+  }, []);
+
   useEffect(() => {
-    if (!showLibrary) return;
+    // Nothing to ask when the results on hand already answer this request (see selectSource).
+    if (!showLibrary || libraryRef.current?.for === libraryRequest) return;
     let live = true;
     const request = libraryRequest;
     const bridge = getDesktopBridge()?.problems?.library;
+    const answer = (state: Omit<LibraryState, "for">) => {
+      if (live) {
+        setMore("idle");
+        setLibrary({ for: request, ...state });
+        return true;
+      }
+      // Only the page size changed while this was loading: show these until the larger page arrives.
+      const condition = libraryCondition(request);
+      const wanted = libraryRequestRef.current;
+      if (state.error !== null || !wanted || libraryCondition(wanted) !== condition) return false;
+      setLibrary(current => current && !current.error && libraryCondition(current.for) === condition ? current : { for: request, ...state });
+      return true;
+    };
     const search = async () => {
       if (bridge?.searchPage && bridge.counts) {
         const result = await bridge.searchPage({ ...request, offset: 0 });
-        if (!live) return;
-        setMore("idle");
-        if (!result.ok) {
-          setLibrary({ for: request, results: [], total: null, facetCounts: null, hasMore: false, progressive: true, countsError: null, error: result.error });
-          return;
-        }
-        setLibrary({ for: request, results: result.page.results, hasMore: result.page.hasMore,
-          total: null, facetCounts: null, progressive: true, countsError: null, error: null });
+        if (!result.ok) { answer({ results: [], hasMore: false, progressive: true, error: result.error }); return; }
         // Start aggregation after the page arrives, so it cannot compete with the first results.
-        void bridge.counts({ q: request.q, facets: request.facets })
-          .catch(() => ({ ok: false as const, error: t("problemLibrary.countsFailed") }))
-          .then(result => {
-            if (!live) return;
-            setLibrary(state => state?.for !== request ? state : result.ok
-              ? { ...state, total: result.counts.total, facetCounts: result.counts.facetCounts, countsError: null }
-              : { ...state, countsError: t("problemLibrary.countsFailed") });
-          });
+        if (answer({ results: result.page.results, hasMore: result.page.hasMore, progressive: true, error: null })) loadCounts(request);
         return;
       }
       const result = bridge ? await bridge.search({ ...request, offset: 0 })
         : { ok: false as const, error: t("problemLibrary.unavailable") };
-      if (!live) return;
-      setMore("idle");
-      setLibrary(result.ok
-        ? { for: request, results: result.search.results, total: result.search.total, facetCounts: result.search.facetCounts,
-          hasMore: result.search.total > result.search.results.length, progressive: false, countsError: null, error: null }
-        : { for: request, results: [], total: null, facetCounts: null, hasMore: false, progressive: false, countsError: null, error: result.error });
+      if (!result.ok) { answer({ results: [], hasMore: false, progressive: false, error: result.error }); return; }
+      const { results, total, facetCounts } = result.search;
+      if (answer({ results, hasMore: total > results.length, progressive: false, error: null })) {
+        setLibraryCounts(current => ({ ...current, [libraryCondition(request)]: { status: "ready", total, facetCounts } }));
+      }
     };
-    void search().catch(() => {
-      if (live) setLibrary({ for: request, results: [], total: null, facetCounts: null, hasMore: false,
-        progressive: false, countsError: null, error: t("problemLibrary.loadFailed") });
-    });
+    void search().catch(() => { answer({ results: [], hasMore: false, progressive: false, error: t("problemLibrary.loadFailed") }); });
     return () => { live = false; };
-  }, [libraryRequest, showLibrary, t]);
+  }, [libraryRequest, loadCounts, showLibrary, t]);
 
   const jukenLoading = showJuken && juken?.for !== jukenRequest;
   const libraryLoading = showLibrary && library?.for !== libraryRequest;
   const jukenReady = showJuken && !jukenLoading ? juken : null;
-  const libraryReady = showLibrary && !libraryLoading ? library : null;
+  // Results of the same condition stay on screen while only their number changes; another condition starts from placeholders.
+  const condition = libraryCondition(libraryRequest);
+  const libraryReady = showLibrary && library && libraryCondition(library.for) === condition && !(libraryLoading && library.error) ? library : null;
+  const counts = libraryCounts[condition];
+  const libraryTotal = counts?.status === "ready" ? counts.total : null;
 
   /**
    * Builds both providers' requests from the toolbar. The tag filter belongs to 受験数学研究所 and the
@@ -186,12 +215,21 @@ export function ProblemLibraryDialog({ onImport, destination, onInsert, onClose 
     const tag = jukenOnly ? (next.category ?? category) || undefined : undefined;
     const classifications = selectedSource === "library" ? next.facets ?? facets : [];
     setImportError(null);
-    setJukenRequest(!keyword && !tag ? { query: RECOMMENDED_QUERY, mode: "recommended" } : { query: { q: keyword, category: tag, sort: "likes", limit: RESULTS_LIMIT }, mode: "results" });
-    setLibraryRequest({
+    const jukenNext: JukenRequest = !keyword && !tag ? { query: RECOMMENDED_QUERY, mode: "recommended" } : { query: { q: keyword, category: tag, sort: "likes", limit: RESULTS_LIMIT }, mode: "results" };
+    // Changing only the source keeps an identical request, and with it the problems already on screen.
+    setJukenRequest(current => next.source && JSON.stringify(current) === JSON.stringify(jukenNext) ? current : jukenNext);
+    const request: LibraryRequest = {
       ...(keyword ? { q: keyword } : {}),
       facets: classifications,
       limit: selectedSource === "library" ? LIBRARY_PAGE : keyword ? RESULTS_LIMIT : RECOMMENDED_LIMIT,
-    });
+    };
+    setLibraryRequest(request);
+    // Changing only the source asks again just for what is missing. Any other call is an explicit search and always asks.
+    if (next.source && library && !library.error && libraryCondition(library.for) === libraryCondition(request)
+      && (!library.hasMore || library.results.length >= request.limit)) {
+      setLibrary({ ...library, for: request });
+      setMore("idle");
+    }
   };
   const showRecommended = () => {
     setQuery("");
@@ -203,6 +241,8 @@ export function ProblemLibraryDialog({ onImport, destination, onInsert, onClose 
   const selectSource = (next: Source) => {
     if (next === source) return;
     setSource(next);
+    // Does nothing unless reading the classifications ahead failed.
+    if (next === "library") facetTree.load(null);
     run({ source: next });
   };
   const toggleFacet = (key: string) => {
@@ -217,7 +257,7 @@ export function ProblemLibraryDialog({ onImport, destination, onInsert, onClose 
   const loadMore = async () => {
     const current = library;
     const bridge = getDesktopBridge()?.problems?.library;
-    if (!current || !bridge || more === "loading") return;
+    if (!current || !bridge || libraryLoading || more === "loading") return;
     setMore("loading");
     try {
       const result = current.progressive && bridge.searchPage
@@ -291,7 +331,8 @@ export function ProblemLibraryDialog({ onImport, destination, onInsert, onClose 
 
   const items = useMemo<Item[]>(() => {
     const jukenItems: Item[] = (jukenReady?.problems ?? []).map(problem => ({ kind: "jukenmath", problem }));
-    const libraryItems: Item[] = (libraryReady?.results ?? []).map(problem => ({ kind: "library", problem }));
+    // The library's own tab may have loaded more than the mixed list shows.
+    const libraryItems: Item[] = (libraryReady?.results ?? []).slice(0, active === "all" ? libraryRequest.limit : undefined).map(problem => ({ kind: "library", problem }));
     // Alternate the two providers so neither is pushed below the fold by the other.
     const mixed: Item[] = [];
     for (let index = 0; index < Math.max(jukenItems.length, libraryItems.length); index++) {
@@ -299,7 +340,7 @@ export function ProblemLibraryDialog({ onImport, destination, onInsert, onClose 
       if (libraryItems[index]) mixed.push(libraryItems[index]);
     }
     return mixed;
-  }, [jukenReady, libraryReady]);
+  }, [active, jukenReady, libraryReady, libraryRequest.limit]);
 
   const sourceName = (kind: "jukenmath" | "library") => kind === "library" ? libraryLabel ?? "" : t(`problemLibrary.sources.${PROBLEM_SOURCE.id}`);
   const failures = [
@@ -317,7 +358,7 @@ export function ProblemLibraryDialog({ onImport, destination, onInsert, onClose 
   const heading = active === "library" ? libraryLabel! : t(`problemLibrary.${mode}`);
   // The library alone reads problems in full, so it uses two wider columns of smaller text.
   const columns = active === "library" ? 2 : 3;
-  const count = active === "library" ? libraryReady && !libraryReady.error ? libraryReady.total : null
+  const count = active === "library" ? libraryReady && !libraryReady.error ? libraryTotal : null
     : active === "jukenmath" && mode === "results" && jukenReady && !jukenReady.error ? jukenReady.problems.length : null;
 
   return (
@@ -355,13 +396,13 @@ export function ProblemLibraryDialog({ onImport, destination, onInsert, onClose 
           </Inline>
         </form>
         <div className={styles.main}>
-          {active === "library" && <FacetPanel tree={facetTree} selected={facets} counts={libraryReady?.facetCounts ?? null} disabled={busy} onToggle={toggleFacet} />}
+          {active === "library" && <FacetPanel tree={facetTree} selected={facets} counts={counts?.status === "ready" ? counts.facetCounts : null} disabled={busy} onToggle={toggleFacet} />}
           <Inset className={styles.results} space="xl">
             <Stack gap="lg">
               <Inline className={styles.heading} gap="md" justify="between">
                 <Inline gap="sm" align="baseline">
                   <h3>{heading}</h3>
-                  {active === "library" && libraryReady && !libraryReady.error && libraryReady.total === null && !libraryReady.countsError &&
+                  {active === "library" && libraryReady && !libraryReady.error && libraryTotal === null && counts?.status !== "failed" &&
                     <span className={styles.count} role="status">{t("problemLibrary.counting")}</span>}
                   {count !== null && !pending && <span className={styles.count}>{t("problemLibrary.resultCount", { total: count })}</span>}
                 </Inline>
@@ -376,12 +417,12 @@ export function ProblemLibraryDialog({ onImport, destination, onInsert, onClose 
                 <Inline gap="sm" align="center" justify="between">
                   <Inline gap="sm" align="start"><CircleAlert size={16} aria-hidden="true" />
                     <span>{t("problemLibrary.sourceFailed", { source: sourceName(failure.kind) })} {failure.message}</span></Inline>
-                  <Button size="sm" tone="ghost" disabled={pending} onClick={failure.retry}><RotateCw size={14} aria-hidden="true" />{t("problemLibrary.retry")}</Button>
+                  <Button size="sm" tone="ghost" disabled={pending} onClick={failure.retry}><Icon name="retry" size={14} />{t("problemLibrary.retry")}</Button>
                 </Inline>
               </Inset>)}
-              {libraryReady?.countsError && <Inline gap="sm" justify="between" role="status">
-                <span className={styles.count}>{libraryReady.countsError}</span>
-                <Button size="sm" tone="ghost" disabled={busy} onClick={retryLibrary}>{t("problemLibrary.retry")}</Button>
+              {libraryReady && !libraryReady.error && counts?.status === "failed" && <Inline gap="sm" justify="between" role="status">
+                <span className={styles.count}>{t("problemLibrary.countsFailed")}</span>
+                <Button size="sm" tone="ghost" disabled={busy} onClick={() => loadCounts(libraryRequest)}>{t("problemLibrary.retry")}</Button>
               </Inline>}
               {pending && <span className="visually-hidden" role="status">{t("problemLibrary.loading")}</span>}
               {nothingYet ? (
@@ -393,7 +434,7 @@ export function ProblemLibraryDialog({ onImport, destination, onInsert, onClose 
                   className={styles.state}
                   icon={CircleAlert}
                   message={<span role="alert">{failures.map(failure => failure.message).filter((message, index, list) => list.indexOf(message) === index).join(" ")}</span>}
-                  action={<Button onClick={() => failures.forEach(failure => failure.retry())}><RotateCw size={14} aria-hidden="true" />{t("problemLibrary.retry")}</Button>}
+                  action={<Button onClick={() => failures.forEach(failure => failure.retry())}><Icon name="retry" size={14} />{t("problemLibrary.retry")}</Button>}
                 />
               ) : items.length === 0 && !pending ? (
                 <EmptyState
@@ -417,9 +458,9 @@ export function ProblemLibraryDialog({ onImport, destination, onInsert, onClose 
                   </Grid>
                 </MathEnvironmentProvider>
               )}
-              {active === "library" && libraryReady && !libraryReady.error && libraryReady.results.length > 0 && (
+              {active === "library" && libraryReady && !libraryLoading && !libraryReady.error && libraryReady.results.length > 0 && (
                 <Stack gap="sm" align="center">
-                  <span className={styles.count}>{libraryReady.total !== null ? t("problemLibrary.showing", { total: libraryReady.total, shown: libraryReady.results.length }) : t("problemLibrary.showingPartial", { shown: libraryReady.results.length })}</span>
+                  <span className={styles.count}>{libraryTotal !== null ? t("problemLibrary.showing", { total: libraryTotal, shown: libraryReady.results.length }) : t("problemLibrary.showingPartial", { shown: libraryReady.results.length })}</span>
                   {more === "failed" && <span className={styles.stateMessage} role="alert">{t("problemLibrary.moreFailed")}</span>}
                   {libraryReady.hasMore && libraryReady.results.length < 10_000 && (
                     <Button size="sm" disabled={more === "loading" || busy} onClick={() => void loadMore()}>
@@ -428,10 +469,10 @@ export function ProblemLibraryDialog({ onImport, destination, onInsert, onClose 
                   )}
                 </Stack>
               )}
-              {active === "all" && libraryReady && !libraryReady.error && libraryReady.total !== null && libraryReady.hasMore && (
+              {active === "all" && libraryReady && !libraryReady.error && libraryTotal !== null && libraryTotal > libraryRequest.limit && (
                 <Inline justify="center">
                   <Button size="sm" tone="ghost" disabled={busy} onClick={() => selectSource("library")}>
-                    {t("problemLibrary.showAllInSource", { source: libraryLabel, total: libraryReady.total })}
+                    {t("problemLibrary.showAllInSource", { source: libraryLabel, total: libraryTotal })}
                   </Button>
                 </Inline>
               )}
@@ -483,6 +524,11 @@ function SourceBadge({ name, kind }: { name: string; kind: "jukenmath" | "librar
   return <span className={styles.sourceBadge} data-source={kind} title={name}>{name}</span>;
 }
 
+/** Typeset once per problem: typing in the search field re-renders the dialog, and must not lay out every formula again. */
+const PreviewBlocks = memo(function PreviewBlocks({ blocks }: { blocks: LibraryProblemSummary["preview"] }) {
+  return blocks.map(block => <PrintBlock key={block.id} unit={{ type: "block", id: block.id, block }} columnGapMm={8} />);
+});
+
 /** The import button's tooltip. With a material to add to, it does not promise a new one: the next step asks where. */
 function importTitle(hasSolution: boolean | null | undefined, includeSolution: boolean, choosesTarget: boolean) {
   const base = choosesTarget ? "problemLibrary.choose" : "problemLibrary.import";
@@ -520,7 +566,7 @@ function ProblemCard({ problem, badge, includeSolution, choosesTarget, busy, imp
           {/* The problem's own origin (e.g. an exam), not the provider named in the footer. */}
           {problem.source_name && <p className={styles.origin}>{problem.source_name}</p>}
         </Stack>
-        <div className={styles.preview}>{preview ? preview.map(block => <PrintBlock key={block.id} unit={{ type: "block", id: block.id, block }} columnGapMm={8} />) : <p className={styles.previewFailed}>{t("problemLibrary.conversionFailed")}</p>}</div>
+        <div className={styles.preview}>{preview ? <PreviewBlocks blocks={preview} /> : <p className={styles.previewFailed}>{t("problemLibrary.conversionFailed")}</p>}</div>
         <Inline gap="sm" justify="between">
           <a className={styles.sourceLink} href={originalUrl} onClick={event => {
             event.preventDefault();
@@ -564,7 +610,7 @@ function LibraryProblemCard({ problem, badge, includeSolution, choosesTarget, bu
         </Button>
       </Inline>
       {problem.preview.length > 0 && <div className={`${styles.preview} ${styles.libraryPreview}`}>
-        {problem.preview.map(block => <PrintBlock key={block.id} unit={{ type: "block", id: block.id, block }} columnGapMm={8} />)}
+        <PreviewBlocks blocks={problem.preview} />
       </div>}
       <Inline className={styles.libraryFooter} gap="sm" wrap>
         <SolutionStatus hasSolution={problem.has_solution} />

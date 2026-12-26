@@ -432,7 +432,7 @@ describe("external document change wiring", () => {
     expect(backup).toBeGreaterThan(0);
     expect(reset).toBeGreaterThan(backup);
     // 採り方を決めるところから読み直しまでを、入力を断る入口の中で行う。
-    const entry = body.indexOf('await runDocumentReplacement("outsideChange", async ({ setAside, replace, landed }) => {');
+    const entry = body.indexOf('await runDocumentReplacement("outsideChange"');
     expect(entry).toBeGreaterThan(0);
     expect(entry).toBeLessThan(body.indexOf("decideExternalDocumentChange<SigmaDocument>({"));
     expect(entry).toBeLessThan(backup);
@@ -467,7 +467,7 @@ describe("external document change wiring", () => {
     // (#597 の 3 回目のレビュー)。
     const body = processDocumentChangeBody();
     expect(body.match(/claimOwnAutomationWrite\(/gu)).toHaveLength(1);
-    expect(body).toContain("loadedContentFingerprint: () => sigmaDocumentContentFingerprint(migrated),");
+    expect(body).toContain("loadedContentFingerprint: () => wholeDocumentFingerprint(migrated),");
     expect(body).toContain("merge: (base, mine, theirs) => mergeExternalDocumentChange(base, mine, theirs),");
     expect(body).not.toContain("prefer-theirs");
     expect(body.match(/\bown\.isOwnAutomation\b/gu)).toHaveLength(1);

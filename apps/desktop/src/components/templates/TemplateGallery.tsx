@@ -7,13 +7,13 @@ import {
   Check,
   LayoutTemplate,
   Loader2,
-  PenLine,
   Plus,
   SearchX,
   Trash2,
 } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { Icon } from "@/components/ui/Icon";
 import { ModalBody, ModalFrame, ModalHeader } from "@/components/ui/Modal";
 import { SearchField } from "@/components/ui/SearchField";
 import { TextField } from "@/components/ui/TextField";
@@ -323,7 +323,7 @@ export function TemplateGallery({
             aria-label={t("template.searchPlaceholder")}
             onChange={setSearch}
             onKeyDown={(event) => {
-              if (event.key === "Escape" && search && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+              if (event.key === "Escape" && search) {
                 event.stopPropagation();
                 setSearch("");
               }
@@ -386,7 +386,7 @@ export function TemplateGallery({
 
                   {editingId === template.id && (
                     <div className="template-gallery-card-rename">
-                      {/* Esc は名前の変更だけを取り消す (ダイアログは閉じない)。変換を確定する Enter では保存しない。 */}
+                      {/* Esc は名前の変更だけを取り消す (ダイアログは閉じない)。 */}
                       <TextField size="sm"
                         type="text"
                         value={editingName}
@@ -395,9 +395,6 @@ export function TemplateGallery({
                         data-owns-escape=""
                         onChange={(event) => setEditingName(event.target.value)}
                         onKeyDown={(event) => {
-                          if (event.nativeEvent.isComposing || event.keyCode === 229) {
-                            return;
-                          }
                           if (event.key === "Enter") {
                             event.preventDefault();
                             void renameTemplate(template);
@@ -424,7 +421,7 @@ export function TemplateGallery({
                         setEditingName(template.name);
                       }}
                     >
-                      <PenLine size={14} aria-hidden="true" />
+                      <Icon name="rename" size={14} />
                     </IconButton>
                     <IconButton
                       label={t("action.deleteShort")}

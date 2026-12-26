@@ -562,6 +562,20 @@ function outerHtmlOf(html: string, className: string): string {
 }
 
 describe("UserTurnView (R3 follow-up-while-running affordances)", () => {
+  it("makes a sent or waiting PDF clickable where it can be opened, and plain where it cannot", () => {
+    const attachment = { id: "attachment_pdf", name: "worksheet.pdf", mimeType: "application/pdf", width: null, height: null, fileSize: 128, dataUrl: null } as unknown as NonNullable<UserTurn["attachments"]>[number];
+    const draft = <AttachmentPreview attachment={{ ...attachment, dataUrl: "data:application/pdf;base64,JVBERg==" } as never} onRemove={() => {}} />;
+    const sent = <UserTurnView roomId="room" turn={makeUserTurn({ attachments: [attachment] })} />;
+    for (const element of [draft, sent]) expect(renderToStaticMarkup(element)).not.toContain("PDFを開く");
+
+    vi.stubGlobal("window", { desktopAPI: { aiEdit: { openPdfPreview: vi.fn() } } });
+    try {
+      for (const element of [draft, sent]) expect(renderToStaticMarkup(element)).toContain('aria-label="PDFを開く: worksheet.pdf"');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("renders a non-image attachment as a file row instead of a broken image", () => {
     const html = renderToStaticMarkup(
       <UserTurnView
@@ -972,7 +986,7 @@ describe("AssistantTurnView", () => {
     expect(html).toContain("−1行");
     expect(html).toContain("+1行");
     expect(html).not.toContain("本文を更新");
-    expect(html).toContain('aria-label="適用を元に戻す"');
+    expect(html).toContain("変更を戻す");
     expect(html).not.toContain("disabled");
   });
 
@@ -994,7 +1008,7 @@ describe("AssistantTurnView", () => {
       />,
     );
 
-    expect(html).toContain('aria-label="適用を元に戻す"');
+    expect(html).toContain("変更を戻す");
     expect(html).toContain("disabled");
     expect(html).toContain("この適用には取り消しに必要な情報が記録されていないため、元に戻せません");
   });
@@ -1009,7 +1023,7 @@ describe("AssistantTurnView", () => {
     );
 
     expect(html).toContain("適用した変更");
-    expect(html).not.toContain('aria-label="適用を元に戻す"');
+    expect(html).not.toContain("変更を戻す");
     expect(html).not.toContain("元に戻せません");
   });
 

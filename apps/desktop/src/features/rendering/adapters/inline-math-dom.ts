@@ -2,6 +2,7 @@ import type { MathRenderEnvironment } from "@/lib/math-environment";
 
 import {
   INLINE_MATH_GLUE_CLASS_NAME,
+  INLINE_MATH_JOINER,
   inlineMathBodyClassName,
   inlineMathNodeClassName,
   inlineMathNodeDataAttributes,
@@ -98,4 +99,18 @@ export function createInlineMathGlueElement(frame: HTMLElement): HTMLElement {
   glue.className = INLINE_MATH_GLUE_CLASS_NAME;
   glue.append(frame);
   return glue;
+}
+
+/**
+ * 包みの先頭の U+2060 を付け外しする (`INLINE_MATH_JOINER`)。前の字が始めの括弧のときだけ付ける
+ * (`inlineMathJoinsPrecedingText`)。静的レンダラは同じ字を `rich-text-dom.ts` の包みに置く。
+ */
+export function setInlineMathGlueJoiner(glue: HTMLElement, joined: boolean): void {
+  const first = glue.firstChild;
+  const present = first?.nodeType === 3 /* TEXT_NODE */ && first.textContent === INLINE_MATH_JOINER;
+  if (joined && !present) {
+    glue.insertBefore(glue.ownerDocument.createTextNode(INLINE_MATH_JOINER), first);
+  } else if (!joined && present) {
+    first.remove();
+  }
 }

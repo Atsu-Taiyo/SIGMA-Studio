@@ -4,6 +4,7 @@ import { installDesktopRuntimeMock, type DesktopRuntimeMockOptions } from "./des
 import { normalizePageLayout } from "@/lib/page-layout";
 import type { ParagraphNode, SigmaBlock, SigmaDocument } from "@/types/sigma-doc";
 import { cardProposalControls, pageProposalControls } from "./ai-proposal-controls";
+import { waitForSelectionCard } from "./selection-card";
 
 // Review harness for the parallel AI chat features (R1-R5 + proposal card).
 // Uses the desktop runtime mock's fake AI runtime: instruction keywords control
@@ -216,12 +217,8 @@ async function selectParagraphTextRangeProgrammatically(
 // selection-action popover, and sends the given instruction.
 async function startInlineRun(page: Page, blockId: string, instruction: string): Promise<void> {
   await selectParagraphText(page, blockId);
-  // Not filtered on data-reference-kind: the first selection yields
-  // kind="textSelection", but while another run's inline anchor is pinned a
-  // new selection is offered as a block reference (kind="block").
-  const aiButton = page.locator('.selection-action-popover button[aria-label="AIに追加"]');
-  await expect(aiButton).toBeVisible();
-  await aiButton.click();
+  await waitForSelectionCard(page);
+  await page.locator('.selection-action-popover button[aria-label="AIに追加"]').click();
 
   const composer = page.locator(".ai-chat-composer--inline");
   await expect(composer).toBeVisible();
@@ -253,13 +250,8 @@ async function startInlineRunForParagraphRange(
   }, { startBlockId, endBlockId });
   await expect.poll(async () => page.evaluate(() => window.getSelection()?.toString().length ?? 0)).toBeGreaterThan(0);
 
-  // The block-level action can still be visible during the text-selection
-  // debounce. Wait for the action bound to the actual multi-block range.
-  const aiButton = page.locator(
-    '.selection-action-popover button[aria-label="AIに追加"][data-reference-kind="textSelection"]',
-  );
-  await expect(aiButton).toBeVisible();
-  await aiButton.click();
+  await waitForSelectionCard(page);
+  await page.locator('.selection-action-popover button[aria-label="AIに追加"]').click();
   const composer = page.locator(".ai-chat-composer--inline");
   await expect(composer).toBeVisible();
   await composer.locator("textarea").fill(instruction);
@@ -420,12 +412,10 @@ test("the portalled model menu supports keyboard navigation and restores trigger
   await page.keyboard.press("ControlOrMeta+K");
   const composer = page.locator(".ai-chat-composer--inline");
   const modelButton = composer.locator(".ai-chat-model-button");
-  // Control+K focuses the inline composer asynchronously. Wait for that
-  // initialization before deliberately moving focus to the model trigger,
-  // otherwise its pending focus task can race the focus-restoration check.
+  // ボタンを再フォーカスせず、利用者が押す Enter の届き先を確かめる。
   await expect(composer.locator("textarea")).toBeFocused();
   await modelButton.focus();
-  await modelButton.press("Enter");
+  await page.keyboard.press("Enter");
 
   const menu = page.locator(".ai-chat-model-menu");
   // キーボードで開くと先頭の項目に焦点が入る (WAI-ARIA のメニューの決まり)。
@@ -435,7 +425,7 @@ test("the portalled model menu supports keyboard navigation and restores trigger
   await expect(menu).toHaveCount(0);
   await expect(modelButton).toBeFocused();
 
-  await modelButton.press("Enter");
+  await page.keyboard.press("Enter");
   await expect(firstProvider).toBeFocused();
   // 1 回押すごとに 1 つ下へ移る。メニューは焦点を次のタスクで移すので、移ったのを見てから次を押す
   // (続けて送ると、同じ項目の上で何度も押したことになる。人のキーの連打ではこの間隔は縮まらない)。
@@ -681,6 +671,9 @@ test("a one-character AI reference lets the rest of its paragraph edit and persi
   // The reserved character is still selected after the refused replacement: ← moves the caret in front of it.
   // ← from a caret already at the paragraph start is covered by caret-before-block-controls.spec.ts.
   await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe("一");
+  // Within 200 ms of a focus without a click, ProseMirror takes a caret at the document start for the browser's own reset
+  // and puts the old selection back (`flush` in prosemirror-view). The script above is faster than that; a person is not.
+  await page.waitForTimeout(250);
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.insertText("先頭への追記");
   await expect(targetBlock).toContainText("先頭への追記");

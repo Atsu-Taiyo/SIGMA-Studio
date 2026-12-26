@@ -1,5 +1,5 @@
 "use client";
-import type { OverlayExtensions } from "@/features/document";
+import type { OverlayBounds, OverlayExtensions } from "@/features/document";
 import {
   pruneUnusedOverlayAssets,
   removeShapes
@@ -7,6 +7,7 @@ import {
 import {
   alignShapes,
   distributeShapes,
+  fitShapesWithinArea,
   fitShapesWithinPage,
   flipShapesAround,
   getSelectionRotationPivot,
@@ -83,6 +84,8 @@ import type {
 } from "./types";
 
 export interface Dependencies {
+  runningPage?: OverlayBounds;
+  runningRegion?: "header" | "footer";
   shapesRef: RefObject<OverlayShape[]>;
   selectedIdsRef: RefObject<string[]>;
   editPolicyLockedShapeIdsRef: RefObject<ReadonlySet<string>>;
@@ -110,6 +113,8 @@ export interface Dependencies {
 }
 
 export function useOverlaySelectionCommands({
+  runningPage,
+  runningRegion,
   shapesRef,
   selectedIdsRef,
   editPolicyLockedShapeIdsRef,
@@ -154,11 +159,11 @@ export function useOverlaySelectionCommands({
       createOverlayClipboardPayload(selectedShapes, assetsRef.current),
       offset,
     );
-    const nextShapes = normalizeOverlayGroups(fitShapesWithinPage(
-      pasted.shapes.map(unlockVisibleShape),
-      canvasWidthRef.current,
-      canvasHeightRef.current,
-    ));
+    // A duplicate already has coordinates relative to this band. Keep the offset even in the margins.
+    const copies = pasted.shapes.map(unlockVisibleShape);
+    const nextShapes = normalizeOverlayGroups(runningPage
+      ? fitShapesWithinArea(copies, runningPage)
+      : fitShapesWithinPage(copies, canvasWidthRef.current, canvasHeightRef.current));
     const nextShapeIdSet = new Set(nextShapes.map((shape) => shape.id));
     const nextSelectedIds = nextShapes
       .filter((shape) => !shape.parentId || !nextShapeIdSet.has(shape.parentId))
@@ -178,7 +183,7 @@ export function useOverlaySelectionCommands({
     transitionMode({ type: "select" });
     queueOverlaySave();
     return nextShapes;
-  }, [assetsRef, canvasHeightRef, canvasWidthRef, editPolicyLockedShapeIdsRef, notifyEditPolicyBlocked, queueOverlaySave, selectedIdsRef, setAssets, setSelectedShapeIds, setShapes, shapesRef, transitionMode]);
+  }, [assetsRef, canvasHeightRef, canvasWidthRef, editPolicyLockedShapeIdsRef, notifyEditPolicyBlocked, queueOverlaySave, runningPage, selectedIdsRef, setAssets, setSelectedShapeIds, setShapes, shapesRef, transitionMode]);
 
   /**
    * いま削除される図形 id。`deleteSelectedShapes` と、その前に「本当に消えるのか」を
@@ -505,6 +510,7 @@ export function useOverlaySelectionCommands({
       anchorBlockIdMap: options.anchorBlockIdMap,
       centerAt: options.centerAt,
       unbounded: options.unbounded,
+      runningRegion: runningPage && runningRegion ? { kind: runningRegion, page: runningPage } : undefined,
       pointerPlacement: pointerPlacement ?? undefined,
     });
     if (prepared.shapes.length === 0) {
@@ -546,7 +552,7 @@ export function useOverlaySelectionCommands({
     setSelectedShapeIds(prepared.selectedIds);
     transitionMode({ type: "select" });
     return true;
-  }, [assetsRef, canvasHeightRef, canvasRef, canvasWidthRef, commitOverlayChangeNow, documentIdRef, explicitlySavedShapeStatesRef, getBlockAnchorScope, pageGapPx, pageHeightPx, setAssets, setSelectedShapeIds, setShapes, shapesRef, transitionMode]);
+  }, [assetsRef, canvasHeightRef, canvasRef, canvasWidthRef, commitOverlayChangeNow, documentIdRef, explicitlySavedShapeStatesRef, getBlockAnchorScope, pageGapPx, pageHeightPx, runningPage, runningRegion, setAssets, setSelectedShapeIds, setShapes, shapesRef, transitionMode]);
 
   /**
    * 混在コピーの図形を「コピーした本文」を基準に付け替える。

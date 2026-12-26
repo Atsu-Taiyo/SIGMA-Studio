@@ -9,10 +9,12 @@ import {
   type CaretFragmentPlacement,
   type CaretFragmentSourceLayout,
 } from "@/features/rendering/core";
-import type { CaretAddress, TextFlowSelectionBookmark } from "@/features/text-editing";
+import type { CaretAddress, TextFlowBlock, TextFlowSelectionBookmark } from "@/features/text-editing";
 
-import { guardCaretAgainstForeignScroll } from "./caret-scroll";
+import { guardCaretAgainstForeignScroll, isPositionShown } from "./caret-scroll";
+import { shouldRestoreTextFlowSelectionAfterChange } from "./text-run-replacement";
 import type { TextRunEditorHandle } from "./text-run-span";
+import type { TextFlowChangeContext } from "./types";
 
 /**
  * 本文を編集できる面 (surface) の単一 registry。
@@ -62,9 +64,9 @@ export interface CaretSurfaceHandle {
    * この面へキャレットを適用してフォーカスを取る。適用できなければ false。
    *
    * 適用の仕方 (ProseMirror の選択の作り方・書式の張り直し) は面が知っている。ルーターは
-   * **どの面に配るか**だけを決める。
+   * **どの面に配るか**と、そこまで紙面を動かすか (`reveal`) だけを決める。
    */
-  applyCaret: (selection: TextFlowSelectionBookmark) => boolean;
+  applyCaret: (selection: TextFlowSelectionBookmark, reveal: boolean) => boolean;
   /**
    * 次の行までの送り (拡大前の紙面 px)。キャレット矩形の高さではなく**実測の送り**を返す
    * — 段落と段落の間には余白があり、矩形の高さで代用すると「次の行はまだ同じ断片」と誤る。
@@ -110,13 +112,21 @@ const caretKeeperTargetListeners = new Set<(blockId: string) => void>();
 let focusTraceInstalled = false;
 let lastFocusedSurfaceEditor: Editor | null = null;
 
+/**
+ * 紙面を動かした結果、キャレットが窓の外に残っているか。残っている間は、ページ割りが変わっても、
+ * 面が作り直されても、紙面はキャレットを追わない。追うと、下のページを見ながら図形を動かしたり
+ * 元に戻したりするだけで、紙面がキャレットの所 (先頭のページなど) まで飛ぶ。次に打つか、
+ * キャレットを置き直すと戻る。
+ */
+let caretLeftBehind = false;
+
 const CARET_KEEPER_MAX_REDELIVERIES = 3;
 
 interface CaretKeeperState {
   checkFrameId: number | null;
   closeFrameIds: number[];
   generation: number;
-  reanchorFrameId: number | null;
+  reanchorQueued: boolean;
   redeliveries: number;
   redelivering: boolean;
   targetEditor: Editor | null;
@@ -162,7 +172,14 @@ function installFocusTrace(): void {
       guardCaretVisibility(surface);
     }
   }, true);
-  window.addEventListener("pointerdown", cancelCaretKeeperForUserNavigation, true);
+  window.addEventListener("scroll", noteCaretLeftBehind, { capture: true, passive: true });
+  window.addEventListener("pointerdown", (event) => {
+    cancelCaretKeeperForUserNavigation();
+    // 本文を押すと、キャレットは押した所 (見えている所) へ移る。
+    if (surfaceForFocusTarget(event.target)) {
+      caretLeftBehind = false;
+    }
+  }, true);
   window.addEventListener("touchstart", cancelCaretKeeperForUserNavigation, true);
   window.addEventListener("wheel", cancelCaretKeeperForUserNavigation, { capture: true, passive: true });
   window.addEventListener("keydown", (event) => {
@@ -183,6 +200,18 @@ const CARET_KEEPER_NAVIGATION_KEYS = new Set([
   "PageUp",
   " ",
 ]);
+
+function focusedSurface(): CaretSurfaceHandle | undefined {
+  return getCaretSurfaces().find((handle) => handle.editor.isFocused);
+}
+
+function noteCaretLeftBehind(event: Event): void {
+  // 配る途中のキャレットは、まだ前の場所にある。そこが見えているかは関係ない。
+  const focused = pendingCaret ? undefined : focusedSurface();
+  if (focused && event.target instanceof Node && event.target.contains(focused.editor.view.dom)) {
+    caretLeftBehind = !isPositionShown(focused.editor.view, focused.editor.state.selection.head);
+  }
+}
 
 /** 利用者の操作ではないスクロールでこの面のキャレットが見えなくなったら、短い間だけ戻す。 */
 function guardCaretVisibility(handle: CaretSurfaceHandle): void {
@@ -212,7 +241,7 @@ export function startCaretKeeperWindow(): void {
     checkFrameId: null,
     closeFrameIds: [],
     generation: nextCaretKeeperGeneration,
-    reanchorFrameId: null,
+    reanchorQueued: false,
     redeliveries: 0,
     redelivering: false,
     targetEditor: null,
@@ -248,15 +277,18 @@ export function cancelCaretKeeperWindow(): void {
 
 /**
  * hydrate / pagination の DOM commit 後に、配送済みのキャレットを再び可視域へ入れる。
- * 同じ frame の複数の実測は 1 回に畳み、手動ナビゲーションで keeper が閉じた後は何もしない。
+ * 描かれる前に済ませる。次の frame へ送ると、段階的な hydrate の間ずっと 1 段前の位置が描かれ、
+ * 最終行が可視域の外へ出て見える。同じ commit の複数の実測は 1 回に畳み、手動ナビゲーションで
+ * keeper が閉じた後は何もしない。
  */
 export function requestCaretKeeperReanchor(): void {
   const keeper = caretKeeper;
-  if (!keeper?.targetEditor || keeper.reanchorFrameId !== null || typeof window === "undefined") {
+  if (!keeper?.targetEditor || keeper.reanchorQueued) {
     return;
   }
-  keeper.reanchorFrameId = window.requestAnimationFrame(() => {
-    keeper.reanchorFrameId = null;
+  keeper.reanchorQueued = true;
+  queueMicrotask(() => {
+    keeper.reanchorQueued = false;
     if (caretKeeper !== keeper || !document.hasFocus()) {
       return;
     }
@@ -390,9 +422,6 @@ function closeCaretKeeperWindow(): void {
   if (typeof window !== "undefined" && keeper.checkFrameId !== null) {
     window.cancelAnimationFrame(keeper.checkFrameId);
   }
-  if (typeof window !== "undefined" && keeper.reanchorFrameId !== null) {
-    window.cancelAnimationFrame(keeper.reanchorFrameId);
-  }
   cancelKeeperCloseFrames(keeper);
   // keeper の寿命を越えて遅延 mount が起きても focus を奪い返さない。同じ slot にある
   // undo 等の通常予約 (generation が null) や、後続 keeper の予約は消さない。
@@ -428,6 +457,7 @@ export function registerCaretSurface(handle: CaretSurfaceHandle): () => void {
       const resolved = resolveInput(position);
       if (!resolved) return false;
       if (!resolved.selection || !resolved.target) return undefined;
+      caretLeftBehind = false;
       return applyToSurface(resolved.handle, resolved.selection, resolved.target);
     },
   });
@@ -618,8 +648,8 @@ export function setFragmentTables(
  * 前へ戻ることはない。
  */
 function rerouteFocusedCaret(): void {
-  const focused = getCaretSurfaces().find((handle) => handle.editor.isFocused);
-  if (!focused || !focused.editor.state.selection.empty) {
+  const focused = focusedSurface();
+  if (caretLeftBehind || !focused || !focused.editor.state.selection.empty) {
     return;
   }
   const address = focused.addressAt(focused.editor.state.selection.head);
@@ -656,12 +686,38 @@ function rerouteFocusedCaret(): void {
 
 /** 描き直しの後に配る予約。まだ配らない。 */
 export function requestCaret(selection: TextFlowSelectionBookmark): void {
+  caretLeftBehind = false;
   pendingCaret = {
     caretKeeperGeneration: null,
     requestedContainerId: null,
     requestedKey: null,
     selection,
   };
+}
+
+/**
+ * 本文の面で変更があったあと、描き直しを越えてキャレットを保つ。
+ *
+ * 新しいブロックへ移る変更 (Enter など) は、その位置を予約する。予約したブロックに、配られる前から
+ * もう打っているときは、予約の位置を打った先へ進める。打つ前の位置のまま配ると、キャレットが打った
+ * 文字の前へ戻り、続きの文字と順が入れ替わる。IME の変換中は確定するまで配らないので、確定した
+ * 文字ごと前へ戻る。
+ */
+export function keepCaretThroughChange(
+  previousIds: readonly string[],
+  nextBlocks: readonly TextFlowBlock[],
+  context: TextFlowChangeContext | undefined,
+): void {
+  const selection = context?.selection;
+  if (!selection) {
+    return;
+  }
+  caretLeftBehind = false;
+  if (shouldRestoreTextFlowSelectionAfterChange(previousIds, nextBlocks, selection, context)) {
+    requestCaret(selection);
+  } else if (pendingCaret?.selection.head.blockId === selection.head.blockId) {
+    pendingCaret = { ...pendingCaret, selection };
+  }
 }
 
 function requestCaretFromKeeper(
@@ -694,6 +750,7 @@ export function flushPendingCaret(): boolean {
  * ここで宛先を 1 つに決め、他の面には dispatch しない。
  */
 export function deliverCaret(selection: TextFlowSelectionBookmark): boolean {
+  caretLeftBehind = false;
   return deliverCaretWithGeneration(selection, null);
 }
 
@@ -731,6 +788,30 @@ function deliverCaretWithGeneration(
  */
 export function focusCaretAddress(address: CaretAddress): boolean {
   return deliverCaret({ anchor: address, head: address, preferredX: null });
+}
+
+/**
+ * 論理位置へキャレットがまだ届いていなければ配る (描き直しが落ち着いた後の念押し)。
+ *
+ * そのブロックを見せている面にもう焦点があれば届いている。配り直すと、届いた後に打った文字の前へ
+ * キャレットが戻るので、位置は変えず、見える所へ入れるだけにする。
+ */
+export function ensureCaretAddress(address: CaretAddress): boolean {
+  const arrived = getCaretSurfaces()
+    .find((handle) => handle.editor.isFocused && handle.ownsBlock(address.blockId));
+  if (!arrived) {
+    return focusCaretAddress(address);
+  }
+  arrived.ensureCaretVisible();
+  return true;
+}
+
+/** そのカーソルの場所が今の窓に見えているか。ページを跨ぐ枠の中なら、そこを見せている面で測る。 */
+export function isCaretShown(selection: TextFlowSelectionBookmark): boolean {
+  const owners = getCaretSurfaces().filter((handle) => handle.ownsBlock(selection.head.blockId));
+  const { handle } = resolveTargetSurface(owners, selection);
+  const position = handle?.posFor(selection.head) ?? null;
+  return handle !== null && position !== null && isPositionShown(handle.editor.view, position);
 }
 
 /**
@@ -947,11 +1028,11 @@ function applyToSurface(
     return false;
   }
   const previousFocus = typeof document === "undefined" ? null : document.activeElement;
-  const applied = handle.applyCaret(selection);
+  const applied = handle.applyCaret(selection, !caretLeftBehind);
   if (applied) {
     // 別の面から移ってきたときだけ、ブラウザ自身のキャレット追従スクロールを見張る。
     const previousSurface = surfaceForFocusTarget(previousFocus);
-    if (previousSurface && previousSurface !== handle) {
+    if (!caretLeftBehind && previousSurface && previousSurface !== handle) {
       guardCaretVisibility(handle);
     }
     const keeper = caretKeeper;

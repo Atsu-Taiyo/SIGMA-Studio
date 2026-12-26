@@ -21,7 +21,8 @@ export const problemScenes: Scenes = {
     await session.shot("ed-prob-1.jpg", { marks: [{ target: insert.getByRole("menuitem", { name: "問題" }), label: "問題を入れる", side: "right" }] });
     await insert.getByRole("menuitem", { name: "問題" }).click();
     await expect(areas(page).first()).toBeVisible();
-    await areas(page).nth(1).locator(".problem-area-paper-body").click();
+    // Three clicks take the whole line, so the text a new problem starts with is replaced.
+    await areas(page).nth(1).locator(".problem-area-paper-body p").first().click({ clickCount: 3 });
     await page.keyboard.type("y = x² − 4x + 3（0 ≦ x ≦ 3）の最大値と最小値を求めよ。");
     await page.mouse.move(1400, 800);
     await scrollToTop(page);
@@ -33,7 +34,16 @@ export const problemScenes: Scenes = {
     await context.getByRole("menuitem", { name: /問題の設定/ }).click();
     const settings = page.getByRole("dialog").last();
     await expect(settings).toBeVisible();
-    await session.shot("ed-prob-settings.jpg");
+    // The last one: the sample on the left has a 導入文 too.
+    const setting = (name: string) => settings.getByText(name, { exact: true }).last();
+    await session.shot("ed-prob-settings.jpg", {
+      marks: [
+        { target: setting("書体"), label: "②", side: "left", badge: true },
+        { target: setting("問題番号"), label: "③", side: "left", badge: true },
+        { target: setting("導入文"), label: "④", side: "left", badge: true },
+        { target: setting("問題の枠線"), label: "⑤", side: "left", badge: true },
+      ],
+    });
     await settings.getByRole("group", { name: "問題の枠線候補" }).getByRole("button", { name: /^標準/ }).click();
     await settings.getByRole("button", { name: "閉じる", exact: true }).first().click();
     await expect(settings).toBeHidden();
@@ -61,7 +71,9 @@ export const problemScenes: Scenes = {
     await expect(candidates.getByRole("option", { name: /^\/titlebox/ })).toBeVisible();
     await session.shot("ed-box-1raw.jpg", { marks: [{ target: candidates.getByRole("option", { name: /^\/titlebox/ }), label: "Enter で箱が入る", side: "right" }] });
     await page.keyboard.press("Enter");
-    await page.keyboard.press("Shift+Home");
+    // The caret is before the words a new box starts with; take them, so the title replaces them. On a Mac the End key
+    // scrolls the paper, and ⌘ with an arrow goes to the end of the line.
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+Shift+ArrowRight" : "Shift+End");
     await page.keyboard.type("まとめ");
     await page.keyboard.press("Enter");
     await page.keyboard.type("軸と定義域の位置関係で3つの場合に分けて、頂点と端点の y 座標を比べる。");

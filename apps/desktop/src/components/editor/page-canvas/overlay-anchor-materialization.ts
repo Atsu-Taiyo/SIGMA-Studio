@@ -6,7 +6,7 @@ import {
   type RichBlock,
   type SigmaDocument,
 } from "@/features/document";
-import { getShapeBounds,hitTestShape } from "@/features/drawing";
+import { getShapeBounds } from "@/features/drawing";
 import { isProblemAreaKind } from "@/features/text-editing";
 import { createEmptyProblemAreaAnchorBlock } from "@/lib/document-tree";
 import { measureBlockTops,resolveShapeAnchorPositions,resolveShapesPosition } from "../overlay-canvas/anchor";
@@ -15,10 +15,6 @@ import type { OverlayPoint,OverlayShape } from "../overlay-canvas/types";
 import { emptyProblemAreaEditorBlockId,PROBLEM_AREA_ORDER } from "./block-ops";
 import { calculateReserveSpaceGaps } from "./layout-measure";
 import { createBodyLayerRectReader } from "./page-arrangement-dom";
-
-export const BODY_MODE_OPEN_STROKE_HIT_MARGIN = 14;
-
-export const BODY_MODE_OVERLAY_HIT_MARGIN = 8;
 
 export interface EmptyProblemAreaOverlayAnchorAddition {
   problemId: string;
@@ -230,27 +226,4 @@ export function elementRectToOverlayRect(
 export function pointInsideOverlayRect(point: OverlayPoint, rect: OverlayRect): boolean {
   return point.x >= rect.x && point.x <= rect.x + rect.w &&
     point.y >= rect.y && point.y <= rect.y + rect.h;
-}
-
-export function getTopmostBodyModeOverlayHit(shapes: OverlayShape[], point: OverlayPoint, hasVisibleInk: (shape: OverlayShape) => boolean = () => true): OverlayShape | null {
-  let emptyGraph: OverlayShape | null = null;
-  for (let index = shapes.length - 1; index >= 0; index -= 1) {
-    const shape = shapes[index];
-    const margin = isBodyModeOpenStrokeShape(shape)
-      ? BODY_MODE_OPEN_STROKE_HIT_MARGIN
-      : BODY_MODE_OVERLAY_HIT_MARGIN;
-    if (hitTestShape(shape, point, margin)) {
-      if (shape.type === "graph2dShape" && !hasVisibleInk(shape)) {
-        emptyGraph ??= shape;
-        continue;
-      }
-      return shape;
-    }
-  }
-
-  return emptyGraph;
-}
-
-export function isBodyModeOpenStrokeShape(shape: OverlayShape): boolean {
-  return shape.type === "arrow" || shape.type === "line" || shape.type === "arc";
 }

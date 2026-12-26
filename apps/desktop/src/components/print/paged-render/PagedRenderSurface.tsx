@@ -25,6 +25,7 @@ import {
 } from "@/features/document";
 import { isProblemDisplayFiltered, type ProblemDisplayFilter } from "@/features/rendering/core";
 import { readFigureProblems, type FigureProblem, type ReportedFigureProblem } from "@/lib/figure-problems";
+import { keepWindowDrawing } from "@/lib/keep-window-drawing";
 import { getPrintableDocument, hidesContent } from "@/lib/print-renderer";
 import { PRINT_PREPARATION_TIMEOUT_MS } from "@/lib/print-preparation";
 import { getProblemNumberMap } from "@/lib/problem-numbering";
@@ -105,6 +106,7 @@ export function PagedRenderSurface({
   }, [printable]);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const layoutSettledRef = useRef<() => boolean>(null);
   const pagesRef = useRef<HTMLDivElement | null>(null);
   const [pageCount, setPageCount] = useState(0);
   const [figureProblems, setFigureProblems] = useState(NO_PROBLEMS);
@@ -123,6 +125,8 @@ export function PagedRenderSurface({
     let cancelled = false;
     const assetWaitController = new AbortController();
     let timerId = 0;
+    let frameId = 0;
+    let frameDrawn = false;
     let stableSamples = 0;
     let takenSamples = 0;
     let lastSignature = "";
@@ -130,17 +134,31 @@ export function PagedRenderSurface({
     let assetsReady = false;
     let terminal = false;
     let phase: "assets" | "layout" | "pages" = "assets";
-    let deadline = Date.now() + PRINT_PREPARATION_TIMEOUT_MS;
-    let deadlineTimer = window.setTimeout(stall, PRINT_PREPARATION_TIMEOUT_MS);
+    let deadline = 0;
+    let deadlineTimer = 0;
+
+    const startDeadline = () => {
+      window.clearTimeout(deadlineTimer);
+      deadline = Date.now() + PRINT_PREPARATION_TIMEOUT_MS;
+      deadlineTimer = window.setTimeout(expire, PRINT_PREPARATION_TIMEOUT_MS);
+    };
+    // A hidden window draws nothing, so its canvas cannot finish: it gets its time again when it is shown.
+    function expire() {
+      if (document.visibilityState !== "hidden") stall();
+    }
+    const onVisibilityChange = () => {
+      if (cutSignature === null && document.visibilityState !== "hidden") startDeadline();
+    };
 
     function stall() {
       if (cancelled || terminal) return;
       terminal = true;
       assetWaitController.abort();
-      window.clearTimeout(timerId);
+      stopSampling();
       window.clearTimeout(deadlineTimer);
       observer?.disconnect();
       fonts?.removeEventListener?.("loading", onFontsLoading);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       setPreparationStage(phase);
       setRenderedDocument(printable);
       setState("stalled");
@@ -150,8 +168,7 @@ export function PagedRenderSurface({
       // A late decorating pass invalidates the previous OutputSession immediately.
       if (cutSignature !== null) {
         cutSignature = null;
-        deadline = Date.now() + PRINT_PREPARATION_TIMEOUT_MS;
-        deadlineTimer = window.setTimeout(stall, PRINT_PREPARATION_TIMEOUT_MS);
+        startDeadline();
       }
       setRenderedDocument(printable);
       setState("pending");
@@ -189,16 +206,29 @@ export function PagedRenderSurface({
     };
 
     const schedule = () => {
+      window.cancelAnimationFrame(frameId);
+      frameDrawn = false;
+      frameId = window.requestAnimationFrame(() => { frameDrawn = true; });
       timerId = window.setTimeout(tick, SETTLE_SAMPLE_MS);
     };
+    function stopSampling() {
+      window.clearTimeout(timerId);
+      window.cancelAnimationFrame(frameId);
+      timerId = 0;
+    }
 
     function tick() {
       timerId = 0;
+      if (Date.now() >= deadline) {
+        expire();
+      }
       if (cancelled || terminal) {
         return;
       }
-      if (Date.now() >= deadline) {
-        stall();
+      // The canvas measures and decorates on animation frames. While none comes (a hidden window, a busy
+      // machine) an unchanged canvas proves nothing, so this sample waits for one.
+      if (!frameDrawn) {
+        timerId = window.setTimeout(tick, SETTLE_SAMPLE_MS);
         return;
       }
       // Reading layout can trigger another font load; never cut its fallback geometry.
@@ -217,7 +247,7 @@ export function PagedRenderSurface({
         lastSignature = signature;
       }
 
-      if (stableSamples >= STABLE_SAMPLE_COUNT) {
+      if (stableSamples >= STABLE_SAMPLE_COUNT && layoutSettledRef.current?.() !== false) {
         // Already cut from this exact state — stop sampling and wait for the observer.
         if (signature === cutSignature || cut(signature)) {
           return;
@@ -265,15 +295,16 @@ export function PagedRenderSurface({
         startSettling();
       });
     }
+    startDeadline();
     awaitAssets();
     const fonts = stageRef.current?.ownerDocument.fonts;
     const onFontsLoading = () => {
       if (cancelled || terminal || !assetsReady) return;
-      window.clearTimeout(timerId);
-      timerId = 0;
+      stopSampling();
       awaitAssets();
     };
     fonts?.addEventListener?.("loading", onFontsLoading);
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     // Some passes decorate the canvas well after its geometry has stopped moving — the
     // boxed-run frame ends are computed in a late measuring pass, and a surface cut
@@ -296,14 +327,14 @@ export function PagedRenderSurface({
       assetWaitController.abort();
       window.clearTimeout(deadlineTimer);
       fonts?.removeEventListener?.("loading", onFontsLoading);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       observer?.disconnect();
-      if (timerId) {
-        window.clearTimeout(timerId);
-      }
+      stopSampling();
     };
   }, [printable, retryRevision, measurementOnly]);
 
   const displayState = renderedDocument === printable ? state : "pending";
+  useEffect(() => displayState === "pending" ? keepWindowDrawing() : undefined, [displayState]);
   const reported = useMemo(
     () => (displayState === "ready" ? figureProblems : NO_PROBLEMS).map(({ page, lastPage, place, message }): ReportedFigureProblem => {
       const figure = place
@@ -377,6 +408,7 @@ export function PagedRenderSurface({
         <OverlayReferenceScopeContext.Provider value={referenceScope}>
         <PageCanvasEditor
           presentation="paged"
+          layoutSettledRef={layoutSettledRef}
           document={printable}
           problemDisplay={problemDisplay}
           problemNumbers={problemNumbers}

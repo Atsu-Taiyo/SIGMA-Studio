@@ -1,7 +1,7 @@
 "use client";
 
 import { AiEditPlanList } from "./AiChatPlan";
-import { Check, Copy, File as FileIcon, FileText, RotateCcw } from "lucide-react";
+import { Check, File as FileIcon, FileText, RotateCcw } from "lucide-react";
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import {
   dedupeAiSourceReferences,
@@ -11,6 +11,7 @@ import {
 } from "@/features/ai-edit/model/preview";
 import { AiAppliedChangeCard, AiProposalDecisionBar, type AiProposalDecisionBarSurface } from "@/components/ui/ai";
 import { IconButton } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
 import { Shimmer } from "@/components/ui/Shimmer";
 import type { AiProposalApplyOutcome } from "@/features/ai-edit";
 import {
@@ -26,23 +27,35 @@ import {
 import type { MathFractionSizing, OverlayAsset } from "@/features/document";
 import { SELECTED_SHAPES_ATTACHMENT_PREFIX } from "@/lib/ai/ai-edit-attachment-names";
 import { getAiEditReferenceKey, getReferenceDisplayLabel } from "@/lib/ai/ai-edit-reference";
-import { type AssistantTurn, type UserTurn } from "@/lib/ai/ai-run-controller";
+import { getQueuedAttachmentDataUrl, type AssistantTurn, type UserTurn } from "@/lib/ai/ai-run-controller";
 import { deriveAppliedDraftFallback } from "@/lib/ai/applied-document-diff";
 import type { Translate } from "@/lib/i18n";
 import { useT } from "@/lib/i18n/react";
 import type { DesktopAiSourceReference } from "@/types/desktop";
 import { buildStoredOverlaySelectionPreview, isImageAttachment } from "../application/ai-chat-attachments";
+import { canPreviewPdf, isPdfAttachment, type PdfAttachmentRef } from "../application/pdf-attachment-preview";
+import { AiPdfAttachmentButton } from "./AiPdfAttachmentButton";
 import { UserAttachmentImage, UserOverlaySelectionImage } from "./AiChatPreviewImages";
 import { AssistantActivity } from "./AiChatActivity";
 import { AiProposalDiffStats } from "./AiAppliedDocumentDiff";
 import { AiProposalMergeNotice, getAiProposalTitle } from "./AiEditInlinePreviewCard";
 import { AiProposalContentView } from "./AiProposalContentView";
+
+/** 順番待ちの発言の PDF は、まだ会話に残していない。手元の中身から見せる。 */
+function getUnsentPdf(turnId: string, attachment: { id: string; name: string }): PdfAttachmentRef | null {
+  const dataUrl = getQueuedAttachmentDataUrl(turnId, attachment.id);
+  return dataUrl ? { kind: "draft", name: attachment.name, dataUrl } : null;
+}
+
 export function UserTurnView({
   turn,
+  roomId,
   turnRef,
   onResend,
 }: {
   turn: UserTurn;
+  /** この発言のある会話。添付した PDF は会話ごとに残してある。 */
+  roomId?: string | null;
   turnRef?: (element: HTMLDivElement | null) => void;
   onResend?: (turn: UserTurn) => void;
 }) {
@@ -118,7 +131,17 @@ export function UserTurnView({
             {turn.attachments.map((attachment) => (
               isImageAttachment(attachment)
                 ? null
-                : (
+                : roomId && isPdfAttachment(attachment) && canPreviewPdf() ? (
+                  <span key={attachment.id} className="ai-chat-user-ref">
+                    <AiPdfAttachmentButton pdf={getUnsentPdf(turn.id, attachment) ?? {
+                      kind: "sent",
+                      name: attachment.name,
+                      roomId,
+                      attachmentId: attachment.id,
+                      fileSize: attachment.fileSize,
+                    }} />
+                  </span>
+                ) : (
                   <span key={attachment.id} className="ai-chat-user-ref">
                     <FileIcon size={14} />
                     {attachment.name}
@@ -438,7 +461,7 @@ function AiCopyTextButton({ text }: { text: string }) {
         void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => undefined);
       }}
     >
-      {copied ? <Check size={14} /> : <Copy size={14} />}
+      {copied ? <Check size={14} /> : <Icon name="copy" size={14} />}
     </IconButton>
   );
 }

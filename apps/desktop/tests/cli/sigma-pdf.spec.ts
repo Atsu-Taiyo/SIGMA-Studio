@@ -17,6 +17,7 @@ import { createGraph2DSpecPreset } from "@/lib/graph2d";
 import type { InlineNode, ListNode, OverlayShape, ParagraphNode, SigmaDocument } from "@/features/document";
 import type { PrintInspection } from "../../cli/print-inspection";
 import { editingGuidesMaterial, EMPTY_TITLES_SPAN_PX, emptyTitlesSpan, FIGURE_LABELS, GUIDE_WORDS } from "../electron/pdf-editing-guides.fixture";
+import { BRACKET_PAIRS, bracketParagraphs, mathLineBreakMaterial, readPdfLines } from "../electron/math-line-break.fixture";
 import { b4TwoColumnMaterial } from "../electron/pdf-output-regression.fixture";
 import { denseGraph3DSpec, graph3DMaterial } from "../electron/pdf-dense-graph3d.fixture";
 import { comparePageImages, comparePageTextPositions, evaluatePageParity, inspectPdf, PDF_TO_CSS_SCALE } from "../electron/pdf-parity-metrics";
@@ -324,6 +325,27 @@ test("problem layout updates reserve student writing space while keeping teacher
   expect(teacher.gap).toBeGreaterThan(student.gap);
 });
 
+/**
+ * CLI の PDF (と同じ紙面から撮る画像) でも、始めの括弧が数式と分かれて行末に残らない。CLI はアプリの `/print` の
+ * 紙面をそのまま使うので、決まりは同じ 1 か所 (`inlineMathJoinsPrecedingText`)。編集画面との突き合わせは
+ * `tests/electron/math-punctuation-pdf.spec.ts`。
+ */
+test("an opening bracket right before inline math does not end a line in the CLI's PDF", async ({}, testInfo) => {
+  test.setTimeout(240_000);
+  const file = path.join(directory, "brackets.sigma");
+  writeFileSync(file, JSON.stringify(mathLineBreakMaterial(bracketParagraphs())));
+  const output = testInfo.outputPath("brackets.pdf");
+  const result = await runCli(["local", "pdf", file, output], env);
+  expect(result.output, JSON.stringify(result.output)).toMatchObject({ ok: true });
+  const lines = readPdfLines((await inspectPdf(readFileSync(output), { renderPageIndices: [] })).pages);
+  expect(lines.length).toBeGreaterThan(bracketParagraphs().length);
+  expect(lines.filter((line) => /[（「[]\u2060?$/.test(line))).toEqual([]);
+  // 括弧ごと次の行へ移った段落が、括弧の組ごとにある。
+  for (const [open] of BRACKET_PAIRS.filter(([open]) => open)) {
+    expect(lines.filter((line) => line.startsWith(open)).length).toBeGreaterThan(0);
+  }
+});
+
 test("empty titles, formulas and figures print without the editor's guides", async ({}, testInfo) => {
   test.setTimeout(240_000);
   const output = testInfo.outputPath("guides.pdf");
@@ -616,6 +638,48 @@ test("local check --paper accepts automatic column breaks within one B5 text run
   expect(last!.rect.x + last!.rect.width).toBeLessThanOrEqual(167 * 96 / 25.4 + 1);
   expect(inspection.issues).toEqual([]);
   expect(server.approveRequests).toBe(0);
+});
+
+test("blocks that go on in the next column or page are not cut off, but what runs off the paper there still is", async ({}, testInfo) => {
+  const file = path.join(directory, "continued.sigma");
+  const doc = b5FullWidthProblemMaterial();
+  doc.pageLayout!.flow = { type: "columns", columnCount: 2, columnGapMm: 8 };
+  const long = (id: string, times: number, ...end: InlineNode[]) =>
+    paragraph(id, [text("増減と極値を調べ、グラフの概形をかけ。".repeat(times)), ...end]);
+  const lines = (name: string, count: number) => Array.from({ length: count }, (_, i) => paragraph(`${name}_${i}`, [text(`${name} ${i + 1}`)]));
+  const run = async (name: string, ...end: InlineNode[]) => {
+    writeFileSync(file, JSON.stringify({ ...doc, content: [
+      // The space puts hidden lines of the next paragraph across the edge of the sheet.
+      { ...long("before", 22), spaceAfterPx: 12 },
+      // Its first lines end the first column, and the others begin the second one.
+      long("next_column", 12, ...end),
+      // Whole in the second column, unlike the run it belongs to.
+      { type: "quote", id: "quote", blocks: lines("quote", 12) },
+      long("next_page", 20),
+      // The left column of this section goes on in the page's second column.
+      { type: "layoutSection", id: "section", layout: { columnCount: 2, columnGapMm: 6, columnStartIds: ["left_0", "right_0"] },
+        children: [...lines("left", 20), ...lines("right", 3)] },
+    ] }));
+    return {
+      check: await runCli(["local", "check", file, "--paper"], env),
+      preview: await runCli(["local", "preview", file, "--png-dir", testInfo.outputPath(name)], env),
+    };
+  };
+
+  const correct = await run("correct");
+  for (const result of [correct.check, correct.preview]) {
+    expect(result, JSON.stringify(result.output)).toMatchObject({ exitCode: 0, output: { ok: true, data: { pageCount: 2, issues: [] } } });
+  }
+
+  // The same paragraph now ends, in the second column, with a formula that runs off the sheet.
+  const wide = await run("wide", math("sum", Array.from({ length: 16 }, (_, i) => `a_{${i + 1}}`).join("+")));
+  const clip = { code: "clip", id: "next_column", page: 1 };
+  expect(wide.check, JSON.stringify(wide.check.output)).toMatchObject({
+    exitCode: 1, output: { ok: false, data: { pageCount: 2, issues: [{ ...clip, code: "overflow" }, clip] } },
+  });
+  expect(wide.preview, JSON.stringify(wide.preview.output)).toMatchObject({
+    exitCode: 1, output: { ok: false, data: { pageCount: 2, issues: [clip] } },
+  });
 });
 
 test("update_page_layout prints the common header and numbers after the cover on three B5 pages", async () => {
@@ -1216,56 +1280,27 @@ test("filling a character leaves the rest to the material's own fonts: a □ tha
   expect(filled.image.equals(readable.image), "the first page, pixel for pixel").toBe(true);
 });
 
-for (const [template, size, width, height] of [
-  ["classroom-thirds", "A5", 148, 210],
-  ["classroom-columns", "B4", 364, 257],
+for (const [args, width, height] of [
+  [["--paper-size", "A5"], 148, 210],
+  [["--paper-size", "364x257"], 364, 257],
+  [["--template", "todai"], 182, 257],
+  [["--template", "guided_examples"], 148, 210],
 ] as const) {
-  test(`classroom handout: ${template} keeps native paper dimensions and reading order`, async () => {
+  test(`local create ${args.join(" ")} keeps native paper dimensions in PDF`, async () => {
     const file = path.join(directory, "授業.sigma");
     const pdfFile = path.join(directory, "授業.pdf");
-    const created = await runCli(["local", "create", file, "--template", template, "--paper-size", size], env);
+    const created = await runCli(["local", "create", file, ...args], env);
     expect(created.output).toMatchObject({ ok: true });
-    const result = await runCli(["local", "pdf", file, pdfFile, "--output-profile", "student"], env);
-    expect(result.output).toMatchObject({ ok: true, data: { pageCount: 1, pageWidthMm: width, pageHeightMm: height } });
+    const result = await runCli(["local", "pdf", file, pdfFile, "--output-profile", "teacher"], env);
+    expect(result.output).toMatchObject({ ok: true, data: { pageWidthMm: width, pageHeightMm: height } });
     const { pages } = await inspectPdf(readFileSync(pdfFile), { renderPageIndices: [] });
-    expect(pages).toHaveLength(1);
+    expect(pages.length).toBeGreaterThanOrEqual(1);
+    expect(result.output.data!.pageCount).toBe(pages.length);
     const page = pages[0]!;
     expect(page.widthPt).toBeCloseTo(width * PT_PER_MM, 0);
     expect(page.heightPt).toBeCloseTo(height * PT_PER_MM, 0);
-    const stacked = template === "classroom-thirds";
-    const labels = ["見", "解", "検"].map(ch => page.textItems.find(item => item.str.includes(ch))!);
-    for (const label of labels) expect(label).toBeDefined();
-    const starts = labels.map(item => stacked ? item.baselineY : item.x);
-    const cross = labels.map(item => stacked ? item.x : item.baselineY);
-    expect(Math.max(...cross) - Math.min(...cross)).toBeLessThan(2);
-    expect(starts[1] - starts[0]).toBeGreaterThan(100);
-    expect(Math.abs((starts[2] - starts[1]) - (starts[1] - starts[0]))).toBeLessThan(3);
   });
 }
-
-test("classroom handout: long working rolls over instead of losing the last section", async () => {
-  const file = path.join(directory, "演習.sigma");
-  const pdfFile = path.join(directory, "演習.pdf");
-  const created = await runCli(["local", "create", file, "--template", "classroom-thirds", "--paper-size", "A5"], env);
-  expect(created.output).toMatchObject({ ok: true });
-  const doc = JSON.parse(readFileSync(file, "utf8")) as SigmaDocument;
-  const edit = {
-    action: "update", targetId: doc.content[1].id,
-    prompt: Array.from({ length: 24 }, (_, i) => ({
-      type: "paragraph", runs: [`式 ${i + 1}　`, { type: "math", tex: "(x+1)^2+(x-1)^2=2x^2+2" }],
-    })),
-  };
-  const expectedRevision = (created.output.data!.file as { revision: number }).revision;
-  const edited = await runCli(["local", "call", file, "edit_problem", "--input", JSON.stringify({ expectedRevision, edit })], env);
-  expect(edited.output, JSON.stringify(edited.output)).toMatchObject({ ok: true });
-  const result = await runCli(["local", "pdf", file, pdfFile, "--output-profile", "student"], env);
-  expect(result.output).toMatchObject({ ok: true });
-  const { pages } = await inspectPdf(readFileSync(pdfFile), { renderPageIndices: [] });
-  expect(pages.length).toBeGreaterThan(1);
-  expect(result.output.data!.pageCount).toBe(pages.length);
-  expect(pdfText(pages)).toContain("式24");
-  expect(pdfText(pages.slice(1))).toContain("検算");
-});
 
 test("one character no face has changes neither the typeface nor the lines and pages of the rest", async () => {
   const file = path.join(directory, "one-missing.sigma");

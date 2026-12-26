@@ -7,6 +7,7 @@ import { ProblemLayoutPatchSchema } from "@/lib/ai/problem-layout-patch";
 import { searchChemicalTemplates } from "@/features/chemistry/catalog";
 import { candidate, findChemicalShape, moleculeInput, resolveMolecule } from "./chemical-structure";
 import { CodexGeneratedImageStore, prepareGeneratedImage, MAX_GENERATED_IMAGE_BYTES } from "../electron/codex-generated-images";
+import { composePageComparison, measureRenderedPage } from "../electron/page-comparison";
 import { parseAttachedFileDataUrl } from "../electron/ai-edit-image";
 import { validateAiSvg } from "@/lib/ai/svg-image";
 import { DocumentReferenceInputSchema, DraftConvertSvgImageArgsSchema, DraftInsertGeneratedImageArgsSchema, DraftUpdateGeneratedImageArgsSchema, DraftInsertSvgImageArgsSchema, DraftUpdateSvgImageArgsSchema } from "@/lib/ai/sigma-doc-agent-tools";
@@ -97,6 +98,8 @@ import {
 import {
   applyAiTableCellPatches,
   assertShapeToolMarkdownArgs,
+  alignShapeToolTextBlocks,
+  createShapeToolTextBlocks,
   commitSigmaDocMutation,
   createGraphSpecFromAiToolArgs,
   createGraphWithOwnedLabelsFromShape,
@@ -128,13 +131,14 @@ import {
   type Graph3DPreviewRenderTarget,
   type SigmaDocOperationSummary,
 } from "@/lib/ai/sigma-doc-agent-tools";
-import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
+import { areWholeDocumentsEquivalent } from "@/lib/whole-document-equivalence";
 import {
   areStructurallyEqual,
 } from "@/lib/structural-equality";
 import {
   createAiEditSessionDocumentDraft,
   EditableBlockSchema,
+  ColumnRuleInputSchema,
   LocalColumnWidthsSchema,
   MAX_AI_OVERLAY_ASSET_BYTES,
   MAX_AI_OVERLAY_ASSET_PIXELS,
@@ -160,10 +164,12 @@ import { getGraphPlotBox } from "@/lib/graph2d";
 import { computeDocumentBlockHashes } from "@/lib/sigma-doc-block-hash";
 import { getDocumentIssues, getWriteIssues, parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { inlineNodesToOverlayTextBlocks } from "@/lib/tiptap-adapter";
+import { diffPageGeometry, type PageGeometryDiff } from "@/lib/pdf-import/page-geometry-diff";
 import { cloneMaterialContentForInsert, createMaterialCatalogEntry, materialMatchesConcepts, materialMatchesQuery } from "@/lib/materials";
 
 import {
   APP_CONTEXT_TOOL_TABLE,
+  loadAttachedPage,
   runAppContextToolByName,
   type AppContextToolDeps,
   type AppContextToolOutcome,
@@ -184,7 +190,12 @@ import { getFileMetadata, loadDocumentForFile, pruneDocumentLoadCache } from "./
 import { hasSharedBinding, readSharedDocument, libraryBridgeAuthority } from "../electron/collaboration/local-bridge";
 import { writeRunContextPreviewFile } from "./sigma-doc-mcp-files";
 import { createToolActivityLogger } from "./tool-activity";
-import { hasSelfIntersection, inspectShapeBasics, type VisualInspectionIssue } from "./visual-inspection";
+import {
+  hasSelfIntersection,
+  inspectDirectWriteDiagnostics,
+  inspectShapeBasics,
+  type VisualInspectionIssue,
+} from "./visual-inspection";
 import { createTranslator, DEFAULT_LOCALE } from "@/lib/i18n";
 
 import { resolveReferenceTargets } from "./sigma-doc-mcp-references";
@@ -213,7 +224,11 @@ import { resolveVisualSessionStatusFile } from "./visual-session-status-file";
 
 export { deriveVisualPreviewCode } from "./visual-edit-session-lifecycle";
 export { formatZodErrorForTool } from "./sigma-doc-mcp-response";
-export { inspectShapeBasics, type VisualInspectionIssue } from "./visual-inspection";
+export {
+  inspectDirectWriteDiagnostics,
+  inspectShapeBasics,
+  type VisualInspectionIssue,
+} from "./visual-inspection";
 
 export function requireReadyOverview(
   result: LocalWorkspaceOverviewResult,
@@ -240,7 +255,7 @@ const PaginationInputSchema = z.preprocess(stripAbolishedPaginationInputKeys, z.
   break: z.boolean().optional().describe("このブロックから次のページへ送ります。段組み内では次の段へ送ります。"),
 }).strict());
 const RichInputSchema = z.union([z.string(), JsonRecordSchema]).describe(
-  '短い文章は文字列、構造化する場合は {type:"paragraph"|"heading"|"list"|"boxBlock", text?, runs?, spaceAfterPx?, pagination?:{break?}, ...}。図表の置き場は段落のspaceAfterPx（下余白、最大400px）で確保します。boxBlockはedit_problemのsolution、またはinsert_contentで問題の外の本文に追加できます。解答専用の囲み枠はsolutionに入れます。boxBlockの例: {type:"boxBlock", styleId:"fancybox", title:"タイトル", blocks:[...]}。タイトルなしの囲み枠はframe:{titleVisible:false}を指定します。2欄の帯の副題はsubtitleに文字列で指定します。利用可能なstyleId: fancybox|itembox|tcolorbox|tcolorbox-note|doublebox|shadebox|leftbar|dashedbox|ruledbox|screenbox|ovalbox|cornerbox。文章と数式を混ぜる例: {type:"paragraph",runs:["式 ",{type:"math",tex:"x^2"},"を考える。"]}。文字のrunは {type:"text",text,marks?,color?,fontSize?,reference?,...}。referenceは別の教材・素材へのリンクで、教材は{kind:"document",id:教材のfileId}です。新しく作るブロック・数式のIDはアプリが付けます(idを書いても使われません)。既存の文を書き換えるとき、元からあった数式は同じ式ならIDが残ります。',
+  '短い文章は文字列、構造化する場合は {type:"paragraph"|"heading"|"list"|"boxBlock", text?, runs?, spaceAfterPx?, pagination?:{break?}, ...}。図表の置き場は段落のspaceAfterPx（下余白、最大400px）で確保します。boxBlockはedit_problemのsolution、またはinsert_contentで問題の外の本文に追加できます。解答専用の囲み枠はsolutionに入れます。boxBlockの例: {type:"boxBlock", styleId:"fancybox", title:"タイトル", blocks:[...]}。タイトルなしの囲み枠はframe:{titleVisible:false}を指定します。本文より狭い枠はframe.marginPx:{left,right,top?,bottom?}で左右を空けます（上下は省略時10px）（本文の上にinsert_shapeの四角形を重ねません）。2欄の帯の副題はsubtitleに文字列で指定します。利用可能なstyleId: fancybox|itembox|tcolorbox|tcolorbox-note|doublebox|shadebox|leftbar|dashedbox|ruledbox|screenbox|ovalbox|cornerbox。文章と数式を混ぜる例: {type:"paragraph",runs:["式 ",{type:"math",tex:"x^2"},"を考える。"]}。文字のrunは {type:"text",text,marks?,color?,fontSize?,reference?,...}。referenceは別の教材・素材へのリンクで、教材は{kind:"document",id:教材のfileId}です。新しく作るブロック・数式のIDはアプリが付けます(idを書いても使われません)。既存の文を書き換えるとき、元からあった数式は同じ式ならIDが残ります。',
 ).meta({ id: "RichInput" });
 const InlineFormatBoxInputSchema = z.object({
   enabled: z.boolean().describe("trueで囲みを追加、falseで囲みとその設定を削除します。"),
@@ -383,13 +398,13 @@ const ShapeToolInputSchema = {
     offsetX: z.number().optional().describe("水平オフセット(px)。位置によって意味が異なります: below/above=x方向の追加オフセット、rightOf/leftOf=ブロック端からの距離。省略時はpositionごとの既定値を使用します。"),
     offsetY: z.number().optional().describe("垂直オフセット(px)。位置によって意味が異なります: below=ブロック直下からの余白(既定8px)、above=ブロック上端からの距離、rightOf/leftOf=y方向の追加オフセット。"),
   }).optional().describe("意味ベース配置。推奨で、x/yは絶対座標が分かる場合だけ使います。x/yとplacementは排他で、両方指定するとエラーになります。"),
-  w: z.number().positive().optional().describe("kind:textの折り返し幅、またはkind:calloutの本文矩形幅(px)。textでは省略すると既定幅になります。"),
-  h: z.number().positive().optional().describe("kind:calloutの本文矩形高さ(px)。kind:textの高さは内容から導出されるので指定できません。"),
+  w: z.number().positive().optional().describe("kind:textの折り返し幅、kind:calloutの本文矩形幅、rectangle・triangle・diamond・pentagon・blockArrowの幅(px)。省略すると既定の大きさになります。"),
+  h: z.number().positive().optional().describe("kind:calloutの本文矩形、またはrectangle・triangle・diamond・pentagon・blockArrowの高さ(px)。kind:textの高さは内容から導出されるので指定できません。"),
   rotationDeg: z.number().optional().describe("時計回りの回転角(度)。回転が必要な場合だけ指定します。"),
   label: z.string().optional().describe("図形内または図形に付属する短いラベル。独立注記は kind:text の text/tex を使います。"),
   text: z.string().optional().describe("kind:text/calloutの通常文。数式だけの注記はtexを使います。"),
   tex: z.string().optional().describe('kind:text/calloutのMathLive TeX。例: "\\\\angle ABC=60^\\\\circ"。$...$区切りは入れません。'),
-  markdown: z.string().optional().describe('kind:textの複数段落リッチテキスト。insert_contentのmarkdownと同じ規則(見出し・リスト・$...$数式)。text/tex/labelとは併用不可。'),
+  markdown: z.string().optional().describe('kind:text/calloutの複数段落リッチテキスト。文と数式が混ざる注記もこれで書きます。insert_contentのmarkdownと同じ規則(見出し・リスト・$...$数式)で、改行した所で行が分かれます。text/tex/labelとは併用不可。'),
   points: z.array(OverlayPointInputSchema).min(2).max(24).optional().describe("line/arrow/polyline/curve/freehandの点列。x/yと同じページ左上基準の絶対座標で、折れ線は経路の順に指定します。円や楕円の近似には使いません。"),
   start: OverlayPointInputSchema.optional().describe("line/arrowの開始点(ページ左上基準の絶対座標)。pointsの代わりにendと対で指定できます。"),
   end: OverlayPointInputSchema.optional().describe("line/arrowの終点(ページ左上基準の絶対座標)。pointsの代わりにstartと対で指定できます。"),
@@ -403,18 +418,19 @@ const ShapeToolInputSchema = {
   dash: z.enum(["solid", "dashed", "dotted"]).optional(),
   size: z.enum(["xs", "s", "m", "l", "xl"]).optional().describe("既定サイズ(線の太さ。xs=極細0.75px、s=1.25px、m=2px、l=3px、xl=5px)。通常はm、細かい注記はs、細い補助線はxs、主図はl/xl。図形内ラベルの寸法はこれに合わせてtool側が決めます。"),
   fontSize: z.number().positive().optional().describe("kind:text/calloutの文字サイズ(pt)。省略時はsizeから決まります。"),
+  textAlign: z.enum(["left", "center", "right"]).optional().describe("kind:text/calloutの中の文字揃え。省略時は、textは左、calloutは中央。"),
   arrowheadStart: z.enum(OVERLAY_ARROWHEADS).optional(),
   arrowheadEnd: z.enum(OVERLAY_ARROWHEADS).optional(),
-  tailBaseStart: OverlayPointInputSchema.optional().describe("kind:calloutの口の麓1。吹き出し本文の左上を原点とする相対座標で、最寄りの外周へ吸着します。"),
+  tailBaseStart: OverlayPointInputSchema.optional().describe("kind:calloutの口の麓1。吹き出し本文の左上を原点とする相対座標で、最寄りの外周へ吸着します。省略すると、tailTipに向いた辺に置きます。"),
   tailBaseEnd: OverlayPointInputSchema.optional().describe("kind:calloutの口の麓2。麓1とは独立して別の辺にも配置できます。"),
   tailTip: OverlayPointInputSchema.optional().describe("kind:calloutの口の頂点。吹き出し本文の左上を原点とする自由座標です。"),
-  cornerRadius: z.number().nonnegative().optional().describe("kind:calloutの本文矩形の角丸半径(px)。"),
+  cornerRadius: z.number().nonnegative().optional().describe("kind:calloutの本文矩形またはkind:rectangleの角丸半径(px)。"),
   startAngleDeg: z.number().optional().describe("arc/sectorの開始角(度)。0°=右(x正方向)、90°=下(ページ座標はy軸下向き)で、弧はstartAngleDegからendAngleDegへ画面上の時計回りに描画されます。数学の慣習(y軸上向き・反時計回り)とは上下が逆です。例: 下半円(下に膨らむ)はstartAngleDeg:0, endAngleDeg:180、上半円(上に膨らむ)はstartAngleDeg:180, endAngleDeg:360、右上4分の1円弧は270→360です。"),
   endAngleDeg: z.number().optional().describe("arc/sectorの終了角(度)。startAngleDegから画面上の時計回りに描きます。角度の向きと例はstartAngleDegのとおりです。"),
   r: z.number().positive().optional().describe("circle/arc/sectorの半径。"),
   rx: z.number().positive().optional().describe("ellipseのx方向半径。"),
   ry: z.number().positive().optional().describe("ellipseのy方向半径。"),
-  stackLayer: z.enum(["foreground", "background"]).optional().describe("本文や他図形との重なり順。背景の強調だけbackground、通常はforeground。"),
+  stackLayer: z.enum(["foreground", "background"]).optional().describe("本文や他図形との重なり順。kind:highlightは省略時background、その他はforeground。本文の上に置く強調枠も文字を濁らせないようbackgroundを推奨。"),
   reserveSpace: z.boolean().optional().describe("旧クライアント互換用。overlayと本文は独立しているため、現在は本文レイアウトへ影響しません。"),
 } as const;
 
@@ -927,6 +943,7 @@ const UpdateColumnLayoutInputSchema = z.discriminatedUnion("scope", [
     scope: z.literal("document"),
     columnCount: z.number().int().min(1).max(4),
     columnGapMm: z.number().nonnegative().optional(),
+    columnRule: ColumnRuleInputSchema.optional(),
   }).strict(),
   z.object({
     ...ColumnLayoutCommonInputShape,
@@ -959,6 +976,9 @@ const UpdateColumnLayoutToolSchema = z.object({
   columnGapMm: z.number().nonnegative().optional(),
   columnWidths: LocalColumnWidthsSchema.optional().describe(
     "blocks・section専用。左から各段に1つずつ正の比率（例: [3000,7000]）。段間を除いた幅に適用。sectionでは幅だけ変更できます。",
+  ),
+  columnRule: ColumnRuleInputSchema.optional().describe(
+    "document専用。段の間に引く縦の罫線。styleはsolid/dashed/dotted/double、消すときはnone。図形の線で代用しません。",
   ),
   unwrap: z.boolean().optional(),
 }).strict();
@@ -1070,6 +1090,7 @@ const SHAPE_TOOL_ARG_KEYS = [
   "dash",
   "size",
   "fontSize",
+  "textAlign",
   "arrowheadStart",
   "arrowheadEnd",
   "tailBaseStart",
@@ -1897,6 +1918,7 @@ function createTextShapeUpdateProps(
     maxWidth,
     autoSize,
     fontSize,
+    textAlign,
     size,
     ...otherProps
   } = changes;
@@ -1936,9 +1958,9 @@ function createTextShapeUpdateProps(
     ? createShapeToolMarkdownBlocks(markdown)
     : inlineContent ? inlineNodesToOverlayTextBlocks(inlineContent) : undefined;
   const contentBlocks = writtenBlocks ? writeInPlaceOf(shape.props.blocks, writtenBlocks, discardFormatting) : shape.props.blocks;
-  const blocks = typeof fontSize === "number"
+  const blocks = alignShapeToolTextBlocks(typeof fontSize === "number"
     ? formatOverlayTextBlocks(contentBlocks, { fontSize })
-    : contentBlocks;
+    : contentBlocks, textAlign);
   const nextWidth = typeof w === "number" ? w : shape.props.w;
   // The stored height is a cache of the measured DOM, and this process has no DOM. What it can do
   // is keep the cache from being *too small* after a change that adds lines or grows the type —
@@ -1959,7 +1981,7 @@ function createTextShapeUpdateProps(
 
   return {
     ...definedOtherProps,
-    ...(hasRichContentChange || typeof fontSize === "number" ? { blocks } : {}),
+    ...(hasRichContentChange || typeof fontSize === "number" || textAlign !== undefined ? { blocks } : {}),
     ...(size === undefined ? {} : { size: nextSize }),
     ...(fontSize === undefined ? {} : { fontSize: nextFontSize }),
     ...(typeof w === "number" ? { w: nextWidth } : {}),
@@ -1976,11 +1998,13 @@ function createCalloutShapeUpdateProps(
     text,
     tex,
     label,
+    markdown,
     w,
     h,
     maxWidth,
     autoSize,
     fontSize,
+    textAlign,
     size,
     ...otherProps
   } = changes;
@@ -1989,27 +2013,28 @@ function createCalloutShapeUpdateProps(
   }
 
   const hasContentChange = text !== undefined || tex !== undefined || label !== undefined;
-  const inlineContent = hasContentChange
-    ? createShapeToolInlineContent({
+  const writtenBlocks = hasContentChange || typeof markdown === "string"
+    ? createShapeToolTextBlocks({
+        ...(typeof markdown === "string" ? { markdown } : {}),
         ...(typeof text === "string" ? { text } : {}),
         ...(typeof tex === "string" ? { tex } : {}),
         ...(typeof label === "string" ? { label } : {}),
       })
     : null;
 
-  const contentBlocks = inlineContent
-    ? writeInPlaceOf(shape.props.blocks, inlineNodesToOverlayTextBlocks(inlineContent), discardFormatting)
+  const contentBlocks = writtenBlocks
+    ? writeInPlaceOf(shape.props.blocks, writtenBlocks, discardFormatting)
     : shape.props.blocks;
-  const blocks = typeof fontSize === "number"
+  const blocks = alignShapeToolTextBlocks(typeof fontSize === "number"
     ? formatOverlayTextBlocks(contentBlocks, { fontSize })
-    : contentBlocks;
+    : contentBlocks, textAlign);
   return {
     ...Object.fromEntries(Object.entries(otherProps).filter(([, value]) => value !== undefined)),
-    ...(inlineContent || typeof fontSize === "number" ? { blocks } : {}),
+    ...(writtenBlocks || typeof fontSize === "number" || textAlign !== undefined ? { blocks } : {}),
     ...(typeof w === "number" ? { w } : {}),
     ...(typeof h === "number" ? { h } : {}),
     ...(typeof fontSize === "number" ? { fontSize } : {}),
-    ...(size === "xs" || size === "s" || size === "m" || size === "l" || size === "xl" ? { size } : {}),
+    ...(size === "xs" || size === "s" || size === "m" || size === "l" || size === "xl" ? { size, strokeWidth: size } : {}),
   };
 }
 
@@ -2856,7 +2881,7 @@ async function runSessionTool(
   }
 
   // 変えたと答えるのに何も変わっていないなら、できたとは返さない。AIは変わったものとして利用者に伝えてしまう。
-  if (toolResult.changedIds.length > 0 && areSigmaDocumentsEquivalent(parseSigmaDocument(draft.nextDocument), parseSigmaDocument(workingDocument))) {
+  if (toolResult.changedIds.length > 0 && areWholeDocumentsEquivalent(parseSigmaDocument(draft.nextDocument), parseSigmaDocument(workingDocument))) {
     return {
       ok: false,
       error: "この指定では変わるところがありません。教材は変えていません。今の内容を読み直し、対象と指定を確かめてください。書かなかった参照と書式はそのまま残ります。外すときは、runsでその項目にnull (marksは[]) を書くか、discardFormatting:trueを付けてください。",
@@ -3083,7 +3108,12 @@ async function runSessionTool(
     mutationOperations: draft.draft.mutationOperations,
     runId: request.runId,
   });
-  const verification = { validation, ...previewVerification };
+  const diagnostics = inspectDirectWriteDiagnostics(draft.nextDocument, draft.changedIds);
+  const verification = {
+    validation,
+    ...previewVerification,
+    ...(diagnostics.length > 0 ? { diagnostics } : {}),
+  };
   if (proposal) {
     const verifiedProposal = await proposalStore.updateProposalVerification(proposal.proposalId, proposal, {
       validationOk: true,
@@ -3343,7 +3373,7 @@ export interface CreateSigmaDocMcpServerOptions {
   readSvgSource?: (fileId: string, source: string) => Promise<string | undefined>;
   tools?: Pick<Parameters<typeof createMcpToolRegistrar>[1], "runTool" | "isToolAvailable">;
   /**
-   * Prints a material to a PDF file the way the app's「PDFを書き出す」does. Only the Sigma CLI has
+   * Prints a material to a PDF file the way the app's「出力する」does. Only the Sigma CLI has
    * a browser to print with; the app's own export stays in its PDF preview.
    */
   exportPdf?: (request: {
@@ -3893,7 +3923,7 @@ if (options.exportPdf) {
       title: "教材をPDFに書き出す",
       description: (options.sharedPdf
         ? "別のアカウントの変更や履歴不明で停止したら、利用者に版を確認し、自動で再試行しないでください。"
-        : "") + "fileIdの教材を、アプリの「PDFを書き出す」と同じ紙面(既定は教師用、解答を含む)でPDFにし、outputPathに保存します。outputPathは.pdfで終わる、書き込めるフォルダ内のパスです。同じ名前のファイルがあれば置き換えます。教材は変更しません。成功時はfile・pageCount・用紙寸法(mm)・bytesを返します。教材のとおりに出ていない図があればwarnings(文章の配列)、□のまま残った文字があればmissingGlyphs(文字・ページ・対象ID・個数)、同梱の書体で補った文字があればfontFallbacksも返します。",
+        : "") + "fileIdの教材を、アプリの「出力する」のPDFと同じ紙面(既定は教師用、解答を含む)でPDFにし、outputPathに保存します。outputPathは.pdfで終わる、書き込めるフォルダ内のパスです。同じ名前のファイルがあれば置き換えます。教材は変更しません。成功時はfile・pageCount・用紙寸法(mm)・bytesを返します。教材のとおりに出ていない図があればwarnings(文章の配列)、□のまま残った文字があればmissingGlyphs(文字・ページ・対象ID・個数)、同梱の書体で補った文字があればfontFallbacksも返します。",
       inputSchema: {
         fileId: z.string().min(1),
         outputPath: z.string().min(1).describe("保存先の.pdfファイル。相対パスはサーバーを起動したディレクトリから解決します。"),
@@ -4373,7 +4403,7 @@ registerBodyImplementation(
                 }, undefined, true);
               }
               if (!lastResult.ok) return lastResult;
-              if (areSigmaDocumentsEquivalent(before, session.draftDocument)) unchanged += 1;
+              if (areWholeDocumentsEquivalent(before, session.draftDocument)) unchanged += 1;
             }
             if (!lastResult) {
               throw new Error("更新操作が生成されませんでした。");
@@ -4678,6 +4708,7 @@ registerTool(
           summary: `文書全体を${args.columnCount}段組みに変更しました。`,
           columnCount: args.columnCount,
           ...(args.columnGapMm === undefined ? {} : { columnGapMm: args.columnGapMm }),
+          ...(args.columnRule === undefined ? {} : { columnRule: args.columnRule }),
         }),
       }, renderVisualPreviewDeps, storeContext.store);
     }
@@ -4872,7 +4903,7 @@ registerTool(
   "insert_svg_image",
   {
     title: "SVG画像を挿入",
-    description: "図・図解・模式図・イラスト・挿絵・フローチャート・幾何の作図など、教材に入れる絵の既定の入口です(迷ったらSVG)。AIが記述した自己完結SVGを1枚の画像として提案挿入します。関数グラフはinsert_graph、立体はinsert_graph3d、表はinsert_table、図や本文に重ねる注記・強調だけinsert_shapeを使います。部品ごとに編集したい図もこのツールで描き、previewで確かめてからconvert_svg_imageで線・図形・文字・数式に分解します(画面の「図形に変換」と同じ変換で見た目は保たれる。insert_shapeで部品を作り直さない)。分解されるように、線だけの要素はfill=\"none\"、曲線はM…Q…を1本ずつ(3次ベジェ・円弧Aは分解されないので円弧はQで近似)、矢印は線のstrokeと同じ色の標準marker(三角・V字・丸)、文字は1行ずつ<text>(stroke付きのgに入れない、dominant-baselineは使わない)、stroke-widthは0.75/1.25/2/3/5から選び、viewBoxの幅を表示幅に合わせます。詳細は公式スキルsigma-svg-figure。svgにはxmlnsと正のviewBoxが必須。TeXは解釈されないので図中の記号はUnicodeで書き、凝った式は図の上にinsert_shape(kind:text,tex)で重ねます。path/text/図形/defs/gradient/clipPath/mask/markerと表示属性(fill/stroke等)を使用でき、style・class・script・外部参照・use・foreignObject・pattern・filter・アニメーション・XML宣言は使えません。最大256 KiB。白黒基調・透明背景は新規作図と手書きの清書での既定です。先に主要な点の座標を決め、参照図の扱いと詳しい作図手順はsigma-svg-figureに従います。w:hの比はviewBoxに合わせます。SVGは本文と独立した画像レイヤーで、本文は回り込みません。verification.previewのPNGを必ず実見して内容・文字・本文との重なりを確かめ、修正にはupdate_svg_image、位置・大きさの変更にはupdate_shapeのx/y/w/hを使ってください。「図形に変換」した後の部品はupdate_svg_imageでは直せないのでupdate_shapeを使います。previewが取得できなければrender_block_contextまたはrender_pageで確認し、未確認のまま視覚確認済みと報告しないでください。",
+    description: "図・図解・模式図・イラスト・挿絵・フローチャート・幾何の作図・連立不等式の数直線・背面破線や直角記号が必要な静的な空間図形の見取図など、教材に入れる絵の既定の入口です(迷ったらSVG)。AIが記述した自己完結SVGを1枚の画像として提案挿入します。関数グラフや単純な座標平面はinsert_graph、回転体・曲面・断面・共通部分の3D表示はinsert_graph3d、表はinsert_table、本文段落を丸ごと囲む枠はinsert_contentのboxBlock、図や本文に重ねる注記・強調・吹き出しだけinsert_shapeを使います。部品ごとに編集したい図もこのツールで描き、previewで確かめてからconvert_svg_imageで線・図形・文字・数式に分解します(画面の「図形に変換」と同じ変換で見た目は保たれる。insert_shapeで部品を作り直さない)。分解されるように、線だけの要素はfill=\"none\"、曲線はM…Q…を1本ずつ(3次ベジェ・円弧Aは分解されないので円弧はQで近似)、矢印は線のstrokeと同じ色の標準marker(三角・V字・丸)、文字は1行ずつ<text>(stroke付きのgに入れない、dominant-baselineは使わない)、stroke-widthは0.75/1.25/2/3/5から選び、viewBoxの幅を表示幅に合わせます。詳細は公式スキルsigma-svg-figure。svgにはxmlnsと正のviewBoxが必須。TeXは解釈されないので図中の記号はUnicodeで書き、凝った式は図の上にinsert_shape(kind:text,tex)で重ねます。path/text/図形/defs/gradient/clipPath/mask/markerと表示属性(fill/stroke等)を使用でき、style・class・script・外部参照・use・foreignObject・pattern・filter・アニメーション・XML宣言は使えません。最大256 KiB。白黒基調・透明背景は新規作図と手書きの清書での既定です。先に主要な点の座標を決め、参照図の扱いと詳しい作図手順はsigma-svg-figureに従います。w:hの比はviewBoxに合わせます。SVGは本文と独立した画像レイヤーで、本文は回り込みません。verification.diagnostics(viewBoxはみ出し・未変換TeX・極小文字・文字重なり・fill=\"none\"漏れ・本文重なり等の自動検査)とverification.previewのPNGを必ず実見して内容・文字・本文との重なりを確かめ、修正にはupdate_svg_image、位置・大きさの変更にはupdate_shapeのx/y/w/hを使ってください。「図形に変換」した後の部品はupdate_svg_imageでは直せないのでupdate_shapeを使います。previewが取得できなければrender_block_contextまたはrender_pageで確認し、未確認のまま視覚確認済みと報告しないでください。",
     inputSchema: { ...DocumentTargetSchema, ...DraftInsertSvgImageArgsSchema.shape },
   },
   async (args) => withToolErrorHandling(async () => runDraftTool({
@@ -5069,7 +5100,7 @@ registerTool(
   "insert_shape",
   {
     title: "図形を挿入",
-    description: "図や本文に重ねる補助線・矢印・折れ線・曲線・ハイライト・テキスト注記・吹き出しなど、個別に動かす図形をoverlayへ挿入します。図・図解・模式図・イラストは、部品ごとに編集したい場合もinsert_svg_image(SVG1枚)で描いてください(convert_svg_imageで図形・文字に分解できるので、このツールで部品を作り直さない)。kind:calloutはtext/texを内部に持つ単一オブジェクトで、別のtext shapeを重ねたりグループ化したりしません。kind:textはmarkdownで複数段落・見出し・リスト・数式を保持でき、wがテキストの折り返し幅で、省略すると既定幅になります。高さは内容から導出されるのでhは指定できません。円・楕円・矩形・三角形など標準kindで表せる図形はそのkindを使い、polylineで近似しないでください。関数グラフや座標平面は insert_graph を使います。既存図形の一部はupdate_shapeで更新してください。",
+    description: "図や本文に重ねる補助線・矢印・折れ線・曲線・ハイライト・テキスト注記・吹き出しなど、個別に動かす図形をoverlayへ挿入します。図・図解・模式図・イラストは、部品ごとに編集したい場合もinsert_svg_image(SVG1枚)で描いてください(convert_svg_imageで図形・文字に分解できるので、このツールで部品を作り直さない)。本文の段落・公式全体を囲む枠は、行ずれで本文を貫通しないinsert_contentのboxBlockを使います。kind:calloutはtext/tex/markdownを内部に持つ単一オブジェクトで、別のtext shapeを重ねたりグループ化したりしません。kind:textはmarkdownで複数段落・見出し・リスト・数式を保持でき、wがテキストの折り返し幅で、省略すると既定幅になります。高さは内容から導出されるのでhは指定できません。kind:highlightは既定でstackLayer:\"background\"に配置され、kind:rectangleはcornerRadiusで角丸にできます。arrow/line/geoのlabelはTeXを解釈しないため、数式付き注記はkind:text(tex)かcalloutを使います。kind:curveは制御点による非補間2次Bスプラインのため関数曲線には使わず、関数グラフや座標平面は insert_graph を使います。円・楕円・矩形・三角形など標準kindで表せる図形はそのkindを使い、polylineで近似しないでください。既存図形の一部はupdate_shapeで更新してください。",
     inputSchema: {
       ...DocumentTargetSchema,
       ...ShapeToolInputSchema,
@@ -5115,13 +5146,14 @@ registerTool(
       tailBaseStart: OverlayPointInputSchema.optional().describe("吹き出しの口の麓1。本文矩形の左上を原点とする相対座標で、最寄りの外周へ吸着します。"),
       tailBaseEnd: OverlayPointInputSchema.optional().describe("吹き出しの口の麓2。麓1とは独立して別の辺にも配置できます。"),
       tailTip: OverlayPointInputSchema.optional().describe("吹き出しの口の頂点。本文矩形の左上を原点とする自由座標です。"),
-      cornerRadius: z.number().nonnegative().optional().describe("吹き出し本文矩形の角丸半径(px)。"),
+      cornerRadius: z.number().nonnegative().optional().describe("吹き出し(callout)または長方形(rectangle)の角丸半径(px)。"),
       label: ShapeToolInputSchema.label,
       text: ShapeToolInputSchema.text,
       tex: ShapeToolInputSchema.tex,
       markdown: ShapeToolInputSchema.markdown,
       size: z.enum(["xs", "s", "m", "l", "xl"]).optional().describe("線の太さ(xs=極細0.75px、s=1.25px、m=2px、l=3px、xl=5px)。"),
       fontSize: z.number().positive().optional().describe("text/callout全体の文字サイズ(pt)。既存の個別文字サイズも更新します。textの高さはこれに合わせて導出し直します。"),
+      textAlign: z.enum(["left", "center", "right"]).optional().describe("text/callout全体の文字揃え。"),
       arrowheadStart: z.enum(OVERLAY_ARROWHEADS).optional().describe("線分の始端マーカーだけを部分更新します(insert_shapeと同じ値域)。位置・長さ・色・反対側の端点は保持されます。line(線)・arrow(矢印)・arc(弧)にのみ指定できます。"),
       arrowheadEnd: z.enum(OVERLAY_ARROWHEADS).optional().describe("線分の終端マーカーだけを部分更新します(insert_shapeと同じ値域)。例: 既存の直線の右端だけ矢印にする場合は arrowheadEnd:\"arrow\" のみを指定します。"),
       points: z.array(OverlayPointInputSchema).min(2).max(256).optional().describe("line(線・折れ線・曲線・フリーハンド)の点列を丸ごと置き換えます。insert_shapeと同じ絶対座標(ページ左上基準)で、図形の現在位置からの相対ではありません。1頂点だけ動かす場合も全点を渡してください。先頭点が図形の新しい位置になります。多点のフリーハンドを編集できるよう上限は256点です。line以外の図形に指定するとエラーになります。"),
@@ -5201,15 +5233,27 @@ registerTool(
           props.text !== undefined ||
           props.tex !== undefined ||
           props.markdown !== undefined ||
-          props.fontSize !== undefined
+          props.fontSize !== undefined ||
+          props.textAlign !== undefined
         ) {
-          throw new Error(`text/tex/fontSizeはtext図形にのみ指定できます。対象図形の種別: ${shape.type}`);
+          throw new Error(`text/tex/fontSize/textAlignはtext図形にのみ指定できます。対象図形の種別: ${shape.type}`);
+        } else if (shape.type === "geo" && shape.props.geo === "rectangle" && cornerRadius !== undefined) {
+          const width = typeof props.w === "number" ? props.w : shape.props.w;
+          const height = typeof props.h === "number" ? props.h : shape.props.h;
+          definedProps.radius = normalizeCalloutCornerRadius(cornerRadius, width, height);
         }
         if (
           shape.type !== "callout" &&
-          (tailBaseStart !== undefined || tailBaseEnd !== undefined || tailTip !== undefined || cornerRadius !== undefined)
+          (tailBaseStart !== undefined || tailBaseEnd !== undefined || tailTip !== undefined)
         ) {
-          throw new Error(`tailBaseStart/tailBaseEnd/tailTip/cornerRadiusはcalloutにのみ指定できます。対象図形の種別: ${shape.type}`);
+          throw new Error(`tailBaseStart/tailBaseEnd/tailTipはcalloutにのみ指定できます。対象図形の種別: ${shape.type}`);
+        }
+        if (
+          cornerRadius !== undefined &&
+          shape.type !== "callout" &&
+          !(shape.type === "geo" && shape.props.geo === "rectangle")
+        ) {
+          throw new Error(`cornerRadiusはcalloutまたはrectangleにのみ指定できます。対象図形の種別: ${shape.type}`);
         }
         // points/closedはline専用、start/endはarrow専用のジオメトリ。SigmaDoc正規化では
         // 型に属さないpropを保存前に除去するが、tool入力を黙って無視しないため、ここで
@@ -6355,7 +6399,7 @@ registerTool(
   "insert_graph",
   {
     title: "グラフを挿入",
-    description: "曲線・点・注釈・塗り領域からgraph2dShapeをoverlayへ挿入します。式はTeXではなく評価用の式です。axes.xLabel/yLabel/originLabel、points[].label、annotations[].text、曲線式ラベルは移動可能なgraph-owned text shapeとして作成されます。問題内の特定エリアへ置く場合は area を指定します。グラフは白黒基調が既定です。curves[]/points[]/fills[]で色を指定しなかった要素は黒・グレー階調になり、複数曲線は色ではなく線種(dash)で区別されます。色はユーザーが明示的に求めた場合だけ指定してください。points[].labelPlacement (\"n\"/\"ne\"/\"e\"/\"se\"/\"s\"/\"sw\"/\"w\"/\"nw\" の8方位) で点ラベルの向きを指定できます。省略時は曲線・軸・他の点やラベルと重ならない向きを自動選択します。明示するときも曲線が通る側や軸に重なる向きは避けてください。",
+    description: "曲線・点・注釈・塗り領域からgraph2dShapeをoverlayへ挿入します。関数グラフ・座標平面・不等式領域・単純な目盛り数直線に使います(2段の範囲・白丸黒丸・共通範囲の斜線・無限大矢印を伴う連立不等式の数直線はnumberLineでfills非対応のためinsert_svg_imageを使ってください)。式はTeXではなく評価用の式です。axes.xLabel/yLabel/originLabel、points[].label、annotations[].text、曲線式ラベルは移動可能なgraph-owned text shapeとして作成されます。問題内の特定エリアへ置く場合は area を指定します。グラフは白黒基調が既定です。curves[]/points[]/fills[]で色を指定しなかった要素は黒・グレー階調になり、複数曲線は色ではなく線種(dash)で区別されます。色はユーザーが明示的に求めた場合だけ指定してください。points[].labelPlacement (\"n\"/\"ne\"/\"e\"/\"se\"/\"s\"/\"sw\"/\"w\"/\"nw\" の8方位) で点ラベルの向きを指定できます。省略時は曲線・軸・他の点やラベルと重ならない向きを自動選択します。明示するときも曲線が通る側や軸に重なる向きは避けてください。",
     inputSchema: {
       ...DocumentTargetSchema,
       ...GraphToolInputSchema,
@@ -6399,7 +6443,7 @@ registerTool(
   "insert_graph3d",
   {
     title: "3Dグラフを挿入",
-    description: "Graph3DSpecまたはpreset起点の指定からgraph3dShapeをoverlayへ挿入します。数学座標はz軸が上向き(zUp)の右手系です。presetを出発点に、指定した配列(objects/regions/annotations/parameters)だけが丸ごと置き換わり(追加ではありません)、camera/viewは既存値へ浅くマージされます。式はTeXではなく評価用の式です。角度はラジアンの式(90度はpi/2)で、camera.fovだけが度、w/hはpxです。関数グラフ・座標平面・数直線・領域図は2Dのinsert_graphを使い、立体・回転体・断面・共通部分だけをinsert_graph3dで作ります。問題内へ置く場合はareaを指定し、ホワイトボードではtargetId:\"CANVAS\"と絶対座標x/yを指定します。既存の図の変更はupdate_graph3dで行います。",
+    description: "Graph3DSpecまたはpreset起点の指定からgraph3dShapeをoverlayへ挿入します。数学座標はz軸が上向き(zUp)の右手系です。presetを出発点に、指定した配列(objects/regions/annotations/parameters)だけが丸ごと置き換わり(追加ではありません)、camera/viewは既存値へ浅くマージされます。式はTeXではなく評価用の式です。角度はラジアンの式(90度はpi/2)で、camera.fovだけが度、w/hはpxです。関数グラフ・座標平面・領域図は2Dのinsert_graphを使い、回転体・曲面・断面・立体同士の共通部分をinsert_graph3dで作ります。背面辺の破線・垂線・直角記号を描く初等幾何の静的な見取図(正四面体・立方体・角柱等)はinsert_svg_imageを使ってください。問題内へ置く場合はareaを指定し、ホワイトボードではtargetId:\"CANVAS\"と絶対座標x/yを指定します。既存の図の変更はupdate_graph3dで行います。",
     inputSchema: {
       ...DocumentTargetSchema,
       ...Graph3DToolInputSchema,
@@ -6552,7 +6596,7 @@ registerTool(
   "render_page",
   {
     title: "教材/提案の1ページをPNG化",
-    description: "pageNumberまたはblockIdで対象ページを選び、ページ全体のPNGとtotalPages/blockIds/splitBlockIdsを返します。blockIdを指定した場合は実測された配置ページを自動で選びます。currentProposal:trueで現在のrun/チャットの未承認案を再適用して確認できます。",
+    description: "pageNumberまたはblockIdで対象ページを選び、ページ全体のPNGとtotalPages/blockIds/splitBlockIdsを返します。blockIdを指定した場合は実測された配置ページを自動で選びます。currentProposal:trueで現在のrun/チャットの未承認案を再適用して確認できます。添付のPDFや画像を再現しているときはcompareWithを渡すと、元のページと今の紙面を1枚に並べた画像と、用紙・余白・段・枠の寸法の違い(comparison.differences)を返します。",
     inputSchema: {
       fileId: z.string().min(1),
       pageNumber: z.number().int().positive().optional().describe("表示する1始まりのページ番号。blockIdとは同時に指定できません。"),
@@ -6560,10 +6604,14 @@ registerTool(
       // TODO: student / teacher / answerBook の出力分岐は暫定。将来はprofile自体を廃止し、単一の描画経路へ統合する。
       profile: z.enum(["student", "teacher", "answerBook"]).optional().describe("出力プロファイル。既定はteacherです。"),
       currentProposal: z.boolean().optional().describe("trueの場合は、現在のrun/チャットの未承認案を今の教材へ再適用して描画します。"),
+      compareWith: z.object({
+        attachmentId: z.string().min(1).describe("見比べる添付のid。"),
+        pageNumber: z.number().int().positive().optional().describe("PDFのページ番号(1始まり、既定1)。画像の添付では不要です。"),
+      }).strict().optional().describe("再現の元にした添付のページ。元と今の紙面を並べた画像と、寸法の違いを返します。"),
       runId: WriteRunIdSchema,
     },
   },
-  async ({ fileId, pageNumber, blockId, profile, currentProposal, runId }) => withToolErrorHandling(async () => {
+  async ({ fileId, pageNumber, blockId, profile, currentProposal, compareWith, runId }) => withToolErrorHandling(async () => {
     if ((pageNumber === undefined) === (blockId === undefined)) {
       throw new Error("pageNumberまたはblockIdのどちらか一方だけを指定してください。");
     }
@@ -6600,14 +6648,19 @@ registerTool(
       };
     }
 
+    const comparison = compareWith ? await comparePageWithAttachment({
+      runId, compareWith, png: result.png, document: targetDocument,
+    }) : null;
+    const image = comparison?.png ?? result.png;
+
     let previewFile: string | undefined;
     const previewWarnings = [...result.warnings];
     try {
       previewFile = await writePreviewPng(
         storeContext.dataDir,
         previewScopeForRun(fileId, runId, previewProviderForRun(fileId, runId)),
-        `page-${resolvedProfile}-${result.pageNumber}-${file.revision}.png`,
-        result.png,
+        `${comparison ? "compare" : "page"}-${resolvedProfile}-${result.pageNumber}-${file.revision}.png`,
+        image,
       );
     } catch (error) {
       previewWarnings.push(`previewファイルの書き出しに失敗しました: ${error instanceof Error ? error.message : "不明なエラー"}`);
@@ -6617,8 +6670,8 @@ registerTool(
     return jsonResultWithContent({
       ok: true,
       message: omitInlineImage
-        ? `ページ ${result.pageNumber} / ${result.totalPages} のPNGを生成しました。previewFileをview_imageで開いて確認してください。`
-        : `ページ ${result.pageNumber} / ${result.totalPages} のPNGを生成しました。`,
+        ? `ページ ${result.pageNumber} / ${result.totalPages} のPNGを生成しました。previewFileをview_imageで開いて確認してください。${comparison?.message ?? ""}`
+        : `ページ ${result.pageNumber} / ${result.totalPages} のPNGを生成しました。${comparison?.message ?? ""}`,
       page: {
         pageNumber: result.pageNumber,
         totalPages: result.totalPages,
@@ -6626,6 +6679,7 @@ registerTool(
         blockIds: result.blockIds,
         splitBlockIds: result.splitBlockIds,
       },
+      ...(comparison ? { comparison: { arrangement: comparison.arrangement, ...(comparison.differences ? { differences: comparison.differences } : {}) } } : {}),
       preview: {
         source: result.source,
         warnings: previewWarnings,
@@ -6633,9 +6687,71 @@ registerTool(
       },
       file,
       revision: file.revision,
-    }, omitInlineImage ? [] : [pngImageContent(result.png)]);
+    }, omitInlineImage ? [] : [pngImageContent(image)]);
   }),
 );
+
+async function comparePageWithAttachment(input: {
+  runId?: string;
+  compareWith: { attachmentId: string; pageNumber?: number };
+  png: Buffer;
+  document: SigmaDocument;
+}) {
+  const source = await loadAttachedPage(process.env, {
+    runId: input.runId, attachmentId: input.compareWith.attachmentId, pageNumber: input.compareWith.pageNumber ?? 1,
+  });
+  const { png, arrangement } = await composePageComparison(source.image, input.png);
+  const layout = input.document.pageLayout;
+  const measured = source.geometry ? await measureRenderedPage(input.png, getPageMetrics(layout).page) : null;
+  // 余白と段は教材の設定が正しい値。作りかけの紙面から測ると、足りない中身のぶんまで違いに出る。
+  const flow = layout?.flow;
+  const current = measured && layout && flow ? {
+    ...measured.geometry,
+    pageLayout: { ...measured.geometry.pageLayout, marginsMm: layout.marginsMm },
+    columnLayout: {
+      columnCount: flow.columnCount,
+      ...(flow.columnCount > 1 ? { columnGapMm: flow.columnGapMm } : {}),
+      ...(flow.columnRule && flow.columnRule.style !== "none" ? { columnRule: { style: flow.columnRule.style, widthPx: flow.columnRule.widthPx } } : {}),
+    },
+  } : measured?.geometry;
+  const differences = source.geometry && current ? diffPageGeometry(source.geometry, current, measured?.probe) : null;
+  const where = arrangement === "stacked" ? "上が元のページ、下が今の紙面" : "左が元のページ、右が今の紙面";
+  const remaining = differences ? describeRemainingDifferences(differences) : "";
+  return {
+    png,
+    arrangement,
+    differences,
+    message: `${where}です。${remaining
+      ? `直すところ: ${remaining}。${nextStepForDifferences(differences!)}直したら、同じ引数でrender_pageを呼んで見比べ直してください。`
+      : "画像で、文字・改行・空き・重なり・図の違いを確かめてください。"}`,
+  };
+}
+
+/** 差の種類ごとの、次に呼ぶツール。残りの差を読んだだけで終えないよう、手を動かす順に書く。 */
+function nextStepForDifferences(differences: PageGeometryDiff): string {
+  return [
+    differences.paper || differences.marginsMm ? "update_page_layoutで用紙と余白をsourceの値にします。" : "",
+    differences.columns ? "update_column_layoutで段をsourceの値にします。" : "",
+    differences.missingFrames || differences.missingHeaderRule
+      ? "boxBlockの付いた枠は、囲む文をblocksに入れた本文の箱にします(本文に入れた同じ段落は箱に移し、上に四角形を重ねません)。insertShapeの付いた枠と線は、残らず1つずつinsert_shapeに渡します(吹き出しは中身のtextかmarkdownを足し、本文に入れた同じ文は消します)。どちらも無い枠は表か囲み文字にします。" : "",
+    differences.crossedFrames ? "線が文字に重なる枠は、本文の上に置いた四角形ならdelete_shapesで消し、中の段落をboxBlockに移します。吹き出しなら、中の文字がはみ出していれば文字の大きさか改行を直し、外の本文が触れていれば本文の送りか空きを元に合わせます。" : "",
+    differences.movedFrames ? "位置がずれた枠は、本文の箱なら前の行の送り・空き・文字の大きさを、図形ならupdate_shapeで位置と大きさを直します。" : "",
+    differences.extraFrames ? "元に無い枠は消します。" : "",
+  ].join("");
+}
+
+function describeRemainingDifferences(differences: PageGeometryDiff): string {
+  return [
+    differences.paper ? "用紙が違う" : "",
+    differences.marginsMm ? "余白が違う" : "",
+    differences.columns ? "段組みが違う" : "",
+    differences.missingHeaderRule ? "柱の下の線が無い" : "",
+    differences.missingFrames ? `無い枠${differences.missingFrames.length}個` : "",
+    differences.movedFrames ? `位置や線が違う枠${differences.movedFrames.length}個` : "",
+    differences.crossedFrames ? `線が文字に重なる枠${differences.crossedFrames.length}個` : "",
+    differences.extraFrames ? `元に無い枠${differences.extraFrames.length}個` : "",
+  ].filter(Boolean).join("・");
+}
 
 async function runAppContextTool(callback: () => Promise<AppContextToolOutcome>): Promise<CallToolResult> {
   return withToolErrorHandling(async () => {

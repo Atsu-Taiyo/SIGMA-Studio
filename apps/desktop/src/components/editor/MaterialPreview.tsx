@@ -160,6 +160,8 @@ function getMaterialBlockPreviewText(block: SigmaBlock): string {
     return inlineNodesToPlainText(block.children).trim();
   }
 
+  if (block.type === "pageSection") return "";
+
   return [...block.lead, ...block.prompt, ...block.hints, ...block.solution]
     .map(getRichBlockPreviewText)
     .find(Boolean) ?? "";

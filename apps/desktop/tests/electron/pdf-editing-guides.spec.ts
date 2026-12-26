@@ -19,7 +19,7 @@ import {
   PAGE_PARITY_THRESHOLDS,
   waitForEditorSettled,
 } from "./pdf-parity-metrics";
-import { openForParity, openPreviewAndExportTwice } from "./pdf-parity-session";
+import { openForParity, openPdfPreview, savePdfFromPreview } from "./pdf-parity-session";
 
 /**
  * The PDF and its preview are cut from the editor's own canvas, so whatever the editor draws to help
@@ -128,7 +128,7 @@ test("guides for empty parts stay in the editor and off the preview and the PDF"
       expect.soft(editorAids, `the editor shows ${guide}`).toContain(guide);
     }
 
-    const { previewPages } = await openPreviewAndExportTwice(app, page, output, testInfo.outputPath("guides-again.pdf"));
+    const { previewPages } = await openPdfPreview(page);
     const pages = page.locator(PREVIEW_PAGES);
     for (let index = 0; index < previewPages; index += 1) {
       await pages.nth(index).screenshot({ path: testInfo.outputPath(`preview-${index + 1}.png`) });
@@ -161,6 +161,7 @@ test("guides for empty parts stay in the editor and off the preview and the PDF"
     ));
     expect.soft(moved.map(([id, rect]) => ({ id, editor: inEditor[id], preview: rect }))).toEqual([]);
 
+    await savePdfFromPreview(app, page, output);
     const pdf = await inspectPdf(readFileSync(output));
     pdf.pages.forEach((sheet, index) => writeFileSync(testInfo.outputPath(`pdf-${index + 1}.png`), sheet.image!.png));
     expect.soft({ preview: previewPages, pdf: pdf.pageCount }).toEqual({ preview: editorPageCount, pdf: editorPageCount });
@@ -192,8 +193,9 @@ test("a material nobody has typed in prints as an empty page", async ({}, testIn
     const { app, page } = session;
     await waitForEditorSettled(page);
     expect.soft((await visibleEditingAids(page, EDITOR_CANVAS)).join("\n")).toContain("入力");
-    await openPreviewAndExportTwice(app, page, output, testInfo.outputPath("empty-again.pdf"));
+    await openPdfPreview(page);
     expect.soft(await visibleEditingAids(page, PREVIEW_PAGES)).toEqual([]);
+    await savePdfFromPreview(app, page, output);
     expect.soft((await inspectPdf(readFileSync(output))).pages.map((sheet) => sheet.fullText.trim())).toEqual([""]);
   } finally {
     await session.close();
@@ -217,12 +219,13 @@ test("a reference looks like a link in the editor and like its words on paper", 
       expect(inEditor.filter(({ line, ownColor }) => line !== "underline" || !ownColor)).toEqual([]);
 
       const output = testInfo.outputPath(`${name}.pdf`);
-      await openPreviewAndExportTwice(app, page, output, testInfo.outputPath(`${name}-again.pdf`));
+      await openPdfPreview(page);
       await page.locator(PREVIEW_PAGES).first().screenshot({ path: testInfo.outputPath(`${name}-preview.png`) });
       const onPaper = await looks(PREVIEW_PAGES);
       expect(onPaper).toHaveLength(inEditor.length);
       expect(onPaper.filter(({ line, ownColor }) => line !== "none" || ownColor)).toEqual([]);
 
+      await savePdfFromPreview(app, page, output);
       const pdf = await inspectPdf(readFileSync(output));
       expect(pdf.pageCount).toBe(1);
       writeFileSync(testInfo.outputPath(`${name}-pdf.png`), pdf.pages[0]!.image!.png);

@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
+import { openImport } from "../e2e/paged-surface";
 
 const APP_ROOT = path.resolve(__dirname, "../..");
 const GROUPS = [{ extensionId: "sample-tool", name: "サンプル変換", sections: [{ entries: [
@@ -35,12 +36,12 @@ test("folder progress and paged results cross the real preload without importing
     }, GROUPS);
     await page.reload();
     const before = await page.evaluate(async () => (await window.desktopAPI!.storage.listFiles()).length);
-    await page.getByRole("navigation", { name: "メニュー" }).getByRole("button", { name: "拡張機能", exact: true }).click();
-    await page.getByRole("menuitem", { name: "フォルダを変換" }).click();
+    const importing = await openImport(page, "フォルダを変換");
+    await importing.getByRole("button", { name: "取り込む", exact: true }).click();
     const running = page.getByRole("dialog", { name: "フォルダを変換中…" });
     await expect(running).toBeVisible();
     await expect(running).toContainText("数学/教材.smp");
-    await expect(running.getByRole("progressbar")).toHaveAttribute("value", "1");
+    await expect(running.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "33");
     await page.keyboard.press("Escape"); await expect(running).toBeVisible();
     await app.evaluate(() => {
       (globalThis as { finishFolder?: (result: unknown) => void }).finishFolder!({

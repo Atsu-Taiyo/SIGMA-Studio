@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import { type CommentThreadsPanelProps } from "@/components/editor/CommentThreadsPanel";
 import { type EditorExtensionContextValue } from "@/components/editor/editor-extension-context";
 import {
@@ -12,6 +13,7 @@ import {
   type OverlayAsset,
   type OverlayGraph3DShape,
   type PageLayout,
+  type OverlaySnapshot,
   type PageOverlay,
   type ProblemAreaBlock,
   type ProblemAreaKind,
@@ -55,6 +57,8 @@ export interface PendingContentDeletion {
 
 export interface PageCanvasEditorProps {
   document: SigmaDocument;
+  /** 打ったばかりの文字まで入った教材。文字は後から描くので、`document` には、打った直後の文字がまだ無い。 */
+  getDocument?: () => SigmaDocument;
   selectedId: string | null;
   selectedInlineMath: { id: string; tex: string; blockId?: string } | null;
   commentThreads?: SigmaCommentThread[];
@@ -107,7 +111,8 @@ export interface PageCanvasEditorProps {
   onWhiteboardZoomRequest?: (nextZoom: number | ((current: number) => number)) => void;
   onWhiteboardCameraReset?: () => void;
   historyRevision: number;
-  onSelect: (blockId: string | null) => void;
+  /** `takenIn` は `TextFlowEditorProps.onSelect` と同じ。 */
+  onSelect: (blockId: string | null, takenIn?: boolean) => void;
   onChange: (
     blockId: string,
     updater: (block: SigmaBlock | ProblemAreaBlock) => SigmaBlock | ProblemAreaBlock,
@@ -154,7 +159,7 @@ export interface PageCanvasEditorProps {
   onMaterialInsert?: (request: TextFlowMaterialInsertRequest & { origin: OverlayPoint }) => void;
   onMaterialSaveRequest?: (targetBlockId?: string | null) => void;
   onSelectionMaterialSaveRequest?: (blockIds: string[]) => void;
-  /** 選択中の図形だけを PDF に書き出す。書き出せる環境でだけ渡る。 */
+  /** 選択中の図形だけを PDF に出力する。出力できる環境でだけ渡る。 */
   onSelectionPdfExport?: () => void;
   onProblemCommand?: (request: TextFlowProblemCommandRequest) => boolean;
   onBodyBlockCommand?: (request: TextFlowBodyBlockCommandRequest) => boolean;
@@ -162,7 +167,8 @@ export interface PageCanvasEditorProps {
   /** Signals a content deletion so figures anchored to removed blocks can re-anchor and move up. */
   pendingDeletion: PendingContentDeletion | null;
   /** Persists an automatic re-anchor without adding a separate undo entry (folds into the deletion). */
-  onReanchorOverlay: (overlay: PageOverlay) => void;
+  /** `base` is what the change was computed from. A stroke drawn since then must stay (MISS.md R33). */
+  onReanchorOverlay: (overlay: PageOverlay, base: OverlaySnapshot) => void;
   overlayCommandRequest: OverlayCommandRequest | null;
   overlayImageRequest: OverlayImageRequest | null;
   overlayActionRequest: OverlayActionRequest | null;
@@ -195,6 +201,8 @@ export interface PageCanvasEditorProps {
    * clone of this DOM — see docs/pdf-parity-architecture.md.
    */
   presentation?: "edit" | "paged";
+  /** 紙面を組み終えたかを答える関数を置く所。用紙に切る側 (`PagedRenderSurface`) が、切る直前に聞く。 */
+  layoutSettledRef?: Ref<() => boolean>;
   /**
    * ページの並び (表示だけの設定。文書には書かない)。`"spread"` は 2 ページずつ横に並べる。
    * 座標・ページ割り・保存する値は 1 列のときと同じモデル座標のまま、描くときだけ動かす

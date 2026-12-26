@@ -31,18 +31,13 @@ import {
  * 名前が違うだけで、機能は両方に在るもの。docs 名 → word 名。
  *
  * 名前替えは «本当に名前が違うもの» だけに絞る。開けば見えるメニュー
- * （書き出すのサブメニュー・新規教材のホバーメニュー）は収集側で開いているので、
+ * （新規教材のホバーメニュー）は収集側で開いているので、
  * 「親の名前しか読めていない」ことを理由にした名前替えは要らない。
  */
 const RENAMED: Readonly<Record<string, string>> = {
   // docs は右上のアイコン1つに «新規教材» としてまとまっている（押すと空の教材が増え、
   // ホバーでテンプレートも選べる）。Word風は Backstage の「新規」で2つに分かれる。
   "新規教材": "空の教材",
-  // docs のファイルメニューでは «書き出す» が子（JSON / PDF）を持つ親項目。
-  // Word風は Backstage の「書き出す」セクションに子だけが並ぶ（親に当たる
-  // コマンドは無い）。Backstage の左ナビにも同名のセクションがあるが、ナビは
-  // コマンド集合に入れていないので、ここで明示的に対応付ける。
-  "書き出す": "sigmaファイルを書き出す",
 };
 
 /**
@@ -70,12 +65,12 @@ const WORD_ONLY: Readonly<Record<string, string>> = {
 /**
  * 収集していない面と、その理由。
  *
- * - **Backstage の左ナビ**（← 戻る / ホーム / 新規 / 開く / 情報 / 書き出す / オプション /
- *   ヘルプ）はセクション切替であってコマンドではないので、収集は内容側
- *   (`.ribbon-backstage-pane`) に絞っている。ここを許容リストで免除する形にすると、
- *   **同じ名前の本物の Word風専用コマンドが将来そっと免除される**（「ホーム」「新規」
- *   「開く」…はどれも普通のコマンド名になりうる）。ナビの項目名そのものは
- *   ui-layout-ribbon.spec.ts が固定している。
+ * - **Backstage の左ナビ**（← 戻る / ホーム / 新規 / 開く / 情報 / オプション / ヘルプ）は
+ *   セクション切替であってコマンドではないので、収集は内容側 (`.ribbon-backstage-pane`) に
+ *   絞っている（ダイアログを開く「取り込む…」「出力する…」だけはコマンドとして集める）。
+ *   ここを許容リストで免除する形にすると、**同じ名前の本物の Word風専用コマンドが将来
+ *   そっと免除される**（「ホーム」「新規」「開く」…はどれも普通のコマンド名になりうる）。
+ *   ナビの項目名そのものは ui-layout-ribbon.spec.ts が固定している。
  * - 「リボンを展開」は折りたたみ中にしか無いボタン。折りたたみは «コマンドの到達性» ではなく
  *   クロームの状態なので、この集合検査では畳まずに巡回する（挙動は ui-layout-ribbon.spec.ts）。
  * - リボンのタブ名・docs のアプリメニューの trigger は aria-label を持たずテキストだけなので、
@@ -118,7 +113,16 @@ test.beforeEach(async ({ page }) => {
   await page.waitForSelector(".text-flow-editor", { timeout: 20_000 });
 });
 
+// リボンの仕様は `ui-layout-ribbon.spec.ts` と下のテストに残してあるが、切り替える入口が無いので走らせていない。
+// リボンを出すと決めたらこのテストが落ちる。そのとき 2 か所の `test.skip` を外す。
+test("Word風リボンはまだ設定から選べない", async ({ page }) => {
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  await expect(page.getByRole("menu", { name: "設定", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitemcheckbox", { name: "Word風のリボン表示", exact: true })).toHaveCount(0);
+});
+
 test("both chromes reach the same set of commands, in both directions", async ({ page }) => {
+  test.skip(true, "Word風リボンは再検討まで画面に出していない (EditorShell.tsx の uiLayoutPreference)");
   // 両レイアウトを «全部の面» 巡るので、既定の1テスト枠では足りない。
   test.slow();
 

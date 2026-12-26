@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { measureElementTopInCanvas } from "./comment-geometry";
+import { blockElementFinder, commentMarkRects, findBlockElement, measureElementTopInCanvas } from "./comment-geometry";
 
 function place(element: Element, top: number, height: number): void {
   element.getBoundingClientRect = () => new DOMRect(0, top, 400, height);
@@ -39,6 +39,24 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
+describe("commentMarkRects", () => {
+  it("collects the marks of all comments in one walk through the page, copies left out", () => {
+    const canvas = document.createElement("div");
+    canvas.innerHTML = `
+      <p><span data-comment-thread-id="t1" data-comment-thread-ids="t1">一</span><span data-comment-thread-id="t2" data-comment-thread-ids="t1 t2">二</span></p>
+      <button data-comment-thread-id="t3"></button>
+      <div class="page-box-fragment-layer"><span data-comment-thread-id="t1" data-comment-thread-ids="t1">一</span></div>`;
+    canvas.querySelectorAll("[data-comment-thread-id]").forEach((mark, index) => place(mark, 100 * (index + 1), 20));
+    const walk = vi.spyOn(canvas, "querySelectorAll");
+
+    const tops = [...commentMarkRects(canvas)].map(([threadId, rects]) => [threadId, rects.map((rect) => rect.top)]);
+
+    expect(tops).toEqual([["t1", [100, 200]], ["t2", [200]], ["t3", [300]]]);
+    // コメントが増えても、本文を辿るのは1回。スクロールの間は毎フレーム測る。
+    expect(walk).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("measureElementTopInCanvas", () => {
   it("measures a drawn element from the canvas top (unzoomed)", () => {
     const { canvas, find } = surface();
@@ -64,5 +82,24 @@ describe("measureElementTopInCanvas", () => {
     fold(find('[data-sigma-doc-id="x"]'));
 
     expect(measureElementTopInCanvas(canvas, find('[data-sigma-doc-id="x"]'), 100)).toBe(120);
+  });
+});
+
+describe("blockElementFinder", () => {
+  it("finds what findBlockElement finds, walking the flow once", () => {
+    const flow = document.createElement("div");
+    // A split paragraph's continuation shares its id and comes later; an element may carry the id as `id` instead.
+    flow.innerHTML = `
+      <p data-sigma-doc-id="a">前半</p>
+      <div id="card"><p data-sigma-doc-id="b">中</p></div>
+      <p data-sigma-doc-id="a">後半</p>
+      <p id="c" data-sigma-doc-id="d">両方</p>
+      <p id="b">後の id</p>`;
+    let walks = 0;
+    const querySelectorAll = flow.querySelectorAll.bind(flow);
+    flow.querySelectorAll = ((selectors: string) => { walks += 1; return querySelectorAll(selectors); }) as typeof flow.querySelectorAll;
+    const find = blockElementFinder(flow);
+    for (const id of ["a", "b", "card", "c", "d", "missing", "a"]) expect(find(id), id).toBe(findBlockElement(flow, id));
+    expect(walks).toBe(1);
   });
 });

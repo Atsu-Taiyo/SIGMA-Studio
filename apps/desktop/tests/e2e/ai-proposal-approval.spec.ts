@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { exposeAutoAppliedContentFingerprint, installDesktopRuntimeMock } from "./desktop-runtime-mock";
 import type { ParagraphNode, SigmaBlock, SigmaDocument } from "@/types/sigma-doc";
 import { pageProposalControls } from "./ai-proposal-controls";
+import { waitForSelectionCard } from "./selection-card";
 
 /**
  * 紙面の提案カードの正本 (本文フローの拡張ノードの直下)。改ページで切れたときの続きの複製は
@@ -137,9 +138,8 @@ async function selectParagraphText(page: Page, blockId: string): Promise<void> {
 
 async function startInlineRun(page: Page, blockId: string, instruction: string): Promise<void> {
   await selectParagraphText(page, blockId);
-  const aiButton = page.locator('.selection-action-popover button[aria-label="AIに追加"]');
-  await expect(aiButton).toBeVisible();
-  await aiButton.click();
+  await waitForSelectionCard(page);
+  await page.locator('.selection-action-popover button[aria-label="AIに追加"]').click();
   const composer = page.locator(".ai-chat-composer--inline");
   await expect(composer).toBeVisible();
   await composer.locator("textarea").fill(instruction);
@@ -194,8 +194,7 @@ test("Issue 1: run B starts on another block while run A's lock is engaged, and 
   await expect(page.locator(".ai-run-anchor-badge")).toHaveCount(2);
   await closeInlineSurface(page);
 
-  const runPayloads = await page.evaluate(() => (window as unknown as { __aiEditRunPayloads: { instruction: string }[] }).__aiEditRunPayloads);
-  expect(runPayloads).toHaveLength(2);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __aiEditRunPayloads: unknown[] }).__aiEditRunPayloads.length)).toBe(2);
 
   // Run B (fast) finishes first: its card appears while A is still running, and applies independently.
   const previewDialogs = page.locator(PAGE_PROPOSAL_CARD);
@@ -444,7 +443,7 @@ test("applied chat result shows the real diff and reverts the apply in one click
   await expect(appliedCard).toContainText("+1行");
   await expect(appliedCard).not.toContainText("本文を更新");
   await expect(appliedCard).not.toContainText("E2E疑似編集案");
-  const revertButton = appliedCard.getByRole("button", { name: "適用を元に戻す" });
+  const revertButton = appliedCard.getByRole("button", { name: "変更を戻す" });
   await expect(revertButton).toBeVisible();
 
   await revertButton.click();

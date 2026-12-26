@@ -2,9 +2,10 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { MAX_AI_EDIT_PDF_BYTES } from "@/lib/ai/ai-edit-attachment-limits";
 import type { AiEditRunEvent } from "@/lib/ai/ai-edit-runtime";
+import { asksToReproducePage } from "@/lib/ai/page-reproduction";
 import type { AiEditAttachment, AiEditPdfAttachmentInfo } from "@/lib/ai/sigma-doc-agent-tools";
 import { createTranslator, type AppLocale } from "@/lib/i18n";
-import { ATTACHED_PDF_PAGES_PER_READ } from "./ai-edit-pdf";
+import { ATTACHED_PDF_PAGES_PER_READ, type AttachedPdfPages } from "./ai-edit-pdf";
 import type { AiEditPdfStore, StoredAiEditPdf } from "./ai-edit-pdf-store";
 import type { AiEditProvider } from "./ai-edit-provider";
 import { runContextDirPath } from "./ai-edit-run-context";
@@ -36,6 +37,7 @@ interface PreparablePayload {
   roomId?: unknown;
   agentThreadId?: unknown;
   attachments?: unknown;
+  instruction?: unknown;
   conversationPdfs?: AiEditAttachment[];
 }
 
@@ -75,6 +77,7 @@ export async function prepareAiEditPdfAttachments(args: {
   }
 
   const requestedRoomId = typeof payload.roomId === "string" ? payload.roomId.trim() : "";
+  const measuresPages = typeof payload.instruction === "string" && asksToReproducePage(payload.instruction);
   const roomId = requestedRoomId || `run:${args.runId}`;
   const agentThreadId = typeof payload.agentThreadId === "string" ? payload.agentThreadId.trim() : "";
   const pagesDir = path.join(runContextDirPath(args.userDataPath), "previews", `${args.provider}-${args.runId.replace(/[^\w-]/g, "_")}-pdf-pages`);
@@ -172,8 +175,12 @@ export async function prepareAiEditPdfAttachments(args: {
     const request = { filePath: pdf.filePath, outputDir: pagesDir, filePrefix: `pdf-${index + 1}`, pageStart: 1 };
     if (args.provider === "claude") {
       try {
-        const { pageCount } = await render({ ...request, pageLimit: 0 }, { signal: args.signal, timeoutMs: CHECK_TIMEOUT_MS });
-        return { delivery: "document", pageCount };
+        // 再現の依頼では、文書では伝わらない紙面の寸法も測って付ける。
+        const { pageCount, pages } = await render(
+          { ...request, pageLimit: measuresPages ? ATTACHED_PDF_PAGES_PER_READ : 0 },
+          { signal: args.signal, timeoutMs: measuresPages ? RENDER_TIMEOUT_MS : CHECK_TIMEOUT_MS },
+        );
+        return { delivery: "document", pageCount, ...geometryOf(pages) };
       } catch (error) {
         // 開けないと分かったものだけ断る。確かめる側の都合 (時間切れ・異常終了) では止めない。
         if (args.signal.aborted || (error instanceof PdfReaderError && (error.code === "password" || error.code === "invalid"))) throw error;
@@ -184,8 +191,18 @@ export async function prepareAiEditPdfAttachments(args: {
       { ...request, pageLimit: ATTACHED_PDF_PAGES_PER_READ },
       { signal: args.signal, timeoutMs: RENDER_TIMEOUT_MS },
     );
-    return { delivery: "pages", pageCount, pages };
+    return {
+      delivery: "pages",
+      pageCount,
+      pages: pages.map(({ pageNumber, text, previewFile }) => ({ pageNumber, text, previewFile })),
+      ...(measuresPages ? geometryOf(pages) : {}),
+    };
   }
+}
+
+function geometryOf(pages: AttachedPdfPages["pages"]): Pick<AiEditPdfAttachmentInfo, "pageGeometry"> {
+  const pageGeometry = pages.flatMap(({ pageNumber, geometry }) => geometry ? [{ pageNumber, geometry }] : []);
+  return pageGeometry.length > 0 ? { pageGeometry } : {};
 }
 
 function throwIfCancelled(signal: AbortSignal): void {

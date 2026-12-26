@@ -7,6 +7,7 @@ import type { SigmaDocument } from "@/types/sigma-doc";
 import { grabShapeFromBody } from "./body-overlay-entry";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 import { placeClipboardCaret } from "./clipboard-caret";
+import { openSpotOnShape } from "./hit-testing";
 
 /**
  * 本文と図形が混ざったペースト / カットが **⌘Z 1 回**で戻ること。
@@ -168,15 +169,13 @@ async function savedShapeX(page: Page, shapeId: string): Promise<number> {
 async function dragShape(page: Page, shapeId: string, dx: number, dy: number): Promise<void> {
   const shape = page.locator(`[data-overlay-shape-id="${shapeId}"]`).first();
   await shape.scrollIntoViewIfNeeded();
-  const targetBox = await shape.boundingBox();
-  if (!targetBox) throw new Error(`${shapeId} is not visible`);
-  // 右側は浮遊ツールバーと重なるので、矩形の左寄りを掴む。
-  const point = { x: targetBox.x + targetBox.width * 0.15, y: targetBox.y + targetBox.height * 0.5 };
+  // 右側は浮遊ツールバーと重なるので、矩形の左寄りの、見えているところを掴む (ペースト直後は、貼った図形の札が覆うことがある)。
+  const near = { x: 0.15, y: 0.5 };
   // 掴むのは共有ヘルパ経由 (本文モードからの入り方は `body-overlay-entry.ts` が唯一の規約)。
-  await grabShapeFromBody(page, point);
-  const box = await page.locator(`.overlay-canvas-editor [data-overlay-shape-id="${shapeId}"]`).first().boundingBox();
-  if (!box) throw new Error(`${shapeId} is not visible in the overlay editor`);
-  const from = { x: box.x + box.width * 0.15, y: box.y + box.height * 0.5 };
+  await grabShapeFromBody(page, await openSpotOnShape(page, shape, near));
+  const selected = page.locator(`.overlay-canvas-editor .overlay-shape.selected[data-overlay-shape-id="${shapeId}"]`);
+  await expect(selected).toHaveCount(1);
+  const from = await openSpotOnShape(page, selected, near);
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(from.x + dx, from.y + dy, { steps: 10 });

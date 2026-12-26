@@ -125,7 +125,7 @@ export function useOverlayTextCommands({ shapesRef, selectedIdsRef, editingShape
 
       const textEditor = activeTextEditorRef.current;
       if (textEditor?.isFocused) {
-        const id = `overlay_math_${Date.now()}`;
+        const id = createId("m_inline");
         textEditor
           .chain()
           .focus()
@@ -140,7 +140,7 @@ export function useOverlayTextCommands({ shapesRef, selectedIdsRef, editingShape
         return;
       }
 
-      const id = `overlay_math_${Date.now()}`;
+      const id = createId("m_inline");
       insertContentIntoSelectedTextShape({
         type: "mathInline",
         id,

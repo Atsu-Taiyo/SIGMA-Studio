@@ -2260,7 +2260,10 @@ function setNativeEditorRange(editor: Editor, anchor: number, head: number): boo
   if (!selection) {
     return false;
   }
-  editor.view.dispatch(editor.state.tr.setSelection(selection));
+  // 同じ所なら流さない。流すと、カーソルに用意した書式 (大きさの欄に打った数字など) が落ちる。
+  if (!selection.eq(editor.state.selection)) {
+    editor.view.dispatch(editor.state.tr.setSelection(selection));
+  }
   return true;
 }
 

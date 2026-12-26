@@ -28,6 +28,7 @@ import {
 import {
   TABLE_SHAPE_TYPE
 } from "./shapes/table";
+import { measuredShapeHeight } from "./text-shape-measure";
 import { finishTablePlacementFeedback } from "./table-placement-feedback";
 import type {
   OverlayGraphShape,
@@ -42,18 +43,30 @@ export interface Dependencies {
   selectShape: (id: OverlayShapeId) => void;
   transitionMode: (action: OverlayInteractionAction) => void;
   shapesRef: RefObject<OverlayShape[]>;
-  updateShape: (patch: OverlayShapePatch, options?: { commit?: boolean; history?: OverlayChangeHistory; }) => void;
+  updateShape: (patch: OverlayShapePatch, options?: { commit?: boolean; history?: OverlayChangeHistory; preview?: boolean; }) => void;
   updateGraphShapeSpec: (shapeId: OverlayShapeId, spec: Graph2DSpec, patch?: Partial<Pick<OverlayGraphShape, "x" | "y">>, options?: { preserveGraphOwnedLabelPositions?: boolean; commit?: boolean; }) => void;
   insertedTableFocusRef: RefObject<string | null>;
 }
 
 export function useOverlayShapeEditorController({ activeTextEditorRef, selectShape, transitionMode, shapesRef, updateShape, updateGraphShapeSpec, insertedTableFocusRef }: Dependencies) {
 
-  const handleTextEditorFocus = useCallback((editor: TiptapEditor, shapeId: OverlayShapeId) => {
+  /**
+   * Keeps the editor which has the caret, until it is closed: a closed one throws at every command, and what blurs it first
+   * (a press with Shift, ⌘A, a text placed at the pointer) would end there.
+   */
+  const keepActiveTextEditor = useCallback((editor: TiptapEditor) => {
+    if (activeTextEditorRef.current === editor) return;
     activeTextEditorRef.current = editor;
+    editor.on("destroy", () => {
+      if (activeTextEditorRef.current === editor) activeTextEditorRef.current = null;
+    });
+  }, [activeTextEditorRef]);
+
+  const handleTextEditorFocus = useCallback((editor: TiptapEditor, shapeId: OverlayShapeId) => {
+    keepActiveTextEditor(editor);
     selectShape(shapeId);
     transitionMode({ type: "editText", shapeId });
-  }, [activeTextEditorRef, selectShape, transitionMode]);
+  }, [keepActiveTextEditor, selectShape, transitionMode]);
 
   const handleTextEditorCancel = useCallback((shapeId: OverlayShapeId) => {
     activeTextEditorRef.current?.commands.blur();
@@ -80,22 +93,29 @@ export function useOverlayShapeEditorController({ activeTextEditorRef, selectSha
       return;
     }
 
-    const nextHeight = shape.type === "callout" ? Math.max(shape.props.h, height) : height;
-    if (Math.abs(shape.props.h - nextHeight) < 1) {
+    const nextHeight = measuredShapeHeight(shape, height);
+    if (shape.props.h === nextHeight) {
       return;
     }
 
-    // 仮の高さ (段落の下余白のドラッグ中) は画面の状態だけを動かす。保存も履歴も積まないので、
-    // 離した時の確定 (`handleTextChange`) が、この高さを含めて 1 手で書く。ドラッグ・リサイズ中の
-    // 図形が `updateShape` を options なしで呼ぶのと同じ扱い。
+    // 仮の高さ (段落の下余白のドラッグ中) は画面の状態だけを動かす。途中で手を止めても保存も履歴も
+    // 積まないので、離した時の確定 (`handleTextChange`) が、この高さを含めて 1 手で書く。
     updateShape({
       id: shapeId,
       type: shape.type,
       props: { h: nextHeight },
-    }, options?.preview ? undefined : { history: "coalesce" });
+    }, options?.preview ? { preview: true } : { history: "coalesce" });
   }, [shapesRef, updateShape]);
 
-  const handleTextChange = useCallback((shapeId: OverlayShapeId, blocks: OverlayTextBlock[]) => {
+  /**
+   * The width of a box which follows its text, where that comes after the change (`OverlayTextShapeEditor`). Written into
+   * the step of the change, and at once: another change before the save of the height comes due is a step of its own.
+   */
+  const handleTextMeasuredWidth = useCallback((shapeId: OverlayShapeId, width: number, options?: { preview?: boolean }) => {
+    updateShape({ id: shapeId, type: "text", props: { w: width } }, options?.preview ? { preview: true } : { commit: true, history: "coalesce" });
+  }, [updateShape]);
+
+  const handleTextChange = useCallback((shapeId: OverlayShapeId, blocks: OverlayTextBlock[], width?: number) => {
     const shape = shapesRef.current.find((item) => item.id === shapeId);
     // onTextChange fires from both text and callout OverlayTextShapeEditor instances
     // (shape-renderer.tsx), so this must accept callout too or its edits are silently dropped.
@@ -110,10 +130,11 @@ export function useOverlayShapeEditorController({ activeTextEditorRef, selectSha
     // 契約が壊れる (overlay-canvas.spec.ts「undoes text shape edits one step at a time with ctrl z」)。
     // 速くするなら履歴の粒度と書き込みの頻度を分離する必要があり、それは host 側
     // (`commitDocumentChange`) まで含めた設計変更になるので、ここでの付け替えでは扱わない。
+    // 箱が字に合わせて広がるときは、幅も同じ1手に入れる。取り消し1回で字と幅が戻る。
     updateShape({
       id: shapeId,
       type: shape.type,
-      props: { blocks },
+      props: { blocks, ...(width === undefined ? {} : { w: width }) },
     }, { commit: true });
   }, [shapesRef, updateShape]);
 
@@ -142,10 +163,10 @@ export function useOverlayShapeEditorController({ activeTextEditorRef, selectSha
   }, [insertedTableFocusRef]);
 
   const handleTableEditorFocus = useCallback((editor: TiptapEditor, shapeId: OverlayShapeId) => {
-    activeTextEditorRef.current = editor;
+    keepActiveTextEditor(editor);
     selectShape(shapeId);
     transitionMode({ type: "editTable", shapeId });
-  }, [activeTextEditorRef, selectShape, transitionMode]);
+  }, [keepActiveTextEditor, selectShape, transitionMode]);
 
   const handleTableChange = useCallback((shapeId: OverlayShapeId, table: SigmaTableSpec) => {
     updateShape({
@@ -178,6 +199,7 @@ export function useOverlayShapeEditorController({ activeTextEditorRef, selectSha
     handleTableFirstCellReady,
     handleTableResize,
     handleTextMeasuredHeight,
+    handleTextMeasuredWidth,
     handleTextChange,
     handleTextEditorCancel,
     handleTextEditorFocus,

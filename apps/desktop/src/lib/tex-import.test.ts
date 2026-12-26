@@ -192,6 +192,7 @@ function blockText(block: SigmaBlock): string {
   if (block.type === "quote") {
     return block.blocks.map(layoutSectionChildText).join("\n");
   }
+  if (block.type === "pageSection") return "";
   return inlineText(block.children);
 }
 
@@ -353,7 +354,7 @@ function collectMathTex(blocks: SigmaBlock[]): string[] {
     }
     if (block.type === "quote") {
       block.blocks.forEach(visitLayoutSectionChild);
-    } else if (block.type !== "section" && block.type !== "divider") {
+    } else if (block.type !== "section" && block.type !== "divider" && block.type !== "pageSection") {
       visitRichBlock(block);
     }
   });

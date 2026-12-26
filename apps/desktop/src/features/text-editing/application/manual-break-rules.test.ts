@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { BoxBlockNode, LayoutSectionNode, ParagraphNode, ProblemNode, QuoteBlockNode, SigmaBlock } from "@/features/document";
+import type { SigmaBodyBlock, BoxBlockNode, LayoutSectionNode, ParagraphNode, ProblemNode, QuoteBlockNode, SigmaBlock } from "@/features/document";
 
 import {
   canInsertManualPageBreakAt,
@@ -23,7 +23,7 @@ function quote(id: string, blocks: ParagraphNode[], extra: Partial<QuoteBlockNod
 }
 
 function box(id: string, blocks: SigmaBlock[], extra: Partial<BoxBlockNode> = {}): BoxBlockNode {
-  return { type: "boxBlock", id, styleId: "fancybox", blocks, ...extra };
+  return { type: "boxBlock", id, styleId: "fancybox", blocks: blocks as SigmaBodyBlock[], ...extra };
 }
 
 function columns(id: string, children: ParagraphNode[], columnCount: number): LayoutSectionNode {

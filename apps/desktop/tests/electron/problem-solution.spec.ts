@@ -1,4 +1,5 @@
 import { existsSync, mkdtempSync, rmSync, readFileSync, readdirSync, mkdirSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
@@ -19,7 +20,13 @@ test("Electron authenticates to the Worker and serves solutions through its bund
   env.SIGMA_COLLABORATION_URL = "https://worker.example";
   env.SIGMA_SUPABASE_URL = "https://auth.example";
   env.SIGMA_SUPABASE_ANON_KEY = "sb_publishable_synthetic";
-  let app = await electron.launch({ args: [APP_ROOT], cwd: APP_ROOT, env });
+  // Playwright's default loader forces password-store=basic on Linux. Bypass
+  // that loader so the fixture uses the CI session's real Secret Service.
+  const nativeKeyring = process.platform === "linux"
+    ? { executablePath: createRequire(path.join(APP_ROOT, "package.json"))("electron") as string }
+    : {};
+  const launch = () => electron.launch({ ...nativeKeyring, args: [APP_ROOT], cwd: APP_ROOT, env });
+  let app = await launch();
   const client = new Client({ name: "solution-electron-smoke", version: "1" });
   try {
     await app.firstWindow();
@@ -30,7 +37,7 @@ test("Electron authenticates to the Worker and serves solutions through its bund
     mkdirSync(path.join(profile, "collaboration-v1"), { recursive: true });
     writeFileSync(path.join(profile, "collaboration-v1", "auth.enc"), encrypted);
     await app.close();
-    app = await electron.launch({ args: [APP_ROOT], cwd: APP_ROOT, env });
+    app = await launch();
     const page = await app.firstWindow();
     await page.waitForFunction(() => Boolean(window.desktopAPI));
     expect(await app.evaluate(() => process.env.SIGMA_API_KEY)).toBeUndefined();

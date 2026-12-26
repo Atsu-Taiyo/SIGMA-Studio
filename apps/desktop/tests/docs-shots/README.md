@@ -28,7 +28,8 @@ pnpm --filter @sigma-studio/desktop run docs:shots --grep sharing   # グルー�
 ## 外へ出ないようにしていること
 
 - 共同編集のサーバーの設定は空にして起動する。ログイン状態・共有の詳細・招待・参加者・共有中の教材は、メインプロセスの IPC の答えを差し替えて見せる（`stubAccount`・`decorateOverview`、`scenes/sharing.ts`）。「Googleでログイン」は待ち続けるだけで、ブラウザは開かない。
-- AI の CLI（ChatGPT・Claude・Antigravity）は存在しないパスを指させ、状態とモデル一覧も差し替える（`stubAgents`）。この PC にあるアカウントは写らない。
+- AI の CLI（ChatGPT・Claude・Antigravity）は、環境変数（`SIGMA_STUDIO_CODEX_BIN` など）で存在しないパスを指させる。この PC の CLI は動かず、「送信」を押しても AI には届かない。アプリがそのパスを使っていなければ、`launch` が始めに止まる。
+- AI の状態とモデル一覧は差し替える（`stubAgents`）。この PC にあるアカウントは写らない。
 - AI の提案は、AI を呼ばずにアプリのローカル MCP サーバー（`dist-electron/sigma-doc-mcp-server.cjs`）の道具を直接呼んで作る（`scenes/ai.ts`）。
 - アプリ内ブラウザのおすすめのサイトなど、外のページは開かない。
 
@@ -55,7 +56,7 @@ pnpm --filter @sigma-studio/desktop run docs:videos:encode    # GIF にして do
 - 写真と同じく、1本ごとに新しいアプリと使い捨てのプロファイルで始め、教材は `fixtures.ts` で作り、時刻をずらす。共有とログインは IPC の答えを差し替え、外へは出ない。
 - 撮るのは操作の部分だけ（`page.screencast.start` から `stop` まで）。準備の画面は映らない。動画は `tmp/docs-videos/<名前>.webm` に出る。
 - 動画にはマウスの矢印が映らないので、`drawPointer` が画面に矢印とクリックの輪を描く。矢印は `glide` で手の速さで動かす。
-- OS の保存ダイアログやクリップボードには触れない。PDF は「PDF保存」の上で止め、招待リンクはコピーボタンの上で止める。
+- OS の保存ダイアログやクリップボードには触れない。PDF は「出力する」のボタンの上で止め、招待リンクはコピーボタンの上で止める。
 - GIF にするには PATH 上の ffmpeg が要る（Playwright 同梱の ffmpeg は webm しか書けない）。幅 1200px・10 コマ/秒・128 色にし、1本 2 MB を超えたら止まる。
 
 GitHub は、リポジトリに置いた mp4 を README の中で再生しない（再生されるのは Web 画面からアップロードした動画だけ）。リリースの資産は版ごとに置き場所が変わるので、README から指し続けられない。そのため、README と一緒に版で管理できる GIF をリポジトリに置いている。

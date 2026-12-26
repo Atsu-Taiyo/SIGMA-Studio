@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { OverlayAsset, OverlayShape } from "@/features/document";
-import type { OverlayImageEntry } from "@/features/drawing";
+import type { ImageInsertionPlace, OverlayImageEntry } from "@/features/drawing";
 import { createOverlayImageImportSession } from "./image-import-session";
 
 function file(name: string): File {
@@ -24,7 +24,7 @@ function deferred<T>() {
 
 function harness() {
   const events: string[] = [];
-  const placement = { canvasWidth: 800, canvasHeight: 600, parentId: undefined as string | undefined };
+  const placement = { canvasWidth: 800, canvasHeight: 600, parentId: undefined as string | undefined, place: undefined as ImageInsertionPlace | undefined };
   const ports = {
     areaSize: { w: 800, h: 600 }, gap: 16,
     decodeFile: vi.fn(async (file: File) => entry(file.name)),
@@ -58,6 +58,18 @@ describe("overlay image import session", () => {
     expect(h.events).toEqual(["placement", "insert:first:asset_first", "handled:1"]);
     await session.handle(request, h.ports);
     expect(h.ports.onHandled).toHaveBeenCalledOnce();
+  });
+
+  it("puts the image where one looks when it is ready, not where one looked when it was chosen", async () => {
+    const h = harness();
+    const pending = deferred<OverlayImageEntry>();
+    h.ports.decodeFile.mockReturnValue(pending.promise);
+    h.placement.place = { seen: { x: 0, y: 0, w: 800, h: 600 } };
+    const inserting = createOverlayImageImportSession().handle({ id: 1, files: [file("first")] }, h.ports);
+    h.placement.place = { seen: { x: 0, y: 2000, w: 800, h: 600 } };
+    pending.resolve(entry("first"));
+    await inserting;
+    expect(h.ports.insert.mock.calls[0][0]).toMatchObject([{ id: "first", x: 350, y: 2275 }]);
   });
 
   it("starts all decodes together and preserves request order when the second completes first", async () => {

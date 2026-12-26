@@ -696,7 +696,7 @@ function getMaterialBlockSummaryText(block: SigmaBlock | RichBlock | LayoutSecti
     const title = inlineNodesToPlainText(block.title ?? []).trim();
     return title || block.blocks.map(getMaterialBlockSummaryText).find(Boolean) || "";
   }
-  if (block.type === "divider") {
+  if (block.type === "divider" || block.type === "pageSection") {
     return "";
   }
   if (block.type === "codeBlock") {

@@ -8,9 +8,11 @@ import {
 import { EditorHostProvider } from "@/components/editor/editor-shell/editor-host";
 import { DESKTOP_EDITOR_HOST } from "@/components/editor/editor-shell/desktop-editor-host";
 import { FLUSH_OVERLAY_CHANGES_EVENT } from "@/components/editor/page-overlay-types";
+import { commitAllInlineMathDrafts } from "@/components/tiptap/inline-math-draft-commit";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
 import { RendererDocumentSession } from "./session";
 import { SelectionLinkButton } from "./SelectionLinkButton";
+import { SharedInkStash } from "./SharedInkStash";
 import { SharingControls } from "./SharingControls";
 import { CollaborationAccountControl } from "./CollaborationAccountControl";
 import { collaborationAvatarSource, collaborationProfileFromRecord } from "../model/profile-avatar";
@@ -49,7 +51,7 @@ export function reconcileRendererSessions(
     // A new epoch (a restored backup) or a new record of the same one (following the server's version).
     if (!previous || previous.info.binding.epoch !== snapshot.binding.epoch || previous.info.journal !== snapshot.journal) {
       previous?.destroy();
-      const created = new RendererDocumentSession(snapshot, bridge, commitView);
+      const created = new RendererDocumentSession(snapshot, bridge, commitView, previous?.shown);
       created.setActive(activeFileId === snapshot.binding.localFileId);
       sessions.set(snapshot.binding.localFileId, created);
     }
@@ -92,7 +94,7 @@ export function DesktopEditor() {
       refreshTail = refreshTail.then(() => refresh(reassertView)).then(() => {
         if (!mounted) return;
         ready = true;
-        queued.splice(0).forEach((event) => sessions.current.get(event.fileId)?.receive(event));
+        queued.splice(0).forEach(receive);
       }).catch((error: unknown) => {
         if (mounted) setBootError(error instanceof Error ? error : new Error("SESSION_UNAVAILABLE"));
       });
@@ -119,10 +121,40 @@ export function DesktopEditor() {
         });
       });
     };
+    const pointers = new Set<number>();
+    const afterStroke: (() => void)[] = [];
+    // What the window still holds is written before a session stops input: the stroke or the drag that is being made, a
+    // formula in an open field, a moved shape (it waits 250ms). The session would refuse it afterwards, and the switch to
+    // another record would replace the document it waits in.
+    const stopInput = (fileId: string, stop: () => void) => {
+      if (pointers.size) {
+        afterStroke.push(() => stopInput(fileId, stop));
+        return;
+      }
+      try {
+        if (visibleFiles.current.has(fileId)) flushSync(commitAllInlineMathDrafts);
+        // The same flush as before a save, an undo or an AI approval: each figure layer writes what it holds.
+        window.dispatchEvent(new CustomEvent(FLUSH_OVERLAY_CHANGES_EVENT));
+      } finally {
+        stop();
+      }
+    };
+    const statuses = new Map<string, CollaborationEvent>();
+    const receive = (event: CollaborationEvent) => {
+      const session = sessions.current.get(event.fileId);
+      if (event.type !== "status") {
+        session?.receive(event);
+        return;
+      }
+      statuses.set(event.fileId, event);
+      // The material went on to another version (MISS.md R44). What main says while this waits for a stroke counts instead.
+      if (event.status === "epoch-error" && session?.writable) stopInput(event.fileId, () => {
+        if (statuses.get(event.fileId) === event) session.receive(event);
+      });
+      else session?.receive(event);
+    };
     // Main stops input while it switches a document's record, and waits for this window's answer: every
     // edit taken before has reached main. A session opened meanwhile takes the stop from main (`inputPaused`).
-    // An edit taken but still waiting to be written (a moved shape waits 250ms) is written first: once the
-    // session stops input it would be refused, and the switch would replace the document it waits in.
     const pauses = new Map<string, string>();
     const input = ({ fileId, pauseId, paused }: Extract<CollaborationEvent, { type: "input" }>) => {
       if (!paused) {
@@ -134,19 +166,19 @@ export function DesktopEditor() {
         return;
       }
       pauses.set(fileId, pauseId);
-      // The same flush as before a save, an undo or an AI approval: each figure layer writes what it holds.
-      window.dispatchEvent(new CustomEvent(FLUSH_OVERLAY_CHANGES_EVENT));
-      sessions.current.get(fileId)?.setInputPaused(true);
-      void (async () => {
-        // A session being opened now is in place once the read under way is applied.
-        await refreshTail;
-        if (!mounted || pauses.get(fileId) !== pauseId) return;
-        const session = sessions.current.get(fileId);
-        session?.setInputPaused(true);
-        const saved = session ? await session.writesSaved() : true;
-        if (mounted && pauses.get(fileId) === pauseId)
-          await bridge?.inputPaused?.(fileId, pauseId, saved).catch(() => {});
-      })();
+      const pause = () => { if (pauses.get(fileId) === pauseId) sessions.current.get(fileId)?.setInputPaused(true); };
+      stopInput(fileId, () => {
+        pause();
+        void (async () => {
+          // A session being opened now is in place once the read under way is applied.
+          await refreshTail;
+          if (!mounted) return;
+          pause();
+          const saved = await sessions.current.get(fileId)?.writesSaved() ?? true;
+          if (mounted && pauses.get(fileId) === pauseId)
+            await bridge?.inputPaused?.(fileId, pauseId, saved).catch(() => {});
+        })();
+      });
     };
     const unsubscribe = bridge?.onEvent((event) => {
       if (event.type === "reset") {
@@ -161,7 +193,7 @@ export function DesktopEditor() {
         queued.push(event);
         return;
       }
-      sessions.current.get(event.fileId)?.receive(event);
+      receive(event);
     });
     reload();
     const compositionStart = () => {
@@ -173,6 +205,23 @@ export function DesktopEditor() {
           sessions.current.forEach((session) => session.composition(false));
       }, 0);
     };
+    const pointerStart = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest("[data-notebook], .page-canvas")) return;
+      pointers.add(event.pointerId);
+      if (event.target.closest("[data-notebook]")) sessions.current.forEach(session => session.drawing(true));
+    };
+    const pointerEnd = (event: PointerEvent) => {
+      if (!pointers.delete(event.pointerId)) return;
+      // The drawing surface commits the final sample during pointerup.
+      setTimeout(() => {
+        if (!mounted || pointers.size) return;
+        sessions.current.forEach(session => session.drawing(false));
+        afterStroke.splice(0).forEach(run => run());
+      }, 0);
+    };
+    window.addEventListener("pointerdown", pointerStart, true);
+    window.addEventListener("pointerup", pointerEnd, true);
+    window.addEventListener("pointercancel", pointerEnd, true);
     window.addEventListener("compositionstart", compositionStart, true);
     window.addEventListener("compositionend", compositionEnd, true);
     const pageHide = () => {
@@ -189,6 +238,9 @@ export function DesktopEditor() {
       refreshAfterView.current = () => {};
       attachSession.current = async () => {};
       unsubscribe?.();
+      window.removeEventListener("pointerdown", pointerStart, true);
+      window.removeEventListener("pointerup", pointerEnd, true);
+      window.removeEventListener("pointercancel", pointerEnd, true);
       window.removeEventListener("compositionstart", compositionStart, true);
       window.removeEventListener("compositionend", compositionEnd, true);
       window.removeEventListener("pagehide", pageHide);
@@ -236,6 +288,7 @@ export function DesktopEditor() {
       refresh={refresh}
     />
   );
+  const renderInkNotice = (fileId: string) => <SharedInkStash key={fileId} session={sessions.current.get(fileId)} />;
   const user = info?.user;
   // Google のアイコンは CSP (img-src) が直接は読ませないので、ヘッダーのアイコンと同じく main の経路から読む。
   const commentIdentity = useMemo(() => user ? {
@@ -281,6 +334,7 @@ export function DesktopEditor() {
       loadCommentMentionCandidates={loadCommentMentionCandidates}
       loadCommentPeople={loadCommentPeople}
       renderDocumentActions={renderActions}
+      renderInkNotice={renderInkNotice}
       renderSelectionActions={({ fileId, document, metadata, anchor }) => metadata?.sharing?.state === "active" && metadata.sharing.capabilities.read
         ? <SelectionLinkButton key={`${fileId}:${JSON.stringify(anchor)}`} target={metadata.sharing.target} anchor={anchor} title={document.metadata.title} /> : null}
       accountAction={<CollaborationAccountControl info={info} refresh={refresh} />}

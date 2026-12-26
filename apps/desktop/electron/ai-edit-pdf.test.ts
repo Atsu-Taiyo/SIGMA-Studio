@@ -67,6 +67,25 @@ describe("renderAttachedPdfPages", () => {
     expect(pdfAttachmentErrorCode(new Error("x"))).toBe("failed");
   });
 
+  it("measures the paper of each page, and skips text and measuring when only a picture is wanted", async () => {
+    const pdf = await PDFDocument.create();
+    // B4 横 (364 x 257mm)。
+    const page = pdf.addPage([364 / 25.4 * 72, 257 / 25.4 * 72]);
+    page.drawRectangle({ x: 100, y: 300, width: 300, height: 200, borderWidth: 1, borderColor: rgb(0, 0, 0) });
+    page.drawText("Boxed", { x: 120, y: 400, size: 12 });
+    const bytes = await pdf.save();
+    const measured = await renderAttachedPdfPages(bytes, { pageStart: 1, writePage: async () => "page.png" });
+    expect(measured.pages[0].geometry?.pageLayout).toMatchObject({ preset: "B4", orientation: "landscape" });
+    expect(measured.pages[0].geometry?.frames).toMatchObject([{ style: "solid", text: "Boxed" }]);
+
+    const writePage = vi.fn(async () => "unused.png");
+    const pictures: AttachedPdfPageImage[] = [];
+    const picture = await renderAttachedPdfPages(bytes, { pageStart: 1, writePage, maxPixels: 3000, pictureOnly: true, onPageImage: (_number, image) => pictures.push(image) });
+    expect(picture).toMatchObject({ pageCount: 1, pages: [] });
+    expect(writePage).not.toHaveBeenCalled();
+    expect((await loadImage(Buffer.from(pictures[0].bytes))).width).toBeGreaterThan(2900);
+  });
+
   it("sends a heavy scanned page as a JPEG", async () => {
     const noise = createCanvas(1000, 1400);
     const context = noise.getContext("2d");

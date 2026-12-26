@@ -155,6 +155,11 @@ export function buildRenderUnits(
     }
 
     flushTextRun();
+    if (block.type === "pageSection") {
+      // 区間の開始は高さ 0 の印のユニット。紙を改めるのは組版 (place-flow の sectionStart) が決める。
+      units.push({ type: "block", id: block.id, block });
+      continue;
+    }
     if (block.type === "layoutSection") {
       units.push({
         type: "layoutSection",

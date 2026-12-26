@@ -5,6 +5,7 @@ import { memo, type CSSProperties, type ReactNode, type Ref } from "react";
 import {
   FLOW_BODY_ATTRIBUTE,
   FLOW_BREAK_BEFORE_ATTRIBUTE,
+  FLOW_SECTION_START_ATTRIBUTE,
   FLOW_SPAN_ATTRIBUTE,
 } from "@/components/editor/page-canvas/flow-probe";
 import {
@@ -65,13 +66,15 @@ export const PrintNaturalFlow = memo(function PrintNaturalFlow({
       className="print-flow"
       style={{
         width: `${page.widthPx}px`,
+        // eslint-disable-next-line design-system/spacing-token -- ページ割りの計測幅を教材の用紙余白と段幅に合わせる
         padding: `${margins.topPx}px ${page.widthPx - margins.leftPx - width}px 0 ${margins.leftPx}px`,
       }}
     >
-      {units.map((unit) => (
+      {units.map((unit, index) => (
         <PrintFlowUnit
           key={unit.id}
           unit={unit}
+          continues={units[index + 1]?.type === "textFlow"}
           metrics={metrics}
           fullSpan={isColumnPage && isFullSpanUnit(unit)}
           mathFractionSizing={mathFractionSizing}
@@ -81,7 +84,8 @@ export const PrintNaturalFlow = memo(function PrintNaturalFlow({
   );
 });
 
-function PrintFlowUnit({ unit, metrics, fullSpan, mathFractionSizing }: {
+function PrintFlowUnit({ unit, continues, metrics, fullSpan, mathFractionSizing }: {
+  continues: boolean;
   unit: RenderUnit;
   metrics: PageMetrics;
   fullSpan: boolean;
@@ -105,7 +109,7 @@ function PrintFlowUnit({ unit, metrics, fullSpan, mathFractionSizing }: {
 
   if (unit.type === "textFlow") {
     // 同じ本文の連なりを分けた続きのユニットは、つなぎ目の余白を落とす (`document-surface.css`)。
-    return <div {...attributes(null)} data-text-run-group="">{body(unit.blocks)}</div>;
+    return <div {...attributes(null)} data-text-run-group="" data-text-run-continues={continues || undefined}>{body(unit.blocks)}</div>;
   }
 
   if (unit.type === "problemArea") {
@@ -129,6 +133,11 @@ function PrintFlowUnit({ unit, metrics, fullSpan, mathFractionSizing }: {
         </div>
       </section>
     );
+  }
+
+  if (unit.type === "block" && unit.block.type === "pageSection") {
+    // 区間の開始。高さ 0 の印で、紙を改めるのは組版 (place-flow の sectionStart) が決める。
+    return <div data-flow-unit-id={unit.id} {...{ [FLOW_SECTION_START_ATTRIBUTE]: unit.block.id, [FLOW_SPAN_ATTRIBUTE]: "full" }} style={{ height: 0 }} />;
   }
 
   if (unit.type === "block") {
@@ -266,6 +275,7 @@ export function PrintPagePieces({ pieces, units, metrics, mathFractionSizing }: 
 
 function PrintProblemNumber({ unit }: { unit: ProblemUnit }) {
   return (
+    // eslint-disable-next-line design-system/font-size-scale -- 印刷時も教材の問題番号に設定したポイント数で組む
     <span className="print-problem-number" style={{ fontSize: `${getProblemNumberFontSize(unit.problem)}pt` }}>
       {formatProblemNumberLabel(unit.problemNumber!, unit.problem.numbering)}
     </span>

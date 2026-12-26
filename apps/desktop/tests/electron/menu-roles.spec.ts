@@ -1,13 +1,19 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { _electron as electron, expect, test } from "@playwright/test";
+import { _electron as electron, expect, test, type Locator } from "@playwright/test";
 import { createBoxBlock } from "@/lib/box-blocks";
 import { sampleDocument } from "@/lib/sample-document";
 import type { OverlayShape } from "@/features/document";
 import { openMaterial } from "./open-material";
 
 const root = path.resolve(__dirname, "../..");
+/** 書体と大きさのボタン。選択カードと、右クリックのメニューの書式の段に、同じ形で並ぶ。 */
+const TEXT_PARTS = [".selection-toolbar-font", ".selection-toolbar-size-value"];
+const lookOf = (part: Locator) => part.first().evaluate(node => {
+  const { height, minWidth, padding, borderWidth, borderStyle, borderColor, borderRadius, backgroundColor, color, fontSize } = getComputedStyle(node);
+  return { height, minWidth, padding, borderWidth, borderStyle, borderColor, borderRadius, backgroundColor, color, fontSize };
+});
 
 test("selection card, more and context menu on the same material", async ({}, testInfo) => {
   const profile = await mkdtemp(path.join(tmpdir(), "sigma-shape-card-"));
@@ -26,6 +32,11 @@ test("selection card, more and context menu on the same material", async ({}, te
       { id: "rect", type: "geo", x: 100, y: 240, anchor: { type: "page" },
         props: { w: 180, h: 100, geo: "rectangle", fill: "solid", color: "#376649", labelColor: "black", dash: "solid", size: "m" } },
       { id: "picture", type: "image", x: 410, y: 240, anchor: { type: "page" }, props: { assetId: "asset", w: 200, h: 100 } },
+      { id: "words", type: "text", x: 100, y: 420, anchor: { type: "page" },
+        props: { w: 180, h: 40, color: "#111111", size: "m", blocks: [{ type: "paragraph", id: "words_p", children: [{ type: "text", text: "図の中の文字" }] }] } },
+      ...(["left", "right"] as const).map((id, index): OverlayShape => ({ id, type: "geo", x: 410 + index * 110, y: 420, parentId: "pair", anchor: { type: "page" },
+        props: { w: 90, h: 60, geo: "rectangle", fill: "none", color: "#111111", labelColor: "black", dash: "solid", size: "m" } })),
+      { id: "pair", type: "group", x: 410, y: 420, anchor: { type: "page" }, props: { w: 200, h: 60 } },
     ];
     const source = structuredClone(sampleDocument);
     source.docId = "selection_menu_roles";
@@ -112,6 +123,7 @@ test("selection card, more and context menu on the same material", async ({}, te
         const color = palette.getByRole("option").first();
         await color.click();
         await expect(palette).toBeHidden();
+        await expect(menu).toBeVisible();
       }
       if (kind === "image") {
         await menu.getByRole("menuitem", { name: "コメントを追加" }).scrollIntoViewIfNeeded();
@@ -120,6 +132,51 @@ test("selection card, more and context menu on the same material", async ({}, te
       await page.keyboard.press("Escape");
       await expect(card).toBeVisible();
     }
+    // 図の中の文字: メニューの書体と大きさのボタンは、選択カードと同じ形。区切り線だけが行の頭に残らない。
+    const words = (await page.locator('.page-stack .overlay-shape[data-overlay-shape-id="words"]').first().boundingBox())!;
+    await page.mouse.click(words.x + 30, words.y + 12);
+    await expect(card.locator(TEXT_PARTS[0])).toBeVisible();
+    await page.mouse.move(5, 5);
+    const inCard = await Promise.all(TEXT_PARTS.map(part => lookOf(card.locator(part))));
+    await page.mouse.click(words.x + 30, words.y + 12, { button: "right" });
+    await expect(menu).toBeVisible();
+    await page.mouse.move(5, 5);
+    await capture("words-right");
+    expect(await Promise.all(TEXT_PARTS.map(part => lookOf(menu.locator(part))))).toEqual(inCard);
+    await expect(menu.locator(".overlay-menu-format .selection-action-divider").filter({ visible: true })).toHaveCount(0);
+    const rows = await Promise.all([...TEXT_PARTS, ".selection-toolbar-step"].map(async part => {
+      const { y, height } = (await menu.locator(part).first().boundingBox())!;
+      return Math.round(y + height / 2);
+    }));
+    expect(new Set(rows).size).toBe(1);
+    await page.keyboard.press("Escape");
+    // グループ: 中の図形の線を、メニューからまとめて変える。
+    const pair = (await page.locator('.page-stack .overlay-shape[data-overlay-shape-id="left"]').first().boundingBox())!;
+    await page.mouse.click(pair.x + 30, pair.y);
+    await page.mouse.click(pair.x + 30, pair.y, { button: "right" });
+    await expect(menu.getByRole("menuitem", { name: "グループ解除", exact: true })).toBeVisible();
+    await expect(menu.getByRole("button", { name: "内部塗りつぶし", exact: true })).toBeVisible();
+    await capture("group-right");
+    await menu.getByRole("button", { name: "枠線", exact: true }).click();
+    await page.locator(".color-popover[data-placement=top]").getByTitle("#3b6ef7", { exact: true }).first().click();
+    await page.keyboard.press("Escape");
+    await expect.poll(() => page.evaluate(async id => (await window.desktopAPI!.storage.loadDocument(id))?.pageLayout?.overlay?.overlaySnapshot?.shapes
+      .flatMap(shape => shape.parentId === "pair" && shape.type === "geo" ? [shape.props.color] : []), fileId)).toEqual(["#3b6ef7", "#3b6ef7"]);
+    // 回している間は角度をポインターの横に出し、選択カードはその数字を覆わない。
+    await expect(card).toBeVisible();
+    const box = (await page.locator(".overlay-selection-box").boundingBox())!;
+    const grip = (await page.locator(".overlay-rotate-handle").boundingBox())!;
+    const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const reach = middle.y - (grip.y + grip.height / 2);
+    await page.mouse.move(middle.x, middle.y - reach);
+    await page.mouse.down();
+    await page.mouse.move(middle.x + reach, middle.y, { steps: 6 });
+    await expect(page.locator(".overlay-drag-readout")).toHaveText("90°");
+    await expect(card).toBeHidden();
+    await capture("group-turning");
+    await page.mouse.up();
+    await expect(page.locator(".overlay-drag-readout")).toHaveCount(0);
+    await expect(card).toBeVisible();
     await openMaterial(page, fileId);
     await inside.click({ button: "right" });
     await page.locator(".page-context-menu").getByRole("menuitem", { name: "枠だけ外す" }).click();

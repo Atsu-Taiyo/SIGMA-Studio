@@ -6,6 +6,7 @@ import { sampleDocument } from "@/lib/sample-document";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
 import { selectUiOption } from "./ui-select";
 import {
+  BACKSTAGE_NAV,
   BACKSTAGE_SECTIONS,
   CONTEXTUAL_TAB,
   LAYOUT_STORAGE_KEY,
@@ -36,6 +37,10 @@ import {
  * 共有の操作/収集ヘルパは ui-layout-chrome.ts にある（パリティ spec と **同じ関数** を使う）。
  */
 
+// 利用者が切り替えられないものは、利用者の操作では確かめられない。見張りは ui-layout-parity.spec.ts の
+// 「Word風リボンはまだ設定から選べない」。リボンを出したらそのテストが落ちるので、ここも戻す。
+test.skip(true, "Word風リボンは再検討まで画面に出していない (EditorShell.tsx の uiLayoutPreference)");
+
 /**
  * クローム高さトークンの期待値。
  * docs = メニューバー行 + ツールバー行 `calc(74px + 42px)`（globals.css）、
@@ -59,9 +64,8 @@ const STATUS_BAR_HEIGHT_PX = 26;
 const BACKSTAGE_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   "ホーム": ["ワークスペース", "教材一覧"],
   "新規": ["空の教材", "テンプレートから新規", "テンプレートを挿入"],
-  "開く": ["教材一覧", "ワークスペース", "取り込む（.sigma / TeX）", "PowerPoint・PDFを取り込む", "テキストから取り込む"],
+  "開く": ["教材一覧", "ワークスペース"],
   "情報": ["バージョン履歴", "現在の教材を複製", "現在の教材を削除"],
-  "書き出す": ["sigmaファイルを書き出す", "PDFを書き出す", "テキストでコピー"],
   "オプション": [
     "アプリ設定",
     "ショートカット設定",
@@ -69,7 +73,6 @@ const BACKSTAGE_COMMANDS: Readonly<Record<string, readonly string[]>> = {
     "TeX環境設定",
     "ページ設定",
     "Word風のリボン表示",
-    "UIの選択画面を再表示",
   ],
   "ヘルプ": ["問題を報告"],
 };
@@ -435,7 +438,7 @@ test("the file tab opens a labelled Backstage over the editor", async ({ page })
   expect(fileTabBox!.y + fileTabBox!.height).toBeLessThanOrEqual(panelBox!.y + 1);
 
   // 左ナビの項目名が「文字で」読める（アイコンのみのボタンへ戻る退行を落とす）。
-  await expect(backstage(page).locator(".ribbon-backstage-nav-item")).toHaveText([...BACKSTAGE_SECTIONS]);
+  await expect(backstage(page).locator(".ribbon-backstage-nav-item")).toHaveText([...BACKSTAGE_NAV]);
   await expect(backstage(page).getByRole("button", { name: "戻る", exact: true })).toBeVisible();
 
   // 820px 以下ではクロームの行が auto になる（globals.css / ribbon-chrome.css の

@@ -31,6 +31,11 @@ export interface SessionInfo {
 export interface SyncDetail {
   pendingOperations: number;
   pendingAssets: number;
+  /**
+   * The material went on to another version (`epoch-error`) and this device has, or may have, edits that it lacks: they are
+   * kept in a copy before it is opened. Without this the app opens it by itself (MISS.md R44).
+   */
+  held?: boolean;
   recovery?: SyncRecovery;
   refusal?: SyncRefusal;
 }
@@ -121,13 +126,19 @@ export interface PresenceState {
   };
   overlay?: SessionOverlayPresence;
 }
+/** `inkState`: accepted chunk states (base64 Yjs state) with their revisions, unsent intents, kept strokes. */
+export interface SharedInkState {
+  chunks: { id: string; state: string; revision: number }[];
+  pending: unknown[];
+  stash: unknown[];
+}
 export type CollaborationEvent =
   | {
       type: "update";
       fileId: string;
       epoch: number;
       update: string;
-      /** The marks this device gave its own references because of `update`, to be applied after it (MISS.md R37). */
+      /** What this device wrote because of `update`, to be applied after it: marks for its own references (MISS.md R37), or the first page (R43). */
       marks?: string;
       identity: OperationIdentity;
       approvalIds?: string[];
@@ -135,6 +146,11 @@ export type CollaborationEvent =
   | { type: "status"; fileId: string; status: SaveState; role: MemberRole; detail?: SyncDetail }
   | { type: "asset-ready"; fileId: string; assetId: string }
   | { type: "reset"; fileId: string }
+  /**
+   * The ink of a shared 2.1 material changed in main: its accepted state (a chunk update, an accepted combined
+   * write), its unsent intents (`pending`) or the strokes kept aside (`stash`). A window reads it with `inkState`.
+   */
+  | { type: "ink"; fileId: string; pending: number; stash: number }
   /**
    * Input stops (`paused`) while main switches the document's record, and comes back. A window answers a
    * stop with `inputPaused` once every edit it took has reached main.
@@ -171,6 +187,8 @@ export interface CollaborationBridge {
      * server's version is kept in that record and in its copy, never in the new one.
      */
     journal?: string,
+    /** Stage the layer removal with its page so a concurrent flush cannot send the page first. */
+    pairedInk?: import("./ink-commit").InkIntent,
   ): Promise<void>;
   /**
    * The repair of entities lost with their container that a window made after its write
@@ -179,6 +197,17 @@ export interface CollaborationBridge {
    * It is not an edit: it is kept only until it is sent, and never holds up the edits.
    */
   repair?(fileId: string, update: string, operationId: string, epoch: number, journal?: string): Promise<void>;
+  /**
+   * An ink edit of a shared 2.1 material (`InkIntent`), sent with a combined write (ink/commit) after the body
+   * edits made before it. `pairedBody`: the operation id of the body edit that goes with it (a page removal),
+   * sent to main right after it with `update`; main holds it until the ink is taken and puts the layer back
+   * if it is refused.
+   */
+  queueInk?(fileId: string, intent: unknown, options?: { kind?: "manual" | "undo" | "redo"; pairedBody?: string }): Promise<void>;
+  /** The ink a window shows a shared 2.1 material with: accepted chunk states, unsent intents and kept strokes. */
+  inkState?(fileId: string): Promise<SharedInkState | null>;
+  /** Takes the kept strokes (`InkStashNotice`): the window places them on a new page or drops them. */
+  takeInkStash?(fileId: string): Promise<unknown[]>;
   /**
    * Answers an `input` event that stopped input: `saved` when every edit this window took for the file
    * reached main before it stopped. The switch waits for it, and is given up when one was not saved.
@@ -208,6 +237,7 @@ export interface CollaborationBridge {
   backups(fileId: string): Promise<SharedBackup[]>;
   version(fileId: string, backupId: string): Promise<SharedVersion>;
   backup(fileId: string): Promise<void>;
+  upgradePaper?(fileId: string): Promise<void>;
   restore(fileId: string, backupId: string): Promise<void>;
   canRestoreVersion?(fileId: string): boolean;
   reload(fileId: string): Promise<void>;

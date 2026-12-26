@@ -29,6 +29,7 @@ Preconditions:
 - **共有教材の編集 (`open-shared`・`edit-sync`・`edit-offline`)。** `sv launch` で二つの実画面を同じ通信相手に接続する手段はまだ無い。共有サーバーの代わりに手元で動く検証用サーバーを立てる e2e がある: `pnpm --filter @sigma-studio/desktop run test:e2e:electron tests/electron/shared-split-pane-save.spec.ts` (オフラインで編集して、つながったときに一度だけ送る)、`tests/electron/shared-lazy-open.spec.ts`、`tests/electron/shared-version-history.spec.ts`、`tests/electron/pocket-shared-table.spec.ts`。スクリーンショットと記録は `apps/desktop/test-results/` に出る。これは利用者の操作を通した確認ではなく、回帰の検査として報告する。
 - **Web 版 (`web-shared`)。** `pnpm run electron:build`、`pnpm run web:build` のあと `pnpm run test:e2e:web`。実際の Worker の実行環境・ブラウザ・Electron を、手元の検証用サーバーにつないで相互の編集・再読み込み・閲覧者の権限を確かめる。本番の Google ログインや本番の教材での相互編集は証明しない。
 - **接続前後のすれ違い (`edit-offline`・`web-shared`)。** `pnpm run web:build` のあと `pnpm run test:e2e:web:reconnect`（`test:e2e:web` にも含む）。A がオフラインで書いて終了、B が別の段落を Web で編集。A の再起動後、サーバーが受理した応答だけを1回落とし、同じ操作 ID で再送する。B の接続成立をその後まで保留し、操作なしで両段落がそろうことを確かめる。Chromium の実画面・IndexedDB、デスクトップのセッションとディスク上の記録、検証サーバーが書いたデータ、再起動・再読み込みを比較する。認証・接続のタイミング・共有サーバーはローカルのテスト用。本番 Worker、Electron のウィンドウや PDF の確認ではない。
+- **版が変わったあとの、送れていない編集 (`web-shared`)。** 上と同じ `pnpm run test:e2e:web:reconnect` に入っている。Web で送れない間に書き、ほかの人が版を戻す。ページを閉じて開き直したときと、開いたままのときの両方で、新しい版が開き、書いた文字が「ファイルに保存」のファイルに入り、サーバーへは送られないことを確かめる。容量不足のときの表示は `apps/desktop/src/features/collaboration/browser/SharedWebApp.test.tsx` で確かめる。
 
 ### ローカルの二つのセッションで復旧を検査する (`open-shared`・`edit-sync`・`edit-offline`)
 

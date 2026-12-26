@@ -11,14 +11,14 @@ const text = (value: string, marks?: string[]): InlineNode => (
   { type: "text", text: value, ...(marks ? { marks } : {}) } as InlineNode
 );
 
-/** 行の並びを、字・改行・`<wbr>`・数式 (`$`) の列にする。 */
+/** 行の並びを、字・改行・`<wbr>`・数式 (`$`。包みの先頭に U+2060 があれば `~$`) の列にする。 */
 function sequence(children: InlineNode[]): string {
   const walk = (nodes: RichTextDomNode[]): string => nodes.map((node) => {
     if (node.kind === "text") return node.text;
     if (node.kind === "lineBreak") return "\n";
     if (node.kind === "mathBody") return "";
     if (node.tag === "wbr") return "|";
-    if (node.className === "inline-math-glue") return "$";
+    if (node.className === "inline-math-glue") return node.children[0]?.kind === "text" ? "~$" : "$";
     return walk(node.children);
   }).join("");
   return walk(buildInlineRichTextDom(children, { keyPrefix: "t" }));
@@ -43,5 +43,28 @@ describe("the line-break hint before inline math", () => {
   it("is left out of boxed and underlined formulas, which are laid out inside their own boxes", () => {
     expect(sequence([text("囲み"), math("m", ["boxed"])])).toBe("囲み$");
     expect(sequence([text("下線"), math("m", ["underline"])])).toBe("下線$");
+  });
+});
+
+/**
+ * Chromium は数式 (inline-block) の前を、前の字が始めの括弧でも折り返すので、括弧だけが行末に残っていた。前の字が
+ * 始めの括弧の数式だけ、包みの先頭に U+2060 を置き、`<wbr>` を置かない (`inlineMathJoinsPrecedingText`)。
+ */
+describe("an opening bracket right before inline math", () => {
+  it("is joined to the formula, with no line-break hint between them", () => {
+    expect(sequence([text("条件（"), math("m"), text("）、続き")])).toBe("条件（~$）、続き");
+    expect(sequence([text("「"), math("m"), text("」")])).toBe("「~$」");
+    expect(sequence([text("区間["), math("m"), text("]")])).toBe("区間[~$]");
+    expect(sequence([text("太字の（", ["bold"]), math("m")])).toBe("太字の（~$");
+    expect(sequence([text("下線（"), math("m", ["underline"])])).toBe("下線（~$");
+  });
+
+  it("leaves every other formula as it was", () => {
+    expect(sequence([text("条件"), math("m"), text("（")])).toBe("条件|$（");
+    expect(sequence([text("（ "), math("m")])).toBe("（ |$");
+    expect(sequence([text("閉じ）"), math("m")])).toBe("閉じ）|$");
+    expect(sequence([text("（\n"), math("m")])).toBe("（\n$");
+    expect(sequence([text("（"), math("m1"), math("m2")])).toBe("（~$|$");
+    expect(sequence([text("囲み（"), math("m", ["boxed"])])).toBe("囲み（$");
   });
 });

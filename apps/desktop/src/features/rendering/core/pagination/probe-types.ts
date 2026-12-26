@@ -56,10 +56,20 @@ export interface ProbeNode {
   /** このブロックの前で手動改ページ (改段) する。 */
   breakBefore: boolean;
   /**
+   * 固定行 (`ParagraphNode.fixedLine`)。行ごとに、指定 (ページ・段・段の本文上端からの基準線) と、
+   * 自然配置でのその行の基準線 (自然座標) を持つ。配置はこの差で行を置く。測れなかった行は無い。
+   */
+  fixed?: readonly ProbeFixedLine[];
+  /**
    * ブロックの内側 (引用・箱などの子) にある手動改ページ。その位置でブロックを分割して次の
    * ページ (段) から続ける。最初の行より前にある区切りはブロック自身の前の区切りとして扱う。
    */
   innerBreaks?: readonly ProbeInnerBreak[];
+  /**
+   * このブロックを含む問題の id。固定行のある文書でだけ読む。固定行を下へ送るかの判断で、問題は
+   * 自分の中の行 (問題番号・空の欄) には押されない。
+   */
+  group?: string;
 }
 
 export interface ProbeInnerBreak {
@@ -108,8 +118,24 @@ export interface ProbeUnit {
   reservation?: { top: number; bottom: number };
   /** 未展開の大量貼り付けなど、中身を持たない概算の空白ユニット。 */
   placeholder?: boolean;
+  /** 区間の開始 (SigmaDoc 2.1 `pageSection`)。高さ 0 で、必ず新しい紙から始める。 */
+  sectionStart?: boolean;
 }
 
 export interface ProbeTree {
   units: readonly ProbeUnit[];
+}
+
+export interface ProbeFixedLine {
+  page: number;
+  column: number;
+  /** 段の本文上端から基準線まで (指定値)。 */
+  baselinePx: number;
+  /** 自然配置でのその行の基準線 (自然座標)。 */
+  naturalBaseline: number;
+  /**
+   * まとめて動かす単位 (問題の id、問題の外の段落は自身の id)。前の中身が編集で伸びて重なったら、
+   * この単位の固定行を並びを保ったまま同じ量だけ下へ送る。
+   */
+  group?: string;
 }

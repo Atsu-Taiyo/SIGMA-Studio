@@ -15,14 +15,14 @@ import { CatalogCache } from "../../electron/collaboration/catalog-cache";
 import { handleSessionPrompts } from "./session-prompts";
 
 /**
- * ほかの参加者が共有教材の版を戻すと、この画面は編集を止める。止めた理由と、戻った中身を開く入口を
- * 状態表示の場所に言葉で出す。以前は消えた雲のアイコンだけで押せず、「復元後の教材を開く」は
- * 「共有」→「詳細」の奥にしかなかった。
+ * ほかの参加者が共有教材の版を戻すと、この画面も自分で戻った中身へ移り、そのまま書き続けられる。送れていない
+ * 編集があるときだけ編集を止め、止めた理由と、編集をコピーに残してから開く入口を状態表示の場所に言葉で出す
+ * (MISS.md R44)。以前は、送れていない編集が無くても止まったままだった。
  *
  * 偽サーバーは本物の Worker と同じく、復元で世代 (epoch) を進め、開いている接続を 4409 で閉じ、
  * 古い世代の同期を EPOCH_CHANGED で断る (MISS.md R5)。
  */
-test("when another participant restores a shared material, the stopped editor says so and reopens it from the status", async ({}, testInfo) => {
+test("when another participant restores a shared material, the editor goes on to it by itself, and keeps what it could not send in a copy first", async ({}, testInfo) => {
   test.setTimeout(240_000);
   const root = path.resolve(__dirname, "../..");
   const profile = await mkdtemp(path.join(tmpdir(), "sigma-shared-restored-"));
@@ -32,6 +32,8 @@ test("when another participant restores a shared material, the stopped editor sa
   let remote = new SharedDocument();
   let epoch = 1;
   let sequence = 0;
+  /** 編集を受け取れない (送った側には未送信のまま残る)。 */
+  let refusing = false;
   const server = createServer(async (request, response) => {
     const prefix = `/documents/${sharedId}`;
     const json = (value: unknown, status = 200) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
@@ -49,6 +51,7 @@ test("when another participant restores a shared material, the stopped editor sa
       json({ update: toBase64(remote.difference(fromBase64(body.vector))), role: "editor", epoch, protocol: 1 });
     } else if (action === "updates" && Array.isArray(body.operations)) {
       if (body.epoch !== undefined && body.epoch !== epoch) { json({ error: "EPOCH_CHANGED" }, 409); return; }
+      if (refusing) { json({ error: "FIXTURE_OFFLINE" }, 503); return; }
       json({ acks: body.operations.map((operation: { operationId: string; update: string }) => {
         remote.applyUpdate(fromBase64(operation.update));
         return { operationId: operation.operationId, seq: ++sequence };
@@ -137,63 +140,84 @@ test("when another participant restores a shared material, the stopped editor sa
     await cache.save();
 
     page = await launch();
-    const body = page.locator('.text-flow-editor [data-sigma-doc-id="p_body"]').first();
+    const bodyOf = (window: Page) => window.locator('.text-flow-editor [data-sigma-doc-id="p_body"]').first();
+    const body = bodyOf(page);
+    const saved = page.getByRole("status", { name: "クラウド保存済み" });
+    const movedNotice = page.getByRole("button", { name: "共有教材が新しい版に変わりました" });
+    const title = page.getByRole("textbox", { name: "教材タイトル" });
+    /** ほかの参加者が版を戻す: サーバーの世代が進み、開いている接続は 4409 で閉じられる。 */
+    const restore = (text: string) => {
+      epoch++;
+      const restored = new SharedDocument();
+      restored.initialize(JSON.parse(JSON.stringify({
+        ...seeded.document, content: [{ type: "paragraph", id: "p_body", children: [{ type: "text", text }] }],
+      })) as ObjectValue, { sharedDocumentId: sharedId, epoch });
+      remote.destroy();
+      remote = restored;
+      for (const client of sockets.clients) client.close(4409, "EPOCH_CHANGED");
+    };
+    const connected = () => expect.poll(() => [...sockets.clients].some((client) => client.readyState === 1), { timeout: 30_000 }).toBe(true);
     await expect(body).toHaveText(/戻される前の本文/);
-    await expect(page.getByRole("status", { name: "クラウド保存済み" })).toBeVisible({ timeout: 30_000 });
-    const restoredNotice = page.getByRole("button", { name: "共有教材が復元されました" });
-    await expect(restoredNotice).toHaveCount(0);
-    await expect.poll(() => [...sockets.clients].some((client) => client.readyState === 1), { timeout: 30_000 }).toBe(true);
-
-    // 1. ほかの参加者が版を戻す: サーバーの世代が進み、開いている接続は 4409 で閉じられる。
-    epoch = 2;
-    const restored = new SharedDocument();
-    restored.initialize(JSON.parse(JSON.stringify({
-      ...seeded.document,
-      content: [{ type: "paragraph", id: "p_body", children: [{ type: "text", text: "ほかの参加者が戻した本文" }] }],
-    })) as ObjectValue, { sharedDocumentId: sharedId, epoch });
-    remote.destroy();
-    remote = restored;
-    for (const client of sockets.clients) client.close(4409, "EPOCH_CHANGED");
-
-    // 2. 編集は止まり、状態表示の場所に、止まった理由が言葉で出る (押せる)。本文はまだ前のまま。
-    await expect(restoredNotice).toBeVisible({ timeout: 30_000 });
-    await expect(restoredNotice).toHaveText("共有教材が復元されました");
-    await expect(page.getByRole("textbox", { name: "教材タイトル" })).toBeDisabled();
-    await expect(body).toHaveText(/戻される前の本文/);
-    await page.screenshot({ path: testInfo.outputPath("restored-by-other-notice.png") });
-
-    // 3. 押すと、説明と「復元後の教材を開く」がいちばん上にある共有の詳細が開く。
-    await restoredNotice.click();
-    const details = page.getByRole("dialog", { name: "共有の詳細" });
-    await expect(details).toBeVisible();
-    await expect(details).toContainText("教材がバックアップから復元されました。");
-    await expect(details.getByRole("button", { name: "ローカルコピーを保存" })).toBeVisible();
-    await expect(details).toHaveCSS("opacity", "1");
-    await page.screenshot({ path: testInfo.outputPath("restored-by-other-details.png") });
-    await details.getByRole("button", { name: "復元後の教材を開く" }).click();
-
-    // 4. 戻った中身が開き、また編集できる。状態の言葉は消える。
-    await expect(body).toHaveText(/ほかの参加者が戻した本文/, { timeout: 30_000 });
-    await expect(details).toContainText("クラウド保存済み", { timeout: 30_000 });
-    await details.getByRole("button", { name: "閉じる" }).click();
-    await expect(page.getByRole("status", { name: "クラウド保存済み" })).toBeVisible();
-    await expect(restoredNotice).toHaveCount(0);
-    await expect(page.getByRole("textbox", { name: "教材タイトル" })).toBeEnabled();
-    await page.screenshot({ path: testInfo.outputPath("restored-by-other-reopened.png") });
-
-    // 5. 戻った中身の上に書いたものが、共有サーバーへ届く。
+    await expect(saved).toBeVisible({ timeout: 30_000 });
+    await connected();
     await body.click();
     await page.keyboard.press("End");
-    await page.keyboard.type("（追記）");
-    await expect(body).toHaveText(/ほかの参加者が戻した本文（追記）/);
-    await expect(page.getByRole("status", { name: "クラウド保存済み" })).toBeVisible({ timeout: 30_000 });
-    await expect.poll(() => JSON.stringify(remote.project())).toContain("ほかの参加者が戻した本文（追記）");
+    await page.keyboard.type("を直した");
+    await expect.poll(() => JSON.stringify(remote.project())).toContain("戻される前の本文を直した");
+    await expect(saved).toBeVisible({ timeout: 30_000 });
 
-    // 6. 開き直しても、戻った中身 (と書き足したもの) のまま。
+    // 1. 送れていない編集が無ければ、何も押さなくても戻った中身が開く。カーソルは本文に残り、続けて打った字が
+    //    共有サーバーへ届く。知らせは出ない。
+    restore("ほかの参加者が戻した本文");
+    await expect(body).toHaveText(/ほかの参加者が戻した本文/, { timeout: 30_000 });
+    await expect(title).toBeEnabled();
+    await page.keyboard.type("（追記）");
+    await expect(body).toContainText("（追記）");
+    await expect(saved).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => JSON.stringify(remote.project())).toContain("（追記）");
+    await expect(movedNotice).toHaveCount(0);
+
+    // 2. 送れない間に書いた編集があると、移らずに止まる。止まった理由が状態表示の場所に言葉で出て、押せる。
+    await connected();
+    refusing = true;
+    await page.keyboard.type("（未送信）");
+    await expect(page.getByRole("status", { name: "オフライン" })).toBeVisible({ timeout: 30_000 });
+    restore("もう一度戻した本文");
+    await expect(movedNotice).toBeVisible({ timeout: 60_000 });
+    await expect(movedNotice).toHaveText("共有教材が新しい版に変わりました");
+    await expect(title).toBeDisabled();
+    await expect(body).toContainText("（未送信）");
+    await page.screenshot({ path: testInfo.outputPath("restored-by-other-notice.png") });
+
+    // 3. 押すと共有の詳細が開く。いちばん上に、この端末の版をコピーに残してから新しい版を開くボタンがある。
+    await movedNotice.click();
+    const details = page.getByRole("dialog", { name: "共有の詳細" });
+    await expect(details).toContainText("この端末から送れていない編集は、新しい版には入りません。");
+    await expect(details).toHaveCSS("opacity", "1");
+    await page.screenshot({ path: testInfo.outputPath("restored-by-other-details.png") });
+    refusing = false;
+    await details.getByRole("button", { name: "この端末の版をコピーに残して、新しい版を開く" }).click();
+    await expect(body).toHaveText(/もう一度戻した本文/, { timeout: 30_000 });
+    await expect(details).toContainText("この端末の版を「戻される共有教材 のコピー」に残し、新しい版を開きました");
+    await details.getByRole("button", { name: "閉じる" }).click();
+    await expect(saved).toBeVisible({ timeout: 30_000 });
+    await expect(movedNotice).toHaveCount(0);
+    await expect(title).toBeEnabled();
+    await page.screenshot({ path: testInfo.outputPath("restored-by-other-reopened.png") });
+
+    // 4. コピーには未送信の編集がすべて入っていて、共有教材には送られていない。開き直しても同じ。
+    const copyText = await page.evaluate(async (shared) => {
+      const api = window.desktopAPI!.storage;
+      const copy = (await api.listFiles()).find((file) => file.fileId !== shared && file.title.includes("のコピー"));
+      return copy ? JSON.stringify((await api.loadDocument(copy.fileId))!.content) : "";
+    }, seeded.fileId);
+    expect(copyText).toContain("（追記）");
+    expect(copyText).toContain("（未送信）");
+    expect(JSON.stringify(remote.project())).not.toContain("（未送信）");
     await app!.close(); app = undefined;
     page = await launch();
-    await expect(page.locator('.text-flow-editor [data-sigma-doc-id="p_body"]').first()).toHaveText(/ほかの参加者が戻した本文（追記）/, { timeout: 30_000 });
-    await expect(page.getByRole("button", { name: "共有教材が復元されました" })).toHaveCount(0);
+    await expect(bodyOf(page)).toHaveText(/もう一度戻した本文/, { timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "共有教材が新しい版に変わりました" })).toHaveCount(0);
   } finally {
     await app?.close().catch(() => {});
     sockets.close();

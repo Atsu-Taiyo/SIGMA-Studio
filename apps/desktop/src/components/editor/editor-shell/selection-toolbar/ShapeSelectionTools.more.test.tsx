@@ -193,6 +193,6 @@ it.each(["pointer", "button"])("renders the shared format controls and full comm
   expect(options("手描き風")).toEqual(["なし", "少し"]);
   expect(options("角")).toEqual(["角ばる", "丸い"]);
   expect(menu.textContent).toContain("図形の種類を変更");
-  expect(menu.textContent).toContain("PDFを書き出す");
+  expect(menu.textContent).toContain("PDFを出力する");
   expect(menu.querySelector('[aria-label="その他"]')).toBeNull();
 });

@@ -1,14 +1,17 @@
-import { writeFile, mkdir } from "node:fs/promises";
+import { copyFile, writeFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
 import postcss from "postcss";
 
-import { createBuildOptions, runtimeAliases } from "./build-options.mjs";
+import { createBuildOptions, mathLiveFiles, runtimeAliases } from "./build-options.mjs";
 
 if (import.meta.main) {
   await build(createBuildOptions());
+  for (const [name, source] of Object.entries(mathLiveFiles)) {
+    await copyFile(source, new URL(`../dist/${name}`, import.meta.url));
+  }
   for (const file of await buildViewerStyles()) {
     await mkdir(dirname(file.path), { recursive: true });
     await writeFile(file.path, file.contents);

@@ -75,7 +75,6 @@ export const ai = {
     noMessages: "まだメッセージはありません",
     showHistory: "履歴を表示 ({{count}}件)",
     showHistoryRunning: "履歴を表示 ({{count}}件・実行中{{running}}件)",
-    roomCount: "{{count}}件",
     copyReply: "返答をコピー",
     copied: "コピーしました",
     openPast: "過去のチャットを開く",
@@ -239,9 +238,8 @@ export const ai = {
     },
     title: "適用した変更",
     autoTitle: "自動適用した変更",
-    revert: "元に戻す",
-    revertAria: "適用を元に戻す",
-    revertTooltip: "この適用を取り消す",
+    revert: "変更を戻す",
+    revertTooltip: "AIが変更する前の内容に戻します",
   },
   /** AI が触っている間の編集ロック。 */
   lock: {
@@ -622,6 +620,28 @@ export const ai = {
     annotate: "画像にコメント",
     annotateNamed: "画像にコメント: {{name}}",
     annotationCount: "コメント{{count}}件",
+  },
+  /** 添付した PDF をアプリの中で見る画面 (`view/AiPdfPreviewDialog.tsx`)。 */
+  pdfPreview: {
+    open: "PDFを開く: {{name}}",
+    openExternally: "別のアプリで開く",
+    externalFailed: "別のアプリで開けませんでした",
+    pageArea: "PDFのページ",
+    pageImage: "{{name}} {{page}}ページ目",
+    loading: "PDFを読み込んでいます…",
+    toolbar: "PDFの操作",
+    previous: "前のページ",
+    next: "次のページ",
+    pageOf: "{{page}} / {{count}}",
+    zoomIn: "拡大",
+    zoomOut: "縮小",
+    fitWidth: "幅に合わせる",
+    failure: {
+      missing: "このPDFはもう残っていません。もう一度添付すると見られます。",
+      password: "パスワードで保護されたPDFは表示できません。保護を外したPDFを添付してください。",
+      invalid: "PDFを開けませんでした。ファイルが壊れているようです。",
+      failed: "PDFを表示できませんでした。閉じて、もう一度開いてください。",
+    },
   },
   /** 添付画像の中の場所を指してコメントを付ける画面 (`view/AiImageAnnotationDialog.tsx`)。 */
   imageAnnotation: {

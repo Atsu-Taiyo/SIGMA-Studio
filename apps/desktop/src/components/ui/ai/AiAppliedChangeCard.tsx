@@ -23,7 +23,7 @@ export interface AiAppliedChangeCardProps {
 
 /**
  * 適用済みAI提案の実差分と安全な取消操作をまとめる共通結果面。
- * 「元に戻す」は取消経路がある限り常に見せ、実行できないときだけ無効化して理由を添える
+ * 「変更を戻す」は取消経路がある限り常に見せ、実行できないときだけ無効化して理由を添える
  * (消えるボタンは「もう戻せないのか、壊れているのか」を利用者に区別させられないため)。
  * 差分生成・描画、競合判定、revision、実際の巻き戻し処理は持たない。
  */
@@ -52,7 +52,6 @@ export function AiAppliedChangeCard({
           <Tooltip label={blockedReason ?? t("applied.revertTooltip")}>
             <Button
               className={styles.revert}
-              aria-label={t("applied.revertAria")}
               tone="ghost"
               size="sm"
               disabled={!canRevert || reverting}

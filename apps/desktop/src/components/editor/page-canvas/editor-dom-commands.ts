@@ -1,4 +1,4 @@
-import { focusCaretAddress } from "@/components/editor/text-flow/caret-router";
+import { ensureCaretAddress, focusCaretAddress } from "@/components/editor/text-flow/caret-router";
 import { scrollElementIntoCanvasView } from "@/components/editor/text-flow/caret-scroll";
 import { type SigmaBlock } from "@/features/document";
 import { caretAddressAtBlockEdge,findTopLevelBlock,isTextFlowBlock,type CaretAddress } from "@/features/text-editing";
@@ -108,11 +108,11 @@ export function scheduleTextBlockFocus(
   });
 }
 
-/** 描き直しが落ち着いてから (2 rAF 後に) 論理位置へキャレットを配る。 */
+/** 描き直しが落ち着いてから (2 rAF 後に)、まだ届いていなければ論理位置へキャレットを配る。 */
 export function scheduleCaretAddressFocus(address: CaretAddress) {
   window.requestAnimationFrame(() => {
     window.requestAnimationFrame(() => {
-      focusCaretAddress(address);
+      ensureCaretAddress(address);
     });
   });
 }

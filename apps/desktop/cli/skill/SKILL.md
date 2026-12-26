@@ -78,7 +78,7 @@ node sigma.cjs local organize lessons move units/関数.sigma archive/関数.sig
 node sigma.cjs local organize lessons delete units --dry-run
 ```
 
-1. 新規は `local create a.sigma --title 教材名`。用紙は `--paper-size B5`（A3・A4・A5・B4・B5 または幅x高さ mm）。上中下の3枠は `--template classroom-thirds`（A4縦）、左右3段は `--template classroom-columns`（B4横）。各問題の見出しは lead、本文は prompt。1枚の指定なら出力後の data.pageCount も確かめる。完成した SigmaDoc JSON を使うなら `local create a.sigma --input-file document.json`。既存ファイルは置き換えない。
+1. 新規は `local create a.sigma --title 教材名`。白紙の用紙サイズは `--paper-size B5`（A3・A4・A5・B4・B5 または幅x高さ mm）。公式デザインテンプレ9種や登録済みユーザーテンプレは `--template guided_examples`・`--template todai`・`--template <ID>` で選べる（`template list` で一覧確認。テンプレは自身の用紙設計を使うため `--paper-size` は付けない）。各問題の見出しは lead、本文は prompt。1枚の指定なら出力後の data.pageCount も確かめる。完成した SigmaDoc JSON を使うなら `local create a.sigma --input-file document.json`。既存ファイルは置き換えない。
 2. `local read a.sigma --full`（入力の runs は保存後に children になる）と `local tools insert_content` で本文と入力形式を読む。共有用と同じ公開ツールに、直前の data.file.revision を expectedRevision として渡す。fileId は省略できる。本文を足すときは `insert_content` に `"content":{"format":"blocks","blocks":[…]}` を渡す。
 3. `local call a.sigma insert_content --input-file input.json --dry-run` で変更を確かめ、反映するときだけ --dry-run を外す。削除には利用者の許可と --yes が必要。競合時は再読込して編集内容から見直す。`DOCUMENT_UNSUPPORTED` で止まったら、先に新しい `sigma.cjs` に替える。それでも止まるときだけ、`error.details.problems` に並ぶ項目（全件）がすべて無くなってよいか利用者に確かめ、`--allow-loss` を付ける。
 4. 画像は `local image a.sigma photo.png --revision 123 --input '{"targetId":"段落ID","w":160}'` を使う。
@@ -93,6 +93,26 @@ node sigma.cjs local organize lessons delete units --dry-run
 題のない囲み枠は `"frame":{"titleVisible":false}` を指定し、紙面に「タイトルを入力」が残っていないか見る。
 
 `local typography` は、すでにある書体と大きさの指定を残す。今ある教材では `--dry-run --paper` で変更箇所を見てから使う。大きさを変えずに書体だけそろえるなら `juku-print`（本文が明朝、図表はゴシック）か `tex-print`。
+
+### デザインテンプレートの参照と登録
+
+ログイン不要で、公式9種・ユーザー登録のデザインテンプレートを調べて参考にし、手元教材のひな形登録まで行える。
+
+1. **調べて参考にする**: `template list` で一覧を確認し、`template show <id|key|name>` で用紙・余白・段組・柱（揃え・文字サイズ含む）・書体・色・問題枠・囲み枠（`data.design`）と代表ブロック JSON（`data.sampleBlocks`）を読む。紙面の見た目も確認したいときは `--png-dir <dir>` を付ける（既定は公式が `teacher`、ユーザーは `student`）。
+2. **教材に適用する**: 手元教材なら `local create lesson.sigma --template <id|key|name> [--title 教材名]` で始め、共有教材や既存教材のスタイルを合わせたいときは `data.usage.pageLayoutPatch` を `update_page_layout` に渡す（`preset:"custom"` の用紙寸法は `pageSize` ではなく `customSizeMm` を使う）。段組みは `update_column_layout`、本文は `data.sampleBlocks` を参考に `edit_problem`・`insert_content` で組む。
+3. **画像・PDF・既存教材からテンプレートを作って登録する**:
+   - 画像はそのまま視覚確認し、PDF で直接読めない環境なら `pdftoppm -png -r 150 input.pdf page` 等でページ画像に書き出す。
+   - `skill show official-image-material` の分解ルール（本文・数式・問題・表・グラフ・SVG の切り分け）と、既存の近い `template show` の組み方を参考に、`local create` と `local call` で編集可能な `.sigma` を組み立てる。
+   - `local check --paper` と `local preview --review review` で元画像と見比べて調整し、再利用しやすい汎用プレースホルダへ整える。
+   - `template save template.sigma --name テンプレート名 --dry-run` で検証してから `--dry-run` を外して登録する（更新は `--update <templateId>`、名前変更は `template rename <id> --name 新名称`、削除は確認後に `template delete <id> --yes`）。デスクトップ版がある端末ではアプリのテンプレートギャラリーと共有され、Linux VM 等では `~/.config/sigma/data/templates.json` に保存される。サムネイルは `templates.json` に保存せず、アプリ側で自動描画される。
+
+```sh
+node sigma.cjs template list
+node sigma.cjs template show guided_examples --png-dir ./tpl-preview
+node sigma.cjs local create lesson.sigma --template todai --title 演習問題
+node sigma.cjs template save lesson.sigma --name 演習用B5 --dry-run
+node sigma.cjs template save lesson.sigma --name 演習用B5
+```
 
 ### ヒストグラム（ローカル専用）
 
@@ -126,7 +146,7 @@ node sigma.cjs local organize lessons delete units --dry-run
 6. 教材の編集は共同編集サーバーにそのまま反映され、アプリにも同期される。紙面を先に検品したいときは `--dry-run --draft-out draft.json` で下書きを保存し、`preview draft.json --pdf preview.pdf --png-dir ./pages` で共有教材を変更せずに SIGMA の実レンダラーで PDF とページ画像を書き出して確認する。見ながら直すときは、手元と同じく `preview draft.json --review review`、今の版は `preview <fileId> --review review`。位置・重なりは `preview draft.json --inspect`、現在版は `call get_document_outline --input '{"fileId":"<fileId>"}' --inspect` または `call get_edit_context --input '{"fileId":"<fileId>","runId":"<runId>"}' --inspect` で実測する（`--inspect` は `preview` とこの2つだけ）。`--ignore-overlap <id1>,<id2>` は `--inspect` と一緒に、意図した1組の重なりだけに使う。実測は `blocks`/`shapes` の CSS px 矩形と `issues`・`anchor` で、紙面の見た目は未確認なので、画像も見る。修正は同じ revision の下書きで直して再レンダーし、`preview` の `baseRevision` と `currentRevision` が一致（`revisionMatches: true`）してから反映する。`revisionMatches: false` や `REVISION_MISMATCH` の下書きは使わず、読み直して作り直す。反映後は `read` で新しい revision を確かめ、`pdf <fileId> final.pdf` の最終 PDF を承認済みの preview と全ページ見比べる。教材本文には問題・答案・解説・出典だけを入れ、作業者名・操作テストの追記・確認報告は残さない。文字から別の教材へのリンク（アプリの `@`）は `edit_text` の `format_inline` の `style.reference` で付け外しする（書き方は `skill show sigma-body-authoring`）。`--yes` が必要な削除を実行するのはユーザーが明示した場合だけ。
 7. 書き込みはトークンと教材の組み合わせごとに UTC の各分30件まで。まとめられる変更は1回の編集ツール呼び出しにまとめる。`AGENT_APPROVAL_LIMIT` が返ったら、`error.details.retryAt` まで待ち、必要な場合に同じ引数で再試行する。応答を失ったときや失敗したときは、同じ引数で再実行せず、操作の状態を確認する。状態と手順は `node sigma.cjs operations`（特定の操作 ID は `operations` の後ろに付けて確認できる。MCP では `list_edit_operations` / `get_edit_operation`）で確かめ、未反映と確定した操作だけ、元の教材の同じ epoch・revision で `resume` に操作 ID と `--yes` を付けて明示的に再開する（MCP では `resume_edit_operation` に `confirmNotApplied: true`）。反映有無が不明・競合の操作は再送しない。`data.receiptVerified: false` のときは内容の一致だけを確認した状態で、この操作が受理されたとは伝えない。`operations <data.statusOperationId>` で確認し、再送しない。`EDIT_FIELD_CONFLICT` は同じ項目に別の値が指定され、この呼び出しでは何も反映していない。`error.details.conflicts` を示し、`read <fileId> --full` で最新の内容を読み、どちらの値を使うか利用者に確認する。古い入力の版だけ変えず、必要な差分だけを新しい版から作る。ほかの失敗では `error.code` がサーバーまたは CLI の理由になり、`error.message` と `error.nextAction` がその意味と次にすることを示す。`error.retryable` が true なら `error.nextAction` のとおり待つか読み直して再試行し、false なら再試行せず `error.nextAction` に従って利用者に伝える（たとえば `AGENT_TOKEN_INVALID` はトークンの確認、`NOT_INITIALIZED` は共有したアプリでの同期を待つ）。
 8. 戻したいと頼まれたら、利用者にアプリの「過去の版」を案内する。初回のエージェント編集や、人間の変更後の最初のエージェント編集の直前の版は、保護版として一覧に残る。
-9. 共有 PDF の前に、確認した版以降に他の人が編集した可能性があれば利用者に版を確認する。確認済みの PDF を上書きせず、未使用の名前に `node sigma.cjs pdf <fileId> 教材.pdf` で書き出す。`data.revision` が確認した `read` の `data.file.revision` と違えば渡さず、変更点を確かめ直す。一致すれば紙面を検品し、`data.file`（手元の `local pdf` は `data.pdf`）にある PDF 自体を渡す。アプリの「PDFを書き出し」（解答つき）と同じ紙面になり、教材は変わらない。`CHROMIUM_NOT_FOUND` が返ったら、`error.nextAction` のコマンド（`setup-chromium` または Playwright の Chromium ヘッドレスシェル導入、約 200MB）を入れてよいか利用者に確かめてから入れ、同じコマンドを再実行する。Linux で非 root の場合、`setup-chromium` は `sudo` を使わずヘッドレスシェルだけを入れる。OS の共有ライブラリ不足で起動できない場合だけ、利用者に `install-deps` コマンドまたは `setup-chromium --with-deps` の実行を確認する。
+9. 共有 PDF の前に、確認した版以降に他の人が編集した可能性があれば利用者に版を確認する。確認済みの PDF を上書きせず、未使用の名前に `node sigma.cjs pdf <fileId> 教材.pdf` で書き出す。`data.revision` が確認した `read` の `data.file.revision` と違えば渡さず、変更点を確かめ直す。一致すれば紙面を検品し、`data.file`（手元の `local pdf` は `data.pdf`）にある PDF 自体を渡す。アプリの「出力する」の PDF（解答つき）と同じ紙面になり、教材は変わらない。`CHROMIUM_NOT_FOUND` が返ったら、`error.nextAction` のコマンド（`setup-chromium` または Playwright の Chromium ヘッドレスシェル導入、約 200MB）を入れてよいか利用者に確かめてから入れ、同じコマンドを再実行する。Linux で非 root の場合、`setup-chromium` は `sudo` を使わずヘッドレスシェルだけを入れる。OS の共有ライブラリ不足で起動できない場合だけ、利用者に `install-deps` コマンドまたは `setup-chromium --with-deps` の実行を確認する。
 10. 共有教材の `pdf`・`preview --pdf`・`export_pdf` で `PDF_REVISION_CONFIRMATION_REQUIRED` または `PDF_REVISION_CHANGED` が出たら、自動再試行しない。別のアカウントの変更、復元、履歴不明、出力中の変更を区別して伝える。`read <fileId> --full` で内容と `error.details.currentRevision` が同じ版かを確認し、利用者にその版で出してよいか聞く。了承された版だけ `error.details.confirmation` を `--confirm-revision`（MCP・`call export_pdf` は入力の `confirmRevision`）に渡す。版が変わったら再確認する。`--yes`・`--allow-stale` では代用しない。
 
 ### B5 の全幅問題＋局所2段の編集例
@@ -145,7 +165,7 @@ node sigma.cjs local organize lessons delete units --dry-run
 
 `organize <rename|move|copy|delete> <nodeId> ...` と `create-workspace <name> [--organization <id>] ...` は、共有ライブラリのフォルダや教材を整理し、新しいワークスペースを作る。**対応サーバーが必要で、サーバーで機能が有効になる前は使えない。** 未対応なら `CATALOG_ACTIONS_UNSUPPORTED`、読み取り専用トークンなら `CATALOG_ACTION_FORBIDDEN` で止まる。書き込み権限のあるトークンを使う。サーバーが計画を `allowed: false` と `reason` で拒否した場合（現在は複製に `COPY_UNSUPPORTED`、組織へのワークスペース作成に `ORGANIZATION_UNSUPPORTED`）、CLI は何も変更せずに `CATALOG_ACTION_NOT_ALLOWED`（`error.details.reason`）で止まる。
 
-既定は変更しない計画のプレビュー（`data.planId`・`data.operationId` を返す）。反映するときだけ、プレビューで確認した `planId` と `operationId` を付けて `--yes --plan <planId> --operation-id <uuid>` を指定する。`delete` は特に `--dry-run` で対象を確認して利用者の許可を得てから `--yes` を付ける。`--dry-run` は `--yes` より優先され、変更しない。`rename` は `--name`、`move` は `--parent`、`copy` は `--parent` か `--name`、`create-workspace` は位置引数の名前と任意の `--organization` を使う。`--name` は organize、`--organization` は create-workspace、`--plan` は organize/create-workspace だけに使い、ほかのコマンドには付けない。
+既定は変更しない計画のプレビュー（`data.planId`・`data.operationId` を返す）。反映するときだけ、プレビューで確認した `planId` と `operationId` を付けて `--yes --plan <planId> --operation-id <uuid>` を指定する。`delete` は特に `--dry-run` で対象を確認して利用者の許可を得てから `--yes` を付ける。`--dry-run` は `--yes` より優先され、変更しない。`rename` は `--name`、`move` は `--parent`、`copy` は `--parent` か `--name`、`create-workspace` は位置引数の名前と任意の `--organization` を使う。`--name` は organize と template（save・rename）、`--organization` は create-workspace、`--plan` は organize/create-workspace だけに使い、ほかのコマンドには付けない。
 
 ```sh
 node sigma.cjs organize rename <nodeId> --name 新しい名前 --dry-run

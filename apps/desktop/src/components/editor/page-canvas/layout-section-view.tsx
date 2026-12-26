@@ -172,7 +172,7 @@ export function LayoutSectionFlowUnit({
   pageColumnGapPx: number;
   pageColumnGapMm: number;
   pageContentHeightPx: number;
-  onSelect: (blockId: string | null) => void;
+  onSelect: (blockId: string | null, takenIn?: boolean) => void;
   onChange: (
     sectionId: string,
     previousIds: string[],

@@ -5,6 +5,7 @@ import { listOfficialTemplates } from "@/lib/official-templates";
 import { SHOTS } from "./docs-shots/manifest";
 import { INVENTORY, SAME_AS } from "./figma-capture/inventory.mjs";
 import { adjust, drawMarkers, sheet } from "./figma-capture/layers.mjs";
+import { colour, compare, shadowLayers, type Values } from "./figma-capture/tokens.mjs";
 
 /** The list of screens for Figma stays in step with the scenes, and the layers sent are ones Figma accepts. */
 const scenes = readFileSync(path.join(__dirname, "figma-capture/scenes.ts"), "utf8");
@@ -92,5 +93,40 @@ describe("the layers sent to Figma", () => {
     const nodes = all(payload.root as Node);
     expect(new Set(nodes.map((node) => node.id)).size).toBe(nodes.length);
     expect(textOf(payload.root as Node)).toBe("題 acomponents/a.tsxa題 bcomponents/a.tsxb");
+  });
+});
+
+describe("the Figma variables against the code", () => {
+  const ring = { set: "部品に書かれた値", name: "色/focus-ring", scopes: ["EFFECT_COLOR"], value: "#1f5eff38" };
+  const code: Values = {
+    variables: [{ set: "CSS の変数", name: "面/surface", scopes: ["FRAME_FILL"], code: "var(--surface)", value: "#fafafa" }, ring],
+    styles: [{ name: "title-lg", size: 18, weight: 650, line: 135, font: "Inter" }],
+    shadows: { "shadow-floating": "0 24px 64px -32px rgb(17 17 17 / 45%), 0 4px 16px rgb(17 17 17 / 8%)", "shadow-focus-ring": "0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent)" },
+  };
+  const figma: Values = { ...code, shadows: { "shadow-floating": "0 24 64 -32 #11111173, 0 4 16 0 #11111114", "shadow-focus-ring": "0 0 0 2 #1f5eff38" } };
+
+  it("reads the colours the tokens are written in", () => {
+    const read = (name: string) => ({ "text-secondary": "#555555", "text-muted": "#8a8a8a" })[name] ?? "";
+    expect(colour("color-mix(in srgb, var(--text-secondary) 66%, var(--text-muted))", read).map(Math.round)).toEqual([103, 103, 103, 1]);
+    expect(colour("color-mix(in srgb, #1f5eff 22%, transparent)", read).map((part) => +part.toFixed(2))).toEqual([31, 94, 255, 0.22]);
+    expect(() => colour("hsl(0 0% 0%)", read)).toThrow("読めない色");
+  });
+
+  it("finds nothing when both agree, and says what differs when they do not", () => {
+    expect(shadowLayers(code.shadows["shadow-floating"]!, "")).toBe(figma.shadows["shadow-floating"]);
+    expect(compare(code, figma)).toEqual([]);
+    const changed: Values = {
+      variables: [{ ...code.variables[0]!, value: "#ffffff", scopes: ["ALL_SCOPES"] }, ring, { ...ring, name: "色/extra" }],
+      styles: [{ ...code.styles[0]!, weight: 600 }],
+      shadows: { ...figma.shadows, "shadow-floating": "0 1 2 0 #000000" },
+    };
+    expect(compare(code, changed)).toEqual([
+      "値が違う: 面/surface コード #fafafa / Figma #ffffff",
+      "使える場面が違う: 面/surface",
+      "コードに無い: 色/extra",
+      "文字スタイルが違う: title-lg コード Inter 18/650/135 / Figma Inter 18/600/135",
+      "影が違う: shadow-floating コード 0 24 64 -32 #11111173, 0 4 16 0 #11111114 / Figma 0 1 2 0 #000000",
+    ]);
+    expect(compare(code, { variables: [], styles: [], shadows: {} })).toHaveLength(5);
   });
 });

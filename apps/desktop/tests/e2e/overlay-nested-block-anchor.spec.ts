@@ -4,6 +4,7 @@ import { sampleDocument } from "../../src/lib/sample-document";
 import type { SigmaDocument } from "../../src/types/sigma-doc";
 import { grabShapeFromBody } from "./body-overlay-entry";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { openEditor } from "./open-editor";
 
 // A figure can be anchored to any block that carries an id in the DOM, which
 // includes blocks nested inside a container: list items (markdown lists expand
@@ -78,10 +79,9 @@ function createNestedBlockDocument(anchorBlockId: string): SigmaDocument {
   return document;
 }
 
-async function openEditor(page: Page, document: SigmaDocument): Promise<void> {
+async function openDocument(page: Page, document: SigmaDocument): Promise<void> {
   await installDesktopRuntimeMock(page, document);
-  await page.goto("/");
-  await expect(page.locator(".page-canvas")).toBeVisible();
+  await openEditor(page);
 }
 
 async function figureTop(page: Page): Promise<number> {
@@ -118,7 +118,7 @@ async function placeCaretAtStartOfBlock(page: Page, blockId: string): Promise<vo
 }
 
 async function expectFigureFollowsNewlineAbove(page: Page, anchorBlockId: string): Promise<void> {
-  await openEditor(page, createNestedBlockDocument(anchorBlockId));
+  await openDocument(page, createNestedBlockDocument(anchorBlockId));
   await expect(page.locator(".overlay-shape-geo").first()).toBeVisible();
   const yBefore = await figureTop(page);
 
@@ -161,7 +161,7 @@ for (const [kind, first, target, last] of [
         { type: "paragraph", id: last, children: [{ type: "text", text: "枠の中の3です。" }] },
       );
     }
-    await openEditor(page, source);
+    await openDocument(page, source);
     const block = (id: string) => page.locator(`.page-flow [data-sigma-doc-id="${id}"]`);
     const saved = (): Promise<SigmaDocument> => page.evaluate(() =>
       JSON.parse(window.localStorage.getItem("sigma-studio:e2e-document")!));
@@ -215,7 +215,7 @@ for (const [kind, first, target, last] of [
 
     // Reload normally re-seeds the mock with the original; use the saved bytes.
     const reopened = await page.context().newPage();
-    await openEditor(reopened, await saved());
+    await openDocument(reopened, await saved());
     await expect.poll(async () => Math.abs(await figureTop(reopened) - expectedY)).toBeLessThan(1);
     expect(await getSavedAnchorBlockId(reopened, shape.id)).toBe(first);
     await reopened.close();
@@ -225,7 +225,7 @@ for (const [kind, first, target, last] of [
 test("dragging a figure onto a list anchors it to a list item, which still tracks reflow", async ({ page }) => {
   test.setTimeout(60_000);
 
-  await openEditor(page, createNestedBlockDocument("p_intro"));
+  await openDocument(page, createNestedBlockDocument("p_intro"));
   const shape = page.locator(".overlay-shape-geo").first();
   await expect(shape).toBeVisible();
   await grabShapeFromBody(page, shape);

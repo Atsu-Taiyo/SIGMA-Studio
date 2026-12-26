@@ -32,9 +32,24 @@ const consoleLines = [];
 
 const PROBE_ORIGIN = "https://example.invalid";
 
+app.commandLine.appendSwitch("disable-background-timer-throttling");
+app.commandLine.appendSwitch("disable-renderer-backgrounding");
+app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
+app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
+if (process.platform === "darwin") {
+  app.setActivationPolicy?.("accessory");
+  app.dock?.hide();
+}
 
 app.on("ready", async () => {
-  const win = new BrowserWindow({ show: false, width: 1280, height: 900 });
+  if (process.platform === "darwin") app.dock?.hide();
+  const win = new BrowserWindow({
+    show: false,
+    paintWhenInitiallyHidden: true,
+    width: 1280,
+    height: 900,
+    webPreferences: { backgroundThrottling: false },
+  });
   win.webContents.on("console-message", (_event, level, message, line, sourceId) => {
     consoleLines.push(`${level}: ${message}`);
     if (/content security policy/i.test(message)) {

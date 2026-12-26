@@ -100,6 +100,10 @@ export function getViewerSafetyIssues(document: SigmaDocument): string[] {
   visitPageOverlay(document.pageLayout?.overlay, "pageLayout.overlay", report);
   visitPageOverlay(document.pageLayout?.header?.overlay, "pageLayout.header.overlay", report);
   visitPageOverlay(document.pageLayout?.footer?.overlay, "pageLayout.footer.overlay", report);
+  // 手書き (2.1) の色も描画に届くので、図形と同じく検査する。
+  document.ink?.chunks.forEach((chunk, chunkIndex) => chunk.strokes.forEach((stroke, strokeIndex) => {
+    validateColor(stroke.color, `ink.chunks.${chunkIndex}.strokes.${strokeIndex}.color`, report);
+  }));
 
   return issues;
 }
@@ -209,6 +213,10 @@ function visitSigmaBlock(block: SigmaBlock, path: string, report: SafetyReporter
     return;
   }
   if (block.type === "codeBlock") {
+    return;
+  }
+  // 区間の開始 (2.1) は id と用紙の模様 (決まった値) だけを持つ。
+  if (block.type === "pageSection") {
     return;
   }
   visitBoxBlock(block, path, report);

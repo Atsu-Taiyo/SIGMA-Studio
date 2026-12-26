@@ -14,7 +14,7 @@ interface Pane {
   canvas: HTMLDivElement;
   save?: (reason: "tab-switch" | "app-close") => Promise<BoundaryResult>;
   dirty?: () => boolean;
-  cleanup?: () => Promise<BoundaryResult>;
+  cleanup?: (isCurrent: () => boolean) => Promise<BoundaryResult>;
   close?: (fileId: string) => Promise<void>;
   grid?: WorkspaceTabGroupGridProps;
 }
@@ -83,8 +83,10 @@ export class PersistentWorkspace {
       const inert = shell.dataset.backstageOpen === "true";
       if (this.gridRoot.inert !== inert) this.gridRoot.inert = inert;
     }
-    Object.assign(this.gridRoot.style, { left: `${bounds.left}px`, top: `${bounds.top}px`, width: `${bounds.width}px`, height: `${bounds.height}px` });
+    Object.assign(this.gridRoot.style, { display: "", left: `${bounds.left}px`, top: `${bounds.top}px`, width: `${bounds.width}px`, height: `${bounds.height}px` });
   }
+  /** 置き場所 (slot) が無い間は隠す。編集画面の代わりに出した面 (索引の復旧画面) の上に、見えない枠を残さない。 */
+  hideGrid() { if (this.gridRoot) this.gridRoot.style.display = "none"; }
   addPane(initialFileId?: string) {
     const canvas = document.createElement("div");
     canvas.className = "workspace-document-editor";
@@ -112,10 +114,10 @@ export class PersistentWorkspace {
     }
     return { ok: true };
   }
-  async cleanupOthers(id: string): Promise<BoundaryResult> {
+  async cleanupOthers(id: string, isCurrent: () => boolean): Promise<BoundaryResult> {
     for (const pane of this.panes) {
       if (pane.id === id) continue;
-      const result = await pane.cleanup?.();
+      const result = await pane.cleanup?.(isCurrent);
       if (result && !result.ok) return result;
     }
     return { ok: true };
@@ -213,7 +215,11 @@ export function PersistentWorkspaceCanvas(props: WorkspaceTabGroupGridProps) {
     const observer = new ResizeObserver(update);
     observer.observe(slot.current);
     window.addEventListener("resize", update);
-    return () => { observer.disconnect(); window.removeEventListener("resize", update); };
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", update);
+      if (context.workspace.isFocused(context.pane.id)) context.workspace.hideGrid();
+    };
   }, [context]);
   if (!context) return <WorkspaceTabGroupGrid {...props} />;
   return <>

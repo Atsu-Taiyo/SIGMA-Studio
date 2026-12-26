@@ -188,6 +188,112 @@ it("distinguishes translated page columns without treating full-width content or
   }
 });
 
+it("follows what an automatic break moved to the next column out of its run or section column", () => {
+  const surface = document.createElement("div");
+  surface.innerHTML = `<div class="paged-surface-pages"><div class="paged-surface-page-slot"><div class="paged-surface-page">
+    <div class="page-flow page-columns" style="--page-width: 300px; --page-height: 400px; --page-column-count: 2;
+      --page-margin-left: 20px; --page-margin-top: 20px; --page-margin-bottom: 30px; --page-column-width: 120px; --page-column-gap: 20px">
+      <div data-flow-unit-id="run"><blockquote data-sigma-doc-id="quote" data-flow-dx="140"><p data-sigma-doc-id="quoted"><svg></svg></p></blockquote></div>
+      <section data-flow-unit-id="section">
+        <div data-layout-column-index="0"><p data-sigma-doc-id="first"><svg></svg></p><p data-sigma-doc-id="next" data-flow-dx="140"><svg></svg></p></div>
+        <div data-layout-column-index="1"><p data-sigma-doc-id="beside"><svg></svg></p></div>
+      </section>
+    </div>
+    <div class="overlay-shape overlay-shape-graph2dShape" data-overlay-shape-id="graph"></div>
+  </div></div></div>`;
+  document.body.append(surface);
+  try {
+    const place = (selector: string, rect: DOMRect) => { surface.querySelector(selector)!.getBoundingClientRect = () => rect; };
+    for (const node of surface.querySelectorAll("*")) node.getBoundingClientRect = () => new DOMRect(0, 0, 300, 400);
+    place("[data-flow-unit-id='run']", new DOMRect(20, 20, 120, 200));
+    place("[data-sigma-doc-id='quote']", new DOMRect(160, 20, 120, 40));
+    place("[data-sigma-doc-id='quoted']", new DOMRect(170, 20, 105, 20));
+    place("[data-flow-unit-id='section']", new DOMRect(20, 220, 120, 150));
+    place("[data-layout-column-index='0']", new DOMRect(20, 220, 55, 150));
+    place("[data-layout-column-index='1']", new DOMRect(85, 220, 55, 150));
+    place("[data-sigma-doc-id='first']", new DOMRect(20, 340, 55, 20));
+    place("[data-sigma-doc-id='next']", new DOMRect(160, 80, 55, 20));
+    place("[data-sigma-doc-id='beside']", new DOMRect(85, 220, 55, 20));
+    place(".overlay-shape", new DOMRect(165, 100, 45, 40));
+    const inspect = () => inspectSurface(surface, [], [{ id: "graph", blockId: "next", labels: [] }]).issues;
+    expect(inspect()).toEqual([]);
+
+    // Too wide for the run or for the section's column, wherever it was moved.
+    place("[data-sigma-doc-id='quoted']", new DOMRect(170, 20, 113, 20));
+    expect(inspect()).toEqual([{ page: 1, code: "overflow", id: "quoted" }]);
+    place("[data-sigma-doc-id='quoted']", new DOMRect(170, 20, 105, 20));
+    place("[data-sigma-doc-id='next']", new DOMRect(160, 80, 60, 20));
+    expect(inspect()).toEqual([{ page: 1, code: "overflow", id: "next", column: 1 }]);
+    place("[data-sigma-doc-id='next']", new DOMRect(160, 80, 55, 20));
+    place(".overlay-shape", new DOMRect(165, 100, 60, 40));
+    expect(inspect()).toEqual([{ page: 1, code: "overflow", id: "graph", otherId: "next" }]);
+    place(".overlay-shape", new DOMRect(165, 100, 45, 40));
+    // Beside its column without having been moved.
+    place("[data-sigma-doc-id='first']", new DOMRect(90, 340, 55, 20));
+    expect(inspect()).toEqual([{ page: 1, code: "overflow", id: "first", column: 1 }]);
+  } finally {
+    surface.remove();
+  }
+});
+
+it("inspects a block that goes on in the next column only where its clip shows it", () => {
+  const surface = document.createElement("div");
+  surface.innerHTML = `<div class="paged-surface-pages"><div class="paged-surface-page-slot"><div class="paged-surface-page">
+    <p class="text-flow-box-fragment-source" data-sigma-doc-id="long" style="--text-flow-box-fragment-visible-height: 40px">本文<span class="katex"></span></p>
+    <div class="editor-box-fragment-viewport" data-box-source-id="long"><p data-sigma-doc-id="long">本文<span class="katex"></span></p></div>
+    <div class="overlay-shape overlay-shape-image" data-overlay-shape-id="margin"></div>
+  </div></div></div>`;
+  const sheet = new DOMRect(0, 0, 300, 400);
+  // Eight lines of 20px: two at the foot of the first column, six at the head of the second one.
+  // Both copies hold all eight, so the others lie over the margins and past the sheet's edges.
+  const [source, copy] = Array.from(surface.querySelectorAll<HTMLElement>("p"), (node, index) => ({
+    node, left: index ? 160 : 20, top: index ? 20 - 40 : 380 - 40,
+  }));
+  const place = (node: Element, rect: DOMRect) => { node.getBoundingClientRect = () => rect; };
+  for (const node of surface.querySelectorAll("*")) place(node, sheet);
+  for (const { node, left, top } of [source!, copy!]) {
+    Object.defineProperty(node, "offsetHeight", { value: 160 });
+    place(node, new DOMRect(left, top, 120, 160));
+  }
+  place(surface.querySelector(".editor-box-fragment-viewport")!, new DOMRect(160, 20, 120, 120));
+  const margin = (rect: DOMRect) => place(surface.querySelector(".overlay-shape")!, rect);
+  // A formula on line `line`, as wide as `width`.
+  const formula = (line: number, width: number) => {
+    for (const { node, left, top } of [source!, copy!]) place(node.querySelector(".katex")!, new DOMRect(left, top + line * 20, width, 20));
+  };
+  const rects = vi.spyOn(Range.prototype, "getClientRects").mockImplementation(function (this: Range) {
+    const { left, top } = copy!.node.contains(this.startContainer) ? copy! : source!;
+    // A line's ink is a little taller than the line itself.
+    const lines = Array.from({ length: 8 }, (_, line) => new DOMRect(left, top + line * 20 - 2, 118, 24));
+    return Object.assign(lines, { item: (i: number) => lines[i] ?? null });
+  });
+  try {
+    formula(4, 60);
+    margin(new DOMRect(20, 384, 100, 12));
+    const result = inspectSurface(surface, []);
+    expect(result.issues).toEqual([]);
+    // The text ends with its last shown line in either column.
+    expect(result.blocks.map(block => block.textBottom)).toEqual([382, 142]);
+
+    // What the clip does show is inspected as before: here in the first column, then in the second one.
+    margin(new DOMRect(20, 365, 100, 12));
+    expect(inspectSurface(surface, []).issues).toEqual([{ page: 1, code: "overlap", id: "long", otherId: "margin" }]);
+    margin(new DOMRect(160, 24, 100, 12));
+    expect(inspectSurface(surface, []).issues).toEqual([{ page: 1, code: "overlap", id: "long", otherId: "margin" }]);
+    margin(new DOMRect(20, 384, 100, 12));
+    formula(1, 130);
+    expect(inspectSurface(surface, []).issues).toEqual([{ page: 1, code: "overflow", id: "long" }]);
+    formula(4, 150);
+    expect(inspectSurface(surface, []).issues).toEqual([
+      { page: 1, code: "overflow", id: "long" }, { page: 1, code: "clip", id: "long" },
+    ]);
+    // A block with no continuation still runs off the sheet.
+    formula(4, 60);
+    source!.node.classList.remove("text-flow-box-fragment-source");
+    expect(inspectSurface(surface, []).issues).toContainEqual({ page: 1, code: "clip", id: "long" });
+  } finally { rects.mockRestore(); }
+});
+
 it.each(["heading", "body"])("accepts a full-width %s flowing into or out of page columns", full => {
   const surface = document.createElement("div");
   surface.innerHTML = `<div class="paged-surface-pages"><div class="paged-surface-page-slot"><div class="paged-surface-page">

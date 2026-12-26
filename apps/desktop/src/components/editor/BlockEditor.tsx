@@ -90,6 +90,9 @@ export function BlockEditor(props: BlockEditorProps) {
     return <CodeBlockEditor {...props} block={block} nested={false} />;
   }
 
+  // 区間の開始は中身を持たない。紙の境目は紙面が描く。
+  if (block.type === "pageSection") return null;
+
   return <ProblemEditor {...props} block={block} />;
 }
 

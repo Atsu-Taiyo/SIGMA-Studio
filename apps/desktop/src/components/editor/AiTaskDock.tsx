@@ -11,6 +11,7 @@ import { WebMcpDockSection } from "@/components/editor/webmcp/WebMcpDockSection"
 import type { WebMcpHistoryEntry } from "@/components/editor/webmcp/webmcp-history";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { findBlock, type EditableBlock } from "@/lib/document-tree";
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
 import { cancelRun, isDefaultChatRoomTitle, useAiChatRoomsForDocument, useAllAiChatRooms, type AiEditChatRoom } from "@/lib/ai/ai-run-controller";
 import { createCurrentLocaleTranslator, type Translate } from "@/lib/i18n";
 import { useT } from "@/lib/i18n/react";
@@ -620,7 +621,8 @@ export function AiTaskDock({
       return;
     }
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      // 変換を取り消す Esc は入力欄のもの。一覧は閉じない。
+      if (event.key === "Escape" && !isComposingKeyboardEvent(event)) {
         setExpanded(false);
       }
     };

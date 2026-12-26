@@ -4,7 +4,8 @@
 // anything, that the place is inside tmp/verify of this checkout and that every folder on the way is a real
 // folder, not a link. A file is opened without following a link, and written only when it has no other
 // name (a hard link): a link put there, early or long ago, is refused, not written through.
-import { closeSync, constants, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, realpathSync, rmSync, writeSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, realpathSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -71,14 +72,22 @@ function open(file, flags, mode) {
   return fd;
 }
 
-/** Replaces a plain file (or creates it). With `exclusive`, fails if anything is already there. */
+/**
+ * Replaces a plain file (or creates it). With `exclusive`, fails if anything is already there.
+ * The file is replaced in one step: another process reading it (launch polls the state.json its driver
+ * writes) sees all of the old content or all of the new, never an empty or half-written file.
+ */
 export function writeOwnFile(file, data, { exclusive = false, mode = 0o644 } = {}) {
-  // Not O_TRUNC: the file is cut only after open() has checked it.
-  const fd = open(file, constants.O_WRONLY | constants.O_CREAT | (exclusive ? constants.O_EXCL : 0), mode);
-  try {
-    if (!exclusive) ftruncateSync(fd, 0);
-    writeSync(fd, data);
-  } finally { closeSync(fd); }
+  if (exclusive) return writeNewFile(file, data, mode);
+  const target = checkOwnTarget(file);
+  const next = `${target}.${process.pid}-${randomBytes(6).toString("hex")}.tmp`;
+  writeNewFile(next, data, mode);
+  try { renameSync(next, target); } catch (error) { rmSync(next, { force: true }); throw error; }
+}
+
+function writeNewFile(file, data, mode) {
+  const fd = open(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, mode);
+  try { writeFileSync(fd, data); } finally { closeSync(fd); }
 }
 
 /** Appends to a plain file (or creates it). */

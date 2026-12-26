@@ -27,11 +27,17 @@ describe("画面の言い方 (DESIGN.md「言い方の表」)", () => {
   it.each([
     ["キャンセル", /取消(?!し)/u, []],
     ["囲み枠", /(?<!テキスト|チェック)ボックス|枠囲み|\bbox(?!ed)|(?<!ゴミ)箱(?!条書き)/iu, []],
-    ["取り込む・書き出す", /インポート|エクスポート/u, []],
+    ["取り込む・出力する", /インポート|エクスポート|書き出/u, []],
     // ブラウザのページの再読み込みは、失敗のあとのやり直しではなく、ブラウザの決まった操作の名前。
     ["もう一度＋動作", /再試行|再読み込み|^再確認/u, ["chrome.rightDock.browser.reload", "error.electron.browser.menu.reload", "editor.reaction.label.recheck"]],
   ] as const)("「%s」に決めた言葉の、外れた言い方を使わない", (_word, banned, allowed) => {
     expect(failures(japanese, (text, key) => banned.test(text) && !(allowed as readonly string[]).includes(key))).toEqual([]);
+  });
+
+  it("直前の操作を戻すボタンには、何が戻るかを書く", () => {
+    // ⌘Z と同じ1手戻しのアイコンとコマンドだけは、短いまま。
+    const oneStep = new Set(["chrome.toolbar.undo", "command.label.edit.undo", "editor.notebook.undo"]);
+    expect(failures([...japanese, ...screenText(en)], (text, key) => /^(元に戻す|取り消す|Undo|Revert|Put back)$/u.test(text) && !oneStep.has(key))).toEqual([]);
   });
 
   it("古い言葉を、検索の別名として残す", () => {

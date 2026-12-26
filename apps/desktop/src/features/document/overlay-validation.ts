@@ -175,6 +175,10 @@ export function isOverlayShape(value: unknown): value is OverlayShape {
         isOverlayDashPattern(value.props.dashPattern) &&
         isOverlayTextSize(value.props.size) &&
         (value.props.label === undefined || typeof value.props.label === "string");
+    case "inkLayer":
+      // 手書きの層。位置は線の置き場所が決めるので、図形としての位置と固定は持たない。
+      return typeof value.props.chunkId === "string" && value.props.chunkId.length > 0 &&
+        value.x === 0 && value.y === 0 && value.anchor === undefined && value.rotation === undefined;
     case "line":
       return Array.isArray(value.props.points) &&
         value.props.points.length > 0 &&
@@ -538,6 +542,7 @@ function isOverlayAnchor(value: unknown): value is OverlayAnchor {
     isFiniteNumber(value.dy) &&
     (value.dx === undefined || isFiniteNumber(value.dx)) &&
     (value.reserveSpace === undefined || typeof value.reserveSpace === "boolean") &&
+    (value.follow === undefined || value.follow === "text") &&
     (value.line === undefined || isOverlayLineAnchor(value.line));
 }
 

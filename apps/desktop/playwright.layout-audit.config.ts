@@ -1,6 +1,5 @@
 import { defineConfig } from "@playwright/test";
-
-process.env.SIGMA_STUDIO_LAUNCH_HIDDEN ??= "1";
+import "./tests/electron/launch-defaults";
 
 export default defineConfig({
   testDir: "./tests/layout-audit",

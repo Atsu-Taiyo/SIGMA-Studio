@@ -4,6 +4,7 @@ import { type SigmaCommentAnchor } from "@/features/document";
 import { displayRectToModel } from "@/features/rendering/core";
 import type { RefObject } from "react";
 import { useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState } from "react";
+import { isPaperPressMode } from "../overlay-canvas/mode-status";
 import type { OverlayModeStatus,OverlaySelectionSummary } from "../page-overlay-types";
 import {
   decideSelectedTargetCommentAnchor,
@@ -14,7 +15,7 @@ import {
   sameExtensionActionPopover,
   type CommentAnchorCandidateGate,
 } from "./comment-anchor-candidate";
-import { isCaretOnlyInBlock } from "./caret-only-selection";
+import { isCanvasSurfaceFocused, isCaretOnlyInBlock, isTextRangeInBlock } from "./caret-only-selection";
 import { readBodySelectionGeometry } from "../text-flow/body-selection-geometry";
 import { subscribeBoxFragmentSelection } from "../text-flow/box-fragment-selection";
 import { subscribeTextRunSpan } from "../text-flow/text-run-span";
@@ -25,11 +26,13 @@ import { ExtensionActionPopoverState } from "./editor-contracts";
 import type { PageCanvasSelectionAction,PageCanvasSelectionExtension } from "./editor-extension";
 import { readCanvasPageArrangement } from "./page-arrangement-dom";
 import type { SelectionCardBounds } from "./SelectionActionPopover";
+import { useCanvasMotion } from "./use-canvas-motion";
 import {
   createBlockCommentAnchor,
   createTextCommentAnchorFromRange,
   getClosestBlockId,
   getCommentOffsetText,
+  getOverlayRotateHandleCanvasRect,
   getOverlaySelectionActionPopoverPosition,
   getOverlaySelectionControlsCanvasRect,
   getOverlaySelectionPointer,
@@ -80,6 +83,7 @@ const TEXT_SELECTION_ACTION_DEBOUNCE_MS = 120;
  */
 const OVERLAY_SELECTION_POINTER_FRESH_MS = 500;
 export function usePageCanvasSelectionActions({ overlaySelection, suppressSelectionActions, pageOverlayEditing, selectionExtension, selectedId, document, bodyOverlayModeStatus, overlayCommentAnchor, canvasRef, zoom, isWhiteboard, whiteboardPanX, whiteboardPanY, onCommentAnchorCandidateChange, isOverlayEditing, onCommentAnchorRequest, renderSelectionActions, selectedInlineMath, totalHeight, layoutRevision, blockHandleSelected = false }: Inputs) {
+  const subscribeCanvasMotion = useCanvasMotion(canvasRef);
 
   const [extensionTextSelectionPopover, setExtensionTextSelectionPopover] = useState<ExtensionActionPopoverState | null>(null);
 
@@ -176,7 +180,7 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
 
   const overlaySelectionActionPopover =
     !suppressSelectionActions &&
-    bodyOverlayModeStatus?.id !== "overlay.imageCropping" &&
+    !(bodyOverlayModeStatus && isPaperPressMode(bodyOverlayModeStatus)) &&
     overlaySelectionPopoverPosition &&
     (overlaySelectionExtensionAction || overlayCommentAnchor)
     ? {
@@ -188,8 +192,8 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
 
   const selectionActionPopover = bodySelectionActionPopover ?? overlaySelectionActionPopover;
 
-  // 図形の選択ポップオーバーが実際に出ている間だけ、その帯 (と回転ハンドル) を紙面に浮かべる部品が
-  // 避ける矩形にする (紙面の座標)。出ていなければ `null`。
+  // 図形の選択ポップオーバーが実際に出ている間だけ、その帯と回転ハンドルを、紙面に浮かべる部品が
+  // 避ける矩形にする (紙面の座標)。ポップオーバーは図形から離れたマウスのそばにも出るので、2つに分ける。
   const overlaySelectionPopoverShown = !bodySelectionActionPopover && overlaySelectionActionPopover !== null;
   const [placedCard, setPlacedCard] = useState<{
     position: SelectionActionPopoverPosition;
@@ -213,7 +217,7 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
         : { position: overlaySelectionPopoverPosition, rect }
     ));
   }, [canvasRef, isWhiteboard, overlaySelectionPopoverPosition, whiteboardPanX, whiteboardPanY, zoom]);
-  const selectionControls = useMemo(
+  const popoverRect = useMemo(
     () => overlaySelectionPopoverShown
       ? (placedCard && placedCard.position === overlaySelectionPopoverPosition
           ? placedCard.rect
@@ -221,13 +225,15 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
       : null,
     [overlaySelection, overlaySelectionPointer, overlaySelectionPopoverPosition, overlaySelectionPopoverShown, placedCard, zoom],
   );
-  // 値が同じなら同じ矩形を渡す (選択の要約が作り直されても、紙面の浮かぶ部品を作り直さない)。
-  const [controlsX, controlsY, controlsW, controlsH] = selectionControls
-    ? [selectionControls.x, selectionControls.y, selectionControls.w, selectionControls.h]
-    : [Number.NaN, Number.NaN, Number.NaN, Number.NaN];
-  const selectionControlsRect = useMemo(
-    () => Number.isNaN(controlsX) ? null : { x: controlsX, y: controlsY, w: controlsW, h: controlsH },
-    [controlsH, controlsW, controlsX, controlsY],
+  const rotateHandleRect = useMemo(
+    () => overlaySelectionPopoverShown ? getOverlayRotateHandleCanvasRect(overlaySelection, zoom) : null,
+    [overlaySelection, overlaySelectionPopoverShown, zoom],
+  );
+  const stablePopoverRect = useStableRect(popoverRect);
+  const stableRotateHandleRect = useStableRect(rotateHandleRect);
+  const selectionControlsRects = useMemo(
+    () => [stablePopoverRect, stableRotateHandleRect].filter((rect) => rect !== null),
+    [stablePopoverRect, stableRotateHandleRect],
   );
 
   useLayoutEffect(() => {
@@ -260,16 +266,14 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
     };
 
     scheduleUpdate();
-    window.addEventListener("resize", scheduleUpdate);
-    window.addEventListener("scroll", scheduleUpdate, true);
+    const unsubscribeMotion = subscribeCanvasMotion(scheduleUpdate);
     return () => {
       if (frame) {
         window.cancelAnimationFrame(frame);
       }
-      window.removeEventListener("resize", scheduleUpdate);
-      window.removeEventListener("scroll", scheduleUpdate, true);
+      unsubscribeMotion();
     };
-  }, [overlaySelection, overlaySelectionKey, overlaySelectionPointer, pageOverlayEditing, zoom, isWhiteboard, whiteboardPanX, whiteboardPanY, canvasRef]);
+  }, [overlaySelection, overlaySelectionKey, overlaySelectionPointer, pageOverlayEditing, zoom, isWhiteboard, whiteboardPanX, whiteboardPanY, canvasRef, subscribeCanvasMotion]);
 
   const lastExtensionCandidateKeyRef = useRef<string | null>(null);
 
@@ -300,6 +304,10 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
   // 選択ブロック側へ戻ったことを下の effect に伝えるためだけに存在する (アイドル中は
   // 遷移が起きないので進まない = 再描画も起きない)。
   const [commentAnchorOwnershipRevision, setCommentAnchorOwnershipRevision] = useState(0);
+
+  // 紙面を開いたときの `selectedId` は、アプリが入れた最初の本文で、利用者が選んだものではない。
+  // その id のまま動かず、本文にフォーカスも来ていない間は、まだ何も選んでいない (選んだら null にする)。
+  const openingSelectedIdRef = useRef(selectedId);
 
   useEffect(() => {
     const canExtendSelection = !!selectionExtension;
@@ -450,8 +458,7 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
     const unsubscribeSpan = subscribeTextRunSpan(scheduleUpdate);
     const unsubscribeFragments = subscribeBoxFragmentSelection(scheduleUpdate);
     window.document.addEventListener("focusin", scheduleUpdate);
-    window.addEventListener("resize", scheduleUpdate);
-    window.addEventListener("scroll", scheduleUpdate, true);
+    const unsubscribeMotion = subscribeCanvasMotion(scheduleUpdate);
     return () => {
       scheduleTextSelectionUpdateRef.current = null;
       if (debounceTimeout) {
@@ -464,20 +471,27 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
       unsubscribeSpan();
       unsubscribeFragments();
       window.document.removeEventListener("focusin", scheduleUpdate);
-      window.removeEventListener("resize", scheduleUpdate);
-      window.removeEventListener("scroll", scheduleUpdate, true);
+      unsubscribeMotion();
     };
-  }, [canvasRef, hasCommentAnchorRequest, selectionExtension]);
+  }, [canvasRef, hasCommentAnchorRequest, selectionExtension, subscribeCanvasMotion]);
 
   // `isOverlayEditing` の変化だけでテキスト選択の再判定を促す。effect の deps から外した
   // 分、クリア経路 (図形編集に入ったらテキスト選択のポップオーバーを消す) をここで担う。
+  // 拡大率と紙面の中の配置も、選択を変えずに選んだ文を動かすので、同じ道で測り直す。
   useEffect(() => {
     scheduleTextSelectionUpdateRef.current?.();
-  }, [isOverlayEditing]);
+  }, [isOverlayEditing, layoutRevision, zoom]);
 
   useLayoutEffect(() => {
     const canExtendSelection = !!selectionExtension;
     const canComment = hasCommentAnchorRequest;
+    const noteFirstPick = () => {
+      if (openingSelectedIdRef.current === null) return;
+      if (openingSelectedIdRef.current !== selectedId || isCanvasSurfaceFocused(canvasRef.current)) {
+        openingSelectedIdRef.current = null;
+      }
+    };
+    noteFirstPick();
     // 通知の権利はテキスト選択が無いときだけ。あるときに黙るのは、テキスト選択の方が
     // 具体的な候補で、上書きし合うと親の再描画が往復するため (comment-anchor-candidate.ts)。
     const emitCommentAnchorCandidate = (anchor: SigmaCommentAnchor | null) => {
@@ -505,8 +519,13 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
     }
 
     let frame = 0;
-    const readCaretOnly = () => !blockHandleSelected && isCaretOnlyInBlock(canvasRef.current, selectedId);
-    let caretOnlyShown = readCaretOnly();
+    // ブロックを丸ごと選んだのではなく、開いただけか、その中にカーソルや選んだ文があるだけか。
+    const readTextOnly = () => !blockHandleSelected && (
+      openingSelectedIdRef.current !== null
+      || isCaretOnlyInBlock(canvasRef.current, selectedId)
+      || isTextRangeInBlock(canvasRef.current, selectedId)
+    );
+    let textOnlyShown = readTextOnly();
     const updatePosition = () => {
       frame = 0;
       const canvas = canvasRef.current;
@@ -559,9 +578,10 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
         : null;
       emitCommentAnchorCandidate(commentAnchor);
       // カーソルを置いただけ (範囲もブロックの選択もない) なら、何も選んでいないので浮かぶ操作は出さない。
+      // 文を選んでいる間も、ブロックのチップは出さない (選び終えたら、上の effect が書式のカードを出す)。
       // 上のコメントの候補 (コメント欄の「コメントを追加」の付け先) は、これまでどおりカーソルのあるブロックを指す。
-      caretOnlyShown = readCaretOnly();
-      if (caretOnlyShown) {
+      textOnlyShown = readTextOnly();
+      if (textOnlyShown) {
         applySelectedTargetPopovers(null, null);
         return;
       }
@@ -581,34 +601,39 @@ export function usePageCanvasSelectionActions({ overlaySelection, suppressSelect
       if (frame) window.cancelAnimationFrame(frame);
       frame = window.requestAnimationFrame(updatePosition);
     };
-    // 選んだブロックが同じまま、カーソルだけの状態と変わる/戻ることがある (カーソルのあるブロックを
+    // 選んだブロックが同じまま、カーソルや文だけの状態と変わる/戻ることがある (カーソルのあるブロックを
     // つまみで選び直す、選択を解いてカーソルに戻す)。`selectedId` は動かないので、選択が動いたら
-    // 「カーソルだけか」だけを安く読み直し、変わったときだけ位置の測り直しを頼む。
+    // それだけを安く読み直し、変わったときだけ位置の測り直しを頼む。
     let recheckFrame = 0;
-    const recheckCaretOnly = () => {
+    const recheckTextOnly = () => {
+      noteFirstPick();
       if (selectedInlineMath) return;
       if (recheckFrame) window.cancelAnimationFrame(recheckFrame);
       recheckFrame = window.requestAnimationFrame(() => {
         recheckFrame = 0;
-        if (readCaretOnly() !== caretOnlyShown) scheduleUpdate();
+        if (readTextOnly() !== textOnlyShown) scheduleUpdate();
       });
     };
     scheduleUpdate();
-    window.addEventListener("resize", scheduleUpdate);
-    window.addEventListener("scroll", scheduleUpdate, true);
-    window.document.addEventListener("selectionchange", recheckCaretOnly);
-    window.document.addEventListener("focusin", recheckCaretOnly);
+    const unsubscribeMotion = subscribeCanvasMotion(scheduleUpdate);
+    window.document.addEventListener("selectionchange", recheckTextOnly);
+    window.document.addEventListener("focusin", recheckTextOnly);
     return () => {
       if (frame) window.cancelAnimationFrame(frame);
       if (recheckFrame) window.cancelAnimationFrame(recheckFrame);
-      window.removeEventListener("resize", scheduleUpdate);
-      window.removeEventListener("scroll", scheduleUpdate, true);
-      window.document.removeEventListener("selectionchange", recheckCaretOnly);
-      window.document.removeEventListener("focusin", recheckCaretOnly);
+      unsubscribeMotion();
+      window.document.removeEventListener("selectionchange", recheckTextOnly);
+      window.document.removeEventListener("focusin", recheckTextOnly);
     };
-  }, [blockHandleSelected, commentAnchorOwnershipRevision, document, hasCommentAnchorRequest, isOverlayEditing, selectionExtension, selectedId, selectedInlineMath, totalHeight, layoutRevision, zoom, canvasRef]);
+  }, [blockHandleSelected, commentAnchorOwnershipRevision, document, hasCommentAnchorRequest, isOverlayEditing, selectionExtension, selectedId, selectedInlineMath, totalHeight, layoutRevision, zoom, canvasRef, subscribeCanvasMotion]);
   const onOverlayCardBoundsChange = overlaySelectionPopoverShown ? updateOverlayCardBounds : undefined;
-  return { overlaySelectionKey, selectionActionPopover, selectionControlsRect, onOverlayCardBoundsChange };
+  return { overlaySelectionKey, selectionActionPopover, selectionControlsRects, onOverlayCardBoundsChange };
+}
+
+/** 値が同じなら同じ矩形を渡す (選択の要約が作り直されても、紙面の浮かぶ部品を作り直さない)。 */
+function useStableRect(rect: { x: number; y: number; w: number; h: number } | null) {
+  const { x, y, w, h } = rect ?? { x: Number.NaN, y: Number.NaN, w: Number.NaN, h: Number.NaN };
+  return useMemo(() => Number.isNaN(x) ? null : { x, y, w, h }, [h, w, x, y]);
 }
 
 /** 本文の選択の位置に、右下の角 (AI・コメントの入力欄を開く場所) を添える (図形の選択には添えない)。 */

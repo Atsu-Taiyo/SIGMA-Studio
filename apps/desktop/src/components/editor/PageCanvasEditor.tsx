@@ -1,12 +1,15 @@
 "use client";
 import { useStableCallback } from "@/lib/react/use-stable-callback";
 import { flushSync } from "react-dom";
+import { usePublishPageView } from "./notebook/page-view";
+import { useInkLayout } from "./notebook/use-ink-layout";
+import { openInkOverlay } from "./overlay-canvas/ink-overlay";
+import { FLOW_SECTION_START_ATTRIBUTE, FLOW_SPAN_ATTRIBUTE } from "./page-canvas/flow-probe";
 import { useOpeningWindow } from "./page-canvas/use-opening-window";
 import { useDocumentSession, useDocumentWritable } from "./document-session-context";
 import { useOwnsEditorInput } from "@/components/editor/editor-input-context";
 
 import { isTextPointerSelectionClick } from "@/components/editor/text-pointer-selection";
-import { isSvgImageAsset } from "@/lib/svg-to-sigma";
 import { BlockEditor } from "@/components/editor/BlockEditor";
 import { CommentThreadsPanel } from "@/components/editor/CommentThreadsPanel";
 import { EditorExtensionProvider } from "@/components/editor/editor-extension-context";
@@ -16,14 +19,13 @@ import {
   cancelCaretKeeperWindow,
   finishCaretKeeperWindow,
   flushPendingCaret,
-  requestCaret,
+  keepCaretThroughChange,
   requestCaretKeeperReanchor,
   setFragmentTables,
   startCaretKeeperWindow,
   subscribeCaretKeeperTarget,
 } from "@/components/editor/text-flow/caret-router";
 import { mergeLargePasteDeferredBlockIds } from "@/components/editor/text-flow/large-text-paste";
-import { shouldRestoreTextFlowSelectionAfterChange } from "@/components/editor/text-flow/text-run-replacement";
 import {
   clearTextRunSpanOnOutsidePointerDown,
   clearTextRunSpanForCanvas,
@@ -33,8 +35,10 @@ import {
   startTextRunMarginPointerSelection,
 } from "@/components/editor/text-flow/text-run-span";
 import { clearBoxFragmentSelection, clearBoxFragmentSelectionForCanvas } from "./text-flow/box-fragment-selection";
+import { chooseBlockForTextFormat } from "./text-flow/text-format-recipient";
 import { TextRunSelectionOverlay } from "@/components/editor/text-flow/TextRunSelectionOverlay";
 import { ContextMenu, ContextMenuItem } from "@/components/ui/ContextMenu";
+import { Icon } from "@/components/ui/Icon";
 import {
   REQUEST_BOX_SETTINGS_EVENT,
   REQUEST_TEXT_PAGE_BREAK_EVENT,
@@ -109,14 +113,14 @@ import { getSupportedOverlayImageFilesFromDataTransfer,hasSupportedOverlayImageD
 import { countPerformanceEvent,measurePerformance } from "@/lib/performance";
 import { getProblemNumberMap } from "@/lib/problem-numbering";
 import { isInsertTextShapeAtCursorShortcut } from "@/shortcuts/editor-shortcuts";
-import { ClipboardPaste,Copy,GripVertical,Maximize,Minus,PackagePlus,Plus,Settings2,Trash2 } from "lucide-react";
+import { ClipboardPaste,GripVertical,Maximize,PackagePlus,Plus,Settings2,Trash2 } from "lucide-react";
 import type {
   CSSProperties,
   DragEvent as ReactDragEvent,
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
 } from "react";
-import { memo,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState } from "react";
+import { memo,useCallback,useEffect,useImperativeHandle,useLayoutEffect,useMemo,useRef,useState } from "react";
 import { ColumnRuleDialog } from "./ColumnRuleDialog";
 import { createCameraDragAutoScrollPanBy } from "./drag-auto-scroll";
 import type { OverlayBounds,OverlayPoint } from "./overlay-canvas/types";
@@ -189,13 +193,13 @@ import {
   mergeFlowUnitStyle,
 } from "./page-canvas/flow-presentation";
 import { getCanvasArrangementAttributes, pageShiftAtCanvasPoint } from "./page-canvas/page-arrangement-dom";
+import { boardImagePlace, pageImagePlace } from "./page-canvas/image-place";
 import { getFlowExtensionNodeId,getProblemAfterContentUnitIds,getProblemAfterInlineContent } from "./page-canvas/inline-content-composition";
 import { calculateReserveSpaceGaps } from "./page-canvas/layout-measure";
 import { LayoutSectionFlowUnit,layoutSectionSideLabel } from "./page-canvas/layout-section-view";
 import { publishLayoutSnapshot } from "./page-canvas/layout-snapshot";
 import { canInsertManualBreakAtBlock } from "./page-canvas/manual-break-context";
 import {
-  getTopmostBodyModeOverlayHit,
   materializeEmptyProblemAreaOverlayAnchors,
 } from "./page-canvas/overlay-anchor-materialization";
 import { Graph3DPictureFinisher, OverlayCanvasEditor } from "./page-canvas/overlay-editor-surface";
@@ -227,7 +231,7 @@ import {
   OPTIONAL_PROBLEM_AREAS,
   resolveProblemAreaTransition,
 } from "./page-canvas/problem-area-model";
-import { ProblemAreaFlowUnit,problemAreaLabel } from "./page-canvas/problem-area-view";
+import { ProblemAreaFlowUnit,problemAreaMenuLabel } from "./page-canvas/problem-area-view";
 import {
   buildFragmentTypesetting,
   buildRenderUnits,
@@ -239,7 +243,7 @@ import {
   reconcileRenderUnits,
   SIDE_NOTE_IN_COLUMN_GAP,
 } from "./page-canvas/render-units";
-import { RunningRegionControls, RunningRegionPageView } from "./page-canvas/running-region-view";
+import { RunningRegionControls, RunningRegionPageView, type RunningFigureSurface } from "./page-canvas/running-region-view";
 import { mergeSelectionExtensions } from "./page-canvas/selection-extension-merge";
 import { OverlayMenuExtras } from "./overlay-canvas/menu-slots";
 import { SelectionActionPopover, SelectionMenuExtras } from "./page-canvas/SelectionActionPopover";
@@ -269,7 +273,7 @@ import {
 import { assignTextRunGroupIds } from "./page-canvas/text-run-groups";
 import type { RenderUnit } from "./page-canvas/types";
 import { useBlockDrag } from "./page-canvas/use-block-drag";
-import { hasRenderedGraphInk } from "./overlay-canvas/graph-ink-hit-test";
+import { createShapeHover, overBodyText, pickOnSurface } from "./overlay-canvas/pick-shape-at-point";
 import { useOverlayPreviewHandoff } from "./page-canvas/use-overlay-preview-handoff";
 import { usePageCanvasCommentGeometry } from "./page-canvas/use-page-canvas-comments";
 import { usePageCanvasMeasurement } from "./page-canvas/use-page-canvas-measurement";
@@ -277,7 +281,7 @@ import { usePageCanvasRunningRegions } from "./page-canvas/use-page-canvas-regio
 import { usePageCanvasSelectionActions } from "./page-canvas/use-page-canvas-selection";
 import { usePageCanvasViewport } from "./page-canvas/use-page-canvas-viewport";
 import { getVisiblePageIndexes } from "./page-canvas/virtualization";
-import { getWhiteboardBackgroundStyle } from "./page-canvas/whiteboard-background";
+import { getWhiteboardBackgroundStyle, sheetBackgrounds } from "./page-canvas/whiteboard-background";
 import { WhiteboardBackgroundControl } from "./page-canvas/WhiteboardBackgroundControl";
 import type {
   OverlayActionRequest,
@@ -339,6 +343,7 @@ const resolveApplicationFonts: ApplicationFontResolver = (resourceIds) => {
 
 function PageCanvasEditorImpl({
   document,
+  getDocument,
   selectedId,
   selectedInlineMath,
   commentThreads = [],
@@ -417,6 +422,7 @@ function PageCanvasEditorImpl({
   selectionTools,
   externalDrop,
   presentation = "edit",
+  layoutSettledRef,
   pageArrangement = "single",
   problemDisplay,
   problemNumbers: projectedProblemNumbers,
@@ -468,7 +474,8 @@ const {
   } = usePageCanvasRunningRegions({ documentId: pageDocument.docId, onRunningRegionEditingChange, onSelect, onPageLayoutChange, layout, tEditorText, zoom });
 
   const visibleLayout = pageLayoutDraft ?? layout;
-  const overlay = useMemo(() => layout.overlay ?? {}, [layout.overlay]);
+  // 手書きの層は編集面では線に広げる。書くときは EditorShell が畳み直す (lib/notebook-ink.ts)。
+  const overlay = useMemo(() => openInkOverlay(layout.overlay ?? {}, pageDocument.ink), [layout.overlay, pageDocument.ink]);
   const metrics = useMemo(() => getPageMetrics(visibleLayout), [visibleLayout]);
   // 段組のページか。段組でも本文は段幅の自然フローとして置き、配置は変位で与える
   // (1 段組と同じ描画・同じ計測・同じページ割り)。手動改ページは改段になる。
@@ -730,11 +737,11 @@ const {
       detail: { boxId, focusTitle: true },
     }));
   }, []);
-  const unwrapBoxFromContextMenu = useCallback((boxId: string) => {
+  const unwrapBoxFromContextMenu = useStableCallback((boxId: string) => {
     if (!onUnwrapBox?.(boxId)) return;
     blockSelectionAnchorRef.current = null;
     setBlockSelection(EMPTY_BLOCK_SELECTION);
-  }, [onUnwrapBox]);
+  });
   const deleteBoxFromContextMenu = useCallback((boxId: string) => {
     onDelete(boxId);
     onSelect(null);
@@ -745,9 +752,14 @@ const {
   const selectPointRequestIdRef = useRef(0);
   const lastPagePointerPointRef = useRef<OverlayPoint | null>(null);
   const hasOverlayRequest = !!overlayCommandRequest || !!overlayImageRequest || !!overlayActionRequest;
+  // 図形の編集面は、届いた依頼を受け取ると依頼を消す。図形モードに入るのは、依頼が届いたのと同じ描画で決める。
+  // 後から (前はタイマーで) 入れると、その間に紙面を押されたとき、編集面が依頼を消したところで図形モードごと
+  // 閉じ、選んだばかりの道具が消えていた。
+  if (hasOverlayRequest && runningRegionEditKind && !runningRegionOverlayEditing) setRunningRegionOverlayEditing(true);
+  if (hasOverlayRequest && !runningRegionEditKind && !overlayEditing) setOverlayEditing(true);
   // ホワイトボードには本文面がない。preview から editor へ押下を引き継ぐのではなく、
   // 常設の編集面が図形と空白の pointer interaction を直接所有する。
-  const pageOverlayEditing = isWhiteboard || overlayEditing || (hasOverlayRequest && !runningRegionEditKind);
+  const pageOverlayEditing = isWhiteboard || overlayEditing;
   const activeRunningRegionOverlayEditing = runningRegionOverlayEditing && !!runningRegionEditKind;
   const isOverlayEditing = pageOverlayEditing || activeRunningRegionOverlayEditing;
   const [graph3DPictureRequests] = useState<Graph3DPictureRequests>(() => new Map());
@@ -964,6 +976,8 @@ const {
     textMeasurements,
     layoutViewState,
     layoutViewStateRef,
+    linesAreSettled,
+    isLayoutSettled,
     cancelBlockSpaceAfterDragRef,
     thawSpaceAfterRecompute,
     releaseSpaceAfterPreviewWhenPaintedRef,
@@ -978,6 +992,7 @@ const {
     surface: { flowRef, canvasRef, flowElement },
     spaceAfter: { spaceAfterSessionRef, setSpaceAfterDrag, setBlockAffordance },
   });
+  useImperativeHandle(layoutSettledRef, () => isLayoutSettled, [isLayoutSettled]);
 
   const {
     blockRects,
@@ -985,6 +1000,7 @@ const {
     boxBlockFragmentLayouts,
     boxFragmentSourceLayouts,
     frameFragmentLayouts,
+    sectionPages,
     pageCount,
     problemAreaColumnLayouts,
     totalHeight,
@@ -997,7 +1013,7 @@ const {
     markerDisplacements,
   } = layoutViewState;
   // 図形の選択ポップオーバーの描いた幅 (中身で変わる)。紙面に浮かべる部品が避ける矩形に使う。
-  const { overlaySelectionKey, selectionActionPopover, selectionControlsRect, onOverlayCardBoundsChange } = usePageCanvasSelectionActions({ overlaySelection, suppressSelectionActions, pageOverlayEditing, selectionExtension, selectedId, document, bodyOverlayModeStatus, overlayCommentAnchor, canvasRef, zoom, isWhiteboard, whiteboardPanX, whiteboardPanY, onCommentAnchorCandidateChange, isOverlayEditing, onCommentAnchorRequest, renderSelectionActions, selectedInlineMath, totalHeight, layoutRevision: layoutViewState.revision, blockHandleSelected: selectedId !== null && blockSelection.ids.includes(selectedId) });
+  const { overlaySelectionKey, selectionActionPopover, selectionControlsRects, onOverlayCardBoundsChange } = usePageCanvasSelectionActions({ overlaySelection, suppressSelectionActions, pageOverlayEditing, selectionExtension, selectedId, document, bodyOverlayModeStatus, overlayCommentAnchor, canvasRef, zoom, isWhiteboard, whiteboardPanX, whiteboardPanY, onCommentAnchorCandidateChange, isOverlayEditing, onCommentAnchorRequest, renderSelectionActions, selectedInlineMath, totalHeight, layoutRevision: layoutViewState.revision, blockHandleSelected: selectedId !== null && blockSelection.ids.includes(selectedId) });
   const showSelectionCard = !overlaySelection.shapeContextMenuOpen && !activeBodyContextMenu && !problemContextMenu;
   const selectionMenuExtras = selectionActionPopover && (
     <SelectionMenuExtras popover={selectionActionPopover} overlay={pageOverlayEditing}
@@ -1138,21 +1154,6 @@ const { visiblePageRange } = usePageCanvasViewport({ isPagedRender, pageCount, c
 
 const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePageCanvasCommentGeometry({ commentPanel, totalHeight, zoom, showComments, canvasRef });
 
-  useEffect(() => {
-    if (!hasOverlayRequest) {
-      return;
-    }
-
-    const timeoutId = window.setTimeout(() => {
-      if (runningRegionEditKind) {
-        setRunningRegionOverlayEditing(true);
-      } else {
-        setOverlayEditing(true);
-      }
-    }, 0);
-    return () => window.clearTimeout(timeoutId);
-  }, [hasOverlayRequest, runningRegionEditKind, setRunningRegionOverlayEditing]);
-
   const onOverlayEditingChangeRef = useRef(onOverlayEditingChange);
 
   useEffect(() => {
@@ -1202,9 +1203,10 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   const overlayPageHeightPx = isWhiteboard ? 20000 : pageHeightPx;
   // Before the first measurement every unresolved block anchor falls on page one.
   const showAnchoredShapes = !loadingBody || layoutViewState.input?.documentId === pageDocument.docId;
+  const drawingOverlay=useInkLayout(canvasRef,overlay,pageDocument,layoutViewState.revision,zoom);
   const overlayView = useMemo(
     () => measurePerformance("PageCanvasEditor.createResolvedOverlayView", () => createResolvedOverlayView(
-      overlay,
+      drawingOverlay,
       isWhiteboard ? new Map() : blockRects,
       {
         canvasHeight: isWhiteboard ? 20000 : totalHeight,
@@ -1216,8 +1218,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       },
       overlayIdentityCache,
     )),
-    [blockRects, isWhiteboard, layoutViewState.revision, overlay, overlayIdentityCache, overlayPageHeightPx, pageWidthPx, reserveSpaceGaps, totalHeight],
+    [blockRects, isWhiteboard, layoutViewState.revision, drawingOverlay, overlayIdentityCache, overlayPageHeightPx, pageWidthPx, reserveSpaceGaps, totalHeight],
   );
+  usePublishPageView(canvasRef, overlayView);
   const overlayPresentation = useMemo(
     () => resolveOverlayPresentation?.({
       overlayShapes: overlay.overlaySnapshot?.shapes ?? [],
@@ -1227,17 +1230,17 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       contentWidthPx: metrics.content.widthPx,
       pageWidthPx,
       pageHeightPx: overlayPageHeightPx,
-      selectionControlsRect,
+      selectionControlsRects,
       pageArrangement: arrangement.columns > 1 ? arrangement : null,
     }),
-    [arrangement, blockRects, metrics.content.widthPx, overlay.overlaySnapshot?.assets, overlay.overlaySnapshot?.shapes, overlayPageHeightPx, pageWidthPx, reserveSpaceGaps, resolveOverlayPresentation, selectionControlsRect],
+    [arrangement, blockRects, metrics.content.widthPx, overlay.overlaySnapshot?.assets, overlay.overlaySnapshot?.shapes, overlayPageHeightPx, pageWidthPx, reserveSpaceGaps, resolveOverlayPresentation, selectionControlsRects],
   );
   const pinnedOverlayShapeIds = overlaySelection.selectedShapeIds;
   const visibleBodyHitShapes = useMemo(
     () => [
       ...getVisibleOverlayShapes(overlayView, "background", visiblePageRange, pinnedOverlayShapeIds),
       ...getVisibleOverlayShapes(overlayView, "foreground", visiblePageRange, pinnedOverlayShapeIds),
-    ],
+    ].reverse(),
     // `overlaySelectionKey` intentionally collapses the selection array to primitive deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [overlaySelectionKey, overlayView, visiblePageRange],
@@ -1320,6 +1323,15 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       pageHeightPx: pageGeometryRef.current.pageHeightPx,
     });
   }, []);
+
+  /** 写真のボタンのように、場所を指定せずに入れる画像の置き場所。 */
+  const getImagePlace = useStableCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return undefined;
+    return isWhiteboard
+      ? boardImagePlace(canvas, getOverlayPointFromClient)
+      : pageImagePlace(canvas, arrangement, metrics, pageCount);
+  });
 
   const getOverflowOverlayPointFromClient = useCallback((clientX: number, clientY: number): OverlayPoint | null => (
     getClientOverlayPointOnCanvas({
@@ -1466,10 +1478,37 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     setBlockAffordance((current) => (sameBlockAffordanceHover(current, next) ? current : next));
   }, [blockAffordancesEnabled, blockDrag, resolveBlockAffordanceAtPoint]);
 
+  const hoverShape = useMemo(() => createShapeHover(), []);
+  const runningFiguresRef = useRef<RunningFigureSurface>(null);
+  const pickBodyShape = useCallback((event: ReactMouseEvent<HTMLElement> | ReactPointerEvent<HTMLElement>) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (isOverlayEditing || runningRegionEditKind || !visibleBodyHitShapes.length ||
+      target?.closest(PAGE_CONTROL_SELECTOR + ", .page-margin-ruler, .page-running-edge, button, .page-running-editor-band, .page-running-options")) return;
+    const point = getOverflowOverlayPointFromClient(event.clientX, event.clientY);
+    if (!point) return;
+    const client = { x: event.clientX, y: event.clientY };
+    const shape = pickOnSurface(canvasRef.current, visibleBodyHitShapes, point, client, {
+      pointerType: "pointerType" in event ? event.pointerType : "mouse", scale: zoom / 100,
+      eligible: item => !editorExtensions?.overlayEditPolicy?.unselectableShapeIds?.has(item.id),
+    });
+    const route = resolveBodyPointerRoute({
+      hitShapeId: shape?.id ?? null,
+      selectedShapeIds: routableOverlayShapeIds,
+      pointerOverBodyText: !!shape && !event.ctrlKey && !event.metaKey &&
+        !(shape.type === "image" && shape.props.tikz) && overBodyText(client, target),
+      pointerOnLink: !!target?.closest(".url-detected"),
+      modifiers: { alt: event.altKey, ctrl: event.ctrlKey, meta: event.metaKey, shift: event.shiftKey },
+    });
+    return { shape, route };
+  }, [editorExtensions?.overlayEditPolicy?.unselectableShapeIds, getOverflowOverlayPointFromClient, isOverlayEditing, routableOverlayShapeIds, runningRegionEditKind, visibleBodyHitShapes, zoom]);
+
   const updateLastPagePointerPoint = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     lastPagePointerPointRef.current = getOverlayPointFromClient(event.clientX, event.clientY);
     updateBlockAffordanceHover(event.clientX, event.clientY, event.target);
-  }, [getOverlayPointFromClient, updateBlockAffordanceHover]);
+    const hit = event.buttons || isWhiteboard ? undefined : pickBodyShape(event);
+    hoverShape(event.currentTarget, hit?.route === "overlayShape" ? hit.shape : undefined, event.target);
+    runningFiguresRef.current?.hover(event);
+  }, [getOverlayPointFromClient, updateBlockAffordanceHover, hoverShape, isWhiteboard, pickBodyShape]);
 
   /**
    * 掴んだ瞬間に「何が追従するか」を 1 回だけ決める。
@@ -1732,6 +1771,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     if (active instanceof HTMLElement && active.isContentEditable) {
       active.blur();
     }
+    chooseBlockForTextFormat(blockId);
     window.getSelection()?.removeAllRanges();
   }, [dragIndex, onSelect]);
 
@@ -2083,7 +2123,11 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
   const completeOverlayPreviewHandoff = useCallback((bounds: DOMRect, start: ClientPoint, end: ClientPoint, targetShapeId?: string) => {
     requestOverlayPreviewSelection(bounds, start.x, start.y, false, true, null, end, targetShapeId);
   }, [requestOverlayPreviewSelection]);
-  const activateBodyOverlayEditing = useCallback(() => setOverlayEditing(true), []);
+  // Select as soon as the editor mounts. The handoff keeps the original member for the drag.
+  const activateBodyOverlayEditing = useCallback((bounds: DOMRect, start: ClientPoint, targetShapeId?: string) => {
+    if (targetShapeId) requestOverlayPreviewSelection(bounds, start.x, start.y, false, false, null, undefined, targetShapeId);
+    else setOverlayEditing(true);
+  }, [requestOverlayPreviewSelection]);
   const startOverlayPreviewPointerHandoff = useOverlayPreviewHandoff(completeOverlayPreviewHandoff, activateBodyOverlayEditing);
 
   /**
@@ -2187,10 +2231,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     // 本文ユニットの id は先頭ブロックの id (`text-run-chunking.ts`)。打鍵で位置が動くのは
     // このユニット以降だけなので、次の計測はここから始めれば足りる。
     markUnitMeasureDirty(previousIds[0]);
-    const selection = context?.selection;
-    if (selection && shouldRestoreTextFlowSelectionAfterChange(previousIds, nextBlocks, selection, context)) {
-      requestCaret(selection);
-    }
+    keepCaretThroughChange(previousIds, nextBlocks, context);
     // 段組みでは新しいブロックの位置を decoration (次の計測の答え) が決める。遅延計測に
     // 載せると「配置の無いブロック」が 1〜2 フレーム描かれ、その間の打鍵でブラウザ自身の
     // キャレット追従が紙面を 1 ページ目の原点 (潰れた編集面 root) へ飛ばす。新しいブロック
@@ -2229,7 +2270,6 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     if (editTouchesPageSplitBlock(previousIds, nextBlocks, activeBlockId)) {
       paginateBeforePaintRef.current = true;
     }
-    const selection = context?.selection;
     const transition = resolveBodyTextFlowTransition(pageContentRef.current, {
       scope: "problemArea",
       targetId: problemId,
@@ -2237,9 +2277,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       previousIds,
       nextBlocks,
     });
-    if (selection && shouldRestoreTextFlowSelectionAfterChange(previousIds, nextBlocks, selection, context)) {
-      requestCaret(selection);
-    }
+    keepCaretThroughChange(previousIds, nextBlocks, context);
     onChange(transition.targetId, transition.reduce, context);
   });
 
@@ -2251,16 +2289,16 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     context?: TextFlowChangeContext,
   ) => {
     markUnitMeasureDirty(sectionId);
-    const selection = context?.selection;
+    if (editTouchesPageSplitBlock(previousIds, nextBlocks, activeBlockId)) {
+      paginateBeforePaintRef.current = true;
+    }
     const transition = resolveBodyTextFlowTransition(pageContentRef.current, {
       scope: "layoutSection",
       targetId: sectionId,
       previousIds,
       nextBlocks,
     });
-    if (selection && shouldRestoreTextFlowSelectionAfterChange(previousIds, nextBlocks, selection, context)) {
-      requestCaret(selection);
-    }
+    keepCaretThroughChange(previousIds, nextBlocks, context);
     onChange(transition.targetId, transition.reduce, context);
   });
 
@@ -2421,8 +2459,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     blockId: string,
     selection?: ManualTextPageBreakSelection | null,
   ): boolean => {
-    // 本文エディタへ渡る (memo の関門を越える) ので、文書は ref から読み、打鍵ごとに作り直さない。
-    const document = pageDocumentRef.current;
+    // 本文エディタへ渡る (memo の関門を越える) ので、文書は呼ばれたときに読み、打鍵ごとに作り直さない。
+    // 描いた文書には打った直後の文字がまだ無く、最初の行の後ろでも「前に何も無い」として断ってしまう。
+    const document = getDocument?.() ?? pageDocumentRef.current;
     if (!canInsertManualBreakAtBlock(document, blockId)) {
       return false;
     }
@@ -2441,14 +2480,16 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       selection: selection ?? null,
       canInsertAt: (point) => canInsertManualPageBreakAt(content, point),
     };
-    window.dispatchEvent(new CustomEvent(REQUEST_TEXT_PAGE_BREAK_EVENT, { detail }));
+    // 区切りの後ろの面が描かれ、そこへキャレットが移ってから戻る。描き直しを後に回すと、それより先に
+    // 来た文字が前のページの古い面に入る。その面はまだ区切りを知らないので、改ページも文字も消える。
+    flushSync(() => window.dispatchEvent(new CustomEvent(REQUEST_TEXT_PAGE_BREAK_EVENT, { detail })));
     if (detail.handled) {
       if (detail.rejected) {
         return false;
       }
       // キャレットは区切りの後ろ (次のページの先頭)。本文エディタが変更と一緒に予約した位置は
       // 新しいユニットの登録時に配られるが、開発時の StrictMode の付け外しで焦点が落ちることが
-      // あるので、描き直しが落ち着いた後にもう一度同じ住所へ配る。
+      // あるので、描き直しが落ち着いた後に、届いていなければ同じ住所へ配る。
       if (detail.focusBlockId) {
         onSelect(detail.focusBlockId);
       }
@@ -2475,7 +2516,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       scheduleTextBlockFocus(pageContentRef.current, fallbackBlockId, "start");
     }
     return true;
-  }, [onSelect, updateBreakBefore]);
+  }, [getDocument, onSelect, updateBreakBefore]);
 
   // Shared by both the body and problem context menus (the latter reuses it for breaks placed
   // on blocks inside a problem's prompt/hints/solution area): flips the manual break on/off for
@@ -2601,19 +2642,20 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
 
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest(".page-column-rule-control")) return;
+    if (runningFiguresRef.current?.openMenu(event)) return;
     const canvas = canvasRef.current;
-    const overlayPoint = !runningRegionEditKind ? getOverflowOverlayPointFromClient(event.clientX, event.clientY) : null;
-    const svgImage = overlayPoint ? getTopmostBodyModeOverlayHit(visibleBodyHitShapes, overlayPoint, shape => hasRenderedGraphInk(canvasRef.current, shape.id, { x: event.clientX, y: event.clientY })) : null;
-    if (canvas && svgImage?.type === "image" && isSvgImageAsset(overlay?.overlaySnapshot?.assets[svgImage.props.assetId])) {
+    const hit = pickBodyShape(event);
+    const contextShape = hit?.route === "overlayShape" ? hit.shape : undefined;
+    if (canvas && contextShape) {
       event.preventDefault();
       event.stopPropagation();
       setBodyContextMenu(null);
       setProblemContextMenu(null);
-      requestOverlayPreviewSelection(canvas.getBoundingClientRect(), event.clientX, event.clientY, false, false, null, undefined, svgImage.id, true);
+      requestOverlayPreviewSelection(canvas.getBoundingClientRect(), event.clientX, event.clientY, false, false, null, undefined, contextShape.id, true);
       return;
     }
     // Hit-test the empty gutter instead of putting a transparent button over full-width body text.
-    if (!isPagedRender && canvas && !svgImage && !runningRegionEditKind && metrics.flow.columnCount > 1
+    if (!isPagedRender && canvas && !contextShape && !runningRegionEditKind && metrics.flow.columnCount > 1
       && !target?.closest('[data-flow-span="full"], .layout-section-independent-columns')) {
       const rect = canvas.getBoundingClientRect();
       const x = (event.clientX - rect.left) * 100 / zoom;
@@ -2712,11 +2754,9 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     isOverlayEditing,
     isPagedRender,
     metrics,
-    getOverflowOverlayPointFromClient,
-    overlay,
+    pickBodyShape,
     requestOverlayPreviewSelection,
     runningRegionEditKind,
-    visibleBodyHitShapes,
     onSelect,
     openBodyContextMenu,
     pageDocument,
@@ -2794,28 +2834,14 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
 
     const target = event.target instanceof Element ? event.target : null;
     // 紙面の操作の層は図形より上。下に図形があっても当たり判定に回さない (図形の無い所の押下と同じ扱い)。
-    const overlayPoint = !isOverlayEditing && !runningRegionEditKind && !target?.closest(PAGE_CONTROL_SELECTOR)
-      ? getOverflowOverlayPointFromClient(event.clientX, event.clientY)
-      : null;
-    const hitShape = overlayPoint ? getTopmostBodyModeOverlayHit(visibleBodyHitShapes, overlayPoint, shape => hasRenderedGraphInk(canvasRef.current, shape.id, { x: event.clientX, y: event.clientY })) : null;
-    const bodyPointerRoute = resolveBodyPointerRoute({
-      hitShapeId: hitShape?.id ?? null,
-      selectedShapeIds: routableOverlayShapeIds,
-      // 透過は「下の本文を触らせるため」の規約なので、下に本文があるときだけ効かせる。用紙の外に
-      // はみ出したオブジェクトも余白のオブジェクトも、ここが false になって素のクリックで掴める。
-      // 図形に当たっていない押下では経路が本文で確定するので、その分の走査は省く。
-      // TikZ images are directly editable on tap, including when they overlap body text.
-      pointerOverBodyText: hitShape && !(hitShape.type === "image" && hitShape.props.tikz)
-        ? !!findEditableElementUnderPoint({ x: event.clientX, y: event.clientY })
-        : false,
+    const overlayHit = pickBodyShape(event);
+    const hitShape = overlayHit?.shape ?? null;
+    const bodyPointerRoute = overlayHit?.route ?? resolveBodyPointerRoute({
+      hitShapeId: null, selectedShapeIds: routableOverlayShapeIds, pointerOverBodyText: false,
       pointerOnLink: !!target?.closest(".url-detected"),
-      modifiers: {
-        alt: event.altKey,
-        ctrl: event.ctrlKey,
-        meta: event.metaKey,
-        shift: event.shiftKey,
-      },
+      modifiers: { alt: event.altKey, ctrl: event.ctrlKey, meta: event.metaKey, shift: event.shiftKey },
     });
+    hoverShape();
     if (activeBlockSelection.ids.length > 0 && !shouldKeepBlockSelectionOnPagePointerDown({
       isBlockSelectionControl: !!target?.closest(BLOCK_SELECTION_KEEP_SELECTOR),
       isOverlayEditing,
@@ -2850,6 +2876,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     if ((event.ctrlKey || event.metaKey) && target?.closest(".page-running-editor-band")) {
       return;
     }
+    // 編集中のヘッダー/フッターの図で、帯の外へはみ出した部分。図に当たらない押下は本文へ通す。
+    if (runningFiguresRef.current?.press(event)) return;
 
     const targetIsLayoutControl = !!target?.closest(".page-margin-ruler, .page-running-edge");
     const point = getPagePointerContext({
@@ -2889,8 +2917,6 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
 
     if (!runningRegionEditKind && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
       const canvas = canvasRef.current;
-      // `resolveBodyPointerRoute` が経路の唯一の出典。ここは修飾キーなしの枝なので、実質
-      // 「当たった図形が選択済みか」だけが効く。Ctrl/Cmd は下の枝が同じ規約で拾う。
       if (canvas && hitShape && bodyPointerRoute === "overlayShape") {
         pageDoubleTapRef.current = null;
         startOverlayPreviewPointerHandoff(event, canvas.getBoundingClientRect(), hitShape.id);
@@ -2978,7 +3004,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     editRunningRegion(null);
     setHorizontalMarginEditPageNumber(hit.pageNumber);
     beginPageMarginDrag(hit.edge, event.clientX);
-  }, [documentWritable, isWhiteboard, isOverlayEditing, runningRegionEditKind, getOverflowOverlayPointFromClient, visibleBodyHitShapes, routableOverlayShapeIds, activeBlockSelection.ids.length, metrics, pageCount, pageHeightPx, visibleLayout, editRunningRegion, setHorizontalMarginEditPageNumber, beginPageMarginDrag, horizontalMarginEditPageNumber, startOverlayPreviewPointerHandoff, requestOverlayPreviewSelection, enableRunningRegion]);
+  }, [documentWritable, isWhiteboard, isOverlayEditing, runningRegionEditKind, pickBodyShape, hoverShape, routableOverlayShapeIds, activeBlockSelection.ids.length, metrics, pageCount, pageHeightPx, visibleLayout, editRunningRegion, setHorizontalMarginEditPageNumber, beginPageMarginDrag, horizontalMarginEditPageNumber, startOverlayPreviewPointerHandoff, requestOverlayPreviewSelection, enableRunningRegion]);
 
   useEffect(() => {
     if (!problemContextMenu && !bodyContextMenu) {
@@ -3022,13 +3048,11 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
    * inline は個別プロパティで渡す — `background` ショートハンドにすると
    * `.a4-page-sheet` の `background: #ffffff` を巻き添えで消してしまう。
    */
-  const sheetBackgroundStyle = useMemo(() => {
-    const pattern = getWhiteboardBackgroundStyle({
-      background: visibleLayout.background,
-      zoom: 100,
-      panX: 0,
-      panY: 0,
-    });
+  const pagePatterns = useMemo(() => sheetBackgrounds(
+    pageDocument.content, visibleLayout.background, pageCount, sectionPages, { width: pageWidthPx, height: pageHeightPx },
+  ), [pageDocument.content, visibleLayout.background, pageCount, sectionPages, pageWidthPx, pageHeightPx]);
+  const sheetBackgroundStyle = (index: number) => {
+    const pattern = pagePatterns[index];
     if (!pattern) {
       return null;
     }
@@ -3046,7 +3070,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
       // 影やボーダーまで刷られてしまう。
       printColorAdjust: "exact" as const,
     };
-  }, [visibleLayout.background]);
+  };
 
   /** 用紙の位置。2 ページ並びでは右の列・次の行へ置く (`pageOrigin`)。 */
   const getPageSheetStyle = (index: number): CSSProperties => {
@@ -3054,7 +3078,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     return {
       top: `${origin.y}px`,
       ...(origin.x ? { left: `${origin.x}px` } : {}),
-      ...sheetBackgroundStyle,
+      ...sheetBackgroundStyle(index),
     };
   };
   // 紙面の表示の寸法。1 列では従来どおり高さだけ (幅は CSS の `--page-width`)。
@@ -3186,6 +3210,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 bleedValues={{ x: 0, top: 0 }}
                 imageInsertAreaWidth={20000}
                 imageInsertAreaHeight={20000}
+                getImagePlace={getImagePlace}
                 blockAnchorScopeElement={null}
                 bodyBlockRects={null}
                 bodyAnchorableBlocks={null}
@@ -3256,7 +3281,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 title={tEditorText("pageCanvas.zoomOut")}
                 onClick={() => onWhiteboardZoomRequest?.((current) => current - KEYBOARD_ZOOM_STEP)}
               >
-                <Minus size={14} />
+                <Icon name="zoomOut" size={14} />
               </button>
               <output>{Math.round(zoom)}%</output>
               <button
@@ -3265,7 +3290,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 title={tEditorText("pageCanvas.zoomIn")}
                 onClick={() => onWhiteboardZoomRequest?.((current) => current + KEYBOARD_ZOOM_STEP)}
               >
-                <Plus size={14} />
+                <Icon name="zoomIn" size={14} />
               </button>
               <button
                 type="button"
@@ -3350,6 +3375,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
           onDrop={handlePageDrop}
           onPointerMove={updateLastPagePointerPoint}
           onPointerLeave={() => {
+            hoverShape();
+            runningFiguresRef.current?.hover();
             if (!blockDrag.isDragging()) {
               lastAffordancePointRef.current = null;
               setBlockAffordance(EMPTY_BLOCK_AFFORDANCE_HOVER);
@@ -3457,6 +3484,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   mathFractionSizing={mathFractionSizing}
                   editingKind={runningRegionEditKind}
                   editingPageNumber={runningRegionEditPageNumber}
+                  figureSurfaceRef={runningFiguresRef}
                   resizing={runningRegionResize}
                   focusRequest={runningRegionFocusRequest}
                   historyRevision={historyRevision}
@@ -3540,6 +3568,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   className={spaceAfterFollowerUnitClass(unit.id) || undefined}
                   data-flow-unit-id={unit.id}
                   data-text-run-group={textRunGroupByUnitId.get(unit.id)?.groupId}
+                  data-text-run-continues={units[index + 1]?.type === "textFlow" || undefined}
                   {...getFlowDisplacementProps(unitDisplacements[unit.id]).attributes}
                   style={mergeFlowUnitStyle(getFlowUnitPlacementStyle(unit, modelUnitDisplacements[unit.id], metrics, isColumnPage), unitDisplacements[unit.id])}
                 >
@@ -3681,6 +3710,16 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   materials={materials}
                   onMaterialInsert={handleMaterialInsert}
                   changeDecorationState={textFlowChangeDecorationState}
+                />
+              ) : unit.block.type === "pageSection" ? (
+                // 区間の開始。高さ 0 の印で、紙を改めるのは組版が決める (flow-probe の FLOW_SECTION_START_ATTRIBUTE)。
+                <div
+                  key={unit.block.id}
+                  aria-hidden="true"
+                  data-flow-unit-id={unit.id}
+                  {...{ [FLOW_SECTION_START_ATTRIBUTE]: unit.block.id, [FLOW_SPAN_ATTRIBUTE]: "full" }}
+                  {...getFlowDisplacementProps(unitDisplacements[unit.id]).attributes}
+                  style={mergeFlowUnitStyle({ ...getFlowUnitPlacementStyle(unit, modelUnitDisplacements[unit.id], metrics, isColumnPage), height: 0 }, unitDisplacements[unit.id])}
                 />
               ) : (
                 <div
@@ -3952,16 +3991,18 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                   key="overlay-canvas"
                   externalRevision={historyRevision}
                   documentId={document.docId}
-                  overlay={overlay}
+                  overlay={drawingOverlay}
                   placementMetrics={isWhiteboard ? undefined : metrics}
                   canvasWidth={pageWidthPx}
                   canvasHeight={totalHeight}
                   bleedValues={bleed}
                   imageInsertAreaWidth={contentWidthPx}
                   imageInsertAreaHeight={contentHeightPx}
+                  getImagePlace={getImagePlace}
                   blockAnchorScopeElement={flowElement}
                   bodyBlockRects={blockRects}
                   bodyAnchorableBlocks={layoutViewState.blockAnchorable}
+                  bodyLinesAreSettled={linesAreSettled}
                   visiblePageRange={visiblePageRange}
                   pageHeightPx={pageHeightPx}
                   pageGapPx={PAGE_GAP_PX}
@@ -4079,7 +4120,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
             </ContextMenuItem>
           )}
           <ContextMenuItem
-            icon={<Copy size={16} />}
+            icon={<Icon name="copy" />}
             onSelect={() => {
               onCopyBlock(problemContextMenu.problemId);
               setProblemContextMenu(null);
@@ -4158,7 +4199,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 setProblemContextMenu(null);
               }}
             >
-              {tEditorText("pageMenu.addArea", { replace: { area: problemAreaLabel(hiddenArea, tEditorText) } })}
+              {tEditorText("pageMenu.addArea", { replace: { area: problemAreaMenuLabel(hiddenArea, tEditorText) } })}
             </ContextMenuItem>
           ))}
           {OPTIONAL_PROBLEM_AREAS.includes(problemContextMenu.area) && (
@@ -4170,7 +4211,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                 setProblemContextMenu(null);
               }}
             >
-              {tEditorText("pageMenu.deleteArea", { replace: { area: problemAreaLabel(problemContextMenu.area, tEditorText) } })}
+              {tEditorText("pageMenu.deleteArea", { replace: { area: problemAreaMenuLabel(problemContextMenu.area, tEditorText) } })}
             </ContextMenuItem>
           )}
           <ContextMenuItem
@@ -4258,6 +4299,8 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                     ? activeBodyContextMenu.selectionBlockIds
                     : [activeBodyContextMenu.blockId],
                 );
+                // 最後の段落は、同じ id の空の段落に替わることがある。選択を残すと、その段落が選ばれたままになる。
+                setBlockSelection(EMPTY_BLOCK_SELECTION);
                 setBodyContextMenu(null);
               }}
             >

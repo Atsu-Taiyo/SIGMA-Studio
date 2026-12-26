@@ -527,6 +527,7 @@ UIの文字は小さく、12px と 11px と 13px でほとんどを占める。�
   - `16px`: ふつう。メニューの項目、文字を選んだときの道具
   - `18px`: 道具の行。ツールバーとサイドバーの開閉
   - 例外は空の画面の印 (24px) だけで、`EmptyState` が持つ
+- 同じ操作・同じ物には、どの画面でも同じアイコンを使う。操作とアイコンの対応は `components/ui/icons.ts` の1つの表が持ち、`<Icon name="duplicate" />` のように操作の名前で出す。表にある言葉の操作に別の絵を付けると、`components/ui/icons.test.ts` が落ちる
 - ラベルの左に置くアイコンは、文字と視覚的な中心を合わせる
 
 ## Motion & Micro-interaction
@@ -549,7 +550,7 @@ UIの文字は小さく、12px と 11px と 13px でほとんどを占める。�
 UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dictionaries/` の辞書で対応させる。
 
 - ラベルは操作の名前を短く書く。Tooltip は「数式を挿入」のように結果を一言で示し、「ここをクリックすると文書内に新しい数式を追加できます」のような説明文にしない
-- ダイアログを開くメニュー項目は「グラフの設定…」「拡張機能を管理…」のように末尾に「…」を付ける
+- ダイアログを開くメニュー項目は「グラフの設定…」「出力する…」のように末尾に「…」を付ける
 - ボタンは、押すと何が起きるかを書く (「作成して開く」「作成のみ」「キャンセル」)
 - 説明文は常時表示しない。補助は Tooltip、プレースホルダー、空状態、一時的な案内で出す
 - 「保存しました」「教材を開きました」のような成功や経過の報告は、編集画面には出さない。読み上げ用の非表示の領域には残す
@@ -565,12 +566,13 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 | 使う言い方 | 使わない言い方 | 補足 |
 | --- | --- | --- |
 | キャンセル | 取消 | 操作をやめるボタン。前の操作を戻すことは「元に戻す」「取り消し」と書く |
+| ポケットに戻す、変更を戻す、削除したノートを戻す | 「元に戻す」「取り消す」だけ | 直前の操作を戻せるお知らせや一覧のボタン。何が、どこへ戻るかを書く。⌘Z と同じ「元に戻す」のアイコンとコマンドは別 |
 | 囲み枠 | box、ボックス、箱、枠囲み | 本文に入れる飾りの枠。問題に付ける枠は「問題枠」(設定の欄は「問題の枠線」)、文字を囲む書式は「囲み文字」と書き分ける |
-| 取り込む | インポート、読み込み | ほかのファイルやテキストから教材を作る操作。教材を開いて読むことは「読み込む」のまま |
-| 書き出す | エクスポート | 教材をファイルにする操作 |
+| 取り込む | インポート、読み込み | ほかのファイルやテキストを、開いている教材か新しい教材に入れる操作。教材を開いて読むことは「読み込む」のまま |
+| 出力する | エクスポート、書き出す | 教材や図を、ファイル・印刷・クリップボードに出す操作 |
 | もう一度読み込む、もう一度保存、もう一度開く | 再試行、再読み込み、再確認 | 「もう一度」の後ろに、やり直す動作を書く。ブラウザのページの「再読み込み」は別 |
 | 保存しました | 保存しました。 | 1文だけのお知らせとボタンには「。」を付けない。2文以上の文と説明文には付ける |
-| 書き出し中… | 書き出し中... | 省略は「…」で書く |
+| 保存中… | 保存中... | 省略は「…」で書く |
 
 検索の別名 (`command.keywords` など) には、利用者が打つ古い言葉を残す。
 
@@ -584,6 +586,7 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 | --- | --- | --- |
 | 文字のボタン | `Button` (tone: `primary`・`secondary`・`ghost`・`danger`・`danger-solid`) | `use-button` (旧来の `.button` クラス)、`cancel-tone`、`delete-tone` |
 | アイコンだけのボタン | `IconButton` (`label` 必須)。ツールバーのツールボタンは `.icon-button` クラス | `use-icon-button` |
+| 操作や物のアイコン | `Icon` (`name` は `components/ui/icons.ts` の表の名前) | `icon-scale` |
 | 背面を隔離するダイアログ | `ModalFrame`・`ModalHeader`・`ModalBody` | `use-modal-frame` (`aria-modal`・`alertdialog`・`<dialog>`)、`plain-modal-title` |
 | 操作や排他の選択のメニュー | `Menu` (`MenuItem`・`MenuRadioGroup`・サブメニュー) | `use-menu` (`role="menu"`) |
 | 右クリックなどで座標に出すメニュー | `ContextMenu` (`ContextMenuItem`・`ContextMenuSub`・`ContextMenuRadioGroup`) | `use-menu` (`role="menu"`) |
@@ -600,6 +603,7 @@ UIの文言は日本語を正とし、英語は `apps/desktop/src/lib/i18n/dicti
 | 何も無いとき、読み込めなかったとき | `EmptyState` | |
 | 画面の左下に浮かべるお知らせ | `Toast` (kind: `progress`・`success`・`info`・`warning`・`error`) | `use-toast` |
 | 待ち時間 | `Shimmer`・`.shimmer-line`・`.shimmer-block` | |
+| どこまで進んだか、どれだけ使ったかの棒 | `ProgressBar` (tone: `neutral`・`warning`・`danger`) | |
 | 縦横の配置と余白 | `Stack`・`Inline`・`Inset`・`Center`・`Grid` | `spacing-token` |
 
 ### Buttons
@@ -690,7 +694,7 @@ OS の形のチェック・ラジオ・スライダーは使わず、黒でそ�
 - ツールバーの選択欄は、通常は枠も面も持たず、ホバーと開いている間だけ `border` の枠と `surface-muted` の面を出す
 - サイドバー、ツールバー、リボンのような密なクロームに、現在値と `ChevronDown` を横幅いっぱいの枠付きの箱に入れた「ドロップボタン」を置かない。入力欄のような箱はダイアログやインスペクタの設定フォームで値を選ぶ項目にだけ使う
 - クロームで対象 (フォルダ、ページ、表示モードなど) を切り替えるときは、枠と面のない見出し風のトリガー (名前と小さな `ChevronDown`) にする。トリガーは内容の幅にし、ホバーの面を行いっぱいに広げない。長い名前は「…」で切り、隣のアイコンボタンを押し出さない
-- 選択肢が数個で、選ぶ対象の形そのものが情報になる排他の選択 (グラフの種類、検索エンジンなど) は、メニューに隠さず `ChoiceGroup` (アイコン付きのカード) で並べる。選択中のカードは `surface-muted` の面と `border-subtle` の枠で示し、枠を太くしない。長いラベルは折り返す
+- 選択肢が数個で、選ぶ対象の形そのものが情報になる排他の選択 (グラフの種類、検索エンジンなど) は、メニューに隠さず `ChoiceGroup` (アイコン付きのカード) で並べる。名前で選ぶ一覧 (出力の形式など) は `layout="rows"` で1行に1つずつ並べる。選択中のカードは `surface-muted` の面と `border-subtle` の枠で示し、枠を太くしない。長いラベルは折り返す
 - `<input type="color">` と、`date`・`time` などOSのピッカーを開く入力型は使わない
 - 例外はOSでなければ実現できないものだけ。ファイルの選択と保存先の選択 (`<input type="file">`、`dialog.showOpenDialog` / `dialog.showSaveDialog`) がこれにあたる
 
@@ -714,15 +718,17 @@ OS の形のチェック・ラジオ・スライダーは使わず、黒でそ�
 
 - 新しいダイアログは `ModalFrame`・`ModalHeader`・`ModalBody` (`components/ui/Modal.tsx`) で組み、独自の背面を作らない。参考にする実装は `LinkConfirmationDialog`、`WorkspaceJoinDialog`、`PageSettingsDialog`
 - 面は `background` に `border-subtle` の枠、角丸は `dialog`、影は `--shadow-floating`。幅は `sm` 480px・`md` 640px (既定)・`lg` 840px・`xl` 1040px から選び、高さは `min(88vh, 820px)` まで
-- 画面全体を覆う面 (印刷プレビュー) は `size="fullscreen"` にする。背面の余白・枠・角丸・影を持たず、面の中で縦に並べる。重なりは他のダイアログと同じ `--z-modal` で、そこから開くダイアログ・メニュー・ツールチップは上に出る。開くときは縮めずに、面だけが下から 16px 上げて 200ms で現れる。背面はフェードさせない (紙面を組む面に縮小が掛かると、測った寸法が縮んで紙面と PDF の組版がずれる。透明な背面のフェードは面のフェードと掛け合わさり、現れ方が遅くなる)
-- 印刷 (`window.print()`) で紙面をアプリの位置に流す面 (埋め込みの印刷プレビュー) は `portal={false}` で、body へ移さず置いた場所に描く。body の末尾へ移すと、紙面がホストのページの要素 (アプリが占める高さを含む) の後ろに出て、先頭に白紙が入る。背面の隔離は、面から body までの各段で面を含まない兄弟を対象にする
+- 紙面を見せる面 (「出力する」) は `size="paper"` にする。幅 1128px・高さ 900px まで広がり、窓との間を `xl` (24px) 空ける。高さは中身によらず決めておき、紙面は面の中で送る。開くときは縮めずに、下から 16px 上げて現れる (紙面を組む面に縮小が掛かると、測った寸法が縮んで紙面と PDF の組版がずれる)
+- 印刷 (`window.print()`) で紙面をアプリの位置に流す面 (「出力する」) は `portal={false}` で、body へ移さず置いた場所に描く。body の末尾へ移すと、紙面がホストのページの要素 (アプリが占める高さを含む) の後ろに出て、先頭に白紙が入る。背面の隔離は、面から body までの各段で面を含まない兄弟を対象にする
 - 題 (`ModalHeader` の `title`) は文字だけにし、アイコンを付けない
-- 見出しは 18px / 650、説明は 12px の `text-muted`。ヘッダーの内側は `xl` (24px) で、下に `border-subtle` の線を引く
-- 閉じる操作は右上の `X`。`Esc` でも閉じ、閉じたら開いた元へ焦点を戻す。開いた元が先に閉じた面の中にあったときは、その面の戻り先をたどる (設定 → 表示言語 → 後ろに開いた印刷プレビューを全部閉じたら、開く前の本文へ戻る)。どこにも戻れないときは body に置き、文書で最初のボタンへは移さない (続けて押した `Space` が別の操作を実行するため)。開いている間は背面を `inert` で隔離し、フォーカスをダイアログの中で循環させる
+- 見出しは 18px / 650 (行の高さ 24px)、説明は 12px の `text-muted` (行の高さ 18px)。見出しの1行目・操作・× を同じ1行に並べ、折り返しても × は1行目に残す。ヘッダーの内側は上下 `md` (12px)・左 `xl` (24px)・右 `lg` (16px) で、高さは説明なしで 54px、1行の説明が付くと 72px。右の `lg` は、× の字の右端を本文の右端にそろえる幅
+- 見出しと本文の間に線は引かない。本文の左右の端は、`padding` の値によらず見出しにそろえる。本文を送ったときと、余白を持たない本文 (`padding="none"`。区切った面・一覧・検索欄) の上だけに `border-subtle` の線が出る。線の1px分の場所はいつも取ってあり、出ても高さは変わらない。どれも `ModalHeader` と `ModalBody` が持つので、画面側で線・余白・見出しの大きさを上書きしない
+- × の見た目は 30px のまま、押せる範囲は 44px 四方。`ModalHeader` が広げるので、画面側では何もしない。ヘッダーに置く操作は `size="sm"` (30px) にする
+- 閉じる操作は右上の `X`。`Esc` でも閉じ、閉じたら開いた元へ焦点を戻す。開いた元が先に閉じた面の中にあったときは、その面の戻り先をたどる (設定 → 表示言語 → 後ろに開いた「出力する」を全部閉じたら、開く前の本文へ戻る)。どこにも戻れないときは body に置き、文書で最初のボタンへは移さない (続けて押した `Space` が別の操作を実行するため)。開いている間は背面を `inert` で隔離し、フォーカスをダイアログの中で循環させる
 - 開いたときの焦点は `data-modal-initial-focus` の要素 (無ければ最初の操作)。入力のダイアログは入力欄、消す前の確かめは「キャンセル」に置き、続けて押した `Enter` で消さない
 - `Esc` は焦点がダイアログのどこにあっても閉じる。ただし、中の部品が自分で使う `Esc` はその部品が先に受け、ダイアログは閉じない。変換中の `Esc`、中で開いた選択メニュー・メニュー・ポップオーバー、`data-owns-escape` を付けた所 (名前の変更中の入力欄、検索語の入った検索欄、素材の編集の本文と図を編集する面 (道具のツールバーと紙面) など) が当たる。保存していない変更があるダイアログでは、`Esc` を「閉じる」「キャンセル」と同じ道にし、ボタンで破棄の確かめが出るなら `Esc` でも出す
 - 右クリックのメニュー (`ContextMenu`) の項目がダイアログを開いたときは、ダイアログを閉じたらメニューを開く前の場所 (本文・一覧の行など) へ焦点を戻す
-- 重なりの順は `layer` と共通トークンに任せ、画面側で `z-index` を上書きしない。`layer="nested"` の面は、後から開いた `base` の面 (書き出しの完了など) より手前に残り、焦点と `Esc` を持ち続ける。`base` の面は、手前の面を閉じてから操作できる。同じ段の面どうしは DOM で後ろにある面が手前に描かれ、焦点と `Esc` もその面が持つ。body へ移したダイアログ (設定など) は、後からアプリの中に開いた面 (印刷プレビュー) より手前に残り、閉じると焦点はその面へ移る
+- 重なりの順は `layer` と共通トークンに任せ、画面側で `z-index` を上書きしない。`layer="nested"` の面は、後から開いた `base` の面 (出力の完了など) より手前に残り、焦点と `Esc` を持ち続ける。`base` の面は、手前の面を閉じてから操作できる。同じ段の面どうしは DOM で後ろにある面が手前に描かれ、焦点と `Esc` もその面が持つ。body へ移したダイアログ (設定など) は、後からアプリの中に開いた面 (「出力する」) より手前に残り、閉じると焦点はその面へ移る
 - `window.alert`・`window.confirm`・`window.prompt` と、メインプロセスの `dialog.showMessageBox`・`dialog.showErrorBox` は使わない。ESLint (`no-alert`、`no-restricted-properties`) で止めている。メインプロセス起点の確認や通知は `menu:action` などでレンダラーへ転送し、アプリ内のUIで表示する
 - 画面のプロセスが落ちた窓の案内も、アプリの画面 (`/recovery`) として同じ窓に出す。案内を描くプロセスも動かないときだけ、`electron/main.ts` の1か所で `dialog.showMessageBox` を使う
 - `data:text/html` を読み込む即席の `BrowserWindow` を、ダイアログ代わりに作らない
@@ -817,9 +823,11 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 
 ### Status And Toasts
 
-- 画面の左下に浮かべるお知らせは、共通の `Toast` (`components/ui/Toast.tsx`) で出す。教材一覧・書き出し・印刷プレビューで同じ部品を使う
+- 画面の左下に浮かべるお知らせは、共通の `Toast` (`components/ui/Toast.tsx`) で出す。教材一覧と、紙面の上に出す図の知らせで同じ部品を使う
+- 開いているダイアログのボタンでできなかった理由は、`Toast` ではなく、そのボタンのすぐ上に `danger` の文字で出す (「出力する」「取り込む」)。お知らせがダイアログのボタンに重ならないようにする
 - 面はいつも `text-primary` の黒に白い文字。失敗も赤い面にせず、三角のアイコンと「…できませんでした」の言葉で示す。成功はチェック、途中は回るアイコン
-- 途中と成功は1行で、成功は自分で消える (教材一覧は約 2.6 秒、書き出しは 4 秒)。失敗は理由を最後まで折り返して見せ、次の操作か × まで残す。もう一度できる失敗には「再試行」を付ける
+- 途中と成功は1行で、成功は自分で消える (教材一覧は約 2.6 秒、出力は 4 秒)。失敗は理由を最後まで折り返して見せ、次の操作か × まで残す。もう一度できる失敗には「再試行」を付ける
+- 直前の操作を戻せるお知らせには、何が戻るかを書いたボタンを付ける (「言い方の表」)。「元に戻す」「取り消す」だけのボタンは置かない
 - 図を描く途中の操作の案内 (`.overlay-drawing-hint`) はお知らせではないので、画面の下の中央に出す
 - 編集画面では、右上の状態表示にエラーと警告だけを出す。保存中・保存済み・エラーは文書タブの点 (7px) の色で示す
 - 読み上げが鳴り続ける場所 (ステータスバーなど) は `role="status"` にしない
@@ -858,7 +866,7 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | `font-weight-scale` | 400 と 650 以外の太さ (`bold` や `font` の一括指定の太さも)。紙面の CSS (`document-surface.css`) には掛けない | 400・650 |
 | `shadow-token` | 影の直書き | `var(--shadow-floating)`・`var(--shadow-focus-ring)` |
 | `floating-radius` | `--shadow-floating` を持つルールの、`control`・`dialog`・`round` 以外の角丸 | `var(--radius-control)`、ダイアログは `var(--radius-dialog)` |
-| `icon-scale` | Lucide のアイコンの 14・16・18 以外の `size` と、2 以外の `strokeWidth` | 14・16・18、空の画面は `EmptyState` |
+| `icon-scale` | Lucide のアイコンの 14・16・18 以外の `size` と、2 以外の `strokeWidth`。`Icon` も同じ | 14・16・18、空の画面は `EmptyState` |
 | `focus-ring` | `:focus` の付いたセレクタで、`none`・`var(--outline-focus)` 以外の `outline` | `var(--outline-focus)`、入力欄は `TextField` |
 | `closable-tab` | 閉じられるタブや × の CSS に付けた背景・枠線・下線・影 | [Selection](#selection) の共通色と `TabCloseButton` |
 | `z-index-token` | `11` 以上の `z-index` の直書きと、下の「許す形」に無い式 (`calc(9 + 9)` など) | `var(--z-page-floating)`・`var(--z-modal)`・`var(--z-modal-nested)`・`var(--z-tooltip)` |
@@ -866,23 +874,24 @@ Tooltip (`components/ui/Tooltip.tsx`) は `tooltip-surface` の暗い面に白�
 | `use-modal-frame` | `aria-modal`・`role="alertdialog"`・`<dialog>` で自作したダイアログ | `ModalFrame` |
 | `use-menu` | `role="menu"` で自作したメニュー | `Menu`・`ContextMenu` |
 | `use-button` | 旧来の `.button` クラスのボタン | `Button` |
-| `use-icon-button` | Lucide のアイコンだけを入れた素の `<button>` (`.icon-button` のツールボタンを除く) | `IconButton` |
+| `use-icon-button` | Lucide のアイコンか `Icon` だけを入れた素の `<button>` (`.icon-button` のツールボタンを除く) | `IconButton` |
 | `use-search-field` | `<input type="search">` | `SearchField` |
 | `use-form-control` | `<input>` の `checkbox`・`radio`・`range` | `Checkbox`・`Radio`・`Slider`・`SwitchField` |
 | `use-toast` | `toast` の付くクラスで自作したお知らせ | `Toast` |
-| `plain-modal-title` | `ModalHeader` の `title` に入れた Lucide のアイコン | 文字だけの `title` |
+| `plain-modal-title` | `ModalHeader` の `title` に入れた Lucide のアイコンか `Icon` | 文字だけの `title` |
 | `cancel-tone` | `secondary` 以外の「キャンセル」の `Button` (文言の鍵の最後が `cancel…`) | `tone` を省くか `secondary` |
 | `delete-tone` | ごみ箱のアイコンを付けた、`danger` でない `MenuItem`・`Button`・`IconButton` | `danger`・`danger-solid` |
 | `explained-exception` | 理由のない例外、仮の言葉 (`TODO` など) だけの理由、ファイルや範囲ごとの例外、規則名の無い `eslint-disable`、規則の設定を書き換えるコメント | 下の「例外」。理由の中身は PR のレビューで見る |
 
-- 値の規則は CSS (`src/**/*.css`) と、`src` 以下の JS・TS のすべて (`.ts`・`.tsx`・`.js`・`.jsx`・`.mjs`・`.cjs`・`.mts`・`.cts`) に掛かる。JS・TS では JSX の `style={{…}}` と `CSS.registerProperty` の初期値を見る
+- 値の規則は CSS (`src/**/*.css`) と、`src` 以下の JS・TS のすべて (`.ts`・`.tsx`・`.js`・`.jsx`・`.mjs`・`.cjs`・`.mts`・`.cts`) に掛かる。JS・TS では JSX の `style` と `CSS.registerProperty` の初期値を見る
 - 値の規則を外すのは、教材の中身 (紙面の色や組版) だけを描くと確かめたファイルだけ。`eslint.config.mjs` の `DOCUMENT_CONTENT_FILES` にファイルを1つずつ書き、理由を1行付ける。フォルダごとには外さないので、`features/rendering/` などに新しく足したファイルも検査される。一覧のファイルに操作の要素 (`<button>`・`<input>`・`onClick`・操作の `role`・`tabIndex` など) やアプリの文言 (`useT()`・i18n の import)・共通部品の import があると `pnpm test:scripts` が落ちる。教材の描画と操作の UI が混ざるファイルは一覧に入れずに検査し、操作の UI を足すなら別のコンポーネントのファイルに分ける
 - CSS はルールのファイルを外さず、値の定義だけを外す。印刷・PDF・ビューア・編集画面で共有する紙面の CSS (`document-surface.css`) は検査し、紙面の値 (色・余白・角丸・文字の大きさ・影) は `document-surface-values.css` の `:root` に `--doc-*` (影は `--shadow-doc-*`) として定義して `var()` で読む。外すのは値の規則だけで、定義のファイルには `design-system/document-value` を掛ける。`:root` に `--doc-*` を定義する以外のもの (セレクタの付いたルール、at-rule、ほかの宣言) を書くと `pnpm lint` が落ちる。`--doc-*` を読めるのは `document-surface.css` だけで、アプリの画面の CSS や `style` から読むと `pnpm test:scripts` が落ちる。編集画面だけの見た目 (編集記号や操作の案内など、印刷で隠すもの) はエディタ側の CSS に置いてトークンを使う。印刷で隠すクラス (`.paged-render …` と `@media print` で `display: none`・`visibility: hidden` にするもの) を `document-surface.css` で使うと `pnpm test:scripts` が落ちる。要素ごとの教材の設定 (囲み枠の余白、問題番号の文字の位置など) から `max()` や倍数で求める値は、`:root` で `var()` を解くと要素ごとの値を読めないので、`document-surface.css` に残して理由つきの1行の例外にする
 - テスト (`*.test.*`・`*.spec.*`) には値の規則も部品の規則も掛けない。期待値や入力として、直書きの値や素の要素を書くため。`no-os-picker` と `explained-exception` だけは、テストを含むすべての JS・TS に掛ける
 - 値は CSS の構文として読み (css-tree の木)、CSS と `style={{…}}` に同じ検査をかける。どの値を通すかは下の「許す形」の一覧で決める
 - 名前は、ブラウザと同じくエスケープを解いてから比べる (`col\or` は `color`、`\72 ed` は `red`)。プロパティ名は `-webkit-` などの接頭辞も外す
 - 強制カラーモードの色の例外は、`@media` の条件を読み、どの場合も `forced-colors: active` を満たすときだけ。`forced-colors: none`、`not` で打ち消した条件、`or` や `,` で別の条件と並べたもの、条件の中のコメントは例外にならない
-- `style={{…}}` で見るのは、そこに直接書いた文字列と数値の値だけ (`as const` などの型の注釈は外して読む)。変数や関数で組み立てた値と、`style={styles}` のように外で作ったオブジェクトはまだ見ない ([#579](https://github.com/Atsu-Taiyo/SIGMA-Studio/issues/579))
+- JSX の `style` は、同じファイルの再代入のない変数、条件式・論理演算の候補、連結・テンプレート、`styles.panel` のようなプロパティ参照、スプレッド、`useMemo` や関数の戻り値までたどる。同じプロパティを複数箇所で使っても、規則ごとに定義の行で1回だけ報告する
+- 型検査や関数の実行はしない。外部から受け取る値や循環参照など、式から分からない値だけなら見送る。単位や色が書かれていればその部分を見る。`padding: n + "px"` は余白の規則で止め、`width: n + "px"` や `left: x + "px"` は座標・寸法なので通す
 - トークンの値を書いてよいのは `controls.css` と `palette.css` の `:root` だけ。教材の紙面の値 (`--doc-*`) は `document-surface-values.css` の `:root` に書く
 - 部品の規則 (`use-*`・`plain-modal-title`・`cancel-tone`・`delete-tone`) も `src` 以下の JS・TS のすべてに掛け、共通部品そのもの (`components/ui/`) には掛けない
 

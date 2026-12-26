@@ -94,6 +94,23 @@ describe("the box detector's checks", () => {
     expect(coverage(pale, { axis: "y", at: 10, from: 0, to: 100 }, [230, 230, 230])).toBeGreaterThan(EDGE_COVERAGE.solid);
   });
 
+  it("reads the paper beside a double frame's edge, not its other line", () => {
+    // A doublebox's closing edge at y=20 with its inner line 5px inside, where the paper sample on
+    // that side lands. A figure's dark border below adds a few more dark samples.
+    const double = (outer: boolean) => {
+      const picture = paper(100, 40);
+      for (let x = 0; x < 100; x += 1) {
+        paint(picture, x, 15, 17);
+        if (outer) paint(picture, x, 20, 17);
+      }
+      for (let x = 40; x < 44; x += 1) paint(picture, x, 25, 17);
+      return picture;
+    };
+    expect(coverage(double(true), { axis: "y", at: 20, from: 0, to: 100 }, [0, 0, 0])).toBeGreaterThan(EDGE_COVERAGE.solid);
+    // Only the inner line drawn: the closing edge is still missing.
+    expect(coverage(double(false), { axis: "y", at: 20, from: 0, to: 100 }, [0, 0, 0])).toBe(0);
+  });
+
   it("keeps one formula wider than its column apart from overflow, as a low known limit", () => {
     const measurement: BoxMeasurement = {
       pageCount: 1, zoom: 1, frames: [],

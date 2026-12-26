@@ -8,6 +8,7 @@ export type UiLayoutMode = "docs" | "word";
 
 export interface UiLayoutPreference {
   mode: UiLayoutMode;
+  /** 保存済みの値に入っている。読む画面はもう無いが、保存の形を変えないために持ち回る。 */
   onboardingCompleted: boolean;
   /** Word風リボン本体を畳んでいるか。docs では読まれない。 */
   ribbonCollapsed: boolean;
@@ -135,19 +136,4 @@ export function useUiLayoutPreference(): [
     saveUiLayoutPreference(patch);
   }, []);
   return [preference, update];
-}
-
-/**
- * オンボーディングの表示条件。EditorShellのショートカット抑止と表示側で同じ判定を
- * 使うための純関数。
- */
-export function shouldShowUiLayoutOnboarding(input: {
-  onboardingCompleted: boolean;
-  isDesktopApp: boolean;
-  isEmbedded: boolean;
-  appReady: boolean;
-}): boolean {
-  return (
-    !input.onboardingCompleted && input.isDesktopApp && !input.isEmbedded && input.appReady
-  );
 }

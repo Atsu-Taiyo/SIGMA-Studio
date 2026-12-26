@@ -554,6 +554,7 @@ function renderFields(
                   {field.id === "borderStyle" ? (
                     <span className={styles.lineSample} style={{ borderTopStyle: option as CSSProperties["borderTopStyle"] }} aria-hidden="true" />
                   ) : field.id === "titleFontWeight" ? (
+                    // eslint-disable-next-line design-system/font-weight-scale -- 教材の囲み枠の見出しと同じ 700 と 400 を選択肢で見比べる
                     <span aria-hidden="true" style={{ fontWeight: option === "bold" ? 700 : 400 }}>Aa</span>
                   ) : null}
                   {t(`box.fieldOption.${option}` as never) as string}

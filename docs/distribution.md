@@ -69,6 +69,7 @@ Sigma CLI (`sigma.cjs`) を作って配るときの手順と、本番との互�
 
 インストーラと自動更新メタデータは同じバージョンのビルドから作成します。
 公開前に対象コミット・検証結果・配布ファイルを確認し、公開後はインストールと更新を検証してください。
+公開・配信確認と後続検証がすべて完了したら、ローカルに残った今回分の再生成可能な一時ビルドを `pnpm run release:clean-scratch --version <版> --scope pc`（事前に `--dry-run` で確認）で削除し、前後空き容量と保護・保留内容を報告してください（詳細は [testing-strategy.md](testing-strategy.md#配布後のクリーンアップ毎回必須)）。
 既存のタグや配布物を、ソースの移行に伴って自動的に変更・削除しないでください。
 
 WindowsのStore版（AppX）はMicrosoft Storeが更新を管理します。アプリ側ではGitHub経由の
@@ -80,6 +81,12 @@ WindowsのStore版（AppX）はMicrosoft Storeが更新を管理します。ア�
 
 Microsoft Storeへのアップロード・審査提出・状態確認は、ビルドとは独立した
 [Microsoft Storeへの提出と審査](windows-store-deployment.md) を参照してください。
+
+正式Releaseを公開すると、**Microsoft Store continuous delivery** がAppXを作って審査に出します（毎時41分にも確認します）。
+commitがエラーコード `InvalidState` だけの `CommitFailed` になったときは、このCDが作った同じ版の下書きに限り、
+版ごとに1回だけ自動で下書きを消し、2時間あけて次の毎時の確認で出し直します。2回目も失敗したら下書きを残してActionsを失敗にするので、
+Partner Centerで原因を確かめて手動で復旧します。条件・数え方・待つ時間の理由・ログに出す内容は
+[CommitFailedからの自動の出し直し](windows-store-deployment.md#commitfailedからの自動の出し直し) にあります。
 
 署名用の `MAC_CSC_LINK`・`MAC_CSC_KEY_PASSWORD`、公証用の `APPLE_ID`・`APPLE_APP_SPECIFIC_PASSWORD`・`APPLE_TEAM_ID` をリポジトリSecretsに設定します。
 配布物の混入検査には `RELEASE_CONTENT_RULES` を設定します。値は正規表現文字列のJSON配列で、ソースへ含めません。Releaseビルドでは設定がない場合も検査に失敗します。
@@ -95,7 +102,7 @@ Microsoft Storeへのアップロード・審査提出・状態確認は、ビ�
 - エラーがなくても、Sentry の既定の連携 (MainProcessSession) が起動ごとの記録を送ります。中身は起動の日時、使っていた時間、終わり方、エラーの件数、版です。
 - アプリ全体・画面・GPUなどの子プロセスがネイティブに落ちたときは、その瞬間のメモリの一部 (minidump) も添付して送ります。main が落ちた分は次の起動で送ります。minidump には上の消す処理が効かないので、開いていた教材・入力中の文・AIとのやりとりなどの断片が混ざることがあります。最初の起動のお知らせ (`chrome.diagnostics`) と設定の説明 (`settings.app.diagnostics`) でもそう伝えているので、送る中身を変えたら文も合わせます。
 - Sentry のコードは別の束 `dist-electron/crash-reporting-sentry.cjs` にあり、送る起動のときだけ読みます。送る起動で増える時間は、main の最初の約0.1秒 (多くは crashReporter の起動) です。
-- 手元のログは `userData/logs/sigma-studio-YYYY-MM-DD.log` (1ファイル1MB、7日、合計16MBまで)。「ヘルプ > Export Logs…」か設定の「ログを書き出す」で、版の情報と一緒に ZIP にします。
+- 手元のログは `userData/logs/sigma-studio-YYYY-MM-DD.log` (1ファイル1MB、7日、合計16MBまで)。「ヘルプ > Export Logs…」か設定の「ログを出力する」で、版の情報と一緒に ZIP にします。
 - 送らない起動 (DSN なし・開発版・設定で切ったとき) では、minidump を手元の `userData/CrashpadLocal` にだけ残します。Sentry は始まるときに既定の `userData/Crashpad` の minidump をすべて送って消すので、場所を分けています。`crashReporter.start` は、送る起動では Sentry、送らない起動では `crash-reporting.ts` が1度だけ呼びます。
 - 送る起動の途中で設定を切った後に落ちた分も、後で設定を戻しても送りません。minidump は `userData/CrashpadLocal/opted-out` (新しい20件まで) に移し、終わらなかった起動の記録は消します (`crash-dump-files.ts`)。
 - 実アプリでの確認は `tests/electron/local-crash-records.spec.ts` (送らない起動) と `tests/electron/crash-reporting.spec.ts`・`tests/electron/crash-reporting-opt-out.spec.ts` (送る起動と、途中で切った起動)。後の2つは、`SIGMA_STUDIO_CRASH_REPORTING=force` と仮の `SIGMA_SENTRY_DSN` で開発版を送らせ、手元の受け口で中身を確かめます。

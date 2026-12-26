@@ -601,7 +601,7 @@ function useAiPageCanvasExtension({
       desiredWidthPx: OVERLAY_APPROVAL_WIDGET_WIDTH,
       gapPx: OVERLAY_APPROVAL_WIDGET_GAP,
       marginPx: OVERLAY_APPROVAL_WIDGET_MARGIN,
-    }, context.selectionControlsRect ? [context.selectionControlsRect] : []);
+    }, context.selectionControlsRects);
     const widgets = floating.map(({ preview, conversationKey, displayState, summaryLines }, index) => {
       const placement = placements[index];
       return (

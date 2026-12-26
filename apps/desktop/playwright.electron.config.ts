@@ -1,4 +1,7 @@
 import { defineConfig } from "@playwright/test";
+import "./tests/electron/closing-watch";
+import { selectElectronTests } from "./tests/electron/groups";
+import "./tests/electron/launch-defaults";
 
 /**
  * Electron 実機スモーク専用の設定。**`playwright.config.ts` とは共有しない。**
@@ -15,14 +18,19 @@ import { defineConfig } from "@playwright/test";
  * 既定の `pnpm test` / `pnpm run test:e2e` には**入れない** — 実ビルドを前提にするため。
  * CI に載せるなら Linux では `xvfb-run` が要る。
  *
- * 起動したアプリは隠した状態 (⌘H と同じ) で始める (macOS)。作業中のアプリの上に窓が出ず、
- * クリックが当たってフォーカスが移ることもない。描画は続くので操作とスクリーンショットは
- * そのまま通る。様子を見たいときは Dock のアイコンを押すか、`SIGMA_STUDIO_LAUNCH_HIDDEN=0` で実行する。
+ * Mac では、起動したアプリはバックグラウンド非表示 (`show: false` + macOS accessory policy + Dock 非表示) で
+ * 始める。作業中のアプリの上に窓が出ず、フォーカスも奪わない。DOM フォーカスは CDP の
+ * `Emulation.setFocusEmulationEnabled` で維持するため、操作とスクリーンショットはそのまま通る。
+ * 様子を見たいときは `SIGMA_SHOW_WINDOW=1` または `SIGMA_STUDIO_LAUNCH_HIDDEN=0` で実行する。
+ *
+ * CI の組 (`tests/electron/groups.ts`) は `SIGMA_ELECTRON_GROUP` で選ぶ。無ければ、名前を付けたファイルを流す。
  */
-process.env.SIGMA_STUDIO_LAUNCH_HIDDEN ??= "1";
+const group = process.env.SIGMA_ELECTRON_GROUP;
 
 export default defineConfig({
+  ...(group ? selectElectronTests(group) : {}),
   testDir: "./tests/electron",
+  globalSetup: "./tests/electron/secret-key-setup.ts",
   timeout: 120_000,
   // One baseline image for every OS: saved PDFs are meant to look the same everywhere, and the
   // images from the macOS and Windows runners were byte-identical. A difference between OSes is
@@ -31,8 +39,14 @@ export default defineConfig({
   expect: {
     timeout: 15_000,
   },
+  // CI の `electron-smoke` は、落ちた試験を1回だけ流し直す。通っても原因を追えるよう、落ちた回のフォルダだけを残す
+  // (docs/testing-strategy.md)。ほかの組は流し直さず、通った試験が書いた PDF や画像も使うので、全部を残す。
+  preserveOutput: process.env.CI && group === "electron-smoke" ? "failures-only" : "always",
   use: { trace: "retain-on-failure", screenshot: "only-on-failure" },
+  // 手元で1件だけ流すための `test.only` が残っていると、ほかの試験が黙って流れない。
+  forbidOnly: Boolean(process.env.CI),
   fullyParallel: false,
   workers: 1,
-  reporter: "list",
+  // CI は、どの試験が本当に動いたかを、この記録と `--list` の一覧で確かめる (scripts/check-electron-tests-ran.mjs)。
+  reporter: process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? [["list"], ["json"]] : "list",
 });

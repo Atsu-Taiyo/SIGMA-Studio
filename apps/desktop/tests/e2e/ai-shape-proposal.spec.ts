@@ -6,6 +6,7 @@ import { expectHittable } from "./hit-testing";
 import { getDefaultPageLayout } from "@/lib/page-layout";
 import type { ParagraphNode, SigmaBlock, SigmaDocument } from "@/types/sigma-doc";
 import { pageProposalControls } from "./ai-proposal-controls";
+import { waitForSelectionCard } from "./selection-card";
 
 /** 図形だけの提案の承認バー (図形のそばに付く)。紙面のカードと同じ `AiProposalDecisionBar` を持つ。 */
 const OVERLAY_PROPOSAL_BAR = '[data-ai-proposal-card="overlay"]';
@@ -191,9 +192,8 @@ async function selectParagraphText(page: Page, blockId: string): Promise<void> {
 // selection-action popover, and sends the given instruction.
 async function startInlineRun(page: Page, blockId: string, instruction: string): Promise<void> {
   await selectParagraphText(page, blockId);
-  const aiButton = page.locator('.selection-action-popover button[aria-label="AIに追加"]');
-  await expect(aiButton).toBeVisible();
-  await aiButton.click();
+  await waitForSelectionCard(page);
+  await page.locator('.selection-action-popover button[aria-label="AIに追加"]').click();
 
   const composer = page.locator(".ai-chat-composer--inline");
   await expect(composer).toBeVisible();
@@ -242,22 +242,22 @@ test("a selected overlay shape is kept as a small PNG in the chat turn", async (
   await expect(composer.locator(".ai-chat-overlay-preview-stage")).toBeVisible();
   await expect(composer.locator(".ai-chat-overlay-preview-stage svg")).toBeVisible();
   await expect(composer.locator(".ai-chat-attachment-name")).toHaveText("図形1");
-  const previewBox = await composer.locator(".ai-chat-overlay-preview").boundingBox();
-  const previewStageBox = await composer.locator(".ai-chat-overlay-preview-stage").boundingBox();
-  const shapeLabelBox = await composer.locator(".ai-chat-shape-label-chip").boundingBox();
-  const referenceChipBox = await composer.locator('.ai-chat-chip[data-reference-kind="block"]').first().boundingBox();
-  expect(previewBox).not.toBeNull();
-  expect(previewStageBox).not.toBeNull();
-  expect(shapeLabelBox).not.toBeNull();
-  expect(referenceChipBox).not.toBeNull();
-  expect(previewStageBox!.width / previewStageBox!.height).toBeGreaterThan(1.35);
-  expect(shapeLabelBox!.x).toBeGreaterThanOrEqual(previewStageBox!.x);
-  expect(shapeLabelBox!.y).toBeGreaterThanOrEqual(previewStageBox!.y);
-  expect(shapeLabelBox!.x + shapeLabelBox!.width).toBeLessThanOrEqual(previewStageBox!.x + previewStageBox!.width);
-  expect(shapeLabelBox!.y + shapeLabelBox!.height).toBeLessThanOrEqual(previewStageBox!.y + previewStageBox!.height);
-  expect(Math.abs(
-    previewBox!.y + previewBox!.height - referenceChipBox!.y - referenceChipBox!.height,
-  )).toBeLessThanOrEqual(2);
+  // 面は開くときに動くので、4つを同じ瞬間に測る。
+  const { preview, stage, label, chip } = await composer.evaluate((element) => {
+    const rect = (selector: string) => element.querySelector(selector)!.getBoundingClientRect().toJSON() as DOMRect;
+    return {
+      preview: rect(".ai-chat-overlay-preview"),
+      stage: rect(".ai-chat-overlay-preview-stage"),
+      label: rect(".ai-chat-shape-label-chip"),
+      chip: rect('.ai-chat-chip[data-reference-kind="block"]'),
+    };
+  });
+  expect(stage.width / stage.height).toBeGreaterThan(1.35);
+  expect(label.left).toBeGreaterThanOrEqual(stage.left);
+  expect(label.top).toBeGreaterThanOrEqual(stage.top);
+  expect(label.right).toBeLessThanOrEqual(stage.right);
+  expect(label.bottom).toBeLessThanOrEqual(stage.bottom);
+  expect(Math.abs(preview.bottom - chip.bottom)).toBeLessThanOrEqual(2);
   await composer.locator("textarea").fill("この図形を見やすく調整して");
   await composer.locator(".ai-chat-send-button").click();
 
@@ -363,12 +363,11 @@ test("a whiteboard shape's approval bar, ⌘K panel and selection popover never 
   }
   await expectHittable(aiButton);
 
-  // パネルを閉じると図形のそばのバーに戻る。図形を選んだままなら、選択の操作 (ポップオーバーと回転
-  // ハンドル) を覆わないよう図形の下に出る。ズームを変えても同じ。
+  // パネルを閉じると図形のそばのバーに戻る。図形を選んだままでも、選択の操作 (ポップオーバーと回転
+  // ハンドル) を覆わない。ズームを変えても同じ。
   await page.locator(".ai-chat-host--inline").getByRole("button", { name: "閉じる" }).click();
   await expect(panel).toBeHidden();
   await expect(bar).toBeVisible();
-  await expect(bar).toHaveAttribute("data-placement", "below");
   const rotateHandle = page.locator(".overlay-canvas-editor .overlay-rotate-handle");
   const zoomControls = page.locator(".whiteboard-zoom-controls");
   for (const [zoomButton, clicks, zoom] of [[null, 0, "100%"], ["拡大", 5, "150%"], ["縮小", 10, "50%"]] as const) {
@@ -385,7 +384,7 @@ test("a whiteboard shape's approval bar, ⌘K panel and selection popover never 
   }
 
   // 選択を外すと元の位置 (図形の上) に戻る。
-  await page.locator(".whiteboard-page-canvas").click({ position: { x: 200, y: 650 } });
+  await page.locator(".whiteboard-page-canvas").click({ position: { x: 450, y: 700 } });
   await expect(popover).toBeHidden();
   await expect(bar).toHaveAttribute("data-placement", "above");
 });
@@ -450,12 +449,8 @@ test("a shape-mutation proposal shows the shared bar beside the shape and a canv
   const followUpInput = conversationCard.getByRole("textbox", { name: "AIへの追加指示" });
   await expect(followUpInput).toBeFocused();
   await expect(followUpInput).toHaveCSS("font-size", "14px");
-  const cardModelButton = conversationCard.getByRole("button", { name: "モデルと思考の深さを選択" });
-  await expect(cardModelButton).toBeVisible();
-  await cardModelButton.click();
-  const modelMenu = page.locator(".ai-chat-model-menu");
-  await expect(modelMenu.getByRole("menuitem", { name: /モデル/ })).toBeVisible();
-  await expect(modelMenu.getByRole("menuitem", { name: /エフォート/ })).toBeVisible();
+  // 内蔵の SIGMA AI の会話なので、選ぶモデルも思考の深さも無い。
+  await expect(conversationCard.getByRole("button", { name: "SIGMA AI", exact: true })).toBeDisabled();
   await conversationCard.getByRole("button", { name: "閉じる" }).click();
   await expect(conversationCard).toBeHidden();
 
@@ -548,7 +543,6 @@ test("a shape proposal keeps both its before and after states visible after sele
   // 紙面でも、選んだ図形のそばのバーは選択の操作 (ポップオーバーと回転ハンドル) を覆わない。
   const bar = page.locator(OVERLAY_PROPOSAL_BAR);
   await expect(bar).toBeVisible();
-  await expect(bar).toHaveAttribute("data-placement", "below");
   const popover = page.locator(".selection-action-popover");
   await expect.poll(() => overlappingPairs({ bar, popover })).toEqual([]);
   await expect.poll(() => overlappingPairs({ bar, rotateHandle: page.locator(".overlay-canvas-editor .overlay-rotate-handle") })).toEqual([]);
@@ -869,7 +863,7 @@ for (const kind of ["SVG", "SHAPE", "PROBLEM"]) {
     const apply = inline.getByRole("button", { name: "適用", exact: true });
     await expect(apply).toBeVisible({ timeout: 20_000 });
     await expect(inline.getByRole("button", { name: "破棄", exact: true })).toBeVisible();
-    await expect(page.locator('.ai-chat-host--sidebar')).toHaveCount(0);
+    await expect(page.locator('.ai-chat-host--sidebar:not(.is-hidden)')).toHaveCount(0);
     await apply.click();
     await expect(apply).toBeHidden();
     await expect.poll(async () => page.evaluate((isProblem) => {

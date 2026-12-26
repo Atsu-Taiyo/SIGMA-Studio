@@ -50,11 +50,19 @@ Node.js 24を既に使っている環境では `pnpm run electron:dev` だけで
 別の保存先は `SIGMA_STUDIO_USER_DATA_DIR` で指定できます。
 Next.jsの生成物は `.next-electron` に分け、通常のブラウザ開発サーバーと分離します。
 Ctrl+Cまたはアプリの終了で、管理している開発サーバーと監視処理も終了します。
-配布版以外の起動 (`electron:dev`・`electron:preview`・Electronのe2e) では、ウィンドウを表示しても
+配布版以外の通常起動 (`electron:dev`・`electron:preview`) では、ウィンドウを表示しても
 フォーカスは奪いません。操作するときはウィンドウをクリックしてください。
-macOSで `SIGMA_STUDIO_LAUNCH_HIDDEN=1` を渡すと、アプリを隠した状態 (⌘Hと同じ) で起動します。
-描画は続くのでPlaywrightの操作とスクリーンショットはそのまま使え、Dockのアイコンで表示できます。
-Electronのe2e (`playwright.electron.config.ts`) は既定でこの状態で起動します。
+自動テスト・検証（`playwright.electron.config.ts`・`playwright.config.ts`・`layout:audit`・
+`docs:shots`・`figma:record`・`verify-sigma-studio`）では、バックグラウンドモード
+(`SIGMA_HEADLESS=1` / `SIGMA_BACKGROUND_TEST=1` / `SIGMA_STUDIO_LAUNCH_HIDDEN=1` / `--headless` /
+`--background-test`。未パッケージ実行時は `PLAYWRIGHT=1` / `NODE_ENV=test` でも有効) で起動します。macOS では起動直後に
+`app.setActivationPolicy("accessory")` と Dock 非表示を行い、すべてのウィンドウを `show: false`・
+`paintWhenInitiallyHidden: true` のまま保つため、Dock アイコンもウィンドウも出ず作業中の
+フォーカスを奪いません。Playwright 側の CDP `Emulation.setFocusEmulationEnabled` で DOM フォーカスを
+維持するため、操作とスクリーンショットはそのまま通ります。配布版 `Sigma Studio.app` の直接検証でも
+`open -a` は使わず `SIGMA_HEADLESS=1` または `--headless` を付けて実行してください。
+画面を見ながらデバッグしたいときだけ `SIGMA_SHOW_WINDOW=1` または `SIGMA_STUDIO_LAUNCH_HIDDEN=0`
+（`sv launch --show`）を指定します。
 
 配布版と同じ静的ファイル読み込みを確認する場合は `pnpm run electron:preview` を使います。
 このコマンドは通常のアプリ保存先を使うため、調査時は `SIGMA_STUDIO_USER_DATA_DIR` で
@@ -106,6 +114,10 @@ HTTPSまたはlocalhostが必要です。起動・フォーカス復帰時には
 共有相手に同じ書体が入っていなければ代替書体になるため、OSフォントへのアクセスだけで端末間の紙面一致は保証されません。
 実OSフォントでの描画・IndexedDB保存・再読込と、権限取り消しは `tests/e2e/browser-local-fonts.spec.ts` で確認します。
 
+### ブラウザの試験を動かす
+
+画面をブラウザで動かす `tests/e2e` の流し方です。いつ全件が走り、手元で何を流すかは [テスト・検証戦略](docs/testing-strategy.md) にあります。
+
 ```sh
 pnpm --filter @sigma-studio/desktop exec playwright install chromium
 pnpm --filter @sigma-studio/desktop run test:e2e tests/e2e/body-block-paste.spec.ts
@@ -114,6 +126,15 @@ pnpm --filter @sigma-studio/desktop run test:e2e tests/e2e/body-block-paste.spec
 通常はテスト設定が開発サーバーを起動します。別のサーバーを検査する場合は
 `SIGMA_STUDIO_E2E_BASE_URL` にURLを指定します。永続化や印刷を変えた場合は、
 表示だけでなく保存されたSigmaDoc、再読込、印刷結果まで確認します。
+
+CIの [Browser](.github/workflows/browser.yml) は、全件を4つに分けて実行します (1つ8〜13分)。枝を選んですぐ流すには
+`gh workflow run browser.yml --ref <枝>` を使います。
+手元で同じ条件にするには、`pnpm --filter @sigma-studio/desktop run perf:build` の後に
+`pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --workers=4` を実行します (ファイル名や `ファイル名:行番号` を足すと絞れます)。
+計測つきのビルドを使うのは、描き直しや測り直しの回数を見るテストがあり、配布と同じビルドでは数が出ないからです。
+一部のファイルは、配布と同じビルドでも実行します (一覧は [Checks](.github/workflows/checks.yml) の「Editable TeX compiled with LuaLaTeX」ジョブの最後)。
+CIでは、落ちた試験を1回だけ流し直し、1回目に落ちたものの名前を「Browser tests」の要約に出します。扱い方と、落ちた回の画面の記録の見方、
+流し直しをやめる条件は [まれに落ちる試験](apps/desktop/tests/e2e/unsteady.md) にあります。
 
 ## 共有教材専用のWeb版
 
@@ -132,6 +153,7 @@ Web版の一覧には、ログイン中の本人が読み取れる共有済み�
 編集とUndoは既存の `RendererDocumentSession` へ接続し、JSON全体をクラウドへ上書きしません。
 未送信編集のYjs journalは `sigma-studio-shared` IndexedDBにアカウント別に保持し、保存済みの文書全体とは分けます。
 通信中に閉じた場合の再送に同じ操作IDを使い、復元で世代が変わった文書へ古い未送信編集を自動送信しません。
+その未送信編集は、教材まるごとのコピーとして `sigma-studio-shared-copies` IndexedDBに残し、読み直せたことを確かめてから、journalを新しい世代で置き換えます。
 
 `pnpm run web:test` は認証と中継の境界を確認します。`pnpm run electron:build` と `pnpm run web:build` の後、
 `pnpm run test:e2e:web` で実Workerランタイム・ブラウザ・Electronを同じローカル検証用サーバーへ接続し、
@@ -172,19 +194,17 @@ CSS・フォント・画像の扱いも本番設定を通します。`dist` は�
 `test:scripts` は実際のversion CLIを一時ディレクトリで実行し、manifest同期とcheckの読取専用性を検査します。
 
 Pull Requestとmainへのpushでは [Checks](.github/workflows/checks.yml) が基本チェックと公開パッケージの
-ビルド・契約テストを実行します。`Required CI` は必須jobすべての成功を確認し、失敗・キャンセル・skip・結果の欠落では失敗します。
+ビルド・契約テストを実行します。`Required CI` は、そのPRで走るはずのjobすべての成功を確認し、失敗・キャンセル・結果の欠落や、走るはずのjobのskipでは失敗します。
 mainのマージ条件には、この集約checkと個別の必須checkを指定します。最新mainを含む変更でCIを通し、管理者・Botの迂回は許可しません。
-通常のPRでも、macOSのFile lockingとLinux・Windowsのjobを実行します。
-macOSのB4 three-column PDF、SIGMA AI packaged runtime、User journeysは、mainへのpush、
-統合PR (headブランチが `Atsu-Taiyo/integrate-` で始まるもの)、ラベル `full-ci` を付けたPR、
-リリースや手動実行 (`workflow_call`・`workflow_dispatch`) で実行します。版を上げるPRやmacOSでの確認が要る変更には `full-ci` を付けてください。
-開いているPRに後からラベルを付けたときは、次のpushかChecksの「Re-run all jobs」でmacOSの全jobが走ります。
+どの検査をいつ走らせるかは [テスト・検証戦略](docs/testing-strategy.md) にまとめています。通常のPRでは、型検査・lint・デザイン基準・
+影響を受ける単体テスト・依存の検査と、変えた場所の契約の検査だけを実行します。macOS・Windowsのjobや実アプリの試験を含む全部の検査は、
+mainへのpush、統合・配布のPR (headブランチが `Atsu-Taiyo/integrate-`・`Atsu-Taiyo/release-` で始まるもの)、ラベル `full-ci` を付けたPR、
+リリースや手動実行 (`workflow_call`・`workflow_dispatch`) で走ります。
+開いているPRに後からラベルを付けたときは、次のpushか「Re-run all jobs」で全部の検査に切り替わります。
 保存ロックはmacOS・Windows・Linuxの別jobで実プロセスの競合・終了を検査し、
 配布に使うElectronでもネイティブ依存を読み込みます。手元では
 `pnpm --filter @sigma-studio/desktop run test file-lock`で対象テストを実行できます。
 ブラウザの確認範囲と結果はPRに記載してください。
-`tests/e2e` のうちCIで動くのは `ai-parallel-run.spec.ts`・`ai-run-card-side-chat.spec.ts`・`caret-before-block-controls.spec.ts` だけです (「Editable TeX compiled with LuaLaTeX」ジョブの最後)。
-手元で同じ条件にするには、`electron:prepare` の後に `pnpm --filter @sigma-studio/desktop run test:e2e:export` へこれらのファイルを渡して実行します。
 CI定義の検査、GitHub上の実行、同梱Electronでのネイティブ機能確認、公開版・インストール済みアプリの確認は
 それぞれ分けて報告します。保存ロックを変更した場合の配布物検査と対応OSの確認も下記の配布手順に従います。
 リリース手順は [配布手順](docs/distribution.md) にあります。

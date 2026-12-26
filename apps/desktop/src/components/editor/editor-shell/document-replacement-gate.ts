@@ -14,7 +14,8 @@
  *    断っている間は文書が変わらないので、取り込んだ後に打った文字が差し替えで消えることはない。断っている間に
  *    始まった変換も、編集面が断る。
  * 4. 断った入力は数え、編集面の案内に加えて、終わったときに上の状態表示へもう一度出す (差し替えで編集面を
- *    作り直すと、編集面の案内は消える)。
+ *    作り直すと、編集面の案内は消える)。手書きの線だけは断らずに預かり、受け付けるようになったら入れる
+ *    (`keepUntilAccepting`)。
  * 5. 新しい文書を入れたら (`replace`、または `landed`) すぐ入力を受け付ける。後片付けの間は断らない (R35)。
  */
 
@@ -74,10 +75,20 @@ export interface DocumentReplacementGate<TDocument> {
   /** 入力を断った。差し替えの途中の入口がそれぞれ数え、終わったときに知らせる。 */
   noteRefusedInput(): void;
   /**
+   * 断る代わりに預かる。どの差し替えも入力を断らなくなったときに、預かった順に呼ぶ。手書きの 1 本だけが使う:
+   * 打った文字と違って 1 本ずつ独立しているので、差し替えた後の同じ教材へそのまま入れられる (MISS.md R41)。
+   */
+  keepUntilAccepting(write: () => void): void;
+  /**
    * 入力を断り、変換中でないと確かめてから返す (変換中なら断るのを解いて確定を待ち、断り直す)。変換が上限を
    * 超えて続いたら、やめたことを知らせて null。
    */
   enter(reason: DocumentReplacementReason): Promise<DocumentReplacementHold | null>;
+  /**
+   * 教材の側がもう入力を止めている短い間 (共有教材の記録の切り替え、R44) を、差し替えとして引き受ける。遅れた編集の
+   * 流し込みと変換の確定は待てない。`enter` と同じく、断った入力は知らせ、手書きの線は預かる。
+   */
+  hold(reason: DocumentReplacementReason): DocumentReplacementHold;
   /** `enter` してから `work` を走らせ、終わったら (失敗でも) 後片付けをする。`enter` が null なら走らせずに undefined。 */
   run<T>(
     reason: DocumentReplacementReason,
@@ -105,6 +116,7 @@ export function createDocumentReplacementGate<TDocument>(ports: DocumentReplacem
   const delay = ports.delay ?? defaultDelay;
   // 重なった差し替え (タブを閉じて隣を開く、開く途中に外部の変更が来る) は、それぞれが自分の間だけ断る。
   const active = new Set<{ reason: DocumentReplacementReason; locked: boolean; refused: number }>();
+  const kept: (() => void)[] = [];
   let published: DocumentReplacementReason | null = null;
 
   const lockReason = (): DocumentReplacementReason | null => {
@@ -119,9 +131,10 @@ export function createDocumentReplacementGate<TDocument>(ports: DocumentReplacem
     if (next === published) return;
     published = next;
     ports.onLockChange(next);
+    if (next === null) for (const write of kept.splice(0)) write();
   };
 
-  const enter = async (reason: DocumentReplacementReason): Promise<DocumentReplacementHold | null> => {
+  const createHold = (reason: DocumentReplacementReason) => {
     const hold = { reason, locked: false, refused: 0 };
     const refuse = (locked: boolean) => {
       hold.locked = locked;
@@ -129,6 +142,22 @@ export function createDocumentReplacementGate<TDocument>(ports: DocumentReplacem
       else active.delete(hold);
       publish();
     };
+    const landed = () => {
+      if (!hold.locked) return;
+      hold.locked = false;
+      publish();
+    };
+    const finish = () => {
+      if (!active.delete(hold)) return;
+      hold.locked = false;
+      publish();
+      if (hold.refused > 0) ports.announceRefusedInput(reason);
+    };
+    return { refuse, entered: { reason, landed, finish } satisfies DocumentReplacementHold };
+  };
+
+  const enter = async (reason: DocumentReplacementReason): Promise<DocumentReplacementHold | null> => {
+    const { refuse, entered } = createHold(reason);
     for (let waited = 0; ;) {
       ports.flushPendingEdits();
       refuse(true);
@@ -147,21 +176,7 @@ export function createDocumentReplacementGate<TDocument>(ports: DocumentReplacem
       await delay(COMPOSITION_SETTLE_MS);
       waited += COMPOSITION_SETTLE_MS;
     }
-    const landed = () => {
-      if (!hold.locked) return;
-      hold.locked = false;
-      publish();
-    };
-    return {
-      reason,
-      landed,
-      finish: () => {
-        if (!active.delete(hold)) return;
-        hold.locked = false;
-        publish();
-        if (hold.refused > 0) ports.announceRefusedInput(reason);
-      },
-    };
+    return entered;
   };
 
   return {
@@ -171,7 +186,13 @@ export function createDocumentReplacementGate<TDocument>(ports: DocumentReplacem
     noteRefusedInput: () => {
       for (const hold of active) hold.refused += 1;
     },
+    keepUntilAccepting: (write) => { kept.push(write); },
     enter,
+    hold(reason) {
+      const { refuse, entered } = createHold(reason);
+      refuse(true);
+      return entered;
+    },
     async run(reason, capture, work) {
       const hold = await enter(reason);
       if (!hold) return undefined;

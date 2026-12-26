@@ -1,0 +1,133 @@
+{
+  "version": "2.0",
+  "docId": "doc_fixed_20",
+  "metadata": {
+    "title": "版",
+    "styleUnits": {
+      "fontSize": "pt"
+    }
+  },
+  "content": [
+    {
+      "id": "a",
+      "type": "paragraph",
+      "children": [
+        {
+          "type": "text",
+          "text": "本文"
+        }
+      ]
+    },
+    {
+      "id": "b",
+      "pagination": {
+        "break": true
+      },
+      "type": "paragraph",
+      "children": [
+        {
+          "type": "text",
+          "text": "二枚目"
+        }
+      ]
+    }
+  ],
+  "outputProfiles": {
+    "student": {},
+    "teacher": {
+      "showSolutions": true,
+      "showHints": true
+    },
+    "answerBook": {
+      "includeAnswers": true,
+      "onlySolutions": true
+    }
+  },
+  "pageLayout": {
+    "preset": "A4",
+    "orientation": "portrait",
+    "pageSize": {
+      "widthMm": 210,
+      "heightMm": 297
+    },
+    "marginsMm": {
+      "top": 18,
+      "right": 17,
+      "bottom": 18,
+      "left": 17
+    },
+    "flow": {
+      "type": "columns",
+      "columnCount": 1,
+      "columnGapMm": 8
+    },
+    "header": {
+      "enabled": false,
+      "heightMm": 8,
+      "offsetMm": 5,
+      "showOnFirstPage": true,
+      "blocks": [
+        {
+          "type": "paragraph",
+          "id": "page_header_running_body",
+          "children": [
+            {
+              "type": "text",
+              "text": "{title}"
+            }
+          ]
+        }
+      ]
+    },
+    "footer": {
+      "enabled": false,
+      "heightMm": 8,
+      "offsetMm": 5,
+      "showOnFirstPage": true,
+      "blocks": [
+        {
+          "type": "paragraph",
+          "id": "page_footer_running_body",
+          "children": [
+            {
+              "type": "text",
+              "text": "{page}"
+            }
+          ],
+          "align": "center"
+        }
+      ]
+    },
+    "overlay": {
+      "overlaySnapshot": {
+        "version": 1,
+        "shapes": [
+          {
+            "id": "figure",
+            "type": "geo",
+            "x": 0,
+            "y": 0,
+            "anchor": {
+              "type": "block",
+              "blockId": "a",
+              "dy": 10,
+              "dx": 0
+            },
+            "props": {
+              "w": 40,
+              "h": 20,
+              "geo": "rectangle",
+              "fill": "none",
+              "color": "black",
+              "labelColor": "black",
+              "dash": "solid",
+              "size": "m"
+            }
+          }
+        ],
+        "assets": {}
+      }
+    }
+  },
+  "updatedAt": "2026-12-01T00:00:00.000Z"
+}

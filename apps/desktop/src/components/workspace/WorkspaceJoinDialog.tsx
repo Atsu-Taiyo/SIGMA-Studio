@@ -6,6 +6,7 @@ import { Inline, Stack } from "@/components/ui/layout";
 import { TextField } from "@/components/ui/TextField";
 import { Checkbox } from "@/components/ui/Checkable";
 import { getDesktopBridge } from "@/lib/desktop-bridge";
+import { ipcFailureReason } from "@/lib/ipc-failure-reason";
 import { useT } from "@/lib/i18n/react";
 import type { CatalogSharingDetails, SharedCatalogBridge } from "@/lib/runtime/shared-catalog";
 import type { SharedLink } from "@/features/collaboration/model/share-link";
@@ -24,13 +25,13 @@ const JOIN_ERROR_COPY = {
  * with the same ACCESS_DENIED, so those share one message that names them all.
  */
 function joinError(cause: unknown, invited: boolean): JoinError {
-  const message = cause instanceof Error ? cause.message : "";
+  const code = ipcFailureReason(cause);
   // The owner's plan decides the seat count; the invitee cannot upgrade it away.
-  if (message.includes("PARTICIPANT_LIMIT")) return "participantLimit";
-  if (message.includes("INVALID_LINK")) return "invalidLink";
-  if (/CATALOG_OFFLINE|NETWORK_UNAVAILABLE|AUTH_PROVIDER|HTTP_5\d\d|fetch failed/.test(message)) return "offline";
-  if (invited && /ACCESS_DENIED|INVITE_UNAVAILABLE|INVITE_CONSUMED/.test(message)) return "invitationRefused";
-  if (!invited && message.includes("TARGET_UNAVAILABLE")) return "noAccess";
+  if (code === "PARTICIPANT_LIMIT") return "participantLimit";
+  if (code === "INVALID_LINK") return "invalidLink";
+  if (/^(?:CATALOG_OFFLINE|NETWORK_UNAVAILABLE|AUTH_PROVIDER_[A-Z_]+|HTTP_5\d\d|fetch failed)$/.test(code)) return "offline";
+  if (invited && ["ACCESS_DENIED", "INVITE_UNAVAILABLE", "INVITE_CONSUMED"].includes(code)) return "invitationRefused";
+  if (!invited && code === "TARGET_UNAVAILABLE") return "noAccess";
   return "failed";
 }
 
@@ -98,7 +99,7 @@ export function WorkspaceJoinDialog({ onClose, onJoined, initialValue = "" }: {
         else await onJoined(joined);
       }
     } catch (cause) {
-      if (!alive.current || (cause instanceof Error && cause.message.includes("AUTH_CANCELLED"))) return;
+      if (!alive.current || ipcFailureReason(cause) === "AUTH_CANCELLED") return;
       setError(joinError(cause, Boolean(invitation)));
     } finally { if (alive.current) { setBusy(false); setSigningIn(false); } }
   };

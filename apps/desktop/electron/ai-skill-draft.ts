@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import readline from "node:readline";
 
-import { spawnCliProcess } from "./cli-spawn";
+import { killCliProcessTree, spawnCliProcess } from "./cli-spawn";
 import { buildCodexChildEnv, type CodexAppServerClient } from "./codex-app-server-client";
 import type { ClaudeStreamClient } from "./claude-stream-client";
 import type { GeminiHeadlessClient } from "./gemini-headless-client";
@@ -523,6 +523,11 @@ export function cancelAiSkillDraftCodexRun(runId: string): boolean {
   }
   entry.markCancelled();
   return true;
+}
+
+/** アプリの終了時に、動いている Codex の生成を止める。止めないと、アプリが終わった後も codex だけが動き続ける。 */
+export function stopCodexDrafts(): void {
+  for (const { proc } of activeCodexDraftProcs.values()) killCliProcessTree(proc);
 }
 
 export interface CodexExecJsonLineResult {

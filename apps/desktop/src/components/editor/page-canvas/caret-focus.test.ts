@@ -95,6 +95,26 @@ describe("a click from the shape canvas into the text", () => {
     expect(words.data).toBe("abcZdef");
   });
 
+  it("leaves the text to the next press when one has begun", () => {
+    focusUnderlyingEditorAtPoint({ x: 10, y: 10 });
+    canvas.style.setProperty("pointer-events", "none");
+    // The second press of a double click: it goes to the text itself and selects a word.
+    text.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    window.getSelection()!.setBaseAndExtent(words, 2, words, 5);
+    twoFrames();
+    expect(clicks).toEqual([]);
+    expect(window.getSelection()!.toString()).toBe("cde");
+  });
+
+  it("passes the click after keys that did not reach the text", () => {
+    vi.mocked(document.elementsFromPoint).mockImplementation(() => [canvas, document.body]);
+    focusUnderlyingEditorAtPoint({ x: 10, y: 10 });
+    canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "Z", bubbles: true }));
+    canvas.style.setProperty("pointer-events", "none");
+    twoFrames();
+    expect(clicks).toEqual(["mousedown", "click"]);
+  });
+
   it("waits for the canvas to step aside when no text is under it", () => {
     vi.mocked(document.elementsFromPoint).mockImplementation(() => [canvas, document.body]);
     focusUnderlyingEditorAtPoint({ x: 10, y: 10 });

@@ -5,8 +5,9 @@ import type { DocumentChange } from "@/components/editor/editor-shell/types";
 import { scrollToShownElement } from "@/components/editor/page-canvas/visible-block-pieces";
 import { shouldDispatchSearchQuery } from "@/components/editor/search-query-dispatch";
 import { setLatestSearchQuery } from "@/components/tiptap/search-highlight-extension";
-import { type SigmaDocument } from "@/features/document";
+import { inlineNodesToPlainText,type InlineNode,type SigmaBlock,type SigmaDocument } from "@/features/document";
 import { countTextMatches,findFirstBlockWithText,replaceInDocument } from "@/features/text-editing";
+import { findBlock,updateBlockInDocument,type EditableBlock } from "@/lib/document-tree";
 import { useEffect,useMemo,useRef,useState } from "react";
 import { tEditor } from "./editor-translations";
 
@@ -49,6 +50,33 @@ function scrollToMatch(blockId: string, query: string): void {
   const block = window.document.getElementById(blockId);
   const target = block?.querySelector<HTMLElement>(".search-match-highlight") ?? block;
   if (target) scrollToShownElement(target);
+}
+
+/** ブロックが自分で持つ文字。中に持つブロックは、それぞれの id で探される。 */
+function ownText(block: EditableBlock | null): InlineNode[] {
+  switch (block?.type) {
+    case "section": return [{ type: "text", text: block.title }];
+    case "boxBlock": return block.title ?? [];
+    case "heading": case "paragraph": case "listItem": return block.children;
+    default: return [];
+  }
+}
+
+/** ブロックが自分で持つ文字の、`from` 文字目から後ろの最初の 1 つを換える (数式は 1 文字と数え、中は換えない)。`end` は換えた後の文字の終わり。 */
+function replaceOne(block: EditableBlock | null, query: string, by: string, from: number): { block: EditableBlock; at: number; end: number } | null {
+  const children = ownText(block), textOf = (child: InlineNode) => child.type === "text" ? child.text : "\n";
+  const at = children.map(textOf).join("").indexOf(query, from), to = at + query.length;
+  if (!block || at < 0) return null;
+  let end = 0;
+  const next = children.map((child) => {
+    const start = end, text = textOf(child);
+    end += text.length;
+    if (child.type !== "text" || end <= at || start >= to) return child;
+    // 書式の切れ目をまたぐ所は、始まりの文字の書式で換える。
+    return { ...child, text: text.slice(0, Math.max(0, at - start)) + (start <= at ? by : "") + text.slice(to - start) };
+  });
+  const own = block.type === "section" ? { title: inlineNodesToPlainText(next) } : block.type === "boxBlock" ? { title: next } : { children: next };
+  return { block: { ...block, ...own } as EditableBlock, at, end: at + by.length };
 }
 
 interface SearchCommandPorts {
@@ -104,17 +132,42 @@ export function useDocumentSearchCommands({ document, selectedId, searchQuery, r
     setStatusMessage(tEditor("status.searchResultSelected"));
   };
 
+  /** 換えた後のブロックの文字と、換えた所の終わり。その文字のままなら続きはその後ろから探し、換えた後の文字をもう一度換えない。 */
+  const replacedRef = useRef(new Map<string, number>());
+  /** いま見せている所 (選んでいるブロック) から数えて最初の 1 つだけを換えて、次の 1 つを見せる。続けて押すと、そこが換わる。 */
   const replaceNext = () => {
-    const match = findFirstBlockWithText(document.content, searchQuery, selectedId, "next", hiddenBlockIds);
-    if (!match) {
+    const query = searchQuery.trim();
+    const textOf = (block: EditableBlock | null) => [block?.id, query, replaceText, inlineNodesToPlainText(ownText(block))].join("\n");
+    /** `from` のブロックから数えて最初の、まだ換えていない 1 つ。最後まで来たら、残っている先頭へ回る。 */
+    const replaceFrom = (from: string | null, searched: SigmaDocument) => {
+      // 数式の中は換えられないので、探す所から外す。
+      const content = JSON.parse(JSON.stringify(searched.content, (key, value) => key === "tex" ? "\n" : value)) as SigmaBlock[];
+      const find = (id: string | null, direction: "next" | "previous") => findFirstBlockWithText(content, query, id, direction, hiddenBlockIds)?.id;
+      const next = find(from, "next");
+      // `from` に (紙面に出ている) 換える文字があれば、次の所の 1 つ前がそれになる。
+      const first = next && find(next, "previous") === from ? from : next, seen = new Set<string>();
+      for (let id = first; id && !seen.has(id); id = find(id, "next")) {
+        const block = findBlock(searched, id), replaced = replaceOne(block, query, replaceText, replacedRef.current.get(textOf(block)) ?? 0);
+        if (replaced) return replaced;
+        seen.add(id);
+      }
+      return null;
+    };
+    const replaced = replaceFrom(selectedId, document);
+    if (!replaced) {
       setStatusMessage(tEditor("status.nothingToReplace"));
       return;
     }
 
-    if (commitDocumentChange((current) => replaceInDocument(current, searchQuery, replaceText, false, { skipBlockIds: skippedBlockIds })) === false) {
+    const { block: { id }, at, end } = replaced;
+    const replace = (searched: SigmaDocument) => updateBlockInDocument(searched, id, (block) => replaceOne(block, query, replaceText, at)?.block ?? block);
+    if (commitDocumentChange(replace) === false) {
       return;
     }
-    setSelectedId(match.id);
+    replacedRef.current.set(textOf(replaced.block), end);
+    const shown = replaceFrom(id, replace(document))?.block.id ?? id;
+    setSelectedId(shown);
+    scrollToMatch(shown, searchQuery);
     setStatusMessage(tEditor("status.replacedOne"));
   };
 

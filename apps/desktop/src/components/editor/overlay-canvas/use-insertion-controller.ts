@@ -60,8 +60,10 @@ export interface Dependencies {
   shapesRef: RefObject<OverlayShape[]>;
   canvasWidthRef: RefObject<number>;
   canvasHeightRef: RefObject<number>;
-  suppressNextSaveRef: RefObject<boolean>;
+  explicitlySavedShapeStatesRef: RefObject<WeakSet<OverlayShape[]>>;
   insertedTableFocusRef: RefObject<string | null>;
+  /** A text box was placed, and nothing is written in it yet (`useNewTextBoxes`). */
+  onTextBoxPlaced: (id: OverlayShapeId) => void;
   setShapes: Dispatch<SetStateAction<OverlayShape[]>>;
   selectKnownShape: (shape: OverlayShape, options?: { editing?: boolean; }) => void;
   commitOverlayChangeNow: (options?: OverlayChangeOptions) => void;
@@ -77,8 +79,9 @@ export function useOverlayInsertionController({
   shapesRef,
   canvasWidthRef,
   canvasHeightRef,
-  suppressNextSaveRef,
+  explicitlySavedShapeStatesRef,
   insertedTableFocusRef,
+  onTextBoxPlaced,
   setShapes,
   selectKnownShape,
   commitOverlayChangeNow,
@@ -102,7 +105,7 @@ export function useOverlayInsertionController({
       resolvedTool,
       start,
       end,
-      createOverlayShapeId(),
+      resolvedTool.draftShapeId ?? createOverlayShapeId(),
       points,
       closed,
       pickStyleDefaultsForInsert(resolvedTool.command, readRememberedShapeStyle()),
@@ -173,9 +176,10 @@ export function useOverlayInsertionController({
     nextShapes = normalizeOverlayGroups(nextShapes);
     shapesRef.current = nextShapes;
     if (isOverlayRichTextShape(insertedShape)) {
-      suppressNextSaveRef.current = true;
+      explicitlySavedShapeStatesRef.current.add(nextShapes);
     }
     if (insertedShape.type === TABLE_SHAPE_TYPE) insertedTableFocusRef.current = insertedShape.id;
+    if (insertedShape.type === "text") onTextBoxPlaced(insertedShape.id);
     setShapes(nextShapes);
     selectKnownShape(insertedShape, { editing: isOverlayRichTextShape(insertedShape) });
     if (isOverlayRichTextShape(insertedShape)) {
@@ -184,7 +188,7 @@ export function useOverlayInsertionController({
       queueOverlaySave();
     }
     return insertedShape.id;
-  }, [canvasHeightRef, canvasWidthRef, commitOverlayChangeNow, focusedGroupIdRef, insertedTableFocusRef, lastCalloutCornerRadiusRef, queueOverlaySave, selectKnownShape, setShapes, shapesRef, suppressNextSaveRef]);
+  }, [canvasHeightRef, canvasWidthRef, commitOverlayChangeNow, explicitlySavedShapeStatesRef, focusedGroupIdRef, insertedTableFocusRef, lastCalloutCornerRadiusRef, onTextBoxPlaced, queueOverlaySave, selectKnownShape, setShapes, shapesRef]);
 
   /**
    * Creates a chart from an existing table and selects it.

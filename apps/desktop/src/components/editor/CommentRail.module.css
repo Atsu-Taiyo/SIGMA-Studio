@@ -1,8 +1,8 @@
 /* キャンバスの右上に浮かぶカードの並び。サイドバーの内容のカードの下に、コメントを積む。
-   余白はスペーシングトークンだけを使う。サイドバーを開いている間は、その左へ避ける。 */
+   余白はスペーシングトークンだけを使う。ポケットを開いている間はその下から、サイドバーを開いている間はその左に並べる。 */
 .rail {
   position: fixed;
-  top: calc(var(--editor-chrome-height) + var(--space-md));
+  top: calc(var(--editor-chrome-height) + var(--editor-pocket-height) + var(--space-md));
   right: calc(var(--right-dock-column, 0px) + var(--space-lg));
   bottom: calc(var(--editor-statusbar-height) + var(--space-md));
   z-index: 92;
@@ -13,6 +13,12 @@
   gap: var(--space-sm);
   /* 空いている所は本文の操作をさえぎらない。カードだけが操作を受ける。 */
   pointer-events: none;
+}
+
+/* 右上に「手書きツール」の丸いボタン (34px) がある間は、その下から始める。カードの操作の列・小さなアイコン・
+   たたむボタン・サイドバーのカードの、どれもボタンに隠れない。 */
+:global(.notebook-activate) ~ .rail {
+  top: calc(var(--editor-chrome-height) + var(--editor-pocket-height) + var(--space-md) + 34px + var(--space-xs));
 }
 
 /* ホワイトボードは右下にズームの操作があるので、カードの一覧がそこへ被らないよう下を空ける。 */
@@ -54,6 +60,8 @@
   /* 上に出る操作バー (34px) もスクロール領域に含め、先頭カードで切らない。 */
   padding: calc(var(--space-sm) + 34px) var(--space-sm) var(--space-lg);
   scroll-padding-top: calc(var(--space-sm) + 34px);
+  /* 選んだカードを、続きがあるときの下の縁の薄れ (32px) に掛けない。 */
+  scroll-padding-bottom: var(--space-2xl);
   scrollbar-width: thin;
   overscroll-behavior: contain;
   pointer-events: auto;
@@ -110,6 +118,11 @@
 .rail[data-compact="true"] {
   width: 40px;
   align-items: flex-end;
+}
+
+/* 小さなアイコンの中心を、上の「手書きツール」の丸いボタンの中心にそろえる。 */
+:global(.notebook-activate) ~ .rail[data-compact="true"] {
+  right: calc(var(--right-dock-column, 0px) + var(--space-xl) - 1px);
 }
 
 .rail[data-compact="true"] .peekSlot {

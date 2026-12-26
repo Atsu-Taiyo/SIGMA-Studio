@@ -108,6 +108,16 @@ describe("buildShapeActionMenu: what each kind of selection offers", () => {
     for (const id of quickShapeActions(entries)) expect(full.has(id)).toBe(true);
   });
 
+  it("counts a group as one figure when its members are listed with it, as the selection card does", () => {
+    const members = ["a", "b", "c"].map((id) => ({ ...rect, id, parentId: "group" }) as OverlayShape);
+    // The format of the members is offered as well; what depends on the number of figures is that of the group alone.
+    expect(outline(buildShapeActionMenu({ ...base, shapes: [group, ...members] })))
+      .toEqual(["stroke,fill,lineStyle", "—", "ungroup", "—", ...COMMON_TAIL]);
+    const withAnother = outline(buildShapeActionMenu({ ...base, shapes: [group, ...members, rect] }));
+    expect(withAnother).toEqual(expect.arrayContaining(["group", "ungroup", expect.stringContaining("align {")]));
+    expect(withAnother).not.toContain("distribute.horizontal");
+  });
+
   it("offers nothing without a selection", () => {
     expect(buildShapeActionMenu({ ...base, shapes: [] })).toEqual([]);
   });

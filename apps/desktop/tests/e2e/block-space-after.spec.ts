@@ -5,6 +5,7 @@ import { sampleDocument } from "@/lib/sample-document";
 import type { SigmaDocument } from "@/types/sigma-doc";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { openEditor } from "./open-editor";
 
 const SPACE_AFTER_PX = 40;
 
@@ -41,8 +42,7 @@ test("a paragraph's space below pushes the next block down, not itself", async (
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createSpaceAfterDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   await expect(page.locator('.page-flow [data-sigma-doc-id="p_after"]')).toBeVisible();
 
@@ -68,8 +68,7 @@ test("the space below is drawn in a two-column flow too", async ({ page }) => {
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createTwoColumnSpaceAfterDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   await expect.poll(async () => page.locator(".page-column-guides span").count()).toBeGreaterThan(0);
   await expect(page.locator('.page-flow [data-sigma-doc-id="p_col_after"]')).toBeVisible();
@@ -93,8 +92,7 @@ test("a list's space below does not leak into its own items", async ({ page }) =
   test.setTimeout(60_000);
 
   await installDesktopRuntimeMock(page, createListSpaceAfterDocument());
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   await expect(page.locator('.page-flow [data-sigma-doc-id="p_list_after"]')).toBeVisible();
 

@@ -34,8 +34,17 @@ test("link hover actions coexist with editing, QR insertion and the real browser
     await expect(card.locator("[data-action]")).toHaveCount(3);
     await page.screenshot({ path: testInfo.outputPath("link-hover.png") });
     await card.locator('[data-action="browser"]').click();
+    // A link leaves the app only after the reader has seen where it goes.
+    const confirm = async () => {
+      const dialog = page.getByRole("dialog", { name: "リンク先を確認" });
+      await expect(dialog).toContainText("https://example.com/");
+      await dialog.getByRole("button", { name: "確認して外部アプリで開く", exact: true }).click();
+      await expect(dialog).toBeHidden();
+    };
+    await confirm();
     await expect.poll(opened).toEqual(["https://example.com/"]);
     await link.click({ modifiers: [process.platform === "darwin" ? "Meta" : "Control"] });
+    await confirm();
     await expect.poll(opened).toHaveLength(2);
     await link.hover();
     await card.locator('[data-action="sigma"]').click();

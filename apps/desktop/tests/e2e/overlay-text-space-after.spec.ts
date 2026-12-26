@@ -5,6 +5,8 @@ import type { SigmaDocument } from "@/types/sigma-doc";
 
 import { grabShapeFromBody } from "./body-overlay-entry";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { nextFrame } from "./frames";
+import { openEditor, waitForSteadyLayout } from "./open-editor";
 import { selectUiOptionInPage } from "./ui-select";
 
 /**
@@ -117,7 +119,8 @@ async function openAndEnterEditing(page: Page, doc: SigmaDocument): Promise<Loca
   // 選んだだけの段階ではつまみを出さない (編集に入ってから)。
   await expect(page.getByTestId("overlay-text-space-handle")).toHaveCount(0);
   await page.mouse.click(point.x, point.y);
-  await expect(shape.locator(".ProseMirror")).toBeVisible();
+  // 編集の欄へフォーカスが入るのは次のコマ。先につまみへ移すと、後から取り返される。
+  await expect(shape.locator(".ProseMirror")).toBeFocused();
   return shape;
 }
 
@@ -186,8 +189,8 @@ async function grabAndDrag(page: Page, handle: Locator, distance: number, rotati
   for (let step = 1; step <= steps; step += 1) {
     const travelled = (distance * step) / steps;
     await page.mouse.move(x - Math.sin(rotation) * travelled, y + Math.cos(rotation) * travelled);
-    // 1 フレーム以上空ける (まとめて投げるとブラウザが畳み、追従を観測できない)。
-    await page.waitForTimeout(24);
+    // 描かれるのを待ってから次へ動かす (まとめて投げるとブラウザが畳み、追従を観測できない)。
+    await nextFrame(page, 2);
   }
 }
 
@@ -268,6 +271,33 @@ test("dragging moves the next paragraph live, grows the shape, commits once and 
   // やり直しで戻る。
   await page.keyboard.press("ControlOrMeta+Shift+Z");
   await expect.poll(async () => (await screenTops(page, shape))[1]).toBeCloseTo(topsBefore[1] + DRAG_SCREEN_PX, 0);
+});
+
+test("a drag that rests on its way is one step of undo", async ({ page }) => {
+  const shape = await openAndEnterEditing(page, createDocument());
+  const editor = shape.locator(".ProseMirror");
+  await expect(editor).toBeFocused();
+  await page.keyboard.type("Q");
+  await expect(editor).toContainText("Q");
+  const lowerOffset = async () => (await readGeometry(page, shape)).paragraphOffsets[1];
+  const before = await lowerOffset();
+  const handle = await hoverUpperParagraph(page, shape);
+
+  await grabAndDrag(page, handle, DRAG_SCREEN_PX / 2, 0);
+  // 途中で手を止める。図形の変更は 250ms 静かなら保存されるので、それより長く。
+  await page.waitForTimeout(400);
+  const halfway = (await handle.boundingBox())!;
+  await page.mouse.move(halfway.x + halfway.width / 2, halfway.y + halfway.height / 2 + DRAG_SCREEN_PX / 2);
+  await expect.poll(lowerOffset).toBeGreaterThan(before + DRAG_SCREEN_PX / 2 + 5);
+  await page.waitForTimeout(400);
+  await page.mouse.up();
+
+  await page.keyboard.press("ControlOrMeta+Z");
+  await expect.poll(lowerOffset).toBe(before);
+  await expect(editor).toContainText("Q");
+  // 次の 1 回は、引く前の入力を戻す。途中の高さが保存されていると、ここで何も戻らない。
+  await page.keyboard.press("ControlOrMeta+Z");
+  await expect(editor).not.toContainText("Q");
 });
 
 test("the static view, and a reloaded document, put the paragraphs where the editor did", async ({ page }) => {
@@ -363,11 +393,9 @@ test("Escape while dragging puts the space back and writes nothing", async ({ pa
 test("keeps the same drag distance at 150% zoom", async ({ page }) => {
   test.setTimeout(90_000);
   await installDesktopRuntimeMock(page, createDocument());
-  await page.goto("/");
-  await page.locator(".startup-splash").waitFor({ state: "hidden", timeout: 15_000 }).catch(() => undefined);
-  await page.waitForTimeout(1000);
+  await openEditor(page);
   await selectUiOptionInPage(page, "ズーム", "150");
-  await page.waitForTimeout(800);
+  await waitForSteadyLayout(page);
   const shapeLocator = page.locator(`.overlay-shape-text[data-overlay-shape-id="${SHAPE_ID}"]`);
   await expect(shapeLocator).toBeVisible();
   await shapeLocator.scrollIntoViewIfNeeded();
@@ -375,7 +403,7 @@ test("keeps the same drag distance at 150% zoom", async ({ page }) => {
   const point = { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
   await grabShapeFromBody(page, point);
   await page.mouse.click(point.x, point.y);
-  await expect(shapeLocator.locator(".ProseMirror")).toBeVisible();
+  await expect(shapeLocator.locator(".ProseMirror")).toBeFocused();
 
   const before = await readGeometry(page, shapeLocator);
   expect(before.scale).toBeGreaterThan(1.4);

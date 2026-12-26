@@ -287,33 +287,4 @@ describe("ui-layout-preference", () => {
       });
     });
   });
-
-  describe("shouldShowUiLayoutOnboarding", () => {
-    const READY = {
-      onboardingCompleted: false,
-      isDesktopApp: true,
-      isEmbedded: false,
-      appReady: true,
-    };
-
-    it("shows the onboarding only when every condition is met", () => {
-      expect(mod.shouldShowUiLayoutOnboarding(READY)).toBe(true);
-    });
-
-    it("hides the onboarding once it has been completed", () => {
-      expect(mod.shouldShowUiLayoutOnboarding({ ...READY, onboardingCompleted: true })).toBe(false);
-    });
-
-    it("hides the onboarding outside the desktop app", () => {
-      expect(mod.shouldShowUiLayoutOnboarding({ ...READY, isDesktopApp: false })).toBe(false);
-    });
-
-    it("hides the onboarding when embedded in a host", () => {
-      expect(mod.shouldShowUiLayoutOnboarding({ ...READY, isEmbedded: true })).toBe(false);
-    });
-
-    it("hides the onboarding until the app reports it is ready", () => {
-      expect(mod.shouldShowUiLayoutOnboarding({ ...READY, appReady: false })).toBe(false);
-    });
-  });
 });

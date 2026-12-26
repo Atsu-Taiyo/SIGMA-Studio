@@ -328,6 +328,58 @@ const REFUSALS: Record<RefusalReasonCode | DatabaseCode, ReasonEntry> = {
     retryable: true,
     nextAction: ASK_AGAIN_LATER,
   },
+  CATALOG_COPY_UNSUPPORTED: {
+    message: "手書きのある教材は、まだ共有フォルダの中で複製できません。",
+    retryable: false,
+    nextAction: "利用者に、アプリで開いて別名で保存してから共有するよう伝えてください。",
+  },
+  INK_SET_PENDING: {
+    message: "この共有教材の手書きがまだそろっていないため、版を保存できません。",
+    retryable: true,
+    nextAction: "数秒待ってから、同じ引数で再試行してください。",
+  },
+  INK_PIN_INVALID: {
+    message: "手書きの線の置き場所が、この教材では使えません (枠の無い図形への固定、ホワイトボードでの文字への固定など)。",
+    retryable: false,
+    nextAction: "線の置き場所を変えずに編集し直すか、利用者に伝えてください。",
+  },
+  INK_CHUNK_REQUIRED: notSent("手書きのまとまりより先に届いた層の受け付け"),
+  INK_CHUNK_LIMIT: notSent("手書きのまとまりの書き込み"),
+  INK_SET_GONE: notSent("手書きの組の読み込み"),
+  INK_LAYER_HAS_STROKES: {
+    message: "手書きの線が残っているページや層は、CLI からは消せません。",
+    retryable: false,
+    nextAction: "手書きのあるページや層を消さずに編集し直すか、利用者にアプリで消してもらってください。",
+  },
+  INK_CHUNK_CHANGED: notSent("手書きのまとめた書き込み"),
+  INK_CHUNK_UNPLACED: notSent("手書きのまとめた書き込み"),
+  INK_COMMIT_LIMIT: notSent("手書きのまとめた書き込み"),
+  INK_LAYER_DUPLICATE: notSent("手書きのまとめた書き込み"),
+  INK_STROKE_ID_TAKEN: notSent("手書きのまとめた書き込み"),
+  INK_UNPLACE_MISMATCH: notSent("手書きのまとめた書き込み"),
+  OVERLAY_CONTAINER_CHANGED: {
+    message: "2.1 以上の共有教材では、図形の入れ物 (pageLayout.overlay.overlaySnapshot.shapes) を作る・置き換える・消す編集は受け付けられません。何も保存されていません。",
+    retryable: false,
+    nextAction: "図形の一覧の中だけを変える編集にするか、利用者に伝えてください。",
+  },
+  MISSING_OVERLAY_SHAPE_LIST: {
+    message: "2.1 以上の共有教材の最初の状態に、図形の入れ物 (pageLayout.overlay.overlaySnapshot.shapes) がありません。",
+    retryable: false,
+    nextAction: "アプリを新しくしてから、共有をやり直してください。",
+  },
+  EARLIER_UPDATE_MISSING: {
+    message: "この更新より前の更新が、まだサーバーに届いていません。何も保存されていません。",
+    retryable: true,
+    nextAction: "教材を読み直してから、同じ編集をもう一度送ってください。",
+  },
+  INK_SET_INCOMPLETE: notSent("版の復元と 新しい形式への移行"),
+  ALREADY_UPGRADED: notSent("新しい形式への移行"),
+  UPGRADE_CHANGES_CONTENT: notSent("新しい形式への移行"),
+  VERSION_UPGRADE_REQUIRED: {
+    message: "この変更には共有教材の形式の更新が必要です。何も保存されていません。",
+    retryable: false,
+    nextAction: "現在の形式で使える内容に編集し直すか、利用者にアプリの共有の詳細から形式を更新してもらってください。",
+  },
 
   // Parts of the server this CLI never calls.
   ADMIN_REQUIRED: notSent("参加者と招待の管理"),

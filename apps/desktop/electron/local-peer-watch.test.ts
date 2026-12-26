@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createBlankDocument } from "@/lib/blank-document";
 import type { SigmaDocument } from "@/types/sigma-doc";
 import { LocalSigmaDocStore } from "./local-sigma-doc-store";
+import { saveFailureMessage } from "./save-failure";
 
 function edit(document: SigmaDocument, text: string): SigmaDocument {
   return {
@@ -16,7 +17,7 @@ function edit(document: SigmaDocument, text: string): SigmaDocument {
 describe("one revision per distinct local save with active filesystem observers", () => {
   let profile: string;
   let writer: LocalSigmaDocStore;
-  const stops: (() => void)[] = [];
+  const stops: (() => Promise<void>)[] = [];
 
   beforeEach(async () => {
     profile = await fs.mkdtemp(path.join(os.tmpdir(), "sigma-peer-watch-"));
@@ -26,7 +27,7 @@ describe("one revision per distinct local save with active filesystem observers"
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    for (const stop of stops.splice(0)) stop();
+    await Promise.all(stops.splice(0).map(stop => stop()));
     await fs.rm(profile, { recursive: true, force: true });
   });
 
@@ -69,7 +70,11 @@ describe("one revision per distinct local save with active filesystem observers"
       const saved = await writer.saveDocument(file.fileId, edited, { expectedRevision: file.revision });
       vi.restoreAllMocks();
       if (mode === "save") expect(saved).toMatchObject({ ok: true, revision });
-      else expect(saved).toMatchObject({ ok: false, error: "ledger not committed" });
+      else {
+        // The user reads what to do next; which step failed is in the log.
+        expect(saved).toEqual({ ok: false, error: saveFailureMessage(new Error("ledger not committed")) });
+        expect(await fs.readFile(path.join(profile, "data", "logs", "ledger.log"), "utf8")).toContain("ledger not committed");
+      }
     }
 
     await Promise.all(observed.map(wait => wait(file.fileId)));
@@ -87,6 +92,22 @@ describe("one revision per distinct local save with active filesystem observers"
     const next = await writer.saveDocument(file.fileId, edit(edited, "BC"), { expectedRevision: revision });
     expect(next).toMatchObject({ ok: true, revision: revision + 1 });
     expect(JSON.parse(await fs.readFile(body, "utf8")).content).toEqual(edit(document, "BC").content);
+  });
+
+  it("releases the ledger lock before stopping from a document notification", async () => {
+    const { file, document } = await seed();
+    const peer = new LocalSigmaDocStore(profile);
+    const stopped = new Promise<void>(resolve => {
+      const stop = peer.watch(event => {
+        if (event.type === "document" && event.fileId === file.fileId) resolve(stop());
+      });
+      stops.push(stop);
+    });
+    const body = writer.documentBodyPath(file);
+    await fs.writeFile(body + ".other", JSON.stringify(edit(document, "B")));
+    await fs.rename(body + ".other", body);
+    await stopped;
+    expect(await fs.readdir(path.join(profile, "data", "locks"))).not.toContain("library.lock");
   });
 
   it("keeps the initial revision of a new material created in another store", async () => {

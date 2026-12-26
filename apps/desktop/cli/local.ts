@@ -4,12 +4,14 @@ import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { pruneUnusedDocumentOverlayAssets, type SigmaDocument } from "@/features/document";
+import { isNewerSigmaDocVersion } from "@/features/document/model/version";
 import { scanLocalDirectory, type LocalDirectoryScan, type LocalSkippedEntry } from "./local-files";
 import { organizeLocal } from "./local-organize";
 import { createLocalDocument } from "./local-create";
+import { resolveTemplateForLocalCreate } from "./templates";
 import { fitDocument, formulaWarnings, inspectDocument, insertImage, localMaterial, previewClips } from "./local-layout";
 import { planTypography } from "./local-typography";
-import { sigmaDocumentContentFingerprint } from "@/lib/document-equivalence";
+import { wholeDocumentFingerprint } from "@/lib/whole-document-equivalence";
 import { AiEditSessionDraftSchema } from "@/lib/ai/sigma-doc-edit-schema";
 import { hasUnknownFigures } from "@/lib/figure-compatibility";
 import { createTranslator } from "@/lib/i18n";
@@ -40,14 +42,14 @@ import { isPublicDocumentTool, readFormattingNote } from "./shared-tools";
 export const localHelp = {
   usage: "local actions <file.sigma> <id> [id ...] | local create|read|call|image|fit|check|pdf|preview <file.sigma> [--allow-loss] | local typography <file.sigma> textbook|juku-print|tex-print (--dry-run [--paper] | --revision <n>) | local math-labels <file.sigma> [--input <json> | --input-file <path>] (--dry-run [--paper] | --revision <n>) | local tools [name] | local list <directory> [--recursive] | local search <directory> <query> [--recursive] [--scope all|problems] | local lint <file.sigma|directory> [--recursive] [--input-file rules.json] | local organize <root> mkdir|rename|move|copy|delete <source> [destination] [--dry-run] [--yes]",
   summary: "手元の .sigma を開きます。ログインは不要です。local list と local search は指定したディレクトリの .sigma だけを読み、リンクをたどりません。search は題名・本文・問題を検索し、--scope problems で問題だけに絞れます。local organize は指定したフォルダの中で .sigma の整理（mkdir・rename・move・copy・delete）を行います。source と destination はフォルダからの相対パスで、リンクはたどりません。move と copy は既存の項目を上書きせず、delete は --yes を付けるまで削除しません。--dry-run は変更内容と衝突だけを確認します。local lint は .sigma または指定したディレクトリの .sigma を読み取り専用で検査し、ログインも書き込みも行いません。--input-file で consistencyRules 形式のルールを指定でき、既定のルール要約・例外・各ファイルの識別子と相対パス・問題とブロックの ID・期待値と実際値・変わらない revision・検査を飛ばしたファイルを返します。編集には read の revision を expectedRevision に指定します。typography は本文・見出し・番号・図中文字・表の書体を分け、数式と個別指定は残します。--dry-run --paper で保存前に紙面も検査できます。紙面の preview は切れ（clip）があれば指定の出力を残して終了コード 1 を返します。その他の検査には check --paper を使います。check の issues はエラーです。warnings（通常の文字で書かれた式の候補）や check --paper の missingGlyphs（□のまま残った文字）だけなら終了コードは 0 です。--allow-loss は create・call・image・fit で使い、この CLI が扱えない項目を落としてよいと利用者が確かめたときだけ付けます。",
-  create: "local create <file.sigma> [--title 教材名] [--paper-size A3|A4|A5|B4|B5|幅x高さ（mm）] [--template classroom-thirds（縦・上中下）|classroom-columns（横・左右3段）] または --input-file <source.json>",
+  create: "local create <file.sigma> [--title 教材名] [--paper-size A3|A4|A5|B4|B5|幅x高さ（mm） | --template <id|key|name> [--templates-dir <dir>]] または --input-file <source.json>",
   examples: [
     "node sigma.cjs local create a.sigma --title 二次関数",
     "node sigma.cjs local create b.sigma --input-file document.json",
     "node sigma.cjs local create small.sigma --paper-size A5",
     "node sigma.cjs local create custom.sigma --paper-size 182.5x257",
-    "node sigma.cjs local create lesson.sigma --paper-size B5 --template classroom-thirds",
-    "node sigma.cjs local create answers.sigma --template classroom-columns",
+    "node sigma.cjs local create lesson.sigma --template guided_examples --title 二次関数",
+    "node sigma.cjs local create exam.sigma --template todai --title 数学演習",
     "node sigma.cjs local list lessons --recursive",
     'node sigma.cjs local search lessons "二次関数" --recursive --scope problems',
     "node sigma.cjs local lint a.sigma",
@@ -98,6 +100,7 @@ interface Options {
   title?: string;
   "paper-size"?: string[];
   template?: string[];
+  "templates-dir"?: string;
   yes?: boolean;
   "allow-loss"?: boolean;
   "dry-run"?: boolean;
@@ -124,7 +127,7 @@ function metadata(file: string, document: SigmaDocument): LocalDocumentMetadata 
   const time = document.updatedAt ?? new Date(0).toISOString();
   // MCP accepts positive safe integers. Include the path to reject inputs prepared for a different copy.
   const key = createHash("sha256").update(file).digest("hex");
-  const hash = createHash("sha256").update(key).update(sigmaDocumentContentFingerprint(document)).digest();
+  const hash = createHash("sha256").update(key).update(wholeDocumentFingerprint(document)).digest();
   return {
     fileId: `file_${key.slice(0, 32)}`, workspaceId: "local", folderId: null, title: document.metadata.title,
     docId: document.docId, revision: hash.readUIntBE(0, 6) + 1, ...localCreationTime(document.docId), updatedAt: time,
@@ -375,6 +378,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
         options.title !== undefined || options["allow-loss"] === true || options.paper === true ||
         options["flow-width"] !== undefined || options["compare-dir"] !== undefined ||
         options.input !== undefined || options["input-file"] !== undefined || options.yes === true ||
+        options["templates-dir"] !== undefined ||
         (verb !== "search" && options.scope !== undefined)) return invalid();
     if (verb === "list") {
       if (!name || detail !== undefined) return invalid();
@@ -407,7 +411,7 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
       (!["fit", "image", "typography", "histogram", "math-labels"].includes(verb) && options.revision !== undefined) ||
       (mathLabels && options.input !== undefined && options["input-file"] !== undefined) ||
       ((verb === "image" || typography) && options["input-file"] !== undefined) ||
-      (verb !== "create" && (options.title !== undefined || options["paper-size"] || options.template)) ||
+      (verb !== "create" && (options.title !== undefined || options["paper-size"] || options.template || options["templates-dir"] !== undefined)) ||
       (options["allow-loss"] && !["create", "call", "fit", "image"].includes(verb)) ||
       (verb !== "check" && !planOnly && options.paper) || (verb !== "preview" && options["compare-dir"]) ||
       (!["call", "create", "image", "typography", "histogram", "math-labels"].includes(verb) && options.input !== undefined) ||
@@ -424,19 +428,32 @@ export async function runLocal([verb, name, detail, ...rest]: string[], options:
   try {
     if (create) {
       if (options.input !== undefined || (options.title !== undefined && options["input-file"] !== undefined)) return invalid();
-      if ((options["paper-size"] || options.template) && options["input-file"] !== undefined) {
-        throw new AgentCliError("INVALID_INPUT", "--input-file に --paper-size や --template は併用できません。", help);
+      if ((options["paper-size"] || options.template || options["templates-dir"] !== undefined) && options["input-file"] !== undefined) {
+        throw new AgentCliError("INVALID_INPUT", "--input-file に --paper-size や --template・--templates-dir は併用できません。", help);
       }
       if ((options["paper-size"]?.length ?? 0) > 1 || (options.template?.length ?? 0) > 1) {
         throw new AgentCliError("INVALID_INPUT", "--paper-size と --template は各1回だけ指定してください。", help);
       }
+      const defaultTitle = path.basename(name, path.extname(name));
       candidate = options["input-file"] === undefined
-        ? createLocalDocument(options.title ?? path.basename(name, path.extname(name)), options["paper-size"]?.[0], options.template?.[0])
+        ? options.template?.[0] !== undefined
+          ? await resolveTemplateForLocalCreate(options.template[0], {
+            title: options.title,
+            defaultTitle,
+            paperSize: options["paper-size"]?.[0],
+            templatesDir: options["templates-dir"],
+          })
+          : createLocalDocument(options.title ?? defaultTitle, options["paper-size"]?.[0])
         : JSON.parse(await readFile(options["input-file"], "utf8"));
     } else {
       if (!(await lstat(file)).isFile()) throw new AgentCliError("INVALID_INPUT", "通常の .sigma ファイルを指定してください。", help);
       bytes = await readFile(file);
       candidate = JSON.parse(bytes.toString("utf8"));
+    }
+    const version = typeof candidate === "object" && candidate !== null ? (candidate as { version?: unknown }).version : undefined;
+    if (isNewerSigmaDocVersion(version)) {
+      // A later app's material: not broken, and never written back by this CLI.
+      throw new AgentCliError("DOCUMENT_UNSUPPORTED", createTranslator("ja", "error")("schemaRecovery.newerVersion", { version }));
     }
     if (hasUnknownFigures(candidate)) {
       figureWarning = createTranslator("ja", "error")("unsupportedFigures");

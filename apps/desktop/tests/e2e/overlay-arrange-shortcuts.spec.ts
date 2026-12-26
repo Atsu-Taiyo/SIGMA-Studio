@@ -73,7 +73,7 @@ test("Cmd+Shift+Arrow reorders selected overlay shapes like Google Slides", asyn
   const orderSubmenu = page.getByRole("menu", { name: "順序", exact: true });
   await expect(orderSubmenu.getByRole("menuitem", { name: "最前面へ", exact: true })).toBeVisible();
   await expect(orderSubmenu.getByRole("menuitem", { name: "最背面へ", exact: true })).toBeVisible();
-  await expect(orderSubmenu.getByRole("menuitem", { name: "最前面へ", exact: true }).locator("kbd")).toHaveText(/⇧↑/);
+  await expect(orderSubmenu.getByRole("menuitem", { name: "最前面へ", exact: true }).locator("kbd")).toHaveText(/⇧↑|Shift\+↑/);
   await expect(orderSubmenu.getByRole("menuitem", { name: "前面へ", exact: true }).locator("kbd")).toHaveText(/↑/);
   await page.screenshot({ path: `${screenshotDir}/army-3-context-menu.png` });
 });

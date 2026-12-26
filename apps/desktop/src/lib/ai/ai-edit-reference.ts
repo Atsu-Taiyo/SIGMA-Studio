@@ -687,7 +687,7 @@ export function blockToReferenceText(block: EditableBlock, translate: ReferenceT
     ].filter(Boolean).join("\n");
   }
 
-  if (block.type === "divider") {
+  if (block.type === "divider" || block.type === "pageSection") {
     return "";
   }
 

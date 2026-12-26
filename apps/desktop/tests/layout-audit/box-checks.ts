@@ -42,6 +42,12 @@ export const LINE_OVERLAP_PX = 3;
  */
 export const INK_CONTRAST = 25;
 const MIN_INK_CONTRAST = 8;
+/**
+ * The paper is the bright side of the samples beside the line, not their median: one side can sit
+ * wholly on a neighbouring line (a doublebox's other line is 4–5px away), and a few more dark pixels
+ * from a figure's border would then make the median the ink colour, so no line pixel reads as darker.
+ */
+const PAPER_QUANTILE = 0.75;
 
 const parseColor = (value: string): [number, number, number] | null => {
   const match = /rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(value);
@@ -59,8 +65,8 @@ const luminanceAt = (picture: Picture, x: number, y: number): number | null => {
 /**
  * Share of positions along a horizontal or vertical line where the line is drawn (within the band).
  * A position is drawn when a pixel in the band is darker than the paper by {@link INK_CONTRAST} (less
- * for a pale frame colour); the paper is the median just outside the band on both sides. This takes
- * the PDF's thin grey dashes (about 168) as well as dark lines.
+ * for a pale frame colour); the paper is the {@link PAPER_QUANTILE} of the samples just outside the
+ * band on both sides. This takes the PDF's thin grey dashes (about 168) as well as dark lines.
  */
 export function coverage(picture: Picture, line: { axis: "x" | "y"; at: number; from: number; to: number }, color?: [number, number, number] | null): number {
   const length = Math.floor(line.to - line.from);
@@ -74,7 +80,7 @@ export function coverage(picture: Picture, line: { axis: "x" | "y"; at: number; 
     }
   }
   outside.sort((a, b) => a - b);
-  const paper = outside.length ? outside[Math.floor(outside.length / 2)]! : 255;
+  const paper = outside.length ? outside[Math.floor((outside.length - 1) * PAPER_QUANTILE)]! : 255;
   const lineLuminance = color ? 0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2] : 0;
   const contrast = Math.max(MIN_INK_CONTRAST, Math.min(INK_CONTRAST, (paper - lineLuminance) / 2));
   let hit = 0;

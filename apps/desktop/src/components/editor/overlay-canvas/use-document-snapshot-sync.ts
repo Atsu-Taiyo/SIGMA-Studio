@@ -4,7 +4,7 @@ import { isOverlayRichTextShape, resolveShapesPosition } from "@/features/drawin
 import { areStructurallyEqual } from "@/lib/structural-equality";
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import type { Dispatch, RefObject, SetStateAction } from "react";
-import { useCallback, useEffect, useLayoutEffect } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { type OverlaySelectionStylePatch } from "../page-overlay-types";
 import { calculateReserveSpaceGaps } from "../page-canvas/layout-measure";
 import type { AnchorMeasurements } from "./selection-handles";
@@ -20,12 +20,15 @@ import type { OverlayAsset, OverlayShape, OverlaySnapshot } from "./types";
 const EDITING_MODE_IDS: ReadonlySet<OverlayInteractionMode["id"]> = new Set([
   "overlay.textEditing", "overlay.tableEditing", "overlay.graphEditing", "overlay.graph3dEditing",
 ]);
+const editedShapeId = (mode: OverlayInteractionMode) => EDITING_MODE_IDS.has(mode.id) && "shapeId" in mode ? mode.shapeId : undefined;
+const hasShape = (snapshot: OverlaySnapshot | undefined, shapeId: string) => !!snapshot?.shapes.some((shape) => shape.id === shapeId);
 
 interface Dependencies {
   setPreview: Dispatch<SetStateAction<{ style: OverlaySelectionStylePatch; targetIds: Set<string>; } | null>>;
   clearQueuedOverlaySave: () => void;
   imageCropDirtyRef: RefObject<boolean>;
-  suppressNextSaveRef: RefObject<boolean>;
+  explicitlySavedShapeStatesRef: RefObject<WeakSet<OverlayShape[]>>;
+  hasUnqueuedEdit: () => boolean;
   modeRef: RefObject<OverlayInteractionMode>;
   selectedIdsRef: RefObject<string[]>;
   shapesRef: RefObject<OverlayShape[]>;
@@ -56,7 +59,8 @@ export function useDocumentSnapshotSync({
   setPreview,
   clearQueuedOverlaySave,
   imageCropDirtyRef,
-  suppressNextSaveRef,
+  explicitlySavedShapeStatesRef,
+  hasUnqueuedEdit,
   modeRef,
   selectedIdsRef,
   shapesRef,
@@ -82,7 +86,8 @@ export function useDocumentSnapshotSync({
   seenDocumentSnapshotRef,
   mode,
 }: Dependencies) {
-
+  /** The shape being edited, once a document which was shown here had it. */
+  const editedInDocumentRef = useRef<string>(undefined);
 
   const applyExternalSnapshot = useCallback((snapshot: OverlaySnapshot) => {
     // The incoming shapes are authoritative; a half-dragged preview over them would be showing a
@@ -92,7 +97,6 @@ export function useDocumentSnapshotSync({
     aheadOfDocumentRef.current = false;
     imageCropDirtyRef.current = false;
 
-    suppressNextSaveRef.current = true;
     const currentMode = modeRef.current;
     const textEditingShapeId = currentMode.id === "overlay.textEditing" ? currentMode.shapeId : null;
     // Body geometry can stay identical while AI replaces the snapshot. Resolve the new shapes
@@ -115,6 +119,7 @@ export function useDocumentSnapshotSync({
       && nextShapes.some((shape) => shape.id === currentMode.shapeId && shape.type === "graph3dShape")
       ? currentMode.shapeId
       : null;
+    explicitlySavedShapeStatesRef.current.add(nextShapes);
     shapesRef.current = nextShapes;
     overlayBaseRef.current = snapshot;
     assetsRef.current = snapshot.assets;
@@ -138,7 +143,7 @@ export function useDocumentSnapshotSync({
         transitionMode({ type: "editGraph3D", shapeId: graph3DEditingShape });
       }
     }
-  }, [activeTextEditorRef, aheadOfDocumentRef, anchorMeasurementsRef, assetsRef, clearQueuedOverlaySave, extensionsRef, imageCropDirtyRef, modeRef, overlayBaseRef, selectedIdsRef, setAppliedSnapshotRevision, setAssets, setPreview, setSelectedIds, setShapes, shapesRef, suppressNextSaveRef, transitionMode]);
+  }, [activeTextEditorRef, aheadOfDocumentRef, anchorMeasurementsRef, assetsRef, clearQueuedOverlaySave, explicitlySavedShapeStatesRef, extensionsRef, imageCropDirtyRef, modeRef, overlayBaseRef, selectedIdsRef, setAppliedSnapshotRevision, setAssets, setPreview, setSelectedIds, setShapes, shapesRef, transitionMode]);
 
 
   /**
@@ -147,14 +152,20 @@ export function useDocumentSnapshotSync({
    * 手元の写しからは `overlayBaseRef` 以降の自分の変更だけを残し、編集中の図形はそのまま触らない。
    * 編集中の図形を外が変えていても (相手の編集、入れたばかりの立体の部品の ID を共有文書が付け直した
    * もの。R32)、その図形だけは取り込まず、基準もその図形だけ前のままにする。次の書き込みで、外の変更と
-   * 自分の変更が項目ごとに合わさる。編集中の図形を外が消していたときは何もしない (select に戻ってから
-   * 丸ごと採用する)。
+   * 自分の変更が項目ごとに合わさる。
+   * 教材にあった編集中の図形が消えていたら、消したほうが勝つので (MISS.md R33) 編集を終えて丸ごと採用する。
+   * 編集中のまま待つと、消えた図形も、その後の変更も、select に戻るまで画面に反映されない。まだ一度も教材に
+   * 入っていない図形 (書き始めたところ、書き込みの失敗。R39) では何もしない。
    */
   const takeInBesideEdit = useCallback((documentSnapshot: OverlaySnapshot, editingShapeId: string) => {
     const normalized = normalizeOverlaySnapshot(documentSnapshot);
     const base = overlayBaseRef.current;
     const editedThere = normalized.shapes.find((shape) => shape.id === editingShapeId);
     if (!editedThere) {
+      if (editedInDocumentRef.current === editingShapeId) {
+        reconciledDocumentSnapshotRef.current = documentSnapshot;
+        applyExternalSnapshot(normalized);
+      }
       return;
     }
     const editedInBase = base.shapes.find((shape) => shape.id === editingShapeId);
@@ -190,7 +201,7 @@ export function useDocumentSnapshotSync({
       return;
     }
     // Taking in is not an edit of this layer's: no save, no history.
-    suppressNextSaveRef.current = true;
+    explicitlySavedShapeStatesRef.current.add(nextShapes);
     shapesRef.current = nextShapes;
     assetsRef.current = nextAssets;
     const nextShapeIds = new Set(nextShapes.map((shape) => shape.id));
@@ -198,7 +209,7 @@ export function useDocumentSnapshotSync({
     setShapes(nextShapes);
     setAssets(nextAssets);
     setSelectedIds(selectedIdsRef.current);
-  }, [anchorMeasurementsRef, assetsRef, extensionsRef, overlayBaseRef, reconciledDocumentSnapshotRef, selectedIdsRef, setAssets, setSelectedIds, setShapes, shapesRef, suppressNextSaveRef]);
+  }, [anchorMeasurementsRef, applyExternalSnapshot, assetsRef, explicitlySavedShapeStatesRef, extensionsRef, overlayBaseRef, reconciledDocumentSnapshotRef, selectedIdsRef, setAssets, setSelectedIds, setShapes, shapesRef]);
 
 
   /**
@@ -208,6 +219,8 @@ export function useDocumentSnapshotSync({
    * ので配列の同一性で分かる。(2) 中身が同じ — 再アンカー等の派生書き戻しで編集状態を壊さない。
    * (3) 自分が作業中 — ドラッグ中や保存待ちの 250ms に外部スナップショットを被せると、
    * その操作が途中で巻き戻る (グラフの移動直後にシェルがラベル位置を書き戻す、など)。
+   * 保存待ちに入る前の変更も同じ (`hasUnqueuedEdit`)。前の保存が画面へ戻るのと同じ描画に重なると、
+   * まだ保存待ちが無いので、続けて選んだ線の端や重なり順が戻っていた。
    * その場合は操作が終わって select に戻ったときに `mode` の effect からもう一度ここへ来る。
    * 図形1つの編集が続くあいだは、その図形以外だけを `takeInBesideEdit` で取り込む。
    *
@@ -227,13 +240,12 @@ export function useDocumentSnapshotSync({
       return;
     }
     const currentMode = modeRef.current;
-    if (saveTimeoutRef.current !== undefined || pendingOverlayHistoryRef.current) {
+    if (hasUnqueuedEdit() || saveTimeoutRef.current !== undefined || pendingOverlayHistoryRef.current) {
       return;
     }
     if (currentMode.id !== "overlay.select") {
-      if (documentSnapshot && EDITING_MODE_IDS.has(currentMode.id) && "shapeId" in currentMode) {
-        takeInBesideEdit(documentSnapshot, currentMode.shapeId);
-      }
+      const editingShapeId = editedShapeId(currentMode);
+      if (documentSnapshot && editingShapeId) takeInBesideEdit(documentSnapshot, editingShapeId);
       return;
     }
     reconciledDocumentSnapshotRef.current = documentSnapshot;
@@ -247,15 +259,20 @@ export function useDocumentSnapshotSync({
       return;
     }
     applyExternalSnapshot(normalized);
-  }, [aheadOfDocumentRef, applyExternalSnapshot, assetsRef, extensionsRef, lastEmittedSnapshotRef, modeRef, overlay.overlaySnapshot, pendingOverlayHistoryRef, reconciledDocumentSnapshotRef, saveTimeoutRef, shapesRef, takeInBesideEdit]);
+  }, [aheadOfDocumentRef, applyExternalSnapshot, assetsRef, extensionsRef, hasUnqueuedEdit, lastEmittedSnapshotRef, modeRef, overlay.overlaySnapshot, pendingOverlayHistoryRef, reconciledDocumentSnapshotRef, saveTimeoutRef, shapesRef, takeInBesideEdit]);
 
 
   useLayoutEffect(() => {
     const documentSnapshot = overlay.overlaySnapshot;
+    const previous = seenDocumentSnapshotRef.current;
     const revisionChanged = externalRevisionRef.current !== externalRevision;
-    const snapshotChanged = seenDocumentSnapshotRef.current !== documentSnapshot;
+    const snapshotChanged = previous !== documentSnapshot;
     externalRevisionRef.current = externalRevision;
     seenDocumentSnapshotRef.current = documentSnapshot;
+    const editingShapeId = editedShapeId(modeRef.current);
+    if (snapshotChanged && editingShapeId && (hasShape(documentSnapshot, editingShapeId) || hasShape(previous, editingShapeId))) {
+      editedInDocumentRef.current = editingShapeId;
+    }
 
     if (revisionChanged) {
       reconciledDocumentSnapshotRef.current = documentSnapshot;
@@ -265,7 +282,7 @@ export function useDocumentSnapshotSync({
     if (snapshotChanged) {
       reconcileWithDocument();
     }
-  }, [applyExternalSnapshot, externalRevision, externalRevisionRef, overlay.overlaySnapshot, reconcileWithDocument, reconciledDocumentSnapshotRef, seenDocumentSnapshotRef]);
+  }, [applyExternalSnapshot, externalRevision, externalRevisionRef, modeRef, overlay.overlaySnapshot, reconcileWithDocument, reconciledDocumentSnapshotRef, seenDocumentSnapshotRef]);
 
 
   useEffect(() => {

@@ -310,24 +310,35 @@ for (const [key, start, end, presses] of [
   ["ArrowUp", "cross_after", "cross_box_1", 14],
   ["ArrowUp", "cross_box_12", "cross_box_2", 10],
 ] as const) {
-  test(`低い窓で ${start} から Shift+${key} で別の用紙まで選ぶと、選んでいる行まで紙面が付いてくる`, async ({ page }) => {
-    await openCrossPageBox(page);
-    await page.setViewportSize({ width: 1280, height: 420 });
-    await clickAtLineStart(page, start);
-    await page.keyboard.down("Shift");
-    for (let index = 0; index < presses; index += 1) {
-      await page.keyboard.press(key);
-      await page.waitForTimeout(50);
-    }
-    await page.keyboard.up("Shift");
-    expect(await page.evaluate(() => {
-      const node = window.getSelection()?.focusNode;
-      return (node instanceof Element ? node : node?.parentElement)?.closest("[data-sigma-doc-id]")?.getAttribute("data-sigma-doc-id");
-    })).toBe(end);
-    // 切れ目の後ろの行は続きの複製が、前の行は本文の面が見せている。
-    const shown = key === "ArrowDown" ? await clickableBlock(page, end) : page.locator(`.page-flow [data-sigma-doc-id="${end}"]`).first();
-    await expect(shown).toBeInViewport({ ratio: 0.9 });
-  });
+  // ProseMirror は、打鍵から 50 ミリ秒を過ぎて知った動きをキーによるものと見なさない。重い教材では、毎回過ぎる。
+  for (const heavy of [false, true]) {
+    test(`低い窓で ${start} から Shift+${key} で別の用紙まで選ぶと、選んでいる行まで紙面が付いてくる${heavy ? " (1打の処理が重いとき)" : ""}`, async ({ page }) => {
+      await openCrossPageBox(page);
+      await page.setViewportSize({ width: 1280, height: 420 });
+      await clickAtLineStart(page, start);
+      if (heavy) {
+        await page.evaluate(() => {
+          window.addEventListener("keydown", () => {
+            const until = performance.now() + 60;
+            while (performance.now() < until);
+          });
+        });
+      }
+      await page.keyboard.down("Shift");
+      for (let index = 0; index < presses; index += 1) {
+        await page.keyboard.press(key);
+        await page.waitForTimeout(50);
+      }
+      await page.keyboard.up("Shift");
+      expect(await page.evaluate(() => {
+        const node = window.getSelection()?.focusNode;
+        return (node instanceof Element ? node : node?.parentElement)?.closest("[data-sigma-doc-id]")?.getAttribute("data-sigma-doc-id");
+      })).toBe(end);
+      // 切れ目の後ろの行は続きの複製が、前の行は本文の面が見せている。
+      const shown = key === "ArrowDown" ? await clickableBlock(page, end) : page.locator(`.page-flow [data-sigma-doc-id="${end}"]`).first();
+      await expect(shown).toBeInViewport({ ratio: 0.9 });
+    });
+  }
 }
 
 test("矢印キーで n 段組の中へ入り、また出られる", async ({ page }) => {

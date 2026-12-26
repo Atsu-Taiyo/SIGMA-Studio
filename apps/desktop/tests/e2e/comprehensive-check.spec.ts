@@ -2,7 +2,8 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import type { SigmaDocument } from "@/types/sigma-doc";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
-import { waitForPagedSurfaceSettled } from "./paged-surface";
+import { openSpotOnShape } from "./hit-testing";
+import { openOutput, waitForPagedSurfaceSettled } from "./paged-surface";
 
 const COMPREHENSIVE_DOCUMENT: SigmaDocument = {
   version: "2.0",
@@ -106,8 +107,8 @@ test("Flow 6: print preview renders the inserted graph and body", async ({ page 
   await page.getByRole("button", { name: "関数を追加" }).click();
   await setMathFieldValue(page, "overlay-graph-expr-input", "x^2");
 
-  await openPdfPreview(page);
-  const dialog = page.getByRole("dialog", { name: "PDFプレビュー" });
+  const dialog = await openOutput(page, "PDF");
+  await waitForPagedSurfaceSettled(page);
   // `.print-page-overlay-layer` belonged to the separate print renderer the PDF path used before
   // the PDF-parity rewrite; the preview is `PagedRenderSurface` now and draws the graph through
   // the same overlay components as the canvas. Assert on `.paged-surface-page` — those windows are
@@ -124,9 +125,10 @@ test("Flow 7: drags a placed graph and persists its new position", async ({ page
   const before = await graph.boundingBox();
   expect(before).not.toBeNull();
 
-  await page.mouse.move(before!.x + before!.width / 2, before!.y + before!.height / 2);
+  const grip = await openSpotOnShape(page, graph);
+  await page.mouse.move(grip.x, grip.y);
   await page.mouse.down();
-  await page.mouse.move(before!.x + before!.width / 2 + 100, before!.y + before!.height / 2 + 70, { steps: 10 });
+  await page.mouse.move(grip.x + 100, grip.y + 70, { steps: 10 });
   await page.mouse.up();
 
   await expect.poll(async () => (await graph.boundingBox())?.x ?? before!.x)
@@ -153,7 +155,8 @@ test("Flow 8: keeps two independently placed graphs in editor and print output",
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-studio:flush-overlay-changes")));
   await expect.poll(async () => (await readSavedGraphPositions(page)).length).toBe(2);
 
-  await openPdfPreview(page);
+  await openOutput(page, "PDF");
+  await waitForPagedSurfaceSettled(page);
   // Scoped to the page windows for the same reason as Flow 6 above.
   await expect(page.locator(".paged-surface-page [data-overlay-shape-id] .graph2d-svg")).toHaveCount(2);
 });
@@ -190,7 +193,8 @@ async function chooseGraphOrigin(page: Page, graph: Locator): Promise<void> {
   expect(box).not.toBeNull();
   await page.mouse.click(box!.x + box!.width * 0.3, box!.y + box!.height * 0.38);
   // 設定は挿入では開かない。原点を決めたあと右クリックから開く (非モーダル浮遊パネル)。
-  await page.mouse.click(box!.x + box!.width * 0.42, box!.y + box!.height * 0.48, { button: "right" });
+  const spot = await openSpotOnShape(page, graph, { x: 0.42, y: 0.48 });
+  await page.mouse.click(spot.x, spot.y, { button: "right" });
   await page.locator(".overlay-shape-context-menu").getByRole("menuitem", { name: "グラフの設定…" }).click();
   await expect(page.getByRole("dialog", { name: "グラフの設定" })).toBeVisible();
   await expect(page.locator(".graph-tool-row").getByRole("button", { name: "原点をクリックで指定" })).toBeVisible();
@@ -224,14 +228,6 @@ async function setMathFieldValue(page: Page, testId: string, tex: string): Promi
   }, tex);
   await field.press("Enter");
   await expect(page.getByTestId(`${testId}-field`)).toHaveCount(0);
-}
-
-async function openPdfPreview(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "書き出す" }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出す" }).click();
-  await expect(page.getByRole("dialog", { name: "PDFプレビュー" })).toBeVisible();
-  await waitForPagedSurfaceSettled(page);
 }
 
 async function placeCaretAtEnd(locator: Locator): Promise<void> {

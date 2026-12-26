@@ -23,6 +23,15 @@ afterEach(async () => {
 });
 
 describe("SigmaDocEditor", () => {
+  it("keeps SigmaDoc 2.2 paper when editing a title", async () => {
+    const doc = createDocument();
+    const onChange = vi.fn();
+    const note: SigmaDocument = { ...doc, version: "2.2", pageLayout: { ...doc.pageLayout!, background: "staff" } };
+    const { container } = await renderEditor(<SigmaDocEditor document={note} onChange={onChange} />);
+    await changeValue(container.querySelector("input[aria-label='教材タイトル']"), "五線譜");
+    expect(onChange.mock.calls[0][0]).toMatchObject({ version: "2.2", pageLayout: { background: "staff" } });
+  });
+
   it("uses the desktop editor UI and returns controlled SigmaDoc changes", async () => {
     const changes: SigmaDocEditorChange[] = [];
     const onSave = vi.fn<(document: SigmaDocument) => void>();
@@ -157,13 +166,12 @@ describe("SigmaDocEditor", () => {
     );
 
     await clickButton(findButton(container, "ファイル"));
-    await clickMenuItem("書き出す");
-    await clickMenuItem("PDFを書き出す");
+    await clickMenuItem("出力する…");
 
-    expect(document.querySelector("[role='dialog'][aria-label='PDFプレビュー']")).not.toBeNull();
-    expect(findButton(document, "別画面")).toBeUndefined();
+    const dialog = document.querySelector<HTMLElement>("[role='dialog'].preview-drawer")!;
+    expect(dialog.querySelector("[role='radio'][aria-checked='true']")?.textContent).toBe("印刷");
 
-    await clickButton(await waitForButtonEnabled(document, "PDF保存"));
+    await clickButton(await waitForButtonEnabled(dialog, "出力する"));
 
     expect(print).toHaveBeenCalledTimes(1);
     expect(open).not.toHaveBeenCalled();

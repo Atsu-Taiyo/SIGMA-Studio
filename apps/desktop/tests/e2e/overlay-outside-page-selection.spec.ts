@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { sampleDocument } from "../../src/lib/sample-document";
 import type { SigmaDocument } from "../../src/types/sigma-doc";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { openEditor } from "./open-editor";
 
 /**
  * 用紙の外にはみ出したオブジェクトは、素のクリックでそのまま掴める。
@@ -208,12 +209,7 @@ test.beforeEach(async ({ page }) => {
   });
   await page.setViewportSize({ width: 1600, height: 1100 });
   await installDesktopRuntimeMock(page, outsidePageDocument());
-  await page.goto("/");
-  await expect(page.locator(`[data-sigma-doc-id="${BODY_BLOCK_ID}"]`).first()).toBeVisible();
-  // 起動スプラッシュが残っていると座標押下がそこへ吸われる。図形の位置もアンカー解決と
-  // ブリード適用が終わるまで動くので、落ち着いてから座標を採る。
-  await page.locator(".startup-splash").waitFor({ state: "hidden", timeout: 15_000 }).catch(() => undefined);
-  await page.waitForTimeout(1200);
+  await openEditor(page);
 });
 
 /**

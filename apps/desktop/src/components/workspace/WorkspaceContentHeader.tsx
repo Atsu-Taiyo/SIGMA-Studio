@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Pencil, Trash2 } from "lucide-react";
+import { ChevronRight, Trash2 } from "lucide-react";
 import { Fragment } from "react";
 import type { DragEvent as ReactDragEvent } from "react";
 
@@ -8,6 +8,8 @@ import type { WorkspaceFolderSummary } from "@/lib/workspace-repository";
 
 import type { WorkspaceDropTarget } from "./workspace-drag";
 import { resolveFolderDisplayName } from "./workspace-format";
+import { WorkspaceInlineRenameInput } from "./WorkspaceInlineRenameInput";
+import { Icon } from "@/components/ui/Icon";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { useT } from "@/lib/i18n/react";
 
@@ -26,6 +28,10 @@ interface WorkspaceContentHeaderProps {
   };
   onNavigateRoot: () => void;
   onNavigateFolder: (folderId: string) => void;
+  /** 開いているフォルダの名前を変えている間、見出しの名前を入力欄にする (一覧には、そのフォルダの行が無い)。 */
+  renaming?: boolean;
+  onCommitRename: (nextName: string) => void;
+  onCancelRename: () => void;
   canEditFolder?: boolean;
   canDeleteFolder?: boolean;
   onEditFolder: () => void;
@@ -42,6 +48,9 @@ export function WorkspaceContentHeader({
   dropProps,
   onNavigateRoot,
   onNavigateFolder,
+  renaming = false,
+  onCommitRename,
+  onCancelRename,
   canEditFolder = true,
   canDeleteFolder = true,
   onEditFolder,
@@ -81,7 +90,16 @@ export function WorkspaceContentHeader({
                 <ChevronRight size={14} aria-hidden="true" />
                 {isLast ? (
                   <span className="workspace-breadcrumb-item" data-current="true">
-                    {resolveFolderDisplayName(folder)}
+                    {renaming ? (
+                      <WorkspaceInlineRenameInput
+                        key={folder.id}
+                        original={resolveFolderDisplayName(folder)}
+                        ariaLabel={t("label.folderName")}
+                        className="workspace-inline-rename-input"
+                        onCommit={onCommitRename}
+                        onCancel={onCancelRename}
+                      />
+                    ) : resolveFolderDisplayName(folder)}
                   </span>
                 ) : (
                   <button
@@ -114,7 +132,7 @@ export function WorkspaceContentHeader({
             disabled={!canEditFolder}
             onClick={onEditFolder}
           >
-            <Pencil size={14} />
+            <Icon name="moveTo" size={14} />
           </button>
           <button
             type="button"

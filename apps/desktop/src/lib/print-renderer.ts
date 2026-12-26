@@ -23,6 +23,7 @@ import { resolveDocumentTitle } from "@/lib/document-title";
 import { createCurrentLocaleTranslator, type Translate } from "@/lib/i18n";
 import { getProblemNumberMap } from "@/lib/problem-numbering";
 import { callsTexMacro, parseTexPreamble } from "@/lib/tex-preamble";
+import { allInkStrokes, mapInkStrokes } from "@/lib/notebook-ink";
 import { omitEmptyOutputOverlays } from "./output-overlays";
 
 const DEFAULT_PRINT_TRANSLATE = createCurrentLocaleTranslator("print");
@@ -54,7 +55,7 @@ export function getPrintableDocument(
 
   if (profile.onlySolutions) {
     const content = buildAnswerBookContent(sourceDocument.content, profile, t);
-    return {
+    return withPrintableInk({
       ...sourceDocument,
       metadata: {
         ...sourceDocument.metadata,
@@ -62,11 +63,11 @@ export function getPrintableDocument(
       },
       content,
       pageLayout: filterPageLayoutOverlay(sourceDocument.pageLayout, collectVisibleBlockIds(content), problemAreaBlockLocations),
-    };
+    });
   }
 
   const content = sourceDocument.content.flatMap((block) => filterBlock(block, profile, display));
-  return {
+  return withPrintableInk({
     ...sourceDocument,
     content,
     pageLayout: filterPageLayoutOverlay(
@@ -75,7 +76,46 @@ export function getPrintableDocument(
       problemAreaBlockLocations,
       display ? { content: sourceDocument.content, filter: display } : undefined,
     ),
+  });
+}
+
+/**
+ * 手書き (2.1) の線のうち、置き場所 (段落・数式・図形・区間) が紙面に残らないものを外す。置き場所の無い線 (`free`) は
+ * ページに固定した図形と同じく残す。まとまりと層はそのまま (空のまとまりは何も描かない)。
+ */
+function withPrintableInk(printable: SigmaDocument): SigmaDocument {
+  if (!printable.ink) return printable;
+  const nodeIds = collectNodeIds(printable.content);
+  const shapeIds = new Set(printable.pageLayout?.overlay?.overlaySnapshot?.shapes.map((shape) => shape.id));
+  return mapInkStrokes(printable, (stroke) => {
+    const pin = stroke.pin;
+    switch (pin.type) {
+      case "text": return nodeIds.has(pin.blockId) ? stroke : null;
+      case "formula": return nodeIds.has(pin.mathInlineId) ? stroke : null;
+      case "figure": return shapeIds.has(pin.shapeId) ? stroke : null;
+      case "sheet": return nodeIds.has(pin.sectionId) ? stroke : null;
+      case "free": return stroke;
+    }
+  });
+}
+
+/** 本文の入れ子のノード (段落・数式・区間の開始など) の ID。 */
+function collectNodeIds(content: readonly SigmaBlock[]): Set<string> {
+  const ids = new Set<string>();
+  const visit = (node: unknown) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      node.forEach(visit);
+      return;
+    }
+    const record = node as Record<string, unknown>;
+    if (typeof record.id === "string") ids.add(record.id);
+    for (const [key, value] of Object.entries(record)) {
+      if (key !== "reference" && key !== "extensions" && value && typeof value === "object") visit(value);
+    }
   };
+  visit(content);
+  return ids;
 }
 
 /**
@@ -102,7 +142,8 @@ export function hidesContent(
   const shapes = source.pageLayout?.overlay?.overlaySnapshot?.shapes ?? [];
   const shapeById = new Map(shapes.map((shape) => [shape.id, shape]));
   const shownShapeIds = new Set(printable.pageLayout?.overlay?.overlaySnapshot?.shapes.map((shape) => shape.id));
-  return shapes.some((shape) => !shownShapeIds.has(shape.id) || isShapeHiddenForPrint(shape, shapeById));
+  if (shapes.some((shape) => !shownShapeIds.has(shape.id) || isShapeHiddenForPrint(shape, shapeById))) return true;
+  return allInkStrokes(source).length !== allInkStrokes(printable).length;
 }
 
 export const WHITEBOARD_PRINT_PADDING_PX = 40;

@@ -11,8 +11,8 @@ export const PDF_PAGE_SELECTOR = ".preview-drawer .paged-surface-page";
 export const PAPER_PAGE_SELECTOR = "#paper .print-a4-page";
 
 /**
- * 見本のエディタで教材を開き、書き出しプレビューのページが確定するまで待つ。プレビューは、PDF に書き出すのと同じ
- * 紙面 (`PagedRenderSurface`) を描く。
+ * 見本のエディタで教材を開き、「出力する」のページが確定するまで待つ。埋め込みでは「印刷」を選んだ状態で開き、
+ * PDF に出力するのと同じ紙面 (`PagedRenderSurface`) を描く。
  */
 export async function openExportPreview(page: Page, material: SigmaDocument) {
   // ビューアは出力の設定を読まず、解答もヒントも出す。PDF も同じものを出す設定にする。
@@ -24,8 +24,7 @@ export async function openExportPreview(page: Page, material: SigmaDocument) {
   await page.reload();
   await expect(page.locator(".page-flow [data-sigma-doc-id]").first()).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出す", exact: true }).click();
+  await page.getByRole("menuitem", { name: "出力する…", exact: true }).click();
   await expect(page.locator('.preview-drawer .paged-surface[data-paged-surface-state="ready"]')).toBeVisible({ timeout: 30_000 });
 }
 

@@ -23,7 +23,7 @@ import {
   resizeBoxShape,
   rotateShape,
 } from "./shape-transform";
-import { getShapeRotationPivot } from "./shape-visual-bounds";
+import { getShapeRotationPivot, getShapesInkBounds } from "./shape-visual-bounds";
 
 export type OverlayAlignAction =
   | "left"
@@ -275,13 +275,32 @@ export function fitShapesWithinPage(
   coordWidth: number,
   coordHeight: number,
 ): OverlayShape[] {
-  const bounds = getShapesBounds(shapes);
+  return fitBounds(shapes, getShapesBounds(shapes), { x: 0, y: 0, w: coordWidth, h: coordHeight });
+}
+
+/** Fit a rotated selection in canvas coordinates, keeping the members together. */
+export function fitShapesWithinArea(
+  shapes: OverlayShape[],
+  area: OverlayBounds,
+  overflowEdge: "top" | "bottom" = "top",
+): OverlayShape[] {
+  return fitBounds(shapes, getShapesInkBounds(shapes, shapes), area, overflowEdge);
+}
+
+function fitBounds(
+  shapes: OverlayShape[],
+  bounds: OverlayBounds | null,
+  area: OverlayBounds,
+  overflowEdge: "top" | "bottom" = "top",
+): OverlayShape[] {
   if (!bounds) {
     return shapes;
   }
 
-  const dx = getBoundsPageCorrection(bounds.x, bounds.w, coordWidth);
-  const dy = getBoundsPageCorrection(bounds.y, bounds.h, coordHeight);
+  const dx = getBoundsPageCorrection(bounds.x - area.x, bounds.w, area.w);
+  const dy = overflowEdge === "bottom" && bounds.h > area.h
+    ? area.y + area.h - (bounds.y + bounds.h)
+    : getBoundsPageCorrection(bounds.y - area.y, bounds.h, area.h);
   if (dx === 0 && dy === 0) {
     return shapes;
   }

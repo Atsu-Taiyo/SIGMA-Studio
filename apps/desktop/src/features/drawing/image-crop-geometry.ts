@@ -71,6 +71,17 @@ export function getImageCoverCrop(
   };
 }
 
+/** 反転した画像の切り抜きを、画面に見えている向きへ直す。もう一度通すと、元の画像の向きに戻る。 */
+export function mirrorImageCrop(
+  { topLeft, bottomRight }: OverlayImageCrop,
+  { flipX, flipY }: Pick<OverlayShape, "flipX" | "flipY">,
+): OverlayImageCrop {
+  return {
+    topLeft: { x: flipX ? 1 - bottomRight.x : topLeft.x, y: flipY ? 1 - bottomRight.y : topLeft.y },
+    bottomRight: { x: flipX ? 1 - topLeft.x : bottomRight.x, y: flipY ? 1 - topLeft.y : bottomRight.y },
+  };
+}
+
 export function getCroppedImageLayout(
   shape: OverlayImageShape,
   asset: OverlayAsset | undefined,

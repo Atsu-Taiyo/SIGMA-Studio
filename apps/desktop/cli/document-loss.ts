@@ -1,3 +1,4 @@
+import { requiredSigmaDocVersion } from "@/features/document/model/version";
 import { isObject, sameValue } from "@/features/collaboration/model/value";
 import {
   isWhiteboardPageLayout,
@@ -242,7 +243,11 @@ export function lostFields(source: unknown, document: SigmaDocument): string[] {
     }
   };
   visit(source, {
-    ...document, chapters: chaptersAsWritten(source, document), pageLayout: pageAsWritten(source.pageLayout, document.pageLayout),
+    ...document,
+    // iPad 1.0 (12) までの用紙を含むノートは、版だけが読み込みで上がる。他の差は通常どおり検査する。
+    version: (source.version === "2.0" || source.version === "2.1") && document.version === "2.2"
+      && requiredSigmaDocVersion({ ...document, version: source.version }) === "2.2" ? source.version : document.version,
+    chapters: chaptersAsWritten(source, document), pageLayout: pageAsWritten(source.pageLayout, document.pageLayout),
   }, () => "document", "");
   return lost;
 }

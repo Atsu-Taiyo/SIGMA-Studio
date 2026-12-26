@@ -1,10 +1,12 @@
 import type { Editor } from "@tiptap/core";
 
 import type { TextRunPointerHit } from "@/components/editor/page-canvas/text-run-selection";
+import { flowUnitPieces } from "@/components/editor/page-canvas/visible-block-pieces";
 import { visibleBlockClientRect } from "@/components/editor/page-canvas/visible-block-rect";
 
 import { fragmentReplicasOf } from "./box-fragment-selection";
 import { getCaretSurface, type CaretSurfaceHandle } from "./caret-router";
+import { getCaretZoomScale } from "./caret-scroll";
 import { localColumnAtPoint, localColumnForCaret } from "./local-column-dom";
 import { posAtClientPoint } from "./pos-at-client-point";
 import type { TextRunEditorHandle } from "./text-run-span";
@@ -29,6 +31,8 @@ interface DrawnBlock {
 /** 見えている行。文字の無い段落は、段落そのものを 1 行と数える。 */
 interface DrawnLine {
   block: DrawnBlock;
+  /** 行のある段落。 */
+  element: HTMLElement;
   /** 行のある段落の左右の端と、行の上下の端。 */
   rect: DrawnRect;
 }
@@ -54,11 +58,10 @@ export function textRunTargetAtPoint(
 ): TextRunPointerTarget | null {
   const line = nearestDrawnLine(runEditors, x, y);
   if (!line) return null;
-  const { block, rect } = line;
-  const lineX = clampInside(x, rect.left, rect.right);
-  const lineY = clampInside(y, rect.top, rect.bottom);
+  const { block } = line;
+  const inLine = nearestPointInLine(line, x, y);
   // 行の左右から寄せた点が数式に重なっても、指したのは行の端。
-  const drawn = hitRangeAtPoint(block.editor, lineX, lineY, lineX === x);
+  const drawn = hitRangeAtPoint(block.editor, inLine.x, inLine.y, inLine.x === x);
   const hit = drawn && toOwnerRange(block, drawn);
   return hit ? { unitId: block.handle.unitId, handle: block.handle, editor: block.editor, ...hit } : null;
 }
@@ -67,19 +70,46 @@ export function textRunTargetAtPoint(
  * 文字の無い所の点を、見えている一番近い行に直す。先にブロック、次にその中の行を選ぶ。
  *
  * - ブロック: 点の真上か真下にあるブロック (同じ用紙の中) があれば、縦に一番近いもの。段組みの短い段の下の
- *   空きは、隣の段ではなくその段の最後の行になる。無ければ (左右の余白・段の間) 一番近いもの。
+ *   空きは、隣の段ではなくその段の最後の行になる。無ければ (左右の余白・段の間) 一番近いもの。問題の領域は、
+ *   枠の余白まで含めて先に 1 つのブロックとして選び、その中でもう一度選ぶ。
  * - 行: 同じ高さの行、無ければ縦に一番近い行。左右の余白は横の行、行や段落の間は上下の近い行になる。
  */
 function nearestDrawnLine(runEditors: readonly TextRunEditorHandle[], x: number, y: number): DrawnLine | null {
   const blocks = blocksInColumnAt(runEditors.flatMap(drawnBlocks), x, y);
   const sheet = sheetAt(runEditors[0]?.editor.view.dom, y);
-  const above = blocks.filter(({ rect }) => (
+  const block = blocks.find(({ rect }) => distanceTo(rect, x, y) === 0)
+    ?? nearestPlace(nearestPlace(drawnPlaces(blocks), x, y, sheet)?.blocks ?? [], x, y, sheet);
+  return block ? nearest(drawnLines(block, x, y), ({ rect }) => [verticalDistance(rect, y), horizontalDistance(rect, x)]) : null;
+}
+
+/** 点の真上か真下にあるもの (同じ用紙の中) があれば、縦に一番近いもの。無ければ一番近いもの。 */
+function nearestPlace<T extends { rect: DrawnRect }>(places: readonly T[], x: number, y: number, sheet: DrawnRect | null): T | null {
+  const above = places.filter(({ rect }) => (
     x >= rect.left && x <= rect.right && (!sheet || (rect.bottom > sheet.top && rect.top < sheet.bottom))
   ));
-  const block = above.length > 0
+  return above.length > 0
     ? nearest(above, ({ rect }) => [verticalDistance(rect, y)])
-    : nearest(blocks, ({ rect }) => [distanceTo(rect, x, y)]);
-  return block ? nearest(drawnLines(block, x, y), ({ rect }) => [verticalDistance(rect, y), horizontalDistance(rect, x)]) : null;
+    : nearest(places, ({ rect }) => [distanceTo(rect, x, y)]);
+}
+
+/**
+ * ブロックを、問題の領域ごとにまとめる。領域の中の行は、枠の余白と番号のぶん外の段落より幅が狭い。行の幅のままで
+ * 比べると、枠の余白や用紙の左右の余白の点が、同じ高さの行ではなく、上下にある幅の広い段落の行になる。
+ */
+function drawnPlaces(blocks: readonly DrawnBlock[]): Array<{ rect: DrawnRect; blocks: DrawnBlock[] }> {
+  const blocksByArea = new Map<HTMLElement, DrawnBlock[]>();
+  return blocks.flatMap((block) => {
+    const area = block.handle.editor.view.dom.closest<HTMLElement>("[data-problem-area]");
+    if (!area) return [{ rect: block.rect, blocks: [block] }];
+    const known = blocksByArea.get(area);
+    if (known) {
+      known.push(block);
+      return [];
+    }
+    const owned = [block];
+    blocksByArea.set(area, owned);
+    return flowUnitPieces([area]).map(({ rect }) => ({ rect, blocks: owned }));
+  });
 }
 
 /** 点のある用紙。用紙の間なら null。 */
@@ -136,9 +166,21 @@ function drawnLines(block: DrawnBlock, x: number, y: number): DrawnLine[] {
     const bottom = Math.min(rect.bottom, block.rect.bottom);
     const cut = bottom - top < rect.height;
     if (rect.width <= 0 || bottom - top <= (cut ? CUT_OVERHANG_PX : 0)) return [];
-    return [{ block, rect: { left: rect.left, right: rect.right, top, bottom } }];
+    return [{ block, element, rect: { left: rect.left, right: rect.right, top, bottom } }];
   });
-  return lines.length > 0 ? lines : [{ block, rect: block.rect }];
+  return lines.length > 0 ? lines : [{ block, element: block.element, rect: block.rect }];
+}
+
+/**
+ * 行の中で、点に一番近い所。段落の角は丸く、角の外は段落に当たらない。編集面が 1 ページ目の上端に潰れている段組みでは、
+ * そこを指すと何も選べないので、左右の端では、角の丸みのぶん上下の内側を指す。
+ */
+function nearestPointInLine({ element, rect }: DrawnLine, x: number, y: number): { x: number; y: number } {
+  const inX = clampInside(x, rect.left, rect.right);
+  const radii = getComputedStyle(element).borderRadius.split(/[\s/]+/u).map((radius) => Number.parseFloat(radius) || 0);
+  const corner = Math.max(...radii) * getCaretZoomScale(element, element.getBoundingClientRect());
+  const inset = Math.min(inX - rect.left, rect.right - inX) < corner ? Math.min(corner, (rect.bottom - rect.top) / 2) : 0;
+  return { x: inX, y: clampInside(y, rect.top + inset, rect.bottom - inset) };
 }
 
 /** 段組みの中の点なら、その段のブロックだけ。段ごとに編集面が分かれていても、空きの持ち主は同じ決まりにする。 */

@@ -126,7 +126,7 @@ export function AiEditPanel({
   const sigmaConnection = useSigmaAiConnection();
   const models = useAiChatModelController();
   const { provider, setProvider, model, claudeModel, geminiModel, reasoningEffort } = models;
-  const composer = useAiChatComposer({ document, documentIdentityKey, documentWorkspaceId, selectedId, reference, pinnedReferences, pinnedReferencePreviews, pendingAttachments, onRemovePendingAttachment, onSetPendingAttachmentAnnotations, onPendingAttachmentsSent, overlaySelection, provider, refreshRuntimeModels: models.refreshRuntimeModels });
+  const composer = useAiChatComposer({ document, documentIdentityKey, documentWorkspaceId, selectedId, reference, pinnedReferences, pinnedReferencePreviews, pendingAttachments, onRemovePendingAttachment, onSetPendingAttachmentAnnotations, onPendingAttachmentsSent, overlaySelection, provider, refreshRuntimeModels: models.refreshRuntimeModels, chatKey: variant === "inline" ? undefined : controlledRoomId ?? documentIdentityKey });
   const {
     instruction,
     attachments,
@@ -147,6 +147,8 @@ export function AiEditPanel({
     applyActionPreset,
     clearComposerAfterSubmit,
     resetComposerState: resetDraft,
+    handOverDraft,
+    resumeDraft,
     focus: focusComposer,
     capture
   } = composer.actions;
@@ -207,6 +209,11 @@ export function AiEditPanel({
     setThreadTailSpacerHeight(0);
     resetDraft(options);
   }, [resetDraft]);
+  const openInSideChat = useMemo(() => onPromoteToSidebar && (() => {
+    handOverDraft();
+    onPromoteToSidebar();
+  }), [handOverDraft, onPromoteToSidebar]);
+  const composerDocumentRef = useRef(documentIdentityKey);
 
   useEffect(() => {
     // Seed the controller's rooms store from disk. Rooms already known to the
@@ -226,7 +233,12 @@ export function AiEditPanel({
       if (cancelled) {
         return;
       }
-      resetComposerState();
+      // 書きかけを入れ替えるのは、教材が替わったときだけ。開いてすぐの欄には、もう打ち始めていることがある。
+      if (composerDocumentRef.current !== documentIdentityKey) {
+        composerDocumentRef.current = documentIdentityKey;
+        resetComposerState();
+        resumeDraft();
+      }
       setHistoryLoading(true);
       setHistoryError(null);
 
@@ -260,7 +272,7 @@ export function AiEditPanel({
       cancelled = true;
       window.clearTimeout(timeoutId);
     };
-  }, [documentIdentityKey, resetComposerState, t]);
+  }, [documentIdentityKey, resetComposerState, resumeDraft, t]);
 
   // R5: run status is derived from the single-source-of-truth run-session
   // store, keyed per room, instead of a component-local flag. This is what
@@ -348,7 +360,8 @@ export function AiEditPanel({
 
   const lastInlineChatSessionRef = useRef(0);
   useEffect(() => {
-    if (variant !== "inline" || inlineSessionId === 0 || inlineSessionId === lastInlineChatSessionRef.current) {
+    // サイドチャットを閉じたときも、この欄は (見えないまま) 作り直される。会話を始めるのは開いたときだけ。
+    if (variant !== "inline" || !inlineOpen || inlineSessionId === 0 || inlineSessionId === lastInlineChatSessionRef.current) {
       return;
     }
     lastInlineChatSessionRef.current = inlineSessionId;
@@ -358,8 +371,9 @@ export function AiEditPanel({
     const nextRoom = createEmptyChatRoom(documentIdentityKey, documentTitleRef.current, tAiNow);
     addChatRoom(nextRoom, { makeActive: true });
     activeRoomIdRef.current = nextRoom.id;
-    resetComposerState({ focusComposer: true });
-  }, [documentIdentityKey, inlineSessionId, resetComposerState, variant]);
+    // 表示時のフォーカスは下の effect に任せる。二重に予約すると次のキー操作から焦点を奪う。
+    resetComposerState();
+  }, [documentIdentityKey, inlineOpen, inlineSessionId, resetComposerState, variant]);
 
   useEffect(() => {
     // Focus the inline composer when it is shown: on (re)open and after a run that
@@ -371,8 +385,7 @@ export function AiEditPanel({
     if (isRunning || latestAssistant?.isRunning) {
       return;
     }
-    const handle = window.setTimeout(() => composerRef.current?.focus(), 0);
-    return () => window.clearTimeout(handle);
+    composerRef.current?.focus();
   }, [inlineSessionId, variant, inlineOpen, isRunning, latestAssistant?.isRunning, composerRef]);
 
   const setUserTurnElement = useCallback((turnId: string, element: HTMLDivElement | null) => {
@@ -725,7 +738,7 @@ export function AiEditPanel({
     <AiChatComposer controller={composer} models={models} pinnedReferences={pinnedReferences}
       onRemovePinnedReference={onRemovePinnedReference} lockedProvider={lockedProvider}
       composerVariant={composerVariant} inlineSessionId={inlineSessionId}
-      onPromoteToSidebar={onPromoteToSidebar} historyLoading={historyLoading}
+      onPromoteToSidebar={openInSideChat} historyLoading={historyLoading}
       isRunning={isRunning} hasTurns={hasTurns} onSubmit={runEdit}
       contextUsage={activeRoom?.contextUsage ?? null} onOpenUsageSettings={onOpenAiUsageSettings} />
   );
@@ -780,7 +793,7 @@ export function AiEditPanel({
 
   if (variant === "inline") {
     return <AiChatInlineSurface
-      surface={{inlineOpen,inlineAnchor,inlineRunAnchor,inlineRunAnchorCanvas,inlineRunPortalTarget,onPromoteToSidebar,onCloseInline}}
+      surface={{inlineOpen,inlineAnchor,inlineRunAnchor,inlineRunAnchorCanvas,inlineRunPortalTarget,onPromoteToSidebar:openInSideChat,onCloseInline}}
       conversation={{provider,lockedProvider,visibleTurns,latestAssistant,activeRoomId,inlineRunTurnId,inlineBaselineTurnId,isRunning,clockNow}}
       proposals={{previewGroups,busy,onApplyGroup,onDismissGroup,insertedShapePreviewsByTurnId,activeRoomPreview,isMergedWithHumanEdits,onInlineDecisionShownChange}}
       composer={renderComposer("inline")} composerError={composerError} hasOpenMenu={composer.hasOpenMenu}
@@ -810,6 +823,7 @@ export function AiEditPanel({
                 <UserTurnView
                   key={turn.id}
                   turn={turn}
+                  roomId={activeRoomId}
                   turnRef={(element) => setUserTurnElement(turn.id, element)}
                   onResend={resendQueuedTurn}
                 />

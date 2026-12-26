@@ -13,12 +13,13 @@ SVGは `convert_svg_image`（画面の「図形に変換」と同じ変換器）
 
 | 入れたいもの | 使うtool |
 | --- | --- |
-| 図解、模式図、イラスト、挿絵、幾何の作図、力や光の図、回路・化学・生物の図、フローチャート、年表、関係図 | `insert_svg_image`（このskill） |
+| 図解、模式図、イラスト、挿絵、幾何の作図、力や光の図、回路・化学・生物の図、ベン図、フローチャート、年表、関係図、**連立不等式の数直線**（2段範囲・白丸黒丸・斜線・無限大矢印）、**背面破線や直角記号が必要な静的な空間図形の見取図**（正四面体・立方体・角柱等） | `insert_svg_image`（このskill） |
 | 部品ごとに動かして編集したい図 | `insert_svg_image`（変換しやすい書き方で描く）→ `convert_svg_image` |
-| 関数のグラフ、座標平面、数直線、不等式の領域 | `insert_graph`（sigma-graph-editing） |
-| 立体、回転体、断面 | `insert_graph3d`（sigma-graph3d-editing） |
+| 関数のグラフ、座標平面、単純な目盛り数直線、2D不等式の領域 | `insert_graph`（sigma-graph-editing） |
+| 回転体、曲面、平面断面、立体同士の共通部分（3D視点操作が要る図） | `insert_graph3d`（sigma-graph3d-editing） |
 | 表、増減表 | `insert_table`（sigma-table-editing） |
-| 図や本文に重ねる文字注記（TeX数式）・強調・吹き出し | `insert_shape`（sigma-shape-editing） |
+| 本文の段落・公式・まとめを丸ごと囲む枠 | `insert_content` の `boxBlock`（sigma-body-authoring） |
+| 図や本文に重ねる文字注記（TeX数式）・部分ハイライト・変形矢印・吹き出し | `insert_shape`（sigma-shape-editing） |
 
 部品ごとに編集したいと頼まれても、`insert_shape` で部品を1つずつ作り直さない。SVGで描いて `convert_svg_image` で分解する。頼まれていない図は分解しない。三角形1つに頂点ラベルを付けるだけの図も、SVG1枚で足りる。
 
@@ -36,7 +37,7 @@ SVGは `convert_svg_image`（画面の「図形に変換」と同じ変換器）
 2. 置き場所を決める。`targetId` はそのブロックの直下。問題の中なら `targetId` を problem のIDにして `area`（prompt / solution / hints / lead）を指定する。余白へ置くなら `x` / `y`（ページ左上基準の絶対座標）。ホワイトボードは `targetId` を `CANVAS` にする。
 3. 下の規約と「変換しやすい書き方」でSVGを書く。`name` に図の内容を短く付ける。
 4. `insert_svg_image` を呼ぶ。`w` は表示幅(px)。省略すると viewBox 幅と480の小さいほうになる。`w` か `h` の片方だけなら縦横比は保たれる。
-5. 返った `verification.preview` のPNGを実際に見る。文字の欠け・はみ出し・線の重なり・本文との干渉を確認する。参照図がある場合は、整理した要素・ラベル・矢印方向・接続・条件を元図と照合し、欠落や余分な要素を直す。忠実再現では形と相対配置も確認し、手書きの清書で意図的に整えた差は誤差として戻さない。previewが無いときは `render_block_context` か `render_page` で確認する。確認できていないものを「確認済み」と報告しない。
+5. 返った `verification.diagnostics`（viewBox はみ出し・未変換 TeX 記法・極小文字・文字重なり・`fill="none"` 漏れ・本文との重なり等の自動警告）と `verification.preview` のPNGを実際に見る。文字の欠け・はみ出し・線の重なり・本文との干渉を確認する。参照図がある場合は、整理した要素・ラベル・矢印方向・接続・条件を元図と照合し、欠落や余分な要素を直す。忠実再現では形と相対配置も確認し、手書きの清書で意図的に整えた差は誤差として戻さない。previewが無いときは `render_block_context` か `render_page` で確認する。確認できていないものを「確認済み」と報告しない。
 6. 直すときは `update_svg_image`（SVG原文だけを差し替え、位置・サイズ・回転は保たれる）。位置と大きさは `update_shape` の `x` `y` `w` `h` で変える。**`w` と `h` の比は viewBox に合わせる。比が違うと絵の中央だけが切り取られて表示される。**
 7. 既存のSVG画像を直すときは、`read_local_document`（detail は full）で画像assetの原文を読み、必要な所だけ変えて `update_svg_image` に渡す。作り直さない。
 8. 部品ごとに編集したいと頼まれた図は、previewで直し終えてから `convert_svg_image`（`shapeId` はその画像。同じ会話で挿入したばかりの画像でもよい）を呼ぶ。返った `toolResult.data.conversion` で、部品の数（`convertedCount`）、SVGのまま残った部分（`keptAsSvgCount`）、測り方（`measurement`）を確かめ、`verification.preview` で点の直径・円の半径・中心位置・塗り・線幅が元図と合うかを見る。残った部分が予定どおりか確認する。最小サイズ未満の点や対応外の表現は、見た目を保ったSVG断片が正しい結果であり、数を0にするために拡大・単純化しない。意図せず残った部分だけ、元のSVGを `update_svg_image` で直してから変換し直す（変換済みのグループには使えない）。
@@ -47,7 +48,7 @@ SVGは本文と独立した画像レイヤーで、本文は回り込まない�
 
 - ルートは `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 幅 高さ">` の1つ。`xmlns` と正の `viewBox` は必須。XML宣言・DOCTYPE・コメント・CDATAは置かない。
 - 使える要素: `svg` `g` `defs` `title` `desc` `path` `rect` `circle` `ellipse` `line` `polyline` `polygon` `text` `tspan` `clipPath` `mask` `marker` `linearGradient` `radialGradient` `stop`。
-- 使えない: `style` `script` `image` `use` `foreignObject` `pattern` `filter`、アニメーション、`class`、外部URL、data URL。色も線もすべて `fill` `stroke` などの**属性**で書く。`url(#id)` は同じSVG内の defs への参照だけ。
+- 使えない: `style` `script` `image` `use` `foreignObject` `pattern` `filter`、アニメーション、`class`、外部URL、data URL。色も線もすべて `fill` `stroke` などの**属性**で書く。`url(#id)` は同じSVG内の defs への参照だけ。斜線ハッチングに `<pattern>` は使えないため、`<clipPath>` 内に45°の `<line>` 群を置く（`convert_svg_image` で断片ゼロにしたいときは境界で事前クリップした `<line>` 群で描く）。
 - 上限は 256 KiB・要素4096個・入れ子64段。幅・高さは各辺 8192px 以下。
 - 矢印は defs に `marker` を定義して `marker-end="url(#arrow)"` で付ける（下の例）。
 - 以下の背景・配色・線幅・文字サイズは新規作図と手書きの清書での既定。忠実再現では参照図を優先する。

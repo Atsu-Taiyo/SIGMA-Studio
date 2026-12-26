@@ -1,28 +1,5 @@
 
 
-.mcp-proposal-meta code {
-  padding: 2px 5px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-inner);
-  background: var(--surface-soft);
-  color: var(--text-secondary);
-  font: inherit;
-}
-
-.mcp-proposal-meta strong,
-.mcp-proposal-warning {
-  color: var(--danger);
-}
-
-.mcp-proposal-warning {
-  grid-column: 1 / -1;
-  padding: 7px 9px;
-  border: 1px solid color-mix(in srgb, var(--danger) 24%, var(--border-subtle));
-  border-radius: var(--radius-tool-sm);
-  background: var(--danger-soft);
-  font-size: 12px;
-}
-
 .workspace-page-shell {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
@@ -603,179 +580,6 @@ button.workspace-breadcrumb-item:focus-visible {
   line-height: 1.6;
 }
 
-.file-access-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 124;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: rgba(17, 17, 17, 0.22);
-}
-
-.file-access-dialog {
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
-  width: min(740px, calc(100vw - 48px));
-  max-height: min(720px, calc(100vh - 48px));
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-dialog);
-  background: var(--background);
-  box-shadow: var(--shadow-floating);
-}
-
-.file-access-header,
-.file-access-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.file-access-footer {
-  justify-content: flex-end;
-  border-top: 1px solid var(--border-subtle);
-  border-bottom: 0;
-}
-
-.file-access-header h2,
-.file-access-member h3 {
-  margin: 0;
-  color: var(--text-primary);
-}
-
-.file-access-header h2 {
-  font-size: 18px;
-}
-
-.file-access-header p,
-.file-access-member p {
-  margin: 3px 0 0;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.file-access-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.file-access-error {
-  margin: 12px 16px 0;
-  padding: 9px 10px;
-  border: 1px solid color-mix(in srgb, var(--danger) 28%, var(--border-subtle));
-  border-radius: var(--radius-tool-sm);
-  background: color-mix(in srgb, var(--danger) 6%, var(--background));
-  color: var(--danger);
-  font-size: 12px;
-}
-
-.file-access-list {
-  min-height: 0;
-  overflow: auto;
-}
-
-.file-access-member {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.file-access-member-main {
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.file-access-member-main > div {
-  min-width: 0;
-}
-
-.file-access-member h3,
-.file-access-member p {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.file-access-member h3 {
-  font-size: 14px;
-  font-weight: 650;
-}
-
-.file-access-avatar {
-  display: block;
-  border-radius: var(--radius-round);
-  object-fit: cover;
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-}
-
-.file-access-avatar {
-  width: 34px;
-  height: 34px;
-  border: 1px solid var(--border-subtle);
-  background: var(--surface-muted);
-}
-
-.file-access-avatar.fallback {
-  display: inline-grid;
-  place-items: center;
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.file-access-member-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.file-access-member-actions select,
-.file-access-footer input,
-.file-access-footer select {
-  height: 32px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-tool-sm);
-  background: var(--surface);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 12px;
-}
-
-.file-access-member-actions select,
-.file-access-footer select {
-  padding: 0 28px 0 8px;
-}
-
-.file-access-footer input {
-  width: min(320px, 42vw);
-  padding: 0 9px;
-}
-
-.file-access-role-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 28px;
-  padding: 0 9px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-round);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 650;
-}
-
 .print-load-error {
   width: min(560px, calc(100vw - var(--space-2xl)));
   margin: var(--space-3xl) auto;
@@ -814,7 +618,7 @@ button.workspace-breadcrumb-item:focus-visible {
 }
 
 .watcher-degraded-status,
-.shared-title-status {
+.chrome-notice {
   display: inline-flex;
   flex: 0 1 230px;
   align-items: center;
@@ -825,22 +629,23 @@ button.workspace-breadcrumb-item:focus-visible {
   font-weight: 650;
 }
 
-/* 文言と再試行のボタンが切れない幅。 */
-.shared-title-status {
+/* 文言とボタンが切れない幅。 */
+.chrome-notice {
   flex-basis: auto;
 }
 
-.menubar-row:has(.shared-title-status) {
+.menubar-row:has(.chrome-notice) {
   --save-state-width: 250px;
 }
 
+.save-state > svg,
 .watcher-degraded-status svg,
-.shared-title-status > svg {
+.chrome-notice > svg {
   flex: 0 0 auto;
 }
 
 .watcher-degraded-status span,
-.shared-title-status > span {
+.chrome-notice > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -870,39 +675,6 @@ button.workspace-breadcrumb-item:focus-visible {
 
 .save-state.error {
   color: var(--danger);
-}
-
-.save-state-retry {
-  flex: 0 0 auto;
-  min-height: 24px;
-  padding: 2px 8px;
-  border: 1px solid currentColor;
-  border-radius: var(--radius-inner);
-  background: color-mix(in srgb, currentColor 8%, var(--background));
-  color: inherit;
-  font: inherit;
-  font-weight: 650;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 120ms ease, transform 120ms ease;
-}
-
-.save-state-retry:hover:not(:disabled) {
-  background: color-mix(in srgb, currentColor 14%, var(--background));
-}
-
-.save-state-retry:active:not(:disabled) {
-  transform: scale(0.96);
-}
-
-.save-state-retry:focus-visible {
-  outline: var(--outline-focus);
-  outline-offset: 2px;
-}
-
-.save-state-retry:disabled {
-  cursor: default;
-  opacity: 0.55;
 }
 
 .report-issue-button,
@@ -1508,6 +1280,10 @@ nav.app-menu-list[inert] *,
   animation: problem-display-chip-in 160ms ease both;
 }
 
+.problem-display-chip > svg {
+  flex: 0 0 auto;
+}
+
 .problem-display-chip-text {
   min-width: 0;
   overflow: hidden;
@@ -1545,7 +1321,9 @@ nav.app-menu-list[inert] *,
   --editor-pocket-chip-shift: calc(-50% - var(--space-xs));
 }
 
+/* 狭い紙面では、絞り込みの中身を省いて、右上の「手書きツール」の丸いボタン (34px) の手前で止める。 */
 .app-shell[data-pocket="collapsed"] .problem-display-chip {
+  max-width: calc(50% - var(--space-xs) - var(--space-xl) - 34px - var(--space-sm));
   translate: calc(50% + var(--space-xs));
 }
 
@@ -1648,9 +1426,19 @@ nav.app-menu-list[inert] *,
   .app-shell[data-right-dock-open="true"] {
     /* 本文の列には、タイトル行が文字を省いても収まる幅 (540px) を必ず残す。
        狭いウィンドウでは、保存してある幅より右のサイドバーを細くする。
-       キャンバス右上に浮かぶカード (CommentRail) も、この幅だけ左へ避ける。 */
+       キャンバス右上に浮かぶカード (CommentRail) と手書きのボタンも、この幅だけ左へ避ける。 */
     --right-dock-column: clamp(320px, var(--ai-sidebar-width), max(320px, calc(100vw - 540px)));
     grid-template-columns: minmax(0, 1fr) var(--right-dock-column);
+  }
+
+  /* 過去の版は、本文の中の右の列に出る (上の .workspace.ai-sidebar-open と同じ幅)。サイドバーとは同時に開かない。 */
+  .app-shell:has(> .workspace.ai-sidebar-open) {
+    --right-dock-column: max(320px, var(--ai-sidebar-width));
+  }
+
+  /* 畳んだポケットのチップは、窓ではなく紙面の真ん中に置く (絞り込みのチップや、左へ避けた丸いボタンに重ねない)。 */
+  .app-shell:has(> .workspace.ai-sidebar-open) > [data-pocket-root][data-phase="collapsed"] {
+    margin-right: var(--right-dock-column);
   }
 
   /* 列を明示しないと、行ごとの自動配置で本文が右の列へ回り込む。 */
@@ -1729,18 +1517,6 @@ nav.app-menu-list[inert] *,
   pointer-events: none;
 }
 
-.ai-inline-run-overlay {
-  position: absolute;
-  z-index: 1;
-  width: auto;
-  max-width: min(440px, 84vw);
-  pointer-events: auto;
-}
-
-.ai-inline-run-overlay .ai-edit-panel.ai-inline-edit {
-  width: min(440px, 84vw);
-}
-
 .ai-edit-panel.ai-inline-edit {
   display: block;
   width: min(440px, 84vw);
@@ -1780,12 +1556,6 @@ nav.app-menu-list[inert] *,
   z-index: auto;
   padding: 0;
   pointer-events: auto;
-}
-
-.ai-inline-bar {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 4px;
 }
 
 .ai-inline-to-sidebar {
@@ -1844,95 +1614,6 @@ nav.app-menu-list[inert] *,
 .ai-inline-summary {
   flex: 1;
   min-width: 0;
-}
-
-.ai-inline-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.ai-inline-actions .button.primary {
-  flex: 1;
-}
-
-/* The badge host must not inherit the base panel's grid/overflow:hidden, or the
-   absolutely-positioned hover card (which sits below the icon) is clipped away. */
-.ai-edit-panel.ai-inline-badge-host {
-  display: block;
-  width: auto;
-  height: auto;
-  min-height: 0;
-  overflow: visible;
-}
-
-/* Running badge: shimmering provider icon; hover expands into a compact activity card. */
-.ai-inline-badge {
-  position: relative;
-  display: inline-flex;
-  cursor: default;
-}
-
-.ai-inline-badge-logo {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 5px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--background);
-  box-shadow: var(--shadow-floating);
-  cursor: default;
-  transform-origin: top left;
-  transition: opacity 130ms ease, transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-/* Hover card: ChatGPT-companion-style floating widget (light theme). A fixed
-   header with corner icon controls sits above a scrollable activity body. */
-.ai-inline-badge-panel {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  width: min(360px, 86vw);
-  max-height: min(60vh, 440px);
-  min-height: 0;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--background);
-  box-shadow:
-    var(--shadow-floating);
-  /* Collapsed state: shrunk onto the icon and hidden. Hover morphs it open. */
-  opacity: 0;
-  transform: scale(0.55);
-  transform-origin: top left;
-  pointer-events: none;
-  transition:
-    opacity 150ms ease,
-    transform 200ms cubic-bezier(0.2, 0.85, 0.25, 1);
-}
-
-/* On hover the icon fades away and the card grows out of it into full size. */
-.ai-inline-badge:hover .ai-inline-badge-panel,
-.ai-inline-badge:focus-within .ai-inline-badge-panel {
-  opacity: 1;
-  transform: scale(1);
-  pointer-events: auto;
-}
-
-.ai-inline-badge:hover .ai-inline-badge-logo,
-.ai-inline-badge:focus-within .ai-inline-badge-logo {
-  opacity: 0;
-  transform: scale(0.4);
-  pointer-events: none;
-}
-
-.ai-inline-badge-fallback {
-  margin: 0 0 8px;
-  color: var(--text-muted);
 }
 
 .ai-activity--popover {
@@ -2109,8 +1790,6 @@ nav.app-menu-list[inert] *,
 
 .workspace.outline-collapsed .panel-header h2,
 .workspace.outline-collapsed .panel-header .panel-icon-button:not(.outline-rail-toggle),
-.workspace.outline-collapsed .outline-list,
-.workspace.outline-collapsed .issue-list,
 .workspace.outline-collapsed .page-navigator-body {
   display: none;
 }
@@ -2121,42 +1800,6 @@ nav.app-menu-list[inert] *,
   background: var(--surface-muted);
   color: var(--text-primary);
   outline: none;
-}
-
-.outline-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px;
-}
-
-.outline-list button {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 34px;
-  padding: 6px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-tool);
-  background: transparent;
-  text-align: left;
-  color: var(--text-secondary);
-}
-
-.outline-list button:hover,
-.outline-list button.selected {
-  border-color: var(--border);
-  background: var(--surface-muted);
-  color: var(--text-primary);
-}
-
-.outline-list span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
 }
 
 .page-navigator-panel {
@@ -2754,9 +2397,17 @@ nav.app-menu-list[inert] *,
   padding-left: var(--space-xl);
 }
 
-.workspace-list-row:has(.workspace-search-excerpt) td {
-  padding-top: var(--space-xs);
-  padding-bottom: var(--space-xs);
+/* 抜粋のある行の印をセルがスタイルクエリで読む。`行:has(抜粋) td` と書くと、文書の表のセルまで
+   計算し直させる (has-selector-invalidation.test.ts)。 */
+.workspace-list-row:has(.workspace-search-excerpt) {
+  --workspace-row-excerpt: 1;
+}
+
+@container style(--workspace-row-excerpt: 1) {
+  .workspace-list-row td {
+    padding-top: var(--space-xs);
+    padding-bottom: var(--space-xs);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

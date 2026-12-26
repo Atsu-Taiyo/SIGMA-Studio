@@ -46,6 +46,25 @@ afterEach(async () => {
   await rm(directory, { force: true, recursive: true });
 });
 
+it("checks the 2.2 contract before reserving or initializing a paper note", async () => {
+  const document = createBlankDocument();
+  document.version = "2.1";
+  document.pageLayout!.background = "cornell";
+  const create = () => createShared(new AgentClient(token), owner, directory, "document", { title: "用紙", document });
+  const sigmaDocVersions = ["2.0", "2.1"];
+  handle = (route, body) => {
+    if (route === "/contract") return reply({ sigmaDocVersions });
+    if (route === "/documents") return reply({ nodeId, sharedDocumentId, state: "initializing" });
+    expect(route).toBe(`/documents/${sharedDocumentId}/initialize`);
+    expect(body.document).toMatchObject({ version: "2.2", pageLayout: { background: "cornell", overlay: { overlaySnapshot: { shapes: [] } } } });
+    return reply({ seq: 0 });
+  };
+  await expect(create()).rejects.toMatchObject({ code: "AGENT_CREATION_UNSUPPORTED" });
+  expect(routes).not.toContain("/documents");
+  sigmaDocVersions.push("2.2");
+  await expect(create()).resolves.toMatchObject({ fileId: sharedDocumentId });
+});
+
 it("sends chemical structures when initializing a shared material", async () => {
   const document = createBlankDocument();
   document.pageLayout!.overlay = { overlaySnapshot: { version: 1, shapes: [methanol], assets: {} } };

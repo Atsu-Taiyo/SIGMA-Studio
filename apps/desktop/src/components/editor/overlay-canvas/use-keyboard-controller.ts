@@ -5,6 +5,7 @@ import {
   mergeShapesById,
   moveShapes
 } from "@/features/drawing";
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import type {
   Dispatch,
@@ -37,10 +38,11 @@ import {
   reanchorShapesByPosition
 } from "./reanchor-model";
 import { type OverlayArrangeAction } from "./reorder-shapes";
-import { NON_MODAL_KEYBOARD_SURFACE_SELECTOR, isComposingKeyboardEvent, isTextInputTarget } from "./selection-command-model";
+import { NON_MODAL_KEYBOARD_SURFACE_SELECTOR, isTextInputTarget } from "./selection-command-model";
 import {
   AnchorMeasurements
 } from "./selection-handles";
+import type { OverlayPointerGeometryPort } from "./pointer-contracts";
 import {
   arrowKeyDelta,
   isArrowKey,
@@ -79,6 +81,7 @@ export interface Dependencies {
   notifyEditPolicyBlocked: () => void;
   arrangeSelectedShapes: (action: OverlayArrangeAction) => void;
   refreshAnchorMeasurements: () => AnchorMeasurements;
+  limitMove: OverlayPointerGeometryPort["limitMove"];
   setShapes: Dispatch<SetStateAction<OverlayShape[]>>;
   deleteSelectedShapes: () => void;
   mode: OverlayInteractionMode;
@@ -110,6 +113,7 @@ export function useOverlayKeyboardController({
   notifyEditPolicyBlocked,
   arrangeSelectedShapes,
   refreshAnchorMeasurements,
+  limitMove,
   setShapes,
   deleteSelectedShapes,
   mode,
@@ -163,7 +167,9 @@ export function useOverlayKeyboardController({
         }
       }
 
-      if (activeTextEditorRef.current?.isFocused) {
+      // A text box ends its own editing on Escape (`text-shape-editor.tsx`); a table cell leaves that to the branch below.
+      const endsTableEditing = event.key === "Escape" && currentMode.id === "overlay.tableEditing";
+      if (activeTextEditorRef.current?.isFocused && !endsTableEditing) {
         return;
       }
 
@@ -315,7 +321,8 @@ export function useOverlayKeyboardController({
 
         event.preventDefault();
         const distance = event.shiftKey ? 10 : 1;
-        const delta = arrowKeyDelta(event.key, distance);
+        const delta = limitMove(selectedShapes, arrowKeyDelta(event.key, distance));
+        if (delta.x === 0 && delta.y === 0) return;
         const movedIdSet = new Set(selectedShapes.map((shape) => shape.id));
         const { ordered } = refreshAnchorMeasurements();
         const movedShapes = moveShapes(selectedShapes, delta.x, delta.y);
@@ -346,7 +353,7 @@ export function useOverlayKeyboardController({
 
     window.addEventListener("keydown", handleOverlayKeyboard);
     return () => window.removeEventListener("keydown", handleOverlayKeyboard);
-  }, [ownsEditorInput, arrangeSelectedShapes, cancelTablePlacement, deleteSelectedShapes, duplicateSelectedShapes, finishCurveDrawing, groupSelectedShapes, clearSnapGuides, notifyEditPolicyBlocked, queueDirtyImageCropSave, refreshAnchorMeasurements, restoreTransientInteraction, setSelectedShapeIds, setSolidEdge, transitionMode, ungroupSelectedShapes, updateModifierDrivenInteraction, textCompositionRef, modeRef, activeTextEditorRef, solidEdgeRef, focusedGroupIdRef, selectedIdsRef, snapDisabledRef, setFocusedGroupId, shapesRef, editPolicyLockedShapeIdsRef, setShapes]);
+  }, [ownsEditorInput, arrangeSelectedShapes, cancelTablePlacement, deleteSelectedShapes, duplicateSelectedShapes, finishCurveDrawing, groupSelectedShapes, clearSnapGuides, limitMove, notifyEditPolicyBlocked, queueDirtyImageCropSave, refreshAnchorMeasurements, restoreTransientInteraction, setSelectedShapeIds, setSolidEdge, transitionMode, ungroupSelectedShapes, updateModifierDrivenInteraction, textCompositionRef, modeRef, activeTextEditorRef, solidEdgeRef, focusedGroupIdRef, selectedIdsRef, snapDisabledRef, setFocusedGroupId, shapesRef, editPolicyLockedShapeIdsRef, setShapes]);
 
   useEffect(() => {
     const cropShapeId = getImageCropModeShapeId(mode);

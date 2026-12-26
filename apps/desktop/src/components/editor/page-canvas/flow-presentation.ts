@@ -176,6 +176,8 @@ export function createInitialPageLayoutSnapshot(pageHeightPx: number): PageLayou
   return {
     input: null,
     fontRevision: 0,
+    fonts: { ready: undefined, loaded: false },
+    drawnOffsets: "",
     blockAnchorable: [],
     blockExtents: new Map(),
     blockRects: new Map(),
@@ -186,6 +188,7 @@ export function createInitialPageLayoutSnapshot(pageHeightPx: number): PageLayou
     unitPieces: {},
     gaps: {},
     paginationMarkerLayouts: {},
+    sectionPages: {},
     pageCount: 1,
     problemAreaColumnLayouts: {},
     revision: 0,

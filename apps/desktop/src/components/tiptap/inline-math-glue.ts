@@ -1,6 +1,8 @@
-import type { Decoration } from "@tiptap/pm/view";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
-import { INLINE_MATH_GLUE_CLASS_NAME } from "@/features/rendering/adapters";
+import { INLINE_MATH_GLUE_CLASS_NAME, inlineMathJoinsPrecedingText } from "@/features/rendering/adapters";
 
 /**
  * 数式のノードビューの根は折り返し用の `inline-math-glue` で、その中に `.inline-math-node`
@@ -81,4 +83,80 @@ export function resetInlineMathGlueAttributes(glue: HTMLElement): void {
 
 function classTokens(value: string | undefined): string[] {
   return value ? value.split(/\s+/).filter(Boolean) : [];
+}
+
+/**
+ * 前の字が始めの括弧の数式に付ける装飾の属性。ノードビューはこれを見て包みの先頭に U+2060 を置き
+ * (`setInlineMathGlueJoiner`)、外枠へは写さない。決まりは `inlineMathJoinsPrecedingText` だけが持つ。
+ */
+export const INLINE_MATH_JOINS_PRECEDING_ATTRIBUTE = "data-inline-math-joins-preceding";
+
+const inlineMathJoinerKey = new PluginKey<DecorationSet>("inlineMathJoiner");
+
+/**
+ * 前の字が始めの括弧の数式に `INLINE_MATH_JOINS_PRECEDING_ATTRIBUTE` の装飾を付ける。
+ *
+ * 前の字だけが変わっても数式のノードは変わらず、ノードビューの `update` は呼ばれない。装飾にすると、
+ * 付け外しで ProseMirror がノードビューを更新する。打鍵のたびに文書全体を見直さないよう、変わった
+ * 範囲の段落だけを数え直す。囲みの数式は flex の箱の中で組まれるので付けない (静的レンダラと同じ)。
+ */
+export function createInlineMathJoinerPlugin(mathTypeName: string): Plugin<DecorationSet> {
+  return new Plugin<DecorationSet>({
+    key: inlineMathJoinerKey,
+    state: {
+      init: (_, state) => DecorationSet.create(state.doc, collectJoinerDecorations(state.doc, 0, state.doc.content.size, mathTypeName)),
+      apply: (tr, previous) => {
+        if (!tr.docChanged) return previous;
+        let next = previous.map(tr.mapping, tr.doc);
+        for (const [from, to] of changedTextblockRanges(tr)) {
+          next = next.remove(next.find(from, to)).add(tr.doc, collectJoinerDecorations(tr.doc, from, to, mathTypeName));
+        }
+        return next;
+      },
+    },
+    props: {
+      decorations: (state) => inlineMathJoinerKey.getState(state),
+    },
+  });
+}
+
+/** `from`〜`to` に掛かる段落の、前の字が始めの括弧の数式の装飾。 */
+function collectJoinerDecorations(doc: ProseMirrorNode, from: number, to: number, mathTypeName: string): Decoration[] {
+  const decorations: Decoration[] = [];
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isTextblock) return true;
+    let precedingText: string | null = null;
+    node.forEach((child, offset) => {
+      if (child.isText) {
+        precedingText = child.text ?? null;
+        return;
+      }
+      if (child.type.name === mathTypeName
+        && !child.marks.some((mark) => mark.type.name === "boxed")
+        && inlineMathJoinsPrecedingText(precedingText)) {
+        const start = pos + 1 + offset;
+        decorations.push(Decoration.node(start, start + child.nodeSize, { [INLINE_MATH_JOINS_PRECEDING_ATTRIBUTE]: "" }));
+      }
+      precedingText = null;
+    });
+    return false;
+  });
+  return decorations;
+}
+
+/** 取引で変わった範囲を含む段落の範囲 (新しい文書の位置)。 */
+function changedTextblockRanges(tr: Transaction): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  tr.mapping.maps.forEach((map, index) => {
+    const rest = tr.mapping.slice(index + 1);
+    map.forEach((_oldStart, _oldEnd, newStart, newEnd) => {
+      ranges.push([rest.map(newStart, -1), rest.map(newEnd, 1)]);
+    });
+  });
+  const size = tr.doc.content.size;
+  return ranges.map(([from, to]) => {
+    const start = tr.doc.resolve(Math.max(0, Math.min(from, size)));
+    const end = tr.doc.resolve(Math.max(0, Math.min(to, size)));
+    return [start.parent.isTextblock ? start.start() : start.pos, end.parent.isTextblock ? end.end() : end.pos];
+  });
 }

@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,7 @@ import {
   parseCodexExecJsonLine,
   sanitizeFrameDrawing,
   sanitizeSkillDraftText,
+  stopCodexDrafts,
   type AiSkillDraftDeps,
 } from "./ai-skill-draft";
 import type { CodexAppServerClient } from "./codex-app-server-client";
@@ -258,6 +259,21 @@ describe("generateAiSkillDraft (codex provider, via a fake `codex exec --json` b
     expect(result).toEqual({ ok: false, error: "生成を中止しました" });
   });
 
+  it("ends the in-flight process when the app quits", async () => {
+    const { deps, codexHome } = createFakeCodexDeps(FAKE_CODEX_EXEC_BIN_HANGING);
+    const runId = "test-run-quit";
+    const pending = generateAiSkillDraft(
+      { provider: "chatgpt", prompt: "何か作って", context: { title: "", description: "", currentContent: "" } },
+      deps,
+      runId,
+    );
+    await vi.waitFor(() => expect(existsSync(path.join(path.dirname(codexHome), "started"))).toBe(true), 10_000);
+    stopCodexDrafts();
+    expect(await pending).toMatchObject({ ok: false });
+    // 終わった後は、止める相手が残っていない。
+    expect(cancelAiSkillDraftCodexRun(runId)).toBe(false);
+  });
+
   it("cancelAiSkillDraftCodexRun returns false for an unknown runId", () => {
     expect(cancelAiSkillDraftCodexRun("no-such-run")).toBe(false);
   });
@@ -306,6 +322,7 @@ process.exit(1);
 
 const FAKE_CODEX_EXEC_BIN_HANGING = `#!/usr/bin/env node
 process.stdin.resume();
+require("node:fs").writeFileSync(require("node:path").join(process.cwd(), "..", "started"), "");
 process.stdout.write(JSON.stringify({ type: "thread.started", thread_id: "t1" }) + "\\n");
 process.stdout.write(JSON.stringify({ type: "turn.started" }) + "\\n");
 // Hang until killed, simulating a long-running turn so the test can exercise cancellation.

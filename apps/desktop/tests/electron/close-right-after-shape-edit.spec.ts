@@ -94,6 +94,61 @@ test("quitting right after a shape edit saves the edit and closes without the sa
   }
 });
 
+// 閉じるときの保存 (変更がなければ版の記録だけ) を待つ間に入った変更も、保存してから閉じる。保存しないまま
+// 「未保存」と数えると、書き込みは何も失敗していないのに窓が残り、終了が終わらなかった。
+test("an edit that lands while the closing save is running is saved and the app still quits", async () => {
+  test.setTimeout(120_000);
+  const profile = mkdtempSync(path.join(tmpdir(), "sigma-edit-while-closing-"));
+  const env = Object.fromEntries(Object.entries(process.env).filter((item): item is [string, string] => item[1] !== undefined));
+  delete env.ELECTRON_RUN_AS_NODE;
+  delete env.SIGMA_STUDIO_DEV_SERVER_URL;
+  env.SIGMA_STUDIO_USER_DATA_DIR = profile;
+  if (process.env.SIGMA_STUDIO_E2E_BASE_URL) env.SIGMA_STUDIO_DEV_SERVER_URL = process.env.SIGMA_STUDIO_E2E_BASE_URL;
+  const app = await electron.launch({ args: [APP_ROOT], cwd: APP_ROOT, env });
+  try {
+    const page = await app.firstWindow();
+    await page.waitForFunction(() => Boolean(window.desktopAPI?.storage));
+    const fileId = await page.evaluate(async document => {
+      localStorage.setItem("sigma-studio:ui-layout-preference", JSON.stringify({ mode: "docs", onboardingCompleted: true }));
+      await window.desktopAPI!.settings!.setUiLocale!("ja");
+      const { file } = await window.desktopAPI!.storage.createFileFromDocument({ document });
+      return file.fileId;
+    }, ensurePageLayout({
+      version: "2.0", docId: "edit_while_closing", metadata: { title: "終了中の編集" },
+      content: [{ type: "paragraph", id: "body", children: [{ type: "text", text: "本文" }] }],
+      outputProfiles: { student: {}, teacher: {}, answerBook: {} },
+    } as SigmaDocument));
+    await openMaterial(page, fileId);
+    await page.locator('.text-flow-editor [data-sigma-doc-id="body"]').first().click();
+    await page.keyboard.press("End");
+    // Nothing is unsaved, so closing only records a version. The edit is made before that record answers.
+    await app.evaluate(({ BrowserWindow, ipcMain }) => {
+      ipcMain.removeHandler("storage:capture-document-version");
+      ipcMain.handle("storage:capture-document-version", async event => {
+        await event.sender.insertText("と追記");
+        while (!await event.sender.executeJavaScript("document.querySelector('.text-flow-editor [data-sigma-doc-id=\"body\"]').textContent.includes('本文と追記')")) {
+          if (BrowserWindow.getAllWindows().length === 0) break;
+        }
+        return { ok: true };
+      });
+    });
+    await quitWithoutSaveFailure(app, page);
+
+    const reopened = await electron.launch({ args: [APP_ROOT], cwd: APP_ROOT, env });
+    try {
+      const again = await reopened.firstWindow();
+      await again.waitForFunction(() => Boolean(window.desktopAPI?.storage));
+      const saved = await again.evaluate(id => window.desktopAPI!.storage.loadDocument(id), fileId);
+      expect(JSON.stringify(saved?.content)).toContain("本文と追記");
+    } finally {
+      await reopened.close().catch(() => undefined);
+    }
+  } finally {
+    await app.close().catch(() => undefined);
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});
+
 function shape(page: Page) {
   return page.locator(`.overlay-shape-text[data-overlay-shape-id="${SHAPE_ID}"]`);
 }

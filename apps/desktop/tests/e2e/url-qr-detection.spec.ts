@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { sampleDocument } from "@/lib/sample-document";
 
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
+import { openEditor } from "./open-editor";
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => window.localStorage.clear());
@@ -10,8 +11,7 @@ test.beforeEach(async ({ page }) => {
 
 async function typeUrl(page: import("@playwright/test").Page) {
   await installDesktopRuntimeMock(page, sampleDocument);
-  await page.goto("/");
-  await page.waitForTimeout(1500);
+  await openEditor(page);
 
   const editable = page.locator(".text-flow-editor").first();
   await expect(editable).toBeVisible();

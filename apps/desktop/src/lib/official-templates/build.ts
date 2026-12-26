@@ -1,4 +1,4 @@
-import {
+import { type SigmaBodyBlock,
   CUSTOM_FRAME_STYLE_ID,
   ensurePageLayout,
   listItemBodyFields,
@@ -238,7 +238,7 @@ export class TemplateBuilder {
       ...(options.title ? { title: options.title } : {}),
       ...(options.subtitle ? { subtitle: options.subtitle } : {}),
       frame,
-      blocks,
+      blocks: blocks as SigmaBodyBlock[],
       ...(options.spaceAfterPx ? { spaceAfterPx: options.spaceAfterPx } : {}),
     };
   }

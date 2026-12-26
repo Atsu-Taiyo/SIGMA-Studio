@@ -1392,3 +1392,22 @@ describe("pasting a table that holds formulas", () => {
     ]).toEqual([false, "10", undefined]);
   });
 });
+
+describe("pasting a copied problem from every editor pane", () => {
+  it("tells every pane of the window, not only the one that copied it (both sides of a split)", async () => {
+    const { isProblemPasteAvailable, setProblemPasteAvailable, subscribeProblemPasteAvailable } = await import("./editor-clipboard");
+    const left: boolean[] = [];
+    const right: boolean[] = [];
+    const stopLeft = subscribeProblemPasteAvailable(() => left.push(isProblemPasteAvailable()));
+    const stopRight = subscribeProblemPasteAvailable(() => right.push(isProblemPasteAvailable()));
+    setProblemPasteAvailable(true);
+    setProblemPasteAvailable(true);
+    setProblemPasteAvailable(false);
+    stopLeft();
+    stopRight();
+    setProblemPasteAvailable(true);
+    expect(left).toEqual([true, false]);
+    expect(right).toEqual([true, false]);
+    setProblemPasteAvailable(false);
+  });
+});

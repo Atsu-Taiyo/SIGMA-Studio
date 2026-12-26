@@ -21,6 +21,27 @@ export function findBlockElement(root: HTMLElement, blockId: string): HTMLElemen
   return root.querySelector<HTMLElement>(blockSelector(blockId));
 }
 
+/**
+ * `findBlockElement` for many blocks of a flow that does not change in between. A selector list has no fast path in
+ * Chromium, so each `querySelector` walks the whole flow: once per figure, that was the largest part of opening a
+ * material with 2,200 figures. This walks it once, on the first lookup, and keeps the first element in document order
+ * for each id, as `querySelector` returns.
+ */
+export function blockElementFinder(root: HTMLElement): (blockId: string) => HTMLElement | null {
+  let blocks: Map<string, HTMLElement> | undefined;
+  return (blockId) => {
+    if (!blocks) {
+      blocks = new Map();
+      for (const element of root.querySelectorAll<HTMLElement>("[id], [data-sigma-doc-id]")) {
+        for (const id of [element.id, element.getAttribute("data-sigma-doc-id")]) {
+          if (id && !blocks.has(id)) blocks.set(id, element);
+        }
+      }
+    }
+    return blocks.get(blockId) ?? null;
+  };
+}
+
 export function measureCommentThreadTop(canvas: HTMLElement, thread: SigmaCommentThread, zoom: number): number | null {
   const threadElement = findCommentThreadElement(canvas, thread.id);
   if (threadElement) {
@@ -68,9 +89,20 @@ function commentThreadSelector(threadId: string): string {
   return `[data-comment-thread-id="${escaped}"], [data-comment-thread-ids~="${escaped}"]`;
 }
 
-/** コメントの印が見えている矩形 (画面座標)。ページ・段をまたぐ印は帯ごとに分かれる。 */
-export function commentMarkRects(canvas: HTMLElement, threadId: string): DOMRect[] {
-  return sourceElements(canvas, commentThreadSelector(threadId)).flatMap((element) => shownClientRects(element));
+/**
+ * コメントの印が見えている矩形 (画面座標) を、スレッドごとに。ページ・段をまたぐ印は帯ごとに分かれる。
+ * スクロールの間は毎フレーム測るので、本文をスレッドの数だけ引き直さず、1回だけ辿る。
+ */
+export function commentMarkRects(canvas: HTMLElement): ReadonlyMap<string, DOMRect[]> {
+  const marks = new Map<string, DOMRect[]>();
+  for (const element of sourceElements(canvas, "[data-comment-thread-id], [data-comment-thread-ids]")) {
+    const { commentThreadId = "", commentThreadIds = "" } = element.dataset;
+    const rects = shownClientRects(element);
+    for (const threadId of new Set([commentThreadId, ...commentThreadIds.split(" ")])) {
+      if (threadId) marks.set(threadId, (marks.get(threadId) ?? []).concat(rects));
+    }
+  }
+  return marks;
 }
 
 /** コメントの印の始まりを、本文の窓の中ほどへ送る。見えている印の要素を返す。 */

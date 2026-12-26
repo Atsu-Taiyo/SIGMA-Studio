@@ -1,9 +1,10 @@
 "use client";
 
 import type { Editor } from "@tiptap/core";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { COMMENT_AI_MENTION_AGENTS } from "@/lib/comment-agent-mentions";
+import { isComposingKeyboardEvent } from "@/lib/composing-key";
 import { useT } from "@/lib/i18n/react";
 import { CommentAuthorAvatar } from "./CommentAuthorAvatar";
 import { commentMentionQuery, insertCommentAgentMention, insertCommentMention, type CommentMentionCandidate, type LoadCommentMentionCandidates } from "./comment-mentions";
@@ -11,6 +12,9 @@ import { commentMentionQuery, insertCommentAgentMention, insertCommentMention, t
 type MentionOption =
   | { kind: "member"; key: string; member: CommentMentionCandidate }
   | { kind: "agent"; key: string; agent: typeof COMMENT_AI_MENTION_AGENTS[number] };
+
+// A standalone file host can offer known people without advertising an agent runner.
+export const CommentAgentMentionsEnabled = createContext(true);
 
 const NO_MEMBERS: CommentMentionCandidate[] = [];
 /** 候補はキャレットの行のすぐ下に開く。下に収まらなければ行の上へ回す。 */
@@ -33,6 +37,7 @@ export function CommentMentionMenu({ editor, loadCandidates }: {
 }) {
   const t = useT("editor");
   const id = useId();
+  const agentsEnabled = useContext(CommentAgentMentionsEnabled);
   const menuRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState<ReturnType<typeof commentMentionQuery>>(null);
   const [result, setResult] = useState<{ loader: LoadCommentMentionCandidates; members: CommentMentionCandidate[]; status: "ready" | "error" } | null>(null);
@@ -69,10 +74,10 @@ export function CommentMentionMenu({ editor, loadCandidates }: {
       .slice(0, 20)
       .map((member): MentionOption => ({ kind: "member", key: member.userId, member })),
     // AI は @claude のように打てば呼べるが、チップになると分かるよう候補にも出す。
-    ...COMMENT_AI_MENTION_AGENTS
+    ...(agentsEnabled ? COMMENT_AI_MENTION_AGENTS : [])
       .filter((agent) => `${agent.keyword} ${agent.name}`.toLocaleLowerCase().includes(needle))
       .map((agent): MentionOption => ({ kind: "agent", key: `agent:${agent.keyword}`, agent })),
-  ], [members, needle]);
+  ], [agentsEnabled, members, needle]);
 
   const open = active && Boolean(loadCandidates) && !dismissed;
   useEffect(() => {
@@ -82,7 +87,7 @@ export function CommentMentionMenu({ editor, loadCandidates }: {
     dom.setAttribute("aria-expanded", "true");
     if (candidates[selected]) dom.setAttribute("aria-activedescendant", `${id}-${selected}`);
     const keydown = (event: KeyboardEvent) => {
-      if (event.isComposing || editor.view.composing || event.keyCode === 229) return;
+      if (isComposingKeyboardEvent(event) || editor.view.composing) return;
       if (!["ArrowUp", "ArrowDown", "Enter", "Tab", "Escape"].includes(event.key)) return;
       if ((event.key === "Enter" || event.key === "Tab") && !candidates[selected]) return;
       event.preventDefault();

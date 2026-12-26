@@ -1,7 +1,7 @@
 "use client";
 
 import { type SigmaDocument } from "@/features/document";
-import { areSigmaDocumentsEquivalent } from "@/lib/document-equivalence";
+import { areWholeDocumentsEquivalent } from "@/lib/whole-document-equivalence";
 import { ensureEditableBody } from "@/lib/document-tree";
 import { useCallback,useEffect,useRef } from "react";
 import { documentHistoryKey } from "./document-history-key";
@@ -54,7 +54,7 @@ export function useEmbeddedDocumentSync({ embeddedHost, document, initialDocumen
     const nextDocument = ensureEditableBody(nextInput).document;
     if (
       nextDocument === currentDocument()
-      || areSigmaDocumentsEquivalent(nextDocument, currentDocument())
+      || areWholeDocumentsEquivalent(nextDocument, currentDocument())
     ) {
       return;
     }

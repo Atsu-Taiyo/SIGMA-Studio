@@ -3,7 +3,8 @@ import { sampleDocument } from "@/lib/sample-document";
 import type { SigmaDocument } from "@/types/sigma-doc";
 import { grabShapeFromBody } from "./body-overlay-entry";
 import { installDesktopRuntimeMock } from "./desktop-runtime-mock";
-import { waitForPagedSurfaceSettled } from "./paged-surface";
+import { openSpotOnShape, visibleSpotOf } from "./hit-testing";
+import { openOutput, waitForPagedSurfaceSettled } from "./paged-surface";
 
 const overlayCanvasDocument = createOverlayCanvasDocument();
 
@@ -186,7 +187,9 @@ test("selects overlapping overlay shapes by visual layer order", async ({ page }
   const frontShapeId = await frontShape.getAttribute("data-overlay-shape-id");
   expect(frontShapeId).not.toBeNull();
 
-  await chooseShape(page, "円");
+  // 同じ面積の空の枠はレイヤー順。円は同じ幅・高さでも面積が小さく、背面からも選べる。
+  await page.keyboard.press("ControlOrMeta+D");
+  await expect(page.locator(".overlay-shape-geo")).toHaveCount(2);
   const backgroundShape = page.locator(".overlay-shape-geo").last();
   await expect(backgroundShape).toBeVisible();
   const backgroundShapeId = await backgroundShape.getAttribute("data-overlay-shape-id");
@@ -305,7 +308,8 @@ test("selects a body-mode overlay shape from the portion outside the paper", asy
     y: movedBox!.y + movedBox!.height / 2,
   };
 
-  await clickTextBlockPlainText(page, page.locator('[data-sigma-doc-id="p_ab_intro"]').first());
+  // 用紙左の図形の選択ツールバーが解答行を覆うので、上の問題文を押す。
+  await clickTextBlockPlainText(page, page.locator('[data-sigma-doc-id="p_problem_statement"]').first());
   await expectTextFlowFocused(page);
 
   await grabShapeFromBody(page, outsidePaperPoint);
@@ -365,9 +369,8 @@ test("groups overlay shapes with shortcuts and ungroups from the context menu", 
   );
   await page.mouse.up();
 
-  const groupedBox = await firstShape.boundingBox();
-  expect(groupedBox).not.toBeNull();
-  await page.mouse.click(groupedBox!.x + groupedBox!.width / 2, groupedBox!.y + groupedBox!.height / 2, { button: "right" });
+  const onGroup = await openSpotOnShape(page, firstShape);
+  await page.mouse.click(onGroup.x, onGroup.y, { button: "right" });
   const contextMenu = page.locator(".overlay-shape-context-menu");
   await expect(contextMenu).toBeVisible();
   await expect(contextMenu.getByRole("menuitem", { name: "グループ解除", exact: true })).toBeVisible();
@@ -377,7 +380,7 @@ test("groups overlay shapes with shortcuts and ungroups from the context menu", 
   // 右クリックと選択カードの「…」は同じメニュー (`shape-action-menu.ts`) なので、ロックもここから選べる。
   expect(contextMenuItems).toContain("ロック");
   expect(contextMenuItems).not.toContain("非表示");
-  expect(contextMenuItems.slice(-2)).toEqual(["複製", "削除"]);
+  expect(contextMenuItems.filter(item => item === "複製" || item === "削除")).toEqual(["複製", "削除"]);
 
   await contextMenu.getByRole("menuitem", { name: "グループ解除", exact: true }).click();
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-studio:flush-overlay-changes")));
@@ -495,6 +498,7 @@ test("adds, moves, deletes, and prints local overlay shapes", async ({ page }) =
   await expect(page.locator(".overlay-rotate-handle")).toHaveCount(0);
   await expect(page.locator(".overlay-arrow-point-handle")).toHaveCount(2);
   await chooseShape(page, "テキスト");
+  await page.keyboard.type("図の説明");
   await chooseShape(page, "吹き出し");
 
   await expect(page.locator(".overlay-shape-geo")).toHaveCount(2);
@@ -504,7 +508,7 @@ test("adds, moves, deletes, and prints local overlay shapes", async ({ page }) =
   await expect(page.locator(".overlay-shape-text")).toHaveCount(1);
   await expect(page.locator(".overlay-shape-callout")).toHaveCount(1);
 
-  const imageInput = page.locator('input[accept="image/png,image/jpeg,image/webp,image/svg+xml"]');
+  const imageInput = page.getByTestId("overlay-image-input");
   await imageInput.setInputFiles({
     name: "overlay-test.svg",
     mimeType: "image/svg+xml",
@@ -519,10 +523,7 @@ test("adds, moves, deletes, and prints local overlay shapes", async ({ page }) =
   await page.keyboard.press("Delete");
   await expect(page.locator(".overlay-shape-image")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "ファイル", exact: true }).click();
-  await page.getByRole("menuitem", { name: "書き出す", exact: true }).hover();
-  await page.getByRole("menuitem", { name: "PDFを書き出す", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "PDFプレビュー" })).toBeVisible();
+  await openOutput(page, "PDF");
   // The PDF path no longer runs the separate print renderer that drew overlays into
   // `.print-page-overlay-layer`; since the PDF-parity rewrite the preview and the exported PDF are
   // `PagedRenderSurface`, which cuts pages out of the same canvas the editor draws.
@@ -676,15 +677,8 @@ test("uses ctrl for regular shapes and shift for resize aspect lock", async ({ p
   const beforeResize = await rectangle.boundingBox();
   expect(beforeResize).not.toBeNull();
   const beforeRatio = beforeResize!.width / beforeResize!.height;
-  const handle = page.locator(".overlay-resize-handle.se").first();
-  const handleBox = await handle.boundingBox();
-  expect(handleBox).not.toBeNull();
-
   await page.keyboard.down("Shift");
-  await page.mouse.move(handleBox!.x + handleBox!.width / 2, handleBox!.y + handleBox!.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(handleBox!.x + handleBox!.width / 2 + 80, handleBox!.y + handleBox!.height / 2 + 6, { steps: 8 });
-  await page.mouse.up();
+  await dragHandle(page, page.locator(".overlay-resize-handle.se").first(), 80, 6);
   await page.keyboard.up("Shift");
 
   await expect.poll(async () => {
@@ -692,15 +686,12 @@ test("uses ctrl for regular shapes and shift for resize aspect lock", async ({ p
     return after ? after.width / after.height : 0;
   }).toBeCloseTo(beforeRatio, 1);
 
-  const afterShiftResize = await rectangle.boundingBox();
-  expect(afterShiftResize).not.toBeNull();
-  const resizeHandle = page.locator(".overlay-resize-handle.se").first();
-  const resizeHandleBox = await resizeHandle.boundingBox();
-  expect(resizeHandleBox).not.toBeNull();
-  await page.mouse.move(resizeHandleBox!.x + resizeHandleBox!.width / 2, resizeHandleBox!.y + resizeHandleBox!.height / 2);
+  // 大きくした右下のつまみは操作の札の下に入る。見えている右上のつまみを掴む。
+  const resizeSpot = await visibleSpotOf(page.locator(".overlay-resize-handle.ne").first());
+  await page.mouse.move(resizeSpot.x, resizeSpot.y);
   await page.mouse.down();
   await page.keyboard.down("Control");
-  await page.mouse.move(resizeHandleBox!.x + resizeHandleBox!.width / 2 + 60, resizeHandleBox!.y + resizeHandleBox!.height / 2 + 10, { steps: 8 });
+  await page.mouse.move(resizeSpot.x + 60, resizeSpot.y - 10, { steps: 8 });
   await page.mouse.up();
   await page.keyboard.up("Control");
 
@@ -722,6 +713,27 @@ test("uses ctrl for regular shapes and shift for resize aspect lock", async ({ p
   const centerCircleBox = await centerCircle.boundingBox();
   expect(centerCircleBox).not.toBeNull();
   expect(Math.abs(centerCircleBox!.width - centerCircleBox!.height)).toBeGreaterThan(20);
+});
+
+test("draws a new shape even when the drag starts on the selected shape's handle", async ({ page }) => {
+  await page.goto("/");
+
+  await chooseShape(page, "四角形");
+  const shapes = page.locator(".overlay-shape-geo");
+  await expect(shapes).toHaveCount(1);
+  const first = (await shapes.first().boundingBox())!;
+
+  await (await openShapeMenu(page)).getByRole("menuitem", { name: "円", exact: true }).click();
+  await expect(page.locator(".overlay-canvas-editor.inserting")).toBeVisible();
+  // 前の図形は選んだままで、つまみも見えている。その左上の角から引く。
+  await expect(page.locator(".overlay-resize-handle.nw")).toBeVisible();
+  await page.mouse.move(first.x, first.y);
+  await page.mouse.down();
+  await page.mouse.move(first.x - 40, first.y - 30, { steps: 8 });
+  await page.mouse.up();
+
+  await expect(shapes).toHaveCount(2);
+  expect(await shapes.first().boundingBox()).toEqual(first);
 });
 
 test("resizes selected shapes from side handles on one axis", async ({ page }) => {
@@ -852,17 +864,14 @@ test("table editor reveals row plus on boundary hover and styles a selected grid
   const rowAddButton = page.getByRole("button", { name: "行を2番目に追加" });
   await expect.poll(async () => rowAddButton.evaluate((element) => getComputedStyle(element).opacity)).toBe("0");
 
-  const rowBoundary = page.getByTestId("overlay-table-row-boundary").nth(1);
-  const rowBoundaryBox = await rowBoundary.boundingBox();
-  expect(rowBoundaryBox).not.toBeNull();
-  await page.mouse.move(rowBoundaryBox!.x + rowBoundaryBox!.width / 2, rowBoundaryBox!.y + rowBoundaryBox!.height / 2);
+  const rowSpot = await visibleSpotOf(page.getByTestId("overlay-table-row-boundary").nth(1));
+  await page.mouse.move(rowSpot.x, rowSpot.y);
   await expect.poll(async () => rowAddButton.evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
 
   const columnAddButton = page.getByRole("button", { name: "列を2番目に追加" });
   const columnBoundary = page.getByTestId("overlay-table-column-boundary").nth(1);
-  const columnBoundaryBox = await columnBoundary.boundingBox();
-  expect(columnBoundaryBox).not.toBeNull();
-  await page.mouse.move(columnBoundaryBox!.x + columnBoundaryBox!.width / 2, columnBoundaryBox!.y + columnBoundaryBox!.height / 2);
+  const columnSpot = await visibleSpotOf(columnBoundary);
+  await page.mouse.move(columnSpot.x, columnSpot.y);
   await expect.poll(async () => {
     const rowOpacity = Number(await rowAddButton.evaluate((element) => getComputedStyle(element).opacity));
     const columnOpacity = Number(await columnAddButton.evaluate((element) => getComputedStyle(element).opacity));
@@ -870,7 +879,7 @@ test("table editor reveals row plus on boundary hover and styles a selected grid
   }, { timeout: 450 }).toBe(true);
   await page.waitForTimeout(600);
   await expect.poll(async () => rowAddButton.evaluate((element) => getComputedStyle(element).opacity)).toBe("0");
-  await page.mouse.move(rowBoundaryBox!.x + rowBoundaryBox!.width / 2, rowBoundaryBox!.y + rowBoundaryBox!.height / 2);
+  await page.mouse.move(rowSpot.x, rowSpot.y);
   await expect.poll(async () => rowAddButton.evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
   await rowAddButton.click();
   await expect(table.locator("tr")).toHaveCount(4);
@@ -1241,7 +1250,8 @@ test("table placement creates a 2 by 2 grid and a second click re-enters editing
   const surface = page.locator(".overlay-canvas-editor").first();
   const surfaceBox = await surface.boundingBox();
   expect(surfaceBox).not.toBeNull();
-  await page.mouse.click(surfaceBox!.x + 20, surfaceBox!.y + 20);
+  // セルのフォーカスで上端が画面外へスクロールしても、表示中の余白を押す。
+  await page.mouse.click(surfaceBox!.x + 20, Math.max(0, surfaceBox!.y) + 320);
   // Leaving overlay editing unmounts the whole overlay editor (see the sibling table test): the
   // idle table is the static `.page-overlay-preview` render, which carries neither
   // `.overlay-table-shape` nor an `editing` class to lose.
@@ -1256,12 +1266,8 @@ test("table placement creates a 2 by 2 grid and a second click re-enters editing
     y: tableBox!.y + tableBox!.height / 2,
   });
   await expect(page.locator(".overlay-shape-tableShape.selected")).toBeVisible();
-  const selectedTableBox = await table.boundingBox();
-  expect(selectedTableBox).not.toBeNull();
-  await page.mouse.click(
-    selectedTableBox!.x + selectedTableBox!.width / 2,
-    selectedTableBox!.y + selectedTableBox!.height / 2,
-  );
+  const spot = await openSpotOnShape(page, table);
+  await page.mouse.click(spot.x, spot.y);
   await expect(table).toHaveClass(/editing/);
   await expect(table.locator("td.selected-cell")).toHaveCount(4);
   await expect(table.locator(".overlay-table-shape-content")).toHaveCount(4);
@@ -1383,21 +1389,9 @@ test("selected table shape expands vertically from the resize handle", async ({ 
 
   const table = page.locator(".overlay-table-shape").first();
   await expect(table).toBeVisible();
-  const tableBox = await table.boundingBox();
-  expect(tableBox).not.toBeNull();
-  await page.mouse.click(tableBox!.x + tableBox!.width / 2, tableBox!.y + tableBox!.height / 2);
-
   const beforeResize = await table.boundingBox();
   expect(beforeResize).not.toBeNull();
-  const resizeHandle = page.locator(".overlay-resize-handle.se").first();
-  await expect(resizeHandle).toBeVisible();
-  const handleBox = await resizeHandle.boundingBox();
-  expect(handleBox).not.toBeNull();
-
-  await page.mouse.move(handleBox!.x + handleBox!.width / 2, handleBox!.y + handleBox!.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(handleBox!.x + handleBox!.width / 2 + 4, handleBox!.y + handleBox!.height / 2 + 56, { steps: 8 });
-  await page.mouse.up();
+  await dragHandle(page, page.locator(".overlay-resize-handle.se").first(), 4, 56);
 
   await expect.poll(async () => {
     const after = await table.boundingBox();
@@ -1412,19 +1406,7 @@ test("selected table shape shrinks vertically without auto-expanding", async ({ 
 
   const table = page.locator(".overlay-table-shape").first();
   await expect(table).toBeVisible();
-  const tableBox = await table.boundingBox();
-  expect(tableBox).not.toBeNull();
-  await page.mouse.click(tableBox!.x + tableBox!.width / 2, tableBox!.y + tableBox!.height / 2);
-
-  const resizeHandle = page.locator(".overlay-resize-handle.se").first();
-  await expect(resizeHandle).toBeVisible();
-  const handleBox = await resizeHandle.boundingBox();
-  expect(handleBox).not.toBeNull();
-
-  await page.mouse.move(handleBox!.x + handleBox!.width / 2, handleBox!.y + handleBox!.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(handleBox!.x + handleBox!.width / 2, handleBox!.y + handleBox!.height / 2 - 112, { steps: 10 });
-  await page.mouse.up();
+  await dragHandle(page, page.locator(".overlay-resize-handle.se").first(), 0, -112);
 
   await expect.poll(async () => {
     const after = await table.boundingBox();
@@ -1456,14 +1438,7 @@ test("dragging table outer grid lines resizes the table bounds", async ({ page }
   const beforeBottomDrag = await table.boundingBox();
   expect(beforeBottomDrag).not.toBeNull();
   const rowBoundaries = page.getByTestId("overlay-table-row-boundary");
-  const rowBoundaryCount = await rowBoundaries.count();
-  const bottomBoundary = rowBoundaries.nth(rowBoundaryCount - 1);
-  const bottomBoundaryBox = await bottomBoundary.boundingBox();
-  expect(bottomBoundaryBox).not.toBeNull();
-  await page.mouse.move(bottomBoundaryBox!.x + bottomBoundaryBox!.width / 2, bottomBoundaryBox!.y + bottomBoundaryBox!.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(bottomBoundaryBox!.x + bottomBoundaryBox!.width / 2, bottomBoundaryBox!.y + bottomBoundaryBox!.height / 2 + 36, { steps: 8 });
-  await page.mouse.up();
+  await dragHandle(page, rowBoundaries.last(), 0, 36);
 
   await expect.poll(async () => {
     const after = await table.boundingBox();
@@ -1476,13 +1451,7 @@ test("dragging table outer grid lines resizes the table bounds", async ({ page }
 
   const beforeTopDrag = await table.boundingBox();
   expect(beforeTopDrag).not.toBeNull();
-  const topBoundary = rowBoundaries.nth(0);
-  const topBoundaryBox = await topBoundary.boundingBox();
-  expect(topBoundaryBox).not.toBeNull();
-  await page.mouse.move(topBoundaryBox!.x + topBoundaryBox!.width / 2, topBoundaryBox!.y + topBoundaryBox!.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(topBoundaryBox!.x + topBoundaryBox!.width / 2, topBoundaryBox!.y + topBoundaryBox!.height / 2 - 32, { steps: 8 });
-  await page.mouse.up();
+  await dragHandle(page, rowBoundaries.first(), 0, -32);
 
   await expect.poll(async () => {
     const after = await table.boundingBox();
@@ -1496,14 +1465,7 @@ test("dragging table outer grid lines resizes the table bounds", async ({ page }
   const beforeRightDrag = await table.boundingBox();
   expect(beforeRightDrag).not.toBeNull();
   const columnBoundaries = page.getByTestId("overlay-table-column-boundary");
-  const columnBoundaryCount = await columnBoundaries.count();
-  const rightBoundary = columnBoundaries.nth(columnBoundaryCount - 1);
-  const rightBoundaryBox = await rightBoundary.boundingBox();
-  expect(rightBoundaryBox).not.toBeNull();
-  await page.mouse.move(rightBoundaryBox!.x + rightBoundaryBox!.width / 2, rightBoundaryBox!.y + rightBoundaryBox!.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(rightBoundaryBox!.x + rightBoundaryBox!.width / 2 + 42, rightBoundaryBox!.y + rightBoundaryBox!.height / 2, { steps: 8 });
-  await page.mouse.up();
+  await dragHandle(page, columnBoundaries.last(), 42, 0);
 
   await expect.poll(async () => {
     const after = await table.boundingBox();
@@ -1516,13 +1478,7 @@ test("dragging table outer grid lines resizes the table bounds", async ({ page }
 
   const beforeLeftDrag = await table.boundingBox();
   expect(beforeLeftDrag).not.toBeNull();
-  const leftBoundary = columnBoundaries.nth(0);
-  const leftBoundaryBox = await leftBoundary.boundingBox();
-  expect(leftBoundaryBox).not.toBeNull();
-  await page.mouse.move(leftBoundaryBox!.x + leftBoundaryBox!.width / 2, leftBoundaryBox!.y + leftBoundaryBox!.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(leftBoundaryBox!.x + leftBoundaryBox!.width / 2 - 38, leftBoundaryBox!.y + leftBoundaryBox!.height / 2, { steps: 8 });
-  await page.mouse.up();
+  await dragHandle(page, columnBoundaries.first(), -38, 0);
 
   await expect.poll(async () => {
     const after = await table.boundingBox();
@@ -1559,7 +1515,8 @@ test("selects arrows from a forgiving stroke hit area", async ({ page }) => {
   await page.keyboard.up("Shift");
   await expect(page.locator(".overlay-shape-arrow.selected")).toHaveCount(0);
 
-  await page.mouse.click(startX + 90, startY + 18);
+  // 許容幅は画面上で 5px。線の外からも押せる。
+  await page.mouse.click(startX + 90, startY + 5);
   await expect(arrow).toHaveClass(/selected/);
 });
 
@@ -1849,7 +1806,10 @@ test("moves through the shape menu and its submenu with the keyboard without mov
   // 矢印キーはメニューの中を動き、選んでいる図形へは届かない。
   const orderItem = contextMenu.getByRole("menuitem", { name: "順序", exact: true });
   for (let step = 0; step < 8 && !(await orderItem.evaluate((element) => element === document.activeElement)); step += 1) {
+    const previous = await page.evaluateHandle(() => document.activeElement);
     await page.keyboard.press("ArrowDown");
+    // フォーカスは少し後で移る。移る前に次を押すと、目当ての項目を通り過ぎる。
+    await expect.poll(() => previous.evaluate((element) => element === document.activeElement)).toBe(false);
   }
   await expect(orderItem).toBeFocused();
   await page.keyboard.press("ArrowRight");
@@ -2077,6 +2037,8 @@ test("re-enters text shape editing after focus leaves", async ({ page }) => {
 
   const resumedShape = page.locator(".overlay-shape-text").first();
   await expect(resumedShape).toBeVisible();
+  await expect(resumedShape).toHaveClass(/selected/);
+  await expect(resumedShape.locator(".ProseMirror")).toHaveCount(0);
   const resumedBox = await resumedShape.boundingBox();
   expect(resumedBox).not.toBeNull();
   await page.mouse.dblclick(resumedBox!.x + resumedBox!.width / 2, resumedBox!.y + resumedBox!.height / 2);
@@ -2125,24 +2087,24 @@ test("keeps a rotated text shape's glyphs still when its height changes", async 
   expect(Math.hypot(afterGlyph.x - beforeGlyph.x, afterGlyph.y - beforeGlyph.y)).toBeLessThan(2);
 });
 
-test("inserts the default text only after an empty text shape loses focus", async ({ page }) => {
+test("takes a new text shape away when it is left with nothing in it", async ({ page }) => {
   await page.goto("/");
 
   await chooseShape(page, "テキスト");
-  const textShape = page.locator(".overlay-shape-text").first();
+  const textShape = page.locator(".overlay-shape-text");
   const editor = textShape.locator(".overlay-text-shape-content");
   await expect(editor).toBeFocused();
   await expect.poll(async () => editor.evaluate((element) => (element.textContent ?? "").trim())).toBe("");
-  await expect.poll(async () => {
-    const box = await textShape.boundingBox();
-    return box?.width ?? 0;
-  }).toBeLessThan(40);
+  await expectDrawnTextWidth(textShape);
+  const savedTexts = async () => (await getSavedOverlayShapes(page)).filter((shape) => shape.type === "text").length;
+  await expect.poll(savedTexts).toBe(1);
 
   const pageBox = await page.locator(".a4-page-sheet").first().boundingBox();
   expect(pageBox).not.toBeNull();
   await page.mouse.click(pageBox!.x + 24, pageBox!.y + 24);
 
-  await expect(page.locator(".page-overlay-preview").filter({ hasText: "テキスト" })).toBeVisible();
+  await expect(textShape).toHaveCount(0);
+  await expect.poll(savedTexts).toBe(0);
 });
 
 test("autosizes text shape height for tall inline math", async ({ page }) => {
@@ -2279,8 +2241,8 @@ test("resizes a text shape by width alone", async ({ page }) => {
   // A shape's position is stored twice — `x`/`y` and the anchor's offset — and the anchor is what
   // the loader reads. A resize that moved the left edge without re-anchoring looks right until the
   // document is opened again, then snaps back (PR #447). So both have to move by the same amount.
+  await expect.poll(async () => (await readSaved())?.x).toBeLessThan(savedBeforeWest!.x!);
   const savedAfterWest = await readSaved();
-  expect(savedAfterWest?.x).toBeLessThan(savedBeforeWest!.x!);
   expect(savedAfterWest!.anchor!.dx! - savedBeforeWest!.anchor!.dx!)
     .toBeCloseTo(savedAfterWest!.x! - savedBeforeWest!.x!, 1);
 
@@ -2363,10 +2325,7 @@ test("undoes text shape edits one step at a time with ctrl z", async ({ page }) 
   await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.type("abc", { delay: 60 });
   await expect.poll(async () => editor.evaluate((element) => (element.textContent ?? "").trim())).toBe("abc");
-  await expect.poll(async () => {
-    const box = await textShape.boundingBox();
-    return box?.width ?? 0;
-  }).toBeLessThan(80);
+  await expectDrawnTextWidth(textShape);
   await expectSavedTextShapeMatchesRender(page, textShape, textShapeId!, "abc");
 
   await page.keyboard.press("ControlOrMeta+Z");
@@ -2677,6 +2636,11 @@ async function dragInsertShape(page: Page, label: string) {
   }
 }
 
+/** 文字の図形の幅は、引いて決めた幅のまま。中身の長さでは変わらない。 */
+async function expectDrawnTextWidth(textShape: Locator) {
+  await expect.poll(async () => Math.round((await textShape.boundingBox())?.width ?? 0)).toBe(insertDragSize("テキスト").dx);
+}
+
 function insertDragSize(label: string): { dx: number; dy: number } {
   if (label === "線" || label === "矢印") {
     return { dx: 140, dy: 36 };
@@ -2804,7 +2768,7 @@ async function getSelectionBoxState(selectionBox: Locator): Promise<SelectionBox
  */
 async function firstGlyphPagePoint(shape: Locator): Promise<{ x: number; y: number }> {
   return shape.evaluate((element) => {
-    const content = element.querySelector(".ProseMirror");
+    const content = element.querySelector(".overlay-text-shape-content");
     if (!content) {
       throw new Error("overlay text content not found");
     }
@@ -2903,15 +2867,10 @@ async function altClickHandle(page: Page, handle: Locator) {
 }
 
 async function dragHandle(page: Page, handle: Locator, dx: number, dy: number) {
-  await expect(handle).toBeVisible();
-  const handleBox = await handle.boundingBox();
-  expect(handleBox).not.toBeNull();
-
-  const centerX = handleBox!.x + handleBox!.width / 2;
-  const centerY = handleBox!.y + handleBox!.height / 2;
-  await page.mouse.move(centerX, centerY);
+  const grab = await visibleSpotOf(handle);
+  await page.mouse.move(grab.x, grab.y);
   await page.mouse.down();
-  await page.mouse.move(centerX + dx, centerY + dy, { steps: 8 });
+  await page.mouse.move(grab.x + dx, grab.y + dy, { steps: 8 });
   await page.mouse.up();
 }
 

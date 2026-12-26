@@ -619,6 +619,8 @@ function pointsBox(x: number, y: number, points: ReadonlyArray<{ x: number; y: n
  */
 export function importedShapeBox(shape: OverlayShape): Box {
   switch (shape.type) {
+    case "inkLayer":
+      return { x: 0, y: 0, w: 0, h: 0 };
     case "group":
     case "geo":
     case "image":
