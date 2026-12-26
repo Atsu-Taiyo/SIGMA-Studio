@@ -25,7 +25,7 @@ export default function ChemicalStructureDialog({ onInsert, onClose, onDraw, tou
   const locale = useAppLocale();
   const [query, setQuery] = useState("");
   const [drawing, setDrawing] = useState(false);
-  if (drawing) return <StructureEditor initial={seed} stale={false} onClose={() => setDrawing(false)} onApply={onInsert} />;
+  if (drawing) return <StructureEditor initial={seed} stale={false} touch={touch} onClose={onClose} onApply={onInsert} />;
   const results = searchChemicalTemplates(query);
   // Formula matches can include different isomers. Never pick one by list order.
   const choice = results.length === 1 ? results[0] : undefined;

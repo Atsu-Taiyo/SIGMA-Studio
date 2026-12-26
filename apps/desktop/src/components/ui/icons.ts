@@ -1,6 +1,6 @@
 import {
   AlignCenter, AlignHorizontalDistributeCenter, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalJustifyStart, AlignJustify, AlignLeft, AlignRight,
-  AlignVerticalDistributeCenter, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, AppWindow, ArrowDown, ArrowDownToLine, ArrowDownWideNarrow, ArrowLeft, ArrowRight, ArrowUp, AtSign,
+  AlignVerticalDistributeCenter, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, AppWindow, ArrowDown, ArrowDownToLine, ArrowDownWideNarrow, ArrowLeft, ArrowRight, ArrowUp, AtSign, Atom,
   Beaker, Bold, Bookmark, BookOpen, Braces, BringToFront, Building2, Camera, ChartColumnBig, ChartSpline, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, CircleCheck, CircleDashed,
   ClipboardCopy, ClipboardPaste, Clock3, CloudDownload, Code, Columns3, Copy, Cpu, Crop, Crosshair, Cuboid, Download, Droplets, Ellipsis, Eraser, ExternalLink, Eye,
   FileCode, FileCog, FileDown, FileImage, FilePen, FilePlus, FileQuestion, FileText, FlaskConical, FlipHorizontal2, FlipVertical2, Folder, FolderInput, FolderOpen, FolderPlus, FolderSync, Funnel, Globe, Grid3x3, GripVertical, Group,
@@ -97,6 +97,7 @@ export const ICONS = {
   paragraph: { picture: FileText, word: ["chrome", "appMenu.insert.paragraph"] },
   heading: { picture: ListPlus, word: ["chrome", "appMenu.insert.heading"] },
   problem: { picture: FileQuestion, word: ["chrome", "appMenu.insert.problem"] },
+  reaction: { picture: Atom, word: ["shape", "mathTemplateGroup.chemistry"] },
   math: { picture: Sigma, word: ["chrome", "appMenu.insert.math"] },
   text: { picture: Type, word: ["chrome", "insert.text.label"] },
   graph: { picture: ChartSpline, word: ["chrome", "appMenu.insert.graph"] },

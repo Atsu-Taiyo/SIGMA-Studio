@@ -106,3 +106,18 @@
   height: 30px;
   border-radius: var(--radius-round);
 }
+
+.reaction {
+  padding: 0 var(--space-sm) var(--space-sm);
+}
+
+@media (pointer: coarse) {
+  .reaction {
+    padding-inline: var(--space-xs);
+  }
+
+  .popover .reaction button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { findApparatus } from "../../../desktop/src/features/apparatus/catalog";
 import { methanol } from "../../../desktop/tests/helpers/chemistry";
 import { action, hold, item, kept, library, make, material, one, pull, start, tap, touch } from "./material";
 import { button, LONG, shape, text } from "./notebook";
@@ -48,6 +49,7 @@ test("新しく描いた構造式は、1手ごとに残る。閉じるまでが�
 
   await insert(page);
   await press(page, "新しく描く");
+  await press(page, "右から時計回りに0°へ追加");
   await press(page, "OH");
   expect(await labels(page)).toEqual(["C OH"]);
   // A press on a part takes it, and never brings the keyboard. A mark tells where the next bond goes.
@@ -81,7 +83,7 @@ test("新しく描いた構造式は、1手ごとに残る。閉じるまでが�
 test("紙の構造式をもう一度押すと直せる。長押しで PC の右クリックと同じ操作が出て、拡大した図は指で動く", async ({ page }, info) => {
   const lib = await library(page, info, [{ ...methanol, id: "drug", x: 200, y: 480 }, { ...methanol, id: "locked", x: 500, y: 480, locked: true }], undefined, [text("p_a", LONG)]);
   await tap(page, "drug");
-  await expect(action(page, "編集")).toBeVisible();
+  await expect(action(page, "編集")).toHaveCount(0);
   const { x, y, width, height } = await shape(page, "drug");
   await touch(page, x + width / 2, y + height / 2);
   await expect(dialog(page)).toBeVisible();
@@ -122,4 +124,49 @@ test("ホワイトボードにも、見えている所の中央に入る", async
   const [methane] = await structures(page), box = await shape(page, methane.id);
   expect(Math.abs(box.x + box.width / 2 - 417)).toBeLessThan(3);
   await expect(page.locator(".notebook-selection")).toBeVisible();
+});
+
+test("化学反応式の記号を押しても入力を続けられ、紙に戻ると式が残る", async ({ page }, info) => {
+  const lib = await library(page, info, [], undefined, [text("p_a", LONG)]);
+  await button(page, "挿入").tap();
+  await button(page, "化学反応式").tap();
+  const field = page.locator("textarea.inline-math-tex-field");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("\\ce{2H2 + O2 -> 2H2O}");
+  await field.fill("\\ce{Fe}");
+  await page.getByRole("group", { name: "化学反応式" }).getByRole("button", { name: "²⁺" }).tap();
+  await expect(field).toHaveValue("\\ce{Fe^2+}");
+  await expect(field).toBeFocused();
+  await page.touchscreen.tap(90, 250);
+  await expect(field).toHaveCount(0);
+  const [box] = await lib.roundTrip();
+  expect(box.props.blocks).toMatchObject([{ children: [{ type: "mathInline", tex: "\\ce{Fe^2+}" }] }]);
+});
+
+test("実験図を分解せず、ラベルをタップして化学式を直せる", async ({ page }, info) => {
+  const kit = findApparatus("electrolysis")!.content.overlaySnapshot.shapes.map(s => ({ ...s, x: s.x + 200, y: s.y + 225 }));
+  const label = kit.find(s => s.type === "text" && s.parentId && JSON.stringify(s.props.blocks).includes("H2SO4"))!;
+  const lib = await library(page, info, kit, undefined, [text("p_a", LONG)]);
+  await tap(page, label.id);
+  const b = await shape(page, label.id);
+  await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+  const field = page.locator("textarea.inline-math-tex-field");
+  await expect(field).toBeFocused();
+  await field.fill("\\ce{NaCl (aq)}");
+  await page.touchscreen.tap(90, 250);
+  await expect(field).toHaveCount(0);
+  const saved = (await lib.roundTrip()).find(s => s.id === label.id);
+  expect(saved).toMatchObject({ parentId: label.parentId, props: {
+    blocks: [{ children: [{ type: "mathInline", tex: "\\ce{NaCl (aq)}" }] }],
+  } });
+});
+
+test("書式・数式ツールの数式ボタンから、マウスなしで化学反応式を本文に入れられる", async ({ page }) => {
+  await start(page, material([], undefined, [text("p_a", LONG)]));
+  await button(page, "テキスト・数式").tap();
+  await button(page, "書式・数式ツール").tap();
+  await button(page, "数式").tap();
+  const section = page.locator(".inline-math-template-group").filter({ hasText: "化学反応式" });
+  await section.getByRole("button").first().tap();
+  await expect(page.locator("textarea.inline-math-tex-field")).toHaveValue("\\ce{2H2 + O2 -> 2H2O}");
 });

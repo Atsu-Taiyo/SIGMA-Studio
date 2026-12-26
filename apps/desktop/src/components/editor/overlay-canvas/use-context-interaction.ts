@@ -6,6 +6,7 @@ import {
 import {
   OPEN_OVERLAY_GRAPH3D_SETTINGS_EVENT,
 } from "@/components/editor/Graph3DSettingsPanel";
+import { chemicalFormula } from "../chemistry/formula-label";
 import type { OverlayFlipAxis } from "@/features/drawing";
 import {
   isOverlayRichTextShape
@@ -242,6 +243,14 @@ export function useOverlayContextInteraction({
       () => getEditableTextShapeAtPoint(doubleClickPoint),
     );
 
+    // Go straight to the label even when its apparatus has nested groups.
+    if (editTarget.parentId && chemicalFormula(editTarget) && !isShapeLockedInTree(shapesRef.current, editTarget)
+      && !isShapeEditPolicyLockedInTree(shapesRef.current, editTarget, editPolicyLockedShapeIdsRef.current)) {
+      setFocusedGroupId(editTarget.parentId);
+      setSelectedShapeIds([editTarget.id]);
+      transitionMode({ type: "editText", shapeId: editTarget.id });
+      return;
+    }
     const selectionIds = getShapeSelectionIds(shapesRef.current, editTarget.id, focusedGroupIdRef.current);
     const selectedShape = selectionIds.length === 1
       ? shapesRef.current.find((shape) => shape.id === selectionIds[0])
@@ -288,7 +297,7 @@ export function useOverlayContextInteraction({
         detail: { shapeId: editTarget.id },
       }));
     }
-  }, [editChemistry, getShapeAtPoint, focusedGroupIdRef, getEditableTextShapeAtPoint, graphFillPickShapeId, handleCurveDrawingDoubleClick, pagePointFromClient, selectShape, setFocusedGroupId, setSelectedShapeIds, shapesRef, suppressNextShapeDoubleClickRef, transitionMode]);
+  }, [editChemistry, editPolicyLockedShapeIdsRef, getShapeAtPoint, focusedGroupIdRef, getEditableTextShapeAtPoint, graphFillPickShapeId, handleCurveDrawingDoubleClick, pagePointFromClient, selectShape, setFocusedGroupId, setSelectedShapeIds, shapesRef, suppressNextShapeDoubleClickRef, transitionMode]);
 
   const handleCanvasDoubleClick = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
     if (event.defaultPrevented) {

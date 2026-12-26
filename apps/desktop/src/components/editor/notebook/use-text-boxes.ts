@@ -270,7 +270,7 @@ export function onceConverted(change: () => void) {
   }, { dropped: () => { waiting = undefined; } });
 }
 /** A formula at the caret of the box which is open, itself open to be written. False: no box is open. */
-export function insertFormula(canvas: HTMLElement): boolean {
+export function insertFormula(canvas: HTMLElement, tex = ""): boolean {
   const box = canvas.querySelector<HTMLElement & { editor?: Editor }>(":is([data-overlay-shape-id], .notebook-shape-editor) .ProseMirror[contenteditable=true]");
   const editor = box?.editor;
   if (!editor || editor.isDestroyed) return false;
@@ -279,7 +279,7 @@ export function insertFormula(canvas: HTMLElement): boolean {
   const { doc, selection: { from, to } } = editor.state, last = doc.nodeAt(from);
   if (last?.type.name === "mathInline" && last.nodeSize === to - from && String(last.attrs.tex).trim()) editor.commands.setTextSelection(to);
   editor.view.focus();
-  return editor.commands.insertMathInline({ id: createId("m_inline"), startEditing: true, tex: "" });
+  return editor.commands.insertMathInline({ id: createId("m_inline"), startEditing: true, tex });
 }
 
 /** What the tools have chosen in their own frame (`SelectionFrame`), as far as the text tool asks about it. */

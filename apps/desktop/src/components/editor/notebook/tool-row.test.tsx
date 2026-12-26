@@ -34,7 +34,7 @@ describe("the settings of a tool in the bar of the PC", () => {
     const colors = (hand: Hand) => names(row(hand, 1000, true)).filter(name => name.startsWith("色 "));
     expect(colors("text")).toEqual(colors("ballpoint"));
     expect(colors("text")).toContain("色 #123456");
-    expect(names(row("text", 1000, false))).toEqual(["数式", "書式・数式ツール"]);
+    expect(names(row("text", 1000, false))).toEqual(["数式", "化学反応式", "書式・数式ツール"]);
   });
 });
 

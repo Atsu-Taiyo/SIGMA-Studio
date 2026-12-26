@@ -20,6 +20,7 @@ import { sheetSight, useSheetTouch } from "./use-sheet-touch";
 import { INSERT_ITEMS, newFormula, underText, withoutBlankFormula, type InsertContext } from "./insert-items";
 import { NotebookChartSettings } from "./NotebookChartSettings";
 import { NotebookGraph3DSettings } from "./NotebookGraph3DSettings";
+import { chemicalFormula } from "../chemistry/formula-label";
 import { isWritten, NotebookShapeEditor } from "./NotebookShapeEditor";
 import { NotebookGraphCrop } from "./NotebookGraphCrop";
 import { NotebookGraphSettings } from "./NotebookGraphSettings";
@@ -1045,6 +1046,11 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     if (byFinger && performance.now() - putAway.current < TAP_MS) return;
     // What the lasso took stays together, and a photo stays while it is cropped.
     const fixed = !!region || !!cropping || selection.chosen.some(isInk);
+    if (!fixed && !selection.locked && selection.chosen.length > 1) {
+      const label = selection.at(point, byFinger ? "touch" : "pen", undefined,
+        s => selection.chosenIds.has(s.id) && !!s.parentId && !!chemicalFormula(s));
+      if (label) { setEditing(label.id); return; }
+    }
     if (byFinger && !finger && !fixed) {
       const seen = photoPlace()?.seen;
       // Its edges are out of sight, so that there is no place beside it.
@@ -1356,7 +1362,7 @@ export function NotebookTools({ surface, doc, commit: commitNow, nextSheets, tab
     : { wide: 4, button: <Button tone="ghost" className="notebook-kind" onClick={tapeSwitch.toggle}>{tapeLabel}</Button> });
   /** "数式" on the tablet: in the box which is open, or in one of its own. In the body it is that of the PC, as in the boxes of a board. */
   const addFormula = tablet && (inline || !writing || (writing === "box" && !board))
-    ? () => { if (canvas && !insertFormula(canvas)) inserting.place([newFormula()]); } : undefined;
+    ? (tex = "") => { if (canvas && !insertFormula(canvas, tex)) inserting.place([newFormula(undefined, tex)]); } : undefined;
   /** What belongs to the tool in hand, as wide as `room`: in an island over the paper, or in the bar of the PC. */
   const settings = (room: number) => <ToolRow bar={!tablet} hand={hand} preferences={preferences} change={prefer} takeHand={takeHand} figures={{ anchor: figuresAnchor, open: menu === "options", toggle: () => toggle("options") }}
     room={room} text={tool === "text" && textTools ? { ...textTools, ribbon: close, ...(addFormula && { math: addFormula }) } : undefined} tapes={tapeButton}

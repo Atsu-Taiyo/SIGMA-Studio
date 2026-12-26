@@ -5,7 +5,7 @@ import { ChemicalStructureView } from "@/features/rendering/adapters/react";
 import { useT } from "@/lib/i18n/react";
 import { orientedGroup } from "@/features/chemistry/group-orientation";
 import { endpoint, nearSegment, paint, type Pen, type Point } from "./structure-tools";
-import { additionPoint, type ElectronSide } from "./structure-edits";
+import { additionPoint, enclosingIon, type ElectronSide } from "./structure-edits";
 import { useTouchCanvas } from "./use-touch-canvas";
 import styles from "./StructureEditor.module.css";
 
@@ -28,6 +28,7 @@ interface Props {
   onMove: (node: ChemicalNode, delta: Point) => void;
   menu: (key: string, point: Point) => void;
   onSelect: (atom: ChemicalNode) => void;
+  onCharge: (node: ChemicalNode) => void;
   onBond: (key: string) => void;
   onDots: (side: ElectronSide) => void;
 }
@@ -44,17 +45,18 @@ function target(label: string, activate: () => void) {
   };
 }
 
-export function StructureCanvas({ touch, spec, atom, selected, keys, moving, pen, group, electrons, zoom, menu, onDraw, onMove, extending, onSelect, onBond, onDots }: Props) {
+export function StructureCanvas({ touch, spec, atom, selected, keys, moving, pen, group, electrons, zoom, menu, onDraw, onMove, extending, onSelect, onCharge, onBond, onDots }: Props) {
   const t = useT("chrome");
-  const [x, y, width, height] = chemicalStructureLayout(spec).viewBox.split(" ").map(Number);
+  const layout = chemicalStructureLayout(spec);
+  const [x, y, width, height] = layout.viewBox.split(" ").map(Number);
   const byKey = new Map(spec.nodes.map(n => [n.key, n]));
   const suggested = atom && extending && !moving ? additionPoint(spec, atom) : null;
   const [drag, setDrag] = useState<{ node: ChemicalNode; origin: Point; end?: Point }>();
   const [hover, setHover] = useState<Point>();
   const source = drag?.node ?? atom;
-  const end = drag?.end ?? hover;
+  const end = drag?.end ?? hover ?? (group ? suggested : undefined);
   const existing = end && "key" in end ? byKey.get(String(end.key)) : undefined;
-  const tip = source && end && !existing ? { ...end, ...orientedGroup(group, source, end), key: "end" } : undefined;
+  const tip = source && end && !existing ? { ...end, ...orientedGroup(group || "C", source, end), key: "end" } : undefined;
   const targetNode = existing ?? tip;
   const preview = source && targetNode && !moving && extending && chemicalStructureLayout({
     version: 1, width, height,
@@ -118,10 +120,11 @@ export function StructureCanvas({ touch, spec, atom, selected, keys, moving, pen
       {spec.bonds.map((bond, index) => {
         const a = byKey.get(bond.from)!;
         const b = byKey.get(bond.to)!;
+        const hit = layout.bondTargets.get(bond.key);
         return (
           <rect onContextMenu={context(bond.key)} key={bond.key} className={styles.bond} aria-pressed={selected === bond.key}
             transform={`translate(${a.x} ${a.y}) rotate(${Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI})`}
-            y={-8} width={Math.hypot(b.x - a.x, b.y - a.y)} height={16} rx={5}
+            x={hit?.start} y={-8} width={hit?.width ?? Math.hypot(b.x - a.x, b.y - a.y)} height={16} rx={5}
             {...target(t("chemistryEditor.bond", { index: index + 1, order: bond.order }), () => onBond(bond.key))} />
         );
       })}
@@ -177,9 +180,28 @@ export function StructureCanvas({ touch, spec, atom, selected, keys, moving, pen
           onPointerEnter: () => setHover(p), onPointerLeave: () => setHover(undefined),
           ...target(t("chemistryEditor.direction", { angle: i * 30 }), () => { setHover(undefined); onDraw(atom, p); }),
         };
-        const mark = <circle className={styles.guide} opacity={hover ? (hover.x === p.x && hover.y === p.y ? 0 : 0.25) : 1} key={i} cx={p.x} cy={p.y} r={i % 3 ? 5 : 8}
+        const behindTip = tip && atomLabel(tip).box;
+        const covered = behindTip && p.x >= behindTip.left - 8 && p.x <= behindTip.right + 8 && p.y >= behindTip.top - 8 && p.y <= behindTip.bottom + 8;
+        const mark = <circle className={styles.guide} opacity={covered ? 0 : hover ? 0.25 : 1} key={i} cx={p.x} cy={p.y} r={i % 3 ? 5 : 8}
           {...(!touch && press)} />;
         return touch ? <g key={i} {...press}><circle cx={p.x} cy={p.y} r={MARK_REACH} fill="transparent" />{mark}</g> : mark;
+      })}
+      {spec.nodes.map(node => {
+        if (!node.electrons || (electrons && atom === node)) return null;
+        const { box } = atomLabel(node);
+        return dotTargets.map(([side, name]) => {
+          if (!node.electrons?.[side]) return null;
+          const { x, y } = electronPosition(node, box, side);
+          return <circle key={side} className={styles.atom} cx={x} cy={y} r={DOT_REACH}
+            {...target(node.label + " " + name, () => onCharge(node))} />;
+        });
+      })}
+      {layout.charges.map(({ key, x, y, size, width }) => {
+        const node = spec.nodes.find(n => n.key === key || enclosingIon(spec, n)?.key === key);
+        if (!node) return null;
+        const name = t(node.key === key ? "chemistryEditor.atomCharge" : "chemistryEditor.ionCharge");
+        return <rect key={key} className={styles.atom} x={x - 2} y={y - size} width={width + 4} height={size + 2}
+          {...target(node.label + " " + name, () => onCharge(node))} />;
       })}
       {electrons && atom && box && dotTargets.map(([side, label]) => {
         const { x, y } = electronPosition(atom, box, side);

@@ -31,7 +31,7 @@ const pulled = (part: PlacedPart, id: string, w: number, h: number) => ({ ...sha
 describe("the list of 挿入 on the iPad", () => {
   it("names its entries with the words of the menu 挿入 of the editor of the material", () => {
     expect(INSERT_ITEMS.map(({ icon }) => iconName(icon, "ja")))
-      .toEqual(["写真から選ぶ", "写真を撮る", "書類をスキャン", "数式", "グラフ", "3D教材", "実験装置", "構造式", "表", "増減表", "図形", "素材", "動画"]);
+      .toEqual(["写真から選ぶ", "写真を撮る", "書類をスキャン", "数式", "化学反応式", "グラフ", "3D教材", "実験装置", "構造式", "表", "増減表", "図形", "素材", "動画"]);
   });
   it("asks for the area of a graph, a 3D figure and the tables, as the tools of the editor of the material do", () => {
     const asked: PlacedPart[] = [], put: OverlayShape[][] = [];

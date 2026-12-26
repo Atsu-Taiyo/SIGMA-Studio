@@ -4,6 +4,7 @@ import { Icon, useIconName } from "@/components/ui/Icon";
 import type { NamedIcon } from "@/components/ui/icons";
 import { MenuItem, MenuSeparator } from "@/components/ui/Menu";
 import type { OverlayPoint, OverlayShape } from "@/features/document";
+import { chemicalFormula } from "../chemistry/formula-label";
 import { figureArea, joinAreas, type Area } from "./figures";
 import { FRAME_ROOM, frameOf, gripRoom, laidGrips, type LaidGrips } from "./grips";
 import { isInk } from "@/features/drawing";
@@ -99,7 +100,8 @@ export function SelectionActions({ selection, canvas, scale, tablet, inks, board
   const palette = free && !tools && hasStyle(chosen) ? paletteOf(chosen) : undefined;
   /** The way in for what opens after a double click there, unless one of its tools or of its rows is that already. */
   const into = (offered: readonly string[]) => offered.some(id => SETTINGS.has(id)) ? undefined : edit;
-  const write = into(quickShapeActions(figures?.entries ?? [])), writeRow = into(listShapeMenuItems(figures?.entries ?? []).map(({ id }) => id));
+  const direct = chosen.length === 1 && (chosen[0].type === "chemicalStructureShape" || chemicalFormula(chosen[0]));
+  const write = !direct && into(quickShapeActions(figures?.entries ?? [])), writeRow = into(listShapeMenuItems(figures?.entries ?? []).map(({ id }) => id));
   const pinned = ink.length > 0 && ink.every(s => s.props.ink.pin?.type === "sheet");
   const resize = (factor: number) => selection.reshape({ factor, origin: { x: area.left, y: area.top } });
   /** All settings, beginning with these. */

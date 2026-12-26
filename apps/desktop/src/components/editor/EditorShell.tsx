@@ -651,7 +651,7 @@ function canScrollWithin(
 }
 
 function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, renderInkNotice, renderSelectionActions, accountAction, commentIdentity, loadCommentMentionCandidates, loadCommentPeople, editorStore }: EditorShellProps & { editorStore: EditorStore }) {
-  const { assistance, chemicalInsertionEnabled = false } = useEditorHost();
+  const { assistance, chemicalInsertionEnabled = !!embeddedHost?.notebook } = useEditorHost();
   const {
     EMPTY_AI_LOCKED_TARGETS,
     AiEditPanel,
@@ -3428,6 +3428,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
 
   const scheduleInlineMathMenuClose = () => {
     cancelInlineMathMenuClose();
+    if (embeddedHost?.notebook) return;
     inlineMathMenuCloseTimeoutRef.current = window.setTimeout(() => {
       inlineMathMenuCloseTimeoutRef.current = null;
       setInlineMathMenuOpen(false);
@@ -3448,6 +3449,8 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setColorStylePanel(null);
     setLineEndpointMenu(null);
 
+    // Tablets cannot hover over Σ. A tap opens the same templates as on the desktop.
+    if (embeddedHost?.notebook) { openInlineMathMenu(); return; }
     setInlineMathMenuOpen(false);
     insertInlineMath("", getActiveTextTarget());
     setStatusMessage(tEditor("status.mathAdded"));
@@ -5509,7 +5512,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
           parts={problemDisplayAvailable ? { filter: problemDisplay, toggle: toggleProblemDisplay, hidden: problemDisplayEditing.hiddenShapeIds, blocks: measuredBlocksNow } : undefined}
           textTools={{ text: selectionToolbarBinding.text, lineHeight, setLineHeight: canUseLineHeight ? applyLineHeight : undefined,
             written: { fontSize: textFontSize, fontSizeMixed: textFontSizeMixed }, fontUsed: saveEditorFontFamilyPreference,
-            math: () => insertInlineMath("", getActiveTextTarget()) }} />
+            math: (tex = "") => insertInlineMath(tex, getActiveTextTarget()) }} />
         : <EditorChromeSlot chrome={chrome} shellRef={appShellRef} />)}
       {paneFocused && pageEditorMounted && !notebookActive && !documentWriteBlocked
         && (embeddedHost?.notebook || (!isEmbedded && !isWhiteboardDocument)) &&
@@ -6192,7 +6195,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
       {tikzEditor.dialog}
       {chemicalFileId === activeFileId && chemicalInsertionEnabled && !documentWriteBlocked && (
         <Suspense fallback={null}>
-          <ChemicalStructureDialog
+          <ChemicalStructureDialog touch={embeddedHost?.notebook}
             onClose={() => setChemicalFileId(null)}
             onInsert={spec => {
               setChemicalFileId(null);

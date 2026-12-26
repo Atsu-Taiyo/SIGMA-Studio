@@ -10,6 +10,9 @@
 // つまり「1関数・1 render pass で全部作る」ことが緑の条件で、共有はサブ関数ではなく
 // **ローカル const** で行います。WI-4 のリボンも同じ制約に従ってください。
 
+import { REACTION_TEMPLATE } from "@/lib/inline-math-templates";
+import { getAppLocale } from "@/lib/i18n";
+import { iconName } from "@/components/ui/icons";
 import { SigmaMark } from "@/components/branding/SigmaMark";
 import { OrganizationMembershipBadge } from "@/components/editor/plugins/OrganizationMembershipBadge";
 import { ColorPalette } from "@/components/editor/ColorPalette";
@@ -201,6 +204,9 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           </MenuItem>
           <MenuItem icon={<Icon name="math" />} shortcut={renderMenuShortcut("insert.inlineMath")} onSelect={() => { insertInlineMath("", getActiveTextTarget()); setStatusMessage(t("insert.math.added")); }}>
             {t("appMenu.insert.math")}
+          </MenuItem>
+          <MenuItem icon={<Icon name="reaction" />} onSelect={() => insertInlineMath(REACTION_TEMPLATE.tex, getActiveTextTarget())}>
+            {iconName("reaction", getAppLocale())}
           </MenuItem>
           <MenuItem icon={<Icon name="graph" />} shortcut={renderMenuShortcut("overlay.graph")} onSelect={() => runOverlayCommand("graph")}>
             {t("appMenu.insert.graph")}
