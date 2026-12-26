@@ -340,6 +340,7 @@ export function ColorPalette({
                   ? undefined
                   // A stored colour this palette cannot parse (`red`, `rgb(...)`) is still a colour:
                   // show it as it is rather than reporting "no fill" over a visibly filled shape.
+                  // eslint-disable-next-line design-system/color-token -- 選択中の塗り色と不透明度をそのまま見本に描く
                   : { ["--fill-chip-color" as string]: normalizedValue === null
                     ? value
                     : withAlpha(normalizedValue, percentToFillOpacity(shownPercent)) }}
@@ -363,6 +364,7 @@ export function ColorPalette({
                 // With no fill there is no colour for an opacity to belong to; the "no fill" state is
                 // left through a swatch, not through this slider.
                 disabled={!mixed && value === null}
+                // eslint-disable-next-line design-system/color-token -- 不透明度の帯に選択色を敷き、未選択時は黒から透明への変化を見せる
                 style={{ ["--color-picker-alpha-color" as string]: normalizedValue ?? "#000000" }}
                 onChange={(event) => previewOpacity(Number(event.target.value))}
                 onPointerUp={(event) => commitOpacity(Number(event.currentTarget.value))}

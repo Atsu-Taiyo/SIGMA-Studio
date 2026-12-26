@@ -225,6 +225,7 @@ export function ColorPickerDialog({
         <span
           className="color-picker-preview"
           aria-hidden="true"
+          // eslint-disable-next-line design-system/color-token -- 編集中の RGB と不透明度を合わせた色の見本
           style={{ ["--fill-chip-color" as string]: swatchColor }}
         />
         <div className="color-picker-sliders">
@@ -249,6 +250,7 @@ export function ColorPickerDialog({
               max={100}
               step={1}
               value={draft.alphaPercent}
+              // eslint-disable-next-line design-system/color-token -- 不透明度の帯に編集中の RGB を敷く
               style={{ ["--color-picker-alpha-color" as string]: `rgb(${rgb.r}, ${rgb.g}, ${rgb.b})` }}
               onChange={(event) => applyDraft((current) => setDraftAlphaPercent(current, Number(event.target.value)))}
             />

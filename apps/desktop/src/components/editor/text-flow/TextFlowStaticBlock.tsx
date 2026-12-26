@@ -139,6 +139,7 @@ function selfContainedSpaceAfterStyle(
   selfContained: boolean,
 ): CSSProperties | undefined {
   const px = selfContained ? blockSpaceAfterPx(block) : 0;
+  // eslint-disable-next-line design-system/spacing-token -- スタイルシートを含まない SVG にも教材の段落後の余白を残す
   return px > 0 ? { paddingBottom: `${px}px` } : undefined;
 }
 
@@ -151,6 +152,7 @@ function selfContainedListIndentStyle(
   selfContained: boolean,
 ): CSSProperties | undefined {
   return selfContained && block.indentEm !== undefined
+    // eslint-disable-next-line design-system/spacing-token -- スタイルシートを含まない SVG にも教材のリストの字下げ量を残す
     ? { paddingInlineStart: `${block.indentEm}em` }
     : undefined;
 }
@@ -598,6 +600,7 @@ function TextFlowStaticListItemContent({
         display: "block",
         textAlign: item.align ?? shared.defaultTextAlign ?? undefined,
         ...typographyVars,
+        // eslint-disable-next-line design-system/spacing-token -- リスト項目の最終行に教材の項目間隔を反映する
         ...(edgePaddingPx ? { paddingBottom: `${edgePaddingPx}px` } : {}),
       }}
       data-sigma-doc-list-item-text=""

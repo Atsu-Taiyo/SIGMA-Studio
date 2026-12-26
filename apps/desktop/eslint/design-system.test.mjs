@@ -29,6 +29,71 @@ const exceptionJsxTester = new RuleTester({
 const value = { messageId: "value" };
 const component = { messageId: "component" };
 
+describe("JSX の style で組み立てた値", () => {
+  jsxTester.run("spacing-token", rules["spacing-token"], {
+    valid: [
+      'const gap = "var(--space-sm)"; <div style={{ padding: gap, left: `${x}px`, width: w + "px", "--x": `${x}px` }} />',
+      'const gap = "13px"; function Panel(gap) { return <div style={{ gap }} />; }',
+      'let gap = "13px"; gap = props.gap; <div style={{ gap }} />',
+      'const a = b; const b = a; <div style={{ padding: a }} />',
+      '<div style={{ padding: compact ? "var(--space-sm)" : "var(--space-md)", margin: offset ?? 1 }} />',
+      '<div style={{ gap: active && "var(--space-sm)", padding: `var(--space-${size})`, margin: `${ratio}%` }} />',
+      'const base = { padding: "13px" }; <div style={{ ...base, padding: "var(--space-sm)" }} />',
+      'const styles = { panel: { padding: 1 }, other: { padding: 13 } }; <div style={styles.panel} />',
+      'const style = useMemo(() => ({ padding: "var(--space-sm)", left: `${x}px` }), [x]); <div style={style} />',
+      'const padding = "var(--space-sm)"; <div style={{ padding: padding ?? 13, gap: false && 7, margin: 1 || 8 }} />',
+      'import { useMemo } from "./other"; <div style={useMemo(() => ({ padding: 13 }))} />',
+      'const gap = 1; <div style={{ padding: `${gap}px`, margin: `${n}vw`, gap: "var(--space-" + size + ")" }} />',
+      'function panel(w) { function other() { return { padding: 9 }; } return { width: `${w}px`, gap: 2 }; } <div style={panel(width)} />',
+      'function panel() { return panel(); } <div style={panel()} />',
+    ],
+    invalid: [
+      { code: 'const gap = "13px"; const inset = gap; <div style={{ padding: inset }} />', errors: [value] },
+      { code: 'let gap = 13; <div style={{ gap }} />', errors: [value] },
+      { code: '<div style={{ padding: compact ? "6px" : "10px" }} />', errors: [value] },
+      { code: '<div style={{ gap: active && 8, margin: offset || "9px", padding: size ?? 10 }} />', errors: [value, value, value] },
+      { code: '<div style={{ padding: `${n}px`, gap: n + "px", margin: "1" + "3px" }} />', errors: [value, value, value] },
+      { code: 'const n = compact ? 1 : 13; <div style={{ padding: `${n}px` }} />', errors: [value] },
+      { code: 'const base = { padding: "13px" }; <><div style={base} /><div style={{ ...base }} /></>', errors: [value] },
+      { code: 'const styles = { panel: { padding: "13px" } }; <div style={styles.panel} />', errors: [value] },
+      { code: 'const base = { margin: 5 }; <div style={{ ...(active && base), ...props.style }} />', errors: [value] },
+      { code: 'const style = useMemo(() => ({ padding: "13px" }), []); <div style={style} />', errors: [value] },
+      { code: 'function panel(w) { if (!w) return { gap: 1 }; return { padding: "13px", width: w }; } <div style={panel(width)} />', errors: [value] },
+      { code: 'const style = gap => ({ gap }); <div style={style(13)} />', errors: [value] },
+      { code: '<div style={panel()} />; function panel() { return { gap: 13 }; }', errors: [value] },
+      { code: 'const gap = 4; <div style={{ padding: gap + 1 }} />', errors: [value] },
+    ],
+  });
+
+  tsxTester.run("color-token", rules["color-token"], {
+    valid: [
+      'const ink = "var(--text-primary)"; <div style={{ border: "1px solid " + ink, color: active ? ink : "currentColor" }} />',
+      'const base = { width: `${w}px`, "--x": x + "px" }; <div style={{ ...base, color: props.color }} />',
+      'const panel = (w: number) => ({ left: `${x}px`, width: w, color: "var(--accent)" }); <div style={React.useMemo(() => panel(w), [w])} />',
+    ],
+    invalid: [
+      { code: 'const color = "#123456" as const; <div style={{ border: "1px solid " + color }} />', errors: [value] },
+      { code: '<div style={{ border: w + "px solid #123456", background: `rgb(${r} 0 0)` }} />', errors: [value, value] },
+      { code: 'const base = { background: "#fff" } satisfies CSSProperties; <div style={{ ...base, color: "#123456" }} />', errors: [value, value] },
+      { code: 'const style = React.useMemo(() => { const color = "#abc"; return { color }; }, []); <div style={style} />', errors: [value] },
+      { code: 'import { useMemo as memo } from "react"; const style = memo(() => ({ color: "#abc" }), []); <div style={style} />', errors: [value] },
+      { code: 'const style = (color: string) => ({ color }); <div style={style("#fff")} />', errors: [value] },
+      { code: 'const style = { "--ink": active ? "var(--accent)" : "#abc" }; <div style={style} />', errors: [value] },
+    ],
+  });
+
+  for (const [rule, key, bad, good] of [
+    ["radius-token", "borderRadius", "6px", "var(--radius-panel)"],
+    ["font-size-scale", "fontSize", 15, 13],
+    ["font-weight-scale", "fontWeight", 700, 650],
+    ["shadow-token", "boxShadow", "0 2px 8px var(--accent)", "var(--shadow-floating)"],
+    ["z-index-token", "zIndex", 99, "var(--z-modal)"],
+  ]) {
+    const panel = (v) => `const panel = () => ({ ${key}: ${JSON.stringify(v)}, width: w + "px" }); <div style={active ? panel() : undefined} />`;
+    jsxTester.run(rule, rules[rule], { valid: [panel(good)], invalid: [{ code: panel(bad), errors: [value] }] });
+  }
+});
+
 describe("design-system/closable-tab", () => {
   const decoration = { messageId: "decoration" };
   const dock = "src/features/right-dock/view/RightDock.module.css";

@@ -103,6 +103,7 @@ function Whole({ part: { source, x, y, w } }: { part: PagePart }) {
     holder.current!.replaceChildren(copy);
   }, [source, w]);
   // The margin of the first line can reach out of a part, whose place does not count it. Two larger ones, which cancel each other, take it in here.
+  // eslint-disable-next-line design-system/spacing-token -- 複製側の負のマージンと相殺して先頭行のマージンの相殺範囲を紙面内に保つ
   return <div style={{ position: "absolute", left: x, top: y }}><div style={{ marginTop: FAR }}><div ref={holder} style={{ display: "contents" }}/></div></div>;
 }
 

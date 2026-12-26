@@ -355,6 +355,7 @@ export function OverlayTextShapeEditor({
         minWidth: isCallout ? 0 : MIN_TEXT_SHAPE_WIDTH,
         minHeight: isCallout ? lineHeightPx : Math.max(shape.props.h, lineHeightPx),
         color: shape.props.color,
+        // eslint-disable-next-line design-system/font-size-scale -- 入力中も図中のテキストと同じポイント数で折り返す
         fontSize: `${getTextShapeFontSizePt(shape)}pt`,
         pointerEvents: editing ? "auto" : "none",
       }}

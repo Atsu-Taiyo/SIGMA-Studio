@@ -66,6 +66,7 @@ export const PrintNaturalFlow = memo(function PrintNaturalFlow({
       className="print-flow"
       style={{
         width: `${page.widthPx}px`,
+        // eslint-disable-next-line design-system/spacing-token -- ページ割りの計測幅を教材の用紙余白と段幅に合わせる
         padding: `${margins.topPx}px ${page.widthPx - margins.leftPx - width}px 0 ${margins.leftPx}px`,
       }}
     >
@@ -274,6 +275,7 @@ export function PrintPagePieces({ pieces, units, metrics, mathFractionSizing }: 
 
 function PrintProblemNumber({ unit }: { unit: ProblemUnit }) {
   return (
+    // eslint-disable-next-line design-system/font-size-scale -- 印刷時も教材の問題番号に設定したポイント数で組む
     <span className="print-problem-number" style={{ fontSize: `${getProblemNumberFontSize(unit.problem)}pt` }}>
       {formatProblemNumberLabel(unit.problemNumber!, unit.problem.numbering)}
     </span>

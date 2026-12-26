@@ -638,6 +638,7 @@ export function Graph3DSettingsPanel({
                 if (element) videoLabelRefs.current.set(draft.id, element);
                 else videoLabelRefs.current.delete(draft.id);
               }}
+              // eslint-disable-next-line design-system/color-token -- 動画に書き出す注記の色を教材の既定色も含めて再現する
               style={{ color: draft.color ?? "#1f2937" }}
             >
               <MathPreview tex={draft.tex} />
@@ -1750,6 +1751,7 @@ function InequalityFields({
             aria-hidden="true"
             className={styles.inequalityBrace}
             data-testid="graph3d-inequality-brace"
+            // eslint-disable-next-line design-system/font-size-scale -- 連立不等式全体を囲む括弧の高さを行数に合わせる
             style={{ fontSize: `${Math.max(44, inequalities.length * 34)}px` }}
           >{"{"}</span>
           <Stack gap="xs">
@@ -1993,6 +1995,7 @@ function ColorField({
         disabled={disabled}
         onClick={() => setOpen((current) => !current)}
       >
+        {/* eslint-disable-next-line design-system/color-token -- 図形の色の見本。無効な指定では代替色を見せる */}
         <span className={styles.colorSwatch} style={{ backgroundColor: safeValue }} aria-hidden="true" />
         <ChevronDown size={14} aria-hidden="true" />
       </button>
