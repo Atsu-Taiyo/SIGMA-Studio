@@ -252,6 +252,22 @@ describe("pdf-parity-metrics", () => {
     }).ok).toBe(true);
   });
 
+  it("matches the glyphs of a formula wider than its column where both draw them, past the column's edge", () => {
+    // The tail of "… + a_{12}x^{12}" as the editor and the PDF both draw it, sticking out of a block
+    // that ends at x=640: the subscript and the superscript "12" sit 9px apart.
+    const at = (str: string, x: number, width: number, baselineY: number) => ({ str, x, width, baselineY });
+    const glyphs = [at("a", 644.3, 8.5, 206), at("12", 652.8, 11.2, 209), at("x", 664.8, 9.2, 206), at("12", 673.9, 11.2, 200)];
+    const editorRuns: EditorTextRun[] = glyphs.map((glyph) => ({
+      pageIndex: 0, ...glyph, top: glyph.baselineY - 12, bottom: glyph.baselineY + 4, height: 16, source: "math", containerLeft: 45, containerRight: 640,
+    }));
+    const pdfItems: PdfTextItem[] = glyphs.map((glyph) => ({ pageIndex: 0, ...glyph, height: 16, fontName: "KaTeX_Main-Regular" }));
+    const textDiff = comparePageTextPositions(0, editorRuns, pdfItems);
+    expect(textDiff.unmatchedSamples).toEqual([]);
+    expect(textDiff.maxDyPx).toBe(0);
+    // A glyph the PDF really lacks out there is still missed.
+    expect(comparePageTextPositions(0, editorRuns, pdfItems.slice(0, 3)).unmatchedSamples).toEqual(["math:12"]);
+  });
+
   it("fails parity when trailing 'x' in 'x+x' is missing from PDF (1-to-1 matching and char multiset)", () => {
     const editorImage = renderMockPage({ includeFooterPageNumber: true });
     // Editor has "x", "+", "x" close together (second "x" is within 14px of first "x").
