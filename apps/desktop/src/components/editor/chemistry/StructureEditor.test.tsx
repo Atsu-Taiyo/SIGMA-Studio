@@ -9,8 +9,8 @@ import { useStructureEditor } from "./use-structure-editor";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-it.each(["move", "delete", "lock", "AI lock", "viewer", "peer edit", "switch", "cancel"])(
-  "guards the original figure when applying an edit after %s", async change => {
+it.each(["move", "delete", "lock", "AI lock", "viewer", "peer edit", "switch", "close"])(
+  "groups live edits and protects the figure after %s", async change => {
     setAppLocale("ja");
     const root = createRoot(document.createElement("div"));
     const shapesRef = { current: [structuredClone(methanol)] as OverlayShape[] };
@@ -43,7 +43,7 @@ it.each(["move", "delete", "lock", "AI lock", "viewer", "peer edit", "switch", "
       expect(svg().textContent).toBe("H3C2+OH");
       expect(svg().querySelectorAll("circle")).toHaveLength(2);
       const button = (name: string) => Array.from(document.querySelectorAll("button")).find(b => b.textContent === name)!;
-      await act(async () => button("ラベルを変更").click());
+      expect(button("ラベルを変更")).toBeUndefined();
       await click('button[aria-label="N"]');
       expect(svg().textContent).toBe("N2+OH");
       await act(async () => button("削除").click());
@@ -52,8 +52,14 @@ it.each(["move", "delete", "lock", "AI lock", "viewer", "peer edit", "switch", "
       await click('[aria-label="やり直す"]');
       expect(svg().textContent).toBe("OH");
       await click('[aria-label="元に戻す"]');
-      expect(ports.commitOverlayChangeNow).not.toHaveBeenCalled();
-      if (change === "move") shapesRef.current = [{ ...structuredClone(methanol), x: 235 }];
+      const calls = ports.commitOverlayChangeNow.mock.calls;
+      expect(calls.length).toBeGreaterThan(4);
+      expect(calls[0][0].historyGroup).toBeTruthy();
+      expect(new Set(calls.map(([options]) => options.historyGroup)).size).toBe(1);
+      expect(button("適用")).toBeUndefined();
+      expect(shapesRef.current[0]).toMatchObject({ props: { spec: { nodes: [{ label: "N", charge: 2 }, { label: "OH" }] } } });
+      ports.commitOverlayChangeNow.mockClear();
+      if (change === "move") shapesRef.current = [{ ...shapesRef.current[0], x: 235 }];
       if (change === "delete") shapesRef.current = [];
       if (change === "lock") shapesRef.current = [{ ...methanol, locked: true }];
       if (change === "AI lock") ports.locked.add(methanol.id);
@@ -64,18 +70,18 @@ it.each(["move", "delete", "lock", "AI lock", "viewer", "peer edit", "switch", "
         shapesRef.current = [remote];
       }
       if (change === "switch") ports.documentId = "other";
-      if (change === "cancel") await act(async () => button("キャンセル").click());
+      if (change === "close") await click('[aria-label="閉じる"]');
       await render();
-      if (change === "switch" || change === "cancel") {
+      if (change === "switch" || change === "close") {
         expect(document.querySelector('[role="dialog"]')).toBeNull();
       } else {
-        expect(button("適用").disabled).toBe(change !== "move");
-        await act(async () => button("適用").click());
+        await click('[aria-label="原子 1 N"]');
+        await click('button[aria-label="Cl"]');
       }
       if (change === "move") {
         expect(ports.commitOverlayChangeNow).toHaveBeenCalledOnce();
         expect(shapesRef.current).toMatchObject([{ id: methanol.id, x: 235, props: {
-          spec: { nodes: [{ key: "a", label: "N", charge: 2, electrons: { top: 2 } }, { label: "OH" }] },
+          spec: { nodes: [{ key: "a", label: "Cl", charge: 2, electrons: { top: 2 } }, { label: "OH" }] },
         } }]);
       } else expect(ports.commitOverlayChangeNow).not.toHaveBeenCalled();
     } finally { await act(async () => root.unmount()); }

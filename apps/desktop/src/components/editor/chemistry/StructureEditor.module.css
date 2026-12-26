@@ -73,7 +73,7 @@
 }
 
 .input {
-  flex: 1;
+  width: 10em;
 }
 
 .charges {
@@ -108,6 +108,15 @@
 .viewport {
   height: clamp(235px, 40vh, 440px);
   overflow: auto;
+}
+
+/* 指で押すボタンは背が高い。その分を引いて、下の原子団まで隠さずに収める。 */
+.viewport[data-touch] {
+  height: clamp(235px, 36vh, 380px);
+}
+
+.viewport[data-touch][data-charges] {
+  height: clamp(235px, 30vh, 310px);
 }
 
 .canvas { touch-action: none; }
