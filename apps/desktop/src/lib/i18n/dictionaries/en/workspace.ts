@@ -421,6 +421,15 @@ export const workspace = {
     failed: "Could not get an answer. Wait a moment and try again.",
     selectionGone: "The selection changed. Select the area again.",
   },
+  ipadFormula: {
+    description: "A picture of the selected handwriting is sent to SIGMA AI to read the equation.", yes: "Convert",
+    signedOut: "Sign in to convert to equations", expired: "Not converted because your sign-in has expired",
+    proRequired: "Converting handwriting to equations is available with Pro",
+    limit: "Not converted because this week's SIGMA AI allowance is used up. It returns on {{when}}.",
+    limitNoReset: "Not converted because this week's SIGMA AI allowance is used up",
+    offline: "Not converted because you are offline",
+    rateLimited: "Not converted because of too many requests in a row. Convert again in about a minute.",
+  },
   webShared: {
     title: "Shared materials", login: "Sign in with Google", logout: "Sign out", loading: "Loading…", refresh: "Refresh", back: "Back to shared materials",
     loginHelp: "Sign in with the same account as the desktop app to open your shared materials.",

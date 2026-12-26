@@ -1,6 +1,7 @@
 import { lazy, Suspense, useMemo, useState, useSyncExternalStore } from "react";
 import type { CollaborationProfile } from "@/features/collaboration/model/bridge";
 import { collaborationAvatarSource } from "@/features/collaboration/model/profile-avatar";
+import { useFormulaReader } from "../ai/useFormulaReader";
 import type { FoundIn } from "../body-search";
 import { materials } from "../materials";
 import { NoteMark } from "../NoteMark";
@@ -29,12 +30,14 @@ export function OpenShared({ material, front, covered, found, user, share }: { m
   const document = useMemo(() => session.project(), [session]);
   // Of a shared material nothing which is read is kept on the iPad.
   const [reader] = useState(() => handwritingReader());
+  const { formulas, dialog } = useFormulaReader();
   return <div inert={covered || !front} hidden={!front} className="tablet-editor" data-shared-actor={user.actorId} data-shared-screen={material.id}>
     <ScreenGuard key={material.id} library><Suspense>
       <EditorShell sessionHost={host} loadCommentMentionCandidates={material.members} loadCommentPeople={material.people}
         commentIdentity={{ userId: user.actorId, name: user.displayName || user.email || user.actorId, avatarUrl: collaborationAvatarSource(user) }}
         embeddedHost={{ notebook: true, mark: <NoteMark size={32}/>, document, inkSession: material.strokes, waiting,
-          background: !front, found: front && !covered && found?.docId === document.docId ? found : undefined, handwriting: reader, share, onChange: () => {}, onSave: () => renderer.flush(), copyText, exportPdf, exportTex, imports, materials: materials() }}/>
+          background: !front, found: front && !covered && found?.docId === document.docId ? found : undefined, handwriting: reader, formulas, share, onChange: () => {}, onSave: () => renderer.flush(), copyText, exportPdf, exportTex, imports, materials: materials() }}/>
     </Suspense></ScreenGuard>
+    {dialog}
   </div>;
 }

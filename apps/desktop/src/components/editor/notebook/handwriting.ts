@@ -17,6 +17,30 @@ export interface WrittenSheet {
  */
 export type ReadHandwriting = (doc: SigmaDocument, tell: (sheets: readonly WrittenSheet[], reading: boolean) => void) => () => void;
 
+/** What came of strokes which were to become a formula. */
+export type FormulaRead =
+  | { tex: string }
+  /** They were looked at, and no formula was seen in them. */
+  | { unreadable: true }
+  | NotRead;
+/** They could not be looked at now. */
+export interface NotRead {
+  /** Said as it is. Left out where there is nothing to say but that it did not work. */
+  problem: string | undefined;
+  /** What can be done about it. It gives back what is in the way after that, and where nothing is they are read again. Left out, only trying once more may help. */
+  help?: { label: string; act(): Promise<NotRead | undefined> };
+  /** Nothing helps now, not even trying once more. */
+  final?: boolean;
+}
+
+/** Reads some strokes as one formula, in the TeX of the note. It may take seconds, and what is written may leave the device for it. */
+export interface FormulaReader {
+  /** Before the first time the app asks the person whether it may. Not so: nothing is read. */
+  allowed(): Promise<boolean>;
+  /** The strokes are given where they lie to each other, as data (docs/sigma-doc-schema.md 「筆跡のデータ」). Nothing comes back once it is stopped. */
+  read(strokes: readonly { id: string; data: string }[], stop: AbortSignal): Promise<FormulaRead | undefined>;
+}
+
 /** The strokes of each letter of some words, in the order in which they are read. */
 export type Letters = readonly (readonly string[])[];
 

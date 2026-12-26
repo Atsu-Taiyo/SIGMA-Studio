@@ -309,6 +309,19 @@ export async function stylusTap(page: Page, control: string | Locator) {
   await page.waitForTimeout(60);
 }
 
+/** The lasso goes around freely or as a rectangle. A rectangle goes from where the pencil lands to where it is lifted. */
+export type Lasso = "自由に囲む" | "四角で囲む";
+export const around = ([l, t, r, b]: number[]): [number, number][] => [[l, t], [r, t], [r, b], [l, b], [l, t + 2]];
+export async function lassoKind(page: Page, kind: Lasso) {
+  if (await button(page, "なげなわ").getAttribute("aria-pressed") !== "true") await button(page, "なげなわ").click();
+  await button(page, kind).click();
+  await expect(button(page, kind)).toHaveAttribute("aria-pressed", "true");
+}
+export async function lasso(page: Page, kind: Lasso, area: number[]) {
+  await lassoKind(page, kind);
+  await stylus(page, kind === "四角で囲む" ? line(area[0], area[1], area[2], area[3]) : around(area));
+}
+
 export type At = [x: number, y: number];
 /** Figures as the editor of the material keeps them, at places of the paper. */
 export const PEN = { color: "#1f2937", labelColor: "#1f2937", dash: "solid", size: "m" };

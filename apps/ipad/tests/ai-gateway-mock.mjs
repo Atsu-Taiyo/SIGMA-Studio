@@ -2,11 +2,12 @@
 // the gateway does and never reaches a model. The scenario is the first argument or the file `scenario` beside the
 // log (written by the runner between questions): answer, slow, cut, limit (used up
 // before asking), limit-late (used up by this question), pro, expired, and answers that make a part for the note
-// with the tools (graph, figure, table, formula) or ask first because the writing cannot be read (unreadable).
+// with the tools (graph, figure, table, formula) or ask first because the writing cannot be read (unreadable). `convert`
+// writes down a formula, as 「数式に変換」 asks for it. The picture of the last question is kept as `picture.png`.
 //   node apps/ipad/tests/ai-gateway-mock.mjs [port] [state-dir]
 // Point a Debug build at it with SIGMA_AI_GATEWAY_URL=http://127.0.0.1:<port>/v1.
 import { createServer } from "node:http";
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const port = Number(process.argv[2] ?? 8799);
@@ -25,6 +26,9 @@ const ANSWER = [
   "したがって $x-2=0$ または $x-3=0$ で、\n\n",
   "**答え** $x=2,\\ 3$\n",
 ];
+
+/** The TeX of a formula alone. */
+const COPIED = ["x=\\frac{-b\\pm", "\\sqrt{b^2-4ac}}{2a}"];
 
 /** Answers that call a tool: the words first, then the call, sent in pieces as a model sends it. */
 const TOOL_ANSWERS = {
@@ -59,6 +63,7 @@ createServer((request, response) => {
     try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { return fail(response, 400, "INVALID_JSON"); }
     const first = body.messages?.[1];
     const picture = Array.isArray(first?.content) ? first.content.find(part => part.type === "image_url")?.image_url?.url ?? "" : "";
+    if (picture.startsWith("data:image/png;base64,")) writeFileSync(join(dir, "picture.png"), Buffer.from(picture.slice(picture.indexOf(",") + 1), "base64"));
     log({ route: "chat", mode, bytes: size, model: body.model, stream: body.stream, turns: body.messages?.length,
       system: body.messages?.[0]?.role === "system", picture: picture.startsWith("data:image/png;base64,") ? picture.length : 0,
       tools: (body.tools ?? []).map(tool => tool.function?.name), toolResults: (body.messages ?? []).filter(m => m.role === "tool").map(m => m.content),
@@ -70,7 +75,7 @@ createServer((request, response) => {
     response.write(": OPENROUTER PROCESSING\n\n");
     // A tool answer is given to the first question; a follow-up is answered in words.
     const tooled = TOOL_ANSWERS[mode] && !body.messages?.some(m => m.role === "tool") ? TOOL_ANSWERS[mode] : undefined;
-    const parts = tooled ?? (mode === "cut" ? ANSWER.slice(0, 2) : ANSWER);
+    const parts = tooled ?? (mode === "convert" ? COPIED : mode === "cut" ? ANSWER.slice(0, 2) : ANSWER);
     let index = 0;
     const next = () => {
       if (response.destroyed) return;

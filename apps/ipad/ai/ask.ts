@@ -1,11 +1,12 @@
 import { sigmaUsageFromGateway, type AiAccountUsage } from "@/lib/ai/ai-usage";
-import { callNative, sharedChannel } from "../shared/native";
+import { callNative, sharedChannel, type AccountState } from "../shared/native";
 import type { ToolCall, ToolDefinition, ToolResult } from "./insert";
 
 /**
- * Questions to SIGMA AI about a lasso selection. The page holds the words of the conversation only: the native
- * side adds the selection's picture, the model and the sign-in (`SigmaAIRelay.swift`), and sends the answer back
- * as `sigma-ai` events while it arrives. Nothing is kept once the conversation is closed.
+ * Questions to SIGMA AI about a lasso selection, or about some strokes of the note. The page holds the words of the
+ * conversation only: the native side makes the picture they are about, adds the model and the sign-in
+ * (`SigmaAIRelay.swift`), and sends the answer back as `sigma-ai` events while it arrives. Nothing is kept once the
+ * conversation is closed.
  */
 type Channel = NonNullable<ReturnType<typeof sharedChannel>>;
 
@@ -66,10 +67,13 @@ export async function readAccess(account: { ai?: boolean; user: { actorId: strin
   }
 }
 
+/** What is asked about: the selection the app has a picture of, or strokes it makes one of (a `Handwriting`, as JSON). */
+export type About = { selection: string } | { writing: string };
+interface Asking { actorId: string; about: About; system: string; channel?: Channel }
 interface AiEvent { request: string; text?: string; building?: boolean; calls?: ToolCall[]; end?: "done" | "interrupted" | "stopped" | "failed" | "refused" }
 
 /**
- * One conversation about one selection. `changed` is called after every change, with the turns and the problem
+ * One conversation about one picture. `changed` is called after every change, with the turns and the problem
  * the last question ran into. Only finished words are sent again: an answer that failed before it said anything
  * is left out, so the conversation still alternates.
  */
@@ -79,7 +83,7 @@ export class Conversation {
   private request?: string;
   private readonly receive = (event: Event) => this.received((event as CustomEvent<AiEvent & Refusal>).detail);
 
-  constructor(private readonly options: { actorId: string; selection: string; system: string; changed(): void; channel?: Channel;
+  constructor(private readonly options: Asking & { changed(): void;
     /** The tools the answer may call; none, where nothing can be added (a whiteboard). */
     tools?: ToolDefinition[];
     settings?: () => { system: string; history: boolean; insert: "never" | "confirm" | "auto" } }) {
@@ -99,7 +103,7 @@ export class Conversation {
     this.request = request;
     this.options.changed();
     try {
-      await callNative("aiAsk", { actorId: this.options.actorId, selection: this.options.selection, request, system: settings?.system ?? this.options.system,
+      await callNative("aiAsk", { actorId: this.options.actorId, ...this.options.about, request, system: settings?.system ?? this.options.system,
         turns: [...(settings?.history === false ? [] : history.slice(-22)), { role: "user", text: question } as Turn].map(({ role, text, calls, results }) =>
           ({ role, text, ...(calls?.length && { calls, results: results ?? [] }) })),
         ...(settings?.insert !== "never" && this.options.tools?.length && { tools: this.options.tools }) },
@@ -155,4 +159,25 @@ export class Conversation {
     }
     this.options.changed();
   }
+}
+
+/** One question and its whole answer, or why there is none. Nothing comes back once it is stopped, or its account has gone: the app answers that no more. */
+export function askOnce(question: string, asking: Asking, stop: AbortSignal): Promise<{ answer: string } | Access & { state: "blocked" } | undefined> {
+  return new Promise(resolve => {
+    if (stop.aborted) { resolve(undefined); return; }
+    let stopped = false;
+    const conversation = new Conversation({ ...asking, changed() {
+      if (conversation.busy) return;
+      stop.removeEventListener("abort", end);
+      window.removeEventListener("sigma-account", account);
+      conversation.close();
+      const last = conversation.turns.at(-1);
+      resolve(stopped ? undefined : conversation.problem ?? (last?.status === "done" ? { answer: last.text } : { state: "blocked", problem: "failed" }));
+    } });
+    const end = () => { stopped = true; conversation.stop(); };
+    const account = (event: Event) => { if ((event as CustomEvent<AccountState>).detail.user?.actorId !== asking.actorId) end(); };
+    stop.addEventListener("abort", end);
+    window.addEventListener("sigma-account", account);
+    void conversation.ask(question);
+  });
 }

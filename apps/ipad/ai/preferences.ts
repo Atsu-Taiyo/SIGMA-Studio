@@ -6,6 +6,13 @@ export interface AiPreferences {
   instructions: string;
 }
 
+/** Whether this iPad has shown what is sent to SIGMA AI. It does so once: before the first question, or the first formula which is read. */
+const NOTICE = "sigma-ai-picture-notice";
+export const pictureNotice = {
+  seen() { try { return !!localStorage.getItem(NOTICE); } catch { return false; } },
+  keep() { try { localStorage.setItem(NOTICE, "shown"); } catch { /* It shows once more. */ } },
+};
+
 const defaults: AiPreferences = { insert: "confirm", history: true, instructions: "" };
 export const instructionLimit = 1600;
 const listeners = new Set<() => void>();

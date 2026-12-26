@@ -11,6 +11,7 @@ enum NoteInkTest {
         precondition(CommandLine.arguments.count == 2, "Usage: note-ink apps/ipad/Web/note-text.js")
         try strokes()
         parts()
+        picture()
         rest()
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("note-ink-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -69,6 +70,28 @@ enum NoteInkTest {
         precondition(together.text == "確率の求め方を考える 山" && together.at == Array(0..<10) + [11, -1])
         let latin = InkParts.together(wide, ["the line", "ends"].map { ReadInk(text: $0, at: []) } + [ReadInk()], strokes: 12)
         precondition(latin.text == "the line ends")
+    }
+
+    /// Some strokes as one picture, for SIGMA AI: as they lie to each other, whichever part of the sheet they are from.
+    static func picture() {
+        func whole(_ paths: [[(Double, Double)]], longest: CGFloat = 1280) -> CGImage? {
+            InkPicture.whole(paths.map { .init(id: "", x: nil, y: nil, on: nil, data: data($0.map { CGPoint(x: $0.0, y: $0.1) })) }, longest: longest)
+        }
+        func dark(_ image: CGImage, _ x: Double, _ y: Double) -> Bool { CFDataGetBytePtr(image.dataProvider!.data!)![Int(y) * image.bytesPerRow + Int(x)] < 64 }
+        // One over one. The ones are 30 high, and drawn 1.78 times as large.
+        let fraction = [[(1130.0, 810.0), (1130, 840)], [(1100, 850), (1160, 850)], [(1130, 860), (1130, 890)]]
+        let image = whole(fraction)!, scale = 96 / 54.0, corner = (x: 1100.0, y: 810.0)
+        func at(_ x: Double, _ y: Double) -> Bool { dark(image, (x - corner.x) * scale + 32, (y - corner.y) * scale + 32) }
+        precondition(image.width == 171 && image.height == 207)
+        precondition(at(1130, 825) && at(1110, 850) && at(1150, 850) && at(1130, 875))
+        precondition(!at(1110, 825) && !at(1150, 825) && !at(1110, 875) && !at(1130, 845) && !dark(image, 2, 2) && !dark(image, 168, 204))
+        // However long the line is, the picture is not larger than it may be.
+        let line = whole(fraction + [[(0, 900), (5000, 900)]])!, small = whole(fraction, longest: 100)!
+        precondition(line.width == 1280 && line.height < 1280 && small.height == 100 && small.width < 100)
+        // Without all of the strokes it would be another formula.
+        precondition(whole([]) == nil && whole(fraction + [[(0, 0), (1e9, 1e9)]]) == nil)
+        let damaged = Handwriting.Stroke(id: "", x: nil, y: nil, on: nil, data: "AQAC"), good = Handwriting.Stroke(id: "", x: nil, y: nil, on: nil, data: data([.zero]))
+        precondition(InkPicture.whole([good, damaged], longest: 1280) == nil && InkPicture.whole([good], longest: 1280) != nil)
     }
 
     static func rest() {
