@@ -525,6 +525,8 @@ overlayは見た目のレイヤーとして `stackLayer: "background" | "foregro
 
 紙面の重なりは下から 本文 (`.page-flow`) → 図形 (`.page-overlay-layer`) → 紙面の操作 (`.page-controls-layer`) の順です。拡張が紙面に置く操作 (AI提案の承認バーなど) は図形より上の操作の層に描きます。本文フローの中に組まれる部品は `.page-flow` の重なりの文脈から出られないので、本文には同じ寸法の見えない場所取りだけを残し、操作そのものを `page-canvas/page-controls-layer.tsx` の `LiftedPageControl` で層へ持ち上げて重ねます。`data-page-control` を持つ要素の上の押下は、紙面の図形の当たり判定 (`handlePagePointerDownCapture`) に回しません。
 
+紙 (`.page-stack`) とホワイトボード (`.whiteboard-canvas`) の中には、止まっているときに自分の面 (合成レイヤ) を持つものを置きません。`will-change`・動き続けるアニメーション・スクロールする箱・`<canvas>` のどれかが中にあると、拡大の `transform` が付いた外箱も面になります。WebKit (iPad・Safari) はその面を100%で1度だけ絵にして引き伸ばすので、拡大した紙面がぼやけます。Chromium (デスクトップ版) でも、`will-change: transform` を付けたままのホワイトボードは、ホイールで拡大するとぼやけました。面が無ければ、見えている所だけが画面と同じ細かさで描かれます。ホワイトボードが面を持つのは動いている間 (`data-moving`) だけです。
+
 図形の問題エリア所属は、shapeに専用fieldを増やさず `anchor.blockId` から導出します。`anchor.type === "block"` の `blockId` が `problem.lead`、`problem.prompt`、`problem.hints`、`problem.solution` 内のrich blockを指す場合、そのshapeは該当エリア所属です。`anchor.type === "shape"` のshapeは親shapeの所属と出力可否を継承します。`anchor.type === "page"` (開いたときの接続でもページの飾りとして残ったもの・固定オーバーレイの取り込み)、または本文をまだ測定できず自動anchorが確定していない互換データは文書共通として扱い、生徒版/解答冊子などの問題エリア表示制御では隠しません。開いたときに問題エリアの本文へ繋がった図形は、そのエリアの表示可否に従います。
 
 担当範囲（シェイプ種別）:

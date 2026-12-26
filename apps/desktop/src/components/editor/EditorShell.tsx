@@ -8,6 +8,7 @@ import { Inline, Inset } from "@/components/ui/layout";
 import { PersistentWorkspaceEditors, PersistentWorkspaceCanvas, usePersistentWorkspacePane, usePersistentPaneLifecycle, workspacePersistenceState } from "./editor-shell/persistent-workspace";
 import { EditorInputContext, OwnSurfacesContext } from "./editor-input-context";
 import { isTextPointerSelectionClick } from "@/components/editor/text-pointer-selection";
+import { stepBoard } from "./page-canvas/moving-board";
 import { findCommentThreadElement, scrollToCommentMark } from "./page-canvas/comment-geometry";
 import type { PaperBelow, PendingContentDeletion } from "./page-canvas/editor-contracts";
 import type { DocumentSessionHost } from "@/features/document-session/contracts";
@@ -2150,6 +2151,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         anchorPoint,
       );
       // 倍率とパンは 1 回の set で当てる。分けると commit が割れて 1 フレーム絵が飛ぶ。
+      stepBoard(whiteboardViewportRef.current);
       store.setWhiteboardCamera(next.zoom, { panX: next.panX, panY: next.panY });
       return;
     }
@@ -2235,6 +2237,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     }
 
     const store = editorStore.getState();
+    stepBoard(whiteboardViewportRef.current);
     store.setWhiteboardPan((currentPan) => {
       const next = panCamera({ zoom: store.zoom, ...currentPan }, dx, dy);
       return { panX: next.panX, panY: next.panY };
