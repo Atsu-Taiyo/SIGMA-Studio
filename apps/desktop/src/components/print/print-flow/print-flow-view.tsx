@@ -69,10 +69,11 @@ export const PrintNaturalFlow = memo(function PrintNaturalFlow({
         padding: `${margins.topPx}px ${page.widthPx - margins.leftPx - width}px 0 ${margins.leftPx}px`,
       }}
     >
-      {units.map((unit) => (
+      {units.map((unit, index) => (
         <PrintFlowUnit
           key={unit.id}
           unit={unit}
+          continues={units[index + 1]?.type === "textFlow"}
           metrics={metrics}
           fullSpan={isColumnPage && isFullSpanUnit(unit)}
           mathFractionSizing={mathFractionSizing}
@@ -82,7 +83,8 @@ export const PrintNaturalFlow = memo(function PrintNaturalFlow({
   );
 });
 
-function PrintFlowUnit({ unit, metrics, fullSpan, mathFractionSizing }: {
+function PrintFlowUnit({ unit, continues, metrics, fullSpan, mathFractionSizing }: {
+  continues: boolean;
   unit: RenderUnit;
   metrics: PageMetrics;
   fullSpan: boolean;
@@ -106,7 +108,7 @@ function PrintFlowUnit({ unit, metrics, fullSpan, mathFractionSizing }: {
 
   if (unit.type === "textFlow") {
     // 同じ本文の連なりを分けた続きのユニットは、つなぎ目の余白を落とす (`document-surface.css`)。
-    return <div {...attributes(null)} data-text-run-group="">{body(unit.blocks)}</div>;
+    return <div {...attributes(null)} data-text-run-group="" data-text-run-continues={continues || undefined}>{body(unit.blocks)}</div>;
   }
 
   if (unit.type === "problemArea") {
