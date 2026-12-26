@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_AI_EDIT_PDF_BYTES } from "@/lib/ai/ai-edit-attachment-limits";
 import type { AiEditRunEvent } from "@/lib/ai/ai-edit-runtime";
 import type { AiEditAttachment } from "@/lib/ai/sigma-doc-agent-tools";
+import type { PageGeometry } from "@/lib/pdf-import/page-geometry";
 import { createTranslator } from "@/lib/i18n";
 import { AiEditPdfPreparationCancelledError, prepareAiEditPdfAttachments } from "./ai-edit-pdf-attachments";
 import { AiEditPdfStore, MAX_STORED_PDFS_PER_ROOM } from "./ai-edit-pdf-store";
@@ -13,7 +14,7 @@ import { PdfReaderError, type renderPdfAttachmentInChildProcess } from "./pdf-re
 
 const te = createTranslator("ja", "error");
 type Render = typeof renderPdfAttachmentInChildProcess;
-type Payload = { roomId?: string; agentThreadId?: string; attachments: AiEditAttachment[]; conversationPdfs?: AiEditAttachment[] };
+type Payload = { instruction?: string; roomId?: string; agentThreadId?: string; attachments: AiEditAttachment[]; conversationPdfs?: AiEditAttachment[] };
 
 let userDataPath: string;
 let store: AiEditPdfStore;
@@ -37,7 +38,7 @@ const renderPages = (pageCount = 21) => vi.fn<Render>(async (request) => {
   const pages = await Promise.all(Array.from({ length: Math.min(request.pageLimit, pageCount) }, async (_, index) => {
     const previewFile = path.join(request.outputDir, `${request.filePrefix}-page-${index + 1}.png`);
     await fs.writeFile(previewFile, "png");
-    return { pageNumber: index + 1, text: `text ${index + 1}`, previewFile };
+    return { pageNumber: index + 1, text: `text ${index + 1}`, previewFile, geometry: { pageWidthPx: index + 1 } as PageGeometry };
   }));
   return { pageCount, pages, nextPageStart: pages.length < pageCount ? pages.length + 1 : null };
 });
@@ -136,6 +137,18 @@ describe("prepareAiEditPdfAttachments", () => {
     await expect(prepare({ attachments: [pdf("c.pdf")] }, {
       provider: "claude", render: async () => { throw new PdfReaderError("reported", "x", "password"); },
     })).rejects.toThrow(te("electron.pdfAttachment.password", { replace: { name: "c.pdf" } }));
+  });
+
+  it.each(["chatgpt", "claude"] as const)("gives %s the measured layout only when the page is to be reproduced", async (provider) => {
+    const reproduce: Payload = { instruction: "1ページ目を再現して", attachments: [pdf("a.pdf")] };
+    await prepare(reproduce, { provider });
+    expect(reproduce.attachments[0].pdf?.delivery).toBe(provider === "claude" ? "document" : "pages");
+    expect(reproduce.attachments[0].pdf?.pageGeometry?.map(({ pageNumber, geometry }) => [pageNumber, geometry.pageWidthPx])).toEqual([[1, 1], [2, 2], [3, 3], [4, 4]]);
+
+    const summarize: Payload = { instruction: "この資料を要約して", attachments: [pdf("b.pdf")] };
+    await prepare(summarize, { provider });
+    expect(summarize.attachments[0].pdf).not.toHaveProperty("pageGeometry");
+    expect(summarize.attachments[0].pdf?.pages?.[0] ?? {}).not.toHaveProperty("geometry");
   });
 
   it.each([

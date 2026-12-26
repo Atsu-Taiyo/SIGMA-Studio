@@ -12,7 +12,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { pdfAttachmentErrorCode, renderAttachedPdfPages } from "./ai-edit-pdf";
 import { extractPdfForImport } from "./pdf-import";
-import type { PdfReaderRequest, PdfReaderResponse } from "./pdf-reader-protocol";
+import type { PdfPagePicture, PdfReaderRequest, PdfReaderResponse } from "./pdf-reader-protocol";
 
 // メインプロセスが `ELECTRON_RUN_AS_NODE=1` の Node として fork する (IPC は advanced serialization)。
 // utility process にしないのは、pdf.js が `process.type` のある Electron の子プロセスを Node と
@@ -36,6 +36,19 @@ async function handle(request: PdfReaderRequest): Promise<void> {
     });
     return;
   }
+  if (request.type === "page-picture") {
+    let picture: PdfPagePicture | null = null;
+    const { pageCount } = await renderAttachedPdfPages(await fs.readFile(request.filePath), {
+      pageStart: request.pageNumber,
+      pageLimit: 1,
+      maxPixels: request.maxPixels,
+      pictureOnly: true,
+      writePage: async () => "",
+      onPageImage: (_pageNumber, { bytes, mimeType }) => { picture = { bytes, mimeType }; },
+    });
+    if (picture) send({ type: "page-picture-result", preview: { ...(picture as PdfPagePicture), pageCount } });
+    return;
+  }
   await fs.mkdir(request.outputDir, { recursive: true });
   const result = await renderAttachedPdfPages(await fs.readFile(request.filePath), {
     pageStart: request.pageStart,
@@ -51,6 +64,9 @@ async function handle(request: PdfReaderRequest): Promise<void> {
 
 function isRequest(value: unknown): value is PdfReaderRequest {
   const request = value as PdfReaderRequest | null;
+  if (request?.type === "page-picture") {
+    return typeof request.filePath === "string" && Number.isSafeInteger(request.pageNumber) && request.maxPixels > 0;
+  }
   return request?.type === "extract" || request?.type === "first-page"
     ? request.bytes instanceof Uint8Array
     : request?.type === "attachment-pages" && typeof request.filePath === "string" && typeof request.outputDir === "string";

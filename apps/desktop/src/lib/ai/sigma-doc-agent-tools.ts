@@ -1,3 +1,4 @@
+import type { PageGeometry } from "@/lib/pdf-import/page-geometry";
 import { encodeAiSvg, MAX_AI_SVG_BYTES } from "./svg-image";
 import type { AiImageAnnotation } from "./ai-image-annotations";
 import { resolveValidationLocale, tv } from "@/lib/ai/validation-locale";
@@ -120,6 +121,7 @@ import {
   type ListNode,
   type TextAlign,
   type TextMark,
+  formatOverlayTextBlocks,
 } from "@/features/document";
 import { readDocumentReference, referenceTargetId } from "@/lib/document-reference";
 import { resolveDocumentTitle } from "@/lib/document-title";
@@ -205,6 +207,8 @@ export interface AiEditPdfAttachmentInfo {
   pageCount: number | null;
   /** `delivery` が `pages` のときだけ。依頼に付けるページで、文字はプロンプト、画像は AI ごとの入力に載る。 */
   pages?: Array<{ pageNumber: number; text: string; previewFile: string }>;
+  /** 紙面の再現を頼まれた依頼でだけ付ける、最初の数ページの寸法。 */
+  pageGeometry?: Array<{ pageNumber: number; geometry: PageGeometry }>;
 }
 
 export interface AiEditAttachment {
@@ -740,6 +744,12 @@ export const DraftInsertTableArgsSchema = z.object({
   }
 });
 
+/** 外接矩形の w/h で大きさが決まる図形。円・弧は半径、線は点で決まる。 */
+const BOX_SIZED_SHAPE_KINDS: ReadonlySet<string> = new Set(["rectangle", "triangle", "diamond", "pentagon", "blockArrow", "highlight"]);
+export function isBoxSizedShapeKind(kind: string): boolean {
+  return BOX_SIZED_SHAPE_KINDS.has(kind);
+}
+
 export const DraftInsertShapeArgsSchema = z.object({
   targetId: z.string().min(1).optional(),
   area: ProblemAreaSchema.optional(),
@@ -768,6 +778,7 @@ export const DraftInsertShapeArgsSchema = z.object({
   dash: z.enum(["solid", "dashed", "dotted"]).optional(),
   size: z.enum(["xs", "s", "m", "l", "xl"]).optional(),
   fontSize: z.number().positive().optional(),
+  textAlign: z.enum(["left", "center", "right"]).optional(),
   arrowheadStart: z.enum(OVERLAY_ARROWHEADS).optional(),
   arrowheadEnd: z.enum(OVERLAY_ARROWHEADS).optional(),
   tailBaseStart: AiOverlayPointSchema.optional(),
@@ -792,13 +803,14 @@ export const DraftInsertShapeArgsSchema = z.object({
     });
   }
 
-  if (value.kind !== "text" && value.kind !== "callout" && value.w !== undefined) {
+  const isTextKind = value.kind === "text" || value.kind === "callout";
+  if (!isTextKind && !isBoxSizedShapeKind(value.kind) && value.w !== undefined) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       message: tv("tools.insertShape2"),
     });
   }
-  if (value.kind !== "text" && value.kind !== "callout" && value.fontSize !== undefined) {
+  if (value.kind !== "text" && value.kind !== "callout" && (value.fontSize !== undefined || value.textAlign !== undefined)) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       message: tv("tools.insertShape3"),
@@ -807,7 +819,7 @@ export const DraftInsertShapeArgsSchema = z.object({
   // A text shape's height is its content's, so a caller naming one is asking for something that
   // cannot be honoured — the editor overwrites it with the measured height the first time it
   // draws the shape. Refused rather than accepted and dropped.
-  if (value.kind !== "callout" && value.h !== undefined) {
+  if (value.kind !== "callout" && !isBoxSizedShapeKind(value.kind) && value.h !== undefined) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       message: tv("tools.insertShape4"),
@@ -5774,9 +5786,7 @@ function createOverlayShapeFromShapeToolArgs(
   }
 
   if (args.kind === "text") {
-    const blocks = args.markdown !== undefined
-      ? createShapeToolMarkdownBlocks(args.markdown)
-      : inlineNodesToOverlayTextBlocks(createShapeToolInlineContent(args));
+    const blocks = alignShapeToolTextBlocks(createShapeToolTextBlocks(args), args.textAlign);
     // `h` is never taken from the caller: it is a cache of the measured DOM, and a number invented
     // here would be overwritten the first time the editor draws the shape.
     const defaultBox = getShapeToolTextBox(blocks, size, args.fontSize, args.w);
@@ -5804,17 +5814,18 @@ function createOverlayShapeFromShapeToolArgs(
     };
   }
 
-  const children = createShapeToolInlineContent(args);
-  const calloutBlocks = inlineNodesToOverlayTextBlocks(children);
+  const calloutBlocks = alignShapeToolTextBlocks(createShapeToolTextBlocks(args), args.textAlign);
   // A callout is sized to the words it holds, not to the default a text shape takes: its width is
   // part of a drawn bubble with a tail on it, and a bubble that is always the same width whatever
   // it says is not a bubble anyone drew. So this keeps estimating the caption, which is what it
   // did before the text shape stopped estimating anything.
   const estimatedTextSize = {
-    w: estimateShapeToolContentWidth(children, size, args.fontSize),
+    w: Math.max(...calloutBlocks.map((block) => (
+      "children" in block ? estimateShapeToolContentWidth(block.children, size, args.fontSize) : 0
+    ))),
     h: getShapeToolTextBox(calloutBlocks, size, args.fontSize).h,
   };
-  const hasContent = Boolean(args.text || args.tex || args.label);
+  const hasContent = Boolean(args.text || args.tex || args.label || args.markdown);
   const defaultWidth = hasContent
     ? Math.max(80, estimatedTextSize.w + AI_CALLOUT_PADDING * 2)
     : 180;
@@ -5822,8 +5833,7 @@ function createOverlayShapeFromShapeToolArgs(
     ? Math.max(48, estimatedTextSize.h + AI_CALLOUT_PADDING * 2)
     : 68;
   const box = getShapeToolBox(args, { w: args.w ?? defaultWidth, h: args.h ?? defaultHeight });
-  const defaultBaseStart = { x: box.w * 0.22, y: box.h };
-  const defaultBaseEnd = { x: box.w * 0.42, y: box.h };
+  const [defaultBaseStart, defaultBaseEnd] = defaultCalloutTailBase(box, args.tailTip);
   const defaultTip = { x: box.w * 0.14, y: box.h + AI_CALLOUT_DEFAULT_TAIL_DEPTH };
   const placed = resolveShapeToolPlacement(args, document, targetId, box);
   return {
@@ -5841,14 +5851,37 @@ function createOverlayShapeFromShapeToolArgs(
         baseEnd: args.tailBaseEnd ?? defaultBaseEnd,
         tip: args.tailTip ?? defaultTip,
       },
-      blocks: inlineNodesToOverlayTextBlocks(children),
+      blocks: calloutBlocks,
       color,
       ...(args.fontSize === undefined ? {} : { fontSize: args.fontSize }),
       size,
       dash,
-      strokeWidth: "m",
+      strokeWidth: args.size ?? "m",
     },
   };
+}
+
+/**
+ * 口の麓を指定しない吹き出しの、麓の位置。先だけを指定したときは、先に向いた辺に置く。
+ * いつも下の辺に置くと、横や上へ伸ばした口が本文を横切る。
+ */
+function defaultCalloutTailBase(
+  box: { w: number; h: number },
+  tip: { x: number; y: number } | undefined,
+): [{ x: number; y: number }, { x: number; y: number }] {
+  const outside = tip ? { left: -tip.x, right: tip.x - box.w, top: -tip.y, bottom: tip.y - box.h } : null;
+  const farthest = outside ? Math.max(outside.left, outside.right, outside.top, outside.bottom) : 0;
+  if (!tip || !outside || farthest <= 0) return [{ x: box.w * 0.22, y: box.h }, { x: box.w * 0.42, y: box.h }];
+  const onSide = farthest === outside.left || farthest === outside.right;
+  const length = onSide ? box.h : box.w;
+  const half = Math.min(length * 0.2, 16) / 2;
+  const center = Math.min(length * 0.8, Math.max(length * 0.2, onSide ? tip.y : tip.x));
+  if (onSide) {
+    const x = farthest === outside.left ? 0 : box.w;
+    return [{ x, y: center - half }, { x, y: center + half }];
+  }
+  const y = farthest === outside.top ? 0 : box.h;
+  return [{ x: center - half, y }, { x: center + half, y }];
 }
 
 function createArcShapeFromBoxArgs(
@@ -5901,13 +5934,25 @@ export function createShapeToolInlineContent(args: { text?: string; tex?: string
   });
 }
 
+/** text・callout の中身。複数段落や、文と数式の混ざった注記は markdown で受け取る。 */
+export function createShapeToolTextBlocks(args: { markdown?: string; text?: string; tex?: string; label?: string }): OverlayTextBlock[] {
+  return args.markdown !== undefined
+    ? createShapeToolMarkdownBlocks(args.markdown)
+    : inlineNodesToOverlayTextBlocks(createShapeToolInlineContent(args));
+}
+
+/** 文字揃えは段落ごとに持つので、図形の全段落に同じ揃えを書く。省略時は元のまま。 */
+export function alignShapeToolTextBlocks(blocks: OverlayTextBlock[], textAlign: unknown): OverlayTextBlock[] {
+  return typeof textAlign === "string" ? formatOverlayTextBlocks(blocks, "textAlign", textAlign) : blocks;
+}
+
 function getShapeToolMarkdownIssues(
   args: { markdown?: unknown; text?: unknown; tex?: unknown; label?: unknown },
   kind: string,
 ): string[] {
   if (args.markdown === undefined) return [];
   return [
-    ...(kind === "text" ? [] : [tv("tools.insertShapeMarkdownTextOnly")]),
+    ...(kind === "text" || kind === "callout" ? [] : [tv("tools.insertShapeMarkdownTextOnly")]),
     ...(args.text === undefined && args.tex === undefined && args.label === undefined
       ? []
       : [tv("tools.insertShapeMarkdownExclusive")]),
@@ -6124,6 +6169,7 @@ function getRequestedGeoShapeToolSize(
       h: (args.ry ?? fallback.h / 2) * 2,
     };
   }
+  if (isBoxSizedShapeKind(args.kind)) return { w: args.w ?? fallback.w, h: args.h ?? fallback.h };
   return fallback;
 }
 

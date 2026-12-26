@@ -43,6 +43,7 @@ import {
   expandMarginsForRunningRegions,
   getPageLayoutIssues,
   isWhiteboardPageLayout,
+  normalizeColumnRule,
   normalizePageLayout,
   type PageLayoutInput,
   type SigmaBlock,
@@ -294,11 +295,19 @@ const SigmaDocUpdatePageLayoutOpSchema = z.object({
   newParagraphIds: z.object({ header: z.string().min(1).optional(), footer: z.string().min(1).optional() }).strict().optional(),
 });
 
+/** 段の間に引く罫線。`style: "none"` で消す。省略した太さと色は既定 (1px・黒)。 */
+export const ColumnRuleInputSchema = z.object({
+  style: z.enum(["none", "solid", "dashed", "dotted", "double"]),
+  widthPx: z.number().min(0.5).max(8).optional(),
+  color: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
+}).strict();
+
 const SigmaDocSetDocumentColumnsOpSchema = z.object({
   operation: z.literal("setDocumentColumns"),
   summary: z.string().min(1),
   columnCount: z.number().int().min(1).max(4),
   columnGapMm: z.number().nonnegative().optional(),
+  columnRule: ColumnRuleInputSchema.optional(),
 });
 
 export const LocalColumnWidthsSchema = z.array(z.number().positive()).min(1).max(4);
@@ -585,6 +594,8 @@ function applySetDocumentColumns(
       ...currentLayout.flow,
       columnCount: op.columnCount,
       ...(op.columnGapMm === undefined ? {} : { columnGapMm: op.columnGapMm }),
+      // ページごとに変えた罫線も、全体の指定にそろえる。
+      ...(op.columnRule === undefined ? {} : { columnRule: normalizeColumnRule(op.columnRule), pageColumnRules: undefined }),
     },
   });
   assertValidColumnLayout(pageLayout);

@@ -4,7 +4,7 @@ import type { PdfImportProgress, PdfImportResult } from "@/lib/pdf-import/types"
 import type { AttachedPdfPages } from "./ai-edit-pdf";
 import { forkBundledNodeScript } from "./cli-spawn";
 import { reportChildProcessExit } from "./diagnostics-log";
-import type { PdfAttachmentErrorCode, PdfPagePicture, PdfReaderRequest, PdfReaderResponse } from "./pdf-reader-protocol";
+import type { PdfAttachmentErrorCode, PdfPagePicture, PdfPagePreview, PdfReaderRequest, PdfReaderResponse } from "./pdf-reader-protocol";
 
 const te = createCurrentLocaleTranslator("error");
 
@@ -103,7 +103,7 @@ function requestPdfReader(
         if (!settled) options.onProgress?.(message.progress);
       } else if (message.type === "error") {
         fail(new PdfReaderError("reported", message.message, message.code));
-      } else if (message.type === "result" || message.type === "first-page-result" || message.type === "attachment-pages-result") {
+      } else if (message.type === "result" || message.type === "first-page-result" || message.type === "page-picture-result" || message.type === "attachment-pages-result") {
         settle(() => resolve(message));
       }
     });
@@ -151,6 +151,17 @@ export async function drawPdfFirstPageInChildProcess(
 ): Promise<PdfPagePicture> {
   const response = await requestPdfReader({ type: "first-page", bytes }, options, launch);
   if (response.type === "first-page-result") return response.picture;
+  throw new PdfReaderError("stopped", "unexpected response");
+}
+
+/** 画面で見せる 1 ページを、別プロセスで描く。失敗は PdfReaderError。 */
+export async function drawPdfPageInChildProcess(
+  request: Omit<Extract<PdfReaderRequest, { type: "page-picture" }>, "type">,
+  options: Pick<PdfReaderOptions, "signal" | "timeoutMs"> = {},
+  launch: PdfReaderLauncher = defaultPdfReaderLauncher,
+): Promise<PdfPagePreview> {
+  const response = await requestPdfReader({ type: "page-picture", ...request }, options, launch);
+  if (response.type === "page-picture-result") return response.preview;
   throw new PdfReaderError("stopped", "unexpected response");
 }
 

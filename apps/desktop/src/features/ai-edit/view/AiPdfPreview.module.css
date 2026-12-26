@@ -1,0 +1,75 @@
+/* 添付した PDF をアプリの中で見る画面。紙面の周りは、画像にコメントする画面と同じ薄い面にする。 */
+
+.body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+/* 高さは、ページの向きや読み込みの途中によらず同じにする。ページを送っても操作の列が動かない。 */
+.stage {
+  height: min(68vh, 720px);
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-xl);
+  background: var(--surface-soft);
+}
+
+.stage:focus-visible {
+  outline: var(--outline-focus);
+  outline-offset: -2px;
+}
+
+.page {
+  display: block;
+  max-width: none;
+  height: auto;
+  margin: 0 auto;
+  border: 1px solid var(--border-subtle);
+  box-sizing: border-box;
+}
+
+.page[data-loading="true"] {
+  opacity: 0.5;
+}
+
+.loading {
+  margin: 0;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.failure {
+  min-height: 320px;
+  justify-content: center;
+}
+
+.toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-lg);
+  padding: var(--space-sm) var(--space-lg);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.count {
+  min-width: 56px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.notice {
+  margin: 0;
+  color: var(--danger);
+  font-size: 12px;
+}

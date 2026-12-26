@@ -7,6 +7,8 @@ import type { AiEditAttachment, AiEditMentionedDocumentContext } from "@/lib/ai/
 import { useT } from "@/lib/i18n/react";
 import type { DesktopAiResourceManifestEntry, DesktopDocumentMetadata } from "@/types/desktop";
 import { isImageAttachment } from "../application/ai-chat-attachments";
+import { canPreviewPdf, isPdfAttachment } from "../application/pdf-attachment-preview";
+import { AiPdfAttachmentButton } from "./AiPdfAttachmentButton";
 import { AiImageAnnotationOverlay, useImageNaturalSize } from "./AiImageAnnotationMarks";
 
 /** 入力欄・履歴の画像の枠 (`.ai-chat-attachment-thumb` / `.ai-chat-user-attachment-image`) の 幅/高さ。 */
@@ -202,8 +204,14 @@ export function AttachmentPreview({
   if (!imageAttachment) {
     return (
       <span className="ai-chat-chip ai-chat-file-chip" data-reference-kind="attachment" title={attachment.name}>
-        <FileIcon size={14} />
-        <span className="ai-chat-chip-label">{attachment.name}</span>
+        {isPdfAttachment(attachment) && canPreviewPdf() ? (
+          <AiPdfAttachmentButton pdf={{ kind: "draft", name: attachment.name, dataUrl: attachment.dataUrl }} />
+        ) : (
+          <>
+            <FileIcon size={14} />
+            <span className="ai-chat-chip-label">{attachment.name}</span>
+          </>
+        )}
         <ChipRemoveButton label={t("attachment.remove")} onClick={onRemove} />
       </span>
     );

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createTranslator } from "@/lib/i18n";
 import type { PdfImportResult } from "@/lib/pdf-import/types";
 
-import { drawPdfFirstPageInChildProcess, extractPdfInChildProcess, renderPdfAttachmentInChildProcess, type PdfReaderChild } from "./pdf-reader-client";
+import { drawPdfFirstPageInChildProcess, drawPdfPageInChildProcess, extractPdfInChildProcess, renderPdfAttachmentInChildProcess, type PdfReaderChild } from "./pdf-reader-client";
 
 const te = createTranslator("ja", "error");
 
@@ -107,6 +107,19 @@ describe("drawPdfFirstPageInChildProcess", () => {
     controller.abort();
     await expect(pending).rejects.toMatchObject({ reason: "cancelled" });
     expect([hung.kill.mock.calls.length, replaced.kill.mock.calls.length]).toEqual([1, 1]);
+  });
+});
+
+describe("drawPdfPageInChildProcess", () => {
+  it("hands over the path of one page and returns its picture with the page count", async () => {
+    const reader = new FakeReader();
+    const request = { filePath: "/data/a.pdf", pageNumber: 3, maxPixels: 3000 };
+    const preview = { bytes: new Uint8Array([1, 2]), mimeType: "image/png", pageCount: 8 };
+    const pending = drawPdfPageInChildProcess(request, {}, () => reader);
+    expect(reader.sent).toEqual([{ type: "page-picture", ...request }]);
+    reader.emit("message", { type: "page-picture-result", preview });
+    await expect(pending).resolves.toEqual(preview);
+    expect(reader.kill).toHaveBeenCalled();
   });
 });
 

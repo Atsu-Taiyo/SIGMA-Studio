@@ -25,9 +25,26 @@ description: "画像、写真、スクリーンショット、手書きラフ、
    - 部品単位での忠実な再現を求められたときだけ、visual edit session（`begin_visual_edit_session` → `visual_insert_shape` → `render_visual_edit_session` → `inspect_visual_edit_session` → `review_visual_edit_session` → `propose_visual_edit_session`）を使う。previewを見ずに提案しない。
 7. 作成後の `verification.preview` を元画像と見比べる。本文や数式の欠落、表の行列、曲線・軸・ラベル、図の要素と位置関係、重なり、はみ出しを確認し、違いがあれば `update_svg_image` / `update_graph` / `update_table` / `edit_text` で直して再確認する。SVGは本文と独立した画像レイヤーなので、本文と重なっていないかも見る。
 
+## 紙面ごと再現する
+
+「再現」「そのまま」「同じレイアウト」と頼まれたら、本文より先に紙面を組む。「よい紙面」の既定（枠の数、余白、文字の大きさ、解答の場所）は使わず、元のページに合わせる。
+
+PDFのページは、測った寸法（`pageLayout` `columnLayout` `columns` `header` `footer` `bodyFontSizePt` `lineHeight` `frames` `lines`）が依頼に付くか、`get_attached_media` の `pdf.pages[].geometry` で返る。位置は `insert_shape` と同じpx。画像の添付には無いので、紙の縦横比と、紙の幅に対する割合から見積もる。寸法は手がかりで、種類や中身は画像で確かめる（`dashed` の枠が一点鎖線のこともある）。
+
+1. **用紙**: `update_page_layout` に `pageLayout` をそのまま渡す。柱とページ番号は `header` / `footer` の `text`（`−1−` は `−{page}−`）、`align`、`offsetMm`、`heightMm` で、上下の余白に収める。
+2. **段**: `update_column_layout` の `scope:"document"` に `columnLayout` をそのまま渡す。段の間の縦線は `columnRule` で引き、図形で描かない。
+3. **本文と枠**: 段ごとに上から順に `insert_content`（blocks）で入れる。次の段の先頭のブロックに `pagination:{"break":true}` を付ける。
+   - 文字の大きさと行の送りは、段落の `fontSize`（`bodyFontSizePt`）と `lineHeight` に入れる。元の行の区切りどおりに段落を分け、行の間の空きは `spaceAfterPx`、字下げは全角空白で合わせる。
+   - 段の幅いっぱいの枠は `boxBlock`。`{"type":"boxBlock","styleId":"fancybox","frame":{"titleVisible":false,"borderWidthPx":1,"borderStyle":"solid","paddingPx":{"top":6,"right":6,"bottom":6,"left":6}},"blocks":[…]}` のように、線の太さ・種類（solid / dashed / dotted / double）・余白を元に合わせる。上辺に見出しが載る枠（`titleOnBorder`）は `styleId:"itembox"` と `title`。
+   - 段より狭い枠は、中の文を本文として入れ、枠の `insertShape`（`rectangle`、背面）をそのまま `insert_shape` に渡して重ねる。枠の中の行は、枠の `y` から `y+h` に収まるように前後の空きを決める。
+   - 枠つきの問題番号は、段落の中の囲み文字（`edit_text` の `format_inline` の `boxed`）にする。番号と題が問題の区切りになっている教材は `edit_problem` でもよい。元に無い番号や見出しは増やさない。
+4. **吹き出しと線**: 本文が入ってから置く。`frames` `lines` `header.rule` の `insertShape` は `insert_shape` の引数そのもので、足すのは `fileId` `runId` `expectedRevision` `targetId` と、吹き出しの中身だけ。中身は文と数式が混ざれば `markdown`、文だけなら `text` で、元の行の区切りに合わせる。寸法が無いときは `kind:"callout"` に `x` `y` `w` `h` `tailTip`（枠の左上からの相対座標）`fontSize` `textAlign` `cornerRadius` `size` を見積もって渡す。
+5. **見比べる**: `render_page` に `compareWith:{"attachmentId":"…","pageNumber":1}` と `currentProposal:true` を渡す。`comparison.differences` の数字と、並んだ画像の両方を見て、用紙 → 段 → 枠の位置 → 改行 → 文字の順に直し、もう一度見比べる。枠が下へずれていくのは、行の送りか空きが元より広いしるし。1ページの元が2ページに分かれたら、文字の大きさ・行の送り・枠の余白を先に疑う。
+6. 複数ページは、1ページ目がそろってから同じ設定で続ける。ページの変わり目は次のページの先頭のブロックに `pagination:{"break":true}`。
+
 ## 判断ルール
 
-- 「そのまま」「同じ」「再現」「文字起こし」「1文字も変えない」と頼まれたら、忠実な再現として扱う。優先順位は、OCRの忠実度、画像内に実在する内容の網羅、レイアウトの近似、SigmaDocの構造化。OCR誤りらしい箇所も勝手に直さない。
+- 「そのまま」「同じ」「再現」「文字起こし」「1文字も変えない」と頼まれたら、忠実な再現として扱う。文字の忠実度と、画像内に実在する内容の網羅と、紙面のレイアウトは、どれも欠かせない。編集しやすい構造にするのはその次。OCR誤りらしい箇所も勝手に直さない。
 - 「案」「ラフ」「手書き」の画像は、意図を保ちながら読みやすく整える。ただし問題の条件・数式の意味は変えない。
 - 画像に無い解答・解説・途中式・ヒント・補足は作らない。問題文だけが写っているなら、`answer` / `solution` / `hints` は空にする。作るのは、画像内に実在するとき、またはユーザーが作成を明示したときだけ。
 - 読めない文字・数式は推測しない。該当箇所を警告として残し、確認したいことを1〜3件、短く聞く。解釈が同程度に割れるときも、誤った内容を確定させず質問として返す。

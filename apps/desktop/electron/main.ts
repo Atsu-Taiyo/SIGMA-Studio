@@ -81,6 +81,7 @@ import { registerSettingsIpc } from "./ipc/settings";
 import { registerTikzIpc } from "./ipc/tikz";
 import { assertUsableCliBinPath } from "./cli-spawn";
 import { registerCodexIpc } from "./ipc/codex";
+import { AiEditPdfPreviews } from "./ai-edit-pdf-preview";
 import { registerAiEditIpc } from "./ipc/ai-edit";
 import { registerAiUsageIpc } from "./ipc/ai-usage";
 import { AiUsageStore } from "./ai-usage-store";
@@ -328,6 +329,11 @@ const localMcpProposalStore = new LocalMcpEditProposalStore(USER_DATA_PATH);
 const localAiEditRunLogStore = new LocalAiEditRunLogStore(USER_DATA_PATH);
 const localAiEditChatRoomStore = new LocalAiEditChatRoomStore(USER_DATA_PATH);
 const aiEditPdfStore = new AiEditPdfStore(USER_DATA_PATH);
+const aiEditPdfPreviews = new AiEditPdfPreviews({
+  store: aiEditPdfStore,
+  temporaryRoot: path.join(USER_DATA_PATH, "data", "ai-pdf-previews"),
+  openPath: (filePath) => shell.openPath(filePath),
+});
 const localAiResourceStore = new LocalAiResourceStore(USER_DATA_PATH);
 const SIGMA_STUDIO_DATA_PATH = localSigmaDocStore.getDataDir();
 const applicationFontStore = new ApplicationFontStore(path.join(SIGMA_STUDIO_DATA_PATH, "font-resources"));
@@ -475,6 +481,7 @@ void sweepOrphanPerRunContextFiles(USER_DATA_PATH, "chatgpt");
 void sweepOrphanPerRunContextFiles(USER_DATA_PATH, "antigravity");
 void sweepOrphanPerRunContextFiles(USER_DATA_PATH, "sigma");
 // もう無い会話に添付された PDF を消す。会話の一覧が読めないときは何も消さない。
+void aiEditPdfPreviews.sweep();
 void localAiEditChatRoomStore.listRooms()
   .then((rooms) => aiEditPdfStore.sweep(rooms.map((room) => room.id)))
   .catch((error) => console.warn("[ai-edit] failed to sweep the PDFs of deleted chats", error));
@@ -1993,6 +2000,7 @@ function registerIpc() {
     localAiEditRunLogStore,
     localAiEditChatRoomStore,
     aiEditPdfStore,
+    aiEditPdfPreviews,
     localMcpProposalStore,
     localChatgptRunContextStore,
     localGeminiRunContextStore,

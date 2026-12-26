@@ -628,6 +628,32 @@
   font-weight: 650;
 }
 
+/* 添付した PDF の名前 (押すと中身を見る)。札と発言の文字の見た目はそのまま受け継ぐ。 */
+.ai-chat-file-open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ai-chat-file-open:hover .ai-chat-chip-label {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ai-chat-file-open:focus-visible {
+  outline: var(--outline-focus);
+  outline-offset: 2px;
+}
+
 .ai-chat-user-attachments {
   display: flex;
   flex-wrap: wrap;

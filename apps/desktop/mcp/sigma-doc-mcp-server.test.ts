@@ -3652,6 +3652,17 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
     });
   });
 
+  it("update_column_layout draws the rule between document columns, and only there", async () => {
+    const fileId = await getFileId();
+    const revision = await seedColumnLayoutDocument(fileId);
+    const result = extractPayload(await client.callTool({
+      name: "update_column_layout",
+      arguments: { fileId, scope: "document", columnCount: 2, columnRule: { style: "solid", widthPx: 1 }, expectedRevision: revision },
+    }));
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    expect((await readCurrentProposalNextDocument(fileId)).pageLayout).toMatchObject({ flow: { columnCount: 2, columnRule: { style: "solid", widthPx: 1 } } });
+  });
+
   it("update_column_layout returns validation and a PNG preview when the render bridge is available", async () => {
     await client.close();
     const bridgeStore = new LocalAiRenderBridgeStore(userDataDir);
@@ -3980,6 +3991,17 @@ describe("sigma-doc-mcp-server new read/write tools", () => {
     // One line of content is one line of box. Wrapping is the editor's to measure; this process
     // has no DOM and only keeps the stored height from being shorter than the content's own lines.
     expect(props).toMatchObject({ h: 16 });
+  });
+
+  it.each(["text", "callout"] as const)("update_shape aligns the words of a %s without rewriting them", async (kind) => {
+    const fileId = await getFileId();
+    const revision = await seedTextShape(fileId, false, kind);
+    const before = (await new LocalSigmaDocStore(userDataDir).loadDocument(fileId))!.pageLayout!.overlay!.overlaySnapshot!.shapes.find((item) => item.id === "text_for_update") as { props: { blocks: Array<{ children: unknown }> } };
+    const result = extractPayload(await client.callTool({ name: "update_shape", arguments: { fileId, shapeId: "text_for_update", textAlign: "right", expectedRevision: revision } }));
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    const props = (await getProposalUpdateOverlayShapePatch(fileId)).props as Record<string, unknown>;
+    expect(props).not.toHaveProperty("textAlign");
+    expect(props.blocks).toMatchObject(before.props.blocks.map((block) => ({ align: "right", children: block.children })));
   });
 
   it.each(["text", "callout"] as const)("update_shape overrides existing %s inline sizes instead of reporting an invisible size change", async (kind) => {

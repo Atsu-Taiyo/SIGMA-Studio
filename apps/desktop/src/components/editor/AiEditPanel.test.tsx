@@ -562,6 +562,20 @@ function outerHtmlOf(html: string, className: string): string {
 }
 
 describe("UserTurnView (R3 follow-up-while-running affordances)", () => {
+  it("makes a sent or waiting PDF clickable where it can be opened, and plain where it cannot", () => {
+    const attachment = { id: "attachment_pdf", name: "worksheet.pdf", mimeType: "application/pdf", width: null, height: null, fileSize: 128, dataUrl: null } as unknown as NonNullable<UserTurn["attachments"]>[number];
+    const draft = <AttachmentPreview attachment={{ ...attachment, dataUrl: "data:application/pdf;base64,JVBERg==" } as never} onRemove={() => {}} />;
+    const sent = <UserTurnView roomId="room" turn={makeUserTurn({ attachments: [attachment] })} />;
+    for (const element of [draft, sent]) expect(renderToStaticMarkup(element)).not.toContain("PDFを開く");
+
+    vi.stubGlobal("window", { desktopAPI: { aiEdit: { openPdfPreview: vi.fn() } } });
+    try {
+      for (const element of [draft, sent]) expect(renderToStaticMarkup(element)).toContain('aria-label="PDFを開く: worksheet.pdf"');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("renders a non-image attachment as a file row instead of a broken image", () => {
     const html = renderToStaticMarkup(
       <UserTurnView

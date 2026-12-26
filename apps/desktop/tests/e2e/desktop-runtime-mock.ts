@@ -1038,6 +1038,10 @@ export async function installDesktopRuntimeMock(
       getGeneratedImage: async (runId: string, imageId: string) => ({
         dataUrl: runId === "image-fixture-run" && imageId === generatedImageFixture?.imageId ? generatedImageFixture.dataUrl : null,
       }),
+      openPdfPreview: async () => ({ ok: false as const, reason: "missing" as const }),
+      getPdfPreviewPage: async () => ({ ok: false as const, reason: "missing" as const }),
+      openPdfPreviewExternally: async () => ({ ok: false }),
+      closePdfPreview: async () => undefined,
       listChatRooms: async (documentIdentityKey?: string) =>
         structuredClone(documentIdentityKey
           ? chatRooms.filter((room) => room.documentIdentityKey === documentIdentityKey)

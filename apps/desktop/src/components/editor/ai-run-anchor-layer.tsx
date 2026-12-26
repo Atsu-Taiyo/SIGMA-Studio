@@ -1298,7 +1298,7 @@ function AiRunAnchorCard({
 
       <div ref={transcriptRef} className="ai-run-anchor-card-transcript" aria-label={t("run.conversationHistory")}>
         {room?.turns.map((turn) => turn.role === "user" ? (
-          <UserTurnView key={turn.id} turn={turn} />
+          <UserTurnView key={turn.id} turn={turn} roomId={roomId} />
         ) : (
           <CompactAssistantTurn key={turn.id} turn={turn} session={session} document={document} />
         ))}
