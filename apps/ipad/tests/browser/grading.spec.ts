@@ -375,6 +375,12 @@ test("ペンは「採点」の上にも書ける。軽く触れるか、キー�
   const tablet = await start(page, solved()), { length } = kept(tablet).filter(({ type }) => type !== "geo");
   await pick(page, "書く");
   const { x, y, width, height } = await box(mark(page, "問1"));
+  // It stands in one row with the number of the problem, and with its button when that comes.
+  const number = front(page).locator(".problem-number-marker").first(), dots = front(page).locator(".problem-area-flow-unit:hover > .problem-action-button");
+  await number.hover();
+  await expect(dots).toHaveCSS("opacity", "1");
+  for (const beside of [number, dots]) await expect.poll(async () => { const { y: top, height: high } = await box(beside); return Math.abs(top + high / 2 - y - height / 2); }).toBeLessThan(2);
+  expect(apart(await box(dots), { x, y, width, height })).toBe(true);
   await stylus(page, line(x + 6, y + height / 2, x - 90, y + height / 2 + 4));
   await expect(ink(page)).toHaveCount(length + 1);
   await expect(panel(page)).toHaveCount(0);
