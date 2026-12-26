@@ -17,6 +17,7 @@ import {
   getTextShapeFontSizePt,
   getTextShapeRenderedLineHeightPx,
   MIN_TEXT_SHAPE_WIDTH,
+  START_TEXT_BOX_WIDTH,
   type TextBoxSpan,
 } from "@/features/drawing";
 import {
@@ -32,6 +33,8 @@ import {
 import type { TiptapDoc } from "@/lib/tiptap-adapter";
 import { onceFontsAreLoaded } from "../text-flow/measured-fonts";
 
+import { requestInlineMathEdit } from "@/components/tiptap/inline-math-edit-request";
+import { chemicalFormula } from "../chemistry/formula-label";
 import { focusTextShapeEnd } from "./focus-text-shape";
 import { OverlayTextBlockAttrs } from "./overlay-text-block-attrs";
 import { OverlayTextShapeSpaceHandle } from "./text-shape-space-after-handle";
@@ -55,6 +58,7 @@ export function OverlayTextShapeEditor({
   externalRevision,
   editing,
   showSpaceHandle = true,
+  openReactionOnFocus = true,
   onFocus,
   onCancel,
   getTextBoxSpan,
@@ -66,6 +70,7 @@ export function OverlayTextShapeEditor({
   externalRevision: number;
   editing: boolean;
   showSpaceHandle?: boolean;
+  openReactionOnFocus?: boolean;
   onFocus: (editor: TiptapEditor, shapeId: OverlayShapeId) => void;
   onCancel: (shapeId: OverlayShapeId) => void;
   /**
@@ -233,13 +238,18 @@ export function OverlayTextShapeEditor({
     }
   }, [editing, editor, externalRevision, shape.props.blocks]);
 
+  const reactionId = chemicalFormula(shape)?.id;
   useEffect(() => {
     if (!editing || !editor || editor.isFocused) {
       return;
     }
-    const timer = window.setTimeout(() => focusTextShapeEnd(editor), 0);
+    const timer = window.setTimeout(() => {
+      focusTextShapeEnd(editor);
+      // The touch editor already opens a single formula in its own focus handler.
+      if (openReactionOnFocus && reactionId) requestInlineMathEdit(editor, reactionId);
+    }, 0);
     return () => window.clearTimeout(timer);
-  }, [editing, editor]);
+  }, [editing, editor, openReactionOnFocus, reactionId]);
 
   const isCallout = shape.type === "callout";
   const lineHeightPx = getTextShapeRenderedLineHeightPx(shape);
@@ -280,7 +290,8 @@ export function OverlayTextShapeEditor({
       const shown = editor !== null && hasInlineMathDraft(editor);
       writtenRef.current ||= shown;
       if (!writtenRef.current) {
-        textBoxFollower.saw(readTextWidth(content));
+        // A prefilled reaction starts in the same empty, two-letter box as a blank formula.
+        textBoxFollower.saw(reactionId && span.w === START_TEXT_BOX_WIDTH ? 0 : readTextWidth(content));
         return false;
       }
       const width = textBoxFollower.follow(span, () => readTextWidth(content), { shown });
@@ -333,7 +344,7 @@ export function OverlayTextShapeEditor({
     // height re-arm the effect that produced it. The measurement itself reads the *content*
     // element, one level inside that wrapper, which is what makes the write unable to grow its own
     // reading; the dependency list must not undo that.
-  }, [editing, editor, getTextBoxSpan, lineHeightPx, onMeasuredHeight, onMeasuredWidth, readTextWidth, rotation, shape.id, shape.type, shape.props.blocks, shape.props.w, textBoxFollower]);
+  }, [editing, editor, getTextBoxSpan, lineHeightPx, onMeasuredHeight, onMeasuredWidth, reactionId, readTextWidth, rotation, shape.id, shape.type, shape.props.blocks, shape.props.w, textBoxFollower]);
 
   return (
     <div
