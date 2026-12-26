@@ -29,6 +29,7 @@ import {
   type BlockExtent,
 } from "../overlay-canvas/anchor";
 import { attachUnanchoredShapesToMeasuredBlocks } from "../overlay-canvas/reanchor-model";
+import type { OverlayBounds } from "../overlay-canvas/types";
 import { endBlockSpaceAfterPreview } from "../text-flow/block-space-after-preview";
 import { isTextFlowMeasurementReady,TEXT_FLOW_MEASUREMENT_READY } from "../text-flow/measurement-revision";
 import { type BlockAffordanceHover,type BlockSpaceAfterTarget } from "./block-affordances";
@@ -765,11 +766,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     // `resolveShapesPosition` を 2 回呼んでいて、図形の多い文書では recompute の
     // 定数倍がそのまま倍になっていた。
     let maxShapeBottom = 0;
-    // Calculate overflow for out-of-page shapes. Horizontal bleed is applied
-    // symmetrically so the centered page never shifts beneath the pointer.
-    let minShapeLeft = 0;
-    let minShapeTop = 0;
-    let maxShapeRight = 0;
+    const shapeBounds: OverlayBounds[] = [];
     if (normalizedOverlaySnapshot) {
       const resolved = resolveShapesPosition(normalizedOverlaySnapshot.shapes, blockCanvasRects, reserveSpaceGaps);
       for (const shape of resolved) {
@@ -783,23 +780,10 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
         if (shape.type !== "line" || !shape.props.ink) {
           maxShapeBottom = Math.max(maxShapeBottom, bounds.y + bounds.h);
         }
-        if (bounds.x < 0) {
-          minShapeLeft = Math.min(minShapeLeft, bounds.x);
-        }
-        if (bounds.y < 0) {
-          minShapeTop = Math.min(minShapeTop, bounds.y);
-        }
-        const shapeRight = bounds.x + bounds.w;
-        if (shapeRight > pageWidthPx) {
-          maxShapeRight = Math.max(maxShapeRight, shapeRight - pageWidthPx);
-        }
+        shapeBounds.push(bounds);
       }
     }
-    const nextBleed = resolveOverlayBleed({
-      left: -minShapeLeft,
-      right: maxShapeRight,
-      top: -minShapeTop,
-    });
+    const nextBleed = resolveOverlayBleed(shapeBounds, pageWidthPx);
     setBleed((current) => (
       current.x === nextBleed.x && current.top === nextBleed.top
         ? current

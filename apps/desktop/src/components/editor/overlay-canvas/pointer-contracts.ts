@@ -34,6 +34,8 @@ export interface OverlayPointerGeometryPort {
   getShapeAtPoint: (point: OverlayPoint, pointerType?: string) => OverlayShape | undefined;
   clientPointFromPage: (point: OverlayPoint) => { x: number; y: number; };
   refreshAnchorMeasurements: () => AnchorMeasurements;
+  /** Shortens a move that would carry the shapes so far off the paper that they could not be grabbed again. */
+  limitMove: (shapes: readonly OverlayShape[], offset: OverlayPoint) => OverlayPoint;
   createSnapGeometry: (excludedShapeIds?: Iterable<OverlayShapeId>) => OverlaySnapGeometry;
   anchorMeasurementsRef: RefObject<AnchorMeasurements>;
 }
