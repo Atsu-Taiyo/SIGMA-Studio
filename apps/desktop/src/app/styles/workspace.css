@@ -1518,6 +1518,8 @@ nav.app-menu-list[inert] *,
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--text-primary);
+  /* 行が字と同じ高さだと、英語の g や y の下が切れる。 */
+  line-height: 1.5;
 }
 
 .problem-display-chip-action {
