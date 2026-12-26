@@ -37,7 +37,9 @@ import { Button, IconButton } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Menu, MenuCheckboxItem, MenuContent, MenuGroup, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "@/components/ui/Menu";
 import { TabCloseButton } from "@/components/ui/TabCloseButton";
-import { Beaker, FlaskConical } from "lucide-react";
+import { REACTION_TEMPLATE } from "@/lib/inline-math-templates";
+import { getAppLocale, createTranslator } from "@/lib/i18n";
+import { Atom, Beaker, FlaskConical } from "lucide-react";
 import { Shimmer } from "@/components/ui/Shimmer";
 import { Inline, Inset } from "@/components/ui/layout";
 // 矢印/Home/End の移動先計算は設定タブと同じ純関数を使う（実装を二重に持たない）。
@@ -198,6 +200,9 @@ export function renderEditorChrome(chrome: EditorChromeValue) {
           </MenuItem>
           <MenuItem icon={<Sigma size={16} />} shortcut={renderMenuShortcut("insert.inlineMath")} onSelect={() => { insertInlineMath("", getActiveTextTarget()); setStatusMessage(t("insert.math.added")); }}>
             {t("appMenu.insert.math")}
+          </MenuItem>
+          <MenuItem icon={<Atom size={16} />} onSelect={() => insertInlineMath(REACTION_TEMPLATE.tex, getActiveTextTarget())}>
+            {createTranslator(getAppLocale(), "shape")("mathTemplateGroup.chemistry")}
           </MenuItem>
           <MenuItem icon={<ChartSpline size={16} />} shortcut={renderMenuShortcut("overlay.graph")} onSelect={() => runOverlayCommand("graph")}>
             {t("appMenu.insert.graph")}

@@ -842,6 +842,7 @@ interface BoxFrameSpec {
   bodyLineHeight?: string;
   cornerStyle?: "sharp" | "round";
   radiusPx?: number;
+  marginPx?: { left: number; right: number; top?: number; bottom?: number }; // 枠の外の空き。左右は段の端から (段より狭い枠)、上下は前後のブロックから (省略時10px)
   paddingPx?: BoxSpacingPx;
   decorations?: BoxDecorationSpec[];
   custom?: CustomFrame; // 自作の枠の絵。styleId が "custom" のときだけ描く (下記)

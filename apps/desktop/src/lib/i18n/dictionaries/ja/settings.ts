@@ -327,6 +327,8 @@ export const settings = {
       backgroundColor: "囲み枠の地色",
       borderColor: "枠線の色",
       borderStyle: "枠線の種類",
+      "marginPx.left": "左の空き",
+      "marginPx.right": "右の空き",
       titleColor: "タイトルの文字色",
       titleFontWeight: "タイトルの太さ",
       titleBackgroundColor: "タイトルの地色",

@@ -162,35 +162,47 @@ export function measureBoxes({ excluded, fragmentRoots, marginsMm, columns, colu
       if (frame.closest(excluded)) continue;
       const nearestRoot = frame.closest(`.page-flow, ${fragmentRoots}`);
       if (nearestRoot !== root) continue;
-      const style = getComputedStyle(frame);
-      const sides = { top: side(style, "top"), right: side(style, "right"), bottom: side(style, "bottom"), left: side(style, "left") };
-      const drawn = Object.values(sides).filter((value) => value.width > 0 && value.style !== "none" && value.style !== "hidden").length;
-      if (drawn === 0) continue;
-      const rect = frame.getBoundingClientRect();
-      const clip = clipOf(frame);
-      const visTop = Math.max(rect.top, clip.top);
-      const visBottom = Math.min(rect.bottom, clip.bottom);
-      if (visBottom - visTop < 1) continue;
-      const top = toY(rect.top);
-      const page = pageOf(toY(visTop) + 0.5);
-      const offset = page * stride;
-      // A piece is only what is in its page's text area (a cut piece ends at the body's edge, not the paper's).
-      const pieceTop = Math.max(toY(visTop) - offset, geometry.content.top);
-      const pieceBottom = Math.min(toY(visBottom) - offset, geometry.content.bottom);
-      if (pieceBottom - pieceTop < 1) continue;
-      frames.push({
-        key: keyOf(frame),
-        label: (frame.querySelector(".sigma-doc-box-title")?.textContent ?? frame.dataset.problemArea ?? "").trim().slice(0, 20),
-        page,
-        visTop: pieceTop,
-        visBottom: pieceBottom,
-        top: top - offset,
-        bottom: toY(rect.bottom) - offset,
-        left: toX(rect.left),
-        right: toX(rect.right),
-        sides,
-        radius: Number.parseFloat(style.borderTopLeftRadius) || 0,
-      });
+      const frameRect = frame.getBoundingClientRect();
+      // A framed problem area cut by a break keeps its box with a transparent border (`.frame-split`) and
+      // draws each visible piece as an `aria-hidden` child with the layout engine's rect
+      // (`ProblemAreaFrameFragmentPieces`), open where `first-frame-area` / `last-frame-area` is missing.
+      // Those children are the frame's pieces; the section itself draws no line.
+      const drawers = frame.matches("[data-problem-area].frame-split")
+        ? Array.from(frame.querySelectorAll<HTMLElement>(":scope > [aria-hidden='true'].with-frame"))
+        : [frame];
+      for (const drawer of drawers) {
+        const style = getComputedStyle(drawer);
+        const sides = { top: side(style, "top"), right: side(style, "right"), bottom: side(style, "bottom"), left: side(style, "left") };
+        const drawn = Object.values(sides).filter((value) => value.width > 0 && value.style !== "none" && value.style !== "hidden").length;
+        if (drawn === 0) continue;
+        const rect = drawer.getBoundingClientRect();
+        // An open edge of a piece reaches past its band: the frame goes on in another piece.
+        const laidTop = drawer === frame || drawer.classList.contains("first-frame-area") ? rect.top : Math.min(frameRect.top, rect.top - zoom);
+        const laidBottom = drawer === frame || drawer.classList.contains("last-frame-area") ? rect.bottom : Math.max(frameRect.bottom, rect.bottom + zoom);
+        const clip = clipOf(drawer);
+        const visTop = Math.max(rect.top, clip.top);
+        const visBottom = Math.min(rect.bottom, clip.bottom);
+        if (visBottom - visTop < 1) continue;
+        const page = pageOf(toY(visTop) + 0.5);
+        const offset = page * stride;
+        // A piece is only what is in its page's text area (a cut piece ends at the body's edge, not the paper's).
+        const pieceTop = Math.max(toY(visTop) - offset, geometry.content.top);
+        const pieceBottom = Math.min(toY(visBottom) - offset, geometry.content.bottom);
+        if (pieceBottom - pieceTop < 1) continue;
+        frames.push({
+          key: keyOf(frame),
+          label: (frame.querySelector(".sigma-doc-box-title")?.textContent ?? frame.dataset.problemArea ?? "").trim().slice(0, 20),
+          page,
+          visTop: pieceTop,
+          visBottom: pieceBottom,
+          top: toY(laidTop) - offset,
+          bottom: toY(laidBottom) - offset,
+          left: toX(rect.left),
+          right: toX(rect.right),
+          sides,
+          radius: Number.parseFloat(style.borderTopLeftRadius) || 0,
+        });
+      }
     }
 
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);

@@ -117,7 +117,7 @@ export const REFUSAL_PATH_FIELDS: ReadonlySet<string> = new Set([
   "hidden", "hiddenPages", "hints", "id", "importedAt", "includeAnswers", "includeComments", "indentEm", "index",
   "ink", "insertedBlock", "items", "kind", "language", "layout", "layoutMode", "lead", "leaf", "left", "length",
   "letterSpacingPx", "level", "libraries", "lineColor", "lineGapPx", "lineHeight", "lineOffsetPx", "lineWidthPx",
-  "lines", "listType", "marginBottomPx", "marginTopPx", "marginsMm", "markerStyle", "marks", "mathFractionSizing",
+  "lines", "listType", "marginBottomPx", "marginPx", "marginTopPx", "marginsMm", "markerStyle", "marks", "mathFractionSizing",
   "mathInlineId", "mathInlineIds", "mathTex", "mentionUserId", "messages", "metadata", "minHeightMm", "minHeightPx",
   "mode", "model", "mutationOperations", "nested", "nestedAfter", "newParagraphIds", "numbering", "offset",
   "offsetMm", "offsetPx", "offsetXPx", "offsetYPx", "onlySolutions", "operation", "operationOrder", "operations",

@@ -324,7 +324,8 @@ describe("members-only library", () => {
     await act(async () => radio(LABEL).click());
     await flush();
     expect(f.library.facets).toHaveBeenCalledWith({ parent: null });
-    expect(f.library.search).toHaveBeenLastCalledWith({ facets: [], limit: 24, offset: 0 });
+    // すべて already loaded every match, so the library's tab has nothing more to ask for.
+    expect(f.library.search).toHaveBeenCalledOnce();
     expect(document.querySelector("article")?.dataset.source).toBe("library");
     expect(document.querySelector("h3")?.textContent).toBe(LABEL);
     // Sections follow the server's `type`; counts come from facetCounts.
@@ -474,7 +475,9 @@ describe("progressive library search", () => {
     expect(document.body.textContent).toContain("件数を取得できませんでした");
     expect(document.body.textContent).not.toContain("件数を集計中");
     await act(async () => button("もう一度読み込む").click()); await flush();
-    expect(bridge.searchPage).toHaveBeenCalledTimes(3);
+    // Only the aggregation is retried; the problems on screen are not loaded again.
+    expect(bridge.counts).toHaveBeenCalledTimes(2);
+    expect(bridge.searchPage).toHaveBeenCalledOnce();
     await act(async () => document.querySelector<HTMLButtonElement>("article button")!.click());
     expect(f.onImport).toHaveBeenCalledOnce();
   });
@@ -496,6 +499,124 @@ describe("progressive library search", () => {
     await act(async () => facetButton(UNIT).click()); await flush();
     expect(counts).toHaveBeenCalledTimes(calls);
     expect(document.body.textContent).toContain("通信エラー");
+  });
+});
+
+describe("switching to the library's tab", () => {
+  type Page = { ok: true; page: { results: LibraryProblemSummary[]; hasMore: boolean } };
+  const page = (limit: number, hasMore = true): Page => ({ ok: true, page: { hasMore, results: Array.from({ length: limit }, (_, index) => summary(`lib_${index}`)) } });
+  const cards = () => document.querySelectorAll('article[data-source="library"]');
+  /** Every page request waits until the test answers it. */
+  function deferredBridge(overrides: Parameters<typeof libraryBridge>[0] = {}) {
+    const answers: Array<(value: unknown) => void> = [];
+    const searchPage = vi.fn(() => new Promise(resolve => { answers.push(resolve); }));
+    const counts = vi.fn().mockResolvedValue({ ok: true, counts: { total: 100, facetCounts: { [UNIT]: 60 } } });
+    return { bridge: libraryBridge({ searchPage, counts, ...overrides }), searchPage, counts, answers };
+  }
+
+  it("has the classifications ready before the tab is opened", async () => {
+    const { bridge, answers } = deferredBridge();
+    setupMember(bridge); await flush();
+    expect(bridge.facets).toHaveBeenCalledExactlyOnceWith({ parent: null });
+    await act(async () => answers[0](page(6))); await flush();
+    act(() => radio(LABEL).click());
+    expect(facetButton(UNIT).textContent).toBe("数学Ⅱ60");
+    await flush();
+    expect(bridge.facets).toHaveBeenCalledOnce();
+  });
+  it("asks for the classifications again when reading them ahead failed", async () => {
+    const { bridge } = deferredBridge({ facets: vi.fn().mockResolvedValueOnce({ ok: false, error: "offline" })
+      .mockResolvedValue({ ok: true, facets: [facet(UNIT, "数学Ⅱ")] }) });
+    setupMember(bridge); await flush();
+    await act(async () => radio(LABEL).click()); await flush();
+    expect(bridge.facets).toHaveBeenCalledTimes(2);
+    expect(facetButton(UNIT)).not.toBeNull();
+  });
+  it("keeps the loaded problems and counts while the larger page loads, and reuses it on the way back", async () => {
+    const { bridge, searchPage, counts, answers } = deferredBridge();
+    setupMember(bridge); await flush();
+    await act(async () => answers[0](page(6))); await flush();
+    act(() => radio(LABEL).click());
+    expect(cards()).toHaveLength(6);
+    expect(document.body.textContent).not.toContain("もっと見る");
+    await flush();
+    expect(searchPage).toHaveBeenLastCalledWith({ facets: [], limit: 24, offset: 0 });
+    await act(async () => answers[1](page(24))); await flush();
+    expect(cards()).toHaveLength(24);
+    expect(document.body.textContent).toContain("100件中 24件を表示");
+    expect(counts).toHaveBeenCalledOnce();
+    await act(async () => radio("すべて").click()); await flush();
+    expect(cards()).toHaveLength(6);
+    await act(async () => radio(LABEL).click()); await flush();
+    expect(cards()).toHaveLength(24);
+    expect(searchPage).toHaveBeenCalledTimes(2);
+  });
+  it("shows the smaller page that was still loading, and never lets it replace the larger one", async () => {
+    const { bridge, counts, answers } = deferredBridge();
+    setupMember(bridge); await flush();
+    await act(async () => radio(LABEL).click()); await flush();
+    expect(cards()).toHaveLength(0);
+    await act(async () => answers[0](page(6))); await flush();
+    expect(cards()).toHaveLength(6);
+    await act(async () => answers[1](page(24))); await flush();
+    expect(cards()).toHaveLength(24);
+    expect(counts).toHaveBeenCalledOnce();
+
+    // The other way round: a late small page changes nothing.
+    act(() => root.render(null));
+    const late = deferredBridge();
+    setupMember(late.bridge); await flush();
+    await act(async () => radio(LABEL).click()); await flush();
+    await act(async () => late.answers[1](page(24))); await flush();
+    await act(async () => late.answers[0](page(6))); await flush();
+    expect(cards()).toHaveLength(24);
+  });
+  it("starts from placeholders for another condition and drops the previous condition's late answer", async () => {
+    const { bridge, counts, answers } = deferredBridge();
+    setupMember(bridge); await flush();
+    await act(async () => radio(LABEL).click()); await flush();
+    await act(async () => answers[1](page(24))); await flush();
+    await act(async () => facetButton(UNIT).click());
+    expect(cards()).toHaveLength(0);
+    await act(async () => facetButton(LEVEL).click());
+    await act(async () => answers[2](page(3))); await flush();
+    expect(cards()).toHaveLength(0);
+    await act(async () => answers[3](page(1, false))); await flush();
+    expect(cards()).toHaveLength(1);
+    // The skipped condition is never aggregated.
+    expect(counts.mock.calls.map(([request]) => request.facets)).toEqual([[], [UNIT, LEVEL]]);
+  });
+  it("does not start counting for a dialog that was closed or a source that was left", async () => {
+    const left = deferredBridge();
+    setupMember(left.bridge); await flush();
+    await act(async () => radio("受験数学研究所").click());
+    await act(async () => left.answers[0](page(6))); await flush();
+    expect(left.counts).not.toHaveBeenCalled();
+    act(() => root.render(null));
+    const closed = deferredBridge();
+    setupMember(closed.bridge); await flush();
+    act(() => root.render(null));
+    await act(async () => closed.answers[0](page(6))); await flush();
+    expect(closed.counts).not.toHaveBeenCalled();
+  });
+  it("keeps the other source's problems on screen when coming back to すべて", async () => {
+    const { bridge, answers } = deferredBridge();
+    const f = setupMember(bridge); await flush();
+    await act(async () => answers[0](page(6, false))); await flush();
+    act(() => radio(LABEL).click()); await flush();
+    f.search.mockImplementation(() => new Promise(() => {}));
+    act(() => radio("すべて").click());
+    expect(document.querySelectorAll('article[data-source="jukenmath"]')).toHaveLength(1);
+    expect(document.querySelector(".ui-shimmer-surface")).toBeNull();
+  });
+  it("searches again when the same search is submitted explicitly", async () => {
+    const { bridge, searchPage, answers } = deferredBridge();
+    setupMember(bridge); await flush();
+    await act(async () => answers[0](page(6, false))); await flush();
+    await act(async () => { document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await flush();
+    expect(searchPage).toHaveBeenCalledTimes(2);
+    expect(cards()).toHaveLength(6);
   });
 });
 

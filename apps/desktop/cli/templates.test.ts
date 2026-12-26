@@ -203,7 +203,7 @@ describe("template store path and workspace resolution", () => {
 });
 
 describe("template list and show", () => {
-  it("lists all 9 official templates and 2 CLI built-ins offline with structured metadata", async () => {
+  it("lists all 9 official templates offline with structured metadata and rejects --source cli", async () => {
     vi.stubEnv("SIGMA_AGENT_TOKEN", undefined);
     const listed = await runSigma(["template", "list", "--templates-dir", templatesDir]);
     expect(listed).toMatchObject({
@@ -211,35 +211,44 @@ describe("template list and show", () => {
         ok: true,
         data: {
           store: { mode: "custom", userDataDir: templatesDir, storeFileExists: false },
-          counts: { total: 11, official: 9, user: 0, cli: 2 },
+          counts: { total: 9, official: 9, user: 0 },
         },
       },
     });
-    const templates = (listed!.output as { data: { templates: Array<{ id: string; key: string | null; source: string; paper: { widthMm: number } }> } }).data.templates;
-    expect(templates.filter((t) => t.source === "official").map((t) => t.id)).toEqual(listOfficialTemplates().map((t) => t.id));
+    const listData = (listed!.output as {
+      data: {
+        counts: Record<string, number>;
+        templates: Array<{ id: string; key: string | null; source: string; paper: { widthMm: number } }>;
+      };
+    }).data;
+    expect(listData.counts).not.toHaveProperty("cli");
+    const templates = listData.templates;
+    expect(templates.map((t) => t.id)).toEqual(listOfficialTemplates().map((t) => t.id));
+    expect(templates.every((t) => t.source === "official")).toBe(true);
     expect(templates.find((t) => t.key === "todai")).toMatchObject({
       id: "official_template_todai",
       source: "official",
       paper: { preset: "B5", widthMm: 182, heightMm: 257 },
     });
-    expect(templates.find((t) => t.id === "classroom-thirds")).toMatchObject({
-      source: "cli",
-      parametric: true,
-    });
+    expect(templates.some((t) => t.id === "classroom-thirds" || t.id === "classroom-columns")).toBe(false);
 
     const filtered = await runSigma(["template", "list", "--source", "official", "--query", "東大", "--templates-dir", templatesDir]);
     expect(filtered).toMatchObject({
       output: {
         ok: true,
         data: {
-          counts: { total: 1, official: 1, user: 0, cli: 0 },
+          counts: { total: 1, official: 1, user: 0 },
           templates: [{ id: "official_template_todai" }],
         },
       },
     });
+
+    await expect(runSigma(["template", "list", "--source", "cli", "--templates-dir", templatesDir])).rejects.toMatchObject({
+      code: "INVALID_INPUT",
+    });
   });
 
-  it("shows AI design reference, outline, sampleBlocks, materialParts, and --full for official and CLI templates", async () => {
+  it("shows AI design reference, outline, sampleBlocks, materialParts, and --full for all 9 official templates and rejects removed CLI-only templates", async () => {
     const shown = await runSigma(["template", "show", "guided_examples", "--sample-blocks", "2", "--templates-dir", templatesDir]);
     expect(shown).toMatchObject({
       output: {
@@ -274,19 +283,27 @@ describe("template list and show", () => {
       },
     });
 
-    // CLI built-in template show
-    const cliShown = await runSigma(["template", "show", "classroom-columns", "--templates-dir", templatesDir]);
-    expect(cliShown).toMatchObject({
-      output: {
-        ok: true,
-        data: {
-          template: { id: "classroom-columns", source: "cli", parametric: true },
-          design: {
-            paper: { preset: "B4", orientation: "landscape" },
-            columns: { columnCount: 3 },
-          },
+    // All 9 official keys can be shown
+    for (const key of [
+      "guided_examples", "stepped_examples", "keypoint_examples",
+      "kyotsu_test", "todai", "kyodai",
+      "english_reading", "english_grammar", "english_writing",
+    ]) {
+      const res = await runSigma(["template", "show", key, "--templates-dir", templatesDir]);
+      expect(res).toMatchObject({
+        output: {
+          ok: true,
+          data: { template: { id: `official_template_${key}`, key, source: "official" } },
         },
-      },
+      });
+    }
+
+    // Removed CLI-only templates are rejected with NOT_FOUND
+    await expect(runSigma(["template", "show", "classroom-thirds", "--templates-dir", templatesDir])).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    await expect(runSigma(["template", "show", "classroom-columns", "--templates-dir", templatesDir])).rejects.toMatchObject({
+      code: "NOT_FOUND",
     });
   });
 
@@ -339,10 +356,9 @@ describe("template list and show", () => {
     });
   });
 
-  it("uses teacher default profile for official templates and student default for user/cli templates on --png-dir", async () => {
+  it("uses teacher default profile for official templates and student default for user templates on --png-dir", async () => {
     const pngOfficial = path.join(tmpDir, "preview-official");
     const pngUser = path.join(tmpDir, "preview-user");
-    const pngCli = path.join(tmpDir, "preview-cli");
     const spy = vi.spyOn(pdfExport, "renderDocumentPreview").mockImplementation(async (args) => ({
       pageCount: 1,
       pageWidthMm: 182,
@@ -365,17 +381,12 @@ describe("template list and show", () => {
       output: { ok: true, data: { preview: { outputProfile: "student" } } },
     });
 
-    const cliRes = await runSigma(["template", "show", "classroom-thirds", "--png-dir", pngCli, "--templates-dir", templatesDir]);
-    expect(cliRes).toMatchObject({
-      output: { ok: true, data: { preview: { outputProfile: "student" } } },
-    });
-
     // Explicit --output-profile overrides the default
     const overrideRes = await runSigma(["template", "show", savedId, "--png-dir", path.join(tmpDir, "preview-override"), "--output-profile", "teacher", "--templates-dir", templatesDir]);
     expect(overrideRes).toMatchObject({
       output: { ok: true, data: { preview: { outputProfile: "teacher" } } },
     });
-    expect(spy).toHaveBeenCalledTimes(4);
+    expect(spy).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -488,18 +499,29 @@ describe("template save, update, rename, delete, and local create --template", (
     expect(await store.listTemplates()).toEqual([]);
   });
 
-  it("creates local .sigma from official template by short key and rejects --paper-size combination", async () => {
-    const outFile = path.join(tmpDir, "todai-exam.sigma");
-    expect(await runSigma(["local", "create", outFile, "--template", "todai", "--title", "模試第1回"])).toMatchObject({
-      output: { ok: true },
+  it("creates local .sigma from all 9 official templates by short key and rejects --paper-size combination", async () => {
+    for (const key of [
+      "guided_examples", "stepped_examples", "keypoint_examples",
+      "kyotsu_test", "todai", "kyodai",
+      "english_reading", "english_grammar", "english_writing",
+    ]) {
+      const outFile = path.join(tmpDir, `${key}.sigma`);
+      expect(await runSigma(["local", "create", outFile, "--template", key, "--title", `模試_${key}`])).toMatchObject({
+        output: { ok: true },
+      });
+      const read = await runSigma(["local", "read", outFile, "--full"]);
+      const doc = (read!.output as { data: { file: { createdAtSource: string }; document: SigmaDocument } }).data;
+      expect(doc.file.createdAtSource).toBe("local-id");
+      expect(doc.document.docId).toMatch(/^doc_local_/u);
+      expect(doc.document.metadata.title).toBe(`模試_${key}`);
+      expect(doc.document.content.length).toBeGreaterThan(1);
+    }
+
+    const todaiRead = await runSigma(["local", "read", path.join(tmpDir, "todai.sigma"), "--full"]);
+    expect((todaiRead!.output as { data: { document: SigmaDocument } }).data.document.pageLayout).toMatchObject({
+      preset: "B5",
+      pageSize: { widthMm: 182, heightMm: 257 },
     });
-    const read = await runSigma(["local", "read", outFile, "--full"]);
-    const doc = (read!.output as { data: { file: { createdAtSource: string }; document: SigmaDocument } }).data;
-    expect(doc.file.createdAtSource).toBe("local-id");
-    expect(doc.document.docId).toMatch(/^doc_local_/u);
-    expect(doc.document.metadata.title).toBe("模試第1回");
-    expect(doc.document.pageLayout).toMatchObject({ preset: "B5", pageSize: { widthMm: 182, heightMm: 257 } });
-    expect(doc.document.content.length).toBeGreaterThan(1);
 
     const badPaper = path.join(tmpDir, "bad-paper.sigma");
     await expect(runSigma(["local", "create", badPaper, "--template", "todai", "--paper-size", "A4"])).rejects.toMatchObject({
@@ -507,7 +529,7 @@ describe("template save, update, rename, delete, and local create --template", (
     });
   });
 
-  it("protects official and CLI built-in templates from update/rename/delete and rejects ambiguous duplicate names", async () => {
+  it("protects official templates from update/rename/delete, rejects removed CLI-only templates, and rejects ambiguous duplicate names", async () => {
     const sourceSigma = path.join(tmpDir, "base.sigma");
     await runSigma(["local", "create", sourceSigma]);
 
@@ -517,8 +539,14 @@ describe("template save, update, rename, delete, and local create --template", (
     await expect(runSigma(["template", "rename", "todai", "--name", "別名", "--templates-dir", templatesDir])).rejects.toMatchObject({
       code: "INVALID_INPUT",
     });
-    await expect(runSigma(["template", "delete", "classroom-thirds", "--yes", "--templates-dir", templatesDir])).rejects.toMatchObject({
+    await expect(runSigma(["template", "delete", "official_template_todai", "--yes", "--templates-dir", templatesDir])).rejects.toMatchObject({
       code: "INVALID_INPUT",
+    });
+    await expect(runSigma(["template", "delete", "classroom-thirds", "--yes", "--templates-dir", templatesDir])).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    await expect(runSigma(["template", "delete", "classroom-columns", "--yes", "--templates-dir", templatesDir])).rejects.toMatchObject({
+      code: "NOT_FOUND",
     });
 
     // Duplicate names fail cleanly with candidate IDs

@@ -4,6 +4,8 @@ import {
 import {
   applyAiTableCellPatches,
   assertShapeToolMarkdownArgs,
+  alignShapeToolTextBlocks,
+  createShapeToolTextBlocks,
   collectNeighborBlocks,
   commitSigmaDocMutation,
   createGraphSpecFromAiToolArgs,
@@ -320,7 +322,7 @@ const SHAPE_PROPERTIES = {
   h: { type: "number", exclusiveMinimum: 0 },
   rotationDeg: { type: "number", description: "Clockwise rotation in degrees." },
   label: { type: "string" }, text: { type: "string" }, tex: { type: "string" },
-  markdown: { type: "string", description: "Multi-paragraph rich text for kind:\"text\" only. Same Markdown rules as insert_markdown (paragraphs, headings, nested lists, fenced code, bold, italic, $...$ and $$...$$ math, \\$ for a literal dollar). Mutually exclusive with text/tex/label." },
+  markdown: { type: "string", description: "Multi-paragraph rich text for kind:\"text\" and kind:\"callout\". Same Markdown rules as insert_markdown (paragraphs, headings, nested lists, fenced code, bold, italic, $...$ and $$...$$ math, \\$ for a literal dollar). Mutually exclusive with text/tex/label." },
   points: { type: "array", minItems: 2, maxItems: 256, items: POINT_SCHEMA },
   start: POINT_SCHEMA, end: POINT_SCHEMA, closed: { type: "boolean" },
   color: { type: "string" }, fill: { type: "string", enum: ["none", "solid"] },
@@ -328,6 +330,7 @@ const SHAPE_PROPERTIES = {
   strokeOpacity: { type: "number", minimum: 0, maximum: 1 }, opacity: { type: "number", minimum: 0, maximum: 1 },
   dash: { type: "string", enum: ["solid", "dashed", "dotted"] }, size: { type: "string", enum: ["xs", "s", "m", "l", "xl"] },
   fontSize: { type: "number", exclusiveMinimum: 0 },
+  textAlign: { type: "string", enum: ["left", "center", "right"], description: "Text alignment inside kind:\"text\" and kind:\"callout\". Omitted, text is left-aligned and a callout is centred." },
   arrowheadStart: { type: "string" }, arrowheadEnd: { type: "string" },
   tailBaseStart: POINT_SCHEMA, tailBaseEnd: POINT_SCHEMA, tailTip: POINT_SCHEMA,
   cornerRadius: { type: "number", minimum: 0 }, startAngleDeg: { type: "number" }, endAngleDeg: { type: "number" },
@@ -1800,8 +1803,8 @@ export function createSigmaWebMcpTools(
       type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, preset: { type: "string", enum: ["A4", "A3", "B5", "B4", "custom"] }, orientation: { type: "string", enum: ["portrait", "landscape"] }, customSizeMm: { type: "object", properties: { widthMm: { type: "number", exclusiveMinimum: 0 }, heightMm: { type: "number", exclusiveMinimum: 0 } }, additionalProperties: false }, marginsMm: { type: "object", properties: { top: { type: "number", minimum: 0 }, right: { type: "number", minimum: 0 }, bottom: { type: "number", minimum: 0 }, left: { type: "number", minimum: 0 } }, additionalProperties: false } }, required: ["expectedRevision"], additionalProperties: false,
     }, (input) => { const args = objectInput(input); return runMutation(args, { operation: "updatePageLayout", summary: "Update page layout", patch: { ...(args.preset === undefined ? {} : { preset: args.preset }), ...(args.orientation === undefined ? {} : { orientation: args.orientation }), ...(args.customSizeMm === undefined ? {} : { pageSize: args.customSizeMm }), ...(args.marginsMm === undefined ? {} : { marginsMm: args.marginsMm }) } }); }),
     makeWriteTool("update_column_layout", "Set document columns, wrap blocks in a local column section, update a section, or unwrap a local section.", {
-      type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, scope: { type: "string", enum: ["document", "blocks", "section"] }, blockIds: { type: "array", items: { type: "string" } }, sectionId: { type: "string" }, columnCount: { type: "integer", minimum: 1, maximum: 4 }, columnGapMm: { type: "number", minimum: 0 }, unwrap: { type: "boolean" } }, required: ["expectedRevision", "scope"], additionalProperties: false,
-    }, (input) => { const args = objectInput(input); if (args.scope === "document") return runMutation(args, { operation: "setDocumentColumns", summary: "Update document columns", columnCount: args.columnCount, ...(args.columnGapMm === undefined ? {} : { columnGapMm: args.columnGapMm }) }); if (args.scope === "blocks") return runMutation(args, { operation: "wrapBlocksInColumns", summary: "Wrap blocks in columns", blockIds: args.blockIds, columnCount: args.columnCount, ...(args.columnGapMm === undefined ? {} : { columnGapMm: args.columnGapMm }) }); return runMutation(args, { operation: "updateLayoutSection", summary: args.unwrap ? "Unwrap column section" : "Update column section", sectionId: args.sectionId, ...(args.columnCount === undefined ? {} : { columnCount: args.columnCount }), ...(args.columnGapMm === undefined ? {} : { columnGapMm: args.columnGapMm }), ...(args.unwrap === undefined ? {} : { unwrap: args.unwrap }) }); }),
+      type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, scope: { type: "string", enum: ["document", "blocks", "section"] }, blockIds: { type: "array", items: { type: "string" } }, sectionId: { type: "string" }, columnCount: { type: "integer", minimum: 1, maximum: 4 }, columnGapMm: { type: "number", minimum: 0 }, columnRule: { type: "object", description: "Vertical rule between document columns (scope:document only). Use style none to remove it.", properties: { style: { type: "string", enum: ["none", "solid", "dashed", "dotted", "double"] }, widthPx: { type: "number", minimum: 0.5, maximum: 8 }, color: { type: "string" } }, required: ["style"], additionalProperties: false }, unwrap: { type: "boolean" } }, required: ["expectedRevision", "scope"], additionalProperties: false,
+    }, (input) => { const args = objectInput(input); if (args.columnRule !== undefined && args.scope !== "document") throw new Error("columnRule is only available with scope:document."); if (args.scope === "document") return runMutation(args, { operation: "setDocumentColumns", summary: "Update document columns", columnCount: args.columnCount, ...(args.columnGapMm === undefined ? {} : { columnGapMm: args.columnGapMm }), ...(args.columnRule === undefined ? {} : { columnRule: args.columnRule }) }); if (args.scope === "blocks") return runMutation(args, { operation: "wrapBlocksInColumns", summary: "Wrap blocks in columns", blockIds: args.blockIds, columnCount: args.columnCount, ...(args.columnGapMm === undefined ? {} : { columnGapMm: args.columnGapMm }) }); return runMutation(args, { operation: "updateLayoutSection", summary: args.unwrap ? "Unwrap column section" : "Update column section", sectionId: args.sectionId, ...(args.columnCount === undefined ? {} : { columnCount: args.columnCount }), ...(args.columnGapMm === undefined ? {} : { columnGapMm: args.columnGapMm }), ...(args.unwrap === undefined ? {} : { unwrap: args.unwrap }) }); }),
     makeWriteTool("insert_shape", "Insert a standard overlay shape using absolute page coordinates or semantic placement. rotationDeg and arc angles are degrees; endpoint decorations are independent.", {
       type: "object", properties: { ...EXPECTED_REVISION_PROPERTY, ...SHAPE_PROPERTIES }, required: ["expectedRevision", "kind"], additionalProperties: false,
     }, (input) => { const args = objectInput(input); return runDraft("draft_insert_shape", args, convertShapeArgs(args)); }),
@@ -1820,7 +1823,7 @@ export function createSigmaWebMcpTools(
       const geometry = points !== undefined || start !== undefined || end !== undefined || closed !== undefined ? normalizeAiShapeGeometryPatch(current, { points: points as never, start: start as never, end: end as never, closed: closed as never }) : { props: {} as Record<string, unknown> };
       let props = rawProps;
       if (current.type === "text") {
-        const { text, tex, label, markdown, w, h, fontSize, size, ...otherProps } = rawProps;
+        const { text, tex, label, markdown, w, h, fontSize, textAlign, size, ...otherProps } = rawProps;
         if (h !== undefined) throw new Error("Text-shape h follows the content and cannot be set. Use w for the wrapping width.");
         const contentChanged = markdown !== undefined || text !== undefined || tex !== undefined || label !== undefined;
         const writtenBlocks = typeof markdown === "string"
@@ -1828,7 +1831,7 @@ export function createSigmaWebMcpTools(
           : contentChanged
             ? inlineNodesToOverlayTextBlocks(createShapeToolInlineContent({ text: text as string | undefined, tex: tex as string | undefined, label: label as string | undefined }))
             : undefined;
-        const nextBlocks = writtenBlocks ? writeInPlaceOf(current.props.blocks, writtenBlocks, discardFormatting) : current.props.blocks;
+        const nextBlocks = alignShapeToolTextBlocks(writtenBlocks ? writeInPlaceOf(current.props.blocks, writtenBlocks, discardFormatting) : current.props.blocks, textAlign);
         const nextSize = size === "xs" || size === "s" || size === "m" || size === "l" || size === "xl" ? size : current.props.size;
         const nextFontSize = typeof fontSize === "number" ? fontSize : current.props.fontSize;
         const nextWidth = typeof w === "number" ? w : current.props.w;
@@ -1837,27 +1840,27 @@ export function createSigmaWebMcpTools(
           : null;
         props = {
           ...otherProps,
-          ...(contentChanged ? { blocks: nextBlocks } : {}),
+          ...(contentChanged || textAlign !== undefined ? { blocks: nextBlocks } : {}),
           ...(size === undefined ? {} : { size: nextSize }),
           ...(fontSize === undefined ? {} : { fontSize: nextFontSize }),
           ...(typeof w === "number" ? { w: nextWidth } : {}),
           ...(derivedHeight === null ? {} : { h: Math.max(current.props.h, derivedHeight) }),
         };
       } else if (current.type === "callout") {
-        const { text, tex, label, w, h, fontSize, size, ...otherProps } = rawProps;
-        const contentChanged = text !== undefined || tex !== undefined || label !== undefined;
-        const children = contentChanged ? createShapeToolInlineContent({ text: text as string | undefined, tex: tex as string | undefined, label: label as string | undefined }) : null;
+        const { text, tex, label, markdown, w, h, fontSize, textAlign, size, ...otherProps } = rawProps;
+        const contentChanged = markdown !== undefined || text !== undefined || tex !== undefined || label !== undefined;
+        const writtenBlocks = contentChanged ? createShapeToolTextBlocks({ markdown: markdown as string | undefined, text: text as string | undefined, tex: tex as string | undefined, label: label as string | undefined }) : null;
         props = {
           ...otherProps,
-          ...(children ? { blocks: writeInPlaceOf(current.props.blocks, inlineNodesToOverlayTextBlocks(children), discardFormatting) } : {}),
+          ...(writtenBlocks || textAlign !== undefined ? { blocks: alignShapeToolTextBlocks(writtenBlocks ? writeInPlaceOf(current.props.blocks, writtenBlocks, discardFormatting) : current.props.blocks, textAlign) } : {}),
           ...(typeof w === "number" ? { w } : {}),
           ...(typeof h === "number" ? { h } : {}),
           ...(typeof fontSize === "number" ? { fontSize } : {}),
-          ...(size === "xs" || size === "s" || size === "m" || size === "l" || size === "xl" ? { size } : {}),
+          ...(size === "xs" || size === "s" || size === "m" || size === "l" || size === "xl" ? { size, strokeWidth: size } : {}),
           ...(cornerRadius === undefined ? {} : { radius: Math.min(cornerRadius as number, (typeof w === "number" ? w : current.props.w) / 2, (typeof h === "number" ? h : current.props.h) / 2) }),
           ...(tailBaseStart === undefined && tailBaseEnd === undefined && tailTip === undefined ? {} : { tail: { ...current.props.tail, ...(tailBaseStart === undefined ? {} : { baseStart: tailBaseStart }), ...(tailBaseEnd === undefined ? {} : { baseEnd: tailBaseEnd }), ...(tailTip === undefined ? {} : { tip: tailTip }) } }),
         };
-      } else if (rawProps.markdown !== undefined || rawProps.text !== undefined || rawProps.tex !== undefined || rawProps.fontSize !== undefined) {
+      } else if (rawProps.markdown !== undefined || rawProps.text !== undefined || rawProps.tex !== undefined || rawProps.fontSize !== undefined || rawProps.textAlign !== undefined) {
         throw new Error(`Text/markdown properties are not supported for shape type ${current.type}.`);
       }
       const mergedProps = { ...props, ...geometry.props };

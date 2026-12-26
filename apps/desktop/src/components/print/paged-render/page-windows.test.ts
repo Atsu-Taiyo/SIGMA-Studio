@@ -250,7 +250,7 @@ describe("buildPageWindows", () => {
         <div class="a4-page-sheet" data-sheet="2"></div>
       </div>
       <div class="page-flow" style="display: block">
-        <div data-unit="u0" data-text-run-group="g1" style="display: block; margin-top: -6px"><svg><path d="M0 0 L10 10" /></svg></div>
+        <div data-unit="u0" data-text-run-group="g1" data-text-run-continues="true" style="display: block; margin-top: -6px"><svg><path d="M0 0 L10 10" /></svg></div>
         <div data-unit="u1" data-text-run-group="g1" style="display: block; margin-top: 10px">page 2 lead</div>
         <div data-unit="u2" style="display: block"><div style="display: grid; margin-top: 8px">page 3 grid child</div></div>
         <div data-unit="u3" style="display: block"><svg><defs><linearGradient id="shared-grad"></linearGradient></defs></svg></div>
@@ -298,6 +298,8 @@ describe("buildPageWindows", () => {
     // Page 0: u0 (local inline svg, no defs) + spacer + protected u3 (<svg><defs>), omitting u1 & u2.
     expect(Array.from(pages[0].querySelectorAll("[data-unit]"), (el) => el.getAttribute("data-unit")))
       .toEqual(["u0", "u3"]);
+
+    expect(pages[0].querySelector('[data-unit="u0"]')?.hasAttribute("data-text-run-continues")).toBe(true);
 
     // Page 1: preceding u0 collapsed into a spacer preserving data-text-run-group, then u1, then spacer + protected u3.
     expect(Array.from(pages[1].querySelectorAll("[data-unit]"), (el) => el.getAttribute("data-unit")))

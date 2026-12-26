@@ -621,6 +621,28 @@ export const ai = {
     annotateNamed: "画像にコメント: {{name}}",
     annotationCount: "コメント{{count}}件",
   },
+  /** 添付した PDF をアプリの中で見る画面 (`view/AiPdfPreviewDialog.tsx`)。 */
+  pdfPreview: {
+    open: "PDFを開く: {{name}}",
+    openExternally: "別のアプリで開く",
+    externalFailed: "別のアプリで開けませんでした",
+    pageArea: "PDFのページ",
+    pageImage: "{{name}} {{page}}ページ目",
+    loading: "PDFを読み込んでいます…",
+    toolbar: "PDFの操作",
+    previous: "前のページ",
+    next: "次のページ",
+    pageOf: "{{page}} / {{count}}",
+    zoomIn: "拡大",
+    zoomOut: "縮小",
+    fitWidth: "幅に合わせる",
+    failure: {
+      missing: "このPDFはもう残っていません。もう一度添付すると見られます。",
+      password: "パスワードで保護されたPDFは表示できません。保護を外したPDFを添付してください。",
+      invalid: "PDFを開けませんでした。ファイルが壊れているようです。",
+      failed: "PDFを表示できませんでした。閉じて、もう一度開いてください。",
+    },
+  },
   /** 添付画像の中の場所を指してコメントを付ける画面 (`view/AiImageAnnotationDialog.tsx`)。 */
   imageAnnotation: {
     title: "画像にコメント",

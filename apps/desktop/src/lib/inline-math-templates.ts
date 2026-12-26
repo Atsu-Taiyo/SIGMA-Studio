@@ -47,6 +47,8 @@ export interface MathTemplateGroup {
   templates: MathTemplateButton[];
 }
 
+export const REACTION_TEMPLATE = { id: "reaction", label: "2H₂ + O₂ → 2H₂O", tex: "\\ce{2H2 + O2 -> 2H2O}" };
+
 export const INLINE_MATH_TEMPLATE_GROUPS: MathTemplateGroup[] = [
   {
     id: "functions",
@@ -99,7 +101,7 @@ export const INLINE_MATH_TEMPLATE_GROUPS: MathTemplateGroup[] = [
   {
     id: "chemistry",
     templates: [
-      { id: "reaction", label: "2H₂ + O₂ → 2H₂O", tex: "\\ce{2H2 + O2 -> 2H2O}" },
+      REACTION_TEMPLATE,
     ],
   },
   {
