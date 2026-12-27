@@ -110,6 +110,14 @@ export function measureScreen({ rules, exclude }: MeasureInput): { issues: RawIs
   const all = Array.from(document.body.querySelectorAll("*")).filter((element) => !element.closest(exclude) && !(element instanceof SVGElement && !element.matches("svg")) && visible(element));
   const shown = new Set(all);
   const isControl = (element: Element) => element.matches("button, [role=button], input:not([type=hidden]), select, textarea, a[href], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=tab], [role=option], [role=switch], [role=checkbox], [role=radio]");
+  /**
+   * A card that is one button (a template, a material, a chemical structure): its picture, or the
+   * decorative box around it, is taller than every control, so the picture sets the height. A common
+   * `Button` is not asked: its `data-size` promises a height whatever it holds.
+   */
+  const tallestControl = Math.max(...rules.controlHeights);
+  const isPictureCard = (element: Element) => Array.from(element.querySelectorAll("svg, img, canvas, [aria-hidden=true]:has(svg, img, canvas)"))
+    .some((picture) => picture.getBoundingClientRect().height > tallestControl);
 
   for (const element of all) {
     const style = getComputedStyle(element);
@@ -176,7 +184,7 @@ export function measureScreen({ rules, exclude }: MeasureInput): { issues: RawIs
     } else if (element.matches("[data-search-field][data-size]") && size in rules.searchFieldHeights) {
       const expected = rules.searchFieldHeights[size]!;
       if (Math.abs(rect.height - expected) > 0.5) add(element, { rule: "search-field-height", severity: "medium", property: "height", value: rect.height, expected, deviation: Math.abs(rect.height - expected) });
-    } else if (element.matches("button, [role=button]") && !element.matches("[role=menuitem], [role=tab], [role=option], [role=treeitem], [role=row], [role=gridcell]") && (element.textContent ?? "").trim()) {
+    } else if (element.matches("button, [role=button]") && !element.matches("[role=menuitem], [role=tab], [role=option], [role=treeitem], [role=row], [role=gridcell]") && (element.textContent ?? "").trim() && !isPictureCard(element)) {
       const deviation = nearest(rect.height, rules.controlHeights);
       if (deviation > 0.5) add(element, { rule: "control-height", severity: "low", property: "height", value: rect.height, expected: rules.controlHeights, deviation });
     }

@@ -59,6 +59,38 @@ test("the chemistry search's insert button keeps the md height beside the taller
   expect(await settledHeight(insert)).toBeCloseTo(34, 0);
 });
 
+test("the chemistry templates are cards, so every common button in the picker keeps its data-size height", async () => {
+  const { page } = session!;
+  await openDocument(session!, shortDocument("構造式", "構造式を入れます。"));
+  await scrollToTop(page);
+  await (await openMenu(page, "挿入")).getByRole("menuitem", { name: "構造式", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "化学構造式を挿入" });
+  const heights: Record<string, number> = { sm: 30, md: 34, lg: 40 };
+  const buttons = picker.locator("button[data-tone][data-size]:not([data-icon-only='true'])");
+  const offHeight = () => buttons.evaluateAll((elements, expected) =>
+    elements.map((button) => ({ name: button.getAttribute("aria-label") ?? button.textContent, height: button.getBoundingClientRect().height, expected: expected[button.getAttribute("data-size")!] }))
+      .filter((button) => Math.abs(button.height - button.expected!) > 0.5), heights);
+  const cards = picker.locator("[data-chemical-templates]").getByRole("button");
+  // The whole catalogue, then the one large candidate a search leaves.
+  for (const query of ["", "フェノール"]) {
+    await picker.getByRole("searchbox").fill(query);
+    if (query) await expect(cards).toHaveCount(1);
+    await settledHeight(cards.first());
+    // At least "新しく描く" and "入れる".
+    expect(await buttons.count()).toBeGreaterThanOrEqual(2);
+    expect(await offHeight()).toEqual([]);
+    // The picture stays inside its card, above a name that is shown whole.
+    const cut = await cards.evaluateAll((elements) => elements.filter((card) => {
+      const box = card.getBoundingClientRect();
+      const picture = card.querySelector("svg")!.getBoundingClientRect();
+      const name = card.lastElementChild!.getBoundingClientRect();
+      return card.scrollWidth > card.clientWidth || card.scrollHeight > card.clientHeight
+        || picture.top < box.top || picture.bottom > name.top + 0.5 || name.bottom > box.bottom;
+    }).map((card) => card.getAttribute("aria-label")));
+    expect(cut).toEqual([]);
+  }
+});
+
 test("Google's sign-in button is the lg button (40px, Google's own height)", async () => {
   const { page } = session!;
   await openDocument(session!, shortDocument("共有", "共有するにはログインします。"));
