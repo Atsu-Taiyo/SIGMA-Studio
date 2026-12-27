@@ -18,11 +18,24 @@
   gap: var(--space-md);
 }
 
-.grid .template {
-  min-width: 0;
+/* 絵の下に名前を置くカード。高さは絵で決まるので共通の Button (高さ固定) では作らない。見た目はテンプレート一覧・素材のカードにそろえる。 */
+.template {
+  display: flex;
   flex-direction: column;
-  white-space: normal;
-  line-height: 1.4;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  background: var(--background);
+  color: var(--text-primary);
+  text-align: left;
+  transition: border-color 140ms ease;
+}
+
+.template:hover,
+.template:focus-visible {
+  border-color: var(--border-strong);
 }
 
 .preview {
@@ -30,10 +43,20 @@
   place-items: center;
   width: 100%;
   height: 108px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-soft);
 }
 
 .preview > svg {
   max-width: 100%;
+}
+
+/* 異性体を見分ける名前なので、長くても切らずに折り返す。 */
+.name {
+  padding: var(--space-md);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
 }
 
 .grid[data-single] {
