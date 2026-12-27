@@ -17,6 +17,12 @@ export type PageRegionKind = "line" | "math" | "math-part" | "figure";
 export interface PageRegion extends RectBox {
   kind: PageRegionKind;
   label: string;
+  /**
+   * A math rule at most 3px tall (fraction bar, radical or over/underline). The screen snaps such a
+   * line to the pixel grid while the PDF draws it at its true position, blurred over two rows, so
+   * its region is compared by each column's ink (see {@link thinRuleColumnsMatch}), not pixel by pixel.
+   */
+  thinRule?: boolean;
 }
 
 export interface PageImage {
@@ -900,7 +906,7 @@ export async function captureEditorPages(
 
       // Extract semantic DOM regions (math formulas, math structural strokes/fractions/radicals,
       // figures/overlays/tables, and visual text lines) for region-level pixel parity checks.
-      const regions: Array<{ kind: "line" | "math" | "math-part" | "figure"; label: string; x: number; y: number; w: number; h: number }> = [];
+      const regions: Array<{ kind: "line" | "math" | "math-part" | "figure"; label: string; x: number; y: number; w: number; h: number; thinRule?: boolean }> = [];
       const pushClampedRegion = (
         kind: "line" | "math" | "math-part" | "figure",
         label: string,
@@ -910,6 +916,7 @@ export async function captureEditorPages(
         bottom: number,
         padX = 2,
         padY = 2,
+        thinRule = false,
       ) => {
         const x0 = Math.max(0, Math.floor(left - padX));
         const y0 = Math.max(0, Math.floor(top - padY));
@@ -918,7 +925,7 @@ export async function captureEditorPages(
         const w = x1 - x0;
         const h = y1 - y0;
         if (w < 2 || h < 2) return;
-        regions.push({ kind, label, x: x0, y: y0, w, h });
+        regions.push(thinRule ? { kind, label, x: x0, y: y0, w, h, thinRule } : { kind, label, x: x0, y: y0, w, h });
       };
 
       // 1. Math formula roots (KaTeX / MathLive / inline-math-node)
@@ -974,7 +981,8 @@ export async function captureEditorPages(
           r.right - pageLeft,
           r.bottom - pageTop,
           isThinRule ? 1 : 2,
-          isThinRule ? 2 : 2,
+          2,
+          isThinRule,
         );
       }
 
@@ -1303,15 +1311,40 @@ export function comparePageImages(
     }
   }
 
+  // A thin math rule is the same line when each column's ink lines up within the text limit,
+  // even though the screen draws it crisp on the pixel grid and the PDF blurred at its true position.
+  // Those pixels are antialiasing, for the page and for every region that holds the rule.
+  const regionBounds = (region: RectBox) => {
+    const x0 = Math.max(border, Math.min(width - border, Math.floor(region.x)));
+    const y0 = Math.max(border, Math.min(height - border, Math.floor(region.y)));
+    const x1 = Math.max(x0, Math.min(width - border, Math.ceil(region.x + region.w)));
+    const y1 = Math.max(y0, Math.min(height - border, Math.ceil(region.y + region.h)));
+    return { x0, y0, x1, y1 };
+  };
+  for (const region of editor.regions ?? []) {
+    if (!region.thinRule) continue;
+    const { x0, y0, x1, y1 } = regionBounds(region);
+    for (let x = x0; x < x1; x += 1) {
+      if (!thinRuleColumnsMatch(editor, pdf, x, y0, y1, (y) => validMask[y * width + x] === 1)) continue;
+      for (let y = y0; y < y1; y += 1) {
+        const idx = y * width + x;
+        if (!nonAaMask[idx]) continue;
+        nonAaMask[idx] = 0;
+        nonAaDiffPixels -= 1;
+        const oD = idx * 4;
+        diffData.data[oD] = 245;
+        diffData.data[oD + 1] = 190;
+        diffData.data[oD + 2] = 60;
+      }
+    }
+  }
+
   // Aggregate non-AA structural diff metrics per semantic editor DOM region.
   const regions: RegionImageDiffMetrics[] = [];
   const maxRegionNonAaDiffRatioByKind: Partial<Record<PageRegionKind, number>> = {};
   const maxRegionNonAaInkDiffRatioByKind: Partial<Record<PageRegionKind, number>> = {};
   for (const region of editor.regions ?? []) {
-    const x0 = Math.max(border, Math.min(width - border, Math.floor(region.x)));
-    const y0 = Math.max(border, Math.min(height - border, Math.floor(region.y)));
-    const x1 = Math.max(x0, Math.min(width - border, Math.ceil(region.x + region.w)));
-    const y1 = Math.max(y0, Math.min(height - border, Math.ceil(region.y + region.h)));
+    const { x0, y0, x1, y1 } = regionBounds(region);
     let rInterior = 0;
     let rInk = 0;
     let rNonAa = 0;
@@ -1368,6 +1401,49 @@ export function comparePageImages(
     maxRegionNonAaDiffRatioByKind,
     maxRegionNonAaInkDiffRatioByKind,
   };
+}
+
+/** How far apart (CSS px) a thin rule's ink may sit in one column: the text position limit, `maxTextDyPx`. */
+const THIN_RULE_MAX_CENTER_SHIFT_PX = 2;
+/** The lighter column's ink must be at least this share of the darker one's. */
+const THIN_RULE_MIN_INK_RATIO = 0.5;
+/** Ink (255 minus luminance, summed down the column) below a quarter of one black pixel counts as none. */
+const THIN_RULE_MIN_COLUMN_INK = 64;
+
+/**
+ * Whether one pixel column of a thin math rule's region carries the same line in both images:
+ * both blank, or both inked with centers of ink within {@link THIN_RULE_MAX_CENTER_SHIFT_PX} and
+ * similar amounts of ink. A crisp 1px bar on screen and the same bar blurred over two rows in the
+ * PDF match; a missing, shorter, or displaced bar does not.
+ */
+function thinRuleColumnsMatch(
+  editor: PageImage,
+  pdf: PageImage,
+  x: number,
+  y0: number,
+  y1: number,
+  isValid: (y: number) => boolean,
+): boolean {
+  const column = (image: PageImage) => {
+    let ink = 0;
+    let moment = 0;
+    for (let y = y0; y < y1; y += 1) {
+      if (!isValid(y)) continue;
+      const o = (y * image.width + x) * 4;
+      const darkness = 255 - (0.299 * image.rgba[o] + 0.587 * image.rgba[o + 1] + 0.114 * image.rgba[o + 2]);
+      if (darkness <= 0) continue;
+      ink += darkness;
+      moment += darkness * (y + 0.5);
+    }
+    return { ink, center: ink > 0 ? moment / ink : 0 };
+  };
+  const e = column(editor);
+  const p = column(pdf);
+  const eInked = e.ink >= THIN_RULE_MIN_COLUMN_INK;
+  const pInked = p.ink >= THIN_RULE_MIN_COLUMN_INK;
+  if (!eInked || !pInked) return eInked === pInked;
+  return Math.abs(e.center - p.center) <= THIN_RULE_MAX_CENTER_SHIFT_PX
+    && Math.min(e.ink, p.ink) / Math.max(e.ink, p.ink) >= THIN_RULE_MIN_INK_RATIO;
 }
 
 function percentile(sorted: number[], p: number): number {

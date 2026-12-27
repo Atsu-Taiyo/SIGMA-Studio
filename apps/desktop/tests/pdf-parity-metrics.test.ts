@@ -5,6 +5,7 @@ import {
   comparePageTextPositions,
   DEFAULT_REGION_PARITY_THRESHOLDS,
   evaluatePageParity,
+  PAGE_PARITY_THRESHOLDS,
   type EditorTextRun,
   type PageImage,
   type PdfTextItem,
@@ -460,5 +461,77 @@ describe("pdf-parity-metrics", () => {
     });
     expect(verdict.ok).toBe(false);
     expect(verdict.failures.join("\n")).toContain("math-part:frac-line");
+  });
+
+  describe("thin math rules (fraction bars) drawn at the pixel grid on screen and at their true position in the PDF", () => {
+    // Case #3 p6 of the layout audit: the editor snaps the 1px fraction bar to y=690, the PDF draws
+    // the same bar at about y=689.25 as two blurred rows (luminance 195 at y=688, 76 at y=689).
+    // Numerator and denominator glyphs match within 0.5px.
+    const BAR_X0 = 341;
+    const BAR_X1 = 431;
+    const drawBarPage = (bar: "editor" | "pdf" | "none" | "short-pdf" | "pdf-far"): PageImage => {
+      const width = 794;
+      const height = 1123;
+      const canvas = createCanvas(width, height);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = "#111111";
+      ctx.fillRect(360, 672, 50, 12);
+      ctx.fillRect(370, 696, 30, 12);
+      const row = (y: number, luminance: number, x1 = BAR_X1) => {
+        ctx.fillStyle = `rgb(${luminance}, ${luminance}, ${luminance})`;
+        ctx.fillRect(BAR_X0, y, x1 - BAR_X0, 1);
+      };
+      if (bar === "editor") row(690, 17);
+      if (bar === "pdf") {
+        row(688, 195);
+        row(689, 76);
+      }
+      if (bar === "short-pdf") {
+        row(688, 195, 386);
+        row(689, 76, 386);
+      }
+      if (bar === "pdf-far") row(694, 17);
+      return {
+        pageIndex: 5,
+        width,
+        height,
+        rgba: ctx.getImageData(0, 0, width, height).data,
+        png: canvas.toBuffer("image/png"),
+        regions: [
+          { kind: "math", label: "math:\\frac{x^2+2x+1}{x-1}", x: 338, y: 668, w: 96, h: 44 },
+          { kind: "math-part", label: "math-part:ML__frac-line", x: 340, y: 688, w: 92, h: 5, thinRule: true },
+        ],
+      };
+    };
+    const verdictFor = (pdf: PageImage) => {
+      const imageDiff = comparePageImages(drawBarPage("editor"), pdf);
+      return { imageDiff, verdict: evaluatePageParity(imageDiff, comparePageTextPositions(5, [], []), PAGE_PARITY_THRESHOLDS) };
+    };
+    const fractionLine = (imageDiff: ReturnType<typeof comparePageImages>) =>
+      imageDiff.regions.find((region) => region.label === "math-part:ML__frac-line");
+
+    it("passes when the PDF bar is the same line about 1.25px off the screen's pixel grid", () => {
+      const { imageDiff, verdict } = verdictFor(drawBarPage("pdf"));
+      expect(fractionLine(imageDiff)?.nonAaDiffPixels).toBe(0);
+      expect(verdict.failures).toEqual([]);
+    });
+
+    it("still fails when the PDF has no bar", () => {
+      const { verdict } = verdictFor(drawBarPage("none"));
+      expect(verdict.failures.join("\n")).toContain("math-part:ML__frac-line");
+    });
+
+    it("still fails when the PDF bar is only half as long", () => {
+      const { imageDiff, verdict } = verdictFor(drawBarPage("short-pdf"));
+      expect(fractionLine(imageDiff)?.nonAaDiffPixels).toBeGreaterThan(40);
+      expect(verdict.failures.join("\n")).toContain("math-part:ML__frac-line");
+    });
+
+    it("still fails when the PDF bar sits more than 2px away", () => {
+      const { verdict } = verdictFor(drawBarPage("pdf-far"));
+      expect(verdict.failures.join("\n")).toContain("math-part:ML__frac-line");
+    });
   });
 });
