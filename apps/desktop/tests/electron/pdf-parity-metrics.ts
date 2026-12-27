@@ -1427,18 +1427,31 @@ function thinRuleColumnsMatch(
   const column = (image: PageImage) => {
     let ink = 0;
     let moment = 0;
+    let runs = 0;
+    let previousInked = false;
     for (let y = y0; y < y1; y += 1) {
-      if (!isValid(y)) continue;
+      if (!isValid(y)) {
+        previousInked = false;
+        continue;
+      }
       const o = (y * image.width + x) * 4;
       const darkness = 255 - (0.299 * image.rgba[o] + 0.587 * image.rgba[o + 1] + 0.114 * image.rgba[o + 2]);
+      // A white gap separates two strokes even if their total darkness and mean
+      // position happen to match one stroke. Use the page's existing ink cutoff.
+      const inked = darkness > 20;
+      if (inked && !previousInked) runs += 1;
+      previousInked = inked;
       if (darkness <= 0) continue;
       ink += darkness;
       moment += darkness * (y + 0.5);
     }
-    return { ink, center: ink > 0 ? moment / ink : 0 };
+    return { ink, center: ink > 0 ? moment / ink : 0, runs };
   };
   const e = column(editor);
   const p = column(pdf);
+  // The padded region may include nearby lines or glyphs. Only suppress pixel
+  // differences when each column contains at most one distinguishable stroke.
+  if (e.runs > 1 || p.runs > 1) return false;
   const eInked = e.ink >= THIN_RULE_MIN_COLUMN_INK;
   const pInked = p.ink >= THIN_RULE_MIN_COLUMN_INK;
   if (!eInked || !pInked) return eInked === pInked;
