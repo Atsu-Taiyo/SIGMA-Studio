@@ -1,7 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
+import { recordFalls } from "./fall-record";
 import { pull } from "./fingers";
 import { bodyOf, button, line, LONG, open, pencil, pick, sample, saved, shapesOf, stylus, text } from "./notebook";
 import { convert, end } from "./writing-aids";
+
+recordFalls();
 
 /**
  * A tap on the text of the body writes there, whatever was in hand: a box being written, other text of the body, a figure or
