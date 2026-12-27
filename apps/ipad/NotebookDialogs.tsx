@@ -11,7 +11,11 @@ export function NotebookDialogs({account}:{account:AccountState}) {
   const [selection, setSelection] = useState<Selection>();
   useEffect(()=>{
     const notify = (e:Event)=>setNotice((e as CustomEvent<Notice>).detail);
-    const ask = (e:Event)=>setSelection((e as CustomEvent<Selection>).detail);
+    const ask = (e:Event)=>{
+      const detail = (e as CustomEvent<Selection & { purpose?: string }>).detail;
+      // A picture which was taken for something else is not asked about (`use-grading.tsx`).
+      if (!detail.purpose) setSelection(detail);
+    };
     const reset = ()=>setSelection(undefined);
     window.addEventListener("sigma-notice",notify);
     window.addEventListener("sigma-question",ask);

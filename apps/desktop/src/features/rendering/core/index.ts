@@ -23,6 +23,7 @@ export * from "./overlay-visibility-projection";
 export * from "./page-arrangement";
 export * from "./pagination";
 export * from "./problem-area-column-flow";
+export * from "./problem-answer-spaces";
 export * from "./problem-area-visibility";
 export * from "./problem-display-filter";
 export * from "./problem-display-targets";

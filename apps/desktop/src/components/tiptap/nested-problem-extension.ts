@@ -4,7 +4,7 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 import { PROBLEM_AREA_ORDER, getProblemNumberLayoutStyle, getProblemAreaLayoutStyle, getProblemFontStyle, getProblemFrameLayoutStyle, formatProblemNumberLabel, type ProblemNode } from "@/features/document";
-import { isProblemAreaDisplayed, type ProblemDisplayFilter } from "@/features/rendering/core";
+import { displaysProblemArea, type ProblemDisplay } from "@/features/rendering/core";
 import { getProblemNumberFontSize, isRecord } from "@/features/text-editing/model";
 import {
   getProblemCustomFrame,
@@ -19,7 +19,7 @@ export interface NestedProblemOptions {
    * 紙面に出している問題の領域 (設定 > 表示)。外した領域は畳む (display: none)。畳んだ領域の中身は
    * 編集面のガードが守る (`collectProblemDisplayFoldedBlockIds`)。絞っていなければ undefined。
    */
-  getProblemDisplay?: () => ProblemDisplayFilter | undefined;
+  getProblemDisplay?: () => ProblemDisplay | undefined;
 }
 
 export const nestedProblemLayoutKey = new PluginKey<DecorationSet>("nestedProblemLayout");
@@ -28,14 +28,14 @@ export const nestedProblemLayoutKey = new PluginKey<DecorationSet>("nestedProble
 export function createNestedProblemDecorations(
   doc: ProseMirrorNode,
   numbers: ReadonlyMap<string, number>,
-  display?: ProblemDisplayFilter,
+  display?: ProblemDisplay,
 ): DecorationSet {
   const decorations: Decoration[] = [];
   doc.descendants((node, pos) => {
     if (node.type.name !== "problem") return !node.isLeaf;
     const metadata: Partial<ProblemNode> = isRecord(node.attrs.problemMetadata) ? node.attrs.problemMetadata : {};
     const number = metadata.numbering?.enabled === false ? undefined : numbers.get(node.attrs.sigmaDocId);
-    const displayed = (area: (typeof PROBLEM_AREA_ORDER)[number]) => !display || isProblemAreaDisplayed(display, area);
+    const displayed = (area: (typeof PROBLEM_AREA_ORDER)[number]) => !display || displaysProblemArea(display, node.attrs.sigmaDocId, area);
     const hasBody = (area: (typeof PROBLEM_AREA_ORDER)[number], index: number) => displayed(area) && Boolean(
       area === "prompt" || node.child(index).content.size > 0 || metadata.areaLayout?.[area]?.minHeightMm,
     );
@@ -155,7 +155,7 @@ export const NestedProblemExtension = TiptapNodeExtension.create<NestedProblemOp
 export function changesFoldedProblemAreas(
   oldDoc: ProseMirrorNode,
   newDoc: ProseMirrorNode,
-  display: ProblemDisplayFilter,
+  display: ProblemDisplay,
 ): boolean {
   // 領域は並び (導入文・問題文・コメント・解答) の位置で比べる。領域をまたぐ置き換えは、領域の印 (`area`) を
   // 既定値で作り直すことがある。
@@ -167,7 +167,7 @@ export function changesFoldedProblemAreas(
     let shown = false;
     node.forEach((areaNode, _offset, index) => {
       const area = areaNode.attrs.area as (typeof PROBLEM_AREA_ORDER)[number];
-      if (!isProblemAreaDisplayed(display, area)) {
+      if (!displaysProblemArea(display, node.attrs.sigmaDocId, area)) {
         if (areaNode.content.size > 0) areas.set(index, areaNode);
         return;
       }

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { openProblemMenu, pressableButtons, problemButtons, problemSign, sizeProblemButtons } from "./problem-signs";
+import { GRADE_MARK, openProblemMenu, pressableButtons, problemButtons, problemSign, sizeProblemButtons } from "./problem-signs";
 
 /** What a problem shows beside its text, 794 px of paper from 20 on: the names of its parts at the left, and its button at the right. */
 let canvas: HTMLElement;
@@ -28,6 +28,14 @@ it("is as large as a finger for a finger, and as it is drawn for the pencil and 
 
 it("is the nearer one where the rooms of two of them meet", () => {
   expect([at(44, 320), at(44, 324)]).toEqual(["question", "answer"]);
+});
+
+it("is also what has the answer to a problem graded, at its right, which opens no menu", () => {
+  const mark = canvas.appendChild(Object.assign(document.createElement("button"), { id: "mark", className: GRADE_MARK.slice(1) }));
+  place(mark, 756, 260, 42, 28);
+  expect([at(770, 274), at(770, 274, false), at(770, 254), at(770, 254, false)]).toEqual(["mark", "mark", "mark", undefined]);
+  expect(at(753, 274), "over the text").toBeUndefined();
+  expect(openProblemMenu(mark)).toBe(false);
 });
 
 it("does not reach over the text at the left of the button, but over the edge of the paper at its right", () => {

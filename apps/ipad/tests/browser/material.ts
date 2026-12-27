@@ -74,6 +74,13 @@ export const note = async (page: Page): Promise<SigmaDocument> => {
   return (await savedInApp(page) ?? opened.get(page)) as SigmaDocument;
 };
 export const one = async (page: Page, id: string) => (await kept(page)).find(s => s.id === id)!;
+/** A material with solutions opens with its problems alone, to be solved (`problem-view.ts` of the editor). */
+export const showSolutions = async (page: Page) => {
+  const chip = page.locator("[data-problem-display-chip]");
+  await chip.getByRole("button", { name: "すべて表示に戻す" }).tap();
+  await expect(chip).toHaveCount(0);
+  await settled(page);
+};
 export const actions = (page: Page) => page.locator(".notebook-actions");
 export const action = (page: Page, name: string) => actions(page).getByRole("button", { name, exact: true });
 /** What a button of the bar opens to choose a color from. */

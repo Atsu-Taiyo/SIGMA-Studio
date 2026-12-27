@@ -50,7 +50,7 @@ interface Pages {
   bookmarks: ReadonlyMap<string, unknown>;
   /** Puts a bookmark on the page with this key, or takes it away. */
   mark(key: string): void;
-  /** Of the problems only some parts are on the paper, and `hidden` with the others. The pages can then be seen, and not changed. */
+  /** Of the problems only some parts are on the paper, and `hidden` with the others. The pages can then be seen, and no more than added to. */
   partial?: boolean;
   hidden?: ReadonlySet<string>;
   /**
@@ -62,7 +62,7 @@ interface Pages {
   /** A heading was pressed, and the paper is there. */
   went(): void;
   /** A new page after the one seen now. */
-  add(): void;
+  add?(): void;
   /** The press on the paper which goes on now has ended something here. It does nothing else there. */
   spent(): void;
   /** Whether the note changed. */
@@ -304,10 +304,10 @@ function PageGrid({ canvas, doc, paged, count, partial, hidden, current, open, g
         </Segmented>
         <IconButton tone="ghost" label={t(selecting ? "notebook.clear" : "aria.closePageList")} onClick={() => { if (selecting) choose(undefined); else showPages(false); }}><Icon name="close" size={18}/></IconButton>
       </div>
-      {editable && <div>
+      {(editable || (partial && add && listed === "pages")) && <div>
         {selecting ? <strong aria-live="polite">{t("notebook.selectedPages", { value: pages.filter(({ id }) => chosen.includes(id!)).length })}</strong> : <>
-          <Button tone="ghost" onClick={add}><Icon name="addPage" size={18}/>{nameOf("addPage")}</Button>
-          <Button tone="ghost" onClick={() => choose(new Set())}>{t("notebook.selectPage")}</Button>
+          {add && <Button tone="ghost" onClick={add}><Icon name="addPage" size={18}/>{nameOf("addPage")}</Button>}
+          {editable && <Button tone="ghost" onClick={() => choose(new Set())}>{t("notebook.selectPage")}</Button>}
         </>}
       </div>}
     </header>

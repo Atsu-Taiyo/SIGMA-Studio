@@ -3,7 +3,8 @@
 // log (written by the runner between questions): answer, slow, cut, limit (used up
 // before asking), limit-late (used up by this question), pro, expired, and answers that make a part for the note
 // with the tools (graph, figure, table, formula) or ask first because the writing cannot be read (unreadable). `convert`
-// writes down a formula, as 「数式に変換」 asks for it. The picture of the last question is kept as `picture.png`.
+// writes down a formula, as 「数式に変換」 asks for it, and `grade` finds the first row of an answer wrong, as 「採点」 does.
+// The pictures of the last question are kept as `picture.png`, `picture-2.png` and so on.
 //   node apps/ipad/tests/ai-gateway-mock.mjs [port] [state-dir]
 // Point a Debug build at it with SIGMA_AI_GATEWAY_URL=http://127.0.0.1:<port>/v1.
 import { createServer } from "node:http";
@@ -29,6 +30,16 @@ const ANSWER = [
 
 /** The TeX of a formula alone. */
 const COPIED = ["x=\\frac{-b\\pm", "\\sqrt{b^2-4ac}}{2a}"];
+
+/** What is told of an answer to $2x+1=7$ in two rows, in the form `grade.ts` asks for. */
+const GRADED = [
+  "READ\n1: $2x=8$\n2: $x=4$\n",
+  "SOLVE\n$2x=6$ より $x=3$\n",
+  "CHECK\n1 NG\n2 CARRIED\nRESULT wrong\n",
+  "SUMMARY 移項の考え方は合っています。移項したときの符号だけが違います。\nFINDING 1 sign\n",
+  "WHAT 左辺の $+1$ を移項して $2x=7+1=8$ としています。\nWHY 移項すると符号が変わるので、右辺は $7-1$ になります。\n",
+  "HINT 両辺から $1$ を引くと、右辺はいくつになりますか。\nFIX $2x=6$\nEND\n",
+];
 
 /** Answers that call a tool: the words first, then the call, sent in pieces as a model sends it. */
 const TOOL_ANSWERS = {
@@ -62,10 +73,10 @@ createServer((request, response) => {
     let body;
     try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { return fail(response, 400, "INVALID_JSON"); }
     const first = body.messages?.[1];
-    const picture = Array.isArray(first?.content) ? first.content.find(part => part.type === "image_url")?.image_url?.url ?? "" : "";
-    if (picture.startsWith("data:image/png;base64,")) writeFileSync(join(dir, "picture.png"), Buffer.from(picture.slice(picture.indexOf(",") + 1), "base64"));
+    const pictures = (Array.isArray(first?.content) ? first.content : []).map(part => part.image_url?.url ?? "").filter(url => url.startsWith("data:image/png;base64,"));
+    pictures.forEach((url, i) => writeFileSync(join(dir, i ? `picture-${i + 1}.png` : "picture.png"), Buffer.from(url.slice(url.indexOf(",") + 1), "base64")));
     log({ route: "chat", mode, bytes: size, model: body.model, stream: body.stream, turns: body.messages?.length,
-      system: body.messages?.[0]?.role === "system", picture: picture.startsWith("data:image/png;base64,") ? picture.length : 0,
+      system: body.messages?.[0]?.role === "system", pictures: pictures.map(url => url.length),
       tools: (body.tools ?? []).map(tool => tool.function?.name), toolResults: (body.messages ?? []).filter(m => m.role === "tool").map(m => m.content),
       question: Array.isArray(first?.content) ? first.content.find(part => part.type === "text")?.text : first?.content,
       last: typeof body.messages?.at(-1)?.content === "string" ? body.messages.at(-1).content : "(the first question)" });
@@ -75,7 +86,7 @@ createServer((request, response) => {
     response.write(": OPENROUTER PROCESSING\n\n");
     // A tool answer is given to the first question; a follow-up is answered in words.
     const tooled = TOOL_ANSWERS[mode] && !body.messages?.some(m => m.role === "tool") ? TOOL_ANSWERS[mode] : undefined;
-    const parts = tooled ?? (mode === "convert" ? COPIED : mode === "cut" ? ANSWER.slice(0, 2) : ANSWER);
+    const parts = tooled ?? (mode === "convert" ? COPIED : mode === "grade" ? GRADED : mode === "cut" ? ANSWER.slice(0, 2) : ANSWER);
     let index = 0;
     const next = () => {
       if (response.destroyed) return;

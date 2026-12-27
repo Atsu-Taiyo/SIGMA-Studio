@@ -1,9 +1,10 @@
 import Foundation
 import UIKit
 
-/// SIGMA AI for a lasso selection. The page asks with words, about the selection it was shown or about some strokes of
-/// the note; this side sends them with the picture and the sign-in to the gateway, and hands the answer back as it
-/// arrives (`sigma-ai` events). Both pictures are made here: no token, address or other picture leaves.
+/// SIGMA AI for a lasso selection or an answer written by hand. The page asks with words, about the selection it was
+/// shown, about some strokes of the note, or about both; this side sends them with the pictures and the sign-in to the
+/// gateway, and hands the answer back as it arrives (`sigma-ai` events). All pictures are made here: no token, address
+/// or other picture leaves.
 @MainActor
 final class SigmaAIRelay {
     weak var owner: NotebookController?
@@ -36,11 +37,14 @@ final class SigmaAIRelay {
             }
             // The formulas of a page may be read one after the other, each while the ones before it are still on their way.
             guard asking.count < 8 else { throw SharedFailure("RATE_LIMITED") }
-            asking[id] = Request(selection: body["writing"] == nil)
+            asking[id] = Request(selection: body["selection"] != nil)
             do {
-                let (request, generation) = try await request(actor, system: system, turns: turns, body)
+                let long = body["long"] as? Bool == true
+                let (request, generation) = try await request(actor, system: system, turns: turns, body, long: long)
                 guard asking[id] != nil else { throw SharedFailure("REQUEST_STOPPED") }
-                asking[id]?.task = Task { [weak self] in await self?.stream(request, id: id, generation: generation) }
+                asking[id]?.task = Task { [weak self] in
+                    await self?.stream(request, id: id, generation: generation, longest: (long ? SigmaAI.maxLongOutput : SigmaAI.maxOutput) * 8)
+                }
             } catch {
                 asking[id] = nil
                 throw error
@@ -64,9 +68,9 @@ final class SigmaAIRelay {
         }
     }
 
-    private func request(_ actor: String, system: String, turns: [[String: Any]], _ body: [String: Any]) async throws -> (URLRequest, Int) {
-        let picture = try await picture(body), tools = body["tools"] as? [[String: Any]] ?? []
-        let payload = try SigmaAI.body(system: system, turns: turns, picture: picture, tools: tools)
+    private func request(_ actor: String, system: String, turns: [[String: Any]], _ body: [String: Any], long: Bool) async throws -> (URLRequest, Int) {
+        let pictures = try await pictures(body), tools = body["tools"] as? [[String: Any]] ?? []
+        let payload = try SigmaAI.body(system: system, turns: turns, pictures: pictures, tools: tools, long: long)
         let (gateway, generation) = try current(actor)
         let authorization = try await signIn(actor, generation)
         var request = URLRequest(url: gateway.appendingPathComponent("chat/completions"))
@@ -91,7 +95,7 @@ final class SigmaAIRelay {
         return authorization
     }
 
-    private func stream(_ request: URLRequest, id: String, generation: Int) async {
+    private func stream(_ request: URLRequest, id: String, generation: Int, longest: Int) async {
         var received = 0
         var pending = ""
         var flushed = Date()
@@ -131,7 +135,7 @@ final class SigmaAIRelay {
                 switch reader.read(line) {
                 case .text(let text)?:
                     received += text.count
-                    guard received <= SigmaAI.maxOutput * 8 else { flush(); send(["end": "interrupted"]); return }
+                    guard received <= longest else { flush(); send(["end": "interrupted"]); return }
                     pending += text
                     if Date().timeIntervalSince(flushed) > 0.06 { flush() }
                 case .building?: flush(); send(["building": true])
@@ -149,23 +153,26 @@ final class SigmaAIRelay {
         }
     }
 
-    /// What the question is about. The page names it, and does not give a picture itself.
-    private func picture(_ body: [String: Any]) async throws -> Data {
-        guard let writing = body["writing"] as? String else {
+    /// What the question is about: the selection first, then the strokes. The page names it, and does not give a picture itself.
+    private func pictures(_ body: [String: Any]) async throws -> [Data] {
+        let writing = body["writing"] as? String
+        var pictures = [Data]()
+        if writing == nil || body["selection"] != nil {
             // Only the selection the page was shown: its picture was made here, with the closed tapes left out.
             guard let selection = body["selection"] as? String, let owner, owner.selectionID == selection,
                   let image = owner.selectionImage, let picture = Self.picture(image) else { throw SharedFailure("SELECTION_GONE") }
-            return picture
+            pictures.append(picture)
         }
+        guard let writing else { return pictures }
         // Strokes of the note: what lies around, between or under them on the page is not in the picture.
         guard writing.utf8.count <= SigmaAI.maxWriting else { throw SharedFailure("INVALID_REQUEST") }
-        let drawn = await Task.detached(priority: .userInitiated) { () -> Data? in
-            guard let own = try? JSONDecoder().decode(Handwriting.self, from: Data(writing.utf8)),
-                  let image = InkPicture.whole(own.strokes, longest: SigmaAI.maxPicture) else { return nil }
-            return UIImage(cgImage: image).pngData()
+        let drawn = await Task.detached(priority: .userInitiated) { () -> [Data]? in
+            guard let own = try? JSONDecoder().decode(Handwriting.self, from: Data(writing.utf8)) else { return nil }
+            let images = own.rows.map { InkPicture.rows(own.strokes, $0, longest: SigmaAI.maxPicture) } ?? InkPicture.whole(own.strokes, longest: SigmaAI.maxPicture).map { [$0] }
+            return images?.compactMap { UIImage(cgImage: $0).pngData() }
         }.value
-        guard let drawn else { throw SharedFailure("INVALID_REQUEST") }
-        return drawn
+        guard let drawn, !drawn.isEmpty else { throw SharedFailure("INVALID_REQUEST") }
+        return pictures + drawn
     }
 
     /// The selection as sent: no wider than `SigmaAI.maxPicture`, on white.

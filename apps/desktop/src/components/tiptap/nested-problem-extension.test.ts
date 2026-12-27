@@ -14,7 +14,7 @@ import {
   LayoutSectionExtension,
 } from "@/components/tiptap/sigma-doc-container-extensions";
 import { SigmaDocTextAttrs } from "@/components/tiptap/sigma-doc-text-attributes";
-import type { ProblemDisplayFilter } from "@/features/rendering/core";
+import type { ProblemDisplay, ProblemDisplayFilter } from "@/features/rendering/core";
 import type { TextFlowBlock } from "@/features/text-editing";
 
 const editors: Editor[] = [];
@@ -52,7 +52,7 @@ function boxedProblem(extra: Record<string, unknown> = {}, lead: unknown[] = [])
 
 /** 箱の編集面と同じ構成。`display` は編集面が `getProblemDisplay` で渡す値。 */
 function createBoxEditor(
-  display: { current: ProblemDisplayFilter | undefined },
+  display: { current: ProblemDisplay | undefined },
   problem: { extra?: Record<string, unknown>; lead?: unknown[] } = {},
 ) {
   const editor = new Editor({
@@ -128,6 +128,14 @@ describe("problems nested in a box under the display filter (設定 > 表示)", 
     editor.view.dispatch(editor.state.tr.setMeta(nestedProblemLayoutKey, true));
     editor.view.dispatch(editor.state.tr.delete(solution.from, solution.to));
     expect(editor.state.doc.eq(before)).toBe(false);
+  });
+
+  it("keeps the solution of a problem whose answer space stays, and lets it be written in", () => {
+    const editor = createBoxEditor({ current: { ...ONLY_PROBLEM, answerSpaces: new Set(["boxed"]) } });
+
+    expect(areaElement(editor, "solution").style.display).toBe("");
+    editor.view.dispatch(editor.state.tr.insertText("追記", textRangeOf(editor.state.doc, "解答").to));
+    expect(solutionText(editor)).toContain("解答追記");
   });
 
   it("moves the problem number to the first area it shows", () => {

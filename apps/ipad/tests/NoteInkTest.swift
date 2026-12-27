@@ -12,6 +12,7 @@ enum NoteInkTest {
         try strokes()
         parts()
         picture()
+        rows()
         rest()
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("note-ink-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -92,6 +93,40 @@ enum NoteInkTest {
         precondition(whole([]) == nil && whole(fraction + [[(0, 0), (1e9, 1e9)]]) == nil)
         let damaged = Handwriting.Stroke(id: "", x: nil, y: nil, on: nil, data: "AQAC"), good = Handwriting.Stroke(id: "", x: nil, y: nil, on: nil, data: data([.zero]))
         precondition(InkPicture.whole([good, damaged], longest: 1280) == nil && InkPicture.whole([good], longest: 1280) != nil)
+    }
+
+    /// The rows of an answer for SIGMA AI, which calls them by the numbers printed beside them.
+    static func rows() {
+        func strokes(_ paths: [[(Double, Double)]]) -> [Handwriting.Stroke] { paths.map { .init(id: "", x: nil, y: nil, on: nil, data: data($0.map { CGPoint(x: $0.0, y: $0.1) })) } }
+        func pixel(_ image: CGImage, _ x: CGFloat, _ y: CGFloat) -> UInt8 { CFDataGetBytePtr(image.dataProvider!.data!)![Int(y) * image.bytesPerRow + Int(x)] }
+        /// How many dark points there are in a part of a picture.
+        func dark(_ image: CGImage, _ xs: Range<Int>, _ ys: Range<Int>) -> Int { ys.reduce(0) { sum, y in sum + xs.filter { pixel(image, CGFloat($0), CGFloat(y)) < 64 }.count } }
+        // One over one, and a one below it which begins further to the right. The ones are 30 high, and drawn 1.78 times as large.
+        let fraction = [[(1130.0, 810.0), (1130, 840)], [(1100, 850), (1160, 850)], [(1130, 860), (1130, 890)]], one = [[(1150.0, 905.0), (1150, 935)]]
+        let two = InkPicture.rows(strokes(fraction + one), [3, 1], longest: 1280)!, image = two[0], scale = 96 / 54.0, inside = 76 + 32
+        precondition(two.count == 1 && image.width == Int((CGFloat(inside) + 60 * scale + 32).rounded(.up)))
+        // Everything has its place in the row, and the rows stand apart, however close together they were written.
+        let first = 32 + 80 * scale, second = first + 32
+        precondition(image.height == Int((second + 30 * scale + 32).rounded(.up)))
+        precondition(pixel(image, CGFloat(inside) + 30 * scale, 32 + 15 * scale) < 64 && pixel(image, CGFloat(inside) + 10 * scale, 32 + 40 * scale) < 64 && pixel(image, CGFloat(inside) + 10 * scale, 32 + 15 * scale) == 255)
+        precondition(pixel(image, CGFloat(inside) + 50 * scale, second + 15 * scale) < 64 && pixel(image, CGFloat(inside) + 30 * scale, second + 15 * scale) == 255)
+        // Between them runs a light line, and each has its number before the dark one.
+        precondition((150...200).contains(pixel(image, 200, first + 16)) && pixel(image, 76, 5) < 64 && pixel(image, 76, CGFloat(image.height) - 5) < 64)
+        precondition(dark(image, 30..<72, 0..<Int(first)) > 40 && dark(image, 30..<72, Int(second)..<image.height) > 40 && dark(image, 0..<30, 0..<image.height) == 0)
+        // Long answers go on in the next picture. None is larger than it may be, and there are not more of them than one looks at.
+        func ladder(_ count: Int) -> [Handwriting.Stroke] { strokes((0..<count).map { row in [(100.0, Double(row) * 50), (100, Double(row) * 50 + 30)] }) }
+        for (count, most) in [(10, 1), (30, 3), (120, 8)] {
+            let long = InkPicture.rows(ladder(count), Array(repeating: 1, count: count), longest: 1280)!
+            precondition((most == 1 ? 1...1 : 2...most).contains(long.count) && long.allSatisfy { $0.height <= 1280 && $0.width <= 1280 }, "\(count) rows in \(long.count) pictures")
+        }
+        // What does not fit, however wide or high it is, is smaller by itself, and leaves the others as large as they were.
+        let figure = strokes([[(100, 2000), (100, 9000)]]), long = strokes([[(100, 9100), (5000, 9100)]])
+        let mixed = InkPicture.rows(ladder(10) + figure + long, Array(repeating: 1, count: 12), longest: 1280)!, alone = InkPicture.rows(ladder(10), Array(repeating: 1, count: 10), longest: 1280)!
+        precondition(mixed.map(\.height) == [alone[0].height, 1280, mixed[2].height] && mixed.map(\.width) == [alone[0].width, alone[0].width, 1280])
+        // A row of which something is missing would be another one.
+        let all = strokes(fraction + one), damaged = Handwriting.Stroke(id: "", x: nil, y: nil, on: nil, data: "AQAC")
+        for counts in [[], [4, 0], [3], [3, 2], [-1, 5], [Int.max, 1], [1, 1, 1, 1, 1]] { precondition(InkPicture.rows(all, counts, longest: 1280) == nil, "\(counts)") }
+        precondition(InkPicture.rows(all + [damaged], [3, 2], longest: 1280) == nil && InkPicture.rows([], [], longest: 1280) == nil)
     }
 
     static func rest() {

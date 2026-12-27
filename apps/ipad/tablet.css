@@ -7,6 +7,9 @@
   --note-bar:92px;
   /* What the settings of the tool take of an edge of the screen (`Islands.tsx`): their place there, and as much as lies around it. */
   --dock-room:calc(48px + var(--space-sm));
+  /* What SIGMA AI takes at the right of the screen in landscape (`AiPanel.tsx`), and how high its sheet gets in portrait where one goes on writing beside it. */
+  --ask-room:calc(min(400px,42vw) + var(--space-sm));
+  --ask-sheet:min(44dvh,480px);
   --primary:var(--text-primary);
   --accent:var(--text-primary);
   --primary-600:var(--text-primary);
@@ -283,9 +286,33 @@
   background:var(--surface); border:1px solid var(--border-subtle); border-radius:var(--radius-dialog); box-shadow:var(--shadow-floating);
 }
 /* Beside the panel, not under it, what floats over the paper. */
-@media (orientation:landscape) { body:has(.tablet-ask) .notebook-islands { right:calc(min(400px,42vw) + var(--space-sm)); } }
+@media (orientation:landscape) { body:has(.tablet-ask) :is(.notebook-islands, .problem-display-chip-root) { right:var(--ask-room); } }
 @media (orientation:portrait) {
   .tablet-ask { top:auto; left:var(--space-sm); width:auto; max-height:min(56dvh,560px); }
+  .tablet-ask[data-beside] { max-height:var(--ask-sheet); }
+}
+/* It may lie over what the app takes a picture of. */
+[data-notebook-picture] .tablet-ask { visibility:hidden !important; }
+/* Where one goes on writing beside it, the paper makes room, as for the settings of the tool: in landscape the page fits beside the
+   panel, and in portrait the end of the note is pulled out above the sheet. */
+@media (orientation:landscape) {
+  body:has(.tablet-ask[data-beside]) .app-shell .editor-canvas { scroll-padding-right:var(--ask-room); }
+  body:has(.tablet-ask[data-beside]) .app-shell:has(> .notebook-tools[data-dock=right]) .editor-canvas { scroll-padding-right:calc(var(--ask-room) + var(--dock-room)); }
+  body:has(.tablet-ask[data-beside]) .tablet-editor .app-shell[data-notebook] :is(.page-stack:not(.whiteboard-page-stack), .page-glass) {
+    /* eslint-disable-next-line design-system/spacing-token -- 紙は拡大の倍率で描かれるので、右のパネルの幅も倍率で割り、画面の上でいつも同じ幅を空ける。倍率で割った余白を表すトークンは無い */
+    padding-right:calc(var(--ask-room) / var(--editor-zoom,1) + var(--overlay-bleed-x,0px));
+  }
+  body:has(.tablet-ask[data-beside]) .tablet-editor .app-shell[data-notebook]:has(> .notebook-tools[data-dock=right]) :is(.page-stack:not(.whiteboard-page-stack), .page-glass) {
+    /* eslint-disable-next-line design-system/spacing-token -- 紙は拡大の倍率で描かれるので、右のパネルと島の幅も倍率で割り、画面の上でいつも同じ幅を空ける。倍率で割った余白を表すトークンは無い */
+    padding-right:calc((var(--ask-room) + var(--dock-room)) / var(--editor-zoom,1) + var(--overlay-bleed-x,0px));
+  }
+}
+@media (orientation:portrait) {
+  body:has(.tablet-ask[data-beside]) .app-shell .editor-canvas { scroll-padding-bottom:calc(var(--ask-sheet) + var(--bottom-room) + var(--dock-room)); }
+  body:has(.tablet-ask[data-beside]) .tablet-editor .app-shell[data-notebook] :is(.page-stack:not(.whiteboard-page-stack), .page-glass) {
+    /* eslint-disable-next-line design-system/spacing-token -- 紙は拡大の倍率で描かれるので、下のシートの高さも倍率で割り、最後の行をシートの上まで引き出せるようにする。倍率で割った余白を表すトークンは無い */
+    padding-bottom:calc((var(--ask-sheet) + var(--bottom-room) + var(--dock-room)) / var(--editor-zoom,1));
+  }
 }
 .tablet-ask button[data-size] { min-width:44px; min-height:44px; }
 .tablet-ask-head { display:flex; align-items:center; gap:var(--space-sm); padding:var(--space-sm) var(--space-sm) var(--space-sm) var(--space-lg); border-bottom:1px solid var(--border-subtle); }
@@ -324,6 +351,40 @@
 .tablet-ask-compose > .tablet-ask-muted { order:1; }
 .tablet-ask-prompts { flex:none; display:flex; gap:var(--space-sm); overflow-x:auto; }
 .tablet-ask-prompts button { flex:none; border-radius:var(--radius-round); }
+/* What was found in an answer: whether it is right, then what there is to put right, each with the row it is in as it is named on
+   the paper. One thing is parted from the next by a line. */
+.tablet-grade-said { display:flex; flex-direction:column; gap:var(--space-sm); font-size:14px; line-height:1.75; user-select:text; }
+:is(.tablet-grade-said, .tablet-grade-problems, .tablet-grade-findings, .tablet-grade-more) .ai-stream-render > * { margin-block:0; }
+.tablet-grade-verdict { display:flex; align-items:flex-start; gap:var(--space-sm); margin:0; font-size:16px; font-weight:650; line-height:1.5; }
+/* As high as a line, so that it stands in the middle of the first one. */
+.tablet-grade-verdict > svg { flex:none; height:1.5em; color:var(--text-secondary); }
+.tablet-grade-verdict[data-result=correct] > svg, .tablet-grade-rows > li[data-state=OK] > small > svg { color:var(--success); }
+.tablet-grade-verdict[data-result=gap] > svg, .tablet-grade-rows > li[data-state=CARRIED] > small > svg { color:var(--warning); }
+.tablet-grade-verdict[data-result=wrong] > svg, .tablet-grade-rows > li[data-state=NG] > small > svg { color:var(--danger); }
+.tablet-grade-question { margin:0; font-weight:650; }
+.tablet-grade-problems, .tablet-grade-findings, .tablet-grade-rows { margin:0; padding:0; list-style:none; }
+.tablet-grade-problems { display:grid; margin-inline:calc(var(--space-md) * -1); }
+.tablet-grade-problems button { justify-content:flex-start; width:100%; font-size:14px; font-weight:400; }
+.tablet-grade-problems button > strong { flex:none; font-weight:650; color:var(--text-primary); }
+.tablet-grade-problems button > .ai-stream-render { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.tablet-grade-findings { font-size:14px; line-height:1.75; user-select:text; }
+.tablet-grade-findings > li { display:flex; flex-direction:column; gap:var(--space-sm); padding:var(--space-md) 0; border-top:1px solid var(--border-subtle); }
+.tablet-grade-findings > li:last-child { padding-bottom:0; }
+/* It looks as the name of the row does on the paper, and shows where that is. A finger has 44pt to press it. */
+.tablet-grade-findings button.tablet-grade-at[data-size] {
+  position:relative; min-width:0; min-height:0; padding:2px var(--space-sm); border-color:transparent; border-radius:var(--radius-round); line-height:1.5;
+  color:var(--danger); background:var(--danger-soft);
+}
+.tablet-grade-at::after { content:""; position:absolute; inset:-11px -4px; }
+.tablet-grade-row { padding:var(--space-sm) var(--space-md); border-radius:var(--radius-control); background:var(--surface-soft); overflow-x:auto; }
+.tablet-grade-hint > strong { font-size:12px; font-weight:650; color:var(--text-secondary); }
+/* What opens further below begins where the text begins. */
+:is(.tablet-grade-findings, .tablet-grade-more) button[aria-expanded] { min-height:44px; margin-inline-start:calc(var(--space-sm) * -1); font-size:12px; color:var(--text-secondary); touch-action:manipulation; }
+.tablet-grade-more { display:grid; padding-top:var(--space-xs); border-top:1px solid var(--border-subtle); font-size:14px; line-height:1.75; }
+.tablet-grade-rows { counter-reset:row; }
+.tablet-grade-rows > li { counter-increment:row; display:grid; grid-template-columns:24px minmax(0,1fr) auto; align-items:baseline; gap:var(--space-sm); padding:var(--space-xs) 0; }
+.tablet-grade-rows > li::before { content:counter(row); color:var(--text-secondary); font-size:12px; text-align:right; }
+.tablet-grade-rows > li > small { display:inline-flex; align-items:center; gap:var(--space-xs); font-size:12px; color:var(--text-secondary); white-space:nowrap; }
 @container (max-width:800px) {
   .tablet-folders { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .tablet-folders, .tablet-notes, .tablet-mini { column-gap:var(--space-md); }
@@ -392,6 +453,8 @@
 .page-canvas[data-text-boxes] :is([data-overlay-shape-id], .notebook-shape-editor, .page-running-direct-editor) .ProseMirror { user-select:text; }
 /* The button of a problem is as large on the screen at every zoom, and keeps its corner (`sizeProblemButtons`). Without a mouse to point with it is also seen as long as the problem is written in. */
 .tablet-editor .problem-action-button { transform-origin:right top; }
+/* It stands in one row with the number of the problem and 「採点」 beside it (`GradeMarks.tsx`). In a frame it keeps clear of the line. */
+.tablet-editor .problem-area-flow-unit:not(.with-frame) > .problem-action-button { top:0; }
 .tablet-editor .problem-area-flow-unit:focus-within > .problem-action-button { opacity:1; pointer-events:auto; }
 /* The button of a problem, a box or code comes as soon as a finger is on the text there. Were it wholly transparent until then, the iPad would take it for a menu which opens
    under a pointer, and the tap for no more than the pointer: no click would come, and only a second tap would put the caret there (`ContentChangeObserver::isVisuallyHidden` of

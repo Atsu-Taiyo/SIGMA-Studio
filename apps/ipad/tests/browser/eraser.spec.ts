@@ -277,10 +277,6 @@ test("解答を隠しているとき、隠れた書き込みは消えず、そ�
   const problem = { type: "problem", id: "q1", tags: [], lead: [], hints: [], prompt: [text("ask", "第1問を解け。"), text("ask_b", LONG)], solution: [text("answer", "答え1は次の通り。"), text("answer_b", LONG)] };
   await open(page, sample([text("top", "はじめに"), problem, text("last", "おわり")], [
     geo("by-ask", "rectangle", [560, 130], [70, 44], {}, { anchor: { type: "block", blockId: "ask", dy: 0 } }), geo("by-answer", "rectangle", [560, 210], [70, 44], {}, { anchor: { type: "block", blockId: "answer", dy: 0 } })], "2.1"));
-  await button(page, "その他").tap();
-  await button(page, "問題と解答の表示").tap();
-  await page.getByRole("switch", { name: "解答", exact: true }).tap();
-  await page.keyboard.press("Escape");
   await expect(page.locator(".editor-canvas .page-canvas").first()).not.toContainText("答え1");
   const settings = await openEraser(page);
   await expect(settings.locator("section").last().locator("p")).toHaveText("1ページ目の手書きと図形がすべて消えます。文字、写真、表、グラフなどは残ります。いま隠している部分の書き込みも残ります。");

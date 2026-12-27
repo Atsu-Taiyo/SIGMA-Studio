@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { pull, touch } from "./fingers";
 import { openInApp, savedInApp } from "./fixtures";
-import { library } from "./material";
+import { kept, library, showSolutions } from "./material";
 import { addPage, atRest, button, geo, glyph, line, LONG, nothingComes, open, openTransfer, pencil, pick, reopen, sample, saved, settled, shape, shapesOf, sheetsOf, strokes, stylus, text, writeAt, type At } from "./notebook";
 import { everything } from "./one-finger";
 import { asked, ORIGIN, take } from "./placing";
@@ -599,7 +599,7 @@ test.describe("次の紙に書くと、ふつうのページになる", () => {
     await page.getByRole("radio", { name: "方眼" }).click();
     await button(page, "その他").click();
     await expect.poll(async () => sheetsOf(await saved(page)).map(sheet => sheet.background)).toEqual(["lines", "grid"]);
-    expect(await label(page)).toBe("2/2");
+    await expect.poll(() => label(page)).toBe("2/2");
   });
 
   test("消しゴムの「このページを消す」は、白紙を見ているときに前のページを消さない", async ({ page }) => {
@@ -616,6 +616,28 @@ test.describe("次の紙に書くと、ふつうのページになる", () => {
   });
 });
 
+test("解答を隠したまま白紙を出して解いても、すべて表示に戻すと、書いたものは最後のページの同じ所にある", async ({ page }, info) => {
+  await library(page, info, [], undefined, [{ type: "problem", id: "q", tags: [], lead: [], prompt: [text("ask", LONG)], hints: [], solution: Array.from({ length: 30 }, (_, i) => text("answer" + i, LONG)) }]);
+  await button(page, "書く").tap();
+  expect(await toEnd(page)).toMatchObject({ pages: 1 });
+  await pullUp(page, 2);
+  await toEnd(page);
+  await stylus(page, line(300, 500, 400, 520));
+  await expect.poll(async () => (await kept(page)).length).toBe(1);
+  const place = async () => {
+    const [stroke] = await kept(page), { x, y } = await shape(page, stroke.id), paper = (await page.locator(surface + " .page-backdrop .a4-page-sheet").last().boundingBox())!;
+    return [Math.round(x - paper.x), Math.round(y - paper.y)];
+  };
+  const [x, y] = await place();
+  await showSolutions(page);
+  // The finger on the switch was one on the paper as well.
+  await rested(page);
+  const { pages } = await toEnd(page);
+  expect(pages).toBe(3);
+  const [toX, toY] = await place();
+  expect(Math.abs(toX - x) + Math.abs(toY - y)).toBeLessThanOrEqual(2);
+});
+
 test.describe("次の紙を出さない所", () => {
   test("ホワイトボードでは、終わりを過ぎても何も出ない", async ({ page }) => {
     await openInApp(page, everything({ board: true }));
@@ -624,23 +646,18 @@ test.describe("次の紙を出さない所", () => {
     await expect(page.locator(".notebook-next")).toHaveCount(0);
   });
 
-  test("問題の解答を隠している間は何も出ず、すべて表示に戻すと出る", async ({ page }, info) => {
+  test("問題を隠して解答だけを見ている間は何も出ない", async ({ page }, info) => {
     await library(page, info, [], undefined, [text("top", LONG), { type: "problem", id: "q", tags: [], lead: [], prompt: [text("ask", LONG)], hints: [], solution: [text("answer", LONG)] }]);
+    await showSolutions(page);
     await button(page, "その他").tap();
     await button(page, "問題と解答の表示").tap();
-    await page.getByRole("switch", { name: "解答", exact: true }).tap();
+    await page.getByRole("switch", { name: "問題", exact: true }).tap();
     await page.keyboard.press("Escape");
-    const chip = page.locator("[data-problem-display-chip]");
-    await expect(chip).toBeVisible();
+    await expect(page.locator("[data-problem-display-chip]")).toContainText("解答・コメントだけを表示中");
     const part = await toEnd(page);
     await pull(page, MIDDLE, [0, -500]);
     same(await rested(page), part);
     await expect(page.locator(".notebook-next")).toHaveCount(0);
-    await chip.getByRole("button", { name: "すべて表示に戻す" }).tap();
-    await expect(chip).toHaveCount(0);
-    const { pages } = await toEnd(page);
-    await pull(page, MIDDLE, [0, -500]);
-    await rested(page, pages + 1);
   });
 });
 

@@ -159,10 +159,6 @@ test("すべて置き換えると、箱は文字に合った大きさになり�
 
 test("隠している解答の文字は、置き換えても変わらない", async ({ page }, info) => {
   await library(page, info, [], undefined, [{ type: "problem", id: "q", tags: [], lead: [], prompt: [text("ask", "関数を求めよ。")], hints: [], solution: [text("answer", "関数は次の通り。")] }, text("last", "関数")]);
-  await button(page, "その他").tap();
-  await button(page, "問題と解答の表示").tap();
-  await page.getByRole("switch", { name: "解答", exact: true }).tap();
-  await touch(page, 20, 700);
   await search(page, "関数");
   await expect(count(page)).toHaveText("2 件");
   await press(page, "置換を開く");

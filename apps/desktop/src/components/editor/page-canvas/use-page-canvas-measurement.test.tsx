@@ -407,6 +407,23 @@ describe("connecting figures to the lines of the body", () => {
       expect(commit).toHaveBeenCalledOnce();
       expect(lineOf("fixed")).toEqual({ index: 0, dy: 5 });
     });
+
+    // 島が開いて本文の大きさが変わるなど、その字体を読んでいる間に紙面を測り直しても、本文の字体は揃ったまま。
+    it("does not wait for them either when the text was measured again meanwhile", async () => {
+      await open(); load(); await resized(); await flushFrames(); await quiet();
+      expect(commit).not.toHaveBeenCalled();
+      await press();
+      expect(commit).toHaveBeenCalledOnce();
+      expect(lineOf("fixed")).toEqual({ index: 0, dy: 5 });
+    });
+
+    it("waits when the text is another one by then, whose own letters may be on their way", async () => {
+      await open(); load();
+      const { pageDocument } = inputs.content;
+      inputs = { ...inputs, content: { ...inputs.content, pageDocument: { ...pageDocument, content: structuredClone(pageDocument.content) } } };
+      await act(async () => render()); await flushFrames(); await press();
+      expect(commit).not.toHaveBeenCalled();
+    });
   });
 
   it("hangs no figure on the text of another page while the pages have changed places and are not measured yet", async () => {

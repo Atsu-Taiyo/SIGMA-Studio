@@ -4,7 +4,7 @@ import { InkRoom } from "../../../desktop/tests/helpers/ink-room";
 import { ShareService } from "../../../desktop/tests/helpers/share-service";
 import type { SigmaDocument } from "../../../desktop/src/features/document";
 import { appendSheet } from "../../../desktop/src/lib/notebook";
-import { quadratic, twoRows, withLines, word } from "./hand";
+import { quadratic, twoRows, withLines, word } from "../../../desktop/tests/helpers/hand";
 import { button, finger, formula, geo, lasso, line, openTransfer, pencil, pick, ready, sample, setEraser, settled, shape, shapesOf, stored, stylus, text, type Lasso } from "./notebook";
 import { TabletApp, type Account } from "./tablet-app";
 

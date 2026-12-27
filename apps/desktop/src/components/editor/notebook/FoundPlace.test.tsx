@@ -57,9 +57,9 @@ const figures = (places: Record<string, number>) =>
   ({ boundsById: new Map(Object.entries(places).map(([id, y]) => [id, { x: 0, y, w: 100, h: 20 }])) }) as unknown as ResolvedOverlayView;
 
 const NONE: ReadonlySet<string> = new Set();
-function Note({ found, view = figures({}), hidden = NONE, ...more }: { found?: { query: string }; view?: ResolvedOverlayView } & Partial<Pick<Parameters<typeof FoundPlace>[0], "pan" | "handwriting" | "hidden">>) {
+function Note({ found, view = figures({}), hidden = NONE, hiddenBlocks = NONE, showAll = () => {}, ...more }: { found?: { query: string }; view?: ResolvedOverlayView } & Partial<Pick<Parameters<typeof FoundPlace>[0], "pan" | "handwriting" | "hidden" | "hiddenBlocks" | "showAll">>) {
   usePublishPageView({ current: canvas }, view);
-  return found && <FoundPlace surface={surface} doc={doc} found={found} hidden={hidden} {...more}/>;
+  return found && <FoundPlace surface={surface} doc={doc} found={found} hidden={hidden} hiddenBlocks={hiddenBlocks} showAll={showAll} {...more}/>;
 }
 /** Opens the note at the place with these words. */
 const open = (query: string, more: Partial<Parameters<typeof Note>[0]> = {}) => {
@@ -196,6 +196,19 @@ it("says that the words are hidden now, or gone, and waits for the rest of a lon
   canvas.removeAttribute("data-body-loading");
   await wait(4000);
   expect(told).toEqual(["見つかりません", "見つかった所は、いま隠している部分にあります"]);
+});
+
+it("shows what is hidden when the words are in it: text, a figure, or handwriting", async () => {
+  const showAll = vi.fn(() => { place({ y: 100, data: { sigmaDocId: "intro" }, html: "二次関数のグラフ" }); });
+  open("二次", { hiddenBlocks: new Set(["other"]), showAll });
+  await wait(100);
+  expect(showAll).not.toHaveBeenCalled();
+  open("関数", { hiddenBlocks: new Set(["intro"]), showAll });
+  await wait(100);
+  expect([showAll.mock.calls.length, marks()]).toEqual([1, [[20, 100, 20]]]);
+  open("注記", { hidden: new Set(["label"]), showAll });
+  open("手書", { hidden: new Set(["w3"]), showAll, view: written(1500), handwriting: (_, tell) => { tell([SHEET], false); return () => {}; } });
+  expect(showAll).toHaveBeenCalledTimes(3);
 });
 
 it("moves a board, which does not scroll", async () => {

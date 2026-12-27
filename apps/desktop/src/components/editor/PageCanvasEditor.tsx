@@ -74,10 +74,11 @@ import {
   displayCanvasSize,
   displayToModel,
   getVisibleOverlayShapes,
-  isProblemAreaDisplayed,
+  displaysProblemArea,
   isProblemDisplayFiltered,
   pageIndexAtDisplayPoint,
   pageOrigin,
+  showsProblemArea,
   type PageArrangementMode,
 } from "@/features/rendering/core";
 import {
@@ -155,7 +156,7 @@ import {
   resolveLayoutColumnResizeHandleAt,
   type DragIndex,
 } from "./page-canvas/block-drag-dom";
-import { hasBreakBefore,PROBLEM_AREA_ORDER,problemAreaDraftKey,shouldShowProblemArea } from "./page-canvas/block-ops";
+import { hasBreakBefore,PROBLEM_AREA_ORDER,problemAreaDraftKey } from "./page-canvas/block-ops";
 import { shouldHandleBlockSelectionDelete } from "./page-canvas/block-selection-keyboard-policy";
 import { shouldKeepBlockSelectionOnPagePointerDown } from "./page-canvas/block-selection-pointer-policy";
 import { resolveBodyPointerRoute } from "./page-canvas/body-pointer-routing";
@@ -825,7 +826,7 @@ const {
   // 表示で隠している領域は「追加」に出さない (足しても紙面に出ず、何も起きなかったように見える)。
   const contextMenuHiddenAreas = contextMenuProblemNode
     ? getHiddenOptionalProblemAreas(contextMenuProblemNode)
-      .filter((area) => !problemDisplay || isProblemAreaDisplayed(problemDisplay, area))
+      .filter((area) => !problemDisplay || displaysProblemArea(problemDisplay, contextMenuProblemNode.id, area))
     : [];
   const contextMenuBlock = bodyContextMenu ? findBlock(pageDocument, bodyContextMenu.blockId) : null;
   const activeBodyContextMenu = bodyContextMenu && contextMenuBlock && isBodyContextMenuBlock(contextMenuBlock)
@@ -2827,7 +2828,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
     }
 
     if (block.type === "problem") {
-      const area = PROBLEM_AREA_ORDER.find((candidate) => shouldShowProblemArea(block, candidate, problemDisplay));
+      const area = PROBLEM_AREA_ORDER.find((candidate) => showsProblemArea(block, candidate, problemDisplay));
       if (area) {
         openProblemActionMenu(block.id, area, handleElement);
       }

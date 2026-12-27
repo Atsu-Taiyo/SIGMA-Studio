@@ -13,6 +13,8 @@ type Message = Record<string, string> & { action: string; operation?: string; id
 interface Sheet { sheets: "reference" | "artwork"; width: number; height: number; scale: number; words: string[]; others: string[] }
 /** What the page asks the converter of the app for (`Import.swift`): a file of the person, the begin of an import, and a note which came of it. */
 interface Conversion { pick?: string[]; begin?: string; path?: string[]; json?: string }
+/** A picture of the paper which the page had taken for something it does itself (`purpose`): the figures which were wholly in it, and what of the screen lay over it. */
+interface Pictured { id: string; purpose: string; figures: string[]; over: string[] }
 /** A TeX project of the page (`TexProject.swift`): its paper, its sheets, and what was saved of it. */
 export interface TexProject { width: number; height: number; sheets: Sheet[]; name?: string; sources?: Record<string, string>; ended?: boolean }
 /** The script with which the app reads the words of a note, without a page (`NoteTexts.swift`). */
@@ -47,6 +49,7 @@ export class TabletApp {
   /** What the page asked SIGMA AI, and which of it was stopped (`SigmaAIRelay.swift`). The test answers with `sigma-ai`. */
   readonly asked: { request: string; actorId: string; system: string; turns: { role: string; text: string }[]; selection?: string; writing?: string }[] = [];
   readonly stopped: string[] = [];
+  readonly pictured: Pictured[] = [];
   /** The notes whose words the page asked for. */
   readonly read: string[] = [];
   /** The notes of which the app has not read the handwriting yet (`NoteInk.swift`). */
@@ -175,7 +178,23 @@ export class TabletApp {
       const found = [...this.notes].find(([, json]) => (JSON.parse(json) as SigmaDocument).docId === id);
       if (found) await this.open(found[0]);
     }
+    if (action === "question" && message.purpose) await this.picture(message.purpose, message.rect as unknown as DOMRect);
     if (action === "tabs") await this.tab(message);
+  }
+  /** The app takes a picture of what is on the screen there, and tells the page of it (`NotebookController.ask`). */
+  private async picture(purpose: string, rect: DOMRect) {
+    const seen = await this.page.evaluate(({ x, y, width, height }) => {
+      const right = Math.min(x + width, innerWidth), bottom = Math.min(y + height, innerHeight), left = Math.max(x, 0), top = Math.max(y, 0);
+      const boxes = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(el => el.checkVisibility({ visibilityProperty: true })).map(el => ({ el, box: el.getBoundingClientRect() }));
+      return {
+        figures: boxes(".tablet-editor:not([hidden]) .page-canvas [data-overlay-shape-id]:not([data-ink-brush])").flatMap(({ el, box }) => box.left >= left - 1 && box.top >= top - 1 && box.right <= right + 1 && box.bottom <= bottom + 1 ? el.dataset.overlayShapeId! : []),
+        over: boxes(".tablet-ask, .notebook-islands > *, .notebook-actions, [data-notebook-control], .notebook-grade-mark, .notebook-wrong-row").flatMap(({ el, box }) => box.width && box.left < right && box.right > left && box.top < bottom && box.bottom > top ? el.className : []),
+      };
+    }, rect);
+    const id = `picture-${this.pictured.length + 1}`;
+    this.pictured.push({ id, purpose, ...seen });
+    await this.emit("sigma-picture-taken", null);
+    await this.emit("sigma-question", { id, purpose });
   }
   private async tab({ operation, id, shared, actor, name }: Message) {
     if (operation === "shared") {

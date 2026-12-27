@@ -56,7 +56,8 @@ function listLines(list: unknown, depth: number, lines: string[]): void {
   }
 }
 
-function blocksLines(blocks: unknown): string[] {
+/** The lines of some blocks, for whoever reads them as text. */
+export function blocksLines(blocks: unknown): string[] {
   return Array.isArray(blocks) ? blocks.flatMap((block) => blockLines(block)) : [];
 }
 

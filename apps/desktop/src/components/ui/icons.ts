@@ -4,10 +4,10 @@ import {
   Beaker, Bold, Bookmark, BookOpen, Braces, BringToFront, Building2, Camera, ChartColumnBig, ChartSpline, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, CircleCheck, CircleDashed,
   ClipboardCopy, ClipboardPaste, Clock3, CloudDownload, Code, Columns3, Copy, Cpu, Crop, Crosshair, Cuboid, Download, Droplets, Ellipsis, Eraser, ExternalLink, Eye,
   FileCode, FileCog, FileDown, FileImage, FilePen, FilePlus, FileQuestion, FileText, FlaskConical, FlipHorizontal2, FlipVertical2, Folder, FolderInput, FolderOpen, FolderPlus, FolderSync, Funnel, Globe, Grid3x3, GripVertical, Group,
-  Highlighter, Image as ImageIcon, Italic, Keyboard, Lasso, Layers, LayoutGrid, LayoutTemplate, Library, Link, Link2, List, ListChevronsUpDown, ListOrdered, ListPlus, Loader2, Lock, LockOpen, LogIn, LogOut,
+  Highlighter, Image as ImageIcon, Italic, Keyboard, Lasso, Layers, LayoutGrid, LayoutTemplate, Library, Link, Link2, List, ListChecks, ListChevronsUpDown, ListOrdered, ListPlus, Loader2, Lock, LockOpen, LogIn, LogOut,
   MapPin, Maximize2, Merge, MessageSquare, MessageSquarePlus, MessagesSquare, Minus, MinusCircle, Move, MoveDown, MoveUp, NotebookPen, PackagePlus, PaintBucket, Palette, PanelBottom, PanelLeft, PanelLeftClose, PanelLeftOpen, PanelRight, PanelTop, PanelTopOpen,
   Pencil, PenLine, PenTool, Pilcrow, Pin, Play, Plus, PlusCircle, Pointer, Presentation, Printer, Puzzle, Quote, Radical, RectangleVertical, Redo2, RefreshCw, Replace, RotateCcw, RotateCw, Rows3, Scan, ScanEye, ScanText, Search, SearchX, SendToBack, SeparatorHorizontal, Settings, Settings2,
-  Shapes, Share, Share2, ShieldCheck, Sigma, Slash, SlidersHorizontal, Sparkles, Split, Square, SquareDashed, SquareFunction, SquarePlus, TableOfContents, Tablet, Trash2, TrendingUp, Type, Underline, Undo2, Ungroup, UserPen, Users, Video, X, Zap,
+  Shapes, Share, Share2, ShieldCheck, Sigma, Slash, SlidersHorizontal, Sparkles, Split, Square, SquareDashed, SquareFunction, SquarePlus, TableOfContents, Tablet, Trash2, TrendingUp, Triangle, Type, Underline, Undo2, Ungroup, UserPen, Users, Video, X, Zap,
   createLucideIcon, type LucideIcon, type LucideIconNode,
 } from "lucide-react";
 import type { ParseKeys } from "i18next";
@@ -284,6 +284,7 @@ export const ICONS = {
   insertInBody: { picture: ArrowDownToLine, word: ["editor", "notebook.insert"] },
   /** 数式の絵は Σ だが、これは SIGMA AI の印 (黒い丸の Σ) の隣に並び、見分けが付かないので、根号にする。 */
   toMath: { picture: Radical, word: ["editor", "notebook.toMath"] },
+  grade: { picture: ListChecks, word: ["editor", "notebook.grade"] },
   references: { picture: Link2, word: ["editor", "notebook.references"] },
   copyPlace: { picture: Link, word: ["editor", "notebook.copyPlace"] },
   pastePlace: { picture: ClipboardPaste, word: ["editor", "notebook.pastePlace"] },
@@ -320,6 +321,11 @@ export const ICONS = {
   loading: { picture: Loader2 },
   elsewhere: { picture: ExternalLink },
   play: { picture: Play },
+  /** 答案に付ける印。○ は正解、点線の ○ は途中まで合っている、△ は答えは合っていて途中に直す所がある、× は間違い。 */
+  gradeCorrect: { picture: Circle },
+  gradeUnfinished: { picture: CircleDashed },
+  gradeGap: { picture: Triangle },
+  gradeWrong: { picture: X },
 } as const satisfies Record<string, { picture: LucideIcon; filled?: true; word?: Word }>;
 
 export type IconName = keyof typeof ICONS;

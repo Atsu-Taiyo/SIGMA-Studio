@@ -11,8 +11,8 @@ import type {
 } from "@/features/document";
 import {
   emptyProblemAreaEditorBlockId,
-  shouldShowProblemArea,
-  type ProblemDisplayFilter,
+  showsProblemArea,
+  type ProblemDisplay,
 } from "@/features/rendering/core";
 
 import type { TextFlowBlock } from "../model";
@@ -41,7 +41,7 @@ export function resolveTextFlowBoundaryDelete(
   content: SigmaBlock[],
   request: TextFlowBoundaryDeleteInput,
   /** 紙面に出している問題の領域 (設定 > 表示)。キャレットは描かれている領域にだけ送る。 */
-  problemDisplay?: ProblemDisplayFilter,
+  problemDisplay?: ProblemDisplay,
 ): TextFlowBoundaryDeleteResult | null {
   const resolveProblemEdge = (block: SigmaBlock | null, edge: "start" | "end") => (
     resolveDisplayedProblemEdge(block, edge, problemDisplay)
@@ -180,14 +180,14 @@ interface ProblemEdgeFocus {
 function resolveDisplayedProblemEdge(
   block: SigmaBlock | null,
   edge: "start" | "end",
-  problemDisplay: ProblemDisplayFilter | undefined,
+  problemDisplay: ProblemDisplay | undefined,
 ): ProblemEdgeFocus | null {
   if (!block || block.type !== "problem") {
     return null;
   }
 
   const problem: ProblemNode = block;
-  const areas = PROBLEM_AREA_ORDER.filter((area) => shouldShowProblemArea(problem, area, problemDisplay));
+  const areas = PROBLEM_AREA_ORDER.filter((area) => showsProblemArea(problem, area, problemDisplay));
   const area = edge === "end" ? areas.at(-1) : areas[0];
   if (!area) {
     return null;

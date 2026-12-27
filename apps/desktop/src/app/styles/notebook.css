@@ -224,7 +224,7 @@
 .notebook-rubbed { display: contents; }
 /* While the app takes a picture of what the lasso went around, only the page is seen: the colored sheet is not part of
    the note. Each of its layers has `data-color-sheet`, and what else a part of it has on the paper is in `data-part-sheet`. */
-[data-notebook-picture] :is([data-notebook-control], [data-color-sheet], [data-part-sheet], .notebook-selection, .notebook-chrome, .notebook-loop, .notebook-ring, .notebook-pointer, .notebook-live[data-hover], .notebook-menu, .overlay-shape-context-menu, [data-graph-settings-panel], .notebook-video, .notebook-reference-mark) {
+[data-notebook-picture] :is([data-notebook-control], [data-color-sheet], [data-part-sheet], .notebook-selection, .notebook-chrome, .notebook-loop, .notebook-ring, .notebook-pointer, .notebook-live[data-hover], .notebook-menu, .overlay-shape-context-menu, [data-graph-settings-panel], .notebook-video, .notebook-reference-mark, .notebook-grade-mark, .notebook-wrong-row) {
   visibility: hidden !important;
 }
 /* The text which the question is about is still written in. */
@@ -571,6 +571,28 @@ button.notebook-eraser-size[data-icon-only=true][data-size] { width:44px; height
 .notebook-reference-mark[aria-expanded=true] { color: var(--text-primary); opacity: 1; }
 .notebook-reference-mark:not([data-notebook-control]) { pointer-events: auto; }
 @media print { .notebook-reference-mark { display: none; } }
+/* The button beside a problem which has the answer to it graded (`GradeMarks.tsx`). It is no part of the paper either, and quieter
+   than what is printed there. */
+.editor-canvas button.notebook-grade-mark[data-size] {
+  position: absolute; z-index: var(--z-page-floating); transform-origin: 0 0; touch-action: manipulation;
+  color: var(--text-secondary); border-color: var(--border-subtle); border-radius: var(--radius-round);
+}
+.notebook-grade-mark:not([data-notebook-control]) { pointer-events: auto; }
+/* A finger has more around it than is seen. */
+.notebook-grade-mark::after { content: ""; position: absolute; inset: -7px -4px; }
+/* A row of an answer to look at again: a line under it with its name at the end, or below the end where the paper has no room after it.
+   It is as thin on the screen at every zoom, and the pencil writes over it. */
+.notebook-wrong-row {
+  position: absolute; z-index: calc(var(--z-page-floating) - 2); pointer-events: none;
+  transform: translateY(calc(3px * var(--mark-scale))); border-top: calc(2px * var(--mark-scale)) solid var(--danger);
+}
+.notebook-wrong-row > span {
+  position: absolute; left: 100%; bottom: 0; transform-origin: 0 100%; transform: scale(var(--mark-scale)); white-space: nowrap;
+  padding: 2px var(--space-sm); border-radius: var(--radius-round); font-size: 11px; font-weight: 650; line-height: 1.4;
+  color: var(--danger); background: var(--danger-soft);
+}
+.notebook-wrong-row[data-below] > span { left: auto; right: 0; bottom: auto; top: 100%; transform-origin: 100% 0; }
+@media print { .notebook-grade-mark, .notebook-wrong-row { display: none; } }
 .notebook-reference-text { display: grid; min-width: 0; }
 .notebook-reference-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notebook-reference-text > small { color: var(--text-secondary); font-size: 12px; }

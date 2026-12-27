@@ -1,5 +1,6 @@
-import type { SigmaDocument } from "../../../desktop/src/features/document";
-import { addInkStrokes, createInkStroke } from "../../../desktop/src/lib/notebook-ink";
+import type { SigmaDocument } from "@/features/document";
+import type { InkLine } from "@/features/drawing";
+import { addInkStrokes, createInkLine, createInkStroke } from "@/lib/notebook-ink";
 
 /**
  * Letters as a hand writes them: each a few strokes, in a square from the top of a high letter (0) to its foot (1). They
@@ -39,17 +40,21 @@ export const quadratic = (x: number, y: number): Line[] => [
 /** Two equations, one below the other. */
 export const twoRows = (x: number, y: number): Line[] => [...word("x+y=5", x, y, 32), ...word("2x-y=1", x, y + 56, 32)];
 
+/** The pencil gives a point every few millimeters, and rounds the corners on its way. */
+const asWritten = (line: Line) => line.flatMap(([x, y], i) => {
+  const [nx, ny] = line[i + 1] ?? [x, y], count = i < line.length - 1 ? 5 : 1;
+  return Array.from({ length: count }, (_, k) => ({ x: x + (nx - x) * k / count, y: y + (ny - y) * k / count }));
+});
+/** These lines as they lie on the paper. */
+export const inked = (lines: readonly Line[]): InkLine[] => lines.map(line => createInkLine(asWritten(line), "pen", "#1e263b", 2.5));
+
 /** The note with these lines in its handwriting, on one of its sheets or on the board. */
 export function withLines(doc: SigmaDocument, lines: Line[], { color = "#1e263b", id = "hand", brush = "pen" as "pen" | "highlighter", sheet = 0 } = {}): SigmaDocument {
   const board = doc.pageLayout?.preset === "whiteboard", sheets = doc.content.filter(block => block.type === "pageSection");
   const base = board || sheets.length ? doc : { ...doc, content: [{ type: "pageSection", id: "sheet-hand" } as SigmaDocument["content"][number], ...doc.content] };
   const sectionId = sheets[sheet]?.id ?? "sheet-hand";
   return addInkStrokes(base, lines.map((line, n) => {
-    // The pencil gives a point every few millimeters, and rounds the corners on its way.
-    const points = line.flatMap(([x, y], i) => {
-      const [nx, ny] = line[i + 1] ?? [x, y], count = i < line.length - 1 ? 5 : 1;
-      return Array.from({ length: count }, (_, k) => ({ x: x + (nx - x) * k / count, y: y + (ny - y) * k / count }));
-    });
+    const points = asWritten(line);
     return { ...createInkStroke(points, brush, color, brush === "pen" ? 2.5 : 21, board ? undefined : { type: "sheet", sectionId, leaf: 0, dx: points[0].x, dy: points[0].y }), id: `${id}-${n}` };
   }));
 }

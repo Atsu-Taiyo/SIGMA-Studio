@@ -128,9 +128,10 @@ test("a rectangle which is pulled around figures looks as in the editor of the m
   await editor.keyboard.press("Escape"); await editor.mouse.click(...await margin(editor));
   const [from, to] = await onPaper(editor, PULLED);
   await editor.keyboard.down("ControlOrMeta");
-  await editor.mouse.move(...from); await editor.mouse.down(); await editor.mouse.move(...to, { steps: 6 });
+  await editor.mouse.move(...from); await editor.mouse.down();
+  // What takes the mouse here comes onto the page with the press, and only then follows it.
   await expect(editor.locator(box)).toBeVisible();
-  // It is seen from the first step on.
+  await editor.mouse.move(...to, { steps: 6 });
   await settled(editor);
   const there = await look(editor, box);
   await editor.mouse.up(); await editor.keyboard.up("ControlOrMeta");
@@ -153,9 +154,12 @@ test("the points of a line which is placed point by point look as in the editor 
   await editor.keyboard.press("Escape"); await editor.mouse.click(...await margin(editor));
   await editor.getByRole("button", { name: "線", exact: true }).click();
   await editor.getByRole("menuitem", { name: "折れ線", exact: true }).click();
+  // Before that a press goes to the text.
+  await expect(editor.locator(".overlay-canvas-editor.inserting")).toBeVisible();
   for (const at of await onPaper(editor, POINTS)) await editor.mouse.click(...at);
   const [next, first] = await onPaper(editor, [NEXT, POINTS[0]]);
   await editor.mouse.move(...next, { steps: 4 });
+  await settled(editor);
   const going = await look(editor, marks);
   await editor.mouse.move(...first, { steps: 4 });
   await expect(editor.locator(marks + ".close-target")).toHaveCount(1);

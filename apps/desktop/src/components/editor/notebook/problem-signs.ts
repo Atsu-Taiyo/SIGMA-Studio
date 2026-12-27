@@ -6,6 +6,8 @@ import type { ScreenPoint } from "./views";
 export const PROBLEM_BUTTON = ".problem-action-button";
 /** The names of the parts of a problem, at the left of the paper. */
 const NAME = ".problem-area-side-note > span";
+/** What has the answer to a problem graded, at its right (`GradeMarks.tsx`). */
+export const GRADE_MARK = ".notebook-grade-mark";
 /** As much of the screen as a finger needs for each of them. */
 const FINGER_PX = 44;
 const room = (size: number) => Math.max(0, FINGER_PX - size);
@@ -30,13 +32,13 @@ export function sizeProblemButtons(canvas: HTMLElement, scale: number) {
 }
 
 /**
- * What a problem shows of itself beside its text, at a place on the screen: one of the `buttons`, or the name of a part. A finger
+ * What a problem shows of itself beside its text, at a place on the screen: one of the `buttons`, the name of a part, or what has its answer graded. A finger
  * has a room around it, which does not go over the text, and where the rooms of two meet it means the nearer one. The pencil
  * and a mouse mean what they are on. It measures all names of the note: not for each stroke (`useHeldMenu`).
  */
 export function problemSign(canvas: HTMLElement, { x, y }: ScreenPoint, byFinger: boolean, buttons: readonly HTMLElement[]): HTMLElement | undefined {
   let nearest: { sign: HTMLElement; far: number } | undefined;
-  for (const sign of [...buttons, ...canvas.querySelectorAll<HTMLElement>(NAME)]) {
+  for (const sign of [...buttons, ...canvas.querySelectorAll<HTMLElement>(`${NAME}, ${GRADE_MARK}`)]) {
     const { left, right, top, bottom } = sign.getBoundingClientRect(), button = buttons.includes(sign);
     const beside = byFinger ? room(right - left) : 0, above = byFinger ? room(bottom - top) / 2 : 0;
     if (right === left) continue;

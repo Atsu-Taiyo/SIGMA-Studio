@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { touch } from "./fingers";
 import { filledNote, openInApp } from "./fixtures";
-import { library, note as noteIn } from "./material";
-import { bodyOf, button, glyph, listPlaces, LONG, open, reopen, sample, saved, text, writeAt } from "./notebook";
+import { library, note as noteIn, showSolutions } from "./material";
+import { atRest, bodyOf, button, glyph, listPlaces, LONG, open, reopen, sample, saved, text, writeAt } from "./notebook";
 
 /** Bookmarks on the pages of a note: put there from the bar and from the list of pages, and listed alone. */
 const LANDSCAPE = { width: 1194, height: 834 };
@@ -171,7 +171,11 @@ test("解答を隠して枚数が変わっても、しおりは同じ問題の�
     solution: Array.from({ length: 10 }, (_, i) => text(`answer${n}-${i}`, `答え${n}。` + LONG)) });
   await library(page, info, [], undefined, [1, 2, 3, 4, 5].map(problem));
   await show(page);
-  const third = await pageOf(page, "第3問"), all = await listed(page);
+  // It opens with the problems alone, on fewer pages.
+  const pages = async () => (await listed(page)).split(" ").length, fewer = await atRest(page, pages);
+  await showSolutions(page);
+  await expect.poll(pages).toBeGreaterThan(fewer);
+  const all = await atRest(page, pages), third = await pageOf(page, "第3問");
   expect(third).toBeGreaterThan(2);
   await mark(page, third).tap();
   await expect.poll(() => starred(page)).toBe(third + "*");
@@ -180,7 +184,7 @@ test("解答を隠して枚数が変わっても、しおりは同じ問題の�
   await button(page, "問題と解答の表示").tap();
   const answers = page.getByRole("switch", { name: "解答", exact: true });
   await answers.tap();
-  await expect.poll(async () => (await listed(page)).split(" ").length).toBeLessThan(all.split(" ").length);
+  await expect.poll(pages).toBeLessThan(all);
   const now = await pageOf(page, "第3問");
   expect(now).toBeLessThan(third);
   await expect.poll(() => starred(page)).toBe(now + "*");
@@ -189,7 +193,7 @@ test("解答を隠して枚数が変わっても、しおりは同じ問題の�
   await mark(page, 1).tap();
   await expect.poll(() => starred(page)).toBe("1*");
   await page.locator("[data-problem-display-chip]").getByRole("button", { name: "すべて表示に戻す" }).tap();
-  await expect.poll(async () => (await listed(page)).split(" ").length).toBe(all.split(" ").length);
+  await expect.poll(pages).toBe(all);
   await expect.poll(() => starred(page)).toBe("1*");
   for (let i = 0; i < 2; i++) await button(page, "取り消す").tap();
   await expect.poll(() => starred(page)).toBe(third + "*");

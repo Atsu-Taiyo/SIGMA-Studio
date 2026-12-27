@@ -4,7 +4,8 @@ import {
   type TextFlowBoxFragmentSourceLayout,
 } from "@/components/editor/TextFlowEditor";
 import {
-  type ProblemDisplayFilter,
+  showsProblemArea,
+  type ProblemDisplay,
   type TextFlowColumnBlockLayout,
 } from "@/features/rendering/core";
 import {
@@ -39,7 +40,6 @@ import {
   PROBLEM_AREA_ORDER,
   problemAreaBlocksForEditor,
   problemAreaDraftKey,
-  shouldShowProblemArea,
 } from "./block-ops";
 import { getFlowExtensionNodeId, splitTextFlowBlocksByInlineContent } from "./inline-content-composition";
 import type { FlowUnitLayout, RenderUnit } from "./types";
@@ -120,7 +120,7 @@ export function buildRenderUnits(
   previousChunks: ChunkBoundaryState | null = null,
   pinnedChunkAnchors: ReadonlySet<string> | null = null,
   headingNumbering?: HeadingNumberingConfig,
-  problemDisplay?: ProblemDisplayFilter,
+  problemDisplay?: ProblemDisplay,
   pinnedLeadingBlockIds: ReadonlyMap<string, readonly string[]> | null = null,
   problemNumbers: ReadonlyMap<string, number> = getProblemNumberMap(content),
 ): RenderUnit[] {
@@ -236,9 +236,9 @@ export function problemToAreaUnits(
   problem: ProblemNode,
   index?: number,
   problemNumber?: number,
-  problemDisplay?: ProblemDisplayFilter,
+  problemDisplay?: ProblemDisplay,
 ): RenderUnit[] {
-  const areas = PROBLEM_AREA_ORDER.filter((area) => shouldShowProblemArea(problem, area, problemDisplay));
+  const areas = PROBLEM_AREA_ORDER.filter((area) => showsProblemArea(problem, area, problemDisplay));
   const frameAreas = areas.filter(isProblemFrameArea);
   const firstFrameArea = frameAreas[0];
   const lastFrameArea = frameAreas.at(-1);

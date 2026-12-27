@@ -3,6 +3,7 @@ import "../../../desktop/tests/electron/node-mathlive";
 import { ShareService } from "../../../desktop/tests/helpers/share-service";
 import { FALLBACK_FORMULAS, SAMPLE_TITLE, texExportSampleMaterial } from "../../../desktop/tests/electron/tex-export.fixture";
 import { TEX_FONT_FILES } from "../../../desktop/src/lib/tex-project/source";
+import { showSolutions } from "./material";
 import { openTransfer, ready, transfer } from "./notebook";
 import { TabletApp, type Account } from "./tablet-app";
 
@@ -18,6 +19,8 @@ async function start(page: Page) {
   await tablet.start();
   await page.getByRole("button", { name: new RegExp(`^${SAMPLE_TITLE}(?! の操作)`) }).click();
   await ready(page);
+  // What is written out is what one sees.
+  await showSolutions(page);
   await openTransfer(page, "出力する", "TeX");
   await expect(surface(page)).toHaveAttribute("data-paged-surface-state", "ready");
   return tablet;

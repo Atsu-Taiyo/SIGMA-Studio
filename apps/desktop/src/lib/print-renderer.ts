@@ -16,7 +16,7 @@ import {
   WHITEBOARD_BASE_CELL_PX,
 } from "@/features/document";
 import { getShapesVisualBounds, resolveShapeAnchorPositions } from "@/features/drawing";
-import { collectProblemDisplayHiddenShapeIds, isProblemDisplayFiltered, type ProblemDisplayFilter } from "@/features/rendering/core";
+import { collectProblemDisplayHiddenShapeIds, isProblemDisplayFiltered, type ProblemDisplay } from "@/features/rendering/core";
 
 import { collectBlocksById, collectProblemAreaBlockLocations, isEmptyTopLevelTextFlowBlock, type ProblemAreaBlockLocation } from "@/lib/document-tree";
 import { resolveDocumentTitle } from "@/lib/document-title";
@@ -39,7 +39,7 @@ export function getPrintableDocument(
   document: SigmaDocument,
   profileName: OutputProfileName,
   t: Translate<"print"> = DEFAULT_PRINT_TRANSLATE,
-  problemDisplay?: ProblemDisplayFilter,
+  problemDisplay?: ProblemDisplay,
 ): SigmaDocument {
   const sourceDocument = omitEmptyOutputOverlays(ensurePageLayout(document));
   if (isWhiteboardPageLayout(sourceDocument.pageLayout)) {
@@ -129,7 +129,7 @@ function collectNodeIds(content: readonly SigmaBlock[]): Set<string> {
 export function hidesContent(
   source: SigmaDocument,
   printable: SigmaDocument,
-  problemDisplay?: ProblemDisplayFilter,
+  problemDisplay?: ProblemDisplay,
 ): boolean {
   if (problemDisplay && isProblemDisplayFiltered(problemDisplay)) return true;
   const shownBlockIds = collectVisibleBlockIds(printable.content);
@@ -279,17 +279,18 @@ export function shouldRenderHint(profile: OutputProfile): boolean {
   return profile.showHints === true;
 }
 
-function filterBlock<T extends SigmaBlock>(block: T, profile: OutputProfile, display?: ProblemDisplayFilter): T[] {
+function filterBlock<T extends SigmaBlock>(block: T, profile: OutputProfile, display?: ProblemDisplay): T[] {
   if (block.type === "boxBlock" || block.type === "quote") return [{ ...block, blocks: block.blocks.flatMap((child) => filterBlock(child, profile, display)) }];
   if (block.type === "layoutSection") return [{ ...block, children: block.children.flatMap((child) => filterBlock(child, profile, display)) }];
   if (block.type === "problem") {
+    const solution = shouldRenderSolution(profile) || display?.answerSpaces?.has(block.id);
     return [
       {
         ...block,
         answer: shouldRenderAnswer(profile) ? block.answer : undefined,
         lead: display?.problem === false ? [] : block.lead.flatMap((child) => filterBlock(child, profile, display)),
         prompt: display?.problem === false ? [] : block.prompt.flatMap((child) => filterBlock(child, profile, display)),
-        solution: shouldRenderSolution(profile) ? block.solution.flatMap((child) => filterBlock(child, profile, display)) : [],
+        solution: solution ? block.solution.flatMap((child) => filterBlock(child, profile, display)) : [],
         hints: shouldRenderHint(profile) ? block.hints.flatMap((child) => filterBlock(child, profile, display)) : [],
       },
     ];
@@ -330,7 +331,7 @@ function filterPageLayoutOverlay(
   pageLayout: PageLayout | undefined,
   visibleBlockIds: Set<string>,
   problemAreaBlockLocations: Map<string, ProblemAreaBlockLocation>,
-  problemDisplay?: { content: readonly SigmaBlock[]; filter: ProblemDisplayFilter },
+  problemDisplay?: { content: readonly SigmaBlock[]; filter: ProblemDisplay },
 ): PageLayout | undefined {
   const overlay = pageLayout?.overlay;
   if (!pageLayout || !overlay?.overlaySnapshot) {

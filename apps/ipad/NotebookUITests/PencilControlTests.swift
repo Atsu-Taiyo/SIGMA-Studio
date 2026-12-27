@@ -42,6 +42,9 @@ final class PencilControlTests: UXMeasure {
         press("新しく作る"); press("ノート"); press("作成")
         XCTAssertTrue(control("書く").waitForExistence(timeout: 20))
         sleep(2)
+        pen()
+    }
+    private func pen() {
         if !isOn("書く") { press("書く") }
         if !isOn("ボールペン") { press("ボールペン") }
     }
@@ -248,6 +251,38 @@ final class PencilControlTests: UXMeasure {
         press(at: at(700, 700)); sleep(1)
         press("取り消す"); sleep(1); shot("k-formula-4")
         XCTAssertEqual(Double(ink(written)), Double(before), accuracy: 40, "one step brings the handwriting back")
+    }
+
+    /// A material opens without its solution, is solved on the paper and graded: with the button beside the problem, and after the lasso
+    /// went around the answer. The stand-in finds the first row wrong (`grade`).
+    func testAnAnswerIsGraded() throws {
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+        func reads(_ text: String) -> Bool { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists }
+        try reachSigmaAI()
+        start(with: #"""
+        {"type":"problem","id":"q_1","tags":[],"lead":[],"prompt":[{"type":"paragraph","id":"q_1_a","children":[{"type":"text","text":"方程式 "},{"type":"mathInline","id":"m_1","tex":"2x+1=7","display":"inline"},{"type":"text","text":" を解け。"}]}],"hints":[],"solution":[{"type":"paragraph","id":"q_1_s","children":[{"type":"text","text":"両辺から1を引いて "},{"type":"mathInline","id":"m_2","tex":"2x=6","display":"inline"}]}]},{"type":"paragraph","id":"p_1","children":[{"type":"text","text":""}]}
+        """#, named: "確認テスト")
+        guard let mark = shown("問1を採点", within: 30)?.frame else { return XCTFail("the button beside the problem") }
+        XCTAssertTrue(reads("を解け")); XCTAssertFalse(reads("両辺から"), "the solution is not given away")
+        sleep(1); pen()
+        // 2x = 8, and below it x = 4.
+        let x = CGFloat(150), y = mark.maxY + 80, z = y + 70
+        pencil([[at(x, y+8), at(x+12, y), at(x+22, y+10), at(x, y+34), at(x+24, y+34)], [at(x+36, y+12), at(x+54, y+34)], [at(x+54, y+12), at(x+36, y+34)],
+                [at(x+74, y+18), at(x+94, y+18)], [at(x+74, y+28), at(x+94, y+28)],
+                [at(x+130, y+4), at(x+116, y+2), at(x+114, y+12), at(x+130, y+22), at(x+126, y+34), at(x+114, y+32), at(x+116, y+20), at(x+130, y+4)],
+                [at(x+36, z+12), at(x+54, z+34)], [at(x+54, z+12), at(x+36, z+34)], [at(x+74, z+18), at(x+94, z+18)], [at(x+74, z+28), at(x+94, z+28)],
+                [at(x+124, z), at(x+112, z+22), at(x+134, z+22)], [at(x+126, z+10), at(x+126, z+36)]])
+        let written = CGRect(x: x-10, y: y-10, width: 160, height: z-y+56), before = ink(written)
+        press("問1を採点"); expect("採点する", after: "問1を採点"); shot("k-grade-1")
+        press("採点する")
+        XCTAssertNotNil(shown("1行目に間違いがあります", within: 20), "the first row is wrong"); expect("符号のミス", after: "採点する"); sleep(1); shot("k-grade-2")
+        press("閉じる"); gone("1行目に間違いがあります", after: "閉じる"); sleep(1); shot("k-grade-3")
+        XCTAssertEqual(Double(ink(written)), Double(before), accuracy: 40, "the handwriting is as it was, where it was")
+        press("なげなわ")
+        if !isOn("自由に囲む") { press("自由に囲む") }
+        pencil([[at(x-30, y-20), at(x+170, y-20), at(x+170, z+56), at(x-30, z+56), at(x-30, y-18)]]); sleep(1)
+        press("採点")
+        XCTAssertNotNil(shown("1行目に間違いがあります", within: 20), "the answer in the lasso is one to the problem above it"); sleep(1); shot("k-grade-4")
     }
 
     /// Figures drawn, taken with a tap, changed and copied, and ink and figures taken together: with the pencil alone.
