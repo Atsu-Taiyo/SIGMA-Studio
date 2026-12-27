@@ -84,7 +84,7 @@ jobs:
           pnpm --filter @sigma-studio/desktop run test:e2e:export --perf-build --fully-parallel --shard=${{ matrix.shard }}/4 --workers=4 --retries=1 --reporter=list,json
         env:
           PWTEST_SHARD_WEIGHTS: "27:27:23:23"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: browser-report-${{ matrix.shard }}
@@ -93,7 +93,7 @@ jobs:
       # What the screen showed when a test fell, also when it passed at its second try (playwright.config.ts): a folder for each
       # try which fell, and nothing when none did. The number of the attempt is for a job which is run again: of two artifacts
       # with the same name, `gh run download` only gets the newest.
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: browser-e2e-${{ matrix.shard }}-${{ github.run_attempt }}
