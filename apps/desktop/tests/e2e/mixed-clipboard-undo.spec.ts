@@ -292,6 +292,10 @@ test("closes its 250ms window on the operation instead of the next edit", async 
   // 閉じてしまう。即時確定であることは `overlay-history-group.test.ts` の構造検査で押さえる。
   await openEditor(page);
   await pasteMixedSelection(page);
+  // 貼った複製は選ばれたままで、その操作の札は元の図形の上に出て、ほぼ覆うことがある (札の幅と段数は環境の字形で変わる)。
+  // 人と同じく、図形から離れた本文を押して選択を外してから元の図形を掴む。
+  await placeClipboardCaret(page, page.locator(`[data-sigma-doc-id="${TARGET_BLOCK_ID}"]`).first());
+  await expect(page.locator(".page-mode").first()).toHaveAttribute("data-overlay-editing", "false");
 
   const originalX = await savedShapeX(page, SHAPE_ID);
   await dragShape(page, SHAPE_ID, 90, 0);
