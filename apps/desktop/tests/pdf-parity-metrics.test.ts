@@ -469,7 +469,7 @@ describe("pdf-parity-metrics", () => {
     // Numerator and denominator glyphs match within 0.5px.
     const BAR_X0 = 341;
     const BAR_X1 = 431;
-    const drawBarPage = (bar: "editor" | "pdf" | "none" | "short-pdf" | "pdf-far"): PageImage => {
+    const drawBarPage = (bar: "editor" | "pdf" | "none" | "short-pdf" | "pdf-far" | "two-rules" | "one-rule", neighbourLuminance?: number): PageImage => {
       const width = 794;
       const height = 1123;
       const canvas = createCanvas(width, height);
@@ -493,6 +493,12 @@ describe("pdf-parity-metrics", () => {
         row(689, 76, 386);
       }
       if (bar === "pdf-far") row(694, 17);
+      if (bar === "two-rules" || bar === "one-rule") row(688, 17);
+      if (bar === "two-rules") row(690, 17);
+      if (neighbourLuminance !== undefined) {
+        ctx.fillStyle = `rgb(${neighbourLuminance}, ${neighbourLuminance}, ${neighbourLuminance})`;
+        ctx.fillRect(370, 692, 30, 1);
+      }
       return {
         pageIndex: 5,
         width,
@@ -525,6 +531,20 @@ describe("pdf-parity-metrics", () => {
 
     it("still fails when the PDF bar is only half as long", () => {
       const { imageDiff, verdict } = verdictFor(drawBarPage("short-pdf"));
+      expect(fractionLine(imageDiff)?.nonAaDiffPixels).toBeGreaterThan(40);
+      expect(verdict.failures.join("\n")).toContain("math-part:ML__frac-line");
+    });
+
+    it.each([17, 230])("accepts the blurred bar with an unchanged neighbouring stroke (%i luminance)", (luminance) => {
+      const imageDiff = comparePageImages(drawBarPage("editor", luminance), drawBarPage("pdf", luminance));
+      const verdict = evaluatePageParity(imageDiff, comparePageTextPositions(5, [], []), PAGE_PARITY_THRESHOLDS);
+      expect(fractionLine(imageDiff)?.nonAaDiffPixels).toBe(0);
+      expect(verdict.failures).toEqual([]);
+    });
+
+    it("still detects a missing bar when another rule shares its padded region", () => {
+      const imageDiff = comparePageImages(drawBarPage("two-rules"), drawBarPage("one-rule"));
+      const verdict = evaluatePageParity(imageDiff, comparePageTextPositions(5, [], []), PAGE_PARITY_THRESHOLDS);
       expect(fractionLine(imageDiff)?.nonAaDiffPixels).toBeGreaterThan(40);
       expect(verdict.failures.join("\n")).toContain("math-part:ML__frac-line");
     });
