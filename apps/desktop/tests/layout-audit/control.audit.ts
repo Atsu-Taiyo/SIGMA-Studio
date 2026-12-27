@@ -65,6 +65,30 @@ test("the screen detector names each seeded break with how far it is off", async
 });
 
 /**
+ * A card that is one button (a picture above its name: templates, materials, chemical structures) is as
+ * tall as its picture, so the control heights do not apply. A common `Button` stretched into such a card,
+ * a tall button without a picture, and a button whose picture is only an icon are still off.
+ */
+const CARDS = `
+  <style>${ROOT} body { margin: 0; font: 13px sans-serif; } button { display: block; padding: 0; border: 1px solid #ccc; background: #fff; font-size: 12px; }
+    .preview { display: grid; place-items: center; height: 108px; }
+    .tall { height: 64px; }
+  </style>
+  <button class="wide-card"><span class="preview" aria-hidden="true"><svg width="90" height="20"></svg></span><span>横長の絵</span></button>
+  <button class="image-card"><img alt="" width="90" height="100"><span>絵</span></button>
+  <button class="stretched" data-tone="secondary" data-size="md"><span class="preview" aria-hidden="true"><svg width="90" height="90"></svg></span><span>共通ボタン</span></button>
+  <button class="tall text-only">文字だけ</button>
+  <button class="tall with-icon"><span aria-hidden="true"><svg width="16" height="16"></svg></span><span>アイコン</span></button>`;
+
+test("a picture card is not held to the control heights, a stretched button still is", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 800 });
+  await page.setContent(CARDS);
+  const { issues } = await page.evaluate(measureScreen, { rules: RULES, exclude: MATERIAL_SELECTOR });
+  const off = issues.filter((issue) => /^(button|control)-height$/.test(issue.rule)).map((issue) => [issue.rule, issue.text]);
+  expect(off).toEqual([["button-height", "共通ボタン"], ["control-height", "文字だけ"], ["control-height", "アイコン"]]);
+});
+
+/**
  * A page as the editor lays it out, cut down: a scroll area shorter than the page (as on screen), and a
  * box whose piece is cut with the same kind of `clip-path` the app writes (`max()` with `%`).
  */

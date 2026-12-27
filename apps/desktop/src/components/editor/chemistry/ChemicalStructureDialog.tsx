@@ -65,12 +65,12 @@ export default function ChemicalStructureDialog({ onInsert, onClose, onDraw, tou
             const scale = choice ? Math.min(1.5, 300 / spec.width, 210 / spec.height)
               : Math.min(1.15, 168 / spec.width, 104 / spec.height);
             return (
-              <Button key={item.id} className={styles.template} aria-label={name} onClick={() => onInsert(spec)}>
+              <button key={item.id} type="button" className={styles.template} aria-label={name} onClick={() => onInsert(spec)}>
                 <span className={styles.preview} aria-hidden="true">
                   <ChemicalStructureView spec={spec} width={spec.width * scale} height={spec.height * scale} />
                 </span>
-                <span>{name}</span>
-              </Button>
+                <span className={styles.name}>{name}</span>
+              </button>
             );
           })}
         </div>
