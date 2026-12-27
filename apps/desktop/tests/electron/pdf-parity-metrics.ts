@@ -1424,39 +1424,53 @@ function thinRuleColumnsMatch(
   y1: number,
   isValid: (y: number) => boolean,
 ): boolean {
+  type Ink = { ink: number; moment: number };
   const column = (image: PageImage) => {
-    let ink = 0;
-    let moment = 0;
-    let runs = 0;
-    let previousInked = false;
+    const total: Ink = { ink: 0, moment: 0 };
+    const runs: Ink[] = [];
+    let run: Ink | undefined;
     for (let y = y0; y < y1; y += 1) {
       if (!isValid(y)) {
-        previousInked = false;
+        run = undefined;
         continue;
       }
       const o = (y * image.width + x) * 4;
       const darkness = 255 - (0.299 * image.rgba[o] + 0.587 * image.rgba[o + 1] + 0.114 * image.rgba[o + 2]);
-      // A white gap separates two strokes even if their total darkness and mean
-      // position happen to match one stroke. Use the page's existing ink cutoff.
-      const inked = darkness > 20;
-      if (inked && !previousInked) runs += 1;
-      previousInked = inked;
-      if (darkness <= 0) continue;
-      ink += darkness;
-      moment += darkness * (y + 0.5);
+      if (darkness > 0) {
+        total.ink += darkness;
+        total.moment += darkness * (y + 0.5);
+      }
+      // The page's existing ink cutoff distinguishes separate strokes in the
+      // padded region. Preserve each stroke's amount and position independently.
+      if (darkness > 20) {
+        if (!run) {
+          run = { ink: 0, moment: 0 };
+          runs.push(run);
+        }
+        run.ink += darkness;
+        run.moment += darkness * (y + 0.5);
+      } else {
+        run = undefined;
+      }
     }
-    return { ink, center: ink > 0 ? moment / ink : 0, runs };
+    return { total, runs };
+  };
+  const matches = (e: Ink, p: Ink) => {
+    const eInked = e.ink >= THIN_RULE_MIN_COLUMN_INK;
+    const pInked = p.ink >= THIN_RULE_MIN_COLUMN_INK;
+    if (!eInked || !pInked) return eInked === pInked;
+    return Math.abs(e.moment / e.ink - p.moment / p.ink) <= THIN_RULE_MAX_CENTER_SHIFT_PX
+      && Math.min(e.ink, p.ink) / Math.max(e.ink, p.ink) >= THIN_RULE_MIN_INK_RATIO;
   };
   const e = column(editor);
   const p = column(pdf);
-  // The padded region may include nearby lines or glyphs. Only suppress pixel
-  // differences when each column contains at most one distinguishable stroke.
-  if (e.runs > 1 || p.runs > 1) return false;
-  const eInked = e.ink >= THIN_RULE_MIN_COLUMN_INK;
-  const pInked = p.ink >= THIN_RULE_MIN_COLUMN_INK;
-  if (!eInked || !pInked) return eInked === pInked;
-  return Math.abs(e.center - p.center) <= THIN_RULE_MAX_CENTER_SHIFT_PX
-    && Math.min(e.ink, p.ink) / Math.max(e.ink, p.ink) >= THIN_RULE_MIN_INK_RATIO;
+  // Two separate strokes must correspond in order. A single remaining stroke
+  // cannot account for both merely because the combined ink totals are close.
+  if (e.runs.length > 1 || p.runs.length > 1) {
+    return e.runs.length === p.runs.length
+      && e.runs.every((run, index) => matches(run, p.runs[index]));
+  }
+  return matches(e.total, p.total);
 }
 
 function percentile(sorted: number[], p: number): number {
