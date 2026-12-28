@@ -36,7 +36,7 @@ overrides:
   '@electron/osx-sign>plist': 5.2.2
   '@electron/universal>plist': 5.2.2
 
-pnpmfileChecksum: sha256-u6xgGy4EG8rljk4kwKc5ARRTTSSWwgjR+rtZ8HSX/lM=
+pnpmfileChecksum: sha256-8fOq00y8ALlwdFORJoNvhnWT1PoIRIk8MK0hTgsoJIE=
 
 patchedDependencies:
   css-select@5.2.2: e168a28a0a36eba6e004ecf85927cd470eba11e3353dacbf143c6277f4562bd4
