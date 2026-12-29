@@ -1,32 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
-// Advisories that the dependency gate tolerates for a limited time.
-//
-// The remaining entry is approved by the repository owner. The separate
-// production audit applies no exceptions to shipped dependencies.
-// - minimatch: fixed in 11.0.1, but every consumer here (eslint,
-//   @eslint/config-array, @typescript-eslint/typescript-estree,
-//   app-builder-lib, @electron/universal) declares minimatch ^10 or ^9, and
-//   minimatch 11 changed matching semantics (empty path portions, patterns
-//   with several `**`, Windows drive and UNC paths). app-builder-lib and
-//   @electron/universal use it to decide which files go into the released
-//   macOS and Windows apps, so forcing 11 through `overrides` could change the
-//   shipped file set. That was not compared build against build on both
-//   platforms, so minimatch stays on the versions its consumers declare.
-//
-// `expires` is the last day (UTC) on which an entry applies. From the next day
-// on the entry is ignored and the gate fails again by itself; remove the entry
-// or renew it deliberately. An entry matches one advisory id of one package and
-// nothing else, so any other advisory is reported exactly as before.
-export const AUDIT_EXCEPTIONS = Object.freeze([
-  Object.freeze({
-    id: "GHSA-g3hv-75wg-m249",
-    package: "minimatch",
-    reason: "Development/build dependency only; the fix needs minimatch 11, outside every consumer's declared range.",
-    expires: "2026-12-31",
-  }),
-]);
+// Temporary exceptions require repository-owner approval. The production
+// audit never applies them. Each entry covers one advisory ID and package,
+// and expires after the named UTC date.
+// The former minimatch exception (GHSA-g3hv-75wg-m249, through 2026-12-31)
+// is no longer needed: the advisory is moderate and remains visible under
+// the existing warning policy. A future high/critical rating must fail.
+export const AUDIT_EXCEPTIONS = Object.freeze([]);
 
 const SEVERITIES = ["info", "low", "moderate", "high", "critical"];
 const BLOCKING_SEVERITIES = new Set(["high", "critical"]);
