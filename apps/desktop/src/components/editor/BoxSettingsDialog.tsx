@@ -144,9 +144,9 @@ export function BoxSettingsDialog({
   ));
   const uniformPadding = hasUniformPadding(padding) ? padding.top : undefined;
   const hasSubtitle = boxFrameHasSubtitle(resolvedFrame);
-  // 自作の枠では罫・地色・装飾は絵が決めるので、文字の色と太さだけを出す。
+  // 自作の枠でも、絵の外の空きと文字の色・太さは調整できる。
   const fields = boxFrameFields(resolvedFrame)
-    .filter((field) => !isCustom || ((field.group === "title" || field.group === "body") && field.id !== "titleBackgroundColor"));
+    .filter((field) => !isCustom || field.group === "margin" || ((field.group === "title" || field.group === "body") && field.id !== "titleBackgroundColor"));
   const decorationFields = fields.filter((field) => field.group === "decoration");
 
   const patchPadding = (side: keyof BoxSpacingPx, value: number) => {
@@ -379,6 +379,9 @@ export function BoxSettingsDialog({
                     )}
                   </>
                 )}
+                <Grid columns={2} gap="md">
+                  {renderFields(fields, "margin", onFrameChange, t)}
+                </Grid>
                 <ControlGroup label={t("box.titlePosition")}>
                   {([
                     ["l", t("box.titleLeft"), AlignLeft],

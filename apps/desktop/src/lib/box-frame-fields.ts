@@ -12,7 +12,7 @@ import type { BoxDecorationSpec, BoxFrameSpec } from "@/features/document";
  * この配列の順で、グループごとにまとめて描く。
  */
 
-export type BoxFrameFieldGroup = "surface" | "border" | "title" | "body" | "decoration";
+export type BoxFrameFieldGroup = "surface" | "border" | "margin" | "title" | "body" | "decoration";
 
 interface BoxFrameFieldBase {
   id: string;
@@ -82,6 +82,16 @@ export function boxFrameFields(frame: BoxFrameSpec): BoxFrameField[] {
       options: BOX_FRAME_BORDER_STYLES,
       patch: (value) => ({ borderStyle: normalizeBorderStyle(value) }),
     },
+    ...(["left", "right"] as const).map((side): BoxFrameLengthField => ({
+      kind: "length",
+      id: `marginPx.${side}`,
+      group: "margin",
+      value: frame.marginPx?.[side] ?? 0,
+      min: 0,
+      max: 400,
+      step: 1,
+      patch: (value) => ({ marginPx: { left: 0, right: 0, ...frame.marginPx, [side]: value } }),
+    })),
     {
       kind: "color",
       id: "titleColor",

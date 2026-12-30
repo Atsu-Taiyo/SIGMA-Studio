@@ -392,8 +392,7 @@
   --boxed-text-end-padding-x: 0.4em;
 }
 
-/* Fill/border tones for shade boxes. Plain custom properties so they cascade
-   onto the variant rule regardless of element type (editor mark or print span). */
+/* Share tones across editor marks and print spans. */
 
 [data-sigma-doc-boxed-tone="gray"] {
   --boxed-tone-fill: var(--doc-boxed-tone-gray-fill);
@@ -428,12 +427,14 @@
 
 .sigma-doc-box-block,
 .print-box-block {
-  /* A filled outer title must not turn a nested box's ordinary title white. */
+  /* Nested boxes start with their own title color and margins. */
   --sigma-doc-box-title-color: initial;
+  --box-margin: initial;
+  --box-margin-x: initial;
   position: relative;
   box-sizing: border-box;
-  width: 100%;
-  margin: var(--doc-box-margin);
+  width: calc(100% - var(--box-margin-x, 0px));
+  margin: var(--box-margin, var(--doc-box-margin));
   padding:
     var(--sigma-doc-box-padding-top, var(--doc-box-padding-y))
     var(--sigma-doc-box-padding-right, var(--doc-box-padding-x))
@@ -449,10 +450,7 @@
   box-shadow: var(--sigma-doc-box-shadow, none);
 }
 
-/*
- * 自作の枠の箱 (`frame.custom`)。問題の自作枠と同じ9分割で、値は `boxFrameStyleVars` が渡す (px)。
- * ページ・段をまたぐ箱は、どの面でも丸ごと描いて帯で切り抜くので、閉じた絵だけを使う。
- */
+/* 自作枠は boxFrameStyleVars の値 (px) で9分割。段やページをまたぐときも閉じた絵を帯で切り抜く。 */
 .sigma-doc-box-block.box-frame--custom,
 .print-box-block.box-frame--custom {
   --cf-top: 1;
