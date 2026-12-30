@@ -251,6 +251,14 @@ it("goes to what is written by hand where the text has no such words, once that 
   expect([marks(), told]).toEqual([[], []]);
 });
 
+it("goes to handwriting in a part which was hidden, once that part is shown", async () => {
+  const found = { query: "手書" }, note = (hidden: ReadonlySet<string>) => <Note found={found} view={written(1500)} hidden={hidden}
+    showAll={() => root.render(note(NONE))} handwriting={(_, tell) => { tell([SHEET], false); return () => {}; }}/>;
+  act(() => root.render(note(new Set(["w3"]))));
+  await wait(1000);
+  expect([told, marks()]).toEqual([[], [[-4, 1496, 108]]]);
+});
+
 it("says that what is written by hand is hidden now, or gone", async () => {
   const read: ReadHandwriting = (_, tell) => { tell([SHEET], false); return () => {}; };
   open("手書", { handwriting: read, view: written(1500), hidden: new Set(["w3"]) });
