@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { build } from "esbuild";
 import { afterEach, describe, expect, it } from "vitest";
-import { namesFromOutsideContract } from "../../../tests/helpers/server-contract";
+import { namesFromOutsideContract, statementsAtLoad } from "../../../tests/helpers/server-contract";
 
 /**
  * With every hash of `GET /contract` the same, the server runs the same code as the app (`formal/shared-sync`,
@@ -45,7 +45,11 @@ describe("the files the sharing server runs", () => {
       absWorkingDir: root, bundle: true, write: false, metafile: true, format: "esm", platform: "neutral", mainFields: ["module", "main"], packages: "external", logLevel: "silent",
     });
     const run = Object.entries(Object.values(metafile.outputs)[0].inputs).flatMap(([file, { bytesInOutput }]) => bytesInOutput > 0 ? [file] : []);
-    expect(run.filter((file) => !contract.includes(file) && !file.startsWith(MESSAGES) && file !== "<stdin>")).toEqual([]);
+    const outside = run.filter((file) => !contract.includes(file) && !file.startsWith(MESSAGES) && file !== "<stdin>");
+    // A constant worked out when the file is loaded changes nothing for the others; a statement of its own can.
+    expect(outside.filter((file) => statementsAtLoad(readFileSync(path.join(root, file), "utf8")).length > 0)).toEqual([]);
+    expect(statementsAtLoad('import "./x";\nexport const ratio = 4 / 3;\nexport function f() { ratio; }\nregistry.set("a", f);\nif (ratio) f();\n'))
+      .toEqual(['registry.set("a", f);', "if (ratio) f();"]);
   });
 
   it("are noticed to run other code when a file outside the contract hands a name on from elsewhere", () => {

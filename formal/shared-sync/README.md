@@ -69,7 +69,7 @@
 ## 実装との対応
 
 - `device-convergence.test.ts` は、`replicas.json` の行動を本物の `SharedDocument` で行い、端末とサーバーが持つものが毎回模型と同じことを確かめる。さらに、書式を重ねて付ける編集を決まった乱数で作り、どの 1 歩の後にも、端末の Yjs が持つものがすべてサーバーか送信待ちにあること (`Replicas.Inv`) と、最後に全員の文書が同じことを確かめる。Yjs の掃除を戻すと、同じ編集でずれが見つかることも確かめる。`two-devices.test.ts` は、同じずれを本物の 2 台のアプリの本体と画面で起こす。
-- `server-contract.test.ts` は、契約のファイルが契約の外のファイルから受け取る名前の行き先が `names.json` のとおりか、契約の外に読み込むだけで何かをするファイルが無いかを確かめる。行き先が変わったら、サーバーの写しを同期するまで端末とサーバーが違うコードを動かすということ。`vitest run src/features/collaboration/server-contract.test.ts -u` で書き直す。`files.json` はサーバーが返す契約の一覧で、サーバーが動かすファイルが増えたら、`check-collaboration-server.mjs` が知らせる。
+- `server-contract.test.ts` は、契約のファイルが契約の外のファイルから受け取る名前の行き先が `names.json` のとおりか、契約の外に、読み込むだけで実行される文 (宣言でないもの) を持つファイルが無いかを確かめる。行き先が変わったら、サーバーの写しを同期するまで端末とサーバーが違うコードを動かすということ。`vitest run src/features/collaboration/server-contract.test.ts -u` で書き直す。`files.json` はサーバーが返す契約の一覧で、サーバーが動かすファイルが増えたら、`check-collaboration-server.mjs` が知らせる。
 
 - 行動の名前は `apps/desktop/src/features/collaboration/model/sync-protocol.ts` の `SYNC_PROTOCOL_ACTIONS` と同じ。`sync-protocol.test.ts` が、模型の `Action`・`actionNames`・`Action.name`、`check-trace` が読む行動、`CollaborationSessions` が報告する行動 (`traced` と `contentChanged`) を突き合わせる。どれかを足して他を忘れると落ちる。
 - `CollaborationSessions.protocolTrace` が端末の行動 (`restart`・`edit`・`ack`・`refuse`・`release`・`connect`・`disconnect`・`push`・`sync`) を報告する。サーバーの行動 (`accept`・`poll`) は、テストの偽サーバーが書く。
