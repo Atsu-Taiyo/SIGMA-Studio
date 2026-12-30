@@ -230,6 +230,24 @@ test("模範解答のある教材は問題だけで開き、空の解答欄は�
   await expect(chip(page)).toHaveCount(0);
 });
 
+test("お知らせは、見せている部分の札より上に出る。細い窓でも「すべて表示に戻す」を隠さない", async ({ page }, info) => {
+  await library(page, info, [], undefined, content());
+  const notice = page.locator("[data-toast]:not([data-toast=empty])");
+  /** How much room is left between the notice and what is said below it. */
+  const between = async () => { const above = (await notice.boundingBox())!; return (await chip(page).boundingBox())!.y - above.y - above.height; };
+  // This one lies on the sheet, over the note.
+  await button(page, "赤シート").tap();
+  await expect(notice).toContainText("赤い字は");
+  await expect.poll(between).toBeGreaterThan(0);
+  await notice.getByRole("button", { name: "閉じる" }).tap();
+  // This one is of the app. It comes with the first stroke in a file of the PC, and it stays until it is closed.
+  await page.setViewportSize({ width: 590, height: 834 });
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("sigma-separated", { detail: { from: "確認テスト", to: "確認テスト（iPad）" } })));
+  await expect(notice).toContainText("変えずに残しています");
+  await expect.poll(between).toBeGreaterThan(0);
+  await showSolutions(page);
+});
+
 test("解答もコメントも無いノートには、入り口を出さない", async ({ page }, info) => {
   await library(page, info, [], undefined, [text("top", "はじめに"), { ...problem(1), solution: [] }]);
   await button(page, "その他").tap();

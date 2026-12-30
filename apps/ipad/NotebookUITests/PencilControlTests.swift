@@ -115,7 +115,9 @@ final class PencilControlTests: UXMeasure {
         pencil([[CGPoint(x: 420, y: 900), CGPoint(x: 420, y: 400)]]); sleep(1)
         XCTAssertNotEqual(above, XCUIScreen.main.screenshot().pngRepresentation, "the pencil scrolls what is not paper")
         press("閉じる"); gone("出力する", after: "閉じる")
-        press("ページ一覧"); expect("2 ページ", after: "ページを追加"); press("1 ページ"); press("ページ一覧"); gone("2 ページ", after: "ページ一覧")
+        press("ページ一覧"); expect("2 ページ", after: "ページを追加"); press("1 ページ")
+        // The open list and the row of its tabs have the same name as the button which closes it.
+        let list = control("ページ一覧").frame; press(at: CGPoint(x: list.midX, y: list.midY)); gone("2 ページ", after: "ページ一覧")
         XCTAssertEqual(ink(paper), 0, "nothing was drawn on the paper under the menus")
     }
 

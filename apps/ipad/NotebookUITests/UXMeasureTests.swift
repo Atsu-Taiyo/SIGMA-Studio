@@ -192,8 +192,8 @@ final class UXTaskTests: UXMeasure {
         shot("t-02-editor")
         let controls = visibleControls()
         record("常に見えている部品", controls.count, controls.joined(separator: "、"))
-        // The bar holds the tabs and the tools (the red sheet with its settings beside it), the row below it the choices of the one in hand.
-        XCTAssertLessThanOrEqual(controls.count, 31)
+        // The bar holds the tabs, the page with its bookmark and the tools (the red sheet with its settings beside it), the row below it the choices of the one in hand.
+        XCTAssertLessThanOrEqual(controls.count, 32)
 
         begin()
         tap("その他"); shot("t-03-more"); choose("方眼")

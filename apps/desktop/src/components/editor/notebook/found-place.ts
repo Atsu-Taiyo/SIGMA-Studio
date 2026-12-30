@@ -63,8 +63,8 @@ function pageOf({ pageLayout }: SigmaDocument, { shape, region }: SearchPlace, p
 }
 
 /** Where some letters which were written by hand lie now. Nothing: the paper does not have them yet, or they are hidden now. */
-export function lettersOnPaper(canvas: HTMLElement, letters: Letters, hidden: ReadonlySet<string>): DrawnPlace | undefined {
-  const lines = letters.some(strokes => strokes.some(id => hidden.has(id))) ? [] : writtenLines(canvas, letters), space = canvasSpace(canvas);
+export function lettersOnPaper(canvas: HTMLElement, letters: Letters, isHidden: (id: string) => boolean): DrawnPlace | undefined {
+  const lines = letters.some(strokes => strokes.some(isHidden)) ? [] : writtenLines(canvas, letters), space = canvasSpace(canvas);
   return lines.length ? { area: lines[0], pieces: lines.map(area => areaOnScreen(space, area)) } : undefined;
 }
 

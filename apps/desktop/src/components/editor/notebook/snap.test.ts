@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { OverlayShape } from "@/features/document";
-import { getShapeBounds, isConnector, moveShape, shapePointTransform } from "@/features/drawing";
+import { getRotatedShapeVisualBounds, getShapeBounds, isConnector, moveShape, shapePointTransform } from "@/features/drawing";
 import { createInkLine } from "@/lib/notebook-ink";
+import { keepMoveWithinReach, resolveOverlayBleed } from "../page-canvas/overlay-bleed";
 import { drawFigure } from "./figure-tools";
 import { afterReshaping, gripsOf } from "./grips";
 import { figureArea, joinAreas } from "./figures";
@@ -39,6 +40,20 @@ describe("what is dragged comes to lie on the other figures", () => {
     expect(drag([all[1]], ["b"], { page }).slide({ x: -255, y: 40 }).at.x).toBe(-260);
     expect(drag([all[1]], ["b"], { page }).slide({ x: 195, y: 40 }).at.x).toBe(200);
     expect(drag([all[1]], ["b"]).slide({ x: -255, y: 40 }).at.x).toBe(-255);
+  });
+  it("no further off the paper than there is room for it, as in the editor of the material", () => {
+    const page = { width: 600, height: 800, columns: [40, 560] }, seen = getRotatedShapeVisualBounds(all[1]);
+    // `loose`: handwriting is among it.
+    for (const loose of [false, true]) for (const by of [{ x: -5000, y: 0 }, { x: 5000, y: 0 }, { x: 0, y: -5000 }]) {
+      const { at, guides } = drag([all[1]], ["b"], { page, loose }).slide(by);
+      expect({ at, guides }).toEqual({ at: keepMoveWithinReach([seen], by, page.width), guides: [] });
+      // The canvas is made larger for it there, so that it can be scrolled to.
+      const room = resolveOverlayBleed([{ ...seen, x: seen.x + at.x, y: seen.y + at.y }], page.width);
+      expect(room.x + room.top).toBeGreaterThan(0);
+    }
+    // Downwards the next sheets follow, and a board goes on everywhere.
+    expect(drag([all[1]], ["b"], { page, loose: true }).slide({ x: 0, y: 5000 }).at).toEqual({ x: 0, y: 5000 });
+    expect(drag([all[1]], ["b"]).slide({ x: -5000, y: -5000 }).at).toEqual({ x: -5000, y: -5000 });
   });
   it("with a side or a corner which is pulled", () => {
     const pull = (id: string, x: number, y: number, chosen = ["b"]) => {

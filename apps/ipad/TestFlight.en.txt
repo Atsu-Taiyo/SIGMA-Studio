@@ -1,30 +1,32 @@
-sigma note 1.0 (20)
+sigma note 1.0 (21)
 
 Notes made with this version may not open in the next one. Please use it for trial writing only.
 
-• The island with the kinds, widths and colors of the pen can now be placed at the top, bottom, left or right of the screen. Pull it with a finger and let go where you want it, or tap the dots at its end to choose a side. On the left and right it stands upright.
-• Search on the home screen now also looks inside your materials: the text, formulas and tables. Each result shows the words around the match, and opens right there.
-• When the app starts or loads, the pen of the logo now draws the Σ in one stroke.
-• Formulas in the name of a note now appear as formulas in its tab and on the home screen.
-• The field for asking SIGMA AI and your own questions now look the same as on the computer. Formulas in your questions appear as formulas.
-• The home screen with nothing to show, the progress of imports and exports, and the weekly usage and the extensions in the settings now look the same as on the computer.
-• Fixed: zooming with two fingers while a figure or a text box was selected could move it or deselect it.
-• Fixed: undo and redo could jump to the first page while you were looking at a later one.
-• Fixed: in a text box taller than the screen, the line you were writing stuck to the bottom edge.
-• Fixed: the list of shapes jumped to a corner when the window changed its width while the list was open.
-• Fixed: in a narrow window, the buttons of the island beside the text you are writing became too small, and the words of notices were cut off.
-• Fixed: a heading far away in the outline of the page list opened at the wrong place, and the first line of a note opened for the first time was partly hidden by the tools.
-• Fixed: when you typed a name with the on-screen keyboard, the window for a new note was pushed off the top of the screen, together with its close button.
-• Fixed: when another app started this one with a long PDF, a message that the app could not be opened covered the import while it was still going on.
-• Fixed: the on-screen keyboard could hide the number you were typing in the settings, such as a margin, and in landscape the lower edge of the field for asking SIGMA AI.
-• Fixed: pressing Zoom in or Zoom out several times could move the page away from where you were looking, and the page could jump back when you moved it with a finger right after typing.
-• Fixed: using “Save as image” again right away could leave the red sheet or the marks of the selection in the image.
-• Fixed: figures and lines could come away from the words beside them when you edited the text while the next blank sheet was showing below it, or undid a new line at once and redid it.
+• Solve a problem by hand and have SIGMA AI check it. Tap “Check” beside the problem: it goes through your steps line by line and shows the line with the mistake, the reason and a hint. For an answer on another page, circle it with the lasso.
+• A material with solutions now opens with the problems only. “Show everything” below the paper brings the solutions back.
+• Handwritten equations can now become equations you can edit. Circle one with the lasso and tap “Convert to equation”: it changes in the same place. “Back to handwriting” brings your lines back.
+• Search now finds handwriting too, on the home screen and inside a note, and opens the place where you wrote it. The reading is done on the iPad only.
+• Pages can now have bookmarks. Tap the button next to the page number at the top, or beside the number in the page list. “Bookmarks” and “Outline” in the page list take you straight to a page, a heading or a problem.
+• The new “Laser pointer” lights up red where you point, for lessons and explanations. Choose “Dot”, “Fading trail” or “Lasting trail”. Nothing of it stays in the note or the PDF.
+• Structural formulas, and the formulas inside figures of experiments, can now be edited right where you tap them. Reaction equations can be added from “Insert”.
+• The settings of a problem now open whichever tool you hold. Tap its name on the left of the paper, or the “…” beside it.
+• The card for selected text now has the same three rows as on the computer.
+• Large materials of about 300 problems open faster, and scrolling the page list and typing are lighter.
+• Fixed: handwriting, figures and pictures looked blurred when a page or a whiteboard was enlarged.
+• The pen of the logo now draws the Σ faster, and the finished logo stays for a second. Touch it to go on at once.
+• Fixed: in a shared material, text and chemical formulas corrected on the computer could stay old when you came back to it.
+• When handwriting in a shared material is sent again and still refused, the app now records correctly which part was refused.
+• Fixed: the space you gave a box on its left and right on the computer was lost when the iPad saved the material. You can now change it on the iPad too, in “Box settings”.
+• Fixed: copying or cutting only some of the text inside a box could bring the box itself along when you pasted it.
+• Fixed: a shape far away from the paper left a large gap above the first page. Shapes and handwriting you move now stop about 1 cm outside the paper.
+• Fixed: letters you typed could be lost in a text box or an equation you had just opened, and the page could jump when you tapped text far from where you were writing.
+
+“Check” and “Convert to equation” need a SIGMA sign-in with Pro.
 
 Please try
-• Place the island of the pen at the top, bottom, left and right, and write. Is there a side that suits you? Does it ever move when you only meant to press a button?
-• Place the island at the bottom and write in the text with the on-screen keyboard. Can you always see the line you are writing?
-• Select a figure, put your first finger on it, and zoom with two fingers. Does the figure stay in place, and stay selected? When you move it with one finger, does it feel heavy at the start?
-• Search the home screen for words inside a material and tap a result. Does it open at those words, and does the paper stay still there?
-• Draw a line on one of the later pages, then undo and redo it. Does the paper stay where it is?
-• Close the app and open it again. Does the pen of the logo draw the Σ smoothly?
+• Solve a problem by hand and tap “Check”. Is a right answer ever called wrong? Does it find a line you got wrong on purpose?
+• Circle an equation in your usual handwriting and tap “Convert to equation”. Does it become what you wrote?
+• Search the home screen for a word you wrote by hand. Does the right place open? The first search after installing takes a little longer.
+• Circle words with the “Laser pointer” while you talk. Does the “Fading trail” go too soon?
+• Enlarge a page full of lines and let go. Do the edges turn sharp at once?
+• Bookmark a page with the button next to the page number. Do you ever hit another button by mistake?

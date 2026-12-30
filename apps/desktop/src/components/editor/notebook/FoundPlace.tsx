@@ -88,6 +88,8 @@ export function FoundPlace({ surface, doc, found, handwriting, hidden, hiddenBlo
       setMarks([]);
     };
   };
+  /** As it is by now: `showAll` may have shown what was hidden when the search began. */
+  const isHidden = useStableCallback((id: string) => hidden.has(id));
   /** As in the library, the words of the text come before those written by hand. */
   const begin = useStableCallback((canvas: HTMLElement) => {
     const missing = () => { shown.add(found); tellApp(t("notebook.referenceMissing")); };
@@ -98,8 +100,8 @@ export function FoundPlace({ surface, doc, found, handwriting, hidden, hiddenBlo
     let leave: (() => void) | undefined;
     const stop = handwriting(doc, (sheets, reading) => {
       const letters = leave ? undefined : firstWritten(sheets, found.query);
-      if (letters?.some(strokes => strokes.some(id => hidden.has(id)))) showAll();
-      if (letters) leave = follow(canvas, () => lettersOnPaper(canvas, letters, hidden));
+      if (letters?.some(strokes => strokes.some(isHidden))) showAll();
+      if (letters) leave = follow(canvas, () => lettersOnPaper(canvas, letters, isHidden));
       else if (!leave && !reading) missing();
     });
     return () => { stop(); leave?.(); };

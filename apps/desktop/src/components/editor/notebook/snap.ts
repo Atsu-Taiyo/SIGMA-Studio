@@ -1,8 +1,9 @@
 import type { OverlayBounds, OverlayPoint, OverlayShape } from "@/features/document";
 import {
-  createOverlaySnapGeometry, DEFAULT_OVERLAY_SNAP_THRESHOLD, findConnectionGuide, getShapesSelectionBounds, getShapesSnapSourcePoints, isConnector, resolveConnectorEndpoints,
+  createOverlaySnapGeometry, DEFAULT_OVERLAY_SNAP_THRESHOLD, findConnectionGuide, getRotatedShapeVisualBounds, getShapesSelectionBounds, getShapesSnapSourcePoints, isConnector, resolveConnectorEndpoints,
   snapBoundsToGeometry, snapMovedPointsToGeometry, snapPointToGeometry, snapResizeBoundsToGeometry, type DrawingPoint, type OverlaySnapGuide, type ResizeHandle,
 } from "@/features/drawing";
+import { keepMoveWithinReach } from "../page-canvas/overlay-bleed";
 
 export type Guides = readonly OverlaySnapGuide[];
 /** Where something comes to lie while it is dragged, and what is shown of why. Without guides it lies where it was put. */
@@ -49,7 +50,7 @@ export function snapping(all: OverlayShape[], chosen: OverlayShape[], moving: Re
   const geometry = createOverlaySnapGeometry(loose ? [] : all, {
     excludedShapeIds: [...moving, ...lines], canvasWidth: page?.width, canvasHeight: page?.height, includePage: !!page && !loose, verticalGuideValues: loose ? [] : page?.columns,
   });
-  const box = getShapesSelectionBounds(chosen), points = getShapesSnapSourcePoints(chosen);
+  const box = getShapesSelectionBounds(chosen), points = getShapesSnapSourcePoints(chosen), seen = page ? chosen.map(getRotatedShapeVisualBounds) : [];
   const onPoint = (at: OverlayPoint): Held<OverlayPoint> => {
     const { point, guides } = snapPointToGeometry(at, geometry, options);
     return { at: point, guides };
@@ -64,7 +65,11 @@ export function snapping(all: OverlayShape[], chosen: OverlayShape[], moving: Re
       if (!box) return { at: by, guides: NONE };
       const met = snapMovedPointsToGeometry(points, by, geometry, options);
       const { nudge, guides } = met.guides.length ? met : snapBoundsToGeometry({ ...box, x: box.x + by.x, y: box.y + by.y }, geometry, options);
-      return { at: { x: by.x + nudge.x, y: by.y + nudge.y }, guides };
+      const to = { x: by.x + nudge.x, y: by.y + nudge.y };
+      if (!page) return { at: to, guides };
+      // Further off the paper there is no room, nor a way to scroll there. A drag stops before, as in the editor of the material.
+      const at = keepMoveWithinReach(seen, to, page.width);
+      return { at, guides: at.x === to.x && at.y === to.y ? guides : NONE };
     },
     size(box, handle, keep) {
       const { bounds, guides } = snapResizeBoundsToGeometry(box, handle, geometry, { ...options, ...keep });

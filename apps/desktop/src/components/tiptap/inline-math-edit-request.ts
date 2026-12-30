@@ -74,6 +74,11 @@ export function requestInlineMathEdit(
   cancelPending = cancel;
   ownerWindow.addEventListener("pointerdown", cancel, true);
   ownerWindow.addEventListener("focusin", onFocus, true);
-  frame = ownerWindow.requestAnimationFrame(attempt);
-  timers.push(ownerWindow.setTimeout(attempt, 50), ownerWindow.setTimeout(attempt, 250), ownerWindow.setTimeout(cancel, 300));
+  // Tiptap's own focus(), asked for together with the formula, reaches the text in the next frame. A field which opens
+  // before loses the focus to it and closes, so nothing is tried earlier, however late that frame comes on a busy page.
+  frame = ownerWindow.requestAnimationFrame(() => {
+    attempt();
+    if (cancelPending !== cancel) return;
+    timers.push(ownerWindow.setTimeout(attempt, 50), ownerWindow.setTimeout(attempt, 250), ownerWindow.setTimeout(cancel, 300));
+  });
 }

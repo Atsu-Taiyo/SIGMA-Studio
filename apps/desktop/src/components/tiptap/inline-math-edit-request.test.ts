@@ -75,6 +75,42 @@ it("opens the formula chosen in a menu, whichever comes first: the next frame or
   expect(source.edit).toHaveBeenCalledOnce();
 });
 
+it.each([16, 120, 900])("opens only after the text has taken its focus, also when the next frame is %i ms away", async wait => {
+  const source = input();
+  const order: string[] = [];
+  source.edit.mockImplementation(() => order.push("field"));
+  const frames = [
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation(run => Number(setTimeout(() => run(wait), wait))),
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(id => clearTimeout(id)),
+  ];
+  cleanups.push(() => frames.forEach(spy => spy.mockRestore()));
+
+  // Tiptap's own focus(), asked for in the same step. A field which is open before it loses the focus to it, and closes.
+  window.requestAnimationFrame(() => order.push("text"));
+  requestInlineMathEdit(source.editor, "m1");
+  await vi.advanceTimersByTimeAsync(wait + 400);
+
+  expect(order).toEqual(["text", "field"]);
+});
+
+it("goes on trying while the text is not there yet, and gives up after a while", async () => {
+  const soon = input();
+  let there = false;
+  requestInlineMathEdit(() => there ? soon.editor : null, "m1");
+  await vi.advanceTimersByTimeAsync(100);
+  there = true;
+  await vi.advanceTimersByTimeAsync(300);
+  expect(soon.edit).toHaveBeenCalledOnce();
+
+  const never = input("m2");
+  there = false;
+  requestInlineMathEdit(() => there ? never.editor : null, "m2");
+  await vi.advanceTimersByTimeAsync(400);
+  there = true;
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(never.edit).not.toHaveBeenCalled();
+});
+
 it("an older request cannot open later or cancel a newer request", async () => {
   const first = input("old");
   const second = input("new");
