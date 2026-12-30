@@ -25,6 +25,17 @@ const VALID_JPEG_DATA_URL = "data:image/jpeg;base64,/9j/wAAHCAABAAEA";
 const VALID_WEBP_DATA_URL = "data:image/webp;base64,UklGRhYAAABXRUJQVlA4WAoAAAAAAAAAAAAAAAAAAA==";
 
 describe("AI SigmaDoc edit draft validation", () => {
+  it("keeps the outside margins when a replacement box passes through the edit schema", () => {
+    const marginPx = { left: 25, right: 110, top: 0, bottom: 7 };
+    const box = { type: "boxBlock", id: "b", styleId: "fancybox", blocks: [
+      { type: "paragraph", id: "p", children: [{ type: "text", text: "本文" }] },
+    ] } satisfies SigmaBlock;
+    const { nextDocument } = createAiEditDocumentDraft(createDocument([box]), box.id, {
+      summary: "枠の位置を変更", targetId: box.id, replacementBlock: { ...box, frame: { marginPx } },
+    });
+    expect(nextDocument.content[0]).toMatchObject({ frame: { marginPx } });
+  });
+
   it("normalizes AI edit reasoning effort for UI and API payloads", () => {
     expect(normalizeAiEditReasoningEffort("HIGH")).toBe("high");
     expect(normalizeAiEditReasoningEffort(" xhigh ")).toBe("xhigh");

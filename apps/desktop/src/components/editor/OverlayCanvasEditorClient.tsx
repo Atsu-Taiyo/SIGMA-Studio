@@ -75,6 +75,7 @@ import {
   resolveConnectorEndpoints,
   getShapeSelectionBounds,
   isOverlayRichTextShape,
+  getRotatedShapeVisualBounds,
   getShapeBounds,
   mergeShapesById,
   pickStyleDefaultsForInsert,
@@ -161,6 +162,7 @@ import type {
   OverlayTool
 } from "./overlay-canvas/types";
 import { calculateReserveSpaceGaps } from "./page-canvas/layout-measure";
+import { keepMoveWithinReach } from "./page-canvas/overlay-bleed";
 import {
   type OverlayActionRequest,
   type OverlayActionRequestInput,
@@ -1403,6 +1405,11 @@ export default function OverlayCanvasEditorClient({
     activeTextEditorRef,
     modeRef
   });
+  /** Only the body overlay of a paper page has an edge to stay near; whiteboards and headers have none. */
+  const paperWidth = placementMetrics && !runningPlacement ? canvasWidth : null;
+  const limitMove = useCallback((shapes: readonly OverlayShape[], offset: OverlayPoint): OverlayPoint => (
+    paperWidth === null ? offset : keepMoveWithinReach(shapes.map(getRotatedShapeVisualBounds), offset, paperWidth)
+  ), [paperWidth]);
   const editingPort = useMemo(() => ({
     shapesRef,
     updateShape,
@@ -1447,6 +1454,7 @@ export default function OverlayCanvasEditorClient({
     clientPointFromPage,
     refreshAnchorMeasurements,
     createSnapGeometry,
+    limitMove,
     anchorMeasurementsRef,
   }), [
     pagePointFromClient,
@@ -1455,6 +1463,7 @@ export default function OverlayCanvasEditorClient({
     clientPointFromPage,
     refreshAnchorMeasurements,
     createSnapGeometry,
+    limitMove,
     anchorMeasurementsRef,
   ]);
   const {
@@ -1501,6 +1510,7 @@ export default function OverlayCanvasEditorClient({
     notifyEditPolicyBlocked,
     arrangeSelectedShapes,
     refreshAnchorMeasurements,
+    limitMove,
     setShapes,
     deleteSelectedShapes,
     mode
