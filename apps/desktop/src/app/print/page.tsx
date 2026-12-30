@@ -6,7 +6,9 @@ import { useEffect, useState } from "react";
 import {
   PagedRenderSurface,
   type PagedRenderStateSnapshot,
+  type PagedRenderSurfaceProps,
 } from "@/components/print/paged-render/PagedRenderSurface";
+import { reportBlockLayout } from "@/components/editor/page-canvas/block-layout-report";
 import { PrintPaperShimmer } from "@/components/print/PrintPaperShimmer";
 import { PrintPreviewToolbar } from "@/components/print/PrintPreviewToolbar";
 import { PrintThumbnailTask } from "@/components/print/thumbnail-task";
@@ -241,6 +243,7 @@ export default function PrintPage() {
           profile={profile}
           onRenderStateChange={setRenderState}
           measurementOnly={measurementOnly}
+          onMeasuredBlockRectsChange={measurementOnly ? publishBlockLayout : undefined}
         />
       ) : loadState === "error" ? (
         <EmptyState
@@ -287,6 +290,11 @@ export default function PrintPage() {
     </MathEnvironmentProvider>
   );
 }
+
+/** The hidden measuring page keeps its latest geometry for the main process; nothing is copied until it asks. */
+const publishBlockLayout: PagedRenderSurfaceProps["onMeasuredBlockRectsChange"] = (blockRects, splitLayouts) => {
+  window.__sigmaBlockLayout = () => reportBlockLayout(blockRects, splitLayouts);
+};
 
 export function isTransientExportNotice(notice: ExportNotice): boolean {
   return notice.kind === "success" || notice.kind === "cancelled";

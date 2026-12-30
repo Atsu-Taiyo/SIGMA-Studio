@@ -1,10 +1,10 @@
-import { estimateBlockRects } from "@/features/document";
 import type {
   EstimatedBlockRect,
   OverlayAnchor,
   OverlayShape,
   SigmaDocument,
 } from "@/features/document";
+import { getAiBlockRects } from "./measured-block-layout";
 
 /**
  * AI挿入経路が使う唯一の座標規約。
@@ -15,12 +15,11 @@ import type {
  * レンダラの不変条件 (`features/drawing/anchor-position.ts` の
  * `resolveShapePosition`) が `x = blockLeft + dx` / `y = blockTop + dy` なので、
  * この2つを同じ数値にすると blockLeft/blockTop 分だけ二重加算になる。
- * MCPスキーマは x/y を絶対座標と宣言しているため、ここで推定ブロック矩形を
+ * MCPスキーマは x/y を絶対座標と宣言しているため、ここでブロック矩形を
  * 使ってデルタへ変換するのが「意図と実装」を一致させる唯一の場所。
  *
- * 推定矩形は概算だが、描画位置は常に anchor から再計算されるので、推定誤差が
- * 画面に出ることはない (誤差は `shape.x/y` のキャッシュ値にだけ残り、DOM計測後の
- * `syncAnchoredShapesToRects` が上書きする)。
+ * 描画は `実測したブロック位置 + デルタ` なので、ここで使う矩形の誤差は**そのまま紙面のずれになる**。
+ * アプリが動いているときは `getAiBlockRects` が実測を返す。推定は測れないときの代わり。
  */
 export type AiOverlayBlockAnchor = Extract<OverlayAnchor, { type: "block" }>;
 
@@ -53,7 +52,7 @@ export interface AiOverlayPlacementInput {
   y?: number;
   placement?: AiOverlayPlacementRequest;
   reserveSpace?: boolean;
-  /** 推定済みブロック矩形。省略時は `document` から推定する (同一文書ならキャッシュされる)。 */
+  /** ブロック矩形。省略時は `document` の実測か推定を引く (`getAiBlockRects`)。 */
   blockRects?: Map<string, EstimatedBlockRect>;
 }
 
@@ -63,40 +62,25 @@ export interface AiOverlayPlacement {
   anchor: AiOverlayBlockAnchor;
 }
 
-const blockRectCache = new WeakMap<SigmaDocument, Map<string, EstimatedBlockRect>>();
-
-/**
- * 同一ドラフト文書に対するブロック矩形推定をメモ化する。SigmaDocument は
- * 編集のたびに新しいオブジェクトになるので、キャッシュが古い値を返すことはない。
- */
-export function getAiOverlayBlockRects(document: SigmaDocument): Map<string, EstimatedBlockRect> {
-  const cached = blockRectCache.get(document);
-  if (cached) {
-    return cached;
-  }
-  const rects = estimateBlockRects(document);
-  blockRectCache.set(document, rects);
-  return rects;
-}
-
 /**
  * AI挿入ツールの座標入力 (絶対 x/y または意味ベース placement) から、
  * 絶対座標とブロックアンカーデルタの整合したペアを作る。
  */
 export function resolveAiOverlayPlacement(input: AiOverlayPlacementInput): AiOverlayPlacement {
   const blockId = input.placement?.anchorBlockId ?? input.anchorBlockId;
-  const rects = input.blockRects ?? getAiOverlayBlockRects(input.document);
+  const rects = input.blockRects ?? getAiBlockRects(input.document);
   const rect = rects.get(blockId);
   const rawDelta = input.placement
     ? getPlacementDelta(input.placement, rect)
     : getCoordinateDelta(input.x, input.y, rect);
-  const delta = clampDeltaOntoCanvas(rawDelta, rect);
+  const origin = anchorOrigin(rect);
+  const delta = clampDeltaOntoCanvas(rawDelta, origin);
 
   return {
     // rect が引けない (推定に現れないブロック) 場合は変換のしようがないので、
     // デルタをそのまま絶対値として扱う。DOM計測後に anchor 経由で解決し直される。
-    x: (rect?.left ?? 0) + delta.dx,
-    y: (rect?.top ?? 0) + delta.dy,
+    x: (origin?.left ?? 0) + delta.dx,
+    y: (origin?.top ?? 0) + delta.dy,
     anchor: {
       type: "block",
       blockId,
@@ -136,16 +120,16 @@ export function anchorAbsoluteShape<T extends OverlayShape>(
     return shape;
   }
 
-  const rects = input.blockRects ?? getAiOverlayBlockRects(input.document);
-  const rect = rects.get(input.anchorBlockId);
+  const rects = input.blockRects ?? getAiBlockRects(input.document);
+  const origin = anchorOrigin(rects.get(input.anchorBlockId));
 
   return {
     ...shape,
     anchor: {
       type: "block",
       blockId: input.anchorBlockId,
-      dx: shape.x - (rect?.left ?? 0),
-      dy: shape.y - (rect?.top ?? 0),
+      dx: shape.x - (origin?.left ?? 0),
+      dy: shape.y - (origin?.top ?? 0),
     },
   };
 }
@@ -161,17 +145,24 @@ export function anchorAbsoluteShape<T extends OverlayShape>(
  */
 function clampDeltaOntoCanvas(
   delta: { dx: number; dy: number },
-  rect: EstimatedBlockRect | undefined,
+  origin: AnchorOrigin | undefined,
 ): { dx: number; dy: number } {
-  if (!rect) {
+  if (!origin) {
     return delta;
   }
-  const overflowX = Math.max(0, AI_OVERLAY_MIN_CANVAS_MARGIN_PX - (rect.left + delta.dx));
-  const overflowY = Math.max(0, AI_OVERLAY_MIN_CANVAS_MARGIN_PX - (rect.top + delta.dy));
+  const overflowX = Math.max(0, AI_OVERLAY_MIN_CANVAS_MARGIN_PX - (origin.left + delta.dx));
+  const overflowY = Math.max(0, AI_OVERLAY_MIN_CANVAS_MARGIN_PX - (origin.top + delta.dy));
   return {
     dx: delta.dx + overflowX,
     dy: delta.dy + overflowY,
   };
+}
+
+interface AnchorOrigin { left: number; top: number }
+
+/** デルタの原点。ふつうは矩形の左上で、段の境で分かれたブロックだけ見えている矩形と違う。 */
+function anchorOrigin(rect: EstimatedBlockRect | undefined): AnchorOrigin | undefined {
+  return rect && (rect.anchorOrigin ?? rect);
 }
 
 function getCoordinateDelta(
@@ -179,16 +170,16 @@ function getCoordinateDelta(
   y: number | undefined,
   rect: EstimatedBlockRect | undefined,
 ): { dx: number; dy: number } {
+  const origin = anchorOrigin(rect);
   return {
-    dx: x === undefined ? AI_OVERLAY_DEFAULT_ANCHOR_DX : x - (rect?.left ?? 0),
-    dy: y === undefined ? AI_OVERLAY_DEFAULT_ANCHOR_DY : y - (rect?.top ?? 0),
+    dx: x === undefined ? AI_OVERLAY_DEFAULT_ANCHOR_DX : x - (origin?.left ?? 0),
+    dy: y === undefined ? AI_OVERLAY_DEFAULT_ANCHOR_DY : y - (origin?.top ?? 0),
   };
 }
 
 /**
  * 意味ベース配置のデルタ。offset は MCP スキーマの宣言どおり「アンカーブロックの端
- * からの距離」として扱う。デルタの原点はブロック左上なので、`below` / `rightOf` は
- * ブロック自身の高さ・幅を足さないと図形がブロック本文に重なる。
+ * からの距離」として扱う。`below` は段の境で分かれたブロックなら最後の片の下、ほかは最初の片の端から測る。
  *
  * `above` / `leftOf` に図形サイズを足さないのは、この関数が図形の寸法を受け取らない
  * ため (ブロック上端・左端からの距離という宣言どおりの意味で、既定値は目安)。
@@ -197,27 +188,32 @@ function getPlacementDelta(
   placement: AiOverlayPlacementRequest,
   rect: EstimatedBlockRect | undefined,
 ): { dx: number; dy: number } {
+  const origin = anchorOrigin(rect);
+  const piece = placement.position === "below" ? rect?.lastPiece ?? rect : rect;
+  // 見えている片の左上の、デルタの原点からの距離。
+  const left = (piece?.left ?? 0) - (origin?.left ?? 0);
+  const top = (piece?.top ?? 0) - (origin?.top ?? 0);
   switch (placement.position) {
     case "above":
       return {
-        dx: placement.offsetX ?? 0,
-        dy: -(placement.offsetY ?? AI_OVERLAY_DEFAULT_ABOVE_OFFSET_Y),
+        dx: left + (placement.offsetX ?? 0),
+        dy: top - (placement.offsetY ?? AI_OVERLAY_DEFAULT_ABOVE_OFFSET_Y),
       };
     case "rightOf":
       return {
-        dx: (rect?.width ?? 0) + (placement.offsetX ?? AI_OVERLAY_DEFAULT_EDGE_GAP_PX),
-        dy: placement.offsetY ?? 0,
+        dx: left + (piece?.width ?? 0) + (placement.offsetX ?? AI_OVERLAY_DEFAULT_EDGE_GAP_PX),
+        dy: top + (placement.offsetY ?? 0),
       };
     case "leftOf":
       return {
-        dx: -(placement.offsetX ?? AI_OVERLAY_DEFAULT_SIDE_OFFSET_X),
-        dy: placement.offsetY ?? 0,
+        dx: left - (placement.offsetX ?? AI_OVERLAY_DEFAULT_SIDE_OFFSET_X),
+        dy: top + (placement.offsetY ?? 0),
       };
     case "below":
     default:
       return {
-        dx: placement.offsetX ?? 0,
-        dy: (rect?.height ?? 0) + (placement.offsetY ?? AI_OVERLAY_DEFAULT_EDGE_GAP_PX),
+        dx: left + (placement.offsetX ?? 0),
+        dy: top + (piece?.height ?? 0) + (placement.offsetY ?? AI_OVERLAY_DEFAULT_EDGE_GAP_PX),
       };
   }
 }

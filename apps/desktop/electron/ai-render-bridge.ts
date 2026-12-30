@@ -9,6 +9,7 @@ import { z } from "zod";
 import { PROBLEM_SOLUTION_BRIDGE_PATH, ProblemSolutionRequestSchema, type ProblemSolutionResult } from "./problem-solution-client";
 
 import { SHAPE_PREVIEW_PADDING_PX } from "@/lib/ai/ai-edit-shape-preview";
+import { BlockMeasurementSchema, type BlockMeasurement } from "@/lib/ai/measured-block-layout";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 
 const ta = createCurrentLocaleTranslator("ai");
@@ -69,6 +70,23 @@ export const ConvertedSvgImageSchema = z.object({
 export type ConvertSvgImageResult =
   | { ok: true; conversion: z.infer<typeof ConvertedSvgImageSchema> }
   | RenderPageContextFailure;
+
+/**
+ * Lays the document out on the app's own page canvas in a hidden window and returns where every body
+ * block is. A figure is stored as a distance from its anchor block and drawn from that block's measured
+ * place, so the MCP process, which has no DOM, must not work the distance out from an estimate.
+ */
+export const MEASURE_BLOCK_RECTS_PATH = "/measure-block-rects";
+
+export const MeasureBlockRectsRequestSchema = z.object({
+  document: z.record(z.string(), z.unknown()),
+});
+
+export type MeasureBlockRectsRequest = z.infer<typeof MeasureBlockRectsRequestSchema>;
+
+export const BlockMeasurementsSchema = z.array(BlockMeasurementSchema);
+
+export type MeasureBlockRectsResult = { ok: true; blocks: BlockMeasurement[] } | RenderPageContextFailure;
 
 export const AiRenderBridgeInfoSchema = z.object({
   version: z.literal(1),
@@ -361,6 +379,7 @@ export interface CreateAiRenderBridgeServerDeps {
   renderPageContext: (request: RenderPageContextRequest) => Promise<RenderPageContextResult>;
   renderSvg: (request: RenderSvgRequest) => Promise<RenderSvgResult>;
   convertSvgImage?: (request: ConvertSvgImageRequest) => Promise<ConvertSvgImageResult>;
+  measureBlockRects?: (request: MeasureBlockRectsRequest) => Promise<MeasureBlockRectsResult>;
   parseDocument: (input: unknown) => unknown;
 }
 
@@ -432,7 +451,8 @@ export function createAiRenderBridgeServer(deps: CreateAiRenderBridgeServerDeps)
       const isSolution = req.method === "POST" && req.url === PROBLEM_SOLUTION_BRIDGE_PATH;
       const isSearch = req.method === "POST" && req.url === PROBLEM_SEARCH_BRIDGE_PATH;
       const isConvertSvg = req.method === "POST" && req.url === CONVERT_SVG_IMAGE_PATH;
-      if (!isPageContext && !isSvg && !isSolution && !isSearch && !isConvertSvg) {
+      const isMeasure = req.method === "POST" && req.url === MEASURE_BLOCK_RECTS_PATH;
+      if (!isPageContext && !isSvg && !isSolution && !isSearch && !isConvertSvg && !isMeasure) {
         sendJson(res, 404, { ok: false, error: "not found" });
         return;
       }
@@ -516,6 +536,32 @@ export function createAiRenderBridgeServer(deps: CreateAiRenderBridgeServerDeps)
             ok: false,
             error: error instanceof Error ? error.message : ta("desktop.renderBridge.renderFailed"),
           });
+        }
+        return;
+      }
+
+      if (isMeasure) {
+        const parsedMeasureRequest = MeasureBlockRectsRequestSchema.safeParse(parsedJson);
+        if (!parsedMeasureRequest.success || !deps.measureBlockRects) {
+          sendJson(res, parsedMeasureRequest.success ? 404 : 400, { ok: false, error: ta("desktop.renderBridge.invalidRequest") });
+          return;
+        }
+        try {
+          deps.parseDocument(parsedMeasureRequest.data.document);
+        } catch (error) {
+          sendJson(res, 400, {
+            ok: false,
+            error: ta("desktop.renderBridge.invalidDocument", {
+              reason: error instanceof Error ? error.message : ta("desktop.renderBridge.unknownError"),
+            }),
+          });
+          return;
+        }
+        try {
+          const result = await deps.measureBlockRects(parsedMeasureRequest.data);
+          sendJson(res, result.ok ? 200 : 502, result);
+        } catch (error) {
+          sendJson(res, 500, { ok: false, error: error instanceof Error ? error.message : ta("desktop.renderBridge.renderFailed") });
         }
         return;
       }

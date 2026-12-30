@@ -39,6 +39,7 @@ import type {
   OverlaySelectionSummary,
   PageLayoutChangeOptions,
 } from "../page-overlay-types";
+import type { SplitBlockLayouts } from "./layout-snapshot";
 import { type BlockInsertContainer,type TopLevelBlockBox } from "./block-affordances";
 import type {
   PageCanvasEditorExtension,
@@ -75,8 +76,8 @@ export interface PageCanvasEditorProps {
    * DOM の `data-page-count` から読み戻すのは派生の逆流なので prop で上げる。
    */
   onPageCountChange?: (pageCount: number) => void;
-  /** Reports the current DOM-measured body geometry for destructive paper conversion. */
-  onMeasuredBlockRectsChange?: (blockRects: ReadonlyMap<string, MeasuredBlock>) => void;
+  /** Reports the current DOM-measured body geometry (paper conversion, the AI's figure placement), with the pieces of split blocks. */
+  onMeasuredBlockRectsChange?: (blockRects: ReadonlyMap<string, MeasuredBlock>, splitLayouts: SplitBlockLayouts) => void;
   /**
    * 本文を覆う面（Word風の Backstage など）が出ている間 true。
    *
