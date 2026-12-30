@@ -40,17 +40,26 @@ const current = report({
 const PICOMATCH_FIXTURE_EXCEPTION = {
   id: PICOMATCH, package: "picomatch", reason: "Fixture for the exception policy", expires: "2026-12-31",
 };
+const MINIMATCH_FIXTURE_EXCEPTION = {
+  id: MINIMATCH, package: "minimatch", reason: "Fixture for a moderate advisory", expires: "2026-12-31",
+};
 const evaluate = (overrides = {}) => evaluateAudit({
-  fullReport: current, shippedReport: clean, exceptions: [PICOMATCH_FIXTURE_EXCEPTION, ...AUDIT_EXCEPTIONS], today: "2026-11-18", ...overrides,
+  fullReport: current, shippedReport: clean, exceptions: [PICOMATCH_FIXTURE_EXCEPTION, MINIMATCH_FIXTURE_EXCEPTION], today: "2026-11-18", ...overrides,
 });
 
-test("the live exception list only retains the approved minimatch entry", () => {
-  assert.deepEqual(AUDIT_EXCEPTIONS.map(({ id, package: name, expires }) => ({ id, name, expires })), [
-    { id: MINIMATCH, name: "minimatch", expires: "2026-12-31" },
-  ]);
-  for (const exception of AUDIT_EXCEPTIONS) {
-    assert.deepEqual(Object.keys(exception).sort(), ["expires", "id", "package", "reason"]);
-    assert.ok(exception.reason.trim().length > 20);
+test("the live exception list has no remaining approvals", () => {
+  assert.deepEqual(AUDIT_EXCEPTIONS, []);
+});
+
+test("a reclassified minimatch advisory cannot use the retired live exception", () => {
+  for (const severity of ["high", "critical"]) {
+    const fullReport = report({ minimatch: { severity, via: [advisory("minimatch", MINIMATCH, severity)] } });
+    for (const today of ["2026-12-30", "2026-12-31", "2027-01-01"]) {
+      const result = evaluate({ fullReport, exceptions: AUDIT_EXCEPTIONS, today });
+      assert.equal(result.ok, false, `${severity} on ${today}`);
+      assert.deepEqual(result.accepted, []);
+      assert.match(result.failures[0], new RegExp(`Unaccepted ${severity} advisory ${MINIMATCH} in minimatch`));
+    }
   }
 });
 
