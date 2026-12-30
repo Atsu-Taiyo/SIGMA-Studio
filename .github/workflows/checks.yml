@@ -731,9 +731,9 @@ jobs:
   # The TeX export's own checks run in the smoke above; the ones that compile the exported project
   # are skipped there (no TeX). This job installs LuaLaTeX and sets the compiler, so a missing or
   # failing compiler fails here instead of being skipped.
-  # The sync of shared materials as a proven state machine (formal/shared-sync/README.md): the proofs, the model's table
-  # of saved times replayed through the real catalog, and what two devices' real sessions did, replayed through the same
-  # model. The trace of the old behaviour must be refused.
+  # The sync of shared materials as a proven state machine (formal/shared-sync/README.md): the proofs, the model's tables
+  # replayed through the real catalog and the real shared document, the code the sharing server runs outside its contract,
+  # and what two devices' real sessions did, replayed through the same model. The trace of the old behaviour must be refused.
   shared-sync-model:
     name: Shared sync model (Lean proofs and traces)
     needs: [ci-scope, fast-checks]
@@ -753,11 +753,13 @@ jobs:
       - name: Check the proofs again with Lean's kernel
         working-directory: formal/shared-sync
         run: lake env leanchecker SharedSync
-      - name: Check the table of the model's saved times against the proved model
+      - name: Check the tables of the model against the proved model
         working-directory: formal/shared-sync
         run: |
-          lake env lean --run Export.lean > "$RUNNER_TEMP/saved-times.json"
-          diff -u saved-times.json "$RUNNER_TEMP/saved-times.json"
+          for table in saved-times replicas field-patches; do
+            lake env lean --run Export.lean "$table" > "$RUNNER_TEMP/$table.json"
+            diff -u "$table.json" "$RUNNER_TEMP/$table.json"
+          done
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 11.1.2
@@ -772,6 +774,10 @@ jobs:
         run: pnpm --filter @sigma-studio/desktop exec vitest run electron/collaboration/sync-trace.test.ts src/features/collaboration/model/sync-protocol.test.ts
       - name: The catalog records, saves and restarts with the content time as the model's table says
         run: pnpm --filter @sigma-studio/desktop exec vitest run electron/collaboration/catalog.test.ts -t "proved sync model"
+      - name: A device's document holds what the model says and ends as the server's, an older version keeps fields it does not know, and the server runs the app's code
+        run: >-
+          pnpm --filter @sigma-studio/desktop exec vitest run src/features/collaboration/model/device-convergence.test.ts
+          src/features/collaboration/model/field-patches.test.ts src/features/collaboration/server-contract.test.ts
       - name: Replay the traces through the proven model
         working-directory: formal/shared-sync
         run: |
