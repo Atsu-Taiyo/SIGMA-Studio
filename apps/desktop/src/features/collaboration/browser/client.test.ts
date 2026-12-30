@@ -355,7 +355,7 @@ describe("Web socket catch-up", () => {
 });
 
 describe("a shared material which goes on to another version", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
   const words = (document: unknown) => (document as SigmaDocument).content.map(block => "children" in block ? (block.children as { text?: string }[]).map(child => child.text).join("") : "").join("|");
   /** A browser whose copies are in a list. `full`: it has no room for another one. */
   function browser() {
@@ -584,6 +584,56 @@ describe("a shared material which goes on to another version", () => {
       expect(asked).toEqual(greeted ? [] : ["sync"]);
     }
     await web.close(); remote.server.destroy();
+  });
+
+  it("catches edits and a new epoch without socket messages or local input, only while visible", async () => {
+    const remote = fixture(), kept = browser(), web = await page(kept, remote);
+    vi.useFakeTimers();
+    try {
+      web.client.visible(web.file);
+      await web.client.flush(web.file, true);
+      web.sockets[0]!.tell(remote.greeting());
+      const change = (text: string) => remote.elsewhere(doc => { doc.content = [paragraph("paragraph", text)] as unknown as ObjectValue[]; });
+      change("PC で変更");
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(words(web.session.project())).toBe("Original");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(words(web.session.project())).toBe("PC で変更");
+      change("もう一度変更");
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(words(web.session.project())).toBe("もう一度変更");
+      web.client.visible(null);
+      expect(vi.getTimerCount()).toBe(0);
+      change("別のタブを表示中");
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(words(web.session.project())).toBe("もう一度変更");
+      web.client.visible(web.file);
+      await web.client.flush(web.file, true);
+      expect(words(web.session.project())).toBe("別のタブを表示中");
+      remote.restore("復元後");
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(web.session.status).toBe("epoch-error");
+      expect(web.session.writable).toBe(false);
+    } finally {
+      await web.close(); remote.server.destroy();
+    }
+  });
+
+  it.each(["socket", "client"])("cancels the next exchange when the %s closes", async target => {
+    const remote = fixture(), web = await page(browser(), remote);
+    vi.useFakeTimers();
+    try {
+      web.client.visible(web.file);
+      await web.client.flush(web.file, true);
+      expect(vi.getTimerCount()).toBe(1);
+      if (target === "socket") {
+        web.sockets[0]!.onclose?.({ code: 4409 });
+        expect(vi.getTimerCount()).toBe(0);
+      }
+    } finally {
+      await web.close(); remote.server.destroy();
+    }
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("goes on after an edit which it cannot read, and can be left", async () => {
