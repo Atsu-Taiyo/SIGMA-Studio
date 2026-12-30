@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import * as Y from "yjs";
 import { getPageMetrics, PAGE_GAP_PX, type InkStroke, type OverlayShape, type SigmaDocument } from "@/features/document";
 import { derivedSectionId } from "@/features/document/model/page-section";
 import type { InkLine } from "@/features/drawing";
@@ -188,6 +189,36 @@ describe("two PCs with the same shared material", () => {
     expect(pages(server.document())).toEqual(["s0", third]);
     expect(names(server.document())).toEqual(["b2"]);
     expect(text(pcs[0].document)).toContain("直した本文");
+  });
+
+  it("both show the formatting the service has after they make overlapping text bold at once", async () => {
+    const { server, pcs, agree, again } = await both(parseSigmaDocument({ ...material(), content: [S("s0"), p("a", "abcd"), S("s1"), p("b")] }));
+    type Runs = { type: "text"; text: string; marks?: ["bold"] }[];
+    const written = (...children: Runs) => (document: SigmaDocument): SigmaDocument =>
+      ({ ...document, content: document.content.map(block => block.id === "a" ? { ...block, children } : block) as SigmaDocument["content"] });
+    const bold = (value: string) => ({ type: "text" as const, text: value, marks: ["bold"] as ["bold"] });
+    // The order of the two writers decides which formatting Yjs takes for redundant.
+    pcs.forEach(({ session }, index) => { session.shared.doc.clientID = index + 1; });
+    const heardOf = (index: number) => Y.getState(pcs[index].session.shared.doc.store, 1);
+    let holding = false, letGo = () => {};
+    const held = new Promise<void>(resolve => { letGo = resolve; });
+    server.way = (index, action) => {
+      if (index !== 1 || action !== "updates") return;
+      holding = true;
+      return held;
+    };
+    pcs[1].change(written(bold("ab"), { type: "text", text: "cd" }));
+    await expect.poll(() => holding).toBe(true);
+    for (const start of ["a", "Ya"]) {
+      pcs[0].change(written(bold(start), { type: "text", text: "bcd" }));
+      await pcs[0].sent();
+      await expect.poll(() => heardOf(1)).toBe(heardOf(0));
+    }
+    letGo();
+    server.way = undefined;
+    await agree();
+    await again(1);
+    await agree();
   });
 
   it("does not take a stroke on another page along with a page removed without a connection", async () => {
