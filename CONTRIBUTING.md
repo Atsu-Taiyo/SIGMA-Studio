@@ -13,7 +13,7 @@ npmで使っていた作業ツリーを移行するときは、起動中の開�
 macOSでは `pnpm store path` が `~/Library/pnpm/store/v11` を指すことを確認してください。
 別の場所を指す場合は `pnpm config set --global store-dir ~/Library/pnpm/store` で指定します。
 Electronの配布・ネイティブモジュール検査と既存の型参照を保つため、`nodeLinker: hoisted` を使います。
-lint用のTypeScript APIは従来の5.9.3を保ち、各workspaceの型検査には従来どおり7.0.2を使います。
+lint用のTypeScript APIは5.9.3を使い、各workspaceの型検査にはそれぞれの `package.json` で指定したTypeScript 7を使います。実際の解決バージョンは `pnpm-lock.yaml` を確認してください。
 `.pnpmfile.cjs` はlintツールのpeerだけを5.9.3へ固定します。
 容量を比較するときは `node scripts/measure-dependency-storage.mjs <node_modulesのパス...>` を使えます。
 同じinodeは1回だけ数え、外部hardlink分を別に表示します。APFS cloneの物理共有量はstatからは分かりません。
@@ -246,7 +246,7 @@ op run --env-file="$main/.env.collaboration.local.op" -- pnpm run collaboration:
 ### TypeScript 7 と React 18/19 の互換性
 
 型検査と公開宣言の生成は各workspaceのTypeScript 7を使います。構文木を調べるテストと
-Viewerの型生成は、TypeScript 7が提供しないJavaScript Compiler APIを使うため、
+Viewerの型生成は、TypeScript 5系のJavaScript Compiler API（TypeScript 7.1で追加されたAPIとは異なる）を前提にしているため、
 ルートの `typescript-compiler-api`（TypeScript 5.9.3のnpm alias）を明示的にimportします。
 Next.jsもCLI経由で型検査を行い、型検査の省略はしません。
 
