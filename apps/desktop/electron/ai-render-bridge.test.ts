@@ -13,11 +13,13 @@ import {
   createAiRenderBridgeServer,
   LocalAiRenderBridgeStore,
   loadAiRenderBridgeInfo,
+  MEASURE_BLOCK_RECTS_PATH,
   resolvePageContextCapturePage,
   SIGMA_STUDIO_RENDER_BRIDGE_FILE_ENV,
   type AiRenderBridgeInfo,
   type ConvertSvgImageRequest,
   type ConvertSvgImageResult,
+  type MeasureBlockRectsResult,
   type RenderPageContextRequest,
   type RenderPageContextResult,
   type RenderSvgRequest,
@@ -408,6 +410,47 @@ describe("createAiRenderBridgeServer", () => {
     it("is not found when the app does not convert (an older app)", async () => {
       const res = await post({ document: { docId: "doc" }, shapeId: "figure" });
       expect(res.status).toBe(404);
+    });
+  });
+
+  describe("/measure-block-rects (where the AI's figure tools place figures)", () => {
+    const blocks = [{ id: "p_1", left: 490, top: 1149, width: 397, height: 85 }];
+    function withMeasurer(result: MeasureBlockRectsResult) {
+      const measured: unknown[] = [];
+      server = createAiRenderBridgeServer({
+        token: TOKEN,
+        parseDocument: fakeParseDocument,
+        renderPageContext: async () => renderResult,
+        renderSvg: async () => renderSvgResult,
+        measureBlockRects: async ({ document }) => {
+          measured.push(document);
+          return result;
+        },
+      });
+      return measured;
+    }
+    const post = (body: unknown, headers: Record<string, string> = { authorization: `Bearer ${TOKEN}` }) =>
+      requestBridge(MEASURE_BLOCK_RECTS_PATH, { method: "POST", headers, body: JSON.stringify(body) });
+
+    it("lays the document out and returns the measured blocks", async () => {
+      const measured = withMeasurer({ ok: true, blocks });
+      const res = await post({ document: { docId: "doc" } });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true, blocks });
+      expect(measured).toEqual([{ docId: "doc" }]);
+    });
+
+    it("requires the token and a valid document, and reports a failed measurement as 502", async () => {
+      const measured = withMeasurer({ ok: false, error: "renderer crashed" });
+      expect((await post({ document: { docId: "doc" } }, {})).status).toBe(401);
+      expect((await post({ document: { title: "no docId" } })).status).toBe(400);
+      expect((await post({})).status).toBe(400);
+      expect(measured).toEqual([]);
+      expect((await post({ document: { docId: "doc" } })).status).toBe(502);
+    });
+
+    it("is not found when the app does not measure (an older app)", async () => {
+      expect((await post({ document: { docId: "doc" } })).status).toBe(404);
     });
   });
 

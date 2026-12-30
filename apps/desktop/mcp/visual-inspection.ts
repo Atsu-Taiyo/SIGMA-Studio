@@ -1,15 +1,16 @@
 import { getShapeBounds, pageIndexForY } from "@/features/drawing";
 import {
-  estimateBlockRects,
   getPageMetrics,
   normalizeOverlaySnapshot,
   PAGE_GAP_PX,
+  type EstimatedBlockRect,
   type OverlayBounds,
   type OverlayLineShape,
   type OverlayPoint,
   type OverlayShape,
   type SigmaDocument,
 } from "@/features/document";
+import { getAiBlockRects, getAiPlacedOverlayShapes } from "@/lib/ai/measured-block-layout";
 import { inspectAiSvgDiagnostics } from "@/lib/ai/svg-diagnostics";
 import { findBlock } from "@/lib/document-tree";
 import { inspectGraphFillLeak } from "@/lib/graph-fill";
@@ -358,6 +359,15 @@ export function orientation(a: OverlayPoint, b: OverlayPoint, c: OverlayPoint): 
 const RAW_TEX_LABEL_REGEX = /\$(?:[^$\n]|\\\$)+\$|\\(?:frac|dfrac|tfrac|sqrt|theta|alpha|beta|gamma|pi|sin|cos|tan|log|vec|angle|triangle|circ|cdot|times|pm|leq|leqq|geq|geqq|neq|ne|infty|to|rightarrow)\b/;
 const MAX_DIRECT_DIAGNOSTICS = 16;
 
+/** Neither the first nor the last piece of the anchor block is on a page the shape touches. */
+function isOnOtherPageThanAnchor(shape: OverlayShape, rect: EstimatedBlockRect, document: SigmaDocument): boolean {
+  const stride = getPageMetrics(document.pageLayout).page.heightPx + PAGE_GAP_PX;
+  const pageOf = (y: number) => pageIndexForY(y, stride).pageIndex;
+  const bounds = getShapeBounds(shape);
+  const last = rect.lastPiece ?? rect;
+  return pageOf(bounds.y) > pageOf(last.top + last.height) || pageOf(bounds.y + bounds.h) < pageOf(rect.top);
+}
+
 function isHighlightLikeGeo(shape: Extract<OverlayShape, { type: "geo" }>): boolean {
   return (
     shape.props.geo === "rectangle" &&
@@ -379,11 +389,11 @@ export function inspectDirectWriteDiagnostics(
   if (changedIds.length === 0) return [];
   const snapshot = normalizeOverlaySnapshot(document.pageLayout?.overlay?.overlaySnapshot);
   const changedSet = new Set(changedIds);
-  const targetShapes = snapshot.shapes.filter((shape) => changedSet.has(shape.id));
+  const targetShapes = getAiPlacedOverlayShapes(document).filter((shape) => changedSet.has(shape.id));
   if (targetShapes.length === 0) return [];
 
   const isWhiteboard = document.pageLayout?.preset === "whiteboard";
-  const blockRects = isWhiteboard ? null : estimateBlockRects(document);
+  const blockRects = isWhiteboard ? null : getAiBlockRects(document);
   const issues: VisualInspectionIssue[] = [];
   const push = (issue: VisualInspectionIssue) => {
     if (issues.length < MAX_DIRECT_DIAGNOSTICS) issues.push(issue);
@@ -397,6 +407,15 @@ export function inspectDirectWriteDiagnostics(
       for (const item of shapeBasics) {
         // Direct writes are already saved/proposed; surface as actionable diagnostics.
         push(item);
+      }
+      const anchorRect = shape.anchor?.type === "block" ? blockRects?.get(shape.anchor.blockId) : undefined;
+      if (anchorRect && isOnOtherPageThanAnchor(shape, anchorRect, document)) {
+        push({
+          severity: "warning",
+          code: "shape_far_from_anchor",
+          message: `図形が固定先のブロック ${anchorRect.id} と別のページにあります${anchorRect.measured ? "" : "(固定先の位置は推定)"}。固定先の本文が動くと図形も同じだけ動きます。図形と同じページのブロックを targetId に指定するか、placement で固定先からの位置を指定してください。`,
+          shapeId: shape.id,
+        });
       }
     }
 
@@ -472,14 +491,14 @@ export function inspectDirectWriteDiagnostics(
             push({
               severity: "warning",
               code: "shape_overlaps_body_block",
-              message: `四角形 ${shape.id} が本文ブロック ${blockId} の推定領域と重なっています。段落や公式を囲む場合は本文に追従する insert_content の boxBlock を使ってください（overlay矩形は行ずれで本文を貫通します）。部分強調なら stackLayer:"background" を指定してください。`,
+              message: `四角形 ${shape.id} が本文ブロック ${blockId} の領域と重なっています。段落や公式を囲む場合は本文に追従する insert_content の boxBlock を使ってください（overlay矩形は行ずれで本文を貫通します）。部分強調なら stackLayer:"background" を指定してください。`,
               shapeId: shape.id,
             });
           } else {
             push({
               severity: "warning",
               code: "shape_overlaps_body_block",
-              message: `画像 ${shape.id} が本文ブロック ${blockId} の推定領域と重なっています。SVG画像は本文を回り込まないため、previewを確認し必要なら update_shape で位置 (x, y) を調整してください。`,
+              message: `画像 ${shape.id} が本文ブロック ${blockId} の領域と重なっています。SVG画像は本文を回り込まないため、previewを確認し必要なら update_shape で位置 (x, y) を調整してください。`,
               shapeId: shape.id,
             });
           }

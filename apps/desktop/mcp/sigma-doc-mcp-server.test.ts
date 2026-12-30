@@ -28,7 +28,7 @@ import {
 } from "../electron/ai-edit-run-context";
 import { LocalMaterialStore } from "../electron/local-material-store";
 import { LocalMcpEditProposalStore } from "../electron/local-sigma-doc-proposal-store";
-import { LocalAiRenderBridgeStore, SIGMA_STUDIO_RENDER_BRIDGE_FILE_ENV } from "../electron/ai-render-bridge";
+import { LocalAiRenderBridgeStore, MEASURE_BLOCK_RECTS_PATH, SIGMA_STUDIO_RENDER_BRIDGE_FILE_ENV } from "../electron/ai-render-bridge";
 import { LocalSigmaDocStore } from "../electron/local-sigma-doc-store";
 import { groupMcpProposalsForPreview } from "@/components/editor/ai-edit-preview-types";
 import {
@@ -64,6 +64,15 @@ const ENV_KEYS = [
 ] as const;
 
 const PNG_MAGIC_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+/** 図形を置く前の計測は、プレビューの描画とは別の要求として同じ bridge へ届く。 */
+function isBlockRectRequest(input: Parameters<typeof fetch>[0]): boolean {
+  return String(input).endsWith(MEASURE_BLOCK_RECTS_PATH);
+}
+
+function blockRectsUnavailable(): Response {
+  return new Response(JSON.stringify({ ok: false, error: "計測なし" }), { status: 422, headers: { "content-type": "application/json" } });
+}
 
 describe("requireReadyOverview", () => {
   it("throws a readable ledger schema failure with violation paths", () => {
@@ -1072,7 +1081,8 @@ describe("sigma-doc-mcp-server integration", () => {
     const server = createSigmaDocMcpServer({
       renderVisualPreviewDeps: {
         env: process.env,
-        fetchImpl: (async () => {
+        fetchImpl: (async (input) => {
+          if (isBlockRectRequest(input)) return blockRectsUnavailable();
           markRenderStarted();
           await renderGate;
           return new Response(JSON.stringify({
@@ -5231,7 +5241,8 @@ describe("render_visual_edit_session", () => {
     });
     const deps: RenderVisualPreviewDeps = {
       env: { [SIGMA_STUDIO_RENDER_BRIDGE_FILE_ENV]: bridgeStore.getBridgeFilePath() },
-      fetchImpl: (async (_input, init) => {
+      fetchImpl: (async (input, init) => {
+        if (isBlockRectRequest(input)) return blockRectsUnavailable();
         receivedBodies.push(JSON.parse(String(init?.body)));
         return new Response(JSON.stringify({
           ok: true,
@@ -5823,7 +5834,8 @@ describe("render_visual_edit_session", () => {
 
     const deps: RenderVisualPreviewDeps = {
       env: { [SIGMA_STUDIO_RENDER_BRIDGE_FILE_ENV]: bridgeStore.getBridgeFilePath() },
-      fetchImpl: (async () => {
+      fetchImpl: (async (input: Parameters<typeof fetch>[0]) => {
+        if (isBlockRectRequest(input)) return blockRectsUnavailable();
         // Simulate an in-flight bridge round-trip: fail (so the code falls
         // back to svg) only after the concurrent visual_insert_shape below
         // has had a chance to run and bump session.revision.

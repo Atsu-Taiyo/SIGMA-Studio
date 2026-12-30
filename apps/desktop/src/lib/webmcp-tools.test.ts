@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { createTableShapeProps } from "@/components/editor/overlay-canvas/shapes/table";
 import { resolveShapePosition } from "@/features/drawing";
 import { blockToReferenceText } from "@/lib/ai/ai-edit-reference";
+import { forgetMeasuredBlockLayouts } from "@/lib/ai/measured-block-layout";
 import { createEmptyProposalMergeReport } from "@/lib/ai/proposal-merge-basis";
 import { findBlock } from "@/lib/document-tree";
 import { sampleDocument } from "@/lib/sample-document";
@@ -54,7 +55,11 @@ function whiteboardDocument(): SigmaDocument {
   };
 }
 
-function createHarness(initial = baseDocument(), catalog: "public" | "implementation" = "implementation") {
+function createHarness(
+  initial = baseDocument(),
+  catalog: "public" | "implementation" = "implementation",
+  extraPorts: Partial<SigmaWebMcpPorts> = {},
+) {
   let document = initial;
   let revision = 0;
   let proposal: SigmaWebMcpProposal | null = null;
@@ -70,6 +75,7 @@ function createHarness(initial = baseDocument(), catalog: "public" | "implementa
     withdrawDocumentChange: () => { proposal = null; },
     // 本物と同じく、コメントは提案を経由せず即座に文書へ入り revision を進める。
     commitComments: (mutate) => { document = mutate(document); revision += 1; },
+    ...extraPorts,
   };
   const tools = createSigmaWebMcpTools(ports, { catalog });
   const tool = (name: string): WebMcpToolDefinition => {
@@ -2023,5 +2029,31 @@ describe("contract: a human edit of a WebMCP draft's target survives the approva
 
     expect(outcome).not.toBe("lost");
     expect(outcome).toBe("stale");
+  });
+});
+
+describe("figures are placed by where the open page draws the body", () => {
+  const blocks = [{ id: "p_existing", left: 920, top: 1149, width: 397, height: 43 }];
+  afterEach(() => forgetMeasuredBlockLayouts());
+
+  it("stores the distance from the measured block, so the figure is drawn at the requested x and y", async () => {
+    const harness = createHarness(baseDocument(), "implementation", { getBlockLayout: () => blocks });
+    await harness.tool("insert_shape").execute({ expectedRevision: 0, targetId: "p_existing", kind: "rectangle", x: 960, y: 1200, w: 40, h: 30 });
+    harness.apply();
+    const shape = harness.getDocument().pageLayout!.overlay!.overlaySnapshot!.shapes[0]!;
+    expect(shape.anchor).toMatchObject({ type: "block", blockId: "p_existing", dx: 40, dy: 51 });
+  });
+
+  it("moves a figure from where it is drawn, not from its cached x and y", async () => {
+    const shape: OverlayShape = {
+      id: "s_1", type: "geo", x: 3, y: -1136, rotation: 0,
+      anchor: { type: "block", blockId: "p_existing", dx: 10, dy: 20 },
+      props: { w: 120, h: 80, geo: "rectangle", fill: "none", color: "#111827", labelColor: "#111827", dash: "solid", size: "m" },
+    };
+    const harness = createHarness(baseDocument([shape]), "implementation", { getBlockLayout: () => blocks });
+    await harness.tool("update_shape").execute({ expectedRevision: 0, shapeId: "s_1", expectedShape: shape, x: 950, y: 1300 });
+    harness.apply();
+    const moved = harness.getDocument().pageLayout!.overlay!.overlaySnapshot!.shapes[0]!;
+    expect(moved.anchor).toMatchObject({ dx: 30, dy: 151 });
   });
 });

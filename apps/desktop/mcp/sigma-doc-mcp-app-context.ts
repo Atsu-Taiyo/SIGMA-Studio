@@ -11,6 +11,7 @@ import { parseAttachedFileDataUrl, parseAttachedImageDataUrl } from "../electron
 import { parseMcpProposalProvider } from "../electron/local-sigma-doc-proposal-store";
 import type { LocalSigmaDocStore } from "../electron/local-sigma-doc-store";
 import { SIGMA_STUDIO_MCP_PROVIDER_ENV } from "../electron/sigma-studio-mcp-launch";
+import { measureBlockRectsViaAppBridge } from "./sigma-doc-mcp-block-rects";
 import { recordMentionedDocuments } from "./sigma-doc-mcp-source-ledger";
 import {
   executeSigmaDocAgentReadTool,
@@ -39,6 +40,7 @@ type JsonObject = Record<string, unknown>;
 export interface AppContextToolDeps {
   env: Record<string, string | undefined>;
   loadSigmaDocStore: () => LocalSigmaDocStore;
+  fetchImpl?: typeof fetch;
 }
 
 export interface AppContextToolOutcome {
@@ -397,6 +399,10 @@ async function runDocumentBackedReadTool(
     formattingNotes: [],
   };
 
+  // 挿入候補の位置は、図形ツールが距離を測る位置と同じでなければならない。
+  if (toolName === "get_insertion_candidates") {
+    await measureBlockRectsViaAppBridge({ env: deps.env, fetchImpl: deps.fetchImpl ?? fetch }, document);
+  }
   const toolResult = executeSigmaDocAgentReadTool(session, toolName, args);
 
   return {
