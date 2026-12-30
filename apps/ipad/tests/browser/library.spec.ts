@@ -578,7 +578,8 @@ test("手書きの文字でも見つかり、読み終えたノートから結�
   await tablet.readHandwriting("小テスト");
   await expect.poll(() => results(page)).toEqual([["小テスト", "三角関数", "三角関数"]]);
   expect(await missing.jsonValue()).toEqual([]);
-  expect(await places()).toEqual(["2ページ"]);
+  // The places slide in beside the results again since the window became wider: until they are there, the card is wide enough for both words.
+  await expect.poll(places).toEqual(["2ページ"]);
   await expect(page.getByText(/手書きも検索中/)).toHaveCount(0);
   await searchField(page).fill("三角錐");
   await expect(page.getByText("「三角錐」は見つかりません")).toBeVisible();
