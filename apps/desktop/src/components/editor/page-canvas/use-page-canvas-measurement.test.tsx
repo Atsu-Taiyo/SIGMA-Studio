@@ -387,15 +387,68 @@ describe("connecting figures to the lines of the body", () => {
     expect(lineOf("loose")).toEqual({ index: 0, dy: 5 });
   });
 
-  it("measures at once what is left to measure when the text is about to be edited", async () => {
+  describe("when the text is about to be edited", () => {
     const press = () => act(async () => { editor.dispatchEvent(new Event("keydown", { bubbles: true })); });
-    await open();
-    load(); await press();
-    expect(commit).not.toHaveBeenCalled();
-    // 字体が載って行が動いた。知らせはまだ来ていない。
-    Object.assign(fonts, { status: "loaded", ready: Promise.resolve() }); line = 97; await press();
-    expect(commit).toHaveBeenCalledOnce();
-    expect(lineOf("fixed")).toEqual({ index: 0, dy: 8 });
+
+    it("measures at once what is left to measure", async () => {
+      load(); await open(); await press();
+      expect(commit).not.toHaveBeenCalled();
+      // 字体が載って行が動いた。知らせはまだ来ていない。
+      Object.assign(fonts, { status: "loaded", ready: Promise.resolve() }); line = 97; await press();
+      expect(commit).toHaveBeenCalledOnce();
+      expect(lineOf("fixed")).toEqual({ index: 0, dy: 8 });
+    });
+
+    // 待つと、直した後の高さで繋ぐことになり、図形は横にあった文字に付いていかない。
+    it("does not wait for letters which began to load after the text was measured, as those of the bar which it opens", async () => {
+      await open(); load(); await quiet();
+      expect(commit).not.toHaveBeenCalled();
+      await press();
+      expect(commit).toHaveBeenCalledOnce();
+      expect(lineOf("fixed")).toEqual({ index: 0, dy: 5 });
+    });
+
+    // 島が開いて本文の大きさが変わるなど、その字体を読んでいる間に紙面を測り直しても、本文の字体は揃ったまま。
+    it("does not wait for them either when the text was measured again meanwhile", async () => {
+      await open(); load(); await resized(); await flushFrames(); await quiet();
+      expect(commit).not.toHaveBeenCalled();
+      await press();
+      expect(commit).toHaveBeenCalledOnce();
+      expect(lineOf("fixed")).toEqual({ index: 0, dy: 5 });
+    });
+
+    it("keeps a pending measurement while the paper glides even when the text fonts are ready", async () => {
+      const stack = document.createElement("div");
+      stack.className = "page-stack";
+      flow.replaceWith(stack); stack.append(flow);
+      const animations = vi.spyOn(stack, "getAnimations").mockReturnValue([]);
+      try {
+        await open();
+        animations.mockReturnValue([{ playState: "running" } as Animation]);
+        sent = 25;
+        await act(async () => { fonts.dispatchEvent(new Event("loadingdone")); });
+        load(); await press();
+        expect(commit).not.toHaveBeenCalled();
+        expect(owner.layoutViewState.blockRects.get("body")?.top).toBe(90);
+        animations.mockReturnValue([]);
+        sent = -3;
+        await flushFrames();
+        expect(owner.layoutViewState.blockRects.get("body")?.top).toBe(87);
+        await press();
+        expect(commit).toHaveBeenCalledOnce();
+        expect(lineOf("fixed")).toEqual({ index: 0, dy: 8 });
+      } finally {
+        stack.remove();
+      }
+    });
+
+    it("waits when the text is another one by then, whose own letters may be on their way", async () => {
+      await open(); load();
+      const { pageDocument } = inputs.content;
+      inputs = { ...inputs, content: { ...inputs.content, pageDocument: { ...pageDocument, content: structuredClone(pageDocument.content) } } };
+      await act(async () => render()); await flushFrames(); await press();
+      expect(commit).not.toHaveBeenCalled();
+    });
   });
 
   it("hangs no figure on the text of another page while the pages have changed places and are not measured yet", async () => {

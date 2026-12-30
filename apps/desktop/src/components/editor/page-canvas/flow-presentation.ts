@@ -177,6 +177,7 @@ export function createInitialPageLayoutSnapshot(pageHeightPx: number): PageLayou
     input: null,
     fontRevision: 0,
     fonts: { ready: undefined, loaded: false },
+    textFontsLoaded: false,
     drawnOffsets: "",
     blockAnchorable: [],
     blockExtents: new Map(),

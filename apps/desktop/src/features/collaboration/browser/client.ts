@@ -75,6 +75,8 @@ export class BrowserSharedClient {
   private entries = new Map<string, Entry>();
   private listeners = new Set<(event: CollaborationEvent) => void>();
   private closed = false;
+  /** Only one material is visible at a time. */
+  private poll?: ReturnType<typeof setTimeout>;
   private leases = new Map<string, () => void>();
   private request: <T>(route: string, body?: unknown) => Promise<T>;
   constructor(readonly user: CollaborationProfile, private readonly store: SharedBrowserStore = createSharedBrowserStore(),
@@ -275,7 +277,16 @@ export class BrowserSharedClient {
     const entry = this.entry(file);
     await entry.tail;
     if (!entry.syncing) {
-      entry.syncing = this.synchronize(file).catch(error => {
+      if (entry.visible) clearTimeout(this.poll);
+      entry.syncing = this.synchronize(file).then(() => {
+        // A socket can stay open without delivering an edit or an epoch change. As on desktop,
+        // reconcile after a minute without an exchange, even when nobody types on this device.
+        if (!entry.visible || this.closed || entry.stopped || entry.retry) return;
+        this.poll = setTimeout(() => {
+          if (entry.visible && !entry.retry && !entry.stopped && !this.closed && this.entries.get(file) === entry)
+            void this.flush(file).catch(() => {});
+        }, 60_000);
+      }).catch(error => {
         const status = syncFailureStatus(error);
         // The server never goes back to an earlier version: asking it again gets the same answer.
         if (status === "epoch-error") entry.stopped ??= status;
@@ -380,6 +391,7 @@ export class BrowserSharedClient {
     };
     const ended = (code: number) => {
       if (!current()) return;
+      clearTimeout(this.poll);
       entry.socket = undefined;
       if (code === 4409 || code === 4403) {
         entry.stopped = code === 4409 ? "epoch-error" : "permission-error";
@@ -456,12 +468,14 @@ export class BrowserSharedClient {
     return data;
   }
   private disconnect(entry: Entry) {
+    if (entry.visible) clearTimeout(this.poll);
     entry.visible = false;
     clearTimeout(entry.retry); entry.retry = undefined;
     const socket = entry.socket; entry.socket = undefined; socket?.close();
   }
   async close(): Promise<void> {
     this.closed = true;
+    clearTimeout(this.poll);
     for (const entry of this.entries.values()) {
       clearTimeout(entry.retry); entry.socket?.close();
       await entry.syncing?.catch(() => {}); await entry.tail.catch(() => {}); entry.shared.destroy();

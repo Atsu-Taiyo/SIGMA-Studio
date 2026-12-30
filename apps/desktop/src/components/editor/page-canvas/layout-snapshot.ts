@@ -20,6 +20,8 @@ export interface PageLayoutSnapshot {
   fontRevision: number;
   /** この計測のときの字体。いまと違えば、行の位置は古い (`measuredFontsHold`)。 */
   fonts: MeasuredFonts;
+  /** 本文の字体は揃っているか。この計測か、同じ本文の前の計測で確かめた。まだ読み込み中なら、それはほかの字の字体。 */
+  textFontsLoaded: boolean;
   /** この計測のときに描かれていたページ割りのずらし (`readFlowDisplacementSignature`)。いまと違えば、行の位置は古い。 */
   drawnOffsets: string;
   blockAnchorable: MeasuredBlock[];

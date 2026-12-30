@@ -393,14 +393,17 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
     untouchableShapeIdsRef.current = untouchableShapeIds;
   }, [preservedShapeIds, untouchableShapeIds]);
 
-  /** 描いている紙面が、いちばん新しい計測で組まれ、その計測が、いまの字体で測ったものか。違えば、測り直しが届く。 */
-  const isDrawnAsMeasured = useCallback(() => {
+  /**
+   * 描いている紙面が、いちばん新しい計測で組まれ、その計測が、いまの字体で測ったものか。違えば、測り直しが届く。
+   * `beforeEdit` なら、本文の字体が揃っている紙面は、その後に始まった読み込みを待たない (`settleLines`)。
+   */
+  const isDrawnAsMeasured = useCallback((beforeEdit = false) => {
     const measured = layoutViewStateRef.current;
     if (drawnViewStateRef.current !== measured) return false;
     const fonts = readMeasuredFonts();
     if (measuredFontsHold(measured.fonts, fonts)) return true;
     remeasureWithFonts(fonts);
-    return false;
+    return beforeEdit && measured.textFontsLoaded && !fonts.loaded;
   }, [remeasureWithFonts]);
 
   /**
@@ -418,9 +421,9 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
    * 遅れて走る。どれだけ遅れるかは決まっていないので、時間では待たない。だめなら新しい計測が届き、もう一度聞かれる。
    * 錨の無い図形を繋ぐ所 (開いたときの 1 回・計測のたびの補修・図形の編集面) は、どれもここで確かめる。
    */
-  const linesAreSettled = useCallback(() => {
+  const linesAreSettled = useCallback((beforeEdit = false) => {
     const flow = flowRef.current;
-    if (!flow || !isDrawnAsMeasured()) return false;
+    if (!flow || !isDrawnAsMeasured(beforeEdit)) return false;
     if (recomputeFrameRef.current === null && layoutViewStateRef.current.drawnOffsets === readFlowDisplacementSignature(flow)) return true;
     publishNextMeasureRef.current = true;
     return false;
@@ -428,11 +431,12 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
 
   /**
    * 本文が変わる直前に、図形を繋いでよい行を読む。残っている測り直しは、次の描画を待たずに済ませる (待つと、測る前に
-   * 本文が変わる)。字体を読み込んでいるなど、まだ決まらなければ null。
+   * 本文が変わる)。一度字体が揃った本文の行は、また読み込みが始まっていても、その間に測り直した行でも使う: 本文は
+   * 同じなので、読んでいるのは、本文を押して出た書式の島など、ほかの字の字体。まだ揃ったことが無いなど、決まらなければ null。
    */
   const settleLines = useCallback(() => {
     for (let round = 0; round < MAX_SETTLE_ROUNDS; round += 1) {
-      if (linesAreSettled()) return layoutViewStateRef.current.blockAnchorable;
+      if (linesAreSettled(true)) return layoutViewStateRef.current.blockAnchorable;
       const frame = recomputeFrameRef.current;
       if (frame !== null) window.cancelAnimationFrame(frame);
       flushSync(() => { if (frame !== null) scheduledRecomputeRef.current(); });
@@ -837,6 +841,7 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       input: layoutInput,
       fontRevision: fontRevisionRef.current,
       fonts,
+      textFontsLoaded: fonts.loaded || (current.textFontsLoaded && current.input === layoutInput),
       drawnOffsets: appliedSpacerSignature,
       // 寸法が同じ計測は前の入れ物のまま返る。入れ物が変わるのを待つ側へ届くよう、写して渡す。
       blockAnchorable: publish ? [...anchorable] : anchorable,
