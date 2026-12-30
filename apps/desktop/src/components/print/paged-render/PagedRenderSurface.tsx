@@ -6,6 +6,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { EMPTY_OVERLAY_SELECTION, BASE_EDITOR_FONT_SIZE } from "@/components/editor/editor-shell/constants";
 import { PrintedSurfaceContext } from "@/components/editor/overlay-canvas/printed-surface-context";
 import { PageCanvasEditor } from "@/components/editor/PageCanvasEditor";
+import type { PageCanvasEditorProps } from "@/components/editor/page-canvas/editor-contracts";
 import { OverlayReferenceScopeContext } from "@/components/editor/page-canvas/overlay-reference-scope-context";
 import { PrintPaperShimmer } from "@/components/print/PrintPaperShimmer";
 import { useT } from "@/lib/i18n/react";
@@ -65,6 +66,8 @@ export interface PagedRenderSurfaceProps {
   onRenderStateChange?: (snapshot: PagedRenderStateSnapshot) => void;
   /** Hidden layout probes need the settled canvas, without one full DOM clone per page. */
   measurementOnly?: boolean;
+  /** The body geometry of the canvas, each time it is measured. It is final once the state is `ready`. */
+  onMeasuredBlockRectsChange?: PageCanvasEditorProps["onMeasuredBlockRectsChange"];
 }
 
 /**
@@ -82,6 +85,7 @@ export function PagedRenderSurface({
   displayMode = "vertical",
   onRenderStateChange,
   measurementOnly = false,
+  onMeasuredBlockRectsChange,
 }: PagedRenderSurfaceProps) {
   const t = useT("print");
   useCustomFonts();
@@ -427,6 +431,7 @@ export function PagedRenderSurface({
           overlayActionRequest={null}
           onSelect={noop}
           onChange={noop}
+          onMeasuredBlockRectsChange={onMeasuredBlockRectsChange}
           onDelete={noop}
           onCopyBlock={noop}
           onDuplicate={noop}

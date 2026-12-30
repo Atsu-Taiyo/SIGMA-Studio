@@ -1030,8 +1030,8 @@ const {
     onPageCountChange?.(pageCount);
   }, [onPageCountChange, pageCount]);
   useLayoutEffect(() => {
-    onMeasuredBlockRectsChange?.(loadingBody ? new Map() : blockRects);
-  }, [blockRects, loadingBody, onMeasuredBlockRectsChange]);
+    onMeasuredBlockRectsChange?.(loadingBody ? new Map() : blockRects, { boxFragmentSourceLayouts, boxBlockFragmentLayouts });
+  }, [blockRects, boxBlockFragmentLayouts, boxFragmentSourceLayouts, loadingBody, onMeasuredBlockRectsChange]);
   // 問題そのものを対象にした差し込みは、問題ごとに 1 つのユニットの後ろにだけ描く。
   const problemAfterContentUnitIds = useMemo(() => getProblemAfterContentUnitIds(units), [units]);
   // 拡張ノードが読むページ割りの答え。編集面は自分のブロックの分だけを props で受けるので、

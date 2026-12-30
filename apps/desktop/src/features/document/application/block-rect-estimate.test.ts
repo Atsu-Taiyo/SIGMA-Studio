@@ -4,7 +4,8 @@ import {
   estimateBlockRects,
   TEXT_FLOW_BLOCK_ANCHOR_LEFT_OFFSET_PX,
 } from "./block-rect-estimate";
-import { getPageMetrics } from "./page-layout";
+import { getPageMetrics, PAGE_GAP_PX } from "./page-layout";
+import { multiColumnMaterial } from "../../../../tests/helpers/multi-column-material";
 import type { PageLayout, SigmaBlock, SigmaDocument } from "../model";
 
 function paragraph(id: string, text: string): SigmaBlock {
@@ -44,8 +45,9 @@ describe("estimateBlockRects", () => {
     const metrics = getPageMetrics();
 
     expect(rects.get("p_1")?.left).toBe(metrics.margins.leftPx + TEXT_FLOW_BLOCK_ANCHOR_LEFT_OFFSET_PX);
-    expect(rects.get("p_1")?.top).toBe(metrics.margins.topPx);
-    expect(rects.get("p_1")?.width).toBe(metrics.flow.columnWidthPx);
+    // 文書の先頭の段落も、段落の上の余白 (2px) を取る。
+    expect(rects.get("p_1")?.top).toBe(metrics.margins.topPx + 2);
+    expect(rects.get("p_1")?.width).toBe(metrics.flow.columnWidthPx - 2 * TEXT_FLOW_BLOCK_ANCHOR_LEFT_OFFSET_PX);
     expect(rects.get("p_1")?.height).toBeGreaterThan(0);
   });
 
@@ -109,13 +111,14 @@ describe("estimateBlockRects", () => {
 
     for (const rect of [lead, prompt, solution, hint]) {
       expect(rect).toBeDefined();
-      expect(rect.left).toBe(problem.left);
+      expect(rect.left).toBe(problem.left + TEXT_FLOW_BLOCK_ANCHOR_LEFT_OFFSET_PX);
     }
-    expect(lead.top).toBe(problem.top);
+    expect(lead.top).toBeCloseTo(problem.top + 2);
     expect(prompt.top).toBeGreaterThan(lead.top);
-    expect(solution.top).toBeGreaterThan(prompt.top);
-    expect(hint.top).toBeGreaterThan(solution.top);
-    expect(hint.top + hint.height).toBeLessThanOrEqual(problem.top + problem.height + 1);
+    // 紙面の並びは、導入文 → 問題文 → コメント → 解答。
+    expect(hint.top).toBeGreaterThan(prompt.top);
+    expect(solution.top).toBeGreaterThan(hint.top);
+    expect(solution.top + solution.height).toBeLessThanOrEqual(problem.top + problem.height + 1);
   });
 
   it("estimates rects for boxBlock child blocks below the box padding", () => {
@@ -186,5 +189,61 @@ describe("estimateBlockRects", () => {
     } as unknown as SigmaBlock]));
 
     expect(rects.has("sec_1_child")).toBe(true);
+  });
+
+  it("continues a paragraph in the next column line by line", () => {
+    const layout: PageLayout = {
+      preset: "A4", orientation: "portrait", pageSize: { widthMm: 210, heightMm: 297 },
+      marginsMm: { top: 18, right: 17, bottom: 18, left: 17 }, flow: { type: "columns", columnCount: 2, columnGapMm: 8 },
+    };
+    const metrics = getPageMetrics(layout);
+    const rects = estimateBlockRects(createDocument([paragraph("p_long", "あ".repeat(900)), paragraph("p_next", "次")], layout));
+    const long = rects.get("p_long")!;
+    const next = rects.get("p_next")!;
+
+    expect(long.top + long.height).toBeLessThanOrEqual(metrics.margins.topPx + metrics.content.heightPx + 1);
+    expect(long.lastPiece?.left).toBeGreaterThan(long.left + metrics.flow.columnWidthPx);
+    expect(long.lastPiece?.top).toBe(metrics.margins.topPx);
+    // 続きの後ろに次の段落が来る。長い段落を 1 段に押し込むと、次の段落は 1 段先へずれる。
+    expect(next.left).toBe(long.lastPiece?.left);
+    expect(next.top).toBeCloseTo(long.lastPiece!.top + long.lastPiece!.height + 2);
+  });
+
+  it("puts a paragraph with fixed lines where its page and column say", () => {
+    const layout: PageLayout = {
+      preset: "B4", orientation: "landscape", pageSize: { widthMm: 364, heightMm: 257 },
+      marginsMm: { top: 15, right: 15, bottom: 15, left: 15 }, flow: { type: "columns", columnCount: 3, columnGapMm: 8 },
+    };
+    const metrics = getPageMetrics(layout);
+    const rects = estimateBlockRects(createDocument([
+      { type: "paragraph", id: "p_fixed", children: [{ type: "text", text: "固定" }], fixedLine: { length: 2, lines: [{ start: 0, page: 1, column: 2, baselinePx: 300 }] } },
+    ], layout));
+    const rect = rects.get("p_fixed")!;
+    const pageTop = metrics.page.heightPx + PAGE_GAP_PX + metrics.margins.topPx;
+    expect(rect.left).toBeCloseTo(metrics.margins.leftPx + 2 * (metrics.flow.columnWidthPx + metrics.flow.columnGapPx) + 2);
+    expect(rect.top).toBeGreaterThan(pageTop + 270);
+    expect(rect.top).toBeLessThan(pageTop + 300);
+  });
+});
+
+/**
+ * デスクトップ版の紙面 (`/measure-block-rects`) で測った、合成教材の `[left, top]`。推定が段とページを
+ * 取り違えると、図形はその分だけ (数百〜数千 px) 離れて描かれる。
+ */
+const MEASURED: Array<{ paper: "B4-landscape" | "A4-portrait"; columns: 1 | 2 | 3; at: Record<string, [number, number]> }> = [
+  { paper: "B4-landscape", columns: 3, at: { p_0_a: [59, 183], p_2_free: [59, 774], p_6_s2: [920, 57], p_7_free: [920, 379], p_9_a: [59, 1111], p_12_free: [490, 1149], p_14_a: [490, 1512], p_17_free: [59, 2071], p_20_b: [59, 2789], p_23_s3: [490, 2817] } },
+  { paper: "B4-landscape", columns: 2, at: { p_0_a: [59, 183], p_2_free: [59, 774], p_6_s2: [59, 1064], p_7_free: [59, 1386], p_9_a: [705, 1111], p_12_free: [59, 2156], p_14_a: [59, 2498], p_17_free: [59, 3079], p_20_b: [59, 3775], p_23_s3: [705, 3782] } },
+  { paper: "A4-portrait", columns: 2, at: { p_0_a: [59, 183], p_2_free: [59, 838], p_6_s2: [414, 918], p_7_free: [59, 1413], p_9_a: [414, 1262], p_12_free: [59, 2374], p_14_a: [59, 2758], p_17_free: [59, 3532], p_20_b: [59, 4314], p_23_s3: [414, 4276] } },
+  { paper: "A4-portrait", columns: 1, at: { p_0_a: [59, 183], p_2_free: [59, 667], p_6_s2: [59, 1591], p_7_free: [59, 1849], p_9_a: [59, 2420], p_12_free: [59, 3127], p_14_a: [59, 3579], p_17_free: [59, 4691], p_20_b: [59, 5238], p_23_s3: [59, 6093] } },
+];
+
+describe("estimateBlockRects against the page the app lays out", () => {
+  it.each(MEASURED)("$paper with $columns column(s): every block is in its column and on its page", ({ paper, columns, at }) => {
+    const rects = estimateBlockRects(multiColumnMaterial({ paper, columns }));
+    for (const [id, [left, top]] of Object.entries(at)) {
+      const rect = rects.get(id)!;
+      expect(Math.abs(rect.left - left), `${id} left ${rect.left}`).toBeLessThan(3);
+      expect(Math.abs(rect.top - top), `${id} top ${rect.top}`).toBeLessThan(12);
+    }
   });
 });

@@ -4,7 +4,8 @@ import { createCurrentLocaleTranslator, type Translate } from "@/lib/i18n";
 import { commentOffsetAt, commentTextIndexAt } from "@/lib/comments";
 import { findBlock, type EditableBlock } from "@/lib/document-tree";
 import { listItemBody, listItemContinuationInlineNodes, type ListItemBodyEntry } from "@/features/document";
-import { estimateBlockRects, getPageMetrics, PAGE_GAP_PX } from "@/features/document";
+import { getPageMetrics, PAGE_GAP_PX } from "@/features/document";
+import { getAiBlockRects } from "@/lib/ai/measured-block-layout";
 import type {
   EstimatedBlockRect,
   OverlayAsset,
@@ -84,9 +85,9 @@ export interface AiEditInsertionCandidate {
   parentProblemId?: string;
   area?: ProblemAreaKind;
   /**
-   * このブロックの推定ページ矩形 (連続キャンバス座標)。insert_shape / insert_table /
+   * このブロックのページ矩形 (連続キャンバス座標)。insert_shape / insert_table /
    * insert_graph の x/y と同じ絶対座標系なので、AIはここを基準に配置座標を決められる。
-   * DOM計測ではなく概算なので `estimated: true` を明示する。
+   * アプリが測った位置なら `estimated: false`、測れずに概算したものは `estimated: true`。
    */
   rect?: AiEditInsertionCandidateRect;
 }
@@ -97,7 +98,7 @@ export interface AiEditInsertionCandidateRect {
   top: number;
   width: number;
   height: number;
-  estimated: true;
+  estimated: boolean;
 }
 
 const MAX_REFERENCE_TEXT = 1200;
@@ -279,7 +280,7 @@ export function collectAiEditInsertionCandidates(
   const fallbackTargetId = options.fallbackTargetId ?? getDefaultAiEditInsertionTargetId(document);
   const maxCandidates = options.maxCandidates ?? MAX_INSERTION_CANDIDATES;
   const candidates: AiEditInsertionCandidate[] = [];
-  const blockRects = estimateBlockRects(document);
+  const blockRects = getAiBlockRects(document);
   const pageStride = getPageMetrics(document.pageLayout).page.heightPx + PAGE_GAP_PX;
 
   for (let index = 0; index < document.content.length; index += 1) {
@@ -1067,7 +1068,7 @@ function toInsertionCandidateRect(
     top: rect.top,
     width: rect.width,
     height: rect.height,
-    estimated: true,
+    estimated: rect.measured !== true,
   };
 }
 

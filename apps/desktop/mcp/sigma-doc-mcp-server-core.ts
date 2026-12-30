@@ -3,6 +3,7 @@ import { ProblemSearchRequestSchema } from "../electron/problem-search-client";
 import { createHash, randomUUID } from "node:crypto";
 import { apparatusMaterials, findApparatus } from "@/features/apparatus/catalog";
 import { anchorAbsoluteShape, resolveAiOverlayPlacement } from "@/lib/ai/ai-overlay-placement";
+import { getAiBlockRects, getAiPlacedOverlayShapes } from "@/lib/ai/measured-block-layout";
 import { ProblemLayoutPatchSchema } from "@/lib/ai/problem-layout-patch";
 import { searchChemicalTemplates } from "@/features/chemistry/catalog";
 import { candidate, findChemicalShape, moleculeInput, resolveMolecule } from "./chemical-structure";
@@ -69,7 +70,6 @@ import {
   DEFAULT_BODY_FONT_FAMILY,
   DEFAULT_SERIF_BODY_FONT_FAMILY,
   TEX_BODY_FONT_FAMILY,
-  estimateBlockRects,
   formatInlineNodeRange,
   GRAPH3D_AXIS_END_STYLES,
   inlineNodesToPlainText,
@@ -187,6 +187,7 @@ import {
   type RenderVisualPreviewDeps,
   type RenderVisualPreviewResult,
 } from "./sigma-doc-mcp-preview";
+import { measureBlockRectsViaAppBridge } from "./sigma-doc-mcp-block-rects";
 import { renderGraph3DPreviewPng, type SvgRasterizer } from "./sigma-doc-mcp-graph3d-preview";
 import { getFileMetadata, loadDocumentForFile, pruneDocumentLoadCache } from "./sigma-doc-mcp-store";
 import { hasSharedBinding, readSharedDocument, libraryBridgeAuthority } from "../electron/collaboration/local-bridge";
@@ -384,7 +385,7 @@ const OverlayPointInputSchema = z.object({
  * insert_shape だけ形状別の補足があるので個別に書くが、規約本文はここで共有する。
  */
 const OVERLAY_ABSOLUTE_X_DESCRIPTION =
-  "ページ左上基準の左上絶対x座標。get_insertion_candidates の rect(推定値) や get_document_outline の blockRects / overlayShapes の x を基準に決めます。省略時はアンカーブロック直下24pxに配置します。";
+  "ページ左上基準の左上絶対x座標。get_insertion_candidates の rect や get_document_outline の blockRects / overlayShapes の x を基準に決めます。省略時はアンカーブロック直下24pxに配置します。";
 const OVERLAY_ABSOLUTE_Y_DESCRIPTION =
   "ページ左上基準の左上絶対y座標。基準の取り方と省略時の位置はxと同じです。";
 
@@ -392,7 +393,7 @@ const ShapeToolInputSchema = {
   area: ProblemAreaInputSchema.optional(),
   id: z.string().min(1).optional().describe(NEW_ITEM_ID_DESCRIPTION),
   kind: OverlayShapeKindInputSchema.describe("形状の意味に合う標準kindを選びます。円はcircle、三角形はtriangle、線分はline、矢印はarrow。polylineは折れ曲がった線分列と、標準kindにない多角形(closed:true)だけに使います。"),
-  x: z.number().optional().describe("ページ左上基準の絶対x座標。四角形などの図形・text・calloutは左上、線・矢印は始点の位置で、points/start/endを渡したときはそちらが位置を決めます。get_insertion_candidates の rect(推定値) や get_document_outline の blockRects / overlayShapes の x を基準に決めます。circle/arc/sectorではx/yはその円全体のバウンディングボックス左上で、中心は(x+r, y+r)です。ellipseの中心は(x+rx, y+ry)です。省略時はアンカーブロック直下24pxに配置します。位置を意味で指定できるなら placement を優先してください。"),
+  x: z.number().optional().describe("ページ左上基準の絶対x座標。四角形などの図形・text・calloutは左上、線・矢印は始点の位置で、points/start/endを渡したときはそちらが位置を決めます。get_insertion_candidates の rect や get_document_outline の blockRects / overlayShapes の x を基準に決めます。circle/arc/sectorではx/yはその円全体のバウンディングボックス左上で、中心は(x+r, y+r)です。ellipseの中心は(x+rx, y+ry)です。省略時はアンカーブロック直下24pxに配置します。位置を意味で指定できるなら placement を優先してください。"),
   y: z.number().optional().describe("ページ左上基準の絶対y座標。何の位置か・基準の取り方・円の扱い・省略時の位置はxと同じです。"),
   placement: z.object({
     anchorBlockId: z.string().min(1).describe("位置の基準となるブロックID。このブロック周辺に図形を配置します。get_document_outlineでブロックIDを確認してください。"),
@@ -1758,21 +1759,30 @@ function createAiResourceStore(): LocalAiResourceStore {
   return new LocalAiResourceStore(resolveSigmaStudioUserDataPath());
 }
 
-function collectEstimatedBlockRects(document: SigmaDocument): JsonObject[] {
+/** `overlayShapes` with the x/y the shapes are drawn at now, not the ones cached in the document. */
+function collectPlacedShapeOutline(document: SigmaDocument): ReturnType<typeof collectOverlayShapeOutline> {
+  const placed = new Map(getAiPlacedOverlayShapes(document).map((shape) => [shape.id, shape]));
+  return collectOverlayShapeOutline(document).map((entry) => {
+    const { x, y } = placed.get(entry.id) ?? entry;
+    return { ...entry, x, y };
+  });
+}
+
+function collectBlockRects(document: SigmaDocument): JsonObject[] {
   const pageStridePx = getPageMetrics(document.pageLayout).page.heightPx + PAGE_GAP_PX;
-  return [...estimateBlockRects(document).values()].map((rect) => ({
+  return [...getAiBlockRects(document).values()].map((rect) => ({
     blockId: rect.id,
     pageIndex: pageStridePx > 0 ? Math.max(0, Math.floor(rect.top / pageStridePx)) : 0,
     left: rect.left,
     top: rect.top,
     width: rect.width,
     height: rect.height,
-    estimated: true,
+    estimated: rect.measured !== true,
   }));
 }
 
 /**
- * `includeBlockRects` は既定 false。推定ページ矩形はトップレベルブロック1件につき7フィールドあり、
+ * `includeBlockRects` は既定 false。ページ矩形はトップレベルブロック1件につき7フィールドあり、
  * 30ページ級の教材では outline と同規模のペイロードになる。図形の絶対座標を決めるときにしか
  * 使わないので、毎 run の起点になる get_edit_context / read_local_document には載せず、
  * 配置を決めるための get_document_outline でだけ返す。
@@ -1820,16 +1830,16 @@ function summarizeDocument(document: SigmaDocument, options?: { includeBlockRect
     // 表・グラフ・図形はSigmaBlockではなくoverlay図形なので本文アウトラインには現れない。
     // delete_shapes / update_shape / align_shapes の対象IDはここから確認する。
     // x/y は insert_shape / update_shape と同じ絶対ページ座標。
-    overlayShapes: collectOverlayShapeOutline(document),
+    overlayShapes: collectPlacedShapeOutline(document),
     comments: (document.comments ?? []).map((thread) => ({
       id: thread.id,
       resolved: Boolean(thread.resolved),
       anchor: thread.anchor,
       excerpt: inlineNodesToPlainText(thread.messages[0]?.body ?? []).trim().slice(0, 120),
     })),
-    // 本文トップレベルブロックの推定ページ矩形。insert_shape / insert_table / insert_graph
-    // の絶対 x/y をここから決める (DOM計測ではなく概算なので estimated: true)。
-    ...(options?.includeBlockRects ? { blockRects: collectEstimatedBlockRects(document) } : {}),
+    // 本文ブロックのページ矩形。insert_shape / insert_table / insert_graph の絶対 x/y をここから決める。
+    // アプリが測った位置なら estimated: false、測れずに概算したものは estimated: true。
+    ...(options?.includeBlockRects ? { blockRects: collectBlockRects(document) } : {}),
   };
 }
 
@@ -2247,6 +2257,21 @@ const INSERT_FAMILY_DRAFT_TOOL_NAMES = new Set<SigmaDocAgentDraftToolName>([
   "draft_insert_material",
 ]);
 
+/** Draft tools that place a figure on the page (`resolveAiOverlayPlacement`, `anchorAbsoluteShape`). */
+const FIGURE_PLACING_DRAFT_TOOL_NAMES = new Set<SigmaDocAgentDraftToolName>([
+  "draft_insert_table",
+  "draft_insert_table_shape",
+  "draft_insert_shape",
+  "draft_insert_overlay_shape",
+  "draft_insert_graph",
+  "draft_insert_graph_shape",
+  "draft_insert_graph3d",
+  "draft_insert_material",
+  "draft_insert_svg_image",
+  "draft_insert_generated_image",
+  "draft_attach_image_asset",
+]);
+
 const NO_EXPLICIT_TARGET_MESSAGE =
   "編集対象が指定されていません。get_document_outline または search_document で対象ブロックIDを確認して targetId に指定するか、" +
   "教材末尾に追加する場合は targetId:\"END_OF_DOCUMENT\" を指定してください。";
@@ -2286,6 +2311,8 @@ interface SessionRunRequest {
   sourceReferences?: AiSourceReference[];
   /** Document-wide mutations have no touched block id for stale-revision reconciliation. */
   requireExactRevision?: boolean;
+  /** The tool turns page coordinates into a distance from a body block, so it needs where the blocks really are. */
+  placesFigure?: boolean;
   /**
    * Async work that must happen against the working document *before* the (synchronous) draft
    * run — headless rasterization for the 3D figure tools is the only user today. Its result is
@@ -2857,6 +2884,9 @@ async function runSessionTool(
   // 行う: 一致していればそのまま進み、不一致でも触った対象が無変更なら受理する
   // (reconcileStaleExpectedRevision参照)。domain側のエラー(対象が見つからない等)は
   // revisionの一致・不一致に関わらずそのまま優先して返す。
+  const placement = request.placesFigure
+    ? await measureBlockRectsViaAppBridge(renderVisualPreviewDeps, workingDocument)
+    : null;
   const runtimeToolArgs = request.resolveRuntimeToolArgs ? await request.resolveRuntimeToolArgs(workingDocument) : {};
   const prepared = request.prepare(workingDocument, runtimeToolArgs);
   const session = createSigmaDocAgentSession({
@@ -3115,6 +3145,7 @@ async function runSessionTool(
   const verification = {
     validation,
     ...previewVerification,
+    ...(placement ? { placement } : {}),
     ...(diagnostics.length > 0 ? { diagnostics } : {}),
   };
   if (proposal) {
@@ -3268,6 +3299,7 @@ async function runDraftTool(
     runId: request.runId,
     toolName: request.toolName,
     sourceReferences: request.sourceReferences,
+    placesFigure: FIGURE_PLACING_DRAFT_TOOL_NAMES.has(request.toolName),
     ...(request.resolveRuntimeToolArgs ? { resolveRuntimeToolArgs: request.resolveRuntimeToolArgs } : {}),
     prepare: (document, runtimeToolArgs) => {
       if (
@@ -3305,6 +3337,8 @@ interface MutationRunRequest {
   sourceReferences?: AiSourceReference[];
   toolName: string;
   requireExactRevision?: boolean;
+  /** See `SessionRunRequest.placesFigure`. */
+  placesFigure?: boolean;
   discardFormatting?: boolean;
   /** Builds the SigmaDocMutationOp input (as a plain object; validated by commitSigmaDocMutation)
    * given the freshly-loaded document — e.g. to resolve an END_OF_DOCUMENT targetId. */
@@ -3326,6 +3360,7 @@ async function runMutationTool(
     toolName: request.toolName,
     sourceReferences: request.sourceReferences,
     requireExactRevision: request.requireExactRevision,
+    placesFigure: request.placesFigure,
     prepare: (document) => {
       const ops = request.buildOps ? request.buildOps(document) : request.buildOp ? [request.buildOp(document)] : [];
       if (ops.length === 0) {
@@ -4049,6 +4084,7 @@ registerTool(
   async ({ fileId }) => withToolErrorHandling(async () => {
     const { store } = storeContext;
     const { file, document } = await loadDocumentForFile(store, fileId);
+    await measureBlockRectsViaAppBridge(renderVisualPreviewDeps, document);
     return {
       ok: true,
       file,
@@ -4989,7 +5025,7 @@ registerTool("insert_apparatus", {
   const item = findApparatus(args.name);
   if (!item) throw new Error("実験器具・ひな形が見つかりません。search_apparatus の候補から名前を指定してください。");
   return runSessionTool({
-    ...args, toolName: "insert_apparatus",
+    ...args, toolName: "insert_apparatus", placesFigure: true,
     prepare: document => {
       const targetId = resolveEndOfDocumentSentinel(document, args.targetId ?? args.selectedId);
       if (!targetId) throw new Error(NO_EXPLICIT_TARGET_MESSAGE);
@@ -5176,9 +5212,11 @@ registerTool(
       expectedRevision,
       runId,
       toolName: "update_shape",
+      placesFigure: [changes.x, changes.y, changes.points, changes.start, changes.end].some((value) => value !== undefined),
       discardFormatting,
       buildOp: (document) => {
-        const shape = normalizeOverlaySnapshot(document.pageLayout?.overlay?.overlaySnapshot).shapes.find((item) => item.id === shapeId);
+        // 動かす量は、いま描かれている位置から測る。保存された x/y の控えは古いことがある。
+        const shape = getAiPlacedOverlayShapes(document).find((item) => item.id === shapeId);
         if (!shape) {
           throw new Error(`更新対象の図形が見つかりません: ${shapeId}`);
         }
@@ -5831,6 +5869,7 @@ registerTool(
         session: summarizeVisualSession(session),
       };
     }
+    await measureBlockRectsViaAppBridge(renderVisualPreviewDeps, session.agentSession.draftDocument);
     const toolArgs = createShapeToolArgs(args, args.targetId ?? session.targetId);
     const result = executeSigmaDocAgentDraftTool(session.agentSession, "draft_insert_shape", toolArgs);
     visualEditSessions.touch(session);
@@ -5899,6 +5938,7 @@ registerTool(
       attachments: session.agentSession.attachments,
       materials: session.agentSession.materials,
     });
+    await measureBlockRectsViaAppBridge(renderVisualPreviewDeps, session.baseDocument);
     const toolArgs = createShapeToolArgs({ ...args, id: args.id ?? args.shapeId }, targetId);
     const result = executeSigmaDocAgentDraftTool(replacementSession, "draft_insert_shape", toolArgs);
     if (!result.ok) {
@@ -6763,7 +6803,11 @@ async function runAppContextTool(callback: () => Promise<AppContextToolOutcome>)
   });
 }
 
-const appContextDeps: AppContextToolDeps = { env: process.env, loadSigmaDocStore: () => storeContext.store };
+const appContextDeps: AppContextToolDeps = {
+  env: process.env,
+  loadSigmaDocStore: () => storeContext.store,
+  fetchImpl: renderVisualPreviewDeps.fetchImpl,
+};
 
 const AppContextRunIdInputSchema = z.string().min(1).optional()
   .describe("プロンプトで伝えられた自分のrunId。そのまま渡すと、並行実行中でも自分のrunのコンテキストを参照します。省略時は最新の実行コンテキストを使います。");

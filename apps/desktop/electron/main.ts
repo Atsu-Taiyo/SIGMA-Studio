@@ -24,6 +24,7 @@ import {
   computePageContextCaptureRect,
   computePreviewBadgeLayout,
   ConvertedSvgImageSchema,
+  BlockMeasurementsSchema,
   createAiRenderBridgeServer,
   DEFAULT_MAX_LONG_SIDE_PX,
   LocalAiRenderBridgeStore,
@@ -33,6 +34,8 @@ import {
   type RenderRect,
   type ConvertSvgImageRequest,
   type ConvertSvgImageResult,
+  type MeasureBlockRectsRequest,
+  type MeasureBlockRectsResult,
   renderSvgScript,
   type RenderSvgRequest,
   type RenderSvgResult,
@@ -920,7 +923,26 @@ async function renderAiSvgPng(request: RenderSvgRequest): Promise<RenderSvgResul
 /** Measure conversion output with the same settled page canvas as editing and PDF. */
 export async function measurePluginDocument(document: unknown, blockIds: string[]): Promise<unknown> {
   const script = documentMeasurementScript(blockIds);
-  const parsed = parseSigmaDocument(document);
+  const { value, pageCount } = await measureInHiddenPage(parseSigmaDocument(document), script);
+  return { ...value as Record<string, unknown>, pageCount };
+}
+
+/**
+ * Where every body block of the AI's working document is, for the figure tools. The teacher profile of
+ * a material may leave solutions out of its paper; the editor shows them, and the figure is placed there.
+ */
+async function measureAiBlockRects(request: MeasureBlockRectsRequest): Promise<MeasureBlockRectsResult> {
+  const document = parseSigmaDocument(request.document);
+  const { value } = await measureInHiddenPage({
+    ...document,
+    outputProfiles: { ...document.outputProfiles, teacher: { showSolutions: true, includeAnswers: true, showHints: true } },
+  }, "window.__sigmaBlockLayout ? window.__sigmaBlockLayout() : null");
+  const blocks = BlockMeasurementsSchema.safeParse(value);
+  return blocks.success ? { ok: true, blocks: blocks.data } : { ok: false, error: te("electron.preview.renderFailed") };
+}
+
+/** Lays one document out in a hidden window of the print page, and evaluates `script` there once it has settled. */
+async function measureInHiddenPage(parsed: SigmaDocument, script: string): Promise<{ value: unknown; pageCount: number }> {
   const renderId = createRenderId();
   let window: BrowserWindow | null = null;
   let revokePreview: () => void = () => {};
@@ -940,8 +962,8 @@ export async function measurePluginDocument(document: unknown, blockIds: string[
     const task = async () => {
       await window!.loadURL(previewUrl.href);
       const ready = await waitForPrintPreviewReady(window!, PRINT_PREVIEW_TIMEOUT_MS, false);
-      const measurement = await window!.webContents.executeJavaScript(script, true) as Record<string, unknown>;
-      return { ...measurement, pageCount: ready.pageCount };
+      const value = await window!.webContents.executeJavaScript(script, true) as unknown;
+      return { value, pageCount: ready.pageCount };
     };
     return await Promise.race([task(), new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error("Document measurement timed out (stage: load/measure)")), DOCUMENT_MEASUREMENT_TIMEOUT_MS);
@@ -2236,6 +2258,7 @@ async function startAiRenderBridgeServer(): Promise<void> {
     renderPageContext: renderAiPageContextPng,
     renderSvg: renderAiSvgPng,
     convertSvgImage: convertAiSvgImage,
+    measureBlockRects: measureAiBlockRects,
     parseDocument: (input) => parseSigmaDocument(input),
   });
   aiRenderBridgeServer = server;

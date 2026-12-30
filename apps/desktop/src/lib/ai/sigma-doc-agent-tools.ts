@@ -158,7 +158,6 @@ import {
 } from "@/lib/ai/sigma-doc-edit-schema";
 import {
   anchorAbsoluteShape,
-  getAiOverlayBlockRects,
   resolveAiOverlayPlacement,
   type AiOverlayPlacement,
 } from "@/lib/ai/ai-overlay-placement";
@@ -167,6 +166,7 @@ import {
   applyAiTexDefaultsToTableSpec,
   shouldApplyAiTexDefaults,
 } from "@/lib/ai/ai-insertion-typography";
+import { getAiBlockRects } from "@/lib/ai/measured-block-layout";
 import { splitDelimitedInlineMathText } from "@/features/rendering/core";
 import { SigmaBlockSchema, RichBlockSchema, parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { getWrittenFormulaIssues } from "@/lib/sigma-doc-formulas";
@@ -2809,7 +2809,7 @@ function draftInsertMaterial(session: SigmaDocAgentSession, rawArgs: Record<stri
 
   // アンカーは「現ドラフトに実在するブロック」でなければデルタを計算できない。素材本文の
   // 新規ブロックはこの時点でまだ未挿入なので、その場合は配置基準に使った targetId へ寄せる。
-  const shapeAnchorBlockId = getAiOverlayBlockRects(session.draftDocument).has(shapeTargetId)
+  const shapeAnchorBlockId = getAiBlockRects(session.draftDocument).has(shapeTargetId)
     ? shapeTargetId
     : targetId;
   const shapeOperations = createMaterialShapeInsertOperations(session, material.name, cloned.overlaySnapshot.shapes, cloned.overlaySnapshot.assets, shapeTargetId, shapeAnchorBlockId);
@@ -6318,7 +6318,7 @@ function estimateRenderedAnchorTextHeightPx(document: SigmaDocument, block: Sigm
 
 export function resolveBelowAnchorTextDy(document: SigmaDocument, targetId: string): number | undefined {
   if (targetId === "CANVAS" || document.pageLayout?.preset === "whiteboard") return undefined;
-  const rect = getAiOverlayBlockRects(document).get(targetId);
+  const rect = getAiBlockRects(document).get(targetId);
   if (!rect) return undefined;
   const block = findBlock(document, targetId);
   const renderedTextHeight = block ? estimateRenderedAnchorTextHeightPx(document, block) : undefined;
@@ -6333,7 +6333,7 @@ export function resolveBelowAnchorTextDy(document: SigmaDocument, targetId: stri
 function resolveBelowAnchorTextY(document: SigmaDocument, targetId: string): number | undefined {
   const dy = resolveBelowAnchorTextDy(document, targetId);
   if (dy === undefined) return undefined;
-  const rect = getAiOverlayBlockRects(document).get(targetId);
+  const rect = getAiBlockRects(document).get(targetId);
   return rect ? rect.top + dy : undefined;
 }
 
