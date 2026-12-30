@@ -28,6 +28,7 @@ const DIRECT_SIGMA_AI_PREFIXES = [
 const SHARED_SYNC_FILES = new Set([
   "apps/desktop/src/lib/sigma-doc-schema.ts",
   "apps/desktop/src/types/sigma-doc.ts",
+  "apps/desktop/tests/helpers/server-contract.ts",
 ]);
 
 /**
@@ -86,9 +87,11 @@ export function computeCiScope(changedFiles, { forceAll = false, baseRef = "", f
       continue;
     }
 
-    // Lean 4 shared-sync model, collaboration protocol, and canonical document schema.
+    // Lean 4 shared-sync model, collaboration protocol, the Yjs both rest on, and canonical document schema.
     if (
       file.startsWith("formal/shared-sync/") ||
+      file.startsWith("patches/yjs@") ||
+      file.startsWith("apps/desktop/tests/fixtures/server-contract/") ||
       file.startsWith("apps/desktop/electron/collaboration/") ||
       file.startsWith("apps/desktop/src/features/collaboration/") ||
       SHARED_SYNC_FILES.has(file)
