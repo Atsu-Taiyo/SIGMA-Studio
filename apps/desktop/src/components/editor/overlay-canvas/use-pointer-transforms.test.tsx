@@ -33,7 +33,7 @@ describe("selection click and move preview", () => {
       transforms = useOverlayPointerTransforms({
         session: { transitionMode, lastInteractionPointRef: { current: null }, resizePaddingRef: { current: { left: 0, top: 0, right: 0, bottom: 0 } } },
         editing: { shapesRef, setShapes, assetsRef: { current: {} }, replaceShape: vi.fn() },
-        geometry: { clientPointFromPage: point => ({ x: point.x * zoom, y: point.y * zoom }), createSnapGeometry, getOverlaySnapThreshold: () => 8 / zoom, anchorMeasurementsRef: { current: { rects: new Map(), ordered: [] } } },
+        geometry: { clientPointFromPage: point => ({ x: point.x * zoom, y: point.y * zoom }), createSnapGeometry, limitMove: (_shapes, offset) => offset, getOverlaySnapThreshold: () => 8 / zoom, anchorMeasurementsRef: { current: { rects: new Map(), ordered: [] } } },
         snapDisabledRef: { current: false }, setSnapGuides: vi.fn(), clearSnapGuides,
         lastCalloutCornerRadiusRef: { current: 0 }, imageCropDirtyRef: { current: false },
       });
@@ -90,7 +90,7 @@ async function draggingIn(shapes: OverlayShape[]) {
     transforms = useOverlayPointerTransforms({
       session: { transitionMode: vi.fn(), lastInteractionPointRef: { current: null }, resizePaddingRef: { current: { left: 0, top: 0, right: 0, bottom: 0 } } },
       editing: { shapesRef, setShapes, assetsRef: { current: { photo: imageAsset("photo") } }, replaceShape: (shape) => setShapes((current) => current.map((item) => item.id === shape.id ? shape : item)) },
-      geometry: { clientPointFromPage: (point) => point, createSnapGeometry: (excludedShapeIds) => createOverlaySnapGeometry(getRenderableShapes(shapesRef.current), { excludedShapeIds }), getOverlaySnapThreshold: () => 8, anchorMeasurementsRef: { current: { rects: new Map(), ordered: [] } } },
+      geometry: { clientPointFromPage: (point) => point, limitMove: (_shapes, offset) => offset, createSnapGeometry: (excludedShapeIds) => createOverlaySnapGeometry(getRenderableShapes(shapesRef.current), { excludedShapeIds }), getOverlaySnapThreshold: () => 8, anchorMeasurementsRef: { current: { rects: new Map(), ordered: [] } } },
       snapDisabledRef: { current: false }, setSnapGuides: vi.fn(), clearSnapGuides: vi.fn(),
       lastCalloutCornerRadiusRef: { current: 0 }, imageCropDirtyRef: { current: false },
     });
