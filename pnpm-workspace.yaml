@@ -82,3 +82,4 @@ nodeLinker: hoisted
 patchedDependencies:
   css-select@5.2.2: patches/css-select@5.2.2.patch
   node-gyp@12.4.0: patches/node-gyp@12.4.0.patch
+  yjs@13.6.33: patches/yjs@13.6.33.patch

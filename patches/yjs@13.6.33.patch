@@ -1,0 +1,63 @@
+diff --git a/dist/src/utils/Doc.d.ts b/dist/src/utils/Doc.d.ts
+index d63573a79228906a0c52de020ab22189926295f7..24815363fe352371e07d60b11179239a32dc07e8 100644
+--- a/dist/src/utils/Doc.d.ts
++++ b/dist/src/utils/Doc.d.ts
+@@ -35,6 +35,8 @@ export class Doc extends ObservableV2<DocEvents> {
+     constructor({ guid, collectionid, gc, gcFilter, meta, autoLoad, shouldLoad }?: DocOpts);
+     gc: boolean;
+     gcFilter: (arg0: Item) => boolean;
++    /** SIGMA Studio patch: off unless set. Whether a remote update is followed by a cleanup of redundant formatting. */
++    cleanupFormatting: boolean;
+     clientID: number;
+     guid: string;
+     collectionid: string | null;
+diff --git a/dist/yjs.cjs b/dist/yjs.cjs
+index a29f8ef1834d884d6650fde67c5541643f8a9d55..7577f8eb8c9786e56ded17882a0f556a0713488e 100644
+--- a/dist/yjs.cjs
++++ b/dist/yjs.cjs
+@@ -460,6 +460,11 @@ class Doc extends observable.ObservableV2 {
+     super();
+     this.gc = gc;
+     this.gcFilter = gcFilter;
++    /**
++     * SIGMA Studio patch: yjs 14 names this switch too, and leaves it on. The cleanup after a remote update deletes
++     * formatting that a client's transport never sends, so replicas drift apart (formal/shared-sync, Bugs.lean).
++     */
++    this.cleanupFormatting = false;
+     this.clientID = generateNewClientId();
+     this.guid = guid;
+     this.collectionid = collectionid;
+@@ -3336,7 +3341,7 @@ const cleanupTransactions = (transactionCleanups, i) => {
+         });
+         fs.push(() => doc.emit('afterTransaction', [transaction, doc]));
+         fs.push(() => {
+-          if (transaction._needFormattingCleanup) {
++          if (doc.cleanupFormatting && transaction._needFormattingCleanup) {
+             cleanupYTextAfterTransaction(transaction);
+           }
+         });
+diff --git a/dist/yjs.mjs b/dist/yjs.mjs
+index bd77560daff905e0c1785080a1b2ca4c52425e2b..d24371d263ec8e04ff226294831104d6c68f712a 100644
+--- a/dist/yjs.mjs
++++ b/dist/yjs.mjs
+@@ -423,6 +423,11 @@ class Doc extends ObservableV2 {
+     super();
+     this.gc = gc;
+     this.gcFilter = gcFilter;
++    /**
++     * SIGMA Studio patch: yjs 14 names this switch too, and leaves it on. The cleanup after a remote update deletes
++     * formatting that a client's transport never sends, so replicas drift apart (formal/shared-sync, Bugs.lean).
++     */
++    this.cleanupFormatting = false;
+     this.clientID = generateNewClientId();
+     this.guid = guid;
+     this.collectionid = collectionid;
+@@ -3299,7 +3304,7 @@ const cleanupTransactions = (transactionCleanups, i) => {
+         });
+         fs.push(() => doc.emit('afterTransaction', [transaction, doc]));
+         fs.push(() => {
+-          if (transaction._needFormattingCleanup) {
++          if (doc.cleanupFormatting && transaction._needFormattingCleanup) {
+             cleanupYTextAfterTransaction(transaction);
+           }
+         });

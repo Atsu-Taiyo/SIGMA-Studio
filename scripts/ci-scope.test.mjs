@@ -68,6 +68,9 @@ test("ordinary main PRs run Lean proofs only when formal or collaboration paths 
   assert.equal(collab.selection_proof, false);
   assert.equal(collab.shared_sync, true);
   assert.equal(collab.desktop_e2e, false);
+
+  for (const file of ["patches/yjs@13.6.33.patch", "apps/desktop/tests/fixtures/server-contract/names.json"])
+    assert.equal(computeCiScope([file], { baseRef: "main", full: false }).shared_sync, true);
 });
 
 test("ordinary main PRs directly touching public packages enable public_packages without enabling full E2E", () => {

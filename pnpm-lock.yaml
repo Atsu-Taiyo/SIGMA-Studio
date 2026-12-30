@@ -41,6 +41,7 @@ pnpmfileChecksum: sha256-8fOq00y8ALlwdFORJoNvhnWT1PoIRIk8MK0hTgsoJIE=
 patchedDependencies:
   css-select@5.2.2: e168a28a0a36eba6e004ecf85927cd470eba11e3353dacbf143c6277f4562bd4
   node-gyp@12.4.0: 030de0e5badc5db9a0891d3a230b870164387d01bbc63fc0077fb95bed377558
+  yjs@13.6.33: fa7b8debe077abfd8d094208aae3db19d0c0ccf550317e74a5e8716da96ed312
 
 importers:
 
@@ -138,10 +139,10 @@ importers:
         version: 8.23.4
       y-protocols:
         specifier: 1.0.7
-        version: 1.0.7(yjs@13.6.33)
+        version: 1.0.7(yjs@13.6.33(patch_hash=fa7b8debe077abfd8d094208aae3db19d0c0ccf550317e74a5e8716da96ed312))
       yjs:
         specifier: 13.6.33
-        version: 13.6.33
+        version: 13.6.33(patch_hash=fa7b8debe077abfd8d094208aae3db19d0c0ccf550317e74a5e8716da96ed312)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -11531,9 +11532,9 @@ snapshots:
       prosemirror-view: 1.42.9
       utif: 3.1.0
       xpath: 0.1.0
-      y-prosemirror: 1.3.7(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.42.9)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33)
-      y-protocols: 1.0.7(yjs@13.6.33)
-      yjs: 13.6.33
+      y-prosemirror: 1.3.7(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.42.9)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=fa7b8debe077abfd8d094208aae3db19d0c0ccf550317e74a5e8716da96ed312)))(yjs@13.6.33(patch_hash=fa7b8debe077abfd8d094208aae3db19d0c0ccf550317e74a5e8716da96ed312))
+      y-protocols: 1.0.7(yjs@13.6.33(patch_hash=fa7b8debe077abfd8d094208aae3db19d0c0ccf550317e74a5e8716da96ed312))
+      yjs: 13.6.33(patch_hash=fa7b8debe077abfd8d094208aae3db19d0c0ccf550317e74a5e8716da96ed312)
     optionalDependencies:
       '@napi-rs/canvas': 1.2.1
 
@@ -13009,19 +13010,19 @@ snapshots:
 
   xpath@0.1.0: {}
 
-  y-prosemirror@1.3.7(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.42.9)(y-protocols@1.0.7(yjs@13.6.33))(yjs@13.6.33):
+  y-prosemirror@1.3.7(prosemirror-model@1.25.13)(prosemirror-state@1.4.4)(prosemirror-view@1.42.9)(y-protocols@1.0.7(yjs@13.6.33(patch_hash=fa7b8debe077abfd8d094208aae3db19d0c0ccf550317e74a5e8716da96ed312)))(yjs@13.6.33(patch_hash=fa7b8debe077abfd8d094208aae3db19d0c0ccf550317e74a5e8716da96ed312)):
     dependencies:
       lib0: 0.2.121
       prosemirror-model: 1.25.13
       prosemirror-state: 1.4.4
       prosemirror-view: 1.42.9
-      y-protocols: 1.0.7(yjs@13.6.33)
-      yjs: 13.6.33
+      y-protocols: 1.0.7(yjs@13.6.33(patch_hash=fa7b8debe077abfd8d094208aae3db19d0c0ccf550317e74a5e8716da96ed312))
+      yjs: 13.6.33(patch_hash=fa7b8debe077abfd8d094208aae3db19d0c0ccf550317e74a5e8716da96ed312)
 
-  y-protocols@1.0.7(yjs@13.6.33):
+  y-protocols@1.0.7(yjs@13.6.33(patch_hash=fa7b8debe077abfd8d094208aae3db19d0c0ccf550317e74a5e8716da96ed312)):
     dependencies:
       lib0: 0.2.121
-      yjs: 13.6.33
+      yjs: 13.6.33(patch_hash=fa7b8debe077abfd8d094208aae3db19d0c0ccf550317e74a5e8716da96ed312)
 
   y18n@4.0.3: {}
 
@@ -13062,7 +13063,7 @@ snapshots:
       y18n: 5.0.8
       yargs-parser: 21.1.1
 
-  yjs@13.6.33:
+  yjs@13.6.33(patch_hash=fa7b8debe077abfd8d094208aae3db19d0c0ccf550317e74a5e8716da96ed312):
     dependencies:
       lib0: 0.2.121
 
