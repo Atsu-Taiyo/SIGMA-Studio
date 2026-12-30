@@ -1,11 +1,48 @@
 import { createId } from "@/lib/id";
 import { createCurrentLocaleTranslator } from "@/lib/i18n";
 import {
+  DEFAULT_PAGE_FOOTER,
+  DEFAULT_PAGE_HEADER,
+  TEX_BODY_FONT_FAMILY,
   ensurePageLayout,
+  getDefaultPageLayout,
+  type PageRunningRegion,
   type SigmaDocument,
 } from "@/features/document";
 
 const tWorkspace = createCurrentLocaleTranslator("workspace");
+
+const BLANK_RUNNING_FONT_SIZE_PT = 9;
+
+function withTexRunningTypography(region: PageRunningRegion): PageRunningRegion {
+  return {
+    ...region,
+    blocks: region.blocks.map((block) => (
+      block.type === "paragraph" || block.type === "heading"
+        ? {
+            ...block,
+            children: block.children.map((child) => (
+              child.type === "text"
+                ? {
+                    ...child,
+                    fontFamily: child.fontFamily ?? TEX_BODY_FONT_FAMILY,
+                    fontSize: child.fontSize ?? BLANK_RUNNING_FONT_SIZE_PT,
+                  }
+                : child
+            )),
+          }
+        : block
+    )),
+  };
+}
+
+function createBlankPageLayout() {
+  return {
+    ...getDefaultPageLayout(),
+    header: withTexRunningTypography(DEFAULT_PAGE_HEADER),
+    footer: withTexRunningTypography(DEFAULT_PAGE_FOOTER),
+  };
+}
 
 /**
  * D3: 題名は**作成した時点の UI 言語で文書へ焼き込む**。既存文書は書き換えない。
@@ -29,6 +66,7 @@ export function createBlankDocument(title = tWorkspace("untitledMaterial")): Sig
       teacher: { showSolutions: true, showHints: true },
       answerBook: { includeAnswers: true, onlySolutions: true },
     },
+    pageLayout: createBlankPageLayout(),
     updatedAt: now,
   });
 }
@@ -57,5 +95,6 @@ export function createEmptyEditorDocument(): SigmaDocument {
       teacher: { showSolutions: true, showHints: true },
       answerBook: { includeAnswers: true, onlySolutions: true },
     },
+    pageLayout: createBlankPageLayout(),
   });
 }

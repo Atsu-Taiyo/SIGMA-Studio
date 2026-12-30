@@ -24,8 +24,8 @@ description: "見出し・段落・箇条書き・数式・囲み枠・コード
 ## 新しい本文（insert_content）
 
 - `targetId` はそのブロックの後ろに入る。文書の末尾は `END_OF_DOCUMENT`。問題の中の段落の直後なら、その段落IDを `targetId` にして `area` は付けない。問題エリアの末尾へ足すときだけ `area`（lead / prompt / solution / hints）を指定する。ホワイトボードでは使えない（文字は `insert_shape` の kind を text にする）。
-- **Markdown が基本**（`content.format` が markdown）。段落・見出し（`#` `##` `###`）・入れ子リスト・コードの囲み・太字・斜体・`$...$` / `$$...$$` の数式が構造になる。行頭の `(1) ` `① ` は、その形の番号付きリストになる（番号を本文に書かない）。ドル記号そのものは `\$` と書く。表・リンク・画像・引用・インラインのコードは構造にならないので使わない。
-- 囲み枠・フォントや文字サイズ・改ページを付けたいときは blocks（`content.format` が blocks）。
+- **白紙・TeX教材では自動で TeX 明朝（本文 10.5pt・題 15pt・節 12pt）が適用される**（`blocks`・`markdown` のどちらも）。書体やサイズを毎回手動指定する必要はなく、上書きしたい箇所だけ指定すればよい。
+- 教材全体の組み上げ・囲み枠・余白（`spaceAfterPx`）・改ページ・別行中央数式には **blocks**（`content.format` が blocks）を使う。平易な段落・小問リスト・インライン数式の追加には **markdown**（`content.format` が markdown。`$...$` / `$$...$$`、ドル記号は `\$`、行頭の `(1) ` `① ` は番号リスト化）も使える。Googleドキュメント風の見出し（`#`/`##`/`###`）連打は避け、節見出しは2〜3個までに絞る。
   - 段落 `{"type":"paragraph","runs":["式 ",{"type":"math","tex":"x^2+1"},"を考える。"]}`（`align` `lineHeight` `fontFamily` `fontSize` も指定できる）
   - 新しく作るブロックや数式のIDはアプリが付ける（`id` を書いても使われない）。作ったものを後で指すときは、結果の `toolResult.changedIds` にあるIDを使う。
   - 見出し `{"type":"heading","level":2,"text":"…"}`（level は 1〜3）
@@ -49,7 +49,7 @@ description: "見出し・段落・箇条書き・数式・囲み枠・コード
   - `{"type":"text","blockId","text","occurrence"}`（完全一致。同じ文字列が複数あるときは `occurrence`）
   - `{"type":"activeSelection"}`（選択範囲）／`{"type":"block","blockId"}`（段落全体）
   元のフォント・ptサイズ・太字・色・囲みと、範囲外の内容は保たれる。
-- 書式だけの変更は同じ patch の中で `format_inline`（`style` に `fontFamilyToken` の body / sans / mincho / m-plus-1p、`fontSizePt`、`boxed`）。文字サイズは **pt** で、pxへ換算しない。`activeSelection` は本文の選択を優先し、無ければ選択中の text / callout 図形へ適用される。
+- 書式だけの変更は同じ patch の中で `format_inline`（`style` に `fontFamilyToken` の body / tex / mincho / sans / m-plus-1p、`fontSizePt`、`boxed`）。文字サイズは **pt** で、pxへ換算しない。`activeSelection` は本文の選択を優先し、無ければ選択中の text / callout 図形へ適用される。
 - 文字から別の教材へリンクするときも `format_inline`。`{"op":"format_inline","target":{"type":"text","blockId","text":"鉄則1"},"style":{"reference":{"kind":"document","id":"教材のfileId"}}}` で、指定した文字だけに付く。外すときは `"reference":null`。文字とほかの書式は変わらない。
 - 前の文と先頭から同じ文字、末尾から同じ文字の参照と書式は、書かなくても残る。その間の文字にあった参照は、新しい文字の `runs` に `reference` を書かなければ、示して止まる。残すなら書き、参照のない所だけを直すなら `replace_text` で範囲を絞り、外してよいなら `discardFormatting:true` を付けて送り直す。間の文字の書式では止まらず、返事の「消えた書式」に出る。同じ教材への参照を別の文字に付け替えたときは、「リンクを付け替えました」と出る。違っていれば付け直す。
 - 段落のrun構造やページ指定を組み替えるなら `edit.action` を update。ID・type・見出しlevel・指定しない項目は保たれる。

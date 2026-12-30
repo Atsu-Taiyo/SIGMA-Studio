@@ -67,6 +67,8 @@ import {
 } from "@/features/drawing";
 import {
   DEFAULT_BODY_FONT_FAMILY,
+  DEFAULT_SERIF_BODY_FONT_FAMILY,
+  TEX_BODY_FONT_FAMILY,
   estimateBlockRects,
   formatInlineNodeRange,
   GRAPH3D_AXIS_END_STYLES,
@@ -264,8 +266,8 @@ const InlineFormatBoxInputSchema = z.object({
   tone: z.enum(["gray", "blue", "green", "red", "yellow"]).optional(),
 }).strict();
 const InlineFormatStyleInputSchema = z.object({
-  fontFamilyToken: z.enum(["body", "sans", "mincho", "m-plus-1p"]).optional()
-    .describe("推奨フォントtoken。bodyは明示指定を解除、sans/mincho/m-plus-1pは安全な組み込みfont stackです。"),
+  fontFamilyToken: z.enum(["body", "sans", "mincho", "tex", "m-plus-1p"]).optional()
+    .describe("推奨フォントtoken。bodyは明示指定を解除、texはTeX明朝(KaTeX_Main+Noto Serif JP)、minchoは標準明朝(Noto Serif JP)、sans/m-plus-1pはゴシックの組み込みfont stackです。"),
   fontFamily: z.string().nullable().optional()
     .describe("具体的なfont-family。nullで明示指定を解除します。fontFamilyTokenとの同時指定は不可です。"),
   fontSizePt: z.number().positive().max(512).nullable().optional()
@@ -1341,8 +1343,7 @@ type ResolvedApplyEditOperation =
   | ResolvedOverlayInlineFormatOperation
   | ResolvedInlineTextReplacementOperation;
 
-const AI_MINCHO_FONT_FAMILY =
-  'ui-serif, "Yu Mincho", YuMincho, "Hiragino Mincho ProN", "BIZ UDPMincho", "MS PMincho", serif';
+const AI_MINCHO_FONT_FAMILY = DEFAULT_SERIF_BODY_FONT_FAMILY;
 const AI_M_PLUS_FONT_FAMILY = '"M PLUS 1p", "Hiragino Sans", "Yu Gothic", Meiryo, sans-serif';
 
 function resolveApplyEditOperations(
@@ -1619,11 +1620,13 @@ function resolveInlineFormatStyle(
     ? null
     : style.fontFamilyToken === "sans"
       ? DEFAULT_BODY_FONT_FAMILY
-      : style.fontFamilyToken === "mincho"
-        ? AI_MINCHO_FONT_FAMILY
-        : style.fontFamilyToken === "m-plus-1p"
-          ? AI_M_PLUS_FONT_FAMILY
-          : undefined;
+      : style.fontFamilyToken === "tex"
+        ? TEX_BODY_FONT_FAMILY
+        : style.fontFamilyToken === "mincho"
+          ? AI_MINCHO_FONT_FAMILY
+          : style.fontFamilyToken === "m-plus-1p"
+            ? AI_M_PLUS_FONT_FAMILY
+            : undefined;
   return {
     ...(style.fontFamily !== undefined
       ? { fontFamily: style.fontFamily }

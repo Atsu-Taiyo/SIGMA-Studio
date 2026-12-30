@@ -165,7 +165,7 @@ it("publishes and edits running text without replacing IDs, body, columns or the
   const hidden = await write("update_page_layout", { header: { enabled: false } });
   expect(hidden.pageLayout.header).toEqual({ ...header, enabled: false });
   const cleared = await write("update_page_layout", { header: { text: "" }, pageNumberStart: 1 });
-  expect(cleared.pageLayout.header.blocks).toEqual([{ ...header.blocks[0], children: [{ type: "text", text: "" }] }]);
+  expect(cleared.pageLayout.header.blocks).toEqual([{ ...header.blocks[0], children: [{ ...header.blocks[0].children[0], text: "" }] }]);
   expect(cleared.pageLayout.pageNumberStart).toBeUndefined();
   expect(cleared.pageLayout.footer).toEqual(footer);
   expect(cleared.content).toEqual(original.content);
@@ -228,7 +228,10 @@ it("edits a box inside a solution without moving its neighbors, anchors or teach
   expect(box).toMatchObject({ type: "boxBlock", styleId: "itembox", title: [{ text: "要点" }], blocks: [{ children: [{ text: "途中" }] }] });
   const updated = await update({ ...box, blocks: [{ id: box.blocks[0].id, type: "paragraph", text: "解説専用 $x+1$" }] });
   expect(updated.content).toEqual([anchored.content[0], { ...problem, solution: [first, {
-    ...box, blocks: [{ ...box.blocks[0], children: [{ type: "text", text: "解説専用 " }, expect.objectContaining({ type: "mathInline", tex: "x+1" })] }],
+    ...box, blocks: [{ ...box.blocks[0], children: [
+      expect.objectContaining({ type: "text", text: "解説専用 " }),
+      expect.objectContaining({ type: "mathInline", tex: "x+1" }),
+    ] }],
   }, last] }, ...anchored.content.slice(2)]);
   expect(updated.pageLayout.overlay.overlaySnapshot).toEqual(overlay);
   const student = getPrintableDocument(updated, "student");
@@ -257,8 +260,10 @@ it("says what formatting went with the text", async () => {
   const { content } = await write("insert_content", { targetId: "END_OF_DOCUMENT", content: { format: "blocks", blocks: [{ type: "paragraph", runs: ["この", { type: "text", text: "鉄則", marks: ["bold"] }, "を使う。"] }] } });
   const edit = { action: "update", blockId: content.at(-1).id, text: "使う。" };
   const result = await local("call", file, "edit_text", "--input", JSON.stringify({ expectedRevision: revision, edit }), "--yes");
-  expect(result?.output).toMatchObject({ ok: true, message: "教材を保存しました。 消えた書式: 太字の「鉄則」。" });
-  expect((await read()).content.at(-1).children).toEqual([{ type: "text", text: "使う。" }]);
+  expect(result?.output).toMatchObject({ ok: true, message: expect.stringContaining("消えた書式:") });
+  expect((result?.output as { message?: string })?.message).toContain("太字");
+  expect((result?.output as { message?: string })?.message).toContain("「鉄則」");
+  expect((await read()).content.at(-1).children).toEqual([expect.objectContaining({ type: "text", text: "使う。" })]);
 });
 
 it("patches a variation table in place without losing unsent intervals or the solution anchor", async () => {

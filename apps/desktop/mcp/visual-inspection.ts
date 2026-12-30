@@ -4,16 +4,23 @@ import {
   getPageMetrics,
   normalizeOverlaySnapshot,
   PAGE_GAP_PX,
+  type BoxBlockNode,
+  type HeadingNode,
+  type ListItemNode,
   type OverlayBounds,
   type OverlayLineShape,
   type OverlayPoint,
   type OverlayShape,
+  type ProblemNode,
+  type SigmaBlock,
   type SigmaDocument,
 } from "@/features/document";
 import { inspectAiSvgDiagnostics } from "@/lib/ai/svg-diagnostics";
-import { findBlock } from "@/lib/document-tree";
+import { resolveBoxFrame } from "@/lib/box-blocks";
+import { findBlock, walkDocumentBlocks } from "@/lib/document-tree";
 import { inspectGraphFillLeak } from "@/lib/graph-fill";
 import { decodeSvgDataUrl, isSvgImageAsset } from "@/lib/svg-to-sigma";
+import { inlineNodesToPlainText } from "@/lib/tiptap-adapter";
 
 // Thresholds for detecting circular polyline approximations (Kåsa method)
 const CIRCULAR_POLYLINE_MIN_POINTS = 6;
@@ -123,6 +130,7 @@ export interface VisualInspectionIssue {
   code: string;
   message: string;
   shapeId?: string;
+  blockId?: string;
 }
 
 // exported for a focused unit test: the public visual-session MCP tools always validate
@@ -366,11 +374,347 @@ function isHighlightLikeGeo(shape: Extract<OverlayShape, { type: "geo" }>): bool
   );
 }
 
+const SOLUTION_LABEL_HEADING_INSIDE_PROBLEM_REGEX = /^(?:解答|解説|解法|証明|答え|略解|着眼|ヒント|ポイント|別解|考え方|方針|補足|注意|Solution|Proof|Answer|Hint|Note)(?:[\s　:：]*\d*)?$/iu;
+const SUBLABEL_HEADING_TOP_LEVEL_REGEX = /^(?:解説|解法|証明|答え|略解|着眼|ヒント|ポイント|別解|考え方|方針|補足|注意|(?:例題|問題|演習問題|練習問題|確認問題|問|設問|大問)[\s　]*[\d０-９①-⑳]+.*)$/iu;
+const COLORED_BUILTIN_BOX_STYLES = new Set(["theorembox", "tabbox"]);
+
+function isChromaticHex(color: string | undefined): boolean {
+  const match = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})/iu.exec(color?.trim() ?? "");
+  if (!match) return false;
+  const r = parseInt(match[1]!, 16);
+  const g = parseInt(match[2]!, 16);
+  const b = parseInt(match[3]!, 16);
+  return Math.max(r, g, b) - Math.min(r, g, b) > 24;
+}
+
+function isDrawnBoxBlock(block: BoxBlockNode): boolean {
+  const frame = resolveBoxFrame(block);
+  return (frame.borderStyle !== "none" && (frame.borderWidthPx ?? 0) > 0) || Boolean(frame.custom) || (frame.decorations?.length ?? 0) > 0;
+}
+
+const DOUBLE_ESCAPED_TEX_CMD_DIAG_REGEX = /\\\\(?:ne|neq|geqq|leqq|geq|leq|sum|prod|frac|dfrac|tfrac|sqrt|lim|int|sin|cos|tan|log|ln|to|rightarrow|Rightarrow|Leftrightarrow|infty|pm|mp|times|cdot|div|mathrm|text|left|right|begin|end)(?![A-Za-z])|\\\\[{}]/u;
+const STRUCTURED_MULTILINE_MATH_REGEX = /\\begin\{(?:aligned|align\*?|cases|dcases|array|[pbBvV]?matrix)\}|&=/u;
+
+function collectMathInlinesFromBlock(block: SigmaBlock | ListItemNode): Array<{ blockId: string; tex: string }> {
+  const out: Array<{ blockId: string; tex: string }> = [];
+  const visitInline = (blockId: string, nodes: readonly { type?: string; tex?: string }[] | undefined) => {
+    for (const node of nodes ?? []) {
+      if (node.type === "mathInline" && typeof node.tex === "string") {
+        out.push({ blockId, tex: node.tex });
+      }
+    }
+  };
+  const visit = (b: SigmaBlock | ListItemNode) => {
+    if (b.type === "paragraph" || b.type === "heading") visitInline(b.id, b.children);
+    else if (b.type === "listItem") {
+      visitInline(b.id, b.children);
+      b.continuations?.forEach(visit);
+      b.nested?.forEach(visit);
+    } else if (b.type === "list") {
+      for (const item of b.items) visit(item);
+    } else if (b.type === "boxBlock") {
+      visitInline(b.id, b.title);
+      b.blocks.forEach((child) => visit(child as SigmaBlock));
+    } else if (b.type === "problem") {
+      [...b.lead, ...b.prompt, ...b.solution, ...b.hints].forEach((child) => visit(child as SigmaBlock));
+    } else if (b.type === "quote") {
+      b.blocks.forEach((child) => visit(child as SigmaBlock));
+    } else if (b.type === "layoutSection") {
+      b.children.forEach((child) => visit(child as SigmaBlock));
+    }
+  };
+  visit(block);
+  return out;
+}
+
+function inspectTexDocumentDiagnostics(
+  document: SigmaDocument,
+  changedSet: ReadonlySet<string>,
+  blockRects: Map<string, ReturnType<typeof estimateBlockRects> extends Map<string, infer V> ? V : never> | null,
+  pageMetrics: ReturnType<typeof getPageMetrics> | null,
+  push: (issue: VisualInspectionIssue) => void,
+): void {
+  const allBlocks = [...walkDocumentBlocks(document)];
+  const changedBodyBlocks = allBlocks.filter((block) => changedSet.has(block.id));
+  if (changedBodyBlocks.length === 0) return;
+
+  // Track which heading IDs live inside a problem (solution/hints/prompt/lead).
+  const problemInnerIds = new Set<string>();
+  const collectInner = (blocks: readonly SigmaBlock[]) => {
+    for (const block of blocks) {
+      problemInnerIds.add(block.id);
+      if (block.type === "boxBlock") collectInner(block.blocks as SigmaBlock[]);
+      else if (block.type === "layoutSection") collectInner(block.children as SigmaBlock[]);
+      else if (block.type === "quote") collectInner(block.blocks as SigmaBlock[]);
+    }
+  };
+  for (const block of allBlocks) {
+    if (block.type === "problem") {
+      collectInner([...block.lead, ...block.prompt, ...block.solution, ...block.hints] as SigmaBlock[]);
+    }
+  }
+
+  // 1. Standalone heading used for mechanical labels (解答/解説/証明/例題1 etc.) -> Google-Docs bloat & orphan headings.
+  const inspectHeadingNode = (heading: HeadingNode) => {
+    const label = inlineNodesToPlainText(heading.children).trim();
+    if (!label) return;
+    const insideProblem = problemInnerIds.has(heading.id);
+    if (insideProblem && SOLUTION_LABEL_HEADING_INSIDE_PROBLEM_REGEX.test(label)) {
+      push({
+        severity: "warning",
+        code: "solution_label_heading",
+        blockId: heading.id,
+        message: `問題内の「${label}」を見出し(heading)にしています。独立見出しにすると孤立見出しやGoogleドキュメント風の膨張を招くため、本文段落の先頭に太字で「【解】」「【解説】」「【証明】」と書く形に直してください。`,
+      });
+    } else if (!insideProblem && SUBLABEL_HEADING_TOP_LEVEL_REGEX.test(label)) {
+      push({
+        severity: "warning",
+        code: "solution_label_heading",
+        blockId: heading.id,
+        message: `「${label}」を独立見出し(heading)にしています。大問・例題は edit_problem(lead+prompt)、解法や着眼は本文段落の先頭太字(【解】【着眼】【証明】)を使って見出し乱発を避けてください。`,
+      });
+    }
+  };
+
+  const touchedHeadings = new Set<string>();
+  for (const block of changedBodyBlocks) {
+    if (block.type === "heading") {
+      touchedHeadings.add(block.id);
+      inspectHeadingNode(block);
+    } else if (block.type === "problem") {
+      const inner = [...block.lead, ...block.prompt, ...block.solution, ...block.hints];
+      for (const child of inner) {
+        if (child.type === "heading") {
+          touchedHeadings.add(child.id);
+          inspectHeadingNode(child);
+        }
+      }
+    }
+  }
+
+  // 2. Excessive headings across the document when headings were touched.
+  if (touchedHeadings.size > 0) {
+    const allHeadings = allBlocks.filter((b): b is HeadingNode => b.type === "heading");
+    const h1s = allHeadings.filter((h) => h.level === 1);
+    if (h1s.length > 1) {
+      push({
+        severity: "warning",
+        code: "excessive_headings",
+        blockId: h1s.at(-1)?.id,
+        message: `level 1 見出しが ${h1s.length} 個あります。level 1 は教材タイトルに1回だけ使い、節見出しは level 2（最小限）にしてください。`,
+      });
+    }
+    const nonAnswerHeadings = allHeadings.filter((h) => inlineNodesToPlainText(h.children).trim() !== "解答");
+    if (nonAnswerHeadings.length >= 5) {
+      push({
+        severity: "warning",
+        code: "excessive_headings",
+        blockId: [...touchedHeadings][0],
+        message: `見出し(heading)が ${nonAnswerHeadings.length} 個あり過多です。Googleドキュメント風の見出し羅列を避け、節見出しは2〜3個以内に絞り、問題・例題は edit_problem、定義・定理は boxBlock、解法見出しは本文先頭太字【解】で組んでください。`,
+      });
+    }
+  }
+
+  // 3. Non-monochrome or excessive boxBlocks.
+  const changedBoxes = changedBodyBlocks.filter((b): b is BoxBlockNode => b.type === "boxBlock");
+  if (changedBoxes.length > 0) {
+    for (const box of changedBoxes) {
+      const frame = resolveBoxFrame(box);
+      const colored = COLORED_BUILTIN_BOX_STYLES.has(box.styleId)
+        || isChromaticHex(frame.borderColor)
+        || isChromaticHex(frame.backgroundColor)
+        || isChromaticHex(frame.titleBackgroundColor);
+      if (colored) {
+        push({
+          severity: "warning",
+          code: "non_monochrome_box",
+          blockId: box.id,
+          message: `囲み枠 ${box.id} (${box.styleId}) に有彩色が使われています。白黒TeX教材の既定では itembox / fancybox / ruledbox / leftbar / doublebox などの無彩色枠を使ってください（色指定の依頼時を除く）。`,
+        });
+      }
+    }
+    const drawnBoxes = allBlocks.filter((b): b is BoxBlockNode => b.type === "boxBlock" && isDrawnBoxBlock(b));
+    if (drawnBoxes.length > 3) {
+      push({
+        severity: "warning",
+        code: "excessive_boxes",
+        blockId: changedBoxes[0]!.id,
+        message: `囲み枠が文書全体で ${drawnBoxes.length} 個あります。本当に見返す定義・定理・公式だけに絞り、1ページ2個以内・連続配置なしに抑えてください。`,
+      });
+    } else {
+      for (let i = 1; i < document.content.length; i++) {
+        const prev = document.content[i - 1];
+        const curr = document.content[i];
+        if (
+          prev?.type === "boxBlock"
+          && curr?.type === "boxBlock"
+          && (changedSet.has(prev.id) || changedSet.has(curr.id))
+          && isDrawnBoxBlock(prev)
+          && isDrawnBoxBlock(curr)
+        ) {
+          push({
+            severity: "warning",
+            code: "excessive_boxes",
+            blockId: curr.id,
+            message: `囲み枠 ${prev.id} と ${curr.id} が連続しています。枠を続けて並べず、解説本文を挟むか1つの枠へまとめてください。`,
+          });
+          break;
+        }
+      }
+    }
+  }
+
+  // 4. Suspicious manual page breaks (common cause of completely blank or 2-line pages).
+  const manualBreaks = allBlocks.filter((b) => "pagination" in b && b.pagination?.break === true);
+  const changedBreaks = changedBodyBlocks.filter((b) => "pagination" in b && b.pagination?.break === true);
+  if (changedBreaks.length > 0) {
+    if (manualBreaks.length >= 3 && document.content.length <= 25) {
+      push({
+        severity: "warning",
+        code: "suspicious_manual_page_break",
+        blockId: changedBreaks[0]!.id,
+        message: `手動改ページ(pagination.break)が ${manualBreaks.length} か所あります。手動改ページの多用はスカスカのページや白紙ページの原因になるため、解答セクションの先頭など必要最小限に絞ってください。`,
+      });
+    }
+    for (const brk of changedBreaks) {
+      const idx = document.content.findIndex((b) => b.id === brk.id);
+      if (idx > 0) {
+        // Look back past any auto-inserted empty separator paragraph.
+        let prevIdx = idx - 1;
+        while (
+          prevIdx > 0
+          && document.content[prevIdx]?.type === "paragraph"
+          && inlineNodesToPlainText((document.content[prevIdx] as Extract<SigmaBlock, { type: "paragraph" }>).children).trim() === ""
+        ) {
+          prevIdx--;
+        }
+        const prev = document.content[prevIdx];
+        if (prev?.type === "problem" && ((prev as ProblemNode).areaLayout?.prompt?.minHeightMm ?? 0) >= 50) {
+          push({
+            severity: "warning",
+            code: "suspicious_manual_page_break",
+            blockId: brk.id,
+            message: `大きな記入欄(minHeightMm=${(prev as ProblemNode).areaLayout?.prompt?.minHeightMm}mm)の直後に手動改ページ(pagination.break)があります。自動改ページと重なって白紙ページが発生しやすいため、pagination.break を外すか minHeightMm を調整してください。`,
+          });
+        } else if (prev && blockRects && pageMetrics) {
+          const prevRect = blockRects.get(prev.id);
+          if (prevRect) {
+            const pageStride = pageMetrics.page.heightPx + PAGE_GAP_PX;
+            const prevBottom = pageIndexForY(prevRect.top + prevRect.height, pageStride);
+            const prevTop = pageIndexForY(prevRect.top, pageStride);
+            const usedOnPrevPage = Math.max(0, prevBottom.localY - pageMetrics.margins.topPx);
+            if (prevBottom.pageIndex >= 1 && (prevTop.pageIndex !== prevBottom.pageIndex || usedOnPrevPage < 140)) {
+              push({
+                severity: "warning",
+                code: "suspicious_manual_page_break",
+                blockId: brk.id,
+                message: `手動改ページ(${brk.id})の直前ブロック ${prev.id} が推定 ${prevBottom.pageIndex + 1} ページ目の先頭付近だけで終わる見込みです。手前の余白や minHeightMm を詰めて前のページへ収めるか、pagination.break を外して白紙・数行ページを防いでください。`,
+              });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // 5. Math quality checks on changed blocks: double-escaped TeX commands & unaligned multi-line equations.
+  let flaggedDoubleEscape = false;
+  let flaggedUnalignedMath = false;
+  for (const block of changedBodyBlocks) {
+    for (const { blockId, tex } of collectMathInlinesFromBlock(block)) {
+      if (!flaggedDoubleEscape && DOUBLE_ESCAPED_TEX_CMD_DIAG_REGEX.test(tex)) {
+        flaggedDoubleEscape = true;
+        push({
+          severity: "warning",
+          code: "double_escaped_tex_command",
+          blockId,
+          message: `数式「${tex.slice(0, 60)}」にバックスラッシュ2重のTeXコマンド（\\\\ne, \\\\geqq, \\\\sum 等）が含まれています。KaTeXでは改行＋生文字として崩れるため、実値のバックスラッシュは1個（\\ne, \\geqq, \\sum）にしてください。`,
+        });
+      }
+      if (
+        !flaggedUnalignedMath
+        && tex.includes("\\\\")
+        && (tex.match(/=/gu)?.length ?? 0) >= 2
+        && !STRUCTURED_MULTILINE_MATH_REGEX.test(tex)
+      ) {
+        flaggedUnalignedMath = true;
+        push({
+          severity: "warning",
+          code: "unaligned_multiline_math",
+          blockId,
+          message: `複数行の等式「${tex.slice(0, 60)}」で等号位置が揃っていません。\\begin{aligned} ... &= ... \\\\ &= ... \\end{aligned} を使って等号(&=)を揃えてください。`,
+        });
+      }
+    }
+  }
+
+  // 6. Estimated pagination hygiene: orphan problem lead and tiny trailing spill pages.
+  if (blockRects && pageMetrics && pageMetrics.content.heightPx > 0) {
+    const pageStride = pageMetrics.page.heightPx + PAGE_GAP_PX;
+    for (const block of allBlocks) {
+      if (block.type !== "problem" || block.lead.length === 0 || block.prompt.length === 0) continue;
+      if (!changedSet.has(block.id) && !block.lead.some((b) => changedSet.has(b.id)) && !block.prompt.some((b) => changedSet.has(b.id))) continue;
+      const leadRect = blockRects.get(block.lead[0]!.id);
+      const promptRect = blockRects.get(block.prompt[0]!.id);
+      if (leadRect && promptRect) {
+        const leadPage = pageIndexForY(leadRect.top, pageStride).pageIndex;
+        const promptPage = pageIndexForY(promptRect.top, pageStride).pageIndex;
+        if (leadPage !== promptPage) {
+          push({
+            severity: "warning",
+            code: "orphan_problem_lead",
+            blockId: block.id,
+            message: `問題 ${block.id} の導入文(lead)と問題文(prompt)がページ境界（${leadPage + 1}→${promptPage + 1}頁）で分断される見込みです。手前の余白や記入欄を少し縮めるか、この問題に pagination:{break:true} を付けて一体に保ってください。`,
+          });
+        }
+      }
+    }
+
+    const pageExtents = new Map<number, { minTop: number; maxBottom: number; count: number; lastId: string }>();
+    for (const [id, rect] of blockRects) {
+      if (rect.height <= 0) continue;
+      const { pageIndex, localY } = pageIndexForY(rect.top, pageStride);
+      const localTop = Math.max(0, localY - pageMetrics.margins.topPx);
+      const localBottom = Math.max(localTop, localTop + rect.height);
+      const prev = pageExtents.get(pageIndex);
+      if (!prev) {
+        pageExtents.set(pageIndex, { minTop: localTop, maxBottom: localBottom, count: 1, lastId: id });
+      } else {
+        prev.minTop = Math.min(prev.minTop, localTop);
+        prev.maxBottom = Math.max(prev.maxBottom, localBottom);
+        prev.count += 1;
+        prev.lastId = id;
+      }
+    }
+    const maxPage = Math.max(-1, ...pageExtents.keys());
+    if (maxPage >= 1) {
+      const lastExtent = pageExtents.get(maxPage);
+      if (lastExtent) {
+        const fillRatio = lastExtent.maxBottom / pageMetrics.content.heightPx;
+        if (fillRatio > 0 && fillRatio < 0.16 && lastExtent.count <= 4) {
+          push({
+            severity: "warning",
+            code: "trailing_spill_page",
+            blockId: lastExtent.lastId,
+            message: `最終ページ（推定 ${maxPage + 1} ページ目）に数行（紙面の約 ${Math.round(fillRatio * 100)}%）だけ溢れる見込みです。手前の spaceAfterPx・minHeightMm・図の高さや文量を少し詰めて ${maxPage} ページ以内に収めてください。`,
+          });
+        }
+      }
+    }
+  }
+}
+
+function allTopOrNestedBlock(document: SigmaDocument, blockId: string): SigmaBlock | ListItemNode | undefined {
+  for (const block of walkDocumentBlocks(document)) {
+    if (block.id === blockId) return block;
+  }
+  return undefined;
+}
+
 /**
- * Post-write self-check diagnostics for direct overlay writes (insert_shape, update_shape,
- * insert_svg_image, update_svg_image, insert_graph, update_graph). Non-blocking: surfaces
- * concrete geometric/typography/layout hazards in `verification.diagnostics` so the AI can
- * self-correct in one turn instead of relying on vision alone.
+ * Post-write self-check diagnostics for direct writes (body, problem, layout, and overlay tools).
+ * Non-blocking: surfaces concrete geometric/typography/TeX-layout hazards in `verification.diagnostics`
+ * so the AI can self-correct in one turn instead of relying on vision alone.
  */
 export function inspectDirectWriteDiagnostics(
   document: SigmaDocument,
@@ -380,14 +724,18 @@ export function inspectDirectWriteDiagnostics(
   const snapshot = normalizeOverlaySnapshot(document.pageLayout?.overlay?.overlaySnapshot);
   const changedSet = new Set(changedIds);
   const targetShapes = snapshot.shapes.filter((shape) => changedSet.has(shape.id));
-  if (targetShapes.length === 0) return [];
 
   const isWhiteboard = document.pageLayout?.preset === "whiteboard";
   const blockRects = isWhiteboard ? null : estimateBlockRects(document);
+  const pageMetrics = isWhiteboard ? null : getPageMetrics(document.pageLayout);
   const issues: VisualInspectionIssue[] = [];
   const push = (issue: VisualInspectionIssue) => {
     if (issues.length < MAX_DIRECT_DIAGNOSTICS) issues.push(issue);
   };
+
+  if (!isWhiteboard) {
+    inspectTexDocumentDiagnostics(document, changedSet, blockRects, pageMetrics, push);
+  }
 
   for (const shape of targetShapes) {
     // 1. Reuse standard shape geometry/page-bounds checks on paginated documents.
@@ -451,15 +799,21 @@ export function inspectDirectWriteDiagnostics(
       }
     }
 
-    // 5. Foreground overlay rectangle / SVG image overlapping body blocks (reflow crossing hazard).
-    if (
-      blockRects &&
-      shape.stackLayer !== "background" &&
-      (shape.type === "image" || (shape.type === "geo" && shape.props.geo === "rectangle" && !isHighlightLikeGeo(shape)))
-    ) {
+    // 5. Overlay figure/graph/table/rectangle overlapping body blocks OR bottom/footer margin.
+    const isContentOverlay =
+      shape.type === "image"
+      || shape.type === "graph2dShape"
+      || shape.type === "graph3dShape"
+      || shape.type === "tableShape"
+      || (shape.type === "geo" && shape.props.geo === "rectangle" && !isHighlightLikeGeo(shape));
+
+    if (blockRects && shape.stackLayer !== "background" && isContentOverlay) {
       const bounds = getShapeBounds(shape);
       const shapeRight = bounds.x + bounds.w;
       const shapeBottom = bounds.y + bounds.h;
+      const anchorBlockId = shape.anchor?.type === "block" ? shape.anchor.blockId : undefined;
+      const recommendedSpaceAfter = Math.ceil(bounds.h + 24);
+
       for (const [blockId, rect] of blockRects) {
         if (rect.width <= 0 || rect.height <= 0) continue;
         const ox = Math.max(0, Math.min(shapeRight, rect.left + rect.width) - Math.max(bounds.x, rect.left));
@@ -467,23 +821,59 @@ export function inspectDirectWriteDiagnostics(
         if (ox <= 0 || oy <= 0) continue;
         const widthOverlap = ox / Math.min(bounds.w, rect.width);
         const heightOverlap = oy / Math.min(bounds.h, rect.height);
-        if (widthOverlap >= 0.35 && heightOverlap >= 0.35) {
+        if ((widthOverlap >= 0.15 && heightOverlap >= 0.15) || (ox >= 16 && oy >= 8)) {
           if (shape.type === "geo") {
             push({
               severity: "warning",
               code: "shape_overlaps_body_block",
               message: `四角形 ${shape.id} が本文ブロック ${blockId} の推定領域と重なっています。段落や公式を囲む場合は本文に追従する insert_content の boxBlock を使ってください（overlay矩形は行ずれで本文を貫通します）。部分強調なら stackLayer:"background" を指定してください。`,
               shapeId: shape.id,
+              blockId,
             });
           } else {
+            const anchorHint = anchorBlockId
+              ? `アンカー段落 ${anchorBlockId} に spaceAfterPx:${recommendedSpaceAfter} を設定し、`
+              : "";
             push({
               severity: "warning",
               code: "shape_overlaps_body_block",
-              message: `画像 ${shape.id} が本文ブロック ${blockId} の推定領域と重なっています。SVG画像は本文を回り込まないため、previewを確認し必要なら update_shape で位置 (x, y) を調整してください。`,
+              message: `${shape.type} (${shape.id}) が本文ブロック ${blockId} と重なっています。overlay図表は本文を回り込まないため、placement:{anchorBlockId,position:"below",offsetY:8} で段落の直下へ配置し、${anchorHint}直後の本文との重なりを解消してください。`,
               shapeId: shape.id,
+              blockId,
             });
           }
           break;
+        }
+      }
+
+      if (anchorBlockId) {
+        const anchorBlock = allTopOrNestedBlock(document, anchorBlockId);
+        const anchorSpaceAfter = anchorBlock && "spaceAfterPx" in anchorBlock && typeof anchorBlock.spaceAfterPx === "number"
+          ? anchorBlock.spaceAfterPx
+          : 0;
+        if (anchorSpaceAfter > 0 && anchorSpaceAfter < bounds.h + 24) {
+          push({
+            severity: "warning",
+            code: "insufficient_anchor_space_after",
+            shapeId: shape.id,
+            blockId: anchorBlockId,
+            message: `${shape.type} (${shape.id}, 高さ ${Math.round(bounds.h)}px) に対し、アンカー段落 ${anchorBlockId} の spaceAfterPx=${anchorSpaceAfter}px が不足しており、直後の段落に下端が重なる見込みです。spaceAfterPx を ${Math.ceil(bounds.h + 28)}px 以上にしてください。`,
+          });
+        }
+      }
+
+      if (pageMetrics) {
+        const pageStride = pageMetrics.page.heightPx + PAGE_GAP_PX;
+        const { localY } = pageIndexForY(bounds.y, pageStride);
+        const contentBottom = pageMetrics.page.heightPx - pageMetrics.margins.bottomPx;
+        const localBottom = localY + bounds.h;
+        if (localBottom > contentBottom + 4 && localY < pageMetrics.page.heightPx) {
+          push({
+            severity: "warning",
+            code: "shape_overlaps_footer_margin",
+            message: `${shape.type} (${shape.id}) の下端が本文領域の下余白・フッター領域へはみ出しています（約 ${Math.round(localBottom - contentBottom)}px 超過）。図の高さを縮めるか、直前ブロックを次ページへ送ってフッターとの重なりを防いでください。`,
+            shapeId: shape.id,
+          });
         }
       }
     }

@@ -688,6 +688,41 @@ describe("PrintPreview custom frames", () => {
     expect(whole).toContain("--custom-frame-image-open-top:url(&quot;data:image/svg+xml,%3Csvg");
     expect(whole).toContain('class="print-box-title"');
   });
+
+  it("derives {title} in running headers from the first heading when metadata.title is still the untitled placeholder", () => {
+    const untitled = documentWithColumns(1, [
+      {
+        type: "heading",
+        id: "h_derived_title",
+        level: 1,
+        children: [{ type: "text", text: "微分の定義と接線の方程式" }],
+      },
+      paragraph("p_body", "本文"),
+    ], {
+      preset: "A4",
+      orientation: "portrait",
+      pageSize: { widthMm: 210, heightMm: 297 },
+      marginsMm: { top: 20, right: 20, bottom: 20, left: 20 },
+      flow: { type: "columns", columnCount: 1, columnGapMm: 8 },
+      header: {
+        enabled: true,
+        heightMm: 6,
+        offsetMm: 9,
+        showOnFirstPage: true,
+        blocks: [{
+          type: "paragraph",
+          id: "header_derived_title",
+          align: "right",
+          children: [{ type: "text", text: "{title}" }],
+        }],
+      },
+    });
+    untitled.metadata.title = "無題の教材";
+
+    const markup = renderPages(<PrintPreview document={untitled} profile="student" />);
+    expect(markup).toContain("微分の定義と接線の方程式");
+    expect(markup).not.toContain("無題の教材");
+  });
 });
 
 function documentWithColumns(

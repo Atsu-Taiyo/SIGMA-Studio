@@ -33,6 +33,7 @@ import { DEFAULT_MATH_RENDER_ENVIRONMENT } from "@/lib/math-environment";
 import {
   clearMaterializedGraphLabelTexts,
   formatInlineNodeRange,
+  getPageMetrics,
   getTableCellMatrix,
   inlineNodesReferenceLength,
   isGraph3DSpec,
@@ -161,6 +162,11 @@ import {
   resolveAiOverlayPlacement,
   type AiOverlayPlacement,
 } from "@/lib/ai/ai-overlay-placement";
+import {
+  applyAiTexDefaultsToBlock,
+  applyAiTexDefaultsToTableSpec,
+  shouldApplyAiTexDefaults,
+} from "@/lib/ai/ai-insertion-typography";
 import { splitDelimitedInlineMathText } from "@/features/rendering/core";
 import { SigmaBlockSchema, RichBlockSchema, parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { getWrittenFormulaIssues } from "@/lib/sigma-doc-formulas";
@@ -1525,7 +1531,11 @@ function draftInsertBodyContent(session: SigmaDocAgentSession, rawArgs: Record<s
   }
   const targetId = getTargetId(session, args.targetId);
   const ids = createIdAssignment(session);
-  const blocks = args.blocks.map((block, index) => ids.insert(settleContent(normalizeAiRichBlockInput(block, "ai_body", index))));
+  const useTexDefaults = shouldApplyAiTexDefaults(session.draftDocument);
+  const blocks = args.blocks.map((block, index) => {
+    const normalized = normalizeAiRichBlockInput(block, "ai_body", index);
+    return ids.insert(settleContent(useTexDefaults ? applyAiTexDefaultsToBlock(normalized) : normalized));
+  });
   assertNewBlockIds(session, blocks.map((block) => block.id), targetId);
   assertRichBlocksDoNotContainVariationTableArray(blocks);
 
@@ -1744,7 +1754,8 @@ function draftCreateProblemContent(session: SigmaDocAgentSession, rawArgs: Recor
     throw new Error(tv("tools.whiteboardBodyInsertionUnsupported"));
   }
   const targetId = getTopLevelInsertTargetId(session, getTargetId(session, args.targetId));
-  const problem = createIdAssignment(session).insert(createProblemNodeFromContentArgs(args));
+  const useTexDefaults = shouldApplyAiTexDefaults(session.draftDocument);
+  const problem = createIdAssignment(session).insert(createProblemNodeFromContentArgs(args, { useTexDefaults }));
   assertProblemDoesNotContainVariationTableArray(problem);
 
   return commitOperation(session, {
@@ -1765,11 +1776,14 @@ function draftUpdateProblemSolution(session: SigmaDocAgentSession, rawArgs: Reco
 
   const answerWasSpecified = args.answer !== undefined || args.answerText !== undefined || args.answerTex !== undefined;
   const answer = normalizeAnswerDefinition(args.answer, args.answerText, args.answerTex);
+  const useTexDefaults = shouldApplyAiTexDefaults(session.draftDocument);
+  const withDefaults = <T extends ProblemAreaBlock | BoxBlockNode>(blocks: T[]): T[] =>
+    useTexDefaults ? blocks.map((block) => applyAiTexDefaultsToBlock(block)) : blocks;
   const replacementSource = rewriteProblemAreas(createIdAssignment(session, args), problem, {
-    ...(args.lead === undefined ? {} : { lead: normalizeAiRichBlockList(args.lead, "ai_lead").slice(0, 1) }),
-    ...(args.prompt === undefined ? {} : { prompt: normalizeAiRichBlockList(args.prompt, "ai_prompt") }),
-    ...(args.solution === undefined ? {} : { solution: normalizeAiRichBlockList(args.solution, "ai_solution", { allowBox: true }) }),
-    ...(args.hints === undefined ? {} : { hints: normalizeAiRichBlockList(args.hints, "ai_hint") }),
+    ...(args.lead === undefined ? {} : { lead: withDefaults(normalizeAiRichBlockList(args.lead, "ai_lead").slice(0, 1)) }),
+    ...(args.prompt === undefined ? {} : { prompt: withDefaults(normalizeAiRichBlockList(args.prompt, "ai_prompt")) }),
+    ...(args.solution === undefined ? {} : { solution: withDefaults(normalizeAiRichBlockList(args.solution, "ai_solution", { allowBox: true })) }),
+    ...(args.hints === undefined ? {} : { hints: withDefaults(normalizeAiRichBlockList(args.hints, "ai_hint")) }),
   });
   if (args.pagination !== undefined) {
     const pagination = normalizePaginationInput(args.pagination);
@@ -1831,7 +1845,15 @@ function draftInsertTable(session: SigmaDocAgentSession, rawArgs: Record<string,
   const target = resolveOverlayInsertionTarget(session, args.targetId, args.area);
   const isVariationTemplateRequest = args.kind === "variation" && !args.table && !args.cells && !args.rows;
   const isSemanticVariationTable = !args.table && (isVariationTemplateRequest || hasVariationTableSemanticArgs(args));
-  const built = settleContent(args.table ?? (isSemanticVariationTable ? createVariationTableSpecFromToolArgs(args) : createTableSpecFromToolArgs(args)));
+  const rawBuilt = settleContent(args.table ?? (isSemanticVariationTable ? createVariationTableSpecFromToolArgs(args) : createTableSpecFromToolArgs(args)));
+  const built = !args.table && shouldApplyAiTexDefaults(session.draftDocument)
+    ? applyAiTexDefaultsToTableSpec(rawBuilt, {
+        explicitFontFamily: typeof args.defaultCellStyle?.fontFamily === "string",
+        explicitFontSize: args.defaultCellStyle?.fontSize !== undefined,
+        explicitBorderColor: typeof args.grid?.borderColor === "string",
+        explicitBorderWidth: args.grid?.borderWidth !== undefined,
+      })
+    : rawBuilt;
   // A variation table made here shows each cell whole, such as `f'(x)` in its label column; widths the caller gave
   // are kept as they are (a variation table made from its values takes none). Other tables keep their widths.
   const fitsColumns = isSemanticVariationTable || (!args.table && args.kind === "variation" && !args.columns);
@@ -1840,11 +1862,14 @@ function draftInsertTable(session: SigmaDocAgentSession, rawArgs: Record<string,
   const widened = fitsColumns ? fitTableColumnsToContent(built) : built;
   const table = fitsRows ? fitTableRowsToContent(widened) : widened;
   const canvasDefault = target.targetId === "CANVAS" ? { x: 320, y: 240 } : {};
+  const defaultBelowY = args.y === undefined && !args.placement
+    ? resolveBelowAnchorTextY(session.draftDocument, target.targetId)
+    : undefined;
   const placed = resolveAiOverlayPlacement({
     document: session.draftDocument,
     anchorBlockId: target.targetId,
     x: args.x ?? canvasDefault.x,
-    y: args.y ?? canvasDefault.y,
+    y: args.y ?? canvasDefault.y ?? defaultBelowY,
     ...(args.placement ? { placement: args.placement } : {}),
     ...(args.reserveSpace === undefined ? {} : { reserveSpace: args.reserveSpace }),
   });
@@ -3008,18 +3033,17 @@ function draftAttachImageAsset(
     },
   };
   const canvasDefault = target.targetId === "CANVAS" ? { x: 320, y: 240 } : {};
-  // The estimated block height includes spaceAfterPx. "below" would put the
-  // image past the reserved space, on top of the following paragraph.
-  const caption = generatedImage && target.targetId !== "CANVAS" ? findBlock(session.draftDocument, target.targetId) : undefined;
-  const reserved = caption && "spaceAfterPx" in caption && caption.spaceAfterPx;
+  // Place newly generated/SVG images below the actual text lines of the anchor block
+  // (excluding its spaceAfterPx gap) so multi-line anchor paragraphs with reserved space
+  // never have the image overlap line 2/3 or jump past the reserved gap.
+  const defaultBelowY = generatedImage && args.y === undefined
+    ? resolveBelowAnchorTextY(session.draftDocument, target.targetId)
+    : undefined;
   const placed = resolveAiOverlayPlacement({
     document: session.draftDocument,
     anchorBlockId: target.targetId,
     x: args.x ?? canvasDefault.x,
-    y: args.y ?? canvasDefault.y,
-    ...(generatedImage && !reserved && target.targetId !== "CANVAS" && args.x === undefined && args.y === undefined
-      ? { placement: { anchorBlockId: target.targetId, position: "below" as const } }
-      : {}),
+    y: args.y ?? canvasDefault.y ?? defaultBelowY,
   });
   const shape: OverlayImageShape = {
     id: generatedShapeId === undefined ? ids.mint("ai_image") : ids.keepUnlessTaken(generatedShapeId, "ai_image"),
@@ -3460,7 +3484,10 @@ export function summarizeToolBlockLight(block: EditableBlock | null | undefined)
   };
 }
 
-function createProblemNodeFromContentArgs(args: z.infer<typeof DraftCreateProblemContentArgsSchema>): ProblemNode {
+function createProblemNodeFromContentArgs(
+  args: z.infer<typeof DraftCreateProblemContentArgsSchema>,
+  options: { useTexDefaults?: boolean } = {},
+): ProblemNode {
   const answer = normalizeAnswerDefinition(args.answer, args.answerText, args.answerTex);
   const pagination = normalizePaginationInput(args.pagination);
   const lead = normalizeAiRichBlockList(args.lead, "ai_problem_lead");
@@ -3476,7 +3503,7 @@ function createProblemNodeFromContentArgs(args: z.infer<typeof DraftCreateProble
     lead.push(titleBlock);
   }
 
-  return normalizeProblemMath(settleContent({
+  const rawProblem: ProblemNode = {
     type: "problem",
     id: createId("ai_problem"),
     tags: args.tags ?? [],
@@ -3489,7 +3516,11 @@ function createProblemNodeFromContentArgs(args: z.infer<typeof DraftCreateProble
     ...(isRecord(args.areaLayout) ? { areaLayout: args.areaLayout as ProblemNode["areaLayout"] } : {}),
     ...(isRecord(args.numbering) ? { numbering: args.numbering as ProblemNode["numbering"] } : {}),
     ...(isRecord(args.frame) ? { frame: normalizeProblemFrameInput(args.frame) } : {}),
-  }));
+  };
+
+  return normalizeProblemMath(settleContent(
+    options.useTexDefaults ? applyAiTexDefaultsToBlock(rawProblem) : rawProblem,
+  ));
 }
 
 function normalizeAnswerDefinition(
@@ -5325,8 +5356,21 @@ function normalizeInlineMath<T extends { type: string }>(node: T): T {
   };
 }
 
+const MULTILINE_TEX_ENV_REGEX = /\\begin\{(?:aligned|align\*?|cases|dcases|array|gather\*?|split|[pbBvV]?matrix)\}/u;
+const DOUBLE_ESCAPED_TEX_COMMAND_REGEX = /\\\\(?=(?:ne|neq|geqq|leqq|geq|leq|sum|prod|frac|dfrac|tfrac|sqrt|lim|int|sin|cos|tan|log|ln|to|rightarrow|Rightarrow|Leftrightarrow|infty|pm|mp|times|cdot|div|mathrm|text|left|right|bigl|bigr|Bigl|Bigr|alpha|beta|gamma|delta|theta|pi|sigma|omega|triangle|angle|circ|quad|qquad)(?![A-Za-z]))/gu;
+const DOUBLE_ESCAPED_TEX_BRACE_REGEX = /\\\\(?=[{}])/gu;
+
 function normalizeLikelyAiMathNewlines(tex: string): string {
-  return tex.includes("//") ? tex.replace(/\/\//g, "\\\\") : tex;
+  let normalized = tex.includes("//") ? tex.replace(/\/\//g, "\\\\") : tex;
+  // Models occasionally double-escape TeX commands inside JSON strings (e.g. `n\\geqq 2` or `\\{a_n\\}`),
+  // which KaTeX/MathLive interprets as a line break followed by literal ASCII text.
+  // Outside multi-line TeX environments, repair these unambiguous double-escaped commands.
+  if (normalized.includes("\\\\") && !MULTILINE_TEX_ENV_REGEX.test(normalized)) {
+    normalized = normalized
+      .replace(DOUBLE_ESCAPED_TEX_COMMAND_REGEX, "\\")
+      .replace(DOUBLE_ESCAPED_TEX_BRACE_REGEX, "\\");
+  }
+  return normalized;
 }
 
 function assertRichBlocksDoNotContainVariationTableArray(
@@ -6223,6 +6267,76 @@ function isOverlayArrowheadValue(value: unknown): value is OverlayArrowhead {
 
 const aiGraphLabelLayoutPort = createGraphLabelLayoutPort();
 
+const AI_BELOW_ANCHOR_TEXT_GAP_PX = 10;
+
+function estimateVisibleInlineUnits(nodes: readonly InlineNode[]): { units: number; breaks: number; maxFontSizePt: number } {
+  let units = 0;
+  let breaks = 0;
+  let maxFontSizePt = 0;
+  for (const node of nodes) {
+    if ("fontSize" in node && typeof node.fontSize === "number" && node.fontSize > maxFontSizePt) {
+      maxFontSizePt = node.fontSize;
+    }
+    if (node.type === "text") {
+      for (const ch of node.text) {
+        if (ch === "\n") {
+          breaks += 1;
+        } else if (ch.charCodeAt(0) <= 0x7f) {
+          units += 0.55;
+        } else {
+          units += 1;
+        }
+      }
+    } else if (node.type === "mathInline") {
+      const compact = node.tex
+        .replace(/\\(?:displaystyle|textstyle|left|right|mathrm|text|mathbf|boldsymbol|quad|qquad)\b/gu, "")
+        .replace(/\\[A-Za-z]+/gu, "x")
+        .replace(/[{}^_\s]/gu, "");
+      units += Math.max(1.5, compact.length * 0.6);
+    } else {
+      units += 2;
+    }
+  }
+  return { units, breaks, maxFontSizePt };
+}
+
+function estimateRenderedAnchorTextHeightPx(document: SigmaDocument, block: SigmaBlock | ProblemAreaBlock | ListItemNode): number | undefined {
+  if (block.type !== "paragraph" && block.type !== "heading") return undefined;
+  const metrics = getPageMetrics(document.pageLayout);
+  const { units, breaks, maxFontSizePt } = estimateVisibleInlineUnits(block.children);
+  const defaultPt = block.type === "heading"
+    ? (block.level === 1 ? 15 : block.level === 2 ? 12 : 10.5)
+    : 10.5;
+  const fontSizePt = maxFontSizePt > 0 ? maxFontSizePt : defaultPt;
+  const fontSizePx = fontSizePt * (96 / 72);
+  const charsPerLine = Math.max(14, Math.floor(metrics.flow.columnWidthPx / fontSizePx));
+  const wrappedLines = Math.max(1, Math.ceil(units / charsPerLine)) + breaks;
+  const lineHeightFactor = typeof block.lineHeight === "number" && block.lineHeight > 0 ? block.lineHeight : 1.6;
+  const lineHeightPx = Math.ceil(fontSizePx * lineHeightFactor);
+  return wrappedLines * lineHeightPx;
+}
+
+export function resolveBelowAnchorTextDy(document: SigmaDocument, targetId: string): number | undefined {
+  if (targetId === "CANVAS" || document.pageLayout?.preset === "whiteboard") return undefined;
+  const rect = getAiOverlayBlockRects(document).get(targetId);
+  if (!rect) return undefined;
+  const block = findBlock(document, targetId);
+  const renderedTextHeight = block ? estimateRenderedAnchorTextHeightPx(document, block) : undefined;
+  if (renderedTextHeight !== undefined) {
+    return Math.max(24, renderedTextHeight + AI_BELOW_ANCHOR_TEXT_GAP_PX);
+  }
+  const reserved = block && "spaceAfterPx" in block && typeof block.spaceAfterPx === "number" ? block.spaceAfterPx : 0;
+  const textHeight = Math.max(0, rect.height - reserved);
+  return Math.max(24, textHeight + AI_BELOW_ANCHOR_TEXT_GAP_PX);
+}
+
+function resolveBelowAnchorTextY(document: SigmaDocument, targetId: string): number | undefined {
+  const dy = resolveBelowAnchorTextDy(document, targetId);
+  if (dy === undefined) return undefined;
+  const rect = getAiOverlayBlockRects(document).get(targetId);
+  return rect ? rect.top + dy : undefined;
+}
+
 function createGraphShapeFromSpec(
   spec: Graph2DSpec,
   document: SigmaDocument,
@@ -6230,11 +6344,12 @@ function createGraphShapeFromSpec(
   args: GraphShapePlacementArgs,
 ): OverlayGraphShape {
   const plotSize = getGraphPlotSize(spec);
+  const defaultBelowY = args.y === undefined ? resolveBelowAnchorTextY(document, targetId) : undefined;
   const placed = resolveAiOverlayPlacement({
     document,
     anchorBlockId: targetId,
     ...(args.x === undefined ? {} : { x: args.x }),
-    ...(args.y === undefined ? {} : { y: args.y }),
+    ...(args.y !== undefined ? { y: args.y } : defaultBelowY !== undefined ? { y: defaultBelowY } : {}),
   });
   return {
     id: createId("ai_graph"),
