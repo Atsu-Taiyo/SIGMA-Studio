@@ -441,7 +441,11 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       if (linesAreSettled(true)) return layoutViewStateRef.current.blockAnchorable;
       const frame = recomputeFrameRef.current;
       if (frame !== null) window.cancelAnimationFrame(frame);
-      flushSync(() => { if (frame !== null) scheduledRecomputeRef.current(); });
+      flushSync(() => {
+        if (frame !== null) scheduledRecomputeRef.current();
+        // 測っただけで、まだ描いていない紙面も、いま描く。`flushSync` が描くのは、この中で頼んだものだけ。
+        setLayoutViewState(layoutViewStateRef.current);
+      });
     }
     return null;
   }, [linesAreSettled]);

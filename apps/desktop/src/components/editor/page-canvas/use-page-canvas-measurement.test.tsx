@@ -417,6 +417,18 @@ describe("connecting figures to the lines of the body", () => {
       expect(lineOf("fixed")).toEqual({ index: 0, dy: 5 });
     });
 
+    // 計測は描く直前に走り、React はその結果を、あとの仕事として描く。混んだ機械では、最初の字がその前に打たれる。
+    it("draws at once what was measured and is not drawn yet", async () => {
+      await open(); Object.assign(fonts, { ready: Promise.resolve() }); line = 97; await resized();
+      const later = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean };
+      later.IS_REACT_ACT_ENVIRONMENT = false;
+      const pending = [...frames.values()]; frames.clear(); pending.forEach(callback => callback(0));
+      editor.dispatchEvent(new Event("keydown", { bubbles: true }));
+      later.IS_REACT_ACT_ENVIRONMENT = true;
+      expect(commit).toHaveBeenCalledOnce();
+      expect(lineOf("fixed")).toEqual({ index: 0, dy: 8 });
+    });
+
     it("waits when the text is another one by then, whose own letters may be on their way", async () => {
       await open(); load();
       const { pageDocument } = inputs.content;
