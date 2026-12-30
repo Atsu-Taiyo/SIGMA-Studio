@@ -94,8 +94,10 @@
   [data-toast]:has(> button) { flex-wrap:wrap; }
   [data-toast] > [data-tooltip-trigger] { margin-inline-start:auto; }
 }
-/* Which parts of the problems are shown is said below the paper, where nothing of the tools lies. What else floats there goes above it. */
-.tablet-editor .app-shell[data-problem-display=filtered] { --bottom-room:calc(var(--safe-bottom) + var(--space-xl) + 44px + var(--space-sm)); }
+/* Which parts of the problems are shown is said below the paper, where nothing of the tools lies. What else floats there goes above it. So do the notices which stand beside the note or after it. */
+.tablet-editor .app-shell[data-problem-display=filtered],
+.tablet-editor:not([inert]):has(> .app-shell[data-problem-display=filtered]) > [data-toast],
+.tablet-editor:not([inert]):has(> .app-shell[data-problem-display=filtered]) ~ [data-toast] { --bottom-room:calc(var(--safe-bottom) + var(--space-xl) + 44px + var(--space-sm)); }
 .tablet-editor .problem-display-chip-root { position:fixed; inset:auto 0 calc(var(--safe-bottom) + var(--space-xl)); z-index:var(--z-page-floating); height:44px; pointer-events:none; }
 /* Not over the paper: there the list of the pages closes with the press on the notice, which then must not have moved. */
 .app-shell:has(> .notebook-side[data-form=beside][data-open]) .problem-display-chip-root { left:var(--pages-side); }
