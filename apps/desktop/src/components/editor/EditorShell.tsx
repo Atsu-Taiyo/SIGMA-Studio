@@ -460,6 +460,8 @@ createUnsavedEditBackupTitle,
 uniqueStringIds,
 type DegradedWatcherScope
 } from "@/components/editor/editor-shell/workspace-request";
+import { reportBlockLayout } from "@/components/editor/page-canvas/block-layout-report";
+import type { SplitBlockLayouts } from "@/components/editor/page-canvas/layout-snapshot";
 import { createBlockCommentAnchor } from "@/components/editor/page-canvas/popover-anchors";
 import { isAnyBlockShown, scrollToShownElement } from "@/components/editor/page-canvas/visible-block-pieces";
 import type {
@@ -975,8 +977,10 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     });
   }, [activeFileId]);
   const measuredBodyBlockRectsRef = useRef<ReadonlyMap<string, MeasuredBlock>>(new Map());
-  const captureMeasuredBodyBlockRects = useCallback((blockRects: ReadonlyMap<string, MeasuredBlock>) => {
+  const measuredSplitLayoutsRef = useRef<SplitBlockLayouts>({ boxFragmentSourceLayouts: {}, boxBlockFragmentLayouts: {} });
+  const captureMeasuredBodyBlockRects = useCallback((blockRects: ReadonlyMap<string, MeasuredBlock>, splitLayouts: SplitBlockLayouts) => {
     measuredBodyBlockRectsRef.current = blockRects;
+    measuredSplitLayoutsRef.current = splitLayouts;
   }, []);
   const { aiInlineRunAnchor, setAiInlineRunAnchor, aiInlineRunAnchorCanvas, setAiInlineRunAnchorCanvas, aiInlineRunPortal, aiInlineRunAnchorRef, handleInlineRunAnchorChange, handleInlineRunPortalReady } = useAiInlineGeometry(zoom, AI_INLINE_ANCHOR_OFFSET_Y);
   const metadataByFileId = useMemo(() => {
@@ -4820,6 +4824,11 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
     setSelectedId(blockId);
   }, [editorStore, setAiEditReference, setSelectedId, setSelectedInlineMath]);
   const getWebMcpDocument = useCallback(() => documentRef.current, []);
+  // 解答などを隠して表示しているあいだの紙面は、教材そのものの配置ではない。
+  const getWebMcpBlockLayout = useCallback(
+    () => (problemDisplayActive ? [] : reportBlockLayout(measuredBodyBlockRectsRef.current, measuredSplitLayoutsRef.current)),
+    [problemDisplayActive],
+  );
   const getWebMcpRevision = useCallback(() => documentDirtyRevisionRef.current, []);
   const getWebMcpSelectedBlockId = useCallback(() => selectedIdRef.current, []);
   const webMcpSelectionRef = useRef({ selectedInlineMath, overlaySelection });
@@ -5322,6 +5331,7 @@ function EditorShellBody({ embeddedHost, sessionHost, renderDocumentActions, ren
         figureWarning={figureWarning}
         instructionScopeId={document.docId}
         getDocument={getWebMcpDocument}
+        getBlockLayout={getWebMcpBlockLayout}
         getRevision={getWebMcpRevision}
         getSelectedBlockId={getWebMcpSelectedBlockId}
         getSelection={getWebMcpSelection}

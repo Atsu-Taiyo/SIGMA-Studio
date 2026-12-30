@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   anchorAbsoluteShape,
-  getAiOverlayBlockRects,
   resolveAiOverlayPlacement,
   type AiOverlayPlacementInput,
 } from "./ai-overlay-placement";
+import { getAiBlockRects } from "./measured-block-layout";
 import { resolveShapePosition } from "@/features/drawing";
 import type { EstimatedBlockRect, OverlayGeoShape, SigmaBlock, SigmaDocument } from "@/features/document";
 
@@ -311,13 +311,13 @@ describe("anchorAbsoluteShape", () => {
   });
 });
 
-describe("getAiOverlayBlockRects", () => {
+describe("getAiBlockRects", () => {
   const paragraphDocument = createDocument([
     { type: "paragraph", id: "p_1", children: [{ type: "text", text: "本文" }] },
   ]);
 
   it("memoizes the estimate per document instance", () => {
-    expect(getAiOverlayBlockRects(paragraphDocument)).toBe(getAiOverlayBlockRects(paragraphDocument));
+    expect(getAiBlockRects(paragraphDocument)).toBe(getAiBlockRects(paragraphDocument));
   });
 
   it("re-estimates for a different document instance", () => {
@@ -325,11 +325,11 @@ describe("getAiOverlayBlockRects", () => {
       { type: "paragraph", id: "p_1", children: [{ type: "text", text: "別本文" }] },
     ]);
 
-    expect(getAiOverlayBlockRects(other)).not.toBe(getAiOverlayBlockRects(paragraphDocument));
+    expect(getAiBlockRects(other)).not.toBe(getAiBlockRects(paragraphDocument));
   });
 
   it("is used as the default rect source when blockRects is omitted", () => {
-    const rect = getAiOverlayBlockRects(paragraphDocument).get("p_1")!;
+    const rect = getAiBlockRects(paragraphDocument).get("p_1")!;
 
     expect(resolveAiOverlayPlacement({
       document: paragraphDocument,

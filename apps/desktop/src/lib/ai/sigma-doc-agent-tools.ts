@@ -157,10 +157,10 @@ import {
 } from "@/lib/ai/sigma-doc-edit-schema";
 import {
   anchorAbsoluteShape,
-  getAiOverlayBlockRects,
   resolveAiOverlayPlacement,
   type AiOverlayPlacement,
 } from "@/lib/ai/ai-overlay-placement";
+import { getAiBlockRects } from "@/lib/ai/measured-block-layout";
 import { splitDelimitedInlineMathText } from "@/features/rendering/core";
 import { SigmaBlockSchema, RichBlockSchema, parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { getWrittenFormulaIssues } from "@/lib/sigma-doc-formulas";
@@ -2784,7 +2784,7 @@ function draftInsertMaterial(session: SigmaDocAgentSession, rawArgs: Record<stri
 
   // アンカーは「現ドラフトに実在するブロック」でなければデルタを計算できない。素材本文の
   // 新規ブロックはこの時点でまだ未挿入なので、その場合は配置基準に使った targetId へ寄せる。
-  const shapeAnchorBlockId = getAiOverlayBlockRects(session.draftDocument).has(shapeTargetId)
+  const shapeAnchorBlockId = getAiBlockRects(session.draftDocument).has(shapeTargetId)
     ? shapeTargetId
     : targetId;
   const shapeOperations = createMaterialShapeInsertOperations(session, material.name, cloned.overlaySnapshot.shapes, cloned.overlaySnapshot.assets, shapeTargetId, shapeAnchorBlockId);

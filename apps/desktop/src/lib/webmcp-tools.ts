@@ -29,6 +29,7 @@ import {
   type SigmaDocAgentSession,
   type SigmaDocAgentToolResult,
 } from "@/lib/ai/sigma-doc-agent-tools";
+import { getAiPlacedOverlayShapes, rememberMeasuredBlockLayout, type BlockMeasurement } from "@/lib/ai/measured-block-layout";
 import { searchSigmaDocument } from "@/lib/ai/sigma-doc-search";
 import { findBlock, findContainingProblem } from "@/lib/document-tree";
 import { resolveDocumentTitle } from "@/lib/document-title";
@@ -163,6 +164,8 @@ export interface SigmaWebMcpSelection {
 export interface SigmaWebMcpPorts {
   figureWarning?: string | null;
   getDocument(): SigmaDocument;
+  /** いま画面に組まれている本文の実測。図形を置く位置の基準にする。無い・空のときは推定で置く。 */
+  getBlockLayout?(): readonly BlockMeasurement[];
   getRevision(): number;
   getSelectedBlockId(): string | null;
   getSelection?(): SigmaWebMcpSelection;
@@ -1583,10 +1586,13 @@ export function createSigmaWebMcpTools(
       message: [result.message, ...formattingNotes].join(" "),
     });
   };
+  /** 開いている教材の実測を図形ツールへ渡す。作業案の本文が教材と同じあいだ、同じ実測が使われる。 */
+  const takeDrawnBlockLayout = () => rememberMeasuredBlockLayout(ports.getDocument(), ports.getBlockLayout?.() ?? []);
   const runDraft = (name: SigmaDocAgentDraftToolName, input: Record<string, unknown>, args: Record<string, unknown>): Record<string, unknown> => {
     const hadSession = session !== null;
     const current = ensureSession(expectedRevision(input));
     const placementBase = structuredClone(current.draftDocument);
+    takeDrawnBlockLayout();
     const beforeOperations = current.operations.length; const beforeMutations = current.mutationOperations.length; const beforeNotes = current.formattingNotes.length;
     const result = executeSigmaDocAgentDraftTool(current, name, args);
     if (result.ok) {
@@ -1816,11 +1822,16 @@ export function createSigmaWebMcpTools(
         const tool = current.type === "tableShape" ? "update_table" : current.type === "graph2dShape" ? "update_graph" : "update_graph3d";
         throw new Error(`Use ${tool} for ${shapeId}.`);
       }
+      // 動かす量は、いま描かれている位置から測る。保存された x/y の控えは古いことがある。
+      const placed = () => {
+        takeDrawnBlockLayout();
+        return getAiPlacedOverlayShapes(activeDocument()).find((shape) => shape.id === shapeId) ?? current;
+      };
       const discardFormatting = args.discardFormatting === true;
       const raw = convertShapeArgs(stripControlArgs(args, ["discardFormatting", "targetId", "area", "id", "kind", "placement", "startAngleDeg", "endAngleDeg", "r", "rx", "ry"]));
       assertShapeToolMarkdownArgs(raw, current.type);
       const { x, y, rotation, opacity, stackLayer, locked, hidden, reserveSpace, points, start, end, closed, tailBaseStart, tailBaseEnd, tailTip, cornerRadius, ...rawProps } = raw;
-      const geometry = points !== undefined || start !== undefined || end !== undefined || closed !== undefined ? normalizeAiShapeGeometryPatch(current, { points: points as never, start: start as never, end: end as never, closed: closed as never }) : { props: {} as Record<string, unknown> };
+      const geometry = points !== undefined || start !== undefined || end !== undefined || closed !== undefined ? normalizeAiShapeGeometryPatch(placed(), { points: points as never, start: start as never, end: end as never, closed: closed as never }) : { props: {} as Record<string, unknown> };
       let props = rawProps;
       if (current.type === "text") {
         const { text, tex, label, markdown, w, h, fontSize, textAlign, size, ...otherProps } = rawProps;
@@ -1864,7 +1875,7 @@ export function createSigmaWebMcpTools(
         throw new Error(`Text/markdown properties are not supported for shape type ${current.type}.`);
       }
       const mergedProps = { ...props, ...geometry.props };
-      const movedAnchor = geometry.anchor ?? (x === undefined && y === undefined ? undefined : recomputeBlockAnchorForMovedOrigin(current, { x: (x as number | undefined) ?? current.x, y: (y as number | undefined) ?? current.y }));
+      const movedAnchor = geometry.anchor ?? (x === undefined && y === undefined ? undefined : recomputeBlockAnchorForMovedOrigin(placed(), { x: (x as number | undefined) ?? placed().x, y: (y as number | undefined) ?? placed().y }));
       const anchor = reserveSpace === undefined ? movedAnchor : current.anchor?.type === "block" ? { ...(movedAnchor ?? current.anchor), reserveSpace } : current.anchor;
       return runMutation(args, { operation: "updateOverlayShape", summary: "Update shape", shapeId, patch: { ...(geometry.x ?? x) === undefined ? {} : { x: geometry.x ?? x }, ...(geometry.y ?? y) === undefined ? {} : { y: geometry.y ?? y }, ...(rotation === undefined ? {} : { rotation }), ...(opacity === undefined ? {} : { opacity }), ...(stackLayer === undefined ? {} : { stackLayer }), ...(locked === undefined ? {} : { locked }), ...(hidden === undefined ? {} : { hidden }), ...(anchor === undefined ? {} : { anchor }), ...(Object.keys(mergedProps).length === 0 ? {} : { props: mergedProps }) } }, discardFormatting);
     }),
