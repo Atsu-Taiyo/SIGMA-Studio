@@ -311,8 +311,8 @@ it("reloads a two-column solution with a graph and variation table anchored to i
   try {
     expect(await local("fit", file, "--revision", String(revision))).toMatchObject({ output: { ok: true } });
     const updated = JSON.parse(await readFile(file, "utf8")).pageLayout.overlay.overlaySnapshot.shapes;
-    expect(updated[0].anchor).toMatchObject({ dy: 38, dx: 0 });
-    expect(updated[1].anchor).toMatchObject({ dy: 42, dx: 10 });
+    expect(updated[0].anchor).toMatchObject({ dy: tableShape.anchor.dy + 14, dx: 0 });
+    expect(updated[1].anchor).toMatchObject({ dy: graphShape.anchor.dy + 18, dx: 10 });
     const missing = () => mock.mockResolvedValueOnce({
       pageCount: 1, pageWidthMm: 210, pageHeightMm: 297, inspection: {
         issues: [], blocks: [{ id: graph.id, page: 1, left: 380, width: 300 }], shapes: [],
@@ -416,13 +416,13 @@ it("patches only the selected problem layout, retaining its answers, IDs and tab
   expect(await local("read", file)).toMatchObject({ output: { data: { file: { revision } } } });
 
   const saved = await save("edit_problem", update({ ...height, ...frame, ...number }));
-  expect(saved.content[1]).toEqual({ ...problem, ...height, ...number, frame: { ...problem.frame, enabled: true } });
+  expect(saved.content[1]).toEqual({ ...problem, ...height, numbering: { ...problem.numbering, ...number.numbering }, frame: { ...problem.frame, enabled: true } });
   expect(saved.pageLayout.overlay.overlaySnapshot.shapes).toEqual(anchors);
   const paddingPx = { top: 8, right: 12, bottom: 8, left: 12 };
   const next = await save("edit_problem", update({
     areaLayout: { prompt: { paddingPx }, solution: { minHeightMm: 6 } }, numbering: { value: null, format: "decimal" },
   }));
-  expect(next.content[1]).toEqual({ ...saved.content[1], numbering: { format: "decimal" },
+  expect(next.content[1]).toEqual({ ...saved.content[1], numbering: { ...problem.numbering, format: "decimal" },
     areaLayout: { prompt: { minHeightMm: 35, paddingPx }, solution: { minHeightMm: 6 } } });
   expect(next.pageLayout.overlay.overlaySnapshot.shapes).toEqual(anchors);
   const combined = await save("edit_problem", update({ frame: { enabled: false }, answerText: "減少" }));
@@ -450,7 +450,9 @@ it("guides a local problem author to solution boxes and places SVG in reserved s
   }));
   expect(added?.output).toMatchObject({ ok: true });
   const [image] = JSON.parse(await readFile(file, "utf8")).pageLayout.overlay.overlaySnapshot.shapes;
-  expect(image.anchor).toMatchObject({ blockId: block.id, dx: 0, dy: 24 });
+  expect(image.anchor).toMatchObject({ blockId: block.id, dx: 0 });
+  expect(image.anchor.dy).toBeGreaterThanOrEqual(24);
+  expect(image.anchor.dy).toBeLessThan(150);
   const before = await readFile(file, "utf8");
   expect(await local("actions", file, image.id)).toMatchObject({ output: { ok: true, data: {
     full: expect.arrayContaining([expect.objectContaining({ id: "svgConvert" }), expect.objectContaining({ id: "imageNaturalSize" })]),

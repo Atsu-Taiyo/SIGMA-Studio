@@ -30,6 +30,7 @@ import { exportOverlaySvg } from "@/features/rendering/adapters/svg";
 import type { ProblemDisplayFilter } from "@/features/rendering/core";
 import { collectManualBreakHostIds } from "@/features/text-editing";
 import { observeCornerBoxReferenceHeights } from "@/lib/box-blocks";
+import { resolveDocumentTitle } from "@/lib/document-title";
 import { collectBlocksById } from "@/lib/document-tree";
 import { getHeadingNumberMap } from "@/lib/heading-numbering";
 import { useT } from "@/lib/i18n/react";
@@ -427,7 +428,7 @@ export function SigmaDocPrintSurface({
             <PageRunningRegionView
               region={layout.header}
               kind="header"
-              title={printable.metadata.title}
+              title={resolveDocumentTitle(printable)}
               pageNumber={page.number}
               totalPages={pageCount}
               pageNumberStart={layout.pageNumberStart}
@@ -437,7 +438,7 @@ export function SigmaDocPrintSurface({
             <PageRunningRegionView
               region={layout.footer}
               kind="footer"
-              title={printable.metadata.title}
+              title={resolveDocumentTitle(printable)}
               pageNumber={page.number}
               totalPages={pageCount}
               pageNumberStart={layout.pageNumberStart}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OverlayTableShape, SigmaTableSpec } from "@/features/document";
+import { AI_TEX_DEFAULT_SIZES } from "@/lib/ai/ai-insertion-typography";
 import { createSigmaDocAgentSession, createTableSpecFromAiToolArgs, executeSigmaDocAgentDraftTool } from "@/lib/ai/sigma-doc-agent-tools";
 import { createBlankDocument } from "@/lib/blank-document";
 import { ptToPx } from "@/lib/font-size-units";
@@ -11,8 +12,10 @@ import type { SigmaTableTrackSize as Track } from "@/features/document";
 /** The least width a column track asks for. */
 const least = (track: Track) => track.mode === "fixed" ? track.value : track.min ?? 0;
 
-/** `f'(x)` as a cell draws it (15pt), with the cell's padding on both sides. */
-const LABEL = Math.ceil(measureTexBoxEm("f'(x)", DEFAULT_MATH_RENDER_ENVIRONMENT).widthEm * ptToPx(15) + 16);
+/** `f'(x)` as a cell draws it at `pt`, with the cell's padding on both sides. */
+const labelWidth = (pt: number) => Math.ceil(measureTexBoxEm("f'(x)", DEFAULT_MATH_RENDER_ENVIRONMENT).widthEm * ptToPx(pt) + 16);
+const LABEL = labelWidth(15);
+const TEX_LABEL = labelWidth(AI_TEX_DEFAULT_SIZES.table);
 
 function table(min: number): SigmaTableSpec {
   return createTableSpecFromAiToolArgs({
@@ -40,7 +43,7 @@ describe("columns as wide as what is in them, for tables as they are made", () =
     const shape = session.draftDocument.pageLayout!.overlay!.overlaySnapshot!.shapes.find(s => s.type === "tableShape") as OverlayTableShape;
     const widths = measureTableColumnContentWidths(shape.props.table);
     shape.props.table.columns.forEach((column, index) => expect(least(column.width)).toBeGreaterThanOrEqual(widths[index]));
-    expect(least(shape.props.table.columns[0].width)).toBeGreaterThanOrEqual(LABEL);
+    expect(least(shape.props.table.columns[0].width)).toBeGreaterThanOrEqual(TEX_LABEL);
     expect(shape.props.w).toBeGreaterThanOrEqual(tableMinimumWidth(shape.props.table));
   });
 
@@ -64,10 +67,10 @@ describe("columns as wide as what is in them, for tables as they are made", () =
 /** The least height a row track asks for. */
 const rowMins = (spec: SigmaTableSpec) => spec.rows.map((row) => least(row.height));
 
-/** The height `tex` draws at 15pt, with the cell's padding above and below. */
-const tall = (tex: string) => {
+/** The height `tex` draws at `pt` (defaulting to the TeX AI table size), with cell padding above and below. */
+const tall = (tex: string, pt: number = AI_TEX_DEFAULT_SIZES.table) => {
   const box = measureTexBoxEm(tex, DEFAULT_MATH_RENDER_ENVIRONMENT);
-  return Math.ceil((box.ascentEm + box.descentEm) * ptToPx(15) + 10);
+  return Math.ceil((box.ascentEm + box.descentEm) * ptToPx(pt) + 10);
 };
 
 function insertVariation(args: Record<string, unknown>) {

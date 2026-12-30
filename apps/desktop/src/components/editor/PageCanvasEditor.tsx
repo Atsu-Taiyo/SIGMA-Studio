@@ -1,5 +1,6 @@
 "use client";
 import { useStableCallback } from "@/lib/react/use-stable-callback";
+import { resolveDocumentTitle } from "@/lib/document-title";
 import { flushSync } from "react-dom";
 import { usePublishPageView } from "./notebook/page-view";
 import { useInkLayout } from "./notebook/use-ink-layout";
@@ -3410,7 +3411,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                     region={visibleLayout.header}
                     kind="header"
                     layout={visibleLayout}
-                    title={pageDocument.metadata.title}
+                    title={resolveDocumentTitle(pageDocument)}
                     pageNumber={index + 1}
                     totalPages={pageCount}
                     metrics={metrics}
@@ -3422,7 +3423,7 @@ const { candidateCommentTop, pendingCommentTop, commentThreadPositions } = usePa
                     region={visibleLayout.footer}
                     kind="footer"
                     layout={visibleLayout}
-                    title={pageDocument.metadata.title}
+                    title={resolveDocumentTitle(pageDocument)}
                     pageNumber={index + 1}
                     totalPages={pageCount}
                     metrics={metrics}

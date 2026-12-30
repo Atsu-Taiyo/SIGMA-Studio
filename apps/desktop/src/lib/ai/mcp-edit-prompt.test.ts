@@ -141,8 +141,8 @@ describe("content editing tool guidance", () => {
     expect(guide).toContain('op:"replace_text"');
     expect(guide).toContain('target:{type:"range",blockId:"p_1",from:3,to:6,quote:"変更前"}');
     expect(guide).toContain("元の書式と範囲外を保ち、曖昧な引用は拒否します");
-    expect(guide).toContain('insert_content({fileId,runId,expectedRevision,targetId:"END_OF_DOCUMENT",content:{format:"markdown"');
-    expect(guide).not.toContain('content:{format:"blocks",blocks:[...]}');
+    expect(guide).toContain('insert_content({fileId,runId,expectedRevision,targetId:"END_OF_DOCUMENT",content:{format:"blocks"');
+    expect(guide).toContain('content:{format:"markdown"');
     expect(guide).toContain('edit_text({fileId,runId,expectedRevision,edit:{action:"patch",operations:[');
     expect(guide).toContain('edit:{action:"update",blockId,textまたはruns,pagination?}');
     expect(guide).toContain('edit:{action:"replace_structure",blockId,block}');

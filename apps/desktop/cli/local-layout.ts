@@ -6,7 +6,7 @@ import { normalizeOverlayGroups, type OverlayTableShape, type SigmaDocument, typ
 import { getShapeBounds } from "@/features/drawing/shape-bounds";
 import { resolveShapeAnchorPositions } from "@/features/drawing/anchor-position";
 import { findBlock, isEmptyTopLevelTextFlowBlock, walkDocumentBlocks } from "@/lib/document-tree";
-import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool } from "@/lib/ai/sigma-doc-agent-tools";
+import { createSigmaDocAgentSession, executeSigmaDocAgentDraftTool, resolveBelowAnchorTextDy } from "@/lib/ai/sigma-doc-agent-tools";
 import { AI_OVERLAY_DEFAULT_ANCHOR_DX, AI_OVERLAY_DEFAULT_ANCHOR_DY, AI_OVERLAY_DEFAULT_EDGE_GAP_PX } from "@/lib/ai/ai-overlay-placement";
 import { isAllowedAiOverlayAssetSource, readRasterImageDimensions } from "@/lib/ai/sigma-doc-edit-schema";
 import { collectStructureIssues } from "@/lib/sigma-doc-schema";
@@ -176,7 +176,9 @@ export async function fitDocument(document: SigmaDocument): Promise<SigmaDocumen
     // Refit a flush-left graph even if a previous fit already moved it down.
     // A non-default horizontal offset remains an explicit placement.
     const anchor = shape.anchor;
-    const initial = anchor.dy === AI_OVERLAY_DEFAULT_ANCHOR_DY;
+    const autoDy = resolveBelowAnchorTextDy(document, anchor.blockId);
+    const initial = anchor.dy === AI_OVERLAY_DEFAULT_ANCHOR_DY
+      || (autoDy !== undefined && Math.abs(anchor.dy - autoDy) < 0.01);
     const refitGraph = shape.type === "graph2dShape" && position.left < caption.left - 1 &&
       caption.textBottom !== undefined && position.top >= caption.textBottom - 1;
     if (anchor.dx !== AI_OVERLAY_DEFAULT_ANCHOR_DX || (!initial && !refitGraph) ||
