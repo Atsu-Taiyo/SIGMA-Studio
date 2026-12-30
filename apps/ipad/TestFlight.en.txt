@@ -15,6 +15,10 @@ Notes made with this version may not open in the next one. Please use it for tri
 • Fixed: handwriting, figures and pictures looked blurred when a page or a whiteboard was enlarged.
 • The pen of the logo now draws the Σ faster, and the finished logo stays for a second. Touch it to go on at once.
 • Fixed: in a shared material, text and chemical formulas corrected on the computer could stay old when you came back to it.
+• When handwriting in a shared material is sent again and still refused, the app now records correctly which part was refused.
+• Fixed: the space you gave a box on its left and right on the computer was lost when the iPad saved the material. You can now change it on the iPad too, in “Box settings”.
+• Fixed: copying or cutting only some of the text inside a box could bring the box itself along when you pasted it.
+• Fixed: a shape far away from the paper left a large gap above the first page. Shapes now stop about 1 cm outside the paper.
 • Fixed: letters you typed could be lost in a text box or an equation you had just opened, and the page could jump when you tapped text far from where you were writing.
 
 “Check” and “Convert to equation” need a SIGMA sign-in with Pro.
