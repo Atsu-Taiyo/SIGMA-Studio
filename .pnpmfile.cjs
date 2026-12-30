@@ -1,6 +1,6 @@
-// npm resolved tooling's TypeScript peer through the root's 5.9.3 installation,
-// while workspace tsc commands use 7.0.2. pnpm would bind those peers to 7.0.2,
-// which typescript-eslint cannot load. Preserve the existing tooling runtime.
+// Keep tooling on the TypeScript 5.9.3 Compiler API it uses. Workspace tsc
+// commands use TypeScript 7 as specified in their manifests; pnpm would bind
+// the tooling peers to that different API without this hook.
 module.exports = {
   hooks: {
     readPackage(pkg) {
