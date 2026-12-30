@@ -439,7 +439,11 @@ export function usePageCanvasMeasurement({ content, geometry, surface, spaceAfte
       if (linesAreSettled(true)) return layoutViewStateRef.current.blockAnchorable;
       const frame = recomputeFrameRef.current;
       if (frame !== null) window.cancelAnimationFrame(frame);
-      flushSync(() => { if (frame !== null) scheduledRecomputeRef.current(); });
+      flushSync(() => {
+        if (frame !== null) scheduledRecomputeRef.current();
+        // 計測が済んで描画だけが残る場合も、最新の紙面をここで同期的に描く。
+        setLayoutViewState(layoutViewStateRef.current);
+      });
     }
     return null;
   }, [linesAreSettled]);
