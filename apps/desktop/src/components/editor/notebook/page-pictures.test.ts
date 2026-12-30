@@ -87,6 +87,43 @@ describe("the pictures of a paper", () => {
     expect((await rest()).map((look, i) => look === before[i])).toEqual([true, true]);
   });
 
+  describe("while the paper glides, which WebKit moves on between two looks of one frame", () => {
+    let scale = 1, gliding = false;
+    const place = () => pictures.picture("1")!.text[0].y;
+    beforeEach(() => {
+      scale = 1; gliding = true;
+      for (const el of [canvas, ...canvas.querySelectorAll("[data-sigma-doc-id], section")]) {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        el.getBoundingClientRect = () => { if (gliding) scale += .002; return new DOMRect(x * scale, y * scale, width * scale, height * scale); };
+      }
+    });
+
+    it("are drawn at once for a list which opens, and again once it rests", async () => {
+      stop.push(pictures.start());
+      await vi.advanceTimersByTimeAsync(48);
+      expect(Math.abs(place() - 90)).toBeGreaterThan(1);
+      gliding = false;
+      await rest();
+      expect(place()).toBeCloseTo(90, 1);
+    });
+
+    it("stay as they are after a change until it rests", async () => {
+      const before = await rest(), looked = vi.fn();
+      stop.push(pictures.subscribePicture("1", looked));
+      canvas.querySelector("[data-sigma-doc-id=q]")!.firstChild!.textContent = "drei";
+      await rest();
+      expect(looked).not.toHaveBeenCalled();
+      gliding = false;
+      const after = await rest();
+      expect(after.map((look, i) => look === before[i])).toEqual([true, false]);
+      expect(place()).toBeCloseTo(90, 1);
+      // A paper which rests is looked at only once.
+      const reads = vi.spyOn(canvas.querySelector("section")!, "getBoundingClientRect");
+      await rest();
+      expect(reads).not.toHaveBeenCalled();
+    });
+  });
+
   it.each<[string, number, () => void]>([
     ["a word", 0, () => { canvas.querySelector("[data-sigma-doc-id=a]")!.firstChild!.textContent = "uno"; }],
     ["the lines at which a block is cut", 0, () => { canvas.querySelector<HTMLElement>("[data-sigma-doc-id=b]")!.style.setProperty("--text-flow-box-fragment-visible-height", "30px"); }],

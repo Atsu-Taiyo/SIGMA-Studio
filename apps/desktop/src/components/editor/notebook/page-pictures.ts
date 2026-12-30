@@ -100,6 +100,11 @@ function lookAt(page: number, taken: Taken, hidden?: ReadonlySet<string>): PageL
   });
   return { page, text: text[page] ?? [], under: marks("background"), over: marks("foreground"), assets: view?.assets ?? {} };
 }
+/** Where the canvas is seen, and how large. */
+function seenAt(canvas: HTMLElement) {
+  const { left, top, width } = canvas.getBoundingClientRect();
+  return [left, top, width].join();
+}
 /** The first page as the paper has it now: the cover of the note. */
 export const firstPage = (canvas: HTMLElement, doc: SigmaDocument, hidden?: ReadonlySet<string>) =>
   ({ paper: paperOf(canvas, doc), look: lookAt(0, { view: pageViewOf(canvas), text: partsOnPages(canvas, 1) }, hidden) });
@@ -117,6 +122,8 @@ export class PagePictures {
   private readonly listeners = new Set<() => void>();
   /** What the looks are taken from: the paper at one moment. */
   private taken?: Taken;
+  /** Where the canvas was when that began. */
+  private from = "";
   private stale = new Set<string>();
   private wanted = new Set<string>();
   private readonly versions = new WeakMap<Element, number>();
@@ -229,12 +236,16 @@ export class PagePictures {
       this.look(next);
     });
   }
-  private look(next?: PagesShown) {
+  private look(arranged?: PagesShown) {
     // With the pencil on the glass nothing is looked at. It is tried again when it may have left.
-    if (!next && isWriting(this.canvas)) { this.later(); return; }
-    next ??= this.arrange();
+    if (!arranged && isWriting(this.canvas)) { this.later(); return; }
+    const next = arranged ?? this.arrange();
     // Behind another note nothing has a place. It is looked at when it comes back in sight (`want`).
-    this.taken = this.canvas.clientWidth ? { view: pageViewOf(this.canvas), text: partsOnPages(this.canvas, next.pages.length) } : undefined;
+    const taken = this.canvas.clientWidth ? { view: pageViewOf(this.canvas), text: partsOnPages(this.canvas, next.pages.length) } : undefined;
+    // A paper which glides (beside the opening list, or to another zoom) does so in WebKit also between two looks of one frame. What was
+    // read last is then beside its place, the more so the further down it is. It is looked at again once it rests: until then the pictures stay.
+    if (seenAt(this.canvas) !== this.from) { this.later(); if (!arranged) return; }
+    this.taken = taken;
     this.stale = new Set(this.looks.keys());
     if (next.pages !== this.shown.pages || next.paper !== this.shown.paper || next.editable !== this.shown.editable) this.show(next);
     this.paintSoon();
@@ -243,6 +254,7 @@ export class PagePictures {
   /** The pages as the paper has them. What did not change is the same object as before. */
   private arrange(): PagesShown {
     const { canvas, note: { doc, paged, count, partial } } = this;
+    this.from = seenAt(canvas);
     const places = sheetPlaces(canvas, paged, count), lengths = partial ? undefined : sheetLengths(paged, places), sections = notebookSections(paged);
     const pages = lengths ? this.entries(lengths) : Array.from({ length: count }, (_, i): PageEntry => {
       const background = sections.findLast(({ id }) => (places.pages.get(id) ?? count) <= i)?.background ?? doc.pageLayout?.background;
