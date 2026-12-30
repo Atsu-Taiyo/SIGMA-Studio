@@ -440,6 +440,13 @@ export interface BoxFrameSpec {
     bodyLineHeight?: string;
     cornerStyle?: "sharp" | "round";
     radiusPx?: number;
+    /** Space outside the border: from the edges of the text column, and (default 10px) from the blocks above and below. */
+    marginPx?: {
+        left: number;
+        right: number;
+        top?: number;
+        bottom?: number;
+    };
     paddingPx?: BoxSpacingPx;
     decorations?: BoxDecorationSpec[];
     /**

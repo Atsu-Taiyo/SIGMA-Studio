@@ -169,6 +169,19 @@ describe("BoxSettingsDialog custom frames", () => {
 });
 
 describe("BoxSettingsDialog live preview", () => {
+  it.each(["built-in", "custom"])("edits the outside space of a %s box without changing the other sides", async (kind) => {
+    const box = createBoxBlock("fancybox");
+    box.frame = { ...box.frame, marginPx: { left: 25, right: 110, top: 0, bottom: 7 } };
+    await render(kind === "custom" ? setBoxCustomFrame(box, CUSTOM) : box);
+    const left = byTestId("box-field-marginPx.left") as HTMLInputElement;
+    const right = byTestId("box-field-marginPx.right") as HTMLInputElement;
+    expect([left.value, right.value]).toEqual(["25", "110"]);
+    await act(async () => { left.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })); });
+    expect(current.frame?.marginPx).toEqual({ left: 26, right: 110, top: 0, bottom: 7 });
+    expect(previewBox().style.getPropertyValue("--box-margin")).toBe("0px 110px 7px 26px");
+    expect(previewBox().style.getPropertyValue("--box-margin-x")).toBe("136px");
+  });
+
   it("draws the box itself, title and body, with the paper's renderer instead of a placeholder", async () => {
     const box = createBoxBlock("titlebox", "定理の見出し", { id: "box_1", bodyId: "box_1_p", bodyText: "本文の一行目" });
     box.frame = { ...box.frame, borderWidthPx: 3, borderColor: "#dc2626", bodyColor: "#b91c1c" };

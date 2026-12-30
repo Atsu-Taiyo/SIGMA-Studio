@@ -62,7 +62,7 @@ function normalizeRememberedFrames(value: unknown): RememberedBoxFrames {
     // `BoxFrameSchema` は文書側で任意フィールドなので `.optional()`。ここでは値がある物だけ覚える。
     const parsed = BoxFrameSchema.safeParse(frame);
     if (styleId && parsed.success && parsed.data) {
-      next[styleId] = withoutDrawing(parsed.data);
+      next[styleId] = lookOnly(parsed.data);
     }
   }
   return next;
@@ -81,7 +81,7 @@ export function rememberBoxFramePatch(styleId: string, patch: Partial<BoxFrameSp
   const current = load();
   remembered = {
     ...current,
-    [styleId]: withoutDrawing(mergeBoxFrame(current[styleId], patch as BoxFrameSpec)),
+    [styleId]: lookOnly(mergeBoxFrame(current[styleId], patch as BoxFrameSpec)),
   };
   save();
 }
@@ -89,10 +89,12 @@ export function rememberBoxFramePatch(styleId: string, patch: Partial<BoxFrameSp
 /**
  * 覚えるのは見た目の差分だけで、自作の枠の絵 (`custom`) は持たない。絵は箱ごとのコピーと
  * 枠の棚 (`frame-library`) が持つもので、ここに入ると次に挿す箱すべてへ同じ絵が付いてしまう。
+ * 段の端からの空き (`marginPx`) も、その箱の置き場所の話なので覚えない。
  */
-function withoutDrawing(frame: BoxFrameSpec): BoxFrameSpec {
+function lookOnly(frame: BoxFrameSpec): BoxFrameSpec {
   const rest = { ...frame };
   delete rest.custom;
+  delete rest.marginPx;
   return rest;
 }
 

@@ -50,6 +50,8 @@ describe("箱の見た目で決められる項目", () => {
       "backgroundColor",
       "borderColor",
       "borderStyle",
+      "marginPx.left",
+      "marginPx.right",
       "titleColor",
       "titleFontWeight",
       "bodyColor",

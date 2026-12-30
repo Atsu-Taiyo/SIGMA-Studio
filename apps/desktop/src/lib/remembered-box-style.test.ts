@@ -36,6 +36,13 @@ function installStorage(initial?: string): Map<string, string> {
   return entries;
 }
 
+it("does not carry a box's position over to the next box", () => {
+  installStorage();
+  rememberBoxFramePatch("fancybox", { marginPx: { left: 20, right: 80 }, borderWidthPx: 3 });
+  expect(readRememberedBoxFrame("fancybox")).toMatchObject({ borderWidthPx: 3 });
+  expect(readRememberedBoxFrame("fancybox")).not.toHaveProperty("marginPx");
+});
+
 afterEach(() => {
   resetRememberedBoxStylesForTest();
   vi.unstubAllGlobals();

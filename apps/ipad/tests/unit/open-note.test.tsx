@@ -7,6 +7,8 @@ import type { EmbeddedEditorHost } from "@/components/editor/editor-shell/docume
 import type { NotebookMessage } from "@/components/editor/notebook/host";
 import { buildInsertShape } from "@/components/editor/overlay-canvas/shapes/create-shape";
 import type { SigmaDocument } from "@/features/document";
+import { createBlankDocument } from "@/lib/blank-document";
+import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
 import { inkShapes } from "@/lib/notebook-ink";
 import { addShapes } from "@/lib/notebook-pages";
 import { LETTERS, lettersAtOnce } from "../../../desktop/tests/helpers/letters-at-once";
@@ -51,6 +53,23 @@ beforeEach(() => {
   root = createRoot(document.body.appendChild(document.createElement("main")));
 });
 afterEach(() => { act(() => root.unmount()); document.body.replaceChildren(); vi.restoreAllMocks(); });
+
+it("keeps a desktop box's four margins through editing, saving and reopening a 2.0 material", async () => {
+  const file = createBlankDocument("教材");
+  const frame = { borderWidthPx: 2, marginPx: { left: 25, right: 110, top: 0, bottom: 7 } };
+  file.content = [{ type: "boxBlock", id: "box", styleId: "fancybox", frame, blocks: [
+    { type: "paragraph", id: "p", children: [{ type: "text", text: "元" }] },
+  ] }];
+  await show(opened(file));
+  expect(saves()).toEqual([]);
+  act(() => change(doc => ({ ...doc, content: doc.content.map(block => block.type === "boxBlock"
+    ? { ...block, blocks: [{ type: "paragraph", id: "p", children: [{ type: "text", text: "編集後" }] }] }
+    : block) })));
+  const saved = parseSigmaDocument(saves().at(-1));
+  expect(saved).toMatchObject({ version: "2.0", content: [{ frame, blocks: [{ children: [{ text: "編集後" }] }] }] });
+  await show(opened(saved, "two"));
+  expect(shell.given.at(-1)).toMatchObject({ content: [{ frame }] });
+});
 
 it("saves each letter, however fast they come, and the app around it is not drawn again for one", async () => {
   await show(opened(note("ノート")));

@@ -68,7 +68,7 @@ import type { OverlayPointerSession } from "./use-pointer-session";
 interface Dependencies {
   session: Pick<OverlayPointerSession, "transitionMode" | "lastInteractionPointRef" | "resizePaddingRef">;
   editing: Pick<OverlayPointerEditingPort, "shapesRef" | "setShapes" | "assetsRef" | "replaceShape">;
-  geometry: Pick<OverlayPointerGeometryPort, "clientPointFromPage" | "getOverlaySnapThreshold" | "createSnapGeometry" | "anchorMeasurementsRef">;
+  geometry: Pick<OverlayPointerGeometryPort, "clientPointFromPage" | "limitMove" | "getOverlaySnapThreshold" | "createSnapGeometry" | "anchorMeasurementsRef">;
   snapDisabledRef: RefObject<boolean>;
   setSnapGuides: Dispatch<SetStateAction<OverlaySnapGuide[]>>;
   clearSnapGuides: () => void;
@@ -88,7 +88,7 @@ export function useOverlayPointerTransforms({
 }: Dependencies) {
   const { transitionMode, lastInteractionPointRef, resizePaddingRef } = session;
   const { shapesRef, setShapes, assetsRef, replaceShape } = editing;
-  const { clientPointFromPage, getOverlaySnapThreshold, createSnapGeometry, anchorMeasurementsRef } = geometry;
+  const { clientPointFromPage, limitMove, getOverlaySnapThreshold, createSnapGeometry, anchorMeasurementsRef } = geometry;
 
   const applyMoveInteractionAtPoint = useCallback((
     interaction: Extract<OverlayInteractionMode, { id: "overlay.move" }>,
@@ -138,8 +138,10 @@ export function useOverlayPointerTransforms({
       clearSnapGuides();
     }
 
-    transitionMode({ type: "updateMove", offset: { x: finalDx, y: finalDy } });
-  }, [clientPointFromPage, clearSnapGuides, createSnapGeometry, getOverlaySnapThreshold, setSnapGuides, shapesRef, snapDisabledRef, transitionMode]);
+    const offset = limitMove(interaction.shapes, { x: finalDx, y: finalDy });
+    if (offset.x !== finalDx || offset.y !== finalDy) clearSnapGuides();
+    transitionMode({ type: "updateMove", offset });
+  }, [clientPointFromPage, clearSnapGuides, createSnapGeometry, getOverlaySnapThreshold, limitMove, setSnapGuides, shapesRef, snapDisabledRef, transitionMode]);
 
   const applyResizeInteractionAtPoint = useCallback((
     interaction: Extract<OverlayInteractionMode, { id: "overlay.resize" }>,
