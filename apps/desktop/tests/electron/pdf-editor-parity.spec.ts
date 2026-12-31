@@ -5,7 +5,7 @@ import path from "node:path";
 import { _electron as electron, expect, test } from "@playwright/test";
 import type { SigmaDocument } from "@/features/document";
 import { titrationShapes } from "../helpers/apparatus";
-import { bulletMathParityMaterial, chemistryParityMaterial, mathHeavyParityMaterial, richParityMaterial, shortParityMaterial, structureParityMaterial } from "./pdf-parity-fixtures";
+import { bulletMathParityMaterial, chemistryParityMaterial, listMarkerBreakParityMaterial, mathHeavyParityMaterial, richParityMaterial, shortParityMaterial, structureParityMaterial } from "./pdf-parity-fixtures";
 import {
   captureEditorPages,
   chemistryComparison,
@@ -101,6 +101,13 @@ const PARITY_CASES: ParityCase[] = [
     name: "bullet-math",
     material: bulletMathParityMaterial,
     readyBlockId: "bm_lead",
+    ...PAGE_PARITY_THRESHOLDS,
+  },
+  {
+    // A row that holds only the list number, at the page end (the layout audit's minimal case).
+    name: "list-marker-break",
+    material: listMarkerBreakParityMaterial,
+    readyBlockId: "lm_line_0",
     ...PAGE_PARITY_THRESHOLDS,
   },
 ];
