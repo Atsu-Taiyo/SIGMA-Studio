@@ -1,13 +1,15 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import fc from "fast-check";
+import { PDFDocument, rgb } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
-import { checkOverflow, coverage, EDGE_COVERAGE, type Picture } from "./layout-audit/box-checks";
-import type { BoxMeasurement } from "./layout-audit/box-measure";
+import { checkFrameEdges, checkOverflow, coverage, EDGE_COVERAGE, PDF_EDGE_SCALE, type Picture } from "./layout-audit/box-checks";
+import type { BoxMeasurement, FramePiece } from "./layout-audit/box-measure";
 import { boxCaseArbitrary, manualBreakIds, shapeOf, toMaterial, type BoxCase } from "./layout-audit/box-case";
 import { readScreenRules, REPO_ROOT } from "./layout-audit/design-rules";
 import { findingId, mergeFindings, type Finding } from "./layout-audit/findings";
+import { inspectPdf } from "./electron/pdf-parity-metrics";
 
 /** The pure parts of the layout audit (`tests/layout-audit/`); the detectors themselves run in the app. */
 describe("the rules the screen detector reads", () => {
@@ -109,6 +111,54 @@ describe("the box detector's checks", () => {
     expect(coverage(double(true), { axis: "y", at: 20, from: 0, to: 100 }, [0, 0, 0])).toBeGreaterThan(EDGE_COVERAGE.solid);
     // Only the inner line drawn: the closing edge is still missing.
     expect(coverage(double(false), { axis: "y", at: 20, from: 0, to: 100 }, [0, 0, 0])).toBe(0);
+  });
+
+  describe("a pale 1px line at .5px in the PDF, with a different colour on each side", () => {
+    // Nightly B-frame-edge-cb21acbf19 (case #6 p11): a tcolorbox (1px rgb(203,213,225), white body,
+    // title band rgb(226,232,240)) inside a shadebox (rgb(241,245,249)), its top line at y=254.54.
+    const LINE = [203, 213, 225] as const;
+    const TOP = 254.543;
+    const side = { width: 1, style: "solid", color: `rgb(${LINE.join(", ")})` };
+    const piece: FramePiece = {
+      key: "box_36", label: "例", page: 0, visTop: TOP, visBottom: 341.98, top: TOP, bottom: 1866.98, left: 62.34, right: 311.81,
+      sides: { top: side, right: side, bottom: side, left: side }, radius: 0,
+    };
+    const inspect = async (topLineShare: number) => {
+      const document = await PDFDocument.create();
+      const page = document.addPage([688 * 0.75, 397 * 0.75]);
+      const fill = (x: number, y: number, width: number, height: number, [r, g, b]: readonly [number, number, number]) => page.drawRectangle({
+        x: x * 0.75, y: (397 - y - height) * 0.75, width: width * 0.75, height: height * 0.75, color: rgb(r / 255, g / 255, b / 255),
+      });
+      const width = piece.right - piece.left;
+      const height = piece.visBottom - TOP;
+      fill(50, 45, 275, 300, [241, 245, 249]);
+      fill(piece.left, TOP, width, height, [255, 255, 255]);
+      if (topLineShare) fill(piece.left, TOP, width * topLineShare, 1, LINE);
+      // The band is a child of the frame, so it is painted after the frame's line.
+      fill(piece.left, TOP + 1, width, 24, [226, 232, 240]);
+      fill(piece.left, TOP, 1, height, LINE);
+      fill(piece.right - 1, TOP, 1, height, LINE);
+      return (await inspectPdf(await document.save(), { detailScale: PDF_EDGE_SCALE })).pages[0]!;
+    };
+    const edges = (picture: Picture) => checkFrameEdges([piece], new Map([[0, picture]]), "pdf").map((issue) => [issue.kind, issue.value]);
+
+    it("is seen as drawn, though at 1x it is no darker than the title band", async () => {
+      const { image, detail } = await inspect(1);
+      const row = (y: number) => image!.rgba[(y * image!.width + 180) * 4 + 1]!;
+      // The two blurred rows, as the nightly run measured them: 231 and 233, beside a band of 232.
+      expect(Math.abs(row(254) - 231)).toBeLessThanOrEqual(2);
+      expect(Math.abs(row(255) - 233)).toBeLessThanOrEqual(2);
+      expect(edges(image!)).toEqual([["opening-edge-missing", 0]]);
+      expect(edges(detail!)).toEqual([]);
+    });
+
+    it("is still reported when it is not there, or only a stub of it is", async () => {
+      expect(edges((await inspect(0)).detail!)).toEqual([["opening-edge-missing", 0]]);
+      const [stub] = edges((await inspect(0.2)).detail!);
+      expect(stub?.[0]).toBe("opening-edge-missing");
+      expect(stub?.[1]).toBeGreaterThan(0.1);
+      expect(stub?.[1]).toBeLessThan(EDGE_COVERAGE.dashed);
+    });
   });
 
   it("keeps one formula wider than its column apart from overflow, as a low known limit", () => {
