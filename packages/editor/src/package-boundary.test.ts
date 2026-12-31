@@ -38,8 +38,10 @@ describe("Editor package boundary", () => {
     const allowedWebMcpExecutionModules = [
       "ai-edit-attachment-names.ts",
       "ai-edit-reference.ts",
+      "ai-insertion-typography.ts",
       "ai-overlay-placement.ts",
       "applied-document-diff.ts",
+      "measured-block-layout.ts",
       "problem-layout-patch.ts",
       "proposal-merge-basis.ts",
       "proposal-merge-metrics.ts",
