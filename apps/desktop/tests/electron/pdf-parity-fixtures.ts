@@ -395,3 +395,28 @@ export function bulletMathParityMaterial(): SigmaDocument {
     },
   };
 }
+
+/**
+ * A numbered list whose items start with a formula wider than the line, so the first row of each
+ * item holds only its number, and the second number lands on the page end (the layout audit's
+ * minimal case). The number must not be cut in two by the page break.
+ */
+export function listMarkerBreakParityMaterial(): SigmaDocument {
+  const wide = Array.from({ length: 19 }, (_, index) => `a_{${index + 1}}x^{${index + 1}}`).join("+");
+  const doc = bulletMathParityMaterial();
+  return {
+    ...doc,
+    docId: "pdf_parity_list_marker_break",
+    metadata: { title: "改ページにかかるリストの番号" },
+    content: [
+      ...Array.from({ length: 6 }, (_, index) => paragraph(`lm_line_${index}`, [text("放物線 y=x² の")])),
+      {
+        type: "list", id: "lm_list", listType: "ordered", items: [
+          { type: "listItem", id: "lm_li_1", children: [math("lm_m_1", wide)] },
+          { type: "listItem", id: "lm_li_2", children: [math("lm_m_2", wide)] },
+          { type: "listItem", id: "lm_li_3", children: [text("放物線 y=x² の頂点を求め、軸と定義")] },
+        ],
+      },
+    ] as SigmaDocument["content"],
+  };
+}

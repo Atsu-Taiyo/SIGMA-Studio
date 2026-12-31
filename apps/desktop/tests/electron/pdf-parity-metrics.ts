@@ -80,11 +80,21 @@ export interface PdfFontInfo {
   sample: string;
 }
 
+export interface PageDetail {
+  width: number;
+  height: number;
+  rgba: Uint8ClampedArray;
+  /** Picture pixels per CSS px. */
+  scale: number;
+}
+
 export interface PdfPageInspection {
   pageIndex: number;
   widthPt: number;
   heightPt: number;
   image?: PageImage;
+  /** The same page drawn `scale` times finer, when `inspectPdf` was asked for one (`detailScale`). */
+  detail?: PageDetail;
   textItems: PdfTextItem[];
   fullText: string;
   fonts: PdfFontInfo[];
@@ -1070,7 +1080,7 @@ export async function captureEditorPages(
  */
 export async function inspectPdf(
   pdfBytes: Uint8Array,
-  options: { renderPageIndices?: number[] } = {},
+  options: { renderPageIndices?: number[]; detailScale?: number } = {},
 ): Promise<{ pageCount: number; pages: PdfPageInspection[] }> {
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const loading = getDocument({ data: Uint8Array.from(pdfBytes), verbosity: 0, fontExtraProperties: true });
@@ -1085,11 +1095,9 @@ export async function inspectPdf(
       const content = await pdfPage.getTextContent();
       const rawItems = content.items.filter((item): item is Extract<typeof item, { str: string }> => "str" in item);
 
-      let image: PageImage | undefined;
-      const shouldRender = renderSet === null || renderSet.has(pageIndex);
-      if (shouldRender) {
-        const width = Math.round(cssViewport.width);
-        const height = Math.round(cssViewport.height);
+      const draw = async (viewport: typeof cssViewport) => {
+        const width = Math.round(viewport.width);
+        const height = Math.round(viewport.height);
         const canvas = createCanvas(width, height);
         const context = canvas.getContext("2d");
         context.fillStyle = "#ffffff";
@@ -1097,15 +1105,20 @@ export async function inspectPdf(
         await pdfPage.render({
           canvas: null,
           canvasContext: context as unknown as CanvasRenderingContext2D,
-          viewport: cssViewport,
+          viewport,
         }).promise;
-        image = {
-          pageIndex,
-          width,
-          height,
-          rgba: context.getImageData(0, 0, width, height).data,
-          png: canvas.toBuffer("image/png"),
-        };
+        return { canvas, width, height, rgba: context.getImageData(0, 0, width, height).data };
+      };
+      let image: PageImage | undefined;
+      let detail: PageDetail | undefined;
+      const shouldRender = renderSet === null || renderSet.has(pageIndex);
+      if (shouldRender) {
+        const { canvas, width, height, rgba } = await draw(cssViewport);
+        image = { pageIndex, width, height, rgba, png: canvas.toBuffer("image/png") };
+        if (options.detailScale) {
+          const fine = await draw(pdfPage.getViewport({ scale: PDF_TO_CSS_SCALE * options.detailScale }));
+          detail = { width: fine.width, height: fine.height, rgba: fine.rgba, scale: options.detailScale };
+        }
       }
 
       const textItems: PdfTextItem[] = [];
@@ -1143,6 +1156,7 @@ export async function inspectPdf(
         widthPt: right - left,
         heightPt: top - bottom,
         image,
+        detail,
         textItems,
         fullText: rawItems.map((item) => item.str).join(""),
         fonts: [...fonts.values()],

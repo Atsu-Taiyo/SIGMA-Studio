@@ -26,7 +26,16 @@ export interface BoxIssue {
   surface: "editor" | "pdf" | "dom";
 }
 
-export interface Picture { width: number; height: number; rgba: Uint8ClampedArray | Uint8Array }
+/** A page picture; `scale` is its pixels per CSS px (1 when absent). */
+export interface Picture { width: number; height: number; rgba: Uint8ClampedArray | Uint8Array; scale?: number }
+
+/**
+ * The PDF's lines are looked for in a picture this many times finer than CSS px. The screen snaps a
+ * 1px line to the pixel grid; the PDF keeps its true position, so at 1x a line at .5px is blurred over
+ * two rows and, on a pale frame whose two sides differ in colour, comes out no darker than the darker
+ * side: it cannot be told from no line. At 3x a 1px line fills at least two rows in its own colour.
+ */
+export const PDF_EDGE_SCALE = 3;
 
 /** Share of a side's length that must show its line. Solid lines are nearly whole; a title tab or band can sit on the top edge. */
 export const EDGE_COVERAGE = { solid: 0.9, top: 0.55, dashed: 0.3 } as const;
@@ -56,8 +65,9 @@ const parseColor = (value: string): [number, number, number] | null => {
 };
 
 const luminanceAt = (picture: Picture, x: number, y: number): number | null => {
-  const px = Math.round(x);
-  const py = Math.round(y);
+  const scale = picture.scale ?? 1;
+  const px = Math.round(x * scale);
+  const py = Math.round(y * scale);
   if (px < 0 || py < 0 || px >= picture.width || py >= picture.height) return null;
   const offset = (py * picture.width + px) * 4;
   return 0.2126 * picture.rgba[offset]! + 0.7152 * picture.rgba[offset + 1]! + 0.0722 * picture.rgba[offset + 2]!;
@@ -72,6 +82,7 @@ const luminanceAt = (picture: Picture, x: number, y: number): number | null => {
 export function coverage(picture: Picture, line: { axis: "x" | "y"; at: number; from: number; to: number }, color?: [number, number, number] | null): number {
   const length = Math.floor(line.to - line.from);
   if (length < 2) return 1;
+  const scale = picture.scale ?? 1;
   const point = (along: number, offset: number) => line.axis === "y" ? luminanceAt(picture, along, line.at + offset) : luminanceAt(picture, line.at + offset, along);
   const outside: number[] = [];
   for (let step = 0; step < length; step += 1) {
@@ -86,8 +97,8 @@ export function coverage(picture: Picture, line: { axis: "x" | "y"; at: number; 
   const contrast = Math.max(MIN_INK_CONTRAST, Math.min(INK_CONTRAST, (paper - lineLuminance) / 2));
   let hit = 0;
   for (let step = 0; step < length; step += 1) {
-    for (let offset = -EDGE_BAND_PX; offset <= EDGE_BAND_PX; offset += 1) {
-      const value = point(line.from + step + 0.5, offset);
+    for (let row = -EDGE_BAND_PX * scale; row <= EDGE_BAND_PX * scale; row += 1) {
+      const value = point(line.from + step + 0.5, row / scale);
       if (value !== null && value <= paper - contrast) {
         hit += 1;
         break;
