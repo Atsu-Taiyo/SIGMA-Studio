@@ -3,8 +3,9 @@ import path from "node:path";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { parseSigmaDocument } from "@/lib/sigma-doc-schema";
-import { checkOverflow, coverage, EDGE_COVERAGE, type Picture } from "./layout-audit/box-checks";
+import { checkOverflow, checkOverlap, coverage, EDGE_COVERAGE, setAsideCrossedText, type Picture } from "./layout-audit/box-checks";
 import type { BoxMeasurement } from "./layout-audit/box-measure";
+import { comparePageTextPositions, type EditorTextRun, type PdfTextItem } from "./electron/pdf-parity-metrics";
 import { boxCaseArbitrary, manualBreakIds, shapeOf, toMaterial, type BoxCase } from "./layout-audit/box-case";
 import { readScreenRules, REPO_ROOT } from "./layout-audit/design-rules";
 import { findingId, mergeFindings, type Finding } from "./layout-audit/findings";
@@ -144,5 +145,42 @@ describe("the box detector's checks", () => {
     // A line that really crosses its own piece's right line is still reported against that piece.
     const crossing = checkOverflow(measurement([line(360, 285, "はみ出す行")]));
     expect(crossing.map((issue) => [issue.kind, issue.value, issue.expected])).toEqual([["past-frame-right:text", 645, 639]]);
+  });
+
+  it("sets PDF text aside only where a formula wider than its column is drawn over it", () => {
+    // A 300px formula from the left column (50–200) runs over the right column's line, which the PDF
+    // writes in two pieces; the formula's glyph between them breaks the match (nightly B-pdf-parity-ef2a38f280).
+    const measurement: BoxMeasurement = {
+      pageCount: 1, zoom: 1, frames: [],
+      page: { width: 450, height: 400, content: { left: 50, right: 400, top: 50, bottom: 350 }, columns: [{ left: 50, right: 200 }, { left: 250, right: 400 }] },
+      items: [
+        { kind: "math", page: 0, x: 50, y: 100, width: 300, height: 20, frames: [], blockId: "m", text: "math", room: 150 },
+        { kind: "text", page: 0, x: 250, y: 100, width: 80, height: 20, frames: [], blockId: "t", text: "最大値と" },
+        { kind: "text", page: 0, x: 250, y: 140, width: 80, height: 20, frames: [], blockId: "u", text: "軸を求め" },
+      ],
+    };
+    const overlaps = checkOverlap(measurement);
+    expect(overlaps.map((issue) => [issue.kind, issue.severity])).toEqual([["formula-wider-than-column:math+text", "low"]]);
+
+    const run = (str: string, y: number): EditorTextRun => ({ pageIndex: 0, str, x: 250, top: y, bottom: y + 20, width: 80, height: 20, baselineY: y + 16, source: "body" });
+    const item = (str: string, x: number, y: number): PdfTextItem => ({ pageIndex: 0, str, x, baselineY: y + 16, width: 20 * str.length, height: 16, fontName: "f" });
+    const formula: EditorTextRun = { ...run("+", 100), x: 285, width: 10, source: "math" };
+    const runs = [run("最大値と", 100), formula, run("軸を求め", 140)];
+    const crossed = [item("最大", 250, 100), item("+", 285, 100), item("値と", 290, 100)];
+    const drawn = comparePageTextPositions(0, runs, [...crossed, item("軸を求め", 250, 140)]);
+    expect(drawn.unmatchedCount).toBe(1);
+    const aside = setAsideCrossedText(drawn, overlaps);
+    expect(aside.textDiff).toMatchObject({ unmatchedCount: 0, unmatchedSamples: [], charCountMismatches: [] });
+    expect(aside.issues.map((issue) => [issue.rule, issue.kind, issue.severity, issue.value])).toEqual([["pdf-parity", "formula-wider-than-column:unmatched-text", "low", 1]]);
+
+    // A line the formula does not cross, missing from the PDF, stays unmatched.
+    const missing = setAsideCrossedText(comparePageTextPositions(0, runs, crossed), overlaps);
+    expect(missing.textDiff).toMatchObject({ unmatchedCount: 1, unmatchedSamples: ["body:軸を求め"] });
+    // So does crossed text the PDF really lacks.
+    const lost = setAsideCrossedText(comparePageTextPositions(0, runs, [item("+", 285, 100), item("軸を求め", 250, 140)]), overlaps);
+    expect(lost.textDiff).toMatchObject({ unmatchedCount: 1, unmatchedSamples: ["body:最大値と"] });
+    expect(lost.issues).toEqual([]);
+    // Without such a formula nothing is set aside.
+    expect(setAsideCrossedText(drawn, [])).toEqual({ textDiff: drawn, issues: [] });
   });
 });

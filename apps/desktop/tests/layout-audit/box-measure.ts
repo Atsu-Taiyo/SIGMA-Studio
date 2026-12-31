@@ -31,6 +31,11 @@ export interface ContentItem {
   frames: string[];
   blockId: string;
   text: string;
+  /**
+   * The part of the width that is drawn, when an ancestor cuts the item at a side (width 0: none of it).
+   * `x` and `width` stay as laid out, so a line that does not fit is still seen as too wide.
+   */
+  shown?: { x: number; width: number };
   /** For a formula: the width of the line it sits on (its paragraph's content box). */
   room?: number;
 }
@@ -67,10 +72,11 @@ export function measureBoxes({ excluded, fragmentRoots, marginsMm, columns, colu
     columns: Array.from({ length: columns }, (_, index) => ({ left: marginsMm.left * mm + index * (columnWidth + columnGapMm * mm), right: marginsMm.left * mm + index * (columnWidth + columnGapMm * mm) + columnWidth })),
   };
 
-  // The top and bottom of a `clip-path: inset(...)` in CSS px. The values can hold calc()/max() with %,
-  // which only the browser resolves: each one goes into `top` of a probe inside a box as tall as the
-  // element (`top` takes the containing block's height for %, and negative values).
-  const insetOf = (clipPath: string, heightPx: number): { top: number; bottom: number } | null => {
+  type Clip = { top: number; bottom: number; left: number; right: number };
+  // The four sides of a `clip-path: inset(...)` in CSS px. The values can hold calc()/max() with %,
+  // which only the browser resolves: each one goes into `top` or `left` of a probe inside a box of the
+  // element's size (they take the containing block's height or width for %, and negative values).
+  const insetOf = (clipPath: string, widthPx: number, heightPx: number): Clip | null => {
     const body = clipPath.slice(clipPath.indexOf("(") + 1, clipPath.lastIndexOf(")"));
     const values: string[] = [];
     let depth = 0;
@@ -86,59 +92,69 @@ export function measureBoxes({ excluded, fragmentRoots, marginsMm, columns, colu
     const round = values.indexOf("round");
     const edges = round >= 0 ? values.slice(0, round) : values;
     if (!edges.length) return null;
+    const [top, right = top, bottom = top, left = right] = edges as [string, ...string[]];
     const box = document.createElement("div");
-    box.style.cssText = `position:absolute;left:0;top:0;width:0;height:${heightPx}px;visibility:hidden;pointer-events:none`;
+    box.style.cssText = `position:absolute;left:0;top:0;width:${widthPx}px;height:${heightPx}px;visibility:hidden;pointer-events:none`;
     const probe = document.createElement("div");
-    probe.style.cssText = "position:absolute;left:0;width:0;height:0";
+    probe.style.cssText = "position:absolute;left:0;top:0;width:0;height:0";
     box.append(probe);
     document.body.append(box);
-    const resolve = (value: string) => {
-      probe.style.top = "";
-      probe.style.top = value;
-      return probe.style.top ? probe.getBoundingClientRect().top - box.getBoundingClientRect().top : Number.NaN;
+    const resolve = (value: string, axis: "top" | "left") => {
+      probe.style[axis] = "";
+      probe.style[axis] = value;
+      const resolved = probe.style[axis] ? probe.getBoundingClientRect()[axis] - box.getBoundingClientRect()[axis] : Number.NaN;
+      probe.style[axis] = "0";
+      return resolved;
     };
-    const inset = { top: resolve(edges[0]!), bottom: resolve(edges[2] ?? edges[0]!) };
+    const inset = { top: resolve(top, "top"), bottom: resolve(bottom, "top"), left: resolve(left, "left"), right: resolve(right, "left") };
     box.remove();
-    return Number.isFinite(inset.top) && Number.isFinite(inset.bottom) ? inset : null;
+    return Object.values(inset).every(Number.isFinite) ? inset : null;
   };
 
-  // The visible vertical band of an element in client px, on the paper: ancestors that cut their
-  // content (overflow hidden/clip), a cut piece's clip-path inset, and the visible height a split
-  // block's source keeps in a CSS variable. The editor's scroll area (overflow auto/scroll) and the
+  // The visible area of an element in client px, on the paper: ancestors that cut their content
+  // (overflow hidden/clip, each axis on its own), a cut piece's clip-path inset (which also cuts a
+  // formula wider than its column at the right), and the visible height a split block's source keeps in
+  // a CSS variable. `captureEditorPages` (tests/electron/pdf-parity-metrics.ts) has the same rules. The editor's scroll area (overflow auto/scroll) and the
   // window's panes around it only decide what is on screen, not what is on the page, so the chain
   // stops there: lines scrolled out of view still count.
-  const clipCache = new Map<Element, { top: number; bottom: number }>();
-  const clipOf = (element: Element | null): { top: number; bottom: number } => {
-    if (!element || element === document.body) return { top: -Infinity, bottom: Infinity };
+  const uncut: Clip = { top: -Infinity, bottom: Infinity, left: -Infinity, right: Infinity };
+  const clipCache = new Map<Element, Clip>();
+  const clipOf = (element: Element | null): Clip => {
+    if (!element || element === document.body) return uncut;
     const cached = clipCache.get(element);
     if (cached) return cached;
     const style = getComputedStyle(element);
-    if (/(auto|scroll)/.test(`${style.overflowY} ${style.overflow}`)) return { top: -Infinity, bottom: Infinity };
+    if (/(auto|scroll)/.test(`${style.overflowY} ${style.overflow}`)) return uncut;
     const parent = clipOf(element.parentElement);
-    let { top, bottom } = parent;
+    let { top, bottom, left, right } = parent;
     const rect = element.getBoundingClientRect();
     if (/(hidden|clip)/.test(`${style.overflowY} ${style.overflow}`) && element !== document.documentElement) {
       top = Math.max(top, rect.top);
       bottom = Math.min(bottom, rect.bottom);
     }
+    if (/(hidden|clip)/.test(style.overflowX) && element !== document.documentElement) {
+      left = Math.max(left, rect.left);
+      right = Math.min(right, rect.right);
+    }
     const band = element instanceof HTMLElement
       ? element.classList.contains("text-flow-box-fragment-source") ? "--text-flow-box-fragment-visible-height" : element.hasAttribute("data-flow-extension-fragment-source") ? "--flow-extension-visible-height" : null
       : null;
     const visible = band ? Number.parseFloat((element as HTMLElement).style.getPropertyValue(band)) : Number.NaN;
-    if (Number.isFinite(visible)) {
-      bottom = Math.min(bottom, rect.top + visible * zoom);
-    } else if (style.clipPath.startsWith("inset(")) {
-      const inset = insetOf(style.clipPath, rect.height / zoom);
-      if (inset) {
+    if (Number.isFinite(visible)) bottom = Math.min(bottom, rect.top + visible * zoom);
+    const inset = style.clipPath.startsWith("inset(") ? insetOf(style.clipPath, rect.width / zoom, rect.height / zoom) : null;
+    if (inset) {
+      if (!Number.isFinite(visible)) {
         top = Math.max(top, rect.top + inset.top * zoom);
         bottom = Math.min(bottom, rect.bottom - inset.bottom * zoom);
       }
+      left = Math.max(left, rect.left + inset.left * zoom);
+      right = Math.min(right, rect.right - inset.right * zoom);
     }
     if (style.display === "none" || style.visibility === "hidden") {
       top = Infinity;
       bottom = -Infinity;
     }
-    const clip = { top, bottom };
+    const clip = { top, bottom, left, right };
     clipCache.set(element, clip);
     return clip;
   };
@@ -245,9 +261,13 @@ export function measureBoxes({ excluded, fragmentRoots, marginsMm, columns, colu
         if (bottom - top < 1) continue;
         const y = toY(top);
         const page = pageOf(y + 0.5);
+        const left = Math.max(rect.left, clip.left);
+        const right = Math.min(rect.right, clip.right);
+        const cutAtSide = left > rect.left || right < rect.right;
         items.push({
           kind, page, x: toX(rect.left), y: y - page * stride, width: rect.width / zoom, height: (bottom - top) / zoom,
           frames: frameKeys, blockId: block?.dataset.sigmaDocId ?? "", text: kind === "text" ? (node.textContent ?? "").trim().slice(0, 24) : kind,
+          ...(cutAtSide ? { shown: { x: toX(left), width: Math.max(0, right - left) / zoom } } : {}),
           ...(room !== undefined ? { room } : {}),
         });
       }
