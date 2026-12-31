@@ -1,3 +1,4 @@
+import type { TextDiffMetrics } from "../electron/pdf-parity-metrics";
 import type { BoxMeasurement, ContentItem, FramePiece, Side } from "./box-measure";
 
 /**
@@ -149,25 +150,19 @@ export function checkFrameEdges(frames: readonly FramePiece[], pictures: Readonl
   return issues;
 }
 
+/** The kind of everything that comes from one formula wider than the line it sits on, a known limit. */
+const WIDE_FORMULA = "formula-wider-than-column";
+
 const overlapOf = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) => ({
   width: Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x),
   height: Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y),
 });
 
-/**
- * Every line, formula and picture stays inside its frame's inner edges, its column and the page's text
- * area. A single formula wider than the line it sits on is reported apart (formula-wider-than-column, low).
- */
-export function checkOverflow(measurement: BoxMeasurement): BoxIssue[] {
-  const issues: BoxIssue[] = [];
+/** Which piece of its frame an item belongs to, and how wide the line it sits on is. */
+function linesOf(measurement: BoxMeasurement) {
   const pieces = new Map<string, FramePiece[]>();
   for (const piece of measurement.frames) pieces.set(`${piece.key}@${piece.page}`, [...(pieces.get(`${piece.key}@${piece.page}`) ?? []), piece]);
-  const { content, columns } = measurement.page;
-  const push = (item: ContentItem, kind: string, value: number, expected: number, detail: string, severity: BoxIssue["severity"] = "high") => issues.push({
-    rule: "content-overflow", kind: `${kind}:${item.kind}`, severity, page: item.page, rect: { x: item.x, y: item.y, width: item.width, height: item.height },
-    property: kind, value: Math.round(value * 100) / 100, expected: Math.round(expected * 100) / 100, deviation: Math.round(Math.abs(value - expected) * 100) / 100, unit: "px", detail, surface: "dom",
-  });
-  const columnWidth = Math.min(...columns.map((column) => column.right - column.left));
+  const columnWidth = Math.min(...measurement.page.columns.map((column) => column.right - column.left));
   // A frame cut at a column's foot goes on in the next column, so two of its pieces can share the
   // line's height: the line belongs to the one it lies across most.
   const frameOf = (item: ContentItem) => {
@@ -177,15 +172,35 @@ export function checkOverflow(measurement: BoxMeasurement): BoxIssue[] {
     const level = key ? (pieces.get(`${key}@${item.page}`) ?? []).filter((piece) => middle >= piece.visTop - 1 && middle <= piece.visBottom + 1) : [];
     return level.reduce<FramePiece | undefined>((best, piece) => (!best || across(piece) > across(best) ? piece : best), undefined);
   };
+  // One formula wider than the line it sits on (its paragraph, inside a frame or a column) cannot fit
+  // however it is laid out: the app does not break a formula. A known limit, kept apart and low until
+  // the owner decides the rule. This is that line's width for such a formula, null for anything else.
+  const tooNarrowFor = (item: ContentItem): number | null => {
+    const frame = frameOf(item);
+    const room = Math.min(item.room ?? Infinity, columnWidth, frame ? frame.right - frame.sides.right.width - frame.left - frame.sides.left.width : Infinity);
+    return item.kind === "math" && item.width > room + LAYOUT_TOLERANCE_PX ? room : null;
+  };
+  return { frameOf, tooNarrowFor };
+}
+
+/**
+ * Every line, formula and picture stays inside its frame's inner edges, its column and the page's text
+ * area. A single formula wider than the line it sits on is reported apart (formula-wider-than-column, low).
+ */
+export function checkOverflow(measurement: BoxMeasurement): BoxIssue[] {
+  const issues: BoxIssue[] = [];
+  const { frameOf, tooNarrowFor } = linesOf(measurement);
+  const { content, columns } = measurement.page;
+  const push = (item: ContentItem, kind: string, value: number, expected: number, detail: string, severity: BoxIssue["severity"] = "high") => issues.push({
+    rule: "content-overflow", kind: `${kind}:${item.kind}`, severity, page: item.page, rect: { x: item.x, y: item.y, width: item.width, height: item.height },
+    property: kind, value: Math.round(value * 100) / 100, expected: Math.round(expected * 100) / 100, deviation: Math.round(Math.abs(value - expected) * 100) / 100, unit: "px", detail, surface: "dom",
+  });
   for (const item of measurement.items) {
     const right = item.x + item.width;
     const frame = frameOf(item);
-    // One formula wider than the line it sits on (its paragraph, inside a frame or a column) cannot fit
-    // however it is laid out: the app does not break a formula. A known limit, kept apart and low until
-    // the owner decides the rule.
-    const room = Math.min(item.room ?? Infinity, columnWidth, frame ? frame.right - frame.sides.right.width - frame.left - frame.sides.left.width : Infinity);
-    if (item.kind === "math" && item.width > room + LAYOUT_TOLERANCE_PX) {
-      push(item, "formula-wider-than-column", item.width, room, `one formula is ${item.width.toFixed(1)}px wide, ${(item.width - room).toFixed(1)}px wider than the ${room.toFixed(1)}px line it sits on`, "low");
+    const room = tooNarrowFor(item);
+    if (room !== null) {
+      push(item, WIDE_FORMULA, item.width, room, `one formula is ${item.width.toFixed(1)}px wide, ${(item.width - room).toFixed(1)}px wider than the ${room.toFixed(1)}px line it sits on`, "low");
       continue;
     }
     if (right > content.right + LAYOUT_TOLERANCE_PX) push(item, "past-page-right", right, content.right, `「${item.text}」 ends ${(right - content.right).toFixed(1)}px past the page's right margin`);
@@ -207,9 +222,18 @@ export function checkOverflow(measurement: BoxMeasurement): BoxIssue[] {
 /**
  * No two lines, formulas or pictures draw over each other on a page. Figures are not checked: the body
  * does not make room for a figure yet (reserveSpace has no effect on it), so a figure over text is expected.
+ * Only what is drawn counts: the part of a line that is cut off at a side covers nothing. Where the overlap
+ * is a formula's part past the line it is too wide for, it is that known limit (see {@link checkOverflow}),
+ * reported apart and low; the same formula over a line in its own width is a fault like any other.
  */
 export function checkOverlap(measurement: BoxMeasurement): BoxIssue[] {
   const issues: BoxIssue[] = [];
+  const { tooNarrowFor } = linesOf(measurement);
+  const shown = (item: ContentItem) => ({ ...item, ...item.shown });
+  const isPastItsLine = (item: ContentItem, overlapX: number) => {
+    const room = tooNarrowFor(item);
+    return room !== null && overlapX >= item.x + room - LAYOUT_TOLERANCE_PX;
+  };
   const byPage = new Map<number, ContentItem[]>();
   for (const item of measurement.items) byPage.set(item.page, [...(byPage.get(item.page) ?? []), item]);
   for (const [page, items] of byPage) {
@@ -217,11 +241,15 @@ export function checkOverlap(measurement: BoxMeasurement): BoxIssue[] {
       const a = items[index]!;
       for (let other = index + 1; other < items.length; other += 1) {
         const b = items[other]!;
-        const { width, height } = overlapOf(a, b);
+        const [shownA, shownB] = [shown(a), shown(b)];
+        const { width, height } = overlapOf(shownA, shownB);
         if (width <= LAYOUT_TOLERANCE_PX || height <= LINE_OVERLAP_PX) continue;
+        const x = Math.max(shownA.x, shownB.x);
+        const knownLimit = isPastItsLine(a, x) || isPastItsLine(b, x);
+        const kinds = [a.kind, b.kind].sort().join("+");
         issues.push({
-          rule: "content-overlap", kind: [a.kind, b.kind].sort().join("+"), severity: "high", page,
-          rect: { x: Math.max(a.x, b.x), y: Math.max(a.y, b.y), width, height },
+          rule: "content-overlap", kind: knownLimit ? `${WIDE_FORMULA}:${kinds}` : kinds, severity: knownLimit ? "low" : "high", page,
+          rect: { x, y: Math.max(a.y, b.y), width, height },
           property: "overlap height", value: Math.round(height * 100) / 100, expected: 0, deviation: Math.round(height * 100) / 100, unit: "px",
           detail: `「${a.text}」 and 「${b.text}」 overlap by ${width.toFixed(1)}×${height.toFixed(1)}px`, surface: "dom",
         });
@@ -261,4 +289,34 @@ export function parityIssues(failures: readonly string[], page: number): BoxIssu
       detail: failure, surface: "pdf",
     } satisfies BoxIssue;
   });
+}
+
+/**
+ * Where a formula wider than its line is drawn over another line, its glyphs stand between that line's in
+ * the PDF, and `comparePageTextPositions` finds neither as one string although both are drawn. Those
+ * unmatched runs are the same known limit as the overlap (`overlaps`: this page's `checkOverlap` issues):
+ * taken out of the comparison and reported low. A run with a character the PDF has too few of stays in.
+ */
+export function setAsideCrossedText(textDiff: TextDiffMetrics, overlaps: readonly BoxIssue[]): { textDiff: TextDiffMetrics; issues: BoxIssue[] } {
+  const crossings = overlaps.filter((issue) => issue.kind.startsWith(`${WIDE_FORMULA}:`) && issue.rect);
+  const lacking = new Set(textDiff.charCountMismatches.filter((entry) => entry.pdfCount < entry.editorCount).map((entry) => entry.char));
+  const isCrossed = (run: TextDiffMetrics["unmatchedRuns"][number]) => !Array.from(run.str.replace(/\u2212/g, "-")).some((char) => lacking.has(char))
+    && crossings.some((issue) => {
+      const { width, height } = overlapOf({ x: run.x, y: run.top, width: run.width, height: run.height }, issue.rect!);
+      return width > LAYOUT_TOLERANCE_PX && height > LAYOUT_TOLERANCE_PX;
+    });
+  const crossed = textDiff.unmatchedRuns.filter(isCrossed);
+  if (!crossed.length) return { textDiff, issues: [] };
+  const rest = textDiff.unmatchedRuns.filter((run) => !crossed.includes(run));
+  const nameOf = (run: TextDiffMetrics["unmatchedRuns"][number]) => `${run.source}:${run.str.slice(0, 20)}`;
+  const first = crossed[0]!;
+  return {
+    textDiff: { ...textDiff, unmatchedRuns: rest, unmatchedCount: rest.length, unmatchedSamples: rest.slice(0, 10).map(nameOf) },
+    issues: [{
+      rule: "pdf-parity", kind: `${WIDE_FORMULA}:unmatched-text`, severity: "low", page: textDiff.pageIndex,
+      rect: { x: first.x, y: first.top, width: first.width, height: first.height },
+      property: "unmatched text under a wide formula", value: crossed.length, expected: 0, deviation: crossed.length, unit: "count",
+      detail: `a formula wider than its line is drawn over: ${crossed.slice(0, 10).map(nameOf).join(", ")}`, surface: "pdf",
+    }],
+  };
 }

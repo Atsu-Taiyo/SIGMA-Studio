@@ -10,7 +10,7 @@ import {
 } from "../electron/pdf-parity-metrics";
 import { openPdfPreview, savePdfFromPreview } from "../electron/pdf-parity-session";
 import { boxCaseArbitrary, COLUMN_GAP_MM, hasOrderedList, manualBreakIds, MARGIN_MM, PAGE_WIDTH_MM, shapeOf, toMaterial, type BoxCase } from "./box-case";
-import { checkFrameEdges, checkOverflow, checkOverlap, paginationIssues, parityIssues, PDF_EDGE_SCALE, type BoxIssue, type Picture } from "./box-checks";
+import { checkFrameEdges, checkOverflow, checkOverlap, paginationIssues, parityIssues, PDF_EDGE_SCALE, setAsideCrossedText, type BoxIssue, type Picture } from "./box-checks";
 import { measureBoxes } from "./box-measure";
 import { RULE_SOURCES } from "./design-rules";
 import { findingId, mergeFindings, runDir, writePart, type Finding, type Occurrence } from "./findings";
@@ -68,7 +68,8 @@ async function evaluateOnce(session: Session, model: BoxCase, label: string, pdf
     excluded: EXCLUDED_SELECTOR, fragmentRoots: FRAGMENT_ROOT_SELECTOR, marginsMm: { top: MARGIN_MM, right: MARGIN_MM, bottom: MARGIN_MM, left: MARGIN_MM },
     columns: model.columns, columnGapMm: COLUMN_GAP_MM,
   });
-  issues.push(...checkOverflow(measurement), ...checkOverlap(measurement));
+  const overlaps = checkOverlap(measurement);
+  issues.push(...checkOverflow(measurement), ...overlaps);
   const indices = Array.from({ length: pages }, (_, index) => index);
   const editor = await captureEditorPages(page, indices, { captureImages: true });
   issues.push(...checkFrameEdges(measurement.frames, editor.images, "editor"));
@@ -91,8 +92,9 @@ async function evaluateOnce(session: Session, model: BoxCase, label: string, pdf
       if (!pdfPage?.image || !editorImage) continue;
       pdfImages.set(index, pdfPage.image);
       if (pdfPage.detail) pdfDetails.set(index, pdfPage.detail);
-      const verdict = evaluatePageParity(comparePageImages(editorImage, pdfPage.image), comparePageTextPositions(index, editor.textRuns.get(index) ?? [], pdfPage.textItems), thresholds);
-      issues.push(...parityIssues(verdict.failures, index));
+      const text = setAsideCrossedText(comparePageTextPositions(index, editor.textRuns.get(index) ?? [], pdfPage.textItems), overlaps.filter((issue) => issue.page === index));
+      const verdict = evaluatePageParity(comparePageImages(editorImage, pdfPage.image), text.textDiff, thresholds);
+      issues.push(...text.issues, ...parityIssues(verdict.failures, index));
     }
     issues.push(...checkFrameEdges(measurement.frames, pdfDetails, "pdf"));
   }

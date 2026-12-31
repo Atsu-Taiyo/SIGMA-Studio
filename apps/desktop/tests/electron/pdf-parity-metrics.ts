@@ -154,6 +154,8 @@ export interface TextDiffMetrics {
   editorCharCount: number;
   matchedCharCount: number;
   unmatchedSamples: string[];
+  /** The runs behind {@link unmatchedCount}, with where they are on the page. */
+  unmatchedRuns: EditorTextRun[];
   charCountMismatches: CharCountMismatch[];
   maxDxPx: number;
   p95DxPx: number;
@@ -1610,7 +1612,7 @@ export function comparePageTextPositions(
   const charSamples: TextMatchSample[] = [];
   const dxs: number[] = [];
   const dys: number[] = [];
-  const unmatched: string[] = [];
+  const unmatched: EditorTextRun[] = [];
   let matchedRunCount = 0;
   let editorCharCount = 0;
   let matchedCharCount = 0;
@@ -1844,7 +1846,7 @@ export function comparePageTextPositions(
         });
       }
     } else {
-      unmatched.push(`${run.source}:${run.str.slice(0, 20)}`);
+      unmatched.push(run);
     }
   }
 
@@ -1862,7 +1864,8 @@ export function comparePageTextPositions(
     unmatchedCount: unmatched.length,
     editorCharCount,
     matchedCharCount,
-    unmatchedSamples: unmatched.slice(0, 10),
+    unmatchedSamples: unmatched.slice(0, 10).map((run) => `${run.source}:${run.str.slice(0, 20)}`),
+    unmatchedRuns: unmatched,
     charCountMismatches,
     maxDxPx: Number((dxs[dxs.length - 1] ?? 0).toFixed(2)),
     p95DxPx: Number(percentile(dxs, 0.95).toFixed(2)),

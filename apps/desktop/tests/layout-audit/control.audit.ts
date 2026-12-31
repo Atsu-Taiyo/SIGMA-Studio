@@ -2,7 +2,7 @@ import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { expect, test, type Page } from "@playwright/test";
 import { auditPagination, EXCLUDED_SELECTOR, FRAGMENT_ROOT_SELECTOR } from "../e2e/pagination-audit";
 import { captureEditorPages, comparePageTextPositions, type EditorTextRun, type PdfTextItem } from "../electron/pdf-parity-metrics";
-import { checkFrameEdges, type Picture } from "./box-checks";
+import { checkFrameEdges, checkOverflow, checkOverlap, type Picture } from "./box-checks";
 import { measureBoxes } from "./box-measure";
 import { readScreenRules } from "./design-rules";
 import { MATERIAL_SELECTOR } from "./material";
@@ -179,6 +179,54 @@ test("a cut framed problem area is measured by the pieces it draws, not by its l
 test("a cut piece whose side line really breaks is still reported", async ({ page }) => {
   const { issues } = await measureSplitFrame(page, true);
   expect(issues.map((issue) => [issue.kind, issue.property, issue.detail.split(":")[0]])).toEqual([["side-gap-at-cut", "left line drawn", "q_split"]]);
+});
+
+/**
+ * Two columns (20–180 and 220–380px) with formulas 300px wide, as the editor draws them: cut at the
+ * column's right edge in a split block's source (the app's own `clip-path`) and in its continuation (a
+ * viewport that cuts its content), and drawn whole over the right column where no break cuts the block.
+ * The last rows are ordinary faults: two lines drawn on each other, a formula drawn on the line below it
+ * in its own column, and a line of text cut at the side.
+ */
+const COLUMNS = `
+  <style>body { margin: 0; font: 16px/20px sans-serif; } .page-canvas { position: relative; width: 400px; height: 600px; }
+    .page-flow { position: absolute; inset: 0; overflow-y: clip; }
+    p, .cut, .viewport { position: absolute; margin: 0; width: 160px; height: 20px; white-space: nowrap; }
+    .cut p, .viewport p { top: 0; left: 0; }
+    .text-flow-box-fragment-source { clip-path: inset(-600px 0 max(0px, 100% - var(--text-flow-box-fragment-visible-height, 100%)) 0); }
+    .viewport { overflow: clip; }
+    .ML__latex { display: inline-block; width: 300px; height: 20px; vertical-align: top; }
+    .left { left: 20px; } .right { left: 220px; }
+  </style>
+  <section class="editor-canvas"><div class="page-canvas" data-page-count="1" data-page-height="600" data-page-stride="600"><div class="page-flow">
+    <div class="cut left text-flow-box-fragment-source" style="top: 40px; --text-flow-box-fragment-visible-height: 20px"><p data-sigma-doc-id="m1"><span class="ML__latex">x</span></p></div>
+    <p class="right" style="top: 40px" data-sigma-doc-id="t1">隣の段の行</p>
+    <div class="viewport editor-box-fragment-viewport left" style="top: 80px"><p data-sigma-doc-id="m2"><span class="ML__latex">x</span></p></div>
+    <p class="right" style="top: 80px" data-sigma-doc-id="t2">続きの隣の行</p>
+    <p class="left" style="top: 120px" data-sigma-doc-id="m3"><span class="ML__latex">x</span></p>
+    <p class="right" style="top: 120px" data-sigma-doc-id="t3">重なる隣の行</p>
+    <p class="right" style="top: 160px" data-sigma-doc-id="t4">普通の行</p>
+    <p class="right" style="top: 168px" data-sigma-doc-id="t5">乗った行</p>
+    <p class="left" style="top: 200px" data-sigma-doc-id="m4"><span class="ML__latex">x</span></p>
+    <p class="left" style="top: 208px" data-sigma-doc-id="t6">数式の下の行</p>
+    <div class="viewport left" style="top: 260px"><p data-sigma-doc-id="t7">右の端で切れて読めなくなるとても長い文章の行</p></div>
+  </div></div></section>`;
+
+test("a formula cut at its column's edge overlaps nothing, one drawn over the next column is the known limit, and lines on each other are still reported", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.setContent(COLUMNS);
+  const pxToMm = 25.4 / 96;
+  const measured = await page.evaluate(measureBoxes, { excluded: EXCLUDED_SELECTOR, fragmentRoots: FRAGMENT_ROOT_SELECTOR, marginsMm: { top: 0, right: 20 * pxToMm, bottom: 0, left: 20 * pxToMm }, columns: 2, columnGapMm: 40 * pxToMm });
+  expect(measured.items.filter((item) => item.kind === "math")).toHaveLength(4);
+  expect(checkOverlap(measured).map((issue) => [issue.kind, issue.severity, /「([^」]+)」[^「]*「([^」]+)」/.exec(issue.detail)!.slice(1).filter((text) => text !== "math")])).toEqual([
+    ["formula-wider-than-column:math+text", "low", ["重なる隣の行"]],
+    ["text+text", "high", ["普通の行", "乗った行"]],
+    ["math+text", "high", ["数式の下の行"]],
+  ]);
+  // What the cut hides still counts as past its line: a formula as the known limit, text as lost.
+  const overflow = checkOverflow(measured);
+  expect(overflow.filter((issue) => issue.kind === "formula-wider-than-column:math").map((issue) => [issue.value, issue.expected])).toEqual([[300, 160], [300, 160], [300, 160], [300, 160]]);
+  expect(overflow.filter((issue) => issue.severity === "high").map((issue) => /「([^」]+)」/.exec(issue.detail)![1])).toEqual(["右の端で切れて読めなくなるとても長い文章の行"]);
 });
 
 /**
