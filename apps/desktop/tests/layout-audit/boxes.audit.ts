@@ -10,7 +10,7 @@ import {
 } from "../electron/pdf-parity-metrics";
 import { openPdfPreview, savePdfFromPreview } from "../electron/pdf-parity-session";
 import { boxCaseArbitrary, COLUMN_GAP_MM, hasOrderedList, manualBreakIds, MARGIN_MM, PAGE_WIDTH_MM, shapeOf, toMaterial, type BoxCase } from "./box-case";
-import { checkFrameEdges, checkOverflow, checkOverlap, paginationIssues, parityIssues, type BoxIssue } from "./box-checks";
+import { checkFrameEdges, checkOverflow, checkOverlap, paginationIssues, parityIssues, PDF_EDGE_SCALE, type BoxIssue, type Picture } from "./box-checks";
 import { measureBoxes } from "./box-measure";
 import { RULE_SOURCES } from "./design-rules";
 import { findingId, mergeFindings, runDir, writePart, type Finding, type Occurrence } from "./findings";
@@ -74,12 +74,13 @@ async function evaluateOnce(session: Session, model: BoxCase, label: string, pdf
   issues.push(...checkFrameEdges(measurement.frames, editor.images, "editor"));
 
   const pdfImages = new Map<number, PageImage>();
+  const pdfDetails = new Map<number, Picture>();
   if (pdf) {
     const file = path.join(BOX_DIR, "_last.pdf");
     mkdirSync(BOX_DIR, { recursive: true });
     await openPdfPreview(page);
     await savePdfFromPreview(app, page, file);
-    const inspection = await inspectPdf(readFileSync(file));
+    const inspection = await inspectPdf(readFileSync(file), { detailScale: PDF_EDGE_SCALE });
     if (inspection.pageCount !== pages) {
       issues.push({ rule: "pdf-page-count", kind: "page-count", severity: "high", page: 0, property: "pages", value: inspection.pageCount, expected: pages, deviation: Math.abs(inspection.pageCount - pages), unit: "count", detail: `the editor has ${pages} pages, the PDF ${inspection.pageCount}`, surface: "pdf" });
     }
@@ -89,10 +90,11 @@ async function evaluateOnce(session: Session, model: BoxCase, label: string, pdf
       const editorImage = editor.images.get(index);
       if (!pdfPage?.image || !editorImage) continue;
       pdfImages.set(index, pdfPage.image);
+      if (pdfPage.detail) pdfDetails.set(index, pdfPage.detail);
       const verdict = evaluatePageParity(comparePageImages(editorImage, pdfPage.image), comparePageTextPositions(index, editor.textRuns.get(index) ?? [], pdfPage.textItems), thresholds);
       issues.push(...parityIssues(verdict.failures, index));
     }
-    issues.push(...checkFrameEdges(measurement.frames, pdfImages, "pdf"));
+    issues.push(...checkFrameEdges(measurement.frames, pdfDetails, "pdf"));
   }
   return { issues, editor: editor.images, pdf: pdfImages, pages };
 }
