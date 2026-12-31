@@ -245,6 +245,40 @@ describe("probeFlow extension nodes", () => {
   });
 });
 
+/** 行の高さ 28px の項目 2 つ。`first` は 2 項目目の中身の矩形 (項目の段落は 40〜125)。 */
+function listFlow(markup: string, first: Box[]) {
+  const flow = html(`
+    <div data-flow-unit-id="unit"><div class="ProseMirror">
+      <ol data-sigma-doc-id="list"><li><p class="one" style="line-height: 28px">項目</p></li><li>${markup}</li></ol>
+    </div></div>
+  `);
+  place(find(flow, "[data-flow-unit-id]"), { top: 0, bottom: 125 });
+  place(find(flow, "ol"), { top: 0, bottom: 125 });
+  place(find(flow, ".one"), { top: 0, bottom: 28 });
+  placeText(find(flow, ".one"), { top: 3, bottom: 25 });
+  place(find(flow, ".two"), { top: 40, bottom: 125 });
+  const math = flow.querySelector(".inline-math-node");
+  if (math) place(math, first[0]);
+  else placeText(find(flow, ".two"), ...first);
+  return probeFlow(flow, OPTIONS).units[0].nodes[0].ink.map((ink) => [ink.top, ink.bottom]);
+}
+
+describe("list marker rows", () => {
+  const MATH_ITEM = '<p class="two" style="line-height: 28px"><img class="ProseMirror-separator"><span class="inline-math-node">x</span></p>';
+
+  it("keeps a row that holds only the marker together with the content that wrapped below it", () => {
+    // 行より広い数式は 2 行目へ送られ、1 行目 (40〜68) には番号だけが残る。
+    expect(listFlow(MATH_ITEM, [{ top: 71, bottom: 93 }])).toEqual([[3, 25], [40, 93]]);
+  });
+
+  it("leaves an item alone when its content starts on the marker's row", () => {
+    expect(listFlow(MATH_ITEM, [{ top: 43, bottom: 65 }])).toEqual([[3, 25], [43, 65]]);
+    document.body.innerHTML = "";
+    expect(listFlow('<p class="two" style="line-height: 28px">長い項目</p>', [{ top: 43, bottom: 65 }, { top: 71, bottom: 93 }]))
+      .toEqual([[3, 25], [43, 65], [71, 93]]);
+  });
+});
+
 it("carries a unit's explicit top margin into the pagination probe", () => {
   const flow = html('<section data-flow-unit-id="spaced" style="margin-top: 7.25px"></section>');
   place(find(flow, '[data-flow-unit-id="spaced"]'), { top: 7.25, bottom: 40 });

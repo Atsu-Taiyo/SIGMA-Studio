@@ -486,6 +486,21 @@ function measureNodeContent(
     return { top: Math.max(clip.top, rect.top), bottom: Math.min(clip.bottom, rect.bottom) };
   };
 
+  /**
+   * 番号・「・」だけの 1 行目を、次の行へ送られた中身と 1 つにする。行より広い数式で始まる項目は、
+   * 数式が 2 行目へ送られて 1 行目に番号だけが残る。`::marker` は矩形を読めないので、そのままでは
+   * 行として数えられず、改ページが番号の途中を通る。
+   */
+  const keepMarkerRow = (item: Element, firstInk: number, clip: Clip) => {
+    const body = Array.from(item.children).find((child) => !child.matches(rules.excluded));
+    if (!view || !body || body.matches("ul, ol") || ink.length === firstInk) return;
+    const first = ink.slice(firstInk).reduce((a, b) => (b.top < a.top ? b : a));
+    const style = view.getComputedStyle(body);
+    const top = toRelativeY(Math.max(body.getBoundingClientRect().top, clip.top)) + (Number.parseFloat(style.paddingTop) || 0);
+    // 1 行目にある中身は、行の高さの半分より上から始まる。
+    if (first.top - top > Number.parseFloat(style.lineHeight) / 2) first.top = top;
+  };
+
   const visit = (current: Element, parentClip: Clip) => {
     // display:none の要素は矩形を持たないので、ここで style を引く必要は無い (打鍵ごとの計測を重くしない)。
     if (current !== element && current.matches(rules.excluded)) return;
@@ -512,6 +527,7 @@ function measureNodeContent(
       return;
     }
     const clip = clipOf(current, parentClip);
+    const firstInk = ink.length;
     for (const child of Array.from(current.childNodes)) {
       if (child.nodeType === Node.TEXT_NODE) {
         if (!(child.textContent ?? "").trim()) continue;
@@ -526,6 +542,7 @@ function measureNodeContent(
       }
       if (child instanceof Element) visit(child, clip);
     }
+    if (current.tagName === "LI") keepMarkerRow(current, firstInk, clip);
   };
   visit(element, NO_CLIP);
   return { ink, chrome };
