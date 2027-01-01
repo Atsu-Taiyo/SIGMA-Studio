@@ -80,3 +80,4 @@ id は `rule` と「対象の形」(画面は要素と祖先2段のクラス・�
 - 教材の検出器が使う頁は 182mm 幅・余白 12mm・段間 8mm、高さは 100〜257mm (生成する)。
 - 機能マップは [features/README.md](features/README.md)。
 - 切れた片の見える範囲は `clip-path: inset(...)` で決まり、値に `max(0px, 100% - …)` のような式が入る。空白で割って数にすると式が NaN になり、片の隠れた部分まで数えて「二重の行」「切れた行」「線の欠け」を誤って出す。式は `box-measure.ts` と `pagination-audit.ts` の `insetOf` のようにブラウザに解かせる。`overflow: auto/scroll` の祖先 (編集画面のスクロールの枠) は紙面を切る枠ではない。
+- PDF の横の切り口は、`overflow` は紙面の整数の画素に丸められ、`clip-path` は書いた位置のまま切れる。切り口にかかる字を数えるかは、字の墨がこの位置に届くかで決める (`pdf-parity-metrics.ts` の `inkLeft` / `inkRight`)。丸める前の端数で比べると、PDF と字の数が 1 字ずつ合わなくなる。
