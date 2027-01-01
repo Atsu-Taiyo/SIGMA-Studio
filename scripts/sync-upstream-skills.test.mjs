@@ -97,7 +97,8 @@ const NEW_RULE = "- **新しい規則**：上流で足した行。";
 /** Upstream adds a rule to a part SIGMA did not change, with the line endings given; returns the new commit. */
 function addUpstreamRule(remote, lineEnding = "\n") {
   const skillFile = path.join(remote, skill.upstream);
-  const text = readText(skillFile).replace("### 必ず書くこと\n\n", `### 必ず書くこと\n\n${NEW_RULE}\n`);
+  const heading = "### `【解答】` に必ず書くこと\n\n";
+  const text = readText(skillFile).replace(heading, `${heading}${NEW_RULE}\n`);
   writeFileSync(skillFile, text.replace(/\n/g, lineEnding));
   git(remote, "commit", "--quiet", "-am", "a new rule");
   return git(remote, "rev-parse", "HEAD").trim();
