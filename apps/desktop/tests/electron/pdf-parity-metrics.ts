@@ -489,8 +489,14 @@ export async function captureEditorPages(
       // a viewport that cuts its content. What is cut away is printed on another page or not at all,
       // so it must not count here. The editor's scroll area only decides what is on screen, so the
       // chain stops there.
-      type Clip = { top: number; bottom: number; left: number; right: number };
-      const insetOf = (clipPath: string, width: number, height: number): Clip | null => {
+      type Sides = { top: number; bottom: number; left: number; right: number };
+      // `inkLeft`/`inkRight` are where the cut falls on ink: Chromium's PDF cuts an `overflow` on a whole
+      // pixel of the paper, and a `clip-path` exactly where it is written. So an
+      // `overflow` ending at 640.5px shows a glyph that starts at 640.8px, and one ending at 640.4px cuts
+      // it at 640px. Box edges, which are not rounded, are held to `left`/`right`.
+      type Clip = Sides & { inkLeft: number; inkRight: number };
+      const onPixel = (x: number) => pageLeft + Math.round(x - pageLeft);
+      const insetOf = (clipPath: string, width: number, height: number): Sides | null => {
         const body = clipPath.slice(clipPath.indexOf("(") + 1, clipPath.lastIndexOf(")"));
         const values: string[] = [];
         let depth = 0;
@@ -528,7 +534,7 @@ export async function captureEditorPages(
       };
       const clipCache = new Map<Element, Clip>();
       const clipOf = (element: Element | null): Clip => {
-        if (!element || element === document.body || element === scroller) return { top: -Infinity, bottom: Infinity, left: -Infinity, right: Infinity };
+        if (!element || element === document.body || element === scroller) return { top: -Infinity, bottom: Infinity, left: -Infinity, right: Infinity, inkLeft: -Infinity, inkRight: Infinity };
         const cached = clipCache.get(element);
         if (cached) return cached;
         const style = getComputedStyle(element);
@@ -541,6 +547,8 @@ export async function captureEditorPages(
         if (style.overflowX !== "visible") {
           clip.left = Math.max(clip.left, rect.left);
           clip.right = Math.min(clip.right, rect.right);
+          clip.inkLeft = Math.max(clip.inkLeft, onPixel(rect.left));
+          clip.inkRight = Math.min(clip.inkRight, onPixel(rect.right));
         }
         if (style.clipPath.startsWith("inset(")) {
           const inset = insetOf(style.clipPath, rect.width, rect.height);
@@ -549,6 +557,8 @@ export async function captureEditorPages(
             clip.bottom = Math.min(clip.bottom, rect.bottom - inset.bottom);
             clip.left = Math.max(clip.left, rect.left + inset.left);
             clip.right = Math.min(clip.right, rect.right - inset.right);
+            clip.inkLeft = Math.max(clip.inkLeft, rect.left + inset.left);
+            clip.inkRight = Math.min(clip.inkRight, rect.right - inset.right);
           }
         }
         const band = element instanceof HTMLElement
@@ -591,7 +601,7 @@ export async function captureEditorPages(
       const pushShown = (element: Element, run: (typeof collected)[number]) => {
         // The paper's own sides cut too: a line sticking out of the page is not in the PDF.
         const cut = clipOf(element);
-        const clip = { left: Math.max(cut.left, pageLeft), right: Math.min(cut.right, pageLeft + pageWidth) };
+        const clip = { left: Math.max(cut.inkLeft, pageLeft), right: Math.min(cut.inkRight, pageLeft + pageWidth) };
         // The PDF keeps a glyph whose ink reaches into the clip and drops the rest, so a character
         // whose box crosses the clip's edge is decided by the ink of its glyph in this font.
         const style = getComputedStyle(element);

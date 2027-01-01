@@ -1,7 +1,7 @@
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { expect, test, type Page } from "@playwright/test";
 import { auditPagination, EXCLUDED_SELECTOR, FRAGMENT_ROOT_SELECTOR } from "../e2e/pagination-audit";
-import { captureEditorPages, comparePageTextPositions, type EditorTextRun, type PdfTextItem } from "../electron/pdf-parity-metrics";
+import { captureEditorPages, comparePageTextPositions, inspectPdf, type EditorTextRun, type PdfTextItem } from "../electron/pdf-parity-metrics";
 import { checkFrameEdges, checkOverflow, checkOverlap, type Picture } from "./box-checks";
 import { measureBoxes } from "./box-measure";
 import { readScreenRules } from "./design-rules";
@@ -275,6 +275,61 @@ test("the PDF comparison counts only the part of a cut list that its page shows"
   expect(comparePageTextPositions(0, shown, pdfOf(shown)).charCountMismatches).toEqual([]);
   const missing = comparePageTextPositions(0, shown, pdfOf(shown.filter((run) => run.str !== "次の項目")));
   expect(missing.charCountMismatches.map((entry) => entry.char)).toContain("次");
+});
+
+/**
+ * One letter per row, its ink placed to a fraction of a px around the side of a cut, which falls on
+ * 220.6px, 220.4px, 20.6px or 20.4px of the paper. `ink` is where the letter's ink starts (at a right
+ * edge) or ends (at a left one), from the written edge. Chromium rounds an `overflow` to a whole px and
+ * leaves a `clip-path` as written, and its PDF has the letters whose ink gets past that line.
+ */
+const CUT_LETTERS: { letter: string; cut: "overflow" | "clip-path"; side: "left" | "right"; edge: number; ink: number; shown: boolean }[] = [
+  { letter: "b", cut: "overflow", side: "right", edge: 220.6, ink: 0.06, shown: true },
+  { letter: "h", cut: "overflow", side: "right", edge: 220.6, ink: 0.2, shown: true },
+  { letter: "k", cut: "overflow", side: "right", edge: 220.6, ink: 0.6, shown: false },
+  { letter: "n", cut: "overflow", side: "right", edge: 220.4, ink: -0.2, shown: false },
+  { letter: "m", cut: "overflow", side: "right", edge: 220.4, ink: -0.6, shown: true },
+  { letter: "D", cut: "clip-path", side: "right", edge: 220.6, ink: 0.2, shown: false },
+  { letter: "E", cut: "clip-path", side: "right", edge: 220.6, ink: -0.2, shown: true },
+  { letter: "d", cut: "overflow", side: "left", edge: 20.6, ink: 0.2, shown: false },
+  { letter: "q", cut: "overflow", side: "left", edge: 20.4, ink: -0.2, shown: true },
+];
+
+test("a letter at the side of a cut is counted exactly when Chromium's PDF has it", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 600 });
+  await page.setContent(`
+    <style>@page { size: 400px 600px; margin: 0; } body { margin: 0; font: 16px/20px sans-serif; }
+      .page-canvas { position: relative; width: 400px; height: 600px; } .page-flow { position: absolute; inset: 0; }
+      .cut { position: absolute; height: 20px; } .cut span { position: absolute; top: 0; }
+    </style>
+    <section class="editor-canvas"><div class="page-canvas" data-page-count="1" data-page-height="600" data-page-stride="600"><div class="page-flow"></div></div></section>`);
+  await page.evaluate((letters) => {
+    const pen = document.createElement("canvas").getContext("2d")!;
+    pen.font = getComputedStyle(document.body).font;
+    letters.forEach(({ letter, cut, side, edge, ink }, row) => {
+      const box = document.createElement("div");
+      box.className = "cut";
+      const left = side === "left" ? edge : 20;
+      box.style.cssText = `top: ${row * 30 + 10}px; left: ${left}px; width: ${(side === "right" ? edge : 300) - left}px; ${cut === "overflow" ? "overflow: clip" : "clip-path: inset(-300px 0 0 0)"}`;
+      const glyph = document.createElement("span");
+      glyph.textContent = letter;
+      const extent = pen.measureText(letter);
+      glyph.style.left = `${edge + ink - left + (side === "right" ? extent.actualBoundingBoxLeft : -extent.actualBoundingBoxRight)}px`;
+      box.append(glyph);
+      document.querySelector(".page-flow")!.append(box);
+    });
+  }, CUT_LETTERS);
+  const editor = (await captureEditorPages(page, [0], { captureImages: false })).textRuns.get(0)!;
+  const pdf = (await inspectPdf(await page.pdf({ preferCSSPageSize: true }), { renderPageIndices: [] })).pages[0]!.textItems;
+  const shown = CUT_LETTERS.filter((entry) => entry.shown).map((entry) => entry.letter);
+  expect(pdf.map((item) => item.str)).toEqual(shown);
+  expect(textOf(editor)).toEqual(shown);
+  expect(comparePageTextPositions(0, editor, pdf).charCountMismatches).toEqual([]);
+
+  // A letter at the cut that the PDF lacks, or has though it is cut away, is still found.
+  const withoutH = pdf.filter((item) => item.str !== "h");
+  expect(comparePageTextPositions(0, editor, withoutH).charCountMismatches).toEqual([{ char: "h", editorCount: 1, pdfCount: 0 }]);
+  expect(comparePageTextPositions(0, editor, [...pdf, { ...pdf[0]!, str: "k" }]).charCountMismatches).toEqual([{ char: "k", editorCount: 0, pdfCount: 1 }]);
 });
 
 /**
